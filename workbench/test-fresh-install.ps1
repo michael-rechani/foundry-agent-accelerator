@@ -250,7 +250,7 @@ state_backend_private_endpoint_ips = ["10.44.0.4"]
             $lateOverride = Join-Path $platformDir $name
             Set-Content -LiteralPath $lateOverride -Value 'Unreviewed platform inputs'
             $script:freshPlatformInitialized = $false; $script:freshPlan = $null
-            try { Assert-Rejected { Invoke-PlatformStage } 'capacity unresolved' } finally { Remove-Item -LiteralPath $lateOverride }
+            try { Assert-Rejected { Invoke-PlatformStage } 'capacity unresolved' } finally { Remove-Item -LiteralPath $lateOverride -Force }
             Assert-Equal $false $script:freshPlatformInitialized "$name stops before initialization"
             Assert-Equal $null $script:freshPlan "$name cannot reach platform planning"
         }
