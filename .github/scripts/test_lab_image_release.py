@@ -229,6 +229,18 @@ class ReleaseGuardTests(unittest.TestCase):
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_release_cli_is_immutable_and_available_to_deploy(self):
+        deploy = WORKFLOW.split("\n  deploy:\n", 1)[1]
+        job_env = deploy.split("\n    env:\n", 1)[1].split("\n    steps:\n", 1)[0]
+        self.assertRegex(
+            job_env,
+            r"(?m)^      AZURE_CLI_IMAGE: mcr\.microsoft\.com/azure-cli:"
+            r"[0-9][\w.-]+@sha256:[0-9a-f]{64}$",
+        )
+        self.assertIn('docker pull --quiet "$AZURE_CLI_IMAGE"', deploy)
+        self.assertIn('"$AZURE_CLI_IMAGE" az "\\$@"', deploy)
+        self.assertNotIn("azure-cli:latest", WORKFLOW)
+
     def test_manual_main_only_and_no_hosted_vm_start(self):
         self.assertIn("  workflow_dispatch:", WORKFLOW)
         trigger = WORKFLOW.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]

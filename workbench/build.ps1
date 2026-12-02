@@ -1,10 +1,13 @@
+[CmdletBinding(DefaultParameterSetName = 'Deploy')]
 param(
-    [Parameter(Mandatory)][ValidatePattern('^[0-9a-fA-F-]{36}$')][string]$Subscription,
-    [Parameter(Mandatory)][ValidatePattern('^[a-z0-9]{5,50}$')][string]$Registry,
-    [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$')][string]$Tag,
-    [switch]$Private
+    [Parameter(Mandatory, ParameterSetName = 'Deploy')][ValidatePattern('^[0-9a-fA-F-]{36}$')][string]$Subscription,
+    [Parameter(Mandatory, ParameterSetName = 'Deploy')][ValidatePattern('^[a-z0-9]{5,50}$')][string]$Registry,
+    [Parameter(Mandatory, ParameterSetName = 'Deploy')][ValidatePattern('^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$')][string]$Tag,
+    [Parameter(ParameterSetName = 'Deploy')][switch]$Private,
+    [Parameter(Mandatory, ParameterSetName = 'Smoke')][switch]$SmokeOnly
 )
 $ErrorActionPreference = "Stop"
+if ($PSCmdlet.ParameterSetName -eq 'Smoke' -and -not $SmokeOnly) { throw 'SmokeOnly must be true; no deployment target was selected.' }
 . (Join-Path $PSScriptRoot 'image-context.ps1')
 $stage = Join-Path ([IO.Path]::GetTempPath()) ("workbench-build-" + [guid]::NewGuid().ToString("N"))
 try {
@@ -27,6 +30,15 @@ try {
         Copy-Item (Join-Path $PSScriptRoot "frontend/$pattern") (Join-Path $stage "frontend")
     }
     Copy-Item (Join-Path $PSScriptRoot "frontend/src") (Join-Path $stage "frontend/src") -Recurse
+    if ($SmokeOnly) {
+        $image = 'workbench-smoke:local'
+        & docker build --pull --platform linux/amd64 --tag $image --file (Join-Path $stage "Dockerfile") $stage
+        if ($LASTEXITCODE -ne 0) { throw "Local smoke image build failed" }
+        & docker run --rm --network none --platform linux/amd64 --entrypoint python $image -c "import importlib, os; from pathlib import Path; [importlib.import_module(m.stem) for m in sorted(Path('.').glob('*.py'))]; import agent_publisher; assert os.getuid() != 0; assert agent_publisher.runtime_package()[0]; import agent_bundle; assert agent_bundle.agent_package()[0]; assert Path('agents.json').read_text(); assert Path('static/index.html').read_text()"
+        if ($LASTEXITCODE -ne 0) { throw "Smoke image import validation failed" }
+        Write-Output 'LOCAL_IMAGE_IMPORT_SMOKE_PASSED=True'
+        return
+    }
     if ($Private) {
         Get-Command docker -ErrorAction Stop | Out-Null
         $loginServer = & az acr show --subscription $Subscription --name $Registry --query loginServer --output tsv --only-show-errors

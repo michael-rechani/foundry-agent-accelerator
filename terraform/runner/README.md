@@ -96,6 +96,15 @@ and attaches it to the same gateway. **No new public IP is created.**
 Before applying, confirm that the NAT gateway exists. `enable_jumpbox` can be
 off, and this stack fails to plan if the gateway isn't there rather than
 creating one.
+For a fresh platform, it **is off by default**, so no jumpbox NAT gateway is
+created. `deploy.ps1` no longer guesses `nat-jumpbox-<base>-<environment>`: supply
+`-RunnerNatGatewayName`, `-ApproveSharedEgress`, and all three reviewed private
+endpoint lists explicitly. The helper validates RFC1918 addresses, compares
+existing runner inputs without rewriting them, and checks that the selected NAT
+is provisioned with egress before a runner plan. Confirm the VNet/region,
+routes, DNS and approved public egress separately. A new gateway/public IP needs
+its own explicit approval and reviewed design; never enable a jumpbox as a
+hidden prerequisite. No VM start is part of source preparation.
 
 The NSG limits outbound traffic to ports 80 and 443 (plus Azure's DNS and
 metadata endpoints) and **denies the VirtualNetwork destination**. Pull request

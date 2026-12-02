@@ -41,6 +41,12 @@ Terraform implementation instead of deploying a second foundation.
 `deploy.ps1` uses Terraform defaults and creates missing ignored input files in each
 root. `-BaseName` and `-Environment` set naming in new platform inputs; existing
 input files are never overwritten.
+For a **new installation only**, the [offline low-cost preparation](../docs/lab-deployment.md#fresh-install-low-cost-profile)
+writes explicit JSON inputs for Basic Search, a fixed standard model and an
+operator-supplied budget/recipient. Existing defaults and installations are
+unchanged. Backend selection is explicit; automatic state migration is forbidden.
+The [fresh-install gates](../docs/lab-deployment.md#fresh-install-approval-and-acceptance-gates)
+separate installed infrastructure from working agents, authoring and demo readiness.
 
 ## In this guide
 

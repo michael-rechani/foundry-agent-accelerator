@@ -369,6 +369,14 @@ Lab identity and the platform deployer Foundry User. The dev Lab identity also
 got Foundry Project Manager by hand on 2026-09-23; see
 [Grants made by hand in the dev Lab](#grants-made-by-hand-in-the-dev-lab).
 
+**Fresh-install blocker (#128):** do not treat the manually augmented dev
+identity as proof that Terraform's Foundry User grant alone can publish.
+Keep fresh-install authoring disabled until the isolated, explicitly approved
+test below establishes the minimum role. Source preparation adds no broader role
+or speculative conditional grant; if a broader role is proven necessary, review
+its scope and opt-in configuration separately. Application health and offline
+image/import checks cannot settle permission parity.
+
 - **Same data actions.** Per Microsoft Learn, both roles have the
   `Microsoft.CognitiveServices/*` data actions. Foundry Project Manager adds
   project management and can assign only the Foundry User role

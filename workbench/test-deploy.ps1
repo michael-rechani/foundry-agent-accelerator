@@ -3,7 +3,7 @@
 $ErrorActionPreference = 'Stop'
 $script = Join-Path $PSScriptRoot '../deploy.ps1'
 $subscription = '11111111-2222-3333-4444-555555555555'
-. $script -Subscription $subscription
+. $script -Subscription $subscription -StateAccount stexample -StateContainer tfstate
 
 function Assert-Equal($Expected, $Actual, [string]$Name) {
     if ($Expected -ne $Actual) { throw "$Name failed: expected '$Expected', got '$Actual'." }

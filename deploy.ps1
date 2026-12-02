@@ -15,9 +15,9 @@ specific approval; reviewing a deployment plan does not authorize public resourc
 Terraform defaults supply the Lab's title and visible agents. Ignored input files hold your
 subscription, platform naming, and the Lab's platform-state connection.
 
-The state account is private, so after bootstrap run the remaining stages from a host on a
-network that can reach it (see terraform/bootstrap/README.md). The first platform run can use
--LocalState from any machine, then migrate its state once a peered host exists.
+The state account is private, so after bootstrap run the remaining stages from an approved
+private host (see terraform/bootstrap/README.md). State account/container selection and
+backend initialization approval are explicit. This helper never migrates state.
 
 Missing ignored inputs (backend.hcl, terraform.tfvars, dev.tfvars) are created with defaults.
 Existing ones are never overwritten.
@@ -36,7 +36,10 @@ param(
     [ValidatePattern('^[a-z0-9]{2,10}$')][string]$Environment = 'dev',
     [ValidatePattern('^[a-z0-9][a-z0-9-]{1,5}[a-z0-9]$')][string]$BaseName = 'aifnd',
     [string]$Location = 'northcentralus',
-    [string]$StateResourceGroup = 'rg-tfstate',
+    [ValidatePattern('^[A-Za-z0-9_.()-]+$')][string]$StateResourceGroup = 'rg-tfstate',
+    [ValidatePattern('^[a-z0-9]{3,24}$')][string]$StateAccount,
+    [ValidatePattern('^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$')][string]$StateContainer,
+    [switch]$ApproveBackendInitialization,
     [string]$BlobPrivateDnsZoneId,
     [string]$Tag,
     [string[]]$Agent,
@@ -46,6 +49,10 @@ param(
     [string]$GitHubRepository,
     [string[]]$RecordingReviewerId,
     [string]$RunnerSshPublicKeyPath,
+    [ValidatePattern('^[A-Za-z0-9_.-]+$')][string]$RunnerNatGatewayName,
+    [string[]]$RegistryPrivateEndpointIps,
+    [string[]]$FoundryPrivateEndpointIps,
+    [string[]]$StateBackendPrivateEndpointIps,
     [switch]$ApproveSharedEgress,
     [switch]$PlanOnly,
     [switch]$LocalState,
@@ -69,6 +76,14 @@ $requiredProviders = @(
 
 function Get-StageOrder([string[]]$Requested) {
     @($stageOrder | Where-Object { $Requested -contains $_ })
+}
+
+function Assert-StageSelection([string[]]$Requested) {
+    if ($Requested -contains 'bootstrap' -and
+        (Test-Path -LiteralPath (Join-Path $platformDir 'terraform.tfvars.json')) -and
+        (Test-Path -LiteralPath (Join-Path $labDir 'dev.tfvars.json'))) {
+        throw 'Prepared JSON platform/Lab inputs forbid the bootstrap stage, including the default stage set. Select later stages explicitly and retain bootstrap ownership in its original working copy.'
+    }
 }
 
 function Test-PrivateAddress([string]$Address) {
@@ -104,7 +119,7 @@ function New-BackendHcl([string]$Account, [string]$Key) {
     @"
 resource_group_name  = "$StateResourceGroup"
 storage_account_name = "$Account"
-container_name       = "tfstate"
+container_name       = "$StateContainer"
 key                  = "$Key"
 subscription_id      = "$Subscription"
 use_azuread_auth     = true
@@ -183,25 +198,53 @@ function Invoke-ReviewedApply([string]$Directory, [string]$Label, [string[]]$Pla
 }
 
 function Get-StateAccount {
-    $name = Get-Native 'az' @('storage', 'account', 'list', '--subscription', $Subscription, '--resource-group', $StateResourceGroup, '--query', '[0].name', '--output', 'tsv', '--only-show-errors')
-    if (-not $name) { throw "No state account found in $StateResourceGroup. Run -Stage bootstrap first." }
-    $name
+    Assert-BackendSelection
+    # ARM only: no container listing, blob reads, keys, or state inspection.
+    $account = Get-Native 'az' @('storage', 'account', 'show', '--subscription', $Subscription, '--resource-group', $StateResourceGroup, '--name', $StateAccount, '--output', 'json', '--only-show-errors') | ConvertFrom-Json
+    if ($account.name -ne $StateAccount -or $account.publicNetworkAccess -ne 'Disabled' -or $account.allowSharedKeyAccess -ne $false) {
+        throw 'The selected backend must exist, disable public network access, and disable shared-key access.'
+    }
+    $containerId = "/subscriptions/$Subscription/resourceGroups/$StateResourceGroup/providers/Microsoft.Storage/storageAccounts/$StateAccount/blobServices/default/containers/$StateContainer"
+    $container = Get-Native 'az' @('rest', '--method', 'GET', '--url',
+        "https://management.azure.com/${containerId}?api-version=2025-01-01", '--output', 'json', '--only-show-errors') | ConvertFrom-Json
+    if ($container.id -ne $containerId -or $container.properties.publicAccess -ne 'None') {
+        throw 'The explicitly selected backend container must exist and disallow anonymous access. No state blobs were inspected.'
+    }
+    $StateAccount
+}
+
+function Assert-BackendSelection {
+    if (-not $StateAccount -or -not $StateContainer -or $StateContainer -match '--') {
+        throw 'Select -StateAccount and -StateContainer explicitly. Account discovery and implicit container selection are not allowed.'
+    }
+}
+
+function Assert-BackendConfig([string]$Path, [string]$Key) {
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    $expected = New-BackendHcl $StateAccount $Key
+    # Only the helper's exact schema is accepted; extra credentials or alternate
+    # endpoints must not override the reviewed Entra/private backend selection.
+    $normalize = { param($text) (($text -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) -join "`n") }
+    if ((& $normalize (Get-Content -LiteralPath $Path -Raw)) -cne (& $normalize $expected)) {
+        throw 'Existing backend.hcl differs from the explicit backend selection. Restore reviewed ownership inputs; the helper will not rewrite or migrate it.'
+    }
 }
 
 function Initialize-Backend([string]$Directory, [string]$Key) {
+    Assert-BackendSelection
+    if (-not $ApproveBackendInitialization) {
+        throw 'Backend initialization can access state. Confirm ownership, the root-specific key, and the runner-only writer policy, then explicitly pass -ApproveBackendInitialization.'
+    }
+    Assert-BackendConfig (Join-Path $Directory 'backend.hcl') $Key
+    if (Get-ChildItem -LiteralPath $Directory -Filter 'terraform.tfstate*' -File) {
+        throw 'Local state or a local backup exists. Automatic migration is forbidden; preserve it and use a separately reviewed state-ownership procedure.'
+    }
     $account = Get-StateAccount
     if (-not (Test-PrivateHost "$account.blob.core.windows.net")) {
         throw "This host can't reach the state account $account privately. Run from a host on a network peered to the state VNet (terraform/bootstrap/README.md)."
     }
     Write-NewFile (Join-Path $Directory 'backend.hcl') (New-BackendHcl $account $Key)
-    $arguments = @("-chdir=$Directory", 'init', '-backend-config=backend.hcl')
-    $local = Join-Path $Directory 'terraform.tfstate'
-    if ((Test-Path -LiteralPath $local) -and (Get-Content -LiteralPath $local -Raw) -match '"resources"\s*:\s*\[\s*\{') {
-        Write-Host 'Local state found. Terraform asks before copying it into the private backend; answer yes.'
-        $arguments += '-migrate-state'
-    } else {
-        $arguments += '-input=false'
-    }
+    $arguments = @("-chdir=$Directory", 'init', '-backend-config=backend.hcl', '-input=false')
     Invoke-Native $TerraformCommand $arguments
 }
 
@@ -221,7 +264,7 @@ function New-StateObject([string]$Account, [string]$Key) {
   subscription_id      = "$Subscription"
   resource_group_name  = "$StateResourceGroup"
   storage_account_name = "$Account"
-  container_name       = "tfstate"
+  container_name       = "$StateContainer"
   key                  = "$Key"
 }
 "@
@@ -252,8 +295,120 @@ function Initialize-GitHubToken {
     $env:GITHUB_TOKEN = Get-Native 'gh' @('auth', 'token')
 }
 
+function Get-LabInputFile {
+    if (Test-Path -LiteralPath (Join-Path $labDir 'dev.tfvars.json')) { return 'dev.tfvars.json' }
+    'dev.tfvars'
+}
+
+function Get-ExplicitPlatformInputs {
+    $path = Join-Path $platformDir 'terraform.tfvars.json'
+    $overrides = @(Get-ChildItem -LiteralPath $platformDir -File -Force | Where-Object {
+            $_.Name -eq 'terraform.tfvars' -or $_.Name -like '*.auto.tfvars' -or $_.Name -like '*.auto.tfvars.json'
+        })
+    $environmentOverrides = @(Get-ChildItem Env: | Where-Object { $_.Name -like 'TF_VAR_*' -or $_.Name -like 'TF_CLI_ARGS*' })
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or $overrides.Count -or $environmentOverrides.Count) {
+        throw 'Effective inputs and model capacity unresolved: require explicit terraform.tfvars.json without HCL, auto-input, TF_VAR or TF_CLI_ARGS overrides. Preserve existing inputs and review their full effective plan separately.'
+    }
+    $inputs = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -AsHashtable -NoEnumerate
+    if ($inputs -isnot [System.Collections.IDictionary]) { throw 'Effective platform inputs must be a JSON object.' }
+    $inputs
+}
+
+function Get-ModelQuotaRequirements {
+    $inputs = Get-ExplicitPlatformInputs
+    if ($inputs.subscription_id -ne $Subscription -or $inputs.location -ne $Location) {
+        throw 'Quota subscription and location must match the effective JSON platform inputs.'
+    }
+    foreach ($name in 'model_deployment', 'additional_model_deployments', 'model_router_deployment') {
+        if (-not $inputs.ContainsKey($name)) { throw "Model capacity unresolved: explicitly set $name, including null for a disabled Router." }
+    }
+    if ($null -ne $inputs.model_router_deployment) {
+        throw 'Model Router capacity unresolved: fixed-model quota does not prove Router availability or routed-model capacity. Complete the separately approved Router verification in #522 before adoption.'
+    }
+    if ($inputs.model_deployment -isnot [System.Collections.IDictionary] -or
+        $inputs.additional_model_deployments -isnot [System.Collections.IDictionary]) {
+        throw 'Model capacity unresolved: primary and additional deployments must be JSON objects.'
+    }
+    $totals = @{}
+    foreach ($model in @($inputs.model_deployment) + @($inputs.additional_model_deployments.Values)) {
+        if ($model.format -ne 'OpenAI' -or $model.sku_name -notin @('Standard', 'GlobalStandard', 'DataZoneStandard') -or
+            $model.name -cnotmatch '^[a-z0-9][a-z0-9.-]+$' -or
+            $model.capacity -isnot [ValueType] -or $model.capacity -is [bool] -or
+            $model.capacity -le 0 -or [math]::Floor($model.capacity) -ne $model.capacity) {
+            throw 'Model capacity unresolved: supply explicit OpenAI model name, supported standard SKU, and positive whole capacity for every deployment.'
+        }
+        $quota = "OpenAI.$($model.sku_name).$($model.name)" -replace '-', ''
+        if (-not $totals.ContainsKey($quota)) { $totals[$quota] = 0 }
+        $totals[$quota] += $model.capacity
+    }
+    foreach ($quota in ($totals.Keys | Sort-Object)) {
+        [pscustomobject]@{ Name = $quota; Capacity = $totals[$quota] }
+    }
+}
+
+function Assert-ModelQuota([object[]]$Requirements, [object[]]$Usage) {
+    foreach ($requirement in $Requirements) {
+        $entries = @($Usage | Where-Object { ($_.name.value -replace '-', '') -eq $requirement.Name })
+        if ($entries.Count -ne 1 -or $entries[0].limit -isnot [ValueType] -or $entries[0].limit -is [bool] -or
+            $entries[0].currentValue -isnot [ValueType] -or $entries[0].currentValue -is [bool]) {
+            throw "Model capacity unresolved: expected one numeric quota entry for $($requirement.Name)."
+        }
+        $free = $entries[0].limit - $entries[0].currentValue
+        if ($free -lt $requirement.Capacity) {
+            throw "$($requirement.Name) has $free units free; effective Terraform inputs request $($requirement.Capacity)."
+        }
+        Write-Host "$($requirement.Name): $free units free; configured capacity $($requirement.Capacity). Availability and model-version support still require separate verification."
+    }
+}
+
+function Assert-RunnerInputs {
+    if (-not $ApproveSharedEgress -or -not $RunnerNatGatewayName) {
+        throw 'Runner requires -RunnerNatGatewayName for an existing reviewed NAT gateway and -ApproveSharedEgress. Platform defaults create no NAT gateway or jumpbox.'
+    }
+    foreach ($name in 'RegistryPrivateEndpointIps', 'FoundryPrivateEndpointIps', 'StateBackendPrivateEndpointIps') {
+        $addresses = (Get-Variable -Name $name).Value
+        if (-not $addresses.Count) { throw "Runner requires explicit -$name; no private endpoint exception is inferred." }
+        foreach ($address in $addresses) {
+            $ip = $null
+            if ($address -notmatch '^\d{1,3}(\.\d{1,3}){3}$' -or
+                -not [Net.IPAddress]::TryParse($address, [ref]$ip) -or -not (Test-PrivateAddress $address)) {
+                throw "$name must contain individual RFC1918 IPv4 addresses, not public IPs, CIDRs or hostnames."
+            }
+        }
+    }
+    $existingPath = Join-Path $runnerDir 'dev.tfvars'
+    if (Test-Path -LiteralPath $existingPath) {
+        if ((Get-TfvarsValue $existingPath 'nat_gateway_name') -ne $RunnerNatGatewayName) {
+            throw 'Existing runner inputs disagree with the selected NAT gateway; they are never overwritten.'
+        }
+        $text = Get-Content -LiteralPath $existingPath -Raw
+        foreach ($setting in @{
+                registry_private_endpoint_ips = $RegistryPrivateEndpointIps
+                foundry_private_endpoint_ips = $FoundryPrivateEndpointIps
+                state_backend_private_endpoint_ips = $StateBackendPrivateEndpointIps
+            }.GetEnumerator()) {
+            $match = [regex]::Match($text, "(?m)^\s*$($setting.Key)\s*=\s*(\[[^\]]*\])")
+            if (-not $match.Success) { throw "Existing runner inputs lack an explicit $($setting.Key) list." }
+            $existing = @($match.Groups[1].Value | ConvertFrom-Json)
+            if (Compare-Object @($existing | Sort-Object -Unique) @($setting.Value | Sort-Object -Unique)) {
+                throw "Existing runner $($setting.Key) differs from the reviewed endpoint allowlist; no change was inferred."
+            }
+        }
+    }
+}
+
+function Assert-ExistingRunnerNat([string]$Group) {
+    $nat = Get-Native 'az' @('network', 'nat', 'gateway', 'show', '--subscription', $Subscription,
+        '--resource-group', $Group, '--name', $RunnerNatGatewayName, '--output', 'json', '--only-show-errors') | ConvertFrom-Json
+    if ($nat.name -ne $RunnerNatGatewayName -or $nat.provisioningState -ne 'Succeeded' -or
+        (@($nat.publicIpAddresses | Where-Object { $_.id }).Count + @($nat.publicIpPrefixes | Where-Object { $_.id }).Count) -eq 0) {
+        throw 'The explicitly selected NAT gateway must already be provisioned with approved egress. No egress resource will be created automatically.'
+    }
+}
+
 function Test-Preflight([string[]]$Selected) {
     $problems = [Collections.Generic.List[string]]::new()
+    $requirements = @(Get-ModelQuotaRequirements)
     foreach ($tool in @('az', $TerraformCommand)) {
         if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { $problems.Add("$tool is not installed or not on PATH.") }
     }
@@ -262,9 +417,7 @@ function Test-Preflight([string[]]$Selected) {
     if ($version -notmatch '^1\.16\.') { $problems.Add("Terraform $version found; the roots need 1.16.x.") }
     if (@($Selected) -contains 'image' -and -not (Get-Command docker -ErrorAction SilentlyContinue)) { $problems.Add('docker is needed to build the image.') }
     if (@($Selected) -match '^(verify|agents)$' -and -not (Get-Command python -ErrorAction SilentlyContinue)) { $problems.Add('python is needed to verify and publish agents.') }
-    if (@($Selected) -contains 'runner' -and -not $ApproveSharedEgress) {
-        $problems.Add('The runner shares the jumpbox NAT gateway outbound public IP. Pass -ApproveSharedEgress once you approve that.')
-    }
+    if (@($Selected) -contains 'runner') { Assert-RunnerInputs }
     if (@($Selected) -contains 'identity' -and -not $env:GITHUB_TOKEN -and -not (Get-Command gh -ErrorAction SilentlyContinue)) {
         $problems.Add('The identity stage needs GITHUB_TOKEN or the gh CLI signed in with repo admin rights.')
     }
@@ -278,34 +431,41 @@ function Test-Preflight([string[]]$Selected) {
         if ($missing) {
             $problems.Add("Resource providers not registered: $($missing -join ', '). Register with: az provider register --subscription $Subscription --namespace <name>")
         }
-        $usage = & az cognitiveservices usage list --location $Location --subscription $Subscription --output json --only-show-errors 2>$null | ConvertFrom-Json
-        # Quota names drop the hyphen in some models (gpt4.1 for the gpt-4.1 deployment), so compare without hyphens.
-        $wanted = $ModelQuotaName -replace '-', ''
-        $entry = $usage | Where-Object { ($_.name.value -replace '-', '') -eq $wanted } | Select-Object -First 1
-        if (-not $entry) {
-            Write-Warning "No $ModelQuotaName quota entry in $Location. Pick another region or model before applying the platform."
-        } elseif (($entry.limit - $entry.currentValue) -lt $ModelCapacity) {
-            Write-Warning "$ModelQuotaName has $($entry.limit - $entry.currentValue) units free in $Location; the platform asks for $ModelCapacity."
-        } else {
-            Write-Host "$ModelQuotaName quota in ${Location}: $($entry.limit - $entry.currentValue) units free."
-        }
+        $usage = Get-Native 'az' @('cognitiveservices', 'usage', 'list', '--location', $Location, '--subscription', $Subscription, '--output', 'json', '--only-show-errors') | ConvertFrom-Json
+        Assert-ModelQuota $requirements @($usage)
     }
     if ($problems.Count) { throw ($problems -join "`n") }
-    Write-Host 'Preflight passed.'
+    Write-Host 'Preflight passed for the explicit fixed-model inputs. This does not verify private connectivity, model-version availability, publication permissions, or a functioning demo.'
 }
 
 function Invoke-BootstrapStage {
-    Write-NewFile (Join-Path $bootstrapDir 'dev.tfvars') "subscription_id = `"$Subscription`"`nlocation        = `"$Location`"`nresource_group_name = `"$StateResourceGroup`"`n"
+    Assert-StageSelection @('bootstrap')
+    Assert-BackendSelection
+    Write-NewFile (Join-Path $bootstrapDir 'dev.tfvars') "subscription_id = `"$Subscription`"`nlocation        = `"$Location`"`nresource_group_name = `"$StateResourceGroup`"`nstorage_account_name = `"$StateAccount`"`ncontainer_name = `"$StateContainer`"`n"
     Invoke-Native $TerraformCommand @("-chdir=$bootstrapDir", 'init', '-input=false')
     Invoke-ReviewedApply $bootstrapDir 'bootstrap' @('-var-file=dev.tfvars')
     if (-not $script:PlanOnlyStopped) {
-        Write-Host "State backend ready. Run the remaining stages from a host that can reach it privately (peered_virtual_network_ids in terraform/bootstrap/dev.tfvars), or use -LocalState for the first platform apply."
+        Write-Host "State backend ready. Continue only from an approved private host (peered_virtual_network_ids in terraform/bootstrap/dev.tfvars). Any local-state exception or migration requires separate ownership review."
     }
 }
 
 function Invoke-PlatformStage {
     $zone = $null
     $overlayPath = Join-Path $platformDir 'terraform.tfvars'
+    $jsonInputs = Join-Path $platformDir 'terraform.tfvars.json'
+    if (Test-Path -LiteralPath $jsonInputs) {
+        $inputs = Get-ExplicitPlatformInputs
+        if ($inputs.subscription_id -ne $Subscription -or $inputs.location -ne $Location -or
+            $inputs.base_name -ne $BaseName -or $inputs.environment -ne $Environment) {
+            throw 'The selected subscription, location, base name, and environment must match the JSON platform inputs.'
+        }
+        if ($BlobPrivateDnsZoneId -and $inputs.blob_private_dns_zone_id -ne $BlobPrivateDnsZoneId) {
+            throw 'Existing JSON inputs are never overwritten. Shared DNS migration requires separate review.'
+        }
+        Initialize-PlatformRoot
+        Invoke-ReviewedApply $platformDir 'platform'
+        return
+    }
     Initialize-PlatformRoot
     if (-not (Test-Path -LiteralPath $overlayPath)) {
         $state = Get-Native $TerraformCommand @("-chdir=$platformDir", 'show', '-json') | ConvertFrom-Json
@@ -336,17 +496,22 @@ function Invoke-PlatformStage {
 }
 
 function Invoke-RunnerStage {
+    Assert-RunnerInputs
     Initialize-PlatformRoot
     $group = Get-Native $TerraformCommand @("-chdir=$platformDir", 'output', '-raw', 'resource_group_name')
     $network = Get-Native $TerraformCommand @("-chdir=$platformDir", 'output', '-raw', 'management_virtual_network_name')
+    Assert-ExistingRunnerNat $group
     Write-NewFile (Join-Path $runnerDir 'dev.tfvars') @"
 subscription_id      = "$Subscription"
 resource_group_name  = "$group"
 virtual_network_name = "$network"
-nat_gateway_name     = "nat-jumpbox-$BaseName-$Environment"
+nat_gateway_name     = "$RunnerNatGatewayName"
 base_name            = "$BaseName"
 environment          = "$Environment"
 admin_ssh_public_key = "$(Get-RunnerSshPublicKey)"
+registry_private_endpoint_ips = $(@($RegistryPrivateEndpointIps) | ConvertTo-Json -Compress -AsArray)
+foundry_private_endpoint_ips = $(@($FoundryPrivateEndpointIps) | ConvertTo-Json -Compress -AsArray)
+state_backend_private_endpoint_ips = $(@($StateBackendPrivateEndpointIps) | ConvertTo-Json -Compress -AsArray)
 "@
     Initialize-Backend $runnerDir "ai-foundry/runner-$Environment.tfstate"
     Invoke-ReviewedApply $runnerDir 'runner' @('-var-file=dev.tfvars', '-var=approve_shared_egress=true')
@@ -373,6 +538,19 @@ recording_reviewer_user_ids = [$($reviewers -join ', ')]
 
 function Initialize-LabRoot {
     $account = Get-StateAccount
+    $jsonPath = Join-Path $labDir 'dev.tfvars.json'
+    if (Test-Path -LiteralPath $jsonPath) {
+        if (Test-Path -LiteralPath (Join-Path $labDir 'dev.tfvars')) { throw 'Both HCL and JSON Lab inputs exist; resolve their ownership explicitly.' }
+        $inputs = Get-Content -LiteralPath $jsonPath -Raw | ConvertFrom-Json -AsHashtable
+        $state = $inputs.platform_state
+        if ($inputs.subscription_id -ne $Subscription -or $state.subscription_id -ne $Subscription -or
+            $state.resource_group_name -ne $StateResourceGroup -or $state.storage_account_name -ne $account -or
+            $state.container_name -ne $StateContainer -or $state.key -ne "ai-foundry/$Environment.tfstate") {
+            throw 'Lab JSON platform_state must match the explicit backend selection and environment.'
+        }
+        Initialize-Backend $labDir "ai-foundry/workbench-$Environment.tfstate"
+        return
+    }
     $registry = Get-RegistryName $Subscription $BaseName $Environment
     Write-NewFile (Join-Path $labDir 'dev.tfvars') @"
 subscription_id = "$Subscription"
@@ -382,16 +560,65 @@ platform_state = {
   subscription_id      = "$Subscription"
   resource_group_name  = "$StateResourceGroup"
   storage_account_name = "$account"
-  container_name       = "tfstate"
+  container_name       = "$StateContainer"
   key                  = "ai-foundry/$Environment.tfstate"
 }
 "@
     Initialize-Backend $labDir "ai-foundry/workbench-$Environment.tfstate"
 }
 
+function Get-LabModuleResources([object]$Module, [bool]$IsRoot = $true) {
+    if ($Module -isnot [System.Collections.IDictionary]) { throw 'Lab state module must be a JSON object; foundation safety is unresolved.' }
+    if ($IsRoot) {
+        if ($Module.Contains('address') -and $Module.address -cne '') { throw 'Lab state root module has an unexpected address.' }
+        $prefix = ''
+    } else {
+        if ($Module.address -isnot [string] -or -not $Module.address.StartsWith('module.')) { throw 'Lab state child module must have a module address.' }
+        $prefix = "$($Module.address)."
+    }
+    if ($Module.Contains('resources')) {
+        if ($Module.resources -isnot [array]) { throw 'Lab state resources must be a JSON array; foundation safety is unresolved.' }
+        foreach ($resource in $Module.resources) {
+            if ($resource -isnot [System.Collections.IDictionary] -or
+                $resource.mode -cnotin @('managed', 'data') -or
+                $resource.type -isnot [string] -or $resource.type -cnotmatch '^[a-z][a-z0-9_]+$' -or
+                $resource.name -isnot [string] -or $resource.name -cnotmatch '^[A-Za-z_][A-Za-z0-9_-]*$' -or
+                $resource.address -isnot [string]) {
+                throw 'Lab state resource identity is malformed; foundation safety is unresolved.'
+            }
+            $dataPrefix = if ($resource.mode -eq 'data') { 'data.' } else { '' }
+            $expected = "$prefix$dataPrefix$($resource.type).$($resource.name)"
+            if ($resource.address -cnotmatch "^$([regex]::Escape($expected))(\[([0-9]+|""([^""\\]|\\.)*"")\])?$") {
+                throw 'Lab state resource address disagrees with its identity; foundation safety is unresolved.'
+            }
+            $resource
+        }
+    }
+    if ($Module.Contains('child_modules')) {
+        if ($Module.child_modules -isnot [array]) { throw 'Lab state child_modules must be a JSON array; foundation safety is unresolved.' }
+        foreach ($child in $Module.child_modules) { Get-LabModuleResources $child $false }
+    }
+}
+
 function Test-LabAppExists {
-    $resources = & $TerraformCommand "-chdir=$labDir" state list 2>$null
-    [bool]($resources -match 'azurerm_container_app\.this')
+    # state list exits 1 for an absent snapshot; show -json distinguishes that
+    # confirmed empty result from a failed backend read without parsing stderr.
+    $state = Get-Native $TerraformCommand @("-chdir=$labDir", 'show', '-json') | ConvertFrom-Json -AsHashtable -NoEnumerate
+    if ($state -isnot [System.Collections.IDictionary] -or $state.format_version -isnot [string] -or $state.format_version -cne '1.0') {
+        throw 'Lab state must have the supported JSON state format; foundation safety is unresolved.'
+    }
+    if (@($state.Keys | Where-Object { $_ -cnotin @('format_version', 'terraform_version', 'values', 'checks') }).Count) {
+        throw 'Lab state contains unexpected fields; foundation safety is unresolved.'
+    }
+    if (-not $state.Contains('values')) {
+        if ($state.Count -ne 1) { throw 'Lab state is not a confirmed empty snapshot; foundation safety is unresolved.' }
+        return $false
+    }
+    if ($state.values -isnot [System.Collections.IDictionary] -or -not $state.values.Contains('root_module')) {
+        throw 'Lab state values must contain a structured root module; foundation safety is unresolved.'
+    }
+    $resources = @(Get-LabModuleResources $state.values.root_module)
+    @($resources | Where-Object { $_.mode -eq 'managed' -and $_.type -eq 'azurerm_container_app' }).Count -gt 0
 }
 
 function Invoke-LabFoundationStage {
@@ -400,7 +627,7 @@ function Invoke-LabFoundationStage {
         Write-Host 'The Lab app already exists. Skipping foundation; bootstrap_only must never run against an existing app.'
         return
     }
-    Invoke-ReviewedApply $labDir 'lab-foundation' @('-var-file=dev.tfvars', '-var=bootstrap_only=true')
+    Invoke-ReviewedApply $labDir 'lab-foundation' @("-var-file=$(Get-LabInputFile)", '-var=bootstrap_only=true')
 }
 
 function Invoke-ImageStage {
@@ -411,6 +638,9 @@ function Invoke-ImageStage {
         return
     }
     $registry = Get-TfvarsValue (Join-Path $labDir 'dev.tfvars') 'registry_name'
+    if (Test-Path -LiteralPath (Join-Path $labDir 'dev.tfvars.json')) {
+        $registry = (Get-Content -LiteralPath (Join-Path $labDir 'dev.tfvars.json') -Raw | ConvertFrom-Json).registry_name
+    }
     if (-not $registry) { $registry = Get-RegistryName $Subscription $BaseName $Environment }
     if (-not (Test-PrivateHost "$registry.azurecr.io")) {
         throw "This host can't reach the private registry $registry. Run the image stage from the private runner or jumpbox."
@@ -428,7 +658,7 @@ function Invoke-LabStage {
         throw 'No image digest. Run -Stage image first.'
     }
     Initialize-LabRoot
-    Invoke-ReviewedApply $labDir 'lab' @('-var-file=dev.tfvars')
+    Invoke-ReviewedApply $labDir 'lab' @("-var-file=$(Get-LabInputFile)")
 }
 
 function Invoke-PrivateCheck([string]$Path, [string]$Url, [bool]$SkipAgentCall) {
@@ -486,8 +716,12 @@ function Invoke-AgentsStage {
 # Dot-sourcing loads only the functions, so tests can call them.
 if ($MyInvocation.InvocationName -eq '.') { return }
 if (-not $Subscription) { throw '-Subscription is required.' }
+if ($PSBoundParameters.ContainsKey('ModelCapacity') -or $PSBoundParameters.ContainsKey('ModelQuotaName')) {
+    throw '-ModelCapacity and -ModelQuotaName no longer override deployment inputs. Set model_deployment in reviewed Terraform inputs (or use scripts/prepare-fresh-install.ps1).'
+}
 
 $selected = Get-StageOrder $Stage
+Assert-StageSelection $selected
 foreach ($name in $selected) {
     if ($script:PlanOnlyStopped) { break }
     if ($PlanOnly -and $name -in @('image', 'verify', 'agents')) {

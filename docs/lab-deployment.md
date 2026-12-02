@@ -24,8 +24,8 @@ Lab on your own machine without Azure, use
 
 ## Deployment
 
-**One command.** `deploy.ps1` at the repo root runs every step below in order for
-a new subscription: preflight checks, the state backend, the platform, the Lab
+**Staged deployment, not a clean-redeploy authorization.** `deploy.ps1` at the repo root orders
+preflight checks, the state backend, the platform, the Lab
 foundation, the private image build, the Lab and the verification. Each Terraform
 stage shows its plan and applies only after you type `apply`; `-PlanOnly` stops at
 the first stage with changes and never runs image builds, runtime verification
@@ -36,16 +36,21 @@ private network too.
 For a fresh subscription without a private Terraform host, this is a staged
 process, not one uninterrupted run. Follow
 [bootstrap's private-access sequence](../terraform/bootstrap/README.md#fresh-subscription-staged-private-access):
-bootstrap locally, first platform apply with `-LocalState`, connect the
-management VNet to the state network/shared blob DNS zone, then migrate state
-and continue from an approved private host. No public backend fallback is used.
+bootstrap locally, arrange the approved private host and state ownership, then
+continue from that host. A first platform apply with `-LocalState`, management
+peering/shared blob DNS, and a later migration are a **separate, reviewed maintenance
+exception**, not an automatic helper path. `deploy.ps1` never migrates local state.
+The GitHub runner is the default state writer; document any non-runner exception.
+No public backend fallback is used.
 The [existing-platform adoption guide](../terraform/bootstrap/README.md#adopt-an-existing-platform)
 keeps DNS records and state ownership changes separate from ordinary deployment.
 
 ```powershell
-./deploy.ps1 -Subscription '<subscription-id>' -Stage preflight   # read-only checks
-./deploy.ps1 -Subscription '<subscription-id>' -PlanOnly          # first plan, nothing applied
-./deploy.ps1 -Subscription '<subscription-id>'                    # approve each plan in turn
+./deploy.ps1 -Subscription '<subscription-id>' -Stage preflight   # fixed-model quota checks after input preparation
+# Later, ONLY after the separate state/private-host approvals:
+./deploy.ps1 -Subscription '<subscription-id>' -StateAccount '<approved-account>' `
+  -StateContainer '<approved-container>' -StateResourceGroup '<approved-group>' `
+  -ApproveBackendInitialization -Stage platform -PlanOnly
 ```
 
 It creates any missing ignored input (`backend.hcl`, `terraform.tfvars`,
@@ -55,13 +60,28 @@ name includes a hash of the subscription and, for any environment other than
 the same global name. A `dev` registry keeps its original name, and an existing
 `dev.tfvars` keeps whatever name it holds. New platform inputs include `-BaseName`
 and `-Environment`. Terraform defaults supply the Lab's title and visible agents;
-the generated `workbench/infra/dev.tfvars` connects it to the platform's state in
-the account `terraform/bootstrap` creates, using the chosen state resource group
-and environment. Customize the ignored input files for deployment-specific
+the generated `workbench/infra/dev.tfvars` connects it to the platform's state using
+the **explicit** account, container, state resource group and environment.
+The helper does not choose the first storage account it finds. It checks the
+selected account through ARM for disabled public and shared-key access, checks the
+selected container's ARM metadata for existence and anonymous access disabled, requires
+private DNS, and rejects a conflicting `backend.hcl`, local state or local backup.
+Unused root-specific keys and ownership must be
+confirmed separately by the authorized state operator; the helper does not list
+or inspect blobs to establish ownership. `-ApproveBackendInitialization` acknowledges
+that initialization can access state; it does not grant identity permissions,
+authorize a migration, or approve resource creation. Equivalent but differently
+formatted backend files also stop for explicit review rather than being rewritten.
+Customize the ignored input files for deployment-specific
 overrides. Three stages are opt-in:
 
 ```powershell
-./deploy.ps1 -Subscription '<subscription-id>' -Stage runner -ApproveSharedEgress   # private CI VM; shares the jumpbox NAT IP
+# Runner additionally needs explicit backend flags above and the reviewed network inputs below.
+./deploy.ps1 -Subscription '<subscription-id>' -Stage runner -ApproveSharedEgress `
+  -RunnerNatGatewayName '<existing-approved-nat>' `
+  -RegistryPrivateEndpointIps '<registry-ip>', '<registry-data-ip>' `
+  -FoundryPrivateEndpointIps '<foundry-ip>' `
+  -StateBackendPrivateEndpointIps '<backend-ip>'
 ./deploy.ps1 -Subscription '<subscription-id>' -Stage identity                      # Entra apps, roles, GitHub environments
 ./deploy.ps1 -Subscription '<subscription-id>' -Stage agents -Agent <name>          # billable
 ```
@@ -71,6 +91,127 @@ half is used). The identity stage needs rights to create Entra apps and role
 assignments, plus `GITHUB_TOKEN` or a signed-in `gh` with repo admin. The verify
 stage skips the billable agent call unless you add `-IncludeAgentCall`. The steps
 below are the same sequence by hand, and the reference for each one.
+
+### Fresh-install low-cost profile
+
+[`prepare-fresh-install.ps1`](../scripts/prepare-fresh-install.ps1) is an
+**offline input writer**, not a deployment or an existing-install upgrade.
+Use it only after confirming the installation is new, the selected backend keys
+are unused, and the shared blob DNS zone has an approved owner. It does not
+perform those live checks. It refuses existing local input/backend/state files
+or initialized roots; absence of local files does not establish remote ownership.
+
+**Bootstrap sequencing is deliberately separate.** The generator needs a reviewed
+bootstrap-owned DNS zone ID, but it refuses bootstrap artifacts in its own checkout.
+It is not a "prepare first, then run all default stages" workflow:
+
+1. If no approved backend/zone already exists, perform bootstrap only after its
+   separate authorization, in a **retained bootstrap working copy**. Preserve its
+   ignored inputs, initialization metadata, local state and backups exactly where
+   they are; do not delete, move or migrate them to satisfy the profile guard.
+2. Obtain the actual DNS zone ID through that approved bootstrap's reviewed
+   output/ownership record. This input writer neither reads bootstrap state nor
+   constructs an unverified ID. If the ID or unused target keys cannot be confirmed,
+   stop; do not relax the guard.
+3. Use a **different, clean checkout of the reviewed source** for low-cost input
+   preparation, with the confirmed account/container/zone and unused platform/Lab
+   keys. Existing bootstrap resources remain owned by the original retained working
+   copy or its separately reviewed backend; this checkout does not adopt them.
+4. After the later approvals, select only the required subsequent stages explicitly
+   (beginning with `-Stage preflight`). **Do not run the default stage set or
+   `-Stage bootstrap` in the profile checkout**: the default includes bootstrap.
+   The helper enforces this before dispatch whenever the prepared platform/Lab
+   JSON pair exists; the retained bootstrap working copy without that pair
+   remains usable. JSON platform stages also recheck input precedence before
+   initialization or planning, even when preflight ran earlier or was omitted.
+   The approved private host and state-writer identity must be arranged separately
+   before platform/Lab initialization. An existing backend/zone can satisfy steps
+   1-2 through its approved ownership record without rerunning bootstrap.
+
+```powershell
+./scripts/prepare-fresh-install.ps1 -ConfirmNewInstallation `
+  -Subscription '<subscription-id>' -StateAccount '<approved-account>' `
+  -StateContainer '<approved-container>' -StateResourceGroup '<approved-group>' `
+  -BlobPrivateDnsZoneId '<reviewed-bootstrap-owned-zone-resource-id>' `
+  -MonthlyBudget <operator-amount-in-billing-currency> `
+  -BudgetRecipient '<operator-email>' -BudgetStartDate '<YYYY-MM-01T00:00:00Z>' `
+  -ModelCapacity <operator-selected-positive-whole-capacity>
+```
+
+The ignored `terraform/terraform.tfvars.json` selects Basic Search with one replica,
+one `gpt-4.1-mini` `2025-04-14` GlobalStandard deployment, no additional models,
+and **Router explicitly disabled** until #522 is proven. `-ModelCapacity` is written
+into the actual Terraform model object. The ignored `workbench/infra/dev.tfvars.json`
+selects the same fixed creation model, keeps authoring off, and supplies the
+operator's monthly `lab_budget` and recipient. It clears the tenant-specific
+per-model admission limits; global application caps remain, and real per-model
+limits must be configured from the approved deployment's observed limits.
+No budget/contact is invented. The budget alerts on the shared platform/Lab
+resource group, **not the subscription or separate backend/runner groups**.
+Budgets are delayed notifications, **not spending caps**. Basic Search changes
+can replace a service and lose indexes; never copy this profile onto an existing
+installation. Private ACR and the other private platform services still incur
+fixed cost; "low-cost" is not "free". Existing Terraform defaults are unchanged.
+
+Quota preflight reads the **effective JSON inputs**, groups primary and additional
+fixed deployments by model/SKU, and fails on missing, ambiguous or insufficient
+quota. Its subscription and location must match the JSON inputs. HCL overlays,
+auto-inputs, `TF_VAR_*` and `TF_CLI_ARGS*` prevent a trustworthy static resolution
+and stop the helper instead of reporting success. Preserve such existing inputs
+and review their complete effective plan through the approved path; do not
+remove them to pass preflight. Non-null Router settings stop with **capacity
+unresolved**: a fixed GPT quota cannot establish Router availability or routed-model
+capacity. The old `deploy.ps1 -ModelCapacity/-ModelQuotaName` overrides now reject
+instead of checking a configuration that Terraform will not deploy.
+The free-capacity check is conservative for an existing deployment, not a resize
+calculation; it does not prove regional model-version/SKU availability.
+
+### Fresh-install approval and acceptance gates
+
+**Preparing source or inputs does not authorize any live operation.** Before a
+future clean installation, explicitly authorize the target subscription/resource
+groups, backend ownership and writer exception (if needed), any Terraform/state
+access, private network/DNS/peering, the reviewed resource plan, image build/push,
+identity/environment changes, agent publication and billable acceptance separately
+(#393, #389, #534). Preserve all existing Terraform state and the protected live
+resource group; there is no clean-reset or destroy instruction here.
+
+Platform defaults disable the jumpbox and therefore create **no `nat-jumpbox`**.
+The runner helper requires an explicit **already provisioned** NAT gateway,
+shared-egress approval, and nonempty RFC1918 endpoint lists for registry/data,
+Foundry and the backend. It verifies the NAT through ARM before planning the
+runner and refuses allowlists that disagree with existing inputs. Confirm its
+VNet/region, public egress owner and IP, routes, peering, DNS and endpoint inventory
+as part of the network review. Endpoint lists authorize only outbound HTTPS;
+they grant no data access. No new egress resource or jumpbox is enabled implicitly.
+If none exists, stop: obtain resource-specific approval for a separate egress
+design, or use an already approved private execution host. Do not start a VM or
+open a public endpoint to bypass this prerequisite.
+
+Record readiness in distinct steps:
+
+| Status | Required evidence |
+| --- | --- |
+| Inputs prepared | Reviewed source and ignored configuration only; no live claim. |
+| Infrastructure installed | Approved private resources, immutable image and application health; no agent/demo claim. |
+| Agent-ready | Explicitly published, healthy agent versions and verified catalogue/model routing; separate billable approval. |
+| Authoring-ready | Operator gate/identity configured and least-privilege publication proven under #128; not implied by app health. |
+| Demo-ready | An approved synthetic end-to-end scenario succeeds, including dependencies and invocation; retain evidence under #410. |
+
+Terraform gives the Lab **Foundry User**, while the existing dev Lab has a manually
+assigned **Foundry Project Manager** role whose necessity remains unconfirmed
+(#128). No broader role or opt-in assignment is added merely to mimic that
+installation. Fresh authoring remains blocked pending the isolated, explicitly
+approved least-privilege test in the [permissions runbook](permissions.md#test-whether-the-lab-needs-foundry-project-manager).
+An installed UI, offline library answers or a successful no-agent health check
+is not evidence that a fresh deployment can publish agents or run a demo.
+
+Ordinary hosted Validate now runs `workbench/build.ps1 -SmokeOnly`: the same
+allowlisted Docker context, non-root imports, runtime/source bundles and static
+frontend checks, with **no Azure credentials, push or publication**. Import checks
+run with Docker networking disabled; package/base-image downloads during the build
+still need internet. The release CLI image is version-and-digest pinned. A
+successful image smoke is packaging evidence, not live deployment acceptance.
 
 The agents stage uses the platform's Model Router output by default, or its fixed
 primary output when Router is disabled or absent from older state. Pass
@@ -473,6 +614,21 @@ omits the app, so it doesn't deploy a usable UI. **Never use bootstrap mode
 against an existing app.** The `prevent_destroy` guard blocks accidental app
 destruction. Don't persist `bootstrap_only=true` into the normal deployment
 configuration.
+
+The helper inspects `terraform show -json` through its checked native-command
+wrapper before deciding whether foundation mode is safe. Terraform 1.16.4
+[`state list`](https://github.com/hashicorp/terraform/blob/v1.16.4/internal/command/state_list.go)
+returns exit code 1 when no state snapshot exists, just as a failed read does.
+The [`show` command](https://github.com/hashicorp/terraform/blob/v1.16.4/internal/command/show.go)
+preserves backend-read errors, while its
+[`JSON state encoder`](https://github.com/hashicorp/terraform/blob/v1.16.4/internal/command/jsonstate/state.go)
+returns only `{"format_version":"1.0"}` for a nil or empty snapshot.
+Only that successful format-only result, or a validated module/resource tree
+without a managed Container App, permits a foundation plan. Any existing managed
+Container App, including a nested one, skips foundation; failed reads, malformed
+JSON, unknown formats and inconsistent resource identities stop before planning.
+No error text is interpreted as proof of absence. This is future, explicitly
+approved state inspection; source preparation itself does not access state.
 
 ### 4. Build and select an immutable image
 

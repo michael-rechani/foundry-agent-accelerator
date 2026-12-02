@@ -98,6 +98,7 @@ jobs:
       EXPECTED_CURRENT_IMAGE: ${{ inputs.expected_current_image }}
       CONFIRM_ROLLOUT: ${{ inputs.confirm_rollout == true && 'true' || 'false' }}
       GH_TOKEN: ${{ github.token }}
+      AZURE_CLI_IMAGE: mcr.microsoft.com/azure-cli:2.81.0-azurelinux3.0@sha256:ed67c5ef4d0a87396fe39a8114db69b6c351c4af3b17119ac205bb6c0ee3a185
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -109,12 +110,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/bin" "$RUNNER_TEMP/azconfig"
-          docker pull --quiet mcr.microsoft.com/azure-cli:latest >/dev/null
+          docker pull --quiet "$AZURE_CLI_IMAGE" >/dev/null
           cat > "$RUNNER_TEMP/bin/az" <<EOF
           #!/bin/bash
           exec docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e AZURE_CONFIG_DIR=/azconfig \\
             -e AZURE_EXTENSION_USE_DYNAMIC_INSTALL=yes_without_prompt -e AZURE_EXTENSION_RUN_AFTER_DYNAMIC_INSTALL=false \\
-            -v "$RUNNER_TEMP/azconfig:/azconfig" mcr.microsoft.com/azure-cli:latest az "\$@"
+            -v "$RUNNER_TEMP/azconfig:/azconfig" "$AZURE_CLI_IMAGE" az "\$@"
           EOF
           chmod +x "$RUNNER_TEMP/bin/az"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
