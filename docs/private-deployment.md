@@ -105,10 +105,12 @@ $env:FOUNDRY_PROJECT_ENDPOINT = '<verified-project-endpoint>'
 $env:FOUNDRY_MODEL_NAME = '<verified-model-deployment-name>'
 ```
 
-Retrieve the two non-secret values with Terraform's `foundry_project_endpoint`
-and `model_deployment_name` outputs on the administrative machine. The runner
-doesn't need a copy of Terraform state. Use Python's full executable path if
-the current process has a stale PATH after installation.
+Retrieve the two non-secret values on the administrative machine with
+Terraform's `foundry_project_endpoint` output and either
+`model_router_deployment_name` (platform default) or `model_deployment_name`
+(when targeting the fixed primary model, or when Model Router is explicitly
+disabled). The runner doesn't need a copy of Terraform state. Use Python's full
+executable path if the current process has a stale PATH after installation.
 
 ## 4. Inventory before mutation
 

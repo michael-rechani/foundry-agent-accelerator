@@ -21,7 +21,7 @@ extend or operate the sample.
 
 | Component | What it does | Important boundary |
 | --- | --- | --- |
-| Foundry project | Holds the model deployment, connections, and prebuilt agent endpoints in `hosted-agents-dev`. | A Foundry project isn't an agent. The endpoint route decides which hosted-agent version receives traffic. |
+| Foundry project | Holds the model deployments, connections, and prebuilt agent endpoints in `hosted-agents-dev`. Terraform defines the `lab-baseline` Foundry Responsible AI policy ([`guardrails.tf`](../terraform/guardrails.tf)) bound to managed deployments. | A Foundry project isn't an agent. The endpoint route decides which hosted-agent version receives traffic; live `lab-baseline` policy rollout and safety evaluation remain separately approval-gated ([governance](governance.md)). |
 | Prebuilt agents | The coordinator calls one specialist, such as `application-review-agent` or `case-review-agent`, and returns findings. | Specialists receive complete text requests. They don't call each other or write to business systems. |
 | The Lab | Provides the browser chat, Document reviews workflow, and optional **Create agent** page from `workbench/`. | The Lab accepts only the configured catalog, uses no browser Azure credentials, and has shared records without per-user authorization. |
 | Azure Cosmos DB | Stores Lab-owned conversations, review drafts, review results, and created-agent metadata in a dedicated `workbench` database and `conversations` container. | Foundry-owned data is separate. Saved Lab records expire through a 30-day time to live (TTL). |
@@ -231,6 +231,7 @@ as a small sample pilot.
 | Agent creation | [AgentCreationWorkspace.tsx](../workbench/frontend/src/AgentCreationWorkspace.tsx) and [agent_creation.py](../workbench/agent_creation.py) | Template setup review, operator-confirmed publication, the shared created-agent records, status polling, and deletion. See [configuration ownership](agent-creation.md#configuration-ownership) for templates, runtime, and publisher. |
 | HTTP boundary and Foundry client | [app.py](../workbench/app.py) | Origin and host checks, configured catalog, admission, bounded Responses calls, and receipt correlation. |
 | Request admission | [request_guard.py](../workbench/request_guard.py) | The shared custom-header, `Sec-Fetch-Site`, and origin check that every state-changing and data API applies. |
+| Safety-block classification | [safety_errors.py](../workbench/safety_errors.py) | Classifies Foundry content-safety errors and filtered Responses payloads as `content_filtered` with no automatic retry or unguarded fallback. |
 | Review record controller | [review_runs.py](../workbench/review_runs.py) | Server-owned records, conditional starts, input snapshots, local tasks, and effective status. |
 | Input and result contract | [reviews.py](../workbench/reviews.py) | Structured schemas, criterion coverage, and exact-quote validation. |
 | Cosmos DB adapter and chat history | [history.py](../workbench/history.py) | Shared partition, paging, conditional writes, and clearing client-supplied receipt flags. |
@@ -272,8 +273,8 @@ audit ledger.
 
 | Operation | Admission or deadline | Failure behavior |
 | --- | --- | --- |
-| Chat agent request | Four shared agent slots, 20 starts per minute, a per-model-deployment requests and tokens budget, five-second upload, and up to 180-second agent call. | Invalid requests fail before invocation. The Lab checks each direct model call before invocation; a preview tool loop can return busy after earlier calls if another call would exceed the budget. A deadline returns timeout, not success. |
-| Structured review execution | Shares chat's agent slots and start budget; at most four runs per record. | Conditional start prevents competing execution. There's no automatic retry. |
+| Chat agent request | Four shared agent slots, 20 starts per minute, a per-model-deployment requests and tokens budget, five-second upload, and up to 180-second agent call. | Invalid requests fail before invocation. The Lab checks each direct model call before invocation; a preview tool loop can return busy after earlier calls if another call would exceed the budget. Foundry content-safety blocks return `content_filtered` (HTTP 400) immediately with no automatic retry or unguarded fallback. A deadline returns timeout, not success. |
+| Structured review execution | Shares chat's agent slots and start budget; at most four runs per record. | Conditional start prevents competing execution. Foundry content-safety blocks record `content_filtered` on the failed run instead of `agent_unavailable`. There's no automatic retry. |
 | Review record API | Four requests, 120 per minute, 35-second operation deadline, and five-second upload. | ETag conflicts return 409. Failed polling can be resumed with **Refresh**. |
 | Chat history API | Four requests, 60 per minute, and 35-second operation deadline. | Conditional writes prevent silent overwrite. Uncertain saves require checking history. |
 | Specialist tools | Default four slots and 90-second deadline, including slot wait. | Local timeout releases resources. Remote work may still finish. |
@@ -412,6 +413,7 @@ confidential data or scaling beyond the sample configuration.
 
 ## Related content
 
+- [Agent governance and risk map](governance.md)
 - [Extension guide](architecture-assessment.md)
 - [Private deployment runbook](private-deployment.md)
 - [Credential handling guide](credentials.md)

@@ -441,7 +441,7 @@ Run the local regression suites from the repository root:
 
 ```powershell
 python -m pip install -r .github\requirements-validation.txt
-python -m ruff check cost-comparison hosted-agents workbench evaluations
+python -m ruff check cost-comparison hosted-agents workbench evaluations .github/scripts addons scripts/terraform
 python -m pip check
 python -m unittest discover -s hosted-agents -p "test_*.py" -v
 python -m unittest discover -s hosted-agents/review-coordinator-agent -p "test_*.py" -v
@@ -541,11 +541,17 @@ covers those scenarios.
   cold start and leaves fewer sandboxes idle.
 - Keep secrets in managed connections or Key Vault, never in source, images, or
   version environment variables.
-- Apply Responsible AI mitigations and validate all tool inputs and outputs.
+- Apply Responsible AI mitigations (see the repository-managed `lab-baseline`
+  policy in
+  [Foundry safety guardrails](../terraform/README.md#foundry-safety-guardrails)
+  and [agent governance](../docs/governance.md); live rollout and live safety
+  evaluation remain separately approval-gated) and validate all tool inputs and
+  outputs.
 - Review third-party tool data boundaries before enabling them.
 
 ## Related content
 
+- [Agent governance and risk map](../docs/governance.md)
 - [Coordinator profiles](../docs/agent-profiles.md)
 - [Private deployment runbook](../docs/private-deployment.md)
 - [Synthetic review evaluations](../evaluations/README.md)

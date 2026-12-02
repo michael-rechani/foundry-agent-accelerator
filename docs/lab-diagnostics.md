@@ -197,9 +197,15 @@ checks are visible too. These fields aren't in the
 outside a browser request. Every error body from the chat, history, agent, and
 review APIs carries the same `request_id` as the `X-Correlation-ID` header. Use it to find a
 failed API request's `workbench_request` event, and never collect submitted text
-or operator keys to diagnose it. A review that ends `agent_unavailable` also logs
+or operator keys to diagnose it. Foundry content-safety blocks return HTTP 400
+with `outcome` set to `content_filtered` in `workbench_request`, with no
+automatic retry or unguarded fallback and without logging prompts or responses.
+When a created prompt-only agent returns two identical substantial bulleted
+copies concatenated without a separator, the backend collapses the duplicate
+copy and logs metadata-only `workbench_prompt_reply_duplicate_collapsed` without
+answer text. A review that ends `agent_unavailable` or `content_filtered` also logs
 `review_execution_error` with the exception class (`error_type`), so a code bug
-is distinguishable from an outage. The Lab logs `review_execution` only after the
+is distinguishable from an outage or safety block. The Lab logs `review_execution` only after the
 final save succeeds. Otherwise it logs `review_persistence_failed` instead.
 `/healthz` remains process-only, so dependency outages don't cause restart
 loops. These checks verify access, not model-generation quality or full Cosmos

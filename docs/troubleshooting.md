@@ -63,6 +63,7 @@ changing configuration or credentials.
 | --- | --- | --- |
 | `AuthorizationFailed` persists on a VM runner after a new role grant. | Cached managed identity token | [Lab prerequisites](lab-deployment.md#1-confirm-prerequisites-and-state-ownership) |
 | A Lab plan wants to recreate existing resources. | Lab state key and ownership | [Lab prerequisites](lab-deployment.md#1-confirm-prerequisites-and-state-ownership) |
+| `deploy.ps1` or `prepare-fresh-install.ps1` stops on backend, quota/Router, or runner NAT prerequisites. | Fresh-install readiness gates and explicit backend/egress inputs | [Fresh-install low-cost profile](lab-deployment.md#fresh-install-low-cost-profile), [Fresh-install approval and acceptance gates](lab-deployment.md#fresh-install-approval-and-acceptance-gates) |
 | The image build, push, or pull by digest fails. | Private registry access from the runner | [Build and select an immutable image](lab-deployment.md#4-build-and-select-an-immutable-image) |
 | The apply succeeds, but the private check fails. | Agent, Cosmos, or HTTPS path | [Verify the deployed application](lab-deployment.md#7-verify-the-deployed-application) |
 | The Lab app shows `Failed`, revisions return `ManagedClusterSuspended`, or `az account show` says `Enabled` while Azure doesn't. | Subscription was suspended or warned | [Recover after a subscription suspension](lab-deployment.md#recover-after-a-subscription-suspension) |
@@ -82,6 +83,7 @@ changing configuration or credentials.
 | --- | --- | --- |
 | The Lab won't load its configuration. | Bootstrap deadline and settings | [Configuration loading](lab-conversations.md#configuration-loading) |
 | A chat stops waiting, times out, or a save is rejected. | Request limits and ETag checks | [Limits and request behavior](lab-conversations.md#limits-and-request-behavior), [failure and capacity boundaries](architecture.md#failure-and-capacity-boundaries) |
+| A chat, library preview, draft test, or review fails with `content_filtered` (HTTP 400). | Foundry content safety policy (`lab-baseline` or deployment RAI filter), with no automatic retry or fallback | [Foundry safety guardrails](../terraform/README.md#foundry-safety-guardrails), [Known limitations](governance.md#known-limitations) |
 | Requests return HTTP 429. | Process-local admission limits, or the model deployment at its own limit | [Storage and cost](lab-configuration-and-cost.md#storage-and-cost) |
 | A follow-up starts cold after a restart, delay, or overlapping request. | Process-local session lease/cache | [Agent session reuse](lab-diagnostics.md#agent-session-reuse) |
 | `/api/health/dependencies` returns 503. | Foundry or Cosmos access | [Diagnostics and caching](lab-diagnostics.md#diagnostics-and-caching) |
