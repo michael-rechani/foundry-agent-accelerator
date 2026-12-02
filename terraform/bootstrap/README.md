@@ -197,7 +197,7 @@ Never commit state.
 terraform -chdir=terraform/bootstrap init -backend=false
 terraform -chdir=terraform/bootstrap validate
 terraform -chdir=terraform/bootstrap test
-.\scripts\terraform\test-state-dns.ps1
+python -m unittest scripts/terraform/test_state_dns.py -v
 .\workbench\test-deploy.ps1
 ```
 

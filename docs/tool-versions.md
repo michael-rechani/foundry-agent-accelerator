@@ -22,7 +22,8 @@ local tests don't need `azd`.
 Run `terraform version`, `python --version`, `node --version`,
 `$PSVersionTable.PSVersion` and, when you need them, `az version` and
 `docker version`. A full executable path avoids a stale Windows PATH or a
-different Python. Terraform test helpers accept `-TerraformCommand`.
+different Python. Python Terraform test suites honor `TERRAFORM_BIN`, and
+PowerShell helpers accept `-TerraformCommand`.
 
 Don't lower a pin to make an older local tool pass.
 

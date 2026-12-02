@@ -29,7 +29,7 @@ changing configuration or credentials.
 
 | Symptom | Check | Safe next step |
 | --- | --- | --- |
-| `Unsupported Terraform Core version` | `terraform version` and the root's `required_version` | Use 1.16.4 or a later 1.16 patch. Pass its full path with `-TerraformCommand` to test helpers, and don't relax the constraint. |
+| `Unsupported Terraform Core version` | `terraform version` and the root's `required_version` | Use 1.16.4 or a later 1.16 patch. Set `TERRAFORM_BIN` for the Python Terraform test suites or pass `-TerraformCommand` to PowerShell helpers, and don't relax the constraint. |
 | Python imports or SDK attributes differ from CI | `python --version`, `python -m pip --version`, and the task's requirements | Use a Python 3.14 virtual environment and install its pinned requirements. Keep evaluation dependencies isolated, and run `python -m pip check`. |
 | Vite or Node's TypeScript unit runner fails before tests start | `node --version` and the frontend lockfile | Select Node 24 (CI uses 24.21.0), then run `npm ci`. Don't regenerate the lock to accommodate an old runtime. |
 | `npm ci` reports a tarball 404, TLS failure, or integrity error | Approved registry/mirror and the exact URL/version in the error | Fix or wait for the approved source. Don't disable TLS/integrity checks or silently substitute packages. Exact-pin CI can validate a PR while a local mirror is unavailable. |

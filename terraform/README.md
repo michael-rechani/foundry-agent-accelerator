@@ -499,9 +499,9 @@ named endpoint and a specific Microsoft Entra ID audience, caller object IDs, an
 client app IDs. The default is null, so no API is published. See the
 [publication runbook and acceptance gates](../docs/apim-review-api.md).
 
-Run `./scripts/terraform/test-review-api-validation.ps1` for isolated input validation
-and rendered policy checks. These tests don't contact Azure or validate the
-live gateway.
+Run `python -m unittest scripts/terraform/test_review_api_validation.py -v` for
+isolated input validation and rendered policy checks. These tests don't contact
+Azure or validate the live gateway.
 
 ## Foundry safety guardrails
 
@@ -560,17 +560,17 @@ terraform -chdir=terraform validate
 python -m unittest discover -s scripts/terraform -p 'test_*.py' -v
 terraform -chdir=terraform/modules/model-router init -backend=false
 terraform -chdir=terraform/modules/model-router test
-./scripts/terraform/test-publisher-validation.ps1
-./scripts/terraform/test-review-api-validation.ps1
 ```
 
-Use `-TerraformCommand <path-to-terraform>` for the PowerShell helpers (or set
-`TERRAFORM_BIN=<path-to-terraform>` for `scripts/terraform/test_guardrails.py`)
-when the required version isn't on PATH. The offline suites in
-`scripts/terraform/` and the child module `tests/` directories check publisher
-inputs, review API authorization inputs, RAI policy settings and dependency
-ordering, and Model Router bindings without deployment state or Azure
-resources. CI runs the same checks and validates each Terraform root.
+Set `TERRAFORM_BIN=<path-to-terraform>` for the Python suites in
+`scripts/terraform/` (or pass `-TerraformCommand <path-to-terraform>` to
+remaining PowerShell helpers) when the required version isn't on PATH. The
+offline suites in `scripts/terraform/` and the `tests/` directories check
+publisher inputs, review API authorization inputs and rendered policy XML,
+private presenter mode, shared blob DNS ownership, Entra/GitHub identity
+boundaries, RAI policy settings and dependency ordering, and Model Router
+bindings without deployment state or Azure resources. CI runs the same checks
+and validates each Terraform root.
 
 Configuration validation and mocked offline tests don't replace live Azure
 behavior checks. Use the credential guide's disposable-resource checks before
