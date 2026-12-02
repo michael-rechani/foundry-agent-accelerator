@@ -275,6 +275,15 @@ class ReviewLifecycleTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(saved["runs"][0]["error"], "agent_timeout")
         self.assertEqual(self.gateway.review.await_count, 1)
 
+    async def test_content_filter_block_fails_review_without_retry(self):
+        document = await self.draft()
+        problem = RuntimeError("blocked")
+        problem.status_code, problem.code = 400, "content_filter"
+        self.gateway.review.side_effect = problem
+        saved = await self.run_direct(document)
+        self.assertEqual((saved["status"], saved["runs"][0]["error"]), ("failed", "content_filtered"))
+        self.assertEqual(self.gateway.review.await_count, 1)
+
     async def test_lost_worker_is_interrupted_not_restarted(self):
         document = await self.interrupted_review()
         response = await self.client.get('/api/review-runs/' + document["id"])

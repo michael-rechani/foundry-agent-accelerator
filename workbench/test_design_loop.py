@@ -239,6 +239,15 @@ class DesignLoopTests(CapturedLabLogs, unittest.TestCase):
         self.assertEqual((response.status_code, response.json()["error"], response.headers["Retry-After"]),
                          (429, "busy", "7"))
 
+    def test_content_filter_block_is_reported_without_retry(self):
+        problem = RuntimeError("blocked by policy")
+        problem.status_code, problem.code = 400, "content_filter"
+        self.gateway.preview.side_effect = problem
+        response = self.run_case()
+        self.assertEqual((response.status_code, response.json()["error"]), (400, "content_filtered"))
+        self.assertNotIn("Retry-After", response.headers)
+        self.assertEqual(self.gateway.preview.await_count, 1)
+
     def test_a_slow_model_call_times_out(self):
         async def slow(*args, **kwargs):
             raise TimeoutError

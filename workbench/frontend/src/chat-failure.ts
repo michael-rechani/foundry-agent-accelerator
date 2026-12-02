@@ -19,6 +19,8 @@ export const failureMessages: Record<string, string> = {
   backend_unavailable:
     'Foundry could not complete this request. Check private connectivity and managed-identity access.',
   incomplete_response: 'The agent did not return a completed response.',
+  content_filtered:
+    'This request was blocked by Foundry content safety policies. Revise the text and try again.',
   request_too_large:
     'The conversation exceeds the request size limit. Start a new chat or shorten your message.',
   invalid_request:

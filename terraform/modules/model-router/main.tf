@@ -10,7 +10,7 @@ locals {
         name    = "model-router"
         version = "2025-11-18"
       }
-      raiPolicyName        = "Microsoft.DefaultV2"
+      raiPolicyName        = var.rai_policy_name
       versionUpgradeOption = "OnceNewDefaultVersionAvailable"
       routing = {
         mode   = var.model_router_deployment.routing_mode

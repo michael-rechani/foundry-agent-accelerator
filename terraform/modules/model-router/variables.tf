@@ -13,6 +13,18 @@ variable "additional_model_deployment_names" {
   description = "Existing additional model deployment names."
 }
 
+variable "rai_policy_name" {
+  type        = string
+  description = "Name of the Foundry Responsible AI content-filter policy assigned to the Model Router deployment."
+  default     = "Microsoft.DefaultV2"
+  nullable    = false
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$", var.rai_policy_name))
+    error_message = "rai_policy_name must be a valid Foundry RAI policy name."
+  }
+}
+
 variable "model_router_deployment" {
   type = object({
     deployment_name = optional(string, "model-router")

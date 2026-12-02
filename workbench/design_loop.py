@@ -25,7 +25,10 @@ from draft_revision import (MAX_ANSWER, MAX_FAILED, MAX_FAILURE, REVISER_INSTRUC
 from history import StrictModel
 from library_preview import DESIGNER_ID, summarize_usage, preview_agent
 from model_budget import ModelBudgetWait, estimate_input_tokens
-from request_guard import MAX_SETUP_BYTES, RequestRejected, api_error, read_json_body, record_request_failure, request_allowed
+from request_guard import (
+    MAX_SETUP_BYTES, RequestRejected, api_error, is_content_filter_error, read_json_body,
+    record_request_failure, request_allowed,
+)
 
 LOGGER = logging.getLogger("uvicorn.error")
 # Up to five failed answers travel with the instructions, so this route reads more than a setup does.
@@ -170,6 +173,8 @@ class DesignLoop:
             return None, self.error(request, 504, "timeout")
         except Exception as problem:
             record_request_failure(request, problem, "foundry")
+            if is_content_filter_error(problem):
+                return None, self.error(request, 400, "content_filtered")
             if getattr(problem, "status_code", None) == 429:
                 return None, self.error(request, 429, "busy", self.retry_after_seconds(problem))
             return None, self.error(request, 502, "backend_unavailable")

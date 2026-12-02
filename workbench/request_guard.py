@@ -8,10 +8,52 @@ from fastapi.responses import JSONResponse
 MAX_REQUEST_BYTES = 65536
 MAX_CONVERSATION_BYTES = 524288
 MAX_SETUP_BYTES = 32768
+CONTENT_FILTER_CODES = frozenset({"content_filter", "responsibleaipolicyviolation"})
 
 
 class BodyReadTimeout(TimeoutError):
     pass
+
+
+class ContentFilterBlocked(Exception):
+    """Raised when Foundry blocks a prompt or completion under its content safety policy."""
+
+
+def is_content_filter_error(problem):
+    """Return True when a Foundry or OpenAI SDK error represents an RAI content-filter block."""
+    if isinstance(problem, ContentFilterBlocked):
+        return True
+    status = getattr(problem, "status_code", None)
+    if status is not None and status != 400:
+        return False
+    code = getattr(problem, "code", None)
+    if isinstance(code, str) and code.lower() in CONTENT_FILTER_CODES:
+        return True
+    body = getattr(problem, "body", None)
+    if isinstance(body, dict):
+        error = body.get("error") if isinstance(body.get("error"), dict) else body
+        for container in (error, error.get("innererror")):
+            if isinstance(container, dict):
+                value = container.get("code")
+                if isinstance(value, str) and value.lower() in CONTENT_FILTER_CODES:
+                    return True
+    return False
+
+
+def response_content_filtered(response):
+    """Return True when a Responses API payload ended because of Foundry content filtering."""
+    status = getattr(response, "status", None)
+    if status == "incomplete":
+        details = getattr(response, "incomplete_details", None)
+        reason = details.get("reason") if isinstance(details, dict) else getattr(details, "reason", None)
+        if isinstance(reason, str) and reason.lower() in CONTENT_FILTER_CODES:
+            return True
+    if status == "failed":
+        error = getattr(response, "error", None)
+        code = error.get("code") if isinstance(error, dict) else getattr(error, "code", None)
+        if isinstance(code, str) and code.lower() in CONTENT_FILTER_CODES:
+            return True
+    return False
 
 
 async def read_bounded_body(request, limit):

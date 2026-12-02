@@ -12,11 +12,13 @@ from library_preview import (DESIGNER_ID, DESIGNER_INSTRUCTIONS, DESIGNER_TEMPLA
                              model_observation, preview_agent, run_preview, run_tool, summarize_usage, tool_specs,
                              usage_record)
 from model_budget import ModelBudgetWait, estimate_input_tokens
+from request_guard import ContentFilterBlocked
 
 
 class Response:
-    def __init__(self, output, status="completed", text="", usage=None, model=None):
+    def __init__(self, output, status="completed", text="", usage=None, model=None, incomplete_details=None, error=None):
         self.output, self.status, self.output_text, self.usage, self.model = output, status, text, usage, model
+        self.incomplete_details, self.error = incomplete_details, error
 
     def model_dump(self, exclude_none=False):
         return {"output": [dict(item) for item in self.output]}
@@ -252,6 +254,17 @@ class LibraryPreviewTests(unittest.TestCase):
             ],
         })
         self.assertEqual([call["model"] for call in client.calls], ["model-router", "model-router"])
+
+    def test_content_filtered_preview_stops_immediately_without_continuing_tools(self):
+        call = {"type": "function_call", "call_id": "call-1", "name": "lookup_demo_request",
+                "arguments": json.dumps({"request_id": "REQ-101"})}
+        client = FakeClient([
+            Response([call], status="incomplete", incomplete_details={"reason": "content_filter"}),
+            Response([{"type": "message"}], text="Should never run"),
+        ])
+        with self.assertRaises(ContentFilterBlocked):
+            asyncio.run(run_preview(client, template_id="workflow-coordinator", model="gpt-test", prompt="Check"))
+        self.assertEqual(len(client.calls), 1)
 
     def test_model_observations_distinguish_missing_and_invalid_metadata(self):
         self.assertIsNone(model_observation("model-router", []))

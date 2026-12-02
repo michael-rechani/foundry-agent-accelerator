@@ -110,7 +110,7 @@ jobs:
       - name: Check Python correctness
         run: |
           python -m pip install -r .github/requirements-validation.txt
-          python -m ruff check cost-comparison hosted-agents workbench evaluations .github/scripts addons
+          python -m ruff check cost-comparison hosted-agents workbench evaluations .github/scripts addons scripts/terraform
       - name: Test agent creation, runtime, chat, history, and review APIs
         run: python -m unittest discover -s workbench -p 'test_*.py' -v
       - name: Check add-on manifests, packages, and the Add-ons tab data without Azure
@@ -228,6 +228,8 @@ jobs:
         run: terraform -chdir=terraform init -backend=false
       - name: Validate configuration
         run: terraform -chdir=terraform validate
+      - name: Test Foundry safety policy and deployment bindings without Azure
+        run: python -m unittest discover -s scripts/terraform -p 'test_*.py' -v
       - name: Test model deployment configuration without Azure
         run: |
           terraform -chdir=terraform/modules/model-router init -backend=false

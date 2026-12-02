@@ -11,6 +11,7 @@ from agent_runtime.demo_tools import PROMPT_ONLY_ID, TEMPLATE_IDS, create_demo_t
 from agent_runtime.main import demo_policy
 from agent_templates import TEMPLATES, is_available
 from library_rules import REPORTED_MODEL_NAME
+from request_guard import ContentFilterBlocked, response_content_filtered
 
 PREVIEW_ID = re.compile(r"library-([a-z0-9]+(?:-[a-z0-9]+)*)\Z")
 # Receipt binding for simulated lookups; it names no Foundry resource.
@@ -195,6 +196,8 @@ async def run_preview(client, *, template_id, model, prompt, reasoning=False, us
         response = await client.responses.create(input=items, **options)
         if usage is not None:
             usage.append(usage_record(response))
+        if response_content_filtered(response):
+            raise ContentFilterBlocked("content_filter")
         output = response.model_dump(exclude_none=True).get("output", [])
         transcript.extend(output)
         calls = [item for item in output if item.get("type") == "function_call"]

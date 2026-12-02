@@ -13,7 +13,19 @@ from fastapi.testclient import TestClient
 from agent_creation import CreationSettings
 from app import FoundryGateway, Settings, cache_policy, create_app, execution_receipts, load_agents
 from log_capture import CapturedLabLogs
+from request_guard import ContentFilterBlocked
 from verify_private import APPLICATION_PROMPT, CASE_PROMPT, CheckError, verify
+
+
+class ContentFilterError(Exception):
+    """Stands in for a Foundry HTTP 400 content_filter rejection."""
+
+    status_code = 400
+    code = "content_filter"
+
+    def __init__(self, detail="prompt blocked by ResponsibleAIPolicyViolation"):
+        super().__init__(detail)
+        self.body = {"code": "content_filter", "innererror": {"code": "ResponsibleAIPolicyViolation"}}
 
 
 class RateLimitError(Exception):
@@ -352,6 +364,25 @@ class WorkbenchTests(CapturedLabLogs, unittest.TestCase):
                 self.assertEqual(response.json()["error"], "backend_unavailable")
                 self.assertNotIn("Retry-After", response.headers)
 
+    def test_content_filter_blocks_are_visible_without_retry_or_content_leak(self):
+        self.gateway.review.side_effect = ContentFilterError("secret blocked prompt detail")
+        with self.assertLogs("uvicorn.error", level="INFO") as captured:
+            response = self.client.post(
+                "/api/reviews", json={**self.body, "input": "private adversarial prompt"}, headers=self.headers
+            )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["error"], "content_filtered")
+        self.assertEqual(response.json()["request_id"], response.headers["X-Correlation-ID"])
+        self.assertNotIn("Retry-After", response.headers)
+        self.assertNotIn("secret", response.text)
+        self.assertNotIn("private", response.text)
+        self.assertEqual(self.gateway.review.await_count, 1)
+        event = json.loads(captured.records[-1].getMessage())
+        self.assertEqual((event["status"], event["outcome"]), (400, "content_filtered"))
+        self.assertEqual((event["dependency"], event["error_type"]), ("foundry", "ContentFilterError"))
+        self.assertNotIn("private", " ".join(captured.output))
+        self.assertNotIn("secret", " ".join(captured.output))
+
     def test_review_rate_limit_precedes_body_validation(self):
         with patch("app.time.monotonic", return_value=100):
             for _ in range(20):
@@ -563,6 +594,30 @@ class FoundryGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.assertIn("token_ms", timings)
         self.assertNotIn("read_ms", timings)
         project.agents.get.assert_not_awaited()
+
+    async def test_filtered_response_raises_without_caching_session(self):
+        for response in (
+            SimpleNamespace(status="incomplete", incomplete_details={"reason": "content_filter"},
+                            output_text="", model_extra={"agent_session_id": "sess-1"},
+                            model_dump=lambda: {"output": []}),
+            SimpleNamespace(status="failed", error={"code": "content_filter"},
+                            output_text="", model_extra={"agent_session_id": "sess-2"},
+                            model_dump=lambda: {"output": []}),
+        ):
+            with self.subTest(status=response.status):
+                openai_client = MagicMock()
+                openai_client.responses.create = AsyncMock(return_value=response)
+                project = MagicMock()
+                project.get_openai_client.return_value = openai_client
+                settings = Settings("private", "https://example.services.ai.azure.com/api/projects/test",
+                                    ("testserver",), ("https://testserver",))
+                gateway = FoundryGateway(settings)
+                with patch.object(gateway, "_review_project", return_value=project):
+                    with self.assertRaises(ContentFilterBlocked):
+                        await gateway.review({"agent": "customer-review-coordinator"}, "Review",
+                                             thread="0f8b6c1e-2a3d-4e5f-8a7b-1c2d3e4f5a6b")
+                self.assertEqual(openai_client.responses.create.await_count, 1)
+                self.assertEqual(gateway._sessions, {})
 
     async def test_check_works_without_a_timings_dict(self):
         gateway, _, project, modules = self.check_gateway()

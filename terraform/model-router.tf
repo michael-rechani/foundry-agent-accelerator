@@ -5,6 +5,7 @@ module "model_router" {
   primary_deployment_name           = var.model_deployment.deployment_name
   additional_model_deployment_names = keys(var.additional_model_deployments)
   model_router_deployment           = var.model_router_deployment
+  rai_policy_name                   = azapi_resource.foundry_rai_policy.name
 
   depends_on = [module.ai_foundry]
 }

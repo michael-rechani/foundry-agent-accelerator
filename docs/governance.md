@@ -41,7 +41,7 @@ CI) from **model-level** controls (instructions the model might not follow).
 
 | Risk | Controls today | Status | Gap or next step |
 | --- | --- | --- | --- |
-| **ASI01 Agent goal hijack** | Instructions treat supplied evidence, criteria, and retrieved passages as untrusted data ([coordinator instructions](../hosted-agents/review-coordinator-agent/instructions.md), [review schema](../workbench/reviews.py)). The structured review requires exact-quote citations. Offline cases such as `application-untrusted-instructions` and `case-untrusted-instructions` check the expected behavior ([test cases](evaluation-test-cases.md)). A person makes every decision. | Partly covered | These are model-level controls. No Foundry guardrail or Prompt Shields policy is configured in this repository, and the live injection results aren't recorded ([demo handoff](demo-handoff.md#what-needs-further-validation)). |
+| **ASI01 Agent goal hijack** | Instructions treat supplied evidence, criteria, and retrieved passages as untrusted data ([coordinator instructions](../hosted-agents/review-coordinator-agent/instructions.md), [review schema](../workbench/reviews.py)). Terraform defines the repository-managed `lab-baseline` Foundry RAI policy (`Microsoft.DefaultV2`, blocking mode, `Medium` severity threshold on `Hate`, `Sexual`, `Selfharm`, and `Violence` for prompts and completions, plus direct `Jailbreak` prompt blocking) and binds it to the primary, additional, and Model Router deployments ([guardrails](../terraform/guardrails.tf), [platform root](../terraform/main.tf), [Model Router](../terraform/model-router.tf)). The Lab surfaces Foundry content-filter blocks distinctly (`content_filtered`, HTTP 400) without retrying through an unguarded fallback ([request guard](../workbench/request_guard.py)). Offline cases such as `application-untrusted-instructions` and `case-untrusted-instructions` check the expected behavior ([test cases](evaluation-test-cases.md)). A person makes every decision. | Partly covered | `lab-baseline` is defined and offline-tested in Terraform, while live Azure policy inventory, shared deployment rollout, and billable live safety evaluation remain separately approval-gated ([issue #482](https://github.com/michael-rechani/foundry-agent-accelerator/issues/482)) and live injection results aren't recorded ([demo handoff](demo-handoff.md#what-needs-further-validation)). Deployment-level filters depend on model and region support, do not automatically cover indirect prompt injection in retrieved documents or tool results, and do not replace human approval or tool authorization. |
 | **ASI02 Tool misuse** | The coordinator can call only the specialists in its profile, with timeouts and concurrency limits, and receipts correlate each call to its expected target ([architecture](architecture.md#chat-and-delegation)). Created agents have no tools, or two simulated read-only lookups ([agent creation](agent-creation.md#configuration-ownership)). Knowledge search is flag-gated and read-only ([design](knowledge-retrieval.md)). | Partly covered | There's no declarative per-call policy such as allow, deny, or require approval. Foundry's hosted Search tool can't enforce a field allowlist ([knowledge retrieval](knowledge-retrieval.md)). |
 | **ASI03 Identity and privilege abuse** | Managed identity everywhere, local key authentication disabled, container-scoped Cosmos DB role, and a [role-by-role reference](permissions.md). The Lab accepts traffic only from the private network and checks origin on every data API ([request guard](../workbench/request_guard.py)). | Partly covered | The Lab has no sign-in, so every caller shares one identity and one set of records. The Search roles are write-capable and shared by every agent in the project ([permissions](permissions.md)). Per-agent identity and least-privilege roles are listed as future work in the [production considerations](../terraform/README.md#separately-scoped-production-considerations). |
 | **ASI04 Agentic supply chain** | Actions pinned by commit SHA. The Lab image is pinned by digest. Gitleaks scans every commit, `pip-audit` runs on Python dependencies, CodeQL default setup scans Python, TypeScript, and Actions, and Dependabot proposes monthly updates ([validate workflow](../.github/workflows/validate.yml), [dependabot](../.github/dependabot.yml)). OpenSSF Scorecard scores the repository weekly. | Partly covered | The agent hosting package is a preview build and is upgraded by hand. There's no SBOM or build-provenance attestation. Agent templates and add-ons are checked by manifest, not signed. |
@@ -78,6 +78,15 @@ The same limits appear across the guides. This list collects them.
 - **Model-level controls can fail.** Instructions to treat evidence as
   untrusted lower the risk but don't remove it. OWASP's own guidance says
   prompt injection has no known fool-proof prevention.
+- **Deployment-level guardrails have scope limits.** The repository-managed
+  `lab-baseline` policy ([`terraform/guardrails.tf`](../terraform/guardrails.tf))
+  configures `Medium`-threshold harm filters and direct `Jailbreak` blocking on
+  the primary, additional, and Model Router deployments, but filter enforcement
+  depends on model and region support, doesn't automatically cover indirect
+  prompt injection in retrieved documents or tool results, and doesn't replace
+  human approval or tool authorization. Live policy inventory, shared deployment
+  rollout, and billable live safety evaluation remain separately approval-gated
+  under [issue #482](https://github.com/michael-rechani/foundry-agent-accelerator/issues/482).
 - **Offline tests don't show live behavior.** Mocked checks don't establish
   model behavior, cloud connectivity, or RBAC ([demo handoff](demo-handoff.md)).
 - **Limits are process-local.** Request limits assume one worker and one
@@ -104,7 +113,10 @@ GitHub issues rather than listed here. The main candidates, in order:
 
 1. Record live prompt-injection results, then add adversarial cases for the
    coordinator and each template.
-2. Configure and test a Foundry guardrail policy for the model deployments.
+2. Complete the separately approval-gated live Azure policy inventory, shared
+   deployment rollout, and billable live safety evaluation for the
+   repository-managed `lab-baseline` guardrail policy
+   ([issue #482](https://github.com/michael-rechani/foundry-agent-accelerator/issues/482)).
 3. Add owner-scoped history and sign-in, then per-agent identities with
    least-privilege roles.
 4. Decide on a tamper-evident audit record before any confidential data.
