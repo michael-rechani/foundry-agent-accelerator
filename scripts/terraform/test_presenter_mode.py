@@ -24,13 +24,11 @@ WORKBENCH_INFRA_MAIN = REPO_ROOT / "workbench" / "infra" / "main.tf"
 SCRUBBED_PREFIXES = ("TF_VAR_", "TF_CLI_ARGS", "ARM_", "AZURE_")
 SCRUBBED_EXACT = {"TF_DATA_DIR", "TF_INPUT"}
 
-VERIFIER_SECRET_ID = "https://unit-test.vault.azure.net/secrets/verifier"
-
-PRESENTER_MODE_TFTEST_HCL = f"""\
-run "presenter_mode_defaults_off" {{
+PRESENTER_MODE_TFTEST_HCL = """\
+run "presenter_mode_defaults_off" {
   command = plan
 
-  assert {{
+  assert {
     condition = (
       terraform_data.settings.input.WORKBENCH_MODE == "private" &&
       terraform_data.settings.input.WORKBENCH_PRIVATE_PRESENTER_MODE == "false" &&
@@ -39,40 +37,40 @@ run "presenter_mode_defaults_off" {{
       length(terraform_data.settings.input.key_environment) == 0
     )
     error_message = "Presenter mode and agent creation must default off with model-router and no operator-key env."
-  }}
-}}
+  }
+}
 
-run "creation_requires_a_key_by_default" {{
+run "creation_requires_a_key_by_default" {
   command = plan
 
-  variables {{
+  variables {
     agent_creation_enabled = true
     agent_creation_model   = "demo-model"
-  }}
+  }
 
   expect_failures = [terraform_data.settings]
-}}
+}
 
-run "default_router_still_requires_a_key" {{
+run "default_router_still_requires_a_key" {
   command = plan
 
-  variables {{
+  variables {
     agent_creation_enabled = true
-  }}
+  }
 
   expect_failures = [terraform_data.settings]
-}}
+}
 
-run "presenter_mode_permits_keyless_creation" {{
+run "presenter_mode_permits_keyless_creation" {
   command = plan
 
-  variables {{
+  variables {
     agent_creation_enabled = true
     agent_creation_model   = "demo-model"
     private_presenter_mode = true
-  }}
+  }
 
-  assert {{
+  assert {
     condition = (
       terraform_data.settings.input.WORKBENCH_MODE == "private" &&
       terraform_data.settings.input.WORKBENCH_PRIVATE_PRESENTER_MODE == "true" &&
@@ -81,18 +79,18 @@ run "presenter_mode_permits_keyless_creation" {{
       length(terraform_data.settings.input.key_environment) == 0
     )
     error_message = "Presenter mode must permit keyless agent creation with an explicit model."
-  }}
-}}
+  }
+}
 
-run "presenter_mode_permits_the_default_router" {{
+run "presenter_mode_permits_the_default_router" {
   command = plan
 
-  variables {{
+  variables {
     agent_creation_enabled = true
     private_presenter_mode = true
-  }}
+  }
 
-  assert {{
+  assert {
     condition = (
       terraform_data.settings.input.WORKBENCH_MODE == "private" &&
       terraform_data.settings.input.WORKBENCH_PRIVATE_PRESENTER_MODE == "true" &&
@@ -101,31 +99,31 @@ run "presenter_mode_permits_the_default_router" {{
       length(terraform_data.settings.input.key_environment) == 0
     )
     error_message = "Presenter mode must permit keyless agent creation with the default Model Router."
-  }}
-}}
+  }
+}
 
-run "presenter_mode_still_requires_a_model" {{
+run "presenter_mode_still_requires_a_model" {
   command = plan
 
-  variables {{
+  variables {
     agent_creation_enabled = true
     private_presenter_mode = true
     agent_creation_model   = ""
-  }}
+  }
 
   expect_failures = [terraform_data.settings]
-}}
+}
 
-run "operator_key_still_works_without_presenter_mode" {{
+run "operator_key_still_works_without_presenter_mode" {
   command = plan
 
-  variables {{
+  variables {
     agent_creation_enabled       = true
     agent_creation_model         = "demo-model"
-    agent_creation_key_secret_id = "{VERIFIER_SECRET_ID}"
-  }}
+    agent_creation_key_secret_id = "https://unit-test.vault.azure.net/secrets/verifier"
+  }
 
-  assert {{
+  assert {
     condition = (
       terraform_data.settings.input.WORKBENCH_MODE == "private" &&
       terraform_data.settings.input.WORKBENCH_PRIVATE_PRESENTER_MODE == "false" &&
@@ -134,18 +132,18 @@ run "operator_key_still_works_without_presenter_mode" {{
       length(terraform_data.settings.input.key_environment) == 1
     )
     error_message = "Operator key must continue enabling agent creation without presenter mode."
-  }}
-}}
+  }
+}
 
-run "operator_key_permits_the_default_router" {{
+run "operator_key_permits_the_default_router" {
   command = plan
 
-  variables {{
+  variables {
     agent_creation_enabled       = true
-    agent_creation_key_secret_id = "{VERIFIER_SECRET_ID}"
-  }}
+    agent_creation_key_secret_id = "https://unit-test.vault.azure.net/secrets/verifier"
+  }
 
-  assert {{
+  assert {
     condition = (
       terraform_data.settings.input.WORKBENCH_MODE == "private" &&
       terraform_data.settings.input.WORKBENCH_PRIVATE_PRESENTER_MODE == "false" &&
@@ -154,20 +152,20 @@ run "operator_key_permits_the_default_router" {{
       length(terraform_data.settings.input.key_environment) == 1
     )
     error_message = "Operator key must permit agent creation with the default Model Router."
-  }}
-}}
+  }
+}
 
-run "presenter_mode_preserves_an_existing_verifier" {{
+run "presenter_mode_preserves_an_existing_verifier" {
   command = plan
 
-  variables {{
+  variables {
     agent_creation_enabled       = true
     agent_creation_model         = "demo-model"
     private_presenter_mode       = true
-    agent_creation_key_secret_id = "{VERIFIER_SECRET_ID}"
-  }}
+    agent_creation_key_secret_id = "https://unit-test.vault.azure.net/secrets/verifier"
+  }
 
-  assert {{
+  assert {
     condition = (
       terraform_data.settings.input.WORKBENCH_MODE == "private" &&
       terraform_data.settings.input.WORKBENCH_PRIVATE_PRESENTER_MODE == "true" &&
@@ -176,8 +174,8 @@ run "presenter_mode_preserves_an_existing_verifier" {{
       length(terraform_data.settings.input.key_environment) == 1
     )
     error_message = "Presenter mode must preserve an existing operator-key verifier env binding."
-  }}
-}}
+  }
+}
 """
 
 EXPECTED_RUNS = (
