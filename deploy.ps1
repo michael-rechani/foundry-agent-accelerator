@@ -366,7 +366,7 @@ function Assert-RunnerInputs {
         throw 'Runner requires -RunnerNatGatewayName for an existing reviewed NAT gateway and -ApproveSharedEgress. Platform defaults create no NAT gateway or jumpbox.'
     }
     foreach ($name in 'RegistryPrivateEndpointIps', 'FoundryPrivateEndpointIps', 'StateBackendPrivateEndpointIps') {
-        $addresses = @(Get-Variable -Name $name -ValueOnly)
+        $addresses = (Get-Variable -Name $name).Value
         if (-not $addresses.Count) { throw "Runner requires explicit -$name; no private endpoint exception is inferred." }
         foreach ($address in $addresses) {
             $ip = $null
