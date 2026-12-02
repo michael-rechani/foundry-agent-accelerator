@@ -1,5 +1,6 @@
 import { ArrowRight, Download, RefreshCw } from 'lucide-react'
 import { creationRequest } from './agent-creation-client'
+import { isEntraReadOnly } from './entra-access'
 import {
   agentDefinition,
   definitionFileName,
@@ -159,13 +160,13 @@ export function LibraryExportTab({
               <button
                 type="button"
                 className="library-primary"
-                disabled={!capability || busy}
+                disabled={!capability || isEntraReadOnly(capability) || busy}
                 onClick={onCreate}
               >
                 Create this agent to get the package <ArrowRight size={16} />
               </button>
               <p className="library-muted">
-                {capability
+                {capability && !isEntraReadOnly(capability)
                   ? 'Opens Create agent with this template. Nothing is created until you confirm on the last step.'
                   : creationNote(capability)}
               </p>

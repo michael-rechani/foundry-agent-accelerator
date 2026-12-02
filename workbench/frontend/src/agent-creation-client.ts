@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { validOwner, type AgentOwner } from './entra-access'
 import { errorBody, requestJson } from './request'
 import {
   isObject,
@@ -49,6 +50,7 @@ export type CreatedAgent = {
   model?: string
   model_profile?: ModelProfile | null
   include_encrypted_reasoning?: boolean
+  created_by?: AgentOwner | null
   status:
     'creating' | 'ready' | 'failed' | 'interrupted' | 'deleting' | 'deleted'
   stage: string
@@ -68,6 +70,10 @@ const messages: Record<string, string> = {
     'Check the name, task instructions and input lengths. Tools, models and endpoints cannot be supplied here.',
   operator_access_required:
     'That operator key was not accepted, so nothing was created or changed. Check it, or ask the Lab operator for the key.',
+  entra_creator_required:
+    'Your signed-in Microsoft Entra account can read and chat with agents, but is not in an allowed agent-creator group or list. Nothing was created or changed.',
+  entra_signin_required:
+    'Microsoft Entra sign-in could not be verified for this request, so nothing was created or changed. Refresh the page and sign in again.',
   model_unavailable:
     'The model deployment chosen for this template does not exist in the Foundry project. Nothing was uploaded; ask an operator to check the model settings.',
   operator_permissions_required:
@@ -247,6 +253,11 @@ export function parseCreatedAgent(value: unknown): CreatedAgent {
     !(
       value.template_label === undefined ||
       typeof value.template_label === 'string'
+    ) ||
+    !(
+      value.created_by === undefined ||
+      value.created_by === null ||
+      validOwner(value.created_by)
     ) ||
     !Array.isArray(value.events) ||
     !value.events.every(

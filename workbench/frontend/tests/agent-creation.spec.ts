@@ -4,6 +4,7 @@ import { screenshot } from './fixtures'
 import {
   authorize,
   categories,
+  entraCreatorUser,
   navigate,
   openCreation,
   openSaved,
@@ -14,7 +15,7 @@ import {
   templates,
 } from './helpers/creation-lab'
 import { expectFitsViewport } from './helpers/layout'
-import { workspaceNav } from './helpers/navigation'
+import { openLibraryTab, workspaceNav } from './helpers/navigation'
 import { creationCapability, labConfig } from './helpers/lab-config'
 import { mockApi } from './helpers/mock-api'
 
@@ -500,3 +501,131 @@ for (const rejection of [400, 413]) {
     expect(state.record).toBeNull()
   })
 }
+
+test('signed-in Entra creator creates and deletes without an operator key and shows created_by attribution', async ({
+  page,
+}) => {
+  const state = await openCreation(page, { entra: 'creator' })
+  await expect(page.locator('.signed-in-badge')).toContainText('Ada Lovelace')
+  await expect(page.locator('.signed-in-role')).toHaveCount(0)
+
+  await prepare(page)
+  await expect(page.getByLabel('Operator key', { exact: true })).toHaveCount(0)
+  await expect(page.locator('.creation-notice')).toContainText(
+    'Signed in with Microsoft Entra as Ada Lovelace (ada@contoso.com). No operator key is needed',
+  )
+  await page
+    .getByLabel('Agent name', { exact: true })
+    .fill('Entra Policy Helper')
+  await page.getByRole('checkbox').check()
+  await page
+    .getByRole('button', { name: 'Create in Foundry', exact: true })
+    .click()
+
+  await expect(page.locator('.creation-status')).toHaveText('Ready to try')
+  expect(state.keys).toEqual([undefined])
+  await expect(page.locator('.creation-runtime')).toContainText('Created by')
+  await expect(page.locator('.creation-runtime')).toContainText(
+    'Ada Lovelace (ada@contoso.com)',
+  )
+
+  await page.getByRole('button', { name: 'Back to Made in this Lab' }).click()
+  await expect(page.locator('.created-agent-row').first()).toContainText(
+    'Created by Ada Lovelace',
+  )
+
+  await openLibraryTab(page, /^My agents/)
+  await expect(
+    page.locator('.catalog-agent').filter({ hasText: 'Entra Policy Helper' }),
+  ).toContainText('Created by Ada Lovelace')
+
+  await openSaved(page, 'Entra Policy Helper')
+  await expect(page.getByLabel('Operator key', { exact: true })).toHaveCount(0)
+  page.once('dialog', (dialog) => dialog.accept())
+  await page
+    .getByRole('button', { name: 'Delete created agent', exact: true })
+    .click()
+  await expect(page.locator('.creation-status')).toHaveText('Deleted')
+  expect(state.deletes).toBe(1)
+})
+
+test('signed-in Entra read-only user sees read-only state without broken create or delete actions and can still chat', async ({
+  page,
+}) => {
+  const owned = recordFor(
+    'ready',
+    {
+      idempotency_key: '11111111-1111-4111-8111-111111111111',
+      template_id: templates[0].id,
+      name: 'Owned Policy Helper',
+      instructions: templates[0].instructions,
+      confirm_cost: true,
+    },
+    {
+      display_name: entraCreatorUser.display_name,
+      principal_name: entraCreatorUser.principal_name,
+      principal_id: entraCreatorUser.principal_id,
+    },
+  )
+  const legacy = recordFor('ready', {
+    idempotency_key: '22222222-2222-4222-8222-222222222222',
+    template_id: templates[1].id,
+    name: 'Legacy Shared Agent',
+    instructions: templates[1].instructions,
+    confirm_cost: true,
+  })
+  const state = await openCreation(page, {
+    entra: 'readonly',
+    savedRecords: [owned, legacy],
+    hash: '#created',
+  })
+
+  await expect(page.locator('.signed-in-badge')).toContainText('Viewer Example')
+  await expect(page.locator('.signed-in-role')).toHaveText('Read & chat')
+  await expect(
+    page.getByRole('button', { name: 'Create agent', exact: true }),
+  ).toHaveCount(0)
+
+  const ownedRow = page
+    .locator('.created-agent-row')
+    .filter({ hasText: 'Owned Policy Helper' })
+  await expect(ownedRow).toContainText('Created by Ada Lovelace')
+  const legacyRow = page
+    .locator('.created-agent-row')
+    .filter({ hasText: 'Legacy Shared Agent' })
+  await expect(legacyRow).not.toContainText('Created by')
+
+  await ownedRow.click()
+  await expect(page.locator('.creation-runtime')).toContainText(
+    'Ada Lovelace (ada@contoso.com)',
+  )
+  await expect(page.locator('.creation-notice')).toContainText(
+    'Your account can read and chat with agents, but is not in an allowed agent-creator group or list.',
+  )
+  await expect(
+    page.getByRole('button', { name: 'Delete created agent', exact: true }),
+  ).toHaveCount(0)
+  await expect(page.getByLabel('Operator key', { exact: true })).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Try in Chat', exact: true }).click()
+  await expect(page.locator('.agent-picker')).toContainText(
+    'Owned Policy Helper',
+  )
+  await page
+    .getByRole('button', { name: 'Try the sample', exact: true })
+    .click()
+  await page.getByRole('button', { name: 'Send message', exact: true }).click()
+  await expect(page.getByText(/ILLUSTRATIVE ANSWER:/)).toBeVisible()
+  expect(state.chat).toHaveLength(1)
+  expect(state.posts).toHaveLength(0)
+  expect(state.deletes).toBe(0)
+
+  await navigate(page, 'Create agent')
+  await expect(page.locator('.creation-notice')).toContainText(
+    'read & chat only',
+  )
+  await prepare(page)
+  await expect(
+    page.getByRole('button', { name: 'Create in Foundry', exact: true }),
+  ).toHaveCount(0)
+})

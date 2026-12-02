@@ -20,6 +20,28 @@
 .environment-badge .status-dot {
   background: var(--warning-dot);
 }
+.signed-in-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--ink);
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+  padding: 5px 9px;
+  border-radius: 4px;
+  white-space: nowrap;
+  max-width: 240px;
+}
+.signed-in-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.signed-in-role {
+  color: var(--muted);
+  border-left: 1px solid var(--line);
+  padding-left: 6px;
+}
 .chat-icon {
   width: 32px;
   height: 32px;

@@ -1,6 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { CircleAlert, Plus, RefreshCw } from 'lucide-react'
-import type { Agent, CreationCapability } from './workspace-config'
+import type {
+  Agent,
+  CreationCapability,
+  SignedInUser,
+} from './workspace-config'
+import {
+  canManageAgent,
+  canPublishAgent,
+  isEntraAuth,
+  isEntraReadOnly,
+  ownerDetail,
+} from './entra-access'
 import {
   CreationError,
   creationRequest,
@@ -28,6 +39,7 @@ function problemText(problem: unknown) {
 export function AgentCreationWorkspace({
   library,
   capability,
+  user,
   state,
   view,
   active,
@@ -38,6 +50,7 @@ export function AgentCreationWorkspace({
 }: {
   library: LibraryCatalogState
   capability: CreationCapability
+  user?: SignedInUser | null
   state: CreatedAgentState
   view: 'create' | 'created'
   active: boolean
@@ -89,7 +102,10 @@ export function AgentCreationWorkspace({
     [...name].length <= 80 &&
     [...instructions.trim()].length >= 10 &&
     [...instructions].length <= 6000
-  const canManage = capability.management_enabled ?? capability.enabled
+  const readOnlyEntra = isEntraReadOnly(capability)
+  const canPublish = canPublishAgent(capability)
+  const canManage = canManageAgent(capability)
+  const entraAuth = isEntraAuth(capability)
   const carriedApplies =
     !!carried && carried.templateId === templateId && carried.goal === goal
 
@@ -221,7 +237,7 @@ export function AgentCreationWorkspace({
   }
 
   async function publish() {
-    if (!draft || !capability.enabled || !consent || !validSetup || busy) return
+    if (!draft || !canPublish || !consent || !validSetup || busy) return
     const key = operatorKey()
     if (key === null) return
     if (typeof crypto.randomUUID !== 'function') {
@@ -301,6 +317,8 @@ export function AgentCreationWorkspace({
 
   async function operate(action: 'resume' | 'delete') {
     if (!selected || busy || operationRunning) return
+    if (action === 'resume' && !canPublish) return
+    if (action === 'delete' && !canManage) return
     const key = operatorKey()
     if (key === null) return
     if (
@@ -352,7 +370,9 @@ export function AgentCreationWorkspace({
     <OperatorKeyField
       inputRef={keyField}
       required={capability.requires_operator_key}
-      disabled={!capability.enabled && !canManage}
+      disabled={!canPublish && !canManage}
+      capability={capability}
+      user={user}
     />
   )
 
@@ -381,17 +401,19 @@ export function AgentCreationWorkspace({
               <RefreshCw size={16} />
               Refresh agents
             </button>
-            <button
-              className="creation-primary"
-              onClick={() => {
-                setSelected(null)
-                setError('')
-                onView('create')
-              }}
-            >
-              <Plus size={16} />
-              Create agent
-            </button>
+            {!readOnlyEntra && (
+              <button
+                className="creation-primary"
+                onClick={() => {
+                  setSelected(null)
+                  setError('')
+                  onView('create')
+                }}
+              >
+                <Plus size={16} />
+                Create agent
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -418,13 +440,20 @@ export function AgentCreationWorkspace({
               </li>
             ))}
           </ol>
-          {!capability.enabled && (
+          {readOnlyEntra ? (
+            <p className="creation-notice">
+              Signed in with Microsoft Entra
+              {ownerDetail(user) ? ` as ${ownerDetail(user)}` : ''} (read &amp;
+              chat only). You can explore templates and prepare a setup, but
+              only allowed Entra creators can publish or delete shared agents.
+            </p>
+          ) : !capability.enabled ? (
             <p className="creation-notice">
               {capability.reason === 'local_preview'
                 ? 'Local preview: prepare a setup only. No model calls, saved agents or Azure publication.'
                 : 'Agent publication is disabled or not connected. You can prepare a setup; an operator must enable creation before it can be published.'}
             </p>
-          )}
+          ) : null}
           {templateError ? (
             <div className="creation-error" role="alert">
               <p>{templateError}</p>
@@ -464,7 +493,8 @@ export function AgentCreationWorkspace({
               consent={consent}
               pending={pending}
               busy={busy}
-              publishEnabled={capability.enabled}
+              publishEnabled={canPublish}
+              readOnly={readOnlyEntra}
               publishMinutes={Math.ceil(
                 capability.publication_timeout_seconds / 60,
               )}
@@ -503,8 +533,10 @@ export function AgentCreationWorkspace({
               chatBusy={chatBusy}
               operationRunning={operationRunning}
               pollPaused={pollPaused}
-              publishEnabled={capability.enabled}
+              publishEnabled={canPublish}
               canManage={canManage}
+              readOnly={readOnlyEntra}
+              entraAuth={entraAuth}
               operatorKey={keyInput}
               onBack={() => {
                 setSelected(null)
@@ -520,6 +552,7 @@ export function AgentCreationWorkspace({
             <CreatedAgentList
               records={state.records}
               error={state.error}
+              canCreate={!readOnlyEntra}
               onSelect={(record) => {
                 setSelected(record)
                 setError('')

@@ -1,4 +1,5 @@
 import { ArrowRight, Copy, MessageSquare } from 'lucide-react'
+import { isEntraReadOnly } from './entra-access'
 import type { LibraryTemplate } from './library-catalog'
 import { creationNote, type ReadyAgent } from './library-helpers'
 import type { Agent, CreationCapability } from './workspace-config'
@@ -72,7 +73,7 @@ export function LibraryTryTab({
               <button
                 type="button"
                 className="library-primary"
-                disabled={!capability || busy}
+                disabled={!capability || isEntraReadOnly(capability) || busy}
                 onClick={onCreate}
               >
                 Create this agent to test it <ArrowRight size={16} />

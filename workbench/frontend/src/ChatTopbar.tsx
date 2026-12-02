@@ -5,10 +5,12 @@ import {
   Plus,
   Presentation,
   Save,
+  UserRound,
 } from 'lucide-react'
 import { AgentGuide, AgentRuntime } from './AgentGuide'
 import { AgentSwitcher, type SwitcherOption } from './AgentSwitcher'
 import type { View } from './ChatSidebar'
+import { ownerDetail, userAccessSummary } from './entra-access'
 import { crumbs, libraryViews } from './navigation'
 import {
   createFromPreviewNote,
@@ -143,6 +145,11 @@ export function ChatTopbar({
                 aria-label="Selected agent guide"
               >
                 <h2>{agent.label}</h2>
+                {ownerDetail(agent.created_by) && (
+                  <p className="agent-owner-note">
+                    Created by {ownerDetail(agent.created_by)}
+                  </p>
+                )}
                 <p>{agent.description}</p>
                 <AgentGuide agent={agent} />
                 <p>{isPreview ? previewBlurb : publishedBlurb}</p>
@@ -172,6 +179,19 @@ export function ChatTopbar({
           >
             <Presentation size={18} />
           </button>
+        )}
+        {config?.user && (
+          <span
+            className="signed-in-badge"
+            title={userAccessSummary(config.user)}
+            aria-label={userAccessSummary(config.user)}
+          >
+            <UserRound size={14} aria-hidden="true" />
+            <span className="signed-in-name">{config.user.display_name}</span>
+            {!config.user.can_create_agents && (
+              <span className="signed-in-role">Read &amp; chat</span>
+            )}
+          </span>
         )}
         {config?.mode !== 'private' && !(clean && config) && (
           <span

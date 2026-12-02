@@ -486,7 +486,11 @@ For non-Terraform operators, the equivalent server configuration is:
 | `WORKBENCH_AGENT_CREATION_MODELS` | Optional JSON object that maps `reasoning`, `extraction`, and `tool_calling` to existing model deployments, for example `{"reasoning":"gpt-5.4","extraction":"gpt-5.4-mini"}` |
 | `WORKBENCH_PREVIEW_ENCRYPTED_REASONING` | Optional JSON object mapping deployment names to booleans. `true` requests encrypted reasoning for tool-enabled previews; `false` omits it. Terraform combines platform settings with `preview_encrypted_reasoning` overrides. Invalid maps stop startup. See [Tool-enabled previews](#tool-enabled-previews-and-encrypted-reasoning). |
 | `WORKBENCH_HOSTED_ENCRYPTED_REASONING` | Optional JSON object mapping deployment names to booleans, set by `hosted_agent_encrypted_reasoning`. Unlisted deployments default to `false`; invalid maps stop startup. This affects new hosted versions, not previews or existing versions. See [Tool-enabled hosted agents](#tool-enabled-hosted-agents-and-encrypted-reasoning). |
-| `WORKBENCH_CREATION_KEY_SHA256` | Lowercase, 64-character verifier from a secret reference. Never the raw key |
+| `WORKBENCH_CREATION_KEY_SHA256` | Lowercase, 64-character verifier from a secret reference. Never the raw key. Retired automatically by Terraform when `entra_auth_enabled = true` unless `enable_creation_key_break_glass = true` |
+| `WORKBENCH_ENTRA_AUTH_ENABLED` | Exactly `true` to authorize agent creation, resume, and deletion from Container Apps EasyAuth (`X-MS-CLIENT-PRINCIPAL`) headers instead of the shared operator key. Defaults to `false`; rejected outside private mode |
+| `WORKBENCH_ALLOWED_CREATOR_GROUP_IDS` | Comma-separated Microsoft Entra security group object IDs (GUIDs) allowed to create, resume, and delete shared agents when `WORKBENCH_ENTRA_AUTH_ENABLED=true` |
+| `WORKBENCH_ALLOWED_CREATOR_PRINCIPAL_IDS` | Comma-separated Microsoft Entra user object IDs (GUIDs) allowed to create, resume, and delete shared agents when `WORKBENCH_ENTRA_AUTH_ENABLED=true` |
+| `WORKBENCH_CREATION_KEY_BREAK_GLASS` | Exactly `true` to retain the shared operator key as an explicit break-glass fallback while `WORKBENCH_ENTRA_AUTH_ENABLED=true`. Defaults to `false` (key retired) |
 | `WORKBENCH_MAX_CREATED_AGENTS` | Defaults to 5. Allowed range 1-20. Failed or unconfirmed attempts still count |
 | `WORKBENCH_PUBLICATION_TIMEOUT_SECONDS` | Defaults to 600. Allowed range 30-900 |
 | `WORKBENCH_LIBRARY_PREVIEW_ENABLED` | `true` (default) or `false`. When `true` in private mode with a creation model configured, **Chat** can run library definitions as unsaved previews on that model without publishing an agent. Previews use only simulated read-only lookups, and each message may incur model cost. The same setting turns on **Test this draft first**, whose test and revision calls also use the model. Other values fail startup. |
@@ -557,9 +561,76 @@ separate coordinated work; offline checks do not verify the live boundary.
 To roll back, retain/configure a valid verifier and set `private_presenter_mode=false`
 (or `WORKBENCH_PRIVATE_PRESENTER_MODE=false`). Without a valid verifier, enabled
 creation fails startup. Disabling creation alone stops new publication/resume,
-but leaves presenter-mode deletion available for cleanup. Entra sign-in remains
-separate work in #278; rollout and live verification for this mode are tracked
-in #442.
+but leaves presenter-mode deletion available for cleanup. Rollout and live
+verification for presenter mode are tracked in #442.
+
+### Microsoft Entra sign-in (opt-in)
+
+Microsoft Entra sign-in replaces the shared operator key with per-user identity
+and group/user authorization backed by Azure Container Apps EasyAuth
+(`workbench/infra/entra-auth.tf`, `workbench/entra_auth.py`). It is **off by
+default** (`entra_auth_enabled = false`) so existing Lab deployments do not
+change until an operator explicitly enables and approves it.
+
+**How authorization works when enabled:**
+
+- **Platform authentication:** Container Apps EasyAuth requires Microsoft Entra
+  sign-in (`unauthenticatedClientAction = RedirectToLoginPage`) using the
+  configured app registration and tenant, without changing private Container
+  Apps ingress or the Front Door IP allowlist.
+- **Allowed creators:** Signed-in users whose Entra object ID (`oid`) matches
+  `allowed_creator_principal_ids` or whose EasyAuth `groups` claim includes an
+  ID in `allowed_creator_group_ids` can create, resume, and delete shared
+  agents **without pasting any operator key**.
+- **Read-and-chat users:** Signed-in users outside those groups/IDs can still
+  read agent setups and chat with ready agents. The UI displays their signed-in
+  name with a **Read & chat** badge, hides create/delete actions, and the API
+  returns `403` (`entra_creator_required`) on create, resume, or delete.
+- **Fail-closed header checks:** Missing, malformed, inconsistent, or group
+  overage (`hasgroups` / `_claim_names`) EasyAuth headers fail closed with
+  `403` (`entra_signin_required`). Raw tokens, EasyAuth headers, and group lists
+  are never exposed by `/api/config` or stored in Cosmos.
+- **Owner attribution (`created_by`):** Every newly created agent stores
+  `created_by` (`display_name`, `principal_name`, and `principal_id`) in its
+  Cosmos record and displays it in **Made in this Lab** and **My agents**.
+  Pre-existing agents without `created_by` continue to render cleanly.
+- **Shared operator key retirement & break-glass:** When
+  `entra_auth_enabled = true`, Terraform retires `WORKBENCH_CREATION_KEY_SHA256`
+  by default (`enable_creation_key_break_glass = false`), and the backend
+  rejects `X-Workbench-Creation-Key`. Only setting
+  `enable_creation_key_break_glass = true` (with `agent_creation_key_secret_id`
+  retained) re-enables the shared key as an explicit emergency fallback.
+  `entra_auth_enabled = true` cannot be combined with
+  `private_presenter_mode = true`.
+
+Example opt-in Lab Terraform inputs (for a reviewed rollout after approvals):
+
+```hcl
+entra_auth_enabled            = true
+entra_auth_tenant_id          = "00000000-0000-0000-0000-000000000000"
+entra_auth_client_id          = "00000000-0000-0000-0000-000000000000"
+entra_auth_client_secret_id   = "https://your-vault.vault.azure.net/secrets/lab-entra-auth-client-secret"
+# Optional: have Lab Terraform assign Key Vault Secrets User on that one secret:
+# entra_auth_client_secret_resource_id = "/subscriptions/<subscription ID>/resourceGroups/<vault rg>/providers/Microsoft.KeyVault/vaults/your-vault/secrets/lab-entra-auth-client-secret"
+allowed_creator_group_ids     = ["00000000-0000-0000-0000-000000000000"]
+# Optional individual creators:
+# allowed_creator_principal_ids = ["00000000-0000-0000-0000-000000000000"]
+# Leave false (default) to retire the shared operator key:
+enable_creation_key_break_glass = false
+```
+
+**What remains approval-gated for live rollout (#278):**
+
+1. Registering the Microsoft Entra application (web redirect URI
+   `https://<lab-host>/.auth/login/aad/callback`, security group claims enabled
+   in token configuration) and storing its client secret in Azure Key Vault.
+2. Choosing the allowed Entra security group(s) and/or individual creator
+   object IDs for the target environment.
+3. Reviewing and approving the live Lab Terraform plan/apply (including the
+   optional secret-scoped Key Vault Secrets User grant) and verifying live
+   browser sign-in for both an allowed creator and a read-only user.
+4. Keeping existing private Container Apps ingress and Front Door IP allowlist
+   restrictions unchanged — Entra sign-in does not authorize public exposure.
 
 ## Configuration ownership
 
@@ -568,9 +639,9 @@ in #442.
 | [`agent_templates`](../workbench/agent_templates) | One JSON file per library agent in `agents/`: job description, prepared instructions, examples, conservative matching, fixed public tool metadata, each template's kind of work, its readiness and its place in the library |
 | [`agent_runtime`](../workbench/agent_runtime) | Reviewed runtime code, immutable policy, allowed tools, and pinned remote-build requirements |
 | [`agent_package.py`](../workbench/agent_package.py) | Deterministic runtime packaging shared by publication and the offline export CLI |
-| Creation request and saved record | Chosen template metadata snapshot, edited name/instructions, model deployment and hosted encrypted-reasoning setting, generated resource identity, and setup/runtime hashes |
+| Creation request and saved record | Chosen template metadata snapshot, edited name/instructions, model deployment and hosted encrypted-reasoning setting, optional `created_by` Entra owner attribution, generated resource identity, and setup/runtime hashes |
 | [`agent_publisher.py`](../workbench/agent_publisher.py) | SDK publication, version/ownership checks, activation polling, route verification, and retirement |
-| Server environment / [Lab Terraform](../workbench/infra/main.tf) | Enablement, the default and per-kind model deployments, operator-key verifier or explicit private presenter mode, and operational limits |
+| Server environment / [Lab Terraform](../workbench/infra/main.tf) ([`entra-auth.tf`](../workbench/infra/entra-auth.tf)) | Enablement, the default and per-kind model deployments, operator-key verifier, opt-in Microsoft Entra sign-in / creator allowlists / break-glass toggle, or explicit private presenter mode, and operational limits |
 | Existing [`agents.json`](../workbench/agents.json) and coordinator profiles | Unchanged prebuilt agent catalog, visibility, and specialist bindings. Creation doesn't overwrite them |
 
 `GET /api/agent-templates` is also the browser's library contract. The response
@@ -753,16 +824,21 @@ ContainerAppConsoleLogs
 | `runtime_changed` | The runtime bundle changed, usually after a new Lab image, before this setup was published. | Delete the unused record and prepare a new setup. |
 | `invalid_runtime_settings` | A saved hosted-runtime setting has an invalid value. | Ask an operator to inspect the saved record; the Lab stops rather than guessing or starting a publication. |
 | `deletion_unconfirmed` | The Lab couldn't confirm that the hosted agent was removed. | Select **Delete created agent** again on the same record. If Foundry is still building or provisioning, it rejects deletion with 409 `agent_operation_running`, so wait a few minutes first. |
+| `entra_creator_required` | Microsoft Entra sign-in is enabled, and the signed-in account is not in `allowed_creator_group_ids` or `allowed_creator_principal_ids`. | The user can keep reading and chatting. Ask an operator to add the user to an allowed Entra creator group if they should create or delete agents. |
+| `entra_signin_required` | Microsoft Entra sign-in is enabled, but the Container Apps EasyAuth header was missing, malformed, inconsistent, or truncated by a group overage claim. | Refresh and sign in again. If the user belongs to many Entra groups, check that the app registration emits filtered security group claims or assign the user via `allowed_creator_principal_ids`. |
 
 ## Verification and honest status
 
 Offline tests cover drafts, model choice for each template, strict inputs,
-operator/origin checks, idempotency, single-flight/quota behavior,
-persistence-before-mutation, restart recovery, owned routing/deletion, SDK
-model/ZIP contracts, created-agent chat/history, and desktop UI flows.
-Continuous integration (CI) includes the runtime and API checks.
+operator/Entra/origin checks, EasyAuth header parsing and fail-closed overage
+handling, `created_by` attribution, break-glass key retirement, idempotency,
+single-flight/quota behavior, persistence-before-mutation, restart recovery,
+owned routing/deletion, SDK model/ZIP contracts, created-agent chat/history,
+native Terraform plan tests, and desktop UI flows.
+Continuous integration (CI) includes the runtime, Terraform, and API checks.
 
-Those tests don't prove live Azure permissions, private connectivity,
+Those tests don't prove live Azure permissions, live Microsoft Entra app
+registration or group-claim token issuance, private connectivity,
 remote-build support, model availability, answer quality, or actual charges.
 Complete the approved staging checks above and record the difference between
 source availability, enabled configuration, and observed execution in the

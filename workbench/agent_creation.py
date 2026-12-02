@@ -25,6 +25,7 @@ from agent_templates import (
     MODEL_PROFILES, TEMPLATES, TemplateRequiredError, catalog_facets, is_available, is_listed, list_templates,
     model_profile, prepare_draft,
 )
+from entra_auth import sanitize_created_by
 from history import StrictModel
 from library_rules import DEPLOYMENT_NAME, is_int, is_profile_map
 from request_guard import MAX_SETUP_BYTES, RateGate, RequestRejected, api_error, cosmos_failure, read_json_body, record_request_failure, request_allowed
@@ -100,7 +101,7 @@ class CreationSettings:
             hosted_encrypted_reasoning=boolean_map_from_env("WORKBENCH_HOSTED_ENCRYPTED_REASONING"),
         )
 
-    def validate(self, mode):
+    def validate(self, mode, *, entra_enabled=False):
         if type(self.enabled) is not bool:
             raise ValueError("Agent creation enablement must be a boolean")
         if type(self.private_presenter_mode) is not bool:
@@ -124,9 +125,9 @@ class CreationSettings:
         if self.enabled and (
             mode != "private"
             or not isinstance(self.model, str) or not DEPLOYMENT_NAME.fullmatch(self.model)
-            or (not self.private_presenter_mode and not re.fullmatch(r"[a-f0-9]{64}", self.key_sha256))
+            or (not self.private_presenter_mode and not entra_enabled and not re.fullmatch(r"[a-f0-9]{64}", self.key_sha256))
         ):
-            raise ValueError("Creation requires private mode, a model deployment, and an operator-key SHA-256 verifier or explicit private presenter mode")
+            raise ValueError("Creation requires private mode, a model deployment, and an operator-key SHA-256 verifier, Microsoft Entra sign-in, or explicit private presenter mode")
 
     def model_for(self, profile):
         return self.models.get(profile) or self.model
@@ -201,19 +202,80 @@ class AgentCreations:
     def storage_enabled(self):
         return self.settings.mode == "private" and self.store is not None
 
-    def capabilities(self):
+    @property
+    def entra_enabled(self):
+        return self.settings.mode == "private" and self.settings.entra_auth.enabled
+
+    @property
+    def break_glass_enabled(self):
+        return (
+            self.entra_enabled
+            and self.settings.entra_auth.creation_key_break_glass
+            and bool(self.config.key_sha256)
+        )
+
+    def _valid_operator_key(self, request):
+        if not self.config.key_sha256:
+            return False
+        key = request.headers.get("x-workbench-creation-key", "")
+        return 32 <= len(key) <= 256 and hmac.compare_digest(
+            hashlib.sha256(key.encode("utf-8")).hexdigest(), self.config.key_sha256,
+        )
+
+    def capabilities(self, request=None):
         presenter = self.settings.mode == "private" and self.config.private_presenter_mode
+        entra = self.entra_enabled
         reason = ("local_preview" if self.settings.mode == "preview" else
                   "storage_unavailable" if self.store is None else
                   "not_enabled" if not self.config.enabled else None)
+        management_enabled = self.storage_enabled and (presenter or entra or bool(self.config.key_sha256))
+        if entra:
+            auth_mode = "entra"
+            inspection = self.settings.entra_auth.inspect(request)
+            authorized = (
+                not inspection.malformed
+                and self.settings.entra_auth.is_allowed_creator(inspection.principal)
+            )
+            requires_operator_key = (not authorized) and self.break_glass_enabled
+            can_create_agents = reason is None and authorized
+            can_manage_agents = management_enabled and authorized
+        elif presenter:
+            auth_mode = "presenter"
+            requires_operator_key = False
+            can_create_agents = reason is None
+            can_manage_agents = management_enabled
+        else:
+            auth_mode = "operator_key"
+            requires_operator_key = True
+            can_create_agents = False
+            can_manage_agents = False
         return {
             "enabled": reason is None, "storage_enabled": self.storage_enabled, "reason": reason,
-            "management_enabled": self.storage_enabled and (presenter or bool(self.config.key_sha256)),
-            "requires_operator_key": not presenter, "max_agents": self.config.max_agents,
+            "management_enabled": management_enabled,
+            "requires_operator_key": requires_operator_key,
+            "auth_mode": auth_mode,
+            "can_create_agents": can_create_agents,
+            "can_manage_agents": can_manage_agents,
+            "break_glass_enabled": self.break_glass_enabled,
+            "max_agents": self.config.max_agents,
             "publication_timeout_seconds": self.config.timeout_seconds,
             "model": self.config.model if self.config.enabled else None,
             "models": {profile: self.config.model_for(profile) for profile in MODEL_PROFILES}
             if self.config.enabled else None,
+        }
+
+    def signed_in_user(self, request):
+        if not self.entra_enabled:
+            return None
+        inspection = self.settings.entra_auth.inspect(request)
+        if inspection.malformed or inspection.principal is None:
+            return None
+        caps = self.capabilities(request)
+        return {
+            **inspection.principal.created_by_record(),
+            "can_create_agents": caps["can_create_agents"],
+            "can_manage_agents": caps["can_manage_agents"],
+            "auth_mode": "entra",
         }
 
     async def close(self):
@@ -238,14 +300,22 @@ class AgentCreations:
 
     def authorize(self, request, *, creating):
         capability = "enabled" if creating else "management_enabled"
-        if not self.capabilities()[capability]:
+        if not self.capabilities(request)[capability]:
             return self.error(request, 503, "creation_disabled")
+        if self.entra_enabled:
+            inspection = self.settings.entra_auth.inspect(request)
+            if inspection.malformed:
+                return self.error(request, 403, "entra_signin_required")
+            if inspection.principal is not None and self.settings.entra_auth.is_allowed_creator(inspection.principal):
+                return None
+            if self.break_glass_enabled and self._valid_operator_key(request):
+                return None
+            if inspection.principal is None:
+                return self.error(request, 403, "entra_signin_required")
+            return self.error(request, 403, "entra_creator_required")
         if self.settings.mode == "private" and self.config.private_presenter_mode:
             return None
-        key = request.headers.get("x-workbench-creation-key", "")
-        if not 32 <= len(key) <= 256 or not hmac.compare_digest(
-            hashlib.sha256(key.encode("utf-8")).hexdigest(), self.config.key_sha256,
-        ):
+        if not self._valid_operator_key(request):
             return self.error(request, 403, "operator_access_required")
         return None
 
@@ -308,7 +378,7 @@ class AgentCreations:
                 "This shared Foundry agent uses the task instructions reviewed before creation. "
                 "It has no tools or external sources. A chat message does not edit the deployed setup."
             )
-        return {
+        entry = {
             "id": document["id"], "label": document["name"], "category": "Made in this Lab",
             "description": template["description"], "agent": document["runtime_name"],
             "tools": {tool["name"]: document["runtime_name"] for tool in template["tools"]},
@@ -319,6 +389,10 @@ class AgentCreations:
                 "configuration": configuration,
             },
         }
+        created_by = sanitize_created_by(document.get("created_by"))
+        if created_by is not None:
+            entry["created_by"] = created_by
+        return entry
 
     def public(self, document):
         result = {key: deepcopy(document[key]) for key in (
@@ -327,6 +401,7 @@ class AgentCreations:
         )}
         result["template_label"] = document["template"]["label"]
         result["model_profile"] = deepcopy(document.get("model_profile"))
+        result["created_by"] = sanitize_created_by(document.get("created_by"))
         if "include_encrypted_reasoning" in document:
             result["include_encrypted_reasoning"] = encrypted_reasoning_requested(document)
         result["status"] = self.effective_status(document)
@@ -475,11 +550,18 @@ class AgentCreations:
             "id", "label", "description", "input", "output", "limits", "delegation", "sample_input", "tools",
         )}
         now = timestamp()
+        inspection = self.settings.entra_auth.inspect(request) if self.entra_enabled else None
+        created_by = (
+            inspection.principal.created_by_record()
+            if inspection is not None and not inspection.malformed and inspection.principal is not None
+            else None
+        )
         document = {
             **setup, "id": identifier, "kind": "created-agent", "workspace": "shared", "project": self.project,
             "setup_hash": digest, "runtime_hash": bundle_hash, "runtime_name": resource_name(identifier),
             "model": self.config.model_for(profile["id"]), "model_profile": profile, "template": template, "version": None,
             "include_encrypted_reasoning": self.config.hosted_includes_encrypted_reasoning(profile["id"]),
+            "created_by": created_by,
             "publication_started": False,
             "status": "creating", "stage": "queued", "operation": "create", "created_at": now, "updated_at": now,
             "error": None, "events": [{"name": "queued", "at": now}], "ttl": -1,

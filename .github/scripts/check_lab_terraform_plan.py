@@ -73,6 +73,7 @@ ALERT_FIELDS = {
 OTHER_RESOURCE_LABELS = {
     "terraform_data.platform_names": ("terraform_data", "platform_names"),
     "azapi_resource.logs": ("azapi_resource", "log_workspace"),
+    "azapi_resource.entra_auth[0]": ("azapi_resource", "entra_auth"),
     "azurerm_container_app.this[0]": ("azurerm_container_app", "container_app"),
     "azurerm_container_app_environment.this": ("azurerm_container_app_environment", "container_environment"),
     "azurerm_container_registry.this": ("azurerm_container_registry", "container_registry"),
@@ -140,6 +141,7 @@ CHECK_LABELS = {
     "terraform_data.platform_names": "platform_names",
     "azurerm_container_app.this": "container_app_configuration",
     "azurerm_role_assignment.creation_key_verifier": "creation_key_configuration",
+    "azurerm_role_assignment.entra_auth_client_secret": "entra_auth_client_secret_configuration",
     "azurerm_consumption_budget_resource_group.lab": "budget_recipients",
 }
 CONTAINER_ENVIRONMENT_KEYS = frozenset({
@@ -148,11 +150,15 @@ CONTAINER_ENVIRONMENT_KEYS = frozenset({
     "WORKBENCH_AGENT_CREATION_ENABLED",
     "WORKBENCH_AGENT_CREATION_MODEL",
     "WORKBENCH_AGENT_CREATION_MODELS",
+    "WORKBENCH_ALLOWED_CREATOR_GROUP_IDS",
+    "WORKBENCH_ALLOWED_CREATOR_PRINCIPAL_IDS",
     "WORKBENCH_ALLOWED_HOSTS",
     "WORKBENCH_BUDGET_ALERTS_ENABLED",
     "WORKBENCH_COSMOS_ENDPOINT",
+    "WORKBENCH_CREATION_KEY_BREAK_GLASS",
     "WORKBENCH_CREATION_KEY_SHA256",
     "WORKBENCH_DEFAULT_AGENT",
+    "WORKBENCH_ENTRA_AUTH_ENABLED",
     "WORKBENCH_FOUNDRY_PROJECT_ID",
     "WORKBENCH_HOSTED_ENCRYPTED_REASONING",
     "WORKBENCH_MODE",

@@ -480,6 +480,10 @@
   font-size: 12px;
   color: var(--muted);
 }
+.created-agent-row small.created-agent-owner {
+  margin-top: 4px;
+  font-size: 11px;
+}
 .creation-status {
   width: fit-content;
   display: inline-block;

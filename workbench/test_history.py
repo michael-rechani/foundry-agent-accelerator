@@ -23,7 +23,7 @@ from log_capture import CapturedLabLogs
 CREATED_AGENT_FIELDS = {
     "id", "kind", "project", "name", "template_id", "instructions", "runtime_name", "version", "status", "stage",
     "created_at", "updated_at", "_etag", "error", "events", "operation", "model", "runtime_hash", "model_profile",
-    "template", "include_encrypted_reasoning",
+    "template", "include_encrypted_reasoning", "created_by",
 }
 
 
@@ -426,7 +426,7 @@ def created_agent(project, number, updated_at, *, kind="created-agent", status="
         "name": f"Fictional helper {number}", "instructions": "Analyze only fictional supplied text.",
         "setup_hash": "a" * 64, "runtime_hash": "b" * 64, "runtime_name": resource_name(identifier),
         "model": "test-model", "model_profile": {"id": "standard"}, "template": template, "version": "1",
-        "publication_started": True, "include_encrypted_reasoning": True,
+        "publication_started": True, "include_encrypted_reasoning": True, "created_by": None,
         "status": status, "stage": status, "operation": "create",
         "created_at": updated_at, "updated_at": updated_at, "error": None, "events": [], "ttl": -1,
         "_etag": f'"{number}"', "_ts": 1,

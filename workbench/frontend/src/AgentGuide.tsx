@@ -1,4 +1,5 @@
 import { FoundryLink } from './FoundryLink'
+import { canPublishAgent, isEntraAuth, isEntraReadOnly } from './entra-access'
 import { foundryAgentUrl } from './foundry-links'
 import type { Agent, CreationCapability } from './workspace-config'
 
@@ -111,6 +112,8 @@ export function ConfigurationGuide({
   creation?: CreationCapability
   onCreate?: () => void
 }) {
+  const readOnlyEntra = isEntraReadOnly(creation)
+  const entraCreator = isEntraAuth(creation) && canPublishAgent(creation)
   return (
     <details className="configuration-guide">
       <summary>Can I change an agent or make a new one?</summary>
@@ -119,11 +122,15 @@ export function ConfigurationGuide({
         editing your message doesn&apos;t change how the agent works.
       </p>
       <p>
-        {creation
-          ? "Create agent lets you describe a job, start from a template, and edit the new agent's name and instructions. Preparing a setup creates nothing. Publishing it to Foundry has to be turned on and confirmed by an operator."
-          : "Agent creation isn't turned on in this Lab. You can use the existing agents and their examples."}
+        {readOnlyEntra
+          ? 'Your signed-in Microsoft Entra account can read and chat with agents here, but is not in an allowed creator group to publish or delete agents.'
+          : entraCreator
+            ? "Create agent lets you describe a job, start from a template, and edit the new agent's name and instructions. Preparing a setup creates nothing. Your Microsoft Entra sign-in lets you publish after confirming cost."
+            : creation
+              ? "Create agent lets you describe a job, start from a template, and edit the new agent's name and instructions. Preparing a setup creates nothing. Publishing it to Foundry has to be turned on and confirmed by an operator."
+              : "Agent creation isn't turned on in this Lab. You can use the existing agents and their examples."}
       </p>
-      {creation && onCreate && (
+      {creation && !readOnlyEntra && onCreate && (
         <button className="inline-link" onClick={onCreate}>
           Create an agent
         </button>

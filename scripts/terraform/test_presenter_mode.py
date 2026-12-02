@@ -20,6 +20,7 @@ import unittest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKBENCH_INFRA_MAIN = REPO_ROOT / "workbench" / "infra" / "main.tf"
+WORKBENCH_INFRA_ENTRA = REPO_ROOT / "workbench" / "infra" / "entra-auth.tf"
 
 SCRUBBED_PREFIXES = ("TF_VAR_", "TF_CLI_ARGS", "ARM_", "AZURE_")
 SCRUBBED_EXACT = {"TF_DATA_DIR", "TF_INPUT"}
@@ -281,7 +282,7 @@ def _extract_agent_creation_model_local(hcl_text: str) -> str:
     raise AssertionError("Unbalanced parentheses in agent_creation_model local.")
 
 
-def _build_presenter_harness(source: str) -> tuple[str, str]:
+def _build_presenter_harness(source: str, entra_source: str) -> tuple[str, str]:
     variables = [
         _extract_block(source, f'variable "{name}"')
         for name in (
@@ -291,6 +292,13 @@ def _build_presenter_harness(source: str) -> tuple[str, str]:
             "agent_creation_key_secret_id",
         )
     ]
+    variables.extend(
+        _extract_block(entra_source, f'variable "{name}"')
+        for name in (
+            "entra_auth_enabled",
+            "enable_creation_key_break_glass",
+        )
+    )
 
     container_app = _extract_block(source, 'resource "azurerm_container_app" "this"')
     guard = re.search(
@@ -365,7 +373,8 @@ class PrivatePresenterModeTests(unittest.TestCase):
 
     def test_presenter_mode_contracts_via_terraform_test(self) -> None:
         source = WORKBENCH_INFRA_MAIN.read_text(encoding="utf-8")
-        harness_tf, _ = _build_presenter_harness(source)
+        entra_source = WORKBENCH_INFRA_ENTRA.read_text(encoding="utf-8")
+        harness_tf, _ = _build_presenter_harness(source, entra_source)
         env = _isolated_env()
 
         with tempfile.TemporaryDirectory(
@@ -408,7 +417,8 @@ class PrivatePresenterModeTests(unittest.TestCase):
 
     def test_invalid_cases_report_container_app_precondition_message(self) -> None:
         source = WORKBENCH_INFRA_MAIN.read_text(encoding="utf-8")
-        harness_tf, expected_message = _build_presenter_harness(source)
+        entra_source = WORKBENCH_INFRA_ENTRA.read_text(encoding="utf-8")
+        harness_tf, expected_message = _build_presenter_harness(source, entra_source)
         normalized_expected = re.sub(r"\s+", " ", expected_message).strip()
         env = _isolated_env()
 
