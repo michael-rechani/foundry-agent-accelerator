@@ -767,8 +767,8 @@ acknowledgment, not independent approval, and does not prove platform, Lab, host
 recovery, or billing readiness. The deployment job keeps its existing
 live-image checks before registry push and app update, plus its guarded
 recovery/readback path. Owner authorization does not bypass those checks.
-Starting the private runner is a separate operation using its own distinct,
-one-shot workflow; this deployment workflow does not start it.
+Starting the private runner is a separate operation requiring fresh, explicit
+owner authorization; this deployment workflow does not start it.
 
 The standalone approval evidence reader described below is not wired into this
 owner-authorized release path and is not used to claim independent review.
@@ -826,58 +826,47 @@ approval. It must not be represented as approval of an already-built artifact.
 Once an update has started, recovery and readback must not depend on GitHub
 remaining available.
 
-The Lab image workflow does not start the runner VM.
-`start-private-runner-once-20261119.yml` consumed its first run and attempt
-([44592035773](https://github.com/michael-rechani/foundry-agent-accelerator/actions/runs/44592035773)).
-Its queue check rejected the executing job's `queued` API state before OIDC
-authentication. The reissued workflow consumed its first run and attempt
-([44594832422](https://github.com/michael-rechani/foundry-agent-accelerator/actions/runs/44594832422))
-before OIDC: GitHub did not materialize its dependent smoke job until after
-the queue check. Do not rerun either consumed workflow. The distinct
-`start-private-runner-once-20261119-api-ready.yml` prepares a fresh
-owner-authorized one-shot wake; it has **not** been dispatched. This is a
-single-operator authorization by the repository owner, not independent review.
-The candidate retains the existing `lab-deploy` environment's main-only
-branch policy and pins the owner actor; it does not claim the environment has
-a reviewer. Its existing Azure identity is broader than VM start: it also has
-Lab image deployment and registry-push permissions. No new identity or
-environment was created.
+**Private runner wake and retired one-shot workflows.** The Lab image workflow
+does not start the runner VM. The permanent
+`.github/workflows/start-private-runner.yml` workflow (workflow ID `409987284`,
+run #1
+[42327760090](https://github.com/michael-rechani/foundry-agent-accelerator/actions/runs/42327760090),
+`success`) remains intact with its main-only `lab-deploy` OIDC environment and
+first-run/first-attempt guard; its run #1 is already consumed.
 
-The candidate checks that the dispatch SHA is the current protected `main`
-commit and that this exact SHA has a successful `Validate` push run. It pins
-the configured VM through the separately provided reviewed fingerprint, then
-reads queued, in-progress, waiting, and pending workflow runs and their job
-labels. Only the uniquely bound current start job may be reported as `queued`
-or `in_progress`. The dependent smoke job can be absent; if present, there
-must be exactly one, with labels `self-hosted`, `linux`, and `lab-runner` and
-status `queued`, `waiting`, or `pending`. It fails closed on
-incomplete API data or any other active `lab-runner` job, and repeats the queue
-check immediately before a start. The check is a
-point-in-time snapshot, not an atomic reservation: a new workflow can be
-queued after the last read. Existing workflows must retain their own protected
-ref and environment gates. The workflow never cancels or stops another job,
-and issues only one VM start call for `stopped` or `deallocated`; `running` or
-`starting` is observed, and any other state or failed start ends the one-shot
-attempt without retry.
+The four dated one-shot runner workflow source files were retired in #553 after
+each consumed run number 1, attempt 1. All GitHub Actions run history is
+preserved; no Actions runs were deleted, and no workflow was disabled or deleted
+through the GitHub API.
 
-The candidate uses its GitHub job token only for read-only Actions inventory
-and branch reads. An authorization failure or inventory larger than one API
-page rejects before Azure authentication. The candidate does not inspect or
-print token contents.
+| Retired workflow file | Workflow ID | Run #1 ID | Conclusion | Started – completed (UTC) | Historical outcome |
+| --- | --- | --- | --- | --- | --- |
+| `start-private-runner-once-20261107.yml` | `410384025` | [42380535493](https://github.com/michael-rechani/foundry-agent-accelerator/actions/runs/42380535493) | `success` | `2026-11-07T14:12:48Z` – `2026-11-07T14:14:10Z` | One-shot wake (`start-runner`) and `smoke` succeeded. |
+| `start-private-runner-once-20261119.yml` | `424197973` | [44592035773](https://github.com/michael-rechani/foundry-agent-accelerator/actions/runs/44592035773) | `failure` | `2026-11-19T18:50:29Z` – `2026-11-19T18:50:47Z` | Failed closed before OIDC when the queue check rejected the executing job's `queued` API state (`smoke` skipped). |
+| `start-private-runner-once-20261119-reissued.yml` | `424212774` | [44594832422](https://github.com/michael-rechani/foundry-agent-accelerator/actions/runs/44594832422) | `failure` | `2026-11-19T19:06:25Z` – `2026-11-19T19:06:40Z` | Failed closed before OIDC because GitHub had not materialized the dependent `smoke` job yet (`smoke` skipped). |
+| `start-private-runner-once-20261119-api-ready.yml` | `424227002` | [44597652177](https://github.com/michael-rechani/foundry-agent-accelerator/actions/runs/44597652177) | `success` | `2026-11-19T19:22:33Z` – `2026-11-19T19:24:16Z` | Owner-authorized one-shot wake (`start-runner`) and `smoke` succeeded. |
 
-The existing starter workflow paths have each consumed run number 1, attempt
-1. The new filename supplies a separate run-number namespace, guarded to its
-own first run/attempt only. A failed or cancelled run consumes it; a new
-authorization requires a separately reviewed workflow version. Before any
-future dispatch, review and merge the candidate, verify `Validate` succeeded
-for that exact main commit, confirm the dispatcher's owner identity, and use
-the prefilled reviewed fingerprint only if the protected environment's VM
-variables still identify that same resource. Also verify the `lab-deploy`
-OIDC configuration remains valid and main-only, and inspect the active
-`lab-runner` queue immediately before dispatch; the workflow repeats the queue
-check before any start. The two runner registrations were offline at the last
-observation, which must be rechecked. Starting incurs compute cost. No
-dispatch, VM start, or Lab deployment was performed for this candidate.
+`.github/scripts/check_lab_runner_queue.py` remains the fail-closed Actions
+queue guard. Its default target is the permanent
+`.github/workflows/start-private-runner.yml` path, and it explicitly rejects all
+four retired dated one-shot workflow paths. It requires the exact `main` commit
+to have a single successful `Validate` push run, binds the current
+first-run/first-attempt owner `workflow_dispatch` job on `refs/heads/main`,
+inspects `queued`, `in_progress`, `waiting`, and `pending` runs and their job
+labels, allows only the uniquely bound `start-runner` job (`queued` or
+`in_progress`) and at most one dependent `smoke` job (`queued`, `waiting`, or
+`pending` with exact `self-hosted`, `linux`, and `lab-runner` labels), and fails
+closed on incomplete/paginated API data or any other active `lab-runner` job.
+The queue check is a point-in-time snapshot, not an atomic reservation, so
+existing workflows must retain their own protected ref and environment gates.
+
+Retiring these consumed source files does **not** reset any first-run or
+first-attempt guard and does **not** authorize starting the private runner. Any
+future private runner wake requires fresh, explicit owner authorization and a
+separately reviewed workflow definition with main-only `lab-deploy` OIDC
+verification, a reviewed VM fingerprint, a successful `Validate` run on that
+exact `main` commit, and active `lab-runner` queue verification. Starting the VM
+incurs compute cost until its idle shutdown runs.
 
 When prerequisites are separately approved and the runner is online, the
 workflow checks the current main SHA and requires exactly one running, ready,

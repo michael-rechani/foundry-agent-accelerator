@@ -12,7 +12,16 @@ from check_lab_image_approval import GitHubReader
 from check_state_backend import CheckError
 
 REPOSITORY = "michael-rechani/foundry-agent-accelerator"
-WORKFLOW_PATH = ".github/workflows/start-private-runner-once-20261119-api-ready.yml"
+WORKFLOW_PATH = ".github/workflows/start-private-runner.yml"
+RETIRED_WORKFLOW_PATHS = frozenset({
+    ".github/workflows/start-private-runner-once-20261107.yml",
+    ".github/workflows/start-private-runner-once-20261119.yml",
+    ".github/workflows/start-private-runner-once-20261119-reissued.yml",
+    ".github/workflows/start-private-runner-once-20261119-api-ready.yml",
+})
+WORKFLOW_PATH_PATTERN = re.compile(
+    r"\.github/workflows/start-private-runner(?:-[A-Za-z0-9][A-Za-z0-9_.-]*)?\.yml",
+)
 ACTIVE_RUN_STATUSES = ("queued", "in_progress", "waiting", "pending")
 JOB_STATUSES = {"queued", "in_progress", "waiting", "pending", "completed"}
 RUN_ID = re.compile(r"[1-9][0-9]*")
@@ -31,7 +40,22 @@ class StartContext:
     job: str
 
 
-def _validate_context(context: StartContext) -> None:
+def _validate_workflow_path(workflow_path: str) -> str:
+    if (
+        not isinstance(workflow_path, str)
+        or ".." in workflow_path
+        or not WORKFLOW_PATH_PATTERN.fullmatch(workflow_path)
+    ):
+        raise CheckError("Runner-start workflow path is invalid.")
+    if workflow_path.lower() in RETIRED_WORKFLOW_PATHS:
+        raise CheckError("Retired one-shot runner workflow paths are not authorized.")
+    return workflow_path
+
+
+def _validate_context(
+    context: StartContext, *, workflow_path: str = WORKFLOW_PATH,
+) -> None:
+    expected_workflow_path = _validate_workflow_path(workflow_path)
     if not isinstance(context, StartContext) or not all(
         isinstance(value, str) for value in (
             context.repository, context.ref, context.workflow_ref, context.sha,
@@ -44,7 +68,7 @@ def _validate_context(context: StartContext) -> None:
         context.repository == REPOSITORY
         and context.ref == "refs/heads/main"
         and context.workflow_ref
-        == f"{REPOSITORY}/{WORKFLOW_PATH}@refs/heads/main"
+        == f"{REPOSITORY}/{expected_workflow_path}@refs/heads/main"
         and re.fullmatch(r"[0-9a-f]{40}", context.sha)
         and RUN_ID.fullmatch(context.run_id)
         and context.run_number == "1"
@@ -122,7 +146,10 @@ def _verify_job_inventory(payload: object, context: StartContext, run_id: int) -
             raise CheckError("Expected at most one runner smoke job.")
 
 
-def _verify_current_run(run: dict, context: StartContext) -> None:
+def _verify_current_run(
+    run: dict, context: StartContext, *, workflow_path: str = WORKFLOW_PATH,
+) -> None:
+    expected_workflow_path = _validate_workflow_path(workflow_path)
     repository = run.get("repository")
     actor = run.get("actor")
     if not (
@@ -136,7 +163,7 @@ def _verify_current_run(run: dict, context: StartContext) -> None:
         and run.get("status") == "in_progress"
         and run.get("head_branch") == "main"
         and run.get("head_sha") == context.sha
-        and run.get("path") == WORKFLOW_PATH
+        and run.get("path") == expected_workflow_path
         and isinstance(repository, dict)
         and repository.get("full_name") == REPOSITORY
         and isinstance(actor, dict)
@@ -167,10 +194,12 @@ def check_runner_queue(
     token: str,
     context: StartContext,
     *,
+    workflow_path: str = WORKFLOW_PATH,
     reader_factory: Callable[..., GitHubReader] = GitHubReader,
 ) -> None:
     """Require the exact current run and no other active Lab-runner jobs."""
-    _validate_context(context)
+    expected_workflow_path = _validate_workflow_path(workflow_path)
+    _validate_context(context, workflow_path=expected_workflow_path)
     if not isinstance(token, str) or not token:
         raise CheckError("GitHub API token is missing.")
     root = f"/repos/{REPOSITORY}"
@@ -208,7 +237,7 @@ def check_runner_queue(
             if run_id == int(context.run_id):
                 if status != "in_progress":
                     raise CheckError("The current workflow run has an unexpected status.")
-                _verify_current_run(run, context)
+                _verify_current_run(run, context, workflow_path=expected_workflow_path)
                 current_run_seen = True
             jobs = reader.get_json(
                 f"{root}/actions/runs/{run_id}/attempts/{run['run_attempt']}/jobs?per_page=100",
