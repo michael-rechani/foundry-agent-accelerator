@@ -1,0 +1,281 @@
+#Requires -Version 7.0
+# Regression checks use synthetic files and command doubles only.
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+$subscription = '11111111-2222-3333-4444-555555555555'
+. (Join-Path $root 'deploy.ps1') -Subscription $subscription -StateAccount stexample -StateContainer reviewed-state
+
+function Assert-Equal($Expected, $Actual, [string]$Name) {
+    if ($Expected -ne $Actual) { throw "$Name failed: expected '$Expected', got '$Actual'." }
+}
+function Assert-Rejected([scriptblock]$Action, [string]$Message) {
+    try { & $Action } catch {
+        if ($_.Exception.Message -notmatch $Message) { throw }
+        return
+    }
+    throw "Expected rejection matching: $Message"
+}
+function Get-Native { throw 'External commands are forbidden in these tests.' }
+function Invoke-Native { throw 'External commands are forbidden in these tests.' }
+
+$temporary = Join-Path ([IO.Path]::GetTempPath()) ('fresh-install-test-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $temporary | Out-Null
+try {
+    $platformDir = Join-Path $temporary 'terraform'
+    $labDir = Join-Path $temporary 'workbench/infra'
+    $runnerDir = Join-Path $platformDir 'runner'
+    foreach ($directory in @($platformDir, $labDir, $runnerDir, (Join-Path $platformDir 'bootstrap'), (Join-Path $platformDir 'identity'))) {
+        New-Item -ItemType Directory -Path $directory -Force | Out-Null
+    }
+    Copy-Item (Join-Path $root 'deploy.ps1') (Join-Path $temporary 'deploy.ps1')
+    $inputsPath = Join-Path $platformDir 'terraform.tfvars.json'
+    $inputs = @{
+        subscription_id = $subscription
+        location = 'northcentralus'
+        model_deployment = @{ format = 'OpenAI'; name = 'gpt-4.1-mini'; sku_name = 'GlobalStandard'; capacity = 3 }
+        additional_model_deployments = @{
+            second = @{ format = 'OpenAI'; name = 'gpt-4.1-mini'; sku_name = 'GlobalStandard'; capacity = 2 }
+        }
+        model_router_deployment = $null
+    }
+    Assert-Rejected { Get-ModelQuotaRequirements } 'capacity unresolved'
+    ConvertTo-Json -InputObject @($inputs) -Depth 10 | Set-Content -LiteralPath $inputsPath
+    Assert-Rejected { Get-ModelQuotaRequirements } 'must be a JSON object'
+    $inputs | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $inputsPath
+    $requirements = @(Get-ModelQuotaRequirements)
+    Assert-Equal 1 $requirements.Count 'shared quotas are grouped'
+    Assert-Equal 5 $requirements[0].Capacity 'all effective deployment capacities are included'
+    Assert-Rejected { Assert-ModelQuota $requirements @() } 'expected one numeric quota'
+    $quota = [pscustomobject]@{ name = @{ value = 'OpenAI.GlobalStandard.gpt-4.1-mini' }; limit = 10; currentValue = 6 }
+    Assert-Rejected { Assert-ModelQuota $requirements @($quota) } 'has 4 units free'
+    $quota.currentValue = 5
+    Assert-ModelQuota $requirements @($quota)
+    $quota.limit = $null
+    Assert-Rejected { Assert-ModelQuota $requirements @($quota) } 'expected one numeric quota'
+    $inputs.model_router_deployment = @{ capacity = 1 }
+    $inputs | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $inputsPath
+    Assert-Rejected { Get-ModelQuotaRequirements } 'Router capacity unresolved'
+    $inputs.model_router_deployment = $null
+    $inputs.model_deployment.capacity = 1.5
+    $inputs | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $inputsPath
+    Assert-Rejected { Get-ModelQuotaRequirements } 'positive whole capacity'
+    $inputs.model_deployment.capacity = 3
+    $inputs.location = 'westus'
+    $inputs | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $inputsPath
+    Assert-Rejected { Get-ModelQuotaRequirements } 'location must match'
+    $inputs.location = 'northcentralus'
+    $inputs | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $inputsPath
+    $override = Join-Path $platformDir 'legacy.auto.tfvars'
+    Set-Content -LiteralPath $override -Value 'model_router_deployment = null'
+    Assert-Rejected { Get-ModelQuotaRequirements } 'capacity unresolved'
+    Remove-Item -LiteralPath $override
+    $previousOverride = $env:TF_VAR_readiness_test
+    try {
+        $env:TF_VAR_readiness_test = 'override'
+        Assert-Rejected { Get-ModelQuotaRequirements } 'capacity unresolved'
+    } finally { $env:TF_VAR_readiness_test = $previousOverride }
+    Remove-Item -LiteralPath $inputsPath
+
+    $hcl = New-BackendHcl 'stexample' 'ai-foundry/dev.tfstate'
+    if ($hcl -notmatch 'container_name\s*=\s*"reviewed-state"') { throw 'The explicit backend container was dropped.' }
+    $backend = Join-Path $platformDir 'backend.hcl'
+    Set-Content -LiteralPath $backend -Value $hcl
+    Assert-BackendConfig $backend 'ai-foundry/dev.tfstate'
+    Assert-Rejected { Assert-BackendConfig $backend 'ai-foundry/runner-dev.tfstate' } 'differs from'
+    Add-Content -LiteralPath $backend -Value 'access_key = "forbidden-test-value"'
+    Assert-Rejected { Assert-BackendConfig $backend 'ai-foundry/dev.tfstate' } 'differs from'
+    Remove-Item -LiteralPath $backend
+    $StateAccount = ''
+    Assert-Rejected { Get-StateAccount } 'Select -StateAccount'
+    $StateAccount = 'stexample'
+    & {
+        $containerId = "/subscriptions/$subscription/resourceGroups/$StateResourceGroup/providers/Microsoft.Storage/storageAccounts/stexample/blobServices/default/containers/reviewed-state"
+        $script:backendAnonymousAccess = 'None'
+        $script:backendArmReads = 0
+        function Get-Native([string]$Command, [string[]]$Arguments) {
+            $script:backendArmReads++
+            if (($Arguments[0..2] -join ',') -eq 'storage,account,show') {
+                if ($Arguments -notcontains 'stexample') { throw 'Backend account was not explicit.' }
+                return '{"name":"stexample","publicNetworkAccess":"Disabled","allowSharedKeyAccess":false}'
+            }
+            Assert-Equal 'rest,--method,GET,--url' ($Arguments[0..3] -join ',') 'container lookup is ARM GET only'
+            Assert-Equal "https://management.azure.com/${containerId}?api-version=2025-01-01" $Arguments[4] 'container lookup targets the explicit account/container, not state blobs'
+            @{ id = $containerId; properties = @{ publicAccess = $script:backendAnonymousAccess } } | ConvertTo-Json
+        }
+        Assert-Equal 'stexample' (Get-StateAccount) 'explicit private account and container are accepted'
+        Assert-Equal 2 $script:backendArmReads 'no storage list, key or state requests occur'
+        $script:backendAnonymousAccess = 'Blob'
+        Assert-Rejected { Get-StateAccount } 'disallow anonymous access'
+    }
+    Assert-Rejected { Initialize-Backend $platformDir 'ai-foundry/dev.tfstate' } 'Confirm ownership'
+    $ApproveBackendInitialization = [switch]$true
+    $localState = Join-Path $platformDir 'terraform.tfstate'
+    Set-Content -LiteralPath $localState -Value 'Synthetic sentinel; never read or migrate.'
+    Assert-Rejected { Initialize-Backend $platformDir 'ai-foundry/dev.tfstate' } 'Automatic migration is forbidden'
+    Assert-Equal 'Synthetic sentinel; never read or migrate.' (Get-Content -LiteralPath $localState) 'state sentinel is untouched'
+    Remove-Item -LiteralPath $localState
+    Assert-Rejected { Test-LabAppExists } 'External commands are forbidden'
+    & {
+        $script:labSnapshot = '{"format_version":"1.0"}'
+        $script:labSnapshotFailed = $false
+        function Get-Native([string]$Command, [string[]]$Arguments) {
+            Assert-Equal 'show,-json' (($Arguments | Select-Object -Skip 1) -join ',') 'foundation uses the structured snapshot, not state list'
+            if ($script:labSnapshotFailed) { throw 'Synthetic backend read failure' }
+            $script:labSnapshot
+        }
+        function Initialize-LabRoot { }
+        function Invoke-ReviewedApply([string]$Directory, [string]$Label, [string[]]$PlanArguments = @()) {
+            $script:foundationArguments = $PlanArguments -join ','
+        }
+        foreach ($fixture in @(
+                @{ Json = '{"format_version":"1.0"}'; Exists = $false },
+                @{ Json = '{"format_version":"1.0","values":{"root_module":{}}}'; Exists = $false },
+                @{ Json = '{"format_version":"1.0","values":{"root_module":{"resources":[{"address":"azurerm_container_registry.this","mode":"managed","type":"azurerm_container_registry","name":"this"}]}}}'; Exists = $false },
+                @{ Json = '{"format_version":"1.0","values":{"root_module":{"resources":[{"address":"azurerm_container_app.this[0]","mode":"managed","type":"azurerm_container_app","name":"this"}]}}}'; Exists = $true },
+                @{ Json = '{"format_version":"1.0","values":{"root_module":{"child_modules":[{"address":"module.existing","resources":[{"address":"module.existing.azurerm_container_app.other","mode":"managed","type":"azurerm_container_app","name":"other"}]}]}}}'; Exists = $true })) {
+            $script:labSnapshot = $fixture.Json
+            Assert-Equal $fixture.Exists (Test-LabAppExists) 'foundation distinguishes empty, partial and existing-app snapshots'
+        }
+        $script:labSnapshot = '{"format_version":"1.0"}'
+        $script:foundationArguments = $null
+        Invoke-LabFoundationStage
+        Assert-Equal '-var-file=dev.tfvars,-var=bootstrap_only=true' $script:foundationArguments 'a confirmed absent snapshot can reach the fresh foundation plan'
+        $script:labSnapshotFailed = $true
+        $script:foundationArguments = $null
+        Assert-Rejected { Invoke-LabFoundationStage } 'Synthetic backend read failure'
+        Assert-Equal $null $script:foundationArguments 'backend errors never reach a foundation plan'
+        $script:labSnapshotFailed = $false
+        foreach ($invalid in @(
+                '{invalid', '{}', '[]', '[{"format_version":"1.0"}]',
+                '{"format_version":1.0}',
+                '{"format_version":"1.0","error":"read failed"}',
+                '{"format_version":"1.0","values":null}',
+                '{"format_version":"1.0","values":{}}',
+                '{"format_version":"1.0","values":{"root_module":{"resources":{}}}}',
+                '{"format_version":"1.0","values":{"root_module":{"resources":[null]}}}',
+                '{"format_version":"1.0","values":{"root_module":{"resources":[{"address":"unrelated","mode":"managed","type":"azurerm_container_app","name":"this"}]}}}',
+                '{"format_version":"1.0","values":{"root_module":{"child_modules":[{}]}}}')) {
+            $script:labSnapshot = $invalid
+            Assert-Rejected { Invoke-LabFoundationStage } 'JSON|Lab state'
+            Assert-Equal $null $script:foundationArguments 'unknown or malformed snapshots never reach a foundation plan'
+        }
+    }
+
+    Assert-Rejected { Assert-RunnerInputs } 'existing reviewed NAT'
+    $ApproveSharedEgress = [switch]$true; $RunnerNatGatewayName = 'reviewed-existing-nat'
+    Assert-Rejected { Assert-RunnerInputs } 'RegistryPrivateEndpointIps'
+    $RegistryPrivateEndpointIps = @('10.42.0.4', '10.42.0.5')
+    $FoundryPrivateEndpointIps = @('10.42.0.6')
+    $StateBackendPrivateEndpointIps = @('203.0.113.1')
+    Assert-Rejected { Assert-RunnerInputs } 'RFC1918'
+    $StateBackendPrivateEndpointIps = @('10.44.0.4')
+    Assert-RunnerInputs
+    $runnerInputs = Join-Path $runnerDir 'dev.tfvars'
+    Set-Content -LiteralPath $runnerInputs -Value @'
+nat_gateway_name = "reviewed-existing-nat"
+registry_private_endpoint_ips = ["10.42.0.4", "10.42.0.5"]
+foundry_private_endpoint_ips = ["10.42.0.6"]
+state_backend_private_endpoint_ips = ["10.44.0.4"]
+'@
+    Assert-RunnerInputs
+    $FoundryPrivateEndpointIps = @('10.42.0.7')
+    Assert-Rejected { Assert-RunnerInputs } 'differs from'
+    Remove-Item -LiteralPath $runnerInputs
+
+    & {
+        . (Join-Path $root 'scripts/prepare-fresh-install.ps1') -Subscription $subscription -StateAccount stexample `
+            -StateContainer reviewed-state -StateResourceGroup rg-state `
+            -BlobPrivateDnsZoneId "/subscriptions/$subscription/resourceGroups/rg-state/providers/Microsoft.Network/privateDnsZones/privatelink.blob.core.windows.net" `
+            -MonthlyBudget 17 -BudgetRecipient test@example.invalid -BudgetStartDate '2026-12-01T00:00:00Z' `
+            -BaseName custom -Environment test -ModelCapacity 4
+        Assert-Rejected { New-FreshInstallInputs $temporary } 'Confirm a new installation'
+        $ConfirmNewInstallation = [switch]$true
+        $bootstrapInputs = Join-Path $temporary 'terraform/bootstrap/dev.tfvars'
+        Set-Content -LiteralPath $bootstrapInputs -Value '# Synthetic retained bootstrap input'
+        Assert-Rejected { New-FreshInstallInputs $temporary } 'Existing installation artifacts'
+        Assert-Equal '# Synthetic retained bootstrap input' (Get-Content -LiteralPath $bootstrapInputs) 'bootstrap artifacts must be retained, not bypassed by profile preparation'
+        Assert-Equal $false (Test-Path -LiteralPath (Join-Path $temporary 'terraform/terraform.tfvars.json')) 'bootstrap artifacts stop preparation before any platform input is written'
+        Assert-StageSelection @('bootstrap')
+        Remove-Item -LiteralPath $bootstrapInputs
+        New-FreshInstallInputs $temporary
+        function Invoke-ForbiddenPreparedStage { $script:preparedStageCommand = $true; throw 'Unexpected stage command' }
+        function az { Invoke-ForbiddenPreparedStage }
+        foreach ($case in @(
+                @{ Name = 'implicit default'; Stages = @() },
+                @{ Name = 'explicit bootstrap'; Stages = @('bootstrap') },
+                @{ Name = 'mixed stages'; Stages = @('preflight', 'bootstrap') })) {
+            $dispatchArguments = @{
+                Subscription = $subscription
+                StateAccount = 'stexample'
+                StateContainer = 'reviewed-state'
+                TerraformCommand = 'Invoke-ForbiddenPreparedStage'
+            }
+            if ($case.Stages.Count) { $dispatchArguments.Stage = $case.Stages }
+            $script:preparedStageCommand = $false
+            Assert-Rejected { & (Join-Path $temporary 'deploy.ps1') @dispatchArguments } 'Prepared JSON.*bootstrap stage'
+            Assert-Equal $false $script:preparedStageCommand "$($case.Name) rejects before any stage command"
+            Assert-Equal $false (Test-Path -LiteralPath $bootstrapInputs) "$($case.Name) cannot create bootstrap inputs"
+        }
+        Assert-StageSelection @('platform', 'lab-foundation')
+        $platform = Get-Content -LiteralPath (Join-Path $temporary 'terraform/terraform.tfvars.json') -Raw | ConvertFrom-Json
+        $lab = Get-Content -LiteralPath (Join-Path $temporary 'workbench/infra/dev.tfvars.json') -Raw | ConvertFrom-Json
+        Assert-Equal 'basic' $platform.ai_search_sku 'fresh profile uses Basic Search'
+        Assert-Equal 'gpt-4.1-mini' $platform.model_deployment.name 'fresh profile selects a fixed standard model'
+        Assert-Equal 4 $platform.model_deployment.capacity 'operator model capacity reaches Terraform'
+        Assert-Equal $null $platform.model_router_deployment 'fresh profile disables Router explicitly'
+        Assert-Equal 17 $lab.lab_budget.amount 'only the operator supplies the budget'
+        Assert-Equal 'test@example.invalid' $lab.lab_budget.contact_emails[0] 'operator recipient reaches Terraform'
+        Assert-Equal 'reviewed-state' $lab.platform_state.container_name 'explicit state container reaches Lab inputs'
+        Assert-Equal 'ai-foundry/test.tfstate' $lab.platform_state.key 'state keys are environment-specific'
+        Assert-Equal (Get-RegistryName $subscription custom test) $lab.registry_name 'profile naming preserves the selected environment'
+        function Get-StateAccount { 'stexample' }
+        function Initialize-Backend { }
+        function Initialize-PlatformRoot { $script:freshPlatformInitialized = $true }
+        function Invoke-ReviewedApply([string]$Directory, [string]$Label, [string[]]$PlanArguments = @()) {
+            $script:freshPlan = @{ Label = $Label; Arguments = $PlanArguments }
+        }
+        Invoke-PlatformStage
+        Assert-Equal 'platform' $script:freshPlan.Label 'platform consumes prepared JSON without an HCL overlay'
+        Assert-Equal $false (Test-Path -LiteralPath (Join-Path $platformDir 'terraform.tfvars')) 'platform never generates a conflicting overlay'
+        foreach ($name in 'TF_VAR_model_deployment', 'TF_CLI_ARGS_plan') {
+            $previousOverride = [Environment]::GetEnvironmentVariable($name)
+            $script:freshPlatformInitialized = $false; $script:freshPlan = $null
+            try {
+                [Environment]::SetEnvironmentVariable($name, 'unreviewed-override')
+                Assert-Rejected { Invoke-PlatformStage } 'capacity unresolved'
+            } finally { [Environment]::SetEnvironmentVariable($name, $previousOverride) }
+            Assert-Equal $false $script:freshPlatformInitialized "$name stops a staged platform run before initialization"
+            Assert-Equal $null $script:freshPlan "$name cannot reach platform planning"
+        }
+        foreach ($name in 'terraform.tfvars', 'late.auto.tfvars', '.late.auto.tfvars.json') {
+            $lateOverride = Join-Path $platformDir $name
+            Set-Content -LiteralPath $lateOverride -Value 'Unreviewed platform inputs'
+            $script:freshPlatformInitialized = $false; $script:freshPlan = $null
+            try { Assert-Rejected { Invoke-PlatformStage } 'capacity unresolved' } finally { Remove-Item -LiteralPath $lateOverride }
+            Assert-Equal $false $script:freshPlatformInitialized "$name stops before initialization"
+            Assert-Equal $null $script:freshPlan "$name cannot reach platform planning"
+        }
+        $savedPlatform = Get-Content -LiteralPath $inputsPath -Raw
+        $platform.model_router_deployment = @{ capacity = 1 }
+        $script:freshPlan = $null
+        try {
+            $platform | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $inputsPath
+            Assert-Rejected { Get-ModelQuotaRequirements } 'Router capacity unresolved'
+            Invoke-PlatformStage
+            Assert-Equal 'platform' $script:freshPlan.Label 'precedence checks do not impose preflight quota policy on explicitly reviewed plans'
+        } finally { Set-Content -LiteralPath $inputsPath -Value $savedPlatform -NoNewline }
+        function Test-LabAppExists { $false }
+        Invoke-LabFoundationStage
+        Assert-Equal '-var-file=dev.tfvars.json,-var=bootstrap_only=true' ($script:freshPlan.Arguments -join ',') 'foundation plans use the prepared JSON inputs'
+        function Test-LabAppExists { $true }
+        $script:freshPlan = $null
+        Invoke-LabFoundationStage
+        Assert-Equal $null $script:freshPlan 'foundation cannot re-bootstrap an existing app'
+        $saved = Get-Content -LiteralPath (Join-Path $temporary 'terraform/terraform.tfvars.json') -Raw
+        Assert-Rejected { New-FreshInstallInputs $temporary } 'Existing installation artifacts'
+        Assert-Equal $saved (Get-Content -LiteralPath (Join-Path $temporary 'terraform/terraform.tfvars.json') -Raw) 'fresh preparation never rewrites an existing installation'
+    }
+} finally {
+    Remove-Item -LiteralPath $temporary -Recurse -Force
+}
+Write-Host 'Fresh installation regression checks passed without Azure or Terraform.'

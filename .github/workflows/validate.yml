@@ -296,13 +296,30 @@ jobs:
         run: ./workbench/test-deployment-inputs.ps1
       - name: Test the one-command deployment helpers without Azure
         shell: pwsh
-        run: ./workbench/test-deploy.ps1
+        run: |
+          ./workbench/test-deploy.ps1
+          ./workbench/test-fresh-install.ps1
       - name: Test private build and verification helpers without Azure or Docker
         shell: pwsh
         run: |
           ./workbench/test-build.ps1
           ./workbench/test-private-checks.ps1
           ./workbench/test-demo-check.ps1
+
+  workbench-image:
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    timeout-minutes: 25
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and import the image without Azure credentials or publication
+        shell: pwsh
+        run: ./workbench/build.ps1 -SmokeOnly
 
   workbench-frontend:
     needs: changes

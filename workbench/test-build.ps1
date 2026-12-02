@@ -6,6 +6,7 @@ $buildTestState = @{
     PushedConfig = $null
     PublicAccess = 'Disabled'
     PublicMode = $false
+    SmokeMode = $false
     Commands = [System.Collections.Generic.List[string]]::new()
 }
 $testDigest = 'example.azurecr.io/workbench@sha256:' + ('a' * 64)
@@ -86,6 +87,9 @@ function docker {
             if (Compare-Object @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'agent_templates/agents') -Filter '*.json' -Name) $agentFiles) { throw 'Unexpected library agent files' }
         }
         'docker run' {
+            if ($buildTestState.SmokeMode -and ($args -notcontains '--network' -or $args -notcontains 'none')) {
+                throw 'Smoke imports must run without a network'
+            }
             if ($args[-1] -notmatch 'os.getuid\(\) != 0') { throw 'Missing non-root validation' }
             if ($args[-1] -notmatch 'agent_publisher.runtime_package\(\)') { throw 'Missing hosted runtime package validation' }
             if ($args[-1] -notmatch 'agent_bundle.agent_package\(\)') { throw 'Missing hosted agent bundle source validation' }
@@ -190,4 +194,27 @@ foreach ($name in @('Subscription', 'Registry', 'Tag')) {
     }
 }
 Write-Output 'PASS: build targets are mandatory'
+
+$buildTestState.SmokeMode = $true
+foreach ($case in @(
+        @{ Failure = $null; Error = $null; Commands = 'docker build,docker run' },
+        @{ Failure = 'docker build'; Error = 'Local smoke image build failed'; Commands = 'docker build' },
+        @{ Failure = 'docker run'; Error = 'Smoke image import validation failed'; Commands = 'docker build,docker run' })) {
+    $buildTestState.Failure = $case.Failure
+    $buildTestState.Commands.Clear()
+    $failure = $null
+    $output = @()
+    try { $output = @(& (Join-Path $PSScriptRoot 'build.ps1') -SmokeOnly) } catch { $failure = $_.Exception.Message }
+    if ($failure -ne $case.Error) { throw "Unexpected smoke outcome: $failure" }
+    if (($buildTestState.Commands -join ',') -ne $case.Commands) { throw 'Smoke must never authenticate, contact Azure, push, or run after a failed build' }
+    if (-not $failure -and $output -notcontains 'LOCAL_IMAGE_IMPORT_SMOKE_PASSED=True') { throw 'Smoke did not report a successful import' }
+    if ($failure -and $output -contains 'LOCAL_IMAGE_IMPORT_SMOKE_PASSED=True') { throw 'Failed smoke reported success' }
+}
+Write-Output 'PASS: credential-free image smoke and failure boundaries'
+$buildTestState.Commands.Clear()
+$failure = $null
+try { & (Join-Path $PSScriptRoot 'build.ps1') -SmokeOnly:$false } catch { $failure = $_.Exception.Message }
+if ($failure -ne 'SmokeOnly must be true; no deployment target was selected.' -or $buildTestState.Commands.Count) {
+    throw 'A false smoke switch must not fall through to an Azure operation'
+}
 $global:LASTEXITCODE = 0

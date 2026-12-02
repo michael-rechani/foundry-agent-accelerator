@@ -27,6 +27,12 @@ and workshop app backed by reusable code. In it you can:
 
 The Azure deployment runs privately in your subscription. Local preview makes
 no model calls. This is a sample, not an official Microsoft product.
+An installed app is not automatically a working demo: fresh installations still
+need approved agent publication, verified routing and a synthetic end-to-end
+acceptance check. Authoring permissions remain a separate verification gate.
+See the [fresh-install readiness gates](docs/lab-deployment.md#fresh-install-approval-and-acceptance-gates)
+and the opt-in [low-cost input profile](docs/lab-deployment.md#fresh-install-low-cost-profile);
+neither authorizes a deployment or changes existing installations.
 
 <a id="take-a-tour"></a>
 
