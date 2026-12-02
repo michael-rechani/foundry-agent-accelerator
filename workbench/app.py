@@ -24,6 +24,7 @@ from agent_bundle import AgentBundles
 from agent_creation import CREATED_ID, AgentCreations, CreationSettings
 from agent_runtime.demo_tools import PROMPT_ONLY_ID
 from agent_scorecards import SCORECARDS
+from entra_auth import EntraAuthSettings
 from library_rules import DEPLOYMENT_NAME
 from library_preview import (
     PREVIEW_AGENT, PREVIEW_ID, model_observation, preview_agent, run_preview, summarize_usage, usage_record,
@@ -75,6 +76,7 @@ class Settings:
     default_agent: str | None = None
     title: str = "Foundry Agent Lab"
     creation: CreationSettings = field(default_factory=CreationSettings)
+    entra_auth: EntraAuthSettings = field(default_factory=EntraAuthSettings)
     session_reuse_seconds: float = 600
     library_preview: bool = True
     unfinished_agents: bool = False
@@ -110,6 +112,7 @@ class Settings:
         return cls(mode, endpoint, hosts, origins, Path(os.getenv("WORKBENCH_AGENTS_FILE", ROOT / "agents.json")),
                visible_agents=visible_agents, default_agent=os.getenv("WORKBENCH_DEFAULT_AGENT") or None,
                title=os.getenv("WORKBENCH_TITLE", "Foundry Agent Lab"), creation=CreationSettings.from_env(),
+               entra_auth=EntraAuthSettings.from_env(),
                session_reuse_seconds=float(os.getenv("WORKBENCH_SESSION_REUSE_SECONDS", "600")),
                library_preview=library_preview == "true", unfinished_agents=unfinished_agents == "true",
                budget_alerts=budget_alerts == "true",
@@ -126,7 +129,12 @@ class Settings:
             raise ValueError("Session reuse must be between zero and 3600 seconds")
         if self.mode not in {"preview", "private"}:
             raise ValueError("WORKBENCH_MODE must be preview or private")
-        self.creation.validate(self.mode)
+        self.entra_auth.validate(
+            self.mode,
+            key_sha256=self.creation.key_sha256,
+            private_presenter_mode=self.creation.private_presenter_mode,
+        )
+        self.creation.validate(self.mode, entra_enabled=self.entra_auth.enabled)
         if type(self.library_preview) is not bool:
             raise ValueError("Library preview enablement must be a boolean")
         if type(self.unfinished_agents) is not bool:
@@ -670,7 +678,7 @@ def create_app(settings=None, gateway=None, history_store=None, publisher=None):
         return JSONResponse(dependencies.status, status_code=200 if dependencies.status["status"] == "ready" else 503)
 
     @application.get("/api/config")
-    async def configuration():
+    async def configuration(request: Request):
         return {"mode": settings.mode, "title": settings.title,
             "agents": [{key: value for key, value in agent.items() if key != "model"} for agent in agents],
             "default_agent": default_agent,
@@ -680,7 +688,8 @@ def create_app(settings=None, gateway=None, history_store=None, publisher=None):
             "history_timeout_ms": HISTORY_TIMEOUT_MS,
             "history_enabled": history_store is not None, "history_scope": "shared", "retention_days": 30,
             "reviews_enabled": settings.mode == "private" and history_store is not None,
-            "agent_creation": created_agents.capabilities(),
+            "agent_creation": created_agents.capabilities(request),
+            "user": created_agents.signed_in_user(request),
             "library_preview": settings.library_preview_capability(),
             "budget_alerts": settings.mode == "private" and settings.budget_alerts,
             "foundry_portal": settings.foundry_portal}

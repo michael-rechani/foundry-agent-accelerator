@@ -1,3 +1,4 @@
+import { isEntraAuth, isEntraReadOnly } from './entra-access'
 import { isPreviewId, type LibraryTemplate } from './library-catalog'
 import type { Agent, CreationCapability } from './workspace-config'
 
@@ -57,13 +58,19 @@ export function runTemplateChat(
 }
 
 export function creationNote(capability?: CreationCapability) {
-  return !capability
-    ? 'Agent creation is not available in this Lab.'
-    : capability.enabled
-      ? capability.requires_operator_key
-        ? 'Creating prepares a setup for review. Publishing it requires an operator key and incurs Foundry charges.'
-        : 'Creating prepares a setup for review. Private presenter mode needs no key; publishing still requires cost confirmation and incurs Foundry charges.'
-      : capability.reason === 'local_preview'
-        ? 'Local preview: you can prepare and review a setup, but nothing is published.'
-        : 'Publishing is not enabled here. You can still prepare and review a setup.'
+  if (!capability) return 'Agent creation is not available in this Lab.'
+  if (isEntraReadOnly(capability))
+    return 'Your signed-in Microsoft Entra account can read and chat with agents, but is not in an allowed agent-creator group.'
+  if (capability.enabled) {
+    if (isEntraAuth(capability))
+      return capability.requires_operator_key
+        ? 'Your Microsoft Entra account is not in an allowed creator group. Publishing requires the break-glass operator key and incurs Foundry charges.'
+        : 'Creating prepares a setup for review. Signed in with Microsoft Entra — no operator key is needed; publishing still requires cost confirmation and incurs Foundry charges.'
+    return capability.requires_operator_key
+      ? 'Creating prepares a setup for review. Publishing it requires an operator key and incurs Foundry charges.'
+      : 'Creating prepares a setup for review. Private presenter mode needs no key; publishing still requires cost confirmation and incurs Foundry charges.'
+  }
+  return capability.reason === 'local_preview'
+    ? 'Local preview: you can prepare and review a setup, but nothing is published.'
+    : 'Publishing is not enabled here. You can still prepare and review a setup.'
 }

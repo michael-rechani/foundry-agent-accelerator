@@ -297,7 +297,7 @@ resource "azurerm_role_assignment" "foundry" {
 # to the operator-key verifier. It covers that one secret only. The variable is
 # optional so an environment owner can still provision this access separately.
 resource "azurerm_role_assignment" "creation_key_verifier" {
-  count              = var.agent_creation_key_secret_resource_id == null ? 0 : 1
+  count              = var.agent_creation_key_secret_resource_id == null || (var.entra_auth_enabled && !var.enable_creation_key_break_glass) ? 0 : 1
   scope              = var.agent_creation_key_secret_resource_id
   role_definition_id = "/subscriptions/${var.subscription_id}/providers/Microsoft.Authorization/roleDefinitions/4633458b-17de-408a-b874-0445c86b69e6"
   principal_id       = azurerm_user_assigned_identity.this.principal_id
@@ -392,8 +392,24 @@ resource "azurerm_container_app" "this" {
       error_message = "The platform preview encrypted-reasoning output must map valid deployment names to booleans."
     }
     precondition {
-      condition     = !var.agent_creation_enabled || (local.agent_creation_model != "" && (var.private_presenter_mode || var.agent_creation_key_secret_id != null))
-      error_message = "Agent creation requires an existing model deployment and either an operator-key verifier secret or explicit private presenter mode."
+      condition     = !var.agent_creation_enabled || (local.agent_creation_model != "" && (var.private_presenter_mode || var.entra_auth_enabled || var.agent_creation_key_secret_id != null))
+      error_message = "Agent creation requires an existing model deployment and an operator-key verifier secret, Microsoft Entra sign-in, or explicit private presenter mode."
+    }
+    precondition {
+      condition     = !var.entra_auth_enabled || (var.entra_auth_tenant_id != null && var.entra_auth_client_id != null && var.entra_auth_client_secret_id != null)
+      error_message = "Microsoft Entra sign-in requires entra_auth_tenant_id, entra_auth_client_id, and entra_auth_client_secret_id."
+    }
+    precondition {
+      condition     = !(var.entra_auth_enabled && var.private_presenter_mode)
+      error_message = "Microsoft Entra sign-in cannot be combined with private_presenter_mode."
+    }
+    precondition {
+      condition     = !(var.entra_auth_enabled && var.agent_creation_enabled) || (length(var.allowed_creator_group_ids) + length(var.allowed_creator_principal_ids) > 0 || var.enable_creation_key_break_glass)
+      error_message = "Agent creation with Microsoft Entra sign-in requires at least one allowed creator group or principal ID, or explicit break-glass key opt-in."
+    }
+    precondition {
+      condition     = !var.enable_creation_key_break_glass || (var.entra_auth_enabled && var.agent_creation_key_secret_id != null)
+      error_message = "enable_creation_key_break_glass requires entra_auth_enabled = true and agent_creation_key_secret_id."
     }
   }
   identity {
@@ -405,9 +421,17 @@ resource "azurerm_container_app" "this" {
     identity = azurerm_user_assigned_identity.this.id
   }
   dynamic "secret" {
-    for_each = var.agent_creation_key_secret_id == null ? [] : [var.agent_creation_key_secret_id]
+    for_each = local.creation_key_verifier_enabled ? [var.agent_creation_key_secret_id] : []
     content {
       name                = "agent-creation-key-verifier"
+      identity            = azurerm_user_assigned_identity.this.id
+      key_vault_secret_id = secret.value
+    }
+  }
+  dynamic "secret" {
+    for_each = var.entra_auth_enabled && var.entra_auth_client_secret_id != null ? [var.entra_auth_client_secret_id] : []
+    content {
+      name                = local.entra_auth_secret_name
       identity            = azurerm_user_assigned_identity.this.id
       key_vault_secret_id = secret.value
     }
@@ -482,6 +506,16 @@ resource "azurerm_container_app" "this" {
           var.lab_budget == null ? {} : {
             WORKBENCH_BUDGET_ALERTS_ENABLED = "true"
           },
+          !var.entra_auth_enabled ? {} : {
+            WORKBENCH_ENTRA_AUTH_ENABLED       = "true"
+            WORKBENCH_CREATION_KEY_BREAK_GLASS = tostring(var.enable_creation_key_break_glass)
+          },
+          !(var.entra_auth_enabled && length(var.allowed_creator_group_ids) > 0) ? {} : {
+            WORKBENCH_ALLOWED_CREATOR_GROUP_IDS = join(",", var.allowed_creator_group_ids)
+          },
+          !(var.entra_auth_enabled && length(var.allowed_creator_principal_ids) > 0) ? {} : {
+            WORKBENCH_ALLOWED_CREATOR_PRINCIPAL_IDS = join(",", var.allowed_creator_principal_ids)
+          },
         )
         content {
           name  = env.key
@@ -489,7 +523,7 @@ resource "azurerm_container_app" "this" {
         }
       }
       dynamic "env" {
-        for_each = var.agent_creation_key_secret_id == null ? [] : [true]
+        for_each = var.agent_creation_key_secret_id != null && (!var.entra_auth_enabled || var.enable_creation_key_break_glass) ? [true] : []
         content {
           name        = "WORKBENCH_CREATION_KEY_SHA256"
           secret_name = "agent-creation-key-verifier"
@@ -515,7 +549,7 @@ resource "azurerm_container_app" "this" {
       }
     }
   }
-  depends_on = [azurerm_role_assignment.pull, azurerm_role_assignment.foundry, azurerm_role_assignment.creation_key_verifier, azurerm_cosmosdb_sql_role_assignment.history]
+  depends_on = [azurerm_role_assignment.pull, azurerm_role_assignment.foundry, azurerm_role_assignment.creation_key_verifier, azurerm_role_assignment.entra_auth_client_secret, azurerm_cosmosdb_sql_role_assignment.history]
 }
 
 output "registry_name" { value = azurerm_container_registry.this.name }

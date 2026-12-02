@@ -4,6 +4,7 @@ import type {
   CreatePayload,
   CreatedAgent,
 } from '../../src/agent-creation-client'
+import type { AgentOwner, SignedInUser } from '../../src/entra-access'
 import type { Turn } from '../../src/conversation-types'
 import { guidedReview } from '../fixtures'
 import { catalog } from './catalog'
@@ -142,6 +143,24 @@ export const templates: AgentTemplate[] = [
   model_profile: profiles[templateProfiles[id]],
 }))
 
+export const entraCreatorUser: SignedInUser = {
+  display_name: 'Ada Lovelace',
+  principal_name: 'ada@contoso.com',
+  principal_id: '11111111-1111-1111-1111-111111111111',
+  can_create_agents: true,
+  can_manage_agents: true,
+  auth_mode: 'entra',
+}
+
+export const entraReadOnlyUser: SignedInUser = {
+  display_name: 'Viewer Example',
+  principal_name: 'viewer@contoso.com',
+  principal_id: '22222222-2222-2222-2222-222222222222',
+  can_create_agents: false,
+  can_manage_agents: false,
+  auth_mode: 'entra',
+}
+
 export function recordFor(
   status: CreatedAgent['status'] = 'ready',
   payload: CreatePayload = {
@@ -151,6 +170,7 @@ export function recordFor(
     instructions: templates[0].instructions,
     confirm_cost: true,
   },
+  createdBy: AgentOwner | null = null,
 ): CreatedAgent {
   const template =
     payload.template_id === 'prompt-only'
@@ -173,6 +193,7 @@ export function recordFor(
     version: status === 'creating' ? null : '1',
     model: 'demo-reasoning-model',
     model_profile: template.model_profile,
+    ...(createdBy ? { created_by: createdBy } : {}),
     status,
     stage: status === 'creating' ? 'queued' : status,
     operation: 'create',
@@ -194,6 +215,7 @@ export function recordFor(
             label: payload.name,
             category: 'Made in this Lab',
             description: template.description,
+            ...(createdBy ? { created_by: createdBy } : {}),
             tools: Object.fromEntries(
               template.tools.map((tool) => [tool.name, runtime]),
             ),
@@ -231,8 +253,10 @@ export async function openCreation(
   options: {
     preview?: boolean
     presenter?: boolean
+    entra?: 'creator' | 'readonly'
     disabled?: boolean
     saved?: CreatedAgent
+    savedRecords?: CreatedAgent[]
     missingFromList?: boolean
     listFailure?: boolean
     templateFailure?: boolean
@@ -241,11 +265,27 @@ export async function openCreation(
     designerAnswer?: string
   } = {},
 ) {
+  const signedInUser =
+    options.entra === 'creator'
+      ? entraCreatorUser
+      : options.entra === 'readonly'
+        ? entraReadOnlyUser
+        : null
+  const createdOwner: AgentOwner | null =
+    options.entra === 'creator'
+      ? {
+          display_name: entraCreatorUser.display_name,
+          principal_name: entraCreatorUser.principal_name,
+          principal_id: entraCreatorUser.principal_id,
+        }
+      : null
+  const keyless = Boolean(options.presenter || options.entra === 'creator')
   const config = labConfig({
     mode: modeFor(options.preview),
     history_enabled: !options.preview,
     reviews_enabled: !options.preview,
     agent_creation: creationCapability(options),
+    ...(signedInUser ? { user: signedInUser } : {}),
     ...(options.designerAnswer
       ? {
           library_preview: {
@@ -258,6 +298,11 @@ export async function openCreation(
   })
   const state = {
     record: options.saved || (null as CreatedAgent | null),
+    records: options.savedRecords
+      ? [...options.savedRecords]
+      : options.saved
+        ? [options.saved]
+        : ([] as CreatedAgent[]),
     drafts: [] as { goal: string; template_id?: string }[],
     posts: [] as CreatePayload[],
     keys: [] as (string | undefined)[],
@@ -284,14 +329,22 @@ export async function openCreation(
     operation = state.record?.operation || 'create',
   ) {
     const current = state.record!
-    const next = recordFor(status, {
-      idempotency_key: current.id.slice(8),
-      template_id: current.template_id,
-      name: current.name,
-      instructions: current.instructions,
-      confirm_cost: true,
-    })
+    const next = recordFor(
+      status,
+      {
+        idempotency_key: current.id.slice(8),
+        template_id: current.template_id,
+        name: current.name,
+        instructions: current.instructions,
+        confirm_cost: true,
+      },
+      current.created_by ?? null,
+    )
     state.record = { ...next, operation, _etag: current._etag + '-next' }
+    state.records = [
+      ...state.records.filter((item) => item.id !== state.record!.id),
+      state.record,
+    ]
     return state.record
   }
   await mockApi(page, async ({ route, request, path, method, respond }) => {
@@ -334,13 +387,13 @@ export async function openCreation(
       state.lists++
       if (state.listFailure)
         return respond({ error: 'agents_unavailable' }, 503)
+      const list = options.savedRecords
+        ? state.records.filter((item) => item.status !== 'deleted')
+        : state.record && state.record.status !== 'deleted'
+          ? [state.record]
+          : []
       return respond({
-        items:
-          state.record &&
-          state.record.status !== 'deleted' &&
-          !state.missingFromList
-            ? [state.record]
-            : [],
+        items: state.missingFromList ? [] : list,
         limit: 5,
       })
     }
@@ -356,7 +409,9 @@ export async function openCreation(
         'name',
         'template_id',
       ])
-      if (!options.presenter && state.keys.at(-1) !== operatorKey)
+      if (options.entra === 'readonly')
+        return respond({ error: 'entra_creator_required' }, 403)
+      if (!keyless && state.keys.at(-1) !== operatorKey)
         return respond({ error: 'operator_access_required' }, 403)
       if (state.rejectSetup)
         return respond(
@@ -368,20 +423,28 @@ export async function openCreation(
         )
       if (state.loseResponse) {
         state.loseResponse = false
-        if (state.persistLostResponse)
-          state.record = recordFor('creating', body)
+        if (state.persistLostResponse) {
+          state.record = recordFor('creating', body, createdOwner)
+          state.records = [state.record]
+        }
         return route.abort('failed')
       }
-      state.record = recordFor('creating', body)
+      state.record = recordFor('creating', body, createdOwner)
+      state.records = [state.record]
       return respond(state.record, 202)
     }
     if (path.startsWith('/api/agents/')) {
-      if (!state.record) return respond({ error: 'agent_not_found' }, 404)
-      if (path.split('/')[3] !== state.record.id)
-        return respond({ error: 'agent_not_found' }, 404)
+      const targetId = path.split('/')[3]
+      const target =
+        state.records.find((item) => item.id === targetId) ||
+        (state.record?.id === targetId ? state.record : null)
+      if (!target) return respond({ error: 'agent_not_found' }, 404)
+      state.record = target
       if (method === 'DELETE' || path.endsWith('/resume')) {
+        if (options.entra === 'readonly')
+          return respond({ error: 'entra_creator_required' }, 403)
         expect(request.headers()['x-workbench-creation-key']).toBe(
-          options.presenter ? undefined : operatorKey,
+          keyless ? undefined : operatorKey,
         )
         expect(request.headers()['if-match']).toBe(state.record._etag)
         expect(request.headers()['x-workbench-request']).toBe('1')

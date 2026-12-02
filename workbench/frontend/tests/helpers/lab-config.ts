@@ -27,9 +27,42 @@ export function labConfig(overrides: Partial<Config> = {}): Config {
 }
 
 export function creationCapability(
-  options: { preview?: boolean; disabled?: boolean; presenter?: boolean } = {},
+  options: {
+    preview?: boolean
+    disabled?: boolean
+    presenter?: boolean
+    entra?: 'creator' | 'readonly'
+  } = {},
 ): CreationCapability {
   const unavailable = options.preview || options.disabled
+  if (options.entra) {
+    const allowed = options.entra === 'creator'
+    return {
+      enabled: !unavailable,
+      storage_enabled: !options.preview,
+      management_enabled: !options.preview && allowed,
+      reason: options.preview
+        ? 'local_preview'
+        : options.disabled
+          ? 'not_enabled'
+          : null,
+      requires_operator_key: false,
+      auth_mode: 'entra',
+      can_create_agents: !unavailable && allowed,
+      can_manage_agents: !options.preview && allowed,
+      break_glass_enabled: false,
+      max_agents: 5,
+      publication_timeout_seconds: 600,
+      model: unavailable ? null : 'demo-model',
+      models: unavailable
+        ? null
+        : {
+            reasoning: 'demo-reasoning-model',
+            extraction: 'demo-fast-model',
+            tool_calling: 'demo-model',
+          },
+    }
+  }
   return {
     enabled: !unavailable,
     storage_enabled: !options.preview,

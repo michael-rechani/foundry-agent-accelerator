@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 import './chat.css'
 import { useWorkspaceConfig, type Agent } from './workspace-config'
+import { canPublishAgent, isEntraReadOnly } from './entra-access'
 import { ConfirmDialog } from './ConfirmDialog'
 import { ContinueDialog } from './ContinueDialog'
 import { ReviewWorkspace } from './ReviewWorkspace'
@@ -177,8 +178,10 @@ export default function ChatWorkspace() {
       : !config?.history_enabled
         ? 'Shared history is unavailable in this Lab. Export conversation to keep a local copy.'
         : undefined
+  const readOnlyEntra = isEntraReadOnly(config?.agent_creation)
+  const canCreate = canPublishAgent(config?.agent_creation)
   const createThis =
-    agent && previewTemplate && config?.agent_creation
+    agent && previewTemplate && config?.agent_creation && !readOnlyEntra
       ? () => createFromTemplate(previewTemplate)
       : undefined
 
@@ -549,7 +552,9 @@ export default function ChatWorkspace() {
             onCreate={createFromTemplate}
             onTest={testFromLibrary}
             onOpenCreate={
-              config.agent_creation ? () => setView('create') : undefined
+              config.agent_creation && !readOnlyEntra
+                ? () => setView('create')
+                : undefined
             }
             onDemos={() => setView('explore')}
             finder={
@@ -558,11 +563,15 @@ export default function ChatWorkspace() {
                 templates={library.catalog?.templates ?? []}
                 onChooseAgent={newChat}
                 onUseTemplate={
-                  config.agent_creation ? createFromTemplate : undefined
+                  config.agent_creation && !readOnlyEntra
+                    ? createFromTemplate
+                    : undefined
                 }
                 onBrowse={() => setView('library')}
                 onCreateAgent={
-                  config.agent_creation ? () => setView('create') : undefined
+                  config.agent_creation && !readOnlyEntra
+                    ? () => setView('create')
+                    : undefined
                 }
               />
             }
@@ -572,6 +581,7 @@ export default function ChatWorkspace() {
           <AgentCreationWorkspace
             library={library}
             capability={config.agent_creation}
+            user={config.user}
             state={createdAgents}
             active={view === 'create' || view === 'created'}
             view={view === 'create' ? 'create' : 'created'}
@@ -686,7 +696,9 @@ export default function ChatWorkspace() {
           onChooseAgent={newChat}
           onAddOns={() => setView('addons')}
           onCreateAgent={
-            config?.agent_creation ? () => setView('create') : undefined
+            config?.agent_creation && !readOnlyEntra
+              ? () => setView('create')
+              : undefined
           }
           conversation={conversation}
           onPrompt={loadPrompt}
@@ -733,12 +745,15 @@ export default function ChatWorkspace() {
           onCreateThis={createThis}
           templates={library.catalog?.templates}
           onCreateFromTemplate={
-            config?.agent_creation ? createFromTemplate : undefined
+            config?.agent_creation && !readOnlyEntra
+              ? createFromTemplate
+              : undefined
           }
           build={
-            config?.agent_creation?.enabled
+            config?.agent_creation && canCreate
               ? {
                   capability: config.agent_creation,
+                  user: config.user,
                   onCreated: createdAgents.update,
                   onChat: (item) => newChat(item.id, false, chatProjectId),
                   onOpenMade: () => setView('created'),

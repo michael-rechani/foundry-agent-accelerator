@@ -46,3 +46,15 @@ default_agent        = "customer-review"
 # health probe is refused and Front Door reports 0% origin health (see docs/ingress-access.md).
 # front_door_ingress_allow_cidrs   = ["100.64.0.0/10"]
 # Front Door logs (probes, WAF, access) go to the Lab's workspace automatically.
+
+# Optional: Microsoft Entra ID sign-in for the Lab Container App (Issue #278). Off by default.
+# Requires an approved Entra app registration and its client secret stored in Key Vault.
+# When enabled, the shared operator key is retired automatically unless break-glass is explicitly set.
+# entra_auth_enabled                    = true
+# entra_auth_tenant_id                  = "00000000-0000-0000-0000-000000000000"
+# entra_auth_client_id                  = "00000000-0000-0000-0000-000000000000"
+# entra_auth_client_secret_id           = "https://existing-vault.vault.azure.net/secrets/entra-client-secret"
+# entra_auth_client_secret_resource_id  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/existing-rg/providers/Microsoft.KeyVault/vaults/existing-vault/secrets/entra-client-secret"
+# allowed_creator_group_ids             = ["00000000-0000-0000-0000-000000000000"]
+# allowed_creator_principal_ids         = []
+# enable_creation_key_break_glass       = false

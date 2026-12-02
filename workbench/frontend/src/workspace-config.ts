@@ -1,12 +1,23 @@
 import { useEffect, useState } from 'react'
+import {
+  validAuthMode,
+  validOwner,
+  validSignedInUser,
+  type AgentOwner,
+  type AuthMode,
+  type SignedInUser,
+} from './entra-access'
 import { validPortal } from './foundry-links'
 import { requestJson } from './request'
+
+export type { AgentOwner, AuthMode, SignedInUser }
 
 export type Agent = {
   id: string
   label: string
   category: string
   description: string
+  created_by?: AgentOwner | null
   guidance?: {
     input: string
     output: string
@@ -33,6 +44,7 @@ export type Config = {
   reviews_enabled?: boolean
   retention_days: number
   agent_creation?: CreationCapability
+  user?: SignedInUser | null
   library_preview?: LibraryPreviewCapability
   budget_alerts?: boolean
   foundry_portal?: string | null
@@ -50,6 +62,10 @@ export type CreationCapability = {
   management_enabled?: boolean
   reason: string | null
   requires_operator_key: boolean
+  auth_mode?: AuthMode
+  can_create_agents?: boolean
+  can_manage_agents?: boolean
+  break_glass_enabled?: boolean
   max_agents: number
   publication_timeout_seconds: number
   model?: string | null
@@ -66,6 +82,9 @@ export function validAgent(value: unknown): value is Agent {
     ['id', 'label', 'category', 'description', 'agent'].every(
       (key) => typeof value[key] === 'string' && value[key].trim().length > 0,
     ) &&
+    (value.created_by === undefined ||
+      value.created_by === null ||
+      validOwner(value.created_by)) &&
     validGuidance(value.guidance) &&
     isObject(value.tools) &&
     Object.values(value.tools).every((target) => typeof target === 'string') &&
@@ -90,6 +109,13 @@ function validCreation(
       (value.management_enabled === undefined ||
         typeof value.management_enabled === 'boolean') &&
       typeof value.requires_operator_key === 'boolean' &&
+      (value.auth_mode === undefined || validAuthMode(value.auth_mode)) &&
+      (value.can_create_agents === undefined ||
+        typeof value.can_create_agents === 'boolean') &&
+      (value.can_manage_agents === undefined ||
+        typeof value.can_manage_agents === 'boolean') &&
+      (value.break_glass_enabled === undefined ||
+        typeof value.break_glass_enabled === 'boolean') &&
       (value.reason === null || typeof value.reason === 'string') &&
       typeof value.max_agents === 'number' &&
       Number.isInteger(value.max_agents) &&
@@ -157,7 +183,13 @@ function parseConfig(value: unknown): Config {
     (config.reviews_enabled !== undefined &&
       typeof config.reviews_enabled !== 'boolean') ||
     !validCreation(config.agent_creation) ||
+    (config.user !== undefined &&
+      config.user !== null &&
+      !validSignedInUser(config.user)) ||
+    (config.mode === 'preview' && config.user != null) ||
     (config.mode === 'preview' && config.agent_creation?.enabled) ||
+    (config.mode === 'preview' &&
+      config.agent_creation?.auth_mode === 'entra') ||
     (config.mode === 'preview' &&
       config.agent_creation?.requires_operator_key === false) ||
     !validLibraryPreview(config.library_preview) ||

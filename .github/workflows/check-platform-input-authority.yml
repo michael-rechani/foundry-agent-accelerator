@@ -37,7 +37,7 @@ jobs:
           SOURCES = {
               "check_state_backend": "1154d8e6a5a3f3bb846619df9aab6d938cc6deb21873ff82a9712da28e6357d7",
               "reconcile_runner_state": "32688f3d568c09fa4ecd8f9665aa128d067df9c95c0531bb7d848089fe0d429f",
-              "check_lab_terraform_plan": "bb544a737186f6355126e3cc9d4ddd0eb36b117cb265a99cc989e59a45517f53",
+              "check_lab_terraform_plan": "7732e9cce22e5190b29941c868d276e972eade24ae9e70fb40b074b360a0fef8",
               "check_platform_input_authority": "c277f441be45ce7805b59c774140e1f33a8e828c9d66fe633a2f7d2bba3ca39c",
           }
           NAMES = ("check_state_backend", "reconcile_runner_state", "check_lab_terraform_plan",

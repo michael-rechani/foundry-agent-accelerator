@@ -7,6 +7,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import type { Agent } from './workspace-config'
+import { ownerDetail, ownerLabel } from './entra-access'
 import {
   creationMessage,
   type AgentTemplate,
@@ -36,44 +37,62 @@ const statuses: Record<CreatedAgent['status'], string> = {
 export function CreatedAgentList({
   records,
   error,
+  canCreate = true,
   onSelect,
   onCreate,
 }: {
   records: CreatedAgent[]
   error: string
+  canCreate?: boolean
   onSelect: (record: CreatedAgent) => void
   onCreate: () => void
 }) {
   return records.length ? (
     <div className="created-agent-list">
-      {records.map((record) => (
-        <button
-          className="created-agent-row"
-          key={record.id}
-          onClick={() => onSelect(record)}
-        >
-          <span>
-            <strong>{record.name}</strong>
-            <small>{record.template_label || record.template_id}</small>
-          </span>
-          <span className={`creation-status creation-status-${record.status}`}>
-            {statuses[record.status]}
-          </span>
-          <ArrowRight size={16} />
-        </button>
-      ))}
+      {records.map((record) => {
+        const owner = ownerLabel(record.created_by)
+        return (
+          <button
+            className="created-agent-row"
+            key={record.id}
+            onClick={() => onSelect(record)}
+          >
+            <span>
+              <strong>{record.name}</strong>
+              <small>{record.template_label || record.template_id}</small>
+              {owner && (
+                <small
+                  className="created-agent-owner"
+                  title={ownerDetail(record.created_by) ?? undefined}
+                >
+                  Created by {owner}
+                </small>
+              )}
+            </span>
+            <span
+              className={`creation-status creation-status-${record.status}`}
+            >
+              {statuses[record.status]}
+            </span>
+            <ArrowRight size={16} />
+          </button>
+        )
+      })}
     </div>
   ) : (
     !error && (
       <div className="creation-empty">
         <h2>Nothing made in this Lab yet</h2>
         <p>
-          Agents you create from a library template appear here, with their
-          status. Once one is ready, it also shows up under My agents.
+          {canCreate
+            ? 'Agents you create from a library template appear here, with their status. Once one is ready, it also shows up under My agents.'
+            : 'Agents created in this Lab appear here with their status. Once one is ready, it also shows up under My agents.'}
         </p>
-        <button className="creation-primary" onClick={onCreate}>
-          Create an agent
-        </button>
+        {canCreate && (
+          <button className="creation-primary" onClick={onCreate}>
+            Create an agent
+          </button>
+        )}
       </div>
     )
   )
@@ -88,6 +107,8 @@ export function CreatedAgentDetail({
   pollPaused,
   publishEnabled,
   canManage,
+  readOnly = false,
+  entraAuth = false,
   operatorKey,
   onBack,
   onRefresh,
@@ -102,12 +123,15 @@ export function CreatedAgentDetail({
   pollPaused: boolean
   publishEnabled: boolean
   canManage: boolean
+  readOnly?: boolean
+  entraAuth?: boolean
   operatorKey: ReactNode
   onBack: () => void
   onRefresh: () => void
   onUse: (agent: Agent) => void
   onOperate: (action: 'resume' | 'delete') => void
 }) {
+  const createdBy = ownerDetail(record.created_by)
   return (
     <section className="creation-detail" aria-label="Created agent details">
       <button className="inline-link" onClick={onBack}>
@@ -187,6 +211,12 @@ export function CreatedAgentDetail({
             </dd>
           </div>
         )}
+        {createdBy && (
+          <div>
+            <dt>Created by</dt>
+            <dd>{createdBy}</dd>
+          </div>
+        )}
       </dl>
       {record.instructions && (
         <details className="creation-instructions">
@@ -208,31 +238,36 @@ export function CreatedAgentDetail({
       {!operationRunning && record.status !== 'deleted' && (
         <>
           {operatorKey}
-          <div className="creation-actions">
-            {['failed', 'interrupted'].includes(record.status) &&
-              record.operation !== 'delete' &&
-              record.error !== 'deletion_unconfirmed' && (
+          {!readOnly && (
+            <>
+              <div className="creation-actions">
+                {['failed', 'interrupted'].includes(record.status) &&
+                  record.operation !== 'delete' &&
+                  record.error !== 'deletion_unconfirmed' && (
+                    <button
+                      className="creation-secondary"
+                      disabled={busy || !publishEnabled}
+                      onClick={() => onOperate('resume')}
+                    >
+                      Resume setup
+                    </button>
+                  )}
                 <button
                   className="creation-secondary"
-                  disabled={busy || !publishEnabled}
-                  onClick={() => onOperate('resume')}
+                  disabled={busy || !canManage}
+                  onClick={() => onOperate('delete')}
                 >
-                  Resume setup
+                  <Trash2 size={16} />
+                  Delete created agent
                 </button>
-              )}
-            <button
-              className="creation-secondary"
-              disabled={busy || !canManage}
-              onClick={() => onOperate('delete')}
-            >
-              <Trash2 size={16} />
-              Delete created agent
-            </button>
-          </div>
-          <p className="creation-help">
-            An operator can delete this created runtime for everyone. Export
-            needed chats first. Existing catalog agents are not affected.
-          </p>
+              </div>
+              <p className="creation-help">
+                {entraAuth
+                  ? 'Allowed Microsoft Entra creators can delete this created runtime for everyone. Export needed chats first. Existing catalog agents are not affected.'
+                  : 'An operator can delete this created runtime for everyone. Export needed chats first. Existing catalog agents are not affected.'}
+              </p>
+            </>
+          )}
         </>
       )}
       {record.status === 'deleted' && (

@@ -1,5 +1,6 @@
 import { ArrowRight, FileCheck2, GitBranch, Search } from 'lucide-react'
 import { AgentGuide, AgentRuntime, ConfigurationGuide } from './AgentGuide'
+import { isEntraReadOnly, ownerDetail, ownerLabel } from './entra-access'
 import { agentKind } from './library-helpers'
 import type { Agent, CreationCapability } from './workspace-config'
 
@@ -42,8 +43,9 @@ export function AgentCatalog({
   onManage: () => void
   onChoose: (id: string) => void
 }) {
+  const readOnlyEntra = isEntraReadOnly(creation)
   const matches = agents.filter((item) =>
-    `${item.label} ${item.description} ${item.category}`
+    `${item.label} ${item.description} ${item.category} ${item.created_by?.display_name ?? ''} ${item.created_by?.principal_name ?? ''}`
       .toLowerCase()
       .includes(query.toLowerCase()),
   )
@@ -51,7 +53,7 @@ export function AgentCatalog({
     ? ''
     : previewsOn
       ? 'Library agents can be tried as previews from Browse.'
-      : creation?.enabled
+      : creation?.enabled && !readOnlyEntra
         ? 'To try another library agent, open Browse and make your own copy.'
         : ''
   return (
@@ -69,7 +71,9 @@ export function AgentCatalog({
               See the {madeCount} {madeCount === 1 ? 'agent' : 'agents'} made in
               this Lab
             </button>{' '}
-            to check their status or delete them.
+            {readOnlyEntra
+              ? 'to check their status.'
+              : 'to check their status or delete them.'}
           </p>
         )}
       </div>
@@ -126,6 +130,14 @@ export function AgentCatalog({
               <span className="catalog-kind">{agentKind(item)}</span>
             </div>
             <h2>{item.label}</h2>
+            {ownerLabel(item.created_by) && (
+              <p
+                className="catalog-agent-owner"
+                title={ownerDetail(item.created_by) ?? undefined}
+              >
+                Created by {ownerLabel(item.created_by)}
+              </p>
+            )}
             <p>{item.description}</p>
             <AgentGuide agent={item} compact />
             {item.guidance && (

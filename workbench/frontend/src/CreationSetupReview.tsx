@@ -17,6 +17,7 @@ export function CreationSetupReview({
   pending,
   busy,
   publishEnabled,
+  readOnly = false,
   publishMinutes,
   validSetup,
   operatorKey,
@@ -38,6 +39,7 @@ export function CreationSetupReview({
   pending: CreatePayload | null
   busy: boolean
   publishEnabled: boolean
+  readOnly?: boolean
   publishMinutes: number
   validSetup: boolean
   operatorKey: ReactNode
@@ -176,65 +178,70 @@ export function CreationSetupReview({
         <pre>{draft.sample_input}</pre>
       </details>
       {operatorKey}
-      <div className="creation-costs">
-        <h3>Before you create it</h3>
-        <ul>
-          <li>
-            Publishing takes up to {publishMinutes} minute
-            {publishMinutes === 1 ? '' : 's'}.
-          </li>
-          <li>
-            The hosted agent keeps costing money until someone deletes it. There
-            is no automatic shutdown, and closing this page does not stop it.
-          </li>
-          <li>
-            Each chat message sent to it also uses the model. The Lab
-            doesn&apos;t show a price per agent yet.
-          </li>
-        </ul>
-      </div>
-      <label className="creation-consent">
-        <input
-          type="checkbox"
-          checked={consent}
-          disabled={busy || !!pending}
-          onChange={(event) => onConsent(event.target.checked)}
-        />
-        <span>
-          I confirm creating a shared Foundry agent can incur hosting, build and
-          model charges. Closing this page does not stop the runtime.
-        </span>
-      </label>
-      {pending && (
-        <p className="creation-notice">
-          This request may already be saved. Check its status or retry the same
-          request; do not create another copy. Request ID:{' '}
-          <code>{pending.idempotency_key}</code>
-        </p>
-      )}
-      <div className="creation-actions">
-        <button
-          className="creation-primary"
-          onClick={onPublish}
-          disabled={busy || !publishEnabled || !validSetup || !consent}
-        >
-          {busy ? (
-            <LoaderCircle size={16} className="spin" />
-          ) : (
-            <Plus size={16} />
+      {!readOnly && (
+        <>
+          <div className="creation-costs">
+            <h3>Before you create it</h3>
+            <ul>
+              <li>
+                Publishing takes up to {publishMinutes} minute
+                {publishMinutes === 1 ? '' : 's'}.
+              </li>
+              <li>
+                The hosted agent keeps costing money until someone deletes it.
+                There is no automatic shutdown, and closing this page does not
+                stop it.
+              </li>
+              <li>
+                Each chat message sent to it also uses the model. The Lab
+                doesn&apos;t show a price per agent yet.
+              </li>
+            </ul>
+          </div>
+          <label className="creation-consent">
+            <input
+              type="checkbox"
+              checked={consent}
+              disabled={busy || !!pending}
+              onChange={(event) => onConsent(event.target.checked)}
+            />
+            <span>
+              I confirm creating a shared Foundry agent can incur hosting, build
+              and model charges. Closing this page does not stop the runtime.
+            </span>
+          </label>
+          {pending && (
+            <p className="creation-notice">
+              This request may already be saved. Check its status or retry the
+              same request; do not create another copy. Request ID:{' '}
+              <code>{pending.idempotency_key}</code>
+            </p>
           )}
-          {pending ? 'Retry same creation request' : 'Create in Foundry'}
-        </button>
-        {pending && (
-          <button
-            className="creation-secondary"
-            disabled={busy}
-            onClick={onCheck}
-          >
-            Check creation status
-          </button>
-        )}
-      </div>
+          <div className="creation-actions">
+            <button
+              className="creation-primary"
+              onClick={onPublish}
+              disabled={busy || !publishEnabled || !validSetup || !consent}
+            >
+              {busy ? (
+                <LoaderCircle size={16} className="spin" />
+              ) : (
+                <Plus size={16} />
+              )}
+              {pending ? 'Retry same creation request' : 'Create in Foundry'}
+            </button>
+            {pending && (
+              <button
+                className="creation-secondary"
+                disabled={busy}
+                onClick={onCheck}
+              >
+                Check creation status
+              </button>
+            )}
+          </div>
+        </>
+      )}
     </section>
   )
 }

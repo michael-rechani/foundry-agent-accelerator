@@ -24,11 +24,16 @@ import {
 } from './prompt-creation-recovery'
 import { PromptAgentTry } from './PromptAgentTry'
 import type { SpecTests } from './SpecTestPanel'
-import type { Agent, CreationCapability } from './workspace-config'
+import type {
+  Agent,
+  CreationCapability,
+  SignedInUser,
+} from './workspace-config'
 
 // What the chat needs to let a person finish an agent without leaving it.
 export type SpecBuild = {
   capability: CreationCapability
+  user?: SignedInUser | null
   onCreated: (record: CreatedAgent) => void
   onChat: (agent: Agent) => void
   onOpenMade: () => void
@@ -640,6 +645,8 @@ export function SpecBuildPanel({
         inputRef={keyField}
         disabled={busy || disabled || trying}
         required={capability.requires_operator_key}
+        capability={capability}
+        user={build.user}
       />
       <label className="creation-consent">
         <input
