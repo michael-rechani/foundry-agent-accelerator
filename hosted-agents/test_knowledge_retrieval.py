@@ -3,6 +3,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import runpy
 import sys
 import tempfile
@@ -23,6 +24,7 @@ from test_review_output import FakeResponse, fake_sdk, message
 HERE = Path(__file__).resolve().parent
 CASE = HERE / "case-review-agent"
 SHARED = set(deployment.SHARED_FILES)
+SEARCH_SDK_PIN = re.compile(r"^azure-search-documents==12\.\d+\.\d+$")
 ENABLED = {
     "KNOWLEDGE_RETRIEVAL_ENABLED": "true",
     "KNOWLEDGE_SEARCH_ENDPOINT": "https://example-search.search.windows.net",
@@ -387,8 +389,38 @@ class FlagOnTests(unittest.TestCase):
         self.assertEqual(files["knowledge_retrieval.py"], (HERE / "knowledge_retrieval.py").read_bytes())
         self.assertEqual(files["instructions.md"], (CASE / "instructions.md").read_bytes())
         requirements = files["requirements.txt"].decode().splitlines()
-        base = [line.strip() for line in (CASE / "requirements.txt").read_text().splitlines() if line.strip()]
-        self.assertEqual(requirements, [*base, "azure-search-documents==12.0.0"])
+        base = [
+            line.strip()
+            for line in (CASE / "requirements.txt").read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        extra = [
+            line.strip()
+            for line in (CASE / "requirements-knowledge.txt").read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        self.assertEqual(len(extra), 1)
+        self.assertRegex(extra[0], SEARCH_SDK_PIN)
+        self.assertEqual(requirements, [*base, *extra])
+
+    def test_knowledge_package_reads_pinned_v12_search_sdk_from_requirements_knowledge(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary)
+            (source / "requirements.txt").write_text("agent-framework-foundry==1.15.0\n", encoding="utf-8")
+            (source / "requirements-knowledge.txt").write_text("azure-search-documents==12.1.0\n", encoding="utf-8")
+            with ZipFile(io.BytesIO(deployment.knowledge_package(source))) as archive:
+                requirements = archive.read("requirements.txt").decode().splitlines()
+        self.assertEqual(requirements, ["agent-framework-foundry==1.15.0", "azure-search-documents==12.1.0"])
+        self.assertRegex(requirements[-1], SEARCH_SDK_PIN)
+        for invalid in (
+            "azure-search-documents",
+            "azure-search-documents>=12.0.0",
+            "azure-search-documents==12.1.0b1",
+            "azure-search-documents==11.6.0",
+            "azure-search-documents==13.0.0",
+        ):
+            with self.subTest(invalid=invalid):
+                self.assertNotRegex(invalid, SEARCH_SDK_PIN)
 
     def test_enabled_overlay_rejects_prebuilt_archives(self):
         profile = deployment.AgentProfile(CASE, "case", "d", "i", "p", code_archive=b"zip")
