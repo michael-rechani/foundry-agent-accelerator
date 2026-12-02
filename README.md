@@ -235,9 +235,12 @@ More diagrams are in the [architecture guide](docs/architecture.md).
 - Permission to deploy resources and assign roles.
 - Model quota and approved private network access.
 
-**One command:** [`./deploy.ps1`](deploy.ps1) runs preflight, state backend,
-platform, Lab, and verify in order. It shows each Terraform plan and applies
-only after you type `apply`. Start with `-Stage preflight` or `-PlanOnly`.
+**Staged deployment:** [`./deploy.ps1`](deploy.ps1) orders preflight, state
+backend, platform, Lab, and verify stages. Each Terraform stage shows its plan
+and applies only after you type `apply`; platform and Lab stages require
+explicit approved state-backend inputs. Start with `-Stage preflight` after
+input preparation, or review the
+[staged Lab deployment runbook](docs/lab-deployment.md#deployment).
 
 Terraform and [Azure Verified Modules](terraform/README.md) deploy Foundry, with
 its project, model deployment, and Agent Service setup. The
@@ -298,7 +301,11 @@ To deploy from a separate private machine, use the
 - **Controls and gaps are mapped.** The
   [agent governance and risk map](docs/governance.md) lines up the sample's
   controls against the OWASP Top 10 for Agentic Applications and names what's
-  missing.
+  missing. Terraform defines the `lab-baseline` Foundry Responsible AI policy
+  ([`terraform/guardrails.tf`](terraform/guardrails.tf)) and the Lab surfaces
+  content-safety blocks distinctly as `content_filtered` without unguarded
+  fallback; live policy rollout and live safety evaluation remain separately
+  approval-gated.
 
 ---
 
@@ -342,9 +349,11 @@ resolves. CodeQL and a weekly [Scorecard](.github/workflows/scorecard.yml) run
 cover supply-chain practices. See
 [supply-chain checks](docs/governance.md#supply-chain-checks).
 
-The checks use mocked service responses. They don't call live agents, create
-Azure resources, build the image, or plan against live resources, so verify a
-deployment too for Docker and Terraform changes.
+Code changes also run an offline Docker smoke build
+(`workbench/build.ps1 -SmokeOnly`) with no Azure credentials, registry push, or
+publication. The checks use mocked service responses; they don't call live
+agents, create Azure resources, push or publish images, or plan against live
+resources, so verify a deployment too for Docker and Terraform changes.
 
 <details>
 <summary>Dependency updates</summary>

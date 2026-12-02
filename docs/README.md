@@ -31,7 +31,7 @@ For operators who deploy Azure resources and keep the environment running.
 | --- | --- |
 | [Infrastructure](../terraform/README.md) | Deploy the platform infrastructure with Terraform and manage its state. |
 | [The Lab](../workbench/README.md) | Run the browser app locally and find the Lab reference pages. |
-| [Deploy the Lab](lab-deployment.md) | Follow the seven-step Terraform, image build, and verification runbook. |
+| [Deploy the Lab](lab-deployment.md) | Follow the staged fresh-install preparation, Terraform, image build, and verification runbook. |
 | [Lab configuration, storage, and cost](lab-configuration-and-cost.md) | See where each Lab setting comes from, what Cosmos DB holds, and what it costs. |
 | [Lab diagnostics, alerts, and caching](lab-diagnostics.md) | Check session reuse, request and dependency logs, budget alerts, and browser caching. |
 | [Hosted agents](../hosted-agents/README.md) | Publish, test, and roll back the prebuilt agents. |
@@ -54,7 +54,7 @@ For developers who change agents, evaluate quality, or extend the architecture.
 | Guide | Use it to |
 | --- | --- |
 | [Architecture](architecture.md) | Understand the components, data flows, and trust boundaries. |
-| [Agent governance and risk map](governance.md) | Map the sample's controls and gaps to the OWASP Top 10 for Agentic Applications, and see the known limitations in one place. |
+| [Agent governance and risk map](governance.md) | Map the sample's controls (including the `lab-baseline` Foundry RAI policy and `content_filtered` handling) and gaps to the OWASP Top 10 for Agentic Applications, and see the known limitations in one place. |
 | [Extension guide](architecture-assessment.md) | Add new agent examples without rebuilding the platform. |
 | [Shared plumbing design](shared-plumbing-design.md) | Find the current shared helpers and per-agent metadata sources, with the completed migration plan preserved for context. |
 | [Coordinator profiles](agent-profiles.md) | Point the coordinator at different instructions and specialists. |

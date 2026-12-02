@@ -14,6 +14,29 @@ Pull request numbers link to the full discussion.
 
 ### Added
 
+- **Foundry `lab-baseline` RAI policy and safety-block visibility.**
+  `terraform/guardrails.tf` defines the repository-managed Foundry Responsible
+  AI (RAI) policy `lab-baseline` via AzAPI (`Microsoft.DefaultV2` in `Blocking`
+  mode with `Medium` thresholds on `Hate`, `Sexual`, `Selfharm`, and `Violence`
+  for prompts and completions, plus binary `Jailbreak` prompt blocking) and
+  binds it to Terraform-managed primary, additional, and Model Router
+  deployments. The Lab surfaces Foundry content-safety blocks distinctly as
+  `content_filtered` (HTTP 400 in chat, library previews, and draft testing;
+  `content_filtered` on failed structured reviews) with no automatic retry or
+  unguarded fallback, backed by offline Python and native Terraform tests. Live
+  Azure policy inventory, shared deployment rollout, and billable live safety
+  evaluation remain separately approval-gated
+  ([#562](https://github.com/michael-rechani/foundry-agent-accelerator/pull/562),
+  [#482](https://github.com/michael-rechani/foundry-agent-accelerator/issues/482)).
+- **Fresh-install low-cost input profile and offline Lab image smoke check.**
+  Added `scripts/prepare-fresh-install.ps1` as an offline input writer for new
+  installations (explicit backend, DNS zone, budget, and fixed-model inputs,
+  with Model Router disabled until proven), staged fresh-install readiness
+  gates in `docs/lab-deployment.md`, and an offline Docker smoke build
+  (`workbench/build.ps1 -SmokeOnly`, no Azure credentials, push, or
+  publication) in GitHub-hosted Validate. Preparing source or inputs does not
+  authorize live deployment or change existing installations
+  ([#560](https://github.com/michael-rechani/foundry-agent-accelerator/pull/560)).
 - **Local showcase arithmetic safeguards.** Benefits uses exact, signed
   calendar-day differences with echoed dates; acceptance checks require the
   verified result for each expected date pair. Medical calculations reject
@@ -48,7 +71,8 @@ Pull request numbers link to the full discussion.
   a revision and a person decides. The new pictures also appear in the agent
   creation guide. They use fictional text and mocked routes, so taking them
   calls no model.
-  ([#470](https://github.com/michael-rechani/foundry-agent-accelerator/  issues/470))- **A diagram of the test loop.** The "Test a draft before you create it" section
+  ([#470](https://github.com/michael-rechani/foundry-agent-accelerator/issues/470))
+- **A diagram of the test loop.** The "Test a draft before you create it" section
   of the agent creation guide now includes a diagram of the whole loop: write
   cases, run them, read the answers, propose a revision, accept or discard it,
   and run again. It marks which steps call a model and which are your decisions, lists
@@ -100,6 +124,27 @@ Pull request numbers link to the full discussion.
 
 ### Changed
 
+- **Hardened fresh private Lab deployment preparation.** `deploy.ps1` now
+  requires explicit approved state-backend inputs and
+  `-ApproveBackendInitialization` instead of selecting the first storage
+  account, validates effective JSON fixed-model quota while stopping on
+  unresolved Model Router capacity or conflicting overlays, requires an
+  explicit provisioned NAT gateway and RFC1918 endpoint lists for the optional
+  runner stage, and checks `terraform show -json` before permitting Lab
+  foundation mode. Fresh authoring permissions remain separately gated under
+  [#128](https://github.com/michael-rechani/foundry-agent-accelerator/issues/128)
+  ([#560](https://github.com/michael-rechani/foundry-agent-accelerator/pull/560)).
+- **Foundry SDK, container base, frontend, and Search SDK pin checks.** Updated
+  `agent-framework-foundry` to `1.16.2` and `openai` to `3.60.0` across hosted
+  agents, the Lab runtime, and evaluations
+  ([#559](https://github.com/michael-rechani/foundry-agent-accelerator/pull/559)),
+  refreshed Lab Docker base image digests
+  ([#554](https://github.com/michael-rechani/foundry-agent-accelerator/pull/554))
+  and frontend dependencies
+  ([#557](https://github.com/michael-rechani/foundry-agent-accelerator/pull/557)),
+  and updated the knowledge-retrieval packaging test to read the
+  `azure-search-documents` pin from `requirements-knowledge.txt`
+  ([#563](https://github.com/michael-rechani/foundry-agent-accelerator/pull/563)).
 - **A tighter main README.** The page says each thing once: access to the Lab is
   explained in one place and linked, the tour steps and sidebar summary are
   shorter, and the Documentation and Automated checks sections point to the
@@ -149,6 +194,32 @@ Pull request numbers link to the full discussion.
 - The Agent designer now knows where export lives (Find an agent > Take it to
   Foundry) and says the Lab has no import.
   ([#403](https://github.com/michael-rechani/foundry-agent-accelerator/pull/403))
+
+### Fixed
+
+- **Duplicate replies from created prompt-only Lab agents.** Added
+  non-repetition guidance to the fixed prompt-only runtime policy and a backend
+  guard (`collapse_duplicate_prompt_reply`) that collapses exact concatenated
+  duplicates of substantial bulleted replies into one copy while logging
+  metadata-only `workbench_prompt_reply_duplicate_collapsed` without answer
+  text
+  ([#550](https://github.com/michael-rechani/foundry-agent-accelerator/pull/550)).
+
+### Removed
+
+- **Consumed dated one-shot private runner workflows.** Retired
+  `start-private-runner-once-20261107.yml`,
+  `start-private-runner-once-20261119.yml`,
+  `start-private-runner-once-20261119-reissued.yml`, and
+  `start-private-runner-once-20261119-api-ready.yml` after each consumed run
+  #1, attempt 1. Actions run history is preserved, permanent
+  `.github/workflows/start-private-runner.yml` remains intact, and
+  `.github/scripts/check_lab_runner_queue.py` now defaults to the permanent
+  workflow while explicitly rejecting the four retired paths. Retiring these
+  source files does not reset any first-run guard or authorize starting the
+  runner
+  ([#561](https://github.com/michael-rechani/foundry-agent-accelerator/pull/561),
+  [#553](https://github.com/michael-rechani/foundry-agent-accelerator/issues/553)).
 
 ## [0.1.0] - 2026-10-19
 
