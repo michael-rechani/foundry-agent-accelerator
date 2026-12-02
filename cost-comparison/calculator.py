@@ -15,6 +15,12 @@ def non_negative(value: Any, name: str) -> float:
     return number
 
 
+def require_mapping(value: Any, name: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ValueError(f"{name} must be an object")
+    return value
+
+
 @dataclass(frozen=True)
 class CostBreakdown:
     compute: float
@@ -35,14 +41,16 @@ class CostBreakdown:
 
 
 def vm_cost(config: dict[str, Any]) -> CostBreakdown:
-    return CostBreakdown(
-        compute=(
+    config = require_mapping(config, "vm")
+    breakdown = CostBreakdown(
+        compute=non_negative(
             non_negative(config["instance_count"], "vm.instance_count")
             * non_negative(
                 config["running_hours_per_instance"],
                 "vm.running_hours_per_instance",
             )
-            * non_negative(config["hourly_rate"], "vm.hourly_rate")
+            * non_negative(config["hourly_rate"], "vm.hourly_rate"),
+            "vm.compute",
         ),
         storage=non_negative(
             config["managed_disks_monthly"],
@@ -52,49 +60,59 @@ def vm_cost(config: dict[str, Any]) -> CostBreakdown:
             config["monitoring_monthly"],
             "vm.monitoring_monthly",
         ),
-        egress=(
+        egress=non_negative(
             non_negative(config["egress_gb"], "vm.egress_gb")
             * non_negative(
                 config["egress_rate_per_gb"],
                 "vm.egress_rate_per_gb",
-            )
+            ),
+            "vm.egress",
         ),
-        operations=(
+        operations=non_negative(
             non_negative(config["operations_hours"], "vm.operations_hours")
             * non_negative(
                 config["operations_rate_per_hour"],
                 "vm.operations_rate_per_hour",
-            )
+            ),
+            "vm.operations",
         ),
     )
+    non_negative(breakdown.total, "vm.total")
+    return breakdown
 
 
 def vm_sku_costs(config: dict[str, Any]) -> list[tuple[str, CostBreakdown]]:
     if "vm_skus" not in config:
-        return [("VM infrastructure", vm_cost(config["vm"]))]
+        return [("VM infrastructure", vm_cost(require_mapping(config["vm"], "vm")))]
 
     sku_configs = config["vm_skus"]
     if not isinstance(sku_configs, list) or not sku_configs:
         raise ValueError("vm_skus must be a non-empty list")
-    shared_config = config.get("vm_assumptions", {})
-    if not isinstance(shared_config, dict):
-        raise ValueError("vm_assumptions must be an object")
+    shared_config = require_mapping(config.get("vm_assumptions", {}), "vm_assumptions")
 
     results: list[tuple[str, CostBreakdown]] = []
     for index, sku_config in enumerate(sku_configs):
         if not isinstance(sku_config, dict):
             raise ValueError(f"vm_skus[{index}] must be an object")
-        sku = str(sku_config.get("sku", "")).strip()
-        if not sku:
+        raw_sku = sku_config.get("sku")
+        if not isinstance(raw_sku, str) or not raw_sku.strip():
             raise ValueError(f"vm_skus[{index}].sku must be a non-empty string")
-        description = str(sku_config.get("description", "")).strip()
+        sku = raw_sku.strip()
+        raw_description = sku_config.get("description")
+        if raw_description is None:
+            description = ""
+        elif isinstance(raw_description, str):
+            description = raw_description.strip()
+        else:
+            raise ValueError(f"vm_skus[{index}].description must be a string")
         label = f"{sku} - {description}" if description else sku
         results.append((label, vm_cost(shared_config | sku_config)))
     return results
 
 
 def hosted_agent_cost(config: dict[str, Any]) -> tuple[CostBreakdown, float]:
-    hourly_sandbox_rate = (
+    config = require_mapping(config, "hosted_agent")
+    hourly_sandbox_rate = non_negative(
         non_negative(config["vcpu_per_sandbox"], "hosted_agent.vcpu_per_sandbox")
         * non_negative(
             config["vcpu_rate_per_hour"],
@@ -104,62 +122,67 @@ def hosted_agent_cost(config: dict[str, Any]) -> tuple[CostBreakdown, float]:
         * non_negative(
             config["gib_rate_per_hour"],
             "hosted_agent.gib_rate_per_hour",
-        )
-    )
-
-    return (
-        CostBreakdown(
-            compute=(
-                non_negative(
-                    config["aggregate_sandbox_hours"],
-                    "hosted_agent.aggregate_sandbox_hours",
-                )
-                * hourly_sandbox_rate
-            ),
-            storage=(
-                non_negative(
-                    config["session_storage_gb_months"],
-                    "hosted_agent.session_storage_gb_months",
-                )
-                * non_negative(
-                    config["storage_rate_per_gb_month"],
-                    "hosted_agent.storage_rate_per_gb_month",
-                )
-            ),
-            monitoring=non_negative(
-                config["monitoring_monthly"],
-                "hosted_agent.monitoring_monthly",
-            ),
-            egress=(
-                non_negative(config["egress_gb"], "hosted_agent.egress_gb")
-                * non_negative(
-                    config["egress_rate_per_gb"],
-                    "hosted_agent.egress_rate_per_gb",
-                )
-            ),
         ),
-        hourly_sandbox_rate,
+        "hosted_agent.hourly_sandbox_rate",
     )
 
+    breakdown = CostBreakdown(
+        compute=non_negative(
+            non_negative(
+                config["aggregate_sandbox_hours"],
+                "hosted_agent.aggregate_sandbox_hours",
+            )
+            * hourly_sandbox_rate,
+            "hosted_agent.compute",
+        ),
+        storage=non_negative(
+            non_negative(
+                config["session_storage_gb_months"],
+                "hosted_agent.session_storage_gb_months",
+            )
+            * non_negative(
+                config["storage_rate_per_gb_month"],
+                "hosted_agent.storage_rate_per_gb_month",
+            ),
+            "hosted_agent.storage",
+        ),
+        monitoring=non_negative(
+            config["monitoring_monthly"],
+            "hosted_agent.monitoring_monthly",
+        ),
+        egress=non_negative(
+            non_negative(config["egress_gb"], "hosted_agent.egress_gb")
+            * non_negative(
+                config["egress_rate_per_gb"],
+                "hosted_agent.egress_rate_per_gb",
+            ),
+            "hosted_agent.egress",
+        ),
+    )
+    non_negative(breakdown.total, "hosted_agent.total")
+    return breakdown, hourly_sandbox_rate
 
-def shared_ai_cost(config: dict[str, Any]) -> float:
-    return (
-        non_negative(config["input_tokens"], "shared_ai.input_tokens")
+
+def shared_ai_cost(config: dict[str, Any], name: str = "shared_ai") -> float:
+    config = require_mapping(config, name)
+    return non_negative(
+        non_negative(config["input_tokens"], f"{name}.input_tokens")
         / 1_000_000
         * non_negative(
             config["input_rate_per_million"],
-            "shared_ai.input_rate_per_million",
+            f"{name}.input_rate_per_million",
         )
-        + non_negative(config["output_tokens"], "shared_ai.output_tokens")
+        + non_negative(config["output_tokens"], f"{name}.output_tokens")
         / 1_000_000
         * non_negative(
             config["output_rate_per_million"],
-            "shared_ai.output_rate_per_million",
+            f"{name}.output_rate_per_million",
         )
         + non_negative(
             config["tool_usage_monthly"],
-            "shared_ai.tool_usage_monthly",
-        )
+            f"{name}.tool_usage_monthly",
+        ),
+        f"{name}.total",
     )
 
 
@@ -203,21 +226,34 @@ def completed_reviews(config: dict[str, Any]) -> int | None:
 
 def architecture_ai_costs(config: dict[str, Any]) -> tuple[float, float]:
     if "shared_ai" in config:
-        shared = shared_ai_cost(config["shared_ai"])
+        if "iaas_ai" in config or "foundry_ai" in config:
+            raise ValueError("Use shared_ai or iaas_ai and foundry_ai, not both")
+        shared = shared_ai_cost(config["shared_ai"], "shared_ai")
         return shared, shared
 
     return (
-        shared_ai_cost(config["iaas_ai"]),
-        shared_ai_cost(config["foundry_ai"]),
+        shared_ai_cost(config["iaas_ai"], "iaas_ai"),
+        shared_ai_cost(config["foundry_ai"], "foundry_ai"),
     )
 
 
 def main(path: Path) -> None:
-    config = json.loads(path.read_text(encoding="utf-8"))
-    currency = str(config.get("currency", "USD"))
+    config = require_mapping(json.loads(path.read_text(encoding="utf-8")), "scenario")
+    raw_currency = config.get("currency", "USD")
+    if not isinstance(raw_currency, str) or not raw_currency.strip():
+        raise ValueError("currency must be a non-empty string")
+    currency = raw_currency.strip()
     if "estimate_kind" in config:
-        print(config["estimate_kind"])
-    for assumption in config.get("assumptions", []):
+        estimate_kind = config["estimate_kind"]
+        if not isinstance(estimate_kind, str) or not estimate_kind.strip():
+            raise ValueError("estimate_kind must be a non-empty string")
+        print(estimate_kind)
+    assumptions = config.get("assumptions", [])
+    if not isinstance(assumptions, list) or not all(
+        isinstance(item, str) for item in assumptions
+    ):
+        raise ValueError("assumptions must be a list of strings")
+    for assumption in assumptions:
         print(f"  Assumption: {assumption}")
 
     vm_skus = vm_sku_costs(config)
@@ -227,10 +263,19 @@ def main(path: Path) -> None:
     iaas_platform = platform_costs(config.get("iaas_platform", []), "iaas_platform")
     foundry_complete = all(value is not None for _, value in foundry_platform)
     iaas_complete = all(value is not None for _, value in iaas_platform)
-    foundry_platform_total = sum(value for _, value in foundry_platform if value is not None)
-    iaas_platform_total = sum(value for _, value in iaas_platform if value is not None)
+    foundry_platform_total = non_negative(
+        sum(value for _, value in foundry_platform if value is not None),
+        "foundry_platform.total",
+    )
+    iaas_platform_total = non_negative(
+        sum(value for _, value in iaas_platform if value is not None),
+        "iaas_platform.total",
+    )
     reviews = completed_reviews(config)
-    hosted_total = hosted.total + foundry_ai + foundry_platform_total
+    hosted_total = non_negative(
+        hosted.total + foundry_ai + foundry_platform_total,
+        "hosted_agent.architecture_total",
+    )
 
     for label, items in (("Foundry", foundry_platform), ("IaaS", iaas_platform)):
         print(f"{label} additional platform costs")
@@ -257,7 +302,10 @@ def main(path: Path) -> None:
 
     print("\nIaaS GPU SKU comparison")
     for sku, vm in sorted(vm_skus, key=lambda item: item[1].total):
-        iaas_total = vm.total + iaas_ai + iaas_platform_total
+        iaas_total = non_negative(
+            vm.total + iaas_ai + iaas_platform_total,
+            "iaas.architecture_total",
+        )
         print(f"  {sku}")
         print(f"    infrastructure:        {money(vm.total, currency)}")
         print(f"    compute:               {money(vm.compute, currency)}")

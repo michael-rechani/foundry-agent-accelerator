@@ -96,14 +96,21 @@ zone redundancy, quota, patching, drivers, model serving, session isolation,
 startup behavior, and support requirements separately.
 
 The reference budget assumes North Central US for the primary workload and West
-US for management, with zero APIM capacity hours. These aren't universal
-deployment requirements, and they differ from the GPU example's region. Region
-metadata doesn't select or refresh prices. The [platform budget](platform-rates.md)
-documents recorded rates and usage allowances. The original comparison
-example remains incomplete. Itemized reference-budget coverage isn't proof of
-actual spend or a complete bill. The `rates_last_reviewed` field applies to GPU,
-model, and runtime rates. `platform_rates_last_reviewed` applies only to platform
-rates.
+US for management, with APIM disabled, Standard Azure Bastion deleted
+(2026-11-04; opt-in via `terraform/bastion/`), Azure AI Search on Basic, the
+dev Lab's opt-in Azure Front Door Premium profile included, and the
+`lab-baseline` Foundry RAI guardrails policy at no separate fixed fee. These
+aren't universal deployment requirements, and they differ from the GPU example's
+region. Region metadata doesn't select or refresh prices. The
+[platform budget](platform-rates.md) documents the recorded rates, usage
+allowances, and offline reconciliation against the verified 2026-11-04 Cost
+Management baseline ([#76](https://github.com/michael-rechani/foundry-agent-accelerator/issues/76)).
+The original comparison example remains incomplete. Itemized reference-budget
+coverage isn't proof of actual spend or a complete bill. The
+`rates_last_reviewed` field applies to GPU, model, and runtime rates,
+`platform_rates_last_reviewed` applies to the saved platform retail rates, and
+`baseline_reconciled_on` records the Cost Management snapshot date used to
+reconcile the reference topology.
 
 ## Use the calculator
 
@@ -207,5 +214,6 @@ Treat the calculator output as one input to an architecture decision.
 ## Related content
 
 - [Reference-environment budget and rates](platform-rates.md)
+- [Lab configuration, storage, and cost](../docs/lab-configuration-and-cost.md)
 - [Demo guide](../docs/demos.md)
 - [Foundry evaluation guide](../evaluations/README.md)
