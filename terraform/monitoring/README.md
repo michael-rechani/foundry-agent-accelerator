@@ -156,10 +156,12 @@ and [Microsoft Entra ID ingestion](https://learn.microsoft.com/azure/foundry/obs
 terraform init -backend=false
 terraform fmt -check -recursive
 terraform validate
+terraform test
 ```
 
-Native HCL tests aren't included. Review private access, Microsoft Entra ID
-authentication, scoped publishers, and opt-in connection creation in the plan.
+Native HCL tests in `tests/monitoring.tftest.hcl` verify private access,
+Microsoft Entra ID authentication, AMPLS association, scoped publishers,
+opt-in project connection creation, and input validation offline.
 Also verify live telemetry and content exclusion after an approved deployment.
 
 ## Related content

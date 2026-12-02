@@ -107,14 +107,16 @@ Desktop Protocol (RDP) port to the internet.
 
 ```powershell
 terraform init -backend=false
-terraform fmt -check
+terraform fmt -check -recursive
 terraform validate
+terraform test
 ```
 
 These checks don't deploy resources or demonstrate live session stability.
-Native HCL tests aren't included. See Microsoft's
-[upgrade guidance](https://learn.microsoft.com/azure/bastion/upgrade-sku) and
-[Bastion pricing](https://azure.microsoft.com/pricing/details/azure-bastion/).
+Native HCL tests in `tests/bastion.tftest.hcl` verify the public IP approval
+gate, Standard Bastion plan invariants, and input validation offline. See
+Microsoft's [upgrade guidance](https://learn.microsoft.com/azure/bastion/upgrade-sku)
+and [Bastion pricing](https://azure.microsoft.com/pricing/details/azure-bastion/).
 
 ## Related content
 
