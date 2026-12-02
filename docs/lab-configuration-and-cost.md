@@ -10,6 +10,7 @@ covers what the Lab stores, the limits it enforces, and what it costs to run.
 
 - [Workspace configuration](#workspace-configuration)
 - [Storage and cost](#storage-and-cost)
+- [Model limits](#model-limits)
 
 ## Workspace configuration
 
@@ -90,8 +91,9 @@ Container Apps, registry/builds, and existing network resources.
 
 ### Front Door (optional, off by default)
 
-Setting `enable_front_door` adds an Azure Front Door **Premium** profile, which
-Private Link origins require. The
+Setting `enable_front_door = true` together with `approve_public_front_door = true`
+([`workbench/infra/front-door.tf`](../workbench/infra/front-door.tf)) adds an
+Azure Front Door **Premium** profile, which Private Link origins require. The
 [Azure Retail Prices API](https://prices.azure.com/api/retail/prices) lists the
 Premium base fee at USD 330/month per profile in the standard zones, so the profile
 costs about `330 * 12 = USD 3,960/year` whether or not anyone uses it. Requests,
@@ -113,8 +115,11 @@ within three minutes of allowing Front Door's shared Private Link range. The pro
 
 **Decision (12 Oct 2026).** Front Door stays up on the dev Lab with no end date, so
 the roughly USD 10.65 a day (about USD 320 a month) is accepted. There is no
-scheduled teardown. If that changes, set `enable_front_door = false` and apply from
-the jump box.
+scheduled teardown. In the 2026-11-04 31-day Cost Management baseline
+([#76](https://github.com/michael-rechani/foundry-agent-accelerator/issues/76)),
+Front Door Premium (`afd-foundry-workbench`) totaled **USD 298.96**, making it
+the Lab's largest single line item. If that decision changes, set
+`enable_front_door = false` and apply from the jump box.
 
 | Runtime area | Limit |
 | --- | --- |
@@ -125,6 +130,61 @@ the jump box.
 | Created-agent APIs | Four concurrent requests and 120 requests/minute. New publication and deletion run one at a time. |
 | Created-agent count | At most five nondeleted hosted agents by default, including unconfirmed or failed attempts. Each uses 0.5 CPU / 1 GiB and can incur hosted runtime/build costs as well as model charges. |
 | Uploads and rejections | Every JSON-reading endpoint uses one streamed body reader with a five-second upload deadline. The size limits are 32 KiB for agent setups, 64 KiB for chat/document reviews, and 512 KiB for saved conversations. The reader counts actual bytes, including chunked uploads, before adding each chunk to its buffer or parsing JSON. Oversized uploads return HTTP 413, and slow uploads return HTTP 408. Rate-limit rejections return HTTP 429 with `Retry-After: 60`. A chat request also returns 429 `busy` when the Lab's per-model budget refuses it or the model itself rejects it as over its limit. That response carries a `Retry-After` hint kept between 1 and 60 seconds. Responses are size-bounded. |
+
+### Dev Lab baseline and cost controls
+
+An approved read-only Cost Management `ActualCost` check on **2026-11-04**
+([#76](https://github.com/michael-rechani/foundry-agent-accelerator/issues/76),
+covering 2026-10-05 to 2026-11-04, 31 days with the final day partial) measured
+the dev Lab resource group (`rg-aifnd-dev-di2mw`) at **USD 899.91**, of which
+**USD 100.81** was Standard Azure Bastion (deleted `2026-11-04`). During the
+steady post-Bastion window (`2026-10-22` to `2026-11-01`, with the jump box off),
+`rg-aifnd-dev-di2mw` ran at roughly **USD 24.4/day (~USD 730/month)**, adding
+about **USD 2.70/day** on days the jump box runs. Model tokens accounted for
+**USD 9.55** (~1% of the resource group total). Two separate resource groups
+outside `rg-aifnd-dev-di2mw` added **USD 18.13** (managed Container Apps
+environment) and **USD 37.71** (self-hosted CI runner VM `vm-runner-aifnd-dev`,
+deallocated when idle, ~USD 0.19/hour) over the same period.
+
+Current Terraform controls and dev Lab settings:
+
+- **Azure Bastion (opt-in):** Removed from the core stack on `2026-11-04`
+  (`#446`). Deploy [`terraform/bastion/`](../terraform/bastion/README.md) with
+  `approve_bastion_public_ip = true` only when needed (~USD 7/day or ~USD
+  210/month when running).
+- **Azure AI Search:** The dev Lab runs on **Basic** (~USD 73/month, measured at
+  USD 73.12 / USD 2.42 a day in `#76`, down from USD 351.79 for 30 days on
+  Standard). `terraform/variables.tf` still defaults `ai_search_sku` to
+  `standard` (one replica).
+- **Jump box auto-shutdown:** Daily auto-shutdown defaults to `03:00 UTC`
+  (`jumpbox_auto_shutdown` in `terraform/variables.tf`). New Terraform jumpboxes
+  default to `StandardSSD_LRS`; the dev Lab disk-tier decision is paused in
+  `#485`.
+- **Monthly budget alert:** The optional `lab_budget` module
+  ([`workbench/infra/budget.tf`](../workbench/infra/budget.tf), `#74`) is set on
+  the dev Lab to **USD 1,250/month** (`foundry-workbench-monthly`, alerting at
+  50%/80%/100% actual and 100% forecasted). Budget alerts are delayed
+  notifications, not hard spending caps, and cover `rg-aifnd-dev-di2mw` only —
+  excluding the managed Container Apps environment and runner VM resource groups
+  (see [Budget alerts](lab-diagnostics.md#budget-alerts)).
+- **Foundry `lab-baseline` RAI guardrails:**
+  [`terraform/guardrails.tf`](../terraform/guardrails.tf) binds standard
+  deployment content filters (`Microsoft.DefaultV2`, Blocking mode) to the
+  Foundry model deployments at no separate fixed fee.
+
+**Pending / approval-gated items in [#76](https://github.com/michael-rechani/foundry-agent-accelerator/issues/76):**
+
+- Subscription-wide **Defender for Cloud** plan choice for Storage and Cosmos DB
+  (USD 28.30 in the 2026-11-04 read; requires owner decision).
+- Next 30-day post-Bastion **Cost Management baseline check** after
+  **2026-12-04**.
+- Optional **hosted-agent hourly cost measurement**
+  ([#279](https://github.com/michael-rechani/foundry-agent-accelerator/issues/279),
+  consolidated into `#76`), which requires separate billable approval.
+
+See [Reference-environment budget and rates](../cost-comparison/platform-rates.md)
+and [`scenario.deployed.json`](../cost-comparison/scenario.deployed.json) for the
+full line-by-line baseline table and planning budget.
 
 ## Model limits
 
@@ -177,6 +237,10 @@ How the Lab counts a model request:
 - A document-review run is budgeted the same way when it starts or resumes. It uses the
   largest token estimate of any template, because a review isn't tied to one. A run the
   budget refuses answers `busy` before any model call and counts toward nothing.
+- Per-deployment `model_limits` cannot account for **Model Router**'s internal model
+  selection (`model_router_deployment` in `terraform/variables.tf`). Calls routed
+  through Model Router are bounded only by the Lab's global caps unless a limit is
+  explicitly configured for the Router deployment itself.
 - The counts are in memory, like every other admission limit here.
 
 Browsers show the same friendly try-again message for a Lab `busy` as for a model's
@@ -196,4 +260,6 @@ stop an existing hosted runtime. To stop one, retire it.
 - [Deploy the Lab](lab-deployment.md)
 - [Lab diagnostics, alerts, and caching](lab-diagnostics.md)
 - [Coordinator profiles](agent-profiles.md)
+- [Cost comparison](../cost-comparison/README.md)
+- [Reference-environment budget and rates](../cost-comparison/platform-rates.md)
 - [Documentation index](README.md)
