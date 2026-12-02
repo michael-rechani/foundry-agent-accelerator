@@ -11,7 +11,7 @@ from agent_runtime.demo_tools import PROMPT_ONLY_ID, TEMPLATE_IDS, create_demo_t
 from agent_runtime.main import demo_policy
 from agent_templates import TEMPLATES, is_available
 from library_rules import REPORTED_MODEL_NAME
-from request_guard import ContentFilterBlocked, response_content_filtered
+from safety_errors import ContentFilterBlocked, response_content_filtered
 
 PREVIEW_ID = re.compile(r"library-([a-z0-9]+(?:-[a-z0-9]+)*)\Z")
 # Receipt binding for simulated lookups; it names no Foundry resource.
