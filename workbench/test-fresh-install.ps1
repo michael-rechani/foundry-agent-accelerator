@@ -237,12 +237,19 @@ state_backend_private_endpoint_ips = ["10.44.0.4"]
         Assert-Equal 'platform' $script:freshPlan.Label 'platform consumes prepared JSON without an HCL overlay'
         Assert-Equal $false (Test-Path -LiteralPath (Join-Path $platformDir 'terraform.tfvars')) 'platform never generates a conflicting overlay'
         foreach ($name in 'TF_VAR_model_deployment', 'TF_CLI_ARGS_plan') {
-            $previousOverride = [Environment]::GetEnvironmentVariable($name)
+            $envPath = "Env:$name"
+            $previousOverride = Get-Item -LiteralPath $envPath -ErrorAction SilentlyContinue
+            Set-Item -LiteralPath $envPath -Value 'unreviewed-override'
             $script:freshPlatformInitialized = $false; $script:freshPlan = $null
             try {
-                [Environment]::SetEnvironmentVariable($name, 'unreviewed-override')
                 Assert-Rejected { Invoke-PlatformStage } 'capacity unresolved'
-            } finally { [Environment]::SetEnvironmentVariable($name, $previousOverride) }
+            } finally {
+                if ($null -eq $previousOverride) {
+                    Remove-Item -LiteralPath $envPath
+                } else {
+                    Set-Item -LiteralPath $envPath -Value $previousOverride.Value
+                }
+            }
             Assert-Equal $false $script:freshPlatformInitialized "$name stops a staged platform run before initialization"
             Assert-Equal $null $script:freshPlan "$name cannot reach platform planning"
         }
