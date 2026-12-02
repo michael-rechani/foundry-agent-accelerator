@@ -3,7 +3,7 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $subscription = '11111111-2222-3333-4444-555555555555'
-. (Join-Path $root 'deploy.ps1') -Subscription $subscription -StateAccount stexample -StateContainer reviewed-state
+. (Join-Path $root 'deploy.ps1') -Subscription $subscription -StateContainer reviewed-state
 
 function Assert-Equal($Expected, $Actual, [string]$Name) {
     if ($Expected -ne $Actual) { throw "$Name failed: expected '$Expected', got '$Actual'." }
@@ -76,6 +76,8 @@ try {
     } finally { $env:TF_VAR_readiness_test = $previousOverride }
     Remove-Item -LiteralPath $inputsPath
 
+    Assert-Rejected { Get-StateAccount } 'Select -StateAccount'
+    $StateAccount = 'stexample'
     $hcl = New-BackendHcl 'stexample' 'ai-foundry/dev.tfstate'
     if ($hcl -notmatch 'container_name\s*=\s*"reviewed-state"') { throw 'The explicit backend container was dropped.' }
     $backend = Join-Path $platformDir 'backend.hcl'
@@ -85,9 +87,6 @@ try {
     Add-Content -LiteralPath $backend -Value 'access_key = "forbidden-test-value"'
     Assert-Rejected { Assert-BackendConfig $backend 'ai-foundry/dev.tfstate' } 'differs from'
     Remove-Item -LiteralPath $backend
-    $StateAccount = ''
-    Assert-Rejected { Get-StateAccount } 'Select -StateAccount'
-    $StateAccount = 'stexample'
     & {
         $containerId = "/subscriptions/$subscription/resourceGroups/$StateResourceGroup/providers/Microsoft.Storage/storageAccounts/stexample/blobServices/default/containers/reviewed-state"
         $script:backendAnonymousAccess = 'None'
