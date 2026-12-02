@@ -99,9 +99,12 @@ From the repository root:
 ```powershell
 terraform -chdir=terraform/identity init -backend=false
 terraform -chdir=terraform/identity validate
-./scripts/terraform/test-identity-validation.ps1
+terraform -chdir=terraform/identity test
+python -m unittest scripts/terraform/test_identity_validation.py -v
 ```
 
-The contract test plans a temporary copy with mocked providers. It checks the
-identity trust, scoped roles, GitHub branch restrictions, recording approval
-and disabled-recording behavior without creating Azure or GitHub resources.
+The native `terraform/identity/tests/identity.tftest.hcl` suite and its isolated
+Python runner plan with mocked providers and scrubbed environment variables.
+They check the identity trust, scoped roles, GitHub branch restrictions,
+recording approval and disabled-recording behavior without creating Azure or
+GitHub resources.

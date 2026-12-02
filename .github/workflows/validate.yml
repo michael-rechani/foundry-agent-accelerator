@@ -213,23 +213,12 @@ jobs:
         with:
           terraform_version: "1.16.4"
           terraform_wrapper: false
-      - name: Test publisher validation without Azure resources
-        shell: pwsh
-        run: ./scripts/terraform/test-publisher-validation.ps1
-      - name: Test review API authorization and policy rendering
-        shell: pwsh
-        run: ./scripts/terraform/test-review-api-validation.ps1
-      - name: Test private presenter mode without Azure resources
-        shell: pwsh
-        run: ./scripts/terraform/test-presenter-mode.ps1
       - name: Check formatting
         run: terraform -chdir=terraform fmt -check -recursive
       - name: Initialize without a backend
         run: terraform -chdir=terraform init -backend=false
       - name: Validate configuration
         run: terraform -chdir=terraform validate
-      - name: Test Foundry safety policy and deployment bindings without Azure
-        run: python -m unittest discover -s scripts/terraform -p 'test_*.py' -v
       - name: Test model deployment configuration without Azure
         run: |
           terraform -chdir=terraform/modules/model-router init -backend=false
@@ -243,9 +232,6 @@ jobs:
           terraform -chdir=terraform/bootstrap init -backend=false
           terraform -chdir=terraform/bootstrap validate
           terraform -chdir=terraform/bootstrap test
-      - name: Test shared blob DNS ownership without Azure
-        shell: pwsh
-        run: ./scripts/terraform/test-state-dns.ps1
       - name: Validate isolated Standard Bastion without Azure
         run: |
           terraform -chdir=terraform/bastion init -backend=false
@@ -274,12 +260,12 @@ jobs:
           terraform -chdir=terraform/runner-plan-access test
       - name: Validate Entra and GitHub identity without Azure
         run: |
-          terraform -chdir=terraform/identity fmt -check
+          terraform -chdir=terraform/identity fmt -check -recursive
           terraform -chdir=terraform/identity init -backend=false
           terraform -chdir=terraform/identity validate
-      - name: Test identity roles and GitHub environment boundaries
-        shell: pwsh
-        run: ./scripts/terraform/test-identity-validation.ps1
+          terraform -chdir=terraform/identity test
+      - name: Test Terraform validation, DNS, identity, presenter, and safety contracts without Azure
+        run: python -m unittest discover -s scripts/terraform -p 'test_*.py' -v
       - name: Validate isolated workbench infrastructure
         run: |
           terraform -chdir=workbench/infra fmt -check -recursive

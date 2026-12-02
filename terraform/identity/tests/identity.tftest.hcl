@@ -1,24 +1,3 @@
-param(
-    [string]$TerraformCommand = 'terraform'
-)
-
-$ErrorActionPreference = 'Stop'
-$repository = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$identity = Join-Path (Join-Path $repository 'terraform') 'identity'
-$temporary = Join-Path ([IO.Path]::GetTempPath()) ('identity-contracts-' + [guid]::NewGuid().ToString('N'))
-$savedEnvironment = [System.Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
-$environmentIsolated = $false
-
-New-Item -ItemType Directory -Path $temporary | Out-Null
-try {
-    Get-ChildItem -LiteralPath $identity -Filter '*.tf' -File |
-        Copy-Item -Destination $temporary
-    $lockFile = Join-Path $identity '.terraform.lock.hcl'
-    if (Test-Path -LiteralPath $lockFile) {
-        Copy-Item -LiteralPath $lockFile -Destination $temporary
-    }
-
-    $tests = @'
 mock_provider "azurerm" {}
 mock_provider "azuread" {}
 mock_provider "github" {}
@@ -186,6 +165,7 @@ run "deployer_permissions_and_assignments_are_scoped" {
     )
     error_message = "The deploy role must retain its exact reviewed actions and Lab-only assignable scope."
   }
+
   assert {
     condition = (
       toset(keys(azurerm_role_assignment.deployer)) == toset(["registry", "app", "environment", "identity"]) &&
@@ -299,6 +279,7 @@ run "custom_environment_names_follow_the_credentials" {
     deploy_environment    = "test-deploy"
     recording_environment = "test-recording"
   }
+
   assert {
     condition = (
       github_repository_environment.deploy.environment == "test-deploy" &&
@@ -316,6 +297,7 @@ run "organization_subject_uses_the_organization_id" {
   variables {
     github_owner_type = "organization"
   }
+
   assert {
     condition     = azuread_application_federated_identity_credential.deploy.subject == "repo:example-owner@3003/example-repo@2002:environment:lab-deploy"
     error_message = "An organization-owned repository must use its organization ID in the federated subject."
@@ -329,6 +311,7 @@ run "explicit_subject_overrides_are_respected" {
     deploy_federated_subject    = "repo:example-owner/example-repo:environment:lab-deploy"
     recording_federated_subject = "repo:example-owner/example-repo:environment:library-recording"
   }
+
   assert {
     condition = (
       azuread_application_federated_identity_credential.deploy.subject == var.deploy_federated_subject &&
@@ -344,6 +327,7 @@ run "recording_needs_a_reviewer" {
   variables {
     recording_reviewer_user_ids = []
   }
+
   expect_failures = [terraform_data.inputs]
 }
 
@@ -354,6 +338,7 @@ run "recording_can_be_disabled" {
     enable_library_recording    = false
     recording_reviewer_user_ids = []
   }
+
   assert {
     condition = (
       length(azuread_application.recording) == 0 &&
@@ -375,6 +360,7 @@ run "reject_invalid_subscription" {
   variables {
     subscription_id = "not-a-subscription"
   }
+
   expect_failures = [var.subscription_id]
 }
 
@@ -384,6 +370,7 @@ run "reject_invalid_repository" {
   variables {
     github_repository = "bad owner/example-repo"
   }
+
   expect_failures = [var.github_repository]
 }
 
@@ -393,52 +380,6 @@ run "reject_invalid_owner_type" {
   variables {
     github_owner_type = "unknown"
   }
+
   expect_failures = [var.github_owner_type]
-}
-'@
-    Set-Content -LiteralPath (Join-Path $temporary 'identity.tftest.hcl') -Value $tests
-
-    foreach ($entry in Get-ChildItem Env:) {
-        if ($entry.Name -match '^(TF_VAR_|TF_CLI_ARGS|ARM_|AZURE_)' -or
-            $entry.Name -in @('GITHUB_TOKEN', 'GH_TOKEN', 'TF_DATA_DIR', 'TF_INPUT', 'TF_PLUGIN_CACHE_DIR')) {
-            $savedEnvironment[$entry.Name] = $entry.Value
-        }
-    }
-    $environmentIsolated = $true
-    foreach ($name in $savedEnvironment.Keys) {
-        [Environment]::SetEnvironmentVariable($name, $null, 'Process')
-    }
-    $providerCache = Join-Path (Join-Path $identity '.terraform') 'providers'
-    if ($savedEnvironment.ContainsKey('TF_PLUGIN_CACHE_DIR')) {
-        $env:TF_PLUGIN_CACHE_DIR = $savedEnvironment['TF_PLUGIN_CACHE_DIR']
-    } elseif (Test-Path -LiteralPath $providerCache -PathType Container) {
-        $env:TF_PLUGIN_CACHE_DIR = $providerCache
-    }
-    $env:TF_INPUT = '0'
-    $env:ARM_USE_CLI = 'false'
-    $env:ARM_USE_MSI = 'false'
-    $env:ARM_USE_OIDC = 'false'
-
-    & $TerraformCommand "-chdir=$temporary" init -backend=false -input=false -no-color
-    if ($LASTEXITCODE -ne 0) { throw 'Isolated identity test initialization failed.' }
-    & $TerraformCommand "-chdir=$temporary" test -no-color
-    if ($LASTEXITCODE -ne 0) { throw 'Identity role or environment contract tests failed.' }
-} finally {
-    if ($environmentIsolated) {
-        foreach ($name in @('TF_INPUT', 'ARM_USE_CLI', 'ARM_USE_MSI', 'ARM_USE_OIDC', 'TF_PLUGIN_CACHE_DIR')) {
-            [Environment]::SetEnvironmentVariable($name, $null, 'Process')
-        }
-        foreach ($name in $savedEnvironment.Keys) {
-            [Environment]::SetEnvironmentVariable($name, $savedEnvironment[$name], 'Process')
-        }
-    }
-    for ($attempt = 0; $attempt -lt 5; $attempt++) {
-        try {
-            Remove-Item -LiteralPath $temporary -Recurse -Force -ErrorAction Stop
-            break
-        } catch [System.UnauthorizedAccessException], [System.IO.IOException] {
-            if ($attempt -eq 4) { throw }
-            Start-Sleep -Milliseconds (250 * ($attempt + 1))
-        }
-    }
 }

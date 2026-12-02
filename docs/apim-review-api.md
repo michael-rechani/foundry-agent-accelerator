@@ -201,7 +201,7 @@ business decision or record-level authorization.
 Run the local checks without deploying Azure resources:
 
 ```powershell
-./scripts/terraform/test-review-api-validation.ps1
+python -m unittest scripts/terraform/test_review_api_validation.py -v
 terraform -chdir=terraform validate
 ```
 
