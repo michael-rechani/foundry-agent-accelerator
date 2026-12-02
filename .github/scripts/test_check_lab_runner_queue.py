@@ -1,18 +1,30 @@
 """Mocked GitHub Actions queue contract tests; no API calls or credentials."""
 
+import io
 import unittest
+from contextlib import redirect_stderr
+from pathlib import Path
 
 from check_state_backend import CheckError
 from check_lab_runner_queue import (
     ACTIVE_RUN_STATUSES,
     REPOSITORY,
+    RETIRED_WORKFLOW_PATHS,
     StartContext,
     WORKFLOW_PATH,
     check_runner_queue,
+    main,
 )
 
+ROOT = Path(__file__).resolve().parents[2]
 SHA = "a" * 40
 RUN_ID = 42
+EXPECTED_RETIRED_PATHS = frozenset({
+    ".github/workflows/start-private-runner-once-20261107.yml",
+    ".github/workflows/start-private-runner-once-20261119.yml",
+    ".github/workflows/start-private-runner-once-20261119-reissued.yml",
+    ".github/workflows/start-private-runner-once-20261119-api-ready.yml",
+})
 
 
 def context(**updates):
@@ -31,7 +43,7 @@ def context(**updates):
     return StartContext(**values)
 
 
-def run(run_id, *, status, sha=SHA, attempt=1, number=2):
+def run(run_id, *, status, sha=SHA, attempt=1, number=2, path=WORKFLOW_PATH):
     return {
         "id": run_id,
         "run_number": number,
@@ -40,7 +52,7 @@ def run(run_id, *, status, sha=SHA, attempt=1, number=2):
         "status": status,
         "head_branch": "main",
         "head_sha": sha,
-        "path": WORKFLOW_PATH,
+        "path": path,
         "repository": {"full_name": REPOSITORY},
         "actor": {"id": 97264614},
     }
@@ -116,9 +128,10 @@ class QueueContractTests(unittest.TestCase):
         self.state = baseline()
         self.paths = []
 
-    def check(self, caller=None):
+    def check(self, caller=None, *, workflow_path=WORKFLOW_PATH):
         return check_runner_queue(
             "mock-token", caller or context(),
+            workflow_path=workflow_path,
             reader_factory=lambda token: FakeReader(token, self.state, self.paths),
         )
 
@@ -216,15 +229,115 @@ class QueueContractTests(unittest.TestCase):
                 self.state["jobs"][RUN_ID][1]["labels"] = labels
                 self.check()
 
+    def test_default_workflow_is_permanent_and_retired_sources_are_absent(self):
+        self.assertEqual(WORKFLOW_PATH, ".github/workflows/start-private-runner.yml")
+        self.assertTrue((ROOT / WORKFLOW_PATH).is_file())
+        self.assertEqual(RETIRED_WORKFLOW_PATHS, EXPECTED_RETIRED_PATHS)
+        for retired_path in EXPECTED_RETIRED_PATHS:
+            with self.subTest(path=retired_path):
+                self.assertFalse((ROOT / retired_path).exists())
+
     def test_consumed_workflow_paths_are_rejected(self):
-        for suffix in ("", "-reissued"):
-            old_path = f".github/workflows/start-private-runner-once-20261119{suffix}.yml"
+        for old_path in sorted(EXPECTED_RETIRED_PATHS):
             with self.subTest(path=old_path):
+                self.setUp()
                 with self.assertRaisesRegex(CheckError, "context"):
                     self.check(context(workflow_ref=f"{REPOSITORY}/{old_path}@refs/heads/main"))
+                self.assertEqual(self.paths, [])
+                with self.assertRaisesRegex(CheckError, "Retired one-shot"):
+                    self.check(
+                        context(workflow_ref=f"{REPOSITORY}/{old_path}@refs/heads/main"),
+                        workflow_path=old_path,
+                    )
+                self.assertEqual(self.paths, [])
                 self.state["runs"]["in_progress"][0]["path"] = old_path
                 with self.assertRaisesRegex(CheckError, "current workflow run"):
                     self.check()
+
+    def test_explicit_future_runner_workflow_path_must_match_both_context_and_run(self):
+        future_path = ".github/workflows/start-private-runner-once-future.yml"
+        self.state["runs"]["in_progress"][0]["path"] = future_path
+        self.check(
+            context(workflow_ref=f"{REPOSITORY}/{future_path}@refs/heads/main"),
+            workflow_path=future_path,
+        )
+
+        self.setUp()
+        with self.assertRaisesRegex(CheckError, "context"):
+            self.check(workflow_path=future_path)
+        self.assertEqual(self.paths, [])
+
+        self.setUp()
+        with self.assertRaisesRegex(CheckError, "current workflow run"):
+            self.check(
+                context(workflow_ref=f"{REPOSITORY}/{future_path}@refs/heads/main"),
+                workflow_path=future_path,
+            )
+
+    def test_invalid_workflow_paths_fail_closed_before_api_calls(self):
+        for bad_path in (
+            "",
+            None,
+            ".github/workflows/deploy-lab.yml",
+            ".github/workflows/validate.yml",
+            ".github/workflows/start-private-runner-../other.yml",
+            ".github/workflows/start-private-runner.yml@refs/heads/main",
+            "start-private-runner.yml",
+        ):
+            with self.subTest(workflow_path=bad_path):
+                self.setUp()
+                with self.assertRaisesRegex(CheckError, "workflow path"):
+                    self.check(workflow_path=bad_path)
+                self.assertEqual(self.paths, [])
+
+    def test_current_run_api_evidence_requires_first_owner_main_dispatch(self):
+        mutations = (
+            ("actor", {"id": 1}),
+            ("actor", None),
+            ("run_number", 2),
+            ("run_attempt", 2),
+            ("event", "push"),
+            ("head_branch", "feature"),
+            ("head_sha", "c" * 40),
+            ("repository", {"full_name": "other/repo"}),
+        )
+        for field, value in mutations:
+            with self.subTest(field=field, value=value):
+                self.setUp()
+                self.state["runs"]["in_progress"][0][field] = value
+                with self.assertRaisesRegex(CheckError, "current workflow run"):
+                    self.check()
+
+    def test_main_fails_closed_for_retired_workflows_and_invalid_env(self):
+        base_env = {
+            "GH_TOKEN": "mock-token",
+            "GITHUB_REPOSITORY": REPOSITORY,
+            "GITHUB_REF": "refs/heads/main",
+            "GITHUB_WORKFLOW_REF": f"{REPOSITORY}/{WORKFLOW_PATH}@refs/heads/main",
+            "GITHUB_SHA": SHA,
+            "GITHUB_RUN_ID": str(RUN_ID),
+            "GITHUB_RUN_NUMBER": "1",
+            "GITHUB_RUN_ATTEMPT": "1",
+            "GITHUB_EVENT_NAME": "workflow_dispatch",
+            "GITHUB_JOB": "start-runner",
+        }
+        cases = [
+            {"GH_TOKEN": ""},
+            {"GITHUB_RUN_NUMBER": "2"},
+            {"GITHUB_RUN_ATTEMPT": "2"},
+            {"GITHUB_REF": "refs/heads/feature"},
+            *(
+                {"GITHUB_WORKFLOW_REF": f"{REPOSITORY}/{old_path}@refs/heads/main"}
+                for old_path in sorted(EXPECTED_RETIRED_PATHS)
+            ),
+        ]
+        for overrides in cases:
+            with self.subTest(overrides=overrides):
+                stderr = io.StringIO()
+                with redirect_stderr(stderr):
+                    status = main(base_env | overrides)
+                self.assertEqual(status, 1)
+                self.assertIn("::error::", stderr.getvalue())
 
     def test_exact_main_validate_success_is_required(self):
         for field, value in (("conclusion", "failure"), ("head_sha", "c" * 40),

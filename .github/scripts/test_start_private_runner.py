@@ -9,8 +9,17 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import check_lab_runner_queue as queue_checker
+
 ROOT = Path(__file__).resolve().parents[2]
-WORKFLOW = (ROOT / ".github" / "workflows" / "start-private-runner.yml").read_text(encoding="utf-8")
+WORKFLOWS = ROOT / ".github" / "workflows"
+WORKFLOW = (WORKFLOWS / "start-private-runner.yml").read_text(encoding="utf-8")
+RETIRED_ONE_SHOT_WORKFLOWS = (
+    "start-private-runner-once-20261107.yml",
+    "start-private-runner-once-20261119.yml",
+    "start-private-runner-once-20261119-reissued.yml",
+    "start-private-runner-once-20261119-api-ready.yml",
+)
 START, SMOKE = WORKFLOW.split("\n  smoke:\n")
 SCRIPT = START.split("        run: |\n", 1)[1]
 SCRIPT = "\n".join(line[10:] for line in SCRIPT.splitlines())
@@ -87,6 +96,32 @@ class WorkflowContractTests(unittest.TestCase):
         deploy = (ROOT / ".github" / "workflows" / "deploy-lab.yml").read_text(encoding="utf-8")
         trigger = deploy.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
         self.assertEqual(re.findall(r"^  ([a-z_]+):", trigger, re.MULTILINE), ["workflow_dispatch"])
+
+    def test_retired_one_shot_workflows_are_removed_and_unreferenced(self):
+        workflow_files = sorted([*WORKFLOWS.glob("*.yml"), *WORKFLOWS.glob("*.yaml")])
+        names = {path.name for path in workflow_files}
+        for retired in RETIRED_ONE_SHOT_WORKFLOWS:
+            with self.subTest(retired=retired):
+                self.assertNotIn(retired, names)
+        self.assertEqual(
+            [name for name in names if name.startswith("start-private-runner-once-")],
+            [],
+        )
+        vm_starters = set()
+        for workflow_path in workflow_files:
+            content = workflow_path.read_text(encoding="utf-8")
+            for retired in RETIRED_ONE_SHOT_WORKFLOWS:
+                self.assertNotIn(retired, content, f"{workflow_path.name} references {retired}")
+            if "az vm start" in content:
+                vm_starters.add(workflow_path.name)
+        self.assertEqual(vm_starters, {"record-library-answers.yml", "start-private-runner.yml"})
+
+    def test_queue_checker_targets_permanent_workflow_and_rejects_retired_paths(self):
+        self.assertEqual(queue_checker.WORKFLOW_PATH, ".github/workflows/start-private-runner.yml")
+        self.assertEqual(
+            queue_checker.RETIRED_WORKFLOW_PATHS,
+            frozenset(f".github/workflows/{name}" for name in RETIRED_ONE_SHOT_WORKFLOWS),
+        )
 
 
 @unittest.skipUnless(BASH, "Bash is required for mocked shell execution")
