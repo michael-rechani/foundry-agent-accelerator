@@ -65,7 +65,7 @@ by source identifier, while keeping the project's principles:
 
 A custom, read-only Microsoft Agent Framework function tool,
 `search_policy_guidance`, in [`knowledge_retrieval.py`](../hosted-agents/knowledge_retrieval.py).
-It uses the GA `azure-search-documents` **12.0.0** client with
+It uses the GA `azure-search-documents` **12.1.0** client with
 `DefaultAzureCredential` and runs inside the hosted container as the
 specialist's own agent identity.
 
@@ -73,8 +73,8 @@ Why this option fits the pinned versions and the private network:
 
 | Concern | How this approach handles it |
 | --- | --- |
-| SDK status | `azure-search-documents` 12.0.0 is the current GA release. It adds only `isodate`, which the pinned Foundry packages already install, on top of existing `azure-core` and `typing-extensions`. No preview package is added. |
-| Pinned versions | Works unchanged with `agent-framework-foundry==1.13.1`, `agent-framework-foundry-hosting==1.0.0b260918`, and `azure-identity==1.25.3` from [`requirements.txt`](../hosted-agents/case-review-agent/requirements.txt). The tool is a plain async function, the same pattern the coordinator uses for its specialist tools. |
+| SDK status | `azure-search-documents` 12.1.0 is the current GA release. It adds only `isodate`, which the pinned Foundry packages already install, on top of existing `azure-core` and `typing-extensions`. No preview package is added. |
+| Pinned versions | Works unchanged with `agent-framework-foundry==1.16.2`, `agent-framework-foundry-hosting==1.0.0b260918`, and `azure-identity==1.27.0` from [`requirements.txt`](../hosted-agents/case-review-agent/requirements.txt). The tool is a plain async function, the same pattern the coordinator uses for its specialist tools. |
 | Least privilege | Each hosted agent runs as its own Microsoft Entra agent identity. That identity gets **Search Index Data Reader** on **one index**. The Foundry-managed tool would instead query as the shared project managed identity, which the pinned AVM module already grants Search Index Data Contributor and Search Service Contributor on the whole service. |
 | Private networking | The Search service already has public access disabled, local (key) authentication disabled, and a private endpoint in `privatelink.search.windows.net`. The agent subnet is network-injected into the same virtual network. Keyless managed identity is the only option, which this approach uses. |
 | Bounded behavior | The code, not the model, fixes the index, `top` (at most 5), the `select` field allowlist, the simple query type, and that every query word must match. The model supplies only the query text. It can't pass a filter, index, or field list. |
