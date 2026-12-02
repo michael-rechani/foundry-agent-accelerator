@@ -108,11 +108,11 @@ try {
     }
     Assert-Rejected { Initialize-Backend $platformDir 'ai-foundry/dev.tfstate' } 'Confirm ownership'
     $ApproveBackendInitialization = [switch]$true
-    $localState = Join-Path $platformDir 'terraform.tfstate'
-    Set-Content -LiteralPath $localState -Value 'Synthetic sentinel; never read or migrate.'
+    $syntheticStatePath = Join-Path $platformDir 'terraform.tfstate'
+    Set-Content -LiteralPath $syntheticStatePath -Value 'Synthetic sentinel; never read or migrate.'
     Assert-Rejected { Initialize-Backend $platformDir 'ai-foundry/dev.tfstate' } 'Automatic migration is forbidden'
-    Assert-Equal 'Synthetic sentinel; never read or migrate.' (Get-Content -LiteralPath $localState) 'state sentinel is untouched'
-    Remove-Item -LiteralPath $localState
+    Assert-Equal 'Synthetic sentinel; never read or migrate.' (Get-Content -LiteralPath $syntheticStatePath) 'state sentinel is untouched'
+    Remove-Item -LiteralPath $syntheticStatePath
     Assert-Rejected { Test-LabAppExists } 'External commands are forbidden'
     & {
         $script:labSnapshot = '{"format_version":"1.0"}'
