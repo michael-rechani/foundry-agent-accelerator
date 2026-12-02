@@ -60,6 +60,20 @@ describe('requestJson', () => {
         assert.match(failure.details, /HTTP 503/)
       }
     })
+
+    it('surfaces Foundry content safety blocks clearly without retry delay', () => {
+      const failure = failureFromResponse(
+        new Response('', {
+          status: 400,
+          headers: { 'X-Correlation-ID': 'safety-ref' },
+        }),
+        { error: 'content_filtered', request_id: 'safety-ref' },
+      )
+      assert.match(failure.message, /Foundry content safety policies/)
+      assert.equal(failure.reference, 'safety-ref')
+      assert.equal(failure.retryAfter, undefined)
+      assert.match(failure.details, /HTTP 400/)
+    })
   })
 
   it('returns an empty body for unreadable error responses', async () => {

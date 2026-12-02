@@ -29,7 +29,10 @@ from library_preview import (
     PREVIEW_AGENT, PREVIEW_ID, model_observation, preview_agent, run_preview, summarize_usage, usage_record,
 )
 from model_budget import ModelBudgetWait, ModelBudgets, estimate_input_tokens, measured_answer_tokens, validate_model_limits
-from request_guard import MAX_REQUEST_BYTES, RateGate, RequestRejected, api_error, read_json_body, record_request_failure, request_allowed
+from request_guard import (
+    ContentFilterBlocked, MAX_REQUEST_BYTES, RateGate, RequestRejected, api_error, is_content_filter_error,
+    read_json_body, record_request_failure, request_allowed, response_content_filtered,
+)
 from tool_receipts import execution_receipts
 
 
@@ -332,6 +335,8 @@ class FoundryGateway:
         response = await client.responses.create(input=prompt, store=False, stream=False, **options)
         if usage is not None:
             usage.append(usage_record(response))
+        if response_content_filtered(response):
+            raise ContentFilterBlocked("content_filter")
         if key and response.status == "completed":
             session_id = (getattr(response, "model_extra", None) or {}).get("agent_session_id") or (leased and leased[0])
             self._keep_session(key, session_id, leased[1] if leased and session_id == leased[0] else started)
@@ -529,6 +534,8 @@ class ChatReviews:
             return self.error(request, 504, "timeout")
         except Exception as problem:
             record_request_failure(request, problem, "foundry")
+            if is_content_filter_error(problem):
+                return self.error(request, 400, "content_filtered")
             if getattr(problem, "status_code", None) == 429:
                 return self.busy(request, retry_after_seconds(problem))
             return self.error(request, 502, "backend_unavailable")

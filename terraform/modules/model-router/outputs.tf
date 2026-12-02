@@ -11,3 +11,8 @@ output "model_deployment_names" {
     var.model_router_deployment == null ? [] : [data.azapi_resource.model_router_routing[0].name],
   )
 }
+
+output "rai_policy_name" {
+  description = "Foundry Responsible AI content-filter policy assigned to the Model Router deployment, or null when disabled."
+  value       = var.model_router_deployment == null ? null : azapi_resource.model_router[0].body.properties.raiPolicyName
+}

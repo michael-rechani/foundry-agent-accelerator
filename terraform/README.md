@@ -59,6 +59,7 @@ separate installed infrastructure from working agents, authoring and demo readin
 - [Diagnose the existing platform Router plan](#diagnose-the-existing-platform-router-plan)
 - [Coordinator agent access](#coordinator-agent-access)
 - [API Management gateway](#api-management-gateway)
+- [Foundry safety guardrails](#foundry-safety-guardrails)
 - [Local validation](#local-validation)
 - [Deploy](#deploy)
 - [State](#state)
@@ -502,6 +503,52 @@ Run `./scripts/terraform/test-review-api-validation.ps1` for isolated input vali
 and rendered policy checks. These tests don't contact Azure or validate the
 live gateway.
 
+## Foundry safety guardrails
+
+[`guardrails.tf`](guardrails.tf) defines the repository-managed Foundry
+Responsible AI (RAI) policy `lab-baseline` using the AzAPI provider
+(`Microsoft.CognitiveServices/accounts/raiPolicies@2024-10-01`) because the
+pinned AzureRM RAI policy resource requires a severity threshold on binary
+filters such as `Jailbreak`.
+
+`lab-baseline` extends `Microsoft.DefaultV2` in `Blocking` mode with explicit
+rules:
+
+- **Harm categories (`Hate`, `Sexual`, `Selfharm`, `Violence`):** `Medium`
+  severity threshold with blocking enabled on both `Prompt` and `Completion`.
+- **Direct prompt attacks (`Jailbreak`):** binary blocking enabled on `Prompt`.
+
+Every Terraform-managed model deployment binds `lab-baseline` through
+`rai_policy_name`:
+
+- The primary deployment and every entry in `additional_model_deployments` in
+  [`main.tf`](main.tf).
+- The default Model Router deployment in [`model-router.tf`](model-router.tf)
+  and [`modules/model-router/main.tf`](modules/model-router/main.tf).
+
+Referencing `azapi_resource.foundry_rai_policy.name` orders Terraform to create
+the Foundry account first, then `lab-baseline`, and then the model deployments
+without dependency cycles.
+
+**Known limitations and scope boundaries:**
+
+- **Model and region support:** Foundry content-filter and prompt-attack support
+  varies by model and region. Verify Azure support before adding new models or
+  changing regions.
+- **Indirect prompt injection:** Deployment-level content filters and direct
+  `Jailbreak` blocking do not automatically cover indirect prompt injection
+  carried in retrieved documents or tool results.
+- **Separate authorization controls:** Safety policies do not replace human
+  approval, least-privilege identity, or per-tool authorization.
+- **No unguarded runtime fallback:** The Lab surfaces Foundry content-filter
+  blocks distinctly (`content_filtered`, HTTP 400) rather than retrying through
+  an unguarded model or path.
+- **Approval-gated live verification:** Offline contract and dependency-graph
+  tests verify the policy definition and bindings without Azure. Live Azure
+  policy inventory, shared deployment rollout, and billable live safety
+  evaluation remain separately approval-gated under
+  [issue #482](https://github.com/michael-rechani/foundry-agent-accelerator/issues/482).
+
 ## Local validation
 
 Run from the repository root:
@@ -510,19 +557,24 @@ Run from the repository root:
 terraform -chdir=terraform init -backend=false
 terraform -chdir=terraform fmt -check -recursive
 terraform -chdir=terraform validate
+python -m unittest discover -s scripts/terraform -p 'test_*.py' -v
+terraform -chdir=terraform/modules/model-router init -backend=false
+terraform -chdir=terraform/modules/model-router test
 ./scripts/terraform/test-publisher-validation.ps1
 ./scripts/terraform/test-review-api-validation.ps1
 ```
 
-Use `-TerraformCommand <path-to-terraform>` when the required version isn't on
-PATH. The PowerShell helpers live in `scripts/terraform/` and check publisher
-inputs, review API authorization inputs, and policy rendering in temporary
-directories without deployment state or Azure resources. CI runs the same checks
-and validates each Terraform root.
+Use `-TerraformCommand <path-to-terraform>` for the PowerShell helpers (or set
+`TERRAFORM_BIN=<path-to-terraform>` for `scripts/terraform/test_guardrails.py`)
+when the required version isn't on PATH. The offline suites in
+`scripts/terraform/` and the child module `tests/` directories check publisher
+inputs, review API authorization inputs, RAI policy settings and dependency
+ordering, and Model Router bindings without deployment state or Azure
+resources. CI runs the same checks and validates each Terraform root.
 
-Native HCL test suites aren't included. Configuration validation doesn't replace
-infrastructure behavior tests or live checks. Use the credential guide's
-disposable-resource checks before relying on a new credential path.
+Configuration validation and mocked offline tests don't replace live Azure
+behavior checks. Use the credential guide's disposable-resource checks before
+relying on a new credential path.
 
 ### Downloaded-module deprecation notices
 

@@ -4,8 +4,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from request_guard import (
-    BodyReadTimeout, MAX_CONVERSATION_BYTES, MAX_REQUEST_BYTES, MAX_SETUP_BYTES,
-    RateGate, RequestRejected, api_error, cosmos_failure, is_json, read_bounded_body, read_json_body, record_request_failure,
+    BodyReadTimeout, ContentFilterBlocked, MAX_CONVERSATION_BYTES, MAX_REQUEST_BYTES, MAX_SETUP_BYTES,
+    RateGate, RequestRejected, api_error, cosmos_failure, is_content_filter_error, is_json,
+    read_bounded_body, read_json_body, record_request_failure, response_content_filtered,
 )
 from log_capture import CapturedLabLogs
 
@@ -209,3 +210,37 @@ class ReadJsonBodyTests(unittest.IsolatedAsyncioTestCase):
             yield b""
         with self.assertRaises(ConnectionError):
             await read_json_body(SimpleNamespace(stream=stream, headers={"content-type": "application/json"}), 10)
+
+
+class ContentFilterClassificationTests(unittest.TestCase):
+    def test_detects_foundry_and_openai_content_filter_errors(self):
+        cases = (
+            ContentFilterBlocked("content_filter"),
+            SimpleNamespace(status_code=400, code="content_filter"),
+            SimpleNamespace(status_code=400, code=None, body={"error": {"code": "content_filter"}}),
+            SimpleNamespace(status_code=400, code=None, body={"innererror": {"code": "ResponsibleAIPolicyViolation"}}),
+            SimpleNamespace(status_code=400, code=None, body={"error": {"innererror": {"code": "ResponsibleAIPolicyViolation"}}}),
+        )
+        for problem in cases:
+            with self.subTest(problem=problem):
+                self.assertTrue(is_content_filter_error(problem))
+
+    def test_non_filter_or_non_400_errors_are_not_classified_as_content_filters(self):
+        cases = (
+            RuntimeError("content_filter"),
+            SimpleNamespace(status_code=400, code="invalid_request_error", body={"error": {"code": "invalid_request_error"}}),
+            SimpleNamespace(status_code=500, code="content_filter"),
+            SimpleNamespace(status_code=429, code="content_filter"),
+        )
+        for problem in cases:
+            with self.subTest(problem=problem):
+                self.assertFalse(is_content_filter_error(problem))
+
+    def test_detects_content_filtered_responses_payloads(self):
+        self.assertTrue(response_content_filtered(SimpleNamespace(status="incomplete", incomplete_details={"reason": "content_filter"})))
+        self.assertTrue(response_content_filtered(SimpleNamespace(status="incomplete", incomplete_details=SimpleNamespace(reason="content_filter"))))
+        self.assertTrue(response_content_filtered(SimpleNamespace(status="failed", error={"code": "content_filter"})))
+        self.assertTrue(response_content_filtered(SimpleNamespace(status="failed", error=SimpleNamespace(code="ResponsibleAIPolicyViolation"))))
+        self.assertFalse(response_content_filtered(SimpleNamespace(status="completed", incomplete_details={"reason": "content_filter"})))
+        self.assertFalse(response_content_filtered(SimpleNamespace(status="incomplete", incomplete_details={"reason": "max_output_tokens"})))
+        self.assertFalse(response_content_filtered(SimpleNamespace(status="failed", error={"code": "server_error"})))

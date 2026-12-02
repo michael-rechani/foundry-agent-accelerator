@@ -158,6 +158,35 @@ run "cost_mode" {
   }
 }
 
+run "custom_rai_policy" {
+  command = plan
+
+  variables {
+    rai_policy_name = "lab-baseline"
+    model_router_deployment = {
+      models = [{ format = "OpenAI", name = "gpt-4.1", version = "2025-04-14" }]
+    }
+  }
+
+  assert {
+    condition     = azapi_resource.model_router[0].body.properties.raiPolicyName == "lab-baseline"
+    error_message = "An explicit Foundry RAI policy name must be sent in the Model Router deployment body."
+  }
+}
+
+run "reject_invalid_rai_policy_name" {
+  command = plan
+
+  variables {
+    rai_policy_name = "bad policy name"
+    model_router_deployment = {
+      models = [{ format = "OpenAI", name = "gpt-4.1", version = "2025-04-14" }]
+    }
+  }
+
+  expect_failures = [var.rai_policy_name]
+}
+
 run "reject_invalid_name" {
   command = plan
   variables {

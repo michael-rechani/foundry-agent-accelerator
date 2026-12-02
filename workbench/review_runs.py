@@ -13,7 +13,10 @@ from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 from model_budget import estimate_input_tokens
-from request_guard import MAX_REQUEST_BYTES, RateGate, RequestRejected, api_error, cosmos_failure, read_json_body, record_request_failure, request_allowed
+from request_guard import (
+    MAX_REQUEST_BYTES, RateGate, RequestRejected, api_error, cosmos_failure, is_content_filter_error,
+    read_json_body, record_request_failure, request_allowed,
+)
 from reviews import Evidence, ReviewInput, review_prompt, validate_result
 
 LOGGER = logging.getLogger("uvicorn.error")
@@ -233,7 +236,7 @@ class ReviewRuns:
             LOGGER.error(json.dumps({"event": "review_execution_error", "review_id": document["id"],
                                      "error_type": type(problem).__name__}))
             document["status"] = "failed"
-            run["error"] = "agent_unavailable"
+            run["error"] = "content_filtered" if is_content_filter_error(problem) else "agent_unavailable"
         finally:
             run["elapsed_ms"] = round((time.monotonic() - started) * 1000)
             run["events"].append({"name": document["status"], "at": timestamp()})
