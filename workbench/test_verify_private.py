@@ -211,6 +211,31 @@ class PrivateVerificationTests(unittest.TestCase):
         with patch.dict("os.environ", {}, clear=True), self.assertRaises(CheckError):
             PrivateClient(loopback=True)
 
+    def test_loopback_client_attaches_synthetic_easyauth_headers_only_when_entra_enabled(self):
+        from entra_auth import parse_easyauth_headers
+
+        with patch.dict(
+            "os.environ",
+            {"WORKBENCH_MODE": "private", "WORKBENCH_ALLOWED_HOSTS": "lab.example.invalid", "WORKBENCH_ENTRA_AUTH_ENABLED": "true"},
+            clear=True,
+        ):
+            loopback_client = PrivateClient(loopback=True)
+            https_client = PrivateClient("https://lab.example.invalid")
+
+        parsed = parse_easyauth_headers({k.lower(): v for k, v in loopback_client.extra_headers.items()})
+        self.assertFalse(parsed.malformed)
+        self.assertIsNotNone(parsed.principal)
+        self.assertEqual(parsed.principal.principal_name, "verify-private@loopback.invalid")
+        self.assertEqual(https_client.extra_headers, {})
+
+        with patch.dict(
+            "os.environ",
+            {"WORKBENCH_MODE": "private", "WORKBENCH_ALLOWED_HOSTS": "lab.example.invalid", "WORKBENCH_ENTRA_AUTH_ENABLED": "false"},
+            clear=True,
+        ):
+            non_entra_client = PrivateClient(loopback=True)
+        self.assertEqual(non_entra_client.extra_headers, {})
+
 
 if __name__ == "__main__":
     unittest.main()

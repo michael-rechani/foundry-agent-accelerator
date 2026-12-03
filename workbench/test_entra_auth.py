@@ -107,6 +107,114 @@ class EasyAuthParserTests(unittest.TestCase):
         self.assertFalse(result.malformed)
         self.assertEqual(result.principal.principal_id, ALLOWED_USER_OID)
 
+    def test_accepts_container_apps_easyauth_legacy_sid_and_unhyphenated_oid_headers(self):
+        user_hash = "753743B535D376E446EC63401A948783"
+        base_claims = [
+            {"typ": "http://schemas.microsoft.com/identity/claims/objectidentifier", "val": ALLOWED_USER_OID},
+            {"typ": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier", "val": "pairwise-sub-123"},
+            {"typ": "preferred_username", "val": "ada@contoso.com"},
+            {"typ": "name", "val": "Ada Lovelace"},
+        ]
+        valid_cases = [
+            # Unhyphenated 32-hex OID in X-MS-CLIENT-PRINCIPAL-ID
+            (base_claims, ALLOWED_USER_OID.replace("-", "").upper(), "aad", "aad"),
+            # Legacy 32-hex UserHash with matching stable_sid claim
+            ([*base_claims, {"typ": "stable_sid", "val": f"sid:{user_hash.lower()}"}], user_hash, "aad", "aad"),
+            ([*base_claims, {"typ": "stable_sid", "val": f"sid:{user_hash.lower()}"}], f"sid:{user_hash.lower()}", "aad", "aad"),
+            # Legacy 32-hex UserHash with matching sid: nameidentifier claim
+            (
+                [
+                    {"typ": "http://schemas.microsoft.com/identity/claims/objectidentifier", "val": ALLOWED_USER_OID},
+                    {"typ": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier", "val": f"sid:{user_hash.lower()}"},
+                    {"typ": "preferred_username", "val": "ada@contoso.com"},
+                ],
+                user_hash.lower(),
+                "aad",
+                "aad",
+            ),
+            # Legacy 32-hex UserHash or sid:<hex> without explicit stable_sid claim
+            (base_claims, user_hash, "aad", "aad"),
+            (base_claims, f"sid:{user_hash.lower()}", "aad", "aad"),
+            # Cookie session auth_typ=AuthenticationTypes.Federation with aad IDP header or claim
+            (base_claims, user_hash.lower(), "AuthenticationTypes.Federation", "aad"),
+            (
+                [*base_claims, {"typ": "http://schemas.microsoft.com/identity/claims/identityprovider", "val": "aad"}],
+                ALLOWED_USER_OID,
+                "AuthenticationTypes.Federation",
+                None,
+            ),
+            # B2B guest user with Entra auth_typ=aad and federated home idp claim
+            (
+                [*base_claims, {"typ": "http://schemas.microsoft.com/identity/claims/identityprovider", "val": "live.com"}],
+                ALLOWED_USER_OID,
+                "aad",
+                "aad",
+            ),
+        ]
+        for claims, header_id, auth_typ, header_idp in valid_cases:
+            with self.subTest(header_id=header_id, auth_typ=auth_typ, header_idp=header_idp):
+                headers = {
+                    "x-ms-client-principal": encode_easyauth_principal(claims, auth_typ=auth_typ),
+                    "x-ms-client-principal-id": header_id,
+                    "x-ms-client-principal-name": "ada@contoso.com",
+                }
+                if header_idp is not None:
+                    headers["x-ms-client-principal-idp"] = header_idp
+                result = parse_easyauth_headers(headers)
+                self.assertFalse(result.malformed, result)
+                self.assertIsNotNone(result.principal)
+                self.assertEqual(result.principal.principal_id, ALLOWED_USER_OID)
+                self.assertEqual(result.principal.principal_name, "ada@contoso.com")
+
+    def test_rejects_conflicting_stable_sid_or_unconfirmed_federation_auth_type(self):
+        base_claims = [
+            {"typ": "oid", "val": ALLOWED_USER_OID},
+            {"typ": "stable_sid", "val": "sid:753743b535d376e446ec63401a948783"},
+        ]
+        invalid_cases = [
+            (
+                {
+                    "x-ms-client-principal": encode_easyauth_principal(base_claims),
+                    "x-ms-client-principal-id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                },
+                "principal_id_mismatch",
+            ),
+            (
+                {
+                    "x-ms-client-principal": encode_easyauth_principal(base_claims),
+                    "x-ms-client-principal-id": "arbitrary-spoofed-id",
+                },
+                "principal_id_mismatch",
+            ),
+            (
+                {
+                    "x-ms-client-principal": encode_easyauth_principal(
+                        [{"typ": "oid", "val": ALLOWED_USER_OID}],
+                        auth_typ="AuthenticationTypes.Federation",
+                    ),
+                },
+                "unsupported_auth_type",
+            ),
+            (
+                {
+                    "x-ms-client-principal": encode_easyauth_principal(
+                        [
+                            {"typ": "oid", "val": ALLOWED_USER_OID},
+                            {"typ": "http://schemas.microsoft.com/identity/claims/identityprovider", "val": "b2c_ropc"},
+                        ],
+                        auth_typ="AuthenticationTypes.Federation",
+                    ),
+                },
+                "unsupported_auth_type",
+            ),
+        ]
+        for headers, expected_reason in invalid_cases:
+            with self.subTest(expected_reason=expected_reason, headers=headers):
+                result = parse_easyauth_headers(headers)
+                self.assertTrue(result.malformed)
+                self.assertIsNone(result.principal)
+                self.assertEqual(result.reason, expected_reason)
+
     def test_fails_closed_on_malformed_or_inconsistent_headers(self):
         cases = [
             {"x-ms-client-principal": "not-valid-base64!!!"},
@@ -820,3 +928,73 @@ class EntraOwnerScopedHistoryAndReviewTests(CapturedLabLogs, unittest.IsolatedAs
         shared_page = await store.list_reviews(["customer-review"], None)
         self.assertEqual([item["id"] for item in shared_page["items"]], ["review-legacy"])
         self.assertEqual(container.partition_keys[-1], SHARED_WORKSPACE)
+
+    async def test_easyauth_rejection_logs_once_per_request_without_pii(self):
+        secret_upn = "sensitive-user@contoso.example"
+        secret_name = "Sensitive Person"
+        bad_headers = {
+            **self.base_headers,
+            "X-MS-CLIENT-PRINCIPAL": encode_easyauth_principal([
+                {"typ": "preferred_username", "val": secret_upn},
+                {"typ": "name", "val": secret_name},
+                {"typ": "stable_sid", "val": "sid:753743b535d376e446ec63401a948783"},
+            ]),
+            "X-MS-CLIENT-PRINCIPAL-ID": "753743b535d376e446ec63401a948783",
+            "X-MS-CLIENT-PRINCIPAL-NAME": secret_upn,
+            "X-MS-CLIENT-PRINCIPAL-IDP": "aad",
+        }
+        async with self._make_client() as client:
+            # /api/config inspects EasyAuth multiple times; malformed headers must log exactly once without PII.
+            with self.assertLogs("uvicorn.error", level="INFO") as captured:
+                response = await client.get("/api/config", headers=bad_headers)
+            self.assertEqual(response.status_code, 200)
+            self.assertIsNone(response.json()["user"])
+            rejections = [
+                json.loads(record.getMessage())
+                for record in captured.records
+                if '"workbench_easyauth_rejected"' in record.getMessage()
+            ]
+            self.assertEqual(len(rejections), 1)
+            event = rejections[0]
+            self.assertEqual(event["reason"], "missing_oid")
+            self.assertTrue(event["malformed"])
+            self.assertTrue(event["has_principal"])
+            self.assertEqual(event["header_id_kind"], "hex32")
+            self.assertEqual(event["idp"], "aad")
+            self.assertEqual(event["auth_typ"], "aad")
+            self.assertEqual(event["oid_count"], 0)
+            self.assertIn("stable_sid", event["claim_types"])
+            serialized = json.dumps(event)
+            for pii in (secret_upn, secret_name, "753743b535d376e446ec63401a948783"):
+                self.assertNotIn(pii, serialized)
+
+            # Unauthenticated /api/conversations with no headers logs missing_headers once.
+            with self.assertLogs("uvicorn.error", level="INFO") as captured:
+                denied = await client.get("/api/conversations", headers=self.base_headers)
+            self.assertEqual((denied.status_code, denied.json()["error"]), (403, "entra_signin_required"))
+            rejections = [
+                json.loads(record.getMessage())
+                for record in captured.records
+                if '"workbench_easyauth_rejected"' in record.getMessage()
+            ]
+            self.assertEqual(len(rejections), 1)
+            self.assertEqual(rejections[0]["reason"], "missing_headers")
+            self.assertFalse(rejections[0]["malformed"])
+
+            # Unauthenticated /api/config without headers does not emit a rejection warning.
+            with self.assertLogs("uvicorn.error", level="INFO") as captured:
+                ok_config = await client.get("/api/config", headers=self.base_headers)
+            self.assertEqual(ok_config.status_code, 200)
+            self.assertEqual(
+                [r for r in captured.records if '"workbench_easyauth_rejected"' in r.getMessage()],
+                [],
+            )
+
+            # Valid EasyAuth headers emit no rejection warning.
+            with self.assertLogs("uvicorn.error", level="INFO") as captured:
+                ok_conv = await client.get("/api/conversations", headers=self.creator_headers)
+            self.assertEqual(ok_conv.status_code, 200)
+            self.assertEqual(
+                [r for r in captured.records if '"workbench_easyauth_rejected"' in r.getMessage()],
+                [],
+            )
