@@ -24,7 +24,11 @@ from check_lab_terraform_plan import (
     validate_inputs,
     write_supplemental_files,
 )
-from check_platform_router_plan import ROUTER_MODELS, platform_state
+from check_platform_router_plan import (
+    ROUTER_MODELS,
+    platform_state,
+    router_without_encrypted_reasoning,
+)
 from check_state_backend import CheckError, azure_token, json_response
 from reconcile_runner_state import cleanup, object_json, private_scratch
 
@@ -48,6 +52,7 @@ def platform_context(raw, subscription):
     primary = output("model_deployment_name")
     names = output("model_deployment_names")
     preview = output("model_preview_encrypted_reasoning")
+    router_preview_disabled = router_without_encrypted_reasoning()
     if (not isinstance(account_name, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,64}", account_name)
             or account_name.lower() != platform["account"].rsplit("/", 1)[-1].lower()
             or not isinstance(project_name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", project_name)
@@ -59,7 +64,8 @@ def platform_context(raw, subscription):
             or not isinstance(names, list) or not names or names[0] != primary
             or names[-1] != "model-router" or names.count("model-router") != 1
             or any(not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", name) for name in names)
-            or not isinstance(preview, dict) or preview.get("model-router") is not False
+            or not isinstance(preview, dict)
+            or (preview.get("model-router") is not False if router_preview_disabled else "model-router" in preview)
             or any(name not in names or enabled is not False for name, enabled in preview.items())):
         raise CheckError("Platform state does not identify the expected project and Router deployment.")
     return {
@@ -168,11 +174,17 @@ def review_plan(plan, exit_code, values, app, platform):
             return None
         return value
 
+    expected_preview = platform["preview"]
+    preview_matches = (
+        PREVIEW not in after_env
+        if not expected_preview
+        else preview_literal(after_env) == expected_preview
+    )
     if (not literal(after_env, "WORKBENCH_MODE", "private")
             or not literal(after_env, "FOUNDRY_PROJECT_ENDPOINT", platform["endpoint"])
             or not literal(after_env, "WORKBENCH_FOUNDRY_PROJECT_ID", platform["project_id"])
             or not literal(after_env, MODEL, platform["router"])
-            or preview_literal(after_env) != platform["preview"]
+            or not preview_matches
             or not uses_active_image(before) or not uses_active_image(after)
             or ("WORKBENCH_LIBRARY_PREVIEW_ENABLED" in after_env
                 and not literal(after_env, "WORKBENCH_LIBRARY_PREVIEW_ENABLED", "true"))):
@@ -191,11 +203,13 @@ def review_plan(plan, exit_code, values, app, platform):
         attributes[MODEL] = {"value": "set->set"}
     elif not literal(before_env, MODEL, platform["router"]):
         raise CheckError("Only the existing fixed model may change to Router.")
-    if PREVIEW not in before_env:
-        changed[PREVIEW] = "added"
-    elif preview_literal(before_env) is None:
+    if PREVIEW in before_env and preview_literal(before_env) is None:
         raise CheckError("The existing Lab preview capability setting is not a literal boolean map.")
-    elif before_env[PREVIEW] != after_env[PREVIEW]:
+    if PREVIEW not in before_env and PREVIEW in after_env:
+        changed[PREVIEW] = "added"
+    elif PREVIEW in before_env and PREVIEW not in after_env:
+        changed[PREVIEW] = "removed"
+    elif PREVIEW in before_env and before_env[PREVIEW] != after_env[PREVIEW]:
         changed[PREVIEW] = "changed"
         attributes[PREVIEW] = {"value": "set->set"}
     expected_comparison = {

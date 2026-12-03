@@ -238,9 +238,17 @@ How the Lab counts a model request:
   largest token estimate of any template, because a review isn't tied to one. A run the
   budget refuses answers `busy` before any model call and counts toward nothing.
 - Per-deployment `model_limits` cannot account for **Model Router**'s internal model
-  selection (`model_router_deployment` in `terraform/variables.tf`). Calls routed
-  through Model Router are bounded only by the Lab's global caps unless a limit is
-  explicitly configured for the Router deployment itself.
+  selection (`model_router_deployment` in `terraform/variables.tf`). By default,
+  Model Router (`2025-11-18`) uses `balanced` routing across 22 cost-controlled
+  models that require zero extra deployments and stay at or below the `gpt-4.1`
+  cost tier (`<= $2.00` input and `<= $10.00` output per 1M tokens), excluding
+  higher-cost/superseded, Anthropic Claude, Fireworks, and retired models by
+  default. Because the default subset includes models beyond `gpt-4.1` and
+  `gpt-4.1-mini`, `model_preview_encrypted_reasoning` omits `"model-router"` by
+  default. Calls routed through Model Router are bounded only by the Lab's
+  global caps unless a limit is explicitly configured for the Router deployment
+  itself; live Azure verification of the expanded subset remains tracked in
+  #522.
 - The counts are in memory, like every other admission limit here.
 
 Browsers show the same friendly try-again message for a Lab `busy` as for a model's

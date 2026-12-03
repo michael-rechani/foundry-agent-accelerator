@@ -31,9 +31,33 @@ RELATED_CHANGES = {
     "azurerm_role_assignment.jumpbox_foundry_project_manager[0]": "jumpbox_role",
     "azurerm_private_endpoint.terraform_state[0]": "backend_endpoint",
 }
+WITHOUT_ENCRYPTED_REASONING = frozenset({
+    ("OpenAI", "gpt-4.1", "2025-04-14"),
+    ("OpenAI", "gpt-4.1-mini", "2025-04-14"),
+})
 ROUTER_MODELS = [
-    {"format": "OpenAI", "name": "gpt-4.1", "version": "2025-04-14"},
+    {"format": "OpenAI", "name": "gpt-4o-mini", "version": "2024-07-18"},
+    {"format": "OpenAI", "name": "gpt-4.1-nano", "version": "2025-04-14"},
     {"format": "OpenAI", "name": "gpt-4.1-mini", "version": "2025-04-14"},
+    {"format": "OpenAI", "name": "gpt-4.1", "version": "2025-04-14"},
+    {"format": "OpenAI", "name": "gpt-5-nano", "version": "2025-08-07"},
+    {"format": "OpenAI", "name": "gpt-5-mini", "version": "2025-08-07"},
+    {"format": "OpenAI", "name": "gpt-5", "version": "2025-08-07"},
+    {"format": "OpenAI", "name": "gpt-5.1", "version": "2025-11-13"},
+    {"format": "OpenAI", "name": "gpt-5.4-nano", "version": "2026-03-17"},
+    {"format": "OpenAI", "name": "gpt-5.4-mini", "version": "2026-03-17"},
+    {"format": "OpenAI", "name": "gpt-5.6-luna", "version": "2026-07-09"},
+    {"format": "OpenAI", "name": "gpt-6-luna", "version": "2026-09-22"},
+    {"format": "OpenAI", "name": "gpt-6-sol", "version": "2026-09-22"},
+    {"format": "OpenAI", "name": "gpt-6.1-sol", "version": "2026-09-29"},
+    {"format": "OpenAI", "name": "gpt-6.1-terra", "version": "2026-10-26"},
+    {"format": "OpenAI-OSS", "name": "gpt-oss-120b", "version": "1"},
+    {"format": "Microsoft", "name": "mai-code-2-flash", "version": "2026-11-17"},
+    {"format": "Meta", "name": "Llama-4-Maverick-17B-128E-Instruct-FP8", "version": "1"},
+    {"format": "DeepSeek", "name": "DeepSeek-V3.2", "version": "1"},
+    {"format": "DeepSeek", "name": "DeepSeek-V4.1-Flash", "version": "2026-09-10"},
+    {"format": "xAI", "name": "grok-4.6", "version": "1"},
+    {"format": "xAI", "name": "grok-4-1-fast-reasoning", "version": "1"},
 ]
 ROUTER_INPUT = {
     "deployment_name": "model-router",
@@ -202,7 +226,7 @@ def router_body():
             "model": {"format": "OpenAI", "name": "model-router", "version": "2025-11-18"},
             "raiPolicyName": RAI_POLICY_NAME,
             "versionUpgradeOption": "OnceNewDefaultVersionAvailable",
-            "routing": {"mode": "balanced", "models": ROUTER_MODELS},
+            "routing": {"mode": "balanced", "models": [dict(model) for model in ROUTER_MODELS]},
         },
     }
 
@@ -351,6 +375,14 @@ def fixed_deployment_matches(entry, action, account, deployment_name, model):
     return True
 
 
+def router_without_encrypted_reasoning(models=None):
+    selected = ROUTER_MODELS if models is None else models
+    return bool(selected) and all(
+        (item["format"], item["name"], item["version"]) in WITHOUT_ENCRYPTED_REASONING
+        for item in selected
+    )
+
+
 def preview_capabilities(variables):
     primary_input = variables.get("model_deployment")
     additional_input = variables.get("additional_model_deployments")
@@ -366,13 +398,12 @@ def preview_capabilities(variables):
             or len(set(names)) != len(names) or "model-router" in names):
         raise CheckError("The plan must identify unique fixed model deployment names.")
     models = {primary_name: primary, **additional}
-    known = {(item["format"], item["name"], item["version"]) for item in ROUTER_MODELS}
-    expected = {"model-router": False}
+    expected = {"model-router": False} if router_without_encrypted_reasoning() else {}
     for deployment, model in models.items():
         if (not isinstance(model, dict)
                 or any(not isinstance(model.get(key), str) or not model[key] for key in ("format", "name", "version"))):
             raise CheckError("The plan must identify fixed model formats, names and versions.")
-        if tuple(model[key] for key in ("format", "name", "version")) in known:
+        if tuple(model[key] for key in ("format", "name", "version")) in WITHOUT_ENCRYPTED_REASONING:
             expected[deployment] = False
     fixed = {
         f'{FIXED_DEPLOYMENT_PREFIX}"primary"]': (

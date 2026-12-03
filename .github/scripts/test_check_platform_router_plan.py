@@ -137,7 +137,9 @@ def plan():
                         "type": "Microsoft.CognitiveServices/accounts/deployments@2025-10-01-preview",
                         "name": "model-router", "parent_id": ACCOUNT, "body": body,
                     },
-                    "after_unknown": {"body": {"properties": {"model": {}, "routing": {"models": [{}, {}]}}}},
+                    "after_unknown": {"body": {"properties": {
+                        "model": {}, "routing": {"models": [{} for _ in diagnostic.ROUTER_MODELS]},
+                    }}},
                 },
             },
             {
@@ -166,7 +168,7 @@ def plan():
             },
             "model_preview_encrypted_reasoning": {
                 "actions": ["create"], "before": None,
-                "after": {"gpt-4.1": False, "model-router": False}, "after_unknown": False,
+                "after": {"gpt-4.1": False}, "after_unknown": False,
             },
             "foundry_account_id": {"actions": ["no-op"]},
         },
@@ -533,7 +535,7 @@ class PlanTests(unittest.TestCase):
             "actions": ["no-op"], "before": ["gpt-4.1", "model-router"],
             "after": ["gpt-4.1", "model-router"], "after_unknown": False,
         }
-        capabilities = {"gpt-4.1": False, "model-router": False}
+        capabilities = {"gpt-4.1": False}
         value["output_changes"]["model_preview_encrypted_reasoning"] = {
             "actions": ["no-op"], "before": capabilities, "after": dict(capabilities), "after_unknown": False,
         }
@@ -561,11 +563,15 @@ class PlanTests(unittest.TestCase):
         for change in (
             lambda item: item["output_changes"]["model_router_deployment_name"].update(after_unknown=True),
             lambda item: item["output_changes"]["model_deployment_names"].update(after=["gpt-4.1"]),
+            lambda item: item["output_changes"]["model_preview_encrypted_reasoning"]["after"].update(
+                **{"model-router": False}),
             lambda item: item["output_changes"].pop("model_router_deployment_name"),
             lambda item: item.pop("prior_state"),
             lambda item: item.pop("checks"),
             lambda item: item.update(checks=[]),
             lambda item: item["checks"][0]["instances"][0].update(status="unknown"),
+            lambda item: item["prior_state"]["values"]["root_module"]["child_modules"][0]["resources"][0][
+                "values"]["output"]["properties"]["routing"]["models"].pop(),
             lambda item: item["prior_state"]["values"]["root_module"]["child_modules"][0]["resources"].append(
                 deepcopy(item["prior_state"]["values"]["root_module"]["child_modules"][0]["resources"][0])),
             lambda item: item["resource_changes"].__setitem__(1, rai_policy_change("create")),
@@ -625,23 +631,40 @@ class PlanTests(unittest.TestCase):
         value = plan()
         extra = {
             "known-alias": {"format": "OpenAI", "name": "gpt-4.1-mini", "version": "2025-04-14"},
+            "reasoning-alias": {"format": "OpenAI", "name": "gpt-5-mini", "version": "2025-08-07"},
             "unknown-alias": {"format": "OpenAI", "name": "gpt-4.1", "version": "other"},
         }
         value["variables"]["additional_model_deployments"]["value"] = deepcopy(extra)
         value["resource_changes"][4:4] = [
             fixed_deployment_change("extra-known-alias", "known-alias", extra["known-alias"], before_policy=None),
+            fixed_deployment_change(
+                "extra-reasoning-alias", "reasoning-alias", extra["reasoning-alias"], action="no-op",
+            ),
             fixed_deployment_change("extra-unknown-alias", "unknown-alias", extra["unknown-alias"], action="no-op"),
         ]
-        names = ["gpt-4.1", "known-alias", "unknown-alias"]
+        names = ["gpt-4.1", "known-alias", "reasoning-alias", "unknown-alias"]
         value["output_changes"]["model_deployment_names"].update(
-            before=names, after=names + [None], after_unknown=[False, False, False, True],
+            before=names, after=names + [None], after_unknown=[False, False, False, False, True],
         )
         value["output_changes"]["model_preview_encrypted_reasoning"]["after"]["known-alias"] = False
         result = diagnostic.summarize_plan(value, 2, values(), ACCOUNT)
         self.assertEqual(result["preview_capability_output"], "create")
         self.assertEqual(result["fixed_deployment_rai_updates"], 2)
         self.assertEqual(result["other_managed_changes"], 0)
+        updating = deepcopy(value)
+        updating["output_changes"]["model_preview_encrypted_reasoning"].update(
+            actions=["update"],
+            before={"gpt-4.1": False, "known-alias": False, "model-router": False},
+        )
+        self.assertEqual(
+            diagnostic.summarize_plan(updating, 2, values(), ACCOUNT)["preview_capability_output"],
+            "update",
+        )
         for change in (
+            lambda item: item["output_changes"]["model_preview_encrypted_reasoning"]["after"].update(
+                **{"model-router": False}),
+            lambda item: item["output_changes"]["model_preview_encrypted_reasoning"]["after"].update(
+                **{"reasoning-alias": False}),
             lambda item: item["output_changes"]["model_preview_encrypted_reasoning"]["after"].update(
                 **{"unknown-alias": False}),
             lambda item: item["output_changes"]["model_preview_encrypted_reasoning"]["after"].update(
@@ -660,6 +683,45 @@ class PlanTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(diagnostic.CheckError):
                 diagnostic.summarize_plan(item, 2, values(), ACCOUNT)
 
+        non_reasoning_only = [
+            {"format": "OpenAI", "name": "gpt-4.1", "version": "2025-04-14"},
+            {"format": "OpenAI", "name": "gpt-4.1-mini", "version": "2025-04-14"},
+        ]
+        with patch.object(diagnostic, "ROUTER_MODELS", non_reasoning_only):
+            router_input = {**diagnostic.ROUTER_INPUT, "models": deepcopy(non_reasoning_only)}
+            with patch.object(diagnostic, "ROUTER_INPUT", router_input):
+                subset_plan = plan()
+                subset_plan["output_changes"]["model_preview_encrypted_reasoning"]["after"] = {
+                    "gpt-4.1": False, "model-router": False,
+                }
+                self.assertEqual(
+                    diagnostic.summarize_plan(subset_plan, 2, values(), ACCOUNT)["preview_capability_output"],
+                    "create",
+                )
+                subset_plan["output_changes"]["model_preview_encrypted_reasoning"]["after"] = {"gpt-4.1": False}
+                with self.assertRaises(diagnostic.CheckError):
+                    diagnostic.summarize_plan(subset_plan, 2, values(), ACCOUNT)
+
+    def test_default_router_subset_matches_terraform_variables_and_has_22_unique_models(self):
+        self.assertEqual(len(diagnostic.ROUTER_MODELS), 22)
+        keys = [(item["format"], item["name"], item["version"]) for item in diagnostic.ROUTER_MODELS]
+        self.assertEqual(len(set(keys)), 22)
+        self.assertFalse(diagnostic.router_without_encrypted_reasoning())
+        variables_tf = (lab.ROOT / "terraform" / "variables.tf").read_text(encoding="utf-8")
+        marker = 'variable "model_router_deployment"'
+        self.assertIn(marker, variables_tf)
+        block = variables_tf.split(marker, 1)[1].split("validation {", 1)[0]
+        parsed = []
+        for line in block.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("{ format ="):
+                parts = {}
+                for part in stripped.strip("{}, ").split(","):
+                    key, val = part.split("=", 1)
+                    parts[key.strip()] = val.strip().strip('"')
+                parsed.append(parts)
+        self.assertEqual(parsed, diagnostic.ROUTER_MODELS)
+
     def test_unrelated_jumpbox_and_role_changes_are_reported_but_not_approved(self):
         value = plan()
         value["resource_changes"][-1]["change"]["actions"] = ["update"]
@@ -676,6 +738,14 @@ class PlanTests(unittest.TestCase):
             lambda item: item["resource_changes"][0]["change"]["after"].update(parent_id=ACCOUNT + "-other"),
             lambda item: item["resource_changes"][0]["change"]["after"]["body"]["properties"]["routing"].update(
                 mode="quality"),
+            lambda item: item["resource_changes"][0]["change"]["after"]["body"]["properties"]["routing"][
+                "models"].pop(),
+            lambda item: item["resource_changes"][0]["change"]["after"]["body"]["properties"]["routing"][
+                "models"].append({"format": "OpenAI", "name": "gpt-4o", "version": "2024-11-20"}),
+            lambda item: item["resource_changes"][0]["change"]["after"]["body"]["properties"]["routing"][
+                "models"][0].update(version="2025-01-01"),
+            lambda item: item["resource_changes"][0]["change"]["after"]["body"]["properties"]["routing"][
+                "models"][-1].update(format="OpenAI"),
             lambda item: item["resource_changes"][0]["change"]["after"]["body"]["properties"].update(
                 raiPolicyName=diagnostic.RAI_POLICY_BASE_NAME),
             lambda item: item["resource_changes"][0]["change"]["after"]["body"]["properties"].update(

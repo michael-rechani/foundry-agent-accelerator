@@ -40,7 +40,7 @@ def platform_state():
         "model_deployment_name": {"value": "gpt-4.1"},
         "model_router_deployment_name": {"value": "model-router"},
         "model_deployment_names": {"value": ["gpt-4.1", "model-router"]},
-        "model_preview_encrypted_reasoning": {"value": {"gpt-4.1": False, "model-router": False}},
+        "model_preview_encrypted_reasoning": {"value": {"gpt-4.1": False}},
     })
     return state
 
@@ -76,7 +76,7 @@ def plan(action="update"):
     after = deepcopy(before)
     after["template"][0]["container"][0]["env"][1]["value"] = "model-router"
     after["template"][0]["container"][0]["env"].append({
-        "name": diagnostic.PREVIEW, "value": '{"gpt-4.1":false,"model-router":false}',
+        "name": diagnostic.PREVIEW, "value": '{"gpt-4.1":false}',
     })
     if action == "no-op":
         before = deepcopy(after)
@@ -90,6 +90,12 @@ def plan(action="update"):
 class PlatformAndReadbackTests(unittest.TestCase):
     def test_platform_state_requires_the_same_project_and_deployed_router(self):
         self.assertEqual(context()["project_id"], PROJECT_ID)
+        empty_preview = platform_state()
+        empty_preview["outputs"]["model_preview_encrypted_reasoning"].update(value={})
+        self.assertEqual(
+            diagnostic.platform_context(json.dumps(empty_preview).encode(), SUBSCRIPTION)["preview"],
+            {},
+        )
         alterations = (
             lambda item: item["outputs"]["foundry_account_name"].update(value="other"),
             lambda item: item["outputs"]["foundry_project_name"].update(value="../other"),
@@ -103,10 +109,14 @@ class PlatformAndReadbackTests(unittest.TestCase):
                 value=["gpt-4.1", "model-router", "model-router"],
             ),
             lambda item: item["outputs"]["model_preview_encrypted_reasoning"].update(value=None),
-            lambda item: item["outputs"]["model_preview_encrypted_reasoning"].update(value={"model-router": True}),
-            lambda item: item["outputs"]["model_preview_encrypted_reasoning"].update(value={"model-router": 0}),
             lambda item: item["outputs"]["model_preview_encrypted_reasoning"].update(
-                value={"model-router": False, "unknown": False},
+                value={"gpt-4.1": False, "model-router": False},
+            ),
+            lambda item: item["outputs"]["model_preview_encrypted_reasoning"].update(value={"model-router": False}),
+            lambda item: item["outputs"]["model_preview_encrypted_reasoning"].update(value={"gpt-4.1": True}),
+            lambda item: item["outputs"]["model_preview_encrypted_reasoning"].update(value={"gpt-4.1": 0}),
+            lambda item: item["outputs"]["model_preview_encrypted_reasoning"].update(
+                value={"gpt-4.1": False, "unknown": False},
             ),
         )
         for change in alterations:
@@ -115,6 +125,22 @@ class PlatformAndReadbackTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(diagnostic.CheckError) as raised:
                 diagnostic.platform_context(json.dumps(item).encode(), SUBSCRIPTION)
             self.assertNotIn(ACCOUNT, str(raised.exception))
+
+        non_reasoning_only = [
+            {"format": "OpenAI", "name": "gpt-4.1", "version": "2025-04-14"},
+            {"format": "OpenAI", "name": "gpt-4.1-mini", "version": "2025-04-14"},
+        ]
+        with patch.object(platform_diagnostic, "ROUTER_MODELS", non_reasoning_only):
+            with_router = platform_state()
+            with_router["outputs"]["model_preview_encrypted_reasoning"].update(
+                value={"gpt-4.1": False, "model-router": False},
+            )
+            self.assertEqual(
+                diagnostic.platform_context(json.dumps(with_router).encode(), SUBSCRIPTION)["preview"],
+                {"gpt-4.1": False, "model-router": False},
+            )
+            with self.assertRaises(diagnostic.CheckError):
+                diagnostic.platform_context(json.dumps(platform_state()).encode(), SUBSCRIPTION)
 
     def test_live_readback_checks_the_exact_resource_sku_and_routing(self):
         with (patch.object(diagnostic, "azure_token", return_value="fixture-token") as token,
@@ -137,6 +163,7 @@ class PlatformAndReadbackTests(unittest.TestCase):
             lambda item: item["properties"]["model"].update(version="other"),
             lambda item: item["properties"]["routing"].update(mode="quality"),
             lambda item: item["properties"]["routing"].update(models=[]),
+            lambda item: item["properties"]["routing"]["models"].pop(),
             lambda item: item["properties"]["routing"]["models"][0].update(version=None),
             lambda item: item["properties"]["routing"]["models"][0].update(name={"private": "value"}),
             lambda item: item["properties"]["routing"]["models"].append(
@@ -172,13 +199,17 @@ class PlanTests(unittest.TestCase):
         def set_after(item, value):
             item["resource_changes"][-1]["change"]["after"]["template"][0]["container"][0]["env"][-1]["value"] = value
 
-        for value in ('{"model-router":false}', '{"gpt-4.1":false,"model-router":true}',
-                      '{"gpt-4.1":false,"model-router":0}', '{"gpt-4.1":false,"model-router":false,"other":false}',
-                      "not json"):
+        for value in ('{"gpt-4.1":false,"model-router":false}', '{"model-router":false}',
+                      '{"gpt-4.1":true}', '{"gpt-4.1":0}', '{"gpt-4.1":false,"other":false}',
+                      '{}', "not json"):
             item = plan()
             set_after(item, value)
             with self.subTest(value=value), self.assertRaises(diagnostic.CheckError):
                 self.review(item)
+        missing_preview = plan()
+        missing_preview["resource_changes"][-1]["change"]["after"]["template"][0]["container"][0]["env"].pop()
+        with self.assertRaises(diagnostic.CheckError):
+            self.review(missing_preview)
         item = plan()
         item["resource_changes"][-1]["change"]["after"]["template"][0]["container"][0]["env"][-1][
             "secret_name"
@@ -186,14 +217,29 @@ class PlanTests(unittest.TestCase):
         with self.assertRaises(diagnostic.CheckError):
             self.review(item)
 
+        empty_platform = {**context(), "preview": {}}
+        removed_preview = plan()
+        removed_preview["resource_changes"][-1]["change"]["before"]["template"][0]["container"][0]["env"].append({
+            "name": diagnostic.PREVIEW, "value": '{"model-router":false}',
+        })
+        removed_preview["resource_changes"][-1]["change"]["after"]["template"][0]["container"][0]["env"].pop()
+        self.assertEqual(
+            diagnostic.review_plan(removed_preview, 2, lab_values(lab_platform()), APP, empty_platform),
+            "model-update",
+        )
+        kept_empty_map = plan()
+        set_after(kept_empty_map, "{}")
+        with self.assertRaises(diagnostic.CheckError):
+            diagnostic.review_plan(kept_empty_map, 2, lab_values(lab_platform()), APP, empty_platform)
+
     def test_existing_preview_setting_must_be_a_literal_boolean_map(self):
         item = plan()
         item["resource_changes"][-1]["change"]["before"]["template"][0]["container"][0]["env"].append({
-            "name": diagnostic.PREVIEW, "value": '{"gpt-4.1":false,"model-router":true}',
+            "name": diagnostic.PREVIEW, "value": '{"gpt-4.1":false,"model-router":false}',
         })
         self.assertEqual(self.review(item), "model-update")
         item["resource_changes"][-1]["change"]["before"]["template"][0]["container"][0]["env"][-1]["value"] = (
-            '{"model-router":"false"}'
+            '{"gpt-4.1":"false"}'
         )
         with self.assertRaises(diagnostic.CheckError):
             self.review(item)
