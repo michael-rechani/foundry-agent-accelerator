@@ -1,7 +1,10 @@
 import { useEffect, useRef, type RefObject } from 'react'
 import type { Conversation } from './use-conversation'
 import { preloadMarkdown } from './markdown-loader'
-import type { Measurement } from './performance-stats'
+import {
+  reportedModelsFromObservation,
+  type Measurement,
+} from './performance-stats'
 import {
   failureFromProblem,
   failureFromResponse,
@@ -23,6 +26,7 @@ export function useChatSubmit({
   historyBusy,
   exceedsLimit,
   payload,
+  model,
   editor,
   setNotice,
   onMeasure,
@@ -33,6 +37,7 @@ export function useChatSubmit({
   historyBusy: boolean
   exceedsLimit: boolean
   payload: string
+  model?: string
   editor: RefObject<HTMLTextAreaElement | null>
   setNotice: (notice: string) => void
   onMeasure: (measurement: Measurement) => void
@@ -67,6 +72,7 @@ export function useChatSubmit({
       draft: text,
       selected,
       thread,
+      model,
     })
     if (over) return
     return send(text, body, false, true)
@@ -82,6 +88,7 @@ export function useChatSubmit({
       input: last.question,
       selected,
       thread,
+      model,
     })
     return send(last.question, body, true)
   }
@@ -183,6 +190,14 @@ export function useChatSubmit({
           at: Date.now(),
           reference,
           usage,
+          ...(observed.observation
+            ? {
+                deployment: observed.observation.deployment,
+                reportedModels: reportedModelsFromObservation(
+                  observed.observation,
+                ),
+              }
+            : {}),
         })
     } catch (problem) {
       const timedOut =

@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 import { openDetails, openWorkspace, send } from './helpers/chat-lab'
 import { support } from './helpers/catalog'
 import { openAgent, openLibrary } from './helpers/library-lab'
+import { workspaceNav } from './helpers/navigation'
 
 test.use({ storageState: { cookies: [], origins: [] } })
 
@@ -145,4 +146,217 @@ test('hosted answers cannot claim direct model attribution', async ({
   await page.getByRole('button', { name: 'Save to shared history' }).click()
   await expect.poll(() => state.saves.length).toBe(1)
   expect(state.saves[0].turns[0].result.model_observation).toBeNull()
+})
+
+test('benchmark model selector stays hidden when fewer than two models are advertised', async ({
+  page,
+}) => {
+  const state = await openLibrary(page, {
+    libraryPreview: {
+      default_model: 'model-router',
+      benchmark_models: ['model-router'],
+    },
+    chatObservation: {
+      deployment: 'model-router',
+      calls: [
+        { reported_model: 'gpt-6-luna', model_status: 'reported', usage },
+      ],
+    },
+    chatUsage: usage,
+  })
+  await openAgent(page, support.label)
+  await page.getByRole('button', { name: 'Try it in Chat' }).click()
+  await expect(page.getByRole('combobox', { name: 'Model' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Send message' }).click()
+  await expect(page.locator('.assistant-message')).toHaveCount(1)
+  expect('model' in state.chat[0]).toBe(false)
+})
+
+test('benchmark model selector switches models and Performance breaks down routing side-by-side', async ({
+  page,
+}, testInfo) => {
+  const turnUsages = [
+    {
+      input_tokens: 400,
+      output_tokens: 100,
+      total_tokens: 500,
+      cached_tokens: 0,
+      reasoning_tokens: 0,
+    },
+    {
+      input_tokens: 600,
+      output_tokens: 200,
+      total_tokens: 800,
+      cached_tokens: 0,
+      reasoning_tokens: 0,
+    },
+    {
+      input_tokens: 500,
+      output_tokens: 150,
+      total_tokens: 650,
+      cached_tokens: 0,
+      reasoning_tokens: 0,
+    },
+  ]
+  const state = await openLibrary(page, {
+    libraryPreview: {
+      default_model: 'model-router',
+      benchmark_models: ['model-router', 'gpt-4.1'],
+    },
+    chatUsage: (_body, index) => turnUsages[index] ?? usage,
+    chatObservation: (body, index) => {
+      if (body.model === 'gpt-4.1') {
+        return {
+          deployment: 'gpt-4.1',
+          calls: [
+            {
+              reported_model: 'gpt-4.1',
+              model_status: 'reported',
+              usage: turnUsages[2],
+            },
+          ],
+        }
+      }
+      if (index === 1) {
+        return {
+          deployment: 'model-router',
+          calls: [
+            {
+              reported_model: 'gpt-6-luna',
+              model_status: 'reported',
+              usage: turnUsages[0],
+            },
+            {
+              reported_model: 'DeepSeek-V4.1-Flash',
+              model_status: 'reported',
+              usage: turnUsages[1],
+            },
+          ],
+        }
+      }
+      return {
+        deployment: 'model-router',
+        calls: [
+          {
+            reported_model: 'gpt-6-luna',
+            model_status: 'reported',
+            usage: turnUsages[0],
+          },
+        ],
+      }
+    },
+  })
+
+  await page.getByRole('switch', { name: /Under the hood/ }).check()
+  await openAgent(page, support.label)
+  await page.getByRole('button', { name: 'Try it in Chat' }).click()
+
+  const selector = page.getByRole('combobox', { name: 'Model' })
+  await expect(selector).toBeVisible()
+  await expect(selector).toHaveValue('model-router')
+  await expect(selector.locator('option')).toHaveText([
+    'model-router (default)',
+    'gpt-4.1',
+  ])
+
+  // Turn 1: default model omits `model` in the request body.
+  await page.getByRole('button', { name: 'Send message' }).click()
+  await expect(page.locator('.assistant-message')).toHaveCount(1)
+  expect('model' in state.chat[0]).toBe(false)
+
+  // Turn 2: multi-hop routed turn on default deployment.
+  await page
+    .getByRole('textbox', { name: 'Message' })
+    .fill('Check follow-up details')
+  await page.getByRole('button', { name: 'Send message' }).click()
+  await expect(page.locator('.assistant-message')).toHaveCount(2)
+  expect('model' in state.chat[1]).toBe(false)
+
+  // Turn 3: switch to alternate allowlisted benchmark model.
+  await selector.selectOption('gpt-4.1')
+  await page
+    .getByRole('textbox', { name: 'Message' })
+    .fill('Re-run on fixed model')
+  await page.getByRole('button', { name: 'Send message' }).click()
+  await expect(page.locator('.assistant-message')).toHaveCount(3)
+  expect(state.chat[2].model).toBe('gpt-4.1')
+
+  // Switching to a hosted/ready agent hides the benchmark selector and omits `model`.
+  await workspaceNav(page)
+    .getByRole('button', { name: 'Performance', exact: true })
+    .click()
+
+  const breakdown = page.getByRole('table', { name: 'Models & routing' })
+  await expect(breakdown).toBeVisible()
+  const rows = breakdown.locator('tbody tr')
+  await expect(rows).toHaveCount(3)
+  await expect(rows.nth(0)).toContainText('gpt-4.1')
+  await expect(rows.nth(0)).toContainText('1 (33%)')
+  await expect(rows.nth(0)).toContainText('500 / 150 / 650')
+  await expect(rows.nth(1)).toContainText('model-router')
+  await expect(rows.nth(1)).toContainText('gpt-6-luna')
+  await expect(rows.nth(1)).toContainText('400 / 100 / 500')
+  await expect(rows.nth(2)).toContainText('model-router')
+  await expect(rows.nth(2)).toContainText('gpt-6-luna, DeepSeek-V4.1-Flash')
+  await expect(rows.nth(2)).toContainText('600 / 200 / 800')
+
+  const recent = page.getByRole('table', { name: 'Recent requests' })
+  const recentRows = recent.locator('tbody tr')
+  await expect(recentRows).toHaveCount(3)
+  await expect(recentRows.nth(0)).toContainText('gpt-4.1')
+  await expect(recentRows.nth(1)).toContainText(
+    'model-router → gpt-6-luna, DeepSeek-V4.1-Flash',
+  )
+  await expect(recentRows.nth(2)).toContainText('model-router → gpt-6-luna')
+
+  await breakdown.scrollIntoViewIfNeeded()
+  await page.screenshot({
+    path: testInfo.outputPath('performance-models-routing.png'),
+    animations: 'disabled',
+  })
+})
+
+test('hosted chat hides benchmark selector even when preview benchmark_models exist', async ({
+  page,
+}) => {
+  const state = await openWorkspace(page, {
+    startup: true,
+    config: {
+      library_preview: {
+        enabled: true,
+        reason: null,
+        agent: 'lab-library-preview',
+        default_model: 'model-router',
+        benchmark_models: ['model-router', 'gpt-4.1'],
+      },
+    },
+  })
+  // Agent designer is a direct preview, so the selector appears and allows choosing an alternate model.
+  const selector = page.getByRole('combobox', { name: 'Model' })
+  await expect(selector).toBeVisible()
+  await selector.selectOption('gpt-4.1')
+
+  // Switching to a hosted agent hides the selector and must not leak `model`.
+  await page.locator('.agent-picker').click()
+  const picker = page.getByRole('dialog', { name: 'Choose an agent' })
+  await picker
+    .getByRole('button', { name: /Checklist and case helper/ })
+    .click()
+  await expect(page.getByRole('combobox', { name: 'Model' })).toHaveCount(0)
+
+  await send(page, 'Review synthetic APP-1')
+  expect('model' in state.requests[0]).toBe(false)
+
+  await page.getByRole('switch', { name: /Under the hood/ }).check()
+  await workspaceNav(page)
+    .getByRole('button', { name: 'Performance', exact: true })
+    .click()
+  await expect(
+    page.getByRole('region', { name: 'Models & routing' }),
+  ).toContainText(
+    'No completed requests reported a deployment or underlying model',
+  )
+  await expect(
+    page.getByRole('table', { name: 'Recent requests' }).locator('tbody tr'),
+  ).toContainText('—')
 })

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { validBenchmarkCapabilityFields } from './benchmark-models'
 import {
   validAuthMode,
   validOwner,
@@ -55,6 +56,8 @@ export type LibraryPreviewCapability = {
   enabled: boolean
   reason: string | null
   agent: string
+  default_model?: string | null
+  benchmark_models?: string[] | null
 }
 
 export type CreationCapability = {
@@ -149,7 +152,8 @@ function validLibraryPreview(
       (value.reason === null || typeof value.reason === 'string') &&
       typeof value.agent === 'string' &&
       value.agent.trim().length > 0 &&
-      value.enabled === (value.reason === null))
+      value.enabled === (value.reason === null) &&
+      validBenchmarkCapabilityFields(value))
   )
 }
 

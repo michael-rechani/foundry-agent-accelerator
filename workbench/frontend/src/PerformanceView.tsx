@@ -6,11 +6,25 @@ import {
   MessageSquare,
 } from 'lucide-react'
 
-import { percentile, type Measurement } from './performance-stats'
+import {
+  NOT_REPORTED_MODEL,
+  formatMeasurementModel,
+  percentile,
+  summarizeByModel,
+  type Measurement,
+  type ModelSummary,
+} from './performance-stats'
 import { FoundryLink } from './FoundryLink'
 import { TokenCost } from './TokenCost'
+import { formatTokens } from './token-usage'
 
 const seconds = (value: number) => `${(value / 1000).toFixed(1)}s`
+const modelTokens = (row: ModelSummary) =>
+  row.inputTokens !== null &&
+  row.outputTokens !== null &&
+  row.totalTokens !== null
+    ? `${formatTokens(row.inputTokens)} / ${formatTokens(row.outputTokens)} / ${formatTokens(row.totalTokens)}`
+    : '—'
 
 export function PerformanceView({
   measurements,
@@ -33,6 +47,13 @@ export function PerformanceView({
   const p90 = percentile(
     completed.map((item) => item.duration),
     0.9,
+  )
+  const modelRows = summarizeByModel(measurements)
+  const attributedCount = modelRows.reduce((sum, row) => sum + row.count, 0)
+  const unattributedCompleted = completed.length - attributedCount
+  const missingModelUsage = modelRows.reduce(
+    (sum, row) => sum + row.missingUsageCount,
+    0,
   )
   return (
     <main className="secondary-view">
@@ -82,10 +103,83 @@ export function PerformanceView({
           </strong>
         </div>
       </div>
+      <section className="model-breakdown" aria-labelledby="models-heading">
+        <h2 className="request-heading" id="models-heading">
+          Models &amp; routing
+        </h2>
+        {modelRows.length ? (
+          <>
+            <div className="request-table-wrap">
+              <table
+                className="request-table model-breakdown-table"
+                aria-labelledby="models-heading"
+              >
+                <thead>
+                  <tr>
+                    <th scope="col">Deployment</th>
+                    <th scope="col">Underlying model</th>
+                    <th scope="col">Requests</th>
+                    <th scope="col">Avg response</th>
+                    <th scope="col">P90</th>
+                    <th scope="col">Tokens (in / out / total)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {modelRows.map((row) => (
+                    <tr key={row.key}>
+                      <td>
+                        <code className="model-code">{row.deployment}</code>
+                      </td>
+                      <td>
+                        {row.reportedModel === NOT_REPORTED_MODEL ? (
+                          <span className="model-muted">
+                            {row.reportedModel}
+                          </span>
+                        ) : (
+                          <code className="model-code">
+                            {row.reportedModel}
+                          </code>
+                        )}
+                      </td>
+                      <td className="model-numeric">
+                        {row.count}{' '}
+                        <span className="model-share">
+                          ({Math.round(row.share)}%)
+                        </span>
+                      </td>
+                      <td className="model-numeric">
+                        {seconds(row.averageMs)}
+                      </td>
+                      <td className="model-numeric">{seconds(row.p90Ms)}</td>
+                      <td className="model-numeric">{modelTokens(row)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="table-note">
+              Grouped by requested deployment and service-reported underlying
+              model for completed requests in this tab.
+              {unattributedCompleted > 0
+                ? ` ${unattributedCompleted} completed ${unattributedCompleted === 1 ? 'request' : 'requests'} did not report a model and ${unattributedCompleted === 1 ? 'is' : 'are'} not listed.`
+                : ''}
+              {missingModelUsage > 0
+                ? ` ${missingModelUsage} ${missingModelUsage === 1 ? 'reply' : 'replies'} did not report complete token counts.`
+                : ''}
+            </p>
+          </>
+        ) : (
+          <p className="table-note">
+            {preview
+              ? 'Local preview makes no model calls, so no model or router data is recorded.'
+              : completed.length
+                ? 'No completed requests reported a deployment or underlying model yet. Direct library previews report model and router details here.'
+                : 'No model or router data recorded yet. Send a message in a direct library preview to compare deployments and routed models.'}
+          </p>
+        )}
+      </section>
       <TokenCost
-        usages={measurements
-          .filter((item) => item.outcome === 'completed')
-          .map((item) => item.usage ?? null)}
+        usages={completed.map((item) => item.usage ?? null)}
         budgetAlerts={budgetAlerts}
       />
       <h2 className="request-heading" id="recent-heading">
@@ -97,6 +191,7 @@ export function PerformanceView({
             <thead>
               <tr>
                 <th scope="col">Agent</th>
+                <th scope="col">Model</th>
                 <th scope="col">Outcome</th>
                 <th scope="col">Elapsed</th>
               </tr>
@@ -105,13 +200,25 @@ export function PerformanceView({
               {measurements
                 .slice(-20)
                 .reverse()
-                .map((item) => (
-                  <tr key={item.id}>
-                    <td>{item.agent}</td>
-                    <td>{item.outcome}</td>
-                    <td>{seconds(item.duration)}</td>
-                  </tr>
-                ))}
+                .map((item) => {
+                  const modelLabel = formatMeasurementModel(item)
+                  return (
+                    <tr key={item.id}>
+                      <td>{item.agent}</td>
+                      <td>
+                        {modelLabel === '—' ? (
+                          <span className="model-muted">—</span>
+                        ) : (
+                          <code className="model-code">{modelLabel}</code>
+                        )}
+                      </td>
+                      <td>{item.outcome}</td>
+                      <td className="model-numeric">
+                        {seconds(item.duration)}
+                      </td>
+                    </tr>
+                  )
+                })}
             </tbody>
           </table>
           <button type="button" className="inline-link" onClick={onLog}>
