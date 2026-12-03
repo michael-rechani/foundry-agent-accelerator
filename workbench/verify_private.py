@@ -1,4 +1,5 @@
 import argparse
+import base64
 import json
 import os
 import sys
@@ -36,14 +37,37 @@ class NoRedirects(HTTPRedirectHandler):
         raise CheckError("Unexpected redirect; use the verified Lab origin")
 
 
+def _loopback_easyauth_headers():
+    principal_id = str(uuid4())
+    principal_name = "verify-private@loopback.invalid"
+    payload = {
+        "auth_typ": "aad",
+        "claims": [
+            {"typ": "oid", "val": principal_id},
+            {"typ": "preferred_username", "val": principal_name},
+            {"typ": "name", "val": "Private Verification"},
+        ],
+    }
+    encoded = base64.b64encode(json.dumps(payload).encode("utf-8")).decode("ascii")
+    return {
+        "X-MS-CLIENT-PRINCIPAL": encoded,
+        "X-MS-CLIENT-PRINCIPAL-ID": principal_id,
+        "X-MS-CLIENT-PRINCIPAL-NAME": principal_name,
+        "X-MS-CLIENT-PRINCIPAL-IDP": "aad",
+    }
+
+
 class PrivateClient:
     def __init__(self, base_url=None, loopback=False):
+        self.extra_headers = {}
         if loopback:
             host = os.getenv("WORKBENCH_ALLOWED_HOSTS", "")
             require(os.getenv("WORKBENCH_MODE") == "private" and host and "," not in host,
                     "Loopback verification must run inside the configured private Lab container")
             self.base_url, self.origin = "http://127.0.0.1:8080", f"https://{host}"
             self.host = host
+            if os.getenv("WORKBENCH_ENTRA_AUTH_ENABLED") == "true":
+                self.extra_headers = _loopback_easyauth_headers()
         else:
             parsed = urlsplit(base_url or "")
             require(parsed.scheme == "https" and parsed.hostname and not parsed.username and not parsed.password
@@ -54,7 +78,7 @@ class PrivateClient:
         self.opener = build_opener(NoRedirects)
 
     def call(self, method, path, body=None, etag=None, expected=200):
-        headers = {"X-Workbench-Request": "1", "Origin": self.origin, "Host": self.host}
+        headers = {"X-Workbench-Request": "1", "Origin": self.origin, "Host": self.host, **self.extra_headers}
         if etag:
             headers["If-Match"] = etag
         if body is not None:

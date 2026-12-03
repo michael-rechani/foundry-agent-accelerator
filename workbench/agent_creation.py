@@ -312,6 +312,7 @@ class AgentCreations:
             if self.break_glass_enabled and self._valid_operator_key(request):
                 return None
             if inspection.principal is None:
+                self.settings.entra_auth.log_rejection(request, inspection)
                 return self.error(request, 403, "entra_signin_required")
             return self.error(request, 403, "entra_creator_required")
         if self.settings.mode == "private" and self.config.private_presenter_mode:
