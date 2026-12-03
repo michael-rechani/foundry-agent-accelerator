@@ -55,6 +55,46 @@ try {
     $inputs.model_router_deployment = @{ capacity = 1 }
     $inputs | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $inputsPath
     Assert-Rejected { Get-ModelQuotaRequirements } 'Router capacity unresolved'
+    $inputs.model_router_deployment = @{
+        deployment_name = 'custom-router'
+        sku_name = 'DataZoneStandard'
+        capacity = 12
+        routing_mode = 'cost'
+        models = @(
+            @{ format = 'OpenAI'; name = 'gpt-4.1-mini'; version = '2025-04-14' }
+        )
+    }
+    $inputs | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $inputsPath
+    $explicitRequirements = @(Get-ModelQuotaRequirements)
+    Assert-Equal 2 $explicitRequirements.Count 'explicit Router adds its own quota requirement alongside fixed models'
+    Assert-Equal 'OpenAI.DataZoneStandard.ModelRouter' $explicitRequirements[0].Name 'explicit Router uses DataZoneStandard ModelRouter quota key'
+    Assert-Equal 12 $explicitRequirements[0].Capacity 'explicit Router honors custom capacity'
+    Assert-Equal 'OpenAI.GlobalStandard.gpt4.1mini' $explicitRequirements[1].Name 'fixed model quota remains checked alongside Router'
+    Assert-Equal 5 $explicitRequirements[1].Capacity 'grouped fixed model capacity is preserved alongside Router'
+    $fixedUsage = [pscustomobject]@{ name = @{ value = 'OpenAI.GlobalStandard.gpt-4.1-mini' }; limit = 10; currentValue = 5 }
+    $routerUsage = [pscustomobject]@{ name = @{ value = 'OpenAI.DataZoneStandard.ModelRouter' }; limit = 20; currentValue = 9 }
+    Assert-Rejected { Assert-ModelQuota $explicitRequirements @($fixedUsage, $routerUsage) } 'OpenAI\.DataZoneStandard\.ModelRouter has 11 units free'
+    $routerUsage.currentValue = 8
+    $explicitOutput = (Assert-ModelQuota $explicitRequirements @($fixedUsage, $routerUsage) 6>&1 | Out-String)
+    if ($explicitOutput -notmatch 'model-router module') { throw 'Router quota message must note Terraform model-router apply-time verification.' }
+    foreach ($badRouter in @(
+            'model-router',
+            @{ sku_name = 'Standard'; capacity = 10; models = @(@{ format = 'OpenAI'; name = 'gpt-4.1-mini'; version = '2025-04-14' }) },
+            @{ sku_name = 'GlobalStandard'; capacity = 0; models = @(@{ format = 'OpenAI'; name = 'gpt-4.1-mini'; version = '2025-04-14' }) },
+            @{ sku_name = 'GlobalStandard'; capacity = 2.5; models = @(@{ format = 'OpenAI'; name = 'gpt-4.1-mini'; version = '2025-04-14' }) },
+            @{ sku_name = 'GlobalStandard'; capacity = 10; models = @() })) {
+        $inputs.model_router_deployment = $badRouter
+        $inputs | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $inputsPath
+        Assert-Rejected { Get-ModelQuotaRequirements } 'Router capacity unresolved'
+    }
+    foreach ($arrayRouter in @('[]', '[{"sku_name":"GlobalStandard","capacity":10,"models":[{"format":"OpenAI","name":"gpt-4.1-mini","version":"2025-04-14"}]}]')) {
+        $rawJson = '{"subscription_id":"' + $subscription + '","location":"northcentralus","model_deployment":{"format":"OpenAI","name":"gpt-4.1-mini","sku_name":"GlobalStandard","capacity":3},"additional_model_deployments":{},"model_router_deployment":' + $arrayRouter + '}'
+        Set-Content -LiteralPath $inputsPath -Value $rawJson
+        Assert-Rejected { Get-ModelQuotaRequirements } 'Router capacity unresolved'
+    }
+    $inputs.Remove('model_router_deployment')
+    $inputs | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $inputsPath
+    Assert-Rejected { Get-ModelQuotaRequirements } 'Router capacity unresolved'
     $inputs.model_router_deployment = $null
     $inputs.model_deployment.capacity = 1.5
     $inputs | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $inputsPath
@@ -196,6 +236,7 @@ state_backend_private_endpoint_ips = ["10.44.0.4"]
         Assert-Equal $false (Test-Path -LiteralPath (Join-Path $temporary 'terraform/terraform.tfvars.json')) 'bootstrap artifacts stop preparation before any platform input is written'
         Assert-StageSelection @('bootstrap')
         Remove-Item -LiteralPath $bootstrapInputs
+        Copy-Item (Join-Path $root 'terraform/variables.tf') (Join-Path $platformDir 'variables.tf')
         New-FreshInstallInputs $temporary
         function Invoke-ForbiddenPreparedStage { $script:preparedStageCommand = $true; throw 'Unexpected stage command' }
         function az { Invoke-ForbiddenPreparedStage }
@@ -264,7 +305,34 @@ state_backend_private_endpoint_ips = ["10.44.0.4"]
             Assert-Equal $null $script:freshPlan "$name cannot reach platform planning"
         }
         $savedPlatform = Get-Content -LiteralPath $inputsPath -Raw
-        Assert-Rejected { Get-ModelQuotaRequirements } 'Model capacity unresolved'
+        $freshQuota = @(Get-ModelQuotaRequirements)
+        Assert-Equal 2 $freshQuota.Count 'router-first fresh install resolves both fixed-model and default Model Router quotas'
+        Assert-Equal 'OpenAI.GlobalStandard.gpt4.1mini' $freshQuota[0].Name 'router-first fresh install includes gpt-4.1-mini quota'
+        Assert-Equal 4 $freshQuota[0].Capacity 'router-first fresh install honors operator fixed model capacity'
+        Assert-Equal 'OpenAI.GlobalStandard.ModelRouter' $freshQuota[1].Name 'router-first fresh install includes OpenAI.GlobalStandard.ModelRouter quota'
+        Assert-Equal 10 $freshQuota[1].Capacity 'router-first fresh install inherits Terraform default Model Router capacity'
+        $freshFixedUsage = [pscustomobject]@{ name = @{ value = 'OpenAI.GlobalStandard.gpt-4.1-mini' }; limit = 10; currentValue = 6 }
+        $freshRouterUsage = [pscustomobject]@{ name = @{ value = 'OpenAI.GlobalStandard.ModelRouter' }; limit = 20; currentValue = 11 }
+        Assert-Rejected { Assert-ModelQuota $freshQuota @($freshFixedUsage) } 'expected one numeric quota entry for OpenAI\.GlobalStandard\.ModelRouter'
+        Assert-Rejected { Assert-ModelQuota $freshQuota @($freshFixedUsage, $freshRouterUsage) } 'OpenAI\.GlobalStandard\.ModelRouter has 9 units free'
+        $freshRouterUsage.currentValue = 10
+        $freshQuotaOutput = (Assert-ModelQuota $freshQuota @($freshFixedUsage, $freshRouterUsage) 6>&1 | Out-String)
+        if ($freshQuotaOutput -notmatch 'OpenAI\.GlobalStandard\.ModelRouter: 10 units free; configured capacity 10\.') {
+            throw "Router-first Assert-ModelQuota did not report ModelRouter quota: $freshQuotaOutput"
+        }
+        if ($freshQuotaOutput -notmatch 'model-router module') {
+            throw "Router-first Assert-ModelQuota did not note Terraform model-router verification: $freshQuotaOutput"
+        }
+        $variablesBackup = Join-Path $temporary 'variables.tf.bak'
+        Move-Item -LiteralPath (Join-Path $platformDir 'variables.tf') -Destination $variablesBackup
+        try {
+            Assert-Rejected { Get-ModelQuotaRequirements } 'Router capacity unresolved'
+        } finally { Move-Item -LiteralPath $variablesBackup -Destination (Join-Path $platformDir 'variables.tf') }
+        $tfOverride = Join-Path $platformDir 'override.tf'
+        Set-Content -LiteralPath $tfOverride -Value 'variable "model_router_deployment" { default = null }'
+        try {
+            Assert-Rejected { Get-ModelQuotaRequirements } 'Router capacity unresolved'
+        } finally { Remove-Item -LiteralPath $tfOverride -Force }
         $platform | Add-Member -NotePropertyName model_router_deployment -NotePropertyValue @{ capacity = 1 } -Force
         $script:freshPlan = $null
         try {
@@ -294,6 +362,7 @@ state_backend_private_endpoint_ips = ["10.44.0.4"]
             New-Item -ItemType Directory -Path $directory -Force | Out-Null
         }
         Copy-Item (Join-Path $root 'deploy.ps1') (Join-Path $fixedTemporary 'deploy.ps1')
+        Copy-Item (Join-Path $root 'terraform/variables.tf') (Join-Path $fixedPlatformDir 'variables.tf')
         & {
             . (Join-Path $root 'scripts/prepare-fresh-install.ps1') -Subscription $subscription -StateAccount stexample `
                 -StateContainer reviewed-state -StateResourceGroup rg-state `
@@ -313,7 +382,10 @@ state_backend_private_endpoint_ips = ["10.44.0.4"]
         $platformDir = $fixedPlatformDir
         $fixedQuota = @(Get-ModelQuotaRequirements)
         Assert-Equal 1 $fixedQuota.Count '-DisableModelRouter resolves fixed-model quota cleanly'
+        Assert-Equal 'OpenAI.GlobalStandard.gpt4.1mini' $fixedQuota[0].Name '-DisableModelRouter checks only gpt-4.1-mini quota'
         Assert-Equal 4 $fixedQuota[0].Capacity '-DisableModelRouter fixed quota matches operator capacity'
+        $fixedOnlyUsage = @([pscustomobject]@{ name = @{ value = 'OpenAI.GlobalStandard.gpt-4.1-mini' }; limit = 10; currentValue = 6 })
+        Assert-ModelQuota $fixedQuota $fixedOnlyUsage
     } finally {
         Remove-Item -LiteralPath $fixedTemporary -Recurse -Force
     }

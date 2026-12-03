@@ -314,16 +314,468 @@ function Get-ExplicitPlatformInputs {
     $inputs
 }
 
+function Read-HclQuotedString([string]$Text, [ref]$Index, [ref]$Line) {
+    $startLine = $Line.Value
+    $i = $Index.Value + 1
+    $len = $Text.Length
+    $sb = [Text.StringBuilder]::new()
+    $hasTemplate = $false
+    while ($i -lt $len) {
+        $ch = $Text[$i]
+        if ($ch -eq '\') {
+            if ($i + 1 -ge $len) { throw 'Model Router capacity unresolved: unclosed string escape in Terraform configuration.' }
+            $esc = $Text[$i + 1]
+            switch ($esc) {
+                'n' { [void]$sb.Append("`n") }
+                'r' { [void]$sb.Append("`r") }
+                't' { [void]$sb.Append("`t") }
+                '"' { [void]$sb.Append('"') }
+                '\' { [void]$sb.Append('\') }
+                default { [void]$sb.Append($esc) }
+            }
+            $i += 2
+            continue
+        }
+        if ($ch -eq '"') {
+            $Index.Value = $i + 1
+            return [pscustomobject]@{ Type = 'String'; Value = $sb.ToString(); HasTemplate = $hasTemplate; Line = $startLine }
+        }
+        if ($ch -eq "`n") {
+            throw 'Model Router capacity unresolved: unclosed quoted string in Terraform configuration.'
+        }
+        if (($ch -eq '$' -or $ch -eq '%') -and ($i + 1 -lt $len)) {
+            $next = $Text[$i + 1]
+            if ($next -eq $ch) {
+                [void]$sb.Append($ch)
+                $i += 2
+                continue
+            }
+            if ($next -eq '{') {
+                $hasTemplate = $true
+                [void]$sb.Append($ch)
+                [void]$sb.Append('{')
+                $i += 2
+                $depth = 1
+                while ($i -lt $len -and $depth -gt 0) {
+                    $ic = $Text[$i]
+                    if ($ic -eq '"') {
+                        $nestedIndex = $i
+                        $null = Read-HclQuotedString $Text ([ref]$nestedIndex) $Line
+                        $i = $nestedIndex
+                        continue
+                    }
+                    if ($ic -eq '#' -or ($ic -eq '/' -and $i + 1 -lt $len -and $Text[$i + 1] -eq '/')) {
+                        while ($i -lt $len -and $Text[$i] -ne "`n") { $i++ }
+                        continue
+                    }
+                    if ($ic -eq '/' -and $i + 1 -lt $len -and $Text[$i + 1] -eq '*') {
+                        $i += 2
+                        $closed = $false
+                        while ($i + 1 -lt $len) {
+                            if ($Text[$i] -eq "`n") { $Line.Value++ }
+                            if ($Text[$i] -eq '*' -and $Text[$i + 1] -eq '/') {
+                                $i += 2
+                                $closed = $true
+                                break
+                            }
+                            $i++
+                        }
+                        if (-not $closed) { throw 'Model Router capacity unresolved: unclosed block comment in Terraform configuration.' }
+                        continue
+                    }
+                    if ($ic -eq "`n") { $Line.Value++ }
+                    elseif ($ic -eq '{') { $depth++ }
+                    elseif ($ic -eq '}') { $depth-- }
+                    $i++
+                }
+                if ($depth -ne 0) { throw 'Model Router capacity unresolved: unclosed template interpolation in Terraform configuration.' }
+                continue
+            }
+        }
+        [void]$sb.Append($ch)
+        $i++
+    }
+    throw 'Model Router capacity unresolved: unclosed quoted string in Terraform configuration.'
+}
+
+function Get-HclTokens([string]$Text) {
+    $tokens = [Collections.Generic.List[object]]::new()
+    $i = 0
+    $len = $Text.Length
+    $line = 1
+    while ($i -lt $len) {
+        $ch = $Text[$i]
+        if ($ch -eq ' ' -or $ch -eq "`t" -or $ch -eq "`r") { $i++; continue }
+        if ($ch -eq "`n") { $line++; $i++; continue }
+        if ($ch -eq '#' -or ($ch -eq '/' -and $i + 1 -lt $len -and $Text[$i + 1] -eq '/')) {
+            while ($i -lt $len -and $Text[$i] -ne "`n") { $i++ }
+            continue
+        }
+        if ($ch -eq '/' -and $i + 1 -lt $len -and $Text[$i + 1] -eq '*') {
+            $i += 2
+            $closed = $false
+            while ($i + 1 -lt $len) {
+                if ($Text[$i] -eq "`n") { $line++ }
+                if ($Text[$i] -eq '*' -and $Text[$i + 1] -eq '/') {
+                    $i += 2
+                    $closed = $true
+                    break
+                }
+                $i++
+            }
+            if (-not $closed) { throw 'Model Router capacity unresolved: unclosed block comment in Terraform configuration.' }
+            continue
+        }
+        if ($ch -eq '<' -and $i + 1 -lt $len -and $Text[$i + 1] -eq '<') {
+            $heredocMatch = [regex]::Match($Text.Substring($i), '\A<<(-?)([A-Za-z_][A-Za-z0-9_-]*)\r?\n')
+            if ($heredocMatch.Success) {
+                $startLine = $line
+                $indented = $heredocMatch.Groups[1].Value -eq '-'
+                $marker = $heredocMatch.Groups[2].Value
+                $i += $heredocMatch.Length
+                $line++
+                $closed = $false
+                while ($i -lt $len) {
+                    $eol = $Text.IndexOf("`n", $i)
+                    $rawLine = if ($eol -lt 0) { $Text.Substring($i) } else { $Text.Substring($i, $eol - $i) }
+                    $trimmedLine = $rawLine.TrimEnd("`r")
+                    $candidate = if ($indented) { $trimmedLine.TrimStart(' ', "`t") } else { $trimmedLine }
+                    if ($eol -lt 0) { $i = $len } else { $i = $eol + 1; $line++ }
+                    if ($candidate -ceq $marker) { $closed = $true; break }
+                }
+                if (-not $closed) { throw 'Model Router capacity unresolved: unclosed heredoc in Terraform configuration.' }
+                $tokens.Add([pscustomobject]@{ Type = 'Heredoc'; Value = $marker; HasTemplate = $false; Line = $startLine })
+                continue
+            }
+        }
+        if ($ch -eq '"') {
+            $tokens.Add((Read-HclQuotedString $Text ([ref]$i) ([ref]$line)))
+            continue
+        }
+        if (($ch -ge 'A' -and $ch -le 'Z') -or ($ch -ge 'a' -and $ch -le 'z') -or $ch -eq '_') {
+            $start = $i
+            $i++
+            while ($i -lt $len) {
+                $nc = $Text[$i]
+                if (($nc -ge 'A' -and $nc -le 'Z') -or ($nc -ge 'a' -and $nc -le 'z') -or ($nc -ge '0' -and $nc -le '9') -or $nc -eq '_' -or $nc -eq '-') {
+                    $i++
+                } else { break }
+            }
+            $tokens.Add([pscustomobject]@{ Type = 'Ident'; Value = $Text.Substring($start, $i - $start); HasTemplate = $false; Line = $line })
+            continue
+        }
+        if ($ch -ge '0' -and $ch -le '9') {
+            $numMatch = [regex]::Match($Text.Substring($i), '\A[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?')
+            $tokens.Add([pscustomobject]@{ Type = 'Number'; Value = $numMatch.Value; HasTemplate = $false; Line = $line })
+            $i += $numMatch.Length
+            continue
+        }
+        if ($i + 1 -lt $len) {
+            $pair = $Text.Substring($i, 2)
+            if ($pair -cin @('==', '!=', '<=', '>=', '=>', '&&', '||')) {
+                $tokens.Add([pscustomobject]@{ Type = 'Symbol'; Value = $pair; HasTemplate = $false; Line = $line })
+                $i += 2
+                continue
+            }
+        }
+        $tokens.Add([pscustomobject]@{ Type = 'Symbol'; Value = [string]$ch; HasTemplate = $false; Line = $line })
+        $i++
+    }
+    return , $tokens.ToArray()
+}
+
+function Read-HclLiteral([object[]]$Tokens, [ref]$Index) {
+    if ($Index.Value -ge $Tokens.Count) {
+        throw 'Model Router capacity unresolved: unexpected end of Terraform default expression.'
+    }
+    $tok = $Tokens[$Index.Value]
+    if ($tok.Type -ceq 'Ident') {
+        $Index.Value++
+        switch -CaseSensitive ($tok.Value) {
+            'null' { return $null }
+            'true' { return $true }
+            'false' { return $false }
+            default { throw 'Model Router capacity unresolved: default model_router_deployment must use static literals only.' }
+        }
+    }
+    if ($tok.Type -ceq 'String') {
+        if ($tok.HasTemplate) {
+            throw 'Model Router capacity unresolved: default model_router_deployment cannot use template interpolation.'
+        }
+        $Index.Value++
+        return $tok.Value
+    }
+    if ($tok.Type -ceq 'Number' -or ($tok.Type -ceq 'Symbol' -and $tok.Value -ceq '-')) {
+        $sign = ''
+        if ($tok.Type -ceq 'Symbol') {
+            $sign = '-'
+            $Index.Value++
+            if ($Index.Value -ge $Tokens.Count -or $Tokens[$Index.Value].Type -cne 'Number') {
+                throw 'Model Router capacity unresolved: invalid numeric literal in default model_router_deployment.'
+            }
+            $tok = $Tokens[$Index.Value]
+        }
+        $Index.Value++
+        $raw = $sign + $tok.Value
+        if ($raw -cmatch '^-?[0-9]+$') {
+            [long]$parsedLong = 0
+            if ([long]::TryParse($raw, [Globalization.NumberStyles]::Integer, [Globalization.CultureInfo]::InvariantCulture, [ref]$parsedLong)) {
+                return $parsedLong
+            }
+        }
+        [double]$parsedDouble = 0
+        if ([double]::TryParse($raw, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$parsedDouble) -and [double]::IsFinite($parsedDouble)) {
+            return $parsedDouble
+        }
+        throw 'Model Router capacity unresolved: invalid numeric literal in default model_router_deployment.'
+    }
+    if ($tok.Type -ceq 'Symbol' -and $tok.Value -ceq '[') {
+        $Index.Value++
+        $items = [Collections.Generic.List[object]]::new()
+        while ($Index.Value -lt $Tokens.Count) {
+            $next = $Tokens[$Index.Value]
+            if ($next.Type -ceq 'Symbol' -and $next.Value -ceq ']') {
+                $Index.Value++
+                return , $items.ToArray()
+            }
+            $items.Add((Read-HclLiteral $Tokens $Index))
+            if ($Index.Value -ge $Tokens.Count) { break }
+            $sep = $Tokens[$Index.Value]
+            if ($sep.Type -ceq 'Symbol' -and $sep.Value -ceq ',') {
+                $Index.Value++
+            } elseif ($sep.Type -ceq 'Symbol' -and $sep.Value -ceq ']') {
+                continue
+            } else {
+                throw 'Model Router capacity unresolved: malformed list in default model_router_deployment.'
+            }
+        }
+        throw 'Model Router capacity unresolved: unclosed list in default model_router_deployment.'
+    }
+    if ($tok.Type -ceq 'Symbol' -and $tok.Value -ceq '{') {
+        $Index.Value++
+        $map = [hashtable]::new([StringComparer]::Ordinal)
+        while ($Index.Value -lt $Tokens.Count) {
+            $next = $Tokens[$Index.Value]
+            if ($next.Type -ceq 'Symbol' -and $next.Value -ceq '}') {
+                $Index.Value++
+                return $map
+            }
+            if ($next.Type -ceq 'Ident') {
+                $key = $next.Value
+            } elseif ($next.Type -ceq 'String' -and -not $next.HasTemplate) {
+                $key = $next.Value
+            } else {
+                throw 'Model Router capacity unresolved: malformed attribute key in default model_router_deployment.'
+            }
+            if ($map.Contains($key)) {
+                throw "Model Router capacity unresolved: duplicate attribute '$key' in default model_router_deployment."
+            }
+            $Index.Value++
+            if ($Index.Value -ge $Tokens.Count -or $Tokens[$Index.Value].Type -cne 'Symbol' -or $Tokens[$Index.Value].Value -cnotin @('=', ':')) {
+                throw 'Model Router capacity unresolved: expected assignment in default model_router_deployment object.'
+            }
+            $Index.Value++
+            $value = Read-HclLiteral $Tokens $Index
+            $valueEndLine = $Tokens[$Index.Value - 1].Line
+            $map[$key] = $value
+            if ($Index.Value -ge $Tokens.Count) { break }
+            $sep = $Tokens[$Index.Value]
+            if ($sep.Type -ceq 'Symbol' -and $sep.Value -ceq ',') {
+                $Index.Value++
+            } elseif ($sep.Type -ceq 'Symbol' -and $sep.Value -ceq '}') {
+                continue
+            } elseif ($sep.Line -gt $valueEndLine) {
+                continue
+            } else {
+                throw 'Model Router capacity unresolved: malformed object entry in default model_router_deployment.'
+            }
+        }
+        throw 'Model Router capacity unresolved: unclosed object in default model_router_deployment.'
+    }
+    throw 'Model Router capacity unresolved: default model_router_deployment must use static literals only.'
+}
+
+function Get-DefaultModelRouterDeployment([string]$Directory = $platformDir) {
+    if (-not (Test-Path -LiteralPath $Directory -PathType Container)) {
+        throw 'Model Router capacity unresolved: platform Terraform directory does not exist.'
+    }
+    $tfOverrides = @(Get-ChildItem -LiteralPath $Directory -File -Force | Where-Object {
+            $_.Name -eq 'override.tf' -or $_.Name -like '*_override.tf' -or $_.Name -like '*.tf.json'
+        })
+    if ($tfOverrides.Count) {
+        throw 'Model Router capacity unresolved: Terraform override or .tf.json files prevent resolving the default model_router_deployment.'
+    }
+    $blocks = [Collections.Generic.List[object]]::new()
+    foreach ($file in @(Get-ChildItem -LiteralPath $Directory -Filter '*.tf' -File | Sort-Object Name)) {
+        $tokens = Get-HclTokens (Get-Content -LiteralPath $file.FullName -Raw)
+        $braceDepth = 0
+        $bracketDepth = 0
+        $parenDepth = 0
+        for ($i = 0; $i -lt $tokens.Count; $i++) {
+            $tok = $tokens[$i]
+            if ($braceDepth -eq 0 -and $bracketDepth -eq 0 -and $parenDepth -eq 0 -and
+                $tok.Type -ceq 'Ident' -and $tok.Value -ceq 'variable' -and
+                $i + 2 -lt $tokens.Count -and
+                $tokens[$i + 1].Type -ceq 'String' -and -not $tokens[$i + 1].HasTemplate -and
+                $tokens[$i + 1].Value -ceq 'model_router_deployment' -and
+                $tokens[$i + 2].Type -ceq 'Symbol' -and $tokens[$i + 2].Value -ceq '{') {
+                $bodyStart = $i + 3
+                $blockDepth = 1
+                $j = $bodyStart
+                while ($j -lt $tokens.Count -and $blockDepth -gt 0) {
+                    if ($tokens[$j].Type -ceq 'Symbol') {
+                        if ($tokens[$j].Value -ceq '{') { $blockDepth++ }
+                        elseif ($tokens[$j].Value -ceq '}') { $blockDepth-- }
+                    }
+                    $j++
+                }
+                if ($blockDepth -ne 0) {
+                    throw 'Model Router capacity unresolved: unclosed variable "model_router_deployment" block in Terraform configuration.'
+                }
+                $bodyEnd = $j - 2
+                $bodyTokens = if ($bodyEnd -ge $bodyStart) { @($tokens[$bodyStart..$bodyEnd]) } else { @() }
+                $blocks.Add($bodyTokens)
+                $i = $j - 1
+                continue
+            }
+            if ($tok.Type -ceq 'Symbol') {
+                switch -CaseSensitive ($tok.Value) {
+                    '{' { $braceDepth++ }
+                    '}' { $braceDepth-- }
+                    '[' { $bracketDepth++ }
+                    ']' { $bracketDepth-- }
+                    '(' { $parenDepth++ }
+                    ')' { $parenDepth-- }
+                }
+            }
+        }
+    }
+    if ($blocks.Count -ne 1) {
+        throw 'Model Router capacity unresolved: model_router_deployment is omitted from terraform.tfvars.json and no single variable "model_router_deployment" declaration was found in terraform/*.tf.'
+    }
+    $body = $blocks[0]
+    $dBrace = 0
+    $dBracket = 0
+    $dParen = 0
+    $defaultCount = 0
+    $defaultValue = $null
+    for ($i = 0; $i -lt $body.Count; $i++) {
+        $tok = $body[$i]
+        $atStatementStart = ($i -eq 0) -or ($body[$i - 1].Line -lt $tok.Line)
+        if ($dBrace -eq 0 -and $dBracket -eq 0 -and $dParen -eq 0 -and $atStatementStart -and
+            $tok.Type -ceq 'Ident' -and $tok.Value -ceq 'default' -and
+            $i + 1 -lt $body.Count -and $body[$i + 1].Type -ceq 'Symbol' -and $body[$i + 1].Value -ceq '=') {
+            $pos = $i + 2
+            $defaultValue = Read-HclLiteral $body ([ref]$pos)
+            $endLine = $body[$pos - 1].Line
+            if ($pos -lt $body.Count -and $body[$pos].Line -le $endLine) {
+                throw 'Model Router capacity unresolved: trailing tokens after default model_router_deployment expression.'
+            }
+            $defaultCount++
+            $i = $pos - 1
+            continue
+        }
+        if ($tok.Type -ceq 'Symbol') {
+            switch -CaseSensitive ($tok.Value) {
+                '{' { $dBrace++ }
+                '}' { $dBrace-- }
+                '[' { $dBracket++ }
+                ']' { $dBracket-- }
+                '(' { $dParen++ }
+                ')' { $dParen-- }
+            }
+        }
+    }
+    if ($defaultCount -ne 1) {
+        throw 'Model Router capacity unresolved: variable "model_router_deployment" must declare a single static default when omitted from terraform.tfvars.json.'
+    }
+    if ($null -eq $defaultValue) { return $null }
+    # Preserve array values without pipeline unrolling so default = [] or [{...}] stays rejected as non-object.
+    return , $defaultValue
+}
+
+function Resolve-ModelRouterQuotaRequirement([object]$Router, [System.Collections.IDictionary]$Inputs) {
+    if ($Router -isnot [System.Collections.IDictionary]) {
+        throw 'Model Router capacity unresolved: model_router_deployment must be a JSON object or null.'
+    }
+    $allowedKeys = @('deployment_name', 'sku_name', 'capacity', 'routing_mode', 'models')
+    $unknownKeys = @($Router.Keys | Where-Object { $_ -cnotin $allowedKeys })
+    if ($unknownKeys.Count) {
+        throw "Model Router capacity unresolved: unsupported model_router_deployment attribute(s): $($unknownKeys -join ', ')."
+    }
+    if (-not $Router.Contains('sku_name') -or $Router['sku_name'] -isnot [string] -or
+        $Router['sku_name'] -cnotin @('GlobalStandard', 'DataZoneStandard')) {
+        throw 'Model Router capacity unresolved: supply explicit sku_name (GlobalStandard or DataZoneStandard) for model_router_deployment.'
+    }
+    if (-not $Router.Contains('capacity')) {
+        throw 'Model Router capacity unresolved: supply a positive whole capacity for model_router_deployment.'
+    }
+    $capacity = $Router['capacity']
+    if ($capacity -isnot [ValueType] -or $capacity -is [bool] -or
+        -not [double]::IsFinite([double]$capacity) -or $capacity -le 0 -or
+        [math]::Floor($capacity) -ne $capacity) {
+        throw 'Model Router capacity unresolved: supply a positive whole capacity for model_router_deployment.'
+    }
+    $deploymentName = 'model-router'
+    if ($Router.Contains('deployment_name') -and $null -ne $Router['deployment_name']) {
+        $deploymentName = $Router['deployment_name']
+        if ($deploymentName -isnot [string] -or $deploymentName -cnotmatch '^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$') {
+            throw 'Model Router capacity unresolved: model_router_deployment.deployment_name must be a valid deployment name.'
+        }
+    }
+    $usedNames = [Collections.Generic.List[string]]::new()
+    if ($Inputs.model_deployment.Contains('deployment_name') -and $Inputs.model_deployment['deployment_name'] -is [string]) {
+        $usedNames.Add($Inputs.model_deployment['deployment_name'])
+    }
+    foreach ($extraName in $Inputs.additional_model_deployments.Keys) {
+        $usedNames.Add([string]$extraName)
+    }
+    if (@($usedNames | Where-Object { $_ -ieq $deploymentName }).Count) {
+        throw 'Model Router capacity unresolved: model_router_deployment.deployment_name must be case-insensitively distinct from primary and additional deployment names.'
+    }
+    if ($Router.Contains('routing_mode') -and $null -ne $Router['routing_mode']) {
+        if ($Router['routing_mode'] -isnot [string] -or $Router['routing_mode'] -cnotin @('balanced', 'cost', 'quality')) {
+            throw 'Model Router capacity unresolved: model_router_deployment.routing_mode must be balanced, cost, or quality.'
+        }
+    }
+    if (-not $Router.Contains('models') -or $null -eq $Router['models'] -or
+        $Router['models'] -is [string] -or $Router['models'] -isnot [System.Collections.IList] -or
+        $Router['models'].Count -eq 0) {
+        throw 'Model Router capacity unresolved: model_router_deployment.models must be a nonempty list of model objects.'
+    }
+    $seenModels = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($entry in $Router['models']) {
+        if ($entry -isnot [System.Collections.IDictionary]) {
+            throw 'Model Router capacity unresolved: each entry in model_router_deployment.models must be an object with format, name, and version.'
+        }
+        $badModelKeys = @($entry.Keys | Where-Object { $_ -cnotin @('format', 'name', 'version') })
+        if ($badModelKeys.Count) {
+            throw 'Model Router capacity unresolved: each entry in model_router_deployment.models must contain only format, name, and version.'
+        }
+        foreach ($field in 'format', 'name', 'version') {
+            if (-not $entry.Contains($field) -or $entry[$field] -isnot [string] -or
+                $entry[$field].Length -eq 0 -or $entry[$field].Trim() -cne $entry[$field]) {
+                throw 'Model Router capacity unresolved: each entry in model_router_deployment.models must have nonblank format, name, and version without surrounding whitespace.'
+            }
+        }
+        $modelKey = ConvertTo-Json -InputObject @($entry['format'].ToLowerInvariant(), $entry['name'].ToLowerInvariant(), $entry['version'].ToLowerInvariant()) -Compress
+        if (-not $seenModels.Add($modelKey)) {
+            throw 'Model Router capacity unresolved: model_router_deployment.models must contain unique entries.'
+        }
+    }
+    [pscustomobject]@{
+        Name     = "OpenAI.$($Router['sku_name']).ModelRouter"
+        Capacity = [long]$capacity
+    }
+}
+
 function Get-ModelQuotaRequirements {
     $inputs = Get-ExplicitPlatformInputs
     if ($inputs.subscription_id -ne $Subscription -or $inputs.location -ne $Location) {
         throw 'Quota subscription and location must match the effective JSON platform inputs.'
     }
-    foreach ($name in 'model_deployment', 'additional_model_deployments', 'model_router_deployment') {
-        if (-not $inputs.ContainsKey($name)) { throw "Model capacity unresolved: explicitly set $name, including null for a disabled Router." }
-    }
-    if ($null -ne $inputs.model_router_deployment) {
-        throw 'Model Router capacity unresolved: fixed-model quota does not prove Router availability or routed-model capacity. Complete the separately approved Router verification in #522 before adoption.'
+    foreach ($name in 'model_deployment', 'additional_model_deployments') {
+        if (-not $inputs.Contains($name)) { throw "Model capacity unresolved: explicitly set $name in terraform.tfvars.json." }
     }
     if ($inputs.model_deployment -isnot [System.Collections.IDictionary] -or
         $inputs.additional_model_deployments -isnot [System.Collections.IDictionary]) {
@@ -331,15 +783,28 @@ function Get-ModelQuotaRequirements {
     }
     $totals = @{}
     foreach ($model in @($inputs.model_deployment) + @($inputs.additional_model_deployments.Values)) {
-        if ($model.format -ne 'OpenAI' -or $model.sku_name -notin @('Standard', 'GlobalStandard', 'DataZoneStandard') -or
+        if ($model -isnot [System.Collections.IDictionary] -or
+            $model.format -cne 'OpenAI' -or $model.sku_name -cnotin @('Standard', 'GlobalStandard', 'DataZoneStandard') -or
             $model.name -cnotmatch '^[a-z0-9][a-z0-9.-]+$' -or
             $model.capacity -isnot [ValueType] -or $model.capacity -is [bool] -or
+            -not [double]::IsFinite([double]$model.capacity) -or
             $model.capacity -le 0 -or [math]::Floor($model.capacity) -ne $model.capacity) {
             throw 'Model capacity unresolved: supply explicit OpenAI model name, supported standard SKU, and positive whole capacity for every deployment.'
         }
         $quota = "OpenAI.$($model.sku_name).$($model.name)" -replace '-', ''
-        if (-not $totals.ContainsKey($quota)) { $totals[$quota] = 0 }
+        if (-not $totals.Contains($quota)) { $totals[$quota] = 0 }
         $totals[$quota] += $model.capacity
+    }
+    $router = $null
+    if ($inputs.Contains('model_router_deployment')) {
+        $router = $inputs['model_router_deployment']
+    } else {
+        $router = Get-DefaultModelRouterDeployment
+    }
+    if ($null -ne $router) {
+        $routerRequirement = Resolve-ModelRouterQuotaRequirement $router $inputs
+        if (-not $totals.Contains($routerRequirement.Name)) { $totals[$routerRequirement.Name] = 0 }
+        $totals[$routerRequirement.Name] += $routerRequirement.Capacity
     }
     foreach ($quota in ($totals.Keys | Sort-Object)) {
         [pscustomobject]@{ Name = $quota; Capacity = $totals[$quota] }
@@ -357,7 +822,11 @@ function Assert-ModelQuota([object[]]$Requirements, [object[]]$Usage) {
         if ($free -lt $requirement.Capacity) {
             throw "$($requirement.Name) has $free units free; effective Terraform inputs request $($requirement.Capacity)."
         }
-        Write-Host "$($requirement.Name): $free units free; configured capacity $($requirement.Capacity). Availability and model-version support still require separate verification."
+        if ($requirement.Name -like '*.ModelRouter') {
+            Write-Host "$($requirement.Name): $free units free; configured capacity $($requirement.Capacity). Regional model-version availability, routed-model support, and routing-mode configuration are verified at apply time by Terraform's model-router module."
+        } else {
+            Write-Host "$($requirement.Name): $free units free; configured capacity $($requirement.Capacity). Availability and model-version support still require separate verification."
+        }
     }
 }
 
@@ -435,7 +904,11 @@ function Test-Preflight([string[]]$Selected) {
         Assert-ModelQuota $requirements @($usage)
     }
     if ($problems.Count) { throw ($problems -join "`n") }
-    Write-Host 'Preflight passed for the explicit fixed-model inputs. This does not verify private connectivity, model-version availability, publication permissions, or a functioning demo.'
+    if (@($requirements | Where-Object { $_.Name -like '*.ModelRouter' }).Count) {
+        Write-Host "Preflight passed for the effective platform model and Model Router inputs. Regional routed-model availability and routing-mode support are verified at apply time by Terraform's model-router module; private connectivity, model-version availability, publication permissions, and a functioning demo still require separate verification."
+    } else {
+        Write-Host 'Preflight passed for the explicit fixed-model inputs. This does not verify private connectivity, model-version availability, publication permissions, or a functioning demo.'
+    }
 }
 
 function Invoke-BootstrapStage {
