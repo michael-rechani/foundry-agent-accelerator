@@ -410,3 +410,111 @@ run "reject_mismatched_entra_secret_resource_id" {
 
   expect_failures = [azurerm_role_assignment.entra_auth_client_secret]
 }
+
+run "entra_auth_secretless_oidc_without_client_secret" {
+  command = plan
+
+  variables {
+    agent_creation_enabled        = true
+    entra_auth_enabled            = true
+    entra_auth_tenant_id          = "11111111-1111-1111-1111-111111111111"
+    entra_auth_client_id          = "22222222-2222-2222-2222-222222222222"
+    allowed_creator_principal_ids = ["44444444-4444-4444-4444-444444444444"]
+  }
+
+  assert {
+    condition = (
+      length(azapi_resource.entra_auth) == 1 &&
+      azapi_resource.entra_auth[0].body.properties.identityProviders.azureActiveDirectory.registration.clientId == "22222222-2222-2222-2222-222222222222" &&
+      azapi_resource.entra_auth[0].body.properties.identityProviders.azureActiveDirectory.registration.openIdIssuer == "https://login.microsoftonline.com/11111111-1111-1111-1111-111111111111/v2.0" &&
+      !contains(keys(azapi_resource.entra_auth[0].body.properties.identityProviders.azureActiveDirectory.registration), "clientSecretSettingName") &&
+      length(azurerm_role_assignment.entra_auth_client_secret) == 0 &&
+      length([for s in azurerm_container_app.this[0].secret : s.name if s.name == "microsoft-provider-authentication-secret"]) == 0
+    )
+    error_message = "Secretless Entra OIDC must omit clientSecretSettingName, mount no Entra client secret, and create no Key Vault RBAC."
+  }
+}
+
+run "entra_auth_with_front_door_allows_empty_waf_ip_list" {
+  command = plan
+
+  override_resource {
+    target = module.front_door[0].azapi_resource.front_door_profile
+    values = {
+      id   = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/Microsoft.Cdn/profiles/afd-foundry-workbench"
+      name = "afd-foundry-workbench"
+    }
+  }
+
+  variables {
+    enable_front_door              = true
+    approve_public_front_door      = true
+    front_door_allowed_cidrs       = []
+    front_door_ingress_allow_cidrs = ["100.64.0.0/10"]
+    entra_auth_enabled             = true
+    entra_auth_tenant_id           = "11111111-1111-1111-1111-111111111111"
+    entra_auth_client_id           = "22222222-2222-2222-2222-222222222222"
+  }
+
+  assert {
+    condition = (
+      azapi_resource.entra_auth[0].body.properties.httpSettings.forwardProxy.convention == "Standard" &&
+      azapi_resource.entra_auth[0].body.properties.globalValidation.excludedPaths == ["/healthz"] &&
+      module.front_door[0].frontdoor_firewall_policies["lab"].mode == "Prevention" &&
+      length(module.front_door[0].frontdoor_firewall_policies["lab"].custom_rule) == 1 &&
+      tolist(module.front_door[0].frontdoor_firewall_policies["lab"].custom_rule)[0].name == "RateLimitEntraClients" &&
+      tolist(module.front_door[0].frontdoor_firewall_policies["lab"].custom_rule)[0].type == "RateLimitRule" &&
+      azurerm_container_app_environment.this.internal_load_balancer_enabled == true &&
+      azurerm_container_app_environment.this.public_network_access == "Disabled" &&
+      toset([for r in azurerm_container_app.this[0].ingress[0].ip_security_restriction : "${r.name}=${r.ip_address_range}"]) ==
+      toset(["jumpbox-only=10.42.0.0/24", "front-door-1=100.64.0.0/10"])
+    )
+    error_message = "With Entra sign-in enabled, leaving front_door_allowed_cidrs empty should replace BlockUnlistedClients with RateLimitEntraClients while keeping Standard proxy headers, /healthz exclusion, and private Container App ingress."
+  }
+}
+
+run "reject_front_door_empty_waf_ip_list_without_entra_auth" {
+  command = plan
+
+  override_resource {
+    target = module.front_door[0].azapi_resource.front_door_profile
+    values = {
+      id   = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/Microsoft.Cdn/profiles/afd-foundry-workbench"
+      name = "afd-foundry-workbench"
+    }
+  }
+
+  variables {
+    enable_front_door              = true
+    approve_public_front_door      = true
+    front_door_allowed_cidrs       = []
+    front_door_ingress_allow_cidrs = ["100.64.0.0/10"]
+  }
+
+  expect_failures = [var.front_door_allowed_cidrs]
+}
+
+run "reject_front_door_empty_waf_ip_list_during_bootstrap_only" {
+  command = plan
+
+  override_resource {
+    target = module.front_door[0].azapi_resource.front_door_profile
+    values = {
+      id   = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/Microsoft.Cdn/profiles/afd-foundry-workbench"
+      name = "afd-foundry-workbench"
+    }
+  }
+
+  variables {
+    bootstrap_only                 = true
+    enable_front_door              = true
+    approve_public_front_door      = true
+    front_door_allowed_cidrs       = []
+    front_door_ingress_allow_cidrs = ["100.64.0.0/10"]
+    entra_auth_enabled             = true
+    entra_auth_tenant_id           = "11111111-1111-1111-1111-111111111111"
+    entra_auth_client_id           = "22222222-2222-2222-2222-222222222222"
+  }
+
+  expect_failures = [var.front_door_allowed_cidrs]
+}

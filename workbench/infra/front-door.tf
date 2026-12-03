@@ -26,11 +26,11 @@ variable "approve_public_front_door" {
 variable "front_door_allowed_cidrs" {
   type        = list(string)
   default     = []
-  description = "Public client addresses the Front Door WAF allows, as single hosts: a.b.c.d/32, or an IPv6 address ending /128. Everything else gets a 403. Keep real addresses in ignored deployment inputs, not in committed files."
+  description = "Public client addresses the Front Door WAF allows, as single hosts: a.b.c.d/32, or an IPv6 address ending /128. Everything else gets a 403. Required when enable_front_door is true unless entra_auth_enabled is true (with bootstrap_only = false), in which case leaving this empty replaces the IP-only block rule with an edge rate-limit rule (RateLimitEntraClients) so authenticated users behind rotating corporate proxies can sign in via Entra ID. Keep real addresses in ignored deployment inputs, not in committed files."
 
   validation {
-    condition     = !var.enable_front_door || length(var.front_door_allowed_cidrs) > 0
-    error_message = "Set at least one address in front_door_allowed_cidrs when enable_front_door is true."
+    condition     = !var.enable_front_door || (var.entra_auth_enabled && !var.bootstrap_only) || length(var.front_door_allowed_cidrs) > 0
+    error_message = "Set at least one address in front_door_allowed_cidrs when enable_front_door is true, unless entra_auth_enabled is true (with bootstrap_only = false)."
   }
 
   validation {
@@ -173,7 +173,10 @@ module "front_door" {
   }
 
   # SocketAddr is the address Front Door sees connecting, so a forged X-Forwarded-For header cannot
-  # satisfy it. Block everything that is not on the list, in Prevention mode.
+  # satisfy it. Block everything that is not on the list, in Prevention mode. When Entra sign-in is
+  # enabled and front_door_allowed_cidrs is intentionally empty, replace the IP-only block rule with
+  # an edge rate-limit rule so authenticated users behind rotating corporate proxies (such as Entra
+  # GSA) reach EasyAuth login while keeping the WAF active against request floods.
   front_door_firewall_policies = {
     lab = {
       name                              = "waf${local.front_door_compact_name}"
@@ -181,22 +184,42 @@ module "front_door" {
       sku_name                          = "Premium_AzureFrontDoor"
       mode                              = "Prevention"
       custom_block_response_status_code = 403
-      custom_rules = {
-        allow_listed_clients_only = {
-          name     = "BlockUnlistedClients"
-          priority = 1
-          type     = "MatchRule"
-          action   = "Block"
-          match_conditions = {
-            not_allowed = {
-              match_variable     = "SocketAddr"
-              operator           = "IPMatch"
-              negation_condition = true
-              match_values       = var.front_door_allowed_cidrs
+      custom_rules = merge(
+        length(var.front_door_allowed_cidrs) == 0 ? {
+          rate_limit_entra_clients = {
+            name                           = "RateLimitEntraClients"
+            priority                       = 1
+            type                           = "RateLimitRule"
+            action                         = "Block"
+            rate_limit_duration_in_minutes = 1
+            rate_limit_threshold           = 600
+            match_conditions = {
+              all_requests = {
+                match_variable     = "RequestUri"
+                operator           = "Contains"
+                negation_condition = false
+                match_values       = ["/"]
+              }
             }
           }
-        }
-      }
+        } : {},
+        length(var.front_door_allowed_cidrs) > 0 ? {
+          allow_listed_clients_only = {
+            name     = "BlockUnlistedClients"
+            priority = 1
+            type     = "MatchRule"
+            action   = "Block"
+            match_conditions = {
+              not_allowed = {
+                match_variable     = "SocketAddr"
+                operator           = "IPMatch"
+                negation_condition = true
+                match_values       = var.front_door_allowed_cidrs
+              }
+            }
+          }
+        } : {},
+      )
       tags = local.tags
     }
   }
@@ -243,5 +266,5 @@ resource "azurerm_monitor_diagnostic_setting" "front_door" {
 
 output "front_door_url" {
   value       = local.front_door_endpoint_host == null ? null : "https://${local.front_door_endpoint_host}"
-  description = "Public Front Door address of the Lab. It only answers allow-listed clients, and only after the Private Link connection on the Container Apps environment is approved."
+  description = "Public Front Door address of the Lab. It answers allow-listed clients (or Microsoft Entra-authenticated clients when entra_auth_enabled is true and front_door_allowed_cidrs is empty), only after the Private Link connection on the Container Apps environment is approved."
 }
