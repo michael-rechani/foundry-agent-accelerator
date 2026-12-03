@@ -135,13 +135,27 @@ class EasyAuthParserTests(unittest.TestCase):
             # Legacy 32-hex UserHash or sid:<hex> without explicit stable_sid claim
             (base_claims, user_hash, "aad", "aad"),
             (base_claims, f"sid:{user_hash.lower()}", "aad", "aad"),
-            # Cookie session auth_typ=AuthenticationTypes.Federation with aad IDP header or claim
+            # Cookie session auth_typ=AuthenticationTypes.Federation / Federation with aad IDP header or claim
             (base_claims, user_hash.lower(), "AuthenticationTypes.Federation", "aad"),
+            (base_claims, ALLOWED_USER_OID, "Federation", "aad"),
             (
                 [*base_claims, {"typ": "http://schemas.microsoft.com/identity/claims/identityprovider", "val": "aad"}],
                 ALLOWED_USER_OID,
                 "AuthenticationTypes.Federation",
                 None,
+            ),
+            # Container Apps http-auth v1.14 / MISEv1 scheme auth_typ with aad IDP header and Entra tid + oid claims
+            (
+                [*base_claims, {"typ": "http://schemas.microsoft.com/identity/claims/tenantid", "val": CREATOR_GROUP}],
+                ALLOWED_USER_OID,
+                "MISE",
+                "aad",
+            ),
+            (
+                [*base_claims, {"typ": "tid", "val": CREATOR_GROUP}],
+                ALLOWED_USER_OID,
+                "Cookies",
+                "aad",
             ),
             # B2B guest user with Entra auth_typ=aad and federated home idp claim
             (
@@ -207,6 +221,81 @@ class EasyAuthParserTests(unittest.TestCase):
                 },
                 "unsupported_auth_type",
             ),
+            (
+                {
+                    "x-ms-client-principal": encode_easyauth_principal(
+                        [
+                            {"typ": "oid", "val": ALLOWED_USER_OID},
+                            {"typ": "tid", "val": CREATOR_GROUP},
+                        ],
+                        auth_typ="github",
+                    ),
+                    "x-ms-client-principal-idp": "aad",
+                },
+                "unsupported_auth_type",
+            ),
+            (
+                {
+                    "x-ms-client-principal": encode_easyauth_principal(
+                        [
+                            {"typ": "oid", "val": ALLOWED_USER_OID},
+                            {"typ": "tid", "val": CREATOR_GROUP},
+                        ],
+                        auth_typ="b2c_1_signin",
+                    ),
+                    "x-ms-client-principal-idp": "aad",
+                },
+                "unsupported_auth_type",
+            ),
+            (
+                {
+                    "x-ms-client-principal": encode_easyauth_principal(
+                        [{"typ": "oid", "val": ALLOWED_USER_OID}],
+                        auth_typ="MISE",
+                    ),
+                    "x-ms-client-principal-idp": "aad",
+                },
+                "unsupported_auth_type",
+            ),
+            (
+                {
+                    "x-ms-client-principal": encode_easyauth_principal(
+                        [
+                            {"typ": "oid", "val": ALLOWED_USER_OID},
+                            {"typ": "tid", "val": CREATOR_GROUP},
+                        ],
+                        auth_typ="MISE",
+                    ),
+                },
+                "unsupported_auth_type",
+            ),
+            (
+                {
+                    "x-ms-client-principal": encode_easyauth_principal(
+                        [
+                            {"typ": "oid", "val": ALLOWED_USER_OID},
+                            {"typ": "tid", "val": "not-a-guid"},
+                        ],
+                        auth_typ="MISE",
+                    ),
+                    "x-ms-client-principal-idp": "aad",
+                },
+                "invalid_tid",
+            ),
+            (
+                {
+                    "x-ms-client-principal": encode_easyauth_principal(
+                        [
+                            {"typ": "oid", "val": ALLOWED_USER_OID},
+                            {"typ": "tid", "val": CREATOR_GROUP},
+                            {"typ": "tid", "val": OTHER_GROUP},
+                        ],
+                        auth_typ="MISE",
+                    ),
+                    "x-ms-client-principal-idp": "aad",
+                },
+                "multiple_tids",
+            ),
         ]
         for headers, expected_reason in invalid_cases:
             with self.subTest(expected_reason=expected_reason, headers=headers):
@@ -214,6 +303,17 @@ class EasyAuthParserTests(unittest.TestCase):
                 self.assertTrue(result.malformed)
                 self.assertIsNone(result.principal)
                 self.assertEqual(result.reason, expected_reason)
+
+        # Diagnostic labels keep safe non-PII scheme tokens while scrubbing emails/names/GUIDs.
+        scheme_reject = parse_easyauth_headers({
+            "x-ms-client-principal": encode_easyauth_principal([{"typ": "oid", "val": ALLOWED_USER_OID}], auth_typ="MISE"),
+        })
+        self.assertEqual(scheme_reject.diagnostics["auth_typ"], "mise")
+        for sensitive in ("alice@contoso.com", "Alice Example", ALLOWED_USER_OID):
+            pii_reject = parse_easyauth_headers({
+                "x-ms-client-principal": encode_easyauth_principal([{"typ": "oid", "val": ALLOWED_USER_OID}], auth_typ=sensitive),
+            })
+            self.assertEqual(pii_reject.diagnostics["auth_typ"], "other")
 
     def test_fails_closed_on_malformed_or_inconsistent_headers(self):
         cases = [
