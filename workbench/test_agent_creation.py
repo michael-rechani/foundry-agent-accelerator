@@ -905,6 +905,11 @@ class CreationSettingsTests(unittest.TestCase):
         self.assertTrue(settings.preview_includes_encrypted_reasoning("reasoning"))
         self.assertFalse(settings.preview_includes_encrypted_reasoning("extraction"))
         self.assertFalse(settings.preview_includes_encrypted_reasoning("tool_calling"))
+        self.assertFalse(settings.preview_includes_encrypted_reasoning("reasoning", deployment="model-router"))
+        self.assertTrue(settings.preview_includes_encrypted_reasoning("tool_calling", deployment="reason-model"))
+        self.assertTrue(settings.preview_includes_encrypted_reasoning("reasoning", deployment="unlisted-model"))
+        self.assertFalse(settings.preview_includes_encrypted_reasoning("tool_calling", deployment="unlisted-model"))
+        self.assertTrue(settings.preview_includes_encrypted_reasoning("reasoning", deployment=None))
 
         unknown = CreationSettings(False, "custom-router")
         self.assertTrue(unknown.preview_includes_encrypted_reasoning("reasoning"))

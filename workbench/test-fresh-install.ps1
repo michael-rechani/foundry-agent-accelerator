@@ -219,9 +219,11 @@ state_backend_private_endpoint_ips = ["10.44.0.4"]
         $platform = Get-Content -LiteralPath (Join-Path $temporary 'terraform/terraform.tfvars.json') -Raw | ConvertFrom-Json
         $lab = Get-Content -LiteralPath (Join-Path $temporary 'workbench/infra/dev.tfvars.json') -Raw | ConvertFrom-Json
         Assert-Equal 'basic' $platform.ai_search_sku 'fresh profile uses Basic Search'
-        Assert-Equal 'gpt-4.1-mini' $platform.model_deployment.name 'fresh profile selects a fixed standard model'
+        Assert-Equal 'gpt-4.1-mini' $platform.model_deployment.name 'fresh profile keeps a low-cost fixed fallback/benchmark model'
         Assert-Equal 4 $platform.model_deployment.capacity 'operator model capacity reaches Terraform'
-        Assert-Equal $null $platform.model_router_deployment 'fresh profile disables Router explicitly'
+        Assert-Equal $false ($platform.PSObject.Properties.Name -contains 'model_router_deployment') 'fresh profile inherits the default 22-model Model Router'
+        Assert-Equal $true ($lab.PSObject.Properties.Name -contains 'agent_creation_model') 'fresh profile declares agent_creation_model'
+        Assert-Equal $null $lab.agent_creation_model 'fresh profile leaves agent_creation_model null so Lab inherits model-router from platform_state'
         Assert-Equal 17 $lab.lab_budget.amount 'only the operator supplies the budget'
         Assert-Equal 'test@example.invalid' $lab.lab_budget.contact_emails[0] 'operator recipient reaches Terraform'
         Assert-Equal 'reviewed-state' $lab.platform_state.container_name 'explicit state container reaches Lab inputs'
@@ -262,7 +264,8 @@ state_backend_private_endpoint_ips = ["10.44.0.4"]
             Assert-Equal $null $script:freshPlan "$name cannot reach platform planning"
         }
         $savedPlatform = Get-Content -LiteralPath $inputsPath -Raw
-        $platform.model_router_deployment = @{ capacity = 1 }
+        Assert-Rejected { Get-ModelQuotaRequirements } 'Model capacity unresolved'
+        $platform | Add-Member -NotePropertyName model_router_deployment -NotePropertyValue @{ capacity = 1 } -Force
         $script:freshPlan = $null
         try {
             $platform | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $inputsPath
@@ -280,6 +283,39 @@ state_backend_private_endpoint_ips = ["10.44.0.4"]
         $saved = Get-Content -LiteralPath (Join-Path $temporary 'terraform/terraform.tfvars.json') -Raw
         Assert-Rejected { New-FreshInstallInputs $temporary } 'Existing installation artifacts'
         Assert-Equal $saved (Get-Content -LiteralPath (Join-Path $temporary 'terraform/terraform.tfvars.json') -Raw) 'fresh preparation never rewrites an existing installation'
+    }
+
+    $fixedTemporary = Join-Path ([IO.Path]::GetTempPath()) ('fresh-install-fixed-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $fixedTemporary | Out-Null
+    try {
+        $fixedPlatformDir = Join-Path $fixedTemporary 'terraform'
+        $fixedLabDir = Join-Path $fixedTemporary 'workbench/infra'
+        foreach ($directory in @($fixedPlatformDir, $fixedLabDir, (Join-Path $fixedPlatformDir 'bootstrap'), (Join-Path $fixedPlatformDir 'runner'), (Join-Path $fixedPlatformDir 'identity'))) {
+            New-Item -ItemType Directory -Path $directory -Force | Out-Null
+        }
+        Copy-Item (Join-Path $root 'deploy.ps1') (Join-Path $fixedTemporary 'deploy.ps1')
+        & {
+            . (Join-Path $root 'scripts/prepare-fresh-install.ps1') -Subscription $subscription -StateAccount stexample `
+                -StateContainer reviewed-state -StateResourceGroup rg-state `
+                -BlobPrivateDnsZoneId "/subscriptions/$subscription/resourceGroups/rg-state/providers/Microsoft.Network/privateDnsZones/privatelink.blob.core.windows.net" `
+                -MonthlyBudget 17 -BudgetRecipient test@example.invalid -BudgetStartDate '2026-12-01T00:00:00Z' `
+                -BaseName custom -Environment test -ModelCapacity 4 -DisableModelRouter -ConfirmNewInstallation
+            New-FreshInstallInputs $fixedTemporary
+            $fixedPlatform = Get-Content -LiteralPath (Join-Path $fixedPlatformDir 'terraform.tfvars.json') -Raw | ConvertFrom-Json
+            $fixedLab = Get-Content -LiteralPath (Join-Path $fixedLabDir 'dev.tfvars.json') -Raw | ConvertFrom-Json
+            Assert-Equal $true ($fixedPlatform.PSObject.Properties.Name -contains 'model_router_deployment') '-DisableModelRouter writes model_router_deployment explicitly'
+            Assert-Equal $null $fixedPlatform.model_router_deployment '-DisableModelRouter disables Router explicitly'
+            Assert-Equal 'gpt-4.1-mini' $fixedPlatform.model_deployment.name '-DisableModelRouter keeps fixed gpt-4.1-mini deployment'
+            Assert-Equal 4 $fixedPlatform.model_deployment.capacity '-DisableModelRouter preserves operator model capacity'
+            Assert-Equal 'gpt-4.1-mini' $fixedLab.agent_creation_model '-DisableModelRouter pins Lab to gpt-4.1-mini'
+            Assert-Rejected { New-FreshInstallInputs $fixedTemporary } 'Existing installation artifacts'
+        }
+        $platformDir = $fixedPlatformDir
+        $fixedQuota = @(Get-ModelQuotaRequirements)
+        Assert-Equal 1 $fixedQuota.Count '-DisableModelRouter resolves fixed-model quota cleanly'
+        Assert-Equal 4 $fixedQuota[0].Capacity '-DisableModelRouter fixed quota matches operator capacity'
+    } finally {
+        Remove-Item -LiteralPath $fixedTemporary -Recurse -Force
     }
 } finally {
     Remove-Item -LiteralPath $temporary -Recurse -Force

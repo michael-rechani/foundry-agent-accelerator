@@ -8,6 +8,10 @@ that a remote installation is new: the operator must confirm ownership separatel
 Retain bootstrap inputs/state in their original working copy. After separately
 approved bootstrap, prepare this profile in another clean checkout using the
 reviewed DNS zone ID; existing bootstrap artifacts are intentionally rejected.
+By default this profile keeps Terraform's 22-model cost-capped Model Router enabled
+first ($0 idle cost, with agent_creation_model = null inheriting model-router from
+platform_state) and retains gpt-4.1-mini as the low-cost fallback/benchmark model.
+Pass -DisableModelRouter only to disable Model Router and pin gpt-4.1-mini.
 #>
 [CmdletBinding()]
 param(
@@ -24,6 +28,7 @@ param(
     [ValidatePattern('^[a-z0-9][a-z0-9-]{1,5}[a-z0-9]$')][string]$BaseName = 'aifnd',
     [ValidateSet('dev', 'test', 'stage', 'prod')][string]$Environment = 'dev',
     [ValidateRange(1, 1000000)][int]$ModelCapacity = 1,
+    [switch]$DisableModelRouter,
     [switch]$ConfirmNewInstallation
 )
 $ErrorActionPreference = 'Stop'
@@ -68,13 +73,15 @@ function New-FreshInstallInputs([string]$Root = (Split-Path $PSScriptRoot -Paren
             capacity = $ModelCapacity
         }
         additional_model_deployments = @{}
-        model_router_deployment = $null
+    }
+    if ($DisableModelRouter) {
+        $platformInputs['model_router_deployment'] = $null
     }
     $labInputs = [ordered]@{
         subscription_id = $Subscription
         registry_name = $registry
         agent_creation_enabled = $false
-        agent_creation_model = 'gpt-4.1-mini'
+        agent_creation_model = if ($DisableModelRouter) { 'gpt-4.1-mini' } else { $null }
         model_limits = @{}
         platform_state = @{
             subscription_id = $Subscription

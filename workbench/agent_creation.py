@@ -132,8 +132,9 @@ class CreationSettings:
     def model_for(self, profile):
         return self.models.get(profile) or self.model
 
-    def preview_includes_encrypted_reasoning(self, profile):
-        return self.preview_encrypted_reasoning.get(self.model_for(profile), profile != "tool_calling")
+    def preview_includes_encrypted_reasoning(self, profile, deployment=None):
+        selected = deployment or self.model_for(profile)
+        return self.preview_encrypted_reasoning.get(selected, profile != "tool_calling")
 
     def hosted_includes_encrypted_reasoning(self, profile):
         return self.hosted_encrypted_reasoning.get(self.model_for(profile), False)

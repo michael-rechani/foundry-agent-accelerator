@@ -64,6 +64,23 @@ def cache_policy(path, status):
     return "no-cache" if path in {"/", "/index.html"} else "no-store"
 
 
+def parse_benchmark_models(raw):
+    """Parse an optional comma-separated WORKBENCH_BENCHMARK_MODELS operator allowlist."""
+    if not raw or not raw.strip():
+        return ()
+    models, seen = [], set()
+    for part in raw.split(","):
+        candidate = part.strip()
+        if not candidate:
+            continue
+        if not DEPLOYMENT_NAME.fullmatch(candidate):
+            raise ValueError("WORKBENCH_BENCHMARK_MODELS must contain comma-separated model deployment names")
+        if candidate not in seen:
+            seen.add(candidate)
+            models.append(candidate)
+    return tuple(models)
+
+
 @dataclass(frozen=True)
 class Settings:
     mode: str
@@ -84,6 +101,7 @@ class Settings:
     foundry_project_id: str = ""
     model_limits: dict = field(default_factory=dict)
     prebuilt_agent_models: dict[str, str] = field(default_factory=dict)
+    extra_benchmark_models: tuple[str, ...] = ()
 
     @classmethod
     def from_env(cls):
@@ -109,6 +127,7 @@ class Settings:
             prebuilt_agent_models = json.loads(os.getenv("WORKBENCH_PREBUILT_AGENT_MODELS") or "{}")
         except json.JSONDecodeError as problem:
             raise ValueError("WORKBENCH_PREBUILT_AGENT_MODELS must be a JSON object") from problem
+        extra_benchmark_models = parse_benchmark_models(os.getenv("WORKBENCH_BENCHMARK_MODELS", ""))
         return cls(mode, endpoint, hosts, origins, Path(os.getenv("WORKBENCH_AGENTS_FILE", ROOT / "agents.json")),
                visible_agents=visible_agents, default_agent=os.getenv("WORKBENCH_DEFAULT_AGENT") or None,
                title=os.getenv("WORKBENCH_TITLE", "Foundry Agent Lab"), creation=CreationSettings.from_env(),
@@ -117,7 +136,8 @@ class Settings:
                library_preview=library_preview == "true", unfinished_agents=unfinished_agents == "true",
                budget_alerts=budget_alerts == "true",
                foundry_project_id=os.getenv("WORKBENCH_FOUNDRY_PROJECT_ID", ""), model_limits=model_limits,
-               prebuilt_agent_models=prebuilt_agent_models)
+               prebuilt_agent_models=prebuilt_agent_models,
+               extra_benchmark_models=extra_benchmark_models)
 
     def validate(self):
         if not isinstance(self.title, str) or not self.title.strip() or len(self.title) > 80 or any(ord(char) < 32 for char in self.title):
@@ -147,6 +167,10 @@ class Settings:
                 or not isinstance(model, str) or not DEPLOYMENT_NAME.fullmatch(model)
                 for agent_id, model in self.prebuilt_agent_models.items()):
             raise ValueError("WORKBENCH_PREBUILT_AGENT_MODELS must map agent IDs to model deployment names")
+        if (not isinstance(self.extra_benchmark_models, tuple) or any(
+                not isinstance(model, str) or not DEPLOYMENT_NAME.fullmatch(model)
+                for model in self.extra_benchmark_models)):
+            raise ValueError("WORKBENCH_BENCHMARK_MODELS must contain comma-separated model deployment names")
         if not isinstance(self.foundry_project_id, str):
             raise ValueError("Foundry project ID must be a string")
         if self.foundry_project_id:
@@ -198,10 +222,35 @@ class Settings:
     def library_preview_enabled(self):
         return self.mode == "private" and self.library_preview is True and bool(self.creation.model)
 
+    @property
+    def benchmark_models(self):
+        """Ordered, deduplicated allowlist of operator-configured deployment names for preview benchmarking."""
+        if not self.library_preview_enabled:
+            return ()
+        ordered, seen = [], set()
+        candidates = (
+            self.creation.model,
+            *self.creation.models.values(),
+            *sorted(self.model_limits),
+            *self.extra_benchmark_models,
+        )
+        for name in candidates:
+            if isinstance(name, str) and DEPLOYMENT_NAME.fullmatch(name) and name not in seen:
+                seen.add(name)
+                ordered.append(name)
+        return tuple(ordered)
+
     def library_preview_capability(self):
         reason = ("local_preview" if self.mode == "preview" else "not_enabled" if self.library_preview is not True else
                   "model_not_configured" if not self.creation.model else None)
-        return {"enabled": reason is None, "reason": reason, "agent": PREVIEW_AGENT}
+        enabled = reason is None
+        return {
+            "enabled": enabled,
+            "reason": reason,
+            "agent": PREVIEW_AGENT,
+            "default_model": self.creation.model if enabled else None,
+            "benchmark_models": list(self.benchmark_models) if enabled else [],
+        }
 
 
 def validate_agent(agent):
@@ -259,13 +308,17 @@ def load_agents(path, model_overrides=None):
 
 def chat_prompt(data, registry):
     """Return the Responses input for a valid chat request body, or None when it is invalid."""
-    if (not isinstance(data, dict) or not {"agent_id", "input"} <= set(data) <= {"agent_id", "input", "history", "thread"} or
+    if (not isinstance(data, dict)
+            or not {"agent_id", "input"} <= set(data) <= {"agent_id", "input", "history", "thread", "model"} or
             not isinstance(data["agent_id"], str) or
             (data["agent_id"] not in registry and not CREATED_ID.fullmatch(data["agent_id"])
              and not PREVIEW_ID.fullmatch(data["agent_id"])) or
             not isinstance(data["input"], str) or not data["input"].strip() or len(data["input"]) > MAX_CHARACTERS):
         return None
     if "thread" in data and (not isinstance(data["thread"], str) or not THREAD.fullmatch(data["thread"])):
+        return None
+    if "model" in data and data["model"] is not None and (
+            not isinstance(data["model"], str) or not DEPLOYMENT_NAME.fullmatch(data["model"])):
         return None
     history = data.get("history", [])
     if not isinstance(history, list) or len(history) > MAX_HISTORY_TURNS * 2 or len(history) % 2:
@@ -350,19 +403,24 @@ class FoundryGateway:
             self._keep_session(key, session_id, leased[1] if leased and session_id == leased[0] else started)
         return response.status, response.output_text, response.model_dump().get("output", [])
 
-    async def preview(self, agent, prompt, thread=None, usage=None, admit_model_call=None, instructions=None):
+    async def preview(self, agent, prompt, thread=None, usage=None, admit_model_call=None, instructions=None, model=None):
         # A library preview calls the model deployment directly; there is no hosted agent or session to reuse.
+        deployment = model or self.settings.creation.model_for(agent["model_profile"])
         client = self._review_project().get_openai_client(
             timeout=self.settings.timeout, max_retries=0, http_client=self._http_client,
         )
         status, text, output = await run_preview(
-            client, template_id=agent["template_id"], model=self.settings.creation.model_for(agent["model_profile"]),
-            prompt=prompt, reasoning=self.settings.creation.preview_includes_encrypted_reasoning(agent["model_profile"]),
+            client, template_id=agent["template_id"], model=deployment,
+            prompt=prompt,
+            reasoning=self.settings.creation.preview_includes_encrypted_reasoning(
+                agent["model_profile"], deployment=deployment,
+            ),
             usage=usage,
             admit_model_call=admit_model_call, instructions=instructions,
         )
         LOGGER.info(json.dumps({"event": "workbench_library_preview", "template_id": agent["template_id"],
-                                "status": status, "tool_calls": sum(item.get("type") == "function_call" for item in output)}))
+                                "deployment": deployment, "status": status,
+                                "tool_calls": sum(item.get("type") == "function_call" for item in output)}))
         return status, text, output
 
     def _keep_session(self, key, session_id, created):
@@ -485,6 +543,10 @@ class ChatReviews:
         agent, rejection = await self.resolve(request, data["agent_id"])
         if rejection is not None:
             return rejection
+        requested_model = data.get("model")
+        if requested_model is not None and (
+                not agent.get("preview") or requested_model not in self.settings.benchmark_models):
+            return self.error(request, 400, "invalid_request")
         deployment, template_id = self.deployment_for(agent), agent.get("template_id")
         if not agent.get("preview"):
             wait = self.budgets.try_admit(deployment, template_id, input_tokens=estimate_input_tokens(prompt))
@@ -492,25 +554,29 @@ class ChatReviews:
                 LOGGER.info(json.dumps({"event": "workbench_model_busy", "deployment": deployment,
                                         "template_id": template_id, "retry_after": wait}))
                 return self.busy(request, wait)
-        return await self.respond(request, agent, prompt, data.get("thread"))
+        return await self.respond(request, agent, prompt, data.get("thread"), model=requested_model)
 
-    async def respond(self, request, agent, prompt, thread=None):
+    async def respond(self, request, agent, prompt, thread=None, model=None):
         request_id = request.state.request_id
         started = time.monotonic()
         usage = []
+        deployment = model if model is not None else self.deployment_for(agent)
         try:
             async with asyncio.timeout(self.settings.timeout):
                 call = self.gateway.preview if agent.get("preview") else self.gateway.review
                 options = {"thread": thread, "usage": usage}
                 if agent.get("preview"):
+                    if model is not None:
+                        options["model"] = model
+
                     def admit_model_call(payload):
                         wait = self.budgets.try_admit(
-                            self.deployment_for(agent), agent["template_id"],
+                            deployment, agent["template_id"],
                             input_tokens=estimate_input_tokens(payload),
                         )
                         if wait:
                             LOGGER.info(json.dumps({
-                                "event": "workbench_model_busy", "deployment": self.deployment_for(agent),
+                                "event": "workbench_model_busy", "deployment": deployment,
                                 "template_id": agent["template_id"], "retry_after": wait,
                             }))
                             raise ModelBudgetWait(wait)
@@ -533,7 +599,7 @@ class ChatReviews:
                       "text": text, "receipts": receipts, "elapsed_ms": round((time.monotonic() - started) * 1000),
                       "usage": summarize_usage(usage)}
             if agent.get("preview") and usage:
-                result["model_observation"] = model_observation(self.deployment_for(agent), usage)
+                result["model_observation"] = model_observation(deployment, usage)
             return JSONResponse(result, headers={"X-Correlation-ID": request_id})
         except ModelBudgetWait as problem:
             return self.busy(request, problem.retry_after)
