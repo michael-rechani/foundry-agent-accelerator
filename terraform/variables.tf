@@ -117,6 +117,28 @@ variable "enable_management_network" {
   default     = true
 }
 
+variable "enable_management_nat_gateway" {
+  type        = bool
+  description = "Creates the shared management NAT gateway and static outbound public IP without creating the optional Windows jumpbox VM or local administrator account. Intended for private workloads in the management VNet such as terraform/runner/. Requires the management network and explicit egress approval via approve_management_egress_public_ip = true (or approve_jumpbox_egress_public_ip = true)."
+  default     = false
+
+  validation {
+    condition     = !var.enable_management_nat_gateway || var.enable_management_network || var.enable_jumpbox || var.enable_api_management
+    error_message = "enable_management_nat_gateway requires the management virtual network to be enabled (enable_management_network = true, enable_jumpbox = true, or enable_api_management = true)."
+  }
+}
+
+variable "approve_management_egress_public_ip" {
+  type        = bool
+  description = "Explicit approval for the static public IP address that provides outbound internet access through the shared management NAT gateway. No inbound public address is created. Required when enable_management_nat_gateway is true unless approve_jumpbox_egress_public_ip is already true."
+  default     = false
+
+  validation {
+    condition     = !var.enable_management_nat_gateway || var.approve_management_egress_public_ip || var.approve_jumpbox_egress_public_ip
+    error_message = "enable_management_nat_gateway creates a static public IP for outbound NAT egress. Set approve_management_egress_public_ip = true only after approving it."
+  }
+}
+
 variable "enable_jumpbox" {
   type        = bool
   description = "Creates a private Windows jumpbox for administering private Foundry resources. It adds a static public IP for outbound access and a local administrator account, so approve_jumpbox_egress_public_ip = true and approve_jumpbox_admin_account = true are also required."

@@ -20,12 +20,12 @@ variable "virtual_network_name" {
 
 variable "nat_gateway_name" {
   type        = string
-  description = "Existing NAT gateway already attached to the management VNet's jumpbox subnet, for example nat-jumpbox-<base>-<environment>. The runner subnet reuses it for outbound-only internet access."
+  description = "Existing NAT gateway in the management VNet's resource group and region, for example the platform's management_nat_gateway_name output (nat-jumpbox-<base>-<environment>). The runner subnet attaches to it for outbound-only internet access."
 }
 
 variable "approve_shared_egress" {
   type        = bool
-  description = "Explicit approval to attach the new runner subnet to the existing NAT gateway, so the runner shares its outbound public IP address with the jumpbox. Must be true to plan or apply this stack."
+  description = "Explicit approval to attach the new runner subnet to the existing management NAT gateway and use its static outbound public IP address. Must be true to plan or apply this stack."
   default     = false
 
   validation {

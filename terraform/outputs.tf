@@ -83,6 +83,11 @@ output "management_virtual_network_name" {
   value       = one(azurerm_virtual_network.jumpbox[*].name)
 }
 
+output "management_nat_gateway_name" {
+  description = "Name of the shared management NAT gateway, or null when neither enable_management_nat_gateway nor enable_jumpbox is enabled."
+  value       = one(azurerm_nat_gateway.jumpbox[*].name)
+}
+
 output "monitor_private_link_scope_name" {
   description = "Name of the Azure Monitor Private Link Scope. The Lab links its Log Analytics workspace to it and reads the name from remote state."
   value       = azurerm_monitor_private_link_scope.this.name

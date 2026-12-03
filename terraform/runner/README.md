@@ -42,7 +42,7 @@ other guides call the private runner.
 | Labels | `self-hosted`, `linux`, `lab-runner` |
 | Resource group | New `rg-runner-<base_name>-<environment>`. Not the Lab's. |
 | Subnet | `snet-runner` in the existing management VNet. Default `10.43.2.0/27`. |
-| Public IP | None on the VM. Outbound traffic uses the existing jumpbox NAT gateway. Requires `approve_shared_egress = true`. |
+| Public IP | None on the VM. Outbound traffic uses the existing management NAT gateway. Requires `approve_shared_egress = true`. |
 | Inbound | None. The NSG denies all inbound traffic, including from the VNet. |
 | Identity | System-assigned managed identity. Its only permission is to read and deallocate itself. |
 | Service | systemd unit installed by the runner's `svc.sh`, running as the non-root `runner` user |
@@ -79,25 +79,34 @@ After explicit approval, its `save-runner-state` operation applies only an exact
 full-root no-change saved plan, verifies the complete NSG persisted remotely,
 and requires a fresh clean plan. It does not grant infrastructure-write rights.
 
-The VM needs outbound internet access to reach GitHub. The repository already
-has a NAT gateway with a static public IP for the jumpbox subnet. A NAT gateway
-serves every subnet in its VNet, so this stack adds `snet-runner` to that VNet
-and attaches it to the same gateway. **No new public IP is created.**
+The VM needs outbound internet access to reach GitHub. The management VNet can
+provide a NAT gateway with a static public IP either from an existing jumpbox
+deployment (`enable_jumpbox = true`) or standalone without a Windows jumpbox VM
+(`enable_management_nat_gateway = true` and
+`approve_management_egress_public_ip = true` in the parent `terraform/` root).
+A NAT gateway serves every subnet in its VNet, so this stack adds `snet-runner`
+to that VNet and attaches it to the same gateway. **No new public IP is created
+by `terraform/runner/`.**
 
 | Option | Fixed monthly cost | Notes |
 | --- | --- | --- |
-| **A. Reuse the existing jumpbox NAT gateway (this draft)** | $0 extra | Plus $0.045/GB processed. Same VNet only. Shares the outbound IP with the jumpbox. |
+| **A. Reuse the existing management NAT gateway (this draft)** | $0 extra | Plus $0.045/GB processed. Same VNet only. Shares the management NAT outbound IP (no Windows jumpbox VM required on fresh installs). |
 | B. New NAT gateway and Standard public IP in a separate VNet | About $36.50 | $32.85 gateway plus $3.65 IP, plus $0.045/GB. Needs a new VNet. Not needed while A is available. |
 | C. Standard Load Balancer with outbound rules and a public IP | About $22 (approximate) | Not verified against the price API. Risk of SNAT port exhaustion. |
 | D. Public IP on the VM's network interface | About $3.65 | Rejected. A public IP on the VM isn't allowed. |
 | E. Azure Firewall | Several hundred dollars | Rejected. Far too costly, and the existing firewall must not be touched. |
 | F. Default outbound access | $0 | Rejected. Azure is retiring it and the IP isn't stable. The subnet disables it. |
 
-Before applying, confirm that the NAT gateway exists. `enable_jumpbox` can be
-off, and this stack fails to plan if the gateway isn't there rather than
-creating one.
-For a fresh platform, it **is off by default**, so no jumpbox NAT gateway is
-created. `deploy.ps1` no longer guesses `nat-jumpbox-<base>-<environment>`: supply
+Before applying, confirm that the management NAT gateway exists. Both
+`enable_jumpbox` and `enable_management_nat_gateway` are **off by default** in
+the parent platform root, and this stack fails to plan if the gateway isn't
+there rather than creating one.
+For a fresh zero-jumpbox installation, opt in to standalone management NAT
+egress in the parent `terraform/` root with `enable_management_nat_gateway = true`
+and `approve_management_egress_public_ip = true` (leaving `enable_jumpbox = false`
+so no Windows VM or local administrator account is created), then read the exact
+gateway name from `terraform -chdir=terraform output -raw management_nat_gateway_name`.
+`deploy.ps1` no longer guesses `nat-jumpbox-<base>-<environment>`: supply
 `-RunnerNatGatewayName`, `-ApproveSharedEgress`, and all three reviewed private
 endpoint lists explicitly. The helper validates RFC1918 addresses, compares
 existing runner inputs without rewriting them, and checks that the selected NAT
@@ -144,17 +153,21 @@ and Docker need the headroom. Change `vm_size` if you want to try it.
 - Permission to create a resource group, a role definition, and a role
   assignment (Owner, or Contributor plus User Access Administrator) on the
   subscription, and to create a subnet in the existing VNet's resource group.
-- The names of the existing VNet and NAT gateway (`terraform/jumpbox.tf` creates
-  `vnet-jumpbox-<suffix>` and `nat-jumpbox-<base_name>-<environment>`).
+- The names of the existing management VNet and NAT gateway from the parent
+  `terraform/` root outputs (`management_virtual_network_name` ->
+  `vnet-jumpbox-<base_name>-<environment>`, `management_nat_gateway_name` ->
+  `nat-jumpbox-<base_name>-<environment>` when
+  `enable_management_nat_gateway = true` or `enable_jumpbox = true`).
 - A public SSH key. Azure requires one even though nothing can connect to the VM.
 
 ## Deploy
 
 1. Copy `dev.tfvars.example` to ignored `dev.tfvars` and fill in the
-   subscription, the existing network resource group, VNet, NAT gateway, and your
-   public key. The region comes from the existing VNet.
+   subscription, the existing network resource group, VNet, NAT gateway
+   (`management_nat_gateway_name`), and your public key. The region comes from
+   the existing VNet.
 2. Set `approve_shared_egress = true` only after you approve sharing the
-   jumpbox's outbound public IP.
+   management NAT gateway's outbound public IP.
    If the Lab deploy workflow uses this runner, also set
    `registry_private_endpoint_ips` to the registry private endpoint addresses
    (registry and data endpoint). The dev runner's NSG already has that rule,
