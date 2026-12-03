@@ -67,9 +67,11 @@ updates:
       - /terraform
       - /terraform/bastion
       - /terraform/bootstrap
+      - /terraform/github-state-access
       - /terraform/identity
       - /terraform/monitoring
       - /terraform/runner
+      - /terraform/runner-plan-access
       - /workbench/infra
       - /addons/knowledge-search/terraform
     schedule:
@@ -79,6 +81,16 @@ updates:
         patterns: ["*"]
     ignore:
       - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # Upstream AVM modules (Azure/avm-res-cdn-profile/azurerm,
+      # Azure/avm-ptn-aiml-ai-foundry/azurerm, and
+      # Azure/avm-res-apimanagement-service/azurerm) still constrain
+      # hashicorp/azurerm to 4.x (< 5.0). Without committed .terraform.lock.hcl
+      # files, update-types: semver-major alone does not filter unlocked
+      # Terraform providers (dependabot-core#6316), so cap >= 5.0.0 explicitly
+      # while still permitting any 4.x updates.
+      - dependency-name: "hashicorp/azurerm"
+        versions: [">= 5.0.0"]
         update-types: ["version-update:semver-major"]
       # AzAPI is pinned to 2.12.x, and the 0.x Azure Verified Modules can break
       # on minor releases, so only patch releases are proposed for them.
