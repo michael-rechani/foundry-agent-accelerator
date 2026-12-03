@@ -335,6 +335,7 @@ export function ChatComposer({
               saved,
               dirty,
               draft,
+              ownerScoped: config?.history_scope === 'owner',
             })}
           </span>
         </div>

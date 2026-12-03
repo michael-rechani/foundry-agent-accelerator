@@ -522,6 +522,7 @@ export default function ChatWorkspace() {
             agents={availableAgents}
             busy={busy || historyBusy}
             designerAvailable={!!designer}
+            ownerScoped={ownerScopedHistory}
             currentWork={
               chatProjectId === projects.selectedId
                 ? {

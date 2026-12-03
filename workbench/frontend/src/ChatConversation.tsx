@@ -254,6 +254,7 @@ export function ChatConversation({
                   saved: !!saved,
                   dirty,
                   draft,
+                  ownerScoped: config?.history_scope === 'owner',
                 })
               : 'Nothing to save yet'
           }

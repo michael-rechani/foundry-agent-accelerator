@@ -3,22 +3,24 @@ import type { exportDemoChecks } from './demo-checks.ts'
 import { saveFile } from './save-file.ts'
 import type { Agent, Config } from './workspace-config.ts'
 
-// Where this conversation stands against shared history, in a few words.
+// Where this conversation stands against saved history, in a few words.
 export function saveStateText({
   isPreview,
   saved,
   dirty,
   draft,
+  ownerScoped = false,
 }: {
   isPreview: boolean
   saved: boolean
   dirty: boolean
   draft: string
+  ownerScoped?: boolean
 }) {
   if (isPreview) return 'Preview · not saved'
   if (!saved) return 'Not saved'
   if (dirty) return 'Unsaved changes'
-  return draft ? 'Draft not saved' : 'Saved / shared'
+  return draft ? 'Draft not saved' : ownerScoped ? 'Saved' : 'Saved / shared'
 }
 
 // The request body for asking `input` after the given earlier turns.

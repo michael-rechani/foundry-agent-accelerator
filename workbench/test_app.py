@@ -54,6 +54,7 @@ class WorkbenchTests(CapturedLabLogs, unittest.TestCase):
         self.assertEqual(response.json()["agent"], "customer-review-coordinator")
         self.assertEqual(self.gateway.review.call_args.args[0]["agent"], "customer-review-coordinator")
         self.assertEqual(response.headers["cache-control"], "no-store")
+        self.assertEqual(response.headers["referrer-policy"], "same-origin")
         self.assertIn("frame-ancestors 'none'", response.headers["content-security-policy"])
 
     def test_reply_reports_token_usage_or_null(self):
@@ -225,6 +226,7 @@ class WorkbenchTests(CapturedLabLogs, unittest.TestCase):
         self.assertEqual(response.json()["error"], "internal_error")
         self.assertEqual(response.json()["request_id"], response.headers["X-Correlation-ID"])
         self.assertEqual(response.headers["cache-control"], "no-store")
+        self.assertEqual(response.headers["referrer-policy"], "same-origin")
         self.assertIn("frame-ancestors 'none'", response.headers["content-security-policy"])
         event = json.loads(logs.records[-1].getMessage())
         self.assertEqual(event["route"], "/api/unexpected")

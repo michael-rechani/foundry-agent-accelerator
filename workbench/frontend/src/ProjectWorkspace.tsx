@@ -12,6 +12,7 @@ export function ProjectWorkspace({
   agents,
   busy,
   designerAvailable,
+  ownerScoped = false,
   currentWork,
   onDesign,
   onDemonstrate,
@@ -24,6 +25,7 @@ export function ProjectWorkspace({
   agents: Agent[]
   busy: boolean
   designerAvailable: boolean
+  ownerScoped?: boolean
   currentWork?: { turns: number; specName?: string }
   onDesign: (project: ProjectBrief) => void
   onDemonstrate: (project: ProjectBrief) => void
@@ -85,6 +87,7 @@ export function ProjectWorkspace({
           agents={agents}
           busy={busy}
           designerAvailable={designerAvailable}
+          ownerScoped={ownerScoped}
           currentWork={currentWork}
           onDesign={onDesign}
           onDemonstrate={onDemonstrate}
@@ -102,6 +105,7 @@ function ProjectEditor({
   agents,
   busy,
   designerAvailable,
+  ownerScoped = false,
   currentWork,
   onDesign,
   onDemonstrate,
@@ -398,9 +402,9 @@ function ProjectEditor({
             </div>
           </div>
           <p className="project-note">
-            The Lab has no per-user authorization. Explicitly saved shared chats
-            and created agents remain visible to everyone with Lab access. This
-            project is not a security boundary.
+            {ownerScoped
+              ? 'Saved chats and reviews belong to your signed-in account, while created agents remain shared across the Lab. Local project briefs stay only in this browser and are not a security boundary.'
+              : 'The Lab has no per-user authorization. Explicitly saved shared chats and created agents remain visible to everyone with Lab access. This project is not a security boundary.'}
           </p>
         </section>
       </div>
