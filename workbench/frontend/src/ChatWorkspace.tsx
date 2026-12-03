@@ -165,6 +165,7 @@ export default function ChatWorkspace() {
   const clean =
     view === 'chat' && simple && (designing || (!turns.length && !busy))
   const showAside = view === 'chat' && !!agent && !presenting && !clean
+  const ownerScopedHistory = config?.history_scope === 'owner'
   const saveDisabled =
     (isPreview && !designing) ||
     !config?.history_enabled ||
@@ -176,7 +177,9 @@ export default function ChatWorkspace() {
     isPreview && !designing
       ? "Preview chats can't be saved."
       : !config?.history_enabled
-        ? 'Shared history is unavailable in this Lab. Export conversation to keep a local copy.'
+        ? ownerScopedHistory
+          ? 'Saved history is unavailable in this Lab. Export conversation to keep a local copy.'
+          : 'Shared history is unavailable in this Lab. Export conversation to keep a local copy.'
         : undefined
   const readOnlyEntra = isEntraReadOnly(config?.agent_creation)
   const canCreate = canPublishAgent(config?.agent_creation)
@@ -421,6 +424,7 @@ export default function ChatWorkspace() {
         title={config?.title}
         view={view}
         historyEnabled={!!config?.history_enabled}
+        ownerScoped={ownerScopedHistory}
         busy={busy}
         historyBusy={historyBusy}
         libraryCount={libraryCount}
@@ -446,7 +450,13 @@ export default function ChatWorkspace() {
       <div className="chat-workspace">
         <ChatTopbar
           view={view}
-          detail={view === 'library' ? libraryDetail : ''}
+          detail={
+            view === 'library'
+              ? libraryDetail
+              : view === 'history' && ownerScopedHistory
+                ? 'Saved history'
+                : ''
+          }
           config={config}
           agent={agent}
           selected={selected}
@@ -642,6 +652,7 @@ export default function ChatWorkspace() {
             chats={savedChats}
             agents={designer ? [designer, ...availableAgents] : availableAgents}
             retentionDays={config?.retention_days}
+            ownerScoped={ownerScopedHistory}
             cursor={cursor}
             busy={busy}
             historyBusy={historyBusy}
@@ -650,8 +661,12 @@ export default function ChatWorkspace() {
             onDelete={(item) =>
               setChanging({
                 title: 'Delete this saved conversation?',
-                message: `"${item.title}" will be removed from shared history for everyone who uses this Lab. This can't be undone.`,
-                confirmLabel: 'Delete for everyone',
+                message: ownerScopedHistory
+                  ? `"${item.title}" will be permanently removed from your saved history. This can't be undone.`
+                  : `"${item.title}" will be removed from shared history for everyone who uses this Lab. This can't be undone.`,
+                confirmLabel: ownerScopedHistory
+                  ? 'Delete conversation'
+                  : 'Delete for everyone',
                 run: () => void deleteChat(item),
               })
             }

@@ -218,3 +218,44 @@ test('draft export includes unsent text and reload warns', async ({ page }) => {
   await dialog.dismiss()
   await expect(editor).toHaveValue('Unsent synthetic draft')
 })
+
+test('Entra owner-scoped history uses account-private copy and surfaces sign-in errors', async ({
+  page,
+}) => {
+  await openWorkspace(page, {
+    config: {
+      history_scope: 'owner',
+      reviews_enabled: true,
+    },
+  })
+  const privacy = page.locator('.composer-privacy')
+  await page.getByText('Privacy & sharing').click()
+  await expect(privacy).toContainText(
+    'Only your signed-in Microsoft Entra account can list, open, update, and delete your saved chats, and list, open, and continue your saved reviews.',
+  )
+  await expect(privacy).not.toContainText('Anyone with Lab access can')
+  const historyButton = page.getByRole('button', { name: /^Saved history/ })
+  await expect(historyButton).toBeVisible()
+  await historyButton.click()
+  await expect(
+    page.getByRole('heading', { name: 'Saved conversations' }),
+  ).toBeVisible()
+  await expect(
+    page.getByText('Saved conversations belong to your signed-in account.'),
+  ).toBeVisible()
+  await page.route('**/api/conversations', async (route) => {
+    if (route.request().method() === 'GET') {
+      await route.fulfill({
+        status: 403,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'entra_signin_required' }),
+      })
+      return
+    }
+    await route.continue()
+  })
+  await historyButton.click()
+  await expect(page.getByRole('status')).toContainText(
+    'Sign in with Microsoft Entra ID to access your saved history. Your local messages are unchanged.',
+  )
+})

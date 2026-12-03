@@ -10,6 +10,7 @@ export function ReviewForm({
   busy,
   enabled,
   retentionDays,
+  ownerScoped = false,
   onTitle,
   onCriteria,
   onSources,
@@ -23,6 +24,7 @@ export function ReviewForm({
   busy: boolean
   enabled: boolean
   retentionDays: number
+  ownerScoped?: boolean
   onTitle: (value: string) => void
   onCriteria: (value: string) => void
   onSources: Dispatch<SetStateAction<Source[]>>
@@ -128,7 +130,9 @@ export function ReviewForm({
       <p className="review-hint" id="review-privacy">
         Use sample data only, never personal or confidential information.{' '}
         {enabled
-          ? `Create shared review saves this checklist and text for everyone who can open the Lab. Reviews expire ${retentionDays} days after the last update; backup retention is separate. It does not run the agent; choose Run review next.`
+          ? ownerScoped
+            ? `Create review saves this checklist and text under your signed-in account. Reviews expire ${retentionDays} days after the last update; backup retention is separate. It does not run the agent; choose Run review next.`
+            : `Create shared review saves this checklist and text for everyone who can open the Lab. Reviews expire ${retentionDays} days after the last update; backup retention is separate. It does not run the agent; choose Run review next.`
           : 'Saving and running reviews are unavailable here.'}
       </p>
       <footer>
@@ -155,7 +159,7 @@ export function ReviewForm({
           disabled={!enabled || busy}
         >
           <CheckCheck size={16} />
-          Create shared review
+          {ownerScoped ? 'Create review' : 'Create shared review'}
         </button>
       </footer>
     </form>

@@ -32,7 +32,11 @@ export function useChatHistory({
   const [savedChats, setSavedChats] = useState<SavedChat[]>([])
   const [historyLoaded, setHistoryLoaded] = useState(false)
   const [cursor, setCursor] = useState<string | null>(null)
-  const historyRequest = useHistoryClient(config?.history_timeout_ms)
+  const ownerScoped = config?.history_scope === 'owner'
+  const historyRequest = useHistoryClient(
+    config?.history_timeout_ms,
+    ownerScoped,
+  )
 
   async function listHistory(more = false) {
     if (historyBusy) return
@@ -79,7 +83,9 @@ export function useChatHistory({
       setSaved(data)
       setDirty(false)
       setNotice(
-        `Completed replies and your ratings saved to shared history for ${config?.retention_days} days. Drafts are not saved.`,
+        ownerScoped
+          ? `Completed replies and your ratings saved to your history for ${config?.retention_days} days. Drafts are not saved.`
+          : `Completed replies and your ratings saved to shared history for ${config?.retention_days} days. Drafts are not saved.`,
       )
     } catch (problem) {
       setNotice(problem instanceof Error ? problem.message : 'Save failed.')
@@ -136,7 +142,11 @@ export function useChatHistory({
         setSaved(null)
         setDirty(turns.length > 0)
       }
-      setNotice('Deleted from shared history.')
+      setNotice(
+        ownerScoped
+          ? 'Deleted from your saved history.'
+          : 'Deleted from shared history.',
+      )
     } catch (problem) {
       setNotice(problem instanceof Error ? problem.message : 'Delete failed.')
     } finally {

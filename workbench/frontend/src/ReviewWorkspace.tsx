@@ -373,7 +373,10 @@ export function ReviewWorkspace({
         </div>
       </header>
       {!selected && <ReviewIntro />}
-      <ReviewGuide retentionDays={config.retention_days} />
+      <ReviewGuide
+        retentionDays={config.retention_days}
+        ownerScoped={config.history_scope === 'owner'}
+      />
       {error && (
         <div className="review-notice" role="alert">
           <CircleAlert size={18} />
@@ -396,6 +399,7 @@ export function ReviewWorkspace({
           busy={busy}
           enabled={enabled}
           retentionDays={config.retention_days}
+          ownerScoped={config.history_scope === 'owner'}
           onTitle={setTitle}
           onCriteria={setCriteria}
           onSources={setSources}

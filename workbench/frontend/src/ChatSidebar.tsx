@@ -60,6 +60,7 @@ export function ChatSidebar({
   title,
   view,
   historyEnabled,
+  ownerScoped = false,
   busy,
   historyBusy,
   libraryCount,
@@ -75,6 +76,7 @@ export function ChatSidebar({
   title?: string
   view: View
   historyEnabled: boolean
+  ownerScoped?: boolean
   busy: boolean
   historyBusy: boolean
   libraryCount?: number
@@ -111,7 +113,7 @@ export function ChatSidebar({
           : []),
         {
           view: 'history',
-          label: 'Shared history',
+          label: ownerScoped ? 'Saved history' : 'Shared history',
           icon: History,
           count: historyCount,
           enabled: historyEnabled && !historyBusy,

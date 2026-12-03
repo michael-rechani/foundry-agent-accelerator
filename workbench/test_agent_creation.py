@@ -57,8 +57,8 @@ class MemoryStore:
         self.check = AsyncMock()
         self.close = AsyncMock()
 
-    async def get(self, identifier):
-        if identifier not in self.rows:
+    async def get(self, identifier, *, partition_key="shared"):
+        if identifier not in self.rows or self.rows[identifier].get("workspace", "shared") != partition_key:
             raise CosmosHttpResponseError(status_code=404)
         return deepcopy(self.rows[identifier])
 
@@ -67,24 +67,47 @@ class MemoryStore:
             raise CosmosHttpResponseError(status_code=409)
         self.revision += 1
         self.rows[document["id"]] = {**deepcopy(document), "_etag": str(self.revision)}
-        return await self.get(document["id"])
+        return await self.get(document["id"], partition_key=document.get("workspace", "shared"))
 
     async def replace(self, document, etag):
-        current = await self.get(document["id"])
+        partition_key = document.get("workspace", "shared")
+        current = await self.get(document["id"], partition_key=partition_key)
         if current["_etag"] != etag:
             raise CosmosHttpResponseError(status_code=412)
         self.revision += 1
         self.rows[document["id"]] = {**deepcopy(document), "_etag": str(self.revision)}
-        return await self.get(document["id"])
+        return await self.get(document["id"], partition_key=partition_key)
+
+    async def delete(self, identifier, etag, *, partition_key="shared"):
+        current = await self.get(identifier, partition_key=partition_key)
+        if current["_etag"] != etag:
+            raise CosmosHttpResponseError(status_code=412)
+        del self.rows[identifier]
 
     async def list_created_agents(self, project):
         return [deepcopy(row) for row in self.rows.values()
                 if row.get("kind") == "created-agent" and row["project"] == project]
 
-    async def list(self, agents, cursor):
+    async def list(self, agents, cursor, *, owner_id=None):
+        workspace = f"owner:{owner_id.strip().lower()}" if owner_id is not None else "shared"
+        expected_owner = owner_id.strip().lower() if owner_id is not None else None
         return {"items": [{key: row[key] for key in ("id", "title", "agent_id", "updated_at")}
                           for row in self.rows.values()
-                          if "kind" not in row and row["agent_id"] in agents], "cursor": None}
+                          if "kind" not in row
+                          and row["agent_id"] in agents
+                          and row.get("workspace", "shared") == workspace
+                          and (expected_owner is None or row.get("owner_id") == expected_owner)], "cursor": None}
+
+    async def list_reviews(self, agents, cursor, *, owner_id=None):
+        workspace = f"owner:{owner_id.strip().lower()}" if owner_id is not None else "shared"
+        expected_owner = owner_id.strip().lower() if owner_id is not None else None
+        return {"items": [{key: row[key] for key in ("id", "title", "agent_id", "updated_at", "status", "recovery_after")
+                           if key in row}
+                          for row in self.rows.values()
+                          if row.get("kind") == "review"
+                          and row["agent_id"] in agents
+                          and row.get("workspace", "shared") == workspace
+                          and (expected_owner is None or row.get("owner_id") == expected_owner)], "cursor": None}
 
 
 class FakePublisher:
