@@ -163,8 +163,28 @@ mock_provider "azapi" {
           routing = {
             mode = "balanced"
             models = [
-              { format = "OpenAI", name = "gpt-4.1", version = "2025-04-14" },
+              { format = "OpenAI", name = "gpt-4o-mini", version = "2024-07-18" },
+              { format = "OpenAI", name = "gpt-4.1-nano", version = "2025-04-14" },
               { format = "OpenAI", name = "gpt-4.1-mini", version = "2025-04-14" },
+              { format = "OpenAI", name = "gpt-4.1", version = "2025-04-14" },
+              { format = "OpenAI", name = "gpt-5-nano", version = "2025-08-07" },
+              { format = "OpenAI", name = "gpt-5-mini", version = "2025-08-07" },
+              { format = "OpenAI", name = "gpt-5", version = "2025-08-07" },
+              { format = "OpenAI", name = "gpt-5.1", version = "2025-11-13" },
+              { format = "OpenAI", name = "gpt-5.4-nano", version = "2026-03-17" },
+              { format = "OpenAI", name = "gpt-5.4-mini", version = "2026-03-17" },
+              { format = "OpenAI", name = "gpt-5.6-luna", version = "2026-07-09" },
+              { format = "OpenAI", name = "gpt-6-luna", version = "2026-09-22" },
+              { format = "OpenAI", name = "gpt-6-sol", version = "2026-09-22" },
+              { format = "OpenAI", name = "gpt-6.1-sol", version = "2026-09-29" },
+              { format = "OpenAI", name = "gpt-6.1-terra", version = "2026-10-26" },
+              { format = "OpenAI-OSS", name = "gpt-oss-120b", version = "1" },
+              { format = "Microsoft", name = "mai-code-2-flash", version = "2026-11-17" },
+              { format = "Meta", name = "Llama-4-Maverick-17B-128E-Instruct-FP8", version = "1" },
+              { format = "DeepSeek", name = "DeepSeek-V3.2", version = "1" },
+              { format = "DeepSeek", name = "DeepSeek-V4.1-Flash", version = "2026-09-10" },
+              { format = "xAI", name = "grok-4.6", version = "1" },
+              { format = "xAI", name = "grok-4-1-fast-reasoning", version = "1" },
             ]
           }
         }

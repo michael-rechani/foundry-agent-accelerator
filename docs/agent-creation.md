@@ -316,13 +316,20 @@ settings later affects only new agents.
 Library chat and draft case runs use stateless model calls. Some reasoning models
 need encrypted reasoning returned and passed back between tool calls; other models
 can reject that request. When configured, the Lab chooses whether to request it
-by **deployment**, not by the kind of work in the template. Platform Terraform supplies a map for
-the configured `gpt-4.1` / `gpt-4.1-mini` versions and for a Router restricted
-entirely to those versions, so those previews omit encrypted reasoning.
+by **deployment**, not by the kind of work in the template. Platform Terraform supplies a map
+(`model_preview_encrypted_reasoning`) for the configured `gpt-4.1` /
+`gpt-4.1-mini` versions and for a Router restricted entirely to those versions,
+so those previews omit encrypted reasoning. Because the default Model Router
+configuration routes in `balanced` mode across a 22-model cost-controlled subset
+(`<= $2.00` input / `<= $10.00` output per 1M tokens, zero extra deployments;
+higher-cost, Claude, Fireworks, and retired models excluded by default) that
+includes models beyond `gpt-4.1` and `gpt-4.1-mini`, platform Terraform omits
+`"model-router"` from `model_preview_encrypted_reasoning` by default.
 
 The map describes the configured models, not the model that actually served a
-request. Model Router's behavior with these settings has not yet been verified
-live. After any deployment or routing change, verify routing and allow it to
+request. Model Router's behavior with these settings and the expanded 22-model
+default subset has not yet been verified live (tracked in #522). After any
+deployment or routing change, verify routing and allow it to
 take effect before running approved private inference and tool-call checks.
 Do not assume the map proves that a route or model is currently serving.
 With **Under the hood** enabled, direct library preview chats, including the
