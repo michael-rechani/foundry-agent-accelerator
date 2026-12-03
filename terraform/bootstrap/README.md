@@ -15,7 +15,7 @@ Existing platforms keep their own zone until the explicit adoption below.
 | Creates | Resource group, a small VNet with one private-endpoint subnet, a private DNS zone, the state account with its private endpoint, and one container. |
 | Access | Microsoft Entra only. Shared keys, anonymous access and public network access are off, and TLS 1.2 is required. |
 | Protection | Versioning, 90-day blob soft-delete, seven-day container soft-delete, and `prevent_destroy`. |
-| Cost | A ZRS storage account and one private endpoint. No public IP. |
+| Cost | A `Standard_ZRS` storage account (defaults to `westus3`; non-ZRS regions such as `northcentralus` automatically fall back to `Standard_LRS`) and one private endpoint. No public IP. |
 | Its own state | Starts local, then migrates into the container it creates. |
 
 ## Deploy

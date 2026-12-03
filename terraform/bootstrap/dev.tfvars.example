@@ -1,5 +1,7 @@
 subscription_id = "00000000-0000-0000-0000-000000000000"
-location        = "northcentralus"
+# Defaults to westus3 (Standard_ZRS). Non-ZRS regions such as northcentralus
+# automatically fall back to Standard_LRS unless storage_replication_type is set.
+location = "westus3"
 
 # Existing host VNets get two-way peering and a shared blob DNS link.
 # The runner is in the management VNet: add that VNet only once.

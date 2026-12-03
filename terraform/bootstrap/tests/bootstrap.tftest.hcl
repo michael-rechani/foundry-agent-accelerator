@@ -9,6 +9,8 @@ run "private_backend" {
 
   assert {
     condition = (
+      azapi_resource.storage.location == "westus3" &&
+      azapi_resource.storage.body.sku.name == "Standard_ZRS" &&
       azapi_resource.storage.body.properties.publicNetworkAccess == "Disabled" &&
       azapi_resource.storage.body.properties.allowBlobPublicAccess == false &&
       azapi_resource.storage.body.properties.allowSharedKeyAccess == false &&
@@ -21,7 +23,7 @@ run "private_backend" {
       length(azapi_resource.storage.body.properties.networkAcls.virtualNetworkRules) == 0 &&
       azapi_resource.container.body.properties.publicAccess == "None"
     )
-    error_message = "The backend must be private from creation, without shared-key, anonymous, or firewall bypass access."
+    error_message = "The backend must default to ZRS-capable westus3 with Standard_ZRS and stay private from creation, without shared-key, anonymous, or firewall bypass access."
   }
 
   assert {
@@ -66,4 +68,74 @@ run "management_and_runner_share_one_zone" {
     )
     error_message = "Bootstrap owns the management/runner link and bidirectional state peering."
   }
+}
+
+run "northcentralus_auto_selects_lrs" {
+  command = plan
+
+  variables {
+    location = "northcentralus"
+  }
+
+  assert {
+    condition = (
+      azapi_resource.storage.location == "northcentralus" &&
+      azapi_resource.storage.body.sku.name == "Standard_LRS" &&
+      azapi_resource.storage.body.properties.publicNetworkAccess == "Disabled" &&
+      azapi_resource.storage.body.properties.allowSharedKeyAccess == false
+    )
+    error_message = "Non-ZRS northcentralus must automatically select Standard_LRS while keeping all private backend controls."
+  }
+}
+
+run "zrs_capable_region_preserves_zrs" {
+  command = plan
+
+  variables {
+    location = "southcentralus"
+  }
+
+  assert {
+    condition = (
+      azapi_resource.storage.location == "southcentralus" &&
+      azapi_resource.storage.body.sku.name == "Standard_ZRS"
+    )
+    error_message = "ZRS-capable regions must continue using Standard_ZRS by default."
+  }
+}
+
+run "explicit_grs_override_in_northcentralus" {
+  command = plan
+
+  variables {
+    location                 = "northcentralus"
+    storage_replication_type = "GRS"
+  }
+
+  assert {
+    condition     = azapi_resource.storage.body.sku.name == "Standard_GRS"
+    error_message = "Explicit supported replication types such as GRS must be honored."
+  }
+}
+
+run "reject_zrs_in_northcentralus" {
+  command = plan
+
+  variables {
+    location                 = "northcentralus"
+    storage_replication_type = "ZRS"
+  }
+
+  expect_failures = [var.storage_replication_type]
+}
+
+run "reject_gzrs_in_non_zrs_display_name" {
+  command = plan
+
+  variables {
+    location                 = "North Central US"
+    storage_replication_type = "GZRS"
+  }
+
+  expect_failures = [var.storage_replication_type]
 }
