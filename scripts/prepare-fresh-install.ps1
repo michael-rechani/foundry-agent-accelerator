@@ -24,7 +24,7 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[^\s@]+@[^\s@]+\.[^\s@]+$')][string]$BudgetRecipient,
     [Parameter(Mandatory)][ValidatePattern('^\d{4}-(0[1-9]|1[0-2])-01T00:00:00Z$')][string]$BudgetStartDate,
     [ValidateSet('LowCost')][string]$Profile = 'LowCost',
-    [ValidateSet('northcentralus', 'westus3', 'southcentralus', 'westus')][string]$Location = 'northcentralus',
+    [ValidateSet('westus3', 'northcentralus', 'southcentralus', 'westus')][string]$Location = 'westus3',
     [ValidatePattern('^[a-z0-9][a-z0-9-]{1,5}[a-z0-9]$')][string]$BaseName = 'aifnd',
     [ValidateSet('dev', 'test', 'stage', 'prod')][string]$Environment = 'dev',
     [ValidateRange(1, 1000000)][int]$ModelCapacity = 1,

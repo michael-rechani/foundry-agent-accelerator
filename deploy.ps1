@@ -35,7 +35,7 @@ param(
     [string[]]$Stage = @('preflight', 'bootstrap', 'platform', 'lab-foundation', 'image', 'lab', 'verify'),
     [ValidatePattern('^[a-z0-9]{2,10}$')][string]$Environment = 'dev',
     [ValidatePattern('^[a-z0-9][a-z0-9-]{1,5}[a-z0-9]$')][string]$BaseName = 'aifnd',
-    [string]$Location = 'northcentralus',
+    [string]$Location = 'westus3',
     [ValidatePattern('^[A-Za-z0-9_.()-]+$')][string]$StateResourceGroup = 'rg-tfstate',
     [ValidatePattern('^[a-z0-9]{3,24}$')][string]$StateAccount,
     [ValidatePattern('^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$')][string]$StateContainer,

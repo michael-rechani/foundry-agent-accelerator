@@ -272,6 +272,81 @@ run "explicit_overrides_have_zero_drift" {
     error_message = "Explicit storage and Cosmos DB overrides must be preserved with zero drift."
   }
 }
+
+run "single_region_westus3_defaults" {
+  command = plan
+
+  variables {
+    enable_agent_service = true
+  }
+
+  assert {
+    condition = (
+      local.default_location == "westus3" &&
+      local.deployment_location == "westus3" &&
+      var.jumpbox_location == "westus3" &&
+      var.api_management_location == "westus3" &&
+      local.region_preference.display_name == "West US 3" &&
+      local.region_preference.storage_replication_type == "ZRS"
+    )
+    error_message = "Default platform, management VNet, and API Management regions must align on single-region westus3 with ZRS storage."
+  }
+
+  assert {
+    condition = (
+      azurerm_resource_group.this.location == "westus3" &&
+      azurerm_virtual_network.this.location == "westus3" &&
+      azurerm_virtual_network.jumpbox[0].location == "westus3" &&
+      azapi_resource.agent_storage.location == "westus3" &&
+      azapi_resource.agent_storage.body.sku.name == "Standard_ZRS" &&
+      azapi_resource.cosmos.location == "westus3" &&
+      azapi_resource.cosmos.body.properties.locations[0].locationName == "West US 3"
+    )
+    error_message = "Default fresh-install resources must deploy into westus3 with Standard_ZRS agent storage."
+  }
+}
+
+run "single_region_westus3_defaults_with_apim" {
+  command = plan
+
+  variables {
+    enable_api_management          = true
+    approve_public_api_management  = true
+    api_management_publisher_email = "owner@example.com"
+  }
+
+  assert {
+    condition = (
+      local.deployment_location == "westus3" &&
+      var.jumpbox_location == "westus3" &&
+      var.api_management_location == "westus3" &&
+      azurerm_virtual_network.jumpbox[0].location == "westus3" &&
+      azurerm_network_security_group.api_management[0].location == "westus3"
+    )
+    error_message = "Enabling API Management with default regions must deploy APIM and the management VNet in westus3."
+  }
+}
+
+run "explicit_northcentralus_lrs_override" {
+  command = plan
+
+  variables {
+    location             = "northcentralus"
+    enable_agent_service = true
+  }
+
+  assert {
+    condition = (
+      local.default_location == "westus3" &&
+      local.deployment_location == "northcentralus" &&
+      local.region_preference.storage_replication_type == "LRS" &&
+      azurerm_resource_group.this.location == "northcentralus" &&
+      azapi_resource.agent_storage.location == "northcentralus" &&
+      azapi_resource.agent_storage.body.sku.name == "Standard_LRS"
+    )
+    error_message = "Explicit location = northcentralus must remain supported as Priority 2 with Standard_LRS agent storage."
+  }
+}
 """
 
 EXPECTED_RUNS = (
@@ -281,6 +356,9 @@ EXPECTED_RUNS = (
     "fresh_install_naming_hyphenated_base_name_and_stage",
     "fresh_install_naming_max_length_base_name_and_stage",
     "explicit_overrides_have_zero_drift",
+    "single_region_westus3_defaults",
+    "single_region_westus3_defaults_with_apim",
+    "explicit_northcentralus_lrs_override",
 )
 
 
