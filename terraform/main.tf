@@ -85,11 +85,21 @@ locals {
   )
 }
 
+locals {
+  # Deterministic ARM IDs let AVM ai_foundry prove existing_resource_id != null
+  # during a fresh empty-state plan (avoiding "Invalid for_each argument" in
+  # main.byor.tf). Creation ordering is preserved via module.ai_foundry's depends_on.
+  cosmosdb_account_resource_id      = "/subscriptions/${var.subscription_id}/resourceGroups/${azurerm_resource_group.this.name}/providers/Microsoft.DocumentDB/databaseAccounts/${local.cosmosdb_account_name}"
+  agent_storage_account_resource_id = "/subscriptions/${var.subscription_id}/resourceGroups/${azurerm_resource_group.this.name}/providers/Microsoft.Storage/storageAccounts/${local.agent_storage_account_name}"
+}
+
 module "ai_foundry" {
   source  = "Azure/avm-ptn-aiml-ai-foundry/azurerm"
   version = "0.11.3"
 
   depends_on = [
+    azapi_resource.agent_storage,
+    azapi_resource.cosmos,
     azurerm_subnet.agent_services,
     azurerm_subnet.private_endpoints,
   ]
@@ -130,13 +140,13 @@ module "ai_foundry" {
       description                = "${title(var.environment)} environment for the hosted-agent samples."
       create_project_connections = var.enable_agent_service
       cosmos_db_connection = {
-        existing_resource_id = var.enable_agent_service ? azapi_resource.cosmos.id : null
+        existing_resource_id = var.enable_agent_service ? local.cosmosdb_account_resource_id : null
       }
       ai_search_connection = {
         new_resource_map_key = var.enable_agent_service ? "agent" : null
       }
       storage_account_connection = {
-        existing_resource_id = var.enable_agent_service ? azapi_resource.agent_storage.id : null
+        existing_resource_id = var.enable_agent_service ? local.agent_storage_account_resource_id : null
       }
     }
   }
@@ -155,7 +165,7 @@ module "ai_foundry" {
   } : {}
   cosmosdb_definition = var.enable_agent_service ? {
     agent = {
-      existing_resource_id = azapi_resource.cosmos.id
+      existing_resource_id = local.cosmosdb_account_resource_id
     }
   } : {}
   key_vault_definition = var.enable_agent_service ? {
@@ -171,7 +181,7 @@ module "ai_foundry" {
   } : {}
   storage_account_definition = var.enable_agent_service ? {
     agent = {
-      existing_resource_id = azapi_resource.agent_storage.id
+      existing_resource_id = local.agent_storage_account_resource_id
     }
   } : {}
 

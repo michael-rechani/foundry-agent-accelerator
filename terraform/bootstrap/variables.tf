@@ -10,8 +10,34 @@ variable "subscription_id" {
 
 variable "location" {
   type        = string
-  description = "Azure region for the state resources."
-  default     = "northcentralus"
+  description = "Azure region for the state resources. Defaults to westus3 so the state account uses Standard_ZRS out of the box; non-ZRS regions such as northcentralus automatically fall back to Standard_LRS unless storage_replication_type is set."
+  default     = "westus3"
+
+  validation {
+    condition     = length(trimspace(var.location)) > 0
+    error_message = "location must be a non-empty Azure region name."
+  }
+}
+
+variable "storage_replication_type" {
+  type        = string
+  description = "Optional storage replication type for the state account (LRS, ZRS, GRS, or GZRS). Leave null to use ZRS in availability-zone regions and LRS in non-ZRS regions such as northcentralus."
+  default     = null
+  nullable    = true
+
+  validation {
+    condition     = var.storage_replication_type == null || contains(["LRS", "ZRS", "GRS", "GZRS"], var.storage_replication_type)
+    error_message = "storage_replication_type must be null, LRS, ZRS, GRS, or GZRS."
+  }
+
+  validation {
+    condition = (
+      var.storage_replication_type == null ||
+      !contains(["ZRS", "GZRS"], var.storage_replication_type) ||
+      !contains(["northcentralus", "westcentralus"], lower(replace(trimspace(var.location), " ", "")))
+    )
+    error_message = "ZRS and GZRS are not supported in regions without Availability Zones (such as northcentralus or westcentralus). Leave storage_replication_type null to select LRS automatically, set LRS or GRS, or choose a ZRS-capable region such as westus3 or southcentralus."
+  }
 }
 
 variable "name_prefix" {

@@ -6,6 +6,18 @@ locals {
     "st${var.name_prefix}${substr(sha256(var.subscription_id), 0, 8)}tf"
   )
 
+  non_zrs_locations = toset([
+    "northcentralus",
+    "westcentralus",
+  ])
+
+  normalized_location = lower(replace(trimspace(var.location), " ", ""))
+
+  storage_replication_type = coalesce(
+    var.storage_replication_type,
+    contains(local.non_zrs_locations, local.normalized_location) ? "LRS" : "ZRS",
+  )
+
   subnet_name = "snet-private-endpoints"
 
   # Storage Blob Data Contributor.
@@ -119,7 +131,7 @@ resource "azapi_resource" "storage" {
   tags      = var.tags
   body = {
     kind = "StorageV2"
-    sku  = { name = "Standard_ZRS" }
+    sku  = { name = "Standard_${local.storage_replication_type}" }
     properties = {
       accessTier                   = "Hot"
       allowBlobPublicAccess        = false
