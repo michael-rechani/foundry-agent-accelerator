@@ -18,6 +18,12 @@ from reconcile_runner_state import Blobs, GUID, Terraform, cleanup, object_json,
 PLATFORM_STATE = "dev.tfstate"
 SAVED_PLAN = "platform-router.tfplan"
 DEPLOYMENT = "module.model_router.azapi_resource.model_router[0]"
+RAI_POLICY = "azapi_resource.foundry_rai_policy"
+RAI_POLICY_NAME = "lab-baseline"
+RAI_POLICY_TYPE = "Microsoft.CognitiveServices/accounts/raiPolicies@2024-10-01"
+RAI_POLICY_BASE_NAME = "Microsoft.DefaultV2"
+RAI_HARM_CATEGORIES = ("Hate", "Sexual", "Selfharm", "Violence")
+FIXED_DEPLOYMENT_PREFIX = "module.ai_foundry.azapi_resource.ai_model_deployment["
 LEGACY_PATCH = "module.model_router.azapi_resource_action.model_router_routing[0]"
 READBACK = "module.model_router.data.azapi_resource.model_router_routing[0]"
 RELATED_CHANGES = {
@@ -194,9 +200,36 @@ def router_body():
         "sku": {"name": "GlobalStandard", "capacity": 10},
         "properties": {
             "model": {"format": "OpenAI", "name": "model-router", "version": "2025-11-18"},
-            "raiPolicyName": "Microsoft.DefaultV2",
+            "raiPolicyName": RAI_POLICY_NAME,
             "versionUpgradeOption": "OnceNewDefaultVersionAvailable",
             "routing": {"mode": "balanced", "models": ROUTER_MODELS},
+        },
+    }
+
+
+def rai_policy_body():
+    filters = [
+        {
+            "name": category,
+            "enabled": True,
+            "blocking": True,
+            "severityThreshold": "Medium",
+            "source": source,
+        }
+        for category in RAI_HARM_CATEGORIES
+        for source in ("Prompt", "Completion")
+    ]
+    filters.append({
+        "name": "Jailbreak",
+        "enabled": True,
+        "blocking": True,
+        "source": "Prompt",
+    })
+    return {
+        "properties": {
+            "basePolicyName": RAI_POLICY_BASE_NAME,
+            "mode": "Blocking",
+            "contentFilters": filters,
         },
     }
 
@@ -211,12 +244,111 @@ def router_change_matches(address, entry, account):
         return (
             after.get("type") == "Microsoft.CognitiveServices/accounts/deployments@2025-10-01-preview"
             and after.get("name") == "model-router"
+            and not has_unknown(unknown.get("type", False))
+            and not has_unknown(unknown.get("name", False))
             and isinstance(after.get("parent_id"), str)
             and after["parent_id"].lower() == account.lower()
             and not has_unknown(unknown.get("parent_id", False))
             and after.get("body") == expected
         )
     return False
+
+
+def rai_policy_change_matches(entry, action, account):
+    change = entry["change"]
+    before, after, unknown = change.get("before"), change.get("after"), change.get("after_unknown", {})
+    if (action not in ("no-op", "create")
+            or not isinstance(after, dict) or not isinstance(unknown, dict)
+            or has_unknown(unknown.get("body", False))
+            or has_unknown(unknown.get("parent_id", False))
+            or has_unknown(unknown.get("name", False))
+            or has_unknown(unknown.get("type", False))
+            or has_unknown(unknown.get("tags", False))):
+        return False
+    if action == "create" and before is not None:
+        return False
+    if action == "no-op" and (not isinstance(before, dict) or before != after or has_unknown(unknown)):
+        return False
+    body = after.get("body")
+    properties = body.get("properties") if isinstance(body, dict) else None
+    filters = properties.get("contentFilters") if isinstance(properties, dict) else None
+    expected = rai_policy_body()["properties"]
+    expected_filters = expected["contentFilters"]
+    tags = after.get("tags")
+    return (
+        after.get("type") == RAI_POLICY_TYPE
+        and after.get("name") == RAI_POLICY_NAME
+        and isinstance(after.get("parent_id"), str)
+        and after["parent_id"].lower() == account.lower()
+        and isinstance(tags, dict)
+        and all(isinstance(key, str) and isinstance(value, str) for key, value in tags.items())
+        and tags.get("managed-by") == "terraform"
+        and tags.get("workload") == "azure-ai-foundry"
+        and isinstance(body, dict) and set(body) == {"properties"}
+        and isinstance(properties, dict) and set(properties) == {"basePolicyName", "mode", "contentFilters"}
+        and properties.get("basePolicyName") == expected["basePolicyName"]
+        and properties.get("mode") == expected["mode"]
+        and isinstance(filters, list) and len(filters) == len(expected_filters)
+        and all(isinstance(item, dict) for item in filters)
+        and sorted(json.dumps(item, sort_keys=True) for item in filters)
+        == sorted(json.dumps(item, sort_keys=True) for item in expected_filters)
+    )
+
+
+def fixed_deployment_matches(entry, action, account, deployment_name, model):
+    change = entry["change"]
+    before, after, unknown = change.get("before"), change.get("after"), change.get("after_unknown", {})
+    if (action not in ("no-op", "update")
+            or not isinstance(before, dict) or not isinstance(after, dict) or not isinstance(unknown, dict)
+            or has_unknown(unknown.get("body", False))
+            or has_unknown(unknown.get("parent_id", False))
+            or has_unknown(unknown.get("name", False))
+            or has_unknown(unknown.get("type", False))):
+        return False
+    after_type = after.get("type")
+    after_body = after.get("body")
+    after_props = after_body.get("properties") if isinstance(after_body, dict) else None
+    if (not isinstance(after_type, str)
+            or not re.fullmatch(
+                r"Microsoft\.CognitiveServices/accounts/deployments@[0-9]{4}-[0-9]{2}-[0-9]{2}(-preview)?",
+                after_type,
+            )
+            or after.get("name") != deployment_name
+            or not isinstance(after.get("parent_id"), str)
+            or after["parent_id"].lower() != account.lower()
+            or not isinstance(after_body, dict) or not isinstance(after_props, dict)
+            or after_props.get("raiPolicyName") != RAI_POLICY_NAME
+            or after_props.get("model") != model):
+        return False
+    if action == "no-op":
+        return before == after and not has_unknown(unknown)
+    # In-place adoption may change only body.properties.raiPolicyName (and defer computed output).
+    before_body = before.get("body")
+    before_props = before_body.get("properties") if isinstance(before_body, dict) else None
+    if (not isinstance(before_body, dict) or not isinstance(before_props, dict)
+            or set(before_body) != set(after_body)
+            or any(before_body[key] != after_body[key] for key in after_body if key != "properties")
+            or before_props.get("raiPolicyName") not in (None, RAI_POLICY_BASE_NAME)
+            or {key: value for key, value in before_props.items() if key != "raiPolicyName"}
+            != {key: value for key, value in after_props.items() if key != "raiPolicyName"}):
+        return False
+    for key in set(before) | set(after) | set(unknown):
+        if key == "body":
+            continue
+        if key == "output":
+            if has_unknown(unknown.get("output", False)):
+                if after.get("output") is not None or unknown.get("output") is not True:
+                    return False
+            elif (key in before) != (key in after) or before.get("output") != after.get("output"):
+                return False
+            continue
+        if has_unknown(unknown.get(key, False)):
+            return False
+        if (key in before or key in after) and (
+            (key in before) != (key in after) or before.get(key) != after.get(key)
+        ):
+            return False
+    return True
 
 
 def preview_capabilities(variables):
@@ -242,7 +374,20 @@ def preview_capabilities(variables):
             raise CheckError("The plan must identify fixed model formats, names and versions.")
         if tuple(model[key] for key in ("format", "name", "version")) in known:
             expected[deployment] = False
-    return names, expected
+    fixed = {
+        f'{FIXED_DEPLOYMENT_PREFIX}"primary"]': (
+            primary_name,
+            {key: primary[key] for key in ("format", "name", "version")},
+        ),
+        **{
+            f'{FIXED_DEPLOYMENT_PREFIX}"extra-{name}"]': (
+                name,
+                {key: model[key] for key in ("format", "name", "version")},
+            )
+            for name, model in additional.items()
+        },
+    }
+    return names, expected, fixed
 
 
 def require_router_readback(plan, deployment_action, account, checks):
@@ -373,7 +518,9 @@ def summarize_plan(plan, exit_code, values, account):
     if (not isinstance(changes, list) or not isinstance(drift, list)
             or not isinstance(outputs, dict) or not isinstance(checks, list)):
         raise CheckError("Terraform returned an incomplete platform plan.")
+    fixed_names, expected_preview, expected_fixed = preview_capabilities(variables)
     actions = {}
+    fixed_actions = {}
     other_managed = other_reads = imports = 0
     related = set()
     for entry in changes:
@@ -391,6 +538,20 @@ def summarize_plan(plan, exit_code, values, account):
             if action not in ("no-op", "create") or not router_change_matches(address, entry, account):
                 raise CheckError("The Router deployment differs from the reviewed PUT configuration.")
             actions[address] = action
+        elif address == RAI_POLICY:
+            if address in actions or mode != "managed":
+                raise CheckError("The Foundry RAI policy appears more than once or with an invalid mode.")
+            if not rai_policy_change_matches(entry, action, account):
+                raise CheckError("The Foundry RAI policy differs from the reviewed lab-baseline configuration.")
+            actions[address] = action
+        elif address.startswith(FIXED_DEPLOYMENT_PREFIX):
+            if address not in expected_fixed or address in fixed_actions or mode != "managed":
+                raise CheckError("The plan must contain only the configured fixed model deployments.")
+            if not fixed_deployment_matches(entry, action, account, *expected_fixed[address]):
+                raise CheckError(
+                    "Fixed model deployments may only remain unchanged or bind the reviewed lab-baseline RAI policy."
+                )
+            fixed_actions[address] = action
         elif mode == "managed":
             other_managed += action != "no-op"
             if action != "no-op" and address in RELATED_CHANGES:
@@ -402,8 +563,11 @@ def summarize_plan(plan, exit_code, values, account):
                 raise CheckError("The Router readback has an unexpected action.")
         else:
             raise CheckError("Terraform returned an unsupported resource mode.")
-    if set(actions) != {DEPLOYMENT}:
-        raise CheckError("The plan must contain exactly the reviewed Router PUT deployment.")
+    if set(actions) != {DEPLOYMENT, RAI_POLICY}:
+        raise CheckError("The plan must contain exactly the reviewed Foundry RAI policy and Router PUT deployment.")
+    if set(fixed_actions) != set(expected_fixed):
+        raise CheckError("The plan must contain every configured fixed model deployment.")
+    fixed_rai_updates = sum(action == "update" for action in fixed_actions.values())
     drift_count = 0
     for entry in drift:
         if not isinstance(entry, dict) or entry.get("mode") != "managed":
@@ -428,7 +592,6 @@ def summarize_plan(plan, exit_code, values, account):
     router_output = outputs.get("model_router_deployment_name")
     model_names = outputs.get("model_deployment_names")
     preview_output = outputs.get("model_preview_encrypted_reasoning")
-    fixed_names, expected_preview = preview_capabilities(variables)
 
     def valid_preview_map(value):
         return isinstance(value, dict) and all(
@@ -492,12 +655,14 @@ def summarize_plan(plan, exit_code, values, account):
     if deferred_router > 1:
         raise CheckError("Terraform returned duplicate deferred Router readback checks.")
     if exit_code not in (0, 2) or exit_code == 0 and (
-        any(action != "no-op" for action in actions.values()) or other_managed or imports or other_outputs
-        or preview_output["actions"] != ["no-op"]
+        any(action != "no-op" for action in actions.values()) or fixed_rai_updates or other_managed or imports
+        or other_outputs or preview_output["actions"] != ["no-op"]
     ):
         raise CheckError("Terraform's plan exit status does not match the platform changes.")
     return {
         "plan_exit": "changes" if exit_code == 2 else "no-changes",
+        "rai_policy": actions[RAI_POLICY],
+        "fixed_deployment_rai_updates": fixed_rai_updates,
         "router_deployment": actions[DEPLOYMENT],
         "preview_capability_output": preview_output["actions"][0],
         "other_managed_changes": other_managed,
@@ -521,8 +686,10 @@ def run(environ=os.environ):
     try:
         with private_scratch(runtime) as scratch:
             root = stage_sources(scratch, runtime, kind="platform")
-            if not (root / "model-router.tf").is_file() or not (root / "modules" / "model-router" / "main.tf").is_file():
-                raise CheckError("The checked-in platform source does not contain the Router configuration.")
+            if (not (root / "guardrails.tf").is_file()
+                    or not (root / "model-router.tf").is_file()
+                    or not (root / "modules" / "model-router" / "main.tf").is_file()):
+                raise CheckError("The checked-in platform source does not contain the Router and RAI policy configuration.")
             write_backend(root)
             terraform = PlatformTerraform(root, scratch, runtime, snapshots[names[1]][0])
             values = terraform.inputs_resolved()
