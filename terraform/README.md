@@ -324,11 +324,13 @@ Before a separately approved run:
    fallback.
 
 The diagnostic stages the checked-in platform source, verifies that the state
-identifies a Foundry account in the approved subscription, and requires the
-reviewed default Router inputs and checks the preview capability output against
-the planned model inputs. It rejects imports, unrelated managed-resource
-changes, other deferred reads, unrelated output changes, drift, and nonpassing
-checks. The previously paused jumpbox disk and dependent role changes in #485 are not
+identifies a Foundry account in the approved subscription, requires the
+reviewed `lab-baseline` Foundry RAI policy (`terraform/guardrails.tf`) and
+default Router inputs (allowing configured fixed model deployments only to stay
+unchanged or adopt `lab-baseline`), and checks the preview capability output
+against the planned model inputs. It rejects imports, unrelated
+managed-resource changes, other deferred reads, unrelated output changes, drift,
+and nonpassing checks. The previously paused jumpbox disk and dependent role changes in #485 are not
 authorized by a Router plan and must be resolved separately. The report contains
 only fixed labels and action counts; raw plans, state, inputs, and provider
 diagnostics stay private and are cleaned from the run's scratch directory.

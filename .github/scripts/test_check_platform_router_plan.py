@@ -46,6 +46,76 @@ def values():
     }
 
 
+def rai_policy_change(action="create"):
+    after = {
+        "type": diagnostic.RAI_POLICY_TYPE,
+        "name": diagnostic.RAI_POLICY_NAME,
+        "parent_id": ACCOUNT,
+        "tags": {"environment": "dev", "managed-by": "terraform", "workload": "azure-ai-foundry"},
+        "body": diagnostic.rai_policy_body(),
+    }
+    if action == "no-op":
+        after = {**after, "id": ACCOUNT + "/raiPolicies/" + diagnostic.RAI_POLICY_NAME, "output": {}}
+        return {
+            "address": diagnostic.RAI_POLICY, "mode": "managed",
+            "change": {"actions": ["no-op"], "before": deepcopy(after), "after": after, "after_unknown": {}},
+        }
+    return {
+        "address": diagnostic.RAI_POLICY, "mode": "managed",
+        "change": {
+            "actions": [action], "before": None, "after": after,
+            "after_unknown": {
+                "id": True, "output": True, "location": True, "tags": {},
+                "body": {"properties": {"contentFilters": [{} for _ in range(9)]}},
+            },
+        },
+    }
+
+
+def fixed_deployment_change(
+    key="primary",
+    name="gpt-4.1",
+    model=None,
+    *,
+    action="update",
+    before_policy=diagnostic.RAI_POLICY_BASE_NAME,
+):
+    model = model or {"format": "OpenAI", "name": "gpt-4.1", "version": "2025-04-14"}
+    base_props = {
+        "model": deepcopy(model),
+        "versionUpgradeOption": "OnceNewDefaultVersionAvailable",
+    }
+    before_props = dict(base_props)
+    if before_policy is not None:
+        before_props["raiPolicyName"] = before_policy
+    after_props = {**base_props, "raiPolicyName": diagnostic.RAI_POLICY_NAME}
+    common = {
+        "type": "Microsoft.CognitiveServices/accounts/deployments@2025-06-01",
+        "name": name,
+        "parent_id": ACCOUNT,
+        "id": f"{ACCOUNT}/deployments/{name}",
+        "schema_validation_enabled": False,
+        "tags": None,
+        "location": None,
+    }
+    sku = {"name": "GlobalStandard", "capacity": 10}
+    if action == "no-op":
+        state = {**common, "body": {"sku": sku, "properties": after_props}, "output": {"id": common["id"]}}
+        return {
+            "address": f'{diagnostic.FIXED_DEPLOYMENT_PREFIX}"{key}"]', "mode": "managed",
+            "change": {"actions": ["no-op"], "before": deepcopy(state), "after": state, "after_unknown": {}},
+        }
+    before = {**common, "body": {"sku": deepcopy(sku), "properties": before_props}, "output": {"id": common["id"]}}
+    after = {**common, "body": {"sku": sku, "properties": after_props}, "output": None}
+    return {
+        "address": f'{diagnostic.FIXED_DEPLOYMENT_PREFIX}"{key}"]', "mode": "managed",
+        "change": {
+            "actions": [action], "before": before, "after": after,
+            "after_unknown": {"output": True, "body": {"properties": {"model": {}}, "sku": {}}},
+        },
+    }
+
+
 def plan():
     body = diagnostic.router_body()
     variables = {key: {"value": value} for key, value in values().items() if key != "jumpbox_secret_required"}
@@ -81,6 +151,8 @@ def plan():
                     "after_unknown": {"output": True, "resource_id": True},
                 },
             },
+            rai_policy_change("create"),
+            fixed_deployment_change("primary", "gpt-4.1", action="update"),
             {
                 "address": "azapi_resource.jumpbox[0]", "mode": "managed",
                 "change": {"actions": ["no-op"], "before": {}, "after": {}, "after_unknown": {}},
@@ -362,6 +434,7 @@ class DiagnosticRunTests(unittest.TestCase):
             root = scratch / "staged"
             (root / "modules" / "model-router").mkdir(parents=True)
             if failure != "source":
+                (root / "guardrails.tf").write_text("", encoding="utf-8")
                 (root / "model-router.tf").write_text("", encoding="utf-8")
             (root / "modules" / "model-router" / "main.tf").write_text("", encoding="utf-8")
             return root
@@ -387,6 +460,8 @@ class DiagnosticRunTests(unittest.TestCase):
             self.assertNotIn(("plan",), calls)
         elif not failure:
             self.assertIn(("plan",), calls)
+            self.assertIn('"rai_policy": "create"', output.getvalue())
+            self.assertIn('"fixed_deployment_rai_updates": 1', output.getvalue())
             self.assertIn('"router_deployment": "create"', output.getvalue())
             self.assertIn("no infrastructure apply ran", output.getvalue())
             self.assertEqual(
@@ -424,19 +499,33 @@ class DiagnosticRunTests(unittest.TestCase):
 class PlanTests(unittest.TestCase):
     def test_exact_router_create_and_deferred_readback_are_redacted(self):
         result = diagnostic.summarize_plan(plan(), 2, values(), ACCOUNT)
+        self.assertEqual(result["rai_policy"], "create")
+        self.assertEqual(result["fixed_deployment_rai_updates"], 1)
         self.assertEqual(result["router_deployment"], "create")
         self.assertNotIn("router_patch", result)
         self.assertEqual(result["deferred_router_readback"], 1)
         self.assertEqual(result["other_nonpassing_checks"], 0)
         self.assertEqual(result["other_managed_changes"], 0)
         rendered = json.dumps(result)
-        for private in (ACCOUNT, PRINCIPAL, "rg-private", "foundry-private"):
+        for private in (ACCOUNT, PRINCIPAL, "rg-private", "foundry-private", "gpt-4.1"):
             self.assertNotIn(private, rendered)
+
+    def test_existing_rai_policy_with_router_create_is_accepted(self):
+        value = plan()
+        value["resource_changes"][2] = rai_policy_change("no-op")
+        value["resource_changes"][3] = fixed_deployment_change("primary", "gpt-4.1", action="no-op")
+        result = diagnostic.summarize_plan(value, 2, values(), ACCOUNT)
+        self.assertEqual(result["rai_policy"], "no-op")
+        self.assertEqual(result["fixed_deployment_rai_updates"], 0)
+        self.assertEqual(result["router_deployment"], "create")
+        self.assertEqual(result["other_managed_changes"], 0)
 
     def test_existing_router_requires_unchanged_known_outputs(self):
         value = plan()
         value["resource_changes"][0]["change"]["actions"] = ["no-op"]
         value["resource_changes"][1]["change"]["actions"] = ["no-op"]
+        value["resource_changes"][2] = rai_policy_change("no-op")
+        value["resource_changes"][3] = fixed_deployment_change("primary", "gpt-4.1", action="no-op")
         value["output_changes"]["model_router_deployment_name"] = {
             "actions": ["no-op"], "before": "model-router", "after": "model-router", "after_unknown": False,
         }
@@ -466,6 +555,8 @@ class PlanTests(unittest.TestCase):
             }],
         }]}}}
         result = diagnostic.summarize_plan(value, 0, values(), ACCOUNT)
+        self.assertEqual(result["rai_policy"], "no-op")
+        self.assertEqual(result["fixed_deployment_rai_updates"], 0)
         self.assertEqual(result["router_deployment"], "no-op")
         for change in (
             lambda item: item["output_changes"]["model_router_deployment_name"].update(after_unknown=True),
@@ -477,6 +568,9 @@ class PlanTests(unittest.TestCase):
             lambda item: item["checks"][0]["instances"][0].update(status="unknown"),
             lambda item: item["prior_state"]["values"]["root_module"]["child_modules"][0]["resources"].append(
                 deepcopy(item["prior_state"]["values"]["root_module"]["child_modules"][0]["resources"][0])),
+            lambda item: item["resource_changes"].__setitem__(1, rai_policy_change("create")),
+            lambda item: item["resource_changes"].__setitem__(
+                2, fixed_deployment_change("primary", "gpt-4.1", action="update")),
         ):
             item = deepcopy(value)
             change(item)
@@ -529,10 +623,15 @@ class PlanTests(unittest.TestCase):
 
     def test_preview_output_tracks_known_model_versions_and_deployment_aliases(self):
         value = plan()
-        value["variables"]["additional_model_deployments"]["value"] = {
+        extra = {
             "known-alias": {"format": "OpenAI", "name": "gpt-4.1-mini", "version": "2025-04-14"},
             "unknown-alias": {"format": "OpenAI", "name": "gpt-4.1", "version": "other"},
         }
+        value["variables"]["additional_model_deployments"]["value"] = deepcopy(extra)
+        value["resource_changes"][4:4] = [
+            fixed_deployment_change("extra-known-alias", "known-alias", extra["known-alias"], before_policy=None),
+            fixed_deployment_change("extra-unknown-alias", "unknown-alias", extra["unknown-alias"], action="no-op"),
+        ]
         names = ["gpt-4.1", "known-alias", "unknown-alias"]
         value["output_changes"]["model_deployment_names"].update(
             before=names, after=names + [None], after_unknown=[False, False, False, True],
@@ -540,6 +639,8 @@ class PlanTests(unittest.TestCase):
         value["output_changes"]["model_preview_encrypted_reasoning"]["after"]["known-alias"] = False
         result = diagnostic.summarize_plan(value, 2, values(), ACCOUNT)
         self.assertEqual(result["preview_capability_output"], "create")
+        self.assertEqual(result["fixed_deployment_rai_updates"], 2)
+        self.assertEqual(result["other_managed_changes"], 0)
         for change in (
             lambda item: item["output_changes"]["model_preview_encrypted_reasoning"]["after"].update(
                 **{"unknown-alias": False}),
@@ -575,9 +676,18 @@ class PlanTests(unittest.TestCase):
             lambda item: item["resource_changes"][0]["change"]["after"].update(parent_id=ACCOUNT + "-other"),
             lambda item: item["resource_changes"][0]["change"]["after"]["body"]["properties"]["routing"].update(
                 mode="quality"),
+            lambda item: item["resource_changes"][0]["change"]["after"]["body"]["properties"].update(
+                raiPolicyName=diagnostic.RAI_POLICY_BASE_NAME),
+            lambda item: item["resource_changes"][0]["change"]["after"]["body"]["properties"].update(
+                raiPolicyName="other-policy"),
+            lambda item: item["resource_changes"][0]["change"]["after"]["body"]["properties"].pop("raiPolicyName"),
+            lambda item: item["resource_changes"][0]["change"]["after_unknown"]["body"]["properties"].update(
+                raiPolicyName=True),
             lambda item: item["resource_changes"][0]["change"]["after"].update(
                 type="Microsoft.CognitiveServices/accounts/deployments@2025-12-01"),
             lambda item: item["resource_changes"][0]["change"]["after_unknown"].update(parent_id=True),
+            lambda item: item["resource_changes"][0]["change"]["after_unknown"].update(name=True),
+            lambda item: item["resource_changes"][0]["change"]["after_unknown"].update(type=True),
             lambda item: item["resource_changes"][0]["change"]["after_unknown"].update(body=True),
             lambda item: item["resource_changes"][0]["change"].update(actions=["delete", "create"]),
             lambda item: item["resource_changes"].append(deepcopy(item["resource_changes"][0])),
@@ -588,6 +698,98 @@ class PlanTests(unittest.TestCase):
             with self.subTest(item=item), self.assertRaises(diagnostic.CheckError) as raised:
                 diagnostic.summarize_plan(item, 2, values(), ACCOUNT)
             self.assertNotIn(ACCOUNT, str(raised.exception))
+
+    def test_rai_policy_configuration_mismatches_are_rejected(self):
+        reordered = plan()
+        reordered["resource_changes"][2]["change"]["after"]["body"]["properties"]["contentFilters"].reverse()
+        self.assertEqual(diagnostic.summarize_plan(reordered, 2, values(), ACCOUNT)["rai_policy"], "create")
+        for change in (
+            lambda item: item["resource_changes"].pop(2),
+            lambda item: item["resource_changes"].append(deepcopy(item["resource_changes"][2])),
+            lambda item: item["resource_changes"][2].update(mode="data"),
+            lambda item: item["resource_changes"][2]["change"].update(actions=["update"], before={}),
+            lambda item: item["resource_changes"][2]["change"].update(actions=["delete"], before={}),
+            lambda item: item["resource_changes"][2]["change"].update(actions=["delete", "create"], before={}),
+            lambda item: item["resource_changes"][2]["change"].update(before={}),
+            lambda item: item["resource_changes"][2]["change"]["after"].update(name="other-policy"),
+            lambda item: item["resource_changes"][2]["change"]["after"].update(
+                type="Microsoft.CognitiveServices/accounts/raiPolicies@2025-06-01"),
+            lambda item: item["resource_changes"][2]["change"]["after"].update(parent_id=ACCOUNT + "-other"),
+            lambda item: item["resource_changes"][2]["change"]["after"]["tags"].pop("managed-by"),
+            lambda item: item["resource_changes"][2]["change"]["after"]["tags"].update(workload="other"),
+            lambda item: item["resource_changes"][2]["change"]["after"]["body"]["properties"].update(
+                mode="Asynchronous_filter"),
+            lambda item: item["resource_changes"][2]["change"]["after"]["body"]["properties"].update(
+                basePolicyName="Microsoft.Default"),
+            lambda item: item["resource_changes"][2]["change"]["after"]["body"]["properties"]["contentFilters"].pop(),
+            lambda item: item["resource_changes"][2]["change"]["after"]["body"]["properties"]["contentFilters"][0].update(
+                severityThreshold="High"),
+            lambda item: item["resource_changes"][2]["change"]["after"]["body"]["properties"]["contentFilters"][0].update(
+                blocking=1),
+            lambda item: item["resource_changes"][2]["change"]["after"]["body"]["properties"].update(extra=True),
+            lambda item: item["resource_changes"][2]["change"]["after_unknown"].update(body=True),
+            lambda item: item["resource_changes"][2]["change"]["after_unknown"].update(name=True),
+            lambda item: item["resource_changes"][2]["change"]["after_unknown"].update(parent_id=True),
+            lambda item: item["resource_changes"][2]["change"]["after_unknown"].update(tags=True),
+        ):
+            item = plan()
+            change(item)
+            with self.subTest(change=change), self.assertRaises(diagnostic.CheckError) as raised:
+                diagnostic.summarize_plan(item, 2, values(), ACCOUNT)
+            self.assertNotIn(ACCOUNT, str(raised.exception))
+        noop_bad = plan()
+        noop_bad["resource_changes"][2] = rai_policy_change("no-op")
+        for mutate in (
+            lambda entry: entry["change"].update(before=None),
+            lambda entry: entry["change"]["after_unknown"].update(output=True),
+            lambda entry: entry["change"]["before"]["tags"].update(environment="other"),
+        ):
+            item = deepcopy(noop_bad)
+            mutate(item["resource_changes"][2])
+            with self.subTest(mutate=mutate), self.assertRaises(diagnostic.CheckError):
+                diagnostic.summarize_plan(item, 2, values(), ACCOUNT)
+
+    def test_fixed_deployment_changes_outside_rai_policy_binding_are_rejected(self):
+        for change in (
+            lambda item: item["resource_changes"].pop(3),
+            lambda item: item["resource_changes"].append(deepcopy(item["resource_changes"][3])),
+            lambda item: item["resource_changes"].append(
+                fixed_deployment_change("extra-unconfigured", "extra-unconfigured", action="no-op")),
+            lambda item: item["resource_changes"][3].update(mode="data"),
+            lambda item: item["resource_changes"][3]["change"].update(actions=["create"], before=None),
+            lambda item: item["resource_changes"][3]["change"].update(actions=["delete"]),
+            lambda item: item["resource_changes"][3]["change"].update(actions=["delete", "create"]),
+            lambda item: item["resource_changes"][3]["change"]["after"]["body"]["properties"].update(
+                raiPolicyName=diagnostic.RAI_POLICY_BASE_NAME),
+            lambda item: item["resource_changes"][3]["change"]["after"]["body"]["properties"].pop("raiPolicyName"),
+            lambda item: item["resource_changes"][3]["change"]["before"]["body"]["properties"].update(
+                raiPolicyName="custom-policy"),
+            lambda item: item["resource_changes"][3]["change"]["before"]["body"]["properties"].update(
+                raiPolicyName=diagnostic.RAI_POLICY_NAME),
+            lambda item: item["resource_changes"][3]["change"]["after"]["body"]["sku"].update(capacity=20),
+            lambda item: item["resource_changes"][3]["change"]["after"]["body"]["properties"]["model"].update(
+                version="2025-05-01"),
+            lambda item: item["resource_changes"][3]["change"]["after"]["body"]["properties"].update(
+                versionUpgradeOption="NoAutoUpgrade"),
+            lambda item: item["resource_changes"][3]["change"]["after"].update(name="other-deployment"),
+            lambda item: item["resource_changes"][3]["change"]["after"].update(parent_id=ACCOUNT + "-other"),
+            lambda item: item["resource_changes"][3]["change"]["after"].update(tags={"env": "dev"}),
+            lambda item: item["resource_changes"][3]["change"]["after"].update(output={"changed": True}),
+            lambda item: item["resource_changes"][3]["change"]["after_unknown"].update(body=True),
+            lambda item: item["resource_changes"][3]["change"]["after_unknown"].update(location=True),
+            lambda item: item["resource_changes"][3]["change"]["after_unknown"].update(output={"nested": True}),
+            lambda item: item["resource_changes"][3]["change"].update(
+                after={k: v for k, v in item["resource_changes"][3]["change"]["after"].items() if k != "output"},
+                before={k: v for k, v in item["resource_changes"][3]["change"]["before"].items() if k != "output"},
+                after_unknown={"output": {"nested": True}},
+            ),
+        ):
+            item = plan()
+            change(item)
+            with self.subTest(change=change), self.assertRaises(diagnostic.CheckError) as raised:
+                diagnostic.summarize_plan(item, 2, values(), ACCOUNT)
+            self.assertNotIn(ACCOUNT, str(raised.exception))
+            self.assertNotIn("gpt-4.1", str(raised.exception))
 
     def test_unrelated_outputs_reads_imports_drift_and_checks_are_visible(self):
         value = plan()
