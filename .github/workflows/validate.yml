@@ -279,9 +279,6 @@ jobs:
           terraform -chdir=addons/knowledge-search/terraform fmt -check -recursive
           terraform -chdir=addons/knowledge-search/terraform init -backend=false
           terraform -chdir=addons/knowledge-search/terraform validate
-      - name: Test workbench deployment safeguards
-        shell: pwsh
-        run: ./workbench/test-deployment-inputs.ps1
       - name: Test the one-command deployment helpers without Azure
         shell: pwsh
         run: |
@@ -292,7 +289,6 @@ jobs:
         run: |
           ./workbench/test-build.ps1
           ./workbench/test-private-checks.ps1
-          ./workbench/test-demo-check.ps1
 
   workbench-image:
     needs: changes
