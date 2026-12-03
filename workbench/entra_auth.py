@@ -11,6 +11,8 @@ LOGGER = logging.getLogger("uvicorn.error")
 GUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z")
 HEX32 = re.compile(r"[0-9a-f]{32}\Z")
 SID_HEX32 = re.compile(r"sid:([0-9a-f]{32})\Z")
+SAFE_AUTH_TYPE = re.compile(r"[A-Za-z0-9_.:/ -]{1,120}\Z")
+SAFE_DIAGNOSTIC_PROVIDER_LABEL = re.compile(r"[A-Za-z0-9_.:/-]{1,64}\Z")
 SAFE_DIAGNOSTIC_CLAIM_TYPE = re.compile(r"[A-Za-z0-9_.:/-]{1,120}\Z")
 SHARED_WORKSPACE = "shared"
 MAX_PRINCIPAL_HEADER_BYTES = 32768
@@ -24,6 +26,10 @@ OID_CLAIM_TYPES = frozenset({
     "oid",
     "http://schemas.microsoft.com/identity/claims/objectidentifier",
 })
+TID_CLAIM_TYPES = frozenset({
+    "tid",
+    "http://schemas.microsoft.com/identity/claims/tenantid",
+})
 SUB_CLAIM_TYPES = frozenset({
     "sub",
     "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier",
@@ -36,17 +42,24 @@ IDP_CLAIM_TYPES = frozenset({
     "idp",
     "http://schemas.microsoft.com/identity/claims/identityprovider",
 })
-FEDERATION_AUTH_TYPE = "authenticationtypes.federation"
-KNOWN_PROVIDER_LABELS = frozenset({
-    "aad",
-    "azureactivedirectory",
-    FEDERATION_AUTH_TYPE,
+FEDERATION_AUTH_TYPES = frozenset({
+    "authenticationtypes.federation",
+    "federation",
+})
+NON_ENTRA_PROVIDERS = frozenset({
     "github",
     "google",
     "facebook",
     "twitter",
     "microsoftaccount",
     "apple",
+})
+NON_ENTRA_PROVIDER_PREFIXES = ("b2c", "github", "google", "facebook", "twitter", "apple")
+KNOWN_PROVIDER_LABELS = frozenset({
+    "aad",
+    "azureactivedirectory",
+    *FEDERATION_AUTH_TYPES,
+    *NON_ENTRA_PROVIDERS,
 })
 GROUP_CLAIM_TYPES = frozenset({
     "groups",
@@ -145,15 +158,29 @@ def _header_id_kind(header_id) -> str:
     return "other"
 
 
+def _is_non_entra_provider(normalized: str) -> bool:
+    return normalized in NON_ENTRA_PROVIDERS or normalized.startswith(NON_ENTRA_PROVIDER_PREFIXES)
+
+
 def _sanitize_provider_label(value) -> str | None:
     if value is None:
         return None
     if not isinstance(value, str):
         return "invalid_type"
-    lowered = value.strip().lower()
+    cleaned = value.strip()
+    lowered = cleaned.lower()
     if not lowered:
         return "empty"
-    return lowered if lowered in KNOWN_PROVIDER_LABELS else "other"
+    if lowered in KNOWN_PROVIDER_LABELS:
+        return lowered
+    if (
+        SAFE_DIAGNOSTIC_PROVIDER_LABEL.fullmatch(cleaned)
+        and not GUID.fullmatch(lowered)
+        and not HEX32.fullmatch(lowered)
+        and not SID_HEX32.fullmatch(lowered)
+    ):
+        return lowered
+    return "other"
 
 
 def _sanitize_claim_types(claims: list[tuple[str, str]]) -> list[str]:
@@ -312,20 +339,8 @@ def parse_easyauth_headers(headers) -> EasyAuthResult:
         for typ, val in claims
         if typ in IDP_CLAIM_TYPES and val.strip()
     }
-    if auth_typ is not None:
-        if not isinstance(auth_typ, str):
-            return _rejected("unsupported_auth_type", diag)
-        normalized_auth_typ = auth_typ.strip().lower()
-        if normalized_auth_typ == "aad":
-            pass
-        elif normalized_auth_typ == FEDERATION_AUTH_TYPE:
-            header_confirms_aad = isinstance(header_idp, str) and header_idp.strip().lower() == "aad"
-            if not (header_confirms_aad or "aad" in idp_claims):
-                return _rejected("unsupported_auth_type", diag)
-        else:
-            return _rejected("unsupported_auth_type", diag)
-
     oids = set()
+    tids = set()
     subs = set()
     stable_sids = set()
     groups = set()
@@ -337,6 +352,11 @@ def parse_easyauth_headers(headers) -> EasyAuthResult:
             if not GUID.fullmatch(normalized):
                 return _rejected("invalid_oid", diag)
             oids.add(normalized)
+        elif typ in TID_CLAIM_TYPES:
+            normalized = val.strip().lower()
+            if not GUID.fullmatch(normalized):
+                return _rejected("invalid_tid", diag)
+            tids.add(normalized)
         elif typ in SUB_CLAIM_TYPES:
             cleaned_sub = _clean_text(val, MAX_PRINCIPAL_NAME_CHARS)
             if cleaned_sub:
@@ -356,6 +376,31 @@ def parse_easyauth_headers(headers) -> EasyAuthResult:
             if not GUID.fullmatch(normalized):
                 return _rejected("invalid_group", diag)
             groups.add(normalized)
+
+    if len(tids) > 1:
+        return _rejected("multiple_tids", diag)
+
+    header_confirms_aad = isinstance(header_idp, str) and header_idp.strip().lower() == "aad"
+    if auth_typ is not None:
+        if not isinstance(auth_typ, str):
+            return _rejected("unsupported_auth_type", diag)
+        cleaned_auth_typ = auth_typ.strip()
+        normalized_auth_typ = cleaned_auth_typ.lower()
+        if not normalized_auth_typ or _is_non_entra_provider(normalized_auth_typ):
+            return _rejected("unsupported_auth_type", diag)
+        if normalized_auth_typ == "aad":
+            pass
+        elif normalized_auth_typ in FEDERATION_AUTH_TYPES:
+            if not (header_confirms_aad or "aad" in idp_claims):
+                return _rejected("unsupported_auth_type", diag)
+        elif (
+            header_confirms_aad
+            and SAFE_AUTH_TYPE.fullmatch(cleaned_auth_typ)
+            and len(tids) == 1
+        ):
+            pass
+        else:
+            return _rejected("unsupported_auth_type", diag)
 
     diag["oid_count"] = len(oids)
     if len(oids) == 0:
