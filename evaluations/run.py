@@ -497,15 +497,8 @@ def create_evaluation(client, receipt, **request):
             time.sleep(delay)
 
 
-def evaluate(project, client, args, data, cases, receipt) -> bool:
-    from azure.ai.projects.models import TestingCriterionAzureAIEvaluator
-
-    baseline = snapshot(project, args, cases)
-    emit(receipt, "inventory_verified", **baseline)
-    rows = collect_responses(project, args, cases, baseline, receipt)
-    evaluator_name = "review-quality-" + uuid.uuid4().hex
-    emit(receipt, "creating_evaluator", evaluator_name=evaluator_name)
-    evaluator = project.beta.evaluators.create_version(
+def create_evaluator(project, evaluator_name: str):
+    return project.evaluators.create_version(
         name=evaluator_name,
         evaluator_version={
             "name": evaluator_name,
@@ -516,6 +509,17 @@ def evaluate(project, client, args, data, cases, receipt) -> bool:
             "definition": RUBRIC,
         },
     )
+
+
+def evaluate(project, client, args, data, cases, receipt) -> bool:
+    from azure.ai.projects.models import TestingCriterionAzureAIEvaluator
+
+    baseline = snapshot(project, args, cases)
+    emit(receipt, "inventory_verified", **baseline)
+    rows = collect_responses(project, args, cases, baseline, receipt)
+    evaluator_name = "review-quality-" + uuid.uuid4().hex
+    emit(receipt, "creating_evaluator", evaluator_name=evaluator_name)
+    evaluator = create_evaluator(project, evaluator_name)
     emit(receipt, "evaluator_created", evaluator_name=evaluator.name, evaluator_version=evaluator.version)
     metadata = {
         "dataset_version": data["dataset_version"], "dataset_sha256": digest(data),

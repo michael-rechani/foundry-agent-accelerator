@@ -72,18 +72,17 @@ class SDKContractTests(unittest.TestCase):
             }
 
         with self.project_client(respond, status_code=201) as project:
-            evaluator = project.beta.evaluators.create_version(
-                name="review-test", evaluator_version={
-                    "name": "review-test", "evaluator_type": "custom",
-                    "categories": ["quality"], "definition": run.RUBRIC,
-                },
-            )
+            evaluator = run.create_evaluator(project, "review-test")
         self.assertEqual(evaluator.name, "review-test")
         self.assertEqual(evaluator.definition.pass_threshold, 1.0)
         self.assertEqual(len(requests), 1)
         self.assertEqual(requests[0].method, "POST")
         self.assertIn("/evaluators/review-test/versions", requests[0].url)
+        self.assertNotIn("Foundry-Features", requests[0].headers)
         payload = json.loads(requests[0].body)
+        self.assertEqual(payload["name"], "review-test")
+        self.assertEqual(payload["evaluator_type"], "custom")
+        self.assertEqual(payload["categories"], ["quality"])
         self.assertEqual(payload["definition"], run.RUBRIC)
 
     def test_real_inventory_deserializes_declared_sdk_fields(self):
@@ -205,7 +204,7 @@ class SDKContractTests(unittest.TestCase):
         rows = [{"item": {"case_id": case["id"], "query": case["query"], "response": "synthetic"}} for case in cases]
         requests = []
         project = MagicMock()
-        project.beta.evaluators.create_version.return_value = SimpleNamespace(name="review-rubric", version="1")
+        project.evaluators.create_version.return_value = SimpleNamespace(name="review-rubric", version="1")
         args = SimpleNamespace(
             sample="application-review-agent", agent_name="candidate", agent_version="1",
             judge_model="judge", source_revision="a" * 40, timeout_seconds=10, poll_seconds=1,
@@ -287,6 +286,8 @@ class SDKContractTests(unittest.TestCase):
         self.assertTrue(all(request.url.host == "example.services.ai.azure.com" for request in requests))
         self.assertEqual(requests[-1].url.params["after"], "output-1")
         self.assertNotIn(cases[0]["query"], json.dumps(records))
+        project.evaluators.create_version.assert_called_once()
+        project.beta.evaluators.create_version.assert_not_called()
         project.agents.update_details.assert_not_called()
         project.agents.create_version_from_code.assert_not_called()
 
