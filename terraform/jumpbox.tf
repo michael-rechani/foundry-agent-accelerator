@@ -2,12 +2,29 @@ locals {
   jumpbox_attach_os_disk = try(var.jumpbox_existing_os_disk.create_option == "Attach", false)
 }
 
+module "management_nat_gateway" {
+  source = "./modules/management-nat-gateway"
+
+  base_name                           = var.base_name
+  environment                         = var.environment
+  enable_management_network           = var.enable_management_network
+  enable_management_nat_gateway       = var.enable_management_nat_gateway
+  approve_management_egress_public_ip = var.approve_management_egress_public_ip
+  enable_jumpbox                      = var.enable_jumpbox
+  approve_jumpbox_egress_public_ip    = var.approve_jumpbox_egress_public_ip
+  approve_jumpbox_admin_account       = var.approve_jumpbox_admin_account
+  enable_api_management               = var.enable_api_management
+  jumpbox_has_existing_os_disk        = var.jumpbox_existing_os_disk != null
+  jumpbox_has_admin_secret            = var.jumpbox_admin_secret != null
+}
+
+# Preserve legacy jumpbox_* addresses and names to avoid replacing existing NAT egress resources.
 resource "azurerm_public_ip" "jumpbox_egress" {
-  count = var.enable_jumpbox ? 1 : 0
+  count = module.management_nat_gateway.public_ip_count
 
   allocation_method   = "Static"
   location            = var.jumpbox_location
-  name                = "pip-jumpbox-egress-${local.name_suffix}"
+  name                = module.management_nat_gateway.public_ip_name
   resource_group_name = azurerm_resource_group.this.name
   sku                 = "Standard"
   tags                = local.tags
@@ -18,32 +35,34 @@ resource "azurerm_public_ip" "jumpbox_egress" {
 }
 
 resource "azurerm_nat_gateway" "jumpbox" {
-  count = var.enable_jumpbox ? 1 : 0
+  count = module.management_nat_gateway.nat_gateway_count
 
   idle_timeout_in_minutes = 10
   location                = var.jumpbox_location
-  name                    = "nat-jumpbox-${local.name_suffix}"
+  name                    = module.management_nat_gateway.nat_gateway_name
   resource_group_name     = azurerm_resource_group.this.name
   sku_name                = "Standard"
   tags                    = local.tags
 }
 
 resource "azurerm_nat_gateway_public_ip_association" "jumpbox" {
-  count = var.enable_jumpbox ? 1 : 0
+  count = module.management_nat_gateway.nat_gateway_public_ip_association_count
 
   nat_gateway_id       = azurerm_nat_gateway.jumpbox[0].id
   public_ip_address_id = azurerm_public_ip.jumpbox_egress[0].id
 }
 
+# Attach the NAT gateway to snet-jumpbox only when the jumpbox VM is enabled;
+# other management VNet subnets such as terraform/runner/ attach their own subnet directly.
 resource "azurerm_subnet_nat_gateway_association" "jumpbox" {
-  count = var.enable_jumpbox ? 1 : 0
+  count = module.management_nat_gateway.jumpbox_subnet_nat_association_count
 
   nat_gateway_id = azurerm_nat_gateway.jumpbox[0].id
   subnet_id      = azurerm_subnet.jumpbox[0].id
 }
 
 resource "azurerm_network_interface" "jumpbox" {
-  count = var.enable_jumpbox ? 1 : 0
+  count = module.management_nat_gateway.jumpbox_nic_count
 
   location            = var.jumpbox_location
   name                = "nic-jumpbox-${local.name_suffix}"
@@ -58,7 +77,7 @@ resource "azurerm_network_interface" "jumpbox" {
 }
 
 resource "azapi_resource" "jumpbox" {
-  count     = var.enable_jumpbox ? 1 : 0
+  count     = module.management_nat_gateway.jumpbox_vm_count
   type      = "Microsoft.Compute/virtualMachines@2024-03-01"
   name      = "vm-jumpbox-${local.name_suffix}"
   parent_id = azurerm_resource_group.this.id
@@ -141,7 +160,7 @@ resource "azapi_resource" "jumpbox" {
 }
 
 resource "azapi_resource" "jumpbox_vm_access" {
-  count     = var.enable_jumpbox && var.jumpbox_admin_secret != null ? 1 : 0
+  count     = module.management_nat_gateway.jumpbox_admin_secret_count
   type      = "Microsoft.Compute/virtualMachines/extensions@2024-03-01"
   name      = "VMAccessAgent"
   parent_id = azapi_resource.jumpbox[0].id
@@ -172,7 +191,7 @@ resource "azapi_resource" "jumpbox_vm_access" {
 }
 
 resource "azurerm_dev_test_global_vm_shutdown_schedule" "jumpbox" {
-  count = var.enable_jumpbox && var.jumpbox_auto_shutdown != null ? 1 : 0
+  count = module.management_nat_gateway.jumpbox_enabled && var.jumpbox_auto_shutdown != null ? 1 : 0
 
   virtual_machine_id    = azapi_resource.jumpbox[0].id
   location              = var.jumpbox_location
@@ -187,7 +206,7 @@ resource "azurerm_dev_test_global_vm_shutdown_schedule" "jumpbox" {
 }
 
 data "azapi_resource" "jumpbox_identity" {
-  count                  = var.enable_jumpbox ? 1 : 0
+  count                  = module.management_nat_gateway.jumpbox_vm_count
   type                   = "Microsoft.Compute/virtualMachines@2024-03-01"
   resource_id            = azapi_resource.jumpbox[0].id
   response_export_values = ["identity.principalId"]
@@ -195,7 +214,7 @@ data "azapi_resource" "jumpbox_identity" {
 
 # Foundry Project Manager: the optional private runner publishes agents in this project.
 resource "azurerm_role_assignment" "jumpbox_foundry_project_manager" {
-  count = var.enable_jumpbox ? 1 : 0
+  count = module.management_nat_gateway.jumpbox_vm_count
 
   principal_id       = data.azapi_resource.jumpbox_identity[0].output.identity.principalId
   role_definition_id = "/subscriptions/${var.subscription_id}/providers/Microsoft.Authorization/roleDefinitions/eadc314b-1a2d-4efa-be10-5d325db5065e"

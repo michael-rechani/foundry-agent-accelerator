@@ -179,23 +179,42 @@ For agent activity in the Foundry portal, use the separate
 settings alone don't supply project-linked Application Insights traces.
 Complete its metadata-only agent rollout before enabling the project connection.
 
-The Windows admin virtual machine (VM) and its network address translation
-(NAT) egress are disabled by default. Enabling `enable_jumpbox` adds them.
-Foundry itself doesn't need them. The shared
-management virtual network (VNet), subnet, peering, and DNS links are defined in
-`management-network.tf` and remain enabled for the Lab. Set
-`enable_management_network = false` only when you don't need that network.
+The Windows admin virtual machine (VM) and optional management network address
+translation (NAT) egress are disabled by default. Foundry itself doesn't need
+them. The shared management virtual network (VNet), subnet, peering, and DNS
+links are defined in `management-network.tf` and remain enabled for the Lab.
+Set `enable_management_network = false` only when you don't need that network.
 Enabling the VM or APIM also enables the network.
 
+To provision outbound NAT egress for the management VNet without creating a
+Windows jumpbox VM or local Windows administrator account (for example, to
+support the optional [self-hosted CI runner](runner/README.md) on a fresh
+zero-jumpbox installation), set `enable_management_nat_gateway = true` and
+`approve_management_egress_public_ip = true`. That provisions only the
+Standard NAT gateway (`nat-jumpbox-<base_name>-<environment>`) and its static
+Standard public IP (`pip-jumpbox-egress-<base_name>-<environment>`), exports
+its name via the `management_nat_gateway_name` output, and leaves `snet-jumpbox`
+and all Windows VM resources unprovisioned. It requires the management VNet to
+be enabled (`enable_management_network = true`, `enable_jumpbox = true`, or
+`enable_api_management = true`) and does not require
+`approve_jumpbox_admin_account = true` or `jumpbox_admin_secret`.
+
 > [!IMPORTANT]
-> The VM adds two things that are reachable or credentialed outside the private
-> network: a static public IP address for outbound NAT egress (the VM has no
-> inbound public address) and a local Windows administrator account. Terraform
-> refuses to plan with `enable_jumpbox = true` until you approve each with
+> Outbound management NAT egress creates a static public IP address (inbound
+> access remains disabled). Terraform refuses to plan with
+> `enable_management_nat_gateway = true` until you approve it with
+> `approve_management_egress_public_ip = true` (or legacy
+> `approve_jumpbox_egress_public_ip = true`).
+>
+> Enabling `enable_jumpbox = true` adds both that static public IP address for
+> outbound NAT egress (the VM has no inbound public address) and a local
+> Windows administrator account. Terraform refuses to plan with
+> `enable_jumpbox = true` until you approve each with
 > `approve_jumpbox_egress_public_ip = true` and
 > `approve_jumpbox_admin_account = true`. Set them only after that approval.
 > Existing deployments that already run the VM must set both once; doing so
-> changes no resources.
+> changes no resources, and existing Terraform resource addresses and names are
+> preserved with zero state drift.
 
 An enabled VM shuts down and deallocates nightly at 03:00 UTC, without
 notifications. Set `jumpbox_auto_shutdown = { time = "1900", timezone =
@@ -559,6 +578,7 @@ Run from the repository root:
 terraform -chdir=terraform init -backend=false
 terraform -chdir=terraform fmt -check -recursive
 terraform -chdir=terraform validate
+terraform -chdir=terraform test
 python -m unittest discover -s scripts/terraform -p 'test_*.py' -v
 terraform -chdir=terraform/modules/model-router init -backend=false
 terraform -chdir=terraform/modules/model-router test
@@ -570,9 +590,10 @@ remaining PowerShell helpers) when the required version isn't on PATH. The
 offline suites in `scripts/terraform/` and the `tests/` directories check
 publisher inputs, review API authorization inputs and rendered policy XML,
 private presenter mode, shared blob DNS ownership, Entra/GitHub identity
-boundaries, RAI policy settings and dependency ordering, and Model Router
-bindings without deployment state or Azure resources. CI runs the same checks
-and validates each Terraform root.
+boundaries, RAI policy settings and dependency ordering, zero-jumpbox
+management NAT egress gating and approvals, and Model Router bindings without
+deployment state or Azure resources. CI runs the same checks and validates each
+Terraform root.
 
 Configuration validation and mocked offline tests don't replace live Azure
 behavior checks. Use the credential guide's disposable-resource checks before
@@ -874,12 +895,17 @@ terraform -chdir=terraform output -raw model_router_deployment_name
 terraform -chdir=terraform output -raw model_deployment_name
 terraform -chdir=terraform output -json model_deployment_names
 terraform -chdir=terraform output -json model_preview_encrypted_reasoning
+terraform -chdir=terraform output -raw management_virtual_network_name
+terraform -chdir=terraform output -raw management_nat_gateway_name
 ```
 
 Use `model_router_deployment_name` for standard hosted-agent publishing and
 `model_deployment_name` when intentionally choosing the fixed primary model.
 `model_deployment_names` lists the primary deployment first, followed by any
 extra deployments and Model Router unless it was explicitly disabled.
+`management_nat_gateway_name` returns `nat-jumpbox-<base_name>-<environment>`
+when `enable_management_nat_gateway = true` or `enable_jumpbox = true`, and
+`null` when management NAT egress is disabled.
 
 ## Separately scoped production considerations
 
