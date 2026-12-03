@@ -119,8 +119,12 @@ const GARBLED_CONSONANT_TOKEN = /^[bcdfghjklmnpqrstvwxz]{5,}$/i
 
 const ONLY_PUNCTUATION = /^[\s.,!?;:\-–—…'"()]+$/u
 
-const FILLER_ONLY =
-  /^(?:u+m+|u+h+|h+m+|e+r+|a+h+|m+m+)(?:\s+(?:u+m+|u+h+|h+m+|e+r+|a+h+|m+m+))*[.!?,]*$/i
+const FILLER_WORD = /^(?:u+m+|u+h+|h+m+|e+r+|a+h+|m{2,})[.!?,]*$/i
+
+function isFillerOnly(transcript: string): boolean {
+  const words = transcript.trim().split(/\s+/).filter(Boolean)
+  return words.length > 0 && words.every((word) => FILLER_WORD.test(word))
+}
 
 const SPOKEN_CANCEL =
   /^(?:cancel|never\s*mind|nevermind|stop|abort|forget\s+it|no\s+changes?|don'?t\s+change(?:\s+anything)?|leave\s+it(?:\s+alone|\s+as\s+is)?|keep\s+it(?:\s+as\s+is)?)[.!?]*$/i
@@ -418,7 +422,7 @@ export function proposeVoiceSpecEdit(
     }
   }
 
-  if (FILLER_ONLY.test(transcript)) {
+  if (isFillerOnly(transcript)) {
     return {
       status: 'no-change',
       reason: 'unclear',
