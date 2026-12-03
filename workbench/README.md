@@ -131,7 +131,7 @@ npm --prefix workbench/frontend run lint
 npm --prefix workbench/frontend run format:check
 npm --prefix workbench/frontend exec -- playwright install chromium
 npm --prefix workbench/frontend test
-./workbench/test-deployment-inputs.ps1
+python -m unittest scripts/terraform/test_deployment_inputs.py -v
 ./workbench/test-private-checks.ps1
 ```
 
