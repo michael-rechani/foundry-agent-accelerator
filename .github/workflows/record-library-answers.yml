@@ -104,7 +104,7 @@ jobs:
         run: |
           set -uo pipefail
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e PYTHONPATH=/tmp/deps -v "$PWD:/work" -w /work \
-            python:3.12-slim bash -c 'pip install --quiet --target /tmp/deps -r evaluations/requirements.txt && python evaluations/library_runs.py record --templates $0 | tee /tmp/plan.txt; test "${PIPESTATUS[0]}" -eq 2 && grep -q "Nothing was sent" /tmp/plan.txt' "$TEMPLATES"
+            python:3.12-slim bash -c 'pip install --quiet --require-hashes --target /tmp/deps -c evaluations/requirements.txt -r evaluations/requirements.lock && python evaluations/library_runs.py record --templates $0 | tee /tmp/plan.txt; test "${PIPESTATUS[0]}" -eq 2 && grep -q "Nothing was sent" /tmp/plan.txt' "$TEMPLATES"
       - name: Record the answers
         run: |
           set -euo pipefail
@@ -112,7 +112,7 @@ jobs:
             -e CI -e GITHUB_ACTIONS -e GITHUB_WORKFLOW -e GITHUB_EVENT_NAME \
             -e ACTIONS_ID_TOKEN_REQUEST_URL -e ACTIONS_ID_TOKEN_REQUEST_TOKEN \
             -e AZURE_CLIENT_ID -e AZURE_TENANT_ID -e FOUNDRY_PROJECT_ENDPOINT \
-            python:3.12-slim bash -c 'pip install --quiet --target /tmp/deps -r evaluations/requirements.txt && python evaluations/library_runs.py record --templates $0 --yes' "$TEMPLATES"
+            python:3.12-slim bash -c 'pip install --quiet --require-hashes --target /tmp/deps -c evaluations/requirements.txt -r evaluations/requirements.lock && python evaluations/library_runs.py record --templates $0 --yes' "$TEMPLATES"
       - name: Keep the new evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

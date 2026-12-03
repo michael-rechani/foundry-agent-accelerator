@@ -9,8 +9,8 @@ RUN npm run build
 FROM python:3.14-slim-bookworm@sha256:e60ad028afdcdd14772a3d46decf0eaf616720f9102aeb4397a2045ff6718c3d
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
-COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt && useradd --uid 10001 --create-home workbench
+COPY requirements.txt requirements.lock ./
+RUN pip install --no-cache-dir --require-hashes -c requirements.txt -r requirements.lock && useradd --uid 10001 --create-home workbench
 COPY *.py *.json ./
 COPY agent_runtime/ ./agent_runtime/
 COPY basic_agent_source/ ./basic_agent_source/
