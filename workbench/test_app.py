@@ -822,12 +822,169 @@ class LibraryPreviewTests(CapturedLabLogs, unittest.TestCase):
         self.headers = {"X-Workbench-Request": "1", "Origin": "https://testserver"}
 
     def test_configuration_reports_preview_capability(self):
-        self.assertEqual(self.client.get("/api/config").json()["library_preview"],
-                         {"enabled": True, "reason": None, "agent": "lab-library-preview"})
-        for settings, reason in ((replace(self.settings, library_preview=False), "not_enabled"),
-                                 (replace(self.settings, creation=CreationSettings()), "model_not_configured")):
-            config = TestClient(create_app(settings, self.gateway)).get("/api/config").json()
-            self.assertEqual(config["library_preview"], {"enabled": False, "reason": reason, "agent": "lab-library-preview"})
+        self.assertEqual(self.client.get("/api/config").json()["library_preview"], {
+            "enabled": True, "reason": None, "agent": "lab-library-preview",
+            "default_model": "test-model", "benchmark_models": ["test-model", "reason-model"],
+        })
+        for settings, reason, base_url in (
+            (replace(self.settings, library_preview=False, extra_benchmark_models=("gpt-4.1",)),
+             "not_enabled", "http://testserver"),
+            (replace(self.settings, creation=CreationSettings(),
+                     model_limits={"gpt-4.1": {"requests_per_minute": 5, "tokens_per_minute": 10000}}),
+             "model_not_configured", "http://testserver"),
+            (Settings("preview", "", ("localhost",), ("http://localhost",),
+                      creation=CreationSettings(False, "test-model"), extra_benchmark_models=("gpt-4.1",)),
+             "local_preview", "http://localhost"),
+        ):
+            config = TestClient(create_app(settings, self.gateway), base_url=base_url).get("/api/config").json()
+            self.assertEqual(config["library_preview"], {
+                "enabled": False, "reason": reason, "agent": "lab-library-preview",
+                "default_model": None, "benchmark_models": [],
+            })
+
+    def test_benchmark_models_allowlist_order_deduplication_and_env_validation(self):
+        limit = {"requests_per_minute": 10, "tokens_per_minute": 10000}
+        settings = replace(
+            self.settings,
+            creation=CreationSettings(
+                False, "model-router",
+                models={"reasoning": "gpt-5.4", "extraction": "model-router", "tool_calling": "gpt-4.1-mini"},
+            ),
+            model_limits={"zeta-model": limit, "gpt-4.1": limit, "gpt-5.4": limit, "alpha-model": limit},
+            extra_benchmark_models=("custom-b", "gpt-4.1", "custom-a"),
+        )
+        self.assertEqual(
+            settings.benchmark_models,
+            ("model-router", "gpt-5.4", "gpt-4.1-mini", "alpha-model", "gpt-4.1", "zeta-model", "custom-b", "custom-a"),
+        )
+        config = TestClient(create_app(settings, self.gateway)).get("/api/config").json()["library_preview"]
+        self.assertEqual(config["default_model"], "model-router")
+        self.assertEqual(config["benchmark_models"], list(settings.benchmark_models))
+
+        with patch.dict("os.environ", {"WORKBENCH_BENCHMARK_MODELS": " gpt-4.1 , gpt-4.1-mini, gpt-4.1 , "}):
+            self.assertEqual(Settings.from_env().extra_benchmark_models, ("gpt-4.1", "gpt-4.1-mini"))
+        with patch.dict("os.environ", {"WORKBENCH_BENCHMARK_MODELS": "   "}):
+            self.assertEqual(Settings.from_env().extra_benchmark_models, ())
+        for bad in ("bad model", "../secret", "-leading", "a" * 129):
+            with self.subTest(bad=bad), patch.dict("os.environ", {"WORKBENCH_BENCHMARK_MODELS": bad}):
+                with self.assertRaisesRegex(ValueError, "WORKBENCH_BENCHMARK_MODELS"):
+                    Settings.from_env()
+            with self.subTest(direct=bad), self.assertRaisesRegex(ValueError, "WORKBENCH_BENCHMARK_MODELS"):
+                create_app(replace(self.settings, extra_benchmark_models=(bad,)), self.gateway)
+        with self.assertRaisesRegex(ValueError, "WORKBENCH_BENCHMARK_MODELS"):
+            create_app(replace(self.settings, extra_benchmark_models=["gpt-4.1"]), self.gateway)
+
+    def test_preview_model_override_routes_budgets_reasoning_logs_and_observation(self):
+        reply = SimpleNamespace(
+            status="completed", output_text="Benchmark answer", model="gpt-4.1-2025-04-14",
+            usage={"input_tokens": 12, "output_tokens": 5, "total_tokens": 17},
+            model_dump=lambda **_: {"output": []},
+        )
+        router_reply = SimpleNamespace(
+            status="completed", output_text="Router answer", model="gpt-4.1-mini-2025-04-14",
+            usage={"input_tokens": 10, "output_tokens": 4, "total_tokens": 14},
+            model_dump=lambda **_: {"output": []},
+        )
+        openai_client, project = MagicMock(), MagicMock()
+        openai_client.responses.create = AsyncMock(side_effect=[reply, router_reply, router_reply, router_reply])
+        project.get_openai_client.return_value = openai_client
+        limits = {
+            "model-router": {"requests_per_minute": 3, "tokens_per_minute": 100000},
+            "reason-model": {"requests_per_minute": 2, "tokens_per_minute": 100000},
+            "gpt-4.1": {"requests_per_minute": 1, "tokens_per_minute": 100000},
+        }
+        creation = CreationSettings(
+            False, "model-router",
+            models={"reasoning": "reason-model"},
+            preview_encrypted_reasoning={"model-router": False, "reason-model": True, "gpt-4.1": True},
+        )
+        settings = replace(self.settings, creation=creation, model_limits=limits)
+        gateway = FoundryGateway(settings)
+        client = TestClient(create_app(settings, gateway))
+
+        with patch.object(gateway, "_review_project", return_value=project), \
+                self.assertLogs("uvicorn.error", level="INFO") as logs:
+            override = client.post(
+                "/api/reviews",
+                json={"agent_id": "library-supplier-invoice-reviewer", "input": "Check PO-DEMO-2210", "model": "gpt-4.1"},
+                headers=self.headers,
+            )
+            blocked = client.post(
+                "/api/reviews",
+                json={"agent_id": "library-supplier-invoice-reviewer", "input": "Check again", "model": "gpt-4.1"},
+                headers=self.headers,
+            )
+            router_override = client.post(
+                "/api/reviews",
+                json={"agent_id": "library-supplier-invoice-reviewer", "input": "Check with router", "model": "model-router"},
+                headers=self.headers,
+            )
+            default_omitted = client.post(
+                "/api/reviews",
+                json={"agent_id": "library-supplier-invoice-reviewer", "input": "Check with default"},
+                headers=self.headers,
+            )
+            default_none = client.post(
+                "/api/reviews",
+                json={"agent_id": "library-supplier-invoice-reviewer", "input": "Check with null", "model": None},
+                headers=self.headers,
+            )
+
+        self.assertEqual(override.status_code, 200, override.text)
+        self.assertEqual(override.json()["model_observation"]["deployment"], "gpt-4.1")
+        self.assertEqual((blocked.status_code, blocked.json()["error"]), (429, "busy"))
+        self.assertEqual(router_override.status_code, 200, router_override.text)
+        self.assertEqual(router_override.json()["model_observation"]["deployment"], "model-router")
+        self.assertEqual(default_omitted.status_code, 200, default_omitted.text)
+        self.assertEqual(default_omitted.json()["model_observation"]["deployment"], "reason-model")
+        self.assertEqual(default_none.status_code, 200, default_none.text)
+        self.assertEqual(default_none.json()["model_observation"]["deployment"], "reason-model")
+
+        calls = openai_client.responses.create.await_args_list
+        self.assertEqual([call.kwargs["model"] for call in calls],
+                         ["gpt-4.1", "model-router", "reason-model", "reason-model"])
+        self.assertEqual(calls[0].kwargs.get("include"), ["reasoning.encrypted_content"])
+        self.assertIsNone(calls[1].kwargs.get("include"))
+        self.assertEqual(calls[2].kwargs.get("include"), ["reasoning.encrypted_content"])
+        self.assertEqual(calls[3].kwargs.get("include"), ["reasoning.encrypted_content"])
+
+        events = [json.loads(record.getMessage()) for record in logs.records if record.getMessage().startswith("{")]
+        preview_events = [event for event in events if event.get("event") == "workbench_library_preview"]
+        self.assertEqual([event["deployment"] for event in preview_events],
+                         ["gpt-4.1", "model-router", "reason-model", "reason-model"])
+        busy_events = [event for event in events if event.get("event") == "workbench_model_busy"]
+        self.assertEqual([event["deployment"] for event in busy_events], ["gpt-4.1"])
+
+    def test_model_override_rejects_unlisted_invalid_and_non_preview_requests(self):
+        created_id = "created-11111111-2222-3333-4444-555555555555"
+        created_agent = {
+            "id": created_id, "agent": "hosted-custom", "template_id": "document-analyst",
+            "model": "test-model", "tools": {},
+        }
+        with patch("app.AgentCreations.resolve_agent", new=AsyncMock(return_value=created_agent)):
+            for payload in (
+                {"agent_id": "library-document-analyst", "input": "Summarize", "model": "unlisted-deployment"},
+                {"agent_id": "library-document-analyst", "input": "Summarize", "model": ""},
+                {"agent_id": "library-document-analyst", "input": "Summarize", "model": 42},
+                {"agent_id": "library-document-analyst", "input": "Summarize", "model": True},
+                {"agent_id": "library-document-analyst", "input": "Summarize", "model": ["test-model"]},
+                {"agent_id": "library-document-analyst", "input": "Summarize", "model": "bad model!"},
+                {"agent_id": "customer-review", "input": "Review APP-1", "model": "test-model"},
+                {"agent_id": created_id, "input": "Summarize", "model": "test-model"},
+            ):
+                with self.subTest(payload=payload):
+                    response = self.client.post("/api/reviews", json=payload, headers=self.headers)
+                    self.assertEqual((response.status_code, response.json()["error"]), (400, "invalid_request"))
+        self.gateway.preview.assert_not_called()
+        self.gateway.review.assert_not_called()
+
+        allowed = self.client.post(
+            "/api/reviews",
+            json={"agent_id": "customer-review", "input": "Review APP-1", "model": None},
+            headers=self.headers,
+        )
+        self.assertEqual(allowed.status_code, 200)
+        self.gateway.review.assert_awaited_once()
 
     def test_preview_chat_uses_template_binding_without_publishing(self):
         response = self.client.post("/api/reviews", json={"agent_id": "library-document-analyst", "input": "Summarize"},
