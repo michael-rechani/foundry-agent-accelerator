@@ -34,8 +34,8 @@ class PrebuiltAgentListTests(unittest.TestCase):
         for folder in FOLDERS:
             with self.subTest(folder=folder):
                 for requirements in sorted((HERE / folder).glob("requirements*.txt")):
-                    self.assertIn(f"-r hosted-agents/{folder}/{requirements.name}", lines,
-                                  f"Install {requirements.name} for {folder} in .github/workflows/validate.yml")
+                    self.assertIn(f"-c hosted-agents/{folder}/{requirements.name}", lines,
+                                  f"Constrain {requirements.name} for {folder} in .github/workflows/validate.yml")
                 if (HERE / folder / "deploy.py").is_file():
                     self.assertIn(f"python hosted-agents/{folder}/deploy.py --help", lines,
                                   f"Run {folder}/deploy.py --help in .github/workflows/validate.yml")

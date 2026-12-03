@@ -1,6 +1,7 @@
 *
 !Dockerfile
 !requirements.txt
+!requirements.lock
 # Every top-level Python module ships, so a new module needs no edit here, in the
 # Dockerfile, build.ps1, test-build.ps1 or the CI compile step. Add a pattern
 # below only to keep a file out of the image.

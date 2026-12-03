@@ -85,31 +85,29 @@ jobs:
             workbench/requirements.txt
             workbench/agent_runtime/requirements.txt
             .github/requirements-validation.txt
+            .github/locks/*.lock
       - name: Upgrade pip
-        run: python -m pip install "pip>=26.2,<27"
-      - name: Install deployment dependencies
+        run: python -m pip install --require-hashes -r .github/locks/pip.lock
+      - name: Install deployment, hosted runtime, and workbench dependencies
         run: >-
-          python -m pip install
-          -r hosted-agents/basic-responses-agent/requirements-deploy.txt
-          -r hosted-agents/case-review-agent/requirements-deploy.txt
-          -r hosted-agents/application-review-agent/requirements-deploy.txt
-          -r hosted-agents/review-coordinator-agent/requirements-deploy.txt
-      - name: Install hosted runtime dependencies
-        run: >-
-          python -m pip install
-          -r hosted-agents/basic-responses-agent/requirements.txt
-          -r hosted-agents/case-review-agent/requirements.txt
-          -r hosted-agents/case-review-agent/requirements-knowledge.txt
-          -r hosted-agents/application-review-agent/requirements.txt
-          -r hosted-agents/review-coordinator-agent/requirements.txt
-          -r workbench/agent_runtime/requirements.txt
-      - name: Install workbench dependencies
-        run: python -m pip install -r workbench/requirements.txt
+          python -m pip install --require-hashes
+          -c hosted-agents/basic-responses-agent/requirements-deploy.txt
+          -c hosted-agents/case-review-agent/requirements-deploy.txt
+          -c hosted-agents/application-review-agent/requirements-deploy.txt
+          -c hosted-agents/review-coordinator-agent/requirements-deploy.txt
+          -c hosted-agents/basic-responses-agent/requirements.txt
+          -c hosted-agents/case-review-agent/requirements.txt
+          -c hosted-agents/case-review-agent/requirements-knowledge.txt
+          -c hosted-agents/application-review-agent/requirements.txt
+          -c hosted-agents/review-coordinator-agent/requirements.txt
+          -c workbench/agent_runtime/requirements.txt
+          -c workbench/requirements.txt
+          -r .github/locks/ci-python.lock
       - name: Check combined dependency compatibility
         run: python -m pip check
       - name: Check Python correctness
         run: |
-          python -m pip install -r .github/requirements-validation.txt
+          python -m pip install --require-hashes -c .github/requirements-validation.txt -r .github/locks/validation.lock
           python -m ruff check cost-comparison hosted-agents workbench evaluations .github/scripts addons scripts/terraform
       - name: Test agent creation, runtime, chat, history, and review APIs
         run: python -m unittest discover -s workbench -p 'test_*.py' -v
@@ -119,7 +117,7 @@ jobs:
         run: python -m unittest discover -s addons -p 'test_*.py' -v
       - name: Audit Python dependencies
         run: |
-          python -m pip install pip-audit==2.10.1
+          python -m pip install --require-hashes -r .github/locks/pip-audit.lock
           python -m pip_audit --progress-spinner off
       - name: Compile Python sources
         run: python -m compileall -q cost-comparison hosted-agents workbench addons -x '[\\/]node_modules[\\/]'
@@ -170,9 +168,11 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
-          cache-dependency-path: evaluations/requirements.txt
+          cache-dependency-path: |
+            evaluations/requirements.txt
+            evaluations/requirements.lock
       - name: Install isolated evaluation dependencies
-        run: python -m pip install -r evaluations/requirements.txt
+        run: python -m pip install --require-hashes -c evaluations/requirements.txt -r evaluations/requirements.lock
       - name: Check evaluation dependency compatibility
         run: python -m pip check
       - name: Test evaluation gates and offline SDK contracts
@@ -318,6 +318,6 @@ jobs:
       - run: npm --prefix workbench/frontend run format:check
       - run: npm --prefix workbench/frontend run test:unit
       - name: Install browser and system dependencies
-        run: npm --prefix workbench/frontend exec -- playwright install --with-deps chromium
+        run: ./workbench/frontend/node_modules/.bin/playwright install --with-deps chromium
       - name: Build and test desktop workflows
         run: npm --prefix workbench/frontend test
