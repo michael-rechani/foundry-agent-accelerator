@@ -1,5 +1,10 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 import './chat.css'
+import {
+  resolveBenchmarkModels,
+  resolveSelectedModel,
+  selectedModelOverride,
+} from './benchmark-models'
 import { useWorkspaceConfig, type Agent } from './workspace-config'
 import { canPublishAgent, isEntraReadOnly } from './entra-access'
 import { ConfirmDialog } from './ConfirmDialog'
@@ -93,6 +98,10 @@ export default function ChatWorkspace() {
   const [notice, setNotice] = useState('')
   const [query, setQuery] = useState('')
   const [measurements, setMeasurements] = useState<Measurement[]>([])
+  const [modelChoice, setModelChoice] = useState<{
+    key: string
+    model: string
+  } | null>(null)
   const [continuing, setContinuing] = useState(false)
   const [changing, setChanging] = useState<PendingChange | null>(null)
   const [presenting, setPresenting] = useState(false)
@@ -148,12 +157,24 @@ export default function ChatWorkspace() {
     agent: item,
     detail: item.category,
   }))
+  const benchmark = resolveBenchmarkModels(previewCapability)
+  const benchmarkKey = benchmark.models.join('\0')
+  const selectedModel = resolveSelectedModel(
+    modelChoice?.key === benchmarkKey ? modelChoice.model : null,
+    benchmark,
+  )
+  const modelOverride = selectedModelOverride({
+    isPreview,
+    selectedModel,
+    options: benchmark,
+  })
   const limits = chatLimits({
     config,
     turns,
     draft,
     selected,
     thread: conversation.thread,
+    model: modelOverride,
   })
   const specWork =
     designing && turns.some((turn) => parseAgentSpec(turn.result.text).spec)
@@ -204,6 +225,7 @@ export default function ChatWorkspace() {
     historyBusy,
     exceedsLimit: limits.exceedsLimit,
     payload: limits.payload,
+    model: modelOverride,
     editor,
     setNotice,
     onMeasure: (measurement) =>
@@ -719,6 +741,12 @@ export default function ChatWorkspace() {
           onPrompt={loadPrompt}
           historyBusy={historyBusy}
           isPreview={isPreview}
+          benchmarkModels={isPreview ? benchmark.models : []}
+          defaultModel={benchmark.defaultModel}
+          selectedModel={selectedModel}
+          onSelectModel={(model) =>
+            setModelChoice({ key: benchmarkKey, model })
+          }
           presenting={presenting}
           showAside={showAside}
           clean={clean}

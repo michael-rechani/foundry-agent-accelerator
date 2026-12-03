@@ -65,11 +65,26 @@ export async function openLibrary(
     catalogFailure?: boolean
     portal?: boolean
     withoutResultsFor?: string
-    libraryPreview?: boolean
+    libraryPreview?:
+      | boolean
+      | {
+          default_model?: string | null
+          benchmark_models?: string[]
+        }
     stallChat?: boolean
     chatAnswer?: string
-    chatObservation?: unknown
-    chatUsage?: unknown
+    chatObservation?:
+      | unknown
+      | ((
+          body: { agent_id: string; input: string; model?: string },
+          index: number,
+        ) => unknown)
+    chatUsage?:
+      | unknown
+      | ((
+          body: { agent_id: string; input: string; model?: string },
+          index: number,
+        ) => unknown)
     slowCatalog?: boolean
     withoutCreation?: boolean
   } = {},
@@ -84,6 +99,9 @@ export async function openLibrary(
             enabled: true,
             reason: null,
             agent: 'lab-preview-agent',
+            ...(typeof options.libraryPreview === 'object'
+              ? options.libraryPreview
+              : {}),
           },
         }
       : {}),
@@ -103,7 +121,7 @@ export async function openLibrary(
       })
     : null
   const state = {
-    chat: [] as { agent_id: string; input: string }[],
+    chat: [] as { agent_id: string; input: string; model?: string }[],
     drafts: 0,
     creations: 0,
     catalogRequests: 0,
@@ -137,21 +155,28 @@ export async function openLibrary(
     if (record && path === `/api/agents/${record.id}`) return respond(record)
     if (path === '/api/reviews') {
       const body = request.postDataJSON()
+      const index = state.chat.length
       state.chat.push(body)
       if (options.stallChat) return
+      const resolvedUsage =
+        typeof options.chatUsage === 'function'
+          ? options.chatUsage(body, index)
+          : options.chatUsage
+      const resolvedObservation =
+        typeof options.chatObservation === 'function'
+          ? options.chatObservation(body, index)
+          : options.chatObservation
       return respond({
-        request_id: 'fictional-request-0001',
+        request_id: `fictional-request-000${index + 1}`,
         status: 'completed',
         agent: record?.runtime_name || guidedReview.agent,
         text:
           options.chatAnswer ??
           'ILLUSTRATIVE ANSWER: GRANT-2 claims 40 sessions; ATTENDANCE-1 shows 32. A person decides compliance.',
         elapsed_ms: 900,
-        ...(options.chatUsage !== undefined
-          ? { usage: options.chatUsage }
-          : {}),
-        ...(options.chatObservation !== undefined
-          ? { model_observation: options.chatObservation }
+        ...(resolvedUsage !== undefined ? { usage: resolvedUsage } : {}),
+        ...(resolvedObservation !== undefined
+          ? { model_observation: resolvedObservation }
           : {}),
         receipts: [],
       })

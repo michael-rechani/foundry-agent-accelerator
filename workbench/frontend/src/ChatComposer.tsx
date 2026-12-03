@@ -29,6 +29,10 @@ export function ChatComposer({
   saved,
   dirty,
   isPreview,
+  benchmarkModels = [],
+  defaultModel = null,
+  selectedModel = null,
+  onSelectModel,
   onDraft,
   onSubmit,
   onCopyPrompt,
@@ -51,6 +55,10 @@ export function ChatComposer({
   saved: boolean
   dirty: boolean
   isPreview: boolean
+  benchmarkModels?: string[]
+  defaultModel?: string | null
+  selectedModel?: string | null
+  onSelectModel?: (model: string) => void
   onDraft: (value: string) => void
   onSubmit: () => void
   onCopyPrompt: () => void
@@ -66,6 +74,12 @@ export function ChatComposer({
   const plain = agent?.id === DESIGNER_ID
   const unsavedPreview = isPreview && !plain
   const inToolbar = config?.mode === 'private'
+  const showModelSelector =
+    config?.mode === 'private' &&
+    isPreview &&
+    benchmarkModels.length > 1 &&
+    !!selectedModel &&
+    !!onSelectModel
   const hint = !localPreview && (
     <span className="composer-hint" id="composer-hint">
       {busy
@@ -144,6 +158,23 @@ export function ChatComposer({
             )}
           </span>
           <div>
+            {showModelSelector && (
+              <label className="composer-model">
+                <span>Model</span>
+                <select
+                  aria-label="Model"
+                  value={selectedModel}
+                  disabled={busy || historyBusy}
+                  onChange={(event) => onSelectModel(event.target.value)}
+                >
+                  {benchmarkModels.map((item) => (
+                    <option key={item} value={item}>
+                      {item === defaultModel ? `${item} (default)` : item}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             {voice.supported && (
               <button
                 type="button"

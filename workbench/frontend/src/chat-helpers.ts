@@ -1,7 +1,7 @@
-import type { Turn } from './conversation-types'
-import type { exportDemoChecks } from './demo-checks'
-import { saveFile } from './save-file'
-import type { Agent, Config } from './workspace-config'
+import type { Turn } from './conversation-types.ts'
+import type { exportDemoChecks } from './demo-checks.ts'
+import { saveFile } from './save-file.ts'
+import type { Agent, Config } from './workspace-config.ts'
 
 // Where this conversation stands against shared history, in a few words.
 export function saveStateText({
@@ -27,11 +27,13 @@ export function requestPayload({
   input,
   selected,
   thread,
+  model,
 }: {
   turns: Turn[]
   input: string
   selected: string
   thread: string | undefined
+  model?: string
 }) {
   const history = turns.flatMap((turn) => [
     { role: 'user', content: turn.question },
@@ -39,7 +41,13 @@ export function requestPayload({
   ])
   return {
     history,
-    payload: JSON.stringify({ agent_id: selected, input, history, thread }),
+    payload: JSON.stringify({
+      agent_id: selected,
+      input,
+      history,
+      thread,
+      ...(model ? { model } : {}),
+    }),
   }
 }
 
@@ -50,18 +58,21 @@ export function chatLimits({
   draft,
   selected,
   thread,
+  model,
 }: {
   config: Config | null
   turns: Turn[]
   draft: string
   selected: string
   thread: string | undefined
+  model?: string
 }) {
   const { history, payload } = requestPayload({
     turns,
     input: draft,
     selected,
     thread,
+    model,
   })
   const characters =
     history.reduce((total, message) => total + [...message.content].length, 0) +

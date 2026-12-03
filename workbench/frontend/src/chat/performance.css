@@ -110,3 +110,15 @@
 .log-reference code {
   font: 11px var(--mono);
 }
+.model-code {
+  font: 11px/1.5 var(--mono);
+  color: var(--text);
+}
+.model-muted,
+.model-share {
+  color: var(--muted);
+}
+.model-numeric {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

@@ -22,6 +22,10 @@ export function ChatConversation({
   conversation,
   historyBusy,
   isPreview,
+  benchmarkModels = [],
+  defaultModel = null,
+  selectedModel = null,
+  onSelectModel,
   presenting,
   showAside,
   clean,
@@ -63,6 +67,10 @@ export function ChatConversation({
   conversation: Conversation
   historyBusy: boolean
   isPreview: boolean
+  benchmarkModels?: string[]
+  defaultModel?: string | null
+  selectedModel?: string | null
+  onSelectModel?: (model: string) => void
   presenting: boolean
   showAside: boolean
   clean: boolean
@@ -214,6 +222,10 @@ export function ChatConversation({
           saved={!!saved}
           dirty={dirty}
           isPreview={isPreview}
+          benchmarkModels={benchmarkModels}
+          defaultModel={defaultModel}
+          selectedModel={selectedModel}
+          onSelectModel={onSelectModel}
           onDraft={(value) => {
             setDraft(value)
             if (!busy) setPending('')
