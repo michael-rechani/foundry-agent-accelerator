@@ -51,6 +51,13 @@ describe('reviewRequest', () => {
     })
   })
 
+  it('maps entra_signin_required to an actionable sign-in message', async () => {
+    respond('{"error":"entra_signin_required"}', 403)
+    await assert.rejects(reviewRequest(''), {
+      message: 'Sign in with Microsoft Entra ID to access your saved reviews.',
+    })
+  })
+
   it('uses the generic message for an unknown error code', async () => {
     respond('{"error":"something_new"}', 500)
     await assert.rejects(reviewRequest('/review-1'), { message: generic })

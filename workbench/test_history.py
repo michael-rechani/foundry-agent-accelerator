@@ -16,9 +16,11 @@ from agent_publisher import resource_name
 from agent_creation import CreationSettings
 from agent_templates import TEMPLATES
 from app import Settings, create_app
+from entra_auth import EntraAuthSettings
 from history import CosmosHistory
 from library_preview import DESIGNER_ID, MAX_TOOL_ROUNDS, PREVIEW_AGENT
 from log_capture import CapturedLabLogs
+from test_entra_auth import ALLOWED_USER_OID, CREATOR_GROUP, KEY_HASH, OPERATOR_KEY, READER_OID, easyauth_headers
 
 CREATED_AGENT_FIELDS = {
     "id", "kind", "project", "name", "template_id", "instructions", "runtime_name", "version", "status", "stage",
@@ -366,16 +368,54 @@ class HistoryTests(CapturedLabLogs, unittest.TestCase):
         asyncio.run(scenario())
 
 
+class FakeQueryResult:
+    def __init__(self, items):
+        self._items = items
+
+    def __aiter__(self):
+        async def iterator():
+            for item in self._items:
+                yield item
+
+        return iterator()
+
+    def by_page(self, continuation_token=None):
+        items = self._items
+
+        class PageIterator:
+            def __init__(self):
+                self.continuation_token = None
+                self._yielded = False
+
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self):
+                if self._yielded:
+                    raise StopAsyncIteration
+                self._yielded = True
+
+                async def page():
+                    for item in items:
+                        yield item
+
+                return page()
+
+        return PageIterator()
+
+
 class FakeContainer:
-    """Applies the created-agent query's filter, ordering, and field list as Cosmos does, and refuses any other query."""
+    """Applies supported Cosmos queries, partition-key isolation, ordering, and field projection."""
 
     def __init__(self, rows):
         self.rows = {row["id"]: row for row in rows}
         self.queries = []
+        self.partition_keys = []
         self.revision = 0
 
     def query_items(self, query, parameters=None, partition_key=None, max_item_count=None):
         self.queries.append((query, parameters))
+        self.partition_keys.append(partition_key)
         match = re.fullmatch(r"SELECT (.+) FROM c WHERE (.+) ORDER BY c\.updated_at DESC", query)
         assert match, query
         fields = [field.strip() for field in match[1].split(",")]
@@ -384,22 +424,25 @@ class FakeContainer:
         conditions = {
             "c.kind = 'created-agent'": lambda row: row.get("kind") == "created-agent",
             "c.project = @project": lambda row: row.get("project") == values["@project"],
+            "NOT IS_DEFINED(c.kind)": lambda row: "kind" not in row,
+            "c.kind = 'review'": lambda row: row.get("kind") == "review",
+            "ARRAY_CONTAINS(@agents, c.agent_id)": lambda row: row.get("agent_id") in values["@agents"],
+            "c.owner_id = @owner_id": lambda row: row.get("owner_id") == values["@owner_id"],
         }
-        assert partition_key == "shared"
+        assert isinstance(partition_key, str) and (partition_key == "shared" or partition_key.startswith("owner:")), partition_key
         tests = [conditions[condition] for condition in match[2].split(" AND ")]
-        rows = sorted((row for row in self.rows.values() if all(test(row) for test in tests)),
-                      key=lambda row: row["updated_at"], reverse=True)
-
-        async def results():
-            for row in rows:
-                yield {field[2:]: deepcopy(row[field[2:]]) for field in fields if field[2:] in row}
-
-        return results()
+        rows = sorted(
+            (row for row in self.rows.values() if row.get("workspace") == partition_key and all(test(row) for test in tests)),
+            key=lambda row: row["updated_at"], reverse=True,
+        )
+        projected = [{field[2:]: deepcopy(row[field[2:]]) for field in fields if field[2:] in row} for row in rows]
+        return FakeQueryResult(projected)
 
     async def read_item(self, identifier, partition_key):
-        if identifier not in self.rows:
+        row = self.rows.get(identifier)
+        if row is None or row.get("workspace") != partition_key:
             raise CosmosHttpResponseError(status_code=404)
-        return deepcopy(self.rows[identifier])
+        return deepcopy(row)
 
     async def create_item(self, document):
         self.revision += 1
@@ -407,9 +450,15 @@ class FakeContainer:
         return deepcopy(self.rows[document["id"]])
 
     async def replace_item(self, identifier, document, etag, match_condition):
-        if (await self.read_item(identifier, "shared"))["_etag"] != etag:
+        partition_key = document.get("workspace", "shared")
+        if (await self.read_item(identifier, partition_key))["_etag"] != etag:
             raise CosmosHttpResponseError(status_code=412)
         return await self.create_item(document)
+
+    async def delete_item(self, identifier, partition_key, etag, match_condition):
+        if (await self.read_item(identifier, partition_key))["_etag"] != etag:
+            raise CosmosHttpResponseError(status_code=412)
+        del self.rows[identifier]
 
 
 ENDPOINT = "https://example.services.ai.azure.com/api/projects/test"
@@ -507,6 +556,232 @@ class CreatedAgentQueryTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status_code, 200)
             self.assertNotEqual(response.json()["_etag"], saved["_etag"])
             self.assertEqual(len((await client.get(path, headers=self.headers)).json()["turns"]), 2)
+
+
+class OwnerScopedHistoryTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.container = FakeContainer([])
+        self.store = CosmosHistory.__new__(CosmosHistory)
+        self.store.container = self.container
+        self.base_headers = {"X-Workbench-Request": "1", "Origin": "https://testserver"}
+        self.user_a = {
+            **self.base_headers,
+            **easyauth_headers(ALLOWED_USER_OID, name="Ada Lovelace", upn="ada@contoso.com", groups=(CREATOR_GROUP,)),
+        }
+        self.user_b = {
+            **self.base_headers,
+            **easyauth_headers(READER_OID, name="Bob Reader", upn="bob@contoso.com"),
+        }
+        self.body = {"agent_id": "customer-review", "turns": [{"question": "Review APP-1", "result": {
+            "request_id": "request", "agent": "customer-review-coordinator", "text": "Missing budget",
+            "elapsed_ms": 1000, "receipts": []}}]}
+
+    def _make_client(self, *, entra_auth=None, creation=None, store=None):
+        settings = Settings(
+            "private",
+            ENDPOINT,
+            ("testserver",),
+            ("https://testserver",),
+            creation=creation or CreationSettings(),
+            entra_auth=entra_auth or EntraAuthSettings(enabled=True, allowed_creator_group_ids=(CREATOR_GROUP,)),
+        )
+        return AsyncClient(
+            transport=ASGITransport(app=create_app(settings, AsyncMock(), store if store is not None else self.store)),
+            base_url="https://testserver",
+        )
+
+    async def test_user_a_saves_lists_opens_updates_and_deletes_own_history_with_owner_partition(self):
+        async with self._make_client() as client:
+            created = await client.post("/api/conversations", json=self.body, headers=self.user_a)
+            self.assertEqual(created.status_code, 200, created.text)
+            saved = created.json()
+            path = f"/api/conversations/{saved['id']}"
+
+            persisted = self.container.rows[saved["id"]]
+            self.assertEqual(persisted["workspace"], f"owner:{ALLOWED_USER_OID}")
+            self.assertEqual(persisted["owner_id"], ALLOWED_USER_OID)
+            self.assertEqual(persisted["created_by"], {
+                "display_name": "Ada Lovelace",
+                "principal_name": "ada@contoso.com",
+                "principal_id": ALLOWED_USER_OID,
+            })
+            for sensitive in ("groups", "x-ms-client-principal", "token"):
+                self.assertNotIn(sensitive, json.dumps(persisted).lower())
+
+            listed = await client.get("/api/conversations", headers=self.user_a)
+            self.assertEqual(listed.status_code, 200)
+            self.assertEqual([item["id"] for item in listed.json()["items"]], [saved["id"]])
+            query, parameters = self.container.queries[-1]
+            self.assertEqual(self.container.partition_keys[-1], f"owner:{ALLOWED_USER_OID}")
+            self.assertIn("c.owner_id = @owner_id", query)
+            self.assertNotIn(ALLOWED_USER_OID, query)
+            self.assertIn({"name": "@owner_id", "value": ALLOWED_USER_OID}, parameters)
+
+            opened = await client.get(path, headers=self.user_a)
+            self.assertEqual(opened.status_code, 200)
+            self.assertEqual(set(opened.json()), {"id", "title", "agent_id", "turns", "updated_at", "_etag"})
+            self.assertEqual(opened.json()["turns"], persisted["turns"])
+
+            updated_body = deepcopy(self.body)
+            updated_body["turns"].append({**deepcopy(self.body["turns"][0]), "question": "Follow up"})
+            updated = await client.put(path, json=updated_body, headers={**self.user_a, "If-Match": saved["_etag"]})
+            self.assertEqual(updated.status_code, 200, updated.text)
+            self.assertEqual(self.container.rows[saved["id"]]["workspace"], f"owner:{ALLOWED_USER_OID}")
+            self.assertEqual(self.container.rows[saved["id"]]["owner_id"], ALLOWED_USER_OID)
+
+            deleted = await client.delete(path, headers={**self.user_a, "If-Match": updated.json()["_etag"]})
+            self.assertEqual(deleted.status_code, 200)
+            self.assertEqual(deleted.json(), {"deleted": True})
+            self.assertEqual((await client.get("/api/conversations", headers=self.user_a)).json()["items"], [])
+
+    async def test_user_b_cannot_list_open_update_or_delete_user_a_history(self):
+        async with self._make_client() as client:
+            saved = (await client.post("/api/conversations", json=self.body, headers=self.user_a)).json()
+            path = f"/api/conversations/{saved['id']}"
+
+            listed_b = await client.get("/api/conversations", headers=self.user_b)
+            self.assertEqual(listed_b.status_code, 200)
+            self.assertEqual(listed_b.json()["items"], [])
+
+            # Cross-user GET, PUT, and DELETE fail closed with 404 (not 409) even with missing or matching If-Match.
+            self.assertEqual((await client.get(path, headers=self.user_b)).status_code, 404)
+            for etag_headers in (self.user_b, {**self.user_b, "If-Match": saved["_etag"]}):
+                put_resp = await client.put(path, json=self.body, headers=etag_headers)
+                self.assertEqual((put_resp.status_code, put_resp.json()["error"]), (404, "conversation_not_found"))
+                del_resp = await client.delete(path, headers=etag_headers)
+                self.assertEqual((del_resp.status_code, del_resp.json()["error"]), (404, "conversation_not_found"))
+
+            # User A's record remains intact.
+            self.assertEqual((await client.get(path, headers=self.user_a)).status_code, 200)
+
+    async def test_legacy_unowned_records_are_invisible_and_inaccessible_to_entra_users(self):
+        legacy_id = "11111111-2222-3333-4444-555555555555"
+        self.container.rows[legacy_id] = {
+            **deepcopy(self.body),
+            "id": legacy_id,
+            "workspace": "shared",
+            "title": "Legacy shared chat",
+            "updated_at": "2026-01-01T00:00:00+00:00",
+            "_etag": '"legacy-1"',
+        }
+        async with self._make_client() as client:
+            listed = await client.get("/api/conversations", headers=self.user_a)
+            self.assertEqual(listed.status_code, 200)
+            self.assertEqual(listed.json()["items"], [])
+
+            path = f"/api/conversations/{legacy_id}"
+            self.assertEqual((await client.get(path, headers=self.user_a)).status_code, 404)
+            self.assertEqual(
+                (await client.put(path, json=self.body, headers={**self.user_a, "If-Match": '"legacy-1"'})).status_code,
+                404,
+            )
+            self.assertEqual(
+                (await client.delete(path, headers={**self.user_a, "If-Match": '"legacy-1"'})).status_code,
+                404,
+            )
+            self.assertIn(legacy_id, self.container.rows)
+
+    async def test_app_layer_defense_in_depth_rejects_unowned_or_cross_user_docs_even_if_store_returns_them(self):
+        doc_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+        malformed_docs = (
+            # Legacy record without owner_id
+            {**deepcopy(self.body), "id": doc_id, "workspace": "shared", "title": "Legacy", "updated_at": "now", "_etag": '"1"'},
+            # Another user's record
+            {**deepcopy(self.body), "id": doc_id, "workspace": f"owner:{READER_OID}", "owner_id": READER_OID,
+             "title": "Bob", "updated_at": "now", "_etag": '"1"'},
+            # Owner partition with mismatched created_by.principal_id
+            {**deepcopy(self.body), "id": doc_id, "workspace": f"owner:{ALLOWED_USER_OID}", "owner_id": ALLOWED_USER_OID,
+             "created_by": {"display_name": "Bob", "principal_name": "bob@contoso.com", "principal_id": READER_OID},
+             "title": "Tampered", "updated_at": "now", "_etag": '"1"'},
+        )
+        for bad_doc in malformed_docs:
+            with self.subTest(title=bad_doc["title"]):
+                naive_store = AsyncMock()
+                naive_store.get.return_value = bad_doc
+                async with self._make_client(store=naive_store) as client:
+                    path = f"/api/conversations/{doc_id}"
+                    self.assertEqual((await client.get(path, headers=self.user_a)).status_code, 404)
+                    self.assertEqual(
+                        (await client.put(path, json=self.body, headers={**self.user_a, "If-Match": '"1"'})).status_code,
+                        404,
+                    )
+                    self.assertEqual(
+                        (await client.delete(path, headers={**self.user_a, "If-Match": '"1"'})).status_code,
+                        404,
+                    )
+                naive_store.replace.assert_not_called()
+                naive_store.delete.assert_not_called()
+
+    async def test_missing_malformed_or_inconsistent_easyauth_headers_fail_closed_even_with_break_glass_key(self):
+        entra = EntraAuthSettings(
+            enabled=True,
+            allowed_creator_group_ids=(CREATOR_GROUP,),
+            creation_key_break_glass=True,
+        )
+        creation = CreationSettings(enabled=True, key_sha256=KEY_HASH, model="gpt-5-mini")
+        mock_store = AsyncMock()
+        inconsistent = {
+            **self.base_headers,
+            **easyauth_headers(ALLOWED_USER_OID, name="Ada", upn="ada@contoso.com"),
+            "X-MS-CLIENT-PRINCIPAL-ID": READER_OID,
+        }
+        malformed = {**self.base_headers, "X-MS-CLIENT-PRINCIPAL": "!!!not-base64!!!"}
+        break_glass_only = {**self.base_headers, "X-Workbench-Creation-Key": OPERATOR_KEY}
+        path = "/api/conversations/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+
+        async with self._make_client(entra_auth=entra, creation=creation, store=mock_store) as client:
+            for headers in (self.base_headers, malformed, inconsistent, break_glass_only):
+                for method, target, kwargs in (
+                    ("get", "/api/conversations", {}),
+                    ("post", "/api/conversations", {"json": self.body}),
+                    ("get", path, {}),
+                    ("put", path, {"json": self.body}),
+                    ("delete", path, {}),
+                ):
+                    response = await getattr(client, method)(target, headers=headers, **kwargs)
+                    self.assertEqual(
+                        (response.status_code, response.json()["error"]),
+                        (403, "entra_signin_required"),
+                        (method, target, headers),
+                    )
+        mock_store.list.assert_not_called()
+        mock_store.get.assert_not_called()
+        mock_store.create.assert_not_called()
+        mock_store.replace.assert_not_called()
+        mock_store.delete.assert_not_called()
+
+    async def test_client_cannot_spoof_ownership_fields_in_conversation_payload(self):
+        async with self._make_client() as client:
+            for extra in (
+                {"owner_id": READER_OID},
+                {"workspace": f"owner:{READER_OID}"},
+                {"created_by": {"display_name": "Bob", "principal_name": "bob@contoso.com", "principal_id": READER_OID}},
+            ):
+                response = await client.post("/api/conversations", json={**self.body, **extra}, headers=self.user_a)
+                self.assertEqual((response.status_code, response.json()["error"]), (400, "invalid_conversation"))
+        self.assertEqual(self.container.rows, {})
+
+    async def test_non_entra_mode_preserves_shared_behavior_and_ignores_owner_partition_records(self):
+        entra_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+        self.container.rows[entra_id] = {
+            **deepcopy(self.body),
+            "id": entra_id,
+            "workspace": f"owner:{ALLOWED_USER_OID}",
+            "owner_id": ALLOWED_USER_OID,
+            "title": "Entra private chat",
+            "updated_at": "2026-01-01T00:00:00+00:00",
+            "_etag": '"1"',
+        }
+        async with self._make_client(entra_auth=EntraAuthSettings(enabled=False)) as client:
+            saved = (await client.post("/api/conversations", json=self.body, headers=self.user_a)).json()
+            persisted = self.container.rows[saved["id"]]
+            self.assertEqual(persisted["workspace"], "shared")
+            self.assertNotIn("owner_id", persisted)
+            self.assertNotIn("created_by", persisted)
+
+            listed = (await client.get("/api/conversations", headers=self.base_headers)).json()["items"]
+            self.assertEqual([item["id"] for item in listed], [saved["id"]])
+            self.assertEqual((await client.get(f"/api/conversations/{entra_id}", headers=self.base_headers)).status_code, 404)
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 
 GUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z")
+SHARED_WORKSPACE = "shared"
 MAX_PRINCIPAL_HEADER_BYTES = 32768
 MAX_CLAIMS = 500
 MAX_ALLOWLIST_ENTRIES = 50
@@ -111,6 +112,35 @@ def sanitize_created_by(value):
         "principal_name": resolved_principal_name,
         "principal_id": principal_id.lower(),
     }
+
+
+def owner_workspace(principal_id: str) -> str:
+    if not isinstance(principal_id, str):
+        raise ValueError("Owner principal_id must be a valid Entra GUID")
+    normalized = principal_id.strip().lower()
+    if not GUID.fullmatch(normalized):
+        raise ValueError("Owner principal_id must be a valid Entra GUID")
+    return f"owner:{normalized}"
+
+
+def document_owned_by(document, principal_id: str) -> bool:
+    """Return True only when a persisted record explicitly belongs to principal_id."""
+    if not isinstance(document, dict) or not isinstance(principal_id, str):
+        return False
+    expected_owner = principal_id.strip().lower()
+    if not GUID.fullmatch(expected_owner):
+        return False
+    raw_owner = document.get("owner_id")
+    if not isinstance(raw_owner, str) or raw_owner.strip().lower() != expected_owner:
+        return False
+    if document.get("workspace") != owner_workspace(expected_owner):
+        return False
+    created_by = document.get("created_by")
+    if created_by is not None:
+        sanitized = sanitize_created_by(created_by)
+        if sanitized is None or sanitized["principal_id"] != expected_owner:
+            return False
+    return True
 
 
 def parse_easyauth_headers(headers) -> EasyAuthResult:
@@ -286,6 +316,12 @@ class EntraAuthSettings:
         if not self.enabled or request is None:
             return EasyAuthResult(principal=None, malformed=False)
         return parse_easyauth_headers(request.headers)
+
+    def authenticated_principal(self, request) -> EntraPrincipal | None:
+        inspection = self.inspect(request)
+        if inspection.malformed:
+            return None
+        return inspection.principal
 
     def is_allowed_creator(self, principal: EntraPrincipal | None) -> bool:
         if not self.enabled or principal is None:

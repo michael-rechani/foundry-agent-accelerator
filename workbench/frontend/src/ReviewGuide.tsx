@@ -21,7 +21,13 @@ export function ReviewIntro() {
   )
 }
 
-export function ReviewGuide({ retentionDays }: { retentionDays: number }) {
+export function ReviewGuide({
+  retentionDays,
+  ownerScoped = false,
+}: {
+  retentionDays: number
+  ownerScoped?: boolean
+}) {
   return (
     <details className="review-guide">
       <summary>How to read results and where your work is saved</summary>
@@ -53,18 +59,17 @@ export function ReviewGuide({ retentionDays }: { retentionDays: number }) {
         you.
       </p>
       <p>
-        In a connected Lab, Create shared review saves your checklist and
-        document text. Each run also saves a copy of its input, results,
-        follow-up questions and records of tool calls. Unsubmitted drafts stay
-        in this browser until you leave or reload. Chat saves completed messages
-        only when you choose Save.
+        In a connected Lab,{' '}
+        {ownerScoped ? 'Create review' : 'Create shared review'} saves your
+        checklist and document text. Each run also saves a copy of its input,
+        results, follow-up questions and records of tool calls. Unsubmitted
+        drafts stay in this browser until you leave or reload. Chat saves
+        completed messages only when you choose Save.
       </p>
       <p>
-        Anyone who can open this Lab can read saved reviews and add requested
-        information. Records are not private to you; there are no individual
-        user accounts. Use sample content only. Reviews expire {retentionDays}{' '}
-        days after their last update; backup retention is separate. You cannot
-        delete a review or edit its saved checklist here.
+        {ownerScoped
+          ? `Saved reviews belong to your signed-in Microsoft Entra account. Other users cannot list, open, or update your reviews. Use sample content only. Reviews expire ${retentionDays} days after their last update; backup retention is separate. You cannot delete a review or edit its saved checklist here.`
+          : `Anyone who can open this Lab can read saved reviews and add requested information. Records are not private to you; there are no individual user accounts. Use sample content only. Reviews expire ${retentionDays} days after their last update; backup retention is separate. You cannot delete a review or edit its saved checklist here.`}
       </p>
       <p>
         You can run each review up to four times. Saving more information does

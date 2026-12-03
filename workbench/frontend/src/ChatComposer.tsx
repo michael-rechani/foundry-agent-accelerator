@@ -212,7 +212,9 @@ export function ChatComposer({
             {unsavedPreview
               ? " Preview chats aren't saved."
               : config.history_enabled
-                ? ' Saved chats are shared.'
+                ? config.history_scope === 'owner'
+                  ? ' Saved chats belong to your signed-in account.'
+                  : ' Saved chats are shared.'
                 : ''}
           </p>
           <details>
@@ -227,21 +229,35 @@ export function ChatComposer({
                 {config.retention_days} days after their last update.
               </p>
             )}
-            {(config.history_enabled || config.reviews_enabled) && (
-              <p>
-                Anyone with Lab access can{' '}
-                {config.history_enabled && 'read, edit and delete saved chats'}
-                {config.history_enabled && config.reviews_enabled && ', and '}
-                {config.reviews_enabled &&
-                  'read reviews and add requested evidence'}
-                .
-              </p>
-            )}
+            {(config.history_enabled || config.reviews_enabled) &&
+              (config.history_scope === 'owner' ? (
+                <p>
+                  Only your signed-in Microsoft Entra account can{' '}
+                  {config.history_enabled &&
+                    'list, open, update, and delete your saved chats'}
+                  {config.history_enabled && config.reviews_enabled && ', and '}
+                  {config.reviews_enabled &&
+                    'list, open, and continue your saved reviews'}
+                  .
+                </p>
+              ) : (
+                <p>
+                  Anyone with Lab access can{' '}
+                  {config.history_enabled &&
+                    'read, edit and delete saved chats'}
+                  {config.history_enabled && config.reviews_enabled && ', and '}
+                  {config.reviews_enabled &&
+                    'read reviews and add requested evidence'}
+                  .
+                </p>
+              ))}
             {config.agent_creation && (
               <p>
-                {config.agent_creation.requires_operator_key
-                  ? 'Agent setups are shared. Publishing or deleting an agent requires an operator key, not a user account.'
-                  : 'Private presenter mode: anyone with Lab access can create or delete shared agents without a key. This is not a user account.'}
+                {config.agent_creation.auth_mode === 'entra'
+                  ? 'Agent setups are shared across this Lab. Publishing or deleting an agent requires an allowed Microsoft Entra account.'
+                  : config.agent_creation.requires_operator_key
+                    ? 'Agent setups are shared. Publishing or deleting an agent requires an operator key, not a user account.'
+                    : 'Private presenter mode: anyone with Lab access can create or delete shared agents without a key. This is not a user account.'}
               </p>
             )}
           </details>

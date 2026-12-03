@@ -41,6 +41,7 @@ export type Config = {
   review_timeout_ms: number
   history_timeout_ms: number
   history_enabled: boolean
+  history_scope?: 'shared' | 'owner'
   reviews_enabled?: boolean
   retention_days: number
   agent_creation?: CreationCapability
@@ -180,6 +181,9 @@ function parseConfig(value: unknown): Config {
     !config.title.trim() ||
     !['preview', 'private'].includes(config.mode) ||
     typeof config.history_enabled !== 'boolean' ||
+    (config.history_scope !== undefined &&
+      !['shared', 'owner'].includes(config.history_scope)) ||
+    (config.mode === 'preview' && config.history_scope === 'owner') ||
     (config.reviews_enabled !== undefined &&
       typeof config.reviews_enabled !== 'boolean') ||
     !validCreation(config.agent_creation) ||

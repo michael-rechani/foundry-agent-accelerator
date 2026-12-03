@@ -122,20 +122,30 @@ class ReviewStore:
         self.documents[saved["id"]] = saved
         return deepcopy(saved)
 
-    async def get(self, identifier):
-        if identifier not in self.documents:
+    async def get(self, identifier, *, partition_key="shared"):
+        if identifier not in self.documents or self.documents[identifier].get("workspace", "shared") != partition_key:
             raise CosmosHttpResponseError(status_code=404)
         return deepcopy(self.documents[identifier])
 
     async def replace(self, document, etag):
-        if self.documents[document["id"]]["_etag"] != etag:
+        partition_key = document.get("workspace", "shared")
+        current = self.documents.get(document["id"])
+        if current is None or current.get("workspace", "shared") != partition_key:
+            raise CosmosHttpResponseError(status_code=404)
+        if current["_etag"] != etag:
             raise CosmosHttpResponseError(status_code=412)
         return await self.create(document)
 
-    async def list_reviews(self, agents, cursor):
+    async def list_reviews(self, agents, cursor, *, owner_id=None):
+        workspace = f"owner:{owner_id.strip().lower()}" if owner_id is not None else "shared"
+        expected_owner = owner_id.strip().lower() if owner_id is not None else None
         return {"items": [{key: document[key] for key in ("id", "title", "agent_id", "updated_at", "status", "recovery_after")
                            if key in document}
-                          for document in self.documents.values() if document["agent_id"] in agents], "cursor": None}
+                          for document in self.documents.values()
+                          if document.get("kind") == "review"
+                          and document["agent_id"] in agents
+                          and document.get("workspace", "shared") == workspace
+                          and (expected_owner is None or document.get("owner_id") == expected_owner)], "cursor": None}
 
 
 class ReviewLifecycleTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):

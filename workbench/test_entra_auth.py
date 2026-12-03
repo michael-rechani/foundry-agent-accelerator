@@ -14,7 +14,15 @@ from agent_creation import CreationSettings
 from agent_publisher import resource_name
 from agent_templates import TEMPLATES
 from app import Settings, create_app
-from entra_auth import EntraAuthSettings, parse_easyauth_headers, sanitize_created_by
+from entra_auth import (
+    SHARED_WORKSPACE,
+    EntraAuthSettings,
+    document_owned_by,
+    owner_workspace,
+    parse_easyauth_headers,
+    sanitize_created_by,
+)
+from history import CosmosHistory
 from log_capture import CapturedLabLogs
 from test_agent_creation import FakePublisher, MemoryStore
 
@@ -522,3 +530,293 @@ class EntraAgentManagementTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCas
             detail = await client.get(f"/api/agents/{legacy_id}", headers=headers)
             self.assertEqual(detail.status_code, 200)
             self.assertIsNone(detail.json()["created_by"])
+
+
+class EntraOwnerHelperTests(unittest.TestCase):
+    def test_owner_workspace_normalizes_guid_and_rejects_invalid_values(self):
+        self.assertEqual(owner_workspace(ALLOWED_USER_OID.upper()), f"owner:{ALLOWED_USER_OID}")
+        for invalid in ("", "shared", "not-a-guid", None, 123):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(ValueError):
+                    owner_workspace(invalid)
+
+    def test_document_owned_by_requires_matching_owner_partition_and_created_by(self):
+        valid_doc = {
+            "id": "conv-1",
+            "workspace": f"owner:{ALLOWED_USER_OID}",
+            "owner_id": ALLOWED_USER_OID,
+            "created_by": {
+                "display_name": "Ada Lovelace",
+                "principal_name": "ada@contoso.com",
+                "principal_id": ALLOWED_USER_OID,
+            },
+        }
+        self.assertTrue(document_owned_by(valid_doc, ALLOWED_USER_OID))
+        self.assertTrue(document_owned_by(valid_doc, ALLOWED_USER_OID.upper()))
+        self.assertFalse(document_owned_by(valid_doc, READER_OID))
+        self.assertFalse(document_owned_by({**valid_doc, "workspace": SHARED_WORKSPACE}, ALLOWED_USER_OID))
+        self.assertFalse(document_owned_by({k: v for k, v in valid_doc.items() if k != "owner_id"}, ALLOWED_USER_OID))
+        self.assertFalse(document_owned_by(
+            {**valid_doc, "created_by": {**valid_doc["created_by"], "principal_id": READER_OID}},
+            ALLOWED_USER_OID,
+        ))
+        self.assertFalse(document_owned_by(
+            {**valid_doc, "created_by": {"display_name": "Ada", "principal_id": "bad-guid"}},
+            ALLOWED_USER_OID,
+        ))
+        self.assertFalse(document_owned_by(None, ALLOWED_USER_OID))
+        self.assertFalse(document_owned_by(valid_doc, "not-a-guid"))
+
+
+class EntraOwnerScopedHistoryAndReviewTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.store = MemoryStore()
+        self.gateway = AsyncMock()
+        self.review_result = {
+            "summary": "Budget missing",
+            "findings": [{"criterion_id": "CRIT-1", "assessment": "gap", "explanation": "No budget supplied.", "citations": []}],
+            "questions": ["What is the budget?"],
+        }
+        self.review_output = [
+            {"type": "function_call", "call_id": "call-1", "name": "inspect_application"},
+            {"type": "function_call_output", "call_id": "call-1", "output": json.dumps({
+                "status": "succeeded", "agent": "application-review-agent", "output": "Budget missing",
+            })},
+        ]
+        self.gateway.review.return_value = ("completed", json.dumps(self.review_result), self.review_output)
+        self.publisher = FakePublisher(self.store)
+        self.base_headers = {"X-Workbench-Request": "1", "Origin": "https://testserver"}
+        self.creator_headers = {
+            **self.base_headers,
+            **easyauth_headers(ALLOWED_USER_OID, name="Ada Lovelace", upn="ada@contoso.com", groups=(CREATOR_GROUP,)),
+        }
+        self.reader_headers = {
+            **self.base_headers,
+            **easyauth_headers(
+                READER_OID, name="Read Only User", upn="reader@contoso.com", groups=(),
+                extra_headers={"X-MS-CLIENT-PRINCIPAL": encode_easyauth_principal([
+                    {"typ": "oid", "val": READER_OID},
+                    {"typ": "preferred_username", "val": "reader@contoso.com"},
+                    {"typ": "name", "val": "Read Only User"},
+                    {"typ": "_claim_names", "val": json.dumps({"groups": "src1"})},
+                ])},
+            ),
+        }
+        self.review_body = {
+            "title": "Synthetic Entra review",
+            "agent_id": "customer-review",
+            "criteria": ["Budget supplied"],
+            "evidence": [{"id": "SRC-1", "text": "No budget supplied."}],
+        }
+
+    def _make_client(self, *, entra_auth=None, key_sha256=""):
+        settings = Settings(
+            "private",
+            "https://example.services.ai.azure.com/api/projects/test",
+            ("testserver",),
+            ("https://testserver",),
+            creation=CreationSettings(enabled=True, key_sha256=key_sha256, model="gpt-5-mini"),
+            entra_auth=entra_auth
+            or EntraAuthSettings(
+                enabled=True,
+                allowed_creator_group_ids=(CREATOR_GROUP,),
+                allowed_creator_principal_ids=(ALLOWED_USER_OID,),
+            ),
+            unfinished_agents=True,
+        )
+        app = create_app(settings, self.gateway, self.store, self.publisher)
+        return AsyncClient(transport=ASGITransport(app=app), base_url="https://testserver")
+
+    async def _wait_for_agent(self, client, identifier, headers):
+        for _ in range(40):
+            response = await client.get(f"/api/agents/{identifier}", headers=headers)
+            if response.json()["status"] == "ready":
+                return response.json()
+            await asyncio.sleep(0.01)
+        self.fail("Created agent did not reach ready")
+
+    async def _finish_review_tasks(self):
+        for task in list(asyncio.all_tasks()):
+            if task.get_coro().__qualname__ == "ReviewRuns.execute":
+                await task
+
+    async def test_config_reports_owner_history_scope_only_when_entra_enabled(self):
+        async with self._make_client() as client:
+            self.assertEqual((await client.get("/api/config", headers=self.creator_headers)).json()["history_scope"], "owner")
+        async with self._make_client(entra_auth=EntraAuthSettings(enabled=False), key_sha256=KEY_HASH) as client:
+            self.assertEqual((await client.get("/api/config", headers=self.base_headers)).json()["history_scope"], "shared")
+
+    async def test_creator_and_read_only_users_isolate_conversations_including_created_agents(self):
+        async with self._make_client() as client:
+            created = await client.post("/api/agents", json={
+                "idempotency_key": str(uuid4()),
+                "name": "Shared Helper",
+                "template_id": "document-analyst",
+                "instructions": "Review supplied sample text for missing budget details.",
+                "confirm_cost": True,
+            }, headers=self.creator_headers)
+            self.assertEqual(created.status_code, 202, created.text)
+            ready = await self._wait_for_agent(client, created.json()["id"], self.creator_headers)
+
+            conv_body = {
+                "agent_id": ready["id"],
+                "turns": [{"question": "Check APP-99", "result": {
+                    "request_id": "req-1", "agent": ready["agent"]["agent"], "text": "Checked.",
+                    "elapsed_ms": 500, "receipts": [],
+                }}],
+            }
+            saved_a = (await client.post("/api/conversations", json=conv_body, headers=self.creator_headers)).json()
+            saved_b = (await client.post("/api/conversations", json=conv_body, headers=self.reader_headers)).json()
+
+            self.assertEqual(
+                [item["id"] for item in (await client.get("/api/conversations", headers=self.creator_headers)).json()["items"]],
+                [saved_a["id"]],
+            )
+            self.assertEqual(
+                [item["id"] for item in (await client.get("/api/conversations", headers=self.reader_headers)).json()["items"]],
+                [saved_b["id"]],
+            )
+
+            # Even an allowed creator cannot open, update, or delete another user's saved conversation.
+            path_b = f"/api/conversations/{saved_b['id']}"
+            self.assertEqual((await client.get(path_b, headers=self.creator_headers)).status_code, 404)
+            self.assertEqual(
+                (await client.put(path_b, json=conv_body, headers={**self.creator_headers, "If-Match": saved_b["_etag"]})).status_code,
+                404,
+            )
+            self.assertEqual(
+                (await client.delete(path_b, headers={**self.creator_headers, "If-Match": saved_b["_etag"]})).status_code,
+                404,
+            )
+
+            # Read-only user can open and delete their own conversation, and cannot access creator's conversation.
+            self.assertEqual((await client.get(f"/api/conversations/{saved_a['id']}", headers=self.reader_headers)).status_code, 404)
+            self.assertEqual((await client.get(path_b, headers=self.reader_headers)).status_code, 200)
+            self.assertEqual(
+                (await client.delete(path_b, headers={**self.reader_headers, "If-Match": saved_b["_etag"]})).status_code,
+                200,
+            )
+
+    async def test_saved_reviews_are_owner_scoped_and_fail_closed_across_users_and_unauthenticated_requests(self):
+        entra = EntraAuthSettings(
+            enabled=True,
+            allowed_creator_group_ids=(CREATOR_GROUP,),
+            creation_key_break_glass=True,
+        )
+        # Seed a legacy unowned review in the shared partition.
+        legacy_review_id = f"review-{uuid4()}"
+        await self.store.create({
+            **deepcopy(self.review_body),
+            "id": legacy_review_id,
+            "kind": "review",
+            "workspace": SHARED_WORKSPACE,
+            "status": "draft",
+            "runs": [],
+            "updated_at": "2026-01-01T00:00:00+00:00",
+            "ttl": 2592000,
+        })
+
+        async with self._make_client(entra_auth=entra, key_sha256=KEY_HASH) as client:
+            # Missing, malformed, or break-glass-only headers fail closed with 403 entra_signin_required.
+            for headers in (
+                self.base_headers,
+                {**self.base_headers, "X-MS-CLIENT-PRINCIPAL": "invalid-base64"},
+                {**self.base_headers, "X-Workbench-Creation-Key": OPERATOR_KEY},
+            ):
+                for method, path, kwargs in (
+                    ("get", "/api/review-runs", {}),
+                    ("post", "/api/review-runs", {"json": self.review_body}),
+                    ("get", f"/api/review-runs/{legacy_review_id}", {}),
+                ):
+                    resp = await getattr(client, method)(path, headers=headers, **kwargs)
+                    self.assertEqual((resp.status_code, resp.json()["error"]), (403, "entra_signin_required"))
+
+            # User A creates, lists, opens, executes, and adds evidence to their own review.
+            created = await client.post("/api/review-runs", json=self.review_body, headers=self.creator_headers)
+            self.assertEqual(created.status_code, 201, created.text)
+            review = created.json()
+            review_id = review["id"]
+            self.assertNotIn("owner_id", review)
+            self.assertNotIn("workspace", review)
+            persisted = self.store.rows[review_id]
+            self.assertEqual(persisted["workspace"], f"owner:{ALLOWED_USER_OID}")
+            self.assertEqual(persisted["owner_id"], ALLOWED_USER_OID)
+            self.assertEqual(persisted["created_by"]["principal_id"], ALLOWED_USER_OID)
+
+            # User A sees only their own review (not the legacy unowned review).
+            listed_a = (await client.get("/api/review-runs", headers=self.creator_headers)).json()["items"]
+            self.assertEqual([item["id"] for item in listed_a], [review_id])
+            self.assertEqual((await client.get(f"/api/review-runs/{legacy_review_id}", headers=self.creator_headers)).status_code, 404)
+
+            # Execute User A's review; background persistence preserves ownership metadata.
+            started = await client.post(
+                f"/api/review-runs/{review_id}/execute",
+                headers={**self.creator_headers, "If-Match": review["_etag"]},
+            )
+            self.assertEqual(started.status_code, 202, started.text)
+            await self._finish_review_tasks()
+            waiting = (await client.get(f"/api/review-runs/{review_id}", headers=self.creator_headers)).json()
+            self.assertEqual(waiting["status"], "waiting_input")
+            self.assertEqual(self.store.rows[review_id]["owner_id"], ALLOWED_USER_OID)
+            self.assertEqual(self.store.rows[review_id]["workspace"], f"owner:{ALLOWED_USER_OID}")
+
+            # User B cannot list, open, execute, resume, or add evidence to User A's review (404).
+            self.assertEqual((await client.get("/api/review-runs", headers=self.reader_headers)).json()["items"], [])
+            for method, path, kwargs in (
+                ("get", f"/api/review-runs/{review_id}", {}),
+                ("post", f"/api/review-runs/{review_id}/execute", {"headers": {**self.reader_headers, "If-Match": waiting["_etag"]}}),
+                ("post", f"/api/review-runs/{review_id}/resume", {
+                    "headers": {**self.reader_headers, "If-Match": waiting["_etag"]},
+                    "json": {"confirm_cost": True},
+                }),
+                ("post", f"/api/review-runs/{review_id}/evidence", {
+                    "headers": {**self.reader_headers, "If-Match": waiting["_etag"]},
+                    "json": {"id": "SRC-2", "text": "Budget is $12000."},
+                }),
+            ):
+                headers = kwargs.pop("headers", self.reader_headers)
+                resp = await getattr(client, method)(path, headers=headers, **kwargs)
+                self.assertEqual((resp.status_code, resp.json()["error"]), (404, "not_found"))
+
+            # User A can add evidence to their own waiting review.
+            added = await client.post(
+                f"/api/review-runs/{review_id}/evidence",
+                headers={**self.creator_headers, "If-Match": waiting["_etag"]},
+                json={"id": "SRC-2", "text": "Budget is $12000."},
+            )
+            self.assertEqual(added.status_code, 200, added.text)
+            self.assertEqual(added.json()["status"], "draft")
+
+    async def test_cosmos_list_reviews_scopes_by_owner_partition_and_parameter(self):
+        from test_history import FakeContainer
+
+        container = FakeContainer([
+            {
+                "id": "review-a", "kind": "review", "workspace": f"owner:{ALLOWED_USER_OID}",
+                "owner_id": ALLOWED_USER_OID, "title": "Ada review", "agent_id": "customer-review",
+                "status": "draft", "updated_at": "2026-01-02T00:00:00+00:00",
+            },
+            {
+                "id": "review-b", "kind": "review", "workspace": f"owner:{READER_OID}",
+                "owner_id": READER_OID, "title": "Bob review", "agent_id": "customer-review",
+                "status": "draft", "updated_at": "2026-01-03T00:00:00+00:00",
+            },
+            {
+                "id": "review-legacy", "kind": "review", "workspace": SHARED_WORKSPACE,
+                "title": "Legacy review", "agent_id": "customer-review",
+                "status": "draft", "updated_at": "2026-01-04T00:00:00+00:00",
+            },
+        ])
+        store = CosmosHistory.__new__(CosmosHistory)
+        store.container = container
+
+        owner_page = await store.list_reviews(["customer-review"], None, owner_id=ALLOWED_USER_OID)
+        self.assertEqual([item["id"] for item in owner_page["items"]], ["review-a"])
+        query, params = container.queries[-1]
+        self.assertEqual(container.partition_keys[-1], f"owner:{ALLOWED_USER_OID}")
+        self.assertIn("c.owner_id = @owner_id", query)
+        self.assertIn({"name": "@owner_id", "value": ALLOWED_USER_OID}, params)
+
+        shared_page = await store.list_reviews(["customer-review"], None)
+        self.assertEqual([item["id"] for item in shared_page["items"]], ["review-legacy"])
+        self.assertEqual(container.partition_keys[-1], SHARED_WORKSPACE)

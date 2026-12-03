@@ -21,10 +21,10 @@ function respond(body: string, status: number) {
 }
 
 // Hooks only run inside a component, so render a probe to get the request function.
-function historyRequest(timeoutMs: number | undefined) {
+function historyRequest(timeoutMs: number | undefined, ownerScoped = false) {
   const captured: ReturnType<typeof useHistoryClient>[] = []
   const Probe = () => {
-    captured.push(useHistoryClient(timeoutMs))
+    captured.push(useHistoryClient(timeoutMs, ownerScoped))
     return null
   }
   renderToString(createElement(Probe))
@@ -45,6 +45,19 @@ describe('useHistoryClient', () => {
     await assert.rejects(historyRequest(5000)('/abc'), {
       message:
         'This shared conversation was deleted or expired. Your local messages are unchanged.',
+    })
+  })
+
+  it('maps Entra sign-in and owner-scoped error codes cleanly', async () => {
+    respond('{"error":"entra_signin_required"}', 403)
+    await assert.rejects(historyRequest(5000, true)(''), {
+      message:
+        'Sign in with Microsoft Entra ID to access your saved history. Your local messages are unchanged.',
+    })
+    respond('{"error":"conversation_not_found"}', 404)
+    await assert.rejects(historyRequest(5000, true)('/abc'), {
+      message:
+        'This saved conversation was not found, deleted, or expired. Your local messages are unchanged.',
     })
   })
 

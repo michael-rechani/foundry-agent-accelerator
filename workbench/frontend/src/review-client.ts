@@ -61,6 +61,8 @@ export const eventNames: Record<string, string> = {
 const messages: Record<string, string> = {
   not_found:
     'That review could not be found. It may have been removed, or the link may be wrong.',
+  entra_signin_required:
+    'Sign in with Microsoft Entra ID to access your saved reviews.',
   request_timeout:
     'The upload took too long. Your draft is unchanged; check your connection before submitting again.',
   review_changed: 'This review changed. Refresh before continuing.',

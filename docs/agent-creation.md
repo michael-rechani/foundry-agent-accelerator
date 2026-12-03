@@ -594,6 +594,18 @@ change until an operator explicitly enables and approves it.
   `created_by` (`display_name`, `principal_name`, and `principal_id`) in its
   Cosmos record and displays it in **Made in this Lab** and **My agents**.
   Pre-existing agents without `created_by` continue to render cleanly.
+- **Owner-scoped saved history:** Saved conversations (`/api/conversations`)
+  and saved document reviews (`/api/review-runs`) require a valid authenticated
+  Entra principal (`403` `entra_signin_required` when EasyAuth headers are
+  missing, malformed, or inconsistent; break-glass operator keys do not bypass
+  saved-history authentication). Each record is stored in a per-owner Cosmos
+  partition (`workspace = "owner:<principal_id>"`) with `owner_id` and
+  `created_by` metadata, and listing, opening, updating, and deleting are
+  scoped strictly to the signed-in user's Entra object ID (`oid`). Cross-user
+  records and pre-existing unowned records in the `"shared"` partition fail
+  closed with `404` without disclosing whether an ID exists. When Entra sign-in
+  is disabled (the default), saved conversations and reviews keep their
+  existing `"shared"` partition behavior.
 - **Shared operator key retirement & break-glass:** When
   `entra_auth_enabled = true`, Terraform retires `WORKBENCH_CREATION_KEY_SHA256`
   by default (`enable_creation_key_break_glass = false`), and the backend
@@ -786,11 +798,15 @@ instructions are cleared. A small, nonexpiring ID/hash/status tombstone prevents
 an old creation request from silently republishing the same agent. Cosmos
 backups follow the account policy and aren't immediate secure erasure.
 
-Chats and reviews keep their existing 30-day retention and shared access
-rules. Export needed conversations **before** deleting their created agent. An
-agent that is no longer ready is no longer selectable, and its saved chats
-aren't available through the active-agent history list. Deleting an agent isn't
-a blanket deletion of other users' chat documents.
+Chats and reviews keep their existing 30-day retention. With default settings
+(`WORKBENCH_ENTRA_AUTH_ENABLED=false`) they remain shared across everyone who
+can reach the Lab; with opt-in Microsoft Entra sign-in enabled
+(`WORKBENCH_ENTRA_AUTH_ENABLED=true`), saved chats and document reviews are
+owner-scoped to the signed-in user's Entra object ID (`oid`). Export needed
+conversations **before** deleting their created agent. An agent that is no
+longer ready is no longer selectable, and its saved chats aren't available
+through the active-agent history list. Deleting an agent isn't a blanket
+deletion of other users' chat documents.
 
 > [!WARNING]
 > There is no automatic idle shutdown. Hosted runtime/build costs can continue
@@ -831,10 +847,12 @@ ContainerAppConsoleLogs
 
 Offline tests cover drafts, model choice for each template, strict inputs,
 operator/Entra/origin checks, EasyAuth header parsing and fail-closed overage
-handling, `created_by` attribution, break-glass key retirement, idempotency,
-single-flight/quota behavior, persistence-before-mutation, restart recovery,
-owned routing/deletion, SDK model/ZIP contracts, created-agent chat/history,
-native Terraform plan tests, and desktop UI flows.
+handling, `created_by` attribution, owner-scoped saved conversations and
+document reviews (including cross-user and legacy/unowned isolation),
+break-glass key retirement, idempotency, single-flight/quota behavior,
+persistence-before-mutation, restart recovery, owned routing/deletion, SDK
+model/ZIP contracts, created-agent chat/history, native Terraform plan tests,
+and desktop UI flows.
 Continuous integration (CI) includes the runtime, Terraform, and API checks.
 
 Those tests don't prove live Azure permissions, live Microsoft Entra app

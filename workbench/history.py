@@ -12,6 +12,7 @@ from azure.identity.aio import ManagedIdentityCredential
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
+from entra_auth import SHARED_WORKSPACE, document_owned_by, owner_workspace
 from library_preview import DESIGNER_ID, MAX_TOOL_ROUNDS, preview_agent
 from library_rules import DEPLOYMENT_NAME, REPORTED_MODEL_NAME
 from request_guard import MAX_CONVERSATION_BYTES, RateGate, RequestRejected, api_error, cosmos_failure, read_json_body, record_request_failure, request_allowed
@@ -117,19 +118,51 @@ class CosmosHistory:
     async def check(self):
         await self.list([], None)
 
-    async def list(self, agents, cursor):
+    async def list(self, agents, cursor, *, owner_id=None):
+        parameters = [{"name": "@agents", "value": list(agents)}]
+        if owner_id is None:
+            partition_key = SHARED_WORKSPACE
+            statement = (
+                "SELECT c.id, c.title, c.agent_id, c.updated_at FROM c "
+                "WHERE NOT IS_DEFINED(c.kind) AND ARRAY_CONTAINS(@agents, c.agent_id) "
+                "ORDER BY c.updated_at DESC"
+            )
+        else:
+            normalized = owner_id.strip().lower()
+            partition_key = owner_workspace(normalized)
+            parameters.append({"name": "@owner_id", "value": normalized})
+            statement = (
+                "SELECT c.id, c.title, c.agent_id, c.updated_at FROM c "
+                "WHERE NOT IS_DEFINED(c.kind) AND ARRAY_CONTAINS(@agents, c.agent_id) "
+                "AND c.owner_id = @owner_id ORDER BY c.updated_at DESC"
+            )
         query = self.container.query_items(
-            query="SELECT c.id, c.title, c.agent_id, c.updated_at FROM c WHERE NOT IS_DEFINED(c.kind) AND ARRAY_CONTAINS(@agents, c.agent_id) ORDER BY c.updated_at DESC",
-            parameters=[{"name": "@agents", "value": list(agents)}], partition_key="shared", max_item_count=20)
+            query=statement, parameters=parameters, partition_key=partition_key, max_item_count=20)
         pages = query.by_page(continuation_token=cursor)
         page = await anext(pages, None)
         items = [item async for item in page] if page is not None else []
         return {"items": items, "cursor": pages.continuation_token}
 
-    async def list_reviews(self, agents, cursor):
+    async def list_reviews(self, agents, cursor, *, owner_id=None):
+        parameters = [{"name": "@agents", "value": list(agents)}]
+        if owner_id is None:
+            partition_key = SHARED_WORKSPACE
+            statement = (
+                "SELECT c.id, c.title, c.agent_id, c.updated_at, c.status, c.recovery_after FROM c "
+                "WHERE c.kind = 'review' AND ARRAY_CONTAINS(@agents, c.agent_id) "
+                "ORDER BY c.updated_at DESC"
+            )
+        else:
+            normalized = owner_id.strip().lower()
+            partition_key = owner_workspace(normalized)
+            parameters.append({"name": "@owner_id", "value": normalized})
+            statement = (
+                "SELECT c.id, c.title, c.agent_id, c.updated_at, c.status, c.recovery_after FROM c "
+                "WHERE c.kind = 'review' AND ARRAY_CONTAINS(@agents, c.agent_id) "
+                "AND c.owner_id = @owner_id ORDER BY c.updated_at DESC"
+            )
         query = self.container.query_items(
-            query="SELECT c.id, c.title, c.agent_id, c.updated_at, c.status, c.recovery_after FROM c WHERE c.kind = 'review' AND ARRAY_CONTAINS(@agents, c.agent_id) ORDER BY c.updated_at DESC",
-            parameters=[{"name": "@agents", "value": list(agents)}], partition_key="shared", max_item_count=20)
+            query=statement, parameters=parameters, partition_key=partition_key, max_item_count=20)
         pages = query.by_page(continuation_token=cursor)
         page = await anext(pages, None)
         items = [item async for item in page] if page is not None else []
@@ -138,11 +171,11 @@ class CosmosHistory:
     async def list_created_agents(self, project):
         items = self.container.query_items(
             query=CREATED_AGENTS_QUERY, parameters=[{"name": "@project", "value": project}],
-            partition_key="shared", max_item_count=20)
+            partition_key=SHARED_WORKSPACE, max_item_count=20)
         return [item async for item in items]
 
-    async def get(self, identifier):
-        return await self.container.read_item(identifier, partition_key="shared")
+    async def get(self, identifier, *, partition_key=SHARED_WORKSPACE):
+        return await self.container.read_item(identifier, partition_key=partition_key)
 
     async def create(self, document):
         return await self.container.create_item(document)
@@ -150,8 +183,8 @@ class CosmosHistory:
     async def replace(self, document, etag):
         return await self.container.replace_item(document["id"], document, etag=etag, match_condition=MatchConditions.IfNotModified)
 
-    async def delete(self, identifier, etag):
-        await self.container.delete_item(identifier, partition_key="shared", etag=etag, match_condition=MatchConditions.IfNotModified)
+    async def delete(self, identifier, etag, *, partition_key=SHARED_WORKSPACE):
+        await self.container.delete_item(identifier, partition_key=partition_key, etag=etag, match_condition=MatchConditions.IfNotModified)
 
 
 def unverified_turns(turns):
@@ -167,7 +200,7 @@ def history_error(request, status, code):
 
 
 class ConversationHistory:
-    """Shared, explicitly saved chat conversations under /api/conversations."""
+    """Explicitly saved chat conversations under /api/conversations (owner-scoped when Entra sign-in is enabled)."""
 
     def __init__(self, settings, registry, store, created_agents=None):
         self.settings, self.registry, self.store, self.created_agents = settings, registry, store, created_agents
@@ -175,6 +208,10 @@ class ConversationHistory:
         self.router = APIRouter()
         self.router.add_api_route("/api/conversations", self.conversations, methods=["GET", "POST"])
         self.router.add_api_route("/api/conversations/{identifier}", self.conversations, methods=["GET", "PUT", "DELETE"])
+
+    @property
+    def entra_enabled(self):
+        return self.settings.mode == "private" and self.settings.entra_auth.enabled
 
     async def resolve(self, identifier):
         if identifier in self.registry:
@@ -199,10 +236,15 @@ class ConversationHistory:
             return history_error(request, 403, "request_not_allowed")
         if self.store is None:
             return history_error(request, 503, "history_disabled")
+        principal = None
+        if self.entra_enabled:
+            principal = self.settings.entra_auth.authenticated_principal(request)
+            if principal is None:
+                return history_error(request, 403, "entra_signin_required")
         if identifier is not None and (len(identifier) != 36 or any(char not in "0123456789abcdef-" for char in identifier)):
             return history_error(request, 400, "invalid_conversation")
         try:
-            return await self.dispatch(request, identifier)
+            return await self.dispatch(request, identifier, principal)
         except ValidationError:
             return history_error(request, 400, "invalid_conversation")
         except CosmosHttpResponseError as problem:
@@ -213,12 +255,25 @@ class ConversationHistory:
             record_request_failure(request, problem, "cosmos")
             return history_error(request, 503, "history_unavailable")
 
-    async def dispatch(self, request, identifier):
+    async def dispatch(self, request, identifier, principal):
         if request.method == "GET" and identifier is None:
-            return await self.list_conversations(request)
-        existing = await self.store.get(identifier) if identifier else None
-        if existing and (existing.get("kind") is not None or not await self.resolve(existing["agent_id"])):
-            return history_error(request, 404, "conversation_not_found")
+            return await self.list_conversations(request, principal)
+        if identifier is not None:
+            existing = (
+                await self.store.get(identifier, partition_key=owner_workspace(principal.principal_id))
+                if principal is not None
+                else await self.store.get(identifier)
+            )
+            if (
+                not isinstance(existing, dict)
+                or existing.get("kind") is not None
+                or (principal is not None and not document_owned_by(existing, principal.principal_id))
+                or (principal is None and existing.get("workspace", SHARED_WORKSPACE) != SHARED_WORKSPACE)
+                or not await self.resolve(existing["agent_id"])
+            ):
+                return history_error(request, 404, "conversation_not_found")
+        else:
+            existing = None
         if request.method == "GET":
             document = {key: existing[key] for key in ("id", "title", "agent_id", "turns", "updated_at", "_etag")}
             document["turns"] = unverified_turns(document["turns"])
@@ -226,11 +281,14 @@ class ConversationHistory:
         if existing and request.headers.get("if-match") != existing["_etag"]:
             return history_error(request, 409, "conversation_changed")
         if request.method == "DELETE":
-            await self.store.delete(identifier, existing["_etag"])
+            if principal is not None:
+                await self.store.delete(identifier, existing["_etag"], partition_key=owner_workspace(principal.principal_id))
+            else:
+                await self.store.delete(identifier, existing["_etag"])
             return {"deleted": True}
-        return await self.save_conversation(request, identifier, existing)
+        return await self.save_conversation(request, identifier, existing, principal)
 
-    async def list_conversations(self, request):
+    async def list_conversations(self, request, principal):
         cursor = request.query_params.get("cursor")
         if cursor and len(cursor) > 8192:
             return history_error(request, 400, "invalid_cursor")
@@ -239,9 +297,11 @@ class ConversationHistory:
             identifiers.append(DESIGNER_ID)
         if self.created_agents is not None:
             identifiers.extend(await self.created_agents.ready_ids())
+        if principal is not None:
+            return await self.store.list(identifiers, cursor, owner_id=principal.principal_id)
         return await self.store.list(identifiers, cursor)
 
-    async def save_conversation(self, request, identifier, existing):
+    async def save_conversation(self, request, identifier, existing, principal):
         try:
             body = await read_json_body(request, MAX_CONVERSATION_BYTES, too_large="conversation_too_large")
         except RequestRejected as problem:
@@ -256,7 +316,16 @@ class ConversationHistory:
             return history_error(request, 400, "invalid_conversation")
         if existing and existing["agent_id"] != conversation.agent_id:
             return history_error(request, 400, "invalid_conversation")
-        document = {**conversation.model_dump(), "id": identifier or str(uuid4()), "workspace": "shared",
+        ownership = (
+            {
+                "workspace": owner_workspace(principal.principal_id),
+                "owner_id": principal.principal_id,
+                "created_by": principal.created_by_record(),
+            }
+            if principal is not None
+            else {"workspace": SHARED_WORKSPACE}
+        )
+        document = {**conversation.model_dump(), "id": identifier or str(uuid4()), **ownership,
                     "title": conversation.turns[0].question.strip()[:80],
                     "updated_at": datetime.now(timezone.utc).isoformat(), "ttl": 2592000}
         document["turns"] = unverified_turns(document["turns"])

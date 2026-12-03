@@ -94,6 +94,7 @@ class WorkbenchTests(CapturedLabLogs, unittest.TestCase):
     def test_public_configuration_matches_request_limits(self):
         config = self.client.get("/api/config").json()
         self.assertEqual(config["default_agent"], "customer-review")
+        self.assertEqual(config["history_scope"], "shared")
         self.assertEqual(config["title"], "Foundry Agent Lab")
         self.assertEqual(config["agents"][0]["prompts"][0]["label"], "Check against a checklist")
         self.assertIn("application and your checklist", config["agents"][0]["guidance"]["input"])

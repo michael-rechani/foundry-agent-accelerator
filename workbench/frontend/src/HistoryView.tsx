@@ -12,6 +12,7 @@ export function HistoryView({
   chats,
   agents,
   retentionDays,
+  ownerScoped = false,
   cursor,
   busy,
   historyBusy,
@@ -23,6 +24,7 @@ export function HistoryView({
   chats: SavedChat[]
   agents: Agent[]
   retentionDays?: number
+  ownerScoped?: boolean
   cursor: string | null
   busy: boolean
   historyBusy: boolean
@@ -36,8 +38,9 @@ export function HistoryView({
       <div className="section-heading">
         <h1>Saved conversations</h1>
         <p>
-          Everyone with workspace access can read, modify and delete saved
-          conversations. Expires {retentionDays} days after the last update.
+          {ownerScoped
+            ? `Saved conversations belong to your signed-in account. Only you can list, open, update, and delete them. Expires ${retentionDays} days after the last update.`
+            : `Everyone with workspace access can read, modify and delete saved conversations. Expires ${retentionDays} days after the last update.`}
         </p>
       </div>
       <div className="saved-list">
@@ -59,7 +62,11 @@ export function HistoryView({
             </button>
             <button
               className="chat-icon"
-              title="Delete shared conversation"
+              title={
+                ownerScoped
+                  ? 'Delete saved conversation'
+                  : 'Delete shared conversation'
+              }
               aria-label={`Delete ${item.title}`}
               disabled={busy || historyBusy}
               onClick={() => onDelete(item)}
@@ -75,8 +82,9 @@ export function HistoryView({
         <div className="no-data">
           <p>No saved conversations</p>
           <p>
-            Choose Save to shared history in Chat to keep a conversation here.
-            Chats are not saved automatically.
+            {ownerScoped
+              ? 'Choose Save to history in Chat to keep a conversation here. Chats are not saved automatically.'
+              : 'Choose Save to shared history in Chat to keep a conversation here. Chats are not saved automatically.'}
           </p>
           <button type="button" className="inline-link" onClick={onChat}>
             Return to Chat

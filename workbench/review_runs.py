@@ -12,6 +12,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
+from entra_auth import SHARED_WORKSPACE, document_owned_by, owner_workspace
 from model_budget import estimate_input_tokens
 from request_guard import (
     MAX_REQUEST_BYTES, RateGate, RequestRejected, api_error, cosmos_failure, is_content_filter_error,
@@ -41,6 +42,10 @@ class ReviewRuns:
         self.router.add_api_route("/api/review-runs/{identifier}", self.handle, methods=["GET"])
         self.router.add_api_route("/api/review-runs/{identifier}/{action}", self.handle, methods=["POST"])
         self.read_gate = RateGate(120, 4)
+
+    @property
+    def entra_enabled(self):
+        return self.settings.mode == "private" and self.settings.entra_auth.enabled
 
     async def close(self):
         tasks = list(self.tasks.values())
@@ -78,6 +83,11 @@ class ReviewRuns:
             return self.error(request, 403, "request_not_allowed")
         if self.settings.mode == "preview" or self.store is None:
             return self.error(request, 503, "reviews_disabled")
+        principal = None
+        if self.entra_enabled:
+            principal = self.settings.entra_auth.authenticated_principal(request)
+            if principal is None:
+                return self.error(request, 403, "entra_signin_required")
         if identifier and not REVIEW_ID.fullmatch(identifier):
             return self.error(request, 400, "invalid_review")
         if action not in {None, "execute", "resume", "evidence"}:
@@ -86,7 +96,7 @@ class ReviewRuns:
             return self.error(request, 429, "reviews_busy")
         try:
             async with self.read_gate.slots, asyncio.timeout(35):
-                return await self.dispatch(request, identifier, action)
+                return await self.dispatch(request, identifier, action, principal)
         except (ValidationError, ValueError):
             return self.error(request, 400, "invalid_review")
         except RequestRejected as problem:
@@ -100,12 +110,25 @@ class ReviewRuns:
             record_request_failure(request, problem, "cosmos")
             return self.error(request, 503, "reviews_unavailable")
 
-    async def dispatch(self, request, identifier, action):
+    async def dispatch(self, request, identifier, action, principal):
         if request.method == "GET" and not identifier:
-            return await self.list_page(request)
-        document = await self.store.get(identifier) if identifier else None
-        if document and (document.get("kind") != "review" or document["agent_id"] not in self.registry):
-            return self.error(request, 404, "not_found")
+            return await self.list_page(request, principal)
+        if identifier:
+            document = (
+                await self.store.get(identifier, partition_key=owner_workspace(principal.principal_id))
+                if principal is not None
+                else await self.store.get(identifier)
+            )
+            if (
+                not isinstance(document, dict)
+                or document.get("kind") != "review"
+                or (principal is not None and not document_owned_by(document, principal.principal_id))
+                or (principal is None and document.get("workspace", SHARED_WORKSPACE) != SHARED_WORKSPACE)
+                or document["agent_id"] not in self.registry
+            ):
+                return self.error(request, 404, "not_found")
+        else:
+            document = None
         if request.method == "GET":
             return self.public(document)
         if document and request.headers.get("if-match") != document["_etag"]:
@@ -117,13 +140,17 @@ class ReviewRuns:
             return await self.start(request, identifier, document, body, recovering=action == "resume")
         if action == "evidence":
             return await self.add_evidence(request, document, body)
-        return await self.create(request, body)
+        return await self.create(request, body, principal)
 
-    async def list_page(self, request):
+    async def list_page(self, request, principal):
         cursor = request.query_params.get("cursor")
         if cursor and len(cursor) > 8192:
             return self.error(request, 400, "invalid_cursor")
-        page = await self.store.list_reviews(self.registry, cursor)
+        page = (
+            await self.store.list_reviews(self.registry, cursor, owner_id=principal.principal_id)
+            if principal is not None
+            else await self.store.list_reviews(self.registry, cursor)
+        )
         return {**page, "items": [
             {**{key: item[key] for key in ("id", "title", "agent_id", "updated_at")},
              "status": self.public_status(item)} for item in page["items"]]}
@@ -195,12 +222,21 @@ class ReviewRuns:
         document.update(evidence=review.model_dump()["evidence"], status="draft", updated_at=timestamp())
         return self.public(await self.store.replace(document, document["_etag"]))
 
-    async def create(self, request, body):
+    async def create(self, request, body, principal=None):
         review = ReviewInput.model_validate_json(body)
         if review.agent_id not in self.registry:
             return self.error(request, 400, "invalid_agent")
+        ownership = (
+            {
+                "workspace": owner_workspace(principal.principal_id),
+                "owner_id": principal.principal_id,
+                "created_by": principal.created_by_record(),
+            }
+            if principal is not None
+            else {"workspace": SHARED_WORKSPACE}
+        )
         document = {**review.model_dump(), "id": "review-" + str(uuid4()), "kind": "review",
-                    "workspace": "shared", "status": "draft", "runs": [], "updated_at": timestamp(), "ttl": 2592000}
+                    **ownership, "status": "draft", "runs": [], "updated_at": timestamp(), "ttl": 2592000}
         return JSONResponse(self.public(await self.store.create(document)), status_code=201)
 
     async def execute(self, document):

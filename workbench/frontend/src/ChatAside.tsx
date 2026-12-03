@@ -129,7 +129,9 @@ export function ChatAside({
               className="aside-button"
               title={
                 saveNote ||
-                'Save to shared history. Everyone who uses this Lab can open it.'
+                (config?.history_scope === 'owner'
+                  ? 'Save to your saved history. Only your signed-in account can open it.'
+                  : 'Save to shared history. Everyone who uses this Lab can open it.')
               }
               aria-describedby={
                 config?.mode === 'private' ? 'chat-privacy' : undefined
@@ -142,7 +144,9 @@ export function ChatAside({
               ) : (
                 <Save size={16} />
               )}
-              Save to shared history
+              {config?.history_scope === 'owner'
+                ? 'Save to history'
+                : 'Save to shared history'}
             </button>
           )}
           {!onCreateThis && <p className="aside-save-state">{saveState}</p>}

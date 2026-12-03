@@ -219,9 +219,15 @@ export function ChatTopbar({
                 className="topbar-button"
                 title={
                   saveNote ||
-                  'Save to shared history. Everyone who uses this Lab can open it.'
+                  (config?.history_scope === 'owner'
+                    ? 'Save to your saved history. Only your signed-in account can open it.'
+                    : 'Save to shared history. Everyone who uses this Lab can open it.')
                 }
-                aria-label="Save to shared history"
+                aria-label={
+                  config?.history_scope === 'owner'
+                    ? 'Save to history'
+                    : 'Save to shared history'
+                }
                 aria-describedby={
                   config?.mode === 'private' ? 'chat-privacy' : undefined
                 }
@@ -233,7 +239,11 @@ export function ChatTopbar({
                 ) : (
                   <Save size={16} />
                 )}
-                <span>Save to shared history</span>
+                <span>
+                  {config?.history_scope === 'owner'
+                    ? 'Save to history'
+                    : 'Save to shared history'}
+                </span>
               </button>
             )}
             <button
