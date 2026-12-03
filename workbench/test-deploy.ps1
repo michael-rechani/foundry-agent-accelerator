@@ -314,6 +314,221 @@ try {
     Assert-Equal $null (Get-TfvarsValue $file 'missing') 'missing tfvars value is null'
     Write-NewFile $file 'overwritten' | Out-Null
     if ((Get-Content -LiteralPath $file -Raw) -match 'overwritten') { throw 'An existing input file was overwritten.' }
+
+    # Model Router default parsing, explicit validation, and Assert-ModelQuota checks (no Azure or Terraform calls).
+    $defaultRouter = Get-DefaultModelRouterDeployment
+    Assert-Equal 'model-router' $defaultRouter.deployment_name 'real terraform/variables.tf default router name is parsed'
+    Assert-Equal 'GlobalStandard' $defaultRouter.sku_name 'real terraform/variables.tf default router SKU is parsed'
+    Assert-Equal 10 $defaultRouter.capacity 'real terraform/variables.tf default router capacity is parsed'
+    Assert-Equal 'balanced' $defaultRouter.routing_mode 'real terraform/variables.tf default routing mode is parsed'
+    Assert-Equal 22 $defaultRouter.models.Count 'real terraform/variables.tf default router parses all 22 models'
+    $sampleInputs = @{
+        model_deployment = @{ deployment_name = 'gpt-4.1-mini'; format = 'OpenAI'; name = 'gpt-4.1-mini'; sku_name = 'GlobalStandard'; capacity = 1 }
+        additional_model_deployments = @{}
+    }
+    $defaultReq = Resolve-ModelRouterQuotaRequirement $defaultRouter $sampleInputs
+    Assert-Equal 'OpenAI.GlobalStandard.ModelRouter' $defaultReq.Name 'default router resolves to OpenAI.GlobalStandard.ModelRouter'
+    Assert-Equal 10 $defaultReq.Capacity 'default router resolves to configured default capacity'
+
+    $routerTfDir = Join-Path $temporary 'router-tf'
+    New-Item -ItemType Directory -Path $routerTfDir | Out-Null
+    Set-Content -LiteralPath (Join-Path $routerTfDir 'extra.tf') -Value @'
+locals {
+  expr = "${module.ai_foundry.ai_foundry_project_id["primary"]}/agents/${each.value}"
+  note = <<-EOT
+    variable "model_router_deployment" {
+      default = null
+    }
+  EOT
+}
+'@
+    Set-Content -LiteralPath (Join-Path $routerTfDir 'variables.tf') -Value @'
+# variable "model_router_deployment" { default = null }
+variable "model_router_deployment" {
+  type = object({
+    sku_name     = optional(string, "GlobalStandard")
+    capacity     = optional(number, 10)
+    routing_mode = optional(string, "balanced")
+    models = list(object({
+      format  = string
+      name    = string
+      version = string
+    }))
+  })
+  default = {
+    sku_name     = "DataZoneStandard"
+    capacity     = 25
+    routing_mode = "cost"
+    models = [
+      { format = "OpenAI", name = "gpt-4.1-mini", version = "2025-04-14" },
+    ]
+  }
+}
+'@
+    $customDefault = Get-DefaultModelRouterDeployment $routerTfDir
+    $customReq = Resolve-ModelRouterQuotaRequirement $customDefault $sampleInputs
+    Assert-Equal 'OpenAI.DataZoneStandard.ModelRouter' $customReq.Name 'custom variables.tf default resolves DataZoneStandard ModelRouter quota'
+    Assert-Equal 25 $customReq.Capacity 'custom variables.tf default resolves custom capacity'
+
+    foreach ($overrideName in 'override.tf', 'router_override.tf', 'extra.tf.json') {
+        $overridePath = Join-Path $routerTfDir $overrideName
+        Set-Content -LiteralPath $overridePath -Value '{}'
+        try {
+            try { Get-DefaultModelRouterDeployment $routerTfDir; throw "$overrideName was accepted" } catch {
+                if ($_.Exception.Message -notmatch 'Router capacity unresolved') { throw }
+            }
+        } finally { Remove-Item -LiteralPath $overridePath -Force }
+    }
+
+    Set-Content -LiteralPath (Join-Path $routerTfDir 'dup.tf') -Value 'variable "model_router_deployment" { default = null }'
+    try {
+        try { Get-DefaultModelRouterDeployment $routerTfDir; throw 'duplicate router variable was accepted' } catch {
+            if ($_.Exception.Message -notmatch 'Router capacity unresolved') { throw }
+        }
+    } finally { Remove-Item -LiteralPath (Join-Path $routerTfDir 'dup.tf') -Force }
+
+    Set-Content -LiteralPath (Join-Path $routerTfDir 'variables.tf') -Value 'variable "model_router_deployment" { default = null }'
+    Assert-Equal $null (Get-DefaultModelRouterDeployment $routerTfDir) 'variables.tf default = null disables Model Router cleanly'
+
+    foreach ($badTf in @(
+            'variable "other" { default = 1 }',
+            'variable "model_router_deployment" { type = any }',
+            'variable "model_router_deployment" { default = var.other }',
+            'variable "model_router_deployment" { default = 10 + 5 }',
+            'variable "model_router_deployment" { default = { sku_name = "${var.sku}", capacity = 10, models = [{ format = "OpenAI", name = "gpt-4.1-mini", version = "2025-04-14" }] } }')) {
+        Set-Content -LiteralPath (Join-Path $routerTfDir 'variables.tf') -Value $badTf
+        try { Get-DefaultModelRouterDeployment $routerTfDir; throw "invalid HCL was accepted: $badTf" } catch {
+            if ($_.Exception.Message -notmatch 'Router capacity unresolved') { throw }
+        }
+    }
+    foreach ($nonObjectTf in @(
+            'variable "model_router_deployment" { default = [] }',
+            'variable "model_router_deployment" { default = [{ sku_name = "GlobalStandard", capacity = 10, models = [{ format = "OpenAI", name = "gpt-4.1-mini", version = "2025-04-14" }] }] }')) {
+        Set-Content -LiteralPath (Join-Path $routerTfDir 'variables.tf') -Value $nonObjectTf
+        $parsedNonObject = Get-DefaultModelRouterDeployment $routerTfDir
+        if ($null -eq $parsedNonObject) { throw "non-object default unrolled to null: $nonObjectTf" }
+        try { Resolve-ModelRouterQuotaRequirement $parsedNonObject $sampleInputs; throw "non-object default was accepted: $nonObjectTf" } catch {
+            if ($_.Exception.Message -notmatch 'Router capacity unresolved') { throw }
+        }
+    }
+
+    $validModels = @(@{ format = 'OpenAI'; name = 'gpt-4.1-mini'; version = '2025-04-14' })
+    $minimalExplicit = Resolve-ModelRouterQuotaRequirement @{ sku_name = 'DataZoneStandard'; capacity = 7; models = $validModels } $sampleInputs
+    Assert-Equal 'OpenAI.DataZoneStandard.ModelRouter' $minimalExplicit.Name 'explicit router without optional deployment_name/routing_mode resolves cleanly'
+    Assert-Equal 7 $minimalExplicit.Capacity 'explicit router preserves custom capacity'
+
+    $collisionInputs = @{
+        model_deployment = @{ deployment_name = 'gpt-4.1-mini'; format = 'OpenAI'; name = 'gpt-4.1-mini'; sku_name = 'GlobalStandard'; capacity = 1 }
+        additional_model_deployments = @{
+            'extra-slot' = @{ format = 'OpenAI'; name = 'gpt-4.1'; sku_name = 'GlobalStandard'; capacity = 1 }
+        }
+    }
+    foreach ($badRouter in @(
+            'model-router',
+            10,
+            $true,
+            @{ capacity = 10; models = $validModels },
+            @{ sku_name = 'Standard'; capacity = 10; models = $validModels },
+            @{ sku_name = 'globalstandard'; capacity = 10; models = $validModels },
+            @{ sku_name = 'GlobalStandard'; models = $validModels },
+            @{ sku_name = 'GlobalStandard'; capacity = 0; models = $validModels },
+            @{ sku_name = 'GlobalStandard'; capacity = -3; models = $validModels },
+            @{ sku_name = 'GlobalStandard'; capacity = 1.5; models = $validModels },
+            @{ sku_name = 'GlobalStandard'; capacity = $true; models = $validModels },
+            @{ sku_name = 'GlobalStandard'; capacity = '10'; models = $validModels },
+            @{ sku_name = 'GlobalStandard'; capacity = 10; routing_mode = 'fastest'; models = $validModels },
+            @{ sku_name = 'GlobalStandard'; capacity = 10; deployment_name = 'bad name'; models = $validModels },
+            @{ sku_name = 'GlobalStandard'; capacity = 10; deployment_name = 'GPT-4.1-MINI'; models = $validModels },
+            @{ sku_name = 'GlobalStandard'; capacity = 10; deployment_name = 'EXTRA-SLOT'; models = $validModels },
+            @{ sku_name = 'GlobalStandard'; capacity = 10; sku = 'GlobalStandard'; models = $validModels },
+            @{ sku_name = 'GlobalStandard'; capacity = 10; models = @() },
+            @{ sku_name = 'GlobalStandard'; capacity = 10; models = 'gpt-4.1-mini' },
+            @{ sku_name = 'GlobalStandard'; capacity = 10; models = @{ format = 'OpenAI'; name = 'gpt-4.1-mini'; version = '2025-04-14' } },
+            @{ sku_name = 'GlobalStandard'; capacity = 10; models = @($null) },
+            @{ sku_name = 'GlobalStandard'; capacity = 10; models = @(@{ format = 'OpenAI'; name = ' gpt-4.1-mini'; version = '2025-04-14' }) },
+            @{ sku_name = 'GlobalStandard'; capacity = 10; models = @(@{ format = 'OpenAI'; name = 'gpt-4.1-mini'; version = '2025-04-14'; extra = 'x' }) },
+            @{ sku_name = 'GlobalStandard'; capacity = 10; models = @(
+                    @{ format = 'OpenAI'; name = 'gpt-4.1-mini'; version = '2025-04-14' },
+                    @{ format = 'openai'; name = 'GPT-4.1-MINI'; version = '2025-04-14' }
+                ) })) {
+        try { Resolve-ModelRouterQuotaRequirement $badRouter $collisionInputs; throw 'invalid router configuration was accepted' } catch {
+            if ($_.Exception.Message -notmatch 'Router capacity unresolved') { throw }
+        }
+    }
+
+    $routerUsage = @(
+        [pscustomobject]@{ name = @{ value = 'OpenAI.GlobalStandard.ModelRouter' }; limit = 50; currentValue = 40 },
+        [pscustomobject]@{ name = @{ value = 'OpenAI.DataZoneStandard.ModelRouter' }; limit = 20; currentValue = 13 }
+    )
+    $routerQuotaOutput = (Assert-ModelQuota @($defaultReq, $minimalExplicit) $routerUsage 6>&1 | Out-String)
+    if ($routerQuotaOutput -notmatch 'OpenAI\.GlobalStandard\.ModelRouter: 10 units free; configured capacity 10\.') {
+        throw "Assert-ModelQuota did not report GlobalStandard ModelRouter capacity: $routerQuotaOutput"
+    }
+    if ($routerQuotaOutput -notmatch 'OpenAI\.DataZoneStandard\.ModelRouter: 7 units free; configured capacity 7\.') {
+        throw "Assert-ModelQuota did not report DataZoneStandard ModelRouter capacity: $routerQuotaOutput"
+    }
+    if ($routerQuotaOutput -notmatch 'model-router module') {
+        throw "Assert-ModelQuota did not note apply-time Terraform model-router verification: $routerQuotaOutput"
+    }
+    $routerUsage[0].currentValue = 41
+    try { Assert-ModelQuota @($defaultReq) $routerUsage; throw 'insufficient router quota was accepted' } catch {
+        if ($_.Exception.Message -notmatch 'OpenAI\.GlobalStandard\.ModelRouter has 9 units free; effective Terraform inputs request 10\.') { throw }
+    }
+    try { Assert-ModelQuota @($defaultReq) @($routerUsage[1]); throw 'missing router quota was accepted' } catch {
+        if ($_.Exception.Message -notmatch 'expected one numeric quota entry for OpenAI\.GlobalStandard\.ModelRouter') { throw }
+    }
+
+    # End-to-end Test-Preflight check with test doubles (no Azure or Terraform invoked).
+    & {
+        $preflightPlatformDir = Join-Path $temporary 'preflight-platform'
+        New-Item -ItemType Directory -Path $preflightPlatformDir | Out-Null
+        Copy-Item -LiteralPath (Join-Path $originalPlatformDir 'variables.tf') -Destination (Join-Path $preflightPlatformDir 'variables.tf')
+        $platformDir = $preflightPlatformDir
+        $TerraformCommand = 'Invoke-FakeTerraform'
+        function Invoke-FakeTerraform {
+            $global:LASTEXITCODE = 0
+            '{"terraform_version":"1.16.4"}'
+        }
+        function az {
+            $global:LASTEXITCODE = 0
+            if ($args[0] -eq 'account') { return $subscription }
+            if ($args[0] -eq 'provider') { return $requiredProviders }
+            throw "Unexpected az invocation: $($args -join ' ')"
+        }
+        function Get-Native([string]$Command, [string[]]$Arguments) {
+            if ($Command -eq 'az' -and ($Arguments[0..2] -join ',') -eq 'cognitiveservices,usage,list') {
+                return (@(
+                        @{ name = @{ value = 'OpenAI.GlobalStandard.gpt-4.1-mini' }; limit = 10; currentValue = 0 },
+                        @{ name = @{ value = 'OpenAI.GlobalStandard.ModelRouter' }; limit = 50; currentValue = 0 }
+                    ) | ConvertTo-Json -Depth 5)
+            }
+            throw "Unexpected native command: $Command $($Arguments -join ' ')"
+        }
+        @{
+            subscription_id = $subscription
+            location = $Location
+            model_deployment = @{ deployment_name = 'gpt-4.1-mini'; format = 'OpenAI'; name = 'gpt-4.1-mini'; version = '2025-04-14'; sku_name = 'GlobalStandard'; capacity = 1 }
+            additional_model_deployments = @{}
+        } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $preflightPlatformDir 'terraform.tfvars.json')
+        $preflightRouterOutput = (Test-Preflight @('preflight') 6>&1 | Out-String)
+        if ($preflightRouterOutput -notmatch 'OpenAI\.GlobalStandard\.ModelRouter: 50 units free; configured capacity 10\.') {
+            throw "Test-Preflight did not verify ModelRouter quota: $preflightRouterOutput"
+        }
+        if ($preflightRouterOutput -notmatch 'Preflight passed for the effective platform model and Model Router inputs\.') {
+            throw "Test-Preflight did not report Model Router preflight summary: $preflightRouterOutput"
+        }
+        @{
+            subscription_id = $subscription
+            location = $Location
+            model_deployment = @{ deployment_name = 'gpt-4.1-mini'; format = 'OpenAI'; name = 'gpt-4.1-mini'; version = '2025-04-14'; sku_name = 'GlobalStandard'; capacity = 1 }
+            additional_model_deployments = @{}
+            model_router_deployment = $null
+        } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $preflightPlatformDir 'terraform.tfvars.json')
+        $preflightFixedOutput = (Test-Preflight @('preflight') 6>&1 | Out-String)
+        if ($preflightFixedOutput -notmatch 'Preflight passed for the explicit fixed-model inputs\.') {
+            throw "Test-Preflight did not preserve fixed-model preflight summary: $preflightFixedOutput"
+        }
+    }
 } finally {
     Remove-Item -LiteralPath $temporary -Recurse -Force
 }
