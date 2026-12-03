@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { saveStateText } from '../src/chat-helpers.ts'
 import {
   canManageAgent,
   canPublishAgent,
@@ -154,5 +155,28 @@ test('ownerLabel, ownerDetail, and userAccessSummary format attribution cleanly'
   assert.equal(
     userAccessSummary(entraReadOnlyUser),
     'Signed in as Viewer Example (viewer@contoso.com) — Read and chat only',
+  )
+})
+
+test('saveStateText omits shared wording for owner-scoped Entra history', () => {
+  assert.equal(
+    saveStateText({
+      isPreview: false,
+      saved: true,
+      dirty: false,
+      draft: '',
+      ownerScoped: true,
+    }),
+    'Saved',
+  )
+  assert.equal(
+    saveStateText({
+      isPreview: false,
+      saved: true,
+      dirty: false,
+      draft: '',
+      ownerScoped: false,
+    }),
+    'Saved / shared',
   )
 })

@@ -50,8 +50,10 @@ HISTORY_TIMEOUT_MS = 45000
 FOUNDRY_PROJECT_ID = re.compile(
     r"/subscriptions/([0-9a-fA-F-]{36})/resourceGroups/([A-Za-z0-9._()-]{1,90})"
     r"/providers/Microsoft\.CognitiveServices/accounts/([A-Za-z0-9-]{2,64})/projects/([A-Za-z0-9_-]{1,64})\Z")
+# `Referrer-Policy: same-origin` preserves cross-origin privacy while supplying the same-origin
+# Referer header required by Azure Container Apps EasyAuth CSRF checks on cookie-backed writes.
 SECURITY_HEADERS = {
-    "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin", "X-Frame-Options": "DENY",
     "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
 }
 
