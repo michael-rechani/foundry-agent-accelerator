@@ -33,10 +33,10 @@ variable "entra_auth_client_id" {
 variable "entra_auth_client_secret_id" {
   type        = string
   default     = null
-  description = "Existing Key Vault secret URI holding the Entra app registration client secret, never the raw secret. Required when entra_auth_enabled is true."
+  description = "Optional existing Key Vault secret URI holding the Entra app registration client secret, never the raw secret. Omit (null) for secretless OIDC ID-token sign-in when the Lab does not request downstream user tokens."
   validation {
     condition     = var.entra_auth_client_secret_id == null ? true : can(regex("^https://[A-Za-z0-9-]+\\.vault\\.azure\\.net/secrets/[A-Za-z0-9-]+(/[A-Za-z0-9]+)?$", var.entra_auth_client_secret_id))
-    error_message = "Use an existing Key Vault secret URI, or null when Entra sign-in is disabled."
+    error_message = "Use an existing Key Vault secret URI, or null for secretless OIDC sign-in or when Entra sign-in is disabled."
   }
 }
 
@@ -137,11 +137,15 @@ resource "azapi_resource" "entra_auth" {
       identityProviders = {
         azureActiveDirectory = {
           enabled = true
-          registration = {
-            clientId                = var.entra_auth_client_id
-            clientSecretSettingName = local.entra_auth_secret_name
-            openIdIssuer            = "https://login.microsoftonline.com/${var.entra_auth_tenant_id}/v2.0"
-          }
+          registration = merge(
+            {
+              clientId     = var.entra_auth_client_id
+              openIdIssuer = "https://login.microsoftonline.com/${var.entra_auth_tenant_id}/v2.0"
+            },
+            var.entra_auth_client_secret_id != null ? {
+              clientSecretSettingName = local.entra_auth_secret_name
+            } : {},
+          )
           validation = {
             allowedAudiences = [var.entra_auth_client_id]
           }

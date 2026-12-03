@@ -392,8 +392,8 @@ resource "azurerm_container_app" "this" {
       error_message = "Agent creation requires an existing model deployment and an operator-key verifier secret, Microsoft Entra sign-in, or explicit private presenter mode."
     }
     precondition {
-      condition     = !var.entra_auth_enabled || (var.entra_auth_tenant_id != null && var.entra_auth_client_id != null && var.entra_auth_client_secret_id != null)
-      error_message = "Microsoft Entra sign-in requires entra_auth_tenant_id, entra_auth_client_id, and entra_auth_client_secret_id."
+      condition     = !var.entra_auth_enabled || (var.entra_auth_tenant_id != null && var.entra_auth_client_id != null)
+      error_message = "Microsoft Entra sign-in requires entra_auth_tenant_id and entra_auth_client_id."
     }
     precondition {
       condition     = !(var.entra_auth_enabled && var.private_presenter_mode)

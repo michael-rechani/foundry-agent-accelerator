@@ -625,11 +625,12 @@ change until an operator explicitly enables and approves it.
 Example opt-in Lab Terraform inputs (for a reviewed rollout after approvals):
 
 ```hcl
-entra_auth_enabled            = true
-entra_auth_tenant_id          = "00000000-0000-0000-0000-000000000000"
-entra_auth_client_id          = "00000000-0000-0000-0000-000000000000"
-entra_auth_client_secret_id   = "https://your-vault.vault.azure.net/secrets/lab-entra-auth-client-secret"
-# Optional: have Lab Terraform assign Key Vault Secrets User on that one secret:
+entra_auth_enabled   = true
+entra_auth_tenant_id = "00000000-0000-0000-0000-000000000000"
+entra_auth_client_id = "00000000-0000-0000-0000-000000000000"
+# Omit entra_auth_client_secret_id (null) for secretless OIDC ID-token sign-in
+# (enable ID tokens on the app registration). Or set a Key Vault secret URI for hybrid flow:
+# entra_auth_client_secret_id          = "https://your-vault.vault.azure.net/secrets/lab-entra-auth-client-secret"
 # entra_auth_client_secret_resource_id = "/subscriptions/<subscription ID>/resourceGroups/<vault rg>/providers/Microsoft.KeyVault/vaults/your-vault/secrets/lab-entra-auth-client-secret"
 allowed_creator_group_ids     = ["00000000-0000-0000-0000-000000000000"]
 # Optional individual creators:
@@ -637,6 +638,13 @@ allowed_creator_group_ids     = ["00000000-0000-0000-0000-000000000000"]
 # Leave false (default) to retire the shared operator key:
 enable_creation_key_break_glass = false
 ```
+
+When `enable_front_door = true` and `entra_auth_enabled = true` (with `bootstrap_only = false`),
+you may keep `front_door_allowed_cidrs` populated for IP allowlist defense-in-depth or leave it
+empty (`[]`) to replace the IP-only block rule with an edge rate-limit rule
+(`RateLimitEntraClients`), allowing authenticated users behind rotating corporate proxies (such as
+Microsoft Entra Global Secure Access) to reach EasyAuth sign-in while keeping the WAF active.
+Leaving `front_door_allowed_cidrs` empty is rejected whenever `entra_auth_enabled = false`.
 
 **What remains approval-gated for live rollout (#278):**
 
