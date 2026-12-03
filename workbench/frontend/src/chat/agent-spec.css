@@ -35,6 +35,8 @@
 }
 .agent-spec dd {
   margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .agent-spec-actions {
   display: flex;
@@ -231,4 +233,133 @@
 .spec-test-diff li.remove {
   background: var(--danger-bg);
   color: var(--danger-fg);
+}
+.voice-author-button.listening {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.voice-author-live,
+.voice-author-feedback {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-subtle);
+  display: grid;
+  gap: 4px;
+}
+.voice-author-feedback.misheard,
+.voice-author-feedback.error {
+  border-color: var(--warning-line);
+  background: var(--warning-soft);
+}
+.voice-author-feedback.misheard p,
+.voice-author-feedback.error p {
+  color: var(--warning-fg);
+}
+.voice-author-heard {
+  font-style: italic;
+}
+.voice-author-panel {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  display: grid;
+  gap: 8px;
+}
+.voice-author-panel h5 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.voice-author-transcript {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.agent-spec .voice-author-warning {
+  padding: 8px 10px;
+  border: 1px solid var(--warning-line);
+  border-radius: 4px;
+  background: var(--warning-soft);
+  color: var(--warning-fg);
+  font-size: 12.5px;
+}
+.voice-author-diff {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+.voice-diff-item {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-subtle);
+  padding: 8px 10px;
+  display: grid;
+  gap: 6px;
+}
+.voice-diff-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.voice-diff-field {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+.voice-diff-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.voice-diff-badge.simulated {
+  background: var(--info-bg);
+  color: var(--info-fg);
+  border: 1px solid var(--accent-line);
+}
+.voice-diff-badge.connected-unavailable {
+  background: var(--warning-bg);
+  color: var(--warning-fg);
+  border: 1px solid var(--warning-line);
+}
+.voice-diff-lines {
+  display: grid;
+  gap: 2px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--surface);
+}
+.voice-diff-line {
+  padding: 3px 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.voice-diff-line.add {
+  background: var(--success-bg);
+  color: var(--success-fg);
+}
+.voice-diff-line.remove {
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+}
+.agent-spec .voice-diff-note {
+  margin-top: 0;
+}
+.voice-author-panel .agent-spec-actions {
+  margin-top: 4px;
 }
