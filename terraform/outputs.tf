@@ -29,16 +29,16 @@ output "foundry_project_endpoint" {
 }
 
 output "model_deployment_name" {
-  description = "Model deployment name to pass to hosted agents."
-  value       = var.model_deployment.deployment_name
+  description = "Primary model deployment name to pass to hosted agents: the explicit fixed primary deployment when configured, otherwise Model Router (or the first extra deployment)."
+  value       = var.model_deployment != null ? var.model_deployment.deployment_name : (var.model_router_deployment != null ? module.model_router.model_router_deployment_name : try(sort(keys(var.additional_model_deployments))[0], null))
 }
 
 output "model_deployment_names" {
-  description = "All model deployment names in the project: the primary one first, extra deployments next, and Model Router last unless explicitly disabled."
-  value = var.model_router_deployment == null ? concat(
-    [var.model_deployment.deployment_name],
+  description = "All model deployment names in the project: the optional fixed primary deployment first when configured, extra deployments next, and Model Router last unless explicitly disabled."
+  value = var.model_router_deployment == null ? [for name in concat(
+    var.model_deployment == null ? [] : [var.model_deployment.deployment_name],
     sort(keys(var.additional_model_deployments)),
-  ) : module.model_router.model_deployment_names
+  ) : name] : module.model_router.model_deployment_names
 }
 
 output "model_router_deployment_name" {

@@ -630,3 +630,27 @@ run "accept_reordered_models" {
     error_message = "Readback verification must not depend on Azure's ordering of the model subset."
   }
 }
+
+run "router_only_without_primary_deployment" {
+  command   = apply
+  state_key = "router-only"
+
+  variables {
+    primary_deployment_name           = null
+    additional_model_deployment_names = []
+    model_router_deployment = {
+      models = [
+        { format = "OpenAI", name = "gpt-4.1", version = "2025-04-14" },
+        { format = "OpenAI", name = "gpt-5-mini", version = "2025-08-07" },
+      ]
+    }
+  }
+
+  assert {
+    condition = (
+      output.model_router_deployment_name == "model-router" &&
+      output.model_deployment_names == ["model-router"]
+    )
+    error_message = "Router-only configuration without a primary fixed deployment must return only model-router."
+  }
+}

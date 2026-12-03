@@ -5,7 +5,8 @@ variable "foundry_account_id" {
 
 variable "primary_deployment_name" {
   type        = string
-  description = "Existing primary model deployment name."
+  description = "Optional existing fixed primary model deployment name, or null when using Model Router without a fixed primary deployment."
+  default     = null
 }
 
 variable "additional_model_deployment_names" {
@@ -43,7 +44,7 @@ variable "model_router_deployment" {
   validation {
     condition = var.model_router_deployment == null ? true : (
       can(regex("^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$", var.model_router_deployment.deployment_name)) &&
-      lower(var.model_router_deployment.deployment_name) != lower(var.primary_deployment_name) &&
+      (var.primary_deployment_name == null || lower(var.model_router_deployment.deployment_name) != lower(var.primary_deployment_name)) &&
       !contains([for name in var.additional_model_deployment_names : lower(name)], lower(var.model_router_deployment.deployment_name))
     )
     error_message = "model_router_deployment.deployment_name must be a valid, case-insensitively unique deployment name, distinct from the primary and additional deployments."

@@ -260,9 +260,8 @@ state_backend_private_endpoint_ips = ["10.44.0.4"]
         $platform = Get-Content -LiteralPath (Join-Path $temporary 'terraform/terraform.tfvars.json') -Raw | ConvertFrom-Json
         $lab = Get-Content -LiteralPath (Join-Path $temporary 'workbench/infra/dev.tfvars.json') -Raw | ConvertFrom-Json
         Assert-Equal 'basic' $platform.ai_search_sku 'fresh profile uses Basic Search'
-        Assert-Equal 'gpt-4.1-mini' $platform.model_deployment.name 'fresh profile keeps a low-cost fixed fallback/benchmark model'
-        Assert-Equal 4 $platform.model_deployment.capacity 'operator model capacity reaches Terraform'
-        Assert-Equal $false ($platform.PSObject.Properties.Name -contains 'model_router_deployment') 'fresh profile inherits the default 22-model Model Router'
+        Assert-Equal $null $platform.model_deployment 'fresh profile deploys Model Router only without a fixed fallback model'
+        Assert-Equal $false ($platform.PSObject.Properties.Name -contains 'model_router_deployment') 'fresh profile inherits the default 21-model Model Router'
         Assert-Equal $true ($lab.PSObject.Properties.Name -contains 'agent_creation_model') 'fresh profile declares agent_creation_model'
         Assert-Equal $null $lab.agent_creation_model 'fresh profile leaves agent_creation_model null so Lab inherits model-router from platform_state'
         Assert-Equal 17 $lab.lab_budget.amount 'only the operator supplies the budget'
@@ -306,17 +305,14 @@ state_backend_private_endpoint_ips = ["10.44.0.4"]
         }
         $savedPlatform = Get-Content -LiteralPath $inputsPath -Raw
         $freshQuota = @(Get-ModelQuotaRequirements)
-        Assert-Equal 2 $freshQuota.Count 'router-first fresh install resolves both fixed-model and default Model Router quotas'
-        Assert-Equal 'OpenAI.GlobalStandard.gpt4.1mini' $freshQuota[0].Name 'router-first fresh install includes gpt-4.1-mini quota'
-        Assert-Equal 4 $freshQuota[0].Capacity 'router-first fresh install honors operator fixed model capacity'
-        Assert-Equal 'OpenAI.GlobalStandard.ModelRouter' $freshQuota[1].Name 'router-first fresh install includes OpenAI.GlobalStandard.ModelRouter quota'
-        Assert-Equal 10 $freshQuota[1].Capacity 'router-first fresh install inherits Terraform default Model Router capacity'
-        $freshFixedUsage = [pscustomobject]@{ name = @{ value = 'OpenAI.GlobalStandard.gpt-4.1-mini' }; limit = 10; currentValue = 6 }
+        Assert-Equal 1 $freshQuota.Count 'router-only fresh install resolves only default Model Router quota'
+        Assert-Equal 'OpenAI.GlobalStandard.ModelRouter' $freshQuota[0].Name 'router-only fresh install includes OpenAI.GlobalStandard.ModelRouter quota'
+        Assert-Equal 10 $freshQuota[0].Capacity 'router-only fresh install inherits Terraform default Model Router capacity'
         $freshRouterUsage = [pscustomobject]@{ name = @{ value = 'OpenAI.GlobalStandard.ModelRouter' }; limit = 20; currentValue = 11 }
-        Assert-Rejected { Assert-ModelQuota $freshQuota @($freshFixedUsage) } 'expected one numeric quota entry for OpenAI\.GlobalStandard\.ModelRouter'
-        Assert-Rejected { Assert-ModelQuota $freshQuota @($freshFixedUsage, $freshRouterUsage) } 'OpenAI\.GlobalStandard\.ModelRouter has 9 units free'
+        Assert-Rejected { Assert-ModelQuota $freshQuota @() } 'expected one numeric quota entry for OpenAI\.GlobalStandard\.ModelRouter'
+        Assert-Rejected { Assert-ModelQuota $freshQuota @($freshRouterUsage) } 'OpenAI\.GlobalStandard\.ModelRouter has 9 units free'
         $freshRouterUsage.currentValue = 10
-        $freshQuotaOutput = (Assert-ModelQuota $freshQuota @($freshFixedUsage, $freshRouterUsage) 6>&1 | Out-String)
+        $freshQuotaOutput = (Assert-ModelQuota $freshQuota @($freshRouterUsage) 6>&1 | Out-String)
         if ($freshQuotaOutput -notmatch 'OpenAI\.GlobalStandard\.ModelRouter: 10 units free; configured capacity 10\.') {
             throw "Router-first Assert-ModelQuota did not report ModelRouter quota: $freshQuotaOutput"
         }

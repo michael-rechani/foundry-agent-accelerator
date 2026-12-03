@@ -62,3 +62,22 @@ run "private_address_required" {
   }
   expect_failures = [var.private_endpoint_ip]
 }
+
+run "custom_role_definition_name_supported" {
+  command = plan
+  variables {
+    role_definition_name = "Lab Terraform state blob operator (dev)"
+  }
+  assert {
+    condition     = azurerm_role_definition.state.name == "Lab Terraform state blob operator (dev)"
+    error_message = "Custom role_definition_name must be wired to azurerm_role_definition.state.name."
+  }
+}
+
+run "blank_role_definition_name_rejected" {
+  command = plan
+  variables {
+    role_definition_name = "   "
+  }
+  expect_failures = [var.role_definition_name]
+}

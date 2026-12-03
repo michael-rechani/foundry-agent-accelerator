@@ -179,7 +179,6 @@ mock_provider "azapi" {
               { format = "OpenAI", name = "gpt-6.1-sol", version = "2026-09-29" },
               { format = "OpenAI", name = "gpt-6.1-terra", version = "2026-10-26" },
               { format = "OpenAI-OSS", name = "gpt-oss-120b", version = "1" },
-              { format = "Microsoft", name = "mai-code-2-flash", version = "2026-11-17" },
               { format = "Meta", name = "Llama-4-Maverick-17B-128E-Instruct-FP8", version = "1" },
               { format = "DeepSeek", name = "DeepSeek-V3.2", version = "1" },
               { format = "DeepSeek", name = "DeepSeek-V4.1-Flash", version = "2026-09-10" },
@@ -245,10 +244,10 @@ run "baseline_policy_and_default_deployments" {
 
   assert {
     condition = (
-      module.ai_foundry.ai_model_deployments["primary"].rai_policy_name == "lab-baseline" &&
+      length(module.ai_foundry.ai_model_deployments) == 0 &&
       module.model_router.rai_policy_name == "lab-baseline"
     )
-    error_message = "Both the primary deployment and default Model Router deployment must bind lab-baseline."
+    error_message = "Default router-only configuration must deploy no fixed primary model and bind lab-baseline to Model Router."
   }
 }
 
@@ -256,6 +255,14 @@ run "additional_deployments_bind_lab_baseline" {
   command = plan
 
   variables {
+    model_deployment = {
+      deployment_name = "gpt-4.1"
+      format          = "OpenAI"
+      name            = "gpt-4.1"
+      version         = "2025-04-14"
+      sku_name        = "GlobalStandard"
+      capacity        = 10
+    }
     additional_model_deployments = {
       "gpt-4-1-mini" = {
         format   = "OpenAI"
@@ -288,6 +295,14 @@ run "disabled_router_keeps_fixed_deployments_guarded" {
   command = plan
 
   variables {
+    model_deployment = {
+      deployment_name = "gpt-4.1"
+      format          = "OpenAI"
+      name            = "gpt-4.1"
+      version         = "2025-04-14"
+      sku_name        = "GlobalStandard"
+      capacity        = 10
+    }
     model_router_deployment = null
   }
 

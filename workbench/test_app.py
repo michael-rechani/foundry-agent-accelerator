@@ -1252,7 +1252,7 @@ class ModelLimitTests(CapturedLabLogs, unittest.TestCase):
         self.assertEqual(self.gateway.review.await_count, 5)
 
     def test_prebuilt_defaults_are_budgeted_against_their_declared_deployment(self):
-        limits = {**self.LIMITS, "gpt-4.1": {"requests_per_minute": 1, "tokens_per_minute": 100000}}
+        limits = {**self.LIMITS, "model-router": {"requests_per_minute": 1, "tokens_per_minute": 100000}}
         client = TestClient(create_app(replace(self.settings, model_limits=limits), self.gateway))
         for _ in range(5):
             response = self.chat("customer-review", client)
@@ -1266,7 +1266,7 @@ class ModelLimitTests(CapturedLabLogs, unittest.TestCase):
 
     def test_prebuilt_model_overrides_apply_per_agent(self):
         limits = {**self.LIMITS, **{name: {"requests_per_minute": 1, "tokens_per_minute": 100000}
-                                   for name in ("platform-router", "gpt-4.1")}}
+                                   for name in ("platform-router", "model-router")}}
         settings = replace(self.settings, model_limits=limits,
                            visible_agents=("customer-review", "application-review"),
                            prebuilt_agent_models={"customer-review": "platform-router"})
@@ -1325,9 +1325,9 @@ class ModelLimitTests(CapturedLabLogs, unittest.TestCase):
             path = Path(directory) / "agents.json"
             agents = json.loads((Path(__file__).parent / "agents.json").read_text(encoding="utf-8"))
             path.write_text(json.dumps(agents), encoding="utf-8")
-            loaded = load_agents(path, {"customer-review": "model-router"})
-        self.assertEqual(next(agent for agent in loaded if agent["id"] == "customer-review")["model"], "model-router")
-        self.assertTrue(all(agent["model"] == "gpt-4.1" for agent in loaded if agent["id"] != "customer-review"))
+            loaded = load_agents(path, {"customer-review": "custom-model"})
+        self.assertEqual(next(agent for agent in loaded if agent["id"] == "customer-review")["model"], "custom-model")
+        self.assertTrue(all(agent["model"] == "model-router" for agent in loaded if agent["id"] != "customer-review"))
 
     def test_invalid_prebuilt_model_overrides_stop_startup(self):
         for overrides in ([], {"bad id": "model-router"}, {"customer-review": 7},

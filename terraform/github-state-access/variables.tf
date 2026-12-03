@@ -57,3 +57,14 @@ variable "private_endpoint_ip" {
     error_message = "private_endpoint_ip must be one approved RFC1918 IPv4 address."
   }
 }
+
+variable "role_definition_name" {
+  type        = string
+  default     = "Lab Terraform state blob operator"
+  description = "Custom Azure RBAC role name scoped to storage_account_id. Override if another state storage account in the same tenant already uses the default role name."
+
+  validation {
+    condition     = length(trimspace(var.role_definition_name)) > 0 && var.role_definition_name == trimspace(var.role_definition_name)
+    error_message = "role_definition_name must be a non-empty string without leading or trailing whitespace."
+  }
+}

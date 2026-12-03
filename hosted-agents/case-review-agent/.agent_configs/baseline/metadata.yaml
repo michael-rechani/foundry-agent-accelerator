@@ -1,2 +1,2 @@
-model: gpt-4.1
+model: model-router
 instruction_file: instructions.md

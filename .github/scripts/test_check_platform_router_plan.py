@@ -702,10 +702,10 @@ class PlanTests(unittest.TestCase):
                 with self.assertRaises(diagnostic.CheckError):
                     diagnostic.summarize_plan(subset_plan, 2, values(), ACCOUNT)
 
-    def test_default_router_subset_matches_terraform_variables_and_has_22_unique_models(self):
-        self.assertEqual(len(diagnostic.ROUTER_MODELS), 22)
+    def test_default_router_subset_matches_terraform_variables_and_has_21_unique_models(self):
+        self.assertEqual(len(diagnostic.ROUTER_MODELS), 21)
         keys = [(item["format"], item["name"], item["version"]) for item in diagnostic.ROUTER_MODELS]
-        self.assertEqual(len(set(keys)), 22)
+        self.assertEqual(len(set(keys)), 21)
         self.assertFalse(diagnostic.router_without_encrypted_reasoning())
         variables_tf = (lab.ROOT / "terraform" / "variables.tf").read_text(encoding="utf-8")
         marker = 'variable "model_router_deployment"'

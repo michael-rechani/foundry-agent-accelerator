@@ -321,9 +321,9 @@ try {
     Assert-Equal 'GlobalStandard' $defaultRouter.sku_name 'real terraform/variables.tf default router SKU is parsed'
     Assert-Equal 10 $defaultRouter.capacity 'real terraform/variables.tf default router capacity is parsed'
     Assert-Equal 'balanced' $defaultRouter.routing_mode 'real terraform/variables.tf default routing mode is parsed'
-    Assert-Equal 22 $defaultRouter.models.Count 'real terraform/variables.tf default router parses all 22 models'
+    Assert-Equal 21 $defaultRouter.models.Count 'real terraform/variables.tf default router parses all 21 models'
     $sampleInputs = @{
-        model_deployment = @{ deployment_name = 'gpt-4.1-mini'; format = 'OpenAI'; name = 'gpt-4.1-mini'; sku_name = 'GlobalStandard'; capacity = 1 }
+        model_deployment = $null
         additional_model_deployments = @{}
     }
     $defaultReq = Resolve-ModelRouterQuotaRequirement $defaultRouter $sampleInputs

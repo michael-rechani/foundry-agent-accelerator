@@ -2,7 +2,7 @@ name: application-review-agent-instructions
 agent:
   name: application-review-agent
   kind: hosted
-  model: gpt-4.1
+  model: model-router
 dataset:
   local_uri: ./eval.jsonl
 evaluators:
