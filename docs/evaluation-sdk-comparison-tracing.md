@@ -16,9 +16,13 @@ to an evaluation run.
 ## SDK contract evidence, not service assumptions
 
 [The offline SDK transport tests](../evaluations/test_sdk_contract.py) exercise the pinned
-Projects 2.6.1 and OpenAI 3.19.2 clients with synthetic HTTP responses. They
-check native evaluator serialization, inline evaluation/run requests, paginated
-results, inventory deserialization, and receipt metadata. In particular:
+Projects 2.11.0 and OpenAI 3.60.0 clients with synthetic HTTP responses. They
+check GA custom evaluator serialization via `project.evaluators.create_version(...)`
+(introduced as GA in `azure-ai-projects==2.8.0` and adopted at `2.11.0`),
+inline evaluation/run requests, paginated results, inventory deserialization,
+and receipt metadata. The client still passes
+`AIProjectClient(..., allow_preview=True)` because
+`project.get_openai_client(agent_name=...)` requires it. In particular:
 
 - Agent endpoint version selectors, hosted definition environment/protocol
   fields, and status are read through the Projects SDK's declared models.
@@ -37,7 +41,7 @@ results, inventory deserialization, and receipt metadata. In particular:
 
 These tests establish the local client's contract with the supplied fixtures.
 They don't show that the live service will accept every request or emit every
-optional field. Actual hosted-agent behavior, preview evaluator availability,
+optional field. Actual hosted-agent behavior, custom evaluator availability,
 permissions, retention, and telemetry delivery still require the approved
 [live validation steps](evaluation-live-run.md#remaining-live-validation-steps).
 

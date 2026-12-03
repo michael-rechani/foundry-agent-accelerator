@@ -32,13 +32,16 @@ if ($LASTEXITCODE -ne 0) { throw 'Evaluation dependency check failed' }
 if ($LASTEXITCODE -ne 0) { throw 'Evaluation contract tests failed' }
 ```
 
-This environment pins Projects SDK **2.6.1** and OpenAI **3.19.2**, the same
+This environment pins Projects SDK **2.11.0** and OpenAI **3.60.0**, the same
 versions as the deployment and Lab environments. OpenAI 3 sends requests through
 `httpx2`, which checks TLS certificates against the operating-system trust store
-instead of `certifi`. The hand-authored rubric uses `project.beta.evaluators`.
-That API is **preview**, even though Hosted Agents are generally available (GA).
-The pinned SDK's named-agent OpenAI client also needs `allow_preview=True`. The
-run creates no generated-rubric job and no new model deployment.
+instead of `certifi`. The hand-authored rubric uses the generally available (GA)
+`project.evaluators.create_version(...)` API (introduced as GA in
+`azure-ai-projects==2.8.0` and adopted here at `2.11.0`, replacing the removed
+preview method). The pinned SDK's named-agent OpenAI client
+(`project.get_openai_client(agent_name=...)`) still needs
+`AIProjectClient(..., allow_preview=True)`. The run creates no generated-rubric
+job and no new model deployment.
 
 Before live execution:
 
@@ -65,7 +68,7 @@ Before live execution:
 - Confirm Foundry permissions for reading agent/model inventory, invoking
   agents and models, and creating/reading custom evaluators and evaluation
   runs. The cloud-evaluation guide lists Foundry User at project scope; validate
-  any additional permissions required by the selected preview feature.
+  any additional permissions required by preview client features in use.
 - Confirm the Foundry project's managed identity has Foundry User at the Foundry
   resource scope. Per Microsoft Learn, evaluation runs fail without it
   ([virtual network support for evaluation](https://learn.microsoft.com/azure/foundry/concepts/evaluation-virtual-network#configure-evaluation-network-requirements)).

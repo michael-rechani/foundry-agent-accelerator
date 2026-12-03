@@ -235,8 +235,8 @@ quality, live routing, permissions, trace collection, or production suitability.
 | --- | --- | --- |
 | Hosted agents | Responses 2.0.0, `python_3_14` remote build. | Packaging and deployment safeguards have offline tests. Verify private ingress, agent outbound access, deployment access, and live delegation on the selected staging environment. |
 | Agent runtime | `agent-framework-foundry==1.16.2`; `agent-framework-foundry-hosting==1.0.0b260918`. | The pinned hosting package is beta. Offline SDK contracts are covered; upgrades still require runtime, delegation, and private deployment checks. |
-| Deployment and Lab clients | `azure-ai-projects==2.6.1`; `openai==3.60.0`. | Preserve the pinned pair and its offline transport tests. A newer public release isn't an instruction to upgrade without coordinated validation. |
-| Evaluation client | Separate environment with the same `azure-ai-projects==2.6.1`; `openai==3.60.0` pins. | Hand-authored rubric creation uses `.beta.evaluators`. Offline contracts are tested; live evaluation needs approval and private-project, permissions, region, and judge-model verification. |
+| Deployment and Lab clients | `azure-ai-projects==2.11.0`; `openai==3.60.0`. | Preserve the pinned pair and its offline transport tests. A newer public release isn't an instruction to upgrade without coordinated validation. |
+| Evaluation client | Separate environment with the same `azure-ai-projects==2.11.0`; `openai==3.60.0` pins. | Hand-authored rubric creation uses GA `project.evaluators.create_version(...)` (graduated from preview in `azure-ai-projects==2.8.0` and adopted at `2.11.0`). `AIProjectClient(..., allow_preview=True)` is still required for `project.get_openai_client(agent_name=...)`. Offline contracts are tested; live evaluation needs approval and private-project, permissions, region, and judge-model verification. |
 | Tracing | Operational metadata logs and private Azure Monitor connectivity. | Verify project-linked Application Insights server-side traces before claiming end-to-end trace coverage or adding client instrumentation. Content capture requires a specific review. |
 | Tools and retrieval | Custom specialist tools. Search is connected, and only the optional, off-by-default case-agent lookup uses it for retrieval (a small sample pilot in the dev Lab). `azure-search-documents==12.1.0` is pinned only for that lookup. | A Search connection alone isn't retrieval or document authorization. Native toolboxes and new integrations need their own identity and network validation. See the [knowledge retrieval design](knowledge-retrieval.md). |
 | Default model | GPT-4.1, with its version set in the [Terraform inputs](../terraform/variables.tf). | A configured model isn't a quality result. Compare alternatives against the same evaluation set before an approved change. |
@@ -253,16 +253,17 @@ deployment or presenting a capability as supported.
 | --- | --- | --- |
 | Hosted agents and tools | Verify support for the chosen hosting and tool features. A generally available service doesn't change the repository's beta hosting-package pin. | [Hosted-agent concepts](https://learn.microsoft.com/azure/foundry/agents/concepts/hosted-agents) |
 | Tracing | Check the support level and setup for your agent type. Project-linked Application Insights is required for server-side tracing. | [Tracing setup](https://learn.microsoft.com/azure/foundry/observability/how-to/trace-agent-setup) |
-| Python Projects SDK | Since 2.5.0 it requires OpenAI 3.x, which uses `httpx2` and the operating-system TLS trust store. The repository currently pins 2.6.1; `agent-framework-foundry` 1.16.2 allows `azure-ai-projects>=2.2.0,<3`, so later 2.x updates can be evaluated with the `foundry-sdk` group. | [Projects SDK changelog](https://github.com/Azure/azure-sdk-for-python/blob/main/sdk/ai/azure-ai-projects/CHANGELOG.md) |
+| Python Projects SDK | Since 2.5.0 it requires OpenAI 3.x, which uses `httpx2` and the operating-system TLS trust store. Evaluator lifecycle operations (`project.evaluators.create_version(...)`) graduated to GA in 2.8.0. The repository currently pins 2.11.0; `agent-framework-foundry` 1.16.2 allows `azure-ai-projects>=2.2.0,<3`, so later 2.x updates can be evaluated with the `foundry-sdk` group. | [Projects SDK changelog](https://github.com/Azure/azure-sdk-for-python/blob/main/sdk/ai/azure-ai-projects/CHANGELOG.md) |
 | Configured model | Confirm availability, support status, and retirement policy for the configured model version and deployment region. | [Model lifecycle guidance](https://learn.microsoft.com/azure/foundry/openai/concepts/model-retirement-schedule) |
 
 Private-registry support has project-eligibility requirements, and hosted-agent
 network injection must be configured when creating the account. Don't infer
 hosted image-pull compatibility from the Lab's Azure Container Registry (ACR)
 configuration, and don't replace the existing remote-build path without a
-separate connectivity check. Don't remove `allow_preview=True` wholesale. The
-pinned named-agent client and selected beta operations still need preview-aware
-handling.
+separate connectivity check. Don't remove `allow_preview=True` wholesale. Even
+though custom evaluator creation now uses GA `project.evaluators.create_version(...)`,
+the pinned named-agent client (`project.get_openai_client(agent_name=...)`)
+still requires `AIProjectClient(..., allow_preview=True)`.
 
 Consult the [private networking limitations](https://learn.microsoft.com/azure/foundry/agents/how-to/virtual-networks#limitations)
 for the intended project and deployment method. Reading public guidance doesn't
