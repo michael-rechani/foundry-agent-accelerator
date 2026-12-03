@@ -52,7 +52,7 @@ resource "azurerm_monitor_diagnostic_setting" "foundry" {
 
 locals {
   ai_model_deployments = merge(
-    {
+    var.model_deployment == null ? {} : {
       primary = {
         name            = var.model_deployment.deployment_name
         rai_policy_name = azapi_resource.foundry_rai_policy.name

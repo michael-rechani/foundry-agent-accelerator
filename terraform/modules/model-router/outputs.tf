@@ -4,12 +4,12 @@ output "model_router_deployment_name" {
 }
 
 output "model_deployment_names" {
-  description = "Primary deployment first, existing additional deployments next, and verified Model Router last when enabled."
-  value = concat(
-    [var.primary_deployment_name],
+  description = "Optional primary deployment first when configured, existing additional deployments next, and verified Model Router last when enabled."
+  value = [for name in concat(
+    var.primary_deployment_name == null ? [] : [var.primary_deployment_name],
     sort(var.additional_model_deployment_names),
     var.model_router_deployment == null ? [] : [data.azapi_resource.model_router_routing[0].name],
-  )
+  ) : name]
 }
 
 output "rai_policy_name" {

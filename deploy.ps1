@@ -724,7 +724,7 @@ function Resolve-ModelRouterQuotaRequirement([object]$Router, [System.Collection
         }
     }
     $usedNames = [Collections.Generic.List[string]]::new()
-    if ($Inputs.model_deployment.Contains('deployment_name') -and $Inputs.model_deployment['deployment_name'] -is [string]) {
+    if ($null -ne $Inputs.model_deployment -and $Inputs.model_deployment.Contains('deployment_name') -and $Inputs.model_deployment['deployment_name'] -is [string]) {
         $usedNames.Add($Inputs.model_deployment['deployment_name'])
     }
     foreach ($extraName in $Inputs.additional_model_deployments.Keys) {
@@ -777,12 +777,15 @@ function Get-ModelQuotaRequirements {
     foreach ($name in 'model_deployment', 'additional_model_deployments') {
         if (-not $inputs.Contains($name)) { throw "Model capacity unresolved: explicitly set $name in terraform.tfvars.json." }
     }
-    if ($inputs.model_deployment -isnot [System.Collections.IDictionary] -or
+    if (($null -ne $inputs.model_deployment -and $inputs.model_deployment -isnot [System.Collections.IDictionary]) -or
         $inputs.additional_model_deployments -isnot [System.Collections.IDictionary]) {
-        throw 'Model capacity unresolved: primary and additional deployments must be JSON objects.'
+        throw 'Model capacity unresolved: primary and additional deployments must be JSON objects (or null for model_deployment when Model Router is enabled).'
     }
     $totals = @{}
-    foreach ($model in @($inputs.model_deployment) + @($inputs.additional_model_deployments.Values)) {
+    $fixedDeployments = @()
+    if ($null -ne $inputs.model_deployment) { $fixedDeployments += $inputs.model_deployment }
+    $fixedDeployments += @($inputs.additional_model_deployments.Values)
+    foreach ($model in $fixedDeployments) {
         if ($model -isnot [System.Collections.IDictionary] -or
             $model.format -cne 'OpenAI' -or $model.sku_name -cnotin @('Standard', 'GlobalStandard', 'DataZoneStandard') -or
             $model.name -cnotmatch '^[a-z0-9][a-z0-9.-]+$' -or
@@ -805,6 +808,9 @@ function Get-ModelQuotaRequirements {
         $routerRequirement = Resolve-ModelRouterQuotaRequirement $router $inputs
         if (-not $totals.Contains($routerRequirement.Name)) { $totals[$routerRequirement.Name] = 0 }
         $totals[$routerRequirement.Name] += $routerRequirement.Capacity
+    }
+    if ($totals.Count -eq 0) {
+        throw 'Model capacity unresolved: configure model_router_deployment, model_deployment, or additional_model_deployments.'
     }
     foreach ($quota in ($totals.Keys | Sort-Object)) {
         [pscustomobject]@{ Name = $quota; Capacity = $totals[$quota] }

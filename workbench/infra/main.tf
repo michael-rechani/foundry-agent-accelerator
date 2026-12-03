@@ -194,12 +194,8 @@ variable "model_limits" {
     requests_per_minute = number
     tokens_per_minute   = number
   }))
-  default = {
-    "gpt-5.4"      = { requests_per_minute = 100, tokens_per_minute = 10000 }
-    "gpt-4.1"      = { requests_per_minute = 50, tokens_per_minute = 50000 }
-    "gpt-5.4-mini" = { requests_per_minute = 10, tokens_per_minute = 10000 }
-  }
-  description = "The published requests-per-minute and tokens-per-minute limit of each fixed model deployment the Lab's chat can reach, keyed by deployment name. These per-deployment limits cannot account for Model Router's internal model selection; Router-backed calls are limited by the Lab's global caps unless a Router deployment limit is explicitly configured. The defaults are the dev tenant's limits; replace them with your deployments' real limits, and leave some headroom. Deployments not listed here are limited only by the Lab's global caps. Use {} to turn this off. This sets no Foundry quota."
+  default     = {}
+  description = "Optional published requests-per-minute and tokens-per-minute limit of each fixed model deployment the Lab's chat can reach, keyed by deployment name. These per-deployment limits cannot account for Model Router's internal model selection; Router-backed calls are limited by the Lab's global caps unless a Router deployment limit is explicitly configured. Deployments not listed here are limited only by the Lab's global caps. This sets no Foundry quota."
   validation {
     condition = alltrue([
       for deployment, limit in var.model_limits :

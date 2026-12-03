@@ -52,7 +52,6 @@ ROUTER_MODELS = [
     {"format": "OpenAI", "name": "gpt-6.1-sol", "version": "2026-09-29"},
     {"format": "OpenAI", "name": "gpt-6.1-terra", "version": "2026-10-26"},
     {"format": "OpenAI-OSS", "name": "gpt-oss-120b", "version": "1"},
-    {"format": "Microsoft", "name": "mai-code-2-flash", "version": "2026-11-17"},
     {"format": "Meta", "name": "Llama-4-Maverick-17B-128E-Instruct-FP8", "version": "1"},
     {"format": "DeepSeek", "name": "DeepSeek-V3.2", "version": "1"},
     {"format": "DeepSeek", "name": "DeepSeek-V4.1-Flash", "version": "2026-09-10"},

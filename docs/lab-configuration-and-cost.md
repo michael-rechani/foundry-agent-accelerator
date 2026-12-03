@@ -239,21 +239,20 @@ How the Lab counts a model request:
   budget refuses answers `busy` before any model call and counts toward nothing.
 - Per-deployment `model_limits` cannot account for **Model Router**'s internal model
   selection (`model_router_deployment` in `terraform/variables.tf`). By default,
-  Model Router (`2025-11-18`) uses `balanced` routing across 22 cost-controlled
-  models that require zero extra deployments (USD 0 idle cost) and stay at or below
-  the `gpt-4.1` cost tier (`<= $2.00` input and `<= $10.00` output per 1M tokens),
-  excluding higher-cost/superseded, Anthropic Claude, Fireworks, and retired models
-  by default. [`scripts/prepare-fresh-install.ps1`](../scripts/prepare-fresh-install.ps1)
-  also keeps this default 22-model `model-router` enabled first (leaving
-  `agent_creation_model = null` so the Lab inherits `model-router` from
-  `platform_state`, while keeping `gpt-4.1-mini` as the low-cost fallback/benchmark
-  deployment); pass `-DisableModelRouter` only when you strictly want a single fixed
-  model without Model Router. Because the default subset includes models beyond
-  `gpt-4.1` and `gpt-4.1-mini`, `model_preview_encrypted_reasoning` omits
-  `"model-router"` by default. Calls routed through Model Router are bounded only
-  by the Lab's global caps unless a limit is explicitly configured for the Router
-  deployment itself; live Azure verification of the expanded subset remains tracked
-  in #522.
+  Model Router (`2025-11-18`) is deployed exclusively (`model_deployment = null`)
+  using `balanced` routing across 21 cost-controlled models that require zero extra
+  deployments (USD 0 idle cost) and stay at or below the `gpt-4.1` cost tier
+  (`<= $2.00` input and `<= $10.00` output per 1M tokens), excluding
+  higher-cost/superseded, Anthropic Claude, Fireworks, unentitled, and retired
+  models by default. [`scripts/prepare-fresh-install.ps1`](../scripts/prepare-fresh-install.ps1)
+  also deploys this default 21-model `model-router` exclusively (leaving
+  `model_deployment = null` and `agent_creation_model = null` so the Lab inherits
+  `model-router` from `platform_state`); pass `-DisableModelRouter` only when you
+  strictly want a single fixed model without Model Router. Because the default
+  subset includes models beyond `gpt-4.1` and `gpt-4.1-mini`,
+  `model_preview_encrypted_reasoning` omits `"model-router"` by default. Calls
+  routed through Model Router are bounded only by the Lab's global caps unless a
+  limit is explicitly configured for the Router deployment itself.
 - Direct library previews support side-by-side model benchmarking against an
   operator-configured allowlist. `GET /api/config` exposes
   `library_preview.default_model` and `library_preview.benchmark_models` built in

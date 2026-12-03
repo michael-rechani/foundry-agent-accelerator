@@ -2,7 +2,7 @@ module "model_preview_capabilities" {
   source = "./modules/model-preview-capabilities"
 
   fixed_models = merge(
-    {
+    var.model_deployment == null ? {} : {
       (var.model_deployment.deployment_name) = {
         format  = var.model_deployment.format
         name    = var.model_deployment.name

@@ -36,7 +36,7 @@ resource "azuread_application_federated_identity_credential" "state" {
 }
 
 resource "azurerm_role_definition" "state" {
-  name        = "Lab Terraform state blob operator"
+  name        = var.role_definition_name
   scope       = var.storage_account_id
   description = "Blob content and lease access only; no container, account, network, infrastructure or RBAC writes."
   permissions {

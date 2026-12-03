@@ -667,22 +667,22 @@ bills per token rather than for idle capacity. Don't overwrite an existing envir
 values or reuse another deployment's names and state. Check other automatically
 loaded variable files and remove unintended command-line overrides.
 
-Model Router is deployed by default (`model-router` `2025-11-18`) with a
-`balanced` route across 22 cost-controlled models in `variables.tf` that require
-zero extra Foundry deployments and stay at or below the `gpt-4.1` cost tier
-(`<= $2.00` input and `<= $10.00` output per 1M tokens), allowing simple and
-medium turns to route to lower-cost models. Higher-cost or superseded models,
-Anthropic Claude models (which require separate Foundry deployments), Fireworks
+Model Router is deployed exclusively by default (`model-router` `2025-11-18`,
+with `model_deployment = null`) using a `balanced` route across 21
+cost-controlled models in `variables.tf` that require zero extra Foundry
+deployments and stay at or below the `gpt-4.1` cost tier (`<= $2.00` input and
+`<= $10.00` output per 1M tokens), allowing simple and medium turns to route to
+lower-cost models. Higher-cost or superseded models, Anthropic Claude models
+(which require separate Foundry deployments), Fireworks models and unentitled
 models (not registered on the Lab subscription), and retired models (`o4-mini`)
-are excluded by default. The `gpt-4.1` deployment remains available as a
-fixed-model fallback. To change the Router subset or route, override
-`model_router_deployment` with a nonempty `models` list of
-`{ format, name, version }` entries. Set it to `null` only when intentionally
-disabling Router. Check
+are excluded by default. Set `model_deployment` only if you intentionally want a
+standalone fixed-model deployment alongside or instead of Model Router. To
+change the Router subset or route, override `model_router_deployment` with a
+nonempty `models` list of `{ format, name, version }` entries. Set it to `null`
+only when intentionally disabling Router (alongside an explicit
+`model_deployment` or `additional_model_deployments`). Check
 [supported models, regional availability, and quota](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/model-router)
-before applying. Live Azure verification of the expanded 22-model subset is
-pending the next approved deployment (tracked in
-[issue #522](https://github.com/michael-rechani/foundry-agent-accelerator/issues/522)).
+before applying.
 After a successful apply, `model_router_deployment_name` contains its name and
 `model_deployment_names` includes it.
 
@@ -690,7 +690,7 @@ The `model_preview_encrypted_reasoning` output records which configured
 deployments should omit encrypted reasoning in stateless Lab previews. It
 includes the known `gpt-4.1` and `gpt-4.1-mini` versions and includes
 `"model-router"` only when its entire configured subset contains those versions.
-Because the default 22-model Router subset includes reasoning and other models
+Because the default 21-model Router subset includes reasoning and other models
 beyond `gpt-4.1` and `gpt-4.1-mini`, `model_preview_encrypted_reasoning` omits
 `"model-router"` by default and leaves mixed or unknown subsets unclassified.
 The output follows the declared configuration, not live

@@ -8,9 +8,9 @@ that a remote installation is new: the operator must confirm ownership separatel
 Retain bootstrap inputs/state in their original working copy. After separately
 approved bootstrap, prepare this profile in another clean checkout using the
 reviewed DNS zone ID; existing bootstrap artifacts are intentionally rejected.
-By default this profile keeps Terraform's 22-model cost-capped Model Router enabled
-first ($0 idle cost, with agent_creation_model = null inheriting model-router from
-platform_state) and retains gpt-4.1-mini as the low-cost fallback/benchmark model.
+By default this profile keeps Terraform's 21-model cost-capped Model Router enabled
+exclusively ($0 idle cost, model_deployment = null, with agent_creation_model = null
+inheriting model-router from platform_state) and deploys no standalone fixed model.
 Pass -DisableModelRouter only to disable Model Router and pin gpt-4.1-mini.
 #>
 [CmdletBinding()]
@@ -64,13 +64,17 @@ function New-FreshInstallInputs([string]$Root = (Split-Path $PSScriptRoot -Paren
         blob_private_dns_zone_id = $BlobPrivateDnsZoneId
         ai_search_sku = 'basic'
         ai_search_replica_count = 1
-        model_deployment = @{
-            deployment_name = 'gpt-4.1-mini'
-            format = 'OpenAI'
-            name = 'gpt-4.1-mini'
-            version = '2025-04-14'
-            sku_name = 'GlobalStandard'
-            capacity = $ModelCapacity
+        model_deployment = if ($DisableModelRouter) {
+            @{
+                deployment_name = 'gpt-4.1-mini'
+                format = 'OpenAI'
+                name = 'gpt-4.1-mini'
+                version = '2025-04-14'
+                sku_name = 'GlobalStandard'
+                capacity = $ModelCapacity
+            }
+        } else {
+            $null
         }
         additional_model_deployments = @{}
     }

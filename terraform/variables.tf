@@ -423,18 +423,11 @@ variable "model_deployment" {
     sku_name        = string
     capacity        = number
   })
-  description = "Foundry model deployment. Confirm regional availability and quota before applying."
-  default = {
-    deployment_name = "gpt-4.1"
-    format          = "OpenAI"
-    name            = "gpt-4.1"
-    version         = "2025-04-14"
-    sku_name        = "GlobalStandard"
-    capacity        = 10
-  }
+  description = "Optional fixed primary Foundry model deployment. Null by default so the platform deploys Model Router only; set only when intentionally pinning a standalone model deployment."
+  default     = null
 
   validation {
-    condition     = var.model_deployment.capacity > 0
+    condition     = var.model_deployment == null ? true : var.model_deployment.capacity > 0
     error_message = "Model capacity must be greater than zero."
   }
 }
@@ -453,7 +446,7 @@ variable "additional_model_deployments" {
   validation {
     condition = alltrue([
       for name, deployment in var.additional_model_deployments :
-      can(regex("^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$", name)) && name != var.model_deployment.deployment_name && deployment.capacity > 0
+      can(regex("^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$", name)) && (var.model_deployment == null || name != var.model_deployment.deployment_name) && deployment.capacity > 0
     ])
     error_message = "Key each extra deployment by a unique deployment name other than the primary one, and give it capacity greater than zero."
   }
@@ -494,13 +487,17 @@ variable "model_router_deployment" {
       { format = "OpenAI", name = "gpt-6.1-sol", version = "2026-09-29" },
       { format = "OpenAI", name = "gpt-6.1-terra", version = "2026-10-26" },
       { format = "OpenAI-OSS", name = "gpt-oss-120b", version = "1" },
-      { format = "Microsoft", name = "mai-code-2-flash", version = "2026-11-17" },
       { format = "Meta", name = "Llama-4-Maverick-17B-128E-Instruct-FP8", version = "1" },
       { format = "DeepSeek", name = "DeepSeek-V3.2", version = "1" },
       { format = "DeepSeek", name = "DeepSeek-V4.1-Flash", version = "2026-09-10" },
       { format = "xAI", name = "grok-4.6", version = "1" },
       { format = "xAI", name = "grok-4-1-fast-reasoning", version = "1" },
     ]
+  }
+
+  validation {
+    condition     = var.model_router_deployment != null || var.model_deployment != null || length(var.additional_model_deployments) > 0
+    error_message = "Configure model_router_deployment, model_deployment, or additional_model_deployments so at least one Foundry model deployment exists."
   }
 }
 

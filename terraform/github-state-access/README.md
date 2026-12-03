@@ -16,7 +16,9 @@ exception. Network access alone does not grant state access.
 
 Supply `subscription_id`, the existing `storage_account_id`, `container_name`,
 approved `private_endpoint_ip`, and `reviewer_user_ids` (GitHub numeric IDs) in
-protected inputs. The GitHub owner must be a personal account, matching this
+protected inputs (and optionally `role_definition_name` if another storage account
+in the same tenant already uses the default `"Lab Terraform state blob operator"`
+role name). The GitHub owner must be a personal account, matching this
 repository's existing ID-qualified OIDC subject convention. No client secret is
 created. The provider uses operator credentials only for provisioning identity,
 RBAC and GitHub settings; do not copy those credentials to the runner.

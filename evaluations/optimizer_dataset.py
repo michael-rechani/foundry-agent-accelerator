@@ -28,7 +28,7 @@ AGENT_TEMPLATES = {
     "case-review-agent": ("casework-assistant",),
     "application-review-agent": ("criteria-checker",),
 }
-DEFAULT_MODEL = "gpt-4.1"
+DEFAULT_MODEL = "model-router"
 DEFAULT_EVAL_MODEL = "gpt-5.4-mini"
 DEFAULT_OPTIMIZATION_MODEL = "gpt-5.4"
 DEFAULT_MAX_CANDIDATES = 2
