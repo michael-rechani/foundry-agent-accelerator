@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="860" viewBox="0 0 1600 860" role="img" aria-labelledby="title desc" style="max-width:100%;height:auto">
   <title id="title">How the review agents collaborate</title>
-  <desc id="desc">A person asks a question in the Lab with supplied evidence (step 1). In Microsoft Foundry Agent Service, the Checklist and case helper coordinator calls one specialist, or both only if asked, sending the full request, evidence and source IDs (step 2). The Checklist reviewer (inspect_application) checks criteria and evidence; the Case notes summarizer (inspect_case) finds gaps and conflicts. Each returns a completed, nonempty result. The coordinator returns findings plus a tool record to the Lab (step 3). The Lab checks the tool records and a person checks the evidence; there is no automatic approval, denial or external action (step 4). If a request is unclear the coordinator asks for details; if a call fails it reports the failure.</desc>
+  <desc id="desc">A person asks a question in the Lab with supplied evidence (step 1). In Microsoft Foundry Agent Service (using model-router across 22 cost-capped models with lab-baseline RAI as the default first hop, plus pinned gpt-4.1 fallback), the Checklist and case helper coordinator calls one specialist, or both only if asked, sending the full request, evidence and source IDs (step 2). The Checklist reviewer (inspect_application) checks criteria and evidence; the Case notes summarizer (inspect_case) finds gaps and conflicts. Each returns a completed, nonempty result. The coordinator returns findings plus a tool record to the Lab (step 3). The Lab checks the tool records and a person checks the evidence; there is no automatic approval, denial or external action (step 4). If a request is unclear the coordinator asks for details; if a call fails it reports the failure.</desc>
   <defs>
     <marker id="blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
       <path d="M0 0L10 5L0 10z" fill="#0078d4"/>
@@ -55,7 +55,7 @@
   <rect x="594" y="124" width="982" height="640" rx="12" fill="#f3f8fc" stroke="#8abce0" stroke-width="1.5"/>
   <image href="azure-icons/agent-service.svg" x="608" y="138" width="36" height="36"/>
   <text x="654" y="162" class="name">Microsoft Foundry Agent Service</text>
-  <text x="654" y="186" class="small">Reached through a private endpoint. Every agent uses the configured model deployment.</text>
+  <text x="654" y="186" class="small">Private endpoint. Default hop: model-router (22 models, lab-baseline RAI); pinned gpt-4.1.</text>
   <rect x="650" y="300" width="340" height="380" rx="10" fill="#fff" stroke="#0078d4" stroke-width="2"/>
   <text x="666" y="336" class="name">Checklist and case helper</text>
   <text x="666" y="360" class="small">Coordinator agent</text>

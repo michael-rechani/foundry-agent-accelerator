@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1140" viewBox="0 0 1600 1140" role="img" aria-labelledby="title desc" style="max-width:100%;height:auto">
   <title id="title">Lab components and connections</title>
-  <desc id="desc">The Lab component map has a Browser panel for a React and TypeScript web app with Chat and Agents, Document reviews, Create agent, and shared history. The browser uses same-origin HTTPS, has no Azure credentials, uses shared sample data, and has no end-user sign-in. A request arrow labeled Same-origin HTTPS goes to an Internal Container App panel for Azure Container Apps. Inside the app, a FastAPI request boundary performs host and origin checks, validation, and admission before application routes for chat, history, reviews, and agent creation. The routes call the FoundryGateway class, which uses a selected agent, the Responses API, and store=false. The app has one worker per replica, shared process-local limits, and signs server calls with a managed identity. A managed-identity request arrow goes from FoundryGateway to Microsoft Foundry Agent Service. The Microsoft Foundry panel contains Agent Service with named endpoints and routed versions, a Checklist and case helper coordinator with profile-defined tools, Checklist reviewer and Case notes summarizer specialist agents, and one configured model deployment used by the coordinator and specialists. A request fork shows the coordinator calling specialists, and a gray link shows the coordinator and specialists use the configured model deployment. A data arrow labeled Cosmos reads and writes goes from application routes through the app's left channel to Application data, which is Azure Cosmos DB with a shared partition for chat, review, and created-agent records and container-scoped managed identity access. A link line connects Microsoft Foundry to platform dependencies: Storage, Cosmos DB, AI Search, and Key Vault as the Foundry platform backing services, with Key Vault for necessary secrets. A caveat states that APIM is optional and not in the default path, and boxes are logical, not deployment units.</desc>
+  <desc id="desc">The Lab component map has a Browser panel for a React and TypeScript web app with Chat and Agents, Document reviews, Create agent, and history. The browser uses same-origin HTTPS, has no Azure credentials, uses shared sample data by default, and supports optional Microsoft Entra ID EasyAuth sign-in (off by default). A request arrow labeled Same-origin HTTPS goes to an Internal Container App panel for Azure Container Apps. Inside the app, a FastAPI request boundary performs host and origin checks, validation, and admission before application routes for chat, history, reviews, and agent creation. The routes call the FoundryGateway class, which uses a selected agent, the Responses API, and store=false. The app has one worker per replica, shared process-local limits, and signs server calls with a managed identity. A managed-identity request arrow goes from FoundryGateway to Microsoft Foundry Agent Service. The Microsoft Foundry panel contains Agent Service with named endpoints and routed versions, a Checklist and case helper coordinator with profile-defined tools, Checklist reviewer and Case notes summarizer specialist agents, and Foundry Models protected by the lab-baseline RAI policy: model-router (2025-11-18, balanced mode across 22 cost-capped models, $0 idle cost) as the default first model hop alongside pinned gpt-4.1 as the explicit benchmark and fallback deployment. A request fork shows the coordinator calling specialists, and a gray link shows the coordinator and specialists calling Foundry Models. A data arrow labeled Cosmos reads and writes goes from application routes through the app's left channel to Application data, which is Azure Cosmos DB storing chat, review, and created-agent records in a shared partition by default or per-owner partitions when optional Entra EasyAuth is enabled, using container-scoped managed identity access. A link line connects Microsoft Foundry to platform dependencies: Storage, Cosmos DB, AI Search, and Key Vault as the Foundry platform backing services, with Key Vault for necessary secrets. A caveat states that APIM is optional and not in the default path, and boxes are logical, not deployment units.</desc>
   <defs>
     <marker id="blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
       <path d="M0 0L10 5L0 10z" fill="#0078d4"/>
@@ -45,7 +45,7 @@
   <rect x="990" y="130" width="586" height="670" rx="12" fill="#f3f8fc" stroke="#8abce0" stroke-width="1.5"/>
   <image href="azure-icons/foundry.svg" x="1004" y="144" width="36" height="36"/>
   <text x="1050" y="168" class="name">Microsoft Foundry</text>
-  <text x="1050" y="192" class="small">Named endpoints, routed versions, and one model deployment</text>
+  <text x="1050" y="192" class="small">Named endpoints, model-router default, pinned gpt-4.1</text>
   <rect x="48" y="222" width="282" height="190" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
   <text x="64" y="258" class="name">Web app features</text>
   <text x="64" y="290" class="detail">Chat and Agents</text>
@@ -56,8 +56,8 @@
   <text x="64" y="482" class="name">Browser trust</text>
   <text x="64" y="514" class="detail">Same-origin HTTPS</text>
   <text x="64" y="540" class="detail">No browser Azure credentials</text>
-  <text x="64" y="566" class="detail">Shared fictional data</text>
-  <text x="64" y="592" class="detail">No end-user sign-in</text>
+  <text x="64" y="566" class="detail">Shared fictional data (default)</text>
+  <text x="64" y="592" class="detail">Optional: Entra EasyAuth</text>
   <rect x="570" y="220" width="356" height="112" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
   <text x="586" y="256" class="name">FastAPI request boundary</text>
   <text x="586" y="288" class="detail">Host and origin checks</text>
@@ -91,15 +91,16 @@
   <text x="1314" y="580" class="name">Case notes summarizer</text>
   <text x="1314" y="604" class="small">Specialist agent</text>
   <rect x="1022" y="668" width="520" height="124" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
-  <image href="azure-icons/foundry-models.svg" x="1034" y="686" width="36" height="36"/>
-  <text x="1084" y="704" class="name">Configured model deployment</text>
-  <text x="1038" y="762" class="detail">Used by coordinator and specialists</text>
+  <image href="azure-icons/foundry-models.svg" x="1034" y="680" width="36" height="36"/>
+  <text x="1084" y="704" class="name">Foundry Models (lab-baseline RAI)</text>
+  <text x="1038" y="742" class="detail">Default: model-router (22 models, balanced)</text>
+  <text x="1038" y="770" class="small">Pinned gpt-4.1 fallback &amp; benchmark · $0 idle</text>
   <rect x="530" y="840" width="420" height="180" rx="12" fill="#edf7f4" stroke="#00786a" stroke-width="1.5"/>
   <text x="546" y="872" class="boundary">APPLICATION DATA</text>
   <rect x="552" y="892" width="376" height="112" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
   <image href="azure-icons/cosmos-db.svg" x="564" y="922" width="36" height="36"/>
   <text x="612" y="916" class="name">Azure Cosmos DB</text>
-  <text x="612" y="940" class="small">Shared partition for app records</text>
+  <text x="612" y="940" class="small">Shared or per-owner (EasyAuth)</text>
   <text x="612" y="962" class="small">Chat, review, created-agent records</text>
   <text x="612" y="984" class="small">Container-scoped managed identity</text>
   <rect x="990" y="840" width="586" height="180" rx="12" fill="#f3f8fc" stroke="#8abce0" stroke-width="1.5"/>
@@ -147,5 +148,5 @@
   <text x="750" y="1096" class="small">Platform dependency</text>
   <rect x="951" y="1076" width="44" height="28" rx="6" fill="#fff4ce" stroke="#b59e59" stroke-width="1.5"/>
   <text x="1005" y="1096" class="small">Caveat</text>
-  <text x="1576" y="1096" class="small" text-anchor="end">Fictional shared data only; no end-user sign-in</text>
+  <text x="1576" y="1096" class="small" text-anchor="end">Opt-in Entra EasyAuth adds per-owner history</text>
 </svg>

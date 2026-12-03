@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="930" viewBox="0 0 1600 930" role="img" aria-labelledby="title desc" style="max-width:100%;height:auto">
   <title id="title">How the Lab handles a request</title>
-  <desc id="desc">A browser on an approved network, such as a jumpbox reached through Azure Bastion, or optionally through Azure Front Door limited to approved client addresses, sends an HTTPS request to the Lab with no Azure keys in the browser (step 1). The Lab is a React web app and FastAPI API in an internal Azure Container Apps environment. It offers chat and agents, Document reviews, Create agent, and Shared history, accepts only the configured catalog, and signs in to Azure services with managed identity. The Lab calls Microsoft Foundry Agent Service through a private endpoint using a configured model deployment (step 2), and the agent result returns to the Lab (step 3). The Lab returns the response to the browser (step 4). Separately, only when a record is saved, the Lab writes Azure Cosmos DB records: chats only when requested, review drafts and results saved by the server, and created-agent metadata; this is not an automatic transcript save (step 5). Azure API Management is optional, outside the default flow, not deployed by default, and not required by the Lab. Caveats: use fictional data only, there is no end-user sign-in, and saved records are shared without per-user authorization.</desc>
+  <desc id="desc">A browser on an approved network, such as an optional jumpbox reached through optional Azure Bastion, or optionally through Azure Front Door limited to approved client addresses, sends an HTTPS request to the Lab with no Azure keys in the browser (step 1). The Lab is a React web app and FastAPI API in an internal Azure Container Apps environment. It offers chat and agents, Document reviews, Create agent, and history, accepts only the configured catalog, and signs in to Azure services with managed identity. The Lab calls Microsoft Foundry Agent Service through a private endpoint; model-router (2025-11-18, balanced mode across 22 cost-capped models, $0 idle cost) is the default first model hop, with pinned gpt-4.1 kept as the explicit benchmark and fallback and lab-baseline RAI applied (step 2), and the agent result returns to the Lab (step 3). The Lab returns the response to the browser (step 4). Separately, only when a record is saved, the Lab writes Azure Cosmos DB records: chats only when requested, review drafts and results saved by the server, and created-agent metadata; this is not an automatic transcript save (step 5). Azure API Management is optional, outside the default flow, not deployed by default, and not required by the Lab. Caveats: by default use fictional data only because end-user sign-in is off and saved records are shared; enabling optional Microsoft Entra ID EasyAuth (off by default) authenticates users and partitions saved chats and reviews per owner in Cosmos DB.</desc>
   <defs>
     <marker id="blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
       <path d="M0 0L10 5L0 10z" fill="#0078d4"/>
@@ -38,17 +38,18 @@
   <image href="azure-icons/users.svg" x="38" y="138" width="36" height="36"/>
   <text x="84" y="162" class="name">Browser</text>
   <text x="84" y="186" class="small">Approved private network</text>
-  <rect x="40" y="214" width="288" height="190" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
+  <rect x="40" y="214" width="288" height="202" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
   <text x="56" y="250" class="name">Private access</text>
   <text x="56" y="282" class="detail">Private HTTPS</text>
   <text x="56" y="308" class="detail">No Azure keys in browser</text>
-  <text x="56" y="334" class="detail">Example: Bastion jumpbox</text>
-  <text x="56" y="360" class="detail">Optional: Front Door, IP-limited</text>
-  <rect x="40" y="428" width="288" height="230" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
-  <text x="56" y="464" class="name">Human action</text>
-  <text x="56" y="496" class="detail">Choose an agent or review</text>
-  <text x="56" y="522" class="detail">Send a request</text>
-  <text x="56" y="548" class="detail">Save chat only when asked</text>
+  <text x="56" y="334" class="detail">Optional: Bastion VM (off)</text>
+  <text x="56" y="360" class="detail">Optional: Front Door (off)</text>
+  <text x="56" y="386" class="detail">Optional: Entra EasyAuth</text>
+  <rect x="40" y="438" width="288" height="220" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
+  <text x="56" y="474" class="name">Human action</text>
+  <text x="56" y="506" class="detail">Choose an agent or review</text>
+  <text x="56" y="532" class="detail">Send a request</text>
+  <text x="56" y="558" class="detail">Save chat only when asked</text>
   <rect x="524" y="124" width="460" height="560" rx="12" fill="#f3f8fc" stroke="#8abce0" stroke-width="1.5"/>
   <image href="azure-icons/container-apps.svg" x="538" y="138" width="36" height="36"/>
   <text x="584" y="162" class="name">The Lab</text>
@@ -72,10 +73,11 @@
   <image href="azure-icons/agent-service.svg" x="1178" y="138" width="36" height="36"/>
   <text x="1224" y="162" class="name">Foundry Agent Service</text>
   <text x="1224" y="186" class="small">Microsoft Foundry private endpoint</text>
-  <rect x="1180" y="226" width="380" height="136" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
-  <text x="1196" y="262" class="name">Coordinator + specialists</text>
-  <text x="1196" y="294" class="detail">Configured model deployment</text>
-  <text x="1196" y="320" class="detail">Return agent results to the Lab</text>
+  <rect x="1180" y="216" width="380" height="146" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
+  <text x="1196" y="250" class="name">Coordinator + specialists</text>
+  <text x="1196" y="282" class="detail">Default: model-router (22 models)</text>
+  <text x="1196" y="308" class="detail">Pinned gpt-4.1 · lab-baseline RAI</text>
+  <text x="1196" y="334" class="detail">Return agent results to the Lab</text>
   <rect x="1164" y="434" width="412" height="250" rx="12" fill="#edf7f4" stroke="#00786a" stroke-width="1.5"/>
   <image href="azure-icons/cosmos-db.svg" x="1178" y="448" width="36" height="36"/>
   <text x="1224" y="472" class="name">Azure Cosmos DB</text>
@@ -93,8 +95,8 @@
   <text x="84" y="812" class="detail">Not deployed by default; the Lab does not need it.</text>
   <rect x="824" y="724" width="752" height="104" rx="12" fill="#fff4ce" stroke="#b59e59" stroke-width="1.5"/>
   <text x="848" y="758" class="boundary">Caveats</text>
-  <text x="848" y="788" class="detail">Use fictional data only; there is no end-user sign-in.</text>
-  <text x="848" y="814" class="detail">Saved records are shared, without per-user authorization.</text>
+  <text x="848" y="788" class="detail">Default: fictional data, shared records, no end-user sign-in.</text>
+  <text x="848" y="814" class="detail">Optional: Entra EasyAuth enables per-owner Cosmos history.</text>
   <path d="M344 310H516" class="request"/>
   <circle cx="434" cy="310" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
   <text x="434" y="316" class="num" text-anchor="middle">1</text>

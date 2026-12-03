@@ -2,31 +2,37 @@
 
 [Home](../README.md) / [Docs](README.md) / Architecture
 
-Microsoft Foundry hosts the prebuilt agents, the Lab runs on Azure Container
-Apps, Azure Cosmos DB stores application-owned records, and private networking
-controls access. This page walks through the default data flows, trust
-boundaries, operational paths, optional Azure API Management (APIM) gateway,
-jumpbox access through Azure Bastion, and monitoring design. Read it before you
-extend or operate the sample.
+Microsoft Foundry hosts the prebuilt agents behind a `model-router` default
+first model hop (with pinned `gpt-4.1` alongside for benchmarks and fallback),
+the Lab runs on Azure Container Apps, Azure Cosmos DB stores application-owned
+records, and private networking controls access. This page walks through the
+default data flows, trust boundaries, operational paths (led by the private
+GitHub Actions runner and keyless GitHub OIDC), optional Microsoft Entra ID
+EasyAuth, optional Azure Front Door and Azure API Management (APIM) gateways,
+optional jumpbox access through Azure Bastion, and monitoring design. Read it
+before you extend or operate the sample.
 
 > [!NOTE]
 > The diagrams describe the implemented sample. Optional browser ingress through
 > Application Gateway Web Application Firewall (WAF) v2 or Front Door Premium
 > with Private Link is documented in the [application ingress guide](ingress-access.md).
-> Front Door has optional, off-by-default Terraform in the Lab root and appears in the
-> Azure architecture diagram as an optional route. This repository doesn't deploy
-> Application Gateway.
+> Front Door (`enable_front_door = false`) and Microsoft Entra ID EasyAuth
+> (`entra_auth_enabled = false`) have optional, off-by-default Terraform in the
+> Lab root and appear in the Azure architecture diagram as optional features.
+> This repository doesn't deploy Application Gateway.
 
 ## Components at a glance
 
 | Component | What it does | Important boundary |
 | --- | --- | --- |
-| Foundry project | Holds the model deployments, connections, and prebuilt agent endpoints in `hosted-agents-dev`. Terraform defines the `lab-baseline` Foundry Responsible AI policy ([`guardrails.tf`](../terraform/guardrails.tf)) bound to managed deployments. | A Foundry project isn't an agent. The endpoint route decides which hosted-agent version receives traffic; live `lab-baseline` policy rollout and safety evaluation remain separately approval-gated ([governance](governance.md)). |
+| Foundry project and models | Holds the model deployments, connections, and prebuilt agent endpoints in `hosted-agents-dev`. **`model-router`** (`2025-11-18`, `GlobalStandard`, `balanced` mode across **22 cost-capped models**, `$0` idle cost) is the default first model hop ([`model-router.tf`](../terraform/model-router.tf)), with pinned **`gpt-4.1`** (`2025-04-14`) deployed alongside as the explicit benchmark and fallback model. Terraform binds the `lab-baseline` Foundry Responsible AI policy ([`guardrails.tf`](../terraform/guardrails.tf)) to `model-router`, `gpt-4.1`, and additional managed deployments. | A Foundry project isn't an agent. The endpoint route decides which hosted-agent version receives traffic; live rollout and safety verification of the 22-model router subset and `lab-baseline` policy remain separately approval-gated ([governance](governance.md)). |
 | Prebuilt agents | The coordinator calls one specialist, such as `application-review-agent` or `case-review-agent`, and returns findings. | Specialists receive complete text requests. They don't call each other or write to business systems. |
-| The Lab | Provides the browser chat, Document reviews workflow, and optional **Create agent** page from `workbench/`. | The Lab accepts only the configured catalog, uses no browser Azure credentials, and has shared records without per-user authorization. |
-| Azure Cosmos DB | Stores Lab-owned conversations, review drafts, review results, and created-agent metadata in a dedicated `workbench` database and `conversations` container. | Foundry-owned data is separate. Saved Lab records expire through a 30-day time to live (TTL). |
+| The Lab | Provides the browser chat, Document reviews workflow, and optional **Create agent** page from `workbench/`. | The Lab accepts only the configured catalog and uses no browser Azure credentials. By default it serves shared fictional data without end-user sign-in; enabling opt-in Entra EasyAuth adds user sign-in and per-owner history. |
+| Azure Cosmos DB | Stores Lab-owned conversations, review drafts, review results, and created-agent metadata in a dedicated `workbench` database and `conversations` container. | Foundry-owned data is separate. Records use the shared partition (`shared`) by default and switch to per-owner partitions (`owner:<oid>`) when Entra EasyAuth is enabled. Saved Lab records expire through a 30-day time to live (TTL). |
 | Private network | Uses workload and management virtual networks, private endpoints, private DNS, and an approved source subnet. | Managed services are reached through private endpoints. Diagram boxes don't place those services inside a virtual network. |
-| Jumpbox and Bastion | The optional Windows jumpbox is reached through the separately managed Standard Azure Bastion host. | The jumpbox is optional platform Terraform. The separate Bastion root and state manage the Standard Bastion host. The jumpbox's outbound public IP and administrator account, and Bastion's public IP, each need their own `approve_*` input. |
+| Private runner and OIDC | [`terraform/runner/`](../terraform/runner/README.md), [`terraform/identity/`](../terraform/identity/README.md), and [`terraform/github-state-access/`](../terraform/github-state-access/README.md) run the private Linux GitHub Actions runner and keyless GitHub OIDC identities as the primary private IaC, state-access, and Lab image deploy path. | No public IP, all inbound traffic denied, explicit private-endpoint-only outbound rules, idle self-deallocation after 30 minutes, and ABAC-scoped `ai-foundry/` Terraform state access. Pull request CI runs offline on GitHub-hosted runners. |
+| Optional Entra EasyAuth | Enables Azure Container Apps built-in Microsoft Entra ID sign-in ([`entra-auth.tf`](../workbench/infra/entra-auth.tf)), fail-closed header validation ([`entra_auth.py`](../workbench/entra_auth.py)), creator allowlists, and per-owner Cosmos DB history isolation (`owner:<oid>`). | Off by default (`entra_auth_enabled = false`) and restricted to private deployments. Retires the shared creation key unless break-glass is explicitly enabled. Live Entra rollout remains approval-gated. |
+| Optional jumpbox and Bastion | Provides an optional Windows jumpbox (`enable_jumpbox = false`) reached through the separately managed Standard Azure Bastion host (`terraform/bastion/`). | Both are optional and off by default. They are an interactive admin/demo path rather than the primary Terraform runner. The jumpbox's outbound public IP and administrator account, and Bastion's public IP, each need their own `approve_*` input. |
 | Optional Front Door | Puts a public, WAF-filtered Front Door Premium endpoint in front of the Lab, limited to your own IP, when `enable_front_door` is set in the Lab root (`workbench/infra/`). Traffic reaches the internal Container Apps environment over Front Door-managed Private Link. | Off by default. The endpoint name is publicly resolvable, so it also needs `approve_public_front_door = true`. See the [application ingress guide](ingress-access.md#draft-front-door-limited-to-your-own-ip). |
 | Optional APIM gateway | Publishes a governed `POST /reviews/responses` target when `enable_api_management` and `review_api` are configured. | APIM is disabled by default. Outbound virtual network integration doesn't make the gateway private, so enabling it also needs `approve_public_api_management = true`. |
 | Monitoring | Platform and Lab logs use private Log Analytics paths. The monitoring root can connect a dedicated Application Insights resource for agent traces. | Logs contain request metadata, not prompts or transcripts. The project telemetry connection is opt-in. |
@@ -57,7 +63,7 @@ see the [extension guide](architecture-assessment.md).
 
 ## Implementation overview
 
-<img alt="How the Lab handles a request: a person on an approved private network sends a request over HTTPS to the Lab in Container Apps (step 1), the Lab calls Foundry Agent Service with its managed identity (step 2), the coordinator and specialists return a result (step 3), and the Lab responds to the browser (step 4). Saving records to Azure Cosmos DB is a separate step 5: chats only when requested, review drafts and results saved by the server, and created-agent records. Optional API Management sits outside the default flow." src="images/foundry-overview-dark.svg">
+<img alt="How the Lab handles a request: a person on an approved private network (with optional Bastion VM, Front Door, and Entra EasyAuth off by default) sends a request over HTTPS to the Lab in Container Apps (step 1), the Lab calls Foundry Agent Service with its managed identity (step 2), the coordinator and specialists run on model-router (22 models) by default with pinned gpt-4.1 under the lab-baseline RAI policy and return a result (step 3), and the Lab responds to the browser (step 4). Saving records to Azure Cosmos DB is a separate step 5: chats only when requested, review drafts and results saved by the server, and created-agent records. Default mode uses shared fictional records; opt-in Entra EasyAuth enables per-owner Cosmos history. Optional API Management sits outside the default flow." src="images/foundry-overview-dark.svg">
 
 [View full size](images/foundry-overview-dark.svg) · [Edit the SVG template](images/foundry-overview.template.svg)
 
@@ -68,10 +74,14 @@ through private endpoints. Custom review agents aren't Microsoft products.
 
 The overview shows the default request and data paths. It isn't a live resource
 inventory. Steps 1 to 4 follow one request: the browser calls the Lab, the Lab
-calls an agent, and the result comes back. Step 5, the dashed green path, is a
-separate record save. Chat is saved only when you ask for it, and the server
-saves structured review drafts and results. Not every agent response is saved.
-APIM sits outside the default flow and stays disabled until you enable it.
+calls an agent (routed through `model-router` by default under `lab-baseline`
+RAI, with pinned `gpt-4.1` available for benchmarks and fallback), and the
+result comes back. Step 5, the dashed green path, is a separate record save.
+Chat is saved only when you ask for it, and the server saves structured review
+drafts and results. Not every agent response is saved. Default mode stores
+shared records without end-user sign-in; enabling opt-in Entra EasyAuth adds
+user sign-in and per-owner Cosmos DB history. APIM sits outside the default
+flow and stays disabled until you enable it.
 
 The Lab uses its own remote state key. Pick the view that answers your
 question:
@@ -92,10 +102,10 @@ question:
 
 | Flow | Path | What crosses the boundary |
 | --- | --- | --- |
-| Chat request | Browser → The Lab → Foundry named agent endpoint. | The selected catalog ID, the new message, and bounded prior turns. The backend sends the request with managed identity and `store=false`. |
+| Chat request | Browser → The Lab → Foundry named agent endpoint → `model-router` (default) or pinned `gpt-4.1`. | The selected catalog ID, the new message, and bounded prior turns. The backend sends the request with managed identity and `store=false`. Inference runs under the `lab-baseline` RAI policy, using `model-router` (22 cost-capped models, `balanced`, `$0` idle cost) as the default first model hop and pinned `gpt-4.1` for explicit benchmark or fallback calls. |
 | Specialist delegation | Coordinator → selected specialist → coordinator. | A complete text task, supplied evidence, source identifiers, and a tool result with `status`, `agent`, `output`, and the matching `call_id`. |
-| Explicit chat save | Browser → The Lab → Cosmos DB. | Saved transcript data that the client submits. Reopened receipts are marked unverified because the client can submit transcript data. |
-| Structured review | Browser → The Lab → Cosmos DB → Foundry. | Server-owned review records, execution snapshots, specialist receipts, JSON results, coverage checks, and citation checks. |
+| Explicit chat save | Browser → The Lab → Cosmos DB. | Saved transcript data that the client submits, stored in the `shared` partition by default or in `owner:<oid>` when opt-in Entra EasyAuth is enabled. Reopened receipts are marked unverified because the client can submit transcript data. |
+| Structured review | Browser → The Lab → Cosmos DB → Foundry. | Server-owned review records (scoped to `shared` by default or `owner:<oid>` under Entra EasyAuth), execution snapshots, specialist receipts, JSON results, coverage checks, and citation checks. |
 | Operations | Container Apps and Foundry diagnostics → Log Analytics. | Request metadata, dependency status, timings, and platform diagnostics. Prompts and transcripts aren't logged, by design. |
 | Optional governed API | Authorized client → APIM → Foundry coordinator. | Entra bearer token claims, the bounded review request, gateway policy checks, managed-identity backend call, and correlation IDs. |
 
@@ -112,7 +122,7 @@ network of agents freely messaging each other. The coordinator owns the
 conversation. Specialists receive a complete request and return their findings
 to that same coordinator.
 
-<img alt="Default agent collaboration in four numbered steps: you ask in the Lab with supplied evidence; in Foundry Agent Service, the Checklist and case helper calls one specialist, the Checklist reviewer or the Case notes summarizer; the coordinator returns findings with a tool record; and a person checks the answer against the evidence" src="images/agent-collaboration-dark.svg">
+<img alt="Default agent collaboration in four numbered steps: you ask in the Lab with supplied evidence; in Foundry Agent Service (private endpoint, using model-router across 22 models under lab-baseline RAI as the default hop with pinned gpt-4.1 alongside), the Checklist and case helper calls one specialist, the Checklist reviewer or the Case notes summarizer; the coordinator returns findings with a tool record; and a person checks the answer against the evidence" src="images/agent-collaboration-dark.svg">
 
 [View full size](images/agent-collaboration-dark.svg) · [Edit the SVG template](images/agent-collaboration.template.svg) · [Request and result example](agent-profiles.md#example-handoff)
 
@@ -196,7 +206,7 @@ native capabilities before adding a custom orchestration layer.
 
 ## Component interactions
 
-<img alt="Lab components and connections: the browser runs the React web app over same-origin HTTPS to the Lab's internal Container App, where the FastAPI request boundary validates requests, application routes handle chat, history, reviews, and agent creation, and FoundryGateway calls the Checklist and case helper in Microsoft Foundry with a managed identity. The coordinator calls the Checklist reviewer or Case notes summarizer, and both use the configured model deployment. The routes read and write application records in Azure Cosmos DB. Foundry's platform dependencies are Storage, Cosmos DB, Azure AI Search, and Key Vault." src="images/lab-components-dark.svg">
+<img alt="Lab components and connections: the browser runs the React web app over same-origin HTTPS (shared fictional data by default, or opt-in Entra EasyAuth) to the Lab's internal Container App, where the FastAPI request boundary validates requests, application routes handle chat, history, reviews, and agent creation, and FoundryGateway calls the Checklist and case helper in Microsoft Foundry with a managed identity. The coordinator calls the Checklist reviewer or Case notes summarizer, and inference runs through Foundry Models under the lab-baseline RAI policy: model-router (22 models, balanced) by default, with pinned gpt-4.1 as fallback and benchmark at zero idle cost. The routes read and write shared or per-owner application records in Azure Cosmos DB. Foundry's platform dependencies are Storage, Cosmos DB, Azure AI Search, and Key Vault." src="images/lab-components-dark.svg">
 
 [View full size](images/lab-components-dark.svg) · [Edit the SVG template](images/lab-components.template.svg)
 
@@ -210,11 +220,16 @@ manage Foundry-owned data.
 
 For a hosted agent, the Lab calls a named endpoint over HTTPS using the
 Responses API, its managed identity, and the Foundry private endpoint. Library
-previews instead call the model deployment directly. The coordinator invokes
-specialists using the same API pattern. Foundry runs these custom Python agents
-in managed, VM-isolated session sandboxes, separate from the Lab's Container
-App. They call the model deployment for inference; the delegated agent network
-provides private data access.
+previews and default agent-creation calls target **`model-router`**
+(`2025-11-18`, `GlobalStandard`, `balanced` mode across **22 cost-capped
+models**, `$0` idle cost) as the default first model hop, with pinned
+**`gpt-4.1`** (`2025-04-14`) deployed alongside for explicit benchmarks and
+fallback. Both deployments carry the `lab-baseline` Responsible AI policy. The
+coordinator invokes specialists using the same Responses API pattern. Foundry
+runs these custom Python agents in managed, VM-isolated session sandboxes,
+separate from the Lab's Container App. They call the configured model
+deployment for inference; the delegated agent network provides private data
+access.
 
 Key Vault holds necessary secrets. It isn't a transcript store, and the browser
 never reads it. Azure AI Search is a required platform dependency here.
@@ -231,15 +246,16 @@ as a small sample pilot.
 | Agent creation | [AgentCreationWorkspace.tsx](../workbench/frontend/src/AgentCreationWorkspace.tsx) and [agent_creation.py](../workbench/agent_creation.py) | Template setup review, operator-confirmed publication, the shared created-agent records, status polling, and deletion. See [configuration ownership](agent-creation.md#configuration-ownership) for templates, runtime, and publisher. |
 | HTTP boundary and Foundry client | [app.py](../workbench/app.py) | Origin and host checks, configured catalog, admission, bounded Responses calls, and receipt correlation. |
 | Request admission | [request_guard.py](../workbench/request_guard.py) | The shared custom-header, `Sec-Fetch-Site`, and origin check that every state-changing and data API applies. |
+| Optional Entra EasyAuth | [entra_auth.py](../workbench/entra_auth.py) | Fail-closed Container Apps EasyAuth principal parsing, group-overage handling, creator allowlists, and signed-in owner resolution when `WORKBENCH_ENTRA_AUTH_ENABLED=true`. |
 | Safety-block classification | [safety_errors.py](../workbench/safety_errors.py) | Classifies Foundry content-safety errors and filtered Responses payloads as `content_filtered` with no automatic retry or unguarded fallback. |
 | Review record controller | [review_runs.py](../workbench/review_runs.py) | Server-owned records, conditional starts, input snapshots, local tasks, and effective status. |
 | Input and result contract | [reviews.py](../workbench/reviews.py) | Structured schemas, criterion coverage, and exact-quote validation. |
-| Cosmos DB adapter and chat history | [history.py](../workbench/history.py) | Shared partition, paging, conditional writes, and clearing client-supplied receipt flags. |
+| Cosmos DB adapter and chat history | [history.py](../workbench/history.py) | Shared partition (`shared`) by default or per-owner partition (`owner:<oid>`) under Entra EasyAuth, paging, conditional writes, and clearing client-supplied receipt flags. |
 | Coordinator tools | [coordinator main.py](../hosted-agents/review-coordinator-agent/main.py) | Profile-defined target selection, specialist timeout and concurrency, and structured tool results. |
 
 ## Chat and delegation
 
-<img alt="How a chat request flows, in eight numbered steps: the browser posts the message and bounded history to /api/reviews (1); after admission checks, FastAPI calls the Foundry coordinator with its managed identity and store=false (2); if a specialist is selected, the coordinator sends it the full request (3) and receives a completed result (4); the coordinator returns the final answer and tool outputs (5); and the Lab returns the answer with receipt status, without saving it (6). Later, only if the user saves, the browser posts to /api/conversations (7) and the Lab creates or conditionally updates the Cosmos DB record (8)." src="images/lab-request-flow-dark.svg">
+<img alt="How a chat request flows, in eight numbered steps: the browser posts the message and bounded history to /api/reviews (1); after admission checks, FastAPI calls the Foundry coordinator (using model-router by default under the lab-baseline RAI policy) with its managed identity and store=false (2); if a specialist is selected, the coordinator sends it the full request (3) and receives a completed result (4); the coordinator returns the final answer and tool outputs (5); and the Lab returns the answer with receipt status, without saving it (6). Later, only if the user saves, the browser posts to /api/conversations (7) and the Lab creates or conditionally updates the shared or per-owner Cosmos DB record (8)." src="images/lab-request-flow-dark.svg">
 
 [View full size](images/lab-request-flow-dark.svg) · [Edit the SVG template](images/lab-request-flow.template.svg)
 
@@ -287,21 +303,32 @@ cancellation of the others.
 
 ## Operations
 
-<img alt="Operate and protect the Lab in three independent lanes. Observe: Lab runtime metadata goes to Azure Monitor Log Analytics, and optional agent trace metadata goes from Foundry hosted agents to Application Insights. Build and publish: a private build runner pushes the image to Azure Container Registry, and the Lab pulls and runs the pinned image by digest. Protect state: Terraform reads and writes state in an existing Azure Blob Storage backend. Azure Key Vault holds only necessary secrets." src="images/foundry-operations-dark.svg">
+<img alt="Operate and protect the Lab in three independent lanes. Observe: Lab runtime metadata goes to Azure Monitor Log Analytics, and optional agent trace metadata goes from Foundry hosted agents to Application Insights. Build and publish: the private GitHub Actions runner in terraform/runner/ uses keyless GitHub OIDC over private endpoints to push the image to Azure Container Registry, and the Lab pulls and runs the pinned image by digest. Protect state: Terraform runs primarily from the private runner with keyless GitHub OIDC and ABAC-scoped Entra access (jumpbox and Bastion are optional and off by default), reading and writing state in a private Azure Blob Storage backend provisioned via terraform/bootstrap/ or an existing private backend. Azure Key Vault holds only necessary secrets." src="images/foundry-operations-dark.svg">
 
 [View full size](images/foundry-operations-dark.svg) · [Edit the SVG template](images/foundry-operations.template.svg)
 
 Each row is a separate operational path, not a sequence of deployment steps.
 Optional agent traces come from the Foundry hosted agents, through Application
 Insights connected to the Foundry project. The Lab itself sends only request
-metadata to Azure Monitor. The image path includes the approved private runner
-and registry, and the Lab uses the resulting image digest. Terraform state uses
-an existing protected backend, not a store that this sample bootstraps.
-Microsoft Entra authentication can use the approved Azure CLI path or managed
-identity. The diagram doesn't require every operator to use managed identity.
+metadata to Azure Monitor. The primary private build, deployment, and Terraform
+path uses the private Linux GitHub Actions runner
+([`terraform/runner/`](../terraform/runner/README.md)) paired with keyless
+GitHub OIDC identities
+([`terraform/identity/`](../terraform/identity/README.md) and
+[`terraform/github-state-access/`](../terraform/github-state-access/README.md)):
+no inbound ports, explicit private-endpoint-only outbound rules, and automatic
+idle deallocation after 30 minutes. The Windows jumpbox (`enable_jumpbox =
+false`) and Azure Bastion (`terraform/bastion/`) are optional and off by
+default. Terraform state uses a private Azure Blob Storage backend with public
+access and shared keys disabled, provisioned via
+[`terraform/bootstrap/`](../terraform/bootstrap/README.md) or an existing
+protected private backend, with ABAC-scoped Entra state access (`ai-foundry/`
+prefix).
 
-Cosmos DB permissions are container-scoped. Saved history is shared, isn't
-private per user, and isn't an audit trail. See the
+Cosmos DB permissions are container-scoped. By default saved history is shared
+(`workspace = "shared"`), isn't private per user, and isn't an audit trail;
+enabling opt-in Entra EasyAuth isolates saved conversations and document
+reviews per signed-in owner (`workspace = "owner:<oid>"`). See the
 [Lab runbook](../workbench/README.md).
 
 The limits and deadlines in
@@ -314,20 +341,20 @@ No recipients are configured by default.
 
 The Lab's Premium Azure Container Registry (ACR) has a private endpoint and
 public access disabled. Private DNS links cover both workload and management
-networks. Builds use a Linux Docker engine on an existing authorized
-private-network runner, with registry-scoped push and pull access and managed
-identity preferred. The helper validates the non-root image, checks the pushed
-registry digest against the local build, and verifies a pull by digest. The
-helper doesn't provision runners or grant roles. Log Analytics ingestion and
-query are private-only through the existing Azure Monitor Private Link Scope
-(AMPLS). Registry admin and Log Analytics local key authentication remain
-disabled.
+networks. Image builds run with Linux Docker on the private GitHub Actions
+runner (`terraform/runner/`) using keyless GitHub OIDC (`gh-lab-image-deploy`)
+with registry-scoped push and pull access. The helper validates the non-root
+image, checks the pushed registry digest against the local build, and verifies
+a pull by digest. Log Analytics ingestion and query are private-only through
+the existing Azure Monitor Private Link Scope (AMPLS). Registry admin and Log
+Analytics local key authentication remain disabled.
 
 ## Secret ownership
 
-Managed identity is preferred to storing service keys. Key Vault is the required
-home for necessary passwords, API keys, tokens, and certificates. Keep secret
-values out of environment files, Terraform variables, source, diagrams, browser
+Managed identity and keyless GitHub OIDC are preferred to storing service keys.
+Key Vault is the required home for necessary passwords, API keys, tokens,
+optional Entra EasyAuth client secrets, and certificates. Keep secret values
+out of environment files, Terraform variables, source, diagrams, browser
 storage, and deployment arguments. A Key Vault reference is non-secret, but
 fetching its value into a normal Terraform attribute still persists a copy.
 
@@ -346,13 +373,13 @@ it indiscriminately. See the [credential handling guide](credentials.md).
 
 | Boundary | Current implementation | Publication requirement |
 | --- | --- | --- |
-| Browser to the Lab | Internal environment, approved source subnet allowlist, and same-origin request checks. | Add Microsoft Entra identity and owner-scoped history authorization before real user data. |
-| The Lab to Foundry and Cosmos DB | Managed identity, curated agents, container-scoped Cosmos DB role, and periodic dependency checks. | Approve data and backup retention before real data. |
+| Browser to the Lab | Internal environment, approved source subnet allowlist, same-origin request checks, and shared fictional records by default (`entra_auth_enabled = false`). Optional Entra EasyAuth (`entra_auth_enabled = true`) adds interactive sign-in, creator allowlists, and per-owner Cosmos DB history (`owner:<oid>`). | Enable and verify Entra EasyAuth and owner-scoped history authorization before real user data. |
+| The Lab to Foundry and Cosmos DB | Managed identity, curated agents, `model-router` default with `lab-baseline` RAI policy, container-scoped Cosmos DB role, and periodic dependency checks. | Complete live `lab-baseline` / 22-model router rollout verification and approve data and backup retention before real data. |
 | Client to APIM (optional) | Not deployed. Configuration is retained. | Redeploy the gateway and validate Entra issuer, audience, and authorized caller claims. |
 | APIM to Foundry (optional) | Not deployed. Target uses virtual network integration and managed identity. | Verify private DNS, backend path, managed-identity policy, request limits, and correlation IDs. |
 | Coordinator to specialists | Named Foundry endpoints with managed identity. | Profile-based bindings require a new deployment and per-tool target checks. |
-| Administration to private data plane | Authorized private connectivity and project-scoped deployment identity. | Inventory before mutation. Serialize deployment per agent. |
-| Terraform to Azure | Keyless ARM ownership and distinct remote state keys with Entra authentication and locking. | Preserve private backend connectivity and historical state retention. |
+| Administration to private data plane | Private GitHub Actions runner (`terraform/runner/`) with keyless GitHub OIDC (`terraform/identity/`) over private endpoints. Optional jumpbox and Bastion stay off by default. | Inventory before mutation. Serialize deployment per agent. |
+| Terraform to Azure | Keyless GitHub OIDC and Entra ARM/state ownership from the private runner, distinct remote state keys, ABAC `ai-foundry/` prefix scoping, and private Blob state locking (`terraform/bootstrap/` or existing backend). | Preserve private backend connectivity and historical state retention. |
 
 The workload and management networks may be in different regions. If APIM is
 redeployed, its integration subnet must be in APIM's region. The management
@@ -401,11 +428,15 @@ Ambiguous requests can result in a clarifying question without a specialist call
 
 ## Delivery is separate from runtime
 
-Terraform provisions the platform. A private deployment runner uploads agent
-code and manages version routing. Continuous integration (CI) uses local tests
-and mocked HTTP, without creating Azure resources. The cost calculator is an
-analysis tool, not an agent dependency. Redis and semantic caching are
-intentionally absent.
+Terraform provisions the platform and Lab roots. The private GitHub Actions
+runner (`terraform/runner/`) paired with keyless GitHub OIDC
+(`terraform/identity/` and `terraform/github-state-access/`) is the primary
+private IaC, state-access, Lab image build, and hosted-agent publishing path,
+while the Windows jumpbox and Azure Bastion remain optional and off by default.
+Pull request continuous integration (CI) runs offline on GitHub-hosted runners
+using local tests and mocked HTTP, without creating Azure resources. The cost
+calculator is an analysis tool, not an agent dependency. Redis and semantic
+caching are intentionally absent.
 
 See [private deployment](private-deployment.md) for the operational sequence and
 [production considerations](../README.md#scope-and-limitations) before using

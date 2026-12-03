@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1180" viewBox="0 0 1600 1180" role="img" aria-labelledby="title desc" style="max-width:100%;height:auto">
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1220" viewBox="0 0 1600 1220" role="img" aria-labelledby="title desc" style="max-width:100%;height:auto">
   <title id="title">Operate and protect the Lab</title>
-  <desc id="desc">Three independent operational lanes, not a sequential workflow. In Observe, the Lab runtime has limits and deadlines, cached health probes, one worker, one replica, and no prompt logging; it sends metadata to Azure Monitor and Log Analytics through private ingestion and private queries with local keys disabled, and action groups are existing or Terraform-owned. Separately, Foundry hosted agents can optionally send metadata-only agent traces to a workspace-based Application Insights resource connected to the Foundry project, with private ingestion. In Build and publish, an approved private build runner with a Linux Docker engine and approved identity pushes the Lab image to Azure Container Registry over private access; the registry has a private endpoint only and admin access is disabled. The Lab pulls the approved image by digest and runs the pinned image. In Protect state, Terraform uses private access, Entra authentication, and keyless resource reads to read and write Azure Blob Storage state, with one state key per root, locking, protected versions, and an existing backend not created here. Azure Key Vault holds only necessary secrets; prefer managed identity, and state plus backups still need their own protection.</desc>
+  <desc id="desc">Three independent operational lanes, not a sequential workflow. In Observe, the Lab runtime has limits and deadlines, cached health probes, one worker, one replica, and no prompt logging; it sends metadata to Azure Monitor and Log Analytics through private ingestion and private queries with local keys disabled, and action groups are existing or Terraform-owned. Separately, Foundry hosted agents can optionally send metadata-only agent traces to a workspace-based Application Insights resource connected to the Foundry project, with private ingestion. In Build and publish, a private GitHub Actions runner VM (deployed from terraform/runner/ with GitHub OIDC, Linux Docker engine, no inbound ports, and automatic idle deallocation) pushes the Lab image to Azure Container Registry over private access; the registry has a private endpoint only and admin access is disabled. The Lab pulls the approved image by digest and runs the pinned image. In Protect state, Terraform runs on the private GitHub Actions runner using keyless GitHub OIDC and Entra authentication to read and write Azure Blob Storage state over a private endpoint, with one state key per root, locking, protected versions, and a bootstrap or existing private backend; jumpbox and Bastion access are optional and off by default. Azure Key Vault holds only necessary secrets; prefer managed identity and OIDC, and state plus backups still need their own protection.</desc>
   <defs>
     <marker id="blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
       <path d="M0 0L10 5L0 10z" fill="#0078d4"/>
@@ -31,7 +31,7 @@
       .link { fill: none; stroke: #8da6bb; stroke-width: 2; }
     </style>
   </defs>
-  <rect width="1600" height="1180" fill="#fff"/>
+  <rect width="1600" height="1220" fill="#fff"/>
   <text x="24" y="50" class="title">Operate and protect the Lab</text>
   <text x="24" y="86" class="sub">Telemetry, image publishing, and Terraform state are three independent operational lanes.</text>
   <rect x="24" y="124" width="1552" height="392" rx="12" fill="#f3f8fc" stroke="#8abce0" stroke-width="1.5"/>
@@ -63,59 +63,61 @@
   <text x="676" y="464" class="detail">Private ingestion</text>
   <path d="M470 414H652" class="request"/>
   <text x="565" y="396" class="small" text-anchor="middle">Trace metadata</text>
-  <rect x="24" y="540" width="1552" height="210" rx="12" fill="#f3f8fc" stroke="#8abce0" stroke-width="1.5"/>
+  <rect x="24" y="540" width="1552" height="230" rx="12" fill="#f3f8fc" stroke="#8abce0" stroke-width="1.5"/>
   <text x="40" y="572" class="boundary">BUILD AND PUBLISH</text>
-  <rect x="56" y="596" width="414" height="132" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
-  <text x="72" y="632" class="name">Build runner</text>
-  <text x="72" y="664" class="detail">Private access</text>
-  <text x="72" y="688" class="detail">Linux Docker engine</text>
-  <text x="72" y="712" class="detail">Approved identity</text>
-  <rect x="660" y="596" width="410" height="132" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
-  <image href="azure-icons/container-registry.svg" x="672" y="608" width="36" height="36"/>
-  <text x="718" y="632" class="name">Azure Container Registry</text>
-  <text x="718" y="656" class="small">Private registry</text>
+  <rect x="56" y="592" width="414" height="156" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
+  <text x="72" y="626" class="name">Private GitHub Actions runner</text>
+  <text x="72" y="656" class="mono">terraform/runner/</text>
+  <text x="72" y="684" class="detail">GitHub OIDC · Linux Docker</text>
+  <text x="72" y="708" class="detail">No inbound ports; auto-stops</text>
+  <text x="72" y="732" class="detail">Private endpoints only</text>
+  <rect x="660" y="592" width="410" height="156" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
+  <image href="azure-icons/container-registry.svg" x="672" y="604" width="36" height="36"/>
+  <text x="718" y="628" class="name">Azure Container Registry</text>
+  <text x="718" y="652" class="small">Private registry</text>
   <text x="676" y="690" class="detail">Private endpoint only</text>
-  <text x="676" y="714" class="detail">Registry admin disabled</text>
-  <rect x="1224" y="596" width="300" height="132" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
-  <image href="azure-icons/container-apps.svg" x="1236" y="608" width="36" height="36"/>
-  <text x="1282" y="632" class="name">The Lab</text>
-  <text x="1282" y="656" class="small">Approved image</text>
+  <text x="676" y="716" class="detail">Registry admin disabled</text>
+  <rect x="1224" y="592" width="300" height="156" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
+  <image href="azure-icons/container-apps.svg" x="1236" y="604" width="36" height="36"/>
+  <text x="1282" y="628" class="name">The Lab</text>
+  <text x="1282" y="652" class="small">Approved image</text>
   <text x="1240" y="690" class="detail">Runs the pinned image</text>
-  <text x="1240" y="714" class="detail">Uses scoped access</text>
-  <path d="M470 662H652" class="request"/>
-  <text x="565" y="644" class="small" text-anchor="middle">Push image</text>
-  <path d="M1070 662H1216" class="result"/>
-  <text x="1147" y="644" class="small" text-anchor="middle">Pull by digest</text>
-  <rect x="24" y="774" width="1552" height="230" rx="12" fill="#f3f8fc" stroke="#8abce0" stroke-width="1.5"/>
-  <text x="40" y="806" class="boundary">PROTECT STATE</text>
-  <rect x="56" y="830" width="414" height="132" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
-  <text x="72" y="866" class="name">Terraform</text>
-  <text x="72" y="898" class="detail">Private access</text>
-  <text x="72" y="922" class="detail">Entra authentication</text>
-  <text x="72" y="946" class="detail">Keyless resource reads</text>
-  <rect x="660" y="830" width="860" height="150" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
-  <image href="azure-icons/storage.svg" x="672" y="842" width="36" height="36"/>
-  <text x="718" y="866" class="name">Azure Blob Storage</text>
-  <text x="718" y="890" class="small">Terraform backend</text>
-  <text x="676" y="924" class="detail">One state key per root</text>
-  <text x="676" y="947" class="detail">Locking + protected versions</text>
-  <text x="676" y="970" class="detail">Existing backend; not created here</text>
-  <path d="M470 896H652" class="data"/>
-  <text x="565" y="878" class="small" text-anchor="middle">Read and write state</text>
-  <rect x="24" y="1028" width="1552" height="76" rx="12" fill="#fff4ce" stroke="#b59e59" stroke-width="1.5"/>
-  <image href="azure-icons/key-vault.svg" x="48" y="1046" width="42" height="42"/>
-  <text x="108" y="1062" class="name">Azure Key Vault holds only necessary secrets</text>
-  <text x="108" y="1090" class="detail">Prefer managed identity; state and backups still need their own protection.</text>
-  <text x="24" y="1138" class="boundary">LEGEND</text>
-  <path d="M120 1132H176" class="request"/>
-  <text x="186" y="1138" class="small">Request</text>
-  <path d="M287 1132H343" class="result"/>
-  <text x="353" y="1138" class="small">Result</text>
-  <path d="M441 1132H497" class="data"/>
-  <text x="507" y="1138" class="small">Data read or write</text>
-  <rect x="684" y="1118" width="44" height="28" rx="6" fill="#fffaf0" stroke="#b59e59" stroke-width="1.5" stroke-dasharray="7 5"/>
-  <text x="738" y="1138" class="small">Optional</text>
-  <rect x="841" y="1118" width="44" height="28" rx="6" fill="#fff4ce" stroke="#b59e59" stroke-width="1.5"/>
-  <text x="895" y="1138" class="small">Caveat</text>
-  <text x="1576" y="1138" class="small" text-anchor="end">Rows are independent operational paths</text>
+  <text x="1240" y="716" class="detail">Uses scoped access</text>
+  <path d="M470 670H652" class="request"/>
+  <text x="565" y="652" class="small" text-anchor="middle">Push via OIDC</text>
+  <path d="M1070 670H1216" class="result"/>
+  <text x="1147" y="652" class="small" text-anchor="middle">Pull by digest</text>
+  <rect x="24" y="794" width="1552" height="250" rx="12" fill="#f3f8fc" stroke="#8abce0" stroke-width="1.5"/>
+  <text x="40" y="826" class="boundary">PROTECT STATE</text>
+  <rect x="56" y="846" width="414" height="176" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
+  <text x="72" y="880" class="name">Terraform (Runner + OIDC)</text>
+  <text x="72" y="910" class="detail">Primary private runner path</text>
+  <text x="72" y="936" class="detail">Keyless GitHub OIDC + Entra</text>
+  <text x="72" y="962" class="detail">ABAC-scoped state prefix</text>
+  <text x="72" y="988" class="small">Jumpbox/Bastion optional (off)</text>
+  <rect x="660" y="846" width="860" height="176" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
+  <image href="azure-icons/storage.svg" x="672" y="858" width="36" height="36"/>
+  <text x="718" y="882" class="name">Azure Blob Storage</text>
+  <text x="718" y="906" class="small">Private Terraform backend</text>
+  <text x="676" y="942" class="detail">One state key per root · locking + protected versions</text>
+  <text x="676" y="968" class="detail">Provisioned via terraform/bootstrap/ or existing private backend</text>
+  <text x="676" y="994" class="detail">Public network access and shared keys disabled</text>
+  <path d="M470 934H652" class="data"/>
+  <text x="565" y="916" class="small" text-anchor="middle">Read and write state</text>
+  <rect x="24" y="1068" width="1552" height="76" rx="12" fill="#fff4ce" stroke="#b59e59" stroke-width="1.5"/>
+  <image href="azure-icons/key-vault.svg" x="48" y="1086" width="42" height="42"/>
+  <text x="108" y="1102" class="name">Azure Key Vault holds only necessary secrets</text>
+  <text x="108" y="1130" class="detail">Prefer managed identity and GitHub OIDC; state and backups still need their own protection.</text>
+  <text x="24" y="1178" class="boundary">LEGEND</text>
+  <path d="M120 1172H176" class="request"/>
+  <text x="186" y="1178" class="small">Request</text>
+  <path d="M287 1172H343" class="result"/>
+  <text x="353" y="1178" class="small">Result</text>
+  <path d="M441 1172H497" class="data"/>
+  <text x="507" y="1178" class="small">Data read or write</text>
+  <rect x="684" y="1158" width="44" height="28" rx="6" fill="#fffaf0" stroke="#b59e59" stroke-width="1.5" stroke-dasharray="7 5"/>
+  <text x="738" y="1178" class="small">Optional</text>
+  <rect x="841" y="1158" width="44" height="28" rx="6" fill="#fff4ce" stroke="#b59e59" stroke-width="1.5"/>
+  <text x="895" y="1178" class="small">Caveat</text>
+  <text x="1576" y="1178" class="small" text-anchor="end">Rows are independent operational paths</text>
 </svg>

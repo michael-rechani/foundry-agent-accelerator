@@ -25,13 +25,13 @@ component:
 | Diagram | What it shows | Where it appears | Source |
 | --- | --- | --- | --- |
 | [Agent release journey](agent-release-journey.svg) | The private foundation and agent releases as two connected workflows, their configuration handoff, and the decisions people approve. | [Showcase](../showcase.md) | [Template](agent-release-journey.template.svg) |
-| [Azure architecture](azure-architecture.svg) | One-page network map: the admin and workload networks, private endpoints, the Foundry-managed agent runtime, the Responses API path, seven numbered request steps, and the optional Front Door route. | [README](../../README.md#what-runs-in-azure) | [Template](azure-architecture.template.svg) |
-| [How people reach the Lab](lab-access-paths.svg) | Three ingress patterns. The management subnet allow rule is configured by default, while Bastion and the jumpbox are optional and off by default. Also shows the internal Application Gateway design and optional Front Door path, including the sign-in gap. No addresses. | [Application ingress guide](../ingress-access.md), [architecture guide](../architecture.md#components-at-a-glance) | [Template](lab-access-paths.template.svg) |
+| [Azure architecture](azure-architecture.svg) | One-page network map: the admin and workload networks, private endpoints, the Foundry-managed agent runtime, `model-router` (22 models, `lab-baseline` RAI) with pinned `gpt-4.1`, the Private GitHub Actions runner + OIDC path, optional Bastion/jumpbox/Front Door/Entra EasyAuth, and seven numbered request steps. | [README](../../README.md#what-runs-in-azure) | [Template](azure-architecture.template.svg) |
+| [How people reach the Lab](lab-access-paths.svg) | Three ingress patterns. The management subnet allow rule is configured by default, while Bastion and the jumpbox are optional and off by default. Also shows the internal Application Gateway design, optional Front Door path, and opt-in Entra EasyAuth for user sign-in and per-owner history. No addresses. | [Application ingress guide](../ingress-access.md), [architecture guide](../architecture.md#components-at-a-glance) | [Template](lab-access-paths.template.svg) |
 | [Agent collaboration](agent-collaboration.svg) | The coordinator's requests to specialists, their results, and the person who checks the answer. | [README](../../README.md#agents-working-together), [architecture guide](../architecture.md#agent-collaboration) | [Template](agent-collaboration.template.svg) |
 | [Orchestration pattern](orchestration-pattern.svg) | How the coordinator compares with the five patterns in Microsoft's agent orchestration guide: handoff is the closest match, with one difference. | [Architecture guide](../architecture.md#orchestration-pattern) | [Template](orchestration-pattern.template.svg) |
 | [How the Lab handles a request](foundry-overview.svg) | The Lab's request path, the records it saves, and optional Azure API Management (APIM) outside the default flow. | [Architecture guide](../architecture.md#implementation-overview) | [Template](foundry-overview.template.svg) |
 | [Lab components](lab-components.svg) | What runs in the browser, the Lab's internal container app, Microsoft Foundry, and the data store, and how they connect. | [Architecture guide](../architecture.md#component-interactions) | [Template](lab-components.template.svg) |
-| [Chat request flow](lab-request-flow.svg) | One chat request in sequence: admission, specialist delegation, receipts, and the separate save to shared history. | [Architecture guide](../architecture.md#chat-and-delegation) | [Template](lab-request-flow.template.svg) |
+| [Chat request flow](lab-request-flow.svg) | One chat request in sequence: admission, specialist delegation, receipts, and the separate save to shared or per-owner history. | [Architecture guide](../architecture.md#chat-and-delegation) | [Template](lab-request-flow.template.svg) |
 | [Review lifecycle](review-lifecycle.svg) | What a document review saves before it runs, how results are checked, and how clarification resumes. | [Review workflow](../review-workflow.md#execution-and-persistence) | [Template](review-lifecycle.template.svg) |
 | [Testing a draft](agent-design-loop.svg) | The test, read, revise and re-run loop on the Agent designer's spec card: which steps call a model, which are your decisions, what a revision can't change, and the measured token costs. | [Agent creation](../agent-creation.md#test-a-draft-before-you-create-it) | [Template](agent-design-loop.template.svg) |
 | [Operations](foundry-operations.svg) | Independent telemetry, image-publishing, and state paths, plus secret ownership. | [Architecture guide](../architecture.md#operations) | [Template](foundry-operations.template.svg) |
@@ -117,22 +117,26 @@ restrained color, generous spacing, and labeled flows.
 ### Keep each diagram accurate
 
 The Azure architecture view is the one-picture network map. Only what's
-deployed into a virtual network sits inside one: Azure Bastion and the jumpbox
-in the admin network, and in the workload network the Lab's internal Container
-Apps environment, the agent network delegated to Foundry, and one private
-endpoint for each service. Foundry, data services, and shared services sit
-outside the networks, each linked to its private endpoint. Step 4 labels the
-Lab's HTTPS / Responses API call, private endpoint, and managed identity.
-Inside Foundry Agent Service, show the managed agent runtime separately from
-the model deployment used for inference. Step 6 starts at Foundry Agent Service
-and runs through the agent network, because agents reach their data from
-there. Badges 1 to 7 follow one request and match the steps in the root README.
-Don't draw what Terraform doesn't create, such as network
-security groups or a firewall. Don't add paths the view omits on purpose, such
-as Lab logs, which reach Azure Monitor through diagnostic settings rather
-than its private endpoint. Model names are examples, and deployments are
-configurable. Keep optional API Management out of this view, and don't draw subnets.
-Don't print network addresses or CIDR ranges in any diagram or guide.
+deployed into a virtual network sits inside one: the private GitHub Actions
+runner plus optional Azure Bastion and the optional jumpbox (both off by
+default) in the admin network, and in the workload network the Lab's internal
+Container Apps environment (with optional Entra EasyAuth off by default), the
+agent network delegated to Foundry, and one private endpoint for each service.
+Foundry, data services, and shared services sit outside the networks, each
+linked to its private endpoint. Step 4 labels the Lab's HTTPS / Responses API
+call, private endpoint, and managed identity. Inside Foundry Agent Service,
+show the managed agent runtime separately from the Foundry Models box, which
+uses `model-router` (22 cost-capped models, `balanced`, `lab-baseline` RAI) as
+the default first hop alongside pinned `gpt-4.1` for benchmarks and fallback.
+Step 6 starts at Foundry Agent Service and runs through the agent network,
+because agents reach their data from there. Badges 1 to 7 follow one request
+and match the steps in the root README. Don't draw what Terraform doesn't
+create, such as network security groups or a firewall. Don't add paths the view
+omits on purpose, such as Lab logs, which reach Azure Monitor through
+diagnostic settings rather than its private endpoint. Model names reflect the
+default Terraform configuration and remain configurable. Keep optional API
+Management out of this view, and don't draw subnets. Don't print network
+addresses or CIDR ranges in any diagram or guide.
 
 The collaboration view shows the Lab's default setup: **Checklist and case
 helper** with the **Checklist reviewer** and **Case notes summarizer**
@@ -171,16 +175,18 @@ resumes a run. Keep its endpoints, status codes, and steps aligned with
 `workbench/review_runs.py` and the [review workflow](../review-workflow.md).
 
 The operations lanes are independent paths, not sequential tasks or network
-boundaries. Optional agent traces come from Foundry, not the Lab. Preserve the
-existing-backend requirement and the distinction between Entra authentication
-and a specific managed identity.
+boundaries. Optional agent traces come from Foundry, not the Lab. Show the
+private GitHub Actions runner (`terraform/runner/`) and keyless GitHub OIDC as
+the primary build and Terraform path (with jumpbox and Bastion optional and off
+by default), and keep the private Blob backend (`terraform/bootstrap/` or an
+existing protected backend) clear.
 
 The deployment view shows ownership, not another runtime flow. The Lab,
-Bastion, and agent monitoring roots reference platform resources; none of them
-takes ownership of the platform state. Build artifacts and agent versions remain
-release-workflow outputs. Keep optional alert delivery distinct from
-agent-triggered email, and don't depict an enterprise landing zone or gateway
-as deployed by default.
+Runner & OIDC, Bastion, and agent monitoring roots reference platform
+resources; none of them takes ownership of the platform state. Build artifacts
+and agent versions remain release-workflow outputs. Keep optional alert
+delivery distinct from agent-triggered email, and don't depict an enterprise
+landing zone or gateway as deployed by default.
 
 ## Azure icons in architecture diagrams
 
