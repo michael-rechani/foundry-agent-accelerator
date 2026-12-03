@@ -122,6 +122,7 @@ try {
     Invoke-PlatformStage
     $overlayPath = Join-Path $platformDir 'terraform.tfvars'
     Assert-Equal $zoneId (Get-TfvarsValue $overlayPath 'blob_private_dns_zone_id') 'a new platform reuses the bootstrap zone'
+    Assert-Equal 'westus3' (Get-TfvarsValue $overlayPath 'location') 'new platform inputs default to westus3'
     Assert-Equal 'aifnd' (Get-TfvarsValue $overlayPath 'base_name') 'new platform inputs preserve the default base name'
     Assert-Equal 'dev' (Get-TfvarsValue $overlayPath 'environment') 'new platform inputs preserve the default environment'
     Assert-Equal 0 $script:plannedArguments.Count 'platform uses its ignored inputs without a committed var-file'
@@ -177,6 +178,7 @@ try {
     function Invoke-Native { }
     Invoke-BootstrapStage
     Assert-Equal 'rg-custom-state' (Get-TfvarsValue (Join-Path $bootstrapDir 'dev.tfvars') 'resource_group_name') 'bootstrap honors the chosen state resource group'
+    Assert-Equal 'westus3' (Get-TfvarsValue (Join-Path $bootstrapDir 'dev.tfvars') 'location') 'bootstrap defaults to westus3'
     Remove-Item -LiteralPath $overlayPath
     $BaseName = 'custom'; $Environment = 'test'
     Invoke-PlatformStage

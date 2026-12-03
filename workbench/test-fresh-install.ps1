@@ -31,7 +31,7 @@ try {
     $inputsPath = Join-Path $platformDir 'terraform.tfvars.json'
     $inputs = @{
         subscription_id = $subscription
-        location = 'northcentralus'
+        location = 'westus3'
         model_deployment = @{ format = 'OpenAI'; name = 'gpt-4.1-mini'; sku_name = 'GlobalStandard'; capacity = 3 }
         additional_model_deployments = @{
             second = @{ format = 'OpenAI'; name = 'gpt-4.1-mini'; sku_name = 'GlobalStandard'; capacity = 2 }
@@ -88,7 +88,7 @@ try {
         Assert-Rejected { Get-ModelQuotaRequirements } 'Router capacity unresolved'
     }
     foreach ($arrayRouter in @('[]', '[{"sku_name":"GlobalStandard","capacity":10,"models":[{"format":"OpenAI","name":"gpt-4.1-mini","version":"2025-04-14"}]}]')) {
-        $rawJson = '{"subscription_id":"' + $subscription + '","location":"northcentralus","model_deployment":{"format":"OpenAI","name":"gpt-4.1-mini","sku_name":"GlobalStandard","capacity":3},"additional_model_deployments":{},"model_router_deployment":' + $arrayRouter + '}'
+        $rawJson = '{"subscription_id":"' + $subscription + '","location":"westus3","model_deployment":{"format":"OpenAI","name":"gpt-4.1-mini","sku_name":"GlobalStandard","capacity":3},"additional_model_deployments":{},"model_router_deployment":' + $arrayRouter + '}'
         Set-Content -LiteralPath $inputsPath -Value $rawJson
         Assert-Rejected { Get-ModelQuotaRequirements } 'Router capacity unresolved'
     }
@@ -103,7 +103,7 @@ try {
     $inputs.location = 'westus'
     $inputs | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $inputsPath
     Assert-Rejected { Get-ModelQuotaRequirements } 'location must match'
-    $inputs.location = 'northcentralus'
+    $inputs.location = 'westus3'
     $inputs | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $inputsPath
     $override = Join-Path $platformDir 'legacy.auto.tfvars'
     Set-Content -LiteralPath $override -Value 'model_router_deployment = null'
@@ -259,6 +259,7 @@ state_backend_private_endpoint_ips = ["10.44.0.4"]
         Assert-StageSelection @('platform', 'lab-foundation')
         $platform = Get-Content -LiteralPath (Join-Path $temporary 'terraform/terraform.tfvars.json') -Raw | ConvertFrom-Json
         $lab = Get-Content -LiteralPath (Join-Path $temporary 'workbench/infra/dev.tfvars.json') -Raw | ConvertFrom-Json
+        Assert-Equal 'westus3' $platform.location 'fresh profile defaults to single-region westus3'
         Assert-Equal 'basic' $platform.ai_search_sku 'fresh profile uses Basic Search'
         Assert-Equal $null $platform.model_deployment 'fresh profile deploys Model Router only without a fixed fallback model'
         Assert-Equal $false ($platform.PSObject.Properties.Name -contains 'model_router_deployment') 'fresh profile inherits the default 21-model Model Router'

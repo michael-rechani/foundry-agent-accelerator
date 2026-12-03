@@ -137,21 +137,25 @@ variables so a changed Azure CLI default can't redirect a deployment.
 ## Region preference
 
 The tracked `region-preferences.tf` file defines the default deployment order.
-North Central US is the default. Check model availability, Agent Service support,
-Search capacity, provider registration, and Azure Policy in the target
-subscription before choosing a region. The list is configuration only. It
-doesn't guarantee capacity.
+West US 3 (`westus3`) is Priority 1 — the single-region default for the
+platform, shared management VNet/NAT and CI runner (`jumpbox_location`),
+optional API Management (`api_management_location`), and the ZRS Terraform
+state backend (`terraform/bootstrap/`). North Central US (`northcentralus`)
+remains supported as Priority 2 for LRS/non-VM-runner setups. Check model
+availability, Agent Service support, Search capacity, provider registration,
+and Azure Policy in the target subscription before choosing a region. The list
+is configuration only. It doesn't guarantee capacity.
 
-| Preference | Region | Cosmos DB paired region |
-| --- | --- | --- |
-| 1 | North Central US (`northcentralus`) | None for development |
-| 2 | West US 3 (`westus3`) | None for development |
-| 3 | South Central US (`southcentralus`) | North Central US |
-| 4 | West US (`westus`) | None for development |
+| Preference | Region | Storage replication | Cosmos DB paired region |
+| --- | --- | --- | --- |
+| 1 | West US 3 (`westus3`) | `ZRS` | None for development |
+| 2 | North Central US (`northcentralus`) | `LRS` | None for development |
+| 3 | South Central US (`southcentralus`) | `ZRS` | North Central US |
+| 4 | West US (`westus`) | `ZRS` | None for development |
 
 Azure AI Search physical capacity is dynamic, and its quota API can't guarantee
 it. Override the default for a specific deployment with
-`-var="location=westus3"`. Subscription-specific tfvars remain ignored.
+`-var="location=northcentralus"`. Subscription-specific tfvars remain ignored.
 The preference profile also selects region-compatible storage replication and
 Cosmos DB topology. Cosmos uses the selected workload region as its primary
 region.
@@ -222,8 +226,9 @@ notifications. Set `jumpbox_auto_shutdown = { time = "1900", timezone =
 Start the VM again before using it as a private runner.
 
 APIM can use the shared management network without enabling the VM. Its region
-must match `jumpbox_location`, which selects that network's region. Existing
-Terraform addresses and network names are retained for compatibility.
+must match `jumpbox_location`, which selects that network's region and defaults
+to West US 3 (`westus3`) for single-region deployments. Existing Terraform
+addresses and network names are retained for compatibility.
 
 For dedicated browser-based access, the separate
 [Standard Bastion stack](bastion/README.md) can adopt an existing Developer host
@@ -466,10 +471,10 @@ index.
 Set `enable_api_management = true` and provide
 `api_management_publisher_email` to create a one-unit Standard v2 Azure API
 Management service. Its region comes from `api_management_location`, which
-defaults to West US (`westus`). The variable's validation in `variables.tf`
-allows only West US (`westus`), West US 3 (`westus3`), South Central US
-(`southcentralus`), and North Central US (`northcentralus`). The value must
-also equal `jumpbox_location`; see
+defaults to West US 3 (`westus3`). The variable's validation in `variables.tf`
+allows only West US 3 (`westus3`), North Central US (`northcentralus`), South
+Central US (`southcentralus`), and West US (`westus`). The value must also
+equal `jumpbox_location`; see
 [Optional administration resources](#optional-administration-resources). APIM
 uses a dedicated delegated subnet in the management virtual network and reaches
 private agent backends across the global peering connection. Its
@@ -636,7 +641,7 @@ new environment, replace the placeholder and choose names and a supported region
 subscription_id       = "<workload-subscription-id>"
 base_name             = "aifnd"
 environment           = "dev"
-location              = "northcentralus"
+location              = "westus3"
 enable_api_management = false
 ```
 

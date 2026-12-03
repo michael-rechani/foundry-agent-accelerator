@@ -1,16 +1,16 @@
 locals {
   region_preferences = {
-    northcentralus = {
-      display_name             = "North Central US"
-      priority                 = 1
-      cosmos_secondary_regions = []
-      storage_replication_type = "LRS"
-    }
     westus3 = {
       display_name             = "West US 3"
-      priority                 = 2
+      priority                 = 1
       cosmos_secondary_regions = []
       storage_replication_type = "ZRS"
+    }
+    northcentralus = {
+      display_name             = "North Central US"
+      priority                 = 2
+      cosmos_secondary_regions = []
+      storage_replication_type = "LRS"
     }
     southcentralus = {
       display_name             = "South Central US"

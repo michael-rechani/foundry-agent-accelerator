@@ -236,12 +236,12 @@ switch DNS or traffic:
       or the Lab's existing VNet connectivity isn't a Front Door origin
       connection.
 - [ ] Select a supported Private Link location. Front Door's supported Private
-      Link regions aren't identical to the model or Foundry region list. The
-      current list doesn't include the repository's default `northcentralus`.
-      Microsoft documents choosing a nearby supported Private Link region, with
-      an additional latency consideration. Verify the current list and origin
-      support rather than moving the Foundry deployment to make the region names
-      match.
+      Link regions aren't identical to the model or Foundry region list (for
+      example, `northcentralus` isn't on the list). Verify whether the Lab's
+      region (such as the repository's default `westus3`) is currently
+      supported; when it isn't, Microsoft documents choosing a nearby supported
+      Private Link region, with an additional latency consideration, rather than
+      moving the Foundry deployment to make the region names match.
 - [ ] Approve only the intended connection. Inspect the pending request on the
       Container Apps environment and verify its association with the approved
       Front Door origin. Approve the expected request or requests, not every
@@ -279,7 +279,7 @@ path.
 | Who gets in | The WAF runs in Prevention mode with one custom rule that blocks any client whose connecting address (`SocketAddr`) isn't in `front_door_allowed_cidrs`. Entries must be single hosts: `/32`, or `/128` for IPv6. There can be at most 10 entries. Ranges, `0.0.0.0/0`, and private, loopback, link-local, shared (CGNAT) and multicast addresses are rejected. `SocketAddr` is the address Front Door sees connecting, so a forged `X-Forwarded-For` header can't satisfy it. |
 | Path to the Lab | Front Door Premium, then Private Link (`managedEnvironments`) to the internal environment. The Lab's own hostname is sent as the host header, with certificate-name checks on and a `GET /healthz` probe over HTTPS. Responses may take up to 200 seconds, to cover the Lab's 180-second review deadline. |
 | Lab settings | The Front Door address is added to `WORKBENCH_ORIGINS` so the browser's origin check passes. `front_door_ingress_allow_cidrs` adds ingress rules after the jump box rule. Front Door's Private Link traffic arrives from a shared address range, not the Lab's own network. Set `front_door_ingress_allow_cidrs` to that range (see the variable's description in `front-door.tf`) or the app answers Front Door's probes with 403. It's empty by default and accepts only private ranges, never a public or internet-wide one. |
-| Region | Front Door Private Link doesn't support `northcentralus`. Set `front_door_private_link_location` (for example `centralus`) if the Lab is there. Null uses the environment's region. |
+| Region | Null uses the environment's region (default `westus3`). If the Lab runs in a region that Front Door Private Link doesn't support (such as `northcentralus`), set `front_door_private_link_location` (for example `centralus`). |
 | Your address | Put it in an untracked `.tfvars` file (`*.tfvars` is ignored). Don't commit it or add it to `dev.tfvars.example`. |
 | Offline checks | CI runs formatting and configuration validation for `workbench/infra/`. Native HCL behavior tests aren't included; review the plan for the WAF, origin, Private Link, and ingress settings before an approved rollout. |
 

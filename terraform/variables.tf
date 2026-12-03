@@ -60,12 +60,12 @@ variable "environment" {
 
 variable "location" {
   type        = string
-  description = "Optional Azure region override. When null, the first entry in region_preferences is used."
+  description = "Optional Azure region override. When null, the priority-1 entry in region_preferences (westus3) is used."
   default     = null
   nullable    = true
 
   validation {
-    condition     = var.location == null || contains(["northcentralus", "westus3", "southcentralus", "westus"], var.location)
+    condition     = var.location == null || contains(["westus3", "northcentralus", "southcentralus", "westus"], var.location)
     error_message = "location must be null or one of the configured regions in region-preferences.tf."
   }
 }
@@ -222,11 +222,11 @@ variable "jumpbox_subnet_address_prefixes" {
 
 variable "jumpbox_location" {
   type        = string
-  description = "Azure region for the jumpbox management VNet. This can differ from the workload region when VM capacity is unavailable."
-  default     = "westus"
+  description = "Azure region for the shared management VNet (including optional jumpbox, management NAT gateway, and runner subnet). Defaults to westus3 for single-region deployments, and can differ from the workload region when VM capacity is unavailable."
+  default     = "westus3"
 
   validation {
-    condition     = contains(["westus", "westus3", "southcentralus", "northcentralus"], var.jumpbox_location)
+    condition     = contains(["westus3", "northcentralus", "southcentralus", "westus"], var.jumpbox_location)
     error_message = "jumpbox_location must be one of the configured management regions."
   }
 }
@@ -298,11 +298,11 @@ variable "approve_public_api_management" {
 
 variable "api_management_location" {
   type        = string
-  description = "Azure region for API Management and its virtual network integration subnet."
-  default     = "westus"
+  description = "Azure region for API Management and its virtual network integration subnet. Defaults to westus3 for single-region deployments and must equal jumpbox_location when API Management is enabled."
+  default     = "westus3"
 
   validation {
-    condition     = contains(["westus", "westus3", "southcentralus", "northcentralus"], var.api_management_location)
+    condition     = contains(["westus3", "northcentralus", "southcentralus", "westus"], var.api_management_location)
     error_message = "api_management_location must be one of the configured management regions."
   }
 }
