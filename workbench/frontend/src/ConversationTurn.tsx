@@ -21,7 +21,7 @@ import {
 import { AgentSpecCard } from './AgentSpecCard'
 import { SpecBuildPanel, type SpecBuild } from './SpecBuildPanel'
 import { SpecTestPanel, type SpecTests } from './SpecTestPanel'
-import { parseAgentSpec, specGoal } from './agent-spec'
+import { parseAgentSpec, specGoal, type AgentSpec } from './agent-spec'
 import { AnswerFeedback } from './AnswerFeedback'
 import type { Rating, Result, Turn } from './conversation-types'
 import { FoundryLink } from './FoundryLink'
@@ -335,12 +335,27 @@ export function ConversationTurn({
 }) {
   // Task instructions the person accepted while testing this turn's draft.
   const [revised, setRevised] = useState<string | null>(null)
+  // Confirmed voice-authored spec edits, scoped to this response's request ID.
+  const [edited, setEdited] = useState<{
+    requestId: string
+    spec: AgentSpec
+  } | null>(null)
   const designed = plain
     ? parseAgentSpec(turn.result.text)
     : { text: turn.result.text, spec: null }
-  const closest = designed.spec?.closest_template
-    ? templates?.find((item) => item.id === designed.spec?.closest_template)
+  const activeSpec =
+    edited && edited.requestId === turn.result.request_id
+      ? edited.spec
+      : designed.spec
+  const closest = activeSpec?.closest_template
+    ? templates?.find((item) => item.id === activeSpec.closest_template)
     : undefined
+
+  function applySpec(next: AgentSpec) {
+    if (activeSpec && next.instructions !== activeSpec.instructions)
+      setRevised(null)
+    setEdited({ requestId: turn.result.request_id, spec: next })
+  }
   return (
     <div className="turn">
       <UserMessage text={turn.question} />
@@ -394,17 +409,18 @@ export function ConversationTurn({
             ))}
           </div>
         )}
-        {designed.spec && (
+        {activeSpec && (
           <AgentSpecCard
-            spec={designed.spec}
+            spec={activeSpec}
             templateLabel={closest?.label}
             carriesInstructions={revised !== null}
+            onApplySpec={applySpec}
             onCreateFromTemplate={
               closest && onCreateFromTemplate
                 ? () =>
                     onCreateFromTemplate(
                       closest.id,
-                      specGoal(designed.spec!),
+                      specGoal(activeSpec),
                       revised ?? undefined,
                     )
                 : undefined
@@ -412,7 +428,7 @@ export function ConversationTurn({
             tests={
               closest && tests ? (
                 <SpecTestPanel
-                  spec={designed.spec}
+                  spec={activeSpec}
                   templateId={closest.id}
                   templateLabel={closest.label}
                   tests={tests}
@@ -423,9 +439,9 @@ export function ConversationTurn({
             }
             build={
               build?.capability.enabled &&
-              (closest || designed.spec.closest_template === null) ? (
+              (closest || activeSpec.closest_template === null) ? (
                 <SpecBuildPanel
-                  spec={designed.spec}
+                  spec={activeSpec}
                   templateId={closest?.id}
                   templateLabel={closest?.label}
                   build={build}

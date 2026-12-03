@@ -6,7 +6,10 @@
 export type SpeechResult = {
   readonly isFinal: boolean
   readonly length: number
-  readonly [index: number]: { readonly transcript: string }
+  readonly [index: number]: {
+    readonly transcript: string
+    readonly confidence?: number
+  }
 }
 
 export type Recognizer = {

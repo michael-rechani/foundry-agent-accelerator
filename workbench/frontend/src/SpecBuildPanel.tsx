@@ -131,9 +131,29 @@ export function SpecBuildPanel({
   )
   const [task, setTask] = useState(spec.instructions)
   const [trying, setTrying] = useState(false)
+  const lastSpec = useRef({ name: spec.name, instructions: spec.instructions })
   const submitting = useRef(false)
   const keyField = useRef<HTMLInputElement>(null)
   const validationId = useId()
+
+  useEffect(() => {
+    const previous = lastSpec.current
+    if (
+      previous.name === spec.name &&
+      previous.instructions === spec.instructions
+    )
+      return
+    lastSpec.current = { name: spec.name, instructions: spec.instructions }
+    if (pending || record || receipt || busy || trying) return
+    if (previous.name !== spec.name) {
+      setName(nonPrintableName.test(spec.name) ? '' : spec.name)
+      setConsent(false)
+    }
+    if (previous.instructions !== spec.instructions) {
+      setTask(spec.instructions)
+      setConsent(false)
+    }
+  }, [spec.name, spec.instructions, pending, record, receipt, busy, trying])
   const promptOnly = !templateId
   const validName =
     !!name.trim() && [...name].length <= 80 && !nonPrintableName.test(name)
