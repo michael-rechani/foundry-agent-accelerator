@@ -2,14 +2,15 @@ import { expect, test } from '@playwright/test'
 import { support } from './helpers/catalog'
 import { openAgent, openLibrary } from './helpers/library-lab'
 
-test('the library says what "My agents" counts next to the agent total', async ({
+test('the library hero uses plain language and keeps the layout uncluttered', async ({
   page,
 }) => {
   await openLibrary(page, { ready: true })
-  await expect(page.locator('.library-hero-note')).toContainText(
-    'Every agent below can be tried from its own page',
+  await expect(page.locator('.library-hero h1')).toHaveText('Agent library')
+  await expect(page.locator('.library-hero p')).toContainText(
+    'Preview a template with sample data',
   )
-  await expect(page.locator('.library-hero-note')).toContainText('My agents')
+  await expect(page.locator('.library-path')).toHaveCount(0)
 })
 
 test('an agent page has no amber review banner and explains its labels on hover', async ({
@@ -40,31 +41,11 @@ test('the catalog uses plain labels instead of Lab jargon', async ({
   ).toBeVisible()
 })
 
-test('step 3 reads like the other steps until you point at it', async ({
+test('an open agent page labels its own tabs apart from the Agents tabs', async ({
   page,
 }) => {
   await openLibrary(page)
-  const steps = page.locator('.library-path li')
-  const link = page.locator('.library-path-link')
-  await expect(link).toHaveText('Make your own copy')
-  const [linkStyle, plainStyle] = await Promise.all([
-    link.evaluate((node) => {
-      const style = getComputedStyle(node)
-      return { color: style.color, decoration: style.textDecorationLine }
-    }),
-    steps.first().evaluate((node) => {
-      const style = getComputedStyle(node)
-      return { color: style.color, decoration: style.textDecorationLine }
-    }),
-  ])
-  expect(linkStyle).toEqual(plainStyle)
-})
-
-test('an open agent page labels its own tabs apart from the library tabs', async ({
-  page,
-}) => {
-  await openLibrary(page)
-  const library = page.getByRole('navigation', { name: 'Agent library' })
+  const library = page.getByRole('navigation', { name: 'Agents' })
   await openAgent(page, support.label)
   await expect(library).toBeVisible()
   await expect(page.locator('.library-tabs-label')).toHaveText(

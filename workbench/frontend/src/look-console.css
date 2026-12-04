@@ -173,10 +173,10 @@
   background: var(--bg);
   border-bottom-color: var(--line);
 }
-:root[data-look='console'] .library-switch button {
+:root[data-look='console'] .library-switch-tabs button {
   font: 600 12px/1.4 var(--mono);
 }
-:root[data-look='console'] .library-switch button[aria-current] {
+:root[data-look='console'] .library-switch-tabs button[aria-current] {
   border-color: var(--accent);
   color: var(--text);
 }

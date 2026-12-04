@@ -165,7 +165,9 @@ test('an uncertain publication keeps the same request after navigation', async (
   const request = state.posts[0]
   await expect(panel).toContainText(request.idempotency_key)
 
-  await workspaceNav(page).getByRole('button', { name: 'All agents' }).click()
+  await workspaceNav(page)
+    .getByRole('button', { name: /^Agents/ })
+    .click()
   await openChat(page)
   await expect(panel).toContainText(request.idempotency_key)
   await panel

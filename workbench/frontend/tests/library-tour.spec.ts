@@ -4,7 +4,7 @@ import { seedAppearance } from './helpers/appearance'
 import { invoice, support, templates } from './helpers/catalog'
 import { expectFitsViewport } from './helpers/layout'
 import { openAgent, openLibrary } from './helpers/library-lab'
-import { libraryNav } from './helpers/navigation'
+import { openJobFinder, workspaceNav } from './helpers/navigation'
 
 for (const mode of ['light', 'dark'] as const)
   test(`library detail is readable in ${mode} mode`, async ({
@@ -55,10 +55,10 @@ for (const mode of ['light', 'dark'] as const)
     await expect(
       page.getByRole('heading', {
         level: 1,
-        name: 'Find an agent for the job',
+        name: 'Agent library',
       }),
     ).toBeVisible()
-    const ask = page.getByRole('region', { name: 'Describe the job' })
+    const ask = await openJobFinder(page)
     await ask
       .getByRole('textbox', { name: 'What are you trying to do?' })
       .fill('check a document against a checklist')
@@ -86,7 +86,6 @@ for (const mode of ['light', 'dark'] as const)
     const state = await openLibrary(page)
     await expect(page.locator('html')).toHaveAttribute('data-theme', mode)
     await expect(page.locator('.library-card')).toHaveCount(templates.length)
-    await expect(page.getByRole('region', { name: 'Start here' })).toBeVisible()
     await docsScreenshot(page, testInfo, `library-browse${suffix}.png`)
 
     await openAgent(page, invoice.label)
@@ -112,13 +111,13 @@ for (const mode of ['light', 'dark'] as const)
   })
 
 for (const mode of ['light', 'dark'] as const)
-  test(`the Add-ons tab shows both groups in ${mode} mode`, async ({
+  test(`the Add-ons page shows both groups in ${mode} mode`, async ({
     page,
   }, testInfo) => {
     await seedAppearance(page, { mode, accent: 'foundry' })
     const state = await openLibrary(page)
     await expect(page.locator('html')).toHaveAttribute('data-theme', mode)
-    await libraryNav(page).getByRole('button', { name: 'Add-ons' }).click()
+    await workspaceNav(page).getByRole('button', { name: 'Add-ons' }).click()
     await expect(
       page.getByRole('heading', {
         level: 1,

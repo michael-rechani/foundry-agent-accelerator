@@ -1,7 +1,7 @@
 /* Top bar actions: environment badge and icon buttons. */
 .topbar-actions {
   display: flex;
-  gap: 14px;
+  gap: 8px;
   align-items: center;
   flex-shrink: 0;
   margin-left: auto;

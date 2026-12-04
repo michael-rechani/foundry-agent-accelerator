@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { openLibrary } from './helpers/library-lab'
-import { workspaceNav } from './helpers/navigation'
+import { openJobFinder, workspaceNav } from './helpers/navigation'
 
 const finder = (page: import('@playwright/test').Page) =>
   page.getByRole('region', { name: 'Describe the job' })
@@ -16,43 +16,49 @@ test('the Lab opens on Chat and the sidebar has one agents entry', async ({
     workspaceNav(page).getByRole('button', { name: 'Find an agent' }),
   ).toHaveCount(0)
   await expect(
-    workspaceNav(page).getByRole('button', { name: /^All agents/ }),
+    workspaceNav(page).getByRole('button', { name: /^Agents/ }),
   ).toHaveCount(1)
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
   await expect(finder(page)).toHaveCount(0)
   expect(state.chat).toHaveLength(0)
 })
 
-test('the library opens with the job finder above the agents', async ({
+test('the library keeps the job finder collapsed behind Match by job description until opened', async ({
   page,
 }) => {
   const state = await openLibrary(page, { hash: '#library' })
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Find an agent for the job' }),
+    page.getByRole('heading', { level: 1, name: 'Agent library' }),
   ).toBeVisible()
+  await expect(finder(page)).toHaveCount(0)
+  const ask = await openJobFinder(page)
   await expect(
-    finder(page).getByRole('textbox', { name: 'What are you trying to do?' }),
+    ask.getByRole('textbox', { name: 'What are you trying to do?' }),
   ).toBeVisible()
-  await expect(finder(page)).toContainText('does not use an AI model')
+  await expect(ask).toContainText('does not use an AI model')
   await expect(
     page.getByRole('navigation', { name: 'Breadcrumb' }),
-  ).toContainText(/Agent library\s*Browse/)
+  ).toContainText(/Agents\s*Library/)
   expect(state.chat).toHaveLength(0)
 })
 
-test('old #start links open the library, with the finder', async ({ page }) => {
+test('old #start links open the library with Match by job description available', async ({
+  page,
+}) => {
   await openLibrary(page, { hash: '#start' })
   await expect(
-    workspaceNav(page).getByRole('button', { name: /^All agents/ }),
+    workspaceNav(page).getByRole('button', { name: /^Agents/ }),
   ).toHaveAttribute('aria-current', 'page')
-  await expect(finder(page)).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: 'Match by job description' }),
+  ).toBeVisible()
 })
 
 test('describing a job finds a ready agent and sends nothing', async ({
   page,
 }) => {
   const state = await openLibrary(page, { hash: '#library' })
-  const ask = finder(page)
+  const ask = await openJobFinder(page)
   await ask
     .getByRole('textbox', { name: 'What are you trying to do?' })
     .fill('check a document against a checklist')
@@ -70,7 +76,7 @@ test('a job nothing matches says so and offers a way forward', async ({
   page,
 }) => {
   const state = await openLibrary(page, { hash: '#library' })
-  const ask = finder(page)
+  const ask = await openJobFinder(page)
   await ask
     .getByRole('textbox', { name: 'What are you trying to do?' })
     .fill('zzzz qqqq')
@@ -89,7 +95,7 @@ test('the finder stays on the library when creation is off', async ({
   page,
 }) => {
   await openLibrary(page, { hash: '#library', withoutCreation: true })
-  const ask = finder(page)
+  const ask = await openJobFinder(page)
   await ask
     .getByRole('textbox', { name: 'What are you trying to do?' })
     .fill('zzzz qqqq')

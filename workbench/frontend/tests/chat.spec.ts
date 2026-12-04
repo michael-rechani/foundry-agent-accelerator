@@ -152,12 +152,20 @@ test('default helper explains its job and offers example tasks without auto-send
   await expect(page.locator('.chat-welcome')).not.toContainText(
     'You are using an existing agent, not creating one',
   )
-  await expect(page.locator('.chat-welcome .agent-guide')).toContainText(
+  await expect(page.locator('.chat-welcome')).toContainText(
+    guidedReview.description,
+  )
+  await page.locator('.agent-about > summary').click()
+  const infoPanel = page.getByRole('complementary', {
+    name: 'Selected agent guide',
+  })
+  await expect(infoPanel.locator('.agent-guide')).toContainText(
     guidedReview.guidance!.input,
   )
-  await expect(page.locator('.chat-welcome .agent-guide')).toContainText(
+  await expect(infoPanel.locator('.agent-guide')).toContainText(
     guidedReview.guidance!.output,
   )
+  await page.locator('.agent-about > summary').click()
   await expect(page.locator('.prompt-options button small')).toHaveText([
     'Before this project goes for sign-off, check it against our checklist.',
     "Summarize these client notes for the team's handoff.",
@@ -196,7 +204,7 @@ test('default helper explains its job and offers example tasks without auto-send
       'Your example is in the message box below.',
     )
   }
-  await openLibraryTab(page, /^My agents/)
+  await openLibraryTab(page, /^Ready to chat/)
   await expect(page.locator('.catalog-agent')).toHaveCount(1)
   await expect(
     page.getByRole('heading', {

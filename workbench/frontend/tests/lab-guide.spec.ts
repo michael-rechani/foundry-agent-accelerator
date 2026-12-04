@@ -14,7 +14,7 @@ const guide = (page: Page) =>
 // the agents answer, so close that to start from the two collapsed questions.
 async function showGuide(page: Page) {
   await page
-    .locator('.welcome-modes')
+    .locator('.welcome-footer-actions')
     .getByRole('button', { name: /What can I create\?/ })
     .click()
   await guide(page).getByRole('button', { name: askWhich }).click()

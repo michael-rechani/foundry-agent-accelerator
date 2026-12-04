@@ -79,9 +79,11 @@ test('direct preview reports each model call without inferring routing', async (
   await expect(page.locator('.assistant-heading')).toContainText(
     'Token total not reported',
   )
+  await page.locator('.agent-about > summary').click()
   await expect(
-    page.getByRole('complementary', { name: 'Agent details' }),
+    page.getByRole('complementary', { name: 'Selected agent guide' }),
   ).toContainText('Complete totals not reported')
+  await page.locator('.agent-about > summary').click()
   await model.scrollIntoViewIfNeeded()
   await page.screenshot({
     path: testInfo.outputPath('model-observation-desktop.png'),

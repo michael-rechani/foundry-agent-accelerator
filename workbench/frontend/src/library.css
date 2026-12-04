@@ -1,94 +1,65 @@
 /* Agent library. Colors come only from the theme tokens in chat/tokens.css. */
 .library-view {
-  padding-top: 28px;
+  padding-top: 24px;
 }
 .library-hero {
-  max-width: 880px;
-  margin-bottom: 22px;
+  margin-bottom: 18px;
 }
-.library-eyebrow {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
-  margin-bottom: 6px;
+.library-hero-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px 20px;
+  flex-wrap: wrap;
 }
 .library-hero h1 {
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 650;
-  letter-spacing: -0.01em;
-  margin-bottom: 8px;
+  letter-spacing: -0.015em;
+  margin-bottom: 6px;
 }
-.library-hero > p {
+.library-hero p {
   color: var(--text-secondary);
-  font-size: 14px;
-  line-height: 1.6;
-  max-width: 760px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  max-width: 64ch;
 }
-.library-hero > .library-hero-note {
-  margin-top: 6px;
-  color: var(--muted);
-  font-size: 13px;
-}
-.library-path {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  list-style: none;
-  padding: 0;
-  margin: 14px 0 0;
-}
-.library-path li {
-  display: flex;
+.library-finder-toggle {
+  display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 0 12px 0 0;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-.library-path li + li::before {
-  content: '';
-  width: 18px;
-  height: 1px;
-  margin-right: 5px;
-  background: var(--line-strong);
-}
-.library-path span {
-  display: inline-grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
+  height: 36px;
+  padding: 0 13px;
   border: 1px solid var(--line-strong);
-  border-radius: 50%;
+  border-radius: 999px;
+  background: var(--surface);
   color: var(--text-secondary);
-  font: 600 11px var(--mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
-.library-path-link {
-  padding: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-decoration: none;
+.library-finder-toggle:hover,
+.library-finder-toggle[aria-expanded='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
 }
-.library-path-link:hover {
+.library-finder-toggle > svg {
   color: var(--accent);
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
-.library-path-link:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: 4px;
+.library-finder-drawer {
+  margin-top: 14px;
 }
-.library-layout {
-  display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
-  gap: 28px;
-  align-items: start;
-}
+.library-browse-shell,
 .library-list-shell {
   display: grid;
-  gap: 12px;
+  gap: 14px;
+}
+.library-bar-pill {
+  width: 96px;
+  height: 38px;
+  border-radius: 999px;
 }
 .library-filters {
   position: sticky;
@@ -663,6 +634,12 @@
   color: var(--neutral-fg);
   font-size: 11px;
   font-weight: 650;
+}
+.library-badge-industry {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .library-badge.good {
   background: var(--success-bg);

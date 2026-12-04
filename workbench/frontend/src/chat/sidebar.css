@@ -13,21 +13,34 @@
   flex-direction: column;
   min-height: 0;
 }
+.chat-brand-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 6px 20px;
+}
 .chat-brand {
   display: flex;
-  gap: 12px;
+  gap: 11px;
   align-items: center;
-  padding: 0 6px 24px;
+  min-width: 0;
   color: var(--text);
-  font-size: 26px;
+  font-size: 24px;
   font-weight: 700;
   line-height: 1;
+}
+.chat-icon.sidebar-close {
+  display: none;
+}
+.sidebar-backdrop {
+  display: none;
 }
 .chat-brand > .brand-mark {
   display: inline-grid;
   place-items: center;
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
   border-radius: 8px;
   background: linear-gradient(135deg, var(--accent-fill), var(--accent-2));
   color: var(--on-accent);
@@ -35,8 +48,8 @@
   flex-shrink: 0;
 }
 .chat-brand > span {
-  font-size: 18px;
-  line-height: 1.35;
+  font-size: 16px;
+  line-height: 1.3;
   overflow-wrap: anywhere;
   min-width: 0;
 }
@@ -48,10 +61,10 @@
   color: var(--text);
   border: 1px solid var(--line-strong);
   border-radius: 6px;
-  padding: 11px 14px;
+  padding: 10px 14px;
   font-size: 13px;
   font-weight: 650;
-  margin-bottom: 24px;
+  margin-bottom: 18px;
   box-shadow: 0 1px 2px var(--shadow-soft);
 }
 .new-chat:hover:not(:disabled) {
@@ -123,7 +136,9 @@
 }
 .library-switch {
   display: flex;
-  gap: 4px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   padding: 0 32px;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
@@ -131,11 +146,22 @@
   overflow-y: hidden;
   flex-shrink: 0;
 }
-.library-switch button {
+.library-switch-tabs,
+.library-switch-actions {
   display: inline-flex;
-  gap: 8px;
   align-items: center;
-  padding: 12px 14px 11px;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.library-switch-actions {
+  gap: 8px;
+  padding: 6px 0;
+}
+.library-switch-tabs button {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  padding: 12px 13px 11px;
   margin-bottom: -1px;
   border-bottom: 2px solid transparent;
   border-radius: 0;
@@ -145,10 +171,10 @@
   font-weight: 600;
   white-space: nowrap;
 }
-.library-switch button:hover {
+.library-switch-tabs button:hover {
   color: var(--text);
 }
-.library-switch button[aria-current] {
+.library-switch-tabs button[aria-current] {
   border-color: var(--accent);
   color: var(--text);
   font-weight: 700;
@@ -158,4 +184,42 @@
   border-radius: 999px;
   background: var(--surface-hover);
   font: 10px/1.6 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.library-switch-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.library-switch-link:hover,
+.library-switch-link[aria-current] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.library-switch-create {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--accent-fill);
+  border-radius: 6px;
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.library-switch-create:hover {
+  border-color: var(--accent-fill-hover);
+  background: var(--accent-fill-hover);
 }

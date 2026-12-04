@@ -37,16 +37,16 @@ test('navigation is labelled and conversation actions stay in Chat', async ({
   const navigation = workspaceNav(page)
   for (const label of [
     'Chat',
-    'Document reviews',
+    'Agents',
     'Shared history',
-    'All agents',
+    'Document reviews',
     'Performance',
   ]) {
     await expect(
       navigation.locator('span').filter({ hasText: new RegExp(`^${label}$`) }),
     ).toBeVisible()
   }
-  for (const label of ['Chat', 'All agents', 'Performance']) {
+  for (const label of ['Chat', 'Agents', 'Performance']) {
     await navigation.getByRole('button', { name: label, exact: true }).click()
     await expect(page.getByText('Local preview', { exact: true })).toBeVisible()
     await expect(
@@ -97,9 +97,9 @@ test('document reviews use the Lab default and do not transfer Chat drafts', asy
   const caseAgent = registry.find((item) => item.id === 'case-review')!
   const state = await openReviews(page, false, [guidedReview, caseAgent])
   const navigation = workspaceNav(page)
-  await navigation.getByRole('button', { name: 'All agents' }).click()
+  await navigation.getByRole('button', { name: /^Agents/ }).click()
   await libraryNav(page)
-    .getByRole('button', { name: /^My agents/ })
+    .getByRole('button', { name: /^Ready to chat/ })
     .click()
   await page
     .locator('.catalog-agent')

@@ -81,22 +81,23 @@
 .catalog-agent {
   border: 1px solid var(--line);
   border-radius: 8px;
-  padding: 24px;
+  padding: 20px;
   background: var(--surface);
   display: flex;
   flex-direction: column;
+  gap: 8px;
   max-width: 540px;
 }
 .catalog-agent-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 25px;
-  gap: 15px;
+  margin-bottom: 6px;
+  gap: 12px;
 }
 .catalog-avatar {
-  width: 49px;
-  height: 49px;
+  width: 40px;
+  height: 40px;
   border-radius: 8px;
   background: var(--accent-soft);
   color: var(--accent);
@@ -108,23 +109,46 @@
   color: var(--muted);
 }
 .catalog-agent h2 {
-  font-size: 18px;
-  margin-bottom: 10px;
+  font-size: 16px;
+  margin: 0;
   overflow-wrap: anywhere;
 }
 .catalog-agent-owner,
 .agent-owner-note {
   font-size: 11px;
   color: var(--muted);
-  margin-bottom: 8px;
+  margin: 0;
 }
-.catalog-agent p {
+.catalog-agent-description,
+.catalog-agent > p {
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+.catalog-guidance {
+  margin-top: 4px;
   font-size: 12px;
-  color: var(--muted);
-  line-height: 1.9;
+  line-height: 1.6;
+}
+.catalog-guidance > summary {
+  width: fit-content;
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+.catalog-guidance-body {
+  margin-top: 8px;
+  display: grid;
+  gap: 8px;
+}
+.catalog-guidance-body .agent-guide-compact {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin: 0;
+  padding: 12px;
 }
 .catalog-runtime {
-  margin: 20px 0;
+  margin: 8px 0;
   font-size: 12px;
   line-height: 1.7;
   overflow-wrap: anywhere;

@@ -1,8 +1,8 @@
 /* Top bar and breadcrumbs. */
 .chat-topbar {
   position: relative;
-  min-height: 72px;
-  padding: 8px 32px;
+  min-height: 60px;
+  padding: 8px 28px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -10,6 +10,16 @@
   border-bottom: 1px solid var(--line);
   background: var(--surface);
   flex-shrink: 0;
+}
+.topbar-lead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+.chat-icon.nav-menu-toggle {
+  display: none;
 }
 .topbar-crumbs {
   min-width: 0;

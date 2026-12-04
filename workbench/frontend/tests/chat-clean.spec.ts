@@ -6,103 +6,6 @@ import { creationCapability } from './helpers/lab-config'
 
 const caseHelper = registry.find((item) => item.id === 'case-review')!
 const twoAgents = { agents: [guidedReview, caseHelper] }
-
-// Start without stored choices, as a first-time visitor would.
-test.use({ storageState: { cookies: [], origins: [] } })
-
-const editor = (page: Page) =>
-  page.getByRole('textbox', { name: 'Message', exact: true })
-const choices = (page: Page) =>
-  page.locator('.welcome-modes').getByRole('button')
-
-test('chat opens clean, with no agent details, and sends nothing', async ({
-  page,
-}) => {
-  const state = await openWorkspace(page, { config: twoAgents, startup: true })
-  await expect(page.locator('.chat-welcome h1')).toHaveText(
-    'What agent do you want to build?',
-  )
-  await expect(choices(page)).toHaveText([/Try a pre-built agent/])
-  await expect(page.locator('.chat-welcome')).not.toContainText(
-    guidedReview.label,
-  )
-  await expect(page.locator('.chat-welcome .welcome-kind')).toHaveCount(0)
-  await expect(page.locator('.environment-badge')).toHaveCount(0)
-  await expect(
-    page.getByRole('button', { name: 'Presenter view' }),
-  ).toHaveCount(0)
-  await expect(page.locator('.prompt-options')).toHaveCount(0)
-  await expect(page.locator('.chat-aside')).toHaveCount(0)
-  await expect(page.getByText('About this agent')).toHaveCount(0)
-  await expect(
-    page.getByRole('button', { name: 'Save to shared history' }),
-  ).toHaveCount(0)
-  await expect(
-    page.getByRole('button', { name: /Choose an agent/ }),
-  ).toBeVisible()
-  await expect(editor(page)).toHaveAttribute(
-    'placeholder',
-    /Describe the agent you want to build/,
-  )
-  const script = page.getByRole('link', {
-    name: 'Read the ten-minute demo script',
-  })
-  await expect(script).toBeVisible()
-  await expect(script).toHaveAttribute(
-    'href',
-    'https://github.com/michael-rechani/foundry-agent-accelerator/blob/main/docs/demo-script.md',
-  )
-  await expect(script).toHaveAttribute('rel', 'noreferrer')
-  await editor(page).fill('My own unsent agent idea')
-  await expect(script).toHaveCount(0)
-  expect(state.requests).toEqual([])
-})
-
-test('Try a pre-built agent opens the agent picker', async ({ page }) => {
-  await openWorkspace(page, { config: twoAgents, startup: true })
-  await choices(page).first().click()
-  await expect(page.getByPlaceholder('Search agents')).toBeVisible()
-})
-
-test('the guide and examples open inside the clean chat', async ({ page }) => {
-  const state = await openWorkspace(page, { config: twoAgents, startup: true })
-  const toggle = page.getByRole('button', {
-    name: 'Show agent guide and examples',
-  })
-  await toggle.click()
-  await expect(page.locator('.chat-welcome h1')).toHaveText(
-    'What agent do you want to build?',
-  )
-  await expect(
-    page.getByRole('heading', { name: 'What you can do' }),
-  ).toBeVisible()
-  await expect(page.getByText('About this agent')).toHaveCount(0)
-  await expect(page.locator('.chat-aside')).toHaveCount(0)
-  await page.getByRole('button', { name: /Help me design an agent/ }).click()
-  await expect(editor(page)).toHaveValue(/Help me design an agent/)
-  await page.getByRole('button', { name: 'Hide guide and examples' }).click()
-  await expect(page.locator('.prompt-options')).toHaveCount(0)
-  await page.reload()
-  await expect(page.locator('.chat-welcome h1')).toHaveText(
-    'What agent do you want to build?',
-  )
-  expect(state.requests).toEqual([])
-})
-
-test('a saved full view can still return to the simple view', async ({
-  page,
-}) => {
-  await page.addInitScript(() =>
-    localStorage.setItem('ai-foundry-lab-simple-chat', '0'),
-  )
-  await openWorkspace(page, { config: twoAgents, startup: true })
-  await expect(page.locator('.chat-welcome h1')).toHaveText(guidedReview.label)
-  await page.getByRole('button', { name: 'Simple view' }).click()
-  await expect(page.locator('.chat-welcome h1')).toHaveText(
-    'What agent do you want to build?',
-  )
-})
-
 const withDesigner = {
   ...twoAgents,
   library_preview: {
@@ -111,6 +14,90 @@ const withDesigner = {
     agent: 'lab-library-preview',
   },
 }
+
+// Start without stored choices, as a first-time visitor would.
+test.use({ storageState: { cookies: [], origins: [] } })
+
+const editor = (page: Page) =>
+  page.getByRole('textbox', { name: 'Message', exact: true })
+
+test('chat opens clean on the designer, with direct actions and starters, and sends nothing', async ({
+  page,
+}) => {
+  const state = await openWorkspace(page, {
+    config: withDesigner,
+    startup: true,
+  })
+  await expect(page.locator('.chat-welcome h1')).toHaveText(
+    'What agent do you want to build?',
+  )
+  await expect(
+    page.locator('.welcome-quick-actions').getByRole('button'),
+  ).toHaveText(['Choose an agent', 'Browse agents'])
+  await expect(page.locator('.chat-welcome')).not.toContainText(
+    guidedReview.label,
+  )
+  await expect(page.locator('.chat-welcome .welcome-kind')).toHaveCount(0)
+  await expect(page.locator('.environment-badge')).toHaveCount(0)
+  await expect(
+    page.getByRole('button', { name: 'Presenter view' }),
+  ).toHaveCount(0)
+  await expect(page.locator('.prompt-options button')).toHaveCount(3)
+  await expect(page.locator('.chat-aside')).toHaveCount(0)
+  await expect(page.getByText('About this agent')).toHaveCount(0)
+  await expect(
+    page.getByRole('button', { name: 'Save to shared history' }),
+  ).toHaveCount(0)
+  await expect(page.locator('.agent-picker')).toContainText('Choose an agent')
+  await expect(editor(page)).toHaveAttribute(
+    'placeholder',
+    /Describe the agent you want to build/,
+  )
+  await editor(page).fill('My own unsent agent idea')
+  await expect(page.locator('.prompt-options')).toHaveCount(0)
+  expect(state.requests).toEqual([])
+})
+
+test('Choose an agent opens the agent picker from the designer welcome', async ({
+  page,
+}) => {
+  await openWorkspace(page, { config: withDesigner, startup: true })
+  await page
+    .locator('.welcome-quick-actions')
+    .getByRole('button', { name: 'Choose an agent' })
+    .click()
+  await expect(page.getByPlaceholder('Search agents')).toBeVisible()
+})
+
+test('starter examples fill the message box without sending', async ({
+  page,
+}) => {
+  const state = await openWorkspace(page, {
+    config: withDesigner,
+    startup: true,
+  })
+  await page.getByRole('button', { name: /Help me design an agent/ }).click()
+  await expect(editor(page)).toHaveValue(/Help me design an agent/)
+  await expect(page.getByText('About this agent')).toHaveCount(0)
+  await expect(page.locator('.chat-aside')).toHaveCount(0)
+  expect(state.requests).toEqual([])
+})
+
+test('switching from the designer to a specific agent updates the welcome and shows About this agent', async ({
+  page,
+}) => {
+  await openWorkspace(page, { config: withDesigner, startup: true })
+  await expect(page.locator('.chat-welcome h1')).toHaveText(
+    'What agent do you want to build?',
+  )
+  await page.locator('.agent-picker').click()
+  const picker = page.getByRole('dialog', { name: 'Choose an agent' })
+  await picker
+    .getByRole('button', { name: new RegExp(guidedReview.label) })
+    .click()
+  await expect(page.locator('.chat-welcome h1')).toHaveText(guidedReview.label)
+  await expect(page.locator('.agent-about > summary')).toBeVisible()
+})
 
 test('a first message chats with the Agent designer and stays clean', async ({
   page,
@@ -481,7 +468,7 @@ test('from the Agent designer the person can move to a real agent', async ({
   await page.getByRole('button', { name: 'Switch agent' }).click()
   await editor(page).fill('Review synthetic APP-1')
   await page.getByRole('button', { name: 'Send message' }).click()
-  await expect(page.locator('.chat-aside')).toBeVisible()
+  await expect(page.locator('.agent-about > summary')).toBeVisible()
   expect(state.requests.map((item) => item.agent_id)).toEqual([
     'library-agent-designer',
     caseHelper.id,

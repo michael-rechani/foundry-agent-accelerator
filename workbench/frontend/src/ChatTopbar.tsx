@@ -1,7 +1,9 @@
 import {
   ArrowDownToLine,
   ChevronRight,
+  Info,
   LoaderCircle,
+  Menu,
   Plus,
   Presentation,
   Save,
@@ -9,8 +11,12 @@ import {
 } from 'lucide-react'
 import { AgentGuide, AgentRuntime } from './AgentGuide'
 import { AgentSwitcher, type SwitcherOption } from './AgentSwitcher'
+import { summarizeRatings } from './answer-feedback'
 import type { View } from './ChatSidebar'
+import type { Turn } from './conversation-types'
 import { ownerDetail, userAccessSummary } from './entra-access'
+import { FoundryLink } from './FoundryLink'
+import { foundryAgentUrl } from './foundry-links'
 import { crumbs, libraryViews } from './navigation'
 import {
   createFromPreviewNote,
@@ -18,7 +24,10 @@ import {
   publishedBlurb,
 } from './library-helpers'
 import { ThemePicker } from './ThemePicker'
+import { formatTokens, totalUsage } from './token-usage'
 import type { Agent, Config } from './workspace-config'
+
+const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`
 
 export function ChatTopbar({
   view,
@@ -33,6 +42,8 @@ export function ChatTopbar({
   switchDisabled,
   switcherOpen,
   isPreview,
+  turns = [],
+  characters = 0,
   saving,
   saveDisabled,
   saveNote,
@@ -40,6 +51,8 @@ export function ChatTopbar({
   presenting,
   clean = false,
   started = false,
+  mobileNavOpen = false,
+  onToggleMobileNav,
   onPresent,
   onView,
   onSwitcherOpen,
@@ -60,6 +73,8 @@ export function ChatTopbar({
   switchDisabled: boolean
   switcherOpen: boolean
   isPreview: boolean
+  turns?: Turn[]
+  characters?: number
   saving: boolean
   saveDisabled: boolean
   saveNote?: string
@@ -69,6 +84,8 @@ export function ChatTopbar({
   clean?: boolean
   // The conversation has begun, so the picker names who is answering.
   started?: boolean
+  mobileNavOpen?: boolean
+  onToggleMobileNav?: () => void
   onPresent: () => void
   onView: (view: View) => void
   onSwitcherOpen: (open: boolean) => void
@@ -79,95 +96,174 @@ export function ChatTopbar({
   // the place of Save, which a preview never offers.
   onCreateThis?: () => void
 }) {
+  const tokens = totalUsage(turns.map((turn) => turn.result.usage ?? null))
+  const last = turns.length ? turns[turns.length - 1].result : null
+  const portal = isPreview ? null : config?.foundry_portal
+  const agentUrl = agent ? foundryAgentUrl(portal, agent.agent) : null
+
   return (
     <header className="chat-topbar">
-      {view !== 'chat' && (
-        <nav className="topbar-crumbs" aria-label="Breadcrumb">
-          <ol>
-            <li>
-              {!detail &&
-              ((libraryViews.includes(view) && view !== 'library') ||
-                view === 'create') ? (
-                <button type="button" onClick={() => onView('library')}>
-                  {crumbs[view][0]}
-                </button>
-              ) : (
-                <span>{crumbs[view][0]}</span>
-              )}
-              <ChevronRight size={14} aria-hidden="true" />
-            </li>
-            <li aria-current="page">{detail || crumbs[view][1]}</li>
-          </ol>
-        </nav>
-      )}
-      {view === 'chat' && (
-        <div className="agent-controls">
-          <AgentSwitcher
-            label={
-              clean && !(started && agent)
-                ? 'Choose an agent'
-                : agent?.label ||
-                  (selected.startsWith('created-')
-                    ? 'Agent unavailable'
-                    : config
-                      ? 'Loading agent'
-                      : 'Connecting')
-            }
-            selected={selected}
-            general={generalOptions}
-            ready={readyOptions}
-            previews={previewOptions}
-            previewNote={previewNote}
-            disabled={!config || switchDisabled}
-            open={switcherOpen}
-            onOpenChange={onSwitcherOpen}
-            onChoose={onChoose}
-            onBrowse={() => onView('library')}
-          />
-          {agent && isPreview && !clean && (
-            <span className="agent-preview-badge" title={previewBlurb}>
-              Library preview
-            </span>
-          )}
-          {agent && !clean && (
-            // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape bubbles up from the summary and controls inside this disclosure.
-            <details
-              className="agent-about"
-              name="topbar-panel"
-              key={agent.id}
-              onKeyDown={(event) => {
-                if (event.key === 'Escape') event.currentTarget.open = false
-              }}
-            >
-              <summary>About this agent</summary>
-              <aside
-                className="agent-info-panel"
-                aria-label="Selected agent guide"
-              >
-                <h2>{agent.label}</h2>
-                {ownerDetail(agent.created_by) && (
-                  <p className="agent-owner-note">
-                    Created by {ownerDetail(agent.created_by)}
-                  </p>
+      <div className="topbar-lead">
+        {onToggleMobileNav && (
+          <button
+            type="button"
+            className="chat-icon nav-menu-toggle"
+            title="Open navigation"
+            aria-label="Open navigation"
+            aria-expanded={mobileNavOpen}
+            onClick={onToggleMobileNav}
+          >
+            <Menu size={18} aria-hidden="true" />
+          </button>
+        )}
+        {view !== 'chat' && (
+          <nav className="topbar-crumbs" aria-label="Breadcrumb">
+            <ol>
+              <li>
+                {!detail &&
+                libraryViews.includes(view) &&
+                view !== 'library' ? (
+                  <button type="button" onClick={() => onView('library')}>
+                    {crumbs[view][0]}
+                  </button>
+                ) : (
+                  <span>{crumbs[view][0]}</span>
                 )}
-                <p>{agent.description}</p>
-                <AgentGuide agent={agent} />
-                <p>{isPreview ? previewBlurb : publishedBlurb}</p>
-                <AgentRuntime
-                  agent={agent}
-                  foundryPortal={isPreview ? null : config?.foundry_portal}
-                />
-                <button
-                  className="inline-link"
-                  onClick={() => onView('catalog')}
+                <ChevronRight size={14} aria-hidden="true" />
+              </li>
+              <li aria-current="page">{detail || crumbs[view][1]}</li>
+            </ol>
+          </nav>
+        )}
+        {view === 'chat' && (
+          <div className="agent-controls">
+            <AgentSwitcher
+              label={
+                clean && !(started && agent)
+                  ? 'Choose an agent'
+                  : agent?.label ||
+                    (selected.startsWith('created-')
+                      ? 'Agent unavailable'
+                      : config
+                        ? 'Loading agent'
+                        : 'Connecting')
+              }
+              selected={selected}
+              general={generalOptions}
+              ready={readyOptions}
+              previews={previewOptions}
+              previewNote={previewNote}
+              disabled={!config || switchDisabled}
+              open={switcherOpen}
+              onOpenChange={onSwitcherOpen}
+              onChoose={onChoose}
+              onBrowse={() => onView('library')}
+            />
+            {agent && isPreview && !clean && (
+              <span className="agent-preview-badge" title={previewBlurb}>
+                Library preview
+              </span>
+            )}
+            {agent && !clean && (
+              // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape bubbles up from the summary and controls inside this disclosure.
+              <details
+                className="agent-about"
+                name="topbar-panel"
+                key={agent.id}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') event.currentTarget.open = false
+                }}
+              >
+                <summary title="About this agent">
+                  <Info size={14} aria-hidden="true" />
+                  <span>About this agent</span>
+                </summary>
+                <aside
+                  className="agent-info-panel"
+                  aria-label="Selected agent guide"
                 >
-                  Change agent
-                </button>
-              </aside>
-            </details>
-          )}
-        </div>
-      )}
+                  <h2>{agent.label}</h2>
+                  {ownerDetail(agent.created_by) && (
+                    <p className="agent-owner-note">
+                      Created by {ownerDetail(agent.created_by)}
+                    </p>
+                  )}
+                  <p>{agent.description}</p>
+                  <AgentGuide agent={agent} />
+                  {config && (
+                    <dl className="aside-rows agent-session-metrics">
+                      <div>
+                        <dt>Reply limit</dt>
+                        <dd>
+                          {turns.length} of {config.max_history_turns + 1}{' '}
+                          replies used
+                        </dd>
+                      </div>
+                      {last && (
+                        <div>
+                          <dt>Last reply took</dt>
+                          <dd>{seconds(last.elapsed_ms)}</dd>
+                        </div>
+                      )}
+                      {summarizeRatings(turns) && (
+                        <div>
+                          <dt>Your ratings</dt>
+                          <dd>{summarizeRatings(turns)}</dd>
+                        </div>
+                      )}
+                      {!!turns.length && (
+                        <div className="hood-only">
+                          <dt>Tokens</dt>
+                          <dd>
+                            {tokens.measured
+                              ? `${formatTokens(tokens.input)} in · ${formatTokens(tokens.output)} out`
+                              : 'Complete totals not reported'}
+                          </dd>
+                        </div>
+                      )}
+                      {!!tokens.measured && !!tokens.missing && (
+                        <div className="hood-only">
+                          <dt>Incomplete totals</dt>
+                          <dd>
+                            {tokens.missing}{' '}
+                            {tokens.missing === 1 ? 'reply' : 'replies'}
+                          </dd>
+                        </div>
+                      )}
+                      <div className="hood-only">
+                        <dt>Characters</dt>
+                        <dd>
+                          {characters.toLocaleString()} /{' '}
+                          {config.max_characters.toLocaleString()}
+                        </dd>
+                      </div>
+                    </dl>
+                  )}
+                  <p>{isPreview ? previewBlurb : publishedBlurb}</p>
+                  {isPreview && onCreateThis && <p>{createFromPreviewNote}</p>}
+                  <AgentRuntime agent={agent} foundryPortal={portal} />
+                  <div className="agent-info-links">
+                    {agentUrl && (
+                      <FoundryLink
+                        href={agentUrl}
+                        className="aside-link hood-only"
+                      >
+                        See traces in Foundry
+                      </FoundryLink>
+                    )}
+                    <button
+                      className="inline-link"
+                      onClick={() => onView('catalog')}
+                    >
+                      Change agent
+                    </button>
+                  </div>
+                </aside>
+              </details>
+            )}
+          </div>
+        )}
+      </div>
       <div className="topbar-actions">
         {!clean && (
           <button
@@ -199,7 +295,9 @@ export function ChatTopbar({
             title="No model calls or server saving"
           >
             <span className="status-dot" />
-            {config ? 'Local preview' : 'Connecting'}
+            <span className="environment-label">
+              {config ? 'Local preview' : 'Connecting'}
+            </span>
           </span>
         )}
         {view === 'chat' && (!clean || started) && (
@@ -240,9 +338,7 @@ export function ChatTopbar({
                   <Save size={16} />
                 )}
                 <span>
-                  {config?.history_scope === 'owner'
-                    ? 'Save to history'
-                    : 'Save to shared history'}
+                  {config?.history_scope === 'owner' ? 'Save' : 'Save'}
                 </span>
               </button>
             )}
@@ -254,7 +350,7 @@ export function ChatTopbar({
               onClick={onExport}
             >
               <ArrowDownToLine size={16} />
-              <span>Export conversation</span>
+              <span>Export</span>
             </button>
           </>
         )}

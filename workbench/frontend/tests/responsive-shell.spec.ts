@@ -1,0 +1,112 @@
+import { expect, test } from '@playwright/test'
+import { seedAppearance } from './helpers/appearance'
+import { openLibrary } from './helpers/library-lab'
+import { expectFitsViewport } from './helpers/layout'
+import { libraryNav, workspaceNav } from './helpers/navigation'
+
+for (const look of ['classic', 'aurora', 'console'] as const) {
+  test(`mobile drawer and narrow layout stay uncluttered in ${look} look`, async ({
+    page,
+  }) => {
+    await seedAppearance(page, { mode: 'light', look, accent: 'foundry' })
+    await page.setViewportSize({ width: 420, height: 844 })
+    await openLibrary(page, { hash: '#chat' })
+
+    const sidebar = page.locator('.chat-sidebar')
+    const menuButton = page.getByRole('button', { name: 'Open navigation' })
+    await expect(menuButton).toBeVisible()
+    await expect(menuButton).toHaveAttribute('aria-expanded', 'false')
+
+    // Sidebar is slid off-canvas at <= 860px (even in Aurora look).
+    const hiddenBox = await sidebar.boundingBox()
+    expect(hiddenBox && hiddenBox.x + hiddenBox.width).toBeLessThanOrEqual(2)
+    await expectFitsViewport(page)
+
+    // Composer fills the narrow viewport cleanly without crowding.
+    const editor = page.getByRole('textbox', { name: 'Message', exact: true })
+    await expect(editor).toBeVisible()
+    const editorBox = (await editor.boundingBox())!
+    expect(editorBox.width).toBeGreaterThan(240)
+
+    // Open mobile drawer via topbar menu button, then close with Escape.
+    await menuButton.click()
+    await expect(menuButton).toHaveAttribute('aria-expanded', 'true')
+    await expect
+      .poll(async () => (await sidebar.boundingBox())?.x ?? -999)
+      .toBeGreaterThanOrEqual(-1)
+    const openBox = (await sidebar.boundingBox())!
+    expect(openBox.x).toBeLessThanOrEqual(1)
+
+    await page.keyboard.press('Escape')
+    await expect(menuButton).toHaveAttribute('aria-expanded', 'false')
+
+    // Open again, navigate to Agents, and confirm drawer auto-closes.
+    await menuButton.click()
+    await expect
+      .poll(async () => (await sidebar.boundingBox())?.x ?? -999)
+      .toBeGreaterThanOrEqual(-1)
+    await workspaceNav(page)
+      .getByRole('button', { name: /^Agents/ })
+      .click()
+    await expect(menuButton).toHaveAttribute('aria-expanded', 'false')
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Agent library' }),
+    ).toBeVisible()
+    await expect(libraryNav(page)).toBeVisible()
+    await expectFitsViewport(page)
+
+    // Open drawer and dismiss via backdrop click.
+    await menuButton.click()
+    await expect
+      .poll(async () => (await sidebar.boundingBox())?.x ?? -999)
+      .toBeGreaterThanOrEqual(-1)
+    await page
+      .locator('.sidebar-backdrop')
+      .click({ position: { x: 380, y: 200 } })
+    await expect(menuButton).toHaveAttribute('aria-expanded', 'false')
+
+    // Open drawer and dismiss via the close button inside the drawer.
+    await menuButton.click()
+    await expect
+      .poll(async () => (await sidebar.boundingBox())?.x ?? -999)
+      .toBeGreaterThanOrEqual(-1)
+    await sidebar.getByRole('button', { name: 'Close navigation' }).click()
+    await expect(menuButton).toHaveAttribute('aria-expanded', 'false')
+  })
+}
+
+test('desktop hides mobile drawer toggle and close button', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await openLibrary(page, { hash: '#chat' })
+  await expect(page.locator('.nav-menu-toggle')).toBeHidden()
+  await expect(page.locator('.sidebar-close')).toBeHidden()
+})
+
+test('375px and 768px viewports have no horizontal overflow or topbar overlap', async ({
+  page,
+}) => {
+  for (const width of [375, 768]) {
+    await page.setViewportSize({ width, height: 800 })
+    await openLibrary(page, { hash: '#chat' })
+    await expectFitsViewport(page)
+
+    const topbar = page.locator('.chat-topbar')
+    const topbarBox = (await topbar.boundingBox())!
+    expect(topbarBox.width).toBeLessThanOrEqual(width + 1)
+
+    // Topbar left controls and right controls do not overlap horizontally.
+    const leftBox = (await page.locator('.topbar-lead').boundingBox())!
+    const rightBox = (await page.locator('.topbar-actions').boundingBox())!
+    expect(leftBox.x + leftBox.width).toBeLessThanOrEqual(rightBox.x + 2)
+
+    await page.evaluate(() => {
+      window.location.hash = '#library'
+    })
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Agent library' }),
+    ).toBeVisible()
+    await expectFitsViewport(page)
+  }
+})

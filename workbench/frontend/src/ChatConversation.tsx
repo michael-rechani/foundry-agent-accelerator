@@ -1,19 +1,16 @@
 import type { RefObject } from 'react'
-import { ChatAside } from './ChatAside'
 import { ChatComposer } from './ChatComposer'
 import { ChatMessages } from './ChatMessages'
 import type { SpecBuild } from './SpecBuildPanel'
 import type { SpecTests } from './SpecTestPanel'
-import { saveStateText, type chatLimits } from './chat-helpers'
+import type { chatLimits } from './chat-helpers'
 import { withRating } from './answer-feedback'
-import { isDesignerId } from './agent-designer'
 import type { DemoScenario } from './demo-scenarios'
 import type { Conversation } from './use-conversation'
 import type { Agent, Config } from './workspace-config'
 
-// The chat page: the conversation and its message box in the middle, and on
-// wide screens the agent's details beside them from the first screen on, so the
-// layout does not shift after the first reply.
+// The chat page: centered conversation column and composer. Agent details,
+// metrics, and Save/Export stay in the top bar across all viewport widths.
 export function ChatConversation({
   active,
   config,
@@ -27,7 +24,6 @@ export function ChatConversation({
   selectedModel = null,
   onSelectModel,
   presenting,
-  showAside,
   clean,
   agentLabels,
   agentNotice,
@@ -37,8 +33,6 @@ export function ChatConversation({
   editor,
   bottom,
   latestAnswer,
-  saveDisabled,
-  saveNote,
   onFreshDemo,
   onCopy,
   onPrompt,
@@ -47,11 +41,8 @@ export function ChatConversation({
   onFollowUp,
   onStop,
   onContinue,
-  onCatalog,
-  onSave,
-  onExport,
-  onCreateThis,
   onSwitchAgent,
+  onBrowseLibrary,
   onChooseAgent,
   onAddOns,
   onCreateAgent,
@@ -72,7 +63,6 @@ export function ChatConversation({
   selectedModel?: string | null
   onSelectModel?: (model: string) => void
   presenting: boolean
-  showAside: boolean
   clean: boolean
   agentLabels: Record<string, string>
   agentNotice: string
@@ -82,8 +72,6 @@ export function ChatConversation({
   editor: RefObject<HTMLTextAreaElement | null>
   bottom: RefObject<HTMLDivElement | null>
   latestAnswer: RefObject<HTMLElement | null>
-  saveDisabled: boolean
-  saveNote?: string
   onFreshDemo: (scenario: DemoScenario) => void
   onCopy: (text: string, done?: string) => void
   onPrompt: (text: string) => void
@@ -92,11 +80,8 @@ export function ChatConversation({
   onFollowUp: (text: string) => void
   onStop: () => void
   onContinue: () => void
-  onCatalog: () => void
-  onSave: () => void
-  onExport: () => void
-  onCreateThis?: () => void
   onSwitchAgent: () => void
+  onBrowseLibrary: () => void
   onChooseAgent: (id: string) => void
   onAddOns: () => void
   onCreateAgent?: () => void
@@ -177,6 +162,7 @@ export function ChatConversation({
           }}
           onAsk={() => editor.current?.focus()}
           onSwitch={onSwitchAgent}
+          onBrowse={onBrowseLibrary}
           onPrompt={(text) => {
             onPrompt(text)
             editor.current?.focus()
@@ -236,34 +222,6 @@ export function ChatConversation({
           onContinue={onContinue}
         />
       </main>
-      {showAside && agent && (
-        <ChatAside
-          agent={agent}
-          config={config}
-          isPreview={isPreview}
-          turns={turns}
-          characters={limits.characters}
-          saving={historyBusy}
-          saveDisabled={saveDisabled}
-          saveNote={saveNote}
-          exportDisabled={!turns.length && !draft}
-          saveState={
-            turns.length
-              ? saveStateText({
-                  isPreview: isPreview && !isDesignerId(conversation.selected),
-                  saved: !!saved,
-                  dirty,
-                  draft,
-                  ownerScoped: config?.history_scope === 'owner',
-                })
-              : 'Nothing to save yet'
-          }
-          onCatalog={onCatalog}
-          onSave={onSave}
-          onExport={onExport}
-          onCreateThis={onCreateThis}
-        />
-      )}
     </div>
   )
 }

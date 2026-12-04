@@ -217,11 +217,11 @@
   text-align: left;
 }
 
-/* The clean first screen: one mark, one question, one next step. */
+/* The clean first screen: one mark, one question, direct actions and starters. */
 .chat-welcome.simple {
   position: relative;
   isolation: isolate;
-  padding-bottom: 8vh;
+  padding-bottom: 4vh;
 }
 .chat-welcome.simple::before {
   content: '';
@@ -238,10 +238,10 @@
 .welcome-mark {
   display: grid;
   place-items: center;
-  width: 54px;
-  height: 54px;
-  margin-bottom: 22px;
-  border-radius: 16px;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 18px;
+  border-radius: 14px;
   background: linear-gradient(135deg, var(--accent-fill), var(--accent-2));
   color: var(--on-accent);
   box-shadow:
@@ -250,55 +250,61 @@
 }
 .chat-welcome.simple h1 {
   max-width: 18ch;
-  margin-bottom: 0;
-  font-size: clamp(28px, 3.2vw, 38px);
+  margin-bottom: 8px;
+  font-size: clamp(26px, 3vw, 34px);
   font-weight: 650;
   line-height: 1.15;
   letter-spacing: -0.025em;
   text-wrap: balance;
 }
-.chat-welcome.simple .welcome-modes.welcome-simple-modes {
-  margin-top: 30px;
-  grid-template-columns: minmax(280px, 360px);
+.welcome-subtitle {
+  max-width: 46ch;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.55;
 }
-.chat-welcome.simple .welcome-simple-modes button {
-  gap: 14px;
-  padding: 14px 18px 14px 14px;
-  border-radius: 12px;
-  border-color: var(--line-strong);
-  box-shadow: 0 1px 2px var(--shadow-soft);
+.welcome-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 20px;
+}
+.welcome-action-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
   transition:
     border-color 0.15s,
-    background 0.15s,
-    transform 0.2s cubic-bezier(0.2, 0.7, 0.2, 1);
+    background 0.15s;
 }
-.chat-welcome.simple .welcome-simple-modes button:hover:not(:disabled) {
-  transform: translateY(-1px);
-}
-.chat-welcome.simple .welcome-simple-modes button > svg {
-  box-sizing: border-box;
-  width: 36px;
-  height: 36px;
-  padding: 10px;
-  border-radius: 10px;
+.welcome-action-pill:hover:not(:disabled) {
+  border-color: var(--accent);
   background: var(--accent-soft);
+  color: var(--accent-strong);
 }
-.chat-welcome.simple .welcome-simple-modes strong {
-  font-size: 13px;
+.welcome-action-pill > svg {
+  color: var(--accent);
 }
-.chat-welcome.simple .welcome-simple-modes small {
-  font-size: 12px;
+.welcome-starters {
+  margin-top: 24px;
 }
-.chat-welcome.simple .welcome-simple-toggle {
-  margin-top: 22px;
-  text-decoration: none;
-  text-underline-offset: 3px;
+.welcome-footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 18px;
+  margin-top: 16px;
 }
-.chat-welcome.simple .welcome-simple-toggle:hover {
-  text-decoration: underline;
-}
-@media (prefers-reduced-motion: reduce) {
-  .chat-welcome.simple .welcome-simple-modes button:hover:not(:disabled) {
-    transform: none;
-  }
+.welcome-footer-actions .welcome-simple-toggle {
+  margin-top: 0;
 }

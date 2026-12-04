@@ -22,10 +22,8 @@ export function AgentCatalog({
   previewsOn,
   foundryPortal,
   disabled,
-  madeCount,
   onQuery,
   onCreate,
-  onManage,
   onChoose,
 }: {
   agents: Agent[]
@@ -36,11 +34,11 @@ export function AgentCatalog({
   previewsOn: boolean
   foundryPortal?: string | null
   disabled: boolean
-  // Set only when agent creation is on.
+  // Retained as optional prop for callers; Made in this Lab is now a top tab.
   madeCount?: number
   onQuery: (query: string) => void
   onCreate: () => void
-  onManage: () => void
+  onManage?: () => void
   onChoose: (id: string) => void
 }) {
   const readOnlyEntra = isEntraReadOnly(creation)
@@ -52,32 +50,23 @@ export function AgentCatalog({
   const tail = !loaded
     ? ''
     : previewsOn
-      ? 'Library agents can be tried as previews from Browse.'
+      ? 'Library templates can also be tried as previews from Library.'
       : creation?.enabled && !readOnlyEntra
-        ? 'To try another library agent, open Browse and make your own copy.'
+        ? 'To try another template, open Library and create your own copy.'
         : ''
   return (
     <main className="secondary-view">
       <div className="section-heading">
-        <h1>My agents</h1>
+        <h1>Ready to chat</h1>
         <p>
           {[readySummary(loaded ? agents.length : null), tail]
             .filter(Boolean)
             .join(' ')}
         </p>
-        {madeCount !== undefined && (
-          <p>
-            <button type="button" className="inline-link" onClick={onManage}>
-              See the {madeCount} {madeCount === 1 ? 'agent' : 'agents'} made in
-              this Lab
-            </button>{' '}
-            {readOnlyEntra
-              ? 'to check their status.'
-              : 'to check their status or delete them.'}
-          </p>
-        )}
       </div>
-      <ConfigurationGuide creation={creation} onCreate={onCreate} />
+      <div className="hood-only">
+        <ConfigurationGuide creation={creation} onCreate={onCreate} />
+      </div>
       <details className="catalog-status hood-only">
         <summary>Sample scope and status</summary>
         <p>
@@ -111,7 +100,7 @@ export function AgentCatalog({
         <Search size={17} />
         <input
           aria-label="Search agents"
-          placeholder="Search agents"
+          placeholder="Search ready agents"
           value={query}
           onChange={(event) => onQuery(event.target.value)}
         />
@@ -122,9 +111,9 @@ export function AgentCatalog({
             <div className="catalog-agent-top">
               <span className="catalog-avatar">
                 {Object.keys(item.tools).length > 0 ? (
-                  <GitBranch size={25} />
+                  <GitBranch size={22} />
                 ) : (
-                  <FileCheck2 size={25} />
+                  <FileCheck2 size={22} />
                 )}
               </span>
               <span className="catalog-kind">{agentKind(item)}</span>
@@ -138,15 +127,20 @@ export function AgentCatalog({
                 Created by {ownerLabel(item.created_by)}
               </p>
             )}
-            <p>{item.description}</p>
-            <AgentGuide agent={item} compact />
+            <p className="catalog-agent-description">{item.description}</p>
             {item.guidance && (
-              <p className="catalog-human-decision">
-                <strong className="catalog-guide-label">
-                  What it won&apos;t do
-                </strong>
-                {item.guidance.limits}
-              </p>
+              <details className="catalog-guidance">
+                <summary>Usage guide &amp; limits</summary>
+                <div className="catalog-guidance-body">
+                  <AgentGuide agent={item} compact />
+                  <p className="catalog-human-decision">
+                    <strong className="catalog-guide-label">
+                      What it won&apos;t do
+                    </strong>
+                    {item.guidance.limits}
+                  </p>
+                </div>
+              </details>
             )}
             <AgentRuntime agent={item} foundryPortal={foundryPortal} />
             <button

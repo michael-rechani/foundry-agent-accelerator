@@ -164,8 +164,12 @@
   box-shadow:
     1px 0 0 light-dark(#b6c7e4, #6f8bff2e),
     18px 0 48px -32px var(--accent-glow);
-  position: relative;
-  z-index: 2;
+}
+@media (min-width: 861px) {
+  :root[data-look='aurora'] .chat-sidebar {
+    position: relative;
+    z-index: 2;
+  }
 }
 :root[data-look='aurora'] .chat-brand > .brand-mark {
   border-radius: 10px;
@@ -264,7 +268,7 @@
   backdrop-filter: blur(14px);
   border-bottom-color: var(--line);
 }
-:root[data-look='aurora'] .library-switch button[aria-current] {
+:root[data-look='aurora'] .library-switch-tabs button[aria-current] {
   border-color: var(--accent);
   text-shadow: 0 0 18px var(--accent-glow);
 }

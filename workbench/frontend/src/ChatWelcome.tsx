@@ -1,17 +1,16 @@
 import { useState, type ComponentProps } from 'react'
 import {
   ArrowRight,
+  Bot,
   Check,
   ChevronsUpDown,
   CircleDashed,
   Layers3,
-  MessageSquare,
   Sparkles,
 } from 'lucide-react'
-import { AgentGuide } from './AgentGuide'
+import { isDesignerId } from './agent-designer'
 import { LabGuide } from './LabGuide'
 import { agentKind, inProgressNote, previewBlurb } from './library-helpers'
-import { useSimpleChat } from './simple-chat'
 import type { Agent, Config } from './workspace-config'
 
 export type LabGuideProps = Omit<
@@ -23,8 +22,8 @@ export type LabGuideProps = Omit<
 // person's own words.
 export type DraftMode = 'empty' | 'example' | 'typed'
 
-// Conversation starters for the clean chat; they only fill the message box.
-const simpleExamples = [
+// Conversation starters for the general agent designer; they only fill the box.
+const designerExamples = [
   'Help me design an agent that summarizes meeting notes.',
   'What kinds of agents can I build here?',
   'I want an agent that answers questions from a policy document.',
@@ -57,8 +56,8 @@ export function ChatWelcome({
   draftMode,
   lab,
   switchDisabled = false,
-  onAsk,
   onSwitch,
+  onBrowse,
   onPrompt,
 }: {
   agent?: Agent
@@ -66,23 +65,111 @@ export function ChatWelcome({
   isPreview: boolean
   inProgress?: boolean
   draftMode: DraftMode
-  // What the "What can I create?" card shows, written from the Lab's own lists.
+  // What the "What can I build here?" disclosure shows, written from the Lab's own lists.
   lab: LabGuideProps
   switchDisabled?: boolean
-  onAsk: () => void
+  onAsk?: () => void
   onSwitch: () => void
+  onBrowse: () => void
   onPrompt: (text: string) => void
 }) {
-  const [simple, setSimple] = useSimpleChat()
+  const isDesigner = !!agent && isDesignerId(agent.id)
   const hint =
-    !agent || simple ? '' : welcomeHint(config?.mode === 'preview', draftMode)
-  const [guide, setGuide] = useState(false)
+    !agent || isDesigner
+      ? ''
+      : welcomeHint(config?.mode === 'preview', draftMode)
   const [chosen, setChosen] = useState<string>()
   const [creating, setCreating] = useState(false)
-  const showModes = !simple && !!config && draftMode !== 'typed'
+
+  if (isDesigner) {
+    return (
+      <div className="chat-welcome simple">
+        <span className="welcome-mark" aria-hidden="true">
+          <Layers3 size={24} />
+        </span>
+        <h1>What agent do you want to build?</h1>
+        <p className="welcome-subtitle">
+          Describe a workflow to draft a new agent, or pick a ready agent to
+          chat.
+        </p>
+        {!!config && draftMode !== 'typed' && (
+          <>
+            <div className="welcome-quick-actions">
+              <button
+                type="button"
+                className="welcome-action-pill"
+                disabled={switchDisabled}
+                onClick={onSwitch}
+              >
+                <ChevronsUpDown size={15} aria-hidden="true" />
+                <span>Choose an agent</span>
+              </button>
+              <button
+                type="button"
+                className="welcome-action-pill"
+                onClick={onBrowse}
+              >
+                <Bot size={15} aria-hidden="true" />
+                <span>Browse agents</span>
+              </button>
+            </div>
+            <div className="prompt-options welcome-starters">
+              {designerExamples.map((text) => {
+                const selected = draftMode === 'example' && chosen === text
+                return (
+                  <button
+                    key={text}
+                    type="button"
+                    className={selected ? 'selected' : undefined}
+                    disabled={!config}
+                    aria-pressed={selected}
+                    onClick={() => {
+                      setChosen(text)
+                      onPrompt(text)
+                    }}
+                  >
+                    <span>
+                      <strong>{text}</strong>
+                    </span>
+                    {selected ? (
+                      <Check size={15} aria-hidden="true" />
+                    ) : (
+                      <ArrowRight size={15} aria-hidden="true" />
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+            <div className="welcome-footer-actions">
+              <button
+                type="button"
+                className="welcome-simple-toggle"
+                aria-expanded={creating}
+                aria-controls="welcome-create"
+                onClick={() => setCreating((value) => !value)}
+              >
+                <Sparkles size={14} aria-hidden="true" />
+                What can I create?
+              </button>
+            </div>
+            {creating && (
+              <div className="welcome-create" id="welcome-create">
+                <LabGuide
+                  {...lab}
+                  title="What can I create?"
+                  initialTopic="agents"
+                />
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    )
+  }
+
   return (
-    <div className={`chat-welcome${simple ? ' simple' : ''}`}>
-      {agent && !simple && (
+    <div className="chat-welcome">
+      {agent && (
         <div className="welcome-tags">
           <span className={`welcome-kind${isPreview ? ' preview' : ''}`}>
             {agentKind(agent)}
@@ -94,136 +181,13 @@ export function ChatWelcome({
           )}
         </div>
       )}
-      {simple ? (
-        <>
-          <span className="welcome-mark" aria-hidden="true">
-            <Layers3 size={26} />
-          </span>
-          <h1>What agent do you want to build?</h1>
-        </>
-      ) : (
-        <>
-          <h1>{agent?.label || 'Connecting to your workspace'}</h1>
-          {agent && <p>{agent.description}</p>}
-        </>
-      )}
-      {agent && !simple && inProgress && (
+      <h1>{agent?.label || 'Connecting to your workspace'}</h1>
+      {agent && <p>{agent.description}</p>}
+      {agent && inProgress && (
         <p className="welcome-preview-note">{inProgressNote}</p>
       )}
-      {agent && !simple && <AgentGuide agent={agent} compact />}
-      {isPreview && !simple && (
-        <p className="welcome-preview-note">{previewBlurb}</p>
-      )}
-      {!!config && draftMode !== 'typed' && (
-        <p className="welcome-preview-note">
-          Presenting?{' '}
-          <a
-            href="https://github.com/michael-rechani/foundry-agent-accelerator/blob/main/docs/demo-script.md"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Read the ten-minute demo script
-          </a>
-          . It starts with the Benefits renewal helper.
-        </p>
-      )}
-      {simple && !!config && draftMode !== 'typed' && (
-        <div className="welcome-modes welcome-simple-modes">
-          <button type="button" disabled={switchDisabled} onClick={onSwitch}>
-            <ChevronsUpDown size={16} aria-hidden="true" />
-            <span>
-              <strong>Try a pre-built agent</strong>
-              <small>Pick a ready agent and chat with it.</small>
-            </span>
-          </button>
-        </div>
-      )}
-      {agent && (
-        <button
-          type="button"
-          className="welcome-simple-toggle"
-          aria-pressed={simple ? guide : simple}
-          aria-expanded={simple ? guide : undefined}
-          aria-controls={simple ? 'welcome-guide' : undefined}
-          onClick={() => (simple ? setGuide(!guide) : setSimple(true))}
-        >
-          <MessageSquare size={14} aria-hidden="true" />
-          {!simple
-            ? 'Simple view'
-            : guide
-              ? 'Hide guide and examples'
-              : 'Show agent guide and examples'}
-        </button>
-      )}
-      {simple && guide && (
-        <div className="welcome-guide" id="welcome-guide">
-          <h2 className="welcome-examples-title">What you can do</h2>
-          <ul>
-            <li>Describe an agent and talk the idea through.</li>
-            <li>Try a pre-built agent and chat with it.</li>
-            <li>Ask what agents can do before you decide.</li>
-          </ul>
-          <div className="prompt-options">
-            {simpleExamples.map((text) => (
-              <button
-                key={text}
-                disabled={!config}
-                onClick={() => onPrompt(text)}
-              >
-                <span>
-                  <strong>{text}</strong>
-                </span>
-                <ArrowRight size={15} aria-hidden="true" />
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-      {showModes && (
-        <>
-          <h2 className="welcome-examples-title">
-            How would you like to start?
-          </h2>
-          <div className="welcome-modes">
-            <button type="button" onClick={onAsk}>
-              <MessageSquare size={16} aria-hidden="true" />
-              <span>
-                <strong>Ask anything</strong>
-                <small>Type your own message.</small>
-              </span>
-            </button>
-            <button
-              type="button"
-              aria-expanded={creating}
-              aria-controls="welcome-create"
-              onClick={() => setCreating((value) => !value)}
-            >
-              <Sparkles size={16} aria-hidden="true" />
-              <span>
-                <strong>What can I create?</strong>
-                <small>See the agents and how they are built.</small>
-              </span>
-            </button>
-            <button type="button" disabled={switchDisabled} onClick={onSwitch}>
-              <ChevronsUpDown size={16} aria-hidden="true" />
-              <span>
-                <strong>Switch agent</strong>
-                <small>Choose a different prebuilt agent.</small>
-              </span>
-            </button>
-          </div>
-          {creating && (
-            <div className="welcome-create" id="welcome-create">
-              <LabGuide
-                {...lab}
-                title="What can I create?"
-                initialTopic="agents"
-              />
-            </div>
-          )}
-        </>
-      )}
-      {!simple && draftMode !== 'typed' && !!agent?.prompts.length && (
+      {isPreview && <p className="welcome-preview-note">{previewBlurb}</p>}
+      {draftMode !== 'typed' && !!agent?.prompts.length && (
         <>
           <h2 className="welcome-examples-title">Start with an example</h2>
           <div className="prompt-options">
@@ -259,6 +223,34 @@ export function ChatWelcome({
             })}
           </div>
         </>
+      )}
+      {!!config && draftMode !== 'typed' && (
+        <div className="welcome-footer-actions">
+          <button
+            type="button"
+            className="welcome-simple-toggle"
+            aria-expanded={creating}
+            aria-controls="welcome-create"
+            onClick={() => setCreating((value) => !value)}
+          >
+            <Sparkles size={14} aria-hidden="true" />
+            What can I create?
+          </button>
+          <button
+            type="button"
+            className="welcome-simple-toggle"
+            disabled={switchDisabled}
+            onClick={onSwitch}
+          >
+            <ChevronsUpDown size={14} aria-hidden="true" />
+            Switch agent
+          </button>
+        </div>
+      )}
+      {creating && draftMode !== 'typed' && (
+        <div className="welcome-create" id="welcome-create">
+          <LabGuide {...lab} title="What can I create?" initialTopic="agents" />
+        </div>
       )}
       {hint && <p className="welcome-hint">{hint}</p>}
     </div>

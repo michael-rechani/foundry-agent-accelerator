@@ -118,7 +118,7 @@ test('a library preview offers to create that agent and opens Create with it cho
   expect(state.creations).toBe(0)
 })
 
-test('on a wide screen the side column offers to create a previewed agent', async ({
+test('on a wide screen the topbar and About this agent offer preview details and creation', async ({
   page,
 }) => {
   const state = await openLibrary(page, { libraryPreview: true })
@@ -127,24 +127,23 @@ test('on a wide screen the side column offers to create a previewed agent', asyn
   await expect(page.locator('.agent-preview-badge')).toHaveText(
     'Library preview',
   )
-  const aside = page.getByRole('complementary', { name: 'Agent details' })
-  await expect(aside).toBeVisible()
   await expect(
     page.getByRole('button', { name: 'Create this agent', exact: true }),
   ).toBeVisible()
   await page.getByRole('button', { name: 'Send message' }).click()
   await expect(page.locator('.assistant-message')).toHaveCount(1)
-  await expect(aside.locator('.aside-more-body')).toBeHidden()
-  await aside.locator('.aside-about > summary').click()
-  await expect(aside.locator('.aside-kind')).toHaveText('Library preview')
-  await expect(aside).toContainText(
+  await page.locator('.agent-about > summary').click()
+  const infoPanel = page.getByRole('complementary', {
+    name: 'Selected agent guide',
+  })
+  await expect(infoPanel).toContainText(
     'Nothing is created until you confirm on the last step.',
   )
   // A preview can't be saved, so Create takes the place of the Save button.
   await expect(
-    aside.getByRole('button', { name: 'Save to shared history' }),
+    page.getByRole('button', { name: 'Save to shared history' }),
   ).toHaveCount(0)
-  await aside
+  await page
     .getByRole('button', { name: 'Create this agent', exact: true })
     .click()
   await expect(
@@ -196,7 +195,7 @@ test('without agent creation, Chat shows no Create pointer or button', async ({
       .getByRole('button', { name: 'Create an agent' }),
   ).toHaveCount(0)
   await workspaceNav(page)
-    .getByRole('button', { name: /^All agents/ })
+    .getByRole('button', { name: /^Agents/ })
     .click()
   await openAgent(page, support.label)
   await page.getByRole('button', { name: 'Try it in Chat' }).click()

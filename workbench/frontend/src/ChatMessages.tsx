@@ -41,6 +41,7 @@ export function ChatMessages({
   onDemoStep,
   onAsk,
   onSwitch,
+  onBrowse,
   onPrompt,
   onCopy,
   onRate,
@@ -75,6 +76,7 @@ export function ChatMessages({
   onDemoStep: (prompt: string) => void
   onAsk: () => void
   onSwitch: () => void
+  onBrowse: () => void
   onPrompt: (text: string) => void
   onCopy: (text: string, done?: string) => void
   onRate: (index: number, rating: Rating | undefined) => void
@@ -119,6 +121,7 @@ export function ChatMessages({
             switchDisabled={busy || historyBusy}
             onAsk={onAsk}
             onSwitch={onSwitch}
+            onBrowse={onBrowse}
             onPrompt={onPrompt}
           />
         )
