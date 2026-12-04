@@ -78,7 +78,7 @@ def bundle_readme(manifest):
         "Review `manifest.json` and `agent.zip` before deploying. This bundle contains no Azure credentials, "
         "no target model deployment, and no extra Lab safety wrapper beyond `agent.zip`.\n\n"
         "## Option 1: Import in Microsoft Foundry Portal (prompt agent, no code)\n\n"
-        "1. Open your Microsoft Foundry project and select **Agents** -> **Create agent**.\n"
+        "1. Open your Microsoft Foundry project and choose **Agents** -> **Create agent**.\n"
         f"2. Set the agent name (`{name}`) and copy `\"description\"` from `manifest.json`.\n"
         "3. Choose a model deployment in your Foundry project.\n"
         "4. Copy `\"instructions\"` from `manifest.json` into **Instructions** and save.\n\n"
