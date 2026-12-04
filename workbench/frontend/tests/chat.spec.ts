@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { docsScreenshot, guidedReview } from './fixtures'
-import { openDetails, openWorkspace } from './helpers/chat-lab'
+import { openDetails, openWorkspace, send } from './helpers/chat-lab'
 import { openLibraryTab } from './helpers/navigation'
 
 test('shared privacy notice is visible before sending or saving', async ({
@@ -25,12 +25,16 @@ test('shared privacy notice is visible before sending or saving', async ({
   )
   await expect(
     page.getByRole('button', { name: 'Save to shared history' }),
-  ).toHaveAttribute('aria-describedby', 'chat-privacy')
+  ).toHaveCount(0)
   await page.screenshot({
     path: testInfo.outputPath('chat-privacy-mocked-apis.png'),
     fullPage: true,
     animations: 'disabled',
   })
+  await send(page)
+  await expect(
+    page.getByRole('button', { name: 'Save to shared history' }),
+  ).toHaveAttribute('aria-describedby', 'chat-privacy')
 })
 
 test('preview chat does not promise shared persistence', async ({ page }) => {
@@ -67,7 +71,7 @@ test('local preview offers Copy prompt instead of a Send that cannot work', asyn
   await expect(page.getByRole('button', { name: 'Send message' })).toHaveCount(
     0,
   )
-  await expect(page.locator('.composer-toolbar')).toContainText(
+  await expect(page.locator('.composer-preview-note')).toContainText(
     'Local preview makes no model calls',
   )
   await expect(copy).toBeDisabled()
@@ -166,18 +170,29 @@ test('default helper explains its job and offers example tasks without auto-send
     guidedReview.guidance!.output,
   )
   await page.locator('.agent-about > summary').click()
-  await expect(page.locator('.prompt-options button small')).toHaveText([
-    'Before this project goes for sign-off, check it against our checklist.',
-    "Summarize these client notes for the team's handoff.",
-    'Compare this vendor proposal with our requirements.',
-    'What can you help me with?',
-  ])
-  await expect(page.locator('.prompt-options button strong')).toHaveText([
+  const starterButtons = page.locator('.prompt-options button')
+  await expect(starterButtons).toHaveText([
     'Check against a checklist',
     'Summarize case notes',
     'Compare a proposal (preview)',
     'Help me get started',
   ])
+  await expect(starterButtons.nth(0)).toHaveAttribute(
+    'title',
+    'Before this project goes for sign-off, check it against our checklist.',
+  )
+  await expect(starterButtons.nth(1)).toHaveAttribute(
+    'title',
+    "Summarize these client notes for the team's handoff.",
+  )
+  await expect(starterButtons.nth(2)).toHaveAttribute(
+    'title',
+    'Compare this vendor proposal with our requirements.',
+  )
+  await expect(starterButtons.nth(3)).toHaveAttribute(
+    'title',
+    'What can you help me with?',
+  )
   await expect(page.locator('#chat-privacy')).toBeInViewport({ ratio: 1 })
   await expect(
     page.getByRole('region', { name: 'Describe the job' }),
@@ -200,9 +215,6 @@ test('default helper explains its job and offers example tasks without auto-send
     await expect(
       page.getByRole('button', { name: prompt.label, exact: true }),
     ).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.locator('.welcome-hint')).toContainText(
-      'Your example is in the message box below.',
-    )
   }
   await openLibraryTab(page, /^Ready to chat/)
   await expect(page.locator('.catalog-agent')).toHaveCount(1)

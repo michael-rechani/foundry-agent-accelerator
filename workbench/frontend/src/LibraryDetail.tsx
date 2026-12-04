@@ -1,4 +1,10 @@
-import { ArrowLeft, ArrowRight, MessageSquare, UserCheck } from 'lucide-react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  MessageSquare,
+  Sparkles,
+  UserCheck,
+} from 'lucide-react'
 import type { LibraryTemplate } from './library-catalog'
 import { Badges } from './LibraryBadges'
 import { LibraryExportTab } from './LibraryExportTab'
@@ -45,6 +51,7 @@ export function LibraryDetail({
   onBack,
   onCreate,
   onTest,
+  onCustomize,
   onNotice,
 }: {
   template: LibraryTemplate
@@ -60,6 +67,7 @@ export function LibraryDetail({
   onBack: () => void
   onCreate: () => void
   onTest: (agent: Agent, input: string) => void
+  onCustomize?: () => void
   onNotice: (text: string) => void
 }) {
   const opensChat = storesOpenChat(template, preview, ready)
@@ -96,6 +104,16 @@ export function LibraryDetail({
           <MessageSquare size={16} />{' '}
           {opensChat ? 'Try it in Chat' : 'Try it with an example'}
         </button>
+        {onCustomize && (
+          <button
+            type="button"
+            className="library-secondary"
+            disabled={busy}
+            onClick={onCustomize}
+          >
+            <Sparkles size={16} aria-hidden="true" /> Customize in Chat
+          </button>
+        )}
         <button
           type="button"
           className="library-secondary"

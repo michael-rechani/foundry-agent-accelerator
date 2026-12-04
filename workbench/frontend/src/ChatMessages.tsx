@@ -1,7 +1,6 @@
 import type { RefObject } from 'react'
 import type { ChatFailure } from './chat-failure'
 import { ChatError } from './ChatError'
-import { ChatWelcome, type DraftMode, type LabGuideProps } from './ChatWelcome'
 import { UserMessage } from './UserMessage'
 import type { Rating, Turn } from './conversation-types'
 import { ConversationTurn } from './ConversationTurn'
@@ -16,16 +15,13 @@ import { WaitingIndicator } from './WaitingIndicator'
 import type { Agent, Config } from './workspace-config'
 import { DemoBrief } from './DemoBrief'
 
-// The scrolling part of a chat: the guide for a demo, the welcome, the
-// messages, the wait indicator and the error.
+// The scrolling part of an active chat: the guide for a demo, the messages,
+// the wait indicator and the error.
 export function ChatMessages({
   config,
   agent,
   agentLabels,
   isPreview,
-  inProgress,
-  draftMode,
-  lab,
   presenting,
   busy,
   historyBusy,
@@ -39,10 +35,6 @@ export function ChatMessages({
   onFreshDemo,
   onCloseDemo,
   onDemoStep,
-  onAsk,
-  onSwitch,
-  onBrowse,
-  onPrompt,
   onCopy,
   onRate,
   onTryAgain,
@@ -58,9 +50,6 @@ export function ChatMessages({
   agent?: Agent
   agentLabels: Record<string, string>
   isPreview: boolean
-  inProgress: boolean
-  draftMode: DraftMode
-  lab: LabGuideProps
   presenting: boolean
   busy: boolean
   historyBusy: boolean
@@ -74,10 +63,6 @@ export function ChatMessages({
   onFreshDemo: (scenario: DemoScenario) => void
   onCloseDemo: () => void
   onDemoStep: (prompt: string) => void
-  onAsk: () => void
-  onSwitch: () => void
-  onBrowse: () => void
-  onPrompt: (text: string) => void
   onCopy: (text: string, done?: string) => void
   onRate: (index: number, rating: Rating | undefined) => void
   onTryAgain?: () => void
@@ -109,23 +94,7 @@ export function ChatMessages({
       {activeDemo && !turns.length && isDemoInput && !pending && (
         <DemoBrief scenario={activeDemo} showExpected />
       )}
-      {!turns.length && !pending ? (
-        activeDemo ? null : (
-          <ChatWelcome
-            agent={agent}
-            config={config}
-            isPreview={isPreview}
-            inProgress={inProgress}
-            draftMode={draftMode}
-            lab={lab}
-            switchDisabled={busy || historyBusy}
-            onAsk={onAsk}
-            onSwitch={onSwitch}
-            onBrowse={onBrowse}
-            onPrompt={onPrompt}
-          />
-        )
-      ) : (
+      {(turns.length > 0 || !!pending) && (
         <div className="message-list">
           {turns.map((turn, index) => (
             <ConversationTurn

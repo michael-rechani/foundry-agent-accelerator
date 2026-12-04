@@ -6,6 +6,7 @@ import {
   liveFacets,
   toggleFacet,
   type FacetKey,
+  type LibraryTemplate,
   type Selection,
 } from './library-catalog'
 import type { LibraryCatalogState } from './library-catalog-client'
@@ -33,8 +34,10 @@ export function AgentLibrary({
   onOpenCreate,
   onDemos,
   onTest,
+  onCustomize,
   onOpen,
   finder,
+  guide,
 }: {
   active: boolean
   // True on any library tab. Leaving them all puts this page back on Browse.
@@ -49,9 +52,12 @@ export function AgentLibrary({
   onOpenCreate?: () => void
   onDemos?: () => void
   onTest: (agent: Agent, input: string) => void
+  onCustomize?: (template: LibraryTemplate) => void
   onOpen?: (label: string) => void
   // The "what are you trying to do?" box shown at the top of Browse.
   finder?: ReactNode
+  // Collapsible Lab capabilities guide shown in the Library header.
+  guide?: ReactNode
 }) {
   const { catalog, error } = library
   const [query, setQuery] = useState('')
@@ -151,6 +157,7 @@ export function AgentLibrary({
           }}
           onCreate={() => onCreate(open.id)}
           onTest={onTest}
+          onCustomize={onCustomize ? () => onCustomize(open) : undefined}
           onNotice={setNotice}
         />
       ) : (
@@ -175,6 +182,7 @@ export function AgentLibrary({
           onOpenCreate={onOpenCreate}
           onDemos={onDemos}
           finder={finder}
+          guide={guide}
         />
       )}
     </main>

@@ -1,12 +1,5 @@
 import type { RefObject } from 'react'
-import {
-  ArrowUp,
-  Copy,
-  FlaskConical,
-  GitBranch,
-  Mic,
-  Square,
-} from 'lucide-react'
+import { ArrowUp, Copy, GitBranch, Mic, Square } from 'lucide-react'
 import { saveStateText } from './chat-helpers'
 import { DESIGNER_ID } from './agent-designer'
 import { useVoiceInput } from './use-voice-input'
@@ -16,6 +9,7 @@ import type { Agent, Config } from './workspace-config'
 export function ChatComposer({
   editor,
   clean = false,
+  centered = false,
   agent,
   config,
   draft,
@@ -42,6 +36,8 @@ export function ChatComposer({
   editor: RefObject<HTMLTextAreaElement | null>
   // The first screen is not about one agent yet.
   clean?: boolean
+  // Vertically centered empty-chat layout.
+  centered?: boolean
   agent?: Agent
   config: Config | null
   draft: string
@@ -73,7 +69,6 @@ export function ChatComposer({
   const showDetails = turnCount > 0 || contextUsage >= 0.5
   const plain = agent?.id === DESIGNER_ID
   const unsavedPreview = isPreview && !plain
-  const inToolbar = config?.mode === 'private'
   const showModelSelector =
     config?.mode === 'private' &&
     isPreview &&
@@ -81,14 +76,17 @@ export function ChatComposer({
     !!selectedModel &&
     !!onSelectModel
   const hint = !localPreview && (
-    <span className="composer-hint" id="composer-hint">
+    <span
+      className={busy ? 'composer-hint' : 'composer-hint visually-hidden'}
+      id="composer-hint"
+    >
       {busy
         ? 'You can keep typing. Send turns on when the reply arrives.'
         : 'Enter sends. Shift+Enter adds a new line.'}
     </span>
   )
   return (
-    <div className="composer-area">
+    <div className={centered ? 'composer-area centered' : 'composer-area'}>
       <form
         className={`composer ${exceedsLimit ? 'over-limit' : ''}`}
         onSubmit={(event) => {
@@ -118,7 +116,7 @@ export function ChatComposer({
               .filter(Boolean)
               .join(' ') || undefined
           }
-          rows={3}
+          rows={centered ? 2 : 3}
           onChange={(event) => onDraft(event.target.value)}
           onKeyDown={(event) => {
             if (
@@ -147,15 +145,7 @@ export function ChatComposer({
                 <span>Continue in a new chat</span>
               </button>
             )}
-            {inToolbar && hint}
-            {config?.mode !== 'private' && (
-              <>
-                <FlaskConical size={12} aria-hidden="true" />
-                {localPreview
-                  ? 'Local preview makes no model calls. Copy the prompt to use it in a connected Lab.'
-                  : 'No model calls or saving'}
-              </>
-            )}
+            {hint}
           </span>
           <div>
             {showModelSelector && (
@@ -230,7 +220,13 @@ export function ChatComposer({
           </div>
         </div>
       </form>
-      {!inToolbar && hint}
+      {config?.mode !== 'private' && (
+        <p className="composer-preview-note">
+          {localPreview
+            ? 'Local preview makes no model calls. Copy the prompt to use it in a connected Lab.'
+            : 'No model calls or saving.'}
+        </p>
+      )}
       {voice.supported && (
         <p className="composer-voice-status" aria-live="polite">
           {voice.status}

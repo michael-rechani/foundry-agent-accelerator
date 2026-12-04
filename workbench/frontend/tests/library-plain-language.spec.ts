@@ -8,7 +8,7 @@ test('the library hero uses plain language and keeps the layout uncluttered', as
   await openLibrary(page, { ready: true })
   await expect(page.locator('.library-hero h1')).toHaveText('Agent library')
   await expect(page.locator('.library-hero p')).toContainText(
-    'Preview a template with sample data',
+    'starter blueprints and ready-to-use agents',
   )
   await expect(page.locator('.library-path')).toHaveCount(0)
 })

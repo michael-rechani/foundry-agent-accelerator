@@ -95,8 +95,12 @@ test('disconnected preview does not claim connected shared storage', async ({
   await openWorkspace(page, { preview: true })
   await expect(page.getByTitle('About this shared lab')).toHaveCount(0)
   await expect(page.getByText('Local preview', { exact: true })).toBeVisible()
-  await expect(page.locator('.chat-welcome .welcome-hint')).toContainText(
-    'No model calls or saved records',
+  await expect(page.locator('.environment-badge')).toHaveAttribute(
+    'title',
+    'No model calls or server saving',
+  )
+  await expect(page.locator('.composer-preview-note')).toContainText(
+    'Local preview makes no model calls',
   )
   await expect(
     page.getByRole('complementary', { name: 'Lab data boundary' }),

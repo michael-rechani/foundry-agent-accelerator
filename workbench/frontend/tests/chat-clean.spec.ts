@@ -21,7 +21,7 @@ test.use({ storageState: { cookies: [], origins: [] } })
 const editor = (page: Page) =>
   page.getByRole('textbox', { name: 'Message', exact: true })
 
-test('chat opens clean on the designer, with direct actions and starters, and sends nothing', async ({
+test('chat opens clean on the designer with centered composer and starter pills, and sends nothing', async ({
   page,
 }) => {
   const state = await openWorkspace(page, {
@@ -31,9 +31,8 @@ test('chat opens clean on the designer, with direct actions and starters, and se
   await expect(page.locator('.chat-welcome h1')).toHaveText(
     'What agent do you want to build?',
   )
-  await expect(
-    page.locator('.welcome-quick-actions').getByRole('button'),
-  ).toHaveText(['Choose an agent', 'Browse agents'])
+  await expect(page.locator('.conversation-view.is-empty')).toBeVisible()
+  await expect(page.locator('.composer-area.centered')).toBeVisible()
   await expect(page.locator('.chat-welcome')).not.toContainText(
     guidedReview.label,
   )
@@ -42,11 +41,18 @@ test('chat opens clean on the designer, with direct actions and starters, and se
   await expect(
     page.getByRole('button', { name: 'Presenter view' }),
   ).toHaveCount(0)
-  await expect(page.locator('.prompt-options button')).toHaveCount(3)
+  await expect(page.locator('.prompt-options button')).toHaveText([
+    'Summarize meeting notes',
+    'Policy Q&A agent',
+    'What can I build here?',
+  ])
   await expect(page.locator('.chat-aside')).toHaveCount(0)
   await expect(page.getByText('About this agent')).toHaveCount(0)
   await expect(
     page.getByRole('button', { name: 'Save to shared history' }),
+  ).toHaveCount(0)
+  await expect(
+    page.getByRole('button', { name: 'Export conversation' }),
   ).toHaveCount(0)
   await expect(page.locator('.agent-picker')).toContainText('Choose an agent')
   await expect(editor(page)).toHaveAttribute(
@@ -58,14 +64,11 @@ test('chat opens clean on the designer, with direct actions and starters, and se
   expect(state.requests).toEqual([])
 })
 
-test('Choose an agent opens the agent picker from the designer welcome', async ({
+test('Choose an agent in the topbar opens the agent picker from the designer', async ({
   page,
 }) => {
   await openWorkspace(page, { config: withDesigner, startup: true })
-  await page
-    .locator('.welcome-quick-actions')
-    .getByRole('button', { name: 'Choose an agent' })
-    .click()
+  await page.locator('.agent-picker').click()
   await expect(page.getByPlaceholder('Search agents')).toBeVisible()
 })
 
@@ -76,7 +79,7 @@ test('starter examples fill the message box without sending', async ({
     config: withDesigner,
     startup: true,
   })
-  await page.getByRole('button', { name: /Help me design an agent/ }).click()
+  await page.getByRole('button', { name: 'Summarize meeting notes' }).click()
   await expect(editor(page)).toHaveValue(/Help me design an agent/)
   await expect(page.getByText('About this agent')).toHaveCount(0)
   await expect(page.locator('.chat-aside')).toHaveCount(0)
@@ -286,6 +289,52 @@ test('the spec card downloads a ready-to-deploy agent built by the Lab', async (
     instructions: bundleSpec.instructions,
   })
   await expect(card.getByRole('alert')).toHaveCount(0)
+})
+
+test('the spec card shows Foundry import instructions and copies commands without Under the hood', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  const card = await openBundleCard(page)
+  const guide = card.locator('.spec-import-guide')
+  await expect(guide).not.toHaveAttribute('open', '')
+  await guide.locator('summary').click()
+  await expect(guide).toContainText('manifest.json')
+  await expect(guide).toContainText('agent.zip')
+  await expect(guide).toContainText(
+    'hosted-agents/bundle.py deploy renewal-checklist-helper.agent-bundle.zip',
+  )
+  await guide.getByRole('button', { name: 'Copy commands' }).click()
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toContain(
+      'python hosted-agents/bundle.py inspect renewal-checklist-helper.agent-bundle.zip',
+    )
+})
+
+test('opening Customize in Chat from a library blueprint loads an unsent designer prompt', async ({
+  page,
+}) => {
+  const state = await openWorkspace(page, {
+    config: withDesigner,
+    startup: true,
+  })
+  await page
+    .getByRole('navigation', { name: 'Workspace' })
+    .getByRole('button', { name: /^Agents/ })
+    .click()
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Agent library' }),
+  ).toBeVisible()
+  await page.locator('.library-card').first().click()
+  await page.getByRole('button', { name: 'Customize in Chat' }).click()
+  await expect(page.locator('.chat-welcome h1')).toHaveText(
+    'What agent do you want to build?',
+  )
+  await expect(editor(page)).toHaveValue(/Customize|customize/i)
+  await expect(editor(page)).toHaveValue(/Foundry export/i)
+  expect(state.requests).toEqual([])
 })
 
 test('a spec the Lab will not bundle shows why and keeps the button usable', async ({

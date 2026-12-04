@@ -44,6 +44,7 @@ export function LibraryBrowse({
   onShow,
   onTest,
   finder,
+  guide,
 }: {
   catalog: LibraryCatalog
   results: LibraryTemplate[]
@@ -65,10 +66,11 @@ export function LibraryBrowse({
   onOpenCreate?: () => void
   onDemos?: () => void
   finder?: ReactNode
+  guide?: ReactNode
 }) {
   return (
     <>
-      <LibraryHero finder={finder} />
+      <LibraryHero finder={finder} guide={guide} />
       <section
         className="library-browse-shell"
         aria-labelledby="library-results"

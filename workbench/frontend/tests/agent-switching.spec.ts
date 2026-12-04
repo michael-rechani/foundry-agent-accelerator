@@ -167,7 +167,6 @@ test('examples step aside once the box has typed text, and stay while it holds a
   await expect(editor(page)).toHaveValue(guidedReview.prompts[1].text)
   await expect(examples(page)).toHaveCount(guidedReview.prompts.length)
   await expect(examples(page).nth(1)).toHaveAttribute('aria-pressed', 'true')
-  await expect(welcome).toContainText('Your example is in the message box')
 
   await examples(page).nth(0).click()
   await expect(editor(page)).toHaveValue(guidedReview.prompts[0].text)

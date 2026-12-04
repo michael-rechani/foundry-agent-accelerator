@@ -101,8 +101,13 @@ export function ChatTopbar({
   const portal = isPreview ? null : config?.foundry_portal
   const agentUrl = agent ? foundryAgentUrl(portal, agent.agent) : null
 
+  const emptyChat = view === 'chat' && !started && !onCreateThis
+  const showChatActions = view === 'chat' && (started || !!onCreateThis)
+
   return (
-    <header className="chat-topbar">
+    <header
+      className={emptyChat ? 'chat-topbar chat-topbar-empty' : 'chat-topbar'}
+    >
       <div className="topbar-lead">
         {onToggleMobileNav && (
           <button
@@ -174,9 +179,9 @@ export function ChatTopbar({
                   if (event.key === 'Escape') event.currentTarget.open = false
                 }}
               >
-                <summary title="About this agent">
-                  <Info size={14} aria-hidden="true" />
-                  <span>About this agent</span>
+                <summary title="About this agent" aria-label="About this agent">
+                  <Info size={16} aria-hidden="true" />
+                  <span className="visually-hidden">About this agent</span>
                 </summary>
                 <aside
                   className="agent-info-panel"
@@ -265,7 +270,7 @@ export function ChatTopbar({
         )}
       </div>
       <div className="topbar-actions">
-        {!clean && (
+        {!clean && (view !== 'chat' || started || presenting) && (
           <button
             className="chat-icon presenter-toggle"
             title="Presenter view"
@@ -289,7 +294,7 @@ export function ChatTopbar({
             )}
           </span>
         )}
-        {config?.mode !== 'private' && !(clean && config) && (
+        {config?.mode !== 'private' && (
           <span
             className="environment-badge"
             title="No model calls or server saving"
@@ -300,59 +305,56 @@ export function ChatTopbar({
             </span>
           </span>
         )}
-        {view === 'chat' && (!clean || started) && (
-          <>
-            {onCreateThis ? (
-              <button
-                className="topbar-button"
-                title={createFromPreviewNote}
-                aria-label="Create this agent"
-                onClick={onCreateThis}
-              >
-                <Plus size={16} />
-                <span>Create this agent</span>
-              </button>
-            ) : (
-              <button
-                className="topbar-button"
-                title={
-                  saveNote ||
-                  (config?.history_scope === 'owner'
-                    ? 'Save to your saved history. Only your signed-in account can open it.'
-                    : 'Save to shared history. Everyone who uses this Lab can open it.')
-                }
-                aria-label={
-                  config?.history_scope === 'owner'
-                    ? 'Save to history'
-                    : 'Save to shared history'
-                }
-                aria-describedby={
-                  config?.mode === 'private' ? 'chat-privacy' : undefined
-                }
-                disabled={saveDisabled}
-                onClick={onSave}
-              >
-                {saving ? (
-                  <LoaderCircle size={17} className="spin" />
-                ) : (
-                  <Save size={16} />
-                )}
-                <span>
-                  {config?.history_scope === 'owner' ? 'Save' : 'Save'}
-                </span>
-              </button>
-            )}
+        {showChatActions &&
+          (onCreateThis ? (
             <button
               className="topbar-button"
-              title="Export conversation. Downloads a file to your computer and shares nothing."
-              aria-label="Export conversation"
-              disabled={exportDisabled}
-              onClick={onExport}
+              title={createFromPreviewNote}
+              aria-label="Create this agent"
+              onClick={onCreateThis}
             >
-              <ArrowDownToLine size={16} />
-              <span>Export</span>
+              <Plus size={16} />
+              <span>Create this agent</span>
             </button>
-          </>
+          ) : (
+            <button
+              className="topbar-button"
+              title={
+                saveNote ||
+                (config?.history_scope === 'owner'
+                  ? 'Save to your saved history. Only your signed-in account can open it.'
+                  : 'Save to shared history. Everyone who uses this Lab can open it.')
+              }
+              aria-label={
+                config?.history_scope === 'owner'
+                  ? 'Save to history'
+                  : 'Save to shared history'
+              }
+              aria-describedby={
+                config?.mode === 'private' ? 'chat-privacy' : undefined
+              }
+              disabled={saveDisabled}
+              onClick={onSave}
+            >
+              {saving ? (
+                <LoaderCircle size={17} className="spin" />
+              ) : (
+                <Save size={16} />
+              )}
+              <span>Save</span>
+            </button>
+          ))}
+        {view === 'chat' && (started || !exportDisabled) && (
+          <button
+            className="topbar-button"
+            title="Export conversation. Downloads a file to your computer and shares nothing."
+            aria-label="Export conversation"
+            disabled={exportDisabled}
+            onClick={onExport}
+          >
+            <ArrowDownToLine size={16} />
+            <span>Export</span>
+          </button>
         )}
         <ThemePicker />
       </div>

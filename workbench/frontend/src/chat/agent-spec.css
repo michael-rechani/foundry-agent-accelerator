@@ -44,6 +44,36 @@
   gap: 8px;
   margin-top: 12px;
 }
+.agent-spec-secondary-actions {
+  margin-top: 8px;
+}
+.spec-import-guide {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.spec-import-guide > summary {
+  cursor: pointer;
+  width: fit-content;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.spec-import-guide > summary:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.spec-command-block {
+  margin-top: 8px;
+  display: grid;
+  gap: 8px;
+}
+.spec-command-block .library-command {
+  margin: 0;
+}
+.spec-copy-command {
+  justify-self: start;
+}
 .agent-spec .agent-spec-note {
   margin-top: 10px;
   font-size: 12px;

@@ -24,6 +24,13 @@
   line-height: 1.55;
   max-width: 64ch;
 }
+.library-hero-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
 .library-finder-toggle {
   display: inline-flex;
   align-items: center;

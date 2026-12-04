@@ -166,7 +166,7 @@ test('on a wide screen Chat stays focused and keeps agent details in About this 
   await expect(aboutSummary).toBeVisible()
   await expect(
     page.getByRole('button', { name: 'Export conversation' }),
-  ).toBeDisabled()
+  ).toHaveCount(0)
 
   await send(page)
   await expect(aboutSummary).toBeVisible()

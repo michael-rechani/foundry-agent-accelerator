@@ -49,9 +49,21 @@ test('navigation is labelled and conversation actions stay in Chat', async ({
   for (const label of ['Chat', 'Agents', 'Performance']) {
     await navigation.getByRole('button', { name: label, exact: true }).click()
     await expect(page.getByText('Local preview', { exact: true })).toBeVisible()
-    await expect(
-      page.getByRole('button', { name: 'Export conversation' }),
-    ).toHaveCount(label === 'Chat' ? 1 : 0)
+    if (label === 'Chat') {
+      await expect(
+        page.getByRole('button', { name: 'Export conversation' }),
+      ).toHaveCount(0)
+      await page
+        .getByRole('textbox', { name: 'Message', exact: true })
+        .fill('Draft note')
+      await expect(
+        page.getByRole('button', { name: 'Export conversation' }),
+      ).toHaveCount(1)
+    } else {
+      await expect(
+        page.getByRole('button', { name: 'Export conversation' }),
+      ).toHaveCount(0)
+    }
     await page.screenshot({
       path: testInfo.outputPath(
         `${label.toLowerCase().replaceAll(' ', '-')}.png`,

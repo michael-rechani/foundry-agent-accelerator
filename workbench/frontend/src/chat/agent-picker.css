@@ -16,6 +16,22 @@
   flex: 1;
   background: var(--bg);
 }
+.conversation-view.is-empty {
+  overflow-y: auto;
+}
+.empty-chat-stage {
+  width: 100%;
+  max-width: 720px;
+  margin: auto;
+  padding: 20px 28px 10vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.empty-chat-stage > .chat-error {
+  width: 100%;
+  margin-top: 16px;
+}
 .agent-picker {
   display: flex;
   align-items: center;
@@ -74,16 +90,14 @@
 .agent-about > summary {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  justify-content: center;
+  width: 32px;
   height: 32px;
-  padding: 0 9px;
-  border-radius: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
+  padding: 0;
+  border-radius: 8px;
+  color: var(--muted);
   cursor: pointer;
   list-style: none;
-  white-space: nowrap;
 }
 .agent-about > summary::-webkit-details-marker {
   display: none;

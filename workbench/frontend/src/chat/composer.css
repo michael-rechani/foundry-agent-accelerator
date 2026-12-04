@@ -18,14 +18,18 @@
 }
 .composer-area {
   width: 100%;
-  max-width: 880px;
+  max-width: 780px;
   align-self: center;
   padding: 12px 28px 21px;
+}
+.composer-area.centered {
+  max-width: 100%;
+  padding: 0;
 }
 .composer {
   background: var(--surface);
   border: 1px solid var(--line-strong);
-  border-radius: 14px;
+  border-radius: 16px;
   box-shadow:
     0 8px 28px var(--shadow-soft),
     0 1px 2px var(--shadow-soft);
@@ -41,19 +45,22 @@
 }
 .composer textarea {
   display: block;
-  min-height: 84px;
+  min-height: 76px;
   max-height: min(240px, 25dvh);
   overflow-y: auto;
   border: 0;
-  border-radius: 13px;
+  border-radius: 15px;
   width: 100%;
   resize: none;
   background: transparent;
   color: var(--text);
   outline: none;
-  padding: 18px 20px 6px;
-  font-size: 14px;
-  line-height: 1.7;
+  padding: 16px 20px 6px;
+  font-size: 14.5px;
+  line-height: 1.65;
+}
+.composer-area.centered .composer textarea {
+  min-height: 62px;
 }
 .composer textarea::placeholder {
   color: var(--muted);
@@ -64,7 +71,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 5px 12px 11px 20px;
+  padding: 4px 12px 10px 18px;
 }
 .composer-toolbar > span,
 .composer-toolbar > div {
@@ -75,7 +82,8 @@
   color: var(--muted);
 }
 .composer-toolbar > div {
-  gap: 13px;
+  gap: 10px;
+  margin-left: auto;
 }
 .composer-model {
   display: inline-flex;
@@ -122,6 +130,15 @@
 .composer-toolbar .composer-hint {
   margin: 0;
 }
+.composer-preview-note {
+  margin: 10px 4px 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.composer-area.centered .composer-preview-note {
+  text-align: center;
+}
 .composer-privacy {
   display: flex;
   flex-wrap: wrap;
@@ -132,11 +149,15 @@
   font-size: 12px;
   line-height: 1.6;
 }
+.composer-area.centered .composer-privacy {
+  justify-content: center;
+}
 .composer-privacy > p {
   margin: 0;
 }
 .composer-privacy details[open] {
   flex-basis: 100%;
+  text-align: left;
 }
 .composer-privacy details p {
   margin: 6px 0 0;

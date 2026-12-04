@@ -67,8 +67,14 @@
   .conversation-scroll {
     padding: 0 14px 20px;
   }
+  .empty-chat-stage {
+    padding: 16px 14px 6vh;
+  }
   .composer-area {
     padding: 8px 14px 14px;
+  }
+  .composer-area.centered {
+    padding: 0;
   }
 }
 
@@ -124,12 +130,6 @@
   }
   .presenter-toggle {
     display: none;
-  }
-  .chat-welcome .prompt-options {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .prompt-options button > svg:last-child {
-    margin-left: auto;
   }
 }
 

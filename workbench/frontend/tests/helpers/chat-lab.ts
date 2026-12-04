@@ -1,5 +1,6 @@
 import { type Page, expect } from '@playwright/test'
 import { guidedReview } from '../fixtures'
+import { catalog } from './catalog'
 import { labConfig, modeFor } from './lab-config'
 import { mockApi } from './mock-api'
 import { workspaceNav } from './navigation'
@@ -175,6 +176,8 @@ export async function openWorkspace(
     }
     if (path === '/api/review-runs' && request.method() === 'GET')
       return respond({ items: [], cursor: null })
+    if (path === '/api/agent-templates' && request.method() === 'GET')
+      return respond(catalog)
     if (
       path.startsWith('/api/conversations') &&
       ['POST', 'PUT'].includes(request.method())

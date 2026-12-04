@@ -205,6 +205,7 @@ test('without agent creation, Chat shows no Create pointer or button', async ({
   await expect(
     page.getByRole('button', { name: 'Create this agent', exact: true }),
   ).toHaveCount(0)
+  await page.getByRole('button', { name: 'Send message' }).click()
   const save = page.getByRole('button', { name: 'Save to shared history' })
   await expect(save).toBeDisabled()
   await expect(save).toHaveAttribute('title', "Preview chats can't be saved.")

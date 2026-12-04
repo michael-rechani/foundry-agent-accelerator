@@ -3,6 +3,7 @@ import { addOnGroupLabels, addOns } from '../src/add-on-catalog'
 import { registry } from './fixtures'
 import { openWorkspace } from './helpers/chat-lab'
 import { openLibrary } from './helpers/library-lab'
+import { workspaceNav } from './helpers/navigation'
 
 const askWhich = 'Which agent should I use or build?'
 const askHow = 'How is an agent built, and what can I add?'
@@ -10,11 +11,14 @@ const askHow = 'How is an agent built, and what can I add?'
 const guide = (page: Page) =>
   page.getByRole('region', { name: 'What can I create?' })
 
-// The guide sits behind "What can I create?" on the Chat welcome. It opens on
-// the agents answer, so close that to start from the two collapsed questions.
+// The guide sits behind "What can I create?" in the Agent library header. It
+// opens on the agents answer, so close that to start from the two questions.
 async function showGuide(page: Page) {
+  await workspaceNav(page)
+    .getByRole('button', { name: /^Agents/ })
+    .click()
   await page
-    .locator('.welcome-footer-actions')
+    .locator('.library-hero')
     .getByRole('button', { name: /What can I create\?/ })
     .click()
   await guide(page).getByRole('button', { name: askWhich }).click()

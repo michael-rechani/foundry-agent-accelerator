@@ -1,7 +1,7 @@
 /* Top bar and breadcrumbs. */
 .chat-topbar {
   position: relative;
-  min-height: 60px;
+  min-height: 56px;
   padding: 8px 28px;
   display: flex;
   align-items: center;
@@ -10,6 +10,19 @@
   border-bottom: 1px solid var(--line);
   background: var(--surface);
   flex-shrink: 0;
+}
+.chat-topbar.chat-topbar-empty {
+  background: var(--bg);
+  border-bottom-color: transparent;
+}
+.chat-topbar.chat-topbar-empty .agent-picker {
+  border-color: transparent;
+  background: transparent;
+  padding-left: 8px;
+}
+.chat-topbar.chat-topbar-empty .agent-picker:hover:not(:disabled) {
+  border-color: var(--line);
+  background: var(--surface);
 }
 .topbar-lead {
   display: flex;
