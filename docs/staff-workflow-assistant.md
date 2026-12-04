@@ -17,7 +17,7 @@ Document reviews workflow.
 | Area | Proposed direction | Current repository status |
 | --- | --- | --- |
 | Purpose | Prepare a source-backed, review-ready work packet for internal staff. | Not implemented. |
-| Access | Retrieve supporting records and approved policies within the user's access. | The Lab has shared records and no end-user sign-in. |
+| Access | Retrieve supporting records and approved policies within the user's access. | Shared records by default (`entra_auth_enabled = false`); opt-in Entra sign-in scopes Lab history per user, not external business records. |
 | Output | Draft response, review packet, gaps, conflicts, and next-step checklist. | Existing review JSON isn't this packet contract. |
 | Actions | Execute only the exact actions a reviewer approves. | Chat consent isn't an implemented approval control. |
 | Minimum viable product (MVP) | Start with one team, one recurring request type, and one system of record. | Requires separate design and acceptance checks. |
@@ -106,8 +106,10 @@ Implement request intake, evidence retrieval, packet generation, and human
 review before adding write-back or background follow-up automation. Use clearly
 labeled fictional data when live integrations are unavailable.
 
-The current Lab has shared records and no end-user sign-in. Its application
-managed identity doesn't establish an individual user's access to records. Don't
+By default (`entra_auth_enabled = false`), the Lab has shared records and no
+end-user sign-in; opt-in Entra sign-in scopes saved Lab history per user, while
+the application managed identity still doesn't establish an individual user's
+access to external business records. Don't
 connect confidential staff data until authenticated user access and source
 permissions are enforced end to end. Don't present fictional fixtures as live
 retrieval or completed integrations.

@@ -344,9 +344,8 @@
   box-shadow: 0 24px 60px -24px var(--shadow);
 }
 
-/* ---------- Glass cards (library, starters, Chat examples) ---------- */
-:root[data-look='aurora']
-  :is(.library-card, .library-start-card, .prompt-options button) {
+/* ---------- Glass cards (library, Chat examples) ---------- */
+:root[data-look='aurora'] :is(.library-card, .prompt-options button) {
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -366,8 +365,7 @@
     transform 0.22s var(--look-ease),
     box-shadow 0.22s var(--look-ease);
 }
-:root[data-look='aurora']
-  :is(.library-card, .library-start-card, .prompt-options button)::before {
+:root[data-look='aurora'] :is(.library-card, .prompt-options button)::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -391,8 +389,7 @@
   opacity: 0.7;
   transition: opacity 0.22s var(--look-ease);
 }
-:root[data-look='aurora']
-  :is(.library-card, .library-start-card, .prompt-options button)::after {
+:root[data-look='aurora'] :is(.library-card, .prompt-options button)::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -406,8 +403,7 @@
   );
   transform: translateX(-130%);
 }
-:root[data-look='aurora']
-  :is(.library-card, .library-start-card, .prompt-options button):hover {
+:root[data-look='aurora'] :is(.library-card, .prompt-options button):hover {
   transform: translateY(-3px);
   box-shadow:
     inset 0 1px 0 light-dark(#ffffffe6, #ffffff1f),
@@ -415,21 +411,8 @@
     0 0 0 1px var(--accent-line);
 }
 :root[data-look='aurora']
-  :is(
-    .library-card,
-    .library-start-card,
-    .prompt-options button
-  ):hover::before {
+  :is(.library-card, .prompt-options button):hover::before {
   opacity: 1;
-}
-:root[data-look='aurora'] .library-start-card {
-  background:
-    radial-gradient(120% 100% at 0% 0%, var(--accent-soft), transparent 62%),
-    linear-gradient(
-      165deg,
-      light-dark(#ffffffe6, #14223fcc),
-      light-dark(#f1f6ffe6, #0a1429cc)
-    );
 }
 :root[data-look='aurora'] .library-card-icon {
   border: 1px solid var(--accent-line);
@@ -439,13 +422,7 @@
     light-dark(#ffffff, #0a1226);
   box-shadow: 0 0 22px -8px var(--accent-glow);
 }
-:root[data-look='aurora'] .library-start-card .library-card-icon {
-  background:
-    linear-gradient(145deg, var(--accent-soft), transparent),
-    light-dark(#ffffff, #0a1226);
-}
-:root[data-look='aurora'] .library-kicker,
-:root[data-look='aurora'] .library-start-foot span {
+:root[data-look='aurora'] .library-kicker {
   font-family: var(--mono);
   font-size: 10.5px;
   letter-spacing: 0.02em;
@@ -453,8 +430,7 @@
 :root[data-look='aurora'] .library-sector-dot {
   box-shadow: 0 0 10px var(--sector);
 }
-:root[data-look='aurora'] .library-card strong,
-:root[data-look='aurora'] .library-start-card strong {
+:root[data-look='aurora'] .library-card strong {
   font-family: var(--font-display);
 }
 :root[data-look='aurora'] .library-badge {
@@ -468,7 +444,6 @@
 :root[data-look='aurora'] .library-decides {
   border-top-color: var(--line);
 }
-:root[data-look='aurora'] .library-start-head h2,
 :root[data-look='aurora'] .library-results-toolbar h2 {
   font-family: var(--font-display);
 }
@@ -513,13 +488,12 @@
   letter-spacing: -0.02em;
 }
 :root[data-look='aurora'] .welcome-kind,
-:root[data-look='aurora'] .progress-pill,
-:root[data-look='aurora'] .aside-kind {
+:root[data-look='aurora'] .progress-pill {
   border-radius: 999px;
   font-family: var(--mono);
   letter-spacing: 0.02em;
 }
-:root[data-look='aurora'] :is(.welcome-kind, .aside-kind) {
+:root[data-look='aurora'] .welcome-kind {
   border: 1px solid var(--accent-line);
   background: var(--accent-soft);
   color: var(--accent-strong);
@@ -579,64 +553,10 @@
   font-size: 10px;
 }
 
-/* ---------- Chat side column ---------- */
-:root[data-look='aurora'] .aside-panel {
-  position: relative;
-  border-color: transparent;
-  border-radius: 14px;
-  background: var(--look-glass);
-  -webkit-backdrop-filter: blur(16px) saturate(150%);
-  backdrop-filter: blur(16px) saturate(150%);
-  box-shadow:
-    inset 0 1px 0 light-dark(#ffffffe6, #ffffff12),
-    0 16px 40px -28px var(--shadow);
-}
-:root[data-look='aurora'] .aside-panel::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  padding: 1px;
-  border-radius: inherit;
-  pointer-events: none;
-  background: linear-gradient(
-    150deg,
-    var(--look-edge-a),
-    var(--look-edge-b) 45%,
-    var(--look-edge-c)
-  );
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#000 0 0) content-box exclude,
-    linear-gradient(#000 0 0);
-  opacity: 0.6;
-}
-:root[data-look='aurora'] .aside-panel h2 {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  font: 600 10.5px/1.5 var(--mono);
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
-:root[data-look='aurora'] .aside-panel h2::before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  flex: none;
-  background: var(--accent);
-  box-shadow: 0 0 10px var(--accent);
-  transform: rotate(45deg);
-}
+/* ---------- Primary actions and session metrics ---------- */
 :root[data-look='aurora'] .aside-rows dd {
   font-family: var(--mono);
 }
-:root[data-look='aurora'] .aside-button {
-  border-radius: 9px;
-}
-:root[data-look='aurora'] .aside-button.primary,
 :root[data-look='aurora'] .review-primary,
 :root[data-look='aurora'] .creation-primary,
 :root[data-look='aurora'] .demo-primary {
@@ -644,7 +564,6 @@
   background: linear-gradient(135deg, var(--accent-fill), var(--look-fill-end));
   box-shadow: 0 0 24px -8px var(--accent-glow);
 }
-:root[data-look='aurora'] .aside-button.primary:hover:not(:disabled),
 :root[data-look='aurora'] .review-primary:hover:not(:disabled),
 :root[data-look='aurora'] .creation-primary:hover:not(:disabled),
 :root[data-look='aurora'] .demo-primary:hover:not(:disabled) {
@@ -754,11 +673,7 @@
     animation: look-drift 46s ease-in-out infinite alternate;
   }
   :root[data-look='aurora']
-    :is(
-      .library-card,
-      .library-start-card,
-      .prompt-options button
-    ):hover::after {
+    :is(.library-card, .prompt-options button):hover::after {
     transform: translateX(130%);
     transition: transform 0.85s var(--look-ease);
   }
@@ -767,12 +682,10 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  :root[data-look='aurora']
-    :is(.library-card, .library-start-card, .prompt-options button) {
+  :root[data-look='aurora'] :is(.library-card, .prompt-options button) {
     transition: none;
   }
-  :root[data-look='aurora']
-    :is(.library-card, .library-start-card, .prompt-options button):hover {
+  :root[data-look='aurora'] :is(.library-card, .prompt-options button):hover {
     transform: none;
   }
 }
@@ -805,8 +718,7 @@
   :root[data-look='aurora'] body::before,
   :root[data-look='aurora'] body::after,
   :root[data-look='aurora'] .chat-topbar::after,
-  :root[data-look='aurora']
-    :is(.library-card, .library-start-card, .prompt-options button)::after {
+  :root[data-look='aurora'] :is(.library-card, .prompt-options button)::after {
     display: none;
   }
   :root[data-look='aurora'] .library-hero h1 {
@@ -814,8 +726,7 @@
     -webkit-text-fill-color: currentColor;
     color: CanvasText;
   }
-  :root[data-look='aurora']
-    :is(.library-card, .library-start-card, .prompt-options button) {
+  :root[data-look='aurora'] :is(.library-card, .prompt-options button) {
     border-color: CanvasText;
   }
 }

@@ -58,8 +58,7 @@
 .library-finder-drawer {
   margin-top: 14px;
 }
-.library-browse-shell,
-.library-list-shell {
+.library-browse-shell {
   display: grid;
   gap: 14px;
 }
@@ -68,12 +67,6 @@
   height: 38px;
   border-radius: 999px;
 }
-.library-filters {
-  position: sticky;
-  top: 0;
-  display: grid;
-  gap: 18px;
-}
 .library-filter-strip {
   position: relative;
   z-index: 2;
@@ -81,18 +74,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-}
-@media (min-width: 1051px) {
-  /* Keep the panel inside a short window: it scrolls on its own instead of
-     running off the bottom. The padding leaves room for focus rings. */
-  .library-filters {
-    top: -6px;
-    margin: -6px;
-    padding: 6px;
-    max-height: calc(100dvh - 160px);
-    overflow-y: auto;
-    scrollbar-width: thin;
-  }
 }
 .library-search {
   display: flex;
@@ -121,19 +102,6 @@
   color: var(--text);
   padding: 10px 0;
   font-size: 13px;
-}
-.library-filters fieldset {
-  border: 0;
-  padding: 0;
-  margin: 0;
-  display: grid;
-  gap: 2px;
-}
-.library-filters legend {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
-  margin-bottom: 4px;
 }
 .library-filter-menus {
   display: inline-flex;
@@ -276,8 +244,7 @@
 .library-secondary:hover {
   border-color: var(--accent);
 }
-.library-results-head,
-.library-start-head {
+.library-results-head {
   display: flex;
   align-items: baseline;
   gap: 10px;
@@ -291,15 +258,10 @@
   margin-bottom: 14px;
   flex-wrap: wrap;
 }
-.library-results-head h2,
-.library-start-head h2 {
+.library-results-head h2 {
   font-size: 16px;
 }
-.library-start-head {
-  margin-bottom: 10px;
-}
-.library-results-head span,
-.library-start-head span {
+.library-results-head span {
   font-size: 12px;
   color: var(--muted);
 }
@@ -344,20 +306,8 @@
   padding: 0;
   margin: 0;
 }
-.library-grid > li,
-.library-start-list > li {
+.library-grid > li {
   display: flex;
-}
-.library-start {
-  margin-bottom: 26px;
-}
-.library-start-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 14px;
-  list-style: none;
-  padding: 0;
-  margin: 0;
 }
 .library-card-head {
   display: flex;
@@ -376,77 +326,6 @@
   background: var(--accent-soft);
   color: var(--accent);
 }
-/* A fixed height with clipped text keeps this row the same size in any font,
-   so the grey placeholders and the real cards line up. */
-.library-start-card,
-.library-start-placeholder {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
-  grid-template-rows: 38px minmax(0, 1fr) 16px;
-  gap: 8px 12px;
-  height: 160px;
-  padding: 14px 16px;
-  overflow: hidden;
-  border-radius: 8px;
-}
-.library-start-card {
-  border: 1px solid var(--accent-line);
-  background: var(--accent-tint);
-  color: var(--text);
-  text-align: left;
-  transition: border-color 0.15s;
-}
-.library-start-card:hover {
-  border-color: var(--accent);
-}
-.library-start-card:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.library-start-card .library-card-icon {
-  border: 1px solid var(--accent-line);
-  background: var(--surface);
-}
-.library-start-card strong {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  font-size: 14px;
-  font-weight: 650;
-  line-height: 1.35;
-}
-.library-start-text {
-  grid-column: 1 / -1;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  overflow: hidden;
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--text-secondary);
-}
-.library-start-foot {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-  font-size: 12px;
-  color: var(--muted);
-}
-.library-start-foot span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.library-start-foot svg {
-  flex: none;
-  color: var(--accent);
-}
 .library-bar {
   height: 10px;
   border-radius: 4px;
@@ -458,31 +337,8 @@
   height: 36px;
   border-radius: 8px;
 }
-.library-card-head .library-bar-title,
-.library-start-placeholder .library-bar-title {
+.library-card-head .library-bar-title {
   margin: 0;
-}
-.library-start-placeholder {
-  border: 1px solid var(--line);
-  background: var(--surface);
-}
-.library-start-placeholder .library-bar-title {
-  align-self: center;
-}
-.library-bar-text {
-  grid-column: 1 / -1;
-  display: grid;
-  gap: 8px;
-  align-content: start;
-}
-.library-bar-foot {
-  grid-column: 1 / -1;
-  align-self: center;
-  width: 40%;
-  height: 8px;
-}
-.library-bar-step {
-  width: 96px;
 }
 .library-bar-search {
   flex: 1;
@@ -492,17 +348,6 @@
   width: 140px;
   height: 38px;
   border-radius: 8px;
-}
-.library-placeholder-group {
-  display: grid;
-  gap: 2px;
-}
-.library-bar-legend {
-  width: 45%;
-  margin-bottom: 8px;
-}
-.library-bar-row {
-  margin: 11px 9px;
 }
 /* The same heading and span as the real results head, holding blank text, so
    the head is as tall as the real one in any font. The bar is drawn inside. */
@@ -531,10 +376,6 @@
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
-}
-.library-bar-kicker {
-  width: 45%;
-  height: 8px;
 }
 .library-bar-title {
   width: 70%;
@@ -586,13 +427,6 @@
   gap: 7px;
   font-size: 11px;
   color: var(--muted);
-}
-/* One line, so card titles line up across a row in every Look. */
-.library-kicker-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .library-sector-dot {
   flex: none;
@@ -1214,16 +1048,6 @@
   font-size: 12px;
 }
 @media (max-width: 1050px) {
-  .library-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .library-filters {
-    position: static;
-    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-    /* Each list is as tall as its own rows. Stretching to the tallest list
-       in the row spreads a short list out and floats its rows. */
-    align-items: start;
-  }
   .library-search {
     grid-column: 1 / -1;
   }
@@ -1231,23 +1055,8 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-@media (max-width: 1000px) {
-  /* Two by two, so a wrapped step never starts a row with a loose connector. */
-  .library-path {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px 12px;
-  }
-  .library-path li {
-    padding: 0;
-  }
-  .library-path li + li::before {
-    display: none;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
-  .library-card,
-  .library-start-card {
+  .library-card {
     transition: none;
   }
 }
