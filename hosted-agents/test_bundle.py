@@ -264,10 +264,36 @@ class BundleTests(unittest.TestCase):
         self.assertEqual(manifest["files"], {name: bundle.digest(data) for name, data in sources.items()})
 
     def test_export_rejects_outer_expansion_over_budget_before_writing(self):
-        profile = bundle.AgentProfile(self.directory, "agent", "Size fixture", "x" * 2000, "")
+        profile = bundle.AgentProfile(self.directory, "agent", "Size fixture", "x" * 4000, "")
         code = bundle.zip_bytes({"main.py": b"pass", "requirements.txt": b""})
-        with patch.object(bundle, "MAX_BYTES", 1024), self.assertRaisesRegex(ValueError, "Expanded archive"):
+        with patch.object(bundle, "MAX_BYTES", 2048), self.assertRaisesRegex(ValueError, "Expanded archive"):
             bundle.make_bundle(profile, code)
+
+    def test_bundle_includes_standalone_readme_and_accepts_legacy_two_file_bundles(self):
+        content = bundle.export_sample("review-coordinator-agent")
+        entries = bundle.zip_contents(content)
+        self.assertEqual(list(entries), ["manifest.json", "agent.zip", "README.md"])
+        readme = entries["README.md"].decode("utf-8")
+        self.assertIn("Option 1: Import in Microsoft Foundry Portal", readme)
+        self.assertIn("Option 3: Run locally or deploy standalone", readme)
+        self.assertIn("--specialist application-review-agent=", readme)
+        self.assertIn("SPECIALIST_CONFIG", readme)
+
+        # Older bundles containing only manifest.json and agent.zip remain valid.
+        legacy = bundle.zip_bytes({"manifest.json": entries["manifest.json"], "agent.zip": entries["agent.zip"]})
+        self.path.write_bytes(legacy)
+        manifest, _, _ = bundle.read_bundle(self.path)
+        self.assertEqual(manifest["name"], "review-coordinator-agent")
+
+        # Unexpected outer files and malformed README.md payloads are rejected.
+        self.path.write_bytes(bundle.zip_bytes({**entries, "extra.txt": b"nope"}))
+        with self.assertRaisesRegex(ValueError, "manifest.json, agent.zip"):
+            bundle.read_bundle(self.path)
+        for bad_readme in (b"ok\x00bad", b"\xff\xfe", b"a" * (bundle.MAX_README_BYTES + 1)):
+            with self.subTest(bad_len=len(bad_readme)):
+                self.path.write_bytes(bundle.zip_bytes({**entries, "README.md": bad_readme}))
+                with self.assertRaisesRegex(ValueError, "README.md"):
+                    bundle.read_bundle(self.path)
 
     def test_remapping_updates_runtime_bindings_and_all_checks(self):
         manifest, code, _ = self.write_bundle("review-coordinator-agent")

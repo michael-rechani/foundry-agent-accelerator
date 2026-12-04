@@ -1,8 +1,8 @@
-"""Builds a portable hosted-agent bundle from an Agent designer spec, with no model call and nothing published.
+"""Builds a portable, self-contained hosted-agent bundle from an Agent designer spec, with no model call and nothing published.
 
-The bundle is the file that `hosted-agents/bundle.py export --sample basic-responses-agent --instructions-file ...`
-writes: the generic basic Responses agent carrying the spec's instructions. The person checks it with
-`bundle.py inspect` and publishes it to a Foundry project of their own choosing with `bundle.py deploy`.
+The bundle matches what `hosted-agents/bundle.py export --sample basic-responses-agent --instructions-file ...`
+writes: `manifest.json`, `agent.zip` (the generic basic Responses agent carrying the spec's instructions), and
+a standalone `README.md` with Foundry Portal, CLI (`bundle.py`), and local-run instructions.
 The Lab only builds the file. The agent code is a copy of hosted-agents/basic-responses-agent in
 basic_agent_source/, and test_agent_bundle.py fails when the two differ or when bundle.py stops accepting the file.
 """
@@ -53,6 +53,62 @@ def agent_package(directory=SOURCE_DIRECTORY):
     return output.getvalue(), {name: hashlib.sha256(content).hexdigest() for name, content in files.items()}
 
 
+def bundle_readme(manifest):
+    """Standalone import and deployment instructions packaged inside an .agent-bundle.zip."""
+    name = manifest["name"]
+    bundle_file = f"{name}.agent-bundle.zip"
+    files = ", ".join(f"`{entry}`" for entry in sorted(manifest["files"]))
+    specialists = sorted({check[2] for check in manifest["delegation_checks"]})
+    deploy_flags = "".join(f" \\\n  --specialist {item}=<destination-{item}>" for item in specialists)
+    if manifest["kind"] == "lab-created" and manifest["environment"].get("AGENT_INCLUDE_ENCRYPTED_REASONING") == "true":
+        deploy_flags += " \\\n  --encrypted-reasoning # or --no-encrypted-reasoning"
+    extra_env = "".join(
+        f"   - `{key}`: copy the value from `manifest.json` under `\"environment\"`\n"
+        for key in sorted(manifest["environment"])
+    )
+    return (
+        f"# {name}\n\n"
+        f"Portable Microsoft Foundry agent bundle (`{manifest['kind']}`, runtime `{manifest['runtime']}`, "
+        f"`{manifest['cpu']}` CPU / `{manifest['memory']}` memory).\n\n"
+        "## What is in this archive\n\n"
+        "- `manifest.json`: Agent metadata, system `instructions`, runtime allocation, environment settings, "
+        "and SHA-256 hashes of `agent.zip` and each source file.\n"
+        f"- `agent.zip`: Hosted-agent Python source archive ({files}).\n"
+        "- `README.md`: These import and deployment instructions.\n\n"
+        "Review `manifest.json` and `agent.zip` before deploying. This bundle contains no Azure credentials, "
+        "no target model deployment, and no extra Lab safety wrapper beyond `agent.zip`.\n\n"
+        "## Option 1: Import in Microsoft Foundry Portal (prompt agent, no code)\n\n"
+        "1. Open your Microsoft Foundry project and choose **Agents** -> **Create agent**.\n"
+        f"2. Set the agent name (`{name}`) and copy `\"description\"` from `manifest.json`.\n"
+        "3. Choose a model deployment in your Foundry project.\n"
+        "4. Copy `\"instructions\"` from `manifest.json` into **Instructions** and save.\n\n"
+        "## Option 2: Deploy as a Foundry Hosted Agent (with `bundle.py`)\n\n"
+        "From a clone of `foundry-agent-accelerator`, inspect offline first (no Azure calls), then deploy "
+        "with your own Azure credentials:\n\n"
+        "```bash\n"
+        f"python hosted-agents/bundle.py inspect {bundle_file}\n"
+        f"python hosted-agents/bundle.py deploy {bundle_file} \\\n"
+        "  --endpoint https://<your-resource>.services.ai.azure.com/api/projects/<your-project> \\\n"
+        "  --model <your-model-deployment> \\\n"
+        f"  --agent-name {name}{deploy_flags}\n"
+        "```\n\n"
+        "## Option 3: Run locally or deploy standalone (no repository clone)\n\n"
+        "1. Unzip `agent.zip` into a working directory.\n"
+        "2. Create a Python virtual environment and install dependencies:\n"
+        "   ```bash\n"
+        "   pip install -r requirements.txt\n"
+        "   ```\n"
+        "3. Sign in to Azure (`az login` or another `DefaultAzureCredential` source) and set:\n"
+        "   - `FOUNDRY_PROJECT_ENDPOINT`: your Foundry project HTTPS URL\n"
+        "   - `FOUNDRY_MODEL_NAME`: your Foundry model deployment name\n"
+        f"   - `AGENT_NAME`: `{name}` (or your preferred agent name)\n"
+        "   - `AGENT_INSTRUCTIONS`: the `\"instructions\"` value from `manifest.json`\n"
+        f"{extra_env}"
+        "4. Run `python main.py` to test locally, or deploy `agent.zip` to your Foundry project as a "
+        f"`{manifest['runtime']}` hosted agent (`{manifest['cpu']}` CPU, `{manifest['memory']}` memory).\n"
+    )
+
+
 def build_bundle(name, description, instructions, directory=SOURCE_DIRECTORY):
     code, hashes = agent_package(directory)
     manifest = {
@@ -65,6 +121,7 @@ def build_bundle(name, description, instructions, directory=SOURCE_DIRECTORY):
     with ZipFile(output, "w") as archive:
         zip_entry(archive, "manifest.json", json.dumps(manifest, sort_keys=True, indent=2).encode("utf-8"))
         zip_entry(archive, "agent.zip", code)
+        zip_entry(archive, "README.md", bundle_readme(manifest).encode("utf-8"))
     return output.getvalue()
 
 

@@ -302,11 +302,13 @@ tests pass.
 inspect are offline** and require only Python. Only `deploy` uses the Azure SDK
 and creates billable resources. Run commands from the repository root.
 
-Each `.agent-bundle.zip` contains `manifest.json` and `agent.zip`. The manifest
-records instructions, allocation, runtime, approved template/specialist settings,
-smoke prompts, and hashes of the runtime archive and every source/dependency
-file. Source model names are informational. You must supply the destination
-project, model deployment, and agent name every time.
+Each `.agent-bundle.zip` contains `manifest.json`, `agent.zip`, and a
+standalone `README.md` with Foundry Portal, CLI, and local-run instructions
+(older bundles without `README.md` remain accepted by `inspect` and `deploy`).
+The manifest records instructions, allocation, runtime, approved
+template/specialist settings, smoke prompts, and hashes of the runtime archive
+and every source/dependency file. Source model names are informational. You must
+supply the destination project, model deployment, and agent name every time.
 
 ### Export a bundle from the Lab's Agent designer
 

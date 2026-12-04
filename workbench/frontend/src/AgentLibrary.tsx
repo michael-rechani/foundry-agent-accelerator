@@ -67,7 +67,7 @@ export function AgentLibrary({
   const [notice, setNotice] = useState('')
   const [viewMode, setLibraryView] = useLibraryViewMode()
 
-  // Coming back to "All agents" from Chat or another page shows the list, not
+  // Coming back to "Agents" from Chat or another page shows the list, not
   // the agent that happened to be open last time.
   const [wasInLibrary, setWasInLibrary] = useState(inLibrary)
   if (inLibrary !== wasInLibrary) {
