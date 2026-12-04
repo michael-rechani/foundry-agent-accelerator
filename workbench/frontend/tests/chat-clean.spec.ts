@@ -75,9 +75,7 @@ test('opening a specific agent from the Agents library switches out of free-form
     .locator('.library-hero')
     .getByRole('button', { name: /What can I create\?/ })
     .click()
-  await page
-    .getByRole('button', { name: `Use ${guidedReview.label}` })
-    .click()
+  await page.getByRole('button', { name: `Use ${guidedReview.label}` }).click()
   await expect(page.locator('.chat-welcome h1')).toHaveText(guidedReview.label)
   await expect(page.locator('.agent-picker')).toContainText(guidedReview.label)
   await expect(page.locator('.agent-about > summary')).toBeVisible()
