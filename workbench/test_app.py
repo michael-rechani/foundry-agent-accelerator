@@ -11,7 +11,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from fastapi.testclient import TestClient
 
 from agent_creation import CreationSettings
-from app import FoundryGateway, Settings, cache_policy, create_app, execution_receipts, load_agents
+from app import ChatReviews, FoundryGateway, RateGate, Settings, cache_policy, create_app, execution_receipts, load_agents
+from library_preview import StreamTooLargeError
 from log_capture import CapturedLabLogs
 from request_guard import ContentFilterBlocked
 from verify_private import APPLICATION_PROMPT, CASE_PROMPT, CheckError, verify
@@ -518,6 +519,165 @@ class WorkbenchTests(CapturedLabLogs, unittest.TestCase):
                                             ("customer-review-coordinator", CASE_PROMPT)])
 
 
+def parse_sse(text):
+    """Parse an SSE body into a list of (event_name, parsed_data) tuples and comment lines."""
+    events, comments = [], []
+    event_name, data_lines = None, []
+    for line in text.splitlines():
+        if not line:
+            if event_name is not None or data_lines:
+                events.append((event_name or "message", json.loads("\n".join(data_lines))))
+                event_name, data_lines = None, []
+            continue
+        if line.startswith(":"):
+            comments.append(line[1:].strip())
+        elif line.startswith("event:"):
+            event_name = line.split(":", 1)[1].strip()
+        elif line.startswith("data:"):
+            data_lines.append(line.split(":", 1)[1].lstrip())
+    if event_name is not None or data_lines:
+        events.append((event_name or "message", json.loads("\n".join(data_lines))))
+    return events, comments
+
+
+class StreamingReviewTests(CapturedLabLogs, unittest.TestCase):
+    def setUp(self):
+        self.gateway = AsyncMock()
+        self.settings = Settings("private", "https://example.services.ai.azure.com/api/projects/test",
+                                 ("testserver",), ("https://testserver",))
+        self.app = create_app(self.settings, self.gateway)
+        self.client = TestClient(self.app)
+        self.headers = {
+            "X-Workbench-Request": "1",
+            "Origin": "https://testserver",
+            "Accept": "text/event-stream, application/json",
+            "Accept-Encoding": "gzip",
+        }
+        self.body = {"agent_id": "customer-review", "input": "Review APP-1"}
+
+    def test_review_streams_sse_events_without_gzip_and_respects_accept_quality(self):
+        async def review(agent, prompt, thread=None, usage=None, on_event=None):
+            usage.append({"input_tokens": 12, "output_tokens": 8, "total_tokens": 20,
+                          "cached_tokens": 0, "reasoning_tokens": 0,
+                          "reported_model": "gpt-4.1", "model_status": "reported"})
+            if on_event is not None:
+                await on_event({"type": "status", "stage": "tool", "tool": "inspect_application"})
+                await on_event({"type": "delta", "text": "Finding "})
+                await on_event({"type": "delta", "text": "APP-1"})
+            return "completed", "Finding APP-1", []
+
+        self.gateway.review.side_effect = review
+        response = self.client.post("/api/reviews", json=self.body, headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.headers["content-type"].startswith("text/event-stream"))
+        self.assertNotIn("content-encoding", response.headers)
+        self.assertEqual(response.headers["x-accel-buffering"], "no")
+        self.assertEqual(response.headers["cache-control"], "no-cache, no-store, no-transform")
+        events, _ = parse_sse(response.text)
+        self.assertEqual([name for name, _ in events], ["start", "status", "delta", "delta", "done"])
+        self.assertEqual(events[0][1]["request_id"], response.headers["x-correlation-id"])
+        self.assertEqual(events[1][1], {"stage": "tool", "tool": "inspect_application"})
+        self.assertEqual(events[2][1], {"text": "Finding "})
+        self.assertEqual(events[3][1], {"text": "APP-1"})
+        done = events[4][1]
+        self.assertEqual(done["status"], "completed")
+        self.assertEqual(done["agent"], "customer-review-coordinator")
+        self.assertEqual(done["text"], "Finding APP-1")
+        self.assertEqual(done["usage"]["total_tokens"], 20)
+        self.assertEqual(done["request_id"], response.headers["x-correlation-id"])
+
+        # Accept: text/event-stream;q=0 falls back to standard JSON.
+        json_response = self.client.post(
+            "/api/reviews", json=self.body,
+            headers={**self.headers, "Accept": "text/event-stream;q=0, application/json"},
+        )
+        self.assertEqual(json_response.status_code, 200)
+        self.assertTrue(json_response.headers["content-type"].startswith("application/json"))
+        self.assertEqual(json_response.json()["text"], "Finding APP-1")
+
+    def test_review_stream_maps_errors_and_keeps_preflight_rejections_as_json(self):
+        # Pre-flight validation still returns HTTP 400 JSON before streaming starts.
+        bad = self.client.post("/api/reviews", json={"agent_id": "customer-review", "input": "   "}, headers=self.headers)
+        self.assertEqual(bad.status_code, 400)
+        self.assertTrue(bad.headers["content-type"].startswith("application/json"))
+
+        cases = [
+            (ContentFilterError(), "content_filtered", 400, None),
+            (RateLimitError({"retry-after": "17"}), "busy", 429, 17),
+            (StreamTooLargeError("too big"), "response_too_large", 502, None),
+            (TimeoutError("slow"), "timeout", 504, None),
+            (RuntimeError("secret backend detail"), "backend_unavailable", 502, None),
+        ]
+        for error, expected_code, expected_status, expected_retry in cases:
+            with self.subTest(code=expected_code):
+                self.gateway.review.side_effect = error
+                response = self.client.post("/api/reviews", json=self.body, headers=self.headers)
+                self.assertEqual(response.status_code, 200)
+                self.assertNotIn("secret backend detail", response.text)
+                events, _ = parse_sse(response.text)
+                self.assertEqual([name for name, _ in events], ["start", "error"])
+                payload = events[1][1]
+                self.assertEqual(payload["error"], expected_code)
+                self.assertEqual(payload["status"], expected_status)
+                self.assertEqual(payload["request_id"], response.headers["x-correlation-id"])
+                self.assertEqual(payload.get("retry_after"), expected_retry)
+
+        self.gateway.review.side_effect = None
+        self.gateway.review.return_value = ("incomplete", "", [])
+        response = self.client.post("/api/reviews", json=self.body, headers=self.headers)
+        events, _ = parse_sse(response.text)
+        self.assertEqual(events[-1][0], "error")
+        self.assertEqual(events[-1][1]["error"], "incomplete_response")
+
+    def test_review_stream_emits_keepalive_comments_while_waiting(self):
+        async def slow_review(agent, prompt, thread=None, usage=None, on_event=None):
+            await asyncio.sleep(0.06)
+            await on_event({"type": "delta", "text": "Done"})
+            return "completed", "Done", []
+
+        self.gateway.review.side_effect = slow_review
+        with patch.object(ChatReviews, "STREAM_KEEPALIVE_SECONDS", 0.02):
+            response = self.client.post("/api/reviews", json=self.body, headers=self.headers)
+        events, comments = parse_sse(response.text)
+        self.assertIn("keepalive", comments)
+        self.assertEqual(events[-1][0], "done")
+        self.assertEqual(events[-1][1]["text"], "Done")
+
+    def test_review_stream_cancels_worker_and_releases_slot_on_client_disconnect(self):
+        started = asyncio.Event()
+        cancelled = asyncio.Event()
+
+        async def blocking_review(agent, prompt, thread=None, usage=None, on_event=None):
+            started.set()
+            try:
+                await asyncio.sleep(30)
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
+
+        async def exercise():
+            gate = RateGate(20, 1)
+            reviews = ChatReviews(self.settings, {}, self.gateway, AsyncMock(), gate, MagicMock())
+            self.gateway.review.side_effect = blocking_review
+            await gate.slots.acquire()
+            from app import _SlotLease
+            lease = _SlotLease(gate.slots)
+            fake_request = SimpleNamespace(state=SimpleNamespace(request_id="req-cancel"))
+            stream = reviews.stream_respond(
+                fake_request, {"id": "customer-review", "agent": "customer-review-coordinator", "tools": {}},
+                "Review", lease=lease,
+            )
+            first = await stream.__anext__()
+            self.assertIn("event: start", first)
+            await asyncio.wait_for(started.wait(), 1.0)
+            self.assertEqual(gate.slots._value, 0)
+            await stream.aclose()
+            await asyncio.wait_for(cancelled.wait(), 1.0)
+            self.assertEqual(gate.slots._value, 1)
+
+        asyncio.run(exercise())
+
+
 class FoundryGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
     async def test_reviews_reuse_one_credential_project_and_connection_pool(self):
         response = SimpleNamespace(status="completed", output_text="Finding", model_dump=lambda: {"output": []})
@@ -758,6 +918,60 @@ class FoundryGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
                     await gateway.review({"agent": "case"}, "Retry", thread="chat")
                 self.assertEqual(self.sent_sessions(client), [None, None, "s1", None])
                 self.assertEqual(client.responses.create.await_count, 4)
+
+    async def test_streaming_review_consumes_deltas_and_caches_session(self):
+        final = SimpleNamespace(
+            status="completed", output_text="Hello world",
+            model_dump=lambda: {"output": []}, model_extra={"agent_session_id": "sess-stream"},
+        )
+
+        class FakeStream:
+            def __init__(self):
+                self._events = [
+                    SimpleNamespace(type="response.output_text.delta", delta="Hello "),
+                    SimpleNamespace(type="response.output_text.delta", delta="world"),
+                    SimpleNamespace(type="response.completed", response=final),
+                ]
+                self.closed = False
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                self.closed = True
+
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self):
+                if not self._events:
+                    raise StopAsyncIteration
+                return self._events.pop(0)
+
+        stream = FakeStream()
+        openai_client = MagicMock()
+        openai_client.responses.create = AsyncMock(return_value=stream)
+        project = MagicMock()
+        project.get_openai_client.return_value = openai_client
+        settings = Settings("private", "https://example.services.ai.azure.com/api/projects/test",
+                            ("testserver",), ("https://testserver",))
+        gateway = FoundryGateway(settings)
+        seen = []
+
+        async def on_event(payload):
+            seen.append(payload)
+
+        with patch.object(gateway, "_review_project", return_value=project):
+            status, text, output = await gateway.review(
+                {"agent": "customer-review-coordinator"}, "Review",
+                thread="0f8b6c1e-2a3d-4e5f-8a7b-1c2d3e4f5a6b", on_event=on_event,
+            )
+        self.assertEqual((status, text, output), ("completed", "Hello world", []))
+        self.assertEqual(seen, [{"type": "delta", "text": "Hello "}, {"type": "delta", "text": "world"}])
+        self.assertTrue(stream.closed)
+        openai_client.responses.create.assert_awaited_once_with(input="Review", store=False, stream=True)
+        self.assertEqual(gateway._sessions[("0f8b6c1e-2a3d-4e5f-8a7b-1c2d3e4f5a6b", "customer-review-coordinator")][0],
+                         "sess-stream")
 
     async def test_reuse_has_absolute_lifetime_even_when_response_omits_session(self):
         gateway, client, modules = self.session_gateway(

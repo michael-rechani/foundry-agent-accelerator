@@ -13,8 +13,9 @@ from urllib.parse import urlparse
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.background import BackgroundTask
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from history import CosmosHistory, history_router
@@ -27,7 +28,8 @@ from agent_scorecards import SCORECARDS
 from entra_auth import EntraAuthSettings
 from library_rules import DEPLOYMENT_NAME
 from library_preview import (
-    PREVIEW_AGENT, PREVIEW_ID, model_observation, preview_agent, run_preview, summarize_usage, usage_record,
+    PREVIEW_AGENT, PREVIEW_ID, StreamTooLargeError, consume_response_stream, model_observation,
+    preview_agent, run_preview, summarize_usage, usage_record,
 )
 from model_budget import ModelBudgetWait, ModelBudgets, estimate_input_tokens, measured_answer_tokens, validate_model_limits
 from request_guard import (
@@ -380,7 +382,7 @@ class FoundryGateway:
             self._http_client = DefaultAsyncHttpxClient()
         return self._project
 
-    async def review(self, agent, prompt, thread=None, usage=None):
+    async def review(self, agent, prompt, thread=None, usage=None, on_event=None):
         # Reuses the cached token and open connections. The per-agent client shares the pool, so closing it would close the pool.
         client = self._review_project().get_openai_client(
             agent_name=agent["agent"], timeout=self.settings.timeout, max_retries=0, http_client=self._http_client,
@@ -395,7 +397,13 @@ class FoundryGateway:
         LOGGER.info(json.dumps({"event": "workbench_session", "reuse": reuse, "cached_sessions": len(self._sessions)}))
         started = time.monotonic()
         options = {"extra_body": {"agent_session_id": leased[0]}} if leased else {}
-        response = await client.responses.create(input=prompt, store=False, stream=False, **options)
+        if on_event is not None:
+            stream = await client.responses.create(input=prompt, store=False, stream=True, **options)
+            response, _ = await consume_response_stream(stream, on_event=on_event)
+            if response is None:
+                return "incomplete", "", []
+        else:
+            response = await client.responses.create(input=prompt, store=False, stream=False, **options)
         if usage is not None:
             usage.append(usage_record(response))
         if response_content_filtered(response):
@@ -405,21 +413,23 @@ class FoundryGateway:
             self._keep_session(key, session_id, leased[1] if leased and session_id == leased[0] else started)
         return response.status, response.output_text, response.model_dump().get("output", [])
 
-    async def preview(self, agent, prompt, thread=None, usage=None, admit_model_call=None, instructions=None, model=None):
+    async def preview(self, agent, prompt, thread=None, usage=None, admit_model_call=None, instructions=None,
+                      model=None, on_event=None):
         # A library preview calls the model deployment directly; there is no hosted agent or session to reuse.
         deployment = model or self.settings.creation.model_for(agent["model_profile"])
         client = self._review_project().get_openai_client(
             timeout=self.settings.timeout, max_retries=0, http_client=self._http_client,
         )
-        status, text, output = await run_preview(
-            client, template_id=agent["template_id"], model=deployment,
-            prompt=prompt,
-            reasoning=self.settings.creation.preview_includes_encrypted_reasoning(
+        preview_options = {
+            "template_id": agent["template_id"], "model": deployment, "prompt": prompt,
+            "reasoning": self.settings.creation.preview_includes_encrypted_reasoning(
                 agent["model_profile"], deployment=deployment,
             ),
-            usage=usage,
-            admit_model_call=admit_model_call, instructions=instructions,
-        )
+            "usage": usage, "admit_model_call": admit_model_call, "instructions": instructions,
+        }
+        if on_event is not None:
+            preview_options["on_event"] = on_event
+        status, text, output = await run_preview(client, **preview_options)
         LOGGER.info(json.dumps({"event": "workbench_library_preview", "template_id": agent["template_id"],
                                 "deployment": deployment, "status": status,
                                 "tool_calls": sum(item.get("type") == "function_call" for item in output)}))
@@ -476,8 +486,45 @@ def collapse_duplicate_prompt_reply(text):
     return half
 
 
+def wants_event_stream(request):
+    """True when the caller accepts Server-Sent Events in its Accept header."""
+    for part in request.headers.get("accept", "").split(","):
+        media, *params = part.split(";")
+        if media.strip().lower() != "text/event-stream":
+            continue
+        for param in params:
+            key, _, value = param.partition("=")
+            if key.strip().lower() == "q":
+                try:
+                    if float(value.strip()) <= 0:
+                        return False
+                except ValueError:
+                    pass
+        return True
+    return False
+
+
+def format_sse(event, data):
+    return f"event: {event}\ndata: {json.dumps(data, separators=(',', ':'))}\n\n"
+
+
+class _SlotLease:
+    """Guarantees an acquired RateGate concurrency slot is released at most once."""
+
+    def __init__(self, slots):
+        self._slots = slots
+        self._released = False
+
+    def release(self):
+        if not self._released:
+            self._released = True
+            self._slots.release()
+
+
 class ChatReviews:
     """Stateless chat turns: POST /api/reviews admission, validation, and one bounded Foundry Responses call."""
+
+    STREAM_KEEPALIVE_SECONDS = 15.0
 
     def __init__(self, settings, registry, gateway, created_agents, gate, budgets):
         self.settings, self.registry, self.gateway = settings, registry, gateway
@@ -492,8 +539,16 @@ class ChatReviews:
     async def admit(self, request: Request):
         if not self.gate.try_admit():
             return self.busy(request)
-        async with self.gate.slots:
-            return await self.execute(request)
+        await self.gate.slots.acquire()
+        lease = _SlotLease(self.gate.slots)
+        try:
+            response = await self.execute(request, lease)
+        except BaseException:
+            lease.release()
+            raise
+        if not isinstance(response, StreamingResponse):
+            lease.release()
+        return response
 
     @staticmethod
     def busy(request, retry_after=60):
@@ -531,7 +586,7 @@ class ChatReviews:
             return None, self.error(request, 503, "agents_unavailable")
         return (agent, None) if agent is not None else (None, self.error(request, 400, "invalid_request"))
 
-    async def execute(self, request: Request):
+    async def execute(self, request: Request, lease=None):
         if not request_allowed(request, self.settings.origins):
             return self.error(request, 403, "request_not_allowed")
         data, rejection = await self.read_json(request)
@@ -556,7 +611,75 @@ class ChatReviews:
                 LOGGER.info(json.dumps({"event": "workbench_model_busy", "deployment": deployment,
                                         "template_id": template_id, "retry_after": wait}))
                 return self.busy(request, wait)
+        if wants_event_stream(request):
+            request_id = request.state.request_id
+            return StreamingResponse(
+                self.stream_respond(request, agent, prompt, data.get("thread"), model=requested_model, lease=lease),
+                media_type="text/event-stream",
+                headers={"X-Correlation-ID": request_id, "X-Accel-Buffering": "no"},
+                background=BackgroundTask(lease.release) if lease is not None else None,
+            )
         return await self.respond(request, agent, prompt, data.get("thread"), model=requested_model)
+
+    def _call_options(self, agent, deployment, thread, usage, model=None, on_event=None):
+        options = {"thread": thread, "usage": usage}
+        if on_event is not None:
+            options["on_event"] = on_event
+        if agent.get("preview"):
+            if model is not None:
+                options["model"] = model
+
+            def admit_model_call(payload):
+                wait = self.budgets.try_admit(
+                    deployment, agent["template_id"],
+                    input_tokens=estimate_input_tokens(payload),
+                )
+                if wait:
+                    LOGGER.info(json.dumps({
+                        "event": "workbench_model_busy", "deployment": deployment,
+                        "template_id": agent["template_id"], "retry_after": wait,
+                    }))
+                    raise ModelBudgetWait(wait)
+
+            options["admit_model_call"] = admit_model_call
+        return options
+
+    @staticmethod
+    def _finalize_result(request_id, started, agent, deployment, usage, status, text, output):
+        if status != "completed" or not isinstance(text, str) or not text.strip():
+            return None, "incomplete_response"
+        if len(text) > 100000 or len(json.dumps(output).encode("utf-8")) > 524288:
+            return None, "response_too_large"
+        receipts = execution_receipts(output, agent["tools"])
+        if len(receipts) > 32 or any(len(receipt["output"] or "") > 100000 for receipt in receipts):
+            return None, "response_too_large"
+        if agent.get("template_id") == PROMPT_ONLY_ID and CREATED_ID.fullmatch(agent["id"]):
+            cleaned = collapse_duplicate_prompt_reply(text)
+            if cleaned != text:
+                LOGGER.info(json.dumps({"event": "workbench_prompt_reply_duplicate_collapsed"}))
+                text = cleaned
+        result = {"request_id": request_id, "status": status, "agent": agent["agent"],
+                  "text": text, "receipts": receipts, "elapsed_ms": round((time.monotonic() - started) * 1000),
+                  "usage": summarize_usage(usage)}
+        if agent.get("preview") and usage:
+            result["model_observation"] = model_observation(deployment, usage)
+        return result, None
+
+    @staticmethod
+    def _classify_failure(request, problem):
+        if isinstance(problem, ModelBudgetWait):
+            return 429, "busy", problem.retry_after
+        if isinstance(problem, StreamTooLargeError):
+            return 502, "response_too_large", None
+        if isinstance(problem, TimeoutError):
+            record_request_failure(request, problem, "foundry")
+            return 504, "timeout", None
+        record_request_failure(request, problem, "foundry")
+        if is_content_filter_error(problem):
+            return 400, "content_filtered", None
+        if getattr(problem, "status_code", None) == 429:
+            return 429, "busy", retry_after_seconds(problem)
+        return 502, "backend_unavailable", None
 
     async def respond(self, request, agent, prompt, thread=None, model=None):
         request_id = request.state.request_id
@@ -566,55 +689,92 @@ class ChatReviews:
         try:
             async with asyncio.timeout(self.settings.timeout):
                 call = self.gateway.preview if agent.get("preview") else self.gateway.review
-                options = {"thread": thread, "usage": usage}
-                if agent.get("preview"):
-                    if model is not None:
-                        options["model"] = model
-
-                    def admit_model_call(payload):
-                        wait = self.budgets.try_admit(
-                            deployment, agent["template_id"],
-                            input_tokens=estimate_input_tokens(payload),
-                        )
-                        if wait:
-                            LOGGER.info(json.dumps({
-                                "event": "workbench_model_busy", "deployment": deployment,
-                                "template_id": agent["template_id"], "retry_after": wait,
-                            }))
-                            raise ModelBudgetWait(wait)
-
-                    options["admit_model_call"] = admit_model_call
+                options = self._call_options(agent, deployment, thread, usage, model=model)
                 status, text, output = await call(agent, prompt, **options)
-            if status != "completed" or not isinstance(text, str) or not text.strip():
-                return self.error(request, 502, "incomplete_response")
-            if len(text) > 100000 or len(json.dumps(output).encode("utf-8")) > 524288:
-                return self.error(request, 502, "response_too_large")
-            receipts = execution_receipts(output, agent["tools"])
-            if len(receipts) > 32 or any(len(receipt["output"] or "") > 100000 for receipt in receipts):
-                return self.error(request, 502, "response_too_large")
-            if agent.get("template_id") == PROMPT_ONLY_ID and CREATED_ID.fullmatch(agent["id"]):
-                cleaned = collapse_duplicate_prompt_reply(text)
-                if cleaned != text:
-                    LOGGER.info(json.dumps({"event": "workbench_prompt_reply_duplicate_collapsed"}))
-                    text = cleaned
-            result = {"request_id": request_id, "status": status, "agent": agent["agent"],
-                      "text": text, "receipts": receipts, "elapsed_ms": round((time.monotonic() - started) * 1000),
-                      "usage": summarize_usage(usage)}
-            if agent.get("preview") and usage:
-                result["model_observation"] = model_observation(deployment, usage)
+            result, error_code = self._finalize_result(request_id, started, agent, deployment, usage, status, text, output)
+            if error_code is not None:
+                return self.error(request, 502, error_code)
             return JSONResponse(result, headers={"X-Correlation-ID": request_id})
-        except ModelBudgetWait as problem:
-            return self.busy(request, problem.retry_after)
-        except TimeoutError as problem:
-            record_request_failure(request, problem, "foundry")
-            return self.error(request, 504, "timeout")
         except Exception as problem:
-            record_request_failure(request, problem, "foundry")
-            if is_content_filter_error(problem):
-                return self.error(request, 400, "content_filtered")
-            if getattr(problem, "status_code", None) == 429:
-                return self.busy(request, retry_after_seconds(problem))
-            return self.error(request, 502, "backend_unavailable")
+            status_code, code, retry_after = self._classify_failure(request, problem)
+            if retry_after is not None:
+                return self.busy(request, retry_after)
+            return self.error(request, status_code, code)
+
+    async def stream_respond(self, request, agent, prompt, thread=None, model=None, lease=None):
+        request_id = request.state.request_id
+        started = time.monotonic()
+        usage = []
+        deployment = model if model is not None else self.deployment_for(agent)
+        queue = asyncio.Queue()
+        done_sentinel = object()
+        outcome = "cancelled"
+        chunks = 0
+
+        async def on_event(payload):
+            await queue.put(("event", payload))
+
+        async def run_turn():
+            try:
+                async with asyncio.timeout(self.settings.timeout):
+                    call = self.gateway.preview if agent.get("preview") else self.gateway.review
+                    options = self._call_options(agent, deployment, thread, usage, model=model, on_event=on_event)
+                    status, text, output = await call(agent, prompt, **options)
+                result, error_code = self._finalize_result(
+                    request_id, started, agent, deployment, usage, status, text, output,
+                )
+                if error_code is not None:
+                    await queue.put(("error", {"error": error_code, "request_id": request_id, "status": 502}))
+                else:
+                    await queue.put(("done", result))
+            except Exception as problem:
+                status_code, code, retry_after = self._classify_failure(request, problem)
+                payload = {"error": code, "request_id": request_id, "status": status_code}
+                if retry_after is not None:
+                    payload["retry_after"] = retry_after
+                await queue.put(("error", payload))
+            finally:
+                await queue.put((done_sentinel, None))
+
+        worker = asyncio.create_task(run_turn())
+        try:
+            yield format_sse("start", {"request_id": request_id})
+            while True:
+                try:
+                    kind, payload = await asyncio.wait_for(queue.get(), timeout=self.STREAM_KEEPALIVE_SECONDS)
+                except TimeoutError:
+                    yield ": keepalive\n\n"
+                    continue
+                if kind is done_sentinel:
+                    break
+                if kind == "event":
+                    event_type = payload["type"]
+                    if event_type == "delta":
+                        chunks += 1
+                        yield format_sse("delta", {"text": payload["text"]})
+                    elif event_type == "status":
+                        yield format_sse("status", {k: v for k, v in payload.items() if k != "type"})
+                    elif event_type == "reset":
+                        yield format_sse("reset", {})
+                elif kind == "done":
+                    outcome = "completed"
+                    yield format_sse("done", payload)
+                elif kind == "error":
+                    outcome = payload["error"]
+                    yield format_sse("error", payload)
+        finally:
+            if not worker.done():
+                worker.cancel()
+                await asyncio.gather(worker, return_exceptions=True)
+            if lease is not None:
+                lease.release()
+            LOGGER.info(json.dumps({
+                "event": "workbench_review_stream",
+                "request_id": request_id,
+                "outcome": outcome,
+                "chunks": chunks,
+                "elapsed_ms": round((time.monotonic() - started) * 1000),
+            }))
 
 
 class DependencyMonitor:
@@ -723,7 +883,13 @@ def create_app(settings=None, gateway=None, history_store=None, publisher=None):
             record_request_failure(request, problem, "application")
             request.state.error_code = "internal_error"
             response = JSONResponse({"error": "internal_error", "request_id": request.state.request_id}, status_code=500)
-        response.headers.update({"Cache-Control": cache_policy(request.url.path, response.status_code), **SECURITY_HEADERS})
+        is_event_stream = response.headers.get("content-type", "").lower().startswith("text/event-stream")
+        cache_header = (
+            "no-cache, no-store, no-transform"
+            if is_event_stream
+            else cache_policy(request.url.path, response.status_code)
+        )
+        response.headers.update({"Cache-Control": cache_header, **SECURITY_HEADERS})
         if settings.mode == "private":
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
         if request.url.path.startswith("/api/"):

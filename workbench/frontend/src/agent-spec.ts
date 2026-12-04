@@ -19,6 +19,9 @@ export type AgentSpec = {
 }
 
 const block = /```agent-spec[ \t]*\r?\n([\s\S]*?)```/g
+const openSpecBlock = /```agent-spec[ \t]*(?:\r?\n[\s\S]*)?$/
+const partialSpecFence =
+  /(?:^|\r?\n)`{1,3}(?:a(?:g(?:e(?:n(?:t(?:-(?:s(?:p(?:e(?:c)?)?)?)?)?)?)?)?)?)?$/
 const maxText = 4000
 const maxTools = 10
 
@@ -68,6 +71,26 @@ export function parseAgentSpec(reply: string): {
     }
   }
   return { text: reply.replace(block, '').trim(), spec }
+}
+
+// Hides complete, open, or mid-token `agent-spec` blocks while a designer
+// reply is streaming so raw JSON never flickers before the spec card renders.
+export function stripStreamingSpec(partial: string): {
+  text: string
+  draftingSpec: boolean
+} {
+  let draftingSpec = false
+  let cleaned = partial.replace(block, () => {
+    draftingSpec = true
+    return ''
+  })
+  if (openSpecBlock.test(cleaned)) {
+    draftingSpec = true
+    cleaned = cleaned.replace(openSpecBlock, '')
+  } else {
+    cleaned = cleaned.replace(partialSpecFence, '')
+  }
+  return { text: cleaned.trimEnd(), draftingSpec }
 }
 
 export const specSlug = (spec: Pick<AgentSpec, 'name'>) =>

@@ -7,11 +7,14 @@ export function WaitingIndicator({
   label,
   expects,
   delegates,
+  activity,
 }: {
   label?: string
   expects?: string
   // True when the agent hands the work to specialist agents, which takes longer.
   delegates?: boolean
+  // Live tool or specialist activity announced over SSE before text arrives.
+  activity?: string
 }) {
   const [elapsed, setElapsed] = useState(0)
   useEffect(() => {
@@ -26,7 +29,7 @@ export function WaitingIndicator({
     <div className="chat-waiting" role="status">
       <div className="chat-waiting-row">
         <LoaderCircle size={18} className="spin" />
-        <span>Asking {label ?? 'the agent'}…</span>
+        <span>{activity ?? `Asking ${label ?? 'the agent'}…`}</span>
         <span aria-hidden="true">{elapsed}s</span>
       </div>
       {expects && (

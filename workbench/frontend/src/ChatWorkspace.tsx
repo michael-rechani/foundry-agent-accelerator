@@ -216,6 +216,7 @@ export default function ChatWorkspace() {
     busy,
     turns,
     activeDemo,
+    conversation.streaming?.text,
   )
   const editor = useAutoGrowEditor(draft, view)
   const [switcherOpen, setSwitcherOpen] = useState(false)

@@ -89,6 +89,7 @@ export function ChatConversation({
     seed,
     turns,
     pending,
+    streaming,
     busy,
     error,
     saved,
@@ -107,7 +108,7 @@ export function ChatConversation({
     : draft === seed
       ? 'example'
       : 'typed'
-  const isEmpty = !turns.length && !pending && !activeDemo
+  const isEmpty = !turns.length && !pending && !streaming && !activeDemo
   const onRetry =
     agent &&
     draft.trim() &&
@@ -207,6 +208,7 @@ export function ChatConversation({
               historyBusy={historyBusy}
               turns={turns}
               pending={pending}
+              streaming={streaming}
               error={error}
               activeDemo={activeDemo}
               isDemoInput={draft.trim() === activeDemo?.input.trim()}

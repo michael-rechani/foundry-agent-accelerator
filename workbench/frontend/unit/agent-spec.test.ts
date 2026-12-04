@@ -5,6 +5,7 @@ import {
   specDefinition,
   specFileName,
   specGoal,
+  stripStreamingSpec,
   validateSpec,
 } from '../src/agent-spec.ts'
 import { modelPlaceholder } from '../src/foundry-handoff.ts'
@@ -129,5 +130,38 @@ describe('specDefinition', () => {
       'benefits-renewal-helper.foundry-agent.json',
     )
     assert.equal(specFileName({ name: '!!!' }), 'agent.foundry-agent.json')
+  })
+})
+
+describe('stripStreamingSpec', () => {
+  it('keeps normal prose, inline code, and non-spec fences untouched', () => {
+    assert.deepEqual(stripStreamingSpec('Use `foo` here.'), {
+      text: 'Use `foo` here.',
+      draftingSpec: false,
+    })
+    assert.deepEqual(stripStreamingSpec('Intro\n```python\nprint(1)'), {
+      text: 'Intro\n```python\nprint(1)',
+      draftingSpec: false,
+    })
+  })
+
+  it('holds back a partial agent-spec fence prefix at line start without flicker', () => {
+    assert.deepEqual(stripStreamingSpec('Here is your draft.\n```ag'), {
+      text: 'Here is your draft.',
+      draftingSpec: false,
+    })
+  })
+
+  it('hides open and completed agent-spec blocks and flags draftingSpec', () => {
+    assert.deepEqual(
+      stripStreamingSpec(
+        'Here is your draft.\n\n```agent-spec\n{"name":"Helper"',
+      ),
+      { text: 'Here is your draft.', draftingSpec: true },
+    )
+    assert.deepEqual(stripStreamingSpec(reply(JSON.stringify(spec))), {
+      text: 'Here is the idea.',
+      draftingSpec: true,
+    })
   })
 })

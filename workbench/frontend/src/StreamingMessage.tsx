@@ -1,0 +1,72 @@
+import { GitBranch, LoaderCircle } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { liveToolLabel } from './answer-steps'
+import { loadedMarkdown, preloadMarkdown } from './markdown-loader'
+
+// Live assistant reply rendered token-by-token while an SSE stream is open.
+export function StreamingMessage({
+  label,
+  text,
+  tool,
+  draftingSpec = false,
+}: {
+  label?: string
+  text: string
+  tool?: string
+  draftingSpec?: boolean
+}) {
+  const [Formatter, setFormatter] = useState(loadedMarkdown)
+  useEffect(() => {
+    if (Formatter) return
+    let active = true
+    void preloadMarkdown().then((found) => {
+      if (active && found) setFormatter(() => found)
+    })
+    return () => {
+      active = false
+    }
+  }, [Formatter])
+
+  const statusText = tool
+    ? liveToolLabel(tool)
+    : draftingSpec
+      ? 'Drafting blueprint…'
+      : 'Streaming'
+  const typing = Boolean(text) && !tool && !draftingSpec
+
+  return (
+    <article
+      className="assistant-message is-streaming"
+      aria-busy="true"
+      aria-label="Live reply"
+    >
+      <div className="assistant-heading">
+        <span className="agent-avatar">
+          <GitBranch size={16} />
+        </span>
+        <strong>{label}</strong>
+        <span className="streaming-status" role="status">
+          <LoaderCircle size={12} className="spin" aria-hidden="true" />
+          {statusText}
+        </span>
+      </div>
+      {text && (
+        <div
+          className={`message-markdown streaming-markdown${typing ? ' is-typing' : ''}`}
+        >
+          {Formatter ? (
+            <Formatter text={text} />
+          ) : (
+            <p className="streaming-plain">{text}</p>
+          )}
+        </div>
+      )}
+      {draftingSpec && (
+        <p className="streaming-spec-note" role="status">
+          <LoaderCircle size={14} className="spin" aria-hidden="true" />
+          Drafting agent blueprint…
+        </p>
+      )}
+    </article>
+  )
+}
