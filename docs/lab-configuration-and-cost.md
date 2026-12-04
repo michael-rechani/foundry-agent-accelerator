@@ -119,7 +119,8 @@ scheduled teardown. In the 2026-11-04 31-day Cost Management baseline
 ([#76](https://github.com/michael-rechani/foundry-agent-accelerator/issues/76)),
 Front Door Premium (`afd-foundry-workbench`) totaled **USD 298.96**, making it
 the Lab's largest single line item. If that decision changes, set
-`enable_front_door = false` and apply from the jump box.
+`enable_front_door = false` and apply through the approved private CI runner
+workflow (or from an approved private host such as the optional jump box).
 
 | Runtime area | Limit |
 | --- | --- |
@@ -188,25 +189,38 @@ full line-by-line baseline table and planning budget.
 
 ## Model limits
 
-Each model deployment has its own requests-per-minute and tokens-per-minute
-limit, and the tokens limit is usually the one that runs out first. The Lab's
-global cap of 20 chat turns a minute doesn't know which model a turn uses. It
-can say busy too late for a small deployment and too early for a large one. The
-per-model budget fixes that by checking the deployment the turn will use, before
-any model call.
+By default, the platform deploys **Model Router** (`model-router` `2025-11-18`,
+`balanced` routing across 21 cost-controlled models) exclusively
+(`model_deployment = null`), and the Lab's `model_limits` Terraform variable
+defaults to `{}` (so `WORKBENCH_MODEL_LIMITS` is omitted and only the Lab's
+global caps apply). Per-deployment limits cannot account for Model Router's
+internal routed-model choice, so calls to `model-router` stay bounded only by
+the Lab's global caps unless you add an explicit `"model-router"` entry to
+`model_limits` for the Router deployment itself.
 
-Set the limits with the `model_limits` Terraform variable, which the Lab reads from
-`WORKBENCH_MODEL_LIMITS`. The defaults are the dev tenant's published limits:
+When you deploy optional fixed models (`model_deployment` or
+`additional_model_deployments`), each deployment has its own requests-per-minute
+and tokens-per-minute limit, and the tokens limit is usually the one that runs
+out first. The Lab's global cap of 20 chat turns a minute doesn't know which
+model a turn uses. It can say busy too late for a small deployment and too early
+for a large one. The per-model budget fixes that by checking the deployment the
+turn will use, before any model call.
 
-| Deployment | Requests per minute | Tokens per minute |
+Set optional per-deployment limits with the `model_limits` Terraform variable,
+which the Lab reads from `WORKBENCH_MODEL_LIMITS`. For example, if you deploy
+fixed models, replace these example published limits (from the earlier fixed-model
+dev tenant) with your own deployments' real limits and leave some headroom:
+
+| Example fixed deployment | Requests per minute | Tokens per minute |
 | --- | --- | --- |
 | `gpt-5.4` | 100 | 10,000 |
 | `gpt-4.1` | 50 | 50,000 |
 | `gpt-5.4-mini` | 10 | 10,000 |
 
-Replace them with your deployments' real limits and leave some headroom. Use `{}` to
-turn the per-model budget off, so only the global caps apply. Terraform only passes
-the numbers along. It doesn't request or change any Foundry quota.
+Leave `model_limits = {}` (the default) when relying on `model-router` and global
+caps alone, or add entries only for deployments you actually configure (such as
+`"model-router"` or opt-in fixed deployments). Terraform only passes the numbers
+along. It doesn't request or change any Foundry quota.
 
 How the Lab counts a model request:
 

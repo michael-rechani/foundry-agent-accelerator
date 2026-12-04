@@ -10,7 +10,9 @@ only. This is a sample, not a connection to a benefits system.
 ## Before you start
 
 Use the [approved access path](showcase.md#present-from-the-jump-box) for your
-environment. From the machine you will present on, run:
+environment — either the optional Azure Front Door + Microsoft Entra ID sign-in
+path or the optional private jump box (when enabled). From an approved machine
+that can reach the Lab URL, run:
 
 ```powershell
 .\workbench\demo-check.ps1 -BaseUrl https://<your-lab-address>
@@ -61,7 +63,7 @@ helps draft the next message, while a person keeps every decision."
 
 ## 1. Start with one ID (2 minutes)
 
-1. Open **Agent library**, find **Benefits renewal helper**, and read its
+1. Open **Agents** (`/#library`), find **Benefits renewal helper**, and read its
    **Overview**: what it needs, what it does, and what the caseworker decides.
 2. In **Try it**, choose **Try it in Chat**, or open the matching ready agent.
    This loads an example; it does not send anything.
@@ -135,7 +137,7 @@ connections in your own environment, then test again."
 
 ## Alternative: the medical-bill story
 
-Use **Medical bill reviewer** or **Guided demos** >
+Use **Medical bill reviewer** or **Agents** > **Guided demos** >
 **Explain why the bill and insurer disagree** only when its revised answers
 have been recorded and reviewed. Keep expected findings separate from **What
 the agent returned**, which is the actual response.
@@ -156,16 +158,19 @@ instructions until replaced; updating a template does not update that agent.
 
 ## Optional: shape a new idea
 
-In **Chat**, choose **Agent designer** and describe a fictional job, its inputs,
-the desired output and what a person decides. Download its spec card as a
-**draft for human review**, not an already reviewed or tested agent. It has a
-model placeholder; required tools and document sources still need configuration
-and testing in Foundry.
+In **Chat**, start a **New chat** — clean **Chat** opens directly on the
+**Agent designer** studio — and describe a fictional job, its inputs, the
+desired output and what a person decides. Download its spec card as a **draft
+for human review**, not an already reviewed or tested agent. It has a model
+placeholder; required tools and document sources still need configuration and
+testing in Foundry.
 
 Optional, no model call: choose **Download ready-to-deploy agent**. The Lab
-builds a file from the spec's instructions for your team to deploy. It acts
-like a plain chat assistant, with no lookups or documents. Nothing is sent to
-Foundry, and downloading it does not make the draft reviewed or tested.
+builds a self-contained `.agent-bundle.zip` archive (including a standalone
+`README.md` with deployment steps) from the spec's instructions for your team
+to deploy. It acts like a plain chat assistant, with no lookups or documents.
+Nothing is sent to Foundry, and downloading it does not make the draft reviewed
+or tested.
 
 For a separately approved one-call spec check, add `-Designer` to the pre-demo
 command. A matching spec can offer **Create this agent here**, but publication

@@ -87,13 +87,19 @@ assumptions must match the environment being evaluated.
 | AI consumption | Included in GPU compute. Optional external AI charges | Foundry model tokens and optional external AI charges |
 | Additional platform | Architecture-specific dependencies beyond VM assumptions | Azure API Management (APIM), networking, project dependencies, and platform operations |
 
-The example retains Linux pay-as-you-go retail rates for East US 2 GPU classes:
-NVIDIA T4, A10, and A100. Rates are snapshots, not quotes. These GPU classes
-aren't throughput-equivalent, so benchmark the selected model, precision, context
-length, batching, and concurrency on each candidate. The example also uses one
-VM, which doesn't provide production high availability. Evaluate autoscaling,
-zone redundancy, quota, patching, drivers, model serving, session isolation,
-startup behavior, and support requirements separately.
+The example targets `westus3` (the repository's default single-region
+deployment) while retaining saved Linux pay-as-you-go retail-rate snapshots for
+East US 2 GPU classes (NVIDIA T4, A10, and A100) and saved West US / North
+Central US platform capacity snapshots; refresh all rates for your target region
+before budgeting. It includes APIM Standard v2 as an illustrative optional line
+item even though APIM is disabled by default (`enable_api_management = false`),
+and marks optional Front Door Premium (`enable_front_door = false`) and Azure
+Bastion (`terraform/bastion/`) as unpriced. Rates are snapshots, not quotes.
+These GPU classes aren't throughput-equivalent, so benchmark the selected model,
+precision, context length, batching, and concurrency on each candidate. The
+example also uses one VM, which doesn't provide production high availability.
+Evaluate autoscaling, zone redundancy, quota, patching, drivers, model serving,
+session isolation, startup behavior, and support requirements separately.
 
 The reference budget assumes North Central US for the primary workload and West
 US for management, with APIM disabled, Standard Azure Bastion deleted

@@ -12,7 +12,7 @@ that stays with a person. You can read them without Azure.
 - [Catch what does not add up](#catch-what-does-not-add-up)
 - [Turn scattered notes into a brief](#turn-scattered-notes-into-a-brief)
 - [Present without hiding the boundaries](#present-without-hiding-the-boundaries)
-- [Present from the jump box](#present-from-the-jump-box)
+- [Access the Lab for a presentation](#present-from-the-jump-box)
 - [One foundation, repeatable agent releases](#one-foundation-repeatable-agent-releases)
 - [Related content](#related-content)
 
@@ -24,7 +24,7 @@ before signing off?
 <img alt="Application-completeness story with a missing budget, a supported owner, and conflicting schedules" src="images/screenshots/lab-demo-application-dark.png">
 
 Use the [sample project and checklist](demo-inputs/application.txt).
-In **Guided demos**, choose **Checklist review**, then **Load sample
+In **Agents** > **Guided demos** (or `/#demos`), choose **Checklist review**, then **Load sample
 input**. This picks an enabled matching prebuilt agent, or a ready **Checklist
 gap finder** you created. It only fills the composer. Inspect the text, then
 send it yourself.
@@ -93,10 +93,10 @@ choose an unsupported date, or modify a system.
 
 ## Present without hiding the boundaries
 
-1. Open **Guided demos** and choose one story. The displayed findings are
-   what to look for. They aren't an agent response.
+1. Open **Agents** > **Guided demos** (or `/#demos`) and choose one story. The
+   displayed findings are what to look for. They aren't an agent response.
 2. Turn on **Presenter view** in the header for larger story and conversation
-   text. The environment indicator and shared-record notices remain visible.
+   text. The environment indicator and sharing notices remain visible.
 3. Load the sample input. Existing unsaved chat messages need confirmation
    before replacement. Nothing is sent, saved, or published automatically.
 4. In a prepared private environment, send the message yourself and compare the
@@ -107,12 +107,12 @@ choose an unsupported date, or modify a system.
    send it yourself, and tick each check the real reply meets. The guide counts
    them ("N of M checks passed"). The checks are separate from the model's
    answer, stay in this browser tab, and are added to **Export conversation**.
-   They are never saved to shared history. You can also rate each answer with
+   They are never saved to history. You can also rate each answer with
    **Helpful** or **Not helpful** and an optional reason; ratings are added to
-   **Export conversation**, are saved to shared history with the chat when you
-   save it, and are cleared by a new chat.
+   **Export conversation**, are saved with the chat when you save it, and are
+   cleared by a new chat.
 6. Choose **Start fresh with this example** to reset local messages and the
-   checks, with confirmation. It never deletes shared history, changes
+   checks, with confirmation. It never deletes saved history, changes
    infrastructure, or stops a deployed agent. Record failures rather than
    hiding them.
 
@@ -126,21 +126,37 @@ chat's agent session for up to 10 minutes. After 20 seconds, Chat shows a note
 that says the same thing.
 
 Presenter view only changes how the page looks in your browser session. It
-isn't a different security mode. The Lab still has no individual user sign-in,
-and everyone with access shares saved records.
+isn't a different security mode. By default (`entra_auth_enabled = false`), the
+Lab has no individual user sign-in and everyone with access shares saved
+records in **Shared history**. When optional Microsoft Entra ID sign-in is
+enabled (`entra_auth_enabled = true`), each signed-in user sees their own
+**Saved history** for chats and reviews, while created-agent setups stay shared.
 
-The root URL opens **Chat**. You can bookmark `/#demos` to
-open **Guided demos** directly, `/#library` for the **Agent library**, or
-`/#create` (which requires the creation capability). Valid saved-review
-deep links continue to open their review directly.
+The root URL opens **Chat** on the **Agent designer** studio. You can bookmark
+`/#demos` to open **Guided demos** directly, `/#library` for **Agents**, or
+`/#create` (which requires the creation capability). Valid saved-review deep
+links continue to open their review directly.
 
-## Present from the jump box
+<a id="present-from-the-jump-box"></a>
+
+## Access the Lab for a presentation
 
 Today an operator presents the Lab, and customers don't open it themselves.
-The default private access path is the jump box: connect to it, open the Lab
-there, and share your screen. An explicitly approved Front Door deployment can
-also admit allowlisted client addresses through its Private Link origin; it
-does not provide customer sign-in or isolate shared records. Use only the access
+Private Lab access uses whichever approved path is enabled for your environment:
+
+- **Optional Azure Front Door + Microsoft Entra ID sign-in:** When
+  `enable_front_door = true` and `entra_auth_enabled = true`, open the Lab over
+  HTTPS through Front Door's Private Link origin (protected by IP allowlist
+  and/or Entra-gated WAF rate limiting) and sign in with your Microsoft Entra
+  account. Saved chats and reviews stay scoped to your account under **Saved
+  history**.
+- **Optional private jump box:** When `enable_jumpbox = true` (reached over
+  optional Standard Azure Bastion from `terraform/bastion/`), connect to the
+  jump box, open the Lab there, and share your screen.
+
+An explicitly approved Front Door deployment without `entra_auth_enabled = true`
+admits only allowlisted client addresses through its Private Link origin and
+does not provide user sign-in or isolate shared records. Use only the access
 path approved for your environment. See
 [Who uses the Lab today](ingress-access.md#who-uses-the-lab-today).
 
@@ -157,15 +173,18 @@ Before the customer joins:
 
 After the customer leaves:
 
-1. Open **Shared history** and delete each chat you saved during the
-   session (the delete button, then confirm). Saved chats are shared with everyone
-   who can open the Lab, and they otherwise stay for 30 days. **Start fresh** only
-   clears the messages on your screen.
+1. Open **Shared history** (or **Saved history** when Entra sign-in is enabled)
+   and delete each chat you saved during the session (the delete button, then
+   confirm). Without Entra sign-in, saved chats are shared with everyone who
+   can open the Lab; with Entra sign-in, they are scoped to your signed-in
+   account. Either way, saved chats stay for 30 days unless deleted. Starting a
+   **New chat** or **Start fresh** only clears the messages on your screen.
 2. Reviews can't be deleted in the Lab. They expire 30 days after their last
    update, so use sample content only.
 3. Leave created agents alone unless the owner asks. An operator deletes them
-   with the operator key, or without a key in explicitly enabled private
-   presenter mode. Deletion still asks for confirmation of the shared impact.
+   with the operator key, with Microsoft Entra ID sign-in when configured, or
+   without a key in explicitly enabled private presenter mode. Deletion still
+   asks for confirmation of the shared impact.
 
 ## One foundation, repeatable agent releases
 

@@ -1,15 +1,21 @@
 {
   "currency": "USD",
   "rates_last_reviewed": "2026-09-03",
-  "region": "eastus2",
-  "foundry_region": "northcentralus",
-  "management_region": "westus",
+  "region": "westus3",
+  "foundry_region": "westus3",
+  "management_region": "westus3",
+  "vm_rate_region": "eastus2",
   "platform_rates_last_reviewed": "2026-09-05",
   "platform_monthly_hours": 730,
   "completed_reviews": 1000,
+  "assumptions": [
+    "Default single-region deployment target is westus3. Saved GPU VM rates (vm_skus) are eastus2 retail snapshots (2026-09-03), and saved platform capacity rates retain their per-item westus/northcentralus retail snapshots (2026-09-05); refresh all rates for your target region before budgeting.",
+    "Azure API Management (APIM) is disabled by default (enable_api_management = false in terraform/variables.tf); APIM lines are shown as an optional cost example only and should be set to 0 when APIM is not deployed.",
+    "Azure Bastion is optional and managed separately under terraform/bastion/ (requires approve_bastion_public_ip = true); Azure Front Door Premium is optional and disabled by default (enable_front_door = false)."
+  ],
   "foundry_platform": [
-    {"name": "APIM Standard v2 capacity", "monthly_cost": 699.997, "hourly_rate": 0.9589, "meter": "Standard v2 Unit", "region": "westus", "rate_effective_start": "2024-03-01", "source": "https://prices.azure.com/api/retail/prices"},
-    {"name": "APIM calls beyond included allowance", "monthly_cost": null},
+    {"name": "APIM Standard v2 capacity", "monthly_cost": 699.997, "hourly_rate": 0.9589, "meter": "Standard v2 Unit", "region": "westus", "rate_effective_start": "2024-03-01", "source": "https://prices.azure.com/api/retail/prices", "note": "Optional; disabled by default (enable_api_management = false). Set to 0 when APIM is not deployed."},
+    {"name": "APIM calls beyond included allowance", "monthly_cost": null, "note": "Optional; disabled by default (enable_api_management = false)."},
     {"name": "Windows jumpbox compute", "monthly_cost": 42.048, "hourly_rate": 0.0576, "meter": "B2s", "product": "Virtual Machines BS Series Windows", "region": "westus", "rate_effective_start": "2025-10-01", "source": "https://prices.azure.com/api/retail/prices"},
     {"name": "Jumpbox managed disk", "monthly_cost": null},
     {"name": "NAT gateway hours and data processing", "monthly_cost": null},
@@ -23,7 +29,7 @@
     {"name": "Workbench Cosmos storage and backup", "monthly_cost": null},
     {"name": "Workbench Container Apps replica and requests", "monthly_cost": null},
     {"name": "Workbench container registry (Premium when private) and builds", "monthly_cost": null},
-    {"name": "Optional Front Door Premium and Azure Bastion (if enabled)", "monthly_cost": null},
+    {"name": "Optional Front Door Premium and Azure Bastion (if enabled)", "monthly_cost": null, "note": "Both are optional and disabled by default (enable_front_door = false; Azure Bastion is managed separately under terraform/bastion/)."},
     {"name": "Storage capacity and operations beyond session storage", "monthly_cost": null},
     {"name": "Key Vault operations", "monthly_cost": null},
     {"name": "Platform monitoring beyond hosted monitoring allowance", "monthly_cost": null},
@@ -32,7 +38,7 @@
   "iaas_platform": [
     {"name": "Equivalent IaaS platform dependencies beyond VM assumptions", "monthly_cost": null}
   ],
-  "vm_rate_basis": "Azure Retail Prices API, Linux consumption, pay as you go",
+  "vm_rate_basis": "Azure Retail Prices API (eastus2 snapshot), Linux consumption, pay as you go; refresh for westus3 or your target region",
   "vm_assumptions": {
     "instance_count": 1,
     "running_hours_per_instance": 730,
