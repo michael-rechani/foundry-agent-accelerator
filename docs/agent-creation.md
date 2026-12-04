@@ -80,6 +80,31 @@ and deploy it into a project you control with `bundle.py deploy`; see
 [portable agent bundles](../hosted-agents/README.md#portable-agent-bundles).
 Deploying is billable and happens in your own environment, not in the Lab.
 
+### Split-pane live Agent Canvas and bundle remix
+
+In **Chat**, empty sessions and ordinary conversations stay centered and
+uncluttered. As soon as an agent blueprint is imported, starts streaming over
+Server-Sent Events (SSE), or is emitted by the **Agent designer**, the
+**Split-Pane Live Agent Canvas** docks beside the conversation (and can be
+collapsed or reopened from the Chat header):
+
+- **Live streaming blueprint:** While the designer streams a reply, raw partial
+  `agent-spec` JSON is suppressed behind a **Drafting agent blueprint…** status
+  until the `done` event finalizes the blueprint card.
+- **Revision history and diffs:** Each update appends a revision (`Imported`,
+  `v1`, `v2`, …) with **Blueprint** and **Changes** tabs showing field-level
+  updates and line-level instruction diffs (`vs previous` and `vs Imported`).
+  Per-revision draft test results and publication state stay intact as you
+  iterate in the same browser tab.
+- **Round-trip `.agent-bundle.zip` import and remix:** Drop a previously
+  exported `.agent-bundle.zip` or `.foundry-agent.json` directly onto **Chat**,
+  choose **Import** in the Chat composer, or use **Agents** > **Import bundle**.
+  The browser-side bounded ZIP/JSON importer parses stored or deflate entries
+  locally (no model call and no server upload on import), opens the spec as the
+  `Imported` revision in the canvas, and grounds your first remix turn so
+  follow-up edits diff against `Imported`, test against sample cases when
+  matched to a template, and re-export cleanly via `POST /api/agent-bundles`.
+
 ### Test a draft before you create it
 
 When library previews are on and the spec card points to a built-in template, the

@@ -1,12 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1412" viewBox="0 0 1600 1412" role="img" aria-labelledby="title desc" style="max-width:100%;height:auto">
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1430" viewBox="0 0 1600 1430" role="img" aria-labelledby="title desc" style="max-width:100%;height:auto">
   <title id="title">Azure architecture at a glance</title>
-  <desc id="desc">Reference-style network view with numbered request steps. Everything sits in one Azure subscription and one resource group. An admin network holds optional Azure Bastion and an optional Windows jumpbox that has only a private IP address. It is peered with a private workload network that holds the Lab in an internal Azure Container Apps environment with a managed identity, an agent network delegated to Foundry so hosted agents reach their data privately, and one private endpoint each for Foundry, Cosmos DB, Storage, AI Search, Key Vault, Container Registry and Azure Monitor. Step 1: a presenter or admin opens Azure Bastion over HTTPS. Step 2: Bastion opens a remote desktop session to the jumpbox. Step 3: the jumpbox browser opens the Lab across the network peering. Step 4: the Lab calls Foundry Agent Service over HTTPS using the Responses API and its managed identity through the Foundry private endpoint. Foundry Agent Service hosts the coordinator and two specialists, as well as optional template agents, in Foundry-managed, VM-isolated session sandboxes. Step 5: the agents call Foundry Models for inference; model-router is the default deployment (with GPT-4.1 available when routing is disabled). Step 6: Foundry Agent Service connects the agents to the delegated agent network, and from there hosted agents keep conversations, files and search data in Azure Cosmos DB, Azure Storage and Azure AI Search through their private endpoints. Step 7: the Lab saves its records in Azure Cosmos DB through the same private endpoint (shared by default, or owner-scoped when opt-in Microsoft Entra ID sign-in is enabled). Key Vault holds the admin password and the Lab's creation key, Container Registry holds the Lab's image, and Azure Monitor collects logs, agent traces and alerts. Optionally, Azure Front Door Premium adds a public edge: an allowed client reaches its public endpoint over HTTPS, a web application firewall allow list blocks every other address, and Front Door-managed Private Link carries the request to the internal Lab, which then accepts Front Door as well as the jumpbox. It is off by default and needs explicit approval. Managed identities replace keys, and private DNS zones resolve private names in both networks. GitHub holds the code and Terraform runs from the jumpbox. Optional API Management is not shown. This is a logical view, not a live resource inventory.</desc>
+  <desc id="desc">Reference-style network view with numbered user request steps and a separate private CI deployment path. Everything sits in one Azure subscription and one resource group. Public network access is off except an opt-in Azure Front Door Premium edge. Primary user and presenter path: Step 1, a user or presenter connects over HTTPS (with opt-in Microsoft Entra ID sign-in via Container Apps EasyAuth) to Azure Front Door Premium protected by a Web Application Firewall (IP allowlist or Entra client rate-limit). Step 2, Front Door reaches the internal Azure Container Apps Lab over Front Door-managed Private Link; Container Apps accepts only approved ingress and keeps environment public access disabled. Step 3, the Lab calls Microsoft Foundry Agent Service over HTTPS using the Responses API (with live Server-Sent Events streaming and optional Auto-Route intent triage) through the Foundry private endpoint and its managed identity. Step 4, hosted agents running in Foundry-managed, VM-isolated session sandboxes call Foundry Models for inference, using model-router by default. Step 5, Foundry Agent Service connects hosted agents to the delegated agent network in the workload virtual network so they reach Azure Cosmos DB, Azure Storage, and Azure AI Search privately through their private endpoints. Step 6, the Lab reads and writes its own records in Azure Cosmos DB through the same private endpoint (shared by default, or owner-scoped when opt-in Microsoft Entra ID sign-in is enabled). Primary operations and CI deploy path: GitHub Actions triggers an approved private self-hosted CI runner VM inside the peered management virtual network (private IP only, no Bastion required) using OIDC authentication; the private CI runner executes Terraform against private state, builds and pushes Lab container images to private Azure Container Registry, and deploys hosted agents to Foundry across VNet peering and private endpoints. Optional fallback (off by default): Azure Bastion and a private-IP Windows Jumpbox VM sit inside the management virtual network as an optional admin or presenter fallback; both are off by default and require explicit approval. Azure Key Vault holds required secrets, Azure Container Registry stores the Lab image, and Azure Monitor collects logs, agent traces, and alerts through private endpoints and diagnostic settings. Managed identities replace keys, and private DNS zones resolve private names in both networks. Optional API Management is not shown. This is a logical view, not a live resource inventory.</desc>
   <defs>
     <marker id="blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
       <path d="M0 0L10 5L0 10z" fill="#0078d4"/>
     </marker>
     <marker id="teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
       <path d="M0 0L10 5L0 10z" fill="#00786a"/>
+    </marker>
+    <marker id="muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0L10 5L0 10z" fill="#8da6bb"/>
     </marker>
     <style>
       text { font-family: 'Segoe UI', Arial, sans-serif; fill: #242424; }
@@ -19,7 +22,6 @@
       .small { font-size: 18px; fill: #4d5b69; }
       .pe { font-size: 18px; font-weight: 600; fill: #334e68; }
       .mono { font-family: Consolas, 'Cascadia Mono', monospace; font-size: 17px; font-weight: 600; fill: #334e68; }
-      .cidr { font-family: Consolas, 'Cascadia Mono', monospace; font-size: 17px; fill: #4d5b69; }
       .label { font-size: 18px; fill: #4d5b69; font-weight: 600; }
       .boundary { font-size: 18px; font-weight: 600; fill: #4d5b69; letter-spacing: 0.4px; }
       .num { font-family: 'Segoe UI', Arial, sans-serif; font-size: 17px; font-weight: 700; fill: #fff; }
@@ -27,191 +29,236 @@
       .data { fill: none; stroke: #00786a; stroke-width: 2.5; stroke-dasharray: 7 5; marker-end: url(#teal); }
       .bus { fill: none; stroke: #00786a; stroke-width: 2.5; stroke-dasharray: 7 5; }
       .link { fill: none; stroke: #8da6bb; stroke-width: 2; }
+      .optflow { fill: none; stroke: #8da6bb; stroke-width: 2; stroke-dasharray: 6 4; marker-end: url(#muted); }
     </style>
   </defs>
-  <rect width="1600" height="1412" fill="#fff"/>
-  <text x="24" y="50" class="title">Azure architecture at a glance</text>
-  <text x="24" y="86" class="sub">Public access is off, except an optional Front Door. Services connect through private endpoints and sign in with managed identities. Numbers follow one request.</text>
-  <rect x="180" y="112" width="1396" height="1224" rx="16" fill="#fff" stroke="#8da6bb" stroke-width="1.5" stroke-dasharray="9 6"/>
-  <image href="azure-icons/subscriptions.svg" x="196" y="124" width="24" height="24"/>
-  <text x="228" y="143" class="boundary">AZURE SUBSCRIPTION</text>
-  <rect x="196" y="156" width="1364" height="1164" rx="14" fill="#fff" stroke="#aebdcb" stroke-width="1.5" stroke-dasharray="4 4"/>
-  <image href="azure-icons/resource-groups.svg" x="212" y="168" width="24" height="24"/>
-  <text x="244" y="187" class="boundary">RESOURCE GROUP</text>
-  <image href="azure-icons/users.svg" x="70" y="238" width="48" height="48"/>
-  <text x="94" y="312" class="detail" text-anchor="middle">Allowed client</text>
-  <text x="94" y="336" class="small" text-anchor="middle">Your IP only</text>
-  <rect x="540" y="212" width="300" height="100" rx="10" fill="#fffaf0" stroke="#b59e59" stroke-width="1.5" stroke-dasharray="7 5"/>
-  <image href="azure-icons/front-door.svg" x="552" y="222" width="36" height="36"/>
-  <text x="598" y="246" class="name">Azure Front Door</text>
-  <text x="598" y="270" class="small">Optional, Premium</text>
-  <text x="552" y="300" class="detail">Public endpoint, WAF allow list</text>
-  <path d="M120 262H538" class="request"/>
-  <text x="330" y="250" class="label" text-anchor="middle">HTTPS from the internet</text>
-  <g transform="translate(0,130)">
-  <image href="azure-icons/users.svg" x="70" y="330" width="48" height="48"/>
-  <text x="94" y="404" class="detail" text-anchor="middle">Presenter</text>
-  <text x="94" y="428" class="detail" text-anchor="middle">or admin</text>
-  <rect x="24" y="736" width="140" height="206" rx="12" fill="#f5f7fa" stroke="#aebdcb" stroke-width="1.5"/>
-  <text x="40" y="774" class="heading">GitHub</text>
-  <text x="40" y="810" class="detail">Code and</text>
-  <text x="40" y="836" class="detail">tests</text>
-  <text x="40" y="872" class="detail">Terraform</text>
-  <text x="40" y="898" class="detail">runs from</text>
-  <text x="40" y="924" class="detail">the jumpbox</text>
-  <rect x="212" y="204" width="260" height="452" rx="12" fill="#f3f8fc" stroke="#8abce0" stroke-width="1.5"/>
-  <image href="azure-icons/virtual-network.svg" x="226" y="218" width="32" height="32"/>
-  <text x="268" y="240" class="name">Admin network</text>
-  <rect x="236" y="320" width="212" height="100" rx="10" fill="#fffaf0" stroke="#b59e59" stroke-width="1.5" stroke-dasharray="7 5"/>
-  <image href="azure-icons/bastion.svg" x="248" y="330" width="36" height="36"/>
-  <text x="294" y="354" class="name">Azure Bastion</text>
-  <text x="294" y="378" class="small">Optional</text>
-  <text x="248" y="408" class="detail">No open RDP ports</text>
-  <rect x="236" y="536" width="212" height="100" rx="10" fill="#fffaf0" stroke="#b59e59" stroke-width="1.5" stroke-dasharray="7 5"/>
-  <image href="azure-icons/virtual-machine.svg" x="248" y="546" width="36" height="36"/>
-  <text x="294" y="570" class="name">Jumpbox</text>
-  <text x="294" y="594" class="small">Optional VM</text>
-  <text x="248" y="624" class="detail">Private IP only</text>
-  <rect x="212" y="676" width="260" height="424" rx="12" fill="#f5f7fa" stroke="#aebdcb" stroke-width="1.5"/>
-  <text x="228" y="708" class="boundary">IDENTITY AND DNS</text>
-  <image href="azure-icons/managed-identity.svg" x="228" y="730" width="40" height="40"/>
-  <text x="278" y="757" class="name">Managed identities</text>
-  <text x="228" y="800" class="detail">Services sign in to each</text>
-  <text x="228" y="826" class="detail">other without keys</text>
-  <image href="azure-icons/dns-zones.svg" x="228" y="870" width="40" height="40"/>
-  <text x="278" y="897" class="name">Private DNS zones</text>
-  <text x="228" y="940" class="detail">Private names resolve</text>
-  <text x="228" y="966" class="detail">in both networks</text>
-  <rect x="512" y="204" width="640" height="966" rx="12" fill="#f3f8fc" stroke="#8abce0" stroke-width="1.5"/>
-  <image href="azure-icons/virtual-network.svg" x="526" y="218" width="32" height="32"/>
-  <text x="568" y="240" class="name">Workload network</text>
-  <rect x="540" y="348" width="280" height="312" rx="10" fill="#fff" stroke="#0078d4" stroke-width="2"/>
-  <image href="azure-icons/container-apps.svg" x="552" y="360" width="36" height="36"/>
-  <text x="598" y="384" class="name">Azure Container Apps</text>
-  <text x="598" y="408" class="small">Internal environment</text>
-  <text x="552" y="452" class="body">The Lab: web app and API</text>
-  <text x="552" y="486" class="detail">Accepts traffic only from</text>
-  <text x="552" y="512" class="detail">the jumpbox or Front Door</text>
-  <text x="552" y="548" class="detail">Pulls its image from</text>
-  <text x="552" y="574" class="detail">Container Registry</text>
-  <image href="azure-icons/managed-identity.svg" x="552" y="606" width="30" height="30"/>
-  <text x="592" y="628" class="detail">Managed identity</text>
-  <rect x="540" y="756" width="280" height="180" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
-  <image href="azure-icons/network-interface.svg" x="552" y="768" width="36" height="36"/>
-  <text x="598" y="792" class="name">Agent network</text>
-  <text x="598" y="816" class="small">Delegated to Foundry</text>
-  <text x="552" y="860" class="detail">Foundry agents reach their</text>
-  <text x="552" y="886" class="detail">data privately through</text>
-  <text x="552" y="912" class="detail">this network</text>
-  <rect x="864" y="280" width="272" height="874" rx="10" fill="#fff" stroke="#8abce0" stroke-width="1.5"/>
-  <text x="880" y="310" class="boundary">PRIVATE ENDPOINTS</text>
-  <image href="azure-icons/private-endpoints.svg" x="880" y="352" width="32" height="32"/>
-  <text x="924" y="359" class="pe">Foundry</text>
-  <text x="924" y="400" class="pe">HTTPS / Responses API</text>
-  <text x="924" y="424" class="small">Private endpoint</text>
-  <text x="924" y="448" class="small">Managed identity</text>
-  <image href="azure-icons/private-endpoints.svg" x="880" y="698" width="32" height="32"/>
-  <text x="924" y="705" class="pe">Cosmos DB</text>
-  <image href="azure-icons/private-endpoints.svg" x="880" y="762" width="32" height="32"/>
-  <text x="924" y="769" class="pe">Storage</text>
-  <image href="azure-icons/private-endpoints.svg" x="880" y="826" width="32" height="32"/>
-  <text x="924" y="833" class="pe">AI Search</text>
-  <image href="azure-icons/private-endpoints.svg" x="880" y="972" width="32" height="32"/>
-  <text x="924" y="979" class="pe">Key Vault</text>
-  <image href="azure-icons/private-endpoints.svg" x="880" y="1036" width="32" height="32"/>
-  <text x="924" y="1043" class="pe">Container Registry</text>
-  <image href="azure-icons/private-endpoints.svg" x="880" y="1100" width="32" height="32"/>
-  <text x="924" y="1107" class="pe">Azure Monitor</text>
-  <rect x="1172" y="204" width="344" height="420" rx="12" fill="#f3f8fc" stroke="#8abce0" stroke-width="1.5"/>
-  <image href="azure-icons/foundry.svg" x="1188" y="216" width="36" height="36"/>
-  <text x="1234" y="240" class="name">Microsoft Foundry</text>
-  <text x="1234" y="264" class="small">Public network access off</text>
-  <rect x="1188" y="280" width="312" height="332" rx="10" fill="#fff" stroke="#8abce0" stroke-width="1.5"/>
-  <image href="azure-icons/foundry-project.svg" x="1200" y="290" width="28" height="28"/>
-  <text x="1238" y="312" class="name">Foundry project</text>
-  <rect x="1200" y="326" width="288" height="172" rx="10" fill="#fff" stroke="#0078d4" stroke-width="2"/>
-  <image href="azure-icons/agent-service.svg" x="1212" y="338" width="36" height="36"/>
-  <text x="1258" y="362" class="name">Foundry Agent Service</text>
-  <rect x="1212" y="378" width="264" height="110" rx="8" fill="#f3f8fc" stroke="#8abce0" stroke-width="1.5"/>
-  <text x="1222" y="400" class="label">Foundry-managed runtime</text>
-  <text x="1222" y="425" class="detail">Coordinator + two specialists</text>
-  <text x="1222" y="450" class="small">VM-isolated sessions</text>
-  <text x="1222" y="475" class="small">Optional: template agents</text>
-  <rect x="1200" y="524" width="288" height="76" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
-  <image href="azure-icons/foundry-models.svg" x="1212" y="536" width="36" height="36"/>
-  <text x="1258" y="556" class="name">Foundry Models</text>
-  <text x="1258" y="580" class="small">model-router (default)</text>
-  <rect x="1172" y="642" width="344" height="232" rx="12" fill="#edf7f4" stroke="#00786a" stroke-width="1.5"/>
-  <text x="1188" y="672" class="boundary">AGENT AND LAB DATA</text>
-  <rect x="1172" y="918" width="344" height="252" rx="12" fill="#f5f7fa" stroke="#aebdcb" stroke-width="1.5"/>
-  <text x="1188" y="950" class="boundary">SHARED SERVICES</text>
-  <image href="azure-icons/cosmos-db.svg" x="1188" y="696" width="36" height="36"/>
-  <text x="1234" y="710" class="name">Azure Cosmos DB</text>
-  <text x="1234" y="734" class="small">Lab records, agent chats</text>
-  <image href="azure-icons/storage.svg" x="1188" y="760" width="36" height="36"/>
-  <text x="1234" y="774" class="name">Azure Storage</text>
-  <text x="1234" y="798" class="small">Agent files</text>
-  <image href="azure-icons/ai-search.svg" x="1188" y="824" width="36" height="36"/>
-  <text x="1234" y="838" class="name">Azure AI Search</text>
-  <text x="1234" y="862" class="small">Agent search index</text>
-  <image href="azure-icons/key-vault.svg" x="1188" y="970" width="36" height="36"/>
-  <text x="1234" y="984" class="name">Azure Key Vault</text>
-  <text x="1234" y="1008" class="small">Admin password, creation key</text>
-  <image href="azure-icons/container-registry.svg" x="1188" y="1034" width="36" height="36"/>
-  <text x="1234" y="1048" class="name">Azure Container Registry</text>
-  <text x="1234" y="1072" class="small">The Lab's container image</text>
-  <image href="azure-icons/monitor.svg" x="1188" y="1098" width="36" height="36"/>
-  <text x="1234" y="1112" class="name">Azure Monitor</text>
-  <text x="1234" y="1136" class="small">Logs, agent traces, alerts</text>
-  <path d="M912 988H1186" class="link"/>
-  <path d="M912 1052H1186" class="link"/>
-  <path d="M912 1116H1186" class="link"/>
-  <path d="M912 714H1184" class="data"/>
-  <path d="M912 778H1184" class="data"/>
-  <path d="M912 842H1184" class="data"/>
-  <path d="M912 368H1198" class="request"/>
-  <path d="M120 354H234" class="request"/>
-  <circle cx="150" cy="354" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
-  <text x="150" y="360" class="num" text-anchor="middle">1</text>
-  <path d="M420 420V534" class="request"/>
-  <circle cx="420" cy="450" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
-  <text x="420" y="456" class="num" text-anchor="middle">2</text>
-  <path d="M448 590H538" class="request"/>
-  <circle cx="492" cy="590" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
-  <text x="492" y="596" class="num" text-anchor="middle">3</text>
-  <text x="498" y="440" class="label" text-anchor="middle" transform="rotate(-90 498 440)">VNet peering</text>
-  <path d="M820 368H878" class="request"/>
-  <circle cx="848" cy="368" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
-  <text x="848" y="374" class="num" text-anchor="middle">4</text>
-  <path d="M1344 498V522" class="request"/>
-  <circle cx="1376" cy="511" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
-  <text x="1376" y="517" class="num" text-anchor="middle">5</text>
-  <path d="M1488 368H1538V896H822" class="data"/>
-  <circle cx="1538" cy="441" r="15" fill="#00786a" stroke="#fff" stroke-width="2.5"/>
-  <text x="1538" y="447" class="num" text-anchor="middle">6</text>
-  <path d="M820 842H848V714" class="bus"/>
-  <path d="M848 714H878" class="data"/>
-  <path d="M848 778H878" class="data"/>
-  <path d="M848 842H878" class="data"/>
-  <path d="M820 596H896V696" class="data"/>
-  <circle cx="848" cy="596" r="15" fill="#00786a" stroke="#fff" stroke-width="2.5"/>
-  <text x="848" y="602" class="num" text-anchor="middle">7</text>
-  <path d="M94 736V612H234" class="request"/>
-  <text x="137" y="602" class="label" text-anchor="middle">Code</text>
-  <text x="24" y="1246" class="boundary">LEGEND</text>
-  <path d="M120 1240H176" class="request"/>
-  <text x="186" y="1246" class="small">Request</text>
-  <path d="M286 1240H342" class="data"/>
-  <text x="352" y="1246" class="small">Data read or write</text>
-  <path d="M528 1240H584" class="link"/>
-  <text x="594" y="1246" class="small">Private endpoint to its service</text>
-  <rect x="866" y="1226" width="44" height="28" rx="6" fill="#fffaf0" stroke="#b59e59" stroke-width="1.5" stroke-dasharray="7 5"/>
-  <text x="920" y="1246" class="small">Optional</text>
-  <circle cx="1034" cy="1240" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
-  <text x="1034" y="1246" class="num" text-anchor="middle">n</text>
-  <text x="1060" y="1246" class="small">Step in the request flow</text>
-  <text x="1576" y="1246" class="small" text-anchor="end">Logical view, not a resource inventory</text>
-  </g>
-  <path d="M780 312V474" class="request"/>
-  <text x="770" y="440" class="label" text-anchor="end">Private Link</text>
+  <rect width="1600" height="1430" fill="#fff"/>
+  <text x="24" y="48" class="title">Azure architecture at a glance</text>
+  <text x="24" y="82" class="sub">Public access is off except opt-in Front Door. Private CI runner deploys without Bastion. Numbers follow one user request.</text>
+
+  <rect x="180" y="108" width="1404" height="1250" rx="16" fill="#fff" stroke="#8da6bb" stroke-width="1.5" stroke-dasharray="9 6"/>
+  <image href="azure-icons/subscriptions.svg" x="196" y="120" width="24" height="24"/>
+  <text x="228" y="139" class="boundary">AZURE SUBSCRIPTION</text>
+
+  <rect x="196" y="152" width="1372" height="1190" rx="14" fill="#fff" stroke="#aebdcb" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <image href="azure-icons/resource-groups.svg" x="212" y="164" width="24" height="24"/>
+  <text x="244" y="183" class="boundary">RESOURCE GROUP</text>
+
+  <image href="azure-icons/users.svg" x="70" y="218" width="48" height="48"/>
+  <text x="94" y="292" class="detail" text-anchor="middle">User or</text>
+  <text x="94" y="316" class="detail" text-anchor="middle">presenter</text>
+  <text x="94" y="340" class="small" text-anchor="middle">Entra ID (opt-in)</text>
+
+  <rect x="546" y="198" width="320" height="106" rx="10" fill="#fffaf0" stroke="#b59e59" stroke-width="1.5" stroke-dasharray="7 5"/>
+  <image href="azure-icons/front-door.svg" x="560" y="210" width="36" height="36"/>
+  <text x="606" y="232" class="name">Azure Front Door</text>
+  <text x="606" y="256" class="small">Premium · WAF (opt-in edge)</text>
+  <text x="560" y="288" class="detail">IP allowlist or Entra rate-limit</text>
+
+  <path d="M122 251H542" class="request"/>
+  <circle cx="355" cy="251" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
+  <text x="355" y="257" class="num" text-anchor="middle">1</text>
+  <text x="355" y="224" class="label" text-anchor="middle">HTTPS + opt-in Entra ID</text>
+
+  <path d="M694 304V432" class="request"/>
+  <circle cx="694" cy="338" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
+  <text x="694" y="344" class="num" text-anchor="middle">2</text>
+  <text x="720" y="344" class="label">Private Link</text>
+
+  <rect x="20" y="756" width="148" height="210" rx="12" fill="#f5f7fa" stroke="#aebdcb" stroke-width="1.5"/>
+  <text x="34" y="794" class="heading">GitHub</text>
+  <text x="34" y="826" class="detail">Code &amp; CI</text>
+  <text x="34" y="852" class="detail">workflows</text>
+  <text x="34" y="886" class="small">Approved</text>
+  <text x="34" y="910" class="small">deploys via</text>
+  <text x="34" y="934" class="small">OIDC auth</text>
+
+  <rect x="212" y="372" width="282" height="622" rx="12" fill="#f3f8fc" stroke="#8abce0" stroke-width="1.5"/>
+  <image href="azure-icons/virtual-network.svg" x="226" y="384" width="32" height="32"/>
+  <text x="266" y="406" class="name">Management network</text>
+
+  <text x="228" y="446" class="label">Optional (off by default)</text>
+  <rect x="228" y="458" width="250" height="96" rx="10" fill="#fffaf0" stroke="#b59e59" stroke-width="1.5" stroke-dasharray="7 5"/>
+  <image href="azure-icons/bastion.svg" x="240" y="468" width="34" height="34"/>
+  <text x="282" y="490" class="name">Azure Bastion</text>
+  <text x="282" y="514" class="small">Optional fallback</text>
+  <text x="240" y="542" class="detail">No open RDP ports</text>
+
+  <path d="M353 554V584" class="optflow"/>
+
+  <rect x="228" y="588" width="250" height="96" rx="10" fill="#fffaf0" stroke="#b59e59" stroke-width="1.5" stroke-dasharray="7 5"/>
+  <image href="azure-icons/virtual-machine.svg" x="240" y="598" width="34" height="34"/>
+  <text x="282" y="620" class="name">Jumpbox VM</text>
+  <text x="282" y="644" class="small">Optional · private IP</text>
+  <text x="240" y="672" class="detail">Admin/demo fallback</text>
+
+  <text x="228" y="730" class="boundary">PRIMARY CI DEPLOY</text>
+  <rect x="228" y="744" width="250" height="232" rx="10" fill="#fff" stroke="#0078d4" stroke-width="2"/>
+  <image href="azure-icons/virtual-machine.svg" x="240" y="756" width="34" height="34"/>
+  <text x="282" y="778" class="name">Private CI runner</text>
+  <text x="282" y="802" class="small">Self-hosted Ubuntu</text>
+  <text x="240" y="838" class="detail">Private IP · no Bastion</text>
+  <text x="240" y="866" class="detail">Runs Terraform + plans</text>
+  <text x="240" y="894" class="detail">Pushes images to ACR</text>
+  <text x="240" y="922" class="detail">Deploys hosted agents</text>
+  <text x="240" y="954" class="small">Shared NAT egress · OIDC</text>
+
+  <rect x="212" y="1014" width="282" height="312" rx="12" fill="#f5f7fa" stroke="#aebdcb" stroke-width="1.5"/>
+  <text x="228" y="1046" class="boundary">IDENTITY AND DNS</text>
+  <image href="azure-icons/managed-identity.svg" x="228" y="1068" width="40" height="40"/>
+  <text x="278" y="1095" class="name">Managed identities</text>
+  <text x="228" y="1136" class="detail">Services sign in to each</text>
+  <text x="228" y="1162" class="detail">other without API keys</text>
+  <image href="azure-icons/dns-zones.svg" x="228" y="1202" width="40" height="40"/>
+  <text x="278" y="1229" class="name">Private DNS zones</text>
+  <text x="228" y="1270" class="detail">Private names resolve</text>
+  <text x="228" y="1296" class="detail">across peered networks</text>
+
+  <rect x="530" y="372" width="634" height="954" rx="12" fill="#f3f8fc" stroke="#8abce0" stroke-width="1.5"/>
+  <image href="azure-icons/virtual-network.svg" x="544" y="384" width="32" height="32"/>
+  <text x="584" y="406" class="name">Workload network</text>
+
+  <rect x="546" y="436" width="284" height="320" rx="10" fill="#fff" stroke="#0078d4" stroke-width="2"/>
+  <image href="azure-icons/container-apps.svg" x="558" y="448" width="36" height="36"/>
+  <text x="604" y="472" class="name">Azure Container Apps</text>
+  <text x="604" y="496" class="small">Internal · public access off</text>
+  <text x="558" y="538" class="body">The Lab: web app &amp; API</text>
+  <text x="558" y="572" class="detail">Opt-in Entra ID EasyAuth</text>
+  <text x="558" y="600" class="detail">SSE streaming + Auto-Route</text>
+  <text x="558" y="628" class="detail">Allowlisted private ingress</text>
+  <text x="558" y="660" class="small">Pulls image by digest (ACR)</text>
+  <image href="azure-icons/managed-identity.svg" x="558" y="704" width="30" height="30"/>
+  <text x="598" y="726" class="detail">Managed identity</text>
+
+  <rect x="546" y="852" width="284" height="218" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
+  <image href="azure-icons/network-interface.svg" x="558" y="864" width="36" height="36"/>
+  <text x="604" y="888" class="name">Agent network</text>
+  <text x="604" y="912" class="small">Delegated to Foundry</text>
+  <text x="558" y="958" class="detail">Hosted agents reach</text>
+  <text x="558" y="984" class="detail">Cosmos DB, Storage, and</text>
+  <text x="558" y="1010" class="detail">AI Search privately here</text>
+
+  <rect x="884" y="424" width="264" height="888" rx="10" fill="#fff" stroke="#8abce0" stroke-width="1.5"/>
+  <text x="900" y="454" class="boundary">PRIVATE ENDPOINTS</text>
+
+  <image href="azure-icons/private-endpoints.svg" x="898" y="476" width="32" height="32"/>
+  <text x="940" y="482" class="pe">Foundry</text>
+  <text x="940" y="522" class="pe">HTTPS / Responses</text>
+  <text x="940" y="546" class="small">SSE + Auto-Route</text>
+  <text x="940" y="570" class="small">Managed identity</text>
+
+  <image href="azure-icons/private-endpoints.svg" x="898" y="848" width="32" height="32"/>
+  <text x="940" y="856" class="pe">Cosmos DB</text>
+
+  <image href="azure-icons/private-endpoints.svg" x="898" y="912" width="32" height="32"/>
+  <text x="940" y="920" class="pe">Storage</text>
+
+  <image href="azure-icons/private-endpoints.svg" x="898" y="976" width="32" height="32"/>
+  <text x="940" y="984" class="pe">AI Search</text>
+
+  <image href="azure-icons/private-endpoints.svg" x="898" y="1122" width="32" height="32"/>
+  <text x="940" y="1130" class="pe">Key Vault</text>
+
+  <image href="azure-icons/private-endpoints.svg" x="898" y="1186" width="32" height="32"/>
+  <text x="940" y="1194" class="pe">Container Registry</text>
+
+  <image href="azure-icons/private-endpoints.svg" x="898" y="1250" width="32" height="32"/>
+  <text x="940" y="1258" class="pe">Azure Monitor</text>
+
+  <rect x="1186" y="372" width="334" height="414" rx="12" fill="#f3f8fc" stroke="#8abce0" stroke-width="1.5"/>
+  <image href="azure-icons/foundry.svg" x="1200" y="384" width="36" height="36"/>
+  <text x="1246" y="408" class="name">Microsoft Foundry</text>
+  <text x="1246" y="432" class="small">Public network access off</text>
+
+  <rect x="1200" y="446" width="306" height="326" rx="10" fill="#fff" stroke="#8abce0" stroke-width="1.5"/>
+  <image href="azure-icons/foundry-project.svg" x="1212" y="456" width="28" height="28"/>
+  <text x="1248" y="478" class="name">Foundry project</text>
+
+  <rect x="1212" y="492" width="282" height="154" rx="10" fill="#fff" stroke="#0078d4" stroke-width="2"/>
+  <image href="azure-icons/agent-service.svg" x="1224" y="502" width="34" height="34"/>
+  <text x="1266" y="524" class="name">Foundry Agent Service</text>
+  <rect x="1224" y="544" width="258" height="92" rx="8" fill="#f3f8fc" stroke="#8abce0" stroke-width="1.5"/>
+  <text x="1234" y="566" class="label">Managed runtime</text>
+  <text x="1234" y="590" class="detail">Coordinator + specialists</text>
+  <text x="1234" y="616" class="small">VM-isolated · template agents</text>
+
+  <rect x="1212" y="684" width="282" height="76" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
+  <image href="azure-icons/foundry-models.svg" x="1224" y="696" width="36" height="36"/>
+  <text x="1270" y="716" class="name">Foundry Models</text>
+  <text x="1270" y="740" class="small">model-router (default)</text>
+
+  <rect x="1186" y="804" width="334" height="232" rx="12" fill="#edf7f4" stroke="#00786a" stroke-width="1.5"/>
+  <text x="1202" y="834" class="boundary">AGENT AND LAB DATA</text>
+  <image href="azure-icons/cosmos-db.svg" x="1202" y="848" width="36" height="36"/>
+  <text x="1248" y="862" class="name">Azure Cosmos DB</text>
+  <text x="1248" y="886" class="small">Lab records, agent chats</text>
+  <image href="azure-icons/storage.svg" x="1202" y="912" width="36" height="36"/>
+  <text x="1248" y="926" class="name">Azure Storage</text>
+  <text x="1248" y="950" class="small">Agent files</text>
+  <image href="azure-icons/ai-search.svg" x="1202" y="976" width="36" height="36"/>
+  <text x="1248" y="990" class="name">Azure AI Search</text>
+  <text x="1248" y="1014" class="small">Agent search index</text>
+
+  <rect x="1186" y="1072" width="334" height="254" rx="12" fill="#f5f7fa" stroke="#aebdcb" stroke-width="1.5"/>
+  <text x="1202" y="1102" class="boundary">SHARED SERVICES</text>
+  <image href="azure-icons/key-vault.svg" x="1202" y="1122" width="36" height="36"/>
+  <text x="1248" y="1136" class="name">Azure Key Vault</text>
+  <text x="1248" y="1160" class="small">Required secrets only</text>
+  <image href="azure-icons/container-registry.svg" x="1202" y="1186" width="36" height="36"/>
+  <text x="1248" y="1200" class="name">Azure Container Registry</text>
+  <text x="1248" y="1224" class="small">The Lab's container image</text>
+  <image href="azure-icons/monitor.svg" x="1202" y="1250" width="36" height="36"/>
+  <text x="1248" y="1264" class="name">Azure Monitor</text>
+  <text x="1248" y="1288" class="small">Logs, agent traces, alerts</text>
+
+  <path d="M930 1138H1198" class="link"/>
+  <path d="M930 1202H1198" class="link"/>
+  <path d="M930 1266H1198" class="link"/>
+  <path d="M930 864H1196" class="data"/>
+  <path d="M930 928H1196" class="data"/>
+  <path d="M930 992H1196" class="data"/>
+  <path d="M930 492H1208" class="request"/>
+
+  <path d="M830 492H894" class="request"/>
+  <circle cx="857" cy="492" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
+  <text x="857" y="498" class="num" text-anchor="middle">3</text>
+
+  <path d="M1353 646V680" class="request"/>
+  <circle cx="1388" cy="664" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
+  <text x="1388" y="670" class="num" text-anchor="middle">4</text>
+
+  <path d="M1494 532H1544V1054H834" class="data"/>
+  <circle cx="1544" cy="620" r="15" fill="#00786a" stroke="#fff" stroke-width="2.5"/>
+  <text x="1544" y="626" class="num" text-anchor="middle">5</text>
+
+  <path d="M830 992H857V864" class="bus"/>
+  <path d="M857 864H894" class="data"/>
+  <path d="M857 928H894" class="data"/>
+  <path d="M857 992H894" class="data"/>
+
+  <path d="M830 718H914V844" class="data"/>
+  <circle cx="857" cy="718" r="15" fill="#00786a" stroke="#fff" stroke-width="2.5"/>
+  <text x="857" y="724" class="num" text-anchor="middle">6</text>
+
+  <path d="M478 636H542" class="optflow"/>
+  <text x="506" y="772" class="label" text-anchor="middle" transform="rotate(-90 506 772)">VNet peering</text>
+
+  <path d="M168 860H224" class="request"/>
+  <path d="M478 930H512V1202H880" class="request"/>
+  <text x="706" y="1166" class="label" text-anchor="middle">CI deploy (no Bastion)</text>
+  <text x="706" y="1190" class="small" text-anchor="middle">Terraform · ACR push · hosted agents</text>
+
+  <text x="24" y="1400" class="boundary">LEGEND</text>
+  <path d="M120 1394H176" class="request"/>
+  <text x="186" y="1400" class="small">Request / CI deploy</text>
+  <path d="M366 1394H422" class="data"/>
+  <text x="432" y="1400" class="small">Data read or write</text>
+  <path d="M604 1394H660" class="link"/>
+  <text x="670" y="1400" class="small">Private endpoint link</text>
+  <rect x="866" y="1380" width="44" height="28" rx="6" fill="#fffaf0" stroke="#b59e59" stroke-width="1.5" stroke-dasharray="7 5"/>
+  <text x="920" y="1400" class="small">Optional / opt-in</text>
+  <circle cx="1084" cy="1394" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
+  <text x="1084" y="1400" class="num" text-anchor="middle">n</text>
+  <text x="1110" y="1400" class="small">User request step</text>
+  <text x="1576" y="1400" class="small" text-anchor="end">Logical view, not a resource inventory</text>
 </svg>

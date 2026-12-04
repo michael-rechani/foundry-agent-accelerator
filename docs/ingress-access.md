@@ -71,10 +71,17 @@ Before designing an edge, verify what the [Lab infrastructure](../workbench/infr
 already configures:
 
 - [ ] An internal Container Apps load balancer, workload profiles, and disabled
-      environment public network access.
-- [ ] App-level `external_enabled = true`. This publishes the app at the
-      environment boundary so a gateway outside that environment can reach it. It
-      doesn't make this internal environment internet-accessible.
+      environment public network access (`public_network_access = "Disabled"`).
+- [ ] App-level `external_enabled = true`. On an internal Container Apps
+      environment with `public_network_access = "Disabled"`, `external_enabled = true`
+      publishes the app's FQDN at the internal environment boundary so a gateway
+      or caller outside the environment (such as Front Door Premium over Private
+      Link or a caller in the peered management VNet) can reach it. It does
+      **not** expose the environment to the public internet; access is still
+      gated by Private Link and the Container App's ingress IP allowlist
+      (`jumpbox-only` for the management subnet by default, plus optional
+      `front_door_ingress_allow_cidrs` for Front Door's shared Private Link
+      range).
 - [ ] A `jumpbox-only` Internet Protocol (IP) restriction that allows the
       management subnet. This rule doesn't provision a jumpbox: both the
       jumpbox and Azure Bastion are optional and off by default.
@@ -440,11 +447,22 @@ Review these requirements for both Application Gateway and Front Door:
       inference, save, or review-start `POST` requests. A timeout doesn't prove
       the original operation failed. Check persisted state before a user retries
       an uncertain save or start.
-- [ ] **Streaming:** The current Lab returns non-streaming JSON. If Server-Sent
-      Events (SSE) or WebSockets are added later, validate protocol support,
-      buffering, idle or response timeouts, and disconnect handling at every hop.
-      A streaming-capable model alone doesn't make the frontend path
-      streaming-capable.
+- [ ] **Streaming (SSE):** `POST /api/reviews` supports live Server-Sent Events
+      (SSE) when the client sends `Accept: text/event-stream` (respecting
+      `q=0`), with transparent JSON fallback for non-streaming clients. Pre-flight
+      origin, auth, input, catalog, admission, and budget checks still return
+      standard JSON HTTP errors before streaming starts. Once streaming begins,
+      the backend sets `Cache-Control: no-cache, no-store, no-transform` and
+      `X-Accel-Buffering: no` (with gzip buffering disabled), emits `start`,
+      `status`, `delta`, `reset`, `done`, and `error` events, and sends
+      `: keepalive` comments every 15 seconds. For Azure Front Door Premium and
+      any reverse proxy or Application Gateway in front of the Lab, keep
+      response buffering and compression/transformation disabled for
+      `text/event-stream`, align edge idle and origin-response timeouts with the
+      Lab's 180-second review deadline (Front Door origin-response timeout up to
+      200 seconds; Container Apps HTTP ingress timeout 240 seconds), and verify
+      client disconnect propagation so the backend cancels in-flight work and
+      releases concurrency slots.
 - [ ] **Caching:** Start with caching disabled. Never cache `/api/*`,
       authentication endpoints, transcripts, or personalized responses. Preserve
       API `no-store`, HTML revalidation, and error behavior. Enable caching only
