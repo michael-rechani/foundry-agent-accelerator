@@ -15,13 +15,13 @@ $steps = if ($Tour -eq 'scenarios') { @(
     [ordered]@{ Label = 'Check an invoice'; Width = 155; Light = 'lab-demo-invoice.png'; Dark = 'lab-demo-invoice-dark.png' }
     [ordered]@{ Label = 'Prepare a case brief'; Width = 185; Light = 'lab-demo-casework.png'; Dark = 'lab-demo-casework-dark.png' }
 ) } else { @(
-    [ordered]@{ Label = 'Find an agent'; Width = 126; Light = 'lab-start.png'; Dark = 'lab-start-dark.png' }
+    [ordered]@{ Label = 'Live agent canvas'; Width = 166; Light = 'lab-live-canvas.png'; Dark = 'lab-live-canvas-dark.png' }
+    [ordered]@{ Label = 'Auto-route chat'; Width = 147; Light = 'lab-auto-route.png'; Dark = 'lab-auto-route-dark.png' }
     [ordered]@{ Label = 'Browse agents'; Width = 136; Light = 'lab-library.png'; Dark = 'lab-library-dark.png' }
     [ordered]@{ Label = 'Test results'; Width = 106; Light = 'lab-test-results.png'; Dark = 'lab-test-results-dark.png' }
-    [ordered]@{ Label = 'Chat with it'; Width = 106; Light = 'lab-chat-start.png'; Dark = 'lab-chat-start-dark.png' }
+    [ordered]@{ Label = 'Test a draft'; Width = 105; Light = 'lab-design-loop-review.png'; Dark = 'lab-design-loop-review-dark.png' }
     [ordered]@{ Label = 'Take it to Foundry'; Width = 168; Light = 'lab-take-to-foundry.png'; Dark = 'lab-take-to-foundry-dark.png' }
     [ordered]@{ Label = 'Create an agent'; Width = 147; Light = 'lab-create-agent.png'; Dark = 'lab-create-agent-dark.png' }
-    [ordered]@{ Label = 'Test a draft'; Width = 105; Light = 'lab-design-loop-review.png'; Dark = 'lab-design-loop-review-dark.png' }
 ) }
 $tourName = if ($Tour -eq 'scenarios') { 'scenario-tour' } else { 'lab-tour' }
 
@@ -38,12 +38,12 @@ $themes = [ordered]@{
 $title = if ($Tour -eq 'scenarios') {
     'Foundry Agent Lab: three example walkthroughs'
 } else {
-    'Foundry Agent Lab: a tour of the agent library'
+    'Foundry Agent Lab: tour of the Agent Factory studio'
 }
 $description = if ($Tour -eq 'scenarios') {
     'Three example customer walkthroughs: missing application evidence, supplier invoice discrepancies, and a casework brief.'
 } else {
-    'Seven screenshots: the job finder at the top of the agent library, browsing the agent library, one agent''s recorded test results, the Chat page, the Take it to Foundry steps, the Create agent page, and the Create agent review step showing task instructions accepted while testing a draft.'
+    'Seven screenshots: the Split-Pane Live Agent Canvas with versioned revisions and .agent-bundle.zip remix, Streamlined Auto-Route chat showing direct specialist dispatch and coordinator handoff, browsing the agent library, one agent''s recorded test results, the Create agent review step carrying accepted draft-test instructions, the Take it to Foundry export steps, and the Create agent page.'
 }
 
 # Each frame holds for $frameSeconds, including a $fadeSeconds crossfade into

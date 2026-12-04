@@ -491,8 +491,22 @@
   background: var(--accent-tint);
 }
 
-.turn-blueprint-pill > svg {
+.turn-blueprint-pill > svg,
+.turn-blueprint-pill-icon {
+  display: inline-flex;
+  align-items: center;
   color: var(--accent);
+}
+
+.turn-blueprint-pill-copy {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.turn-blueprint-pill-chevron {
+  color: var(--muted);
 }
 
 .turn-blueprint-version {

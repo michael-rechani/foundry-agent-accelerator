@@ -1,6 +1,6 @@
 import { deflateRawSync } from 'node:zlib'
 import { type Page, expect, test } from '@playwright/test'
-import { guidedReview, registry } from './fixtures'
+import { docsScreenshot, guidedReview, registry } from './fixtures'
 import { openWorkspace } from './helpers/chat-lab'
 
 const caseHelper = registry.find((item) => item.id === 'case-review')!
@@ -436,4 +436,101 @@ test('keeps Live Agent Canvas overflow-free on desktop and 375px mobile viewport
     )
     expect(overflow).toBeLessThanOrEqual(1)
   }
+})
+
+test('captures Split-Pane Live Agent Canvas docs screenshots in light and dark themes', async ({
+  page,
+}, testInfo) => {
+  const v3Spec = {
+    ...v2Spec,
+    instructions: [
+      'You triage permit intake packets.',
+      'List every missing required document with its section reference.',
+      'Escalate urgent fire-safety filings directly to an on-call inspector.',
+      'Never approve or deny a permit yourself; leave sign-off to a licensing specialist.',
+    ].join('\n'),
+  }
+  const remixReplies = [
+    specReply(
+      'I updated **Permit Triage Helper** to add fire-safety escalation and an inspector roster lookup while keeping approvals with a licensing specialist.',
+      v2Spec,
+    ),
+    specReply(
+      'Refined the instructions to cite section references for every missing document and reinforce the human sign-off boundary. Review the diff in **Changes** or download the updated `.agent-bundle.zip`.',
+      v3Spec,
+    ),
+  ]
+  let callIndex = 0
+
+  await openWorkspace(page, { config: withDesigner, startup: true })
+  await page.unroute('**/api/reviews')
+  await page.route('**/api/reviews', async (route) => {
+    const text = remixReplies[Math.min(callIndex, remixReplies.length - 1)]
+    callIndex += 1
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        request_id: `docs-canvas-${callIndex}`,
+        agent: 'lab-library-preview',
+        elapsed_ms: 140,
+        text,
+        receipts: [],
+      }),
+    })
+  })
+
+  const zipBytes = makeDeflatedZip([
+    {
+      name: 'manifest.json',
+      body: JSON.stringify({
+        name: v1Spec.name,
+        description: v1Spec.summary,
+        instructions: v1Spec.instructions,
+        runtime: 'hosted-agent',
+        tools_needed: v1Spec.tools_needed,
+        human_decision: v1Spec.human_decision,
+      }),
+    },
+    { name: 'README.md', body: '# Permit Triage Helper\n' },
+  ])
+
+  await page
+    .locator('input[aria-label="Import agent blueprint file"]')
+    .setInputFiles({
+      name: 'permit-triage-helper.agent-bundle.zip',
+      mimeType: 'application/zip',
+      buffer: zipBytes,
+    })
+
+  const canvas = page.getByRole('complementary', { name: 'Live agent canvas' })
+  await expect(canvas).toBeVisible()
+
+  await editor(page).fill(
+    'Add fire-safety escalation and an inspector roster check.',
+  )
+  await page.getByRole('button', { name: 'Send message' }).click()
+  await expect(
+    canvas.getByRole('button', { name: 'v1', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true')
+
+  await editor(page).fill(
+    'Require section references for missing documents and keep licensing sign-off with a person.',
+  )
+  await page.getByRole('button', { name: 'Send message' }).click()
+  await expect(
+    canvas.getByRole('button', { name: 'v2', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true')
+  await expect(canvas.getByRole('tab', { name: /Changes/ })).toBeVisible()
+  await expect(
+    canvas.getByRole('button', { name: 'Download ready-to-deploy agent' }),
+  ).toBeVisible()
+  await expect(page.locator('.user-message').first()).toBeInViewport({
+    ratio: 1,
+  })
+
+  await docsScreenshot(page, testInfo, 'live-canvas.png')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await docsScreenshot(page, testInfo, 'live-canvas-dark.png')
+  await page.emulateMedia({ colorScheme: 'light' })
 })
