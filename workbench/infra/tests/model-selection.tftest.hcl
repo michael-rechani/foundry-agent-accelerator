@@ -613,3 +613,153 @@ run "reject_invalid_creation_model" {
 
   expect_failures = [var.agent_creation_model]
 }
+
+run "triage_model_omitted_by_default" {
+  command = plan
+
+  assert {
+    condition = (
+      local.triage_model == null &&
+      length([for env in azurerm_container_app.this[0].template[0].container[0].env :
+        env if env.name == "WORKBENCH_TRIAGE_MODEL"
+      ]) == 0
+    )
+    error_message = "WORKBENCH_TRIAGE_MODEL must be omitted unless triage_model or the platform triage output is set."
+  }
+}
+
+run "triage_model_from_platform_state" {
+  command = plan
+
+  variables {
+    platform_state = {}
+  }
+
+  override_data {
+    target = data.terraform_remote_state.platform[0]
+    values = {
+      outputs = {
+        model_router_deployment_name        = "model-router"
+        model_router_triage_deployment_name = "model-router-triage"
+      }
+    }
+  }
+
+  assert {
+    condition = (
+      local.triage_model == "model-router-triage" &&
+      one([for env in azurerm_container_app.this[0].template[0].container[0].env :
+        env.value if env.name == "WORKBENCH_TRIAGE_MODEL"
+      ]) == "model-router-triage"
+    )
+    error_message = "The platform triage Model Router output must populate WORKBENCH_TRIAGE_MODEL."
+  }
+}
+
+run "explicit_triage_model_overrides_platform" {
+  command = plan
+
+  variables {
+    platform_state = {}
+    triage_model   = "custom-triage-router"
+  }
+
+  override_data {
+    target = data.terraform_remote_state.platform[0]
+    values = {
+      outputs = {
+        model_router_deployment_name        = "model-router"
+        model_router_triage_deployment_name = "model-router-triage"
+      }
+    }
+  }
+
+  assert {
+    condition = (
+      local.triage_model == "custom-triage-router" &&
+      one([for env in azurerm_container_app.this[0].template[0].container[0].env :
+        env.value if env.name == "WORKBENCH_TRIAGE_MODEL"
+      ]) == "custom-triage-router"
+    )
+    error_message = "An explicit triage_model must override the platform triage output."
+  }
+}
+
+run "explicit_empty_triage_model_omits_env" {
+  command = plan
+
+  variables {
+    platform_state = {}
+    triage_model   = ""
+  }
+
+  override_data {
+    target = data.terraform_remote_state.platform[0]
+    values = {
+      outputs = {
+        model_router_deployment_name        = "model-router"
+        model_router_triage_deployment_name = "model-router-triage"
+      }
+    }
+  }
+
+  assert {
+    condition = (
+      local.triage_model == "" &&
+      length([for env in azurerm_container_app.this[0].template[0].container[0].env :
+        env if env.name == "WORKBENCH_TRIAGE_MODEL"
+      ]) == 0
+    )
+    error_message = "An explicit empty triage_model must suppress WORKBENCH_TRIAGE_MODEL."
+  }
+}
+
+run "reject_invalid_triage_model" {
+  command = plan
+
+  variables {
+    triage_model = "invalid triage"
+  }
+
+  expect_failures = [var.triage_model]
+}
+
+run "reject_empty_platform_triage_output" {
+  command = plan
+
+  variables {
+    platform_state = {}
+  }
+
+  override_data {
+    target = data.terraform_remote_state.platform[0]
+    values = {
+      outputs = {
+        model_router_deployment_name        = "model-router"
+        model_router_triage_deployment_name = ""
+      }
+    }
+  }
+
+  expect_failures = [azurerm_container_app.this]
+}
+
+run "reject_invalid_platform_triage_output" {
+  command = plan
+
+  variables {
+    platform_state = {}
+  }
+
+  override_data {
+    target = data.terraform_remote_state.platform[0]
+    values = {
+      outputs = {
+        model_router_deployment_name        = "model-router"
+        model_router_triage_deployment_name = "invalid/triage"
+      }
+    }
+  }
+
+  expect_failures = [azurerm_container_app.this]
+}

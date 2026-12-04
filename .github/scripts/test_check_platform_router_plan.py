@@ -702,6 +702,19 @@ class PlanTests(unittest.TestCase):
                 with self.assertRaises(diagnostic.CheckError):
                     diagnostic.summarize_plan(subset_plan, 2, values(), ACCOUNT)
 
+    def test_disabled_triage_router_output_is_allowed_while_enabled_is_flagged(self):
+        value = plan()
+        value["output_changes"]["model_router_triage_deployment_name"] = {
+            "actions": ["create"], "before": None, "after": None, "after_unknown": False,
+        }
+        result = diagnostic.summarize_plan(value, 2, values(), ACCOUNT)
+        self.assertEqual(result["other_output_changes"], 0)
+        enabled = deepcopy(value)
+        enabled["output_changes"]["model_router_triage_deployment_name"] = {
+            "actions": ["create"], "before": None, "after": "model-router-triage", "after_unknown": False,
+        }
+        self.assertEqual(diagnostic.summarize_plan(enabled, 2, values(), ACCOUNT)["other_output_changes"], 1)
+
     def test_default_router_subset_matches_terraform_variables_and_has_21_unique_models(self):
         self.assertEqual(len(diagnostic.ROUTER_MODELS), 21)
         keys = [(item["format"], item["name"], item["version"]) for item in diagnostic.ROUTER_MODELS]

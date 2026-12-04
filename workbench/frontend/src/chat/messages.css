@@ -52,13 +52,31 @@
 .assistant-heading {
   display: flex;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
   margin-bottom: 10px;
   font-size: 12px;
 }
 .assistant-heading .agent-avatar {
   width: 24px;
   height: 24px;
+}
+.assistant-heading .routing-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border: 1px solid var(--accent-line);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.assistant-heading .routing-pill.is-fallback {
+  border-color: var(--line);
+  background: var(--surface-sunken);
+  color: var(--muted);
 }
 .assistant-heading > span:last-child {
   margin-left: auto;

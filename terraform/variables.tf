@@ -501,6 +501,39 @@ variable "model_router_deployment" {
   }
 }
 
+variable "model_router_triage_deployment" {
+  type = object({
+    deployment_name = optional(string, "model-router-triage")
+    sku_name        = optional(string, "GlobalStandard")
+    capacity        = optional(number, 10)
+    routing_mode    = optional(string, "cost")
+    models = optional(list(object({
+      format  = string
+      name    = string
+      version = string
+      })), [
+      { format = "OpenAI", name = "gpt-4o-mini", version = "2024-07-18" },
+      { format = "OpenAI", name = "gpt-4.1-nano", version = "2025-04-14" },
+      { format = "OpenAI", name = "gpt-4.1-mini", version = "2025-04-14" },
+      { format = "OpenAI", name = "gpt-5-nano", version = "2025-08-07" },
+      { format = "OpenAI", name = "gpt-5-mini", version = "2025-08-07" },
+      { format = "OpenAI", name = "gpt-5.4-nano", version = "2026-03-17" },
+      { format = "OpenAI", name = "gpt-5.4-mini", version = "2026-03-17" },
+    ])
+  })
+  description = "Optional opt-in cost-mode Model Router deployment dedicated to fast intent triage in the Lab. Null by default so existing environments remain unchanged until explicitly enabled."
+  default     = null
+
+  validation {
+    condition = var.model_router_triage_deployment == null ? true : (
+      (var.model_deployment == null || lower(var.model_router_triage_deployment.deployment_name) != lower(var.model_deployment.deployment_name)) &&
+      (var.model_router_deployment == null || lower(var.model_router_triage_deployment.deployment_name) != lower(var.model_router_deployment.deployment_name)) &&
+      !contains([for name in keys(var.additional_model_deployments) : lower(name)], lower(var.model_router_triage_deployment.deployment_name))
+    )
+    error_message = "model_router_triage_deployment.deployment_name must be case-insensitively distinct from model_deployment, additional_model_deployments, and model_router_deployment."
+  }
+}
+
 variable "enable_agent_service" {
   type        = bool
   description = "Creates the Agent Service capability host and its development supporting resources."

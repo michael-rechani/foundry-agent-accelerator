@@ -13,6 +13,7 @@ import { followUpsFor } from './follow-ups'
 import { DESIGNER_ID } from './agent-designer'
 import { stripStreamingSpec } from './agent-spec'
 import { liveToolLabel } from './answer-steps'
+import { routingStatusLabel } from './auto-route'
 import { StreamingMessage } from './StreamingMessage'
 import type { StreamingState } from './use-conversation'
 import { WaitingIndicator } from './WaitingIndicator'
@@ -100,8 +101,13 @@ export function ChatMessages({
     : null
   const showStreaming =
     busy && !!streamed && (streamed.text.length > 0 || streamed.draftingSpec)
-  const waitingActivity =
-    busy && streaming?.tool ? liveToolLabel(streaming.tool) : undefined
+  const waitingActivity = busy
+    ? streaming?.tool
+      ? liveToolLabel(streaming.tool)
+      : streaming?.routing
+        ? routingStatusLabel(streaming.routing)
+        : undefined
+    : undefined
 
   return (
     <div className="conversation-scroll" aria-label="Conversation">
@@ -134,7 +140,7 @@ export function ChatMessages({
               label={agent?.label}
               agentLabels={agentLabels}
               foundryPortal={isPreview ? null : config?.foundry_portal}
-              agentName={agent?.agent}
+              agentName={turn.result.routing ? turn.result.agent : agent?.agent}
               answerRef={index === turns.length - 1 ? latestAnswer : undefined}
               latest={index === turns.length - 1}
               showReviewNote={
@@ -163,7 +169,11 @@ export function ChatMessages({
                 index === turns.length - 1 && !pending ? onTryAgain : undefined
               }
               busy={busy || historyBusy}
-              followUps={followUpsFor(agent?.id)}
+              followUps={followUpsFor(
+                turn.result.routing
+                  ? turn.result.routing.target_agent_id
+                  : agent?.id,
+              )}
               onFollowUp={onFollowUp}
             />
           ))}
@@ -173,6 +183,7 @@ export function ChatMessages({
               label={agent?.label}
               text={streamed.text}
               tool={streaming?.tool}
+              routing={streaming?.routing}
               draftingSpec={streamed.draftingSpec}
             />
           )}

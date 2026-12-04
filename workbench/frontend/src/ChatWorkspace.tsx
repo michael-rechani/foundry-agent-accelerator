@@ -17,6 +17,7 @@ import { libraryViews } from './navigation'
 import { LibraryTabs } from './LibraryTabs'
 import { ChatTopbar } from './ChatTopbar'
 import { ChatConfigStatus } from './ChatConfigStatus'
+import { buildAutoRouteAgent } from './auto-route'
 import { ChatConversation } from './ChatConversation'
 import { ChatToast } from './ChatToast'
 import { HistoryView, type SavedChat } from './HistoryView'
@@ -150,15 +151,31 @@ export default function ChatWorkspace() {
   }, [view, config?.history_enabled])
   const isPreview = isPreviewId(selected)
   const designing = isDesignerId(selected)
+  const autoRouteAgent = buildAutoRouteAgent(config)
   const previewTemplate = designing ? undefined : previewTemplateId(selected)
   const agent = designing
     ? designer
-    : (isPreview ? previewList : availableAgents).find(
-        (item) => item.id === selected,
-      )
+    : autoRouteAgent && selected === autoRouteAgent.id
+      ? autoRouteAgent
+      : (isPreview ? previewList : availableAgents).find(
+          (item) => item.id === selected,
+        )
   const agentLabels = Object.fromEntries(
     availableAgents.map((item) => [item.agent, item.label]),
   )
+  const autoRouteOption = autoRouteAgent
+    ? {
+        agent: autoRouteAgent,
+        detail: [
+          autoRouteAgent.category,
+          ...(config?.auto_route?.targets ?? []).map(
+            (targetId) =>
+              availableAgents.find((item) => item.id === targetId)?.label ??
+              targetId,
+          ),
+        ].join(' '),
+      }
+    : undefined
   const readyOptions = availableAgents.map((item) => ({
     agent: item,
     detail: item.category,
@@ -240,6 +257,7 @@ export default function ChatWorkspace() {
   function agentLabel(id: string) {
     return [
       ...(designer ? [designer] : []),
+      ...(autoRouteAgent ? [autoRouteAgent] : []),
       ...availableAgents,
       ...previewList,
     ].find((item) => item.id === id)?.label
@@ -534,6 +552,7 @@ export default function ChatWorkspace() {
               ? [{ agent: designer, detail: 'Agent designer general chat' }]
               : []
           }
+          autoRouteOption={autoRouteOption}
           readyOptions={readyOptions}
           previewOptions={previewOptions}
           previewNote={previewNote}
@@ -752,7 +771,11 @@ export default function ChatWorkspace() {
         ) : view === 'history' ? (
           <HistoryView
             chats={savedChats}
-            agents={designer ? [designer, ...availableAgents] : availableAgents}
+            agents={[
+              ...(designer ? [designer] : []),
+              ...(autoRouteAgent ? [autoRouteAgent] : []),
+              ...availableAgents,
+            ]}
             retentionDays={config?.retention_days}
             ownerScoped={ownerScopedHistory}
             cursor={cursor}

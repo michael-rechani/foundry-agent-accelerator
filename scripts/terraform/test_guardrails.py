@@ -245,10 +245,44 @@ run "baseline_policy_and_default_deployments" {
   assert {
     condition = (
       length(module.ai_foundry.ai_model_deployments) == 0 &&
-      module.model_router.rai_policy_name == "lab-baseline"
+      module.model_router.rai_policy_name == "lab-baseline" &&
+      module.model_router_triage.rai_policy_name == null &&
+      module.model_router_triage.model_router_deployment_name == null
     )
-    error_message = "Default router-only configuration must deploy no fixed primary model and bind lab-baseline to Model Router."
+    error_message = "Default router-only configuration must deploy no fixed primary model, leave opt-in triage Router disabled, and bind lab-baseline to Model Router."
   }
+}
+
+run "opt_in_triage_router_uses_cost_mode_and_lab_baseline" {
+  command = plan
+
+  variables {
+    model_router_triage_deployment = {}
+  }
+
+  assert {
+    condition = (
+      module.model_router_triage.rai_policy_name == "lab-baseline" &&
+      var.model_router_triage_deployment.deployment_name == "model-router-triage" &&
+      var.model_router_triage_deployment.sku_name == "GlobalStandard" &&
+      var.model_router_triage_deployment.capacity == 10 &&
+      var.model_router_triage_deployment.routing_mode == "cost" &&
+      length(var.model_router_triage_deployment.models) == 7
+    )
+    error_message = "Opt-in triage Model Router must default to cost mode, 7 fast/small models, capacity 10, GlobalStandard, and bind lab-baseline."
+  }
+}
+
+run "reject_triage_router_name_collision_with_primary_router" {
+  command = plan
+
+  variables {
+    model_router_triage_deployment = {
+      deployment_name = "MODEL-ROUTER"
+    }
+  }
+
+  expect_failures = [var.model_router_triage_deployment]
 }
 
 run "additional_deployments_bind_lab_baseline" {
@@ -335,6 +369,12 @@ class FoundryGuardrailsContractTests(unittest.TestCase):
             r"(?m)^\s*rai_policy_name\s*=\s*azapi_resource\.foundry_rai_policy\.name\s*$",
             'module "model_router" must bind azapi_resource.foundry_rai_policy.name.',
         )
+        triage_block = _extract_block(router_tf, r'^module\s+"model_router_triage"\s*\{')
+        self.assertRegex(
+            triage_block,
+            r"(?m)^\s*rai_policy_name\s*=\s*azapi_resource\.foundry_rai_policy\.name\s*$",
+            'module "model_router_triage" must bind azapi_resource.foundry_rai_policy.name.',
+        )
 
     def test_guardrails_policy_and_deployment_bindings_via_terraform_test(self) -> None:
         main_tf = (TERRAFORM_DIR / "main.tf").read_text(encoding="utf-8")
@@ -402,6 +442,7 @@ class FoundryGuardrailsContractTests(unittest.TestCase):
         foundry_account = "[root] module.ai_foundry.azapi_resource.ai_foundry (expand)"
         model_deployments = "[root] module.ai_foundry.azapi_resource.ai_model_deployment (expand)"
         model_router = "[root] module.model_router.azapi_resource.model_router (expand)"
+        model_router_triage = "[root] module.model_router_triage.azapi_resource.model_router (expand)"
 
         self.assertIn(rai_policy, edges, "foundry_rai_policy missing from Terraform plan graph.")
         self.assertTrue(
@@ -420,6 +461,10 @@ class FoundryGuardrailsContractTests(unittest.TestCase):
             _depends_on(edges, model_router, rai_policy),
             "Model Router deployment must depend on azapi_resource.foundry_rai_policy.",
         )
+        self.assertTrue(
+            _depends_on(edges, model_router_triage, rai_policy),
+            "Triage Model Router deployment must depend on azapi_resource.foundry_rai_policy.",
+        )
         self.assertFalse(
             _depends_on(edges, rai_policy, model_deployments),
             "foundry_rai_policy must not depend on model deployments (cycle risk).",
@@ -427,6 +472,10 @@ class FoundryGuardrailsContractTests(unittest.TestCase):
         self.assertFalse(
             _depends_on(edges, rai_policy, model_router),
             "foundry_rai_policy must not depend on model_router (cycle risk).",
+        )
+        self.assertFalse(
+            _depends_on(edges, rai_policy, model_router_triage),
+            "foundry_rai_policy must not depend on model_router_triage (cycle risk).",
         )
 
 

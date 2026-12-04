@@ -120,6 +120,15 @@ variable "agent_creation_model" {
     error_message = "Use an existing model deployment name, an empty string, or null."
   }
 }
+variable "triage_model" {
+  type        = string
+  default     = null
+  description = "Optional model deployment used by the Lab's Auto-route intent classifier. Null uses the platform model_router_triage_deployment_name output when available; leaving both unset falls back to agent_creation_model at runtime. An empty string explicitly omits WORKBENCH_TRIAGE_MODEL."
+  validation {
+    condition     = var.triage_model == null ? true : var.triage_model == "" || can(regex("^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$", var.triage_model))
+    error_message = "Use an existing model deployment name, an empty string, or null."
+  }
+}
 variable "agent_creation_models" {
   type        = map(string)
   default     = {}
@@ -238,6 +247,7 @@ locals {
     try(local.platform_outputs.model_deployment_name, null),
     "model-router",
   )
+  triage_model                         = var.triage_model != null ? var.triage_model : try(local.platform_outputs.model_router_triage_deployment_name, null)
   platform_preview_encrypted_reasoning = try(local.platform_outputs.model_preview_encrypted_reasoning, {})
   preview_encrypted_reasoning = merge(
     { for deployment in try(keys(local.platform_preview_encrypted_reasoning), []) :
@@ -380,6 +390,18 @@ resource "azurerm_container_app" "this" {
       error_message = "The selected agent creation model must be a valid model deployment name."
     }
     precondition {
+      condition = (
+        var.triage_model != null || var.platform_state == null ||
+        try(local.platform_outputs.model_router_triage_deployment_name == null, true) ||
+        try(trimspace(local.platform_outputs.model_router_triage_deployment_name) != "", false)
+      )
+      error_message = "The platform triage Model Router output is empty. Refresh the platform outputs or set triage_model explicitly."
+    }
+    precondition {
+      condition     = local.triage_model == null || local.triage_model == "" || can(regex("^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$", local.triage_model))
+      error_message = "The selected triage model must be a valid model deployment name."
+    }
+    precondition {
       condition = can(keys(local.platform_preview_encrypted_reasoning)) && try(alltrue([
         for deployment, enabled in local.platform_preview_encrypted_reasoning :
         can(regex("^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$", deployment)) &&
@@ -486,6 +508,9 @@ resource "azurerm_container_app" "this" {
           },
           length(var.agent_creation_models) == 0 ? {} : {
             WORKBENCH_AGENT_CREATION_MODELS = jsonencode(var.agent_creation_models)
+          },
+          local.triage_model == null || local.triage_model == "" ? {} : {
+            WORKBENCH_TRIAGE_MODEL = local.triage_model
           },
           length(local.preview_encrypted_reasoning) == 0 ? {} : {
             WORKBENCH_PREVIEW_ENCRYPTED_REASONING = jsonencode(local.preview_encrypted_reasoning)

@@ -1,3 +1,4 @@
+import type { RoutingInfo } from './auto-route.ts'
 import type { Usage } from './token-usage'
 import type { ModelObservation } from './model-observation'
 
@@ -19,6 +20,8 @@ export type Result = {
   usage?: Usage | null
   // Only direct library previews report individual model calls.
   model_observation?: ModelObservation | null
+  // Present when a turn was dispatched via Auto-route.
+  routing?: RoutingInfo
 }
 
 // A tester's verdict on one answer. It is saved to shared history with the

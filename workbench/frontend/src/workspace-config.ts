@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { validAutoRoute } from './auto-route'
 import { validBenchmarkCapabilityFields } from './benchmark-models'
 import {
   validAuthMode,
@@ -31,11 +32,19 @@ export type Agent = {
   prompts: { label: string; text: string }[]
 }
 
+export type AutoRouteCapability = {
+  enabled: boolean
+  id: string
+  label: string
+  targets: string[]
+}
+
 export type Config = {
   title: string
   mode: 'preview' | 'private'
   agents: Agent[]
   default_agent: string
+  auto_route?: AutoRouteCapability
   max_characters: number
   max_request_bytes: number
   max_history_turns: number
@@ -220,7 +229,11 @@ function parseConfig(value: unknown): Config {
     !config.agents.every(validAgent) ||
     new Set(config.agents.map((agent) => agent.id)).size !==
       config.agents.length ||
-    !config.agents.some((agent) => agent.id === config.default_agent)
+    !config.agents.some((agent) => agent.id === config.default_agent) ||
+    !validAutoRoute(
+      config.auto_route,
+      new Set(config.agents.map((agent) => agent.id)),
+    )
   )
     throw new Error('Invalid config')
   return config

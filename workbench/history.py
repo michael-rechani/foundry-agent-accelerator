@@ -13,6 +13,7 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from entra_auth import SHARED_WORKSPACE, document_owned_by, owner_workspace
+from intent_router import AUTO_AGENT_ID, auto_route_enabled
 from library_preview import DESIGNER_ID, MAX_TOOL_ROUNDS, preview_agent
 from library_rules import DEPLOYMENT_NAME, REPORTED_MODEL_NAME
 from request_guard import MAX_CONVERSATION_BYTES, RateGate, RequestRejected, api_error, cosmos_failure, read_json_body, record_request_failure, request_allowed
@@ -69,6 +70,14 @@ class ModelObservation(StrictModel):
         return value
 
 
+class Routing(StrictModel):
+    mode: Literal["auto"] = "auto"
+    target_agent_id: str = Field(min_length=1, max_length=64)
+    target_label: str = Field(min_length=1, max_length=128)
+    fallback: bool
+    triage_ms: int = Field(ge=0)
+
+
 class Result(StrictModel):
     request_id: str = Field(min_length=1, max_length=128)
     status: Literal["completed"] = "completed"
@@ -78,6 +87,7 @@ class Result(StrictModel):
     elapsed_ms: int = Field(ge=0)
     usage: Usage | None = None
     model_observation: ModelObservation | None = None
+    routing: Routing | None = None
 
 
 class Rating(StrictModel):
@@ -216,6 +226,8 @@ class ConversationHistory:
     async def resolve(self, identifier):
         if identifier in self.registry:
             return self.registry[identifier]
+        if identifier == AUTO_AGENT_ID and auto_route_enabled(self.registry):
+            return {"id": AUTO_AGENT_ID, "auto": True}
         if identifier == DESIGNER_ID and self.settings.library_preview_enabled:
             return preview_agent(identifier)
         return await self.created_agents.resolve_agent(identifier) if self.created_agents is not None else None
@@ -293,6 +305,8 @@ class ConversationHistory:
         if cursor and len(cursor) > 8192:
             return history_error(request, 400, "invalid_cursor")
         identifiers = list(self.registry)
+        if auto_route_enabled(self.registry):
+            identifiers.append(AUTO_AGENT_ID)
         if self.settings.library_preview_enabled:
             identifiers.append(DESIGNER_ID)
         if self.created_agents is not None:
@@ -308,8 +322,26 @@ class ConversationHistory:
             return history_error(request, problem.status, problem.code)
         conversation = Conversation.model_validate_json(body)
         agent = await self.resolve(conversation.agent_id)
-        if agent is None or any(
+        if agent is None:
+            return history_error(request, 400, "invalid_conversation")
+        if agent.get("auto"):
+            allowed_runtime_agents = {item["agent"] for item in self.registry.values()}
+            if any(
+                turn.result.agent not in allowed_runtime_agents
+                or turn.result.model_observation is not None
+                or (
+                    turn.result.routing is not None
+                    and (
+                        turn.result.routing.target_agent_id not in self.registry
+                        or self.registry[turn.result.routing.target_agent_id]["agent"] != turn.result.agent
+                    )
+                )
+                for turn in conversation.turns
+            ):
+                return history_error(request, 400, "invalid_conversation")
+        elif any(
             turn.result.agent != agent["agent"]
+            or turn.result.routing is not None
             or (turn.result.model_observation is not None and not agent.get("preview"))
             for turn in conversation.turns
         ):
@@ -332,6 +364,8 @@ class ConversationHistory:
         for turn in document["turns"]:
             if turn["result"]["model_observation"] is None:
                 del turn["result"]["model_observation"]
+            if turn["result"]["routing"] is None:
+                del turn["result"]["routing"]
             rating = turn.pop("rating")
             if rating is not None:
                 turn["rating"] = {key: value for key, value in rating.items() if value is not None}

@@ -9,6 +9,7 @@ import {
   Layers,
   MessageSquare,
   RotateCcw,
+  Route,
   UserCheck,
 } from 'lucide-react'
 import { useEffect, useState, type RefObject } from 'react'
@@ -19,6 +20,7 @@ import {
   stepsSummary,
   type ReceiptState,
 } from './answer-steps'
+import { routingPillText } from './auto-route'
 import { AgentSpecCard } from './AgentSpecCard'
 import { SpecBuildPanel, type SpecBuild } from './SpecBuildPanel'
 import { SpecTestPanel, type SpecTests } from './SpecTestPanel'
@@ -377,6 +379,19 @@ export function ConversationTurn({
             <GitBranch size={16} />
           </span>
           <strong>{label}</strong>
+          {turn.result.routing && (
+            <span
+              className={`routing-pill${turn.result.routing.fallback ? ' is-fallback' : ''}`}
+              title={
+                turn.result.routing.fallback
+                  ? `Auto-route fell back to ${turn.result.routing.target_label} (${turn.result.routing.triage_ms} ms)`
+                  : `Auto-route dispatched directly to ${turn.result.routing.target_label} (${turn.result.routing.triage_ms} ms)`
+              }
+            >
+              <Route size={12} aria-hidden="true" />
+              <span>{routingPillText(turn.result.routing)}</span>
+            </span>
+          )}
           <span>
             {askedLine(turn, agentLabels) && (
               <span

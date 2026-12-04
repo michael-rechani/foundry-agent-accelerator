@@ -1,4 +1,9 @@
 import { useEffect, useRef, type RefObject } from 'react'
+import {
+  parseRoutingInfo,
+  parseRoutingStatus,
+  type RoutingStatus,
+} from './auto-route'
 import type { Conversation } from './use-conversation'
 import { preloadMarkdown } from './markdown-loader'
 import {
@@ -205,6 +210,7 @@ export function useChatSubmit({
       if (contentType.includes('text/event-stream') && response.body) {
         let accumulated = ''
         let pendingDelta = false
+        let routingStatus: RoutingStatus | undefined
         let finalPayload: Record<string, unknown> | null = null
         let streamFailure: ChatFailure | undefined
 
@@ -213,7 +219,7 @@ export function useChatSubmit({
           if (!pendingDelta) return
           pendingDelta = false
           const snapshot = accumulated
-          setStreaming({ text: snapshot })
+          setStreaming({ text: snapshot, routing: routingStatus })
         }
 
         const scheduleDelta = () => {
@@ -242,16 +248,27 @@ export function useChatSubmit({
             } else if (event === 'status') {
               cancelFlush()
               pendingDelta = false
+              const nextRouting = parseRoutingStatus(parsed)
+              if (nextRouting) {
+                routingStatus = nextRouting
+                setStreaming({ text: accumulated, routing: routingStatus })
+                return
+              }
               const stage =
                 typeof parsed.stage === 'string' ? parsed.stage : undefined
               const tool =
                 typeof parsed.tool === 'string' ? parsed.tool : undefined
-              setStreaming({ text: accumulated, status: stage, tool })
+              setStreaming({
+                text: accumulated,
+                status: stage,
+                tool,
+                routing: routingStatus,
+              })
             } else if (event === 'reset') {
               cancelFlush()
               pendingDelta = false
               accumulated = ''
-              setStreaming({ text: '' })
+              setStreaming({ text: '', routing: routingStatus })
             } else if (event === 'done') {
               cancelFlush()
               pendingDelta = false
@@ -292,12 +309,14 @@ export function useChatSubmit({
         data.model_observation,
         selected.startsWith('library-'),
       )
+      const routing = parseRoutingInfo(data.routing)
       const result = {
         ...data,
         ...('usage' in data ? { usage } : {}),
         ...('model_observation' in data
           ? { model_observation: observed.observation }
           : {}),
+        ...(routing ? { routing } : { routing: undefined }),
       }
       setStreaming(null)
       setTurns((previous) => {

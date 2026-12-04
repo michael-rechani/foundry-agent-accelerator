@@ -615,11 +615,18 @@ def summarize_plan(plan, exit_code, values, account):
             ["no-op"], ["create"], ["update"], ["delete"],
         ):
             raise CheckError("Terraform returned an invalid platform output change.")
-        if name not in ("model_router_deployment_name", "model_deployment_names", "model_preview_encrypted_reasoning"):
+        if name == "model_router_triage_deployment_name":
+            if (change.get("actions") not in (["no-op"], ["create"])
+                    or change.get("before") is not None
+                    or change.get("after") is not None
+                    or change.get("after_unknown") is not False):
+                other_outputs += 1
+        elif name not in ("model_router_deployment_name", "model_deployment_names", "model_preview_encrypted_reasoning"):
             other_outputs += change["actions"] != ["no-op"]
         elif change["actions"] == ["delete"]:
             raise CheckError("The Router plan must not remove model outputs.")
     router_output = outputs.get("model_router_deployment_name")
+    triage_output = outputs.get("model_router_triage_deployment_name")
     model_names = outputs.get("model_deployment_names")
     preview_output = outputs.get("model_preview_encrypted_reasoning")
 
@@ -687,6 +694,7 @@ def summarize_plan(plan, exit_code, values, account):
     if exit_code not in (0, 2) or exit_code == 0 and (
         any(action != "no-op" for action in actions.values()) or fixed_rai_updates or other_managed or imports
         or other_outputs or preview_output["actions"] != ["no-op"]
+        or (isinstance(triage_output, dict) and triage_output.get("actions") != ["no-op"])
     ):
         raise CheckError("Terraform's plan exit status does not match the platform changes.")
     return {
