@@ -12,6 +12,7 @@ export function AgentSwitcher({
   label,
   selected,
   general = [],
+  autoRoute,
   ready,
   previews,
   previewNote,
@@ -24,6 +25,7 @@ export function AgentSwitcher({
   label: string
   selected: string
   general?: SwitcherOption[]
+  autoRoute?: SwitcherOption
   ready: SwitcherOption[]
   previews: SwitcherOption[]
   previewNote: string
@@ -62,6 +64,13 @@ export function AgentSwitcher({
       title: 'General chat',
       blurb: 'Talk an idea through before you pick an agent.',
       options: visible(general),
+      note: '',
+    },
+    {
+      title: 'Automatic routing',
+      blurb:
+        'Skip the extra coordinator hop and dispatch straight to a specialist.',
+      options: autoRoute ? visible([autoRoute]) : [],
       note: '',
     },
     {

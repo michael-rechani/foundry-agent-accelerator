@@ -73,14 +73,17 @@ class ModelBudgets:
     def estimate(self, template_id):
         return self.answer_tokens.get(template_id, self.default_tokens)
 
-    def try_admit(self, deployment, template_id, now=None, *, input_tokens=0):
+    def try_admit(self, deployment, template_id, now=None, *, input_tokens=0, estimated_tokens=None):
         """Count this turn and return 0, or return the seconds to wait (counting nothing) when it would exceed the deployment's limits.
 
-        The estimate adds the submitted input size to the largest recorded answer. A deployment
-        without configured limits is never refused here; the Lab's global caps still apply.
+        The estimate adds the submitted input size to the largest recorded answer unless an
+        explicit bounded ``estimated_tokens`` override is supplied (for example, intent triage).
+        A deployment without configured limits is never refused here; the Lab's global caps still apply.
         """
         if not is_int(input_tokens) or input_tokens < 0:
             raise ValueError("input_tokens must be a nonnegative whole number")
+        if estimated_tokens is not None and (not is_int(estimated_tokens) or estimated_tokens < 0):
+            raise ValueError("estimated_tokens must be a nonnegative whole number")
         limit = self.limits.get(deployment)
         if limit is None:
             return 0
@@ -88,7 +91,7 @@ class ModelBudgets:
         recent = self.recent[deployment]
         while recent and recent[0][0] <= now - self.window_seconds:
             recent.popleft()
-        tokens = self.estimate(template_id) + input_tokens
+        tokens = estimated_tokens if estimated_tokens is not None else self.estimate(template_id) + input_tokens
         requests, used = len(recent), sum(spent for _, spent in recent)
         waited = 0
         # A turn larger than the whole token limit still runs alone, so it is never refused forever.

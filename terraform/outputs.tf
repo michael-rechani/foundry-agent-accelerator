@@ -34,16 +34,24 @@ output "model_deployment_name" {
 }
 
 output "model_deployment_names" {
-  description = "All model deployment names in the project: the optional fixed primary deployment first when configured, extra deployments next, and Model Router last unless explicitly disabled."
-  value = var.model_router_deployment == null ? [for name in concat(
-    var.model_deployment == null ? [] : [var.model_deployment.deployment_name],
-    sort(keys(var.additional_model_deployments)),
-  ) : name] : module.model_router.model_deployment_names
+  description = "All model deployment names in the project: the optional fixed primary deployment first when configured, extra deployments next, Model Router next unless explicitly disabled, and the optional triage Model Router last when enabled."
+  value = concat(
+    var.model_router_deployment == null ? [for name in concat(
+      var.model_deployment == null ? [] : [var.model_deployment.deployment_name],
+      sort(keys(var.additional_model_deployments)),
+    ) : name] : module.model_router.model_deployment_names,
+    var.model_router_triage_deployment == null ? [] : [module.model_router_triage.model_router_deployment_name],
+  )
 }
 
 output "model_router_deployment_name" {
   description = "Model Router deployment name, or null when explicitly disabled. A successful apply verifies its requested routing configuration through the Azure management API."
   value       = var.model_router_deployment == null ? null : module.model_router.model_router_deployment_name
+}
+
+output "model_router_triage_deployment_name" {
+  description = "Opt-in cost-mode triage Model Router deployment name, or null when not enabled. A successful apply verifies its requested routing configuration through the Azure management API."
+  value       = var.model_router_triage_deployment == null ? null : module.model_router_triage.model_router_deployment_name
 }
 
 output "model_preview_encrypted_reasoning" {

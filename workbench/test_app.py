@@ -1618,6 +1618,345 @@ class LibraryPreviewGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCa
         calls = openai_client.responses.create.await_args_list
         self.assertEqual([call.kwargs["model"] for call in calls], ["reason-model", "model-router"])
         self.assertTrue(all(call.kwargs["store"] is False for call in calls))
+
+
+def parse_sse_events(body):
+    events = []
+    for block in body.strip().split("\n\n"):
+        event_name, data_lines = None, []
+        for line in block.splitlines():
+            if line.startswith("event: "):
+                event_name = line[len("event: "):]
+            elif line.startswith("data: "):
+                data_lines.append(line[len("data: "):])
+        if event_name is not None:
+            events.append((event_name, json.loads("\n".join(data_lines))))
+    return events
+
+
+class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
+    """End-to-end tests for Auto-route direct specialist dispatch and SSE/JSON contract."""
+
+    def setUp(self):
+        self.gateway = AsyncMock()
+        self.gateway.review.return_value = ("completed", "Direct specialist answer", [])
+        self.gateway.classify_intent.return_value = json.dumps(
+            {"agent_id": "application-review", "confidence": "high", "reason": "checklist request"}
+        )
+        self.settings = Settings(
+            "private",
+            "https://example.services.ai.azure.com/api/projects/test",
+            ("testserver",),
+            ("https://testserver",),
+            visible_agents=("customer-review", "application-review", "case-review"),
+            creation=CreationSettings(False, "model-router"),
+            triage_model="model-router-triage",
+        )
+        self.client = TestClient(create_app(self.settings, self.gateway))
+        self.headers = {"X-Workbench-Request": "1", "Origin": "https://testserver"}
+
+    def test_triage_model_env_and_validation_and_reserved_auto_id(self):
+        with patch.dict("os.environ", {"WORKBENCH_TRIAGE_MODEL": "model-router-triage"}):
+            self.assertEqual(Settings.from_env().triage_model, "model-router-triage")
+        with patch.dict("os.environ", {"WORKBENCH_TRIAGE_MODEL": "   "}):
+            self.assertEqual(Settings.from_env().triage_model, "")
+        for bad in ("bad model", "../secret", "-leading", "a" * 129):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "WORKBENCH_TRIAGE_MODEL"):
+                create_app(replace(self.settings, triage_model=bad), self.gateway)
+        agent = self.client.get("/api/config").json()["agents"][0]
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "agents.json"
+            path.write_text(json.dumps([{**agent, "id": "auto"}]), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "reserved"):
+                load_agents(path)
+
+    def test_config_exposes_auto_route_only_when_two_specialists_are_visible(self):
+        config = self.client.get("/api/config").json()
+        self.assertEqual(
+            config["auto_route"],
+            {"enabled": True, "id": "auto", "label": "Auto-route", "targets": ["application-review", "case-review"]},
+        )
+        single = TestClient(create_app(replace(self.settings, visible_agents=("customer-review", "application-review")), self.gateway))
+        self.assertEqual(
+            single.get("/api/config").json()["auto_route"],
+            {"enabled": False, "id": "auto", "label": "Auto-route", "targets": []},
+        )
+        rejected = single.post("/api/reviews", json={"agent_id": "auto", "input": "Check this"}, headers=self.headers)
+        self.assertEqual((rejected.status_code, rejected.json()["error"]), (400, "invalid_request"))
+
+    def test_explicit_agent_ids_bypass_triage_with_zero_overhead(self):
+        for agent_id, expected_runtime in (
+            ("application-review", "application-review-agent"),
+            ("case-review", "case-review-agent"),
+            ("customer-review", "customer-review-coordinator"),
+        ):
+            with self.subTest(agent_id=agent_id):
+                response = self.client.post(
+                    "/api/reviews",
+                    json={"agent_id": agent_id, "input": "Review this document"},
+                    headers=self.headers,
+                )
+                self.assertEqual(response.status_code, 200)
+                body = response.json()
+                self.assertEqual(body["agent"], expected_runtime)
+                self.assertNotIn("routing", body)
+        self.gateway.classify_intent.assert_not_called()
+
+    def test_auto_routes_directly_to_specialists_and_sends_full_prompt_only_to_specialist(self):
+        full_doc = "Check this grant application against our checklist.\n\n--- Attachment: grant.txt ---\n" + ("Budget line item " * 200)
+        response = self.client.post(
+            "/api/reviews",
+            json={"agent_id": "auto", "input": full_doc},
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["agent"], "application-review-agent")
+        self.assertEqual(body["routing"]["mode"], "auto")
+        self.assertEqual(body["routing"]["target_agent_id"], "application-review")
+        self.assertEqual(body["routing"]["target_label"], "Checklist reviewer")
+        self.assertFalse(body["routing"]["fallback"])
+        self.assertIsInstance(body["routing"]["triage_ms"], int)
+        # Triage got only bounded excerpt; specialist got the entire document intact.
+        triage_excerpt = self.gateway.classify_intent.await_args.args[2]
+        self.assertLessEqual(len(triage_excerpt), 400)
+        self.assertNotIn("Budget line item", triage_excerpt)
+        self.assertEqual(self.gateway.review.await_args.args[0]["agent"], "application-review-agent")
+        self.assertEqual(self.gateway.review.await_args.args[1], full_doc)
+
+        # Second turn routes directly to case-review.
+        self.gateway.classify_intent.return_value = json.dumps(
+            {"agent_id": "case-review", "confidence": "medium", "reason": "case notes"}
+        )
+        case_response = self.client.post(
+            "/api/reviews",
+            json={"agent_id": "auto", "input": "Summarize these client case notes"},
+            headers=self.headers,
+        )
+        self.assertEqual(case_response.status_code, 200)
+        case_body = case_response.json()
+        self.assertEqual(case_body["agent"], "case-review-agent")
+        self.assertEqual(case_body["routing"]["target_agent_id"], "case-review")
+        self.assertFalse(case_body["routing"]["fallback"])
+
+    def test_auto_rejects_model_override_and_falls_back_on_invalid_or_ambiguous_triage(self):
+        bad_model = self.client.post(
+            "/api/reviews",
+            json={"agent_id": "auto", "input": "Check this", "model": "model-router"},
+            headers=self.headers,
+        )
+        self.assertEqual((bad_model.status_code, bad_model.json()["error"]), (400, "invalid_request"))
+
+        for label, side_effect_or_return in (
+            ("hallucinated", '{"agent_id":"secret-agent","confidence":"high","reason":"bad"}'),
+            ("hidden_coordinator", '{"agent_id":"customer-review","confidence":"high","reason":"coord"}'),
+            ("multi", '{"agent_id":"multi","confidence":"high","reason":"both"}'),
+            ("low_confidence", '{"agent_id":"case-review","confidence":"low","reason":"unsure"}'),
+            ("malformed", "not-json"),
+            ("backend_error", RuntimeError("triage failure")),
+            ("timeout", TimeoutError()),
+        ):
+            with self.subTest(case=label):
+                if isinstance(side_effect_or_return, Exception):
+                    self.gateway.classify_intent.side_effect = side_effect_or_return
+                else:
+                    self.gateway.classify_intent.side_effect = None
+                    self.gateway.classify_intent.return_value = side_effect_or_return
+                response = self.client.post(
+                    "/api/reviews",
+                    json={"agent_id": "auto", "input": "Check both the checklist and case notes"},
+                    headers=self.headers,
+                )
+                self.assertEqual(response.status_code, 200)
+                body = response.json()
+                self.assertEqual(body["agent"], "customer-review-coordinator")
+                self.assertEqual(body["routing"]["target_agent_id"], "customer-review")
+                self.assertTrue(body["routing"]["fallback"])
+
+    def test_auto_triage_budget_busy_falls_back_while_specialist_budget_still_returns_429(self):
+        limits = {
+            "model-router-triage": {"requests_per_minute": 1, "tokens_per_minute": 10000},
+            "model-router": {"requests_per_minute": 2, "tokens_per_minute": 100000},
+        }
+        client = TestClient(create_app(replace(self.settings, model_limits=limits), self.gateway))
+        # Turn 1: triage admitted -> direct to application-review (1/2 on model-router).
+        first = client.post("/api/reviews", json={"agent_id": "auto", "input": "Check checklist"}, headers=self.headers)
+        self.assertEqual(first.status_code, 200)
+        self.assertFalse(first.json()["routing"]["fallback"])
+        # Turn 2: triage budget busy -> clean fallback to coordinator (2/2 on model-router), NOT 429!
+        second = client.post("/api/reviews", json={"agent_id": "auto", "input": "Check checklist"}, headers=self.headers)
+        self.assertEqual(second.status_code, 200)
+        self.assertTrue(second.json()["routing"]["fallback"])
+        self.assertEqual(second.json()["agent"], "customer-review-coordinator")
+        # Turn 3: target specialist/coordinator deployment budget exhausted -> HTTP 429 busy.
+        third = client.post("/api/reviews", json={"agent_id": "auto", "input": "Check checklist"}, headers=self.headers)
+        self.assertEqual((third.status_code, third.json()["error"]), (429, "busy"))
+        self.assertIn("Retry-After", third.headers)
+
+    def test_auto_sse_emits_routing_and_routed_status_without_leaking_model_or_prompt(self):
+        async def review_stream(agent, prompt, thread=None, usage=None, on_event=None):
+            if on_event is not None:
+                await on_event({"type": "delta", "text": "Checklist looks good."})
+            return "completed", "Checklist looks good.", []
+
+        self.gateway.review.side_effect = review_stream
+        response = self.client.post(
+            "/api/reviews",
+            json={"agent_id": "auto", "input": "Check my SECRET-PROMPT-42 against the checklist"},
+            headers={**self.headers, "Accept": "text/event-stream"},
+        )
+        self.assertEqual(response.status_code, 200)
+        events = parse_sse_events(response.text)
+        names = [name for name, _ in events]
+        self.assertEqual(names, ["start", "status", "status", "delta", "done"])
+        self.assertEqual(events[1][1], {"phase": "routing", "detail": "Choosing the best specialist..."})
+        routed_status = events[2][1]
+        self.assertEqual(routed_status["phase"], "routed")
+        self.assertEqual(routed_status["agent_id"], "application-review")
+        self.assertEqual(routed_status["agent_label"], "Checklist reviewer")
+        self.assertFalse(routed_status["fallback"])
+        self.assertIsInstance(routed_status["elapsed_ms"], int)
+        # Never leak internal triage model name or user prompt text in SSE events.
+        self.assertNotIn("model-router-triage", response.text)
+        self.assertNotIn("SECRET-PROMPT-42", response.text)
+        done = events[-1][1]
+        self.assertEqual(done["agent"], "application-review-agent")
+        self.assertEqual(done["routing"]["mode"], "auto")
+        self.assertEqual(done["routing"]["target_agent_id"], "application-review")
+        self.assertEqual(done["routing"]["target_label"], "Checklist reviewer")
+        self.assertFalse(done["routing"]["fallback"])
+
+    def test_auto_sse_enforces_target_budget_as_busy_error_event(self):
+        limits = {"model-router": {"requests_per_minute": 1, "tokens_per_minute": 100000}}
+        client = TestClient(create_app(replace(self.settings, model_limits=limits), self.gateway))
+        self.assertEqual(
+            client.post("/api/reviews", json={"agent_id": "application-review", "input": "Warmup"}, headers=self.headers).status_code,
+            200,
+        )
+        stream = client.post(
+            "/api/reviews",
+            json={"agent_id": "auto", "input": "Check checklist"},
+            headers={**self.headers, "Accept": "text/event-stream"},
+        )
+        self.assertEqual(stream.status_code, 200)
+        events = parse_sse_events(stream.text)
+        self.assertEqual([name for name, _ in events], ["start", "status", "status", "error"])
+        self.assertEqual(events[-1][1]["error"], "busy")
+        self.assertEqual(events[-1][1]["status"], 429)
+        self.assertGreaterEqual(events[-1][1]["retry_after"], 1)
+
+    def test_saved_conversations_support_auto_routing_metadata_and_reject_forgery(self):
+        saved_docs = {}
+
+        class MemoryStore:
+            async def close(self):
+                pass
+
+            async def check(self):
+                pass
+
+            async def list_created_agents(self, project):
+                return []
+
+            async def list(self, agents, cursor, *, owner_id=None):
+                items = [
+                    {"id": d["id"], "title": d["title"], "agent_id": d["agent_id"], "updated_at": d["updated_at"]}
+                    for d in saved_docs.values()
+                    if d["agent_id"] in agents
+                ]
+                return {"items": items, "cursor": None}
+
+            async def get(self, identifier, *, partition_key=None):
+                return saved_docs.get(identifier)
+
+            async def create(self, document):
+                stored = {**document, "_etag": "etag-1"}
+                saved_docs[stored["id"]] = stored
+                return stored
+
+            async def replace(self, document, etag):
+                stored = {**document, "_etag": "etag-2"}
+                saved_docs[stored["id"]] = stored
+                return stored
+
+            async def delete(self, identifier, etag, *, partition_key=None):
+                saved_docs.pop(identifier, None)
+
+        client = TestClient(create_app(self.settings, self.gateway, history_store=MemoryStore()))
+        turn = {
+            "question": "Check my application",
+            "result": {
+                "request_id": "req-1",
+                "status": "completed",
+                "agent": "application-review-agent",
+                "text": "Checklist output",
+                "receipts": [],
+                "elapsed_ms": 250,
+                "routing": {
+                    "mode": "auto",
+                    "target_agent_id": "application-review",
+                    "target_label": "Checklist reviewer",
+                    "fallback": False,
+                    "triage_ms": 42,
+                },
+            },
+        }
+        saved = client.post("/api/conversations", json={"agent_id": "auto", "turns": [turn]}, headers=self.headers)
+        self.assertEqual(saved.status_code, 200)
+        listed = client.get("/api/conversations", headers=self.headers).json()["items"]
+        self.assertEqual([item["agent_id"] for item in listed], ["auto"])
+        loaded = client.get(f"/api/conversations/{saved.json()['id']}", headers=self.headers).json()
+        self.assertEqual(loaded["turns"][0]["result"]["routing"]["target_agent_id"], "application-review")
+
+        # Forged routing on explicit agent must be rejected.
+        forged_explicit = client.post(
+            "/api/conversations",
+            json={"agent_id": "application-review", "turns": [turn]},
+            headers=self.headers,
+        )
+        self.assertEqual(forged_explicit.status_code, 400)
+
+        # Mismatched target_agent_id vs runtime agent on auto conversation must be rejected.
+        mismatched = {
+            **turn,
+            "result": {**turn["result"], "agent": "case-review-agent"},
+        }
+        forged_auto = client.post(
+            "/api/conversations",
+            json={"agent_id": "auto", "turns": [mismatched]},
+            headers=self.headers,
+        )
+        self.assertEqual(forged_auto.status_code, 400)
+
+
+class IntentGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
+    async def test_classify_intent_calls_responses_api_with_bounded_parameters(self):
+        response = SimpleNamespace(status="completed", output_text='{"agent_id":"case-review","confidence":"high","reason":"notes"}')
+        openai_client = MagicMock()
+        openai_client.responses.create = AsyncMock(return_value=response)
+        project = MagicMock()
+        project.get_openai_client.return_value = openai_client
+        settings = Settings(
+            "private",
+            "https://example.services.ai.azure.com/api/projects/test",
+            ("testserver",),
+            ("https://testserver",),
+            triage_model="model-router-triage",
+        )
+        gateway = FoundryGateway(settings)
+        with patch.object(gateway, "_review_project", return_value=project):
+            text = await gateway.classify_intent("model-router-triage", "Classify", "Summarize case notes", timeout_seconds=8.0, max_output_tokens=120)
+        self.assertEqual(text, response.output_text)
+        project.get_openai_client.assert_called_once_with(timeout=8.0, max_retries=0, http_client=None)
+        openai_client.responses.create.assert_awaited_once_with(
+            model="model-router-triage",
+            instructions="Classify",
+            input="Summarize case notes",
+            max_output_tokens=120,
+            store=False,
+            stream=False,
+        )
+
         openai_client.close.assert_not_called()
         await gateway.close()
 

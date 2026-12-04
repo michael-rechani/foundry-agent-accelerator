@@ -26,6 +26,10 @@ from agent_creation import CREATED_ID, AgentCreations, CreationSettings
 from agent_runtime.demo_tools import PROMPT_ONLY_ID
 from agent_scorecards import SCORECARDS
 from entra_auth import EntraAuthSettings
+from intent_router import (
+    AUTO_AGENT_ID, TRIAGE_MAX_OUTPUT_TOKENS, TRIAGE_TIMEOUT_SECONDS, auto_route_config,
+    auto_route_enabled, classify_and_route,
+)
 from library_rules import DEPLOYMENT_NAME
 from library_preview import (
     PREVIEW_AGENT, PREVIEW_ID, StreamTooLargeError, consume_response_stream, model_observation,
@@ -106,6 +110,7 @@ class Settings:
     model_limits: dict = field(default_factory=dict)
     prebuilt_agent_models: dict[str, str] = field(default_factory=dict)
     extra_benchmark_models: tuple[str, ...] = ()
+    triage_model: str = ""
 
     @classmethod
     def from_env(cls):
@@ -132,6 +137,7 @@ class Settings:
         except json.JSONDecodeError as problem:
             raise ValueError("WORKBENCH_PREBUILT_AGENT_MODELS must be a JSON object") from problem
         extra_benchmark_models = parse_benchmark_models(os.getenv("WORKBENCH_BENCHMARK_MODELS", ""))
+        triage_model = os.getenv("WORKBENCH_TRIAGE_MODEL", "").strip()
         return cls(mode, endpoint, hosts, origins, Path(os.getenv("WORKBENCH_AGENTS_FILE", ROOT / "agents.json")),
                visible_agents=visible_agents, default_agent=os.getenv("WORKBENCH_DEFAULT_AGENT") or None,
                title=os.getenv("WORKBENCH_TITLE", "Foundry Agent Lab"), creation=CreationSettings.from_env(),
@@ -141,7 +147,8 @@ class Settings:
                budget_alerts=budget_alerts == "true",
                foundry_project_id=os.getenv("WORKBENCH_FOUNDRY_PROJECT_ID", ""), model_limits=model_limits,
                prebuilt_agent_models=prebuilt_agent_models,
-               extra_benchmark_models=extra_benchmark_models)
+               extra_benchmark_models=extra_benchmark_models,
+               triage_model=triage_model)
 
     def validate(self):
         if not isinstance(self.title, str) or not self.title.strip() or len(self.title) > 80 or any(ord(char) < 32 for char in self.title):
@@ -175,6 +182,9 @@ class Settings:
                 not isinstance(model, str) or not DEPLOYMENT_NAME.fullmatch(model)
                 for model in self.extra_benchmark_models)):
             raise ValueError("WORKBENCH_BENCHMARK_MODELS must contain comma-separated model deployment names")
+        if not isinstance(self.triage_model, str) or (
+                self.triage_model and not DEPLOYMENT_NAME.fullmatch(self.triage_model)):
+            raise ValueError("WORKBENCH_TRIAGE_MODEL must be a valid model deployment name")
         if not isinstance(self.foundry_project_id, str):
             raise ValueError("Foundry project ID must be a string")
         if self.foundry_project_id:
@@ -266,8 +276,8 @@ def validate_agent(agent):
     for key in ("id", "agent"):
         if not isinstance(agent[key], str) or not NAME.fullmatch(agent[key]):
             raise ValueError("Invalid agent name")
-    if CREATED_ID.fullmatch(agent["id"]) or PREVIEW_ID.fullmatch(agent["id"]):
-        raise ValueError("The created-agent and library-preview identifier namespace is reserved")
+    if CREATED_ID.fullmatch(agent["id"]) or PREVIEW_ID.fullmatch(agent["id"]) or agent["id"] == AUTO_AGENT_ID:
+        raise ValueError("The created-agent, library-preview, and auto-route identifier namespace is reserved")
     for key in ("label", "category", "description"):
         if not isinstance(agent[key], str) or not agent[key].strip():
             raise ValueError("Agent display fields must be nonempty")
@@ -315,7 +325,9 @@ def chat_prompt(data, registry):
     if (not isinstance(data, dict)
             or not {"agent_id", "input"} <= set(data) <= {"agent_id", "input", "history", "thread", "model"} or
             not isinstance(data["agent_id"], str) or
-            (data["agent_id"] not in registry and not CREATED_ID.fullmatch(data["agent_id"])
+            (data["agent_id"] not in registry
+             and not (data["agent_id"] == AUTO_AGENT_ID and auto_route_enabled(registry))
+             and not CREATED_ID.fullmatch(data["agent_id"])
              and not PREVIEW_ID.fullmatch(data["agent_id"])) or
             not isinstance(data["input"], str) or not data["input"].strip() or len(data["input"]) > MAX_CHARACTERS):
         return None
@@ -434,6 +446,30 @@ class FoundryGateway:
                                 "deployment": deployment, "status": status,
                                 "tool_calls": sum(item.get("type") == "function_call" for item in output)}))
         return status, text, output
+
+    async def classify_intent(
+        self,
+        model,
+        instructions,
+        excerpt,
+        *,
+        timeout_seconds=TRIAGE_TIMEOUT_SECONDS,
+        max_output_tokens=TRIAGE_MAX_OUTPUT_TOKENS,
+    ):
+        client = self._review_project().get_openai_client(
+            timeout=timeout_seconds, max_retries=0, http_client=self._http_client,
+        )
+        response = await client.responses.create(
+            model=model,
+            instructions=instructions,
+            input=excerpt,
+            max_output_tokens=max_output_tokens,
+            store=False,
+            stream=False,
+        )
+        if response_content_filtered(response):
+            raise ContentFilterBlocked("content_filter")
+        return getattr(response, "output_text", "") or ""
 
     def _keep_session(self, key, session_id, created):
         now, reuse = time.monotonic(), self.settings.session_reuse_seconds
@@ -597,6 +633,18 @@ class ChatReviews:
             return self.error(request, 400, "invalid_request")
         if self.settings.mode == "preview":
             return self.error(request, 503, "preview_only")
+        if data["agent_id"] == AUTO_AGENT_ID:
+            if data.get("model") is not None:
+                return self.error(request, 400, "invalid_request")
+            if wants_event_stream(request):
+                request_id = request.state.request_id
+                return StreamingResponse(
+                    self.stream_respond(request, None, prompt, data.get("thread"), lease=lease, auto=True),
+                    media_type="text/event-stream",
+                    headers={"X-Correlation-ID": request_id, "X-Accel-Buffering": "no"},
+                    background=BackgroundTask(lease.release) if lease is not None else None,
+                )
+            return await self.respond_auto(request, prompt, data.get("thread"))
         agent, rejection = await self.resolve(request, data["agent_id"])
         if rejection is not None:
             return rejection
@@ -645,7 +693,7 @@ class ChatReviews:
         return options
 
     @staticmethod
-    def _finalize_result(request_id, started, agent, deployment, usage, status, text, output):
+    def _finalize_result(request_id, started, agent, deployment, usage, status, text, output, *, routing=None):
         if status != "completed" or not isinstance(text, str) or not text.strip():
             return None, "incomplete_response"
         if len(text) > 100000 or len(json.dumps(output).encode("utf-8")) > 524288:
@@ -661,6 +709,8 @@ class ChatReviews:
         result = {"request_id": request_id, "status": status, "agent": agent["agent"],
                   "text": text, "receipts": receipts, "elapsed_ms": round((time.monotonic() - started) * 1000),
                   "usage": summarize_usage(usage)}
+        if routing is not None:
+            result["routing"] = routing
         if agent.get("preview") and usage:
             result["model_observation"] = model_observation(deployment, usage)
         return result, None
@@ -681,9 +731,28 @@ class ChatReviews:
             return 429, "busy", retry_after_seconds(problem)
         return 502, "backend_unavailable", None
 
-    async def respond(self, request, agent, prompt, thread=None, model=None):
+    async def respond_auto(self, request, prompt, thread=None):
         request_id = request.state.request_id
         started = time.monotonic()
+        decision = await classify_and_route(
+            prompt, registry=self.registry, settings=self.settings,
+            gateway=self.gateway, budgets=self.budgets, request_id=request_id,
+        )
+        target = decision.target
+        deployment, template_id = self.deployment_for(target), target.get("template_id")
+        wait = self.budgets.try_admit(deployment, template_id, input_tokens=estimate_input_tokens(prompt))
+        if wait:
+            LOGGER.info(json.dumps({"event": "workbench_model_busy", "deployment": deployment,
+                                    "template_id": template_id, "retry_after": wait}))
+            return self.busy(request, wait)
+        return await self.respond(
+            request, target, prompt, thread,
+            routing=decision.public_payload(), started=started,
+        )
+
+    async def respond(self, request, agent, prompt, thread=None, model=None, *, routing=None, started=None):
+        request_id = request.state.request_id
+        started = time.monotonic() if started is None else started
         usage = []
         deployment = model if model is not None else self.deployment_for(agent)
         try:
@@ -691,7 +760,9 @@ class ChatReviews:
                 call = self.gateway.preview if agent.get("preview") else self.gateway.review
                 options = self._call_options(agent, deployment, thread, usage, model=model)
                 status, text, output = await call(agent, prompt, **options)
-            result, error_code = self._finalize_result(request_id, started, agent, deployment, usage, status, text, output)
+            result, error_code = self._finalize_result(
+                request_id, started, agent, deployment, usage, status, text, output, routing=routing,
+            )
             if error_code is not None:
                 return self.error(request, 502, error_code)
             return JSONResponse(result, headers={"X-Correlation-ID": request_id})
@@ -701,11 +772,10 @@ class ChatReviews:
                 return self.busy(request, retry_after)
             return self.error(request, status_code, code)
 
-    async def stream_respond(self, request, agent, prompt, thread=None, model=None, lease=None):
+    async def stream_respond(self, request, agent, prompt, thread=None, model=None, lease=None, *, auto=False):
         request_id = request.state.request_id
         started = time.monotonic()
         usage = []
-        deployment = model if model is not None else self.deployment_for(agent)
         queue = asyncio.Queue()
         done_sentinel = object()
         outcome = "cancelled"
@@ -716,12 +786,32 @@ class ChatReviews:
 
         async def run_turn():
             try:
+                target = agent
+                routing = None
+                if auto:
+                    await on_event({"type": "status", "phase": "routing", "detail": "Choosing the best specialist..."})
+                    decision = await classify_and_route(
+                        prompt, registry=self.registry, settings=self.settings,
+                        gateway=self.gateway, budgets=self.budgets, request_id=request_id,
+                    )
+                    target = decision.target
+                    routing = decision.public_payload()
+                    await on_event({"type": "status", **decision.status_payload()})
+                    deployment = self.deployment_for(target)
+                    template_id = target.get("template_id")
+                    wait = self.budgets.try_admit(deployment, template_id, input_tokens=estimate_input_tokens(prompt))
+                    if wait:
+                        LOGGER.info(json.dumps({"event": "workbench_model_busy", "deployment": deployment,
+                                                "template_id": template_id, "retry_after": wait}))
+                        raise ModelBudgetWait(wait)
+                else:
+                    deployment = model if model is not None else self.deployment_for(target)
                 async with asyncio.timeout(self.settings.timeout):
-                    call = self.gateway.preview if agent.get("preview") else self.gateway.review
-                    options = self._call_options(agent, deployment, thread, usage, model=model, on_event=on_event)
-                    status, text, output = await call(agent, prompt, **options)
+                    call = self.gateway.preview if target.get("preview") else self.gateway.review
+                    options = self._call_options(target, deployment, thread, usage, model=model, on_event=on_event)
+                    status, text, output = await call(target, prompt, **options)
                 result, error_code = self._finalize_result(
-                    request_id, started, agent, deployment, usage, status, text, output,
+                    request_id, started, target, deployment, usage, status, text, output, routing=routing,
                 )
                 if error_code is not None:
                     await queue.put(("error", {"error": error_code, "request_id": request_id, "status": 502}))
@@ -916,6 +1006,7 @@ def create_app(settings=None, gateway=None, history_store=None, publisher=None):
         return {"mode": settings.mode, "title": settings.title,
             "agents": [{key: value for key, value in agent.items() if key != "model"} for agent in agents],
             "default_agent": default_agent,
+            "auto_route": auto_route_config(registry),
             "max_characters": MAX_CHARACTERS, "max_request_bytes": MAX_REQUEST_BYTES,
             "max_history_turns": MAX_HISTORY_TURNS,
             "review_timeout_ms": round(settings.timeout * 1000) + 10000,

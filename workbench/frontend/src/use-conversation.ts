@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { parseRoutingInfo, type RoutingStatus } from './auto-route'
 import type { ImportedBlueprint } from './bundle-import'
 import type { ChatFailure } from './chat-failure'
 import type { Turn } from './conversation-types'
@@ -11,6 +12,7 @@ export type StreamingState = {
   text: string
   status?: string
   tool?: string
+  routing?: RoutingStatus
 }
 
 // Identifies one conversation so the server can reuse its warm agent session.
@@ -68,6 +70,7 @@ export function useConversation(defaultAgent: string | undefined) {
           turn.result.model_observation,
           agentId.startsWith('library-'),
         )
+        const routing = parseRoutingInfo(turn.result.routing)
         return {
           ...turn,
           result: {
@@ -75,6 +78,7 @@ export function useConversation(defaultAgent: string | undefined) {
             ...('model_observation' in turn.result
               ? { model_observation: observed.observation }
               : {}),
+            ...(routing ? { routing } : { routing: undefined }),
           },
           stored: true,
           modelObservationInvalid: observed.invalid || undefined,

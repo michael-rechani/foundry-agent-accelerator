@@ -1,6 +1,7 @@
-import { GitBranch, LoaderCircle } from 'lucide-react'
+import { GitBranch, LoaderCircle, Route } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { liveToolLabel } from './answer-steps'
+import { routingStatusLabel, type RoutingStatus } from './auto-route'
 import { loadedMarkdown, preloadMarkdown } from './markdown-loader'
 
 // Live assistant reply rendered token-by-token while an SSE stream is open.
@@ -8,11 +9,13 @@ export function StreamingMessage({
   label,
   text,
   tool,
+  routing,
   draftingSpec = false,
 }: {
   label?: string
   text: string
   tool?: string
+  routing?: RoutingStatus
   draftingSpec?: boolean
 }) {
   const [Formatter, setFormatter] = useState(loadedMarkdown)
@@ -45,6 +48,14 @@ export function StreamingMessage({
           <GitBranch size={16} />
         </span>
         <strong>{label}</strong>
+        {routing?.phase === 'routed' && (
+          <span
+            className={`routing-pill${routing.fallback ? ' is-fallback' : ''}`}
+          >
+            <Route size={12} aria-hidden="true" />
+            <span>{routingStatusLabel(routing)}</span>
+          </span>
+        )}
         <span className="streaming-status" role="status">
           <LoaderCircle size={12} className="spin" aria-hidden="true" />
           {statusText}

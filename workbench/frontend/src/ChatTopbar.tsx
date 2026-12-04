@@ -12,6 +12,7 @@ import {
 import { AgentGuide, AgentRuntime } from './AgentGuide'
 import { AgentSwitcher, type SwitcherOption } from './AgentSwitcher'
 import { summarizeRatings } from './answer-feedback'
+import { isAutoRouteId } from './auto-route'
 import type { View } from './ChatSidebar'
 import type { Turn } from './conversation-types'
 import { ownerDetail, userAccessSummary } from './entra-access'
@@ -36,6 +37,7 @@ export function ChatTopbar({
   agent,
   selected,
   generalOptions = [],
+  autoRouteOption,
   readyOptions,
   previewOptions,
   previewNote,
@@ -67,6 +69,7 @@ export function ChatTopbar({
   agent?: Agent
   selected: string
   generalOptions?: SwitcherOption[]
+  autoRouteOption?: SwitcherOption
   readyOptions: SwitcherOption[]
   previewOptions: SwitcherOption[]
   previewNote: string
@@ -99,7 +102,10 @@ export function ChatTopbar({
   const tokens = totalUsage(turns.map((turn) => turn.result.usage ?? null))
   const last = turns.length ? turns[turns.length - 1].result : null
   const portal = isPreview ? null : config?.foundry_portal
-  const agentUrl = agent ? foundryAgentUrl(portal, agent.agent) : null
+  const agentUrl =
+    agent && !isAutoRouteId(agent.id)
+      ? foundryAgentUrl(portal, agent.agent)
+      : null
 
   const emptyChat = view === 'chat' && !started && !onCreateThis
   const showChatActions = view === 'chat' && (started || !!onCreateThis)
@@ -153,6 +159,7 @@ export function ChatTopbar({
               }
               selected={selected}
               general={generalOptions}
+              autoRoute={autoRouteOption}
               ready={readyOptions}
               previews={previewOptions}
               previewNote={previewNote}
