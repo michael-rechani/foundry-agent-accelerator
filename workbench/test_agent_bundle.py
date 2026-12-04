@@ -89,6 +89,16 @@ class AgentBundleTests(CapturedLabLogs, unittest.TestCase):
              if key not in HASHES})
         self.assertEqual(list(unpack(ours)), list(unpack(expected)))
         self.assertEqual(list(source_files(ours).items()), list(source_files(expected).items()))
+        self.assertEqual(unpack(ours)["README.md"].decode("utf-8"), reference.bundle_readme(manifest_of(ours)))
+
+    def test_the_bundle_includes_standalone_readme_without_inlining_raw_instructions(self):
+        readme = unpack(self.post().content)["README.md"].decode("utf-8")
+        self.assertIn(f"# {NAME}", readme)
+        self.assertIn("Option 1: Import in Microsoft Foundry Portal", readme)
+        self.assertIn("Option 2: Deploy as a Foundry Hosted Agent", readme)
+        self.assertIn("Option 3: Run locally or deploy standalone", readme)
+        self.assertIn("pip install -r requirements.txt", readme)
+        self.assertNotIn(INSTRUCTIONS.strip(), readme)
 
     def test_the_agent_code_is_the_samples_code(self):
         for name in agent_bundle.SOURCE_FILES:

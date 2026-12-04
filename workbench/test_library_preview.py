@@ -79,14 +79,16 @@ class LibraryPreviewTests(unittest.TestCase):
             self.assertEqual("tools" in client.calls[0], expect_tools)
 
     def test_agent_designer_knows_the_real_export_path(self):
-        for phrase in ("Take it to Foundry", "The Lab has no import", "hosted-agent package"):
+        for phrase in ("Under Agents", "Take it to Foundry", "The Lab has no import", "hosted-agent package",
+                       "README.md"):
             self.assertIn(phrase, DESIGNER_INSTRUCTIONS)
+        self.assertNotIn("Under All agents", DESIGNER_INSTRUCTIONS)
 
     def test_agent_designer_knows_how_to_preserve_the_conversation(self):
-        for phrase in ("Export conversation", "Save to shared history", "this designer conversation",
-                       "Chats are not saved automatically", "save again after adding replies",
-                       "Never tell them to paste into Shared history", "not the conversation",
-                       "does not create an agent or configure retrieval or tools"):
+        for phrase in ("Export conversation", "Save to history", "Save to shared history", "Saved history",
+                       "this designer conversation", "Chats are not saved automatically",
+                       "save again after adding replies", "Never tell them to paste into Saved history or Shared history",
+                       "not the conversation", "does not create an agent or configure retrieval or tools"):
             self.assertIn(phrase, DESIGNER_INSTRUCTIONS)
 
     def test_agent_designer_writes_a_spec_naming_only_real_agents(self):

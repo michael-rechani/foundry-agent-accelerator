@@ -282,6 +282,7 @@ test('the spec card shows Foundry import instructions and copies commands withou
   const guide = card.locator('.spec-import-guide')
   await expect(guide).not.toHaveAttribute('open', '')
   await guide.locator('summary').click()
+  await expect(guide).toContainText('README.md')
   await expect(guide).toContainText('manifest.json')
   await expect(guide).toContainText('agent.zip')
   await expect(guide).toContainText(

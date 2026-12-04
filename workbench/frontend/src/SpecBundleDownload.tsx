@@ -97,10 +97,11 @@ export function SpecBundleDownload({ spec }: { spec: AgentSpec }) {
       <details className="spec-import-guide">
         <summary>How to import into Foundry</summary>
         <p className="agent-spec-note">
-          The bundle includes <code>manifest.json</code> and{' '}
-          <code>agent.zip</code> (<code>main.py</code>,{' '}
-          <code>requirements.txt</code>, <code>instructions.md</code>). Inspect
-          and deploy it to your Foundry project with:
+          The bundle is self-contained: it includes <code>README.md</code>{' '}
+          (Foundry Portal, local run, and CLI steps), <code>manifest.json</code>
+          , and <code>agent.zip</code> (<code>main.py</code>,{' '}
+          <code>requirements.txt</code>, <code>instructions.md</code>). Unzip it
+          to follow the standalone steps, or inspect and deploy directly with:
         </p>
         <div className="spec-command-block">
           <pre className="library-sample library-command">{commands}</pre>
