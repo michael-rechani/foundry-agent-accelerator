@@ -1,47 +1,97 @@
+import { Plus, Sparkles } from 'lucide-react'
 import type { View } from './ChatSidebar'
 
 export function LibraryTabs({
   view,
+  libraryCount,
   readyCount,
+  madeCount,
+  canCreate = false,
   onView,
+  onOpenMade,
 }: {
   view: View
+  libraryCount?: number
   readyCount: number
+  madeCount?: number
+  canCreate?: boolean
   onView: (view: View) => void
+  onOpenMade?: () => void
 }) {
-  // Guided demos and the Made in this Lab list sit one step inside Browse and
-  // My agents, so those tabs stay current while you are on them.
   const tabs: {
     view: View
     label: string
     count?: number
     hint?: string
     covers: View[]
+    onClick?: () => void
   }[] = [
-    { view: 'library', label: 'Browse', covers: ['library', 'explore'] },
+    {
+      view: 'library',
+      label: 'Library',
+      count: libraryCount,
+      hint: 'Browse templates, test with sample data, or create your own copy.',
+      covers: ['library'],
+    },
     {
       view: 'catalog',
-      label: 'My agents',
+      label: 'Ready to chat',
       count: readyCount,
-      hint: 'Agents you can open in Chat now: prebuilt agents and ones made in this Lab. Library previews are under Browse.',
-      covers: ['catalog', 'created'],
+      hint: 'Agents ready to open in Chat right now.',
+      covers: ['catalog'],
     },
-    { view: 'addons', label: 'Add-ons', covers: ['addons'] },
+    ...(madeCount !== undefined
+      ? [
+          {
+            view: 'created' as const,
+            label: 'Made in this Lab',
+            count: madeCount,
+            hint: 'Agents created and published in this Lab.',
+            covers: ['created' as const],
+            onClick: onOpenMade,
+          },
+        ]
+      : []),
   ]
+
   return (
-    <nav className="library-switch" aria-label="Agent library">
-      {tabs.map((tab) => (
+    <nav className="library-switch" aria-label="Agents">
+      <div className="library-switch-tabs">
+        {tabs.map((tab) => (
+          <button
+            key={tab.view}
+            type="button"
+            title={tab.hint}
+            aria-current={tab.covers.includes(view) ? 'page' : undefined}
+            onClick={tab.onClick ?? (() => onView(tab.view))}
+          >
+            {tab.label}
+            {tab.count !== undefined && <small>{tab.count}</small>}
+          </button>
+        ))}
+      </div>
+      <div className="library-switch-actions">
         <button
-          key={tab.view}
           type="button"
-          title={tab.hint}
-          aria-current={tab.covers.includes(view) ? 'page' : undefined}
-          onClick={() => onView(tab.view)}
+          className="library-switch-link"
+          aria-current={view === 'explore' ? 'page' : undefined}
+          onClick={() => onView('explore')}
         >
-          {tab.label}
-          {tab.count !== undefined && <small>{tab.count}</small>}
+          <Sparkles size={14} aria-hidden="true" />
+          <span>Guided demos</span>
         </button>
-      ))}
+        {canCreate && (
+          <button
+            type="button"
+            className="library-switch-create"
+            aria-current={view === 'create' ? 'page' : undefined}
+            onClick={() => onView('create')}
+          >
+            <Plus size={15} aria-hidden="true" />
+            <span>Create agent</span>
+          </button>
+        )}
+      </div>
     </nav>
   )
 }

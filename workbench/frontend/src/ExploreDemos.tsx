@@ -80,7 +80,15 @@ export function ExploreDemos({
         <h1>From paperwork to a clear next step.</h1>
         <p>
           Pick a practical question. Explore the evidence. Then try an agent and
-          check what it actually returns.
+          check what it actually returns.{' '}
+          <a
+            href="https://github.com/michael-rechani/foundry-agent-accelerator/blob/main/docs/demo-script.md"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Read the presenter demo script
+          </a>
+          .
         </p>
         <button className="inline-link" onClick={onChat}>
           Go straight to Chat <ArrowRight size={16} />

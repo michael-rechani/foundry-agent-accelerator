@@ -29,7 +29,12 @@ import { AgentLibrary, type ReadyAgent } from './AgentLibrary'
 import { ExploreDemos } from './ExploreDemos'
 import { AddOns } from './AddOns'
 import { JobFinder } from './JobFinder'
-import { isPreviewId, previewTemplateId } from './library-catalog'
+import { LabGuide } from './LabGuide'
+import {
+  isPreviewId,
+  previewTemplateId,
+  type LibraryTemplate,
+} from './library-catalog'
 import { isDesignerId } from './agent-designer'
 import { parseAgentSpec } from './agent-spec'
 import {
@@ -37,7 +42,6 @@ import {
   demoForSample,
   type DemoScenario,
 } from './demo-scenarios'
-import { useSimpleChat } from './simple-chat'
 import { hoodViews, loadUnderTheHood, saveUnderTheHood } from './under-the-hood'
 import { chatLimits, exportConversation } from './chat-helpers'
 import { clearDemoChecks, exportDemoChecks } from './demo-checks'
@@ -71,7 +75,6 @@ export default function ChatWorkspace() {
     retry: retryConfig,
   } = useWorkspaceConfig()
   const { view, setView } = useChatView(config)
-  const [simple] = useSimpleChat()
   const {
     library,
     previewCapability,
@@ -82,10 +85,10 @@ export default function ChatWorkspace() {
     previewNote,
     previewOptions,
   } = useLibraryPreviews(config, view)
-  // The clean Chat opens a general conversation first, when the Lab can run
-  // one, and only then moves to a specific agent the person chooses.
+  // Chat opens on the clean free-form Agent Factory canvas whenever the
+  // designer is available, and only switches to a specific agent when chosen.
   const conversation = useConversation(
-    simple && designer ? designer.id : config?.default_agent,
+    designer ? designer.id : config?.default_agent,
   )
   const { selected, draft, seed, turns, busy, dirty, activeDemo } = conversation
   const createdAgents = useCreatedAgents(config?.agent_creation)
@@ -111,6 +114,7 @@ export default function ChatWorkspace() {
     (item) => item.id === chatProjectId,
   )
   const [hood, setHood] = useState(loadUnderTheHood)
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [libraryDetail, setLibraryDetail] = useState('')
   const [requestedTemplate, setRequestedTemplate] = useState<{
     id: string
@@ -180,12 +184,9 @@ export default function ChatWorkspace() {
     designing && turns.some((turn) => parseAgentSpec(turn.result.text).spec)
   const unsaved = dirty || !!draft || busy || specWork
   const libraryCount = library.catalog?.templates.length
-  // Before the first message the chat is not about one agent yet, so the
-  // agent's details and actions stay out of the way. They also stay out of the
-  // way for the general conversation, which is not about an agent at all.
-  const clean =
-    view === 'chat' && simple && (designing || (!turns.length && !busy))
-  const showAside = view === 'chat' && !!agent && !presenting && !clean
+  // Keep the top bar minimal during the general Agent Designer conversation
+  // until a specific agent is chosen; once a reply exists, Save & Export appear.
+  const clean = view === 'chat' && designing
   const ownerScopedHistory = config?.history_scope === 'owner'
   const saveDisabled =
     (isPreview && !designing) ||
@@ -387,6 +388,20 @@ export default function ChatWorkspace() {
     )
   }
 
+  function customizeFromLibrary(template: LibraryTemplate) {
+    if (busy || historyBusy || !designer) return
+    const prompt = `Help me customize an agent based on the "${template.label}" blueprint. ${template.summary} Let's adapt its instructions, inputs, guardrails, and output for my workflow, then prepare it for Foundry export.`
+    confirmClear(
+      `Customize ${template.label} in Chat?`,
+      'Customize in Chat',
+      'A starter prompt will be loaded into the Agent designer as an unsent message.',
+      () => {
+        resetConversation(designer.id, prompt)
+        setTimeout(() => editor.current?.focus(), 0)
+      },
+    )
+  }
+
   function openSaved(item: SavedChat) {
     if (busy || historyBusy) return
     confirmClear('Open this conversation?', 'Open conversation', '', () => {
@@ -440,7 +455,7 @@ export default function ChatWorkspace() {
 
   return (
     <div
-      className={`chat-app${config?.agent_creation ? ' has-creation' : ''}${presenting ? ' presenter-view' : ''}${hood ? ' under-the-hood' : ''}${showAside ? ' chat-has-aside' : ''}`}
+      className={`chat-app${config?.agent_creation ? ' has-creation' : ''}${presenting ? ' presenter-view' : ''}${hood ? ' under-the-hood' : ''}`}
     >
       <ChatSidebar
         title={config?.title}
@@ -454,7 +469,9 @@ export default function ChatWorkspace() {
         requestCount={measurements.length}
         hood={hood}
         foundryPortal={config?.foundry_portal}
-        onNewChat={() => newChat(selected, true)}
+        mobileOpen={mobileNavOpen}
+        onCloseMobile={() => setMobileNavOpen(false)}
+        onNewChat={() => newChat(designer ? designer.id : selected, true)}
         onView={setView}
         onHistory={() => void listHistory()}
         onHood={(on) => {
@@ -494,13 +511,17 @@ export default function ChatWorkspace() {
           switcherOpen={switcherOpen}
           onSwitcherOpen={setSwitcherOpen}
           isPreview={isPreview}
+          turns={turns}
+          characters={limits.characters}
           saving={historyBusy}
           saveNote={saveNote}
           saveDisabled={saveDisabled}
           exportDisabled={!turns.length && !draft}
           presenting={presenting}
           clean={clean}
-          started={turns.length > 0}
+          started={turns.length > 0 || !!activeDemo || !!chatProject}
+          mobileNavOpen={mobileNavOpen}
+          onToggleMobileNav={() => setMobileNavOpen((value) => !value)}
           onPresent={() => setPresenting((value) => !value)}
           onView={setView}
           onChoose={(id) => {
@@ -521,7 +542,7 @@ export default function ChatWorkspace() {
             active={view === 'projects'}
             agents={availableAgents}
             busy={busy || historyBusy}
-            designerAvailable={!!designer}
+            designerAvailable={!!previewCapability?.enabled}
             ownerScoped={ownerScopedHistory}
             currentWork={
               chatProjectId === projects.selectedId
@@ -564,8 +585,17 @@ export default function ChatWorkspace() {
         {config && libraryViews.includes(view) && (
           <LibraryTabs
             view={view}
+            libraryCount={libraryCount}
             readyCount={availableAgents.length}
+            madeCount={
+              config.agent_creation ? createdAgents.records.length : undefined
+            }
+            canCreate={!!config.agent_creation && !readOnlyEntra}
             onView={setView}
+            onOpenMade={() => {
+              setView('created')
+              void createdAgents.refresh()
+            }}
           />
         )}
         {config && (
@@ -584,12 +614,28 @@ export default function ChatWorkspace() {
             onOpen={setLibraryDetail}
             onCreate={createFromTemplate}
             onTest={testFromLibrary}
+            onCustomize={designer ? customizeFromLibrary : undefined}
             onOpenCreate={
               config.agent_creation && !readOnlyEntra
                 ? () => setView('create')
                 : undefined
             }
             onDemos={() => setView('explore')}
+            guide={
+              <LabGuide
+                title="What can I create?"
+                initialTopic="agents"
+                agents={availableAgents}
+                current={agent}
+                onChooseAgent={newChat}
+                onAddOns={() => setView('addons')}
+                onCreateAgent={
+                  config.agent_creation && !readOnlyEntra
+                    ? () => setView('create')
+                    : undefined
+                }
+              />
+            }
             finder={
               <JobFinder
                 agents={availableAgents}
@@ -729,15 +775,6 @@ export default function ChatWorkspace() {
           active={view === 'chat'}
           config={config}
           agent={agent}
-          agents={availableAgents}
-          onSwitchAgent={() => setSwitcherOpen(true)}
-          onChooseAgent={newChat}
-          onAddOns={() => setView('addons')}
-          onCreateAgent={
-            config?.agent_creation && !readOnlyEntra
-              ? () => setView('create')
-              : undefined
-          }
           conversation={conversation}
           onPrompt={loadPrompt}
           historyBusy={historyBusy}
@@ -749,7 +786,6 @@ export default function ChatWorkspace() {
             setModelChoice({ key: benchmarkKey, model })
           }
           presenting={presenting}
-          showAside={showAside}
           clean={clean}
           agentLabels={agentLabels}
           agentNotice={
@@ -774,8 +810,6 @@ export default function ChatWorkspace() {
           editor={editor}
           bottom={bottom}
           latestAnswer={latestAnswer}
-          saveDisabled={saveDisabled}
-          saveNote={saveNote}
           onFreshDemo={loadDemo}
           onCopy={copy}
           onSubmit={() => void submit()}
@@ -783,10 +817,6 @@ export default function ChatWorkspace() {
           onFollowUp={(text) => void ask(text)}
           onStop={stop}
           onContinue={() => setContinuing(true)}
-          onCatalog={() => setView('catalog')}
-          onSave={() => void saveChat()}
-          onExport={exportChat}
-          onCreateThis={createThis}
           templates={library.catalog?.templates}
           onCreateFromTemplate={
             config?.agent_creation && !readOnlyEntra

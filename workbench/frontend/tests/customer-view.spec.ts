@@ -46,12 +46,9 @@ test('the customer view hides technical details until Under the hood is on', asy
   await expect(hoodSwitch(page)).not.toBeChecked()
   await expect(
     page.getByRole('navigation', { name: 'Breadcrumb' }),
-  ).toContainText(/Agent library\s*Browse/)
-  await expect(workspaceNav(page).locator('.nav-section-label')).toHaveText([
-    'Start here',
-    'Agent library',
-  ])
-  for (const name of ['Overview', 'Performance'])
+  ).toContainText(/Agents\s*Library/)
+  await expect(workspaceNav(page).locator('.nav-section-label')).toHaveCount(0)
+  for (const name of ['Overview', 'Performance', 'Projects', 'Add-ons'])
     await expect(workspaceNav(page).getByRole('button', { name })).toHaveCount(
       0,
     )
@@ -65,9 +62,8 @@ test('the customer view hides technical details until Under the hood is on', asy
   await hoodSwitch(page).check()
   await expect(page.getByText('Model profile')).toBeVisible()
   await expect(workspaceNav(page).locator('.nav-section-label')).toHaveText([
-    'Start here',
-    'Agent library',
     'Operations',
+    'Workspace tools',
   ])
   await expect(
     workspaceNav(page)
@@ -84,7 +80,7 @@ test('the customer view hides technical details until Under the hood is on', asy
   ).toContainText(/Operations\s*Performance/)
   await hoodSwitch(page).uncheck()
   await expect(
-    workspaceNav(page).getByRole('button', { name: /^All agents/ }),
+    workspaceNav(page).getByRole('button', { name: /^Agents/ }),
   ).toHaveAttribute('aria-current', 'page')
   await expect(
     workspaceNav(page).getByRole('button', { name: 'Performance' }),
@@ -100,7 +96,9 @@ test('add-on technical details stay hidden until Under the hood is on', async ({
   page,
 }) => {
   await openCustomerView(page)
-  await libraryNav(page).getByRole('button', { name: 'Add-ons' }).click()
+  await page.evaluate(() => {
+    window.location.hash = '#addons'
+  })
   const first = page.locator('.addon-card').first()
   await expect(first).toContainText('Knowledge search')
   await expect(first).toContainText('What it would cost')
@@ -119,10 +117,6 @@ test('add-on technical details stay hidden until Under the hood is on', async ({
 })
 
 test('Foundry links appear only under the hood', async ({ page }) => {
-  // The agent details panel is part of the full view, not the clean default.
-  await page.addInitScript(() =>
-    localStorage.setItem('ai-foundry-lab-simple-chat', '0'),
-  )
   await openCustomerView(page, { foundry_portal: foundryPortal })
   const projectLink = page.getByRole('link', {
     name: /Open project in Foundry/,
@@ -148,9 +142,8 @@ test('Foundry links appear only under the hood', async ({ page }) => {
   )
 
   await workspaceNav(page).getByRole('button', { name: 'Chat' }).click()
-  await expect(page.locator('.chat-aside')).toBeVisible()
-  await page.locator('.aside-about > summary').click()
-  const runtime = page.locator('.aside-about .catalog-runtime')
+  await page.locator('.agent-about > summary').click()
+  const runtime = page.locator('.agent-info-panel .catalog-runtime')
   await runtime.getByText('Developer setup details').click()
   await expect(runtime.getByRole('link').first()).toHaveAttribute(
     'href',
@@ -166,11 +159,11 @@ test('Foundry links appear only under the hood', async ({ page }) => {
 
 test('breadcrumbs link back to the library from its tabs', async ({ page }) => {
   await openCustomerView(page)
-  await page.getByRole('button', { name: 'Try a guided demo' }).click()
+  await libraryNav(page).getByRole('button', { name: 'Guided demos' }).click()
   const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' })
-  await expect(crumbs).toContainText(/Agent library\s*Guided demos/)
-  await crumbs.getByRole('button', { name: 'Agent library' }).click()
-  await expect(crumbs).toContainText(/Agent library\s*Browse/)
+  await expect(crumbs).toContainText(/Agents\s*Guided demos/)
+  await crumbs.getByRole('button', { name: 'Agents' }).click()
+  await expect(crumbs).toContainText(/Agents\s*Library/)
 })
 
 test('an agent page leads with plain actions and keeps setup details under the hood', async ({

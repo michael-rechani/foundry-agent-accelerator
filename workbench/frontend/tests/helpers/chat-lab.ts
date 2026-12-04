@@ -1,5 +1,6 @@
 import { type Page, expect } from '@playwright/test'
 import { guidedReview } from '../fixtures'
+import { catalog } from './catalog'
 import { labConfig, modeFor } from './lab-config'
 import { mockApi } from './mock-api'
 import { workspaceNav } from './navigation'
@@ -175,6 +176,8 @@ export async function openWorkspace(
     }
     if (path === '/api/review-runs' && request.method() === 'GET')
       return respond({ items: [], cursor: null })
+    if (path === '/api/agent-templates' && request.method() === 'GET')
+      return respond(catalog)
     if (
       path.startsWith('/api/conversations') &&
       ['POST', 'PUT'].includes(request.method())
@@ -207,7 +210,15 @@ export async function openWorkspace(
   })
   await page.goto('/#chat')
   if (options.startup) await expect.poll(() => state.configRequests).toBe(1)
-  else
+  else if (options.preview || config.library_preview?.enabled) {
+    await expect(
+      page.getByRole('heading', {
+        level: 1,
+        name: 'What do you want to build?',
+      }),
+    ).toBeVisible()
+    await expect(page.locator('.agent-picker')).toHaveCount(0)
+  } else
     await expect(page.locator('.agent-picker')).toContainText(
       config.agents.find((item) => item.id === config.default_agent)!.label,
     )

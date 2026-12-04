@@ -122,7 +122,7 @@ test('exploration is read-only and every scenario has an honest customer story',
   // instead of the "no matching agent" notice.
   const state = await openShowcase(page, { record: invoiceRecord('ready') })
   await expect(
-    libraryNav(page).getByRole('button', { name: 'Browse' }),
+    libraryNav(page).getByRole('button', { name: 'Guided demos' }),
   ).toHaveAttribute('aria-current', 'page')
   for (const scenario of demoScenarios) {
     await page

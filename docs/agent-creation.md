@@ -599,7 +599,7 @@ change until an operator explicitly enables and approves it.
   are never exposed by `/api/config` or stored in Cosmos.
 - **Owner attribution (`created_by`):** Every newly created agent stores
   `created_by` (`display_name`, `principal_name`, and `principal_id`) in its
-  Cosmos record and displays it in **Made in this Lab** and **My agents**.
+  Cosmos record and displays it in **Made in this Lab** and **Ready to chat**.
   Pre-existing agents without `created_by` continue to render cleanly.
 - **Owner-scoped saved history:** Saved conversations (`/api/conversations`)
   and saved document reviews (`/api/review-runs`) require a valid authenticated

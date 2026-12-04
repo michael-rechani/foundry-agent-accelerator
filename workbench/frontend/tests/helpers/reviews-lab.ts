@@ -156,11 +156,20 @@ export async function openReviews(
     return route.fulfill({ json: document })
   })
   await page.goto('/#chat')
-  await expect(page.locator('.agent-picker')).toContainText(
-    'Checklist and case helper',
-  )
+  if (preview) {
+    await expect(
+      page.getByRole('heading', {
+        level: 1,
+        name: 'What do you want to build?',
+      }),
+    ).toBeVisible()
+    await expect(page.locator('.agent-picker')).toHaveCount(0)
+  } else
+    await expect(page.locator('.agent-picker')).toContainText(
+      'Checklist and case helper',
+    )
   const navigation = workspaceNav(page)
-  await expect(navigation.getByRole('button').first()).toHaveText('Projects')
+  await expect(navigation.getByRole('button').first()).toHaveText('Chat')
   await expect(
     navigation.getByRole('button', { name: 'Chat', exact: true }),
   ).toHaveAttribute('aria-current', 'page')

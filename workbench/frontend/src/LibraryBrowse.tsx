@@ -12,20 +12,20 @@ import {
   type LibraryViewMode,
   type ReadyAgent,
 } from './library-helpers'
-import { LibraryCard, StartHere } from './LibraryCards'
+import { LibraryCard } from './LibraryCards'
 import {
   ClearFiltersButton,
   LibraryEmpty,
   LibraryResultsToolbar,
   LibrarySearch,
 } from './LibraryControls'
-import { FacetGroups, FacetMenus } from './LibraryFilters'
-import { LibraryHero, LibraryPath } from './LibraryHero'
+import { FacetMenus } from './LibraryFilters'
+import { LibraryHero } from './LibraryHero'
 import { LibraryList } from './LibraryList'
 import type { Agent } from './workspace-config'
 
-// The landing page of the library: how it works, the filters and the agents,
-// as cards or as a list.
+// The landing page of the library: compact header, single horizontal filter
+// strip, and full-width catalog as cards or a list.
 export function LibraryBrowse({
   catalog,
   results,
@@ -34,7 +34,6 @@ export function LibraryBrowse({
   selection,
   filtered,
   viewMode,
-  previewsOn,
   busy,
   readyAgentFor,
   previewFor,
@@ -44,9 +43,8 @@ export function LibraryBrowse({
   onViewMode,
   onShow,
   onTest,
-  onOpenCreate,
-  onDemos,
   finder,
+  guide,
 }: {
   catalog: LibraryCatalog
   results: LibraryTemplate[]
@@ -55,7 +53,7 @@ export function LibraryBrowse({
   selection: Selection
   filtered: boolean
   viewMode: LibraryViewMode
-  previewsOn: boolean
+  previewsOn?: boolean
   busy: boolean
   readyAgentFor: (templateId: string) => ReadyAgent | undefined
   previewFor: (templateId: string) => Agent | undefined
@@ -68,96 +66,69 @@ export function LibraryBrowse({
   onOpenCreate?: () => void
   onDemos?: () => void
   finder?: ReactNode
+  guide?: ReactNode
 }) {
-  const toolbar = (
-    <LibraryResultsToolbar
-      shown={results.length}
-      total={catalog.templates.length}
-      viewMode={viewMode}
-      onViewMode={onViewMode}
-    />
-  )
   return (
     <>
-      <LibraryHero onDemos={onDemos}>
-        {finder}
-        <LibraryPath previewsOn={previewsOn} onOpenCreate={onOpenCreate} />
-      </LibraryHero>
-      {viewMode === 'cards' ? (
-        <div className="library-layout">
-          <aside className="library-filters" aria-label="Library filters">
-            <LibrarySearch query={query} onQuery={onQuery} />
-            <FacetGroups
-              catalog={catalog}
-              facets={facets}
-              selection={selection}
-              onToggle={onToggle}
-            />
-            {filtered && <ClearFiltersButton onClear={onClear} />}
-          </aside>
-          <div>
-            {!filtered && (
-              <StartHere templates={catalog.templates} onOpen={onShow} />
-            )}
-            <section aria-labelledby="library-results">
-              {toolbar}
-              {results.length ? (
-                <ul className="library-grid">
-                  {results.map((item) => (
-                    <li key={item.id}>
-                      <LibraryCard
-                        template={item}
-                        ready={!!readyAgentFor(item.id)}
-                        onOpen={() => onShow(item.id)}
-                      />
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <LibraryEmpty onClear={onClear} />
-              )}
-            </section>
-          </div>
-        </div>
-      ) : (
-        <section
-          className="library-list-shell"
-          aria-labelledby="library-results"
+      <LibraryHero finder={finder} guide={guide} />
+      <section
+        className="library-browse-shell"
+        aria-labelledby="library-results"
+      >
+        <div
+          className="library-filter-strip"
+          role="search"
+          aria-label="Library filters"
         >
-          <div className="library-filter-strip" aria-label="Library filters">
-            <LibrarySearch query={query} onQuery={onQuery} />
-            <FacetMenus
-              catalog={catalog}
-              facets={facets}
-              selection={selection}
-              onToggle={onToggle}
-            />
-            {filtered && <ClearFiltersButton onClear={onClear} />}
-          </div>
-          {toolbar}
-          {results.length ? (
-            <LibraryList
-              templates={results}
-              onOpen={onShow}
-              actionFor={(template) => {
-                const preview = previewFor(template.id)
-                const ready = readyAgentFor(template.id)
-                const opensChat = storesOpenChat(template, preview, ready)
-                return {
-                  disabled: opensChat && busy,
-                  label: opensChat ? 'Try in Chat' : 'Open',
-                  onClick: () =>
-                    opensChat
-                      ? runTemplateChat(template, preview, ready, onTest)
-                      : onShow(template.id),
-                }
-              }}
-            />
-          ) : (
-            <LibraryEmpty onClear={onClear} />
-          )}
-        </section>
-      )}
+          <LibrarySearch query={query} onQuery={onQuery} />
+          <FacetMenus
+            catalog={catalog}
+            facets={facets}
+            selection={selection}
+            onToggle={onToggle}
+          />
+          {filtered && <ClearFiltersButton onClear={onClear} />}
+        </div>
+        <LibraryResultsToolbar
+          shown={results.length}
+          total={catalog.templates.length}
+          viewMode={viewMode}
+          onViewMode={onViewMode}
+        />
+        {!results.length ? (
+          <LibraryEmpty onClear={onClear} />
+        ) : viewMode === 'cards' ? (
+          <ul className="library-grid">
+            {results.map((item) => (
+              <li key={item.id}>
+                <LibraryCard
+                  template={item}
+                  ready={!!readyAgentFor(item.id)}
+                  onOpen={() => onShow(item.id)}
+                />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <LibraryList
+            templates={results}
+            onOpen={onShow}
+            actionFor={(template) => {
+              const preview = previewFor(template.id)
+              const ready = readyAgentFor(template.id)
+              const opensChat = storesOpenChat(template, preview, ready)
+              return {
+                disabled: opensChat && busy,
+                label: opensChat ? 'Try in Chat' : 'Open',
+                onClick: () =>
+                  opensChat
+                    ? runTemplateChat(template, preview, ready, onTest)
+                    : onShow(template.id),
+              }
+            }}
+          />
+        )}
+      </section>
     </>
   )
 }

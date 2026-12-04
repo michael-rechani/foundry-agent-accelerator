@@ -30,7 +30,7 @@ test('catalog uses customer names while retaining runtime targets and scenario s
     { id: 'application-review', agent: 'application-review-agent', tools: {} },
     { id: 'case-review', agent: 'case-review-agent', tools: {} },
   ])
-  await openLibraryTab(page, /^My agents/)
+  await openLibraryTab(page, /^Ready to chat/)
   await expect(page.locator('.catalog-agent h2')).toHaveText([
     'Checklist and case helper',
     'Checklist and case helper (base setup)',
@@ -71,6 +71,7 @@ test('catalog uses customer names while retaining runtime targets and scenario s
     const card = page.locator('.catalog-agent').filter({
       has: page.getByRole('heading', { name: item.label, exact: true }),
     })
+    await card.locator('.catalog-guidance > summary').click()
     for (const field of ['input', 'output'] as const)
       await expect(card.locator('.agent-guide')).toContainText(
         item.guidance![field],
@@ -145,35 +146,41 @@ test('agent guidance remains inspectable without reconfiguring the runtime', asy
   expect(state.requests).toHaveLength(1)
 })
 
-test('on a wide screen the agent details sit beside the conversation', async ({
+test('on a wide screen Chat stays focused and keeps agent details in About this agent', async ({
   page,
 }, testInfo) => {
   const state = await openWorkspace(page, {
     usage: { input_tokens: 1200, output_tokens: 300, total_tokens: 1500 },
   })
   const nav = workspaceNav(page)
-  const aside = page.getByRole('complementary', { name: 'Agent details' })
+  const aboutSummary = page.locator('.agent-about > summary')
+  const infoPanel = page.getByRole('complementary', {
+    name: 'Selected agent guide',
+  })
   const detail = (name: string) =>
-    aside
+    infoPanel
       .locator('.aside-rows > div')
       .filter({ has: page.getByText(name, { exact: true }) })
-  // The side column is there from the first screen, so nothing shifts.
-  await expect(aside).toBeVisible()
-  await expect(page.locator('.agent-about > summary')).toBeHidden()
-  await expect(page.locator('.chat-welcome .agent-guide')).toBeVisible()
-  await expect(aside.locator('.agent-guide')).toHaveCount(0)
+  // Chat stays two-column without a permanent right aside, and About this agent is always reachable.
+  await expect(page.locator('.chat-aside')).toHaveCount(0)
+  await expect(aboutSummary).toBeVisible()
   await expect(
-    aside.getByRole('button', { name: 'Export conversation' }),
-  ).toBeDisabled()
+    page.getByRole('button', { name: 'Export conversation' }),
+  ).toHaveCount(0)
 
   await send(page)
-  await expect(aside.getByRole('heading', { level: 2 })).toHaveText([
-    'This conversation',
-    'Next steps',
-    'About this agent',
-  ])
-  await expect(page.locator('.agent-about > summary')).toBeHidden()
-  await expect(aside.locator('.aside-more-body')).toBeHidden()
+  await expect(aboutSummary).toBeVisible()
+  await expect(infoPanel).toBeHidden()
+  await expect(
+    page.getByRole('button', { name: 'Export conversation' }),
+  ).toBeEnabled()
+  await screenshot(page, testInfo, 'chat-aside-collapsed.png')
+  await page.getByRole('button', { name: 'Save to shared history' }).click()
+  await expect.poll(() => state.saves.length).toBe(1)
+
+  await aboutSummary.focus()
+  await page.keyboard.press('Enter')
+  await expect(infoPanel).toBeVisible()
   await expect(detail('Reply limit')).toContainText('1 of 11 replies used')
   await expect(detail('Last reply took')).toContainText('1.0 s')
   await expect(detail('Tokens')).toContainText('1,200 in · 300 out')
@@ -185,45 +192,34 @@ test('on a wide screen the agent details sit beside the conversation', async ({
   await expect(detail('Last reply took')).toBeVisible()
   await hood.check()
   await expect(detail('Tokens')).toBeVisible()
-  await expect(
-    aside.getByRole('button', { name: 'Export conversation' }),
-  ).toBeEnabled()
-  await screenshot(page, testInfo, 'chat-aside-collapsed.png')
-  await aside.getByRole('button', { name: 'Save to shared history' }).click()
-  await expect.poll(() => state.saves.length).toBe(1)
 
-  await aside.locator('.aside-about > summary').focus()
-  await page.keyboard.press('Enter')
-  const more = aside.locator('.aside-more-body .agent-guide')
+  await expect(infoPanel).toContainText(agent.description)
+  const more = infoPanel.locator('.agent-guide')
   await expect(more).toBeVisible()
-  await expect(aside).toContainText(agent.description)
   await expect(more).toContainText(agent.guidance!.input)
   await expect(more).toContainText(agent.guidance!.output)
   await expect(more).toContainText(agent.guidance!.limits)
   await expect(more).toContainText(agent.guidance!.delegation)
   await screenshot(page, testInfo, 'chat-aside.png')
-  await aside.locator('.aside-about > summary').click()
-  await expect(more).toBeHidden()
+  await aboutSummary.click()
+  await expect(infoPanel).toBeHidden()
 
   await nav.getByRole('button', { name: 'Performance', exact: true }).click()
-  await expect(aside).toBeHidden()
+  await expect(aboutSummary).toHaveCount(0)
   await nav.getByRole('button', { name: 'Chat', exact: true }).click()
-  await expect(aside).toBeVisible()
+  await expect(aboutSummary).toBeVisible()
   await page.setViewportSize({ width: 900, height: 900 })
-  await expect(aside).toBeHidden()
-  await expect(page.locator('.agent-about > summary')).toBeVisible()
+  await expect(aboutSummary).toBeVisible()
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.getByRole('button', { name: 'New chat', exact: true }).click()
-  await expect(aside).toBeVisible()
-  await expect(page.locator('.chat-welcome .agent-guide')).toBeVisible()
-  await expect(page.locator('.agent-about > summary')).toBeHidden()
+  await expect(aboutSummary).toBeVisible()
 })
 
 test('configuration guidance separates UI settings from deployed agent behavior', async ({
   page,
 }, testInfo) => {
   const state = await openWorkspace(page)
-  await openLibraryTab(page, /^My agents/)
+  await openLibraryTab(page, /^Ready to chat/)
   const guide = page.locator('.configuration-guide')
   await guide.locator(':scope > summary').click()
   await expect(guide).toContainText(
@@ -262,9 +258,10 @@ test('legacy catalogs without guidance remain usable without invented capabiliti
   await openWorkspace(page, {
     config: { agents: [{ ...agent, guidance: undefined }] },
   })
-  await expect(page.locator('.chat-welcome')).toContainText(
-    'This agent has no getting-started guide',
-  )
+  await page.locator('.agent-about > summary').click()
+  await expect(
+    page.getByRole('complementary', { name: 'Selected agent guide' }),
+  ).toContainText('This agent has no getting-started guide')
   await expect(
     page.getByRole('button', {
       name: 'Check against a checklist',
@@ -280,6 +277,9 @@ test('guidance accepts the server limit of 1200 Unicode characters', async ({
   await openWorkspace(page, {
     config: { agents: [{ ...agent, guidance: { ...agent.guidance!, input } }] },
   })
-  await expect(page.locator('.chat-welcome .agent-guide')).toContainText(input)
+  await page.locator('.agent-about > summary').click()
+  await expect(
+    page.getByRole('complementary', { name: 'Selected agent guide' }),
+  ).toContainText(input)
   await expect(page.getByRole('alert')).toHaveCount(0)
 })

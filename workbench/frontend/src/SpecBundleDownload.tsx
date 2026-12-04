@@ -1,15 +1,16 @@
 import { useState } from 'react'
-import { Archive, LoaderCircle } from 'lucide-react'
+import { Archive, Check, Copy, Download, LoaderCircle } from 'lucide-react'
 import { BundleError, bundleFileName, fetchBundle } from './agent-bundle-client'
-import type { AgentSpec } from './agent-spec'
+import { specDefinition, specFileName, type AgentSpec } from './agent-spec'
 import { failureFromProblem, type ChatFailure } from './chat-failure'
 import { saveFile } from './save-file'
 
-// Builds a ready-to-deploy file from the spec on the Lab's side, with no model
-// call, and saves it to the person's computer. Nothing is published or stored:
-// the person checks the file and deploys it to their own Foundry project.
+// Exports the designed agent as either a ready-to-deploy hosted-agent bundle
+// (.zip) or a Foundry prompt-agent definition (.json), with clear import steps.
+// Nothing is published or sent to Foundry until the person deploys it.
 export function SpecBundleDownload({ spec }: { spec: AgentSpec }) {
   const [busy, setBusy] = useState(false)
+  const [copied, setCopied] = useState(false)
   const [failure, setFailure] = useState<ChatFailure | null>(null)
 
   async function download() {
@@ -30,12 +31,28 @@ export function SpecBundleDownload({ spec }: { spec: AgentSpec }) {
   }
 
   const file = bundleFileName(spec)
+  const specFile = specFileName(spec)
+  const commands = [
+    `python hosted-agents/bundle.py inspect ${file}`,
+    `python hosted-agents/bundle.py deploy ${file} --endpoint <your-project-endpoint> --model <your-deployment> --agent-name <your-agent-name>`,
+  ].join('\n')
+
+  async function copyCommands() {
+    try {
+      await navigator.clipboard.writeText(commands)
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 2000)
+    } catch {
+      setCopied(false)
+    }
+  }
+
   return (
     <div className="spec-bundle">
       <div className="agent-spec-actions">
         <button
           type="button"
-          className="library-secondary"
+          className="library-primary"
           disabled={busy}
           onClick={() => void download()}
         >
@@ -45,6 +62,19 @@ export function SpecBundleDownload({ spec }: { spec: AgentSpec }) {
             <Archive size={16} aria-hidden="true" />
           )}
           Download ready-to-deploy agent
+        </button>
+        <button
+          type="button"
+          className="library-secondary"
+          onClick={() =>
+            saveFile(
+              specFile,
+              JSON.stringify(specDefinition(spec), null, 2) + '\n',
+              'application/json',
+            )
+          }
+        >
+          <Download size={16} aria-hidden="true" /> Download agent spec
         </button>
       </div>
       {failure && (
@@ -59,16 +89,43 @@ export function SpecBundleDownload({ spec }: { spec: AgentSpec }) {
         </p>
       )}
       <p className="agent-spec-note">
-        A file you can deploy to your own Foundry project. The agent follows
-        this spec&apos;s instructions, like a plain chat assistant. It
-        can&apos;t look anything up or read documents, and it doesn&apos;t have
-        the Lab&apos;s built-in safety rules. Check it over before you use it.
-        Nothing is sent to Foundry from here.
+        Export a portable bundle (<code>{file}</code>) or a Foundry prompt
+        definition (<code>{specFile}</code>). The exported agent follows these
+        instructions with no built-in lookups or Lab safety rules. Check it over
+        before use. Nothing is sent to Foundry from here.
       </p>
-      <pre className="library-sample library-command hood-only">
-        {`python hosted-agents/bundle.py inspect ${file}
-python hosted-agents/bundle.py deploy ${file} --endpoint <your-project-endpoint> --model <your-deployment> --agent-name <your-agent-name>`}
-      </pre>
+      <details className="spec-import-guide">
+        <summary>How to import into Foundry</summary>
+        <p className="agent-spec-note">
+          The bundle includes <code>manifest.json</code> and{' '}
+          <code>agent.zip</code> (<code>main.py</code>,{' '}
+          <code>requirements.txt</code>, <code>instructions.md</code>). Inspect
+          and deploy it to your Foundry project with:
+        </p>
+        <div className="spec-command-block">
+          <pre className="library-sample library-command">{commands}</pre>
+          <button
+            type="button"
+            className="library-secondary spec-copy-command"
+            onClick={() => void copyCommands()}
+          >
+            {copied ? (
+              <>
+                <Check size={14} aria-hidden="true" /> Copied
+              </>
+            ) : (
+              <>
+                <Copy size={14} aria-hidden="true" /> Copy commands
+              </>
+            )}
+          </button>
+        </div>
+        <p className="agent-spec-note">
+          Draft only: this file uses a model placeholder and configures no
+          tools. For a prompt agent without Python hosting, import{' '}
+          <code>{specFile}</code> and bind your own model deployment and tools.
+        </p>
+      </details>
     </div>
   )
 }

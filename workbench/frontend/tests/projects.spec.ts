@@ -222,6 +222,7 @@ test('Back to project confirms before discarding another project draft, with can
   await expect(
     page.getByRole('textbox', { name: 'Message', exact: true }),
   ).toBeVisible()
+  await page.getByRole('switch', { name: /Under the hood/ }).check()
   await workspaceNav(page)
     .getByRole('button', { name: 'Projects', exact: true })
     .click()

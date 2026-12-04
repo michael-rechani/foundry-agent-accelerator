@@ -1,34 +1,144 @@
 /* Responsive and reduced-motion overrides. These must stay after the rules they override. */
 @media (max-width: 1050px) {
   .chat-app {
-    grid-template-columns: 196px minmax(0, 1fr);
+    grid-template-columns: 204px minmax(0, 1fr);
   }
   .chat-sidebar {
     padding-left: 12px;
     padding-right: 12px;
   }
-  .chat-brand {
-    font-size: 23px;
-    gap: 9px;
+  .chat-topbar {
+    padding: 8px 18px;
+  }
+  .library-switch {
+    padding: 0 18px;
   }
   .chat-welcome h1 {
     font-size: 24px;
   }
-  .prompt-options {
-    flex-direction: column;
-    width: min(100%, 330px);
-    gap: 7px;
-    margin-top: 24px;
+}
+
+@media (max-width: 860px) {
+  .chat-app {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .prompt-options button > svg:last-child {
-    margin-left: auto;
+  .chat-icon.nav-menu-toggle {
+    display: inline-flex;
+  }
+  .chat-icon.sidebar-close {
+    display: inline-flex;
+  }
+  .sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 39;
+    padding: 0;
+    border-radius: 0;
+    background: var(--backdrop);
+  }
+  .chat-sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 40;
+    width: min(280px, 84vw);
+    transform: translateX(-100%);
+    transition: transform 0.2s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .chat-sidebar.open {
+    transform: translateX(0);
+    box-shadow: 0 16px 40px var(--shadow);
+  }
+  .chat-topbar {
+    min-height: 56px;
+    padding: 8px 14px;
+    gap: 8px;
+  }
+  .agent-info-panel {
+    left: 14px;
+    max-width: calc(100% - 28px);
+  }
+  .library-switch {
+    padding: 0 14px;
+  }
+  .secondary-view {
+    padding: 20px 16px;
+  }
+  .conversation-scroll {
+    padding: 0 14px 20px;
+  }
+  .empty-chat-stage {
+    padding: 16px 14px 6vh;
+  }
+  .composer-area {
+    padding: 8px 14px 14px;
+  }
+  .composer-area.centered {
+    padding: 0;
   }
 }
+
+@media (max-width: 760px) {
+  .library-switch {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    overflow-y: visible;
+    row-gap: 0;
+  }
+  .library-switch-tabs {
+    flex: 1 1 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  .library-switch-tabs button {
+    margin-bottom: 0;
+  }
+  .library-switch-actions {
+    width: 100%;
+    justify-content: space-between;
+    padding: 8px 0;
+    border-top: 1px solid var(--line);
+  }
+  .topbar-button {
+    padding: 0 8px;
+  }
+  .topbar-button > span {
+    display: none;
+  }
+  .agent-about > summary > span {
+    display: none;
+  }
+  .agent-about > summary {
+    width: 32px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 560px) {
+  .topbar-actions {
+    gap: 6px;
+  }
+  .environment-label,
+  .signed-in-name,
+  .signed-in-role,
+  .agent-preview-badge {
+    display: none;
+  }
+  .signed-in-badge {
+    padding: 6px 7px;
+  }
+  .presenter-toggle {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation: none !important;
     scroll-behavior: auto !important;
+    transition: none !important;
   }
 }

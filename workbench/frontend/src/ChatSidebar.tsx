@@ -1,6 +1,8 @@
+import { useEffect } from 'react'
 import {
   Activity,
-  BookOpen,
+  Blocks,
+  Bot,
   FileCheck2,
   FolderOpen,
   History,
@@ -8,6 +10,7 @@ import {
   MessageSquare,
   Plus,
   ScrollText,
+  X,
   type LucideIcon,
 } from 'lucide-react'
 import { FoundryLink } from './FoundryLink'
@@ -28,7 +31,7 @@ export type View =
   | 'create'
   | 'created'
 
-export type Section = 'start' | 'library' | 'operations'
+export type Section = 'primary' | 'operations' | 'more'
 
 type Item = {
   view: View
@@ -41,19 +44,19 @@ type Item = {
 }
 
 const sectionOf: Record<View, Section> = {
-  projects: 'start',
-  chat: 'start',
-  reviews: 'start',
-  history: 'start',
-  explore: 'library',
-  addons: 'library',
-  library: 'library',
-  catalog: 'library',
-  create: 'library',
-  created: 'library',
+  chat: 'primary',
+  library: 'primary',
+  catalog: 'primary',
+  create: 'primary',
+  created: 'primary',
+  explore: 'primary',
+  reviews: 'primary',
+  history: 'primary',
   operations: 'operations',
   performance: 'operations',
   log: 'operations',
+  projects: 'more',
+  addons: 'more',
 }
 
 export function ChatSidebar({
@@ -68,6 +71,8 @@ export function ChatSidebar({
   requestCount,
   hood,
   foundryPortal,
+  mobileOpen = false,
+  onCloseMobile,
   onNewChat,
   onView,
   onHistory,
@@ -84,23 +89,39 @@ export function ChatSidebar({
   requestCount: number
   hood: boolean
   foundryPortal?: string | null
+  mobileOpen?: boolean
+  onCloseMobile?: () => void
   onNewChat: () => void
   onView: (view: View) => void
   onHistory: () => void
   onHood: (on: boolean) => void
 }) {
+  useEffect(() => {
+    if (!mobileOpen || !onCloseMobile) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onCloseMobile()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [mobileOpen, onCloseMobile])
+
   const sections: {
     id: Section
-    label: string
+    label?: string
     items: Item[]
     hood?: boolean
   }[] = [
     {
-      id: 'start',
-      label: 'Start here',
+      id: 'primary',
       items: [
-        { view: 'projects', label: 'Projects', icon: FolderOpen },
         { view: 'chat', label: 'Chat', icon: MessageSquare },
+        {
+          view: 'library',
+          label: 'Agents',
+          icon: Bot,
+          count: libraryCount,
+          current: libraryViews.includes(view),
+        },
         // Reviews are reached only from /#reviews or a saved-review link.
         ...(view === 'reviews'
           ? [
@@ -122,19 +143,6 @@ export function ChatSidebar({
       ],
     },
     {
-      id: 'library',
-      label: 'Agent library',
-      items: [
-        {
-          view: 'library',
-          label: 'All agents',
-          icon: BookOpen,
-          count: libraryCount,
-          current: libraryViews.includes(view),
-        },
-      ],
-    },
-    {
       id: 'operations',
       label: 'Operations',
       hood: true,
@@ -149,87 +157,132 @@ export function ChatSidebar({
         },
       ],
     },
+    {
+      id: 'more',
+      label: 'Workspace tools',
+      hood: true,
+      items: [
+        { view: 'projects', label: 'Projects', icon: FolderOpen },
+        { view: 'addons', label: 'Add-ons', icon: Blocks },
+      ],
+    },
   ]
   const current = sectionOf[view]
+
+  function choose(action: () => void) {
+    action()
+    onCloseMobile?.()
+  }
+
   return (
-    <aside className="chat-sidebar">
-      <div className="chat-brand">
-        <span className="brand-mark" aria-hidden="true">
-          <Layers3 size={23} />
-        </span>
-        <span>{title || 'Foundry Agent Lab'}</span>
-      </div>
-      <button
-        className="new-chat"
-        disabled={busy || historyBusy}
-        onClick={onNewChat}
-        title="Start a new chat with the selected agent"
-      >
-        <Plus size={18} />
-        <span>New chat</span>
-      </button>
-      <nav aria-label="Workspace">
-        {sections
-          .filter((section) => !section.hood || hood || current === section.id)
-          .map((section) => (
-            <div
-              key={section.id}
-              className="nav-section"
-              role="group"
-              aria-labelledby={`nav-section-${section.id}`}
-              data-active={current === section.id ? 'true' : undefined}
+    <>
+      {mobileOpen && (
+        <button
+          type="button"
+          className="sidebar-backdrop"
+          aria-label="Close navigation"
+          onClick={onCloseMobile}
+        />
+      )}
+      <aside className={`chat-sidebar${mobileOpen ? ' open' : ''}`}>
+        <div className="chat-brand-row">
+          <div className="chat-brand">
+            <span className="brand-mark" aria-hidden="true">
+              <Layers3 size={21} />
+            </span>
+            <span>{title || 'Foundry Agent Lab'}</span>
+          </div>
+          {onCloseMobile && (
+            <button
+              type="button"
+              className="chat-icon sidebar-close"
+              aria-label="Close navigation"
+              onClick={onCloseMobile}
             >
+              <X size={18} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+        <button
+          className="new-chat"
+          disabled={busy || historyBusy}
+          onClick={() => choose(onNewChat)}
+          title="Start a new chat"
+        >
+          <Plus size={18} />
+          <span>New chat</span>
+        </button>
+        <nav aria-label="Workspace">
+          {sections
+            .filter(
+              (section) => !section.hood || hood || current === section.id,
+            )
+            .map((section) => (
               <div
-                className="nav-section-label"
-                id={`nav-section-${section.id}`}
+                key={section.id}
+                className="nav-section"
+                role={section.label ? 'group' : undefined}
+                aria-labelledby={
+                  section.label ? `nav-section-${section.id}` : undefined
+                }
+                data-active={current === section.id ? 'true' : undefined}
               >
-                {section.label}
-              </div>
-              {section.items.map((item) => {
-                const Icon = item.icon
-                return (
-                  <button
-                    key={item.view}
-                    disabled={item.enabled === false}
-                    aria-current={
-                      (item.current ?? view === item.view) ? 'page' : undefined
-                    }
-                    onClick={item.onSelect ?? (() => onView(item.view))}
-                    title={item.label}
+                {section.label && (
+                  <div
+                    className="nav-section-label"
+                    id={`nav-section-${section.id}`}
                   >
-                    <Icon size={18} />
-                    <span>{item.label}</span>
-                    {item.count !== undefined && <small>{item.count}</small>}
-                  </button>
-                )
-              })}
-            </div>
-          ))}
-      </nav>
-      <div className="sidebar-footer">
-        {hood && foundryPortal && (
-          <FoundryLink href={foundryPortal}>
-            Open project in Foundry
-          </FoundryLink>
-        )}
-        <label className="hood-switch">
-          <span>
-            Under the hood
-            <small>
-              {hood
-                ? 'Showing models, tokens and setup'
-                : 'Plain view for customers'}
-            </small>
-          </span>
-          <input
-            type="checkbox"
-            // oxlint-disable-next-line jsx-a11y/role-has-required-aria-props -- A native checkbox already exposes its checked state to the switch role.
-            role="switch"
-            checked={hood}
-            onChange={(event) => onHood(event.currentTarget.checked)}
-          />
-        </label>
-      </div>
-    </aside>
+                    {section.label}
+                  </div>
+                )}
+                {section.items.map((item) => {
+                  const Icon = item.icon
+                  return (
+                    <button
+                      key={item.view}
+                      disabled={item.enabled === false}
+                      aria-current={
+                        (item.current ?? view === item.view)
+                          ? 'page'
+                          : undefined
+                      }
+                      onClick={() =>
+                        choose(item.onSelect ?? (() => onView(item.view)))
+                      }
+                      title={item.label}
+                    >
+                      <Icon size={18} />
+                      <span>{item.label}</span>
+                      {item.count !== undefined && <small>{item.count}</small>}
+                    </button>
+                  )
+                })}
+              </div>
+            ))}
+        </nav>
+        <div className="sidebar-footer">
+          {hood && foundryPortal && (
+            <FoundryLink href={foundryPortal}>
+              Open project in Foundry
+            </FoundryLink>
+          )}
+          <label className="hood-switch">
+            <span>
+              Under the hood
+              <small>
+                {hood ? 'Developer & ops tools on' : 'Streamlined workspace'}
+              </small>
+            </span>
+            <input
+              type="checkbox"
+              // oxlint-disable-next-line jsx-a11y/role-has-required-aria-props -- A native checkbox already exposes its checked state to the switch role.
+              role="switch"
+              checked={hood}
+              onChange={(event) => onHood(event.currentTarget.checked)}
+            />
+          </label>
+        </div>
+      </aside>
+    </>
   )
 }

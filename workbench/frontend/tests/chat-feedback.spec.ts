@@ -10,19 +10,26 @@ test('a tester can rate an answer, change it, clear it, export it and save it', 
   await send(page, 'Second question')
   const first = page.locator('.turn').nth(0)
   const second = page.locator('.turn').nth(1)
-  const aside = page.getByRole('complementary', { name: 'Agent details' })
+  const aboutSummary = page.locator('.agent-about > summary')
+  const infoPanel = page.getByRole('complementary', {
+    name: 'Selected agent guide',
+  })
 
   await first.getByRole('button', { name: 'Helpful', exact: true }).click()
   await expect(
     first.getByRole('button', { name: 'Helpful', exact: true }),
   ).toHaveAttribute('aria-pressed', 'true')
-  await expect(aside).toContainText('1 helpful')
+  await aboutSummary.click()
+  await expect(infoPanel).toContainText('1 helpful')
+  await aboutSummary.click()
 
   await second.getByRole('button', { name: 'Not helpful' }).click()
   await second
     .getByRole('textbox', { name: 'Reason (optional)' })
     .fill('Wrong total')
-  await expect(aside).toContainText('1 helpful, 1 not helpful')
+  await aboutSummary.click()
+  await expect(infoPanel).toContainText('1 helpful, 1 not helpful')
+  await aboutSummary.click()
 
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Export conversation' }).click()
@@ -37,16 +44,22 @@ test('a tester can rate an answer, change it, clear it, export it and save it', 
 
   // Changing the thumb keeps the other answer's rating.
   await second.getByRole('button', { name: 'Helpful', exact: true }).click()
-  await expect(aside).toContainText('2 helpful')
+  await aboutSummary.click()
+  await expect(infoPanel).toContainText('2 helpful')
+  await aboutSummary.click()
   await expect(
     second.getByRole('button', { name: 'Not helpful' }),
   ).toHaveAttribute('aria-pressed', 'false')
 
   // Choosing the same thumb again clears it.
   await first.getByRole('button', { name: 'Helpful', exact: true }).click()
-  await expect(aside).toContainText('1 helpful')
+  await aboutSummary.click()
+  await expect(infoPanel).toContainText('1 helpful')
+  await aboutSummary.click()
   await second.getByRole('button', { name: 'Helpful', exact: true }).click()
-  await expect(aside).not.toContainText('Your ratings')
+  await aboutSummary.click()
+  await expect(infoPanel).not.toContainText('Your ratings')
+  await aboutSummary.click()
   await expect(
     first.getByRole('textbox', { name: 'Reason (optional)' }),
   ).toHaveCount(0)
@@ -90,7 +103,8 @@ test('a tester can rate an answer, change it, clear it, export it and save it', 
   await expect(
     reopened.nth(1).getByRole('button', { name: 'Helpful', exact: true }),
   ).toHaveAttribute('aria-pressed', 'true')
-  await expect(aside).toContainText('1 helpful, 1 not helpful')
+  await aboutSummary.click()
+  await expect(infoPanel).toContainText('1 helpful, 1 not helpful')
 })
 
 test('a new chat starts without ratings', async ({ page }) => {

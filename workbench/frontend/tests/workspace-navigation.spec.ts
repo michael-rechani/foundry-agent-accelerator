@@ -7,10 +7,12 @@ test('workspace pages update their links and support reload and Back/Forward', a
   page,
 }) => {
   await openLibrary(page, { hash: '#chat' })
-  await workspaceNav(page).getByRole('button', { name: 'All agents' }).click()
+  await workspaceNav(page)
+    .getByRole('button', { name: /^Agents/ })
+    .click()
   await expect(page).toHaveURL(/#library$/)
   await libraryNav(page)
-    .getByRole('button', { name: /My agents/ })
+    .getByRole('button', { name: /^Ready to chat/ })
     .click()
   await expect(page).toHaveURL(/#agents$/)
   await openChat(page)
@@ -18,17 +20,19 @@ test('workspace pages update their links and support reload and Back/Forward', a
   await page.goBack()
   await expect(page).toHaveURL(/#agents$/)
   await expect(
-    libraryNav(page).getByRole('button', { name: /My agents/ }),
+    libraryNav(page).getByRole('button', { name: /^Ready to chat/ }),
   ).toHaveAttribute('aria-current', 'page')
   await page.goForward()
   await expect(
     page.getByRole('textbox', { name: 'Message', exact: true }),
   ).toBeVisible()
-  await workspaceNav(page).getByRole('button', { name: 'All agents' }).click()
+  await workspaceNav(page)
+    .getByRole('button', { name: /^Agents/ })
+    .click()
   await page.reload()
   await expect(page).toHaveURL(/#library$/)
   await expect(
-    workspaceNav(page).getByRole('button', { name: 'All agents' }),
+    workspaceNav(page).getByRole('button', { name: /^Agents/ }),
   ).toHaveAttribute('aria-current', 'page')
   await page.evaluate(() => {
     window.location.hash = ''
@@ -46,7 +50,9 @@ test('creation and browsing share one catalog load, including after a retry', as
     designerAnswer: 'Tell me the job you want the agent to do.',
     templateFailure: true,
   })
-  await workspaceNav(page).getByRole('button', { name: 'All agents' }).click()
+  await workspaceNav(page)
+    .getByRole('button', { name: /^Agents/ })
+    .click()
   await expect(page.getByRole('alert')).toContainText(
     'Created-agent storage is unavailable',
   )
@@ -55,7 +61,7 @@ test('creation and browsing share one catalog load, including after a retry', as
   await page.getByRole('button', { name: 'Retry', exact: true }).click()
   await expect(
     page.getByRole('heading', {
-      name: 'Find an agent for the job',
+      name: 'Agent library',
       exact: true,
     }),
   ).toBeVisible()
@@ -82,7 +88,7 @@ test('a Lab without creation replaces an unavailable creation link', async ({
   await openLibrary(page, { hash: '#create', withoutCreation: true })
   await expect(page).toHaveURL(/#library$/)
   await expect(
-    workspaceNav(page).getByRole('button', { name: 'All agents' }),
+    workspaceNav(page).getByRole('button', { name: /^Agents/ }),
   ).toHaveAttribute('aria-current', 'page')
 })
 

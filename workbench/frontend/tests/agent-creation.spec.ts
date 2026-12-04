@@ -145,7 +145,7 @@ test('creation is the entry point with nine honest jobs in two groups and usable
   }
   await expect(
     workspaceNav(page).getByRole('button', {
-      name: 'All agents 9',
+      name: 'Agents 9',
       exact: true,
     }),
   ).toBeVisible()
@@ -534,7 +534,7 @@ test('signed-in Entra creator creates and deletes without an operator key and sh
     'Created by Ada Lovelace',
   )
 
-  await openLibraryTab(page, /^My agents/)
+  await openLibraryTab(page, /^Ready to chat/)
   await expect(
     page.locator('.catalog-agent').filter({ hasText: 'Entra Policy Helper' }),
   ).toContainText('Created by Ada Lovelace')

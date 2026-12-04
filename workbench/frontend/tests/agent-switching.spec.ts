@@ -135,7 +135,9 @@ test('New chat is available from any view and opens an empty chat', async ({
 }) => {
   await openWorkspace(page, { config: twoAgents })
   await editor(page).fill('Fictional draft')
-  await page.getByRole('button', { name: 'All agents' }).click()
+  await workspaceNav(page)
+    .getByRole('button', { name: /^Agents/ })
+    .click()
   const newChat = page.getByRole('button', { name: 'New chat', exact: true })
   await expect(newChat).toBeVisible()
   await newChat.click()
@@ -165,7 +167,6 @@ test('examples step aside once the box has typed text, and stay while it holds a
   await expect(editor(page)).toHaveValue(guidedReview.prompts[1].text)
   await expect(examples(page)).toHaveCount(guidedReview.prompts.length)
   await expect(examples(page).nth(1)).toHaveAttribute('aria-pressed', 'true')
-  await expect(welcome).toContainText('Your example is in the message box')
 
   await examples(page).nth(0).click()
   await expect(editor(page)).toHaveValue(guidedReview.prompts[0].text)
@@ -175,7 +176,7 @@ test('examples step aside once the box has typed text, and stay while it holds a
   await editor(page).fill(guidedReview.prompts[0].text + ' Edited.')
   await expect(examples(page)).toHaveCount(0)
 })
-test('All agents opens the full list, but library tabs keep the agent you were reading', async ({
+test('Agents opens the full list, but library tabs keep the agent you were reading', async ({
   page,
 }) => {
   await openLibrary(page)
@@ -187,17 +188,17 @@ test('All agents opens the full list, but library tabs keep the agent you were r
   })
   const list = page.getByRole('heading', {
     level: 1,
-    name: 'Find an agent for the job',
+    name: 'Agent library',
   })
   await openAgent(page, support.label)
 
-  await tabs.getByRole('button', { name: /^My agents/ }).click()
-  await tabs.getByRole('button', { name: 'Browse' }).click()
+  await tabs.getByRole('button', { name: /^Ready to chat/ }).click()
+  await tabs.getByRole('button', { name: /^Library/ }).click()
   await expect(agentPage).toBeVisible()
 
   await openChat(page)
   await workspaceNav(page)
-    .getByRole('button', { name: /^All agents/ })
+    .getByRole('button', { name: /^Agents/ })
     .click()
   await expect(list).toBeVisible()
   await expect(agentPage).toHaveCount(0)

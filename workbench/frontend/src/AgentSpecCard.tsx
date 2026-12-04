@@ -1,7 +1,6 @@
 import { useId, useState, type ReactNode } from 'react'
-import { ArrowRight, Check, Download, Mic, Square, X } from 'lucide-react'
-import { specDefinition, specFileName, type AgentSpec } from './agent-spec'
-import { saveFile } from './save-file'
+import { ArrowRight, Check, Mic, Square, X } from 'lucide-react'
+import type { AgentSpec } from './agent-spec'
 import { SpecBundleDownload } from './SpecBundleDownload'
 import {
   VOICE_EDIT_LISTENING_NOTICE,
@@ -73,20 +72,8 @@ export function AgentSpecCard({
             </div>
           ))}
       </dl>
-      <div className="agent-spec-actions">
-        <button
-          type="button"
-          className="library-secondary"
-          onClick={() =>
-            saveFile(
-              specFileName(currentSpec),
-              JSON.stringify(specDefinition(currentSpec), null, 2) + '\n',
-              'application/json',
-            )
-          }
-        >
-          <Download size={16} aria-hidden="true" /> Download agent spec
-        </button>
+      <SpecBundleDownload spec={currentSpec} />
+      <div className="agent-spec-actions agent-spec-secondary-actions">
         <button
           type="button"
           className={`library-secondary voice-author-button${voice.listening ? ' listening' : ''}`}
@@ -242,7 +229,6 @@ export function AgentSpecCard({
       )}
       {tests}
       {build}
-      <SpecBundleDownload spec={currentSpec} />
       {!currentSpec.closest_template && (
         <p className="agent-spec-note">
           No built-in template matches this idea.{' '}

@@ -79,9 +79,11 @@ test('direct preview reports each model call without inferring routing', async (
   await expect(page.locator('.assistant-heading')).toContainText(
     'Token total not reported',
   )
+  await page.locator('.agent-about > summary').click()
   await expect(
-    page.getByRole('complementary', { name: 'Agent details' }),
+    page.getByRole('complementary', { name: 'Selected agent guide' }),
   ).toContainText('Complete totals not reported')
+  await page.locator('.agent-about > summary').click()
   await model.scrollIntoViewIfNeeded()
   await page.screenshot({
     path: testInfo.outputPath('model-observation-desktop.png'),
@@ -337,10 +339,16 @@ test('hosted chat hides benchmark selector even when preview benchmark_models ex
   await selector.selectOption('gpt-4.1')
 
   // Switching to a hosted agent hides the selector and must not leak `model`.
-  await page.locator('.agent-picker').click()
-  const picker = page.getByRole('dialog', { name: 'Choose an agent' })
-  await picker
-    .getByRole('button', { name: /Checklist and case helper/ })
+  await page
+    .getByRole('navigation', { name: 'Workspace' })
+    .getByRole('button', { name: /^Agents/ })
+    .click()
+  await page
+    .locator('.library-hero')
+    .getByRole('button', { name: /What can I create\?/ })
+    .click()
+  await page
+    .getByRole('button', { name: 'Use Checklist and case helper' })
     .click()
   await expect(page.getByRole('combobox', { name: 'Model' })).toHaveCount(0)
 

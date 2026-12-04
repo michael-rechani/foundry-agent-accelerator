@@ -11,9 +11,10 @@ test('browse, filter and search the catalog with live counts', async ({
   await openLibrary(page)
   const results = page.getByRole('heading', { level: 2, name: /agents?$/ })
   const cards = page.locator('.library-card')
+  const strip = page.locator('.library-filter-strip')
   await expect(results).toHaveText(`${templates.length} agents`)
   await expect(cards).toHaveCount(templates.length)
-  await expect(page.locator('.library-filters legend')).toHaveText([
+  await expect(strip.locator('.library-filter-menu > summary')).toHaveText([
     'Sector and industry',
     'Task',
     'Readiness',
@@ -23,8 +24,9 @@ test('browse, filter and search the catalog with live counts', async ({
   const publicCount = templates.filter(
     (item) => item.sector.id === 'public',
   ).length
+  await strip.locator('.library-filter-menu > summary').first().click()
   const facet = (name: string) =>
-    page
+    strip
       .locator('.library-facet')
       .filter({ has: page.getByText(name, { exact: true }) })
   await expect(facet('Healthcare and public sector')).toContainText(
@@ -39,6 +41,7 @@ test('browse, filter and search the catalog with live counts', async ({
   await expect(cards).toHaveCount(publicCount)
   for (const card of await cards.all())
     await expect(card).toContainText('Healthcare and public sector')
+  await page.keyboard.press('Escape')
   await screenshot(page, testInfo, 'library-filtered.png')
 
   await page.getByRole('searchbox', { name: 'Search agents' }).fill('renewal')
@@ -53,10 +56,6 @@ test('browse, filter and search the catalog with live counts', async ({
     .getByRole('button', { name: 'Clear filters' })
     .click()
   await expect(cards).toHaveCount(templates.length)
-  await expect(facet('Healthcare and public sector')).toHaveAttribute(
-    'aria-pressed',
-    'false',
-  )
   await expectFitsViewport(page)
 })
 
@@ -155,7 +154,7 @@ test('the library switches between cards and a list and remembers the choice', a
   await editor.fill('')
 
   await workspaceNav(page)
-    .getByRole('button', { name: /^All agents/ })
+    .getByRole('button', { name: /^Agents/ })
     .click()
   await page.reload()
   await expect(listButton).toHaveAttribute('aria-pressed', 'true')
@@ -201,8 +200,11 @@ test('sector and industry are one list that opens a sector to show its industrie
 }) => {
   await openLibrary(page)
   const cards = page.locator('.library-card')
+  const strip = page.locator('.library-filter-strip')
+  const sectorMenu = strip.locator('.library-filter-menu').first()
+  await sectorMenu.locator('> summary').click()
   const facet = (name: string) =>
-    page
+    sectorMenu
       .locator('.library-facet')
       .filter({ has: page.getByText(name, { exact: true }) })
   const inSector = (id: string) =>
@@ -221,15 +223,15 @@ test('sector and industry are one list that opens a sector to show its industrie
     (item) => item.industry.id === 'finance',
   )!.industry
 
-  await expect(page.locator('.library-filters legend')).toHaveCount(5)
-  await expect(page.locator('.library-facet[data-nested]')).toHaveCount(0)
+  await expect(strip.locator('.library-filter-menu')).toHaveCount(5)
+  await expect(sectorMenu.locator('.library-facet[data-nested]')).toHaveCount(0)
   await expect(facet(chosen.label)).toHaveCount(0)
   await expect(facet(priv)).toHaveAttribute('aria-expanded', 'false')
 
   await facet(priv).click()
   await expect(facet(priv)).toHaveAttribute('aria-pressed', 'true')
   await expect(facet(priv)).toHaveAttribute('aria-expanded', 'true')
-  const industries = page.getByRole('group', {
+  const industries = sectorMenu.getByRole('group', {
     name: `Industries in ${priv}`,
   })
   await expect(industries.locator('.library-facet')).toHaveCount(
@@ -257,117 +259,26 @@ test('sector and industry are one list that opens a sector to show its industrie
   await expect(facet(chosen.label)).toHaveCount(0)
   await expect(cards).toHaveCount(inSector('public').length)
   await expect(
-    page.getByRole('group', { name: `Industries in ${publicLabel}` }),
+    sectorMenu.getByRole('group', { name: `Industries in ${publicLabel}` }),
   ).toBeVisible()
 
-  await page.getByRole('button', { name: 'Clear filters' }).click()
-  await expect(page.locator('.library-facet[data-nested]')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await strip.getByRole('button', { name: 'Clear filters' }).click()
   await expect(cards).toHaveCount(templates.length)
-  await expect(facet(publicLabel)).toHaveAttribute('aria-pressed', 'false')
 })
 
-test('the filter panel fits a short window and scrolls inside itself', async ({
+test('the horizontal filter strip fits compact windows cleanly with zero overflow', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1440, height: 720 })
+  await page.setViewportSize({ width: 1028, height: 720 })
   await openLibrary(page)
-  const panel = page.locator('.library-filters')
-  const search = page.getByRole('searchbox', { name: 'Search agents' })
-  const clear = page.getByRole('button', { name: 'Clear filters' })
-  const priv = catalog.facets.sectors.find(
-    (item: { id: string }) => item.id === 'private',
-  ).label
-  await page
-    .locator('.library-facet')
-    .filter({ has: page.getByText(priv, { exact: true }) })
-    .click()
-  await page
-    .locator('.library-view')
-    .evaluate((view) => view.scrollTo({ top: 600 }))
-
-  const box = (await panel.boundingBox())!
-  expect(box.y).toBeGreaterThanOrEqual(0)
-  expect(box.y + box.height).toBeLessThanOrEqual(720)
-  expect(await panel.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(
-    true,
-  )
-  const facet = (await page.locator('.library-facet').first().boundingBox())!
-  expect(facet.x - box.x).toBeGreaterThanOrEqual(5)
-
-  await panel.evaluate((el) => el.scrollTo({ top: el.scrollHeight }))
-  await expect(clear).toBeInViewport({ ratio: 1 })
-  await panel.evaluate((el) => el.scrollTo({ top: 0 }))
-  await expect(search).toBeInViewport({ ratio: 1 })
-
-  await panel.evaluate((el) => el.scrollTo({ top: el.scrollHeight }))
-  await clear.click()
-  await expect(page.locator('.library-card')).toHaveCount(templates.length)
-})
-
-test('the filter panel does not scroll when the window is tall enough', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1440, height: 1200 })
-  await openLibrary(page)
-  const panel = page.locator('.library-filters')
-  const priv = catalog.facets.sectors.find(
-    (item: { id: string }) => item.id === 'private',
-  ).label
-  await page
-    .locator('.library-facet')
-    .filter({ has: page.getByText(priv, { exact: true }) })
-    .click()
-  await expect(
-    page.getByRole('button', { name: 'Clear filters' }),
-  ).toBeVisible()
-  expect(await panel.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(
-    true,
-  )
-})
-
-test('in a half-width window each filter list is only as tall as its rows', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1028, height: 952 })
-  await openLibrary(page)
-  const list = (legend: string) =>
-    page
-      .locator('.library-filters fieldset')
-      .filter({ has: page.locator('legend', { hasText: legend }) })
-  // Readiness has one row and Task has several. They share a row of the grid,
-  // and a list stretched to its neighbour would spread its rows apart.
-  const readiness = (await list('Readiness').boundingBox())!
-  const task = (await list('Task').boundingBox())!
-  expect(readiness.y).toBe(task.y)
-  expect(readiness.height).toBeLessThan(task.height / 2)
-  const row = (await list('Readiness').locator('.library-facet').boundingBox())!
-  expect(row.height).toBeLessThan(60)
+  const strip = page.locator('.library-filter-strip')
+  await expect(strip).toBeVisible()
+  await expect(page.locator('.library-filters')).toHaveCount(0)
   await expectFitsViewport(page)
-})
-
-test('the steps under the heading wrap two by two in a narrow window', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 900, height: 900 })
-  await openLibrary(page)
-  const steps = page.locator('.library-path li')
-  await expect(steps).toHaveCount(4)
-  const at = await steps.evaluateAll((items) =>
-    items.map((item) => {
-      const { x, y } = item.getBoundingClientRect()
-      return { x: Math.round(x), y: Math.round(y) }
-    }),
-  )
-  expect(at[1].y).toBe(at[0].y)
-  expect(at[3].y).toBe(at[2].y)
-  expect(at[2].y).toBeGreaterThan(at[0].y)
-  expect(at[2].x).toBe(at[0].x)
-  expect(at[3].x).toBe(at[1].x)
-  // A connector only joins steps on one row, so a wrapped row has none.
-  for (const index of [1, 2, 3])
-    expect(
-      await steps
-        .nth(index)
-        .evaluate((item) => getComputedStyle(item, '::before').display),
-    ).toBe('none')
+  const firstMenu = strip.locator('.library-filter-menu').first()
+  await firstMenu.locator('> summary').click()
+  await expect(firstMenu).toHaveAttribute('open', '')
+  await page.keyboard.press('Escape')
+  await expect(firstMenu).not.toHaveAttribute('open', '')
 })

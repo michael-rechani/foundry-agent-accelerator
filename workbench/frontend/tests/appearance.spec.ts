@@ -72,7 +72,7 @@ test('appearance follows the device by default and applies saved choices everywh
   await expect(root).toHaveAttribute('data-theme', 'dark')
   await expect(root).toHaveAttribute('data-accent', 'orchid')
   await openChat(page)
-  expect(await computed(page, '.chat-topbar', 'background-color')).toBe(
+  expect(await computed(page, '.composer', 'background-color')).toBe(
     darkSurface,
   )
   await control.click()

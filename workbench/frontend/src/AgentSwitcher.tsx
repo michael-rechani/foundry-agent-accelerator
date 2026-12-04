@@ -130,7 +130,6 @@ export function AgentSwitcher({
         disabled={disabled}
         onClick={() => setOpen(!open)}
       >
-        <span className="agent-picker-eyebrow">Agent</span>
         <span className="agent-name">{label}</span>
         <ChevronsUpDown size={14} aria-hidden="true" />
       </button>
