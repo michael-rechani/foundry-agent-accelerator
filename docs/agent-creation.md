@@ -646,18 +646,30 @@ empty (`[]`) to replace the IP-only block rule with an edge rate-limit rule
 Microsoft Entra Global Secure Access) to reach EasyAuth sign-in while keeping the WAF active.
 Leaving `front_door_allowed_cidrs` empty is rejected whenever `entra_auth_enabled = false`.
 
-**What remains approval-gated for live rollout (#278):**
+**Environment rollout checklist (verified in the dev Lab under #278):**
 
-1. Registering the Microsoft Entra application (web redirect URI
-   `https://<lab-host>/.auth/login/aad/callback`, security group claims enabled
-   in token configuration) and storing its client secret in Azure Key Vault.
-2. Choosing the allowed Entra security group(s) and/or individual creator
-   object IDs for the target environment.
-3. Reviewing and approving the live Lab Terraform plan/apply (including the
-   optional secret-scoped Key Vault Secrets User grant) and verifying live
-   browser sign-in for both an allowed creator and a read-only user.
-4. Keeping existing private Container Apps ingress and Front Door IP allowlist
-   restrictions unchanged — Entra sign-in does not authorize public exposure.
+1. Register a Microsoft Entra application with web redirect URI
+   `https://<lab-host>/.auth/login/aad/callback` (and optional security group
+   claims in token configuration). For secretless OIDC, enable ID tokens on the
+   app registration and omit `entra_auth_client_secret_id`; for the hybrid
+   client-secret flow, store the client secret in Azure Key Vault.
+2. Choose the allowed Entra security group(s) (`allowed_creator_group_ids`)
+   and/or individual creator object IDs (`allowed_creator_principal_ids`) for
+   the target environment.
+3. Review and apply the Lab Terraform plan (including the optional
+   secret-scoped Key Vault Secrets User grant if using a client secret) and
+   verify live sign-in, owner-scoped saved history, and keyless create/delete.
+   The `westus3` dev Lab verified secretless Entra OIDC sign-in, owner-scoped
+   saved history, keyless agent publication/chat/deletion with `created_by`
+   attribution, and retired operator keys (`enable_creation_key_break_glass = false`).
+   Non-creator `Read & chat` enforcement (`403 entra_creator_required`) and
+   cross-user history isolation (`404`) are covered by automated backend and
+   frontend tests; verify with a second non-creator account before opening an
+   environment to mixed roles.
+4. Keep private Container Apps ingress unchanged; Entra sign-in does not
+   authorize unapproved public exposure. When Front Door is enabled alongside
+   Entra sign-in, choose between `front_door_allowed_cidrs` (IP allowlist) or
+   `front_door_allowed_cidrs = []` (`RateLimitEntraClients` WAF rule) explicitly.
 
 ## Configuration ownership
 

@@ -140,36 +140,44 @@ private origins, Domain Name System (DNS), Transport Layer Security (TLS),
 authentication prerequisites, host/origin configuration, and agent-request
 behavior. This sample deploys neither gateway.
 
-The current private Lab doesn't require end-user Microsoft Entra ID sign-in.
-Azure resource access still uses managed identities. Restrict the
-Lab to trusted operators and sample inputs. The Lab isn't a user-isolated
-application.
+By default (`WORKBENCH_ENTRA_AUTH_ENABLED=false`), the private Lab doesn't
+require end-user Microsoft Entra ID sign-in and isn't a user-isolated
+application. Azure resource access still uses managed identities. Restrict a
+default deployment to trusted operators and sample inputs.
 
-**Private mode.** `WORKBENCH_MODE=private` is a shared demo,
-not an authenticated team mode. No end-user app registration or Entra sign-in
-is required. The Lab header and origin checks prevent cross-site browser
-requests, but they don't identify a user. The operator key protects publication
-and deletion by default, not access to shared records. An explicitly enabled
+**Private mode (default).** `WORKBENCH_MODE=private` without Entra sign-in is a
+shared demo, not an authenticated team mode. No end-user app registration or
+Entra sign-in is required. The Lab header and origin checks prevent cross-site
+browser requests, but they don't identify a user. The operator key protects
+publication and deletion by default, not access to shared records. An
+explicitly enabled
 [private presenter mode](agent-creation.md#private-presenter-mode-no-operator-key)
 removes the key requirement, so everyone with Lab access can create, resume and
 delete shared agents. Cost confirmation and existing request checks remain.
 
-An optional authenticated team mode is a future extension, not a supported
-setting today. It would need both validated identities and authorization on
-every record read and mutation. Placing a sign-in page in front of the current
-Lab would still leave records shared. Don't expose this sample to untrusted
-participants or use sensitive data on the assumption that private networking
-provides user isolation.
+**Opt-in Microsoft Entra sign-in (`WORKBENCH_ENTRA_AUTH_ENABLED=true`).**
+Operators can opt in to Container Apps EasyAuth with Microsoft Entra sign-in
+([agent creation](agent-creation.md#microsoft-entra-sign-in-opt-in), verified
+live in the `westus3` dev Lab under
+[#278](https://github.com/michael-rechani/foundry-agent-accelerator/issues/278)).
+When enabled, signed-in users see their account badge, saved chats and document
+reviews are scoped strictly to the signed-in user's Entra object ID
+(`owner:<oid>`), allowed creators can create, resume, and delete shared agents
+without an operator key, and each created agent records `created_by`.
+Created-agent setups remain shared across the Lab. Don't expose the sample to
+untrusted participants or use sensitive data on the assumption that private
+networking alone provides user isolation.
 
 In the private Lab, a short note below the message box covers sample data,
-model costs, and whether the current chat is saved or shared. The collapsed
-**Privacy & sharing** details summarize shared access. The full boundaries are:
+model costs, and whether saved chats are shared (default) or belong to your
+signed-in account (when Entra sign-in is enabled). The collapsed
+**Privacy & sharing** details summarize access. The full boundaries are:
 
-| Shared item | Who can act | Limits |
+| Item | Default (`WORKBENCH_ENTRA_AUTH_ENABLED=false`) | Opt-in Entra sign-in (`WORKBENCH_ENTRA_AUTH_ENABLED=true`) |
 | --- | --- | --- |
-| Saved chats | Everyone with workspace access can read, modify, and delete them. | There is no per-user authorization yet. |
-| Reviews | Everyone with workspace access can read reviews and add requested information. | Reviews have no deletion control. |
-| Created-agent setups | Everyone with workspace access can read the setups. | Publication and deletion require the shared operator key by default. Explicit private presenter mode allows those actions without a key. Neither mode provides per-user authorization. |
+| Saved chats | Everyone with workspace access can read, modify, and delete them. | Scoped strictly to the signed-in user (`owner:<oid>`); cross-user and legacy shared IDs return `404`. |
+| Reviews | Everyone with workspace access can read reviews and add requested information (no deletion control). | Scoped strictly to the signed-in user (`owner:<oid>`); cross-user and legacy shared IDs return `404`. |
+| Created-agent setups | Everyone with workspace access can read the setups. Publication and deletion require the shared operator key by default (or keyless presenter mode). | Everyone with Lab access can read setups and chat with ready agents. Publication, resume, and deletion are restricted to allowed Entra users/groups (`created_by` recorded; operator key retired unless break-glass is enabled). |
 
 The Lab has no permanent warning banner. The **Privacy & sharing** details
 are available in Chat on desktop, but they're informational only. They don't

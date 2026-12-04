@@ -40,8 +40,12 @@ Rewriting history doesn't revoke a value that was already pushed. Then follow
 
 These documented design limits aren't vulnerabilities on their own:
 
-- The Lab has no sign-in. The private network controls access.
-- Everyone with network access shares the same saved records.
+- By default (`entra_auth_enabled = false`), the Lab has no sign-in and the
+  private network controls access; everyone with network access shares the same
+  saved records. Opt-in
+  [Microsoft Entra sign-in](docs/agent-creation.md#microsoft-entra-sign-in-opt-in)
+  adds per-user sign-in, creator allowlists, and owner-scoped saved history
+  while keeping created-agent setups shared.
 - Template lookup tools use simulated, read-only data.
 
 See the [agent governance and risk map](docs/governance.md) for the full list

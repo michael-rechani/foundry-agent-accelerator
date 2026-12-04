@@ -31,12 +31,16 @@ persistence. Project briefs can be explicitly saved in browser-local storage;
 they are not synchronized, backed up, or isolated by sign-in.
 
 An operator presents the Lab over an approved access path: the private jump box
-or an explicitly approved, client-address-restricted Front Door endpoint with a
-Private Link origin. Front Door is optional and off by default; the dev Lab's
-approved exception is recorded in the
+or an explicitly approved Front Door endpoint with a Private Link origin. Front
+Door is optional and off by default; the dev Lab's approved exception is
+recorded in the
 [configuration and cost guide](docs/lab-configuration-and-cost.md#front-door-optional-off-by-default).
-The Lab has no end-user sign-in or per-user ownership of saved records, so
-network access alone does not provide customer isolation.
+By default (`entra_auth_enabled = false`), the Lab has no end-user sign-in or
+per-user ownership of saved records, so network access alone does not provide
+customer isolation. Opt-in
+[Microsoft Entra sign-in](docs/agent-creation.md#microsoft-entra-sign-in-opt-in)
+adds EasyAuth user sign-in, creator allowlists, and owner-scoped saved chats
+and reviews while keeping created-agent setups shared.
 
 ## Capabilities and Constraints
 
@@ -49,8 +53,10 @@ network access alone does not provide customer isolation.
 - Keep fictional inputs, expected findings, and actual model responses distinct.
 - Never imply customer-system connectivity. Template lookups are simulated
   and read-only. People make business, clinical, payment, and eligibility decisions.
-- Shared records have no per-user authorization boundary. Private networking
-  doesn't make records private to a participant.
+- In default mode (`entra_auth_enabled = false`), saved records are shared with
+  no per-user authorization boundary; private networking doesn't make records
+  private to a participant. Enabling opt-in Entra sign-in scopes saved chats and
+  document reviews per signed-in user while leaving created agents shared.
 - Preserve resource names, catalog IDs, routes, Terraform state, and operator
   configuration when changing display branding.
 
