@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="860" viewBox="0 0 1600 860" role="img" aria-labelledby="title desc" style="max-width:100%;height:auto">
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1064" viewBox="0 0 1600 1064" role="img" aria-labelledby="title desc" style="max-width:100%;height:auto">
   <title id="title">How the review agents collaborate</title>
-  <desc id="desc">A person asks a question in the Lab with supplied evidence (step 1). In Microsoft Foundry Agent Service, the Checklist and case helper coordinator calls one specialist, or both only if asked, sending the full request, evidence and source IDs (step 2). The Checklist reviewer (inspect_application) checks criteria and evidence; the Case notes summarizer (inspect_case) finds gaps and conflicts. Each returns a completed, nonempty result. The coordinator returns findings plus a tool record to the Lab (step 3). The Lab checks the tool records and a person checks the evidence; there is no automatic approval, denial or external action (step 4). If a request is unclear the coordinator asks for details; if a call fails it reports the failure.</desc>
+  <desc id="desc">Comparison of the Lab's two routing modes in Microsoft Foundry Agent Service. Top band shows the Streamlined Direct Specialist / Auto-Route single-specialist fast path: the Triage Router inside Container Apps reads a ~100-token prompt excerpt and calls a triage model to pick the right specialist (skipping triage when an agent is chosen explicitly), then dispatches the full prompt and attachments directly to that specialist via the Responses API without a coordinator hop. The specialist streams live SSE deltas back to the Lab, saving one full LLM round-trip and avoiding re-sending large files twice; turns that need multi-specialist synthesis or explicit handoff fall back to Coordinator mode. Bottom band shows Coordinator mode: a person asks a multi-specialist or explicit-handoff question in the Lab with supplied evidence (step 1); inside Microsoft Foundry Agent Service (reached through a private endpoint using model-router by default or the configured deployment), the Coordinator calls one specialist or multiple specialists when synthesis is needed, passing the full request, evidence, and source IDs (step 2); focused specialists (such as the criteria specialist inspect_application and case notes specialist inspect_case) return completed, nonempty outputs; the Coordinator returns findings plus a tool record to the Lab (step 3); and the Lab verifies tool records while a person checks the evidence, with no automatic approval, denial, or external action (step 4). If a request is unclear the Coordinator asks for details; if a specialist call fails it reports the failure.</desc>
   <defs>
     <marker id="blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
       <path d="M0 0L10 5L0 10z" fill="#0078d4"/>
@@ -31,81 +31,126 @@
       .link { fill: none; stroke: #8da6bb; stroke-width: 2; }
     </style>
   </defs>
-  <rect width="1600" height="860" fill="#fff"/>
+  <rect width="1600" height="1064" fill="#fff"/>
   <text x="24" y="50" class="title">How the review agents collaborate</text>
-  <text x="24" y="86" class="sub">Default setup: one coordinator, two specialists, and a person who checks every answer. Numbers follow one request.</text>
-  <rect x="24" y="124" width="330" height="640" rx="12" fill="#f5f7fa" stroke="#aebdcb" stroke-width="1.5"/>
-  <image href="azure-icons/container-apps.svg" x="38" y="138" width="36" height="36"/>
-  <text x="84" y="162" class="name">The Lab</text>
-  <text x="84" y="186" class="small">Web app and API</text>
-  <rect x="40" y="214" width="298" height="150" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
-  <image href="azure-icons/users.svg" x="52" y="226" width="36" height="36"/>
-  <text x="98" y="250" class="name">Ask in the Lab</text>
-  <text x="56" y="290" class="detail">A question plus the</text>
-  <text x="56" y="316" class="detail">supplied evidence</text>
-  <rect x="40" y="500" width="298" height="200" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
-  <text x="56" y="536" class="name">Check the answer</text>
-  <text x="56" y="568" class="detail">The Lab checks tool records.</text>
-  <text x="56" y="594" class="detail">A person checks the evidence.</text>
-  <text x="56" y="620" class="detail"></text>
-  <text x="56" y="646" class="detail">No automatic approval,</text>
-  <text x="56" y="672" class="detail">denial, or external action.</text>
-  <circle cx="308" cy="530" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
-  <text x="308" y="536" class="num" text-anchor="middle">4</text>
-  <rect x="594" y="124" width="982" height="640" rx="12" fill="#f3f8fc" stroke="#8abce0" stroke-width="1.5"/>
-  <image href="azure-icons/agent-service.svg" x="608" y="138" width="36" height="36"/>
-  <text x="654" y="162" class="name">Microsoft Foundry Agent Service</text>
-  <text x="654" y="186" class="small">Reached through a private endpoint. Every agent uses the configured model deployment.</text>
-  <rect x="650" y="300" width="340" height="380" rx="10" fill="#fff" stroke="#0078d4" stroke-width="2"/>
-  <text x="666" y="336" class="name">Checklist and case helper</text>
-  <text x="666" y="360" class="small">Coordinator agent</text>
-  <text x="666" y="394" class="detail">Calls one specialist;</text>
-  <text x="666" y="420" class="detail">both only if asked</text>
-  <text x="666" y="446" class="detail"></text>
-  <text x="666" y="472" class="detail">Returns findings plus</text>
-  <text x="666" y="498" class="detail">a tool record</text>
-  <rect x="666" y="536" width="308" height="128" rx="8" fill="#fff4ce" stroke="#b59e59" stroke-width="1.5"/>
-  <text x="682" y="568" class="detail">Unclear request?</text>
-  <text x="682" y="594" class="detail">It asks for details.</text>
-  <text x="682" y="620" class="detail">Failed call?</text>
-  <text x="682" y="646" class="detail">It reports the failure.</text>
-  <rect x="1200" y="260" width="336" height="150" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
-  <text x="1216" y="296" class="name">Checklist reviewer</text>
-  <text x="1216" y="320" class="small">Specialist agent</text>
-  <text x="1216" y="354" class="mono">inspect_application</text>
-  <text x="1216" y="382" class="detail">Checks criteria + evidence</text>
-  <rect x="1200" y="540" width="336" height="150" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
-  <text x="1216" y="576" class="name">Case notes summarizer</text>
-  <text x="1216" y="600" class="small">Specialist agent</text>
-  <text x="1216" y="634" class="mono">inspect_case</text>
-  <text x="1216" y="662" class="detail">Finds gaps + conflicts</text>
-  <path d="M338 330H642" class="request"/>
-  <circle cx="474" cy="330" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
-  <text x="474" y="336" class="num" text-anchor="middle">1</text>
-  <text x="474" y="312" class="small" text-anchor="middle">Question + evidence</text>
-  <path d="M990 475H1110V335H1192" class="request"/>
-  <path d="M990 475H1110V615H1192" class="request"/>
-  <circle cx="1050" cy="475" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
-  <text x="1050" y="481" class="num" text-anchor="middle">2</text>
-  <text x="1130" y="471" class="small">Full request + evidence</text>
-  <text x="1130" y="495" class="small">+ source IDs</text>
-  <path d="M1480 260V236H740V292" class="result"/>
-  <path d="M1480 690V732H740V688" class="result"/>
-  <text x="1460" y="226" class="small" text-anchor="end">Completed, nonempty result</text>
-  <text x="1180" y="722" class="small" text-anchor="end">Completed, nonempty result</text>
-  <path d="M650 610H346" class="result"/>
-  <circle cx="474" cy="610" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
-  <text x="474" y="616" class="num" text-anchor="middle">3</text>
-  <text x="474" y="592" class="small" text-anchor="middle">Findings + tool record</text>
-  <text x="24" y="818" class="boundary">LEGEND</text>
-  <path d="M120 812H176" class="request"/>
-  <text x="186" y="818" class="small">Request</text>
-  <path d="M287 812H343" class="result"/>
-  <text x="353" y="818" class="small">Result</text>
-  <circle cx="455" cy="812" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
-  <text x="455" y="818" class="num" text-anchor="middle">n</text>
-  <text x="481" y="818" class="small">Step</text>
-  <rect x="555" y="798" width="44" height="28" rx="6" fill="#fff4ce" stroke="#b59e59" stroke-width="1.5"/>
-  <text x="609" y="818" class="small">Caveat</text>
-  <text x="1576" y="818" class="small" text-anchor="end">Specialists run only when the coordinator calls them</text>
+  <text x="24" y="86" class="sub">Two routing modes: streamlined Auto-Route direct dispatch for single-specialist turns, and Coordinator mode for synthesis.</text>
+
+  <!-- Top Band: Streamlined Direct Specialist / Auto-Route -->
+  <rect x="24" y="120" width="1552" height="246" rx="12" fill="#edf7f4" stroke="#00786a" stroke-width="1.5"/>
+  <text x="42" y="152" class="boundary">STREAMLINED DIRECT SPECIALIST / AUTO-ROUTE (SINGLE-SPECIALIST FAST PATH)</text>
+
+  <rect x="42" y="172" width="372" height="172" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
+  <image href="azure-icons/container-apps.svg" x="54" y="184" width="32" height="32"/>
+  <text x="96" y="206" class="name">Triage Router</text>
+  <text x="96" y="230" class="small">Container Apps · Auto-Route</text>
+  <text x="58" y="264" class="detail">Reads ~100-token prompt excerpt</text>
+  <text x="58" y="290" class="detail">Triage model picks specialist</text>
+  <text x="58" y="316" class="detail">Skips triage if agent is explicit</text>
+
+  <text x="551" y="218" class="small" text-anchor="middle">Full evidence · direct call</text>
+  <path d="M414 238H680" class="request"/>
+  <path d="M688 268H422" class="result"/>
+  <text x="551" y="300" class="small" text-anchor="middle">Live SSE · 1 LLM hop saved</text>
+  <text x="551" y="324" class="small" text-anchor="middle">No coordinator hop</text>
+
+  <rect x="688" y="172" width="404" height="172" rx="10" fill="#fff" stroke="#00786a" stroke-width="2"/>
+  <image href="azure-icons/agent-service.svg" x="700" y="184" width="32" height="32"/>
+  <text x="742" y="206" class="name">Selected Specialist</text>
+  <text x="742" y="230" class="small">Foundry Responses API · SSE</text>
+  <text x="704" y="264" class="detail">Receives full prompt + attachments</text>
+  <text x="704" y="290" class="detail">Streams live SSE deltas to the Lab</text>
+  <text x="704" y="316" class="detail">Avoids re-sending large files twice</text>
+
+  <rect x="1136" y="172" width="420" height="172" rx="10" fill="#fff" stroke="#00786a" stroke-width="1.5"/>
+  <text x="1152" y="206" class="name">Why Auto-Route matters</text>
+  <text x="1152" y="240" class="detail">• Cuts one full LLM round-trip</text>
+  <text x="1152" y="268" class="detail">• Keeps large attachments off triage</text>
+  <text x="1152" y="296" class="detail">• Falls back to Coordinator for</text>
+  <text x="1164" y="320" class="detail">multi-specialist synthesis or handoff</text>
+
+  <!-- Main Band: Coordinator-to-Specialists Mode -->
+  <rect x="24" y="392" width="330" height="600" rx="12" fill="#f5f7fa" stroke="#aebdcb" stroke-width="1.5"/>
+  <image href="azure-icons/container-apps.svg" x="38" y="406" width="36" height="36"/>
+  <text x="84" y="430" class="name">The Lab</text>
+  <text x="84" y="454" class="small">Coordinator mode</text>
+  <rect x="40" y="478" width="298" height="148" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
+  <image href="azure-icons/users.svg" x="52" y="490" width="36" height="36"/>
+  <text x="98" y="514" class="name">Ask in the Lab</text>
+  <text x="56" y="554" class="detail">Multi-specialist question</text>
+  <text x="56" y="580" class="detail">or explicit handoff</text>
+  <rect x="40" y="732" width="298" height="236" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
+  <text x="56" y="768" class="name">Check the answer</text>
+  <text x="56" y="802" class="detail">Lab verifies tool records.</text>
+  <text x="56" y="828" class="detail">A person checks evidence.</text>
+  <text x="56" y="882" class="detail">No automatic approval,</text>
+  <text x="56" y="908" class="detail">denial, or external action.</text>
+  <circle cx="308" cy="762" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
+  <text x="308" y="768" class="num" text-anchor="middle">4</text>
+
+  <rect x="594" y="392" width="982" height="600" rx="12" fill="#f3f8fc" stroke="#8abce0" stroke-width="1.5"/>
+  <image href="azure-icons/agent-service.svg" x="608" y="406" width="36" height="36"/>
+  <text x="654" y="430" class="name">Microsoft Foundry Agent Service — Coordinator Mode</text>
+  <text x="654" y="454" class="small">Private endpoint · model-router default (or configured model deployment)</text>
+
+  <rect x="650" y="544" width="340" height="384" rx="10" fill="#fff" stroke="#0078d4" stroke-width="2"/>
+  <text x="666" y="580" class="name">Coordinator</text>
+  <text x="666" y="604" class="small">Multi-specialist &amp; synthesis</text>
+  <text x="666" y="638" class="detail">Calls one specialist, or</text>
+  <text x="666" y="664" class="detail">multiple when synthesis</text>
+  <text x="666" y="690" class="detail">is requested in one turn.</text>
+  <text x="666" y="726" class="detail">Returns findings + tool record.</text>
+  <rect x="666" y="766" width="308" height="142" rx="8" fill="#fff4ce" stroke="#b59e59" stroke-width="1.5"/>
+  <text x="682" y="798" class="detail">Unclear request?</text>
+  <text x="682" y="824" class="detail">It asks for details.</text>
+  <text x="682" y="858" class="detail">Failed specialist call?</text>
+  <text x="682" y="884" class="detail">It reports the failure.</text>
+
+  <rect x="1200" y="516" width="336" height="154" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
+  <text x="1216" y="552" class="name">Specialist — Criteria</text>
+  <text x="1216" y="576" class="small">Focused specialist agent</text>
+  <text x="1216" y="610" class="mono">inspect_application</text>
+  <text x="1216" y="638" class="detail">Checks criteria + evidence</text>
+
+  <rect x="1200" y="772" width="336" height="154" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
+  <text x="1216" y="808" class="name">Specialist — Case notes</text>
+  <text x="1216" y="832" class="small">Focused specialist agent</text>
+  <text x="1216" y="866" class="mono">inspect_case</text>
+  <text x="1216" y="894" class="detail">Finds gaps + conflicts</text>
+
+  <path d="M338 564H642" class="request"/>
+  <circle cx="474" cy="564" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
+  <text x="474" y="570" class="num" text-anchor="middle">1</text>
+  <text x="474" y="544" class="small" text-anchor="middle">Question + evidence</text>
+
+  <path d="M990 718H1110V593H1192" class="request"/>
+  <path d="M990 718H1110V849H1192" class="request"/>
+  <circle cx="1050" cy="718" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
+  <text x="1050" y="724" class="num" text-anchor="middle">2</text>
+  <text x="1126" y="714" class="small">Full request + evidence</text>
+  <text x="1126" y="738" class="small">+ source IDs</text>
+
+  <path d="M1480 516V490H740V536" class="result"/>
+  <path d="M1480 926V964H740V936" class="result"/>
+  <text x="1460" y="482" class="small" text-anchor="end">Completed, nonempty result</text>
+  <text x="1180" y="956" class="small" text-anchor="end">Completed, nonempty result</text>
+
+  <path d="M650 848H346" class="result"/>
+  <circle cx="474" cy="848" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
+  <text x="474" y="854" class="num" text-anchor="middle">3</text>
+  <text x="474" y="828" class="small" text-anchor="middle">Findings + tool record</text>
+
+  <!-- Legend -->
+  <text x="24" y="1036" class="boundary">LEGEND</text>
+  <path d="M120 1030H176" class="request"/>
+  <text x="186" y="1036" class="small">Request</text>
+  <path d="M287 1030H343" class="result"/>
+  <text x="353" y="1036" class="small">Result / SSE</text>
+  <circle cx="486" cy="1030" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
+  <text x="486" y="1036" class="num" text-anchor="middle">n</text>
+  <text x="512" y="1036" class="small">Coordinator step</text>
+  <rect x="676" y="1016" width="40" height="28" rx="6" fill="#edf7f4" stroke="#00786a" stroke-width="1.5"/>
+  <text x="726" y="1036" class="small">Auto-Route</text>
+  <rect x="850" y="1016" width="40" height="28" rx="6" fill="#fff4ce" stroke="#b59e59" stroke-width="1.5"/>
+  <text x="900" y="1036" class="small">Caveat</text>
+  <text x="1576" y="1036" class="small" text-anchor="end">Specialists run via direct Auto-Route or coordinator tool call</text>
 </svg>

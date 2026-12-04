@@ -25,13 +25,13 @@ component:
 | Diagram | What it shows | Where it appears | Source |
 | --- | --- | --- | --- |
 | [Agent release journey](agent-release-journey.svg) | The private foundation and agent releases as two connected workflows, their configuration handoff, and the decisions people approve. | [Showcase](../showcase.md) | [Template](agent-release-journey.template.svg) |
-| [Azure architecture](azure-architecture.svg) | One-page network map: the admin and workload networks, private endpoints, the Foundry-managed agent runtime, the Responses API path, seven numbered request steps, and the optional Front Door route. | [README](../../README.md#what-runs-in-azure) | [Template](azure-architecture.template.svg) |
+| [Azure architecture](azure-architecture.svg) | One-page network map: primary Front Door Premium (WAF + opt-in Entra ID) → Private Link → internal Container Apps Lab → Foundry Agent Service (`model-router` default) → private data endpoints in six numbered request steps, plus the primary private CI runner deploy path (no Bastion required) and optional, off-by-default Bastion + Jumpbox fallback. | [README](../../README.md#what-runs-in-azure) | [Template](azure-architecture.template.svg) |
 | [How people reach the Lab](lab-access-paths.svg) | Three ingress patterns. The management subnet allow rule is configured by default, while Bastion and the jumpbox are optional and off by default. Also shows the internal Application Gateway design and optional Front Door path, noting shared-by-default access and opt-in Microsoft Entra ID sign-in. No addresses. | [Application ingress guide](../ingress-access.md), [architecture guide](../architecture.md#components-at-a-glance) | [Template](lab-access-paths.template.svg) |
-| [Agent collaboration](agent-collaboration.svg) | The coordinator's requests to specialists, their results, and the person who checks the answer. | [README](../../README.md#agents-working-together), [architecture guide](../architecture.md#agent-collaboration) | [Template](agent-collaboration.template.svg) |
-| [Orchestration pattern](orchestration-pattern.svg) | How the coordinator compares with the five patterns in Microsoft's agent orchestration guide: handoff is the closest match, with one difference. | [Architecture guide](../architecture.md#orchestration-pattern) | [Template](orchestration-pattern.template.svg) |
+| [Agent collaboration](agent-collaboration.svg) | Compares the Lab's two routing modes: streamlined Auto-Route direct specialist dispatch (Container Apps ~100-token triage → direct specialist over SSE) and Coordinator mode (multi-specialist tool delegation, receipts, and human verification). | [README](../../README.md#agents-working-together), [architecture guide](../architecture.md#agent-collaboration) | [Template](agent-collaboration.template.svg) |
+| [Orchestration pattern](orchestration-pattern.svg) | Compares both Lab Coordinator mode and streamlined Auto-Route (direct specialist) against the five patterns in Microsoft's agent orchestration guide (handoff is the closest match). | [Architecture guide](../architecture.md#orchestration-pattern) | [Template](orchestration-pattern.template.svg) |
 | [How the Lab handles a request](foundry-overview.svg) | The Lab's request path, the records it saves, and optional Azure API Management (APIM) outside the default flow. | [Architecture guide](../architecture.md#implementation-overview) | [Template](foundry-overview.template.svg) |
 | [Lab components](lab-components.svg) | What runs in the browser, the Lab's internal container app, Microsoft Foundry, and the data store, and how they connect. | [Architecture guide](../architecture.md#component-interactions) | [Template](lab-components.template.svg) |
-| [Chat request flow](lab-request-flow.svg) | One chat request in sequence: admission, specialist delegation, receipts, and the separate save to shared history. | [Architecture guide](../architecture.md#chat-and-delegation) | [Template](lab-request-flow.template.svg) |
+| [Chat request flow](lab-request-flow.svg) | One chat request in sequence with live SSE streaming (`POST /api/reviews`, `X-Accel-Buffering: no`, keepalives, JSON fallback), showing Path A (explicit agent / Auto-Route ~100-token intent triage → direct specialist) and Path B (Coordinator mode), plus explicit Cosmos DB history saves. | [Architecture guide](../architecture.md#chat-and-delegation) | [Template](lab-request-flow.template.svg) |
 | [Review lifecycle](review-lifecycle.svg) | What a document review saves before it runs, how results are checked, and how clarification resumes. | [Review workflow](../review-workflow.md#execution-and-persistence) | [Template](review-lifecycle.template.svg) |
 | [Testing a draft](agent-design-loop.svg) | The test, read, revise and re-run loop on the Agent designer's spec card: which steps call a model, which are your decisions, what a revision can't change, and the measured token costs. | [Agent creation](../agent-creation.md#test-a-draft-before-you-create-it) | [Template](agent-design-loop.template.svg) |
 | [Operations](foundry-operations.svg) | Independent telemetry, image-publishing, and state paths, plus secret ownership. | [Architecture guide](../architecture.md#operations) | [Template](foundry-operations.template.svg) |
@@ -117,41 +117,54 @@ restrained color, generous spacing, and labeled flows.
 ### Keep each diagram accurate
 
 The Azure architecture view is the one-picture network map. Only what's
-deployed into a virtual network sits inside one: Azure Bastion and the jumpbox
-in the admin network, and in the workload network the Lab's internal Container
-Apps environment, the agent network delegated to Foundry, and one private
-endpoint for each service. Foundry, data services, and shared services sit
-outside the networks, each linked to its private endpoint. Step 4 labels the
-Lab's HTTPS / Responses API call, private endpoint, and managed identity.
-Inside Foundry Agent Service, show the managed agent runtime separately from
-the model deployment used for inference. Step 6 starts at Foundry Agent Service
-and runs through the agent network, because agents reach their data from
-there. Badges 1 to 7 follow one request and match the steps in the root README.
-Don't draw what Terraform doesn't create, such as network
+deployed into a virtual network sits inside one: the primary **private CI
+runner** (plus optional, off-by-default Azure Bastion and Jumpbox fallback) in
+the peered management network, and in the workload network the Lab's internal
+Container Apps environment, the agent network delegated to Foundry, and one
+private endpoint for each service. Foundry, data services, and shared services
+sit outside the networks, each linked to its private endpoint. Badges 1 to 6
+follow the primary user request path (Front Door Premium WAF + opt-in Entra ID
+→ Private Link → Container Apps Lab → Foundry Agent Service Responses API over
+HTTPS with managed identity and live SSE → Foundry Models `model-router`
+default → delegated agent network to private data endpoints, plus Lab → Cosmos
+DB) and match the steps in the root README. Show the primary private CI runner
+deploy path (GitHub Actions → private CI runner → Terraform / private ACR /
+Foundry deploys across private endpoints, no Bastion required) separately from
+the optional, off-by-default Bastion + Jumpbox fallback. Inside Foundry Agent
+Service, show the managed agent runtime separately from the model deployment
+used for inference. Don't draw what Terraform doesn't create, such as network
 security groups or a firewall. Don't add paths the view omits on purpose, such
 as Lab logs, which reach Azure Monitor through diagnostic settings rather
 than its private endpoint. Model names are examples, and deployments are
-configurable. Keep optional API Management out of this view, and don't draw subnets.
-Don't print network addresses or CIDR ranges in any diagram or guide.
+configurable. Keep optional API Management out of this view, and don't draw
+subnets. Don't print network addresses or CIDR ranges in any diagram or guide.
 
-The collaboration view shows the Lab's default setup: **Checklist and case
-helper** with the **Checklist reviewer** and **Case notes summarizer**
-specialists. Its numbered steps match the root README. Steps 2 and 3 are stages
-of one coordinator agent, not separate agents. Keep the one-specialist default,
-clarification and failure behavior, and human-review boundary aligned with the
-implementation.
+The collaboration view compares the Lab's two routing modes: the top band shows
+streamlined **Direct Specialist / Auto-Route** (Container Apps Triage Router
+reading a ~100-token prompt excerpt and dispatching full evidence directly to
+the selected specialist over live SSE, cutting one full LLM round-trip), and
+the bottom band shows **Coordinator mode** (four numbered steps matching the
+root README and architecture guide, where steps 2 and 3 are stages of one
+Coordinator agent calling focused specialists such as `inspect_application` or
+`inspect_case` as tools). Keep generic architectural labels clean while
+preserving the specialist contract names, clarification and failure behavior,
+and the human-review boundary.
 
-The orchestration-pattern view compares the default coordinator with the five
+The orchestration-pattern view compares both Lab routing modes against the five
 patterns in Microsoft's
 [AI agent orchestration patterns](https://learn.microsoft.com/azure/architecture/ai-ml/guide/ai-agent-design-patterns)
-guide. Keep its message precise: handoff is the *closest* match, not an exact
-one, because specialists are tools and control stays with the coordinator. It
-uses plain shapes rather than icons, because the patterns are concepts, not
-products. Gray arrows show generic pattern flow and dashed gray arrows show
-routes not taken. The blue request and green result arrows belong to the
-coordinator. Each pattern also has a text status, so color isn't the only
-signal. The schematics are redrawn, not copied, so keep the CC BY 4.0 attribution
-in the diagram, its description, and the architecture guide caption.
+guide. Keep its 3-way comparison precise: **Handoff in the guide** transfers
+control agent to agent; **Lab Coordinator mode** keeps control with the
+coordinator by calling specialists as tools (for multi-specialist synthesis or
+explicit handoff); and **Lab Auto-Route (direct specialist)** runs a
+Container Apps Triage Router on ~100 tokens to dispatch directly to one
+specialist, saving one full LLM round-trip and avoiding re-sending large
+attachments. It uses plain shapes rather than icons, because the patterns are
+concepts, not products. Gray arrows show generic pattern flow and dashed gray
+arrows show routes not taken. The blue request and green result arrows belong
+to the Lab's routing modes. Each pattern also has a text status, so color isn't
+the only signal. The schematics are redrawn, not copied, so keep the CC BY 4.0
+attribution in the diagram, its description, and the architecture guide caption.
 
 The Lab request view separates agent calls from record saves. Chat is saved
 only when someone asks; review drafts and results are saved by the server.
@@ -161,9 +174,14 @@ flow.
 The component map and the chat request flow show the Lab's own code as plain
 cards: the FastAPI request boundary, its routes, and `FoundryGateway`. The
 platform's Storage, Cosmos DB, and Azure AI Search backing services are distinct
-from the Lab's application records. In the request flow, saving to shared
-history is a separate user action, and limits match the values in
-`workbench/app.py`.
+from the Lab's application records. In the chat request flow, depict live SSE
+streaming on `POST /api/reviews` (`Accept: text/event-stream`,
+`X-Accel-Buffering: no`, `start` / `status` / `delta` / `done` events, 15s
+keepalives, JSON fallback), both **Path A** (explicit agent / Auto-Route
+~100-token triage → direct specialist dispatch) and **Path B** (Coordinator
+mode), and the separate explicit user save to Cosmos DB history (shared by
+default or per-user with opt-in Entra sign-in), keeping admission limits
+aligned with `workbench/app.py`.
 
 The review lifecycle shows that a review is saved before it runs, that results
 must pass fail-closed checks before the final write, and how clarification

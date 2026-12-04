@@ -17,15 +17,19 @@
 Build, deploy, and explore agents on **Microsoft Foundry**. The Lab is a demo
 and workshop app backed by reusable code. In it you can:
 
-- describe an agent idea in a clean, free-form **Chat**, refine how it works,
+- describe an agent idea in a clean, free-form **Chat** with live Server-Sent
+  Events (SSE) streaming, watch the draft evolve in the
+  [Split-Pane Live Agent Canvas](docs/agent-creation.md#split-pane-live-agent-canvas-and-bundle-remix),
   [test the draft on sample cases](docs/agent-creation.md#test-a-draft-before-you-create-it),
-  and publish it from a template or export a portable `.agent-bundle.zip`
-  package for your own Foundry,
+  publish it from a template, or export and round-trip import/remix a portable
+  `.agent-bundle.zip` package for your own Foundry,
 - browse **Agents** (**Library**, **Ready to chat**, and **Made in this Lab**)
   and read how each sample did on its test cases,
 - try a ready agent or library preview with sample data and compare its answer
   with the source,
-- watch prebuilt agents work as a team.
+- use streamlined **Auto-Route** direct specialist dispatch for fast
+  single-specialist turns or watch prebuilt agents work together in
+  **Coordinator** mode.
 
 The Azure deployment runs privately in your subscription. Local preview makes
 no model calls. This is a sample, not an official Microsoft product.
@@ -54,16 +58,23 @@ neither authorizes a deployment or changes existing installations.
 3. **Test results.** See how many answers passed, how long they took, what they
    cost, and whether a person has signed the agent off.
 4. **Chat.** **Chat** opens as a clean, free-form conversation with the **Agent
-   designer**—no default agent is pre-selected. When an idea is clear, the
-   reply ends with a draft spec card you can download as a prompt definition or
-   a portable `.agent-bundle.zip` package. Tools and document sources still
-   need to be configured and tested in Foundry. For a built-in template, **Test
-   this draft first** tries it on sample cases and publishes nothing. To
-   publish from the card, you also need the operator key (or
-   [presenter mode](docs/agent-creation.md#private-presenter-mode-no-operator-key))
-   and a cost confirmation. To chat with a ready agent or library preview
-   instead, choose one under **Agents** (or switch from the Chat header once an
-   agent is selected).
+   designer**—no default agent is pre-selected—and streams replies live over
+   Server-Sent Events (SSE). As a blueprint takes shape (or when you drag and
+   drop or import an exported `.agent-bundle.zip` or `.foundry-agent.json` to
+   remix), the
+   [Split-Pane Live Agent Canvas](docs/agent-creation.md#split-pane-live-agent-canvas-and-bundle-remix)
+   docks beside the chat with revision history (`Imported`, `v1`, `v2`, …),
+   field- and line-level **Changes** diffs, draft testing, and one-click export
+   to a prompt definition or portable `.agent-bundle.zip` package. Tools and
+   document sources still need to be configured and tested in Foundry. For a
+   built-in template, **Test this draft first** tries it on sample cases and
+   publishes nothing. To publish from the card, you also need the operator key
+   (or [presenter mode](docs/agent-creation.md#private-presenter-mode-no-operator-key),
+   or an allowed Entra creator account when opt-in sign-in is enabled) and a
+   cost confirmation. To chat with a ready agent, library preview, or
+   **Auto-Route** direct specialist triage instead, choose one under **Agents**
+   or switch from the Chat header. See [the Lab guide](workbench/README.md) for
+   details.
 5. **Take it to Foundry.** Download the agent definition, test requests, or a
    portable `.agent-bundle.zip` package, then follow the steps to deploy it in
    your own Foundry. There's no one-click move.
@@ -171,27 +182,39 @@ Azure Front Door endpoint. Each is off by default and needs its own `approve_*`
 Terraform input. Read the
 [Terraform guide](terraform/README.md) before you turn one on.
 
-<img alt="Azure architecture at a glance: one subscription and resource group hold an admin network, a private workload network, Microsoft Foundry, data services, and shared services. The admin network holds optional Azure Bastion and an optional jumpbox and is peered with the workload network. The workload network holds the Lab in an internal Azure Container Apps environment, the agent network delegated to Foundry, and one private endpoint for each service. An optional Azure Front Door Premium, limited to allowed client addresses, reaches the Lab through Private Link. Seven numbered steps follow a request from the presenter through Bastion, the jumpbox, and the Lab to Foundry Agent Service over HTTPS using the Responses API, a private endpoint, and managed identity. Foundry hosts the coordinator and specialists in VM-isolated session sandboxes, separate from the model deployment they call for inference. The agent network connects to Azure Cosmos DB, Azure Storage, and Azure AI Search" src="docs/images/azure-architecture-dark.svg">
+<img alt="Azure architecture at a glance: one subscription and resource group hold a private workload network, a peered management network, Microsoft Foundry, data services, and shared services. Public access is off except an opt-in Azure Front Door Premium edge with WAF and opt-in Microsoft Entra ID sign-in. Six numbered steps follow one user request from Front Door Premium (1) over Private Link into the internal Azure Container Apps Lab (2), from the Lab over HTTPS and the Responses API with live SSE streaming and managed identity to Microsoft Foundry Agent Service (3), from Foundry's VM-isolated agent sandboxes to Foundry Models using model-router by default (4), from Foundry Agent Service through the delegated agent network to Cosmos DB, Storage, and AI Search via private endpoints (5), and from the Lab to Cosmos DB for its own saved records (6). Separately, GitHub Actions triggers an approved private self-hosted CI runner VM in the management network to run Terraform, push Lab images to private Azure Container Registry, and deploy hosted agents over private endpoints without Bastion. Optional, off-by-default Azure Bastion and a private Jumpbox VM sit in the management network as an admin or presenter fallback." src="docs/images/azure-architecture-dark.svg">
 
-1. If enabled, a presenter opens Azure Bastion from the Azure portal.
-2. Bastion opens a remote desktop session to the optional private jumpbox.
-3. The jumpbox browser opens the Lab across the network peering. By default,
-   only the management subnet, where the optional jumpbox would sit, can reach
-   it. The optional Front Door route at the top of the diagram reaches the Lab
-   through Private Link. [Setup](docs/ingress-access.md#draft-front-door-limited-to-your-own-ip)
-4. The Lab calls Foundry Agent Service over HTTPS using the Responses API
-   through the Foundry private endpoint, signing in with its managed identity.
-5. Foundry hosts the agents in managed, VM-isolated session sandboxes. They call
-   a Foundry Models deployment for inference, using `model-router` by default
-   (with GPT-4.1 available when routing is disabled).
-6. Foundry Agent Service connects the agents to the delegated agent network.
-   From there they keep conversations, files, and search data in Cosmos DB,
-   Storage, and AI Search through private endpoints.
-7. The Lab saves its records in Cosmos DB through the same private endpoint
-   (shared by default, or owner-scoped when opt-in Microsoft Entra ID sign-in
-   is enabled).
+1. A user or presenter connects over HTTPS (with opt-in Microsoft Entra ID
+   sign-in via Container Apps EasyAuth) to the opt-in **Azure Front Door
+   Premium** edge protected by WAF (IP allowlist or Entra client rate-limit).
+   [Setup](docs/ingress-access.md#draft-front-door-limited-to-your-own-ip)
+2. Front Door reaches the internal **Azure Container Apps** Lab over
+   Front Door-managed Private Link. The Container Apps environment keeps public
+   network access disabled and accepts only approved ingress rules.
+3. The Lab calls **Microsoft Foundry Agent Service** over HTTPS using the
+   Responses API (with live SSE streaming and optional Auto-Route intent
+   triage) through the Foundry private endpoint, signing in with its managed
+   identity.
+4. Foundry runs hosted agents in managed, VM-isolated session sandboxes and
+   calls **Foundry Models** for inference, using `model-router` by default
+   (with `gpt-4.1` available when routing is disabled).
+5. Foundry Agent Service connects hosted agents to the delegated agent network
+   in the workload VNet so they reach Cosmos DB, Storage, and AI Search
+   privately through their private endpoints.
+6. The Lab reads and writes its own records in Cosmos DB through the same
+   private endpoint (shared by default, or owner-scoped when opt-in Microsoft
+   Entra ID sign-in is enabled).
 
-*A logical view, not a resource inventory. Bastion, the jumpbox, and Front Door
+**Operations and CI deployment (no Bastion required):** GitHub Actions triggers
+an approved **private self-hosted CI runner** VM in the peered management VNet
+(private IP only, OIDC authentication) to run Terraform against private state,
+build and push Lab container images to private Azure Container Registry, and
+deploy hosted agents to Foundry across private endpoints. **Azure Bastion** and
+the private **Jumpbox VM** in the management VNet remain **optional,
+off-by-default** admin/presenter fallbacks rather than part of the primary user
+or deployment path.
+
+*A logical view, not a resource inventory. Front Door, Bastion, and the jumpbox
 are optional and off by default. The default ingress allow rule does not create
 an access machine. API Management isn't shown.*
 
@@ -205,16 +228,26 @@ Wondering how customers or colleagues could reach the Lab? See
 
 ### Agents working together
 
-The default **Checklist and case helper** coordinates the prebuilt specialists.
-You ask in the Lab, and the coordinator calls one specialist as a tool.
-Specialists don't message each other. The coordinator returns the findings with
-a record of which specialist answered. You still check them against the source,
-because a completed tool call doesn't prove they're correct.
+The Lab supports two routing modes for review specialists:
 
-<img alt="Default agent collaboration in four numbered steps: you ask in the Lab with supplied evidence; in Foundry Agent Service, the Checklist and case helper calls one specialist, the Checklist reviewer or the Case notes summarizer; the coordinator returns findings with a tool record; and a person checks the answer against the evidence" src="docs/images/agent-collaboration-dark.svg">
+- **Streamlined Auto-Route (single-specialist fast path):** Container Apps
+  sends a small ~100-token prompt excerpt to a triage model to pick the right
+  specialist (or skips triage when an agent is chosen explicitly), then
+  dispatches the full prompt and evidence directly to that specialist over
+  live SSE—bypassing the coordinator hop, cutting one full LLM round-trip, and
+  avoiding re-sending large attachments twice.
+- **Coordinator mode (multi-specialist synthesis or explicit handoff):** When a
+  single turn needs both specialists, clarification, or fallback, the
+  coordinator calls the configured specialists as tools and returns findings
+  with a tool record. Specialists don't message each other, and you still check
+  every answer against the source because a completed tool call doesn't prove
+  it's correct.
 
-*It calls one specialist by default, or both only if you ask. Nothing is
-approved, denied, or sent externally automatically.*
+<img alt="Two routing modes for review agents in Microsoft Foundry Agent Service: the top band shows streamlined Auto-Route where Container Apps Triage Router classifies a ~100-token excerpt and dispatches full evidence directly to the selected specialist over live SSE, saving one LLM round-trip; the bottom band shows Coordinator mode in four numbered steps where a person asks in the Lab (1), the Coordinator calls one or more specialists as tools such as inspect_application or inspect_case (2), returns findings with a tool record (3), and a person verifies the evidence (4)." src="docs/images/agent-collaboration-dark.svg">
+
+*Auto-Route dispatches directly to one specialist; Coordinator mode calls one
+specialist by default, or both when synthesis is requested. Nothing is approved,
+denied, or sent externally automatically.*
 
 [Full size](docs/images/agent-collaboration-dark.svg) ·
 [SVG template](docs/images/agent-collaboration.template.svg) ·

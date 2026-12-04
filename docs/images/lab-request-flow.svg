@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1250" viewBox="0 0 1600 1250" role="img" aria-labelledby="title desc" style="max-width:100%;height:auto">
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1420" viewBox="0 0 1600 1420" role="img" aria-labelledby="title desc" style="max-width:100%;height:auto">
   <title id="title">How a chat request flows</title>
-  <desc id="desc">Sequence diagram for a Lab chat request. Participant cards identify Browser / Lab (React), FastAPI plus FoundryGateway, a Microsoft Foundry Agent Service header containing Coordinator and Specialist cards, and Cosmos DB history (shared by default, or owner-scoped when opt-in Entra ID sign-in is enabled). Step 1 sends POST /api/reviews with the message and bounded history from the browser to FastAPI. FastAPI performs origin, input, catalog, and admission checks before agent execution. Step 2 calls the coordinator through the Responses API using managed identity and store=false. In an optional specialist frame, step 3 sends the full supplied request and named target to a selected specialist, and step 4 returns a completed, nonempty output whose tool result names the invoked agent. Step 5 returns the final answer and tool outputs to FastAPI so call IDs can correlate receipts; FastAPI bounds the response size and computes receipt verification flags. Step 6 returns the answer and receipt status to the browser with no implicit Cosmos write. A separate later boundary shows explicit saving: step 7 sends POST /api/conversations from the browser to FastAPI to save the completed exchange, and step 8 writes or conditionally updates Cosmos DB history with managed identity. Saved receipts are recorded, not verified, and have a 30-day TTL since the last write. A caveat note says chat may return clarification without delegation, reports receipt status rather than a strict citation verdict, document reviews add stricter receipt and quote gates, the Lab allows four in-flight agent calls, twenty starts per minute, and up to 180 seconds, specialists default to four slots and 90 seconds, local timeout or browser cancellation may not stop remote work, and there is no automatic model retry.</desc>
+  <desc id="desc">Sequence diagram for a Lab chat request with live Server-Sent Events (SSE) streaming and streamlined Auto-Route intent triage. Participant cards identify Browser / Lab (React UI, streams SSE or JSON), Container Apps Lab (FastAPI and FoundryGateway for admission, triage, SSE, and managed identity Responses client), a Microsoft Foundry Agent Service frame containing Coordinator (multi-specialist or fallback) and Specialist (direct or tool target) cards, and Cosmos DB history (shared by default or per-user with opt-in Entra ID sign-in, recorded only, 30-day TTL since last write). Step 1 sends POST /api/reviews with Accept: text/event-stream (or JSON fallback) from the browser to Container Apps. Container Apps runs origin, auth, input, and catalog checks and acquires an admission lease before streaming starts; pre-flight rejections still return standard JSON HTTP errors. Two execution paths follow. In Path A, for an explicit agent or Auto-Route intent triage, Container Apps sends a small ~100-token prompt excerpt to a triage model to pick the right specialist (skipping triage when an explicit agent is chosen), then step 2 dispatches directly to that specialist through the Foundry Responses API with full evidence and store=false, bypassing the coordinator hop; step 3 returns streamed deltas and completion. In Path B, Coordinator mode is used when a turn needs multi-specialist synthesis, clarification, or fallback: step 4 calls the coordinator with managed identity and store=false, the coordinator optionally delegates to a specialist with the full request and named target and receives nonempty tool output, and step 5 returns the streamed answer and tool outputs so call IDs verify receipts. Container Apps applies X-Accel-Buffering: no, bounds response size, and sends 15-second SSE keepalives. Step 6 streams SSE start, status, delta, and done events (plus receipt flags, or a single JSON response for non-streaming clients) back to the browser with no implicit Cosmos write. In a separate later boundary only if the user saves, step 7 sends POST /api/conversations and step 8 creates or conditionally updates Cosmos DB history with managed identity. Caveats note that pre-flight checks return JSON errors, receipt status is not a strict citation verdict, document reviews keep stricter receipt and quote gates, the Lab allows 4 in-flight calls, 20 per minute, and up to 180 seconds (specialists default to 4 slots and 90 seconds), client disconnect cancels the worker and releases the slot lease while remote Foundry work may still finish, and there is no automatic model retry.</desc>
   <defs>
     <marker id="blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
       <path d="M0 0L10 5L0 10z" fill="#0078d4"/>
@@ -31,115 +31,160 @@
       .link { fill: none; stroke: #8da6bb; stroke-width: 2; }
     </style>
   </defs>
-  <rect width="1600" height="1250" fill="#fff"/>
+  <rect width="1600" height="1420" fill="#fff"/>
   <text x="24" y="50" class="title">How a chat request flows</text>
-  <text x="24" y="86" class="sub">The deployed Lab calls named Foundry endpoints directly; APIM is not in this path. Numbers follow one request.</text>
-  <rect x="40" y="140" width="250" height="104" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
-  <text x="56" y="176" class="name">Browser / Lab</text>
-  <text x="56" y="200" class="small">React UI</text>
-  <text x="56" y="234" class="detail">User asks or saves</text>
-  <rect x="320" y="140" width="300" height="104" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
-  <text x="336" y="176" class="name">FastAPI + FoundryGateway</text>
-  <text x="336" y="200" class="small">Admission and Responses client</text>
-  <rect x="650" y="116" width="590" height="205" rx="12" fill="#f3f8fc" stroke="#8abce0" stroke-width="1.5"/>
-  <svg x="664" y="130" width="36" height="36" viewBox="0 0 18 18"><defs><linearGradient id="icon1-uuid-c41a1b5d-c3ee-4413-bef2-f5a072ba936e" x1="7.28" y1="272.84" x2=".39" y2="267.87" gradientTransform="translate(0 280) scale(1 -1)" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#4f42fd" /><stop offset=".8" stop-color="#7274ff" /></linearGradient><linearGradient id="icon1-uuid-7a8397bb-f82e-4b4e-8fb1-c49dc20eae52" x1="10.19" y1="268.41" x2="4.38" y2="265.16" gradientTransform="translate(0 280) scale(1 -1)" gradientUnits="userSpaceOnUse"><stop offset=".25" stop-color="#4f42fd" /><stop offset="1" stop-color="#2c08ac" /></linearGradient><linearGradient id="icon1-uuid-364cb38b-25e6-4d45-a5f3-7f7567cf1947" x1="17.43" y1="267.02" x2="5.08" y2="264.98" gradientTransform="translate(0 280) scale(1 -1)" gradientUnits="userSpaceOnUse"><stop offset=".2" stop-color="#7274ff" /><stop offset="1" stop-color="#4f42fd" /></linearGradient><linearGradient id="icon1-uuid-fb32e334-867d-4ede-bed1-56aecae762cb" x1="10.15" y1="273.41" x2="16.87" y2="269.71" gradientTransform="translate(0 280) scale(1 -1)" gradientUnits="userSpaceOnUse"><stop offset=".25" stop-color="#4f42fd" /><stop offset="1" stop-color="#2c08ac" /></linearGradient><linearGradient id="icon1-uuid-257bedeb-cb4e-48ec-978d-667d943d4887" x1="17.68" y1="270.57" x2="8.68" y2="279.43" gradientTransform="translate(0 280) scale(1 -1)" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#4f42fd" /><stop offset=".8" stop-color="#7274ff" /></linearGradient><linearGradient id="icon1-uuid-d24b3f2b-55bd-4731-8d82-2ccb3a949da7" x1="6.64" y1="271.02" x2="6.64" y2="278.12" gradientTransform="translate(0 280) scale(1 -1)" gradientUnits="userSpaceOnUse"><stop offset=".25" stop-color="#4f42fd" /><stop offset="1" stop-color="#2c08ac" /></linearGradient></defs><path d="M5.02,15.31l-2.82-1.63c-.66-.38-1.06-1.08-1.06-1.83v-5.69c0-.76.4-1.46,1.06-1.83l1.53-.88c.1-.06.24.01.24.14v9.91c0,.37.1.73.28,1.04.18.32.45.59.78.78h0Z" fill="url(#icon1-uuid-c41a1b5d-c3ee-4413-bef2-f5a072ba936e)" /><path d="M10.14,10.59v1.76c0,.76-.4,1.46-1.06,1.83l-1.94,1.12c-.65.38-1.46.38-2.12,0-.33-.19-.59-.46-.78-.78-.18-.31-.28-.67-.28-1.04v-.42c0,.36.39.59.71.4l5.23-3.02c.1-.06.24.01.24.14Z" fill="url(#icon1-uuid-7a8397bb-f82e-4b4e-8fb1-c49dc20eae52)" /><path d="M16.86,9.53v3.26c0,.76-.4,1.46-1.06,1.83l-4.93,2.84c-.65.38-1.46.38-2.12,0l-1.53-.88c-.1-.06-.1-.21,0-.27l8.59-4.96c.32-.19.58-.45.76-.77.18-.32.28-.68.28-1.06Z" fill="url(#icon1-uuid-364cb38b-25e6-4d45-a5f3-7f7567cf1947)" /><path d="M10.22,7.46l1.53-.88c.65-.38,1.46-.38,2.12,0l1.94,1.12c.65.38,1.06,1.08,1.06,1.83,0,.38-.1.74-.28,1.06-.18.31-.44.58-.76.77l-.36.21c.31-.18.31-.63,0-.81l-5.23-3.02c-.1-.06-.1-.21,0-.27Z" fill="url(#icon1-uuid-fb32e334-867d-4ede-bed1-56aecae762cb)" /><path d="M5.94,2.16l2.82-1.63c.66-.38,1.46-.38,2.12,0l4.93,2.84c.65.38,1.06,1.08,1.06,1.83v1.76c0,.12-.13.2-.24.14L8.04,2.16c-.32-.18-.68-.28-1.05-.28-.37,0-.73.09-1.06.28h0Z" fill="url(#icon1-uuid-257bedeb-cb4e-48ec-978d-667d943d4887)" /><path d="M7.47,8.95l-1.53-.88c-.66-.38-1.06-1.08-1.06-1.83v-2.24c0-.76.4-1.46,1.06-1.83.33-.19.69-.28,1.06-.28s.72.09,1.04.28l.36.21c-.31-.18-.7.05-.7.41v6.04c0,.12-.13.2-.24.14h0Z" fill="url(#icon1-uuid-d24b3f2b-55bd-4731-8d82-2ccb3a949da7)" /></svg>
-  <text x="710" y="154" class="name">Microsoft Foundry Agent Service</text>
-  <text x="710" y="178" class="small">Custom hosted agents</text>
-  <rect x="690" y="200" width="245" height="92" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
-  <text x="706" y="236" class="name">Coordinator</text>
-  <text x="706" y="260" class="small">Profile-defined tools</text>
-  <rect x="1016" y="200" width="208" height="92" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
-  <text x="1032" y="236" class="name">Specialist</text>
-  <text x="1032" y="260" class="small">Application or case</text>
-  <rect x="1262" y="140" width="314" height="166" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
-  <svg x="1274" y="152" width="36" height="36" viewBox="0 0 18 18"><defs><radialGradient id="icon2-b25d0836-964a-4c84-8c20-855f66e8345e" cx="-105.006" cy="-10.409" r="5.954" gradientTransform="translate(117.739 19.644) scale(1.036 1.027)" gradientUnits="userSpaceOnUse"><stop offset="0.183" stop-color="#5ea0ef" /><stop offset="1" stop-color="#0078d4" /></radialGradient><clipPath id="icon2-b36c7f5d-2ef1-4760-8a25-eeb9661f4e47"><path d="M14.969,7.53A6.137,6.137,0,1,1,7.574,2.987,6.137,6.137,0,0,1,14.969,7.53Z" fill="none" /></clipPath></defs><path d="M2.954,5.266a.175.175,0,0,1-.176-.176h0A2.012,2.012,0,0,0,.769,3.081a.176.176,0,0,1-.176-.175h0a.176.176,0,0,1,.176-.176A2.012,2.012,0,0,0,2.778.72.175.175,0,0,1,2.954.544h0A.175.175,0,0,1,3.13.72h0A2.012,2.012,0,0,0,5.139,2.729a.175.175,0,0,1,.176.176h0a.175.175,0,0,1-.176.176h0A2.011,2.011,0,0,0,3.13,5.09.177.177,0,0,1,2.954,5.266Z" fill="#50e6ff" /><path d="M15.611,17.456a.141.141,0,0,1-.141-.141h0a1.609,1.609,0,0,0-1.607-1.607.141.141,0,0,1-.141-.14h0a.141.141,0,0,1,.141-.141h0a1.608,1.608,0,0,0,1.607-1.607.141.141,0,0,1,.141-.141h0a.141.141,0,0,1,.141.141h0a1.608,1.608,0,0,0,1.607,1.607.141.141,0,1,1,0,.282h0a1.609,1.609,0,0,0-1.607,1.607A.141.141,0,0,1,15.611,17.456Z" fill="#50e6ff" /><g><path d="M14.969,7.53A6.137,6.137,0,1,1,7.574,2.987,6.137,6.137,0,0,1,14.969,7.53Z" fill="url(#icon2-b25d0836-964a-4c84-8c20-855f66e8345e)" /><g clip-path="url(#icon2-b36c7f5d-2ef1-4760-8a25-eeb9661f4e47)"><path d="M5.709,13.115A1.638,1.638,0,1,0,5.714,9.84,1.307,1.307,0,0,0,5.721,9.7,1.651,1.651,0,0,0,4.06,8.064H2.832a6.251,6.251,0,0,0,1.595,5.051Z" fill="#f2f2f2" /><path d="M15.045,7.815c0-.015,0-.03-.007-.044a5.978,5.978,0,0,0-1.406-2.88,1.825,1.825,0,0,0-.289-.09,1.806,1.806,0,0,0-2.3,1.663,2,2,0,0,0-.2-.013,1.737,1.737,0,0,0-.581,3.374,1.451,1.451,0,0,0,.541.1h2.03A13.453,13.453,0,0,0,15.045,7.815Z" fill="#f2f2f2" /></g></g><path d="M17.191,3.832c-.629-1.047-2.1-1.455-4.155-1.149a14.606,14.606,0,0,0-2.082.452,6.456,6.456,0,0,1,1.528.767c.241-.053.483-.116.715-.151A7.49,7.49,0,0,1,14.3,3.662a2.188,2.188,0,0,1,1.959.725h0c.383.638.06,1.729-.886,3a16.723,16.723,0,0,1-4.749,4.051A16.758,16.758,0,0,1,4.8,13.7c-1.564.234-2.682,0-3.065-.636s-.06-1.73.886-2.995c.117-.157.146-.234.279-.392a6.252,6.252,0,0,1,.026-1.63A11.552,11.552,0,0,0,1.756,9.419C.517,11.076.181,12.566.809,13.613a3.165,3.165,0,0,0,2.9,1.249,8.434,8.434,0,0,0,1.251-.1,17.855,17.855,0,0,0,6.219-2.4,17.808,17.808,0,0,0,5.061-4.332C17.483,6.369,17.819,4.88,17.191,3.832Z" fill="#50e6ff" /></svg>
-  <text x="1320" y="176" class="name">Cosmos DB history</text>
-  <text x="1320" y="200" class="small">Explicitly saved chats</text>
-  <text x="1278" y="234" class="detail">Shared by default; per-user</text>
-  <text x="1278" y="260" class="detail">with Entra · recorded only</text>
-  <text x="1278" y="286" class="detail">30-day TTL since last write</text>
-  <path d="M165 244V1065" class="link"/>
-  <path d="M470 244V1065" class="link"/>
-  <path d="M812 292V1065" class="link"/>
-  <path d="M1120 292V1065" class="link"/>
-  <path d="M1419 306V1065" class="link"/>
-  <path d="M165 320H462" class="request"/>
-  <circle cx="250" cy="320" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
-  <text x="250" y="326" class="num" text-anchor="middle">1</text>
-  <text x="322" y="280" class="mono" text-anchor="middle">POST /api/reviews</text>
-  <text x="322" y="302" class="small" text-anchor="middle">Message + bounded history</text>
-  <rect x="326" y="350" width="300" height="76" rx="8" fill="#f5f7fa" stroke="#cdd9e2" stroke-width="1.5"/>
-  <text x="342" y="380" class="small">Origin, input, and catalog checks</text>
-  <text x="342" y="404" class="small">Admission before agent execution</text>
-  <path d="M470 500H804" class="request"/>
-  <circle cx="620" cy="500" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
-  <text x="620" y="506" class="num" text-anchor="middle">2</text>
-  <text x="642" y="460" class="small" text-anchor="middle">Responses API call</text>
-  <text x="642" y="482" class="mono" text-anchor="middle">Managed identity, store=false</text>
-  <rect x="676" y="510" width="548" height="220" rx="12" fill="#fffaf0" stroke="#b59e59" stroke-width="1.5" stroke-dasharray="7 5"/>
-  <text x="830" y="542" class="boundary">IF SPECIALIST SELECTED</text>
-  <path d="M812 625H1112" class="request"/>
-  <circle cx="905" cy="625" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
-  <text x="905" y="631" class="num" text-anchor="middle">3</text>
-  <text x="970" y="583" class="small" text-anchor="middle">Full supplied request</text>
-  <text x="970" y="605" class="small" text-anchor="middle">Named target</text>
-  <path d="M1120 695H820" class="result"/>
-  <circle cx="1048" cy="695" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
-  <text x="1048" y="701" class="num" text-anchor="middle">4</text>
-  <text x="970" y="653" class="small" text-anchor="middle">Completed, nonempty output</text>
-  <text x="970" y="675" class="small" text-anchor="middle">Tool result names invoked agent</text>
-  <path d="M812 810H478" class="result"/>
-  <circle cx="610" cy="810" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
-  <text x="610" y="816" class="num" text-anchor="middle">5</text>
-  <text x="650" y="770" class="small" text-anchor="middle">Final answer + tool outputs</text>
-  <text x="650" y="792" class="small" text-anchor="middle">Call IDs allow receipt correlation</text>
-  <rect x="506" y="832" width="282" height="66" rx="8" fill="#f5f7fa" stroke="#cdd9e2" stroke-width="1.5"/>
-  <text x="522" y="862" class="small">Bound response size</text>
-  <text x="522" y="886" class="small">Compute receipt flags</text>
-  <path d="M470 870H173" class="result"/>
-  <circle cx="285" cy="870" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
-  <text x="285" y="876" class="num" text-anchor="middle">6</text>
-  <text x="322" y="830" class="small" text-anchor="middle">Answer + receipt status</text>
-  <text x="322" y="852" class="small" text-anchor="middle">No implicit Cosmos write</text>
-  <rect x="24" y="915" width="1552" height="150" rx="16" fill="#fff" stroke="#8da6bb" stroke-width="1.5" stroke-dasharray="9 6"/>
-  <text x="40" y="946" class="boundary">LATER, ONLY IF THE USER SAVES</text>
-  <path d="M165 1030H462" class="request"/>
-  <circle cx="250" cy="1030" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
-  <text x="250" y="1036" class="num" text-anchor="middle">7</text>
-  <text x="318" y="990" class="mono" text-anchor="middle">POST /api/conversations</text>
-  <text x="318" y="1012" class="small" text-anchor="middle">Save the completed exchange</text>
-  <path d="M470 1030H1411" class="data"/>
-  <circle cx="930" cy="1030" r="15" fill="#00786a" stroke="#fff" stroke-width="2.5"/>
-  <text x="930" y="1036" class="num" text-anchor="middle">8</text>
-  <text x="930" y="1002" class="small" text-anchor="middle">Create or conditional update · managed identity</text>
-  <rect x="24" y="1086" width="1552" height="112" rx="8" fill="#fff4ce" stroke="#b59e59" stroke-width="1.5"/>
-  <text x="42" y="1120" class="name">Caveats and limits</text>
-  <text x="250" y="1118" class="detail">Clarification may return without delegation.</text>
-  <text x="250" y="1144" class="detail">Receipt status is not a strict citation verdict.</text>
-  <text x="250" y="1170" class="detail">Document reviews add stricter gates.</text>
-  <text x="720" y="1118" class="detail">Lab: 4 in-flight agent calls,</text>
-  <text x="720" y="1144" class="detail">20 per minute, up to 180 seconds.</text>
-  <text x="720" y="1170" class="detail">Specialists: 4 slots and 90 seconds.</text>
-  <text x="1140" y="1118" class="detail">Timeout or browser cancellation</text>
-  <text x="1140" y="1144" class="detail">may not stop remote work.</text>
-  <text x="1140" y="1170" class="detail">No automatic model retry.</text>
-  <text x="24" y="1226" class="boundary">LEGEND</text>
-  <path d="M120 1220H176" class="request"/>
-  <text x="186" y="1226" class="small">Request</text>
-  <path d="M287 1220H343" class="result"/>
-  <text x="353" y="1226" class="small">Result</text>
-  <path d="M441 1220H497" class="data"/>
-  <text x="507" y="1226" class="small">Data read or write</text>
-  <path d="M684 1220H740" class="link"/>
-  <text x="750" y="1226" class="small">Lifeline</text>
-  <rect x="849" y="1206" width="44" height="28" rx="6" fill="#fffaf0" stroke="#b59e59" stroke-width="1.5" stroke-dasharray="7 5"/>
-  <text x="903" y="1226" class="small">Optional</text>
-  <rect x="1006" y="1206" width="44" height="28" rx="6" fill="#fff4ce" stroke="#b59e59" stroke-width="1.5"/>
-  <text x="1060" y="1226" class="small">Caveat</text>
-  <circle cx="1166" cy="1220" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
-  <text x="1166" y="1226" class="num" text-anchor="middle">n</text>
-  <text x="1192" y="1226" class="small">Step</text>
-  <circle cx="1280" cy="1220" r="15" fill="#00786a" stroke="#fff" stroke-width="2.5"/>
-  <text x="1280" y="1226" class="num" text-anchor="middle">n</text>
-  <text x="1306" y="1226" class="small">Data step</text>
+  <text x="24" y="86" class="sub">Live SSE streaming on POST /api/reviews with Auto-Route direct specialist dispatch or Coordinator fallback.</text>
+
+  <!-- Participants -->
+  <rect x="32" y="136" width="230" height="114" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
+  <text x="48" y="172" class="name">Browser / Lab</text>
+  <text x="48" y="196" class="small">React UI</text>
+  <text x="48" y="230" class="detail">Streams SSE or JSON</text>
+
+  <rect x="296" y="136" width="328" height="114" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
+  <svg x="310" y="148" width="36" height="36" viewBox="0 0 18 18"><defs><linearGradient id="icon1-a3a44093-b157-426e-a8fe-cec9f9c23978" x1="11.729" y1="4.88" x2="11.729" y2="13.099" gradientUnits="userSpaceOnUse"><stop offset="0.001" stop-color="#773adc" /><stop offset="0.528" stop-color="#6635bb" /><stop offset="1" stop-color="#552f99" /></linearGradient><linearGradient id="icon1-ad838859-03f4-472f-81bc-ebc921d71335" x1="6.35" y1="13.914" x2="6.35" y2="4.198" gradientUnits="userSpaceOnUse"><stop offset="0.001" stop-color="#773adc" /><stop offset="0.307" stop-color="#793ddd" /><stop offset="0.532" stop-color="#8046e1" /><stop offset="0.731" stop-color="#8c56e7" /><stop offset="0.915" stop-color="#9c6def" /><stop offset="1" stop-color="#a67af4" /></linearGradient></defs><g id="icon1-ae82470d-7a6c-4dfe-8533-59d8ff948629"><g><path d="M8.617,8.644H.639V1.784A1.16,1.16,0,0,1,1.788.624H8.617ZM1.63,7.653h6V1.594H1.788a.158.158,0,0,0-.158.158h0Z" fill="#949494" /><path d="M17.5,8.644H9.523V.624h6.828A1.16,1.16,0,0,1,17.5,1.784Zm-6.987-.991h6V1.784a.157.157,0,0,0-.123-.187.2.2,0,0,0-.035,0H10.513Z" fill="#949494" /><path d="M8.617,17.485H1.788A1.149,1.149,0,0,1,.639,16.347V9.476H8.617ZM1.63,10.467v5.88a.158.158,0,0,0,.158.158H7.626V10.467Z" fill="#949494" /><path d="M16.351,17.485H9.523V9.476H17.5v6.871A1.149,1.149,0,0,1,16.351,17.485Zm-5.838-.991h5.838a.157.157,0,0,0,.158-.158V10.467h-6Z" fill="#949494" /><path d="M14.6,6.294a.294.294,0,0,0-.2-.278L9.044,4.205A.128.128,0,0,0,9,4.2H9a.132.132,0,0,0-.133.133v9.445A.133.133,0,0,0,9,13.911H9a.138.138,0,0,0,.049-.01l5.365-2.145a.292.292,0,0,0,.184-.272Z" fill="url(#icon1-a3a44093-b157-426e-a8fe-cec9f9c23978)" /><path d="M8.966,4.2l-5.293.966a.161.161,0,0,0-.13.158V12.63a.16.16,0,0,0,.126.157L8.962,13.91a.161.161,0,0,0,.191-.121.22.22,0,0,0,0-.036V4.358A.16.16,0,0,0,9,4.2.163.163,0,0,0,8.966,4.2Z" fill="url(#icon1-ad838859-03f4-472f-81bc-ebc921d71335)" /><path d="M6.52,5.656v6.8l1.842.3V5.335Zm-2.262.367v5.955l1.6.326V5.754Z" fill="#b796f9" opacity="0.5" /></g></g></svg>
+  <text x="356" y="172" class="name">Container Apps Lab</text>
+  <text x="356" y="196" class="small">FastAPI + FoundryGateway</text>
+  <text x="312" y="230" class="detail">Admission, triage, SSE stream</text>
+
+  <rect x="652" y="112" width="584" height="204" rx="12" fill="#f3f8fc" stroke="#8abce0" stroke-width="1.5"/>
+  <svg x="666" y="126" width="36" height="36" viewBox="0 0 18 18"><defs><linearGradient id="icon2-uuid-c41a1b5d-c3ee-4413-bef2-f5a072ba936e" x1="7.28" y1="272.84" x2=".39" y2="267.87" gradientTransform="translate(0 280) scale(1 -1)" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#4f42fd" /><stop offset=".8" stop-color="#7274ff" /></linearGradient><linearGradient id="icon2-uuid-7a8397bb-f82e-4b4e-8fb1-c49dc20eae52" x1="10.19" y1="268.41" x2="4.38" y2="265.16" gradientTransform="translate(0 280) scale(1 -1)" gradientUnits="userSpaceOnUse"><stop offset=".25" stop-color="#4f42fd" /><stop offset="1" stop-color="#2c08ac" /></linearGradient><linearGradient id="icon2-uuid-364cb38b-25e6-4d45-a5f3-7f7567cf1947" x1="17.43" y1="267.02" x2="5.08" y2="264.98" gradientTransform="translate(0 280) scale(1 -1)" gradientUnits="userSpaceOnUse"><stop offset=".2" stop-color="#7274ff" /><stop offset="1" stop-color="#4f42fd" /></linearGradient><linearGradient id="icon2-uuid-fb32e334-867d-4ede-bed1-56aecae762cb" x1="10.15" y1="273.41" x2="16.87" y2="269.71" gradientTransform="translate(0 280) scale(1 -1)" gradientUnits="userSpaceOnUse"><stop offset=".25" stop-color="#4f42fd" /><stop offset="1" stop-color="#2c08ac" /></linearGradient><linearGradient id="icon2-uuid-257bedeb-cb4e-48ec-978d-667d943d4887" x1="17.68" y1="270.57" x2="8.68" y2="279.43" gradientTransform="translate(0 280) scale(1 -1)" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#4f42fd" /><stop offset=".8" stop-color="#7274ff" /></linearGradient><linearGradient id="icon2-uuid-d24b3f2b-55bd-4731-8d82-2ccb3a949da7" x1="6.64" y1="271.02" x2="6.64" y2="278.12" gradientTransform="translate(0 280) scale(1 -1)" gradientUnits="userSpaceOnUse"><stop offset=".25" stop-color="#4f42fd" /><stop offset="1" stop-color="#2c08ac" /></linearGradient></defs><path d="M5.02,15.31l-2.82-1.63c-.66-.38-1.06-1.08-1.06-1.83v-5.69c0-.76.4-1.46,1.06-1.83l1.53-.88c.1-.06.24.01.24.14v9.91c0,.37.1.73.28,1.04.18.32.45.59.78.78h0Z" fill="url(#icon2-uuid-c41a1b5d-c3ee-4413-bef2-f5a072ba936e)" /><path d="M10.14,10.59v1.76c0,.76-.4,1.46-1.06,1.83l-1.94,1.12c-.65.38-1.46.38-2.12,0-.33-.19-.59-.46-.78-.78-.18-.31-.28-.67-.28-1.04v-.42c0,.36.39.59.71.4l5.23-3.02c.1-.06.24.01.24.14Z" fill="url(#icon2-uuid-7a8397bb-f82e-4b4e-8fb1-c49dc20eae52)" /><path d="M16.86,9.53v3.26c0,.76-.4,1.46-1.06,1.83l-4.93,2.84c-.65.38-1.46.38-2.12,0l-1.53-.88c-.1-.06-.1-.21,0-.27l8.59-4.96c.32-.19.58-.45.76-.77.18-.32.28-.68.28-1.06Z" fill="url(#icon2-uuid-364cb38b-25e6-4d45-a5f3-7f7567cf1947)" /><path d="M10.22,7.46l1.53-.88c.65-.38,1.46-.38,2.12,0l1.94,1.12c.65.38,1.06,1.08,1.06,1.83,0,.38-.1.74-.28,1.06-.18.31-.44.58-.76.77l-.36.21c.31-.18.31-.63,0-.81l-5.23-3.02c-.1-.06-.1-.21,0-.27Z" fill="url(#icon2-uuid-fb32e334-867d-4ede-bed1-56aecae762cb)" /><path d="M5.94,2.16l2.82-1.63c.66-.38,1.46-.38,2.12,0l4.93,2.84c.65.38,1.06,1.08,1.06,1.83v1.76c0,.12-.13.2-.24.14L8.04,2.16c-.32-.18-.68-.28-1.05-.28-.37,0-.73.09-1.06.28h0Z" fill="url(#icon2-uuid-257bedeb-cb4e-48ec-978d-667d943d4887)" /><path d="M7.47,8.95l-1.53-.88c-.66-.38-1.06-1.08-1.06-1.83v-2.24c0-.76.4-1.46,1.06-1.83.33-.19.69-.28,1.06-.28s.72.09,1.04.28l.36.21c-.31-.18-.7.05-.7.41v6.04c0,.12-.13.2-.24.14h0Z" fill="url(#icon2-uuid-d24b3f2b-55bd-4731-8d82-2ccb3a949da7)" /></svg>
+  <text x="712" y="150" class="name">Microsoft Foundry Agent Service</text>
+  <text x="712" y="174" class="small">Hosted agents + triage model · store=false</text>
+  <rect x="680" y="198" width="250" height="96" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
+  <text x="696" y="234" class="name">Coordinator</text>
+  <text x="696" y="260" class="small">Multi-specialist / fallback</text>
+  <rect x="974" y="198" width="238" height="96" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
+  <text x="990" y="234" class="name">Specialist</text>
+  <text x="990" y="260" class="small">Direct or tool target</text>
+
+  <rect x="1260" y="136" width="316" height="176" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
+  <svg x="1272" y="148" width="36" height="36" viewBox="0 0 18 18"><defs><radialGradient id="icon3-b25d0836-964a-4c84-8c20-855f66e8345e" cx="-105.006" cy="-10.409" r="5.954" gradientTransform="translate(117.739 19.644) scale(1.036 1.027)" gradientUnits="userSpaceOnUse"><stop offset="0.183" stop-color="#5ea0ef" /><stop offset="1" stop-color="#0078d4" /></radialGradient><clipPath id="icon3-b36c7f5d-2ef1-4760-8a25-eeb9661f4e47"><path d="M14.969,7.53A6.137,6.137,0,1,1,7.574,2.987,6.137,6.137,0,0,1,14.969,7.53Z" fill="none" /></clipPath></defs><path d="M2.954,5.266a.175.175,0,0,1-.176-.176h0A2.012,2.012,0,0,0,.769,3.081a.176.176,0,0,1-.176-.175h0a.176.176,0,0,1,.176-.176A2.012,2.012,0,0,0,2.778.72.175.175,0,0,1,2.954.544h0A.175.175,0,0,1,3.13.72h0A2.012,2.012,0,0,0,5.139,2.729a.175.175,0,0,1,.176.176h0a.175.175,0,0,1-.176.176h0A2.011,2.011,0,0,0,3.13,5.09.177.177,0,0,1,2.954,5.266Z" fill="#50e6ff" /><path d="M15.611,17.456a.141.141,0,0,1-.141-.141h0a1.609,1.609,0,0,0-1.607-1.607.141.141,0,0,1-.141-.14h0a.141.141,0,0,1,.141-.141h0a1.608,1.608,0,0,0,1.607-1.607.141.141,0,0,1,.141-.141h0a.141.141,0,0,1,.141.141h0a1.608,1.608,0,0,0,1.607,1.607.141.141,0,1,1,0,.282h0a1.609,1.609,0,0,0-1.607,1.607A.141.141,0,0,1,15.611,17.456Z" fill="#50e6ff" /><g><path d="M14.969,7.53A6.137,6.137,0,1,1,7.574,2.987,6.137,6.137,0,0,1,14.969,7.53Z" fill="url(#icon3-b25d0836-964a-4c84-8c20-855f66e8345e)" /><g clip-path="url(#icon3-b36c7f5d-2ef1-4760-8a25-eeb9661f4e47)"><path d="M5.709,13.115A1.638,1.638,0,1,0,5.714,9.84,1.307,1.307,0,0,0,5.721,9.7,1.651,1.651,0,0,0,4.06,8.064H2.832a6.251,6.251,0,0,0,1.595,5.051Z" fill="#f2f2f2" /><path d="M15.045,7.815c0-.015,0-.03-.007-.044a5.978,5.978,0,0,0-1.406-2.88,1.825,1.825,0,0,0-.289-.09,1.806,1.806,0,0,0-2.3,1.663,2,2,0,0,0-.2-.013,1.737,1.737,0,0,0-.581,3.374,1.451,1.451,0,0,0,.541.1h2.03A13.453,13.453,0,0,0,15.045,7.815Z" fill="#f2f2f2" /></g></g><path d="M17.191,3.832c-.629-1.047-2.1-1.455-4.155-1.149a14.606,14.606,0,0,0-2.082.452,6.456,6.456,0,0,1,1.528.767c.241-.053.483-.116.715-.151A7.49,7.49,0,0,1,14.3,3.662a2.188,2.188,0,0,1,1.959.725h0c.383.638.06,1.729-.886,3a16.723,16.723,0,0,1-4.749,4.051A16.758,16.758,0,0,1,4.8,13.7c-1.564.234-2.682,0-3.065-.636s-.06-1.73.886-2.995c.117-.157.146-.234.279-.392a6.252,6.252,0,0,1,.026-1.63A11.552,11.552,0,0,0,1.756,9.419C.517,11.076.181,12.566.809,13.613a3.165,3.165,0,0,0,2.9,1.249,8.434,8.434,0,0,0,1.251-.1,17.855,17.855,0,0,0,6.219-2.4,17.808,17.808,0,0,0,5.061-4.332C17.483,6.369,17.819,4.88,17.191,3.832Z" fill="#50e6ff" /></svg>
+  <text x="1318" y="172" class="name">Cosmos DB history</text>
+  <text x="1318" y="196" class="small">Explicitly saved chats</text>
+  <text x="1276" y="232" class="detail">Shared by default; per-user</text>
+  <text x="1276" y="258" class="detail">with Entra · recorded only</text>
+  <text x="1276" y="284" class="detail">30-day TTL since last write</text>
+
+  <!-- Lifelines -->
+  <path d="M147 250V1208" class="link"/>
+  <path d="M460 250V1208" class="link"/>
+  <path d="M805 294V1062" class="link"/>
+  <path d="M1093 294V1062" class="link"/>
+  <path d="M1418 312V1208" class="link"/>
+
+  <!-- Step 1: Browser -> Container Apps -->
+  <path d="M147 340H452" class="request"/>
+  <circle cx="212" cy="340" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
+  <text x="212" y="346" class="num" text-anchor="middle">1</text>
+  <text x="303" y="296" class="mono" text-anchor="middle">POST /api/reviews</text>
+  <text x="303" y="320" class="small" text-anchor="middle">Accept: text/event-stream</text>
+
+  <!-- Pre-flight admission box -->
+  <rect x="292" y="366" width="336" height="76" rx="8" fill="#f5f7fa" stroke="#cdd9e2" stroke-width="1.5"/>
+  <text x="308" y="396" class="small">Origin, auth, and input checks</text>
+  <text x="308" y="422" class="small">Admission lease before SSE starts</text>
+
+  <!-- Path A: Direct / Auto-Route -->
+  <rect x="292" y="462" width="936" height="222" rx="12" fill="#edf7f4" stroke="#00786a" stroke-width="1.5" stroke-dasharray="7 5"/>
+  <text x="310" y="492" class="boundary">DIRECT AGENT OR AUTO-ROUTE INTENT TRIAGE (BYPASSES COORDINATOR)</text>
+  <rect x="306" y="510" width="324" height="92" rx="8" fill="#fff" stroke="#cdd9e2" stroke-width="1.5"/>
+  <text x="322" y="538" class="pe">Auto-Route intent triage</text>
+  <text x="322" y="564" class="small">~100-token excerpt → triage model</text>
+  <text x="322" y="588" class="small">Skipped when agent is explicit</text>
+
+  <path d="M630 568H1085" class="request"/>
+  <circle cx="716" cy="568" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
+  <text x="716" y="574" class="num" text-anchor="middle">2</text>
+  <text x="950" y="532" class="small" text-anchor="middle">Direct specialist call</text>
+  <text x="950" y="554" class="mono" text-anchor="middle">Full evidence · store=false</text>
+
+  <path d="M1093 648H468" class="result"/>
+  <circle cx="1018" cy="648" r="15" fill="#00786a" stroke="#fff" stroke-width="2.5"/>
+  <text x="1018" y="654" class="num" text-anchor="middle">3</text>
+  <text x="632" y="636" class="small" text-anchor="middle">Streamed deltas (1 hop saved)</text>
+
+  <!-- Path B: Coordinator Mode -->
+  <rect x="292" y="706" width="936" height="228" rx="12" fill="#fffaf0" stroke="#b59e59" stroke-width="1.5" stroke-dasharray="7 5"/>
+  <text x="310" y="734" class="boundary">OR COORDINATOR MODE (MULTI-SPECIALIST, CLARIFICATION, OR FALLBACK)</text>
+
+  <path d="M460 804H797" class="request"/>
+  <circle cx="508" cy="804" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
+  <text x="508" y="810" class="num" text-anchor="middle">4</text>
+  <text x="642" y="758" class="small" text-anchor="middle">Coordinator call</text>
+  <text x="642" y="778" class="mono" text-anchor="middle">Managed identity · store=false</text>
+
+  <path d="M805 828H1085" class="request"/>
+  <text x="949" y="792" class="small" text-anchor="middle">Delegate tool call</text>
+  <text x="949" y="814" class="small" text-anchor="middle">Full request + target</text>
+
+  <path d="M1093 874H813" class="result"/>
+  <text x="949" y="860" class="small" text-anchor="middle">Nonempty tool output</text>
+
+  <path d="M805 904H468" class="result"/>
+  <circle cx="742" cy="904" r="15" fill="#00786a" stroke="#fff" stroke-width="2.5"/>
+  <text x="742" y="910" class="num" text-anchor="middle">5</text>
+  <text x="608" y="870" class="small" text-anchor="middle">Streamed answer + tool outputs</text>
+  <text x="608" y="892" class="small" text-anchor="middle">Call IDs verify receipts</text>
+
+  <!-- Step 6: SSE stream to Browser -->
+  <rect x="492" y="954" width="296" height="96" rx="8" fill="#f5f7fa" stroke="#cdd9e2" stroke-width="1.5"/>
+  <text x="508" y="982" class="pe">SSE headers &amp; guardrails</text>
+  <text x="508" y="1008" class="mono">X-Accel-Buffering: no</text>
+  <text x="508" y="1034" class="small">Bound size · 15s keepalives</text>
+
+  <path d="M460 1018H155" class="result"/>
+  <circle cx="212" cy="1018" r="15" fill="#00786a" stroke="#fff" stroke-width="2.5"/>
+  <text x="212" y="1024" class="num" text-anchor="middle">6</text>
+  <text x="303" y="972" class="small" text-anchor="middle">SSE: start, status, delta, done</text>
+  <text x="303" y="994" class="small" text-anchor="middle">Receipt flags · JSON fallback</text>
+  <text x="303" y="1058" class="small" text-anchor="middle">No implicit Cosmos write</text>
+
+  <!-- Explicit Save Boundary -->
+  <rect x="24" y="1078" width="1552" height="144" rx="16" fill="#fff" stroke="#8da6bb" stroke-width="1.5" stroke-dasharray="9 6"/>
+  <text x="40" y="1108" class="boundary">LATER, ONLY IF THE USER SAVES</text>
+  <path d="M147 1186H452" class="request"/>
+  <circle cx="212" cy="1186" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
+  <text x="212" y="1192" class="num" text-anchor="middle">7</text>
+  <text x="303" y="1146" class="mono" text-anchor="middle">POST /api/conversations</text>
+  <text x="303" y="1168" class="small" text-anchor="middle">Save the completed exchange</text>
+
+  <path d="M460 1186H1410" class="data"/>
+  <circle cx="935" cy="1186" r="15" fill="#00786a" stroke="#fff" stroke-width="2.5"/>
+  <text x="935" y="1192" class="num" text-anchor="middle">8</text>
+  <text x="935" y="1158" class="small" text-anchor="middle">Create or conditional update · managed identity</text>
+
+  <!-- Caveats -->
+  <rect x="24" y="1244" width="1552" height="116" rx="8" fill="#fff4ce" stroke="#b59e59" stroke-width="1.5"/>
+  <text x="42" y="1278" class="name">Caveats and limits</text>
+  <text x="248" y="1276" class="detail">Pre-flight checks return JSON errors.</text>
+  <text x="248" y="1302" class="detail">Receipt status is not a citation verdict.</text>
+  <text x="248" y="1328" class="detail">Document reviews keep stricter gates.</text>
+  <text x="686" y="1276" class="detail">Lab: 4 in-flight calls, 20/min,</text>
+  <text x="686" y="1302" class="detail">up to 180s (specialists: 4 slots, 90s).</text>
+  <text x="686" y="1328" class="detail">Disconnect cancels worker &amp; releases slot.</text>
+  <text x="1138" y="1276" class="detail">Remote Foundry work may still finish</text>
+  <text x="1138" y="1302" class="detail">after local timeout or cancel.</text>
+  <text x="1138" y="1328" class="detail">No automatic model retry.</text>
+
+  <!-- Legend -->
+  <text x="24" y="1396" class="boundary">LEGEND</text>
+  <path d="M114 1390H166" class="request"/>
+  <text x="174" y="1396" class="small">Request</text>
+  <path d="M264 1390H316" class="result"/>
+  <text x="324" y="1396" class="small">Result / SSE</text>
+  <path d="M450 1390H502" class="data"/>
+  <text x="510" y="1396" class="small">Data write</text>
+  <rect x="620" y="1376" width="40" height="28" rx="6" fill="#edf7f4" stroke="#00786a" stroke-width="1.5" stroke-dasharray="7 5"/>
+  <text x="668" y="1396" class="small">Direct / Auto</text>
+  <rect x="804" y="1376" width="40" height="28" rx="6" fill="#fffaf0" stroke="#b59e59" stroke-width="1.5" stroke-dasharray="7 5"/>
+  <text x="852" y="1396" class="small">Coordinator</text>
+  <rect x="978" y="1376" width="40" height="28" rx="6" fill="#fff4ce" stroke="#b59e59" stroke-width="1.5"/>
+  <text x="1026" y="1396" class="small">Caveat</text>
+  <circle cx="1132" cy="1390" r="15" fill="#0078d4" stroke="#fff" stroke-width="2.5"/>
+  <text x="1132" y="1396" class="num" text-anchor="middle">n</text>
+  <text x="1156" y="1396" class="small">Request step</text>
+  <circle cx="1294" cy="1390" r="15" fill="#00786a" stroke="#fff" stroke-width="2.5"/>
+  <text x="1294" y="1396" class="num" text-anchor="middle">n</text>
+  <text x="1318" y="1396" class="small">Stream / data step</text>
 </svg>
