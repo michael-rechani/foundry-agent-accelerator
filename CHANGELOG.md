@@ -14,6 +14,39 @@ Pull request numbers link to the full discussion.
 
 ### Added
 
+- **Self-contained `.agent-bundle.zip` export and tightened Agent Factory studio.**
+  Packaged a deterministic standalone `README.md` inside `.agent-bundle.zip`
+  (covering Foundry Portal import, `bundle.py` CLI inspect/deploy, and local/SDK
+  run steps) in both `workbench/agent_bundle.py` and `hosted-agents/bundle.py`
+  while keeping backwards compatibility with legacy two-file bundles, and aligned
+  the Agent Factory designer instructions with current UI labels (**Agents**,
+  **Saved history** / **Shared history**, **Download ready-to-deploy agent**)
+  ([#599](https://github.com/michael-rechani/foundry-agent-accelerator/pull/599)).
+- **Secretless Microsoft Entra ID OIDC sign-in, Entra-gated Front Door WAF, and live dev Lab verification.**
+  Made `entra_auth_client_secret_id` optional so Container Apps EasyAuth supports
+  secretless OIDC ID-token sign-in, added the `RateLimitEntraClients` Front Door
+  WAF rule when `front_door_allowed_cidrs = []` and `entra_auth_enabled = true`
+  ([#593](https://github.com/michael-rechani/foundry-agent-accelerator/pull/593)),
+  and recorded live `westus3` dev Lab verification for Microsoft Entra ID sign-in
+  ([#278](https://github.com/michael-rechani/foundry-agent-accelerator/issues/278))
+  and Foundry `lab-baseline` RAI guardrails
+  ([#482](https://github.com/michael-rechani/foundry-agent-accelerator/issues/482))
+  ([#597](https://github.com/michael-rechani/foundry-agent-accelerator/pull/597)).
+- **Opt-in Microsoft Entra ID sign-in, owner-scoped history, preview benchmarking, and native Terraform tests.**
+  Added opt-in Microsoft Entra ID sign-in for Lab agent management
+  ([#566](https://github.com/michael-rechani/foundry-agent-accelerator/pull/566)),
+  owner-scoped **Saved history** when Entra sign-in is enabled
+  ([#573](https://github.com/michael-rechani/foundry-agent-accelerator/pull/573)),
+  direct library preview model benchmarking and routing performance breakdown
+  ([#581](https://github.com/michael-rechani/foundry-agent-accelerator/pull/581),
+  [#583](https://github.com/michael-rechani/foundry-agent-accelerator/pull/583)),
+  offline browser voice authoring spec-diff UX
+  ([#574](https://github.com/michael-rechani/foundry-agent-accelerator/pull/574)),
+  and native `terraform test` / Python `unittest` suites across standalone
+  Terraform roots
+  ([#565](https://github.com/michael-rechani/foundry-agent-accelerator/pull/565),
+  [#570](https://github.com/michael-rechani/foundry-agent-accelerator/pull/570),
+  [#571](https://github.com/michael-rechani/foundry-agent-accelerator/pull/571)).
 - **Foundry `lab-baseline` RAI policy and safety-block visibility.**
   `terraform/guardrails.tf` defines the repository-managed Foundry Responsible
   AI (RAI) policy `lab-baseline` via AzAPI (`Microsoft.DefaultV2` in `Blocking`
@@ -124,6 +157,44 @@ Pull request numbers link to the full discussion.
 
 ### Changed
 
+- **Streamlined workspace and Chat-first Agent Factory studio.** Simplified the
+  sidebar to flat navigation (**Chat**, **Agents**, and **Shared history** /
+  **Saved history**), unified the **Agents** hub with an on-demand job matcher
+  and an **About this agent** popover, and redesigned **Chat** as a clean
+  free-form Agent Factory studio
+  ([#598](https://github.com/michael-rechani/foundry-agent-accelerator/pull/598)).
+- **Single-region `westus3` default deployment.** Switched the default
+  deployment region across Terraform, `deploy.ps1`, and
+  `scripts/prepare-fresh-install.ps1` to single-region `westus3` (with
+  `Standard_ZRS` agent storage; `northcentralus` remains supported as an
+  explicit override)
+  ([#592](https://github.com/michael-rechani/foundry-agent-accelerator/pull/592)).
+- **Model Router (`balanced`) default across platform, Workbench, and hosted agents, plus parameterized state role.**
+  Defaulted `terraform/` to deploy `model-router` (`2025-11-18`, `balanced`
+  routing across 21 cost-controlled models, `model_deployment = null`)
+  exclusively, aligned Workbench (`model_limits = {}`, `agent_creation_model`
+  inheriting `model-router`), `hosted-agents/`, and
+  `scripts/prepare-fresh-install.ps1` to match, and parameterized
+  `role_definition_name` in `terraform/github-state-access`
+  ([#591](https://github.com/michael-rechani/foundry-agent-accelerator/pull/591)).
+- **Hash-pinned Python and npm dependencies (Scorecard alerts).** Pinned pip
+  dependencies by SHA256 hash (`--require-hashes`, `-c` constraints, and
+  `.github/scripts/pip_locks.py`) across `workbench/Dockerfile`,
+  `validate.yml`, and `record-library-answers.yml`, and switched Playwright CI
+  to invoke the pinned local binary directly to resolve OpenSSF Scorecard
+  `PinnedDependenciesID` alerts
+  ([#589](https://github.com/michael-rechani/foundry-agent-accelerator/pull/589)).
+- **Decoupled management NAT gateway, GA evaluator migration, and `azurerm` 4.x constraints.**
+  Decoupled management NAT gateway egress from the optional Windows jumpbox
+  ([#588](https://github.com/michael-rechani/foundry-agent-accelerator/pull/588)),
+  upgraded `azure-ai-projects` to `2.11.0` with GA evaluator creation and
+  refreshed evaluation/architecture docs
+  ([#584](https://github.com/michael-rechani/foundry-agent-accelerator/pull/584),
+  [#586](https://github.com/michael-rechani/foundry-agent-accelerator/pull/586)),
+  aligned cost docs with the 2026-11-04 Cost Management baseline
+  ([#569](https://github.com/michael-rechani/foundry-agent-accelerator/pull/569)),
+  and standardized `azurerm` 4.x constraints
+  ([#580](https://github.com/michael-rechani/foundry-agent-accelerator/pull/580)).
 - **Hardened fresh private Lab deployment preparation.** `deploy.ps1` now
   requires explicit approved state-backend inputs and
   `-ApproveBackendInitialization` instead of selecting the first storage
@@ -197,6 +268,21 @@ Pull request numbers link to the full discussion.
 
 ### Fixed
 
+- **Container Apps EasyAuth header compatibility and CSRF `Referrer-Policy`.**
+  Updated Workbench EasyAuth principal parsing to accept Container Apps
+  `http-auth` Entra headers (`auth_typ`, `aad` IDP, and `tid`) with non-PII
+  `workbench_easyauth_rejected` diagnostics
+  ([#594](https://github.com/michael-rechani/foundry-agent-accelerator/pull/594),
+  [#595](https://github.com/michael-rechani/foundry-agent-accelerator/pull/595)),
+  and changed `Referrer-Policy` to `same-origin` to fix EasyAuth HTTP 403.60
+  CSRF rejections on sign-in
+  ([#596](https://github.com/michael-rechani/foundry-agent-accelerator/pull/596)).
+- **Fresh-subscription Terraform bootstrap and Model Router preflight quota validation.**
+  Fixed fresh-subscription bootstrap SKU, storage naming, and bring-your-own-resource
+  plan issues
+  ([#590](https://github.com/michael-rechani/foundry-agent-accelerator/pull/590))
+  and added Model Router preflight quota validation in `deploy.ps1`
+  ([#587](https://github.com/michael-rechani/foundry-agent-accelerator/pull/587)).
 - **Duplicate replies from created prompt-only Lab agents.** Added
   non-repetition guidance to the fixed prompt-only runtime policy and a backend
   guard (`collapse_duplicate_prompt_reply`) that collapses exact concatenated
@@ -207,6 +293,10 @@ Pull request numbers link to the full discussion.
 
 ### Removed
 
+- **Legacy `simple-chat.ts` frontend module.** Removed dead
+  `workbench/frontend/src/simple-chat.ts` and dropped its Playwright
+  `storageState` entry during post-redesign cleanup
+  ([#599](https://github.com/michael-rechani/foundry-agent-accelerator/pull/599)).
 - **Consumed dated one-shot private runner workflows.** Retired
   `start-private-runner-once-20261107.yml`,
   `start-private-runner-once-20261119.yml`,

@@ -42,9 +42,10 @@ Terraform implementation instead of deploying a second foundation.
 root. `-BaseName` and `-Environment` set naming in new platform inputs; existing
 input files are never overwritten.
 For a **new installation only**, the [offline low-cost preparation](../docs/lab-deployment.md#fresh-install-low-cost-profile)
-writes explicit JSON inputs for Basic Search, a fixed standard model and an
-operator-supplied budget/recipient. Existing defaults and installations are
-unchanged. Backend selection is explicit; automatic state migration is forbidden.
+writes explicit JSON inputs for Basic Search, the default Model Router (or a
+fixed standard model with `-DisableModelRouter`), and an operator-supplied
+budget/recipient. Existing defaults and installations are unchanged. Backend
+selection is explicit; automatic state migration is forbidden.
 The [fresh-install gates](../docs/lab-deployment.md#fresh-install-approval-and-acceptance-gates)
 separate installed infrastructure from working agents, authoring and demo readiness.
 
@@ -656,14 +657,25 @@ the matching optional piece and have approved its public exposure.
 Review [all input defaults](variables.tf), especially model capacity, network
 ranges, and optional resources.
 
-The platform deploys the fixed `gpt-4.1` model and a Model Router deployment by
-default. New hosted-agent versions use Router when published with the standard
-deployment inputs; already-published versions do not change until republished.
-The Lab keeps its existing prebuilt-agent budget declarations until each hosted
-version is republished. To let
-[agents created in the Lab](../docs/agent-creation.md#how-the-lab-picks-a-model)
-use a different model for each kind of work, add deployments keyed by
-deployment name. Check regional availability and quota first:
+Model Router is deployed exclusively by default (`model-router` `2025-11-18`,
+with `model_deployment = null`) using a `balanced` route across 21
+cost-controlled models in `variables.tf` that require zero extra Foundry
+deployments and stay at or below the `gpt-4.1` cost tier (`<= $2.00` input and
+`<= $10.00` output per 1M tokens), allowing simple and medium turns to route to
+lower-cost models. Higher-cost or superseded models, Anthropic Claude models
+(which require separate Foundry deployments), Fireworks models and unentitled
+models (not registered on the Lab subscription), and retired models (`o4-mini`)
+are excluded by default. New hosted-agent versions use Model Router when
+published with the standard deployment inputs; already-published versions do not
+change until republished, and the Lab keeps its existing prebuilt-agent budget
+declarations until each hosted version is republished.
+
+Fixed model deployments are opt-in. Set `model_deployment` only if you
+intentionally want a standalone fixed-model deployment alongside or instead of
+Model Router, or add `additional_model_deployments` keyed by deployment name to
+let [agents created in the Lab](../docs/agent-creation.md#how-the-lab-picks-a-model)
+use a different fixed model for each kind of work. Check regional availability
+and quota first:
 
 ```hcl
 additional_model_deployments = {
@@ -673,21 +685,11 @@ additional_model_deployments = {
 ```
 
 Each entry defaults to the `OpenAI` format and the `GlobalStandard` SKU, which
-bills per token rather than for idle capacity. Don't overwrite an existing environment's
-values or reuse another deployment's names and state. Check other automatically
-loaded variable files and remove unintended command-line overrides.
+bills per token rather than for idle capacity. Don't overwrite an existing
+environment's values or reuse another deployment's names and state. Check other
+automatically loaded variable files and remove unintended command-line overrides.
 
-Model Router is deployed exclusively by default (`model-router` `2025-11-18`,
-with `model_deployment = null`) using a `balanced` route across 21
-cost-controlled models in `variables.tf` that require zero extra Foundry
-deployments and stay at or below the `gpt-4.1` cost tier (`<= $2.00` input and
-`<= $10.00` output per 1M tokens), allowing simple and medium turns to route to
-lower-cost models. Higher-cost or superseded models, Anthropic Claude models
-(which require separate Foundry deployments), Fireworks models and unentitled
-models (not registered on the Lab subscription), and retired models (`o4-mini`)
-are excluded by default. Set `model_deployment` only if you intentionally want a
-standalone fixed-model deployment alongside or instead of Model Router. To
-change the Router subset or route, override `model_router_deployment` with a
+To change the Router subset or route, override `model_router_deployment` with a
 nonempty `models` list of `{ format, name, version }` entries. Set it to `null`
 only when intentionally disabling Router (alongside an explicit
 `model_deployment` or `additional_model_deployments`). Check
@@ -747,11 +749,13 @@ management-plane readback alone does not verify inference behavior. Further
 guidance and live verification are tracked in the
 [follow-up issue](https://github.com/michael-rechani/foundry-agent-accelerator/issues/522).
 
-The default `gpt-4.1` capacity of 10 allows 10,000 tokens and 10 requests per
-minute. That is enough for the agents, but too little to use the deployment as
-the [live evaluation](../evaluations/README.md) judge. Foundry grades rows in
-parallel, and throttled rows fail the run. To judge with it, raise
-`model_deployment.capacity`, for example to 50. Because `GlobalStandard` bills
+A deployment capacity of 10 (the default for `model_router_deployment`, or for
+an opt-in fixed `model_deployment` such as `gpt-4.1`) allows 10,000 tokens and
+10 requests per minute. That is enough for the agents, but too little to use
+the deployment as the [live evaluation](../evaluations/README.md) judge.
+Foundry grades rows in parallel, and throttled rows fail the run. To judge with
+it, raise `model_router_deployment.capacity` (or an opt-in
+`model_deployment.capacity`), for example to 50. Because `GlobalStandard` bills
 per token, more capacity adds no idle cost, but it uses more regional quota.
 Set the value in the environment's variables, or the next apply reverts a
 capacity raised by hand.
@@ -761,14 +765,17 @@ replica by default (`ai_search_replica_count = 1`), which has no availability
 SLA. Each extra replica is billed as a full search unit. Set it to 2 for a read
 SLA or 3 for a read-write SLA. Changing it scales the service in place.
 
-The service uses the `standard` tier by default. Set `ai_search_sku = "basic"`
-to pay about a third as much when no agent uses knowledge search or vector
-stores. Azure can't change the tier of an existing search service in place, so
-changing `ai_search_sku` replaces the service, its private endpoint and its role
-assignments, and it deletes any indexes. The service keeps its name, so the
-project's connection and capability host stay valid. Before switching, confirm
-the service has no indexes and the project has no vector stores. The service
-stays private. Public network access is off, and it uses Microsoft Entra ID only.
+The `ai_search_sku` Terraform variable defaults to `"standard"` (roughly
+USD 250–350/month for one replica). The dev Lab overrides this to
+`ai_search_sku = "basic"` (roughly USD 73/month for one replica — measured at
+USD 73.12 over 31 days in the 2026-11-04 baseline) to pay about a third as much
+when no agent uses knowledge search or vector stores. Azure can't change the
+tier of an existing search service in place, so changing `ai_search_sku`
+replaces the service, its private endpoint and its role assignments, and it
+deletes any indexes. The service keeps its name, so the project's connection
+and capability host stay valid. Before switching, confirm the service has no
+indexes and the project has no vector stores. The service stays private. Public
+network access is off, and it uses Microsoft Entra ID only.
 
 Configure a pre-created backend as described in [State](#state). Authenticate
 before running Terraform, and keep credentials out of configuration. Preserve

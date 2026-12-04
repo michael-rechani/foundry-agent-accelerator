@@ -219,6 +219,8 @@ jobs:
         run: terraform -chdir=terraform init -backend=false
       - name: Validate configuration
         run: terraform -chdir=terraform validate
+      - name: Test platform configuration without Azure
+        run: terraform -chdir=terraform test
       - name: Test model deployment configuration without Azure
         run: |
           terraform -chdir=terraform/modules/model-router init -backend=false
@@ -236,6 +238,7 @@ jobs:
         run: |
           terraform -chdir=terraform/bastion init -backend=false
           terraform -chdir=terraform/bastion validate
+          terraform -chdir=terraform/bastion test
       - name: Validate private Foundry monitoring without Azure
         run: |
           terraform -chdir=terraform/monitoring init -backend=false

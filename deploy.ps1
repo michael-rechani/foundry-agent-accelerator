@@ -44,7 +44,7 @@ param(
     [string]$Tag,
     [string[]]$Agent,
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$')][string]$AgentModel,
-    [string]$ModelQuotaName = 'OpenAI.GlobalStandard.gpt-4.1',
+    [string]$ModelQuotaName = 'OpenAI.GlobalStandard.ModelRouter',
     [int]$ModelCapacity = 10,
     [string]$GitHubRepository,
     [string[]]$RecordingReviewerId,
@@ -1196,7 +1196,7 @@ function Invoke-AgentsStage {
 if ($MyInvocation.InvocationName -eq '.') { return }
 if (-not $Subscription) { throw '-Subscription is required.' }
 if ($PSBoundParameters.ContainsKey('ModelCapacity') -or $PSBoundParameters.ContainsKey('ModelQuotaName')) {
-    throw '-ModelCapacity and -ModelQuotaName no longer override deployment inputs. Set model_deployment in reviewed Terraform inputs (or use scripts/prepare-fresh-install.ps1).'
+    throw '-ModelCapacity and -ModelQuotaName no longer override deployment inputs. Set model_router_deployment or model_deployment in reviewed Terraform inputs (or use scripts/prepare-fresh-install.ps1).'
 }
 
 $selected = Get-StageOrder $Stage
