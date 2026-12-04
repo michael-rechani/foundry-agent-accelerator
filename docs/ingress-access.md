@@ -98,11 +98,14 @@ app's fully qualified domain name (FQDN) would no longer be reachable by a
 gateway elsewhere in the VNet.
 
 > [!WARNING]
-> The Lab currently has no end-user login and uses shared conversation and review
-> records. Use fictional data only. Require authenticated users and server-side
-> user or tenant ownership checks before exposing confidential records or
-> onboarding independent users. A WAF, private endpoint, or managed identity
-> doesn't supply those application authorization checks.
+> By default (`entra_auth_enabled = false`), the Lab has no end-user login and
+> uses shared conversation and review records. Use fictional data only. Enable
+> opt-in [Microsoft Entra sign-in](agent-creation.md#microsoft-entra-sign-in-opt-in)
+> (`entra_auth_enabled = true`, which adds EasyAuth sign-in, creator allowlists,
+> and owner-scoped saved history while keeping created-agent setups shared) and
+> verify any additional tenant/record boundaries before onboarding independent
+> users. A WAF, private endpoint, or managed identity doesn't supply
+> application authorization checks.
 
 ### Who uses the Lab today
 
@@ -140,8 +143,9 @@ access. That differs from signing users in to the application.
 
 | Mode | Requirements |
 | --- | --- |
-| Private shared demonstration | Trusted operators only, approved private routing, DNS, source restrictions, fictional inputs, and a clear acknowledgement that saved records are shared. No end-user login or per-user isolation is claimed. |
-| Internet-facing or confidential multi-user application | Implement user authentication and server-side agent and record authorization before opening access. Select an identity provider appropriate to the audience. The current Lab doesn't implement this mode. |
+| Private shared demonstration (default) | Trusted operators only, approved private routing, DNS, source restrictions, fictional inputs, and a clear acknowledgement that saved records are shared. No end-user login or per-user isolation is claimed. |
+| Opt-in Microsoft Entra sign-in (`entra_auth_enabled = true`) | Container Apps EasyAuth with Microsoft Entra (secretless OIDC or Key Vault client secret), creator allowlists, `created_by` attribution, and per-owner (`owner:<oid>`) saved chats and document reviews. Verified live in the `westus3` dev Lab ([#278](https://github.com/michael-rechani/foundry-agent-accelerator/issues/278)); created-agent setups remain shared across Lab users, and confidential or customer-production use still needs full multi-user and audit hardening. |
+| Confidential multi-user production application | Adds per-agent least-privilege identities, tamper-evident auditing, and customer-data governance beyond the sample Lab. |
 
 The **Privacy & sharing** note under the Chat message box opens the shared-demo details on desktop.
 It doesn't enforce that inputs are fictional. Don't substitute
@@ -321,9 +325,14 @@ rule uses the whole shared range, which isn't routable on the internet. Still
 unverified: whether the environment needs its own private endpoint for the Front
 Door link (it worked without one).
 
-The Lab has no end-user sign-in, so the IP rule is the only gate. Use fictional data
-only, and don't treat a single-IP WAF rule as a substitute for the sign-in described
-above before opening access to others.
+When `entra_auth_enabled = false` (the default), the Lab has no end-user sign-in,
+so the IP rule is the only gate. When `entra_auth_enabled = true`, Container Apps
+EasyAuth requires Microsoft Entra sign-in before the Lab loads, and
+`front_door_allowed_cidrs` can either remain populated for IP defense-in-depth or
+be set to `[]` to use the edge `RateLimitEntraClients` WAF rule (see
+[Microsoft Entra sign-in](agent-creation.md#microsoft-entra-sign-in-opt-in)). Use
+fictional data only, and don't treat a single-IP WAF rule as a substitute for
+user sign-in and authorization before opening access to others.
 
 #### Operate and recover the draft Front Door
 

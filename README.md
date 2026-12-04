@@ -291,11 +291,15 @@ To deploy from a separate private machine, use the
   every answer passes. An agent shows **Waiting for a person** until someone
   reads the recorded answers and signs off; the test runner never records one.
   See [agent library scorecards](docs/library-scorecards.md).
-- **Access is by network, not by user.** The Lab has no sign-in. Only the
-  private admin network (such as the jumpbox reached through Azure Bastion) or
-  the optional IP-limited Front Door can reach it, and everyone with that access
-  shares the same saved records. Letting employees or customers in needs
-  end-user sign-in first. See [How people reach the Lab](docs/ingress-access.md)
+- **Access is by network by default, with opt-in Entra sign-in.** By default
+  (`entra_auth_enabled = false`), the Lab has no sign-in: only the private
+  admin network (such as the jumpbox reached through Azure Bastion) or the
+  optional IP-limited Front Door can reach it, and everyone with that access
+  shares the same saved records. Opt-in
+  [Microsoft Entra sign-in](docs/agent-creation.md#microsoft-entra-sign-in-opt-in)
+  adds EasyAuth sign-in, creator allowlists, `created_by` attribution, and
+  owner-scoped saved history (verified live in the dev Lab), while created
+  agents remain shared. See [How people reach the Lab](docs/ingress-access.md)
   and the
   [production checklist](terraform/README.md#separately-scoped-production-considerations).
 - **Controls and gaps are mapped.** The
@@ -303,9 +307,11 @@ To deploy from a separate private machine, use the
   controls against the OWASP Top 10 for Agentic Applications and names what's
   missing. Terraform defines the `lab-baseline` Foundry Responsible AI policy
   ([`terraform/guardrails.tf`](terraform/guardrails.tf)) and the Lab surfaces
-  content-safety blocks distinctly as `content_filtered` without unguarded
-  fallback; live policy rollout and live safety evaluation remain separately
-  approval-gated.
+  content-safety blocks distinctly as `content_filtered` (`HTTP 400`) without
+  unguarded fallback; live dev verification confirmed `model-router` binding,
+  benign medical phrasing, and direct jailbreak blocking, while indirect
+  prompt injection across hosted coordinator and retrieval paths remains
+  instruction-resisted rather than automatically filter-blocked.
 
 ---
 

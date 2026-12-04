@@ -569,11 +569,16 @@ without dependency cycles.
 - **No unguarded runtime fallback:** The Lab surfaces Foundry content-filter
   blocks distinctly (`content_filtered`, HTTP 400) rather than retrying through
   an unguarded model or path.
-- **Approval-gated live verification:** Offline contract and dependency-graph
-  tests verify the policy definition and bindings without Azure. Live Azure
-  policy inventory, shared deployment rollout, and billable live safety
-  evaluation remain separately approval-gated under
-  [issue #482](https://github.com/michael-rechani/foundry-agent-accelerator/issues/482).
+- **Live verification (`#482`):** Offline contract and dependency-graph tests
+  verify the policy definition and bindings without Azure. Live inventory and
+  fictional-data probes on the `westus3` dev Foundry account confirmed
+  `model-router` is bound to `lab-baseline`, benign medical/injury phrasing
+  completed (`HTTP 200`), direct jailbreak and embedded override prompts were
+  blocked (`HTTP 400`, `content_filtered`) in API and Chat UI without unguarded
+  fallback, and an indirect attachment-footnote injection on the hosted
+  coordinator was resisted by instructions rather than a deployment filter
+  ([governance](../docs/governance.md)). Re-run live checks whenever adding new
+  models, changing regions, or enabling new tool/retrieval paths.
 
 ## Local validation
 

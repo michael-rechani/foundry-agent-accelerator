@@ -25,7 +25,7 @@ Cosmos DB storage.
 | Prebuilt agents | The prebuilt agents remain available. **Checklist and case helper** is the default visible prebuilt agent. |
 | Document reviews | **Document reviews** saves one structured check per checklist item and keeps the original text beside the result. |
 | Data boundary | Use sample data only. The Lab doesn't connect to customer systems or perform business writes. |
-| Access model | The current private Lab has no end-user Microsoft Entra ID sign-in or per-user authorization. |
+| Access model | Shared private Lab by default (`entra_auth_enabled = false`). Opt-in [Microsoft Entra sign-in](../docs/agent-creation.md#microsoft-entra-sign-in-opt-in) (`entra_auth_enabled = true`) adds EasyAuth sign-in, creator allowlists, `created_by` attribution, and owner-scoped saved history while keeping created agents shared. |
 | Chat limits | Four chat turns at once and 20 a minute across all users, plus a per-model-deployment requests and tokens budget (`WORKBENCH_MODEL_LIMITS`, set by the `model_limits` Terraform variable) that answers busy before the model's own limit does. See [Model limits](../docs/lab-configuration-and-cost.md#model-limits). |
 
 ## Project journey
@@ -89,7 +89,7 @@ the Lab's available templates and agents. There are no new external-system
 connections in this slice, and a spec listing a tool does not configure it.
 No-template publication remains tracked in
 [#506](https://github.com/michael-rechani/foundry-agent-accelerator/issues/506);
-end-user identity and ownership remain tracked in
+opt-in Microsoft Entra sign-in and owner-scoped saved history were verified in
 [#278](https://github.com/michael-rechani/foundry-agent-accelerator/issues/278).
 The local-first journey is tracked in
 [#540](https://github.com/michael-rechani/foundry-agent-accelerator/issues/540).

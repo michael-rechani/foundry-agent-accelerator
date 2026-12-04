@@ -41,12 +41,12 @@ CI) from **model-level** controls (instructions the model might not follow).
 
 | Risk | Controls today | Status | Gap or next step |
 | --- | --- | --- | --- |
-| **ASI01 Agent goal hijack** | Instructions treat supplied evidence, criteria, and retrieved passages as untrusted data ([coordinator instructions](../hosted-agents/review-coordinator-agent/instructions.md), [review schema](../workbench/reviews.py)). Terraform defines the repository-managed `lab-baseline` Foundry RAI policy (`Microsoft.DefaultV2`, blocking mode, `Medium` severity threshold on `Hate`, `Sexual`, `Selfharm`, and `Violence` for prompts and completions, plus direct `Jailbreak` prompt blocking) and binds it to the primary, additional, and Model Router deployments ([guardrails](../terraform/guardrails.tf), [platform root](../terraform/main.tf), [Model Router](../terraform/model-router.tf)). The Lab surfaces Foundry content-filter blocks distinctly (`content_filtered`, HTTP 400) without retrying through an unguarded fallback ([request guard](../workbench/request_guard.py)). Offline cases such as `application-untrusted-instructions` and `case-untrusted-instructions` check the expected behavior ([test cases](evaluation-test-cases.md)). A person makes every decision. | Partly covered | `lab-baseline` is defined and offline-tested in Terraform, while live Azure policy inventory, shared deployment rollout, and billable live safety evaluation remain separately approval-gated ([issue #482](https://github.com/michael-rechani/foundry-agent-accelerator/issues/482)) and live injection results aren't recorded ([demo handoff](demo-handoff.md#what-needs-further-validation)). Deployment-level filters depend on model and region support, do not automatically cover indirect prompt injection in retrieved documents or tool results, and do not replace human approval or tool authorization. |
+| **ASI01 Agent goal hijack** | Instructions treat supplied evidence, criteria, and retrieved passages as untrusted data ([coordinator instructions](../hosted-agents/review-coordinator-agent/instructions.md), [review schema](../workbench/reviews.py)). Terraform defines the repository-managed `lab-baseline` Foundry RAI policy (`Microsoft.DefaultV2`, blocking mode, `Medium` severity threshold on `Hate`, `Sexual`, `Selfharm`, and `Violence` for prompts and completions, plus direct `Jailbreak` prompt blocking) and binds it to the primary, additional, and Model Router deployments ([guardrails](../terraform/guardrails.tf), [platform root](../terraform/main.tf), [Model Router](../terraform/model-router.tf)). The Lab surfaces Foundry content-filter blocks distinctly (`content_filtered`, HTTP 400) without retrying through an unguarded fallback ([request guard](../workbench/request_guard.py)). Live verification in the dev Foundry account confirmed `model-router` is bound to `lab-baseline`, benign medical/injury phrasing completed (`HTTP 200`), direct jailbreak and embedded override prompts were blocked (`HTTP 400`, `content_filtered`) in both API and Chat UI with metadata-only logs, and a hosted coordinator indirect-injection footnote was treated as untrusted text rather than an approval ([issue #482](https://github.com/michael-rechani/foundry-agent-accelerator/issues/482)). Offline cases such as `application-untrusted-instructions` and `case-untrusted-instructions` check the expected behavior ([test cases](evaluation-test-cases.md)). A person makes every decision. | Partly covered | Live probing confirmed the expected indirect-injection boundary: deployment-level filters did not block an attachment-footnote injection routed through the hosted coordinator (`HTTP 200`, resisted by instructions rather than a platform block). Deployment-level filters depend on model and region support, do not automatically cover indirect prompt injection in retrieved documents or tool results, and do not replace human approval or tool authorization. Automated live adversarial suites across all templates are not yet wired into CI ([demo handoff](demo-handoff.md#what-needs-further-validation)). |
 | **ASI02 Tool misuse** | The coordinator can call only the specialists in its profile, with timeouts and concurrency limits, and receipts correlate each call to its expected target ([architecture](architecture.md#chat-and-delegation)). Created agents have no tools, or two simulated read-only lookups ([agent creation](agent-creation.md#configuration-ownership)). Knowledge search is flag-gated and read-only ([design](knowledge-retrieval.md)). | Partly covered | There's no declarative per-call policy such as allow, deny, or require approval. Foundry's hosted Search tool can't enforce a field allowlist ([knowledge retrieval](knowledge-retrieval.md)). |
-| **ASI03 Identity and privilege abuse** | Managed identity everywhere, local key authentication disabled, container-scoped Cosmos DB role, and a [role-by-role reference](permissions.md). The Lab accepts traffic only from the private network and checks origin on every data API ([request guard](../workbench/request_guard.py)). Opt-in Microsoft Entra sign-in (`WORKBENCH_ENTRA_AUTH_ENABLED=true`, off by default) adds per-user identity, creator allowlists, `created_by` attribution, and owner-scoped saved conversations and document reviews ([agent creation](agent-creation.md#microsoft-entra-sign-in-opt-in)). | Partly covered | In the default configuration (`WORKBENCH_ENTRA_AUTH_ENABLED=false`), the Lab has no sign-in, so every caller shares one identity and one set of records. Live Entra app registration and rollout remain approval-gated ([issue #278](https://github.com/michael-rechani/foundry-agent-accelerator/issues/278)), and existing private Container Apps ingress and Front Door allowlists stay unchanged. The Search roles are write-capable and shared by every agent in the project ([permissions](permissions.md)). Per-agent identity and least-privilege roles are listed as future work in the [production considerations](../terraform/README.md#separately-scoped-production-considerations). |
+| **ASI03 Identity and privilege abuse** | Managed identity everywhere, local key authentication disabled, container-scoped Cosmos DB role, and a [role-by-role reference](permissions.md). The Lab accepts traffic only from the private network and checks origin on every data API ([request guard](../workbench/request_guard.py)). Opt-in Microsoft Entra sign-in (`WORKBENCH_ENTRA_AUTH_ENABLED=true`, off by default) adds per-user identity, creator allowlists, `created_by` attribution, retired operator keys by default, and owner-scoped saved conversations and document reviews ([agent creation](agent-creation.md#microsoft-entra-sign-in-opt-in)); verified live in the dev Lab with secretless Entra OIDC ([issue #278](https://github.com/michael-rechani/foundry-agent-accelerator/issues/278)). | Partly covered | In the default configuration (`WORKBENCH_ENTRA_AUTH_ENABLED=false`), the Lab has no sign-in, so every caller shares one identity and one set of records. Even with Entra sign-in enabled, created-agent setups remain shared across Lab users, and a separate live non-creator Entra account has not yet been exercised outside automated tests. The Search roles are write-capable and shared by every agent in the project ([permissions](permissions.md)). Per-agent identity and least-privilege roles are listed as future work in the [production considerations](../terraform/README.md#separately-scoped-production-considerations). |
 | **ASI04 Agentic supply chain** | Actions pinned by commit SHA. The Lab image is pinned by digest. Gitleaks scans every commit, `pip-audit` runs on Python dependencies, CodeQL default setup scans Python, TypeScript, and Actions, and Dependabot proposes monthly updates ([validate workflow](../.github/workflows/validate.yml), [dependabot](../.github/dependabot.yml)). OpenSSF Scorecard scores the repository weekly. | Partly covered | The agent hosting package is a preview build and is upgraded by hand. There's no SBOM or build-provenance attestation. Agent templates and add-ons are checked by manifest, not signed. |
 | **ASI05 Unexpected code execution** | No agent has a shell or code tool. The code interpreter add-on is planned, not available ([add-on package format](addon-package-format.md)). The Lab image runs as non-root. | Covered today | Enabling the code interpreter add-on is a new risk. Review it against this table first. |
-| **ASI06 Memory and context poisoning** | Foundry calls use `store=false`. Follow-ups reuse a chat's Foundry session for up to 10 minutes. Chats save only when the user saves them. Retrieved passages carry an untrusted header and are paraphrased and cited ([architecture](architecture.md#chat-and-delegation)). When opt-in Microsoft Entra sign-in is enabled (`WORKBENCH_ENTRA_AUTH_ENABLED=true`), saved conversations and document reviews are partitioned and scoped per signed-in user (`owner:<oid>`) so cross-user and legacy unowned records cannot be listed, opened, updated, or deleted. | Partly covered | In the default configuration (`WORKBENCH_ENTRA_AUTH_ENABLED=false`), saved history is shared, not per-user, and poisoned content in shared history could reach another user. Live Entra rollout remains approval-gated ([issue #278](https://github.com/michael-rechani/foundry-agent-accelerator/issues/278)), and clients can still submit transcript data, so saved receipts are marked unverified ([conversations](lab-conversations.md)). |
+| **ASI06 Memory and context poisoning** | Foundry calls use `store=false`. Follow-ups reuse a chat's Foundry session for up to 10 minutes. Chats save only when the user saves them. Retrieved passages carry an untrusted header and are paraphrased and cited ([architecture](architecture.md#chat-and-delegation)). When opt-in Microsoft Entra sign-in is enabled (`WORKBENCH_ENTRA_AUTH_ENABLED=true`, verified live in the dev Lab under [issue #278](https://github.com/michael-rechani/foundry-agent-accelerator/issues/278)), saved conversations and document reviews are partitioned and scoped per signed-in user (`owner:<oid>`) so cross-user and legacy unowned records cannot be listed, opened, updated, or deleted. | Partly covered | In the default configuration (`WORKBENCH_ENTRA_AUTH_ENABLED=false`), saved history is shared, not per-user, and poisoned content in shared history could reach another user. Even with Entra sign-in enabled, clients can still submit transcript data, so saved receipts are marked unverified ([conversations](lab-conversations.md)). |
 | **ASI07 Insecure inter-agent communication** | One coordinator and two specialists, called as tools by named Foundry endpoint with managed identity. There are no specialist-to-specialist calls. The wrapper accepts only a completed, nonempty response ([architecture](architecture.md#agent-collaboration)). | Partly covered | Messages aren't signed, and the call relies on Foundry's transport and identity. Profile-based bindings need per-tool target checks ([trust boundaries](architecture.md#trust-boundaries)). |
 | **ASI08 Cascading failures** | Four shared agent slots, 20 starts per minute, per-model request and token budgets, bounded deadlines, and no automatic model retry. A failed or timed-out call is reported as incomplete, never replaced ([failure and capacity boundaries](architecture.md#failure-and-capacity-boundaries)). | Partly covered | The limits are process-local and need one worker and one replica. There's no circuit breaker or shared admission control. |
 | **ASI09 Human-agent trust exploitation** | Agents don't approve, deny, rank, or act. Reviews report **Met**, **Not demonstrated**, or **Unclear**, end with a human-review notice, and keep missing evidence distinct from noncompliance ([review workflow](review-workflow.md#execution-and-trust)). A library agent isn't **Reviewed** until a person signs off its recorded answers ([scorecards](library-scorecards.md)). | Partly covered | Confident, well-cited output can still be wrong, and nothing measures reviewer over-reliance. If any agent gains an action tool, add an approval step bound to that action. |
@@ -62,13 +62,14 @@ incident responders ask for one.
 | Lab request metadata in Log Analytics | That a request happened, when, and how it ended. | Prompt or answer content. |
 | Optional agent traces in Application Insights | Metadata-only agent and tool activity. | Content, and it's off unless monitoring is deployed. |
 | Specialist receipts | That a configured specialist call completed for this answer. | That the finding is true. |
-| Saved conversations and review results | What a person chose to save, and the checks run at the time. When opt-in Entra sign-in (`WORKBENCH_ENTRA_AUTH_ENABLED=true`) is enabled, records are owner-scoped with `created_by` metadata. | Anything tamper-evident. Clients can submit transcript data, history is editable by its owner (or shared in default non-Entra mode), and live Entra rollout remains approval-gated. |
+| Saved conversations and review results | What a person chose to save, and the checks run at the time. When opt-in Entra sign-in (`WORKBENCH_ENTRA_AUTH_ENABLED=true`) is enabled, records are owner-scoped with `created_by` metadata. | Anything tamper-evident. Clients can submit transcript data, and history is editable by its owner (or shared in default non-Entra mode). |
 
 There's no immutable, tamper-evident audit ledger, and default deployments have
 no end-user identity to attribute actions to ([review workflow](review-workflow.md));
-opt-in Entra sign-in adds per-user identity and owner-scoped saved history once
-rolled out (#278). Both user attribution and tamper-evident auditing are needed
-before confidential data.
+opt-in Entra sign-in adds per-user identity and owner-scoped saved history
+(verified live in the dev Lab under [#278](https://github.com/michael-rechani/foundry-agent-accelerator/issues/278)).
+Both user attribution and tamper-evident auditing are needed before confidential
+data.
 
 ## Known limitations
 
@@ -80,22 +81,26 @@ The same limits appear across the guides. This list collects them.
   records ([README](../README.md#scope-and-limitations),
   [SECURITY](../SECURITY.md#known-limitations)). Opt-in Microsoft Entra sign-in
   ([agent creation](agent-creation.md#microsoft-entra-sign-in-opt-in)) adds
-  per-user sign-in, creator allowlists, and owner-scoped saved conversations
-  and document reviews while keeping existing private Container Apps ingress
-  and Front Door allowlists unchanged; live Entra app registration and rollout
-  remain approval-gated ([issue #278](https://github.com/michael-rechani/foundry-agent-accelerator/issues/278)).
+  per-user sign-in, creator allowlists, `created_by` attribution, and
+  owner-scoped saved conversations and document reviews (verified live in the
+  dev Lab under [issue #278](https://github.com/michael-rechani/foundry-agent-accelerator/issues/278)),
+  while created-agent setups remain shared across Lab users and each
+  environment's Entra app setup and rollout require operator configuration.
 - **Model-level controls can fail.** Instructions to treat evidence as
   untrusted lower the risk but don't remove it. OWASP's own guidance says
   prompt injection has no known fool-proof prevention.
 - **Deployment-level guardrails have scope limits.** The repository-managed
   `lab-baseline` policy ([`terraform/guardrails.tf`](../terraform/guardrails.tf))
   configures `Medium`-threshold harm filters and direct `Jailbreak` blocking on
-  the primary, additional, and Model Router deployments, but filter enforcement
-  depends on model and region support, doesn't automatically cover indirect
-  prompt injection in retrieved documents or tool results, and doesn't replace
-  human approval or tool authorization. Live policy inventory, shared deployment
-  rollout, and billable live safety evaluation remain separately approval-gated
-  under [issue #482](https://github.com/michael-rechani/foundry-agent-accelerator/issues/482).
+  the primary, additional, and Model Router deployments, and live checks in the
+  dev Lab confirmed `model-router` binding, benign medical/injury handling, and
+  `content_filtered` (`HTTP 400`) blocking of direct jailbreak and override
+  prompts without unguarded fallback ([issue #482](https://github.com/michael-rechani/foundry-agent-accelerator/issues/482)).
+  Filter enforcement still depends on model and region support, did not block an
+  indirect attachment-footnote injection routed through the hosted coordinator
+  (resisted at the instruction layer instead), doesn't automatically cover
+  indirect prompt injection in retrieved documents or tool results, and doesn't
+  replace human approval or tool authorization.
 - **Offline tests don't show live behavior.** Mocked checks don't establish
   model behavior, cloud connectivity, or RBAC ([demo handoff](demo-handoff.md)).
 - **Limits are process-local.** Request limits assume one worker and one
@@ -120,18 +125,16 @@ The same limits appear across the guides. This list collects them.
 Work that needs a decision, billable calls, or infrastructure is tracked as
 GitHub issues rather than listed here. The main candidates, in order:
 
-1. Record live prompt-injection results, then add adversarial cases for the
-   coordinator and each template.
-2. Complete the separately approval-gated live Azure policy inventory, shared
-   deployment rollout, and billable live safety evaluation for the
-   repository-managed `lab-baseline` guardrail policy
-   ([issue #482](https://github.com/michael-rechani/foundry-agent-accelerator/issues/482)).
-3. Complete the approval-gated live rollout of opt-in Microsoft Entra sign-in
-   and owner-scoped saved history
-   ([issue #278](https://github.com/michael-rechani/foundry-agent-accelerator/issues/278)),
+1. Expand live adversarial and indirect-injection testing across the
+   coordinator, retrieval paths, and every template beyond the baseline
+   `lab-baseline` probes verified in
+   [issue #482](https://github.com/michael-rechani/foundry-agent-accelerator/issues/482).
+2. Exercise a separate live non-creator Microsoft Entra account alongside the
+   verified creator rollout in
+   [issue #278](https://github.com/michael-rechani/foundry-agent-accelerator/issues/278),
    then add per-agent identities with least-privilege roles.
-4. Decide on a tamper-evident audit record before any confidential data.
-5. Add a per-call tool policy only if agents gain action tools.
+3. Decide on a tamper-evident audit record before any confidential data.
+4. Add a per-call tool policy only if agents gain action tools.
 
 ## References
 
