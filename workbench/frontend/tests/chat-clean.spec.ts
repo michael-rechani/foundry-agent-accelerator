@@ -21,7 +21,7 @@ test.use({ storageState: { cookies: [], origins: [] } })
 const editor = (page: Page) =>
   page.getByRole('textbox', { name: 'Message', exact: true })
 
-test('chat opens clean on the designer with centered composer and starter pills, and sends nothing', async ({
+test('chat opens clean and free-form without a default agent or starter pills, and sends nothing', async ({
   page,
 }) => {
   const state = await openWorkspace(page, {
@@ -29,7 +29,7 @@ test('chat opens clean on the designer with centered composer and starter pills,
     startup: true,
   })
   await expect(page.locator('.chat-welcome h1')).toHaveText(
-    'What agent do you want to build?',
+    'What do you want to build?',
   )
   await expect(page.locator('.conversation-view.is-empty')).toBeVisible()
   await expect(page.locator('.composer-area.centered')).toBeVisible()
@@ -41,11 +41,7 @@ test('chat opens clean on the designer with centered composer and starter pills,
   await expect(
     page.getByRole('button', { name: 'Presenter view' }),
   ).toHaveCount(0)
-  await expect(page.locator('.prompt-options button')).toHaveText([
-    'Summarize meeting notes',
-    'Policy Q&A agent',
-    'What can I build here?',
-  ])
+  await expect(page.locator('.prompt-options')).toHaveCount(0)
   await expect(page.locator('.chat-aside')).toHaveCount(0)
   await expect(page.getByText('About this agent')).toHaveCount(0)
   await expect(
@@ -54,55 +50,45 @@ test('chat opens clean on the designer with centered composer and starter pills,
   await expect(
     page.getByRole('button', { name: 'Export conversation' }),
   ).toHaveCount(0)
-  await expect(page.locator('.agent-picker')).toContainText('Choose an agent')
+  await expect(page.locator('.agent-picker')).toHaveCount(0)
   await expect(editor(page)).toHaveAttribute(
     'placeholder',
-    /Describe the agent you want to build/,
+    /Describe what you want to build/,
   )
   await editor(page).fill('My own unsent agent idea')
-  await expect(page.locator('.prompt-options')).toHaveCount(0)
   expect(state.requests).toEqual([])
 })
 
-test('Choose an agent in the topbar opens the agent picker from the designer', async ({
-  page,
-}) => {
-  await openWorkspace(page, { config: withDesigner, startup: true })
-  await page.locator('.agent-picker').click()
-  await expect(page.getByPlaceholder('Search agents')).toBeVisible()
-})
-
-test('starter examples fill the message box without sending', async ({
-  page,
-}) => {
-  const state = await openWorkspace(page, {
-    config: withDesigner,
-    startup: true,
-  })
-  await page.getByRole('button', { name: 'Summarize meeting notes' }).click()
-  await expect(editor(page)).toHaveValue(/Help me design an agent/)
-  await expect(page.getByText('About this agent')).toHaveCount(0)
-  await expect(page.locator('.chat-aside')).toHaveCount(0)
-  expect(state.requests).toEqual([])
-})
-
-test('switching from the designer to a specific agent updates the welcome and shows About this agent', async ({
+test('opening a specific agent from the Agents library switches out of free-form Chat and New chat returns to it', async ({
   page,
 }) => {
   await openWorkspace(page, { config: withDesigner, startup: true })
   await expect(page.locator('.chat-welcome h1')).toHaveText(
-    'What agent do you want to build?',
+    'What do you want to build?',
   )
-  await page.locator('.agent-picker').click()
-  const picker = page.getByRole('dialog', { name: 'Choose an agent' })
-  await picker
-    .getByRole('button', { name: new RegExp(guidedReview.label) })
+  await expect(page.locator('.agent-picker')).toHaveCount(0)
+  await page
+    .getByRole('navigation', { name: 'Workspace' })
+    .getByRole('button', { name: /^Agents/ })
+    .click()
+  await page
+    .locator('.library-hero')
+    .getByRole('button', { name: /What can I create\?/ })
+    .click()
+  await page
+    .getByRole('button', { name: `Use ${guidedReview.label}` })
     .click()
   await expect(page.locator('.chat-welcome h1')).toHaveText(guidedReview.label)
+  await expect(page.locator('.agent-picker')).toContainText(guidedReview.label)
   await expect(page.locator('.agent-about > summary')).toBeVisible()
+  await page.getByRole('button', { name: 'New chat' }).click()
+  await expect(page.locator('.chat-welcome h1')).toHaveText(
+    'What do you want to build?',
+  )
+  await expect(page.locator('.agent-picker')).toHaveCount(0)
 })
 
-test('a first message chats with the Agent designer and stays clean', async ({
+test('a first message chats free-form with the Agent designer and stays clean', async ({
   page,
 }) => {
   const state = await openWorkspace(page, {
@@ -132,9 +118,7 @@ test('a first message chats with the Agent designer and stays clean', async ({
   await expect(page.getByText('About this agent')).toHaveCount(0)
   await expect(page.locator('.answer-details')).toHaveCount(0)
   await expect(page.locator('.review-note')).toHaveCount(0)
-  await expect(
-    page.getByRole('button', { name: /Agent designer/ }).first(),
-  ).toBeVisible()
+  await expect(page.locator('.agent-picker')).toHaveCount(0)
   await expect(editor(page)).toHaveAttribute('placeholder', 'Reply...')
   await expect(
     page.getByRole('button', { name: 'Continue in a new chat' }),
@@ -330,7 +314,7 @@ test('opening Customize in Chat from a library blueprint loads an unsent designe
   await page.locator('.library-card').first().click()
   await page.getByRole('button', { name: 'Customize in Chat' }).click()
   await expect(page.locator('.chat-welcome h1')).toHaveText(
-    'What agent do you want to build?',
+    'What do you want to build?',
   )
   await expect(editor(page)).toHaveValue(/Customize|customize/i)
   await expect(editor(page)).toHaveValue(/Foundry export/i)
@@ -496,7 +480,7 @@ test('designer export stays available when shared history is disabled', async ({
   expect(state.saves).toEqual([])
 })
 
-test('from the Agent designer the person can move to a real agent', async ({
+test('from the Agent designer the person can move to a real agent via Agents', async ({
   page,
 }) => {
   const state = await openWorkspace(page, {
@@ -506,14 +490,15 @@ test('from the Agent designer the person can move to a real agent', async ({
   await editor(page).fill('Hello')
   await page.getByRole('button', { name: 'Send message' }).click()
   await expect(page.locator('.assistant-message')).toBeVisible()
-  await page.locator('.agent-picker').click()
-  const picker = page.getByRole('dialog', { name: 'Choose an agent' })
-  await expect(
-    picker.getByRole('region', { name: 'General chat' }),
-  ).toContainText('Agent designer')
-  await picker
-    .getByRole('button', { name: new RegExp(caseHelper.label) })
+  await page
+    .getByRole('navigation', { name: 'Workspace' })
+    .getByRole('button', { name: /^Agents/ })
     .click()
+  await page
+    .locator('.library-hero')
+    .getByRole('button', { name: /What can I create\?/ })
+    .click()
+  await page.getByRole('button', { name: `Use ${caseHelper.label}` }).click()
   await page.getByRole('button', { name: 'Switch agent' }).click()
   await editor(page).fill('Review synthetic APP-1')
   await page.getByRole('button', { name: 'Send message' }).click()

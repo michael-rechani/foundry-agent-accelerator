@@ -8,22 +8,6 @@ import type { Agent, Config } from './workspace-config'
 // person's own words.
 export type DraftMode = 'empty' | 'example' | 'typed'
 
-// Conversation starters for the agent designer; clicking one only fills the box.
-const designerStarters: { label: string; text: string }[] = [
-  {
-    label: 'Summarize meeting notes',
-    text: 'Help me design an agent that summarizes meeting notes.',
-  },
-  {
-    label: 'Policy Q&A agent',
-    text: 'I want an agent that answers questions from a policy document.',
-  },
-  {
-    label: 'What can I build here?',
-    text: 'What kinds of agents can I build here?',
-  },
-]
-
 // The first sentence of a starter gives a concise hover tooltip.
 const outcome = (text: string) => {
   const flat = text.replace(/\s+/g, ' ').trim()
@@ -44,10 +28,10 @@ export function ChatWelcome({
   if (isDesigner) {
     return (
       <div className="chat-welcome simple">
-        <h1>What agent do you want to build?</h1>
+        <h1>What do you want to build?</h1>
         <p className="welcome-subtitle">
-          Describe what it should do, refine it here, and export everything you
-          need for Foundry.
+          Describe an idea, refine how it works, and export it ready for
+          Microsoft Foundry.
         </p>
       </div>
     )
@@ -91,15 +75,13 @@ export function ChatStarters({
   onPrompt: (text: string) => void
 }) {
   const [chosen, setChosen] = useState<string>()
-  if (!config || !agent || draftMode === 'typed') return null
+  if (!config || !agent || draftMode === 'typed' || isDesignerId(agent.id))
+    return null
 
-  const isDesigner = isDesignerId(agent.id)
-  const items = isDesigner
-    ? designerStarters
-    : agent.prompts.map((prompt) => ({
-        label: prompt.label,
-        text: prompt.text,
-      }))
+  const items = agent.prompts.map((prompt) => ({
+    label: prompt.label,
+    text: prompt.text,
+  }))
   if (!items.length) return null
 
   return (

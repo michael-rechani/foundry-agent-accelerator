@@ -103,7 +103,7 @@ export function ChatComposer({
               : plain && turnCount > 0
                 ? 'Reply...'
                 : clean
-                  ? 'Describe the agent you want to build, or the job you need done...'
+                  ? 'Describe what you want to build, or just start chatting...'
                   : `Message ${agent?.label || 'your agent'}...`
           }
           value={draft}

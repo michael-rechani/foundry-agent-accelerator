@@ -24,9 +24,12 @@ export function useLibraryPreviews(config: Config | null, view: View) {
   const previewFor = (templateId: string) =>
     previewList.find((item) => item.id === `library-${templateId}`)
   // Needs no catalog, so it can answer before the library has loaded.
-  const designer = previewCapability?.enabled
-    ? designerAgent(previewCapability.agent)
-    : undefined
+  // Also active in local preview so Chat opens on the clean Agent Factory
+  // canvas instead of pre-selecting a specific default agent.
+  const designer =
+    previewCapability?.enabled || config?.mode === 'preview'
+      ? designerAgent(previewCapability?.agent || 'lab-library-preview')
+      : undefined
   const previewsLoading =
     !!previewCapability?.enabled && !library.catalog && !library.error
   const previewNote = !previewCapability

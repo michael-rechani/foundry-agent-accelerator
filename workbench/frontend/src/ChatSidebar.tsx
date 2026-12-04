@@ -207,7 +207,7 @@ export function ChatSidebar({
           className="new-chat"
           disabled={busy || historyBusy}
           onClick={() => choose(onNewChat)}
-          title="Start a new chat with the selected agent"
+          title="Start a new chat"
         >
           <Plus size={18} />
           <span>New chat</span>

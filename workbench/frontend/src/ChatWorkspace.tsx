@@ -42,7 +42,6 @@ import {
   demoForSample,
   type DemoScenario,
 } from './demo-scenarios'
-import { useSimpleChat } from './simple-chat'
 import { hoodViews, loadUnderTheHood, saveUnderTheHood } from './under-the-hood'
 import { chatLimits, exportConversation } from './chat-helpers'
 import { clearDemoChecks, exportDemoChecks } from './demo-checks'
@@ -76,7 +75,6 @@ export default function ChatWorkspace() {
     retry: retryConfig,
   } = useWorkspaceConfig()
   const { view, setView } = useChatView(config)
-  const [simple] = useSimpleChat()
   const {
     library,
     previewCapability,
@@ -87,10 +85,10 @@ export default function ChatWorkspace() {
     previewNote,
     previewOptions,
   } = useLibraryPreviews(config, view)
-  // The clean Chat opens a general conversation first, when the Lab can run
-  // one, and only then moves to a specific agent the person chooses.
+  // Chat opens on the clean free-form Agent Factory canvas whenever the
+  // designer is available, and only switches to a specific agent when chosen.
   const conversation = useConversation(
-    simple && designer ? designer.id : config?.default_agent,
+    designer ? designer.id : config?.default_agent,
   )
   const { selected, draft, seed, turns, busy, dirty, activeDemo } = conversation
   const createdAgents = useCreatedAgents(config?.agent_creation)
@@ -473,7 +471,7 @@ export default function ChatWorkspace() {
         foundryPortal={config?.foundry_portal}
         mobileOpen={mobileNavOpen}
         onCloseMobile={() => setMobileNavOpen(false)}
-        onNewChat={() => newChat(selected, true)}
+        onNewChat={() => newChat(designer ? designer.id : selected, true)}
         onView={setView}
         onHistory={() => void listHistory()}
         onHood={(on) => {
@@ -544,7 +542,7 @@ export default function ChatWorkspace() {
             active={view === 'projects'}
             agents={availableAgents}
             busy={busy || historyBusy}
-            designerAvailable={!!designer}
+            designerAvailable={!!previewCapability?.enabled}
             ownerScoped={ownerScopedHistory}
             currentWork={
               chatProjectId === projects.selectedId

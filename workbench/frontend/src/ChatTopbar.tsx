@@ -140,18 +140,16 @@ export function ChatTopbar({
             </ol>
           </nav>
         )}
-        {view === 'chat' && (
+        {view === 'chat' && !clean && (
           <div className="agent-controls">
             <AgentSwitcher
               label={
-                clean && !(started && agent)
-                  ? 'Choose an agent'
-                  : agent?.label ||
-                    (selected.startsWith('created-')
-                      ? 'Agent unavailable'
-                      : config
-                        ? 'Loading agent'
-                        : 'Connecting')
+                agent?.label ||
+                (selected.startsWith('created-')
+                  ? 'Agent unavailable'
+                  : config
+                    ? 'Loading agent'
+                    : 'Connecting')
               }
               selected={selected}
               general={generalOptions}
@@ -164,12 +162,12 @@ export function ChatTopbar({
               onChoose={onChoose}
               onBrowse={() => onView('library')}
             />
-            {agent && isPreview && !clean && (
+            {agent && isPreview && (
               <span className="agent-preview-badge" title={previewBlurb}>
                 Library preview
               </span>
             )}
-            {agent && !clean && (
+            {agent && (
               // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape bubbles up from the summary and controls inside this disclosure.
               <details
                 className="agent-about"
