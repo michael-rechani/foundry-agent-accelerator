@@ -277,6 +277,8 @@ class WorkflowTests(unittest.TestCase):
             r"    if: github\.ref == 'refs/heads/main' && inputs\.confirm_rollout == true$",
         )
         self.assertNotIn("CONFIRM_ROLLOUT", preflight)
+        self.assertNotIn("CONFIRM_ROLOUT", preflight)
+        self.assertEqual(preflight.count("inputs.confirm_rollout"), 1)
         self.assertRegex(
             deploy, r"(?m)^    needs: validate-source\n(?:    #[^\n]*\n)?"
             r"    if: >-\n      needs\.validate-source\.result == 'success' &&$",

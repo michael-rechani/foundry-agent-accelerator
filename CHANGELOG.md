@@ -14,6 +14,30 @@ Pull request numbers link to the full discussion.
 
 ### Added
 
+- **Streamlined `Auto-route` intent router and opt-in `cost`-mode `model-router-triage`.**
+  Added single-pass bounded intent triage (`workbench/intent_router.py`,
+  `workbench/app.py`, `workbench/frontend/src/auto-route.ts`) that dispatches
+  directly to an allowlisted visible specialist with deterministic fallback,
+  live SSE routing status, per-turn routing pills, and saved history routing
+  validation, backed by an opt-in `cost`-mode `model-router-triage` Terraform
+  deployment wired to Container Apps via `WORKBENCH_TRIAGE_MODEL`
+  ([#605](https://github.com/michael-rechani/foundry-agent-accelerator/pull/605)).
+- **Split-Pane Live Agent Canvas and round-trip `.agent-bundle.zip` import/remix.**
+  Added a pure-TypeScript bounded ZIP/JSON importer (`bundle-import.ts`) for
+  exported `.agent-bundle.zip` and `.foundry-agent.json` specs, a field- and
+  line-level blueprint diff engine (`spec-diff.ts`), and a collapsible
+  side-by-side `AgentCanvasPane` beside Chat with revision pills (`Imported`,
+  `v1`, `v2`, ...), **Blueprint** / **Changes** tabs, drag-and-drop and
+  composer/library **Import** entry points, and remix starter chips
+  ([#602](https://github.com/michael-rechani/foundry-agent-accelerator/pull/602)).
+- **Live Server-Sent Events (SSE) streaming in Lab Chat.**
+  Added `text/event-stream` negotiation on `POST /api/reviews` (with transparent
+  JSON fallback, keepalive heartbeats, anti-buffering headers, size caps, and
+  safe slot release and worker cancellation on disconnect) paired with a
+  pure-TypeScript W3C SSE parser, `requestAnimationFrame`-batched Markdown
+  rendering, live tool activity indicators, and flicker-free Agent Designer spec
+  suppression during streaming
+  ([#601](https://github.com/michael-rechani/foundry-agent-accelerator/pull/601)).
 - **Self-contained `.agent-bundle.zip` export and tightened Agent Factory studio.**
   Packaged a deterministic standalone `README.md` inside `.agent-bundle.zip`
   (covering Foundry Portal import, `bundle.py` CLI inspect/deploy, and local/SDK
@@ -157,6 +181,25 @@ Pull request numbers link to the full discussion.
 
 ### Changed
 
+- **Overhauled README front page, refreshed architecture SVGs, and regenerated Lab visual assets.**
+  Overhauled `README.md` to showcase the Split-Pane Live Agent Canvas,
+  Streamlined Auto-Route, private-by-default Azure landing zone, Bastion-free
+  private CI/CD, and OWASP/RAI guardrails, refreshed the core architecture
+  diagram templates (`azure-architecture`, `lab-request-flow`,
+  `agent-collaboration`, `orchestration-pattern`, `foundry-overview`,
+  `lab-access-paths`, `lab-components`, `agent-design-loop`), rebuilt all
+  light/dark SVGs, regenerated desktop screenshots and `social-preview.png`, and
+  synced core docs
+  ([#600](https://github.com/michael-rechani/foundry-agent-accelerator/pull/600),
+  [#604](https://github.com/michael-rechani/foundry-agent-accelerator/pull/604),
+  [#606](https://github.com/michael-rechani/foundry-agent-accelerator/pull/606)).
+- **CI offline `terraform test` coverage and synced cost, deploy, and Terraform docs.**
+  Enabled offline `terraform test` for `terraform/` and `terraform/bastion/` in
+  `.github/workflows/validate.yml`, aligned `deploy.ps1` Model Router quota
+  preflight (`OpenAI.GlobalStandard.ModelRouter`) and
+  `cost-comparison/scenario.example.json` for single-region `westus3`, and
+  reconciled Terraform, cost, demo, and showcase documentation
+  ([#603](https://github.com/michael-rechani/foundry-agent-accelerator/pull/603)).
 - **Streamlined workspace and Chat-first Agent Factory studio.** Simplified the
   sidebar to flat navigation (**Chat**, **Agents**, and **Shared history** /
   **Saved history**), unified the **Agents** hub with an on-demand job matcher
@@ -293,6 +336,11 @@ Pull request numbers link to the full discussion.
 
 ### Removed
 
+- **Unused pre-streamlining frontend CSS.** Removed ~390 lines of unused
+  pre-streamlining CSS selectors across `workbench/frontend/src/library.css`,
+  `workbench/frontend/src/look-aurora.css`, and
+  `workbench/frontend/src/look-console.css`
+  ([#600](https://github.com/michael-rechani/foundry-agent-accelerator/pull/600)).
 - **Legacy `simple-chat.ts` frontend module.** Removed dead
   `workbench/frontend/src/simple-chat.ts` and dropped its Playwright
   `storageState` entry during post-redesign cleanup

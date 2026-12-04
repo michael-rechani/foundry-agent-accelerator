@@ -46,7 +46,18 @@ and reviews while keeping created-agent setups shared.
 
 - Create agents from built-in templates or reviewed prompt-only specs only after
   the operator and cost confirmations. Preparing or trying a setup isn't publication.
-- Chat with configured agents, and review supplied documents against criteria.
+- Chat with configured agents (streaming replies and tool activity live over
+  Server-Sent Events with JSON fallback), let **Auto-route** dispatch directly
+  to an allowlisted visible specialist (optionally backed by `cost`-mode
+  `model-router-triage` with deterministic fallback), and review supplied
+  documents against criteria.
+- Inspect live Agent Designer blueprints in the collapsible Split-Pane Live
+  Agent Canvas across revisions (`Imported`, `v1`, `v2`, ...) with field- and
+  line-level diffs, and export or round-trip import/remix `.agent-bundle.zip`
+  and `.foundry-agent.json` specs locally without publishing.
+- Enforce repository-managed Foundry `lab-baseline` RAI content-safety policies
+  and surface safety blocks explicitly (`content_filtered`) with no automatic
+  retry or unguarded fallback.
 - Keep a browser-local project brief and use it to enter the existing designer,
   draft-test and agent-demonstration flows. Briefs do not store conversations,
   tests or agent runtimes; a project is not a security or ownership boundary.
@@ -86,16 +97,17 @@ templates in `workbench/agent_templates/`, simulated lookup records in
 
 Grow into a customer-ready library of public-sector and private-sector agent
 templates. A user discovers a practical job, configures its boundaries, tries
-fictional inputs, inspects the results, then exports a versioned package for
-deployment in the customer's environment. Keep reusable skills separate from
-deployed agents. A catalog entry or prepared setup isn't a running service.
+fictional inputs, inspects or remixes revisions in the Live Agent Canvas, and
+exports a versioned `.agent-bundle.zip` package for deployment in the customer's
+environment. Keep reusable skills separate from deployed agents. A catalog entry
+or prepared setup isn't a running service.
 
-Use a distinctive, rich interface: searchable sector and task collections,
+Use a distinctive, rich desktop interface: searchable sector and task collections,
 outcome-focused cards, detailed input/output examples, a guided configuration
 workspace, and side-by-side source evidence and results. Show actual readiness,
 required integrations, simulated versus connected tools, execution cost and
 deployment prerequisites instead of decorative capability claims. Preserve
-keyboard access, responsive layouts, accessible contrast and reduced motion.
+keyboard access, desktop responsive layouts, accessible contrast and reduced motion.
 
 LifeOS Skills is an inspiration for discoverability, not a design or content
 template. Create original visual language, agent definitions and workflows.
