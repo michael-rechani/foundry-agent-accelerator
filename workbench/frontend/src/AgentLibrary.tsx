@@ -35,6 +35,7 @@ export function AgentLibrary({
   onDemos,
   onTest,
   onCustomize,
+  onImportFile,
   onOpen,
   finder,
   guide,
@@ -53,6 +54,7 @@ export function AgentLibrary({
   onDemos?: () => void
   onTest: (agent: Agent, input: string) => void
   onCustomize?: (template: LibraryTemplate) => void
+  onImportFile?: (file: File) => void
   onOpen?: (label: string) => void
   // The "what are you trying to do?" box shown at the top of Browse.
   finder?: ReactNode
@@ -179,6 +181,7 @@ export function AgentLibrary({
           onViewMode={setLibraryView}
           onShow={show}
           onTest={onTest}
+          onImportFile={onImportFile}
           onOpenCreate={onOpenCreate}
           onDemos={onDemos}
           finder={finder}

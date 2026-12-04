@@ -6,6 +6,7 @@ import {
   CircleAlert,
   Clipboard,
   GitBranch,
+  Layers,
   MessageSquare,
   RotateCcw,
   UserCheck,
@@ -298,6 +299,7 @@ export function ConversationTurn({
   onCreateFromTemplate,
   build,
   tests,
+  canvasBlueprint,
   onCopy,
   onRate,
   onTryAgain,
@@ -327,6 +329,16 @@ export function ConversationTurn({
   build?: SpecBuild
   // Lets the spec card try the draft before publishing it.
   tests?: SpecTests
+  // When the split-pane Live Agent Canvas owns this turn's spec card, render
+  // a compact clickable pill here instead of duplicating the full card inline.
+  canvasBlueprint?: {
+    id: string
+    label: string
+    name: string
+    active: boolean
+    canvasOpen: boolean
+    onOpen: () => void
+  }
   onCopy: (text: string) => void
   onRate: (rating: Rating | undefined) => void
   onTryAgain?: () => void
@@ -409,50 +421,78 @@ export function ConversationTurn({
             ))}
           </div>
         )}
-        {activeSpec && (
-          <AgentSpecCard
-            spec={activeSpec}
-            templateLabel={closest?.label}
-            carriesInstructions={revised !== null}
-            onApplySpec={applySpec}
-            onCreateFromTemplate={
-              closest && onCreateFromTemplate
-                ? () =>
-                    onCreateFromTemplate(
-                      closest.id,
-                      specGoal(activeSpec),
-                      revised ?? undefined,
-                    )
-                : undefined
-            }
-            tests={
-              closest && tests ? (
-                <SpecTestPanel
-                  spec={activeSpec}
-                  templateId={closest.id}
-                  templateLabel={closest.label}
-                  tests={tests}
-                  onAccept={setRevised}
-                  disabled={busy}
-                />
-              ) : undefined
-            }
-            build={
-              build?.capability.enabled &&
-              (closest || activeSpec.closest_template === null) ? (
-                <SpecBuildPanel
-                  spec={activeSpec}
-                  templateId={closest?.id}
-                  templateLabel={closest?.label}
-                  build={build}
-                  instructions={revised}
-                  promptTry={tests}
-                  disabled={busy}
-                />
-              ) : undefined
-            }
-          />
-        )}
+        {activeSpec &&
+          (canvasBlueprint ? (
+            <button
+              type="button"
+              className={`turn-blueprint-pill${canvasBlueprint.active && canvasBlueprint.canvasOpen ? ' active' : ''}`}
+              aria-pressed={
+                canvasBlueprint.active && canvasBlueprint.canvasOpen
+              }
+              onClick={canvasBlueprint.onOpen}
+            >
+              <span className="turn-blueprint-pill-icon" aria-hidden="true">
+                <Layers size={15} />
+              </span>
+              <span className="turn-blueprint-pill-copy">
+                <strong>{canvasBlueprint.name}</strong>
+                <span>
+                  {canvasBlueprint.label} ·{' '}
+                  {canvasBlueprint.active && canvasBlueprint.canvasOpen
+                    ? 'Showing in Live Canvas'
+                    : 'View in Live Canvas'}
+                </span>
+              </span>
+              <ChevronRight
+                size={15}
+                className="turn-blueprint-pill-chevron"
+                aria-hidden="true"
+              />
+            </button>
+          ) : (
+            <AgentSpecCard
+              spec={activeSpec}
+              templateLabel={closest?.label}
+              carriesInstructions={revised !== null}
+              onApplySpec={applySpec}
+              onCreateFromTemplate={
+                closest && onCreateFromTemplate
+                  ? () =>
+                      onCreateFromTemplate(
+                        closest.id,
+                        specGoal(activeSpec),
+                        revised ?? undefined,
+                      )
+                  : undefined
+              }
+              tests={
+                closest && tests ? (
+                  <SpecTestPanel
+                    spec={activeSpec}
+                    templateId={closest.id}
+                    templateLabel={closest.label}
+                    tests={tests}
+                    onAccept={setRevised}
+                    disabled={busy}
+                  />
+                ) : undefined
+              }
+              build={
+                build?.capability.enabled &&
+                (closest || activeSpec.closest_template === null) ? (
+                  <SpecBuildPanel
+                    spec={activeSpec}
+                    templateId={closest?.id}
+                    templateLabel={closest?.label}
+                    build={build}
+                    instructions={revised}
+                    promptTry={tests}
+                    disabled={busy}
+                  />
+                ) : undefined
+              }
+            />
+          ))}
         <div className={`response-tools${latest ? ' latest' : ''}`}>
           <button
             className="chat-icon"

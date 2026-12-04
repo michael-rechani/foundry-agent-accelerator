@@ -79,8 +79,8 @@ class LibraryPreviewTests(unittest.TestCase):
             self.assertEqual("tools" in client.calls[0], expect_tools)
 
     def test_agent_designer_knows_the_real_export_path(self):
-        for phrase in ("Under Agents", "Take it to Foundry", "The Lab has no import", "hosted-agent package",
-                       "README.md"):
+        for phrase in ("Under Agents", "Take it to Foundry", "direct import from another Foundry project",
+                       ".agent-bundle.zip", ".foundry-agent.json", "hosted-agent package", "README.md"):
             self.assertIn(phrase, DESIGNER_INSTRUCTIONS)
         self.assertNotIn("Under All agents", DESIGNER_INSTRUCTIONS)
 

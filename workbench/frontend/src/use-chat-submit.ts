@@ -85,6 +85,7 @@ export function useChatSubmit({
     turns,
     selected,
     thread,
+    importedBlueprint,
     setBusy,
     setError,
     setPending,
@@ -111,6 +112,7 @@ export function useChatSubmit({
       selected,
       thread,
       model,
+      importedBlueprint,
     })
     if (over) return
     return send(text, body, false, true)
@@ -127,6 +129,7 @@ export function useChatSubmit({
       selected,
       thread,
       model,
+      importedBlueprint,
     })
     return send(last.question, body, true)
   }

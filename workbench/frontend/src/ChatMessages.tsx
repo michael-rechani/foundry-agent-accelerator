@@ -50,6 +50,10 @@ export function ChatMessages({
   onCreateFromTemplate,
   build,
   tests,
+  blueprintByTurn,
+  activeBlueprintId,
+  canvasOpen = false,
+  onSelectBlueprint,
 }: {
   config: Config | null
   agent?: Agent
@@ -83,6 +87,10 @@ export function ChatMessages({
   ) => void
   build?: SpecBuild
   tests?: SpecTests
+  blueprintByTurn?: Map<number, { id: string; label: string; name: string }>
+  activeBlueprintId?: string
+  canvasOpen?: boolean
+  onSelectBlueprint?: (id: string) => void
 }) {
   const plain = agent?.id === DESIGNER_ID
   const streamed = streaming
@@ -137,6 +145,18 @@ export function ChatMessages({
               onCreateFromTemplate={onCreateFromTemplate}
               build={build}
               tests={tests}
+              canvasBlueprint={(() => {
+                const bp = blueprintByTurn?.get(index)
+                if (!bp || !onSelectBlueprint) return undefined
+                return {
+                  id: bp.id,
+                  label: bp.label,
+                  name: bp.name,
+                  active: activeBlueprintId === bp.id,
+                  canvasOpen,
+                  onOpen: () => onSelectBlueprint(bp.id),
+                }
+              })()}
               onCopy={onCopy}
               onRate={(rating) => onRate(index, rating)}
               onTryAgain={

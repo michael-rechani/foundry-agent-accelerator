@@ -1,4 +1,13 @@
-import type { RefObject } from 'react'
+import { useRef, useState, type DragEvent, type RefObject } from 'react'
+import { Layers, Upload, X } from 'lucide-react'
+import { isDesignerId } from './agent-designer'
+import {
+  parseAgentSpec,
+  stripStreamingSpec,
+  type AgentSpec,
+} from './agent-spec'
+import { AgentCanvasPane, type BlueprintRevision } from './AgentCanvasPane'
+import { diffSpecs } from './spec-diff'
 import { ChatComposer } from './ChatComposer'
 import { ChatError } from './ChatError'
 import { ChatMessages } from './ChatMessages'
@@ -11,8 +20,25 @@ import type { DemoScenario } from './demo-scenarios'
 import type { Conversation } from './use-conversation'
 import type { Agent, Config } from './workspace-config'
 
+const REMIX_STARTERS = [
+  {
+    label: 'Tighten guardrails',
+    text: 'Tighten the guardrails and handoff rules in this blueprint so ambiguous or out-of-scope requests always escalate to a human reviewer.',
+  },
+  {
+    label: 'Check missing info',
+    text: 'Update the instructions so the agent checks for missing required inputs first and asks concise clarifying questions before drafting an answer.',
+  },
+  {
+    label: 'Simplify instructions',
+    text: 'Rewrite the instructions to be shorter, clearer, and easier to audit while keeping the same core job and boundaries.',
+  },
+] as const
+
 // The chat page: vertically centered studio canvas when empty, transitioning
 // smoothly to a scrolling conversation with a bottom-docked composer once active.
+// When the Agent designer produces or imports a blueprint, a live split-pane
+// canvas docks alongside the conversation with revision history and diffs.
 export function ChatConversation({
   active,
   config,
@@ -29,6 +55,10 @@ export function ChatConversation({
   agentLabels,
   agentNotice,
   previewNotice,
+  importError = '',
+  onDismissImportError,
+  onImportFile,
+  onClearImport,
   welcomeInProgress,
   limits,
   editor,
@@ -62,6 +92,10 @@ export function ChatConversation({
   agentLabels: Record<string, string>
   agentNotice: string
   previewNotice: string
+  importError?: string
+  onDismissImportError?: () => void
+  onImportFile?: (file: File) => void
+  onClearImport?: () => void
   welcomeInProgress: boolean
   limits: ReturnType<typeof chatLimits>
   editor: RefObject<HTMLTextAreaElement | null>
@@ -95,6 +129,7 @@ export function ChatConversation({
     saved,
     dirty,
     activeDemo,
+    importedBlueprint,
     setDraft,
     setTurns,
     setDirty,
@@ -103,6 +138,108 @@ export function ChatConversation({
     setActiveDemo,
     prefill,
   } = conversation
+
+  // Per-revision voice-authored spec edits and accepted test-loop instructions.
+  const [editedSpecs, setEditedSpecs] = useState<Record<string, AgentSpec>>({})
+  const [revisedInstructions, setRevisedInstructions] = useState<
+    Record<string, string | null>
+  >({})
+  const [canvasOpen, setCanvasOpen] = useState(false)
+  const [selectedRevisionId, setSelectedRevisionId] = useState<string | null>(
+    null,
+  )
+  const [dragging, setDragging] = useState(false)
+  const dragDepthRef = useRef(0)
+
+  const plain = !!agent && isDesignerId(agent.id)
+  const draftingSpec =
+    busy &&
+    plain &&
+    !!streaming &&
+    stripStreamingSpec(streaming.text).draftingSpec
+
+  // Build ordered blueprint revision history: optional Imported baseline + v1, v2, ...
+  const revisions: BlueprintRevision[] = []
+  const blueprintByTurn = new Map<
+    number,
+    { id: string; label: string; name: string }
+  >()
+
+  if (importedBlueprint) {
+    const revisionKey = `imported:${importedBlueprint.importedAt}`
+    revisions.push({
+      id: 'imported',
+      revisionKey,
+      label: 'Imported',
+      spec: importedBlueprint.spec,
+      sourceFileName: importedBlueprint.sourceFileName,
+      format: importedBlueprint.format,
+      runtime: importedBlueprint.runtime,
+      bundleFiles: importedBlueprint.bundleFiles,
+    })
+  }
+
+  if (plain) {
+    let version = 0
+    turns.forEach((turn, index) => {
+      const parsed = parseAgentSpec(turn.result.text).spec
+      if (!parsed) return
+      const previous = revisions[revisions.length - 1]
+      if (previous && !diffSpecs(previous.spec, parsed).hasChanges) {
+        const effectiveName = (
+          editedSpecs[previous.revisionKey] ?? previous.spec
+        ).name
+        blueprintByTurn.set(index, {
+          id: previous.id,
+          label: previous.label,
+          name: effectiveName,
+        })
+        return
+      }
+      version += 1
+      const id = `v${version}`
+      const revisionKey = `turn:${index}:${turn.result.request_id}`
+      const effectiveName = (editedSpecs[revisionKey] ?? parsed).name
+      revisions.push({
+        id,
+        revisionKey,
+        label: id,
+        spec: parsed,
+        turnIndex: index,
+      })
+      blueprintByTurn.set(index, { id, label: id, name: effectiveName })
+    })
+  }
+
+  const revisionSignature = revisions
+    .map((item) => `${item.id}:${item.revisionKey}`)
+    .join('|')
+
+  const [prevSignature, setPrevSignature] = useState(revisionSignature)
+  if (revisionSignature !== prevSignature) {
+    setPrevSignature(revisionSignature)
+    if (revisions.length > 0) {
+      setSelectedRevisionId(revisions[revisions.length - 1].id)
+      setCanvasOpen(true)
+    } else {
+      setSelectedRevisionId(null)
+      setCanvasOpen(false)
+    }
+  }
+
+  const [prevDrafting, setPrevDrafting] = useState(draftingSpec)
+  if (draftingSpec !== prevDrafting) {
+    setPrevDrafting(draftingSpec)
+    if (draftingSpec) setCanvasOpen(true)
+  }
+
+  const hasBlueprintSurface =
+    (plain || !!importedBlueprint) && (revisions.length > 0 || draftingSpec)
+  const activeRevision =
+    revisions.find((item) => item.id === selectedRevisionId) ??
+    revisions[revisions.length - 1]
+  const showCanvas = hasBlueprintSurface && canvasOpen
+
   const draftMode = !draft.trim()
     ? 'empty'
     : draft === seed
@@ -121,6 +258,41 @@ export function ChatConversation({
     setError(null)
     setPending('')
   }
+
+  function hasFileTransfer(event: DragEvent) {
+    return Array.from(event.dataTransfer?.types ?? []).includes('Files')
+  }
+
+  function handleDragEnter(event: DragEvent) {
+    if (!onImportFile || busy || historyBusy || !hasFileTransfer(event)) return
+    event.preventDefault()
+    dragDepthRef.current += 1
+    setDragging(true)
+  }
+
+  function handleDragOver(event: DragEvent) {
+    if (!onImportFile || busy || historyBusy || !hasFileTransfer(event)) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
+  }
+
+  function handleDragLeave(event: DragEvent) {
+    if (!dragging) return
+    event.preventDefault()
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
+    if (dragDepthRef.current === 0) setDragging(false)
+  }
+
+  function handleDrop(event: DragEvent) {
+    if (!onImportFile || busy || historyBusy) return
+    if (!hasFileTransfer(event)) return
+    event.preventDefault()
+    dragDepthRef.current = 0
+    setDragging(false)
+    const file = event.dataTransfer.files?.[0]
+    if (file) onImportFile(file)
+  }
+
   const composer = (
     <ChatComposer
       editor={editor}
@@ -142,6 +314,8 @@ export function ChatConversation({
       benchmarkModels={benchmarkModels}
       defaultModel={defaultModel}
       selectedModel={selectedModel}
+      remixName={importedBlueprint?.spec.name}
+      onImportFile={plain ? onImportFile : undefined}
       onSelectModel={onSelectModel}
       onDraft={(value) => {
         setDraft(value)
@@ -155,7 +329,26 @@ export function ChatConversation({
   )
 
   return (
-    <div className="conversation-layout" hidden={!active}>
+    <div
+      className={`conversation-layout${showCanvas ? ' has-canvas' : ''}${dragging ? ' is-dragging-file' : ''}`}
+      hidden={!active}
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      {dragging && onImportFile && (
+        <div className="chat-drop-overlay" aria-live="polite">
+          <div className="chat-drop-card">
+            <Upload size={22} aria-hidden="true" />
+            <strong>Drop an agent blueprint to remix</strong>
+            <span>
+              Supports <code>.agent-bundle.zip</code> and{' '}
+              <code>.foundry-agent.json</code> exports
+            </span>
+          </div>
+        </div>
+      )}
       <main
         className={isEmpty ? 'conversation-view is-empty' : 'conversation-view'}
       >
@@ -169,14 +362,68 @@ export function ChatConversation({
             {previewNotice}
           </p>
         )}
+        {importError && (
+          <div className="creation-error import-error-banner" role="alert">
+            <span>{importError}</span>
+            {onDismissImportError && (
+              <button
+                type="button"
+                className="import-error-dismiss"
+                aria-label="Dismiss import error"
+                onClick={onDismissImportError}
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        )}
+        {hasBlueprintSurface && !canvasOpen && (
+          <div className="canvas-reopen-bar">
+            <button
+              type="button"
+              className="canvas-reopen-button"
+              onClick={() => setCanvasOpen(true)}
+            >
+              <Layers size={14} aria-hidden="true" />
+              <span>
+                Open Live Canvas
+                {activeRevision
+                  ? ` · ${activeRevision.spec.name} (${activeRevision.label})`
+                  : ''}
+              </span>
+            </button>
+          </div>
+        )}
         {isEmpty ? (
           <div className="empty-chat-stage">
             <ChatWelcome
               agent={agent}
               isPreview={isPreview}
               inProgress={welcomeInProgress}
+              importedBlueprint={importedBlueprint}
             />
             {composer}
+            {importedBlueprint && !busy && !historyBusy && (
+              <div
+                className="remix-starters"
+                role="group"
+                aria-label="Quick remix ideas"
+              >
+                {REMIX_STARTERS.map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    className="remix-starter-chip"
+                    onClick={() => {
+                      onPrompt(item.text)
+                      editor.current?.focus()
+                    }}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            )}
             <ChatStarters
               agent={agent}
               config={config}
@@ -231,6 +478,13 @@ export function ChatConversation({
               onCreateFromTemplate={onCreateFromTemplate}
               build={build}
               tests={tests}
+              blueprintByTurn={plain ? blueprintByTurn : undefined}
+              activeBlueprintId={activeRevision?.id}
+              canvasOpen={canvasOpen}
+              onSelectBlueprint={(id) => {
+                setSelectedRevisionId(id)
+                setCanvasOpen(true)
+              }}
               onRetry={onRetry}
               onDismissError={onDismissError}
             />
@@ -238,6 +492,48 @@ export function ChatConversation({
           </>
         )}
       </main>
+      {showCanvas && (
+        <AgentCanvasPane
+          revisions={revisions}
+          activeId={activeRevision?.id ?? ''}
+          importedBlueprint={importedBlueprint}
+          draftingSpec={draftingSpec}
+          turnsCount={turns.length}
+          busy={busy || historyBusy}
+          templates={templates}
+          editedSpecs={editedSpecs}
+          revisedInstructions={revisedInstructions}
+          onSelectRevision={(id) => setSelectedRevisionId(id)}
+          onClose={() => setCanvasOpen(false)}
+          onApplySpec={(revisionKey, next) => {
+            const current =
+              editedSpecs[revisionKey] ??
+              revisions.find((item) => item.revisionKey === revisionKey)?.spec
+            if (current && next.instructions !== current.instructions) {
+              setRevisedInstructions((previous) => ({
+                ...previous,
+                [revisionKey]: null,
+              }))
+            }
+            setEditedSpecs((previous) => ({
+              ...previous,
+              [revisionKey]: next,
+            }))
+          }}
+          onAcceptInstructions={(revisionKey, instructions) => {
+            setRevisedInstructions((previous) => ({
+              ...previous,
+              [revisionKey]: instructions,
+            }))
+          }}
+          onCreateFromTemplate={onCreateFromTemplate}
+          build={build}
+          tests={tests}
+          onClearImport={
+            turns.length === 0 && importedBlueprint ? onClearImport : undefined
+          }
+        />
+      )}
     </div>
   )
 }

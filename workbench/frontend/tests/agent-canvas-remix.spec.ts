@@ -1,0 +1,439 @@
+import { deflateRawSync } from 'node:zlib'
+import { type Page, expect, test } from '@playwright/test'
+import { guidedReview, registry } from './fixtures'
+import { openWorkspace } from './helpers/chat-lab'
+
+const caseHelper = registry.find((item) => item.id === 'case-review')!
+const withDesigner = {
+  agents: [guidedReview, caseHelper],
+  library_preview: {
+    enabled: true,
+    reason: null,
+    agent: 'lab-library-preview',
+  },
+}
+
+test.use({ storageState: { cookies: [], origins: [] } })
+
+const editor = (page: Page) =>
+  page.getByRole('textbox', { name: 'Message', exact: true })
+
+function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff
+  for (let i = 0; i < bytes.length; i += 1) {
+    crc ^= bytes[i]
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0)
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0
+}
+
+function makeDeflatedZip(entries: { name: string; body: string }[]): Buffer {
+  const locals: Buffer[] = []
+  const centrals: Buffer[] = []
+  let offset = 0
+  for (const entry of entries) {
+    const nameBytes = Buffer.from(entry.name, 'utf8')
+    const raw = Buffer.from(entry.body, 'utf8')
+    const compressed = deflateRawSync(raw)
+    const crc = crc32(raw)
+
+    const local = Buffer.alloc(30 + nameBytes.length)
+    local.writeUInt32LE(0x04034b50, 0)
+    local.writeUInt16LE(20, 4)
+    local.writeUInt16LE(8, 8)
+    local.writeUInt32LE(crc, 14)
+    local.writeUInt32LE(compressed.length, 18)
+    local.writeUInt32LE(raw.length, 22)
+    local.writeUInt16LE(nameBytes.length, 26)
+    nameBytes.copy(local, 30)
+    locals.push(local, compressed)
+
+    const central = Buffer.alloc(46 + nameBytes.length)
+    central.writeUInt32LE(0x02014b50, 0)
+    central.writeUInt16LE(20, 4)
+    central.writeUInt16LE(20, 6)
+    central.writeUInt16LE(8, 10)
+    central.writeUInt32LE(crc, 16)
+    central.writeUInt32LE(compressed.length, 20)
+    central.writeUInt32LE(raw.length, 24)
+    central.writeUInt16LE(nameBytes.length, 28)
+    central.writeUInt32LE(offset, 42)
+    nameBytes.copy(central, 46)
+    centrals.push(central)
+
+    offset += local.length + compressed.length
+  }
+  const centralBuf = Buffer.concat(centrals)
+  const eocd = Buffer.alloc(22)
+  eocd.writeUInt32LE(0x06054b50, 0)
+  eocd.writeUInt16LE(entries.length, 8)
+  eocd.writeUInt16LE(entries.length, 10)
+  eocd.writeUInt32LE(centralBuf.length, 12)
+  eocd.writeUInt32LE(offset, 16)
+  return Buffer.concat([...locals, centralBuf, eocd])
+}
+
+function specReply(
+  lead: string,
+  spec: {
+    name: string
+    summary: string
+    instructions: string
+    inputs: string
+    outputs: string
+    tools_needed: string[]
+    human_decision: string
+    closest_template: string | null
+  },
+) {
+  return `${lead}\n\n\`\`\`agent-spec\n${JSON.stringify(spec, null, 2)}\n\`\`\``
+}
+
+const v1Spec = {
+  name: 'Permit Triage Helper',
+  summary: 'Sorts incoming permit requests and flags missing documents.',
+  instructions: [
+    'You triage permit intake packets.',
+    'List every missing required document clearly.',
+    'Never approve or deny a permit yourself.',
+  ].join('\n'),
+  inputs: 'A permit application summary and attachment list.',
+  outputs: 'A triage checklist with missing items and a routing note.',
+  tools_needed: ['Permit checklist'],
+  human_decision: 'A licensing specialist makes every approval decision.',
+  closest_template: null,
+}
+
+const v2Spec = {
+  ...v1Spec,
+  summary:
+    'Sorts incoming permit requests, asks targeted follow-ups, and escalates urgent safety filings.',
+  instructions: [
+    'You triage permit intake packets.',
+    'List every missing required document clearly.',
+    'Escalate urgent fire-safety filings directly to an on-call inspector.',
+    'Never approve or deny a permit yourself.',
+  ].join('\n'),
+  tools_needed: ['Permit checklist', 'Inspector roster'],
+}
+
+test('docks the Live Agent Canvas across multi-turn spec revisions with field and instruction diffs', async ({
+  page,
+}) => {
+  const replies = [
+    'Hello! Tell me what workflow you want to automate.',
+    specReply('Here is your first blueprint.', v1Spec),
+    specReply(
+      'Updated with fire-safety escalation and inspector lookup.',
+      v2Spec,
+    ),
+  ]
+  let callIndex = 0
+  await openWorkspace(page, { config: withDesigner, startup: true })
+  await page.unroute('**/api/reviews')
+  await page.route('**/api/reviews', async (route) => {
+    const text = replies[Math.min(callIndex, replies.length - 1)]
+    callIndex += 1
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        request_id: `req-${callIndex}`,
+        agent: 'lab-library-preview',
+        elapsed_ms: 120,
+        text,
+        receipts: [],
+      }),
+    })
+  })
+
+  // Empty chat and plain greetings keep the canvas hidden.
+  await expect(page.locator('.agent-canvas-pane')).toHaveCount(0)
+  await editor(page).fill('Hi there')
+  await page.getByRole('button', { name: 'Send message' }).click()
+  await expect(page.locator('.assistant-message')).toContainText(
+    'Tell me what workflow',
+  )
+  await expect(page.locator('.agent-canvas-pane')).toHaveCount(0)
+
+  // Turn 2 produces v1 and opens the docked Live Agent Canvas.
+  await editor(page).fill('Help me build a permit triage helper')
+  await page.getByRole('button', { name: 'Send message' }).click()
+  const canvas = page.getByRole('complementary', { name: 'Live agent canvas' })
+  await expect(canvas).toBeVisible()
+  await expect(
+    canvas.getByRole('region', { name: 'Agent spec' }),
+  ).toContainText('Permit Triage Helper')
+  await expect(page.locator('.turn-blueprint-pill')).toHaveCount(1)
+  await expect(page.locator('.turn-blueprint-pill')).toContainText('v1')
+
+  // Turn 3 produces v2, shows revision pills, and computes metadata + line diffs.
+  await editor(page).fill('Add fire-safety escalation and inspector lookup')
+  await page.getByRole('button', { name: 'Send message' }).click()
+  await expect(
+    canvas.getByRole('button', { name: 'v1', exact: true }),
+  ).toBeVisible()
+  await expect(
+    canvas.getByRole('button', { name: 'v2', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true')
+  await canvas.getByRole('tab', { name: /Changes/ }).click()
+  const diffView = canvas.getByRole('region', { name: 'Blueprint changes' })
+  await expect(diffView).toContainText('Comparing v2 against v1')
+  await expect(diffView).toContainText('Inspector roster')
+  await expect(diffView).toContainText('Escalate urgent fire-safety filings')
+
+  // Switching back to v1 automatically shows the Blueprint view (no prior revision to diff),
+  // and collapsing/re-opening the canvas both work cleanly.
+  await canvas.getByRole('button', { name: 'v1', exact: true }).click()
+  await expect(
+    canvas.getByRole('region', { name: 'Agent spec' }),
+  ).not.toContainText('Inspector roster')
+
+  await canvas.getByRole('button', { name: 'Hide blueprint canvas' }).click()
+  await expect(canvas).toHaveCount(0)
+  const reopen = page.getByRole('button', { name: /Open Live Canvas/ })
+  await expect(reopen).toBeVisible()
+  await reopen.click()
+  await expect(canvas).toBeVisible()
+
+  // Clicking the v2 turn pill jumps back to v2.
+  await page.locator('.turn-blueprint-pill').nth(1).click()
+  await expect(
+    canvas.getByRole('button', { name: 'v2', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('imports a .agent-bundle.zip in Chat, grounds remix history, diffs vs Imported, and re-exports', async ({
+  page,
+}) => {
+  const requests: {
+    history: { role: string; content: string }[]
+    input: string
+  }[] = []
+  const bundleRequests: { name: string; instructions: string }[] = []
+  let callIndex = 0
+  const remixReplies = [
+    specReply('Tightened guardrails for your imported blueprint.', v2Spec),
+    specReply('Added a final sign-off checklist.', {
+      ...v2Spec,
+      instructions: `${v2Spec.instructions}\nEnd every answer with a human sign-off reminder.`,
+    }),
+  ]
+
+  await openWorkspace(page, { config: withDesigner, startup: true })
+  await page.unroute('**/api/reviews')
+  await page.route('**/api/reviews', async (route) => {
+    const body = route.request().postDataJSON() as {
+      history: { role: string; content: string }[]
+      input: string
+    }
+    requests.push(body)
+    const text = remixReplies[Math.min(callIndex, remixReplies.length - 1)]
+    callIndex += 1
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        request_id: `remix-${callIndex}`,
+        agent: 'lab-library-preview',
+        elapsed_ms: 95,
+        text,
+        receipts: [],
+      }),
+    })
+  })
+  await page.route('**/api/agent-bundles', async (route) => {
+    bundleRequests.push(
+      route.request().postDataJSON() as { name: string; instructions: string },
+    )
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/zip',
+      headers: {
+        'Content-Disposition':
+          'attachment; filename="permit-triage-helper.agent-bundle.zip"',
+      },
+      body: Buffer.from('PK\x05\x06' + '\x00'.repeat(18), 'binary'),
+    })
+  })
+
+  const zipBytes = makeDeflatedZip([
+    {
+      name: 'manifest.json',
+      body: JSON.stringify({
+        name: v1Spec.name,
+        description: v1Spec.summary,
+        instructions: v1Spec.instructions,
+        runtime: 'hosted-agent',
+        tools_needed: v1Spec.tools_needed,
+        human_decision: v1Spec.human_decision,
+      }),
+    },
+    { name: 'README.md', body: '# Permit Triage Helper\n' },
+  ])
+
+  await page
+    .locator('input[aria-label="Import agent blueprint file"]')
+    .setInputFiles({
+      name: 'permit-triage-helper.agent-bundle.zip',
+      mimeType: 'application/zip',
+      buffer: zipBytes,
+    })
+
+  await expect(page.locator('.chat-welcome h1')).toHaveText(
+    'Remix Permit Triage Helper',
+  )
+  const canvas = page.getByRole('complementary', { name: 'Live agent canvas' })
+  await expect(canvas).toBeVisible()
+  await expect(canvas).toContainText('permit-triage-helper.agent-bundle.zip')
+  await expect(canvas).toContainText('Bundle ZIP')
+  await expect(canvas).toContainText('hosted-agent')
+
+  // Clicking a remix starter prefills without sending.
+  await page.getByRole('button', { name: 'Tighten guardrails' }).click()
+  await expect(editor(page)).toHaveValue(/Tighten the guardrails/)
+  expect(requests).toHaveLength(0)
+
+  // Submitting sends the imported blueprint as grounded remix history.
+  await page.getByRole('button', { name: 'Send message' }).click()
+  await expect.poll(() => requests.length).toBe(1)
+  expect(requests[0].history).toHaveLength(2)
+  expect(requests[0].history[0].role).toBe('user')
+  expect(requests[0].history[1].role).toBe('assistant')
+  expect(requests[0].history[1].content).toContain('```agent-spec')
+  expect(requests[0].history[1].content).toContain('Permit Triage Helper')
+
+  // Revision pills now show Imported and v1; Changes compares v1 against Imported.
+  await expect(
+    canvas.getByRole('button', { name: 'Imported', exact: true }),
+  ).toBeVisible()
+  await expect(
+    canvas.getByRole('button', { name: 'v1', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true')
+  await canvas.getByRole('tab', { name: /Changes/ }).click()
+  await expect(
+    canvas.getByRole('region', { name: 'Blueprint changes' }),
+  ).toContainText('Comparing v1 against Imported')
+
+  // Second remix turn enables comparing vs v1 OR vs Imported.
+  await editor(page).fill('Add a final sign-off reminder')
+  await page.getByRole('button', { name: 'Send message' }).click()
+  await expect(
+    canvas.getByRole('button', { name: 'v2', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true')
+  await canvas.getByRole('button', { name: 'vs Imported' }).click()
+  await expect(
+    canvas.getByRole('region', { name: 'Blueprint changes' }),
+  ).toContainText('Comparing v2 against Imported')
+
+  // Switch back to Blueprint and re-export the remixed v2 bundle.
+  await canvas.getByRole('tab', { name: 'Blueprint' }).click()
+  await canvas
+    .getByRole('button', { name: 'Download ready-to-deploy agent' })
+    .click()
+  await expect.poll(() => bundleRequests.length).toBe(1)
+  expect(bundleRequests[0].instructions).toContain(
+    'End every answer with a human sign-off reminder.',
+  )
+})
+
+test('imports a .foundry-agent.json from Agents library and handles corrupt files safely', async ({
+  page,
+}) => {
+  await openWorkspace(page, { config: withDesigner, startup: true })
+
+  // Navigate to Agents library and import a Foundry prompt-agent JSON file.
+  await page
+    .getByRole('navigation', { name: 'Workspace' })
+    .getByRole('button', { name: /^Agents/ })
+    .click()
+  await page
+    .locator('input[aria-label="Import agent bundle into Chat"]')
+    .setInputFiles({
+      name: 'claims-intake.foundry-agent.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({
+          name: 'Claims Intake Assistant',
+          description: 'Prepares intake summaries for claims adjusters.',
+          definition: {
+            kind: 'prompt',
+            instructions: 'Summarize the claim and list missing receipts.',
+          },
+          metadata: {
+            inputs: 'Claim notes and receipt list.',
+            outputs: 'Structured intake checklist.',
+            human_decision: 'Adjuster approves or denies the claim.',
+          },
+        }),
+        'utf8',
+      ),
+    })
+
+  // Switches back to Chat with the Foundry JSON blueprint docked in the canvas.
+  const canvas = page.getByRole('complementary', { name: 'Live agent canvas' })
+  await expect(canvas).toBeVisible()
+  await expect(canvas).toContainText('Foundry JSON')
+  await expect(
+    canvas.getByRole('region', { name: 'Agent spec' }),
+  ).toContainText('Claims Intake Assistant')
+
+  // Clearing the pre-turn import restores clean empty Chat.
+  await canvas.getByRole('button', { name: 'Clear' }).click()
+  await expect(canvas).toHaveCount(0)
+  await expect(page.locator('.chat-welcome h1')).toHaveText(
+    'What do you want to build?',
+  )
+
+  // Uploading a corrupt file displays a dismissible alert without crashing.
+  await page
+    .locator('input[aria-label="Import agent blueprint file"]')
+    .setInputFiles({
+      name: 'broken.agent-bundle.zip',
+      mimeType: 'application/zip',
+      buffer: Buffer.from('not-a-valid-zip', 'utf8'),
+    })
+  const alert = page.locator('.import-error-banner')
+  await expect(alert).toBeVisible()
+  await expect(alert).toContainText('valid ZIP')
+  await alert.getByRole('button', { name: 'Dismiss import error' }).click()
+  await expect(alert).toHaveCount(0)
+})
+
+test('keeps Live Agent Canvas overflow-free on desktop and 375px mobile viewports', async ({
+  page,
+}) => {
+  await openWorkspace(page, { config: withDesigner, startup: true })
+  await page
+    .locator('input[aria-label="Import agent blueprint file"]')
+    .setInputFiles({
+      name: 'mobile-check.foundry-agent.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({
+          name: 'Mobile Blueprint Check',
+          description: 'Verifies stacked responsive canvas layout.',
+          definition: {
+            kind: 'prompt',
+            instructions: 'Verify all fields and escalate uncertain requests.',
+          },
+        }),
+        'utf8',
+      ),
+    })
+
+  const canvas = page.getByRole('complementary', { name: 'Live agent canvas' })
+  await expect(canvas).toBeVisible()
+
+  for (const width of [1440, 375]) {
+    await page.setViewportSize({ width, height: 844 })
+    const overflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
+    )
+    expect(overflow).toBeLessThanOrEqual(1)
+  }
+})

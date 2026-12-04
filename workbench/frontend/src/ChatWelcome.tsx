@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Check, CircleDashed } from 'lucide-react'
 import { isDesignerId } from './agent-designer'
+import type { ImportedBlueprint } from './bundle-import'
 import { inProgressNote, previewBlurb } from './library-helpers'
 import type { Agent, Config } from './workspace-config'
 
@@ -18,12 +19,27 @@ export function ChatWelcome({
   agent,
   isPreview,
   inProgress = false,
+  importedBlueprint = null,
 }: {
   agent?: Agent
   isPreview: boolean
   inProgress?: boolean
+  importedBlueprint?: ImportedBlueprint | null
 }) {
   const isDesigner = !!agent && isDesignerId(agent.id)
+
+  if (isDesigner && importedBlueprint) {
+    return (
+      <div className="chat-welcome simple">
+        <h1>Remix {importedBlueprint.spec.name}</h1>
+        <p className="welcome-subtitle">
+          Loaded from <code>{importedBlueprint.sourceFileName}</code>. Ask for
+          changes below — the Live Agent Canvas tracks every revision and diff
+          side by side.
+        </p>
+      </div>
+    )
+  }
 
   if (isDesigner) {
     return (
