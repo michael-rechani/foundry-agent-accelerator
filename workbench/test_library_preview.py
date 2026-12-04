@@ -9,8 +9,8 @@ from agent_runtime.main import demo_policy
 from agent_templates import RETIRED_TEMPLATES, TEMPLATES, is_available
 from app import execution_receipts
 from library_preview import (DESIGNER_ID, DESIGNER_INSTRUCTIONS, DESIGNER_TEMPLATE, MAX_TOOL_ROUNDS, PREVIEW_AGENT,
-                             model_observation, preview_agent, run_preview, run_tool, summarize_usage, tool_specs,
-                             usage_record)
+                             StreamTooLargeError, consume_response_stream, model_observation, preview_agent,
+                             run_preview, run_tool, summarize_usage, tool_specs, usage_record)
 from model_budget import ModelBudgetWait, estimate_input_tokens
 from request_guard import ContentFilterBlocked
 
@@ -352,6 +352,80 @@ class LibraryPreviewTests(unittest.TestCase):
         client = FakeClient([Response([], status="incomplete", text="")])
         status, _, _ = asyncio.run(run_preview(client, template_id=text_template(), model="gpt-test", prompt="Hi"))
         self.assertEqual(status, "incomplete")
+
+    def test_streaming_preview_emits_deltas_tool_status_and_reset_between_rounds(self):
+        class FakeStream:
+            def __init__(self, events):
+                self._events = list(events)
+                self.closed = False
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                self.closed = True
+
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self):
+                if not self._events:
+                    raise StopAsyncIteration
+                return self._events.pop(0)
+
+        template_id = "workflow-coordinator"
+        call = {"type": "function_call", "call_id": "call-1", "name": "lookup_demo_request",
+                "arguments": json.dumps({"request_id": "REQ-101"})}
+        first_stream = FakeStream([
+            SimpleNamespace(type="response.output_text.delta", delta="Checking "),
+            SimpleNamespace(type="response.output_item.added", item=call),
+            SimpleNamespace(type="response.completed", response=Response([call], text="Checking ")),
+        ])
+        second_stream = FakeStream([
+            SimpleNamespace(type="response.output_text.delta", delta="Ready "),
+            SimpleNamespace(type="response.output_text.delta", delta="now."),
+            SimpleNamespace(type="response.completed", response=Response([{"type": "message"}], text="Ready now.")),
+        ])
+        client = FakeClient([first_stream, second_stream])
+        seen = []
+
+        async def collect(event):
+            seen.append(event)
+
+        status, text, transcript = asyncio.run(run_preview(
+            client, template_id=template_id, model="gpt-test", prompt="Check REQ-101", on_event=collect,
+        ))
+        self.assertEqual((status, text), ("completed", "Ready now."))
+        self.assertTrue(all(call_opts["stream"] for call_opts in client.calls))
+        self.assertTrue(first_stream.closed and second_stream.closed)
+        self.assertEqual(seen, [
+            {"type": "delta", "text": "Checking "},
+            {"type": "status", "stage": "tool", "tool": "lookup_demo_request"},
+            {"type": "reset"},
+            {"type": "status", "stage": "tool", "tool": "lookup_demo_request"},
+            {"type": "delta", "text": "Ready "},
+            {"type": "delta", "text": "now."},
+        ])
+        receipts = execution_receipts(transcript, preview_agent(f"library-{template_id}")["tools"])
+        self.assertEqual(len(receipts), 1)
+        self.assertTrue(receipts[0]["verified"])
+
+    def test_consume_response_stream_enforces_size_cap_and_maps_content_filter(self):
+        async def too_large():
+            yield SimpleNamespace(type="response.output_text.delta", delta="abcdef")
+            yield SimpleNamespace(type="response.output_text.delta", delta="ghijk")
+
+        async def noop(_event):
+            return None
+
+        with self.assertRaises(StreamTooLargeError):
+            asyncio.run(consume_response_stream(too_large(), on_event=noop, max_chars=8))
+
+        async def filtered():
+            yield SimpleNamespace(type="error", code="content_filter")
+
+        with self.assertRaises(ContentFilterBlocked):
+            asyncio.run(consume_response_stream(filtered(), on_event=noop))
 
 
 if __name__ == "__main__":

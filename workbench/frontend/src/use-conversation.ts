@@ -6,6 +6,12 @@ import { readModelObservation } from './model-observation'
 
 export type SavedVersion = { id: string; _etag: string }
 
+export type StreamingState = {
+  text: string
+  status?: string
+  tool?: string
+}
+
 // Identifies one conversation so the server can reuse its warm agent session.
 const newThread = () =>
   typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : undefined
@@ -21,6 +27,7 @@ export function useConversation(defaultAgent: string | undefined) {
   const [seed, setSeed] = useState('')
   const [turns, setTurns] = useState<Turn[]>([])
   const [pending, setPending] = useState('')
+  const [streaming, setStreaming] = useState<StreamingState | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<ChatFailure | null>(null)
   const [saved, setSaved] = useState<SavedVersion | null>(null)
@@ -35,6 +42,7 @@ export function useConversation(defaultAgent: string | undefined) {
     setDraft(initialDraft)
     setSeed(initialDraft)
     setPending('')
+    setStreaming(null)
     setError(null)
     setSaved(null)
     setDirty(false)
@@ -73,6 +81,7 @@ export function useConversation(defaultAgent: string | undefined) {
     setDraft('')
     setSeed('')
     setPending('')
+    setStreaming(null)
     setError(null)
     setActiveDemo(null)
   }
@@ -83,6 +92,7 @@ export function useConversation(defaultAgent: string | undefined) {
     seed,
     turns,
     pending,
+    streaming,
     busy,
     error,
     saved,
@@ -92,6 +102,7 @@ export function useConversation(defaultAgent: string | undefined) {
     setDraft,
     setTurns,
     setPending,
+    setStreaming,
     setBusy,
     setError,
     setSaved,

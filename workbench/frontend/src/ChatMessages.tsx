@@ -11,12 +11,16 @@ import { DemoRunGuide } from './ExploreDemos'
 import { isHelpQuestion } from './help-prompt'
 import { followUpsFor } from './follow-ups'
 import { DESIGNER_ID } from './agent-designer'
+import { stripStreamingSpec } from './agent-spec'
+import { liveToolLabel } from './answer-steps'
+import { StreamingMessage } from './StreamingMessage'
+import type { StreamingState } from './use-conversation'
 import { WaitingIndicator } from './WaitingIndicator'
 import type { Agent, Config } from './workspace-config'
 import { DemoBrief } from './DemoBrief'
 
 // The scrolling part of an active chat: the guide for a demo, the messages,
-// the wait indicator and the error.
+// the live streaming reply or wait indicator, and any error.
 export function ChatMessages({
   config,
   agent,
@@ -27,6 +31,7 @@ export function ChatMessages({
   historyBusy,
   turns,
   pending,
+  streaming,
   error,
   activeDemo,
   isDemoInput,
@@ -55,6 +60,7 @@ export function ChatMessages({
   historyBusy: boolean
   turns: Turn[]
   pending: string
+  streaming: StreamingState | null
   error: ChatFailure | null
   activeDemo: DemoScenario | null
   isDemoInput: boolean
@@ -79,6 +85,16 @@ export function ChatMessages({
   tests?: SpecTests
 }) {
   const plain = agent?.id === DESIGNER_ID
+  const streamed = streaming
+    ? plain
+      ? stripStreamingSpec(streaming.text)
+      : { text: streaming.text, draftingSpec: false }
+    : null
+  const showStreaming =
+    busy && !!streamed && (streamed.text.length > 0 || streamed.draftingSpec)
+  const waitingActivity =
+    busy && streaming?.tool ? liveToolLabel(streaming.tool) : undefined
+
   return (
     <div className="conversation-scroll" aria-label="Conversation">
       {activeDemo && (
@@ -94,7 +110,7 @@ export function ChatMessages({
       {activeDemo && !turns.length && isDemoInput && !pending && (
         <DemoBrief scenario={activeDemo} showExpected />
       )}
-      {(turns.length > 0 || !!pending) && (
+      {(turns.length > 0 || !!pending || showStreaming) && (
         <div className="message-list">
           {turns.map((turn, index) => (
             <ConversationTurn
@@ -132,13 +148,22 @@ export function ChatMessages({
             />
           ))}
           {pending && <UserMessage text={pending} />}
+          {showStreaming && streamed && (
+            <StreamingMessage
+              label={agent?.label}
+              text={streamed.text}
+              tool={streaming?.tool}
+              draftingSpec={streamed.draftingSpec}
+            />
+          )}
         </div>
       )}
-      {busy && (
+      {busy && !showStreaming && (
         <WaitingIndicator
           label={agent?.label}
           expects={agent?.guidance?.output}
           delegates={!!agent && Object.keys(agent.tools).length > 0}
+          activity={waitingActivity}
         />
       )}
       {error && (

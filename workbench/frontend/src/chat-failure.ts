@@ -19,6 +19,8 @@ export const failureMessages: Record<string, string> = {
   backend_unavailable:
     'Foundry could not complete this request. Check private connectivity and managed-identity access.',
   incomplete_response: 'The agent did not return a completed response.',
+  response_too_large:
+    'The response exceeded the display limit. Try asking for a shorter summary.',
   content_filtered:
     'This request was blocked by Foundry content safety policies. Revise the text and try again.',
   request_too_large:
@@ -86,6 +88,50 @@ export function failureFromResponse(
       status >= 502 && status <= 504
         ? gatewayMessage
         : `Request failed (HTTP ${status}).`
+  if (retryAfter) message = busyWithCountdown
+  return makeFailure(message, { reference, status, retryAfter })
+}
+
+export type StreamErrorPayload = {
+  error?: unknown
+  request_id?: unknown
+  status?: unknown
+  retry_after?: unknown
+}
+
+// Turns an SSE `event: error` payload into the same ChatFailure shape as a
+// non-streaming HTTP error response.
+export function failureFromStreamError(
+  payload: StreamErrorPayload,
+  response?: Response,
+): ChatFailure {
+  const code = typeof payload.error === 'string' ? payload.error : ''
+  const status =
+    typeof payload.status === 'number' && Number.isFinite(payload.status)
+      ? payload.status
+      : undefined
+  const reference =
+    (typeof payload.request_id === 'string' && payload.request_id) ||
+    response?.headers.get('x-correlation-id') ||
+    response?.headers.get('x-azure-ref') ||
+    undefined
+  const rawRetry =
+    typeof payload.retry_after === 'number' &&
+    Number.isFinite(payload.retry_after)
+      ? Math.ceil(payload.retry_after)
+      : undefined
+  const retryAfter =
+    code === 'busy' && rawRetry && rawRetry > 0
+      ? Math.min(rawRetry, maxRetryAfterSeconds)
+      : undefined
+  let message = failureMessages[code]
+  if (!message)
+    message =
+      status && status >= 502 && status <= 504
+        ? gatewayMessage
+        : status
+          ? `Request failed (HTTP ${status}).`
+          : 'Request failed.'
   if (retryAfter) message = busyWithCountdown
   return makeFailure(message, { reference, status, retryAfter })
 }

@@ -8,17 +8,54 @@ import {
 import {
   failureFromProblem,
   failureFromResponse,
+  failureFromStreamError,
   makeFailure,
   type ChatFailure,
+  type StreamErrorPayload,
 } from './chat-failure'
 import { chatLimits, requestPayload } from './chat-helpers'
-import { errorBody, requestJson } from './request'
+import { errorBody, readJson } from './request'
+import { readEventStream } from './sse'
 import { readModelObservation } from './model-observation'
 import { parseUsage } from './token-usage'
 import type { Agent, Config } from './workspace-config'
 
-// Sends the draft to the agent and records the answer or the failure. Stopping
-// waiting does not cancel remote work, and nothing is retried.
+function parseJson(raw: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed))
+      return parsed as Record<string, unknown>
+  } catch {
+    // Ignore malformed event payloads.
+  }
+  return null
+}
+
+async function fetchWithAbort(
+  url: string,
+  options: RequestInit,
+  signal: AbortSignal,
+) {
+  signal.throwIfAborted()
+  let cancel = () => {}
+  const cancelled = new Promise<never>((_resolve, reject) => {
+    cancel = () => reject(new DOMException('Request cancelled', 'AbortError'))
+    signal.addEventListener('abort', cancel, { once: true })
+  })
+  try {
+    const response = await Promise.race([
+      fetch(url, { ...options, signal }),
+      cancelled,
+    ])
+    signal.throwIfAborted()
+    return response
+  } finally {
+    signal.removeEventListener('abort', cancel)
+  }
+}
+
+// Sends the draft to the agent, streaming live tokens when the server responds
+// with SSE and falling back transparently to JSON responses.
 export function useChatSubmit({
   config,
   agent,
@@ -51,6 +88,7 @@ export function useChatSubmit({
     setBusy,
     setError,
     setPending,
+    setStreaming,
     setTurns,
     setDirty,
     setDraft,
@@ -106,6 +144,7 @@ export function useChatSubmit({
     const measurementId = crypto.randomUUID()
     controller.current = abort
     setBusy(true)
+    setStreaming(null)
     void preloadMarkdown()
     setError(null)
     setNotice('')
@@ -125,25 +164,126 @@ export function useChatSubmit({
     let serverTimedOut = false
     let reference: string | undefined
     let failure: ChatFailure | undefined
+    let rafId: number | null = null
+    const cancelFlush = () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId)
+        rafId = null
+      }
+    }
     try {
-      const { response, data } = await requestJson(
+      const response = await fetchWithAbort(
         '/api/reviews',
         {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             'X-Workbench-Request': '1',
+            Accept: 'text/event-stream, application/json',
           },
           body,
         },
         abort.signal,
       )
-      reference = errorBody(data).request_id
+      const contentType = (
+        response.headers.get('content-type') || ''
+      ).toLowerCase()
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      let data: any
+
       if (!response.ok) {
-        serverTimedOut = errorBody(data).error === 'timeout'
-        failure = failureFromResponse(response, data)
+        const errorData = await readJson(response)
+        reference = errorBody(errorData).request_id
+        serverTimedOut = errorBody(errorData).error === 'timeout'
+        failure = failureFromResponse(response, errorData)
         throw new Error(failure.message)
       }
+
+      if (contentType.includes('text/event-stream') && response.body) {
+        let accumulated = ''
+        let pendingDelta = false
+        let finalPayload: Record<string, unknown> | null = null
+        let streamFailure: ChatFailure | undefined
+
+        const flushDelta = () => {
+          rafId = null
+          if (!pendingDelta) return
+          pendingDelta = false
+          const snapshot = accumulated
+          setStreaming({ text: snapshot })
+        }
+
+        const scheduleDelta = () => {
+          pendingDelta = true
+          if (rafId !== null) return
+          if (typeof window.requestAnimationFrame === 'function') {
+            rafId = window.requestAnimationFrame(flushDelta)
+          } else {
+            flushDelta()
+          }
+        }
+
+        await readEventStream(
+          response.body,
+          ({ event, data: raw }) => {
+            const parsed = parseJson(raw)
+            if (!parsed) return
+            if (event === 'start') {
+              if (typeof parsed.request_id === 'string')
+                reference = parsed.request_id
+            } else if (event === 'delta') {
+              if (typeof parsed.text === 'string' && parsed.text) {
+                accumulated += parsed.text
+                scheduleDelta()
+              }
+            } else if (event === 'status') {
+              cancelFlush()
+              pendingDelta = false
+              const stage =
+                typeof parsed.stage === 'string' ? parsed.stage : undefined
+              const tool =
+                typeof parsed.tool === 'string' ? parsed.tool : undefined
+              setStreaming({ text: accumulated, status: stage, tool })
+            } else if (event === 'reset') {
+              cancelFlush()
+              pendingDelta = false
+              accumulated = ''
+              setStreaming({ text: '' })
+            } else if (event === 'done') {
+              cancelFlush()
+              pendingDelta = false
+              if (typeof parsed.request_id === 'string')
+                reference = parsed.request_id
+              finalPayload = parsed
+            } else if (event === 'error') {
+              cancelFlush()
+              pendingDelta = false
+              const err = parsed as StreamErrorPayload
+              if (typeof err.request_id === 'string') reference = err.request_id
+              serverTimedOut = err.error === 'timeout'
+              streamFailure = failureFromStreamError(err, response)
+            }
+          },
+          abort.signal,
+        )
+        cancelFlush()
+        if (streamFailure) {
+          failure = streamFailure
+          throw new Error(streamFailure.message)
+        }
+        if (!finalPayload) {
+          failure = makeFailure(
+            'The stream ended before the reply completed.',
+            { reference },
+          )
+          throw new Error(failure.message)
+        }
+        data = finalPayload
+      } else {
+        data = await readJson(response)
+        reference = errorBody(data).request_id
+      }
+
       const usage = parseUsage(data.usage)
       const observed = readModelObservation(
         data.model_observation,
@@ -156,6 +296,7 @@ export function useChatSubmit({
           ? { model_observation: observed.observation }
           : {}),
       }
+      setStreaming(null)
       setTurns((previous) => {
         if (!retrying)
           return [
@@ -229,8 +370,10 @@ export function useChatSubmit({
           message: shown.message,
         })
     } finally {
+      cancelFlush()
       window.clearTimeout(timeout)
       controller.current = null
+      setStreaming(null)
       setBusy(false)
       editor.current?.focus()
     }

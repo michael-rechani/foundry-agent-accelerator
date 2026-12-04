@@ -53,6 +53,18 @@ export function plainStep(
   return `Used ${[verb, ...rest].join(' ')}`
 }
 
+// Live progress phrasing while a tool or specialist call is running mid-stream.
+export function liveToolLabel(tool: string) {
+  const [verb, ...rest] = words(tool)
+  const object = rest.join(' ')
+  if (verb && object && lookupVerbs.has(verb))
+    return `Looking up the ${object}…`
+  if (verb && object && checkVerbs.has(verb)) return `Checking the ${object}…`
+  if (verb === 'calculate' && object) return `Calculating the ${object}…`
+  if (verb) return `Running ${[verb, ...rest].join(' ')}…`
+  return 'Running tool…'
+}
+
 // A short "Asked Intake, Reviewer" line for the answer heading, or '' when the
 // answer used no other agents. Long lists end in "+N more".
 export function askedLine(

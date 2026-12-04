@@ -46,6 +46,9 @@
   scroll-margin-top: 16px;
   animation: arrive 0.24s ease-out both;
 }
+.assistant-message.is-streaming {
+  padding-bottom: 24px;
+}
 .assistant-heading {
   display: flex;
   align-items: center;
@@ -61,6 +64,41 @@
   margin-left: auto;
   font: 9px var(--mono);
   color: var(--muted);
+}
+.assistant-heading .streaming-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 11px var(--mono);
+  color: var(--muted);
+}
+.streaming-plain {
+  white-space: pre-wrap;
+}
+.streaming-markdown.is-typing > p:last-child::after,
+.streaming-markdown.is-typing > ul:last-child > li:last-child::after,
+.streaming-markdown.is-typing > ol:last-child > li:last-child::after,
+.streaming-markdown.is-typing > blockquote:last-child p:last-child::after {
+  content: '';
+  display: inline-block;
+  width: 2px;
+  height: 1.05em;
+  margin-left: 3px;
+  vertical-align: text-bottom;
+  background: var(--accent);
+  animation: stream-caret 0.9s steps(2, start) infinite;
+}
+.streaming-spec-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface-sunken);
+  color: var(--muted);
+  font-size: 12px;
 }
 .assistant-heading .asked-chip::after {
   content: ' \00b7 ';

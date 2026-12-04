@@ -11,7 +11,7 @@ from agent_runtime.demo_tools import PROMPT_ONLY_ID, TEMPLATE_IDS, create_demo_t
 from agent_runtime.main import demo_policy
 from agent_templates import TEMPLATES, is_available
 from library_rules import REPORTED_MODEL_NAME
-from safety_errors import ContentFilterBlocked, response_content_filtered
+from safety_errors import CONTENT_FILTER_CODES, ContentFilterBlocked, response_content_filtered
 
 PREVIEW_ID = re.compile(r"library-([a-z0-9]+(?:-[a-z0-9]+)*)\Z")
 # Receipt binding for simulated lookups; it names no Foundry resource.
@@ -20,6 +20,11 @@ PREVIEW_AGENT = "lab-library-preview"
 # no entry in the catalog, scorecards or acceptance cases. It shares the preview path and its budget.
 DESIGNER_TEMPLATE = "agent-designer"
 DESIGNER_ID = f"library-{DESIGNER_TEMPLATE}"
+MAX_STREAMED_CHARS = 100000
+
+
+class StreamTooLargeError(Exception):
+    """Raised when a streaming Responses API reply exceeds the text size cap."""
 
 
 def _designer_catalog():
@@ -172,21 +177,78 @@ def run_tool(functions, call):
         return json.dumps({"status": "failed", "error": str(problem)})
 
 
+async def consume_response_stream(stream, *, on_event, max_chars=MAX_STREAMED_CHARS):
+    """Consume a Responses API async stream, forwarding text deltas and tool activity via on_event.
+
+    Returns (terminal_response, saw_text), where terminal_response comes from response.completed,
+    response.incomplete, or response.failed (or None if the stream ended before a terminal event).
+    """
+    final_response = None
+    streamed_chars = 0
+    saw_text = False
+
+    async def _iterate(source):
+        nonlocal final_response, streamed_chars, saw_text
+        async for event in source:
+            event_type = getattr(event, "type", None)
+            if event_type == "response.output_text.delta":
+                delta = getattr(event, "delta", None)
+                if isinstance(delta, str) and delta:
+                    streamed_chars += len(delta)
+                    if streamed_chars > max_chars:
+                        raise StreamTooLargeError("response_too_large")
+                    saw_text = True
+                    await on_event({"type": "delta", "text": delta})
+            elif event_type == "response.output_item.added":
+                item = getattr(event, "item", None)
+                item_type = item.get("type") if isinstance(item, dict) else getattr(item, "type", None)
+                if item_type == "function_call":
+                    tool_name = item.get("name") if isinstance(item, dict) else getattr(item, "name", None)
+                    if isinstance(tool_name, str) and tool_name:
+                        await on_event({"type": "status", "stage": "tool", "tool": tool_name})
+            elif event_type in {"response.completed", "response.incomplete", "response.failed"}:
+                final_response = getattr(event, "response", None)
+            elif event_type == "error":
+                code = getattr(event, "code", None)
+                if not isinstance(code, str):
+                    error = getattr(event, "error", None)
+                    code = error.get("code") if isinstance(error, dict) else getattr(error, "code", None)
+                if isinstance(code, str) and code.lower() in CONTENT_FILTER_CODES:
+                    raise ContentFilterBlocked("content_filter")
+                raise RuntimeError("response_stream_error")
+
+    if hasattr(stream, "__aenter__"):
+        async with stream as active:
+            await _iterate(active)
+    else:
+        try:
+            await _iterate(stream)
+        finally:
+            close = getattr(stream, "aclose", None) or getattr(stream, "close", None)
+            if callable(close):
+                maybe = close()
+                if inspect.isawaitable(maybe):
+                    await maybe
+
+    return final_response, saw_text
+
+
 async def run_preview(client, *, template_id, model, prompt, reasoning=False, usage=None, admit_model_call=None,
-                      instructions=None):
+                      instructions=None, on_event=None):
     """Return (status, text, output items) after a bounded simulated-tool loop.
 
     Output items include each function_call_output so the caller can verify receipts the same way it
     does for hosted agents. With store=False, reasoning models need their encrypted reasoning passed back.
     `instructions` replaces the template's, for a draft that has not been published; the caller composes
-    the fixed policy into it.
+    the fixed policy into it. When `on_event` is supplied, tokens stream live via `stream=True`.
     """
     designer = template_id == DESIGNER_TEMPLATE
     functions = {} if designer else {
         function.__name__: function for function in create_demo_tools(template_id, PREVIEW_AGENT)}
     if instructions is None:
         instructions = DESIGNER_INSTRUCTIONS if designer else demo_policy(template_id) + TEMPLATES[template_id]["instructions"]
-    options = {"model": model, "instructions": instructions, "store": False, "stream": False}
+    streaming = on_event is not None
+    options = {"model": model, "instructions": instructions, "store": False, "stream": streaming}
     if functions:
         options["tools"] = tool_specs(functions.values())
         if reasoning:
@@ -197,7 +259,14 @@ async def run_preview(client, *, template_id, model, prompt, reasoning=False, us
         if admit_model_call is not None:
             admit_model_call({"instructions": instructions, "input": [dict(item) for item in items],
                               "tools": options.get("tools", [])})
-        response = await client.responses.create(input=items, **options)
+        saw_text = False
+        if streaming:
+            stream = await client.responses.create(input=items, **options)
+            response, saw_text = await consume_response_stream(stream, on_event=on_event)
+            if response is None:
+                return "incomplete", "", transcript
+        else:
+            response = await client.responses.create(input=items, **options)
         if usage is not None:
             usage.append(usage_record(response))
         if response_content_filtered(response):
@@ -211,8 +280,12 @@ async def run_preview(client, *, template_id, model, prompt, reasoning=False, us
             return "incomplete", "", transcript
         if len(calls) > MAX_CALLS_PER_ROUND:
             break
+        if streaming and saw_text:
+            await on_event({"type": "reset"})
         items.extend(output)
         for call in calls:
+            if streaming and isinstance(call.get("name"), str) and call["name"]:
+                await on_event({"type": "status", "stage": "tool", "tool": call["name"]})
             result = {"type": "function_call_output", "call_id": call.get("call_id"), "output": run_tool(functions, call)}
             items.append(result)
             transcript.append(result)

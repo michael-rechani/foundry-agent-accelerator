@@ -16,7 +16,7 @@ Cosmos DB storage.
 
 | Area | What to know |
 | --- | --- |
-| Start here | The Lab opens on **Chat**, clean, as a plain conversation with the **Agent designer**, or with a ready agent or library preview you choose. |
+| Start here | The Lab opens on **Chat**, clean, as a plain conversation with the **Agent designer**, or with a ready agent or library preview you choose. Replies stream live over Server-Sent Events (`POST /api/reviews`) as tokens and tool status arrive, with a JSON fallback for non-streaming callers. |
 | Projects | Save a fictional project brief in this browser, load it into the designer, return to its spec and draft tests, then choose an available agent and load a demonstration prompt into Chat. Loading never sends a message or creates an agent. |
 | Agent library | Browse agent definitions by sector or industry (one list), task, readiness, and tool mode. A plain-word job finder at the top sends and saves nothing. By default only featured agents show. Compare a sample example with expected behavior. Create, test, and export. |
 | Guided demos | Three sample customer stories with expected findings and human decisions. Loading a sample never automatically sends, saves, or publishes anything. |

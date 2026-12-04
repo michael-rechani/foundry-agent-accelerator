@@ -16,32 +16,52 @@ export function useUnsavedWarning(unsaved: boolean) {
   }, [unsaved])
 }
 
-// Keeps the newest message in view. A fresh answer scrolls to its top, so the
-// start of a long answer is the first thing read.
+// Keeps the newest message in view. During live streaming, only follows the
+// bottom when the visitor is already near it so reading upward is never yanked.
 export function useConversationScroll(
   view: View,
   busy: boolean,
   turns: Turn[],
   activeDemo: DemoScenario | null,
+  streamingText = '',
 ) {
   const bottom = useRef<HTMLDivElement>(null)
   const latestAnswer = useRef<HTMLElement>(null)
-  const lastScroll = useRef({ busy: false, turns: 0 })
+  const lastScroll = useRef({ busy: false, turns: 0, streamed: false })
 
   useEffect(() => {
     if (view !== 'chat') return
     const before = lastScroll.current
-    lastScroll.current = { busy, turns: turns.length }
+    const streamedNow = busy && streamingText.length > 0
+    const hadStreamed = before.streamed || streamedNow
+    lastScroll.current = {
+      busy,
+      turns: turns.length,
+      streamed: busy ? hadStreamed : false,
+    }
     const answered = before.busy && !busy && turns.length > before.turns
-    if (activeDemo && !turns.length && !busy)
-      bottom.current?.parentElement?.scrollTo({ top: 0 })
-    else if (answered && latestAnswer.current) {
+    const container = bottom.current?.parentElement
+    if (activeDemo && !turns.length && !busy) {
+      container?.scrollTo({ top: 0 })
+    } else if (answered && latestAnswer.current) {
+      if (before.streamed && container) {
+        const distance =
+          container.scrollHeight - container.scrollTop - container.clientHeight
+        if (distance <= 160) bottom.current?.scrollIntoView({ block: 'end' })
+        return
+      }
       // Start at the question, collapsed to a few lines, so the answer opens
       // with what it answers in view.
       const question = latestAnswer.current.previousElementSibling
       ;(question ?? latestAnswer.current).scrollIntoView({ block: 'start' })
-    } else bottom.current?.scrollIntoView({ block: 'end' })
-  }, [turns, busy, view, activeDemo])
+    } else if (streamedNow && container) {
+      const distance =
+        container.scrollHeight - container.scrollTop - container.clientHeight
+      if (distance <= 160) bottom.current?.scrollIntoView({ block: 'end' })
+    } else {
+      bottom.current?.scrollIntoView({ block: 'end' })
+    }
+  }, [turns, busy, view, activeDemo, streamingText])
 
   return { bottom, latestAnswer }
 }
