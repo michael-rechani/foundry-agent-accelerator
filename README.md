@@ -17,12 +17,14 @@
 Build, deploy, and explore agents on **Microsoft Foundry**. The Lab is a demo
 and workshop app backed by reusable code. In it you can:
 
-- browse a library of sample agents and read how each did on its test cases,
-- try a ready agent with sample data and compare its answer with the source,
-- talk through an agent idea in a plain chat,
+- describe an agent idea in a clean, free-form **Chat**, refine how it works,
   [test the draft on sample cases](docs/agent-creation.md#test-a-draft-before-you-create-it),
-  and publish it from a template,
-- take an agent to your own Foundry,
+  and publish it from a template or export a portable `.agent-bundle.zip`
+  package for your own Foundry,
+- browse **Agents** (**Library**, **Ready to chat**, and **Made in this Lab**)
+  and read how each sample did on its test cases,
+- try a ready agent or library preview with sample data and compare its answer
+  with the source,
 - watch prebuilt agents work as a team.
 
 The Azure deployment runs privately in your subscription. Local preview makes
@@ -41,25 +43,30 @@ neither authorizes a deployment or changes existing installations.
 <details>
 <summary><strong>What each step of the tour shows</strong></summary>
 
-1. **Find an agent.** Open **All agents** and describe the job in plain words,
-   such as "check a document against a checklist". You get matching ready
-   agents and templates. It's plain word matching, not an AI model, and nothing
-   is sent or saved.
-2. **Browse agents.** The library lists the featured sample agents: the ones
-   built out in depth, plus any a person has signed off. An operator can turn
-   on the rest. **Start here** offers three ready-made examples.
+1. **Find an agent.** Open **Agents** > **Library** and use **Match by job
+   description** to describe the job in plain words, such as "check a document
+   against a checklist". You get matching ready agents and templates. It's
+   plain word matching, not an AI model, and nothing is sent or saved.
+2. **Browse agents.** The **Library** lists the featured sample agents: the
+   ones built out in depth, plus any a person has signed off. An operator can
+   turn on the rest. Open **Guided demos** from the **Agents** header for three
+   ready-made examples.
 3. **Test results.** See how many answers passed, how long they took, what they
    cost, and whether a person has signed the agent off.
-4. **Chat.** Talk through an agent idea with the **Agent designer**. When the
-   idea is clear, it ends with a draft spec card to download. Tools and
-   document sources still need to be configured and tested in Foundry. For a
-   built-in template, **Test this draft first** tries it on sample cases and
-   publishes nothing. To publish from the card, you also need the operator key
-   (or [presenter mode](docs/agent-creation.md#private-presenter-mode-no-operator-key))
-   and a cost confirmation. **Try a pre-built agent** chats with a ready agent
-   or a library preview instead.
-5. **Take it to Foundry.** Download the agent definition and test requests, then
-   follow the steps to create it in your own Foundry. There's no one-click move.
+4. **Chat.** **Chat** opens as a clean, free-form conversation with the **Agent
+   designer**—no default agent is pre-selected. When an idea is clear, the
+   reply ends with a draft spec card you can download as a prompt definition or
+   a portable `.agent-bundle.zip` package. Tools and document sources still
+   need to be configured and tested in Foundry. For a built-in template, **Test
+   this draft first** tries it on sample cases and publishes nothing. To
+   publish from the card, you also need the operator key (or
+   [presenter mode](docs/agent-creation.md#private-presenter-mode-no-operator-key))
+   and a cost confirmation. To chat with a ready agent or library preview
+   instead, choose one under **Agents** (or switch from the Chat header once an
+   agent is selected).
+5. **Take it to Foundry.** Download the agent definition, test requests, or a
+   portable `.agent-bundle.zip` package, then follow the steps to deploy it in
+   your own Foundry. There's no one-click move.
 6. **Create agent.** Prepare an agent from a library template. It stays off
    until an operator turns it on, because publishing creates Azure resources
    that cost money.
@@ -76,10 +83,15 @@ neither authorizes a deployment or changes existing installations.
 [Create agent screenshot](docs/images/screenshots/lab-create-agent-dark.png) ·
 [All screenshots](docs/images/README.md#lab-screenshots)
 
-The sidebar has three groups: **Start here**, **Agent library**, and
-**Operations** (shown when you turn on **Under the hood**). **Document reviews**
-has no sidebar link, so open `/#reviews` or a saved-review link. See the
-[Lab guide](docs/lab-pages-and-access.md#pages) for every page.
+The sidebar keeps primary navigation flat: **Chat**, **Agents** (**Library**,
+**Ready to chat**, and **Made in this Lab**, with **Guided demos** and **Create
+agent** in its header), and **Shared history** (shown as **Saved history** when
+opt-in Entra sign-in is enabled). Turn on **Under the hood** at the bottom of
+the sidebar to reveal **Operations** (**Overview**, **Performance**, **Request
+log**), **Workspace tools** (**Projects**, **Add-ons**), and Foundry portal
+links. **Document reviews** has no sidebar link, so open `/#reviews` or a
+saved-review link. See the [Lab guide](docs/lab-pages-and-access.md#pages) for
+every page.
 
 </details>
 
@@ -170,11 +182,14 @@ Terraform input. Read the
 4. The Lab calls Foundry Agent Service over HTTPS using the Responses API
    through the Foundry private endpoint, signing in with its managed identity.
 5. Foundry hosts the agents in managed, VM-isolated session sandboxes. They call
-   a Foundry Models deployment for inference, GPT-4.1 by default.
+   a Foundry Models deployment for inference, using `model-router` by default
+   (with GPT-4.1 available when routing is disabled).
 6. Foundry Agent Service connects the agents to the delegated agent network.
    From there they keep conversations, files, and search data in Cosmos DB,
    Storage, and AI Search through private endpoints.
-7. The Lab saves its records in Cosmos DB through the same private endpoint.
+7. The Lab saves its records in Cosmos DB through the same private endpoint
+   (shared by default, or owner-scoped when opt-in Microsoft Entra ID sign-in
+   is enabled).
 
 *A logical view, not a resource inventory. Bastion, the jumpbox, and Front Door
 are optional and off by default. The default ingress allow rule does not create

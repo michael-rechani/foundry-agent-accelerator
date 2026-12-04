@@ -256,13 +256,6 @@
   content: '## ' / '';
   color: var(--accent);
 }
-:root[data-look='console'] .library-path li {
-  font: 600 11.5px/1.4 var(--mono);
-}
-:root[data-look='console'] .library-path span {
-  border-color: var(--accent-line);
-  color: var(--accent);
-}
 :root[data-look='console'] .library-search,
 :root[data-look='console'] .library-filter-menu summary {
   background: var(--surface-sunken);
@@ -276,11 +269,6 @@
 :root[data-look='console'] .library-search input {
   font-family: var(--mono);
   font-size: 12.5px;
-}
-:root[data-look='console'] .library-filters legend {
-  font: 600 10.5px/1.6 var(--mono);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
 }
 :root[data-look='console'] .library-facet[aria-pressed='true'] {
   background: var(--surface-subtle);
@@ -304,36 +292,24 @@
   font: 600 12px/1.4 var(--mono);
 }
 
-/* ---------- Cards (library, starters, Chat examples) ---------- */
-:root[data-look='console']
-  :is(.library-card, .library-start-card, .prompt-options button) {
+/* ---------- Cards (library, Chat examples) ---------- */
+:root[data-look='console'] :is(.library-card, .prompt-options button) {
   border-color: var(--line);
   background: var(--surface);
   box-shadow: none;
   transition: none;
 }
-:root[data-look='console']
-  :is(.library-card, .library-start-card, .prompt-options button):hover {
+:root[data-look='console'] :is(.library-card, .prompt-options button):hover {
   border-color: var(--accent);
   background: var(--surface-subtle);
   box-shadow: inset 2px 0 0 var(--accent);
-}
-:root[data-look='console'] .library-start-card {
-  border-color: var(--accent-line);
-  background: var(--accent-tint);
 }
 :root[data-look='console'] .library-card-icon {
   border: 1px solid var(--accent-line);
   background: transparent;
 }
-:root[data-look='console'] .library-start-card .library-card-icon {
-  background: transparent;
-}
 :root[data-look='console'] .library-kicker {
   font: 10px/1.5 var(--mono);
-}
-:root[data-look='console'] .library-start-foot span {
-  font: 10.5px/1.5 var(--mono);
 }
 :root[data-look='console'] .library-badge {
   padding: 1px 6px;
@@ -347,8 +323,7 @@
 :root[data-look='console'] .library-decides {
   border-top-style: dashed;
 }
-:root[data-look='console']
-  :is(.library-start-head h2, .library-results-toolbar h2) {
+:root[data-look='console'] .library-results-toolbar h2 {
   font: 600 14px/1.4 var(--mono);
 }
 :root[data-look='console'] .library-view-switch {
@@ -375,11 +350,10 @@
 
 /* ---------- Chat ---------- */
 :root[data-look='console'] .welcome-kind,
-:root[data-look='console'] .progress-pill,
-:root[data-look='console'] .aside-kind {
+:root[data-look='console'] .progress-pill {
   font: 600 10.5px/1.5 var(--mono);
 }
-:root[data-look='console'] :is(.welcome-kind, .aside-kind) {
+:root[data-look='console'] .welcome-kind {
   border: 1px solid var(--line-strong);
   background: transparent;
   color: var(--text-secondary);
@@ -429,47 +403,19 @@
   font-size: 10px;
 }
 
-/* ---------- Chat side column ---------- */
-:root[data-look='console'] .aside-panel {
-  border-color: var(--line);
-  background: var(--surface);
-  box-shadow: none;
-}
-:root[data-look='console'] .aside-panel h2 {
-  font: 600 10.5px/1.5 var(--mono);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-:root[data-look='console'] .aside-panel h2::before {
-  content: '## ';
-  content: '## ' / '';
-  color: var(--accent);
-}
+/* ---------- Primary actions and session metrics ---------- */
 :root[data-look='console'] .aside-rows dd {
   font-family: var(--mono);
 }
-:root[data-look='console'] .aside-button {
-  font: 600 12px/1.4 var(--mono);
-}
 :root[data-look='console']
-  :is(
-    .aside-button.primary,
-    .review-primary,
-    .creation-primary,
-    .demo-primary
-  ) {
+  :is(.review-primary, .creation-primary, .demo-primary) {
   border-color: var(--accent-fill);
   background: var(--accent-fill);
   color: var(--on-accent);
   box-shadow: none;
 }
 :root[data-look='console']
-  :is(
-    .aside-button.primary,
-    .review-primary,
-    .creation-primary,
-    .demo-primary
-  ):hover:not(:disabled) {
+  :is(.review-primary, .creation-primary, .demo-primary):hover:not(:disabled) {
   border-color: var(--accent-fill-hover);
   background: var(--accent-fill-hover);
 }

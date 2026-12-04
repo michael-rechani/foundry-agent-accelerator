@@ -757,8 +757,10 @@ a browser on the authorized private network and approved source subnet; see
 management subnet; VPN or peering alone does not satisfy that restriction.
 The prior operator-presented path uses the optional jumpbox (#103), but its
 current availability and the live allowlist have not been verified here. Do
-not start it or change ingress as a fallback without specific approval. The Lab
-has shared data and no end-user sign-in, so use fictional examples. From
+not start it or change ingress as a fallback without specific approval. By
+default (`entra_auth_enabled = false`), the Lab has shared data and no end-user
+sign-in (opt-in Entra sign-in scopes saved history per signed-in user), so use
+fictional examples. From
 approved access, run the sample-data runtime check:
 
 ```powershell

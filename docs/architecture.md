@@ -57,7 +57,7 @@ see the [extension guide](architecture-assessment.md).
 
 ## Implementation overview
 
-<img alt="How the Lab handles a request: a person on an approved private network sends a request over HTTPS to the Lab in Container Apps (step 1), the Lab calls Foundry Agent Service with its managed identity (step 2), the coordinator and specialists return a result (step 3), and the Lab responds to the browser (step 4). Saving records to Azure Cosmos DB is a separate step 5: chats only when requested, review drafts and results saved by the server, and created-agent records. Optional API Management sits outside the default flow." src="images/foundry-overview-dark.svg">
+<img alt="How the Lab handles a request: a person on an approved private network (or optional IP-limited Front Door) opens the Lab in Container Apps (step 1) for free-form Chat, Agents, or portable bundle export; the Lab calls Foundry Agent Service with its managed identity (step 2); the agents or default model-router deployment return a result (step 3); and the Lab responds to the browser (step 4). Saving records to Azure Cosmos DB is a separate step 5: chats only when requested (shared by default, or owner-scoped with opt-in Entra sign-in), review drafts and results saved by the server, and created-agent records. Optional API Management sits outside the default flow." src="images/foundry-overview-dark.svg">
 
 [View full size](images/foundry-overview-dark.svg) · [Edit the SVG template](images/foundry-overview.template.svg)
 
@@ -196,7 +196,7 @@ native capabilities before adding a custom orchestration layer.
 
 ## Component interactions
 
-<img alt="Lab components and connections: the browser runs the React web app over same-origin HTTPS to the Lab's internal Container App, where the FastAPI request boundary validates requests, application routes handle chat, history, reviews, and agent creation, and FoundryGateway calls the Checklist and case helper in Microsoft Foundry with a managed identity. The coordinator calls the Checklist reviewer or Case notes summarizer, and both use the configured model deployment. The routes read and write application records in Azure Cosmos DB. Foundry's platform dependencies are Storage, Cosmos DB, Azure AI Search, and Key Vault." src="images/lab-components-dark.svg">
+<img alt="Lab components and connections: the browser runs the React web app over same-origin HTTPS (with opt-in Entra sign-in) to the Lab's internal Container App, where the FastAPI request boundary validates requests, application routes handle chat, history, reviews, agent creation, and portable bundles, and FoundryGateway calls Microsoft Foundry with a managed identity. The coordinator calls the Checklist reviewer or Case notes summarizer, and both use the configured model deployment (model-router by default). The routes read and write application records in Azure Cosmos DB (shared by default, or per-user when Entra sign-in is enabled). Foundry's platform dependencies are Storage, Cosmos DB, Azure AI Search, and Key Vault." src="images/lab-components-dark.svg">
 
 [View full size](images/lab-components-dark.svg) · [Edit the SVG template](images/lab-components.template.svg)
 
@@ -239,7 +239,7 @@ as a small sample pilot.
 
 ## Chat and delegation
 
-<img alt="How a chat request flows, in eight numbered steps: the browser posts the message and bounded history to /api/reviews (1); after admission checks, FastAPI calls the Foundry coordinator with its managed identity and store=false (2); if a specialist is selected, the coordinator sends it the full request (3) and receives a completed result (4); the coordinator returns the final answer and tool outputs (5); and the Lab returns the answer with receipt status, without saving it (6). Later, only if the user saves, the browser posts to /api/conversations (7) and the Lab creates or conditionally updates the Cosmos DB record (8)." src="images/lab-request-flow-dark.svg">
+<img alt="How a chat request flows, in eight numbered steps: the browser posts the message and bounded history to /api/reviews (1); after admission checks, FastAPI calls the Foundry coordinator with its managed identity and store=false (2); if a specialist is selected, the coordinator sends it the full request (3) and receives a completed result (4); the coordinator returns the final answer and tool outputs (5); and the Lab returns the answer with receipt status, without saving it (6). Later, only if the user saves, the browser posts to /api/conversations (7) and the Lab creates or conditionally updates the Cosmos DB record (8), shared by default or scoped to the signed-in user when opt-in Entra sign-in is enabled." src="images/lab-request-flow-dark.svg">
 
 [View full size](images/lab-request-flow-dark.svg) · [Edit the SVG template](images/lab-request-flow.template.svg)
 
