@@ -1,16 +1,22 @@
-import { useState, type ReactNode } from 'react'
-import { HelpCircle, Sparkles } from 'lucide-react'
+import { useRef, useState, type ReactNode } from 'react'
+import { HelpCircle, Sparkles, Upload } from 'lucide-react'
+import { ACCEPTED_BLUEPRINT_EXTENSIONS } from './bundle-import'
 
 export function LibraryHero({
   children,
   finder,
   guide,
+  onImportFile,
+  busy = false,
 }: {
   children?: ReactNode
   finder?: ReactNode
   guide?: ReactNode
+  onImportFile?: (file: File) => void
+  busy?: boolean
 }) {
   const [panel, setPanel] = useState<'finder' | 'guide' | null>(null)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
   return (
     <header className="library-hero">
       <div className="library-hero-row">
@@ -21,8 +27,34 @@ export function LibraryHero({
             blueprint in Chat to customize and export it for Microsoft Foundry.
           </p>
         </div>
-        {(finder || guide) && (
+        {(finder || guide || onImportFile) && (
           <div className="library-hero-tools">
+            {onImportFile && (
+              <>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept={ACCEPTED_BLUEPRINT_EXTENSIONS}
+                  className="visually-hidden"
+                  aria-label="Import agent bundle into Chat"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0]
+                    event.target.value = ''
+                    if (file) onImportFile(file)
+                  }}
+                />
+                <button
+                  type="button"
+                  className="library-finder-toggle"
+                  disabled={busy}
+                  title="Import an exported .agent-bundle.zip or .foundry-agent.json file to remix in Chat"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <Upload size={15} aria-hidden="true" />
+                  <span>Import bundle</span>
+                </button>
+              </>
+            )}
             {guide && (
               <button
                 type="button"

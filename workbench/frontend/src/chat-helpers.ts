@@ -1,3 +1,4 @@
+import { remixHistoryPrefix, type ImportedBlueprint } from './bundle-import.ts'
 import type { Turn } from './conversation-types.ts'
 import type { exportDemoChecks } from './demo-checks.ts'
 import { saveFile } from './save-file.ts'
@@ -30,17 +31,23 @@ export function requestPayload({
   selected,
   thread,
   model,
+  importedBlueprint,
 }: {
   turns: Turn[]
   input: string
   selected: string
   thread: string | undefined
   model?: string
+  importedBlueprint?: ImportedBlueprint | null
 }) {
-  const history = turns.flatMap((turn) => [
-    { role: 'user', content: turn.question },
-    { role: 'assistant', content: turn.result.text },
-  ])
+  const prefix = importedBlueprint ? remixHistoryPrefix(importedBlueprint) : []
+  const history = [
+    ...prefix,
+    ...turns.flatMap((turn) => [
+      { role: 'user', content: turn.question },
+      { role: 'assistant', content: turn.result.text },
+    ]),
+  ]
   return {
     history,
     payload: JSON.stringify({
@@ -61,6 +68,7 @@ export function chatLimits({
   selected,
   thread,
   model,
+  importedBlueprint,
 }: {
   config: Config | null
   turns: Turn[]
@@ -68,6 +76,7 @@ export function chatLimits({
   selected: string
   thread: string | undefined
   model?: string
+  importedBlueprint?: ImportedBlueprint | null
 }) {
   const { history, payload } = requestPayload({
     turns,
@@ -75,7 +84,9 @@ export function chatLimits({
     selected,
     thread,
     model,
+    importedBlueprint,
   })
+  const historyTurns = history.length / 2
   const characters =
     history.reduce((total, message) => total + [...message.content].length, 0) +
     [...draft].length
@@ -86,7 +97,7 @@ export function chatLimits({
         requestBytes > config.max_request_bytes
           ? 'Request byte limit exceeded.'
           : '',
-        turns.length > config.max_history_turns
+        historyTurns > config.max_history_turns
           ? 'Conversation turn limit reached.'
           : '',
       ].filter(Boolean)
@@ -95,7 +106,7 @@ export function chatLimits({
     ? Math.max(
         characters / config.max_characters,
         requestBytes / config.max_request_bytes,
-        turns.length / (config.max_history_turns + 1),
+        historyTurns / (config.max_history_turns + 1),
       )
     : 0
   return {

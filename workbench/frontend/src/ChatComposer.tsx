@@ -1,5 +1,6 @@
-import type { RefObject } from 'react'
-import { ArrowUp, Copy, GitBranch, Mic, Square } from 'lucide-react'
+import { useRef, type RefObject } from 'react'
+import { ArrowUp, Copy, GitBranch, Mic, Square, Upload } from 'lucide-react'
+import { ACCEPTED_BLUEPRINT_EXTENSIONS } from './bundle-import'
 import { saveStateText } from './chat-helpers'
 import { DESIGNER_ID } from './agent-designer'
 import { useVoiceInput } from './use-voice-input'
@@ -26,6 +27,8 @@ export function ChatComposer({
   benchmarkModels = [],
   defaultModel = null,
   selectedModel = null,
+  remixName,
+  onImportFile,
   onSelectModel,
   onDraft,
   onSubmit,
@@ -54,6 +57,8 @@ export function ChatComposer({
   benchmarkModels?: string[]
   defaultModel?: string | null
   selectedModel?: string | null
+  remixName?: string
+  onImportFile?: (file: File) => void
   onSelectModel?: (model: string) => void
   onDraft: (value: string) => void
   onSubmit: () => void
@@ -61,6 +66,7 @@ export function ChatComposer({
   onStop: () => void
   onContinue: () => void
 }) {
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
   const exceedsLimit = limitReasons.length > 0
   const voice = useVoiceInput(draft, onDraft)
   // Local preview never calls a model, so Send would only ever fail.
@@ -100,11 +106,13 @@ export function ChatComposer({
           placeholder={
             busy
               ? 'Waiting for a reply. You can write your next message now.'
-              : plain && turnCount > 0
-                ? 'Reply...'
-                : clean
-                  ? 'Describe what you want to build, or just start chatting...'
-                  : `Message ${agent?.label || 'your agent'}...`
+              : remixName && turnCount === 0
+                ? `Describe how to change ${remixName}...`
+                : plain && turnCount > 0
+                  ? 'Reply...'
+                  : clean
+                    ? 'Describe what you want to build, or just start chatting...'
+                    : `Message ${agent?.label || 'your agent'}...`
           }
           value={draft}
           aria-describedby={
@@ -164,6 +172,33 @@ export function ChatComposer({
                   ))}
                 </select>
               </label>
+            )}
+            {onImportFile && !busy && (
+              <>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept={ACCEPTED_BLUEPRINT_EXTENSIONS}
+                  className="visually-hidden"
+                  aria-label="Import agent blueprint file"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0]
+                    event.target.value = ''
+                    if (file) onImportFile(file)
+                  }}
+                />
+                <button
+                  type="button"
+                  className="composer-import-button"
+                  aria-label="Import blueprint"
+                  title="Import an exported .agent-bundle.zip or .foundry-agent.json blueprint to remix"
+                  disabled={historyBusy}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <Upload size={14} aria-hidden="true" />
+                  <span>Import</span>
+                </button>
+              </>
             )}
             {voice.supported && (
               <button

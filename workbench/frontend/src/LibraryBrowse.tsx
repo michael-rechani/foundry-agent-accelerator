@@ -43,6 +43,7 @@ export function LibraryBrowse({
   onViewMode,
   onShow,
   onTest,
+  onImportFile,
   finder,
   guide,
 }: {
@@ -63,6 +64,7 @@ export function LibraryBrowse({
   onViewMode: (viewMode: LibraryViewMode) => void
   onShow: (templateId: string) => void
   onTest: (agent: Agent, input: string) => void
+  onImportFile?: (file: File) => void
   onOpenCreate?: () => void
   onDemos?: () => void
   finder?: ReactNode
@@ -70,7 +72,12 @@ export function LibraryBrowse({
 }) {
   return (
     <>
-      <LibraryHero finder={finder} guide={guide} />
+      <LibraryHero
+        finder={finder}
+        guide={guide}
+        onImportFile={onImportFile}
+        busy={busy}
+      />
       <section
         className="library-browse-shell"
         aria-labelledby="library-results"

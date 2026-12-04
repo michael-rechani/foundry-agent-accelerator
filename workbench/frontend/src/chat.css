@@ -14,6 +14,7 @@
 @import './chat/composer.css';
 @import './chat/messages.css';
 @import './chat/agent-spec.css';
+@import './chat/canvas.css';
 @import './chat/answer-steps.css';
 @import './chat/receipt.css';
 @import './chat/status.css';

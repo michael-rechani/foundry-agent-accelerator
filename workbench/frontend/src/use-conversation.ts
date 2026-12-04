@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { ImportedBlueprint } from './bundle-import'
 import type { ChatFailure } from './chat-failure'
 import type { Turn } from './conversation-types'
 import type { DemoScenario } from './demo-scenarios'
@@ -33,6 +34,8 @@ export function useConversation(defaultAgent: string | undefined) {
   const [saved, setSaved] = useState<SavedVersion | null>(null)
   const [dirty, setDirty] = useState(false)
   const [activeDemo, setActiveDemo] = useState<DemoScenario | null>(null)
+  const [importedBlueprint, setImportedBlueprint] =
+    useState<ImportedBlueprint | null>(null)
   const [thread, setThread] = useState(newThread)
 
   function reset(agentId: string, initialDraft = '') {
@@ -47,6 +50,7 @@ export function useConversation(defaultAgent: string | undefined) {
     setSaved(null)
     setDirty(false)
     setActiveDemo(null)
+    setImportedBlueprint(null)
   }
 
   function prefill(text: string) {
@@ -84,6 +88,7 @@ export function useConversation(defaultAgent: string | undefined) {
     setStreaming(null)
     setError(null)
     setActiveDemo(null)
+    setImportedBlueprint(null)
   }
 
   return {
@@ -98,6 +103,7 @@ export function useConversation(defaultAgent: string | undefined) {
     saved,
     dirty,
     activeDemo,
+    importedBlueprint,
     thread,
     setDraft,
     setTurns,
@@ -108,6 +114,7 @@ export function useConversation(defaultAgent: string | undefined) {
     setSaved,
     setDirty,
     setActiveDemo,
+    setImportedBlueprint,
     reset,
     prefill,
     restore,

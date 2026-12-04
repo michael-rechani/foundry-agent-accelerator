@@ -37,6 +37,7 @@ import {
 } from './library-catalog'
 import { isDesignerId } from './agent-designer'
 import { parseAgentSpec } from './agent-spec'
+import { parseBlueprintFile } from './bundle-import'
 import {
   agentForDemo,
   demoForSample,
@@ -99,6 +100,7 @@ export default function ChatWorkspace() {
       .filter((item): item is Agent => item !== null),
   ]
   const [notice, setNotice] = useState('')
+  const [importError, setImportError] = useState('')
   const [query, setQuery] = useState('')
   const [measurements, setMeasurements] = useState<Measurement[]>([])
   const [modelChoice, setModelChoice] = useState<{
@@ -179,6 +181,7 @@ export default function ChatWorkspace() {
     selected,
     thread: conversation.thread,
     model: modelOverride,
+    importedBlueprint: conversation.importedBlueprint,
   })
   const specWork =
     designing && turns.some((turn) => parseAgentSpec(turn.result.text).spec)
@@ -304,7 +307,33 @@ export default function ChatWorkspace() {
     setChatProjectId(null)
     conversation.reset(agentId, initialDraft)
     setNotice('')
+    setImportError('')
     setView('chat')
+  }
+
+  async function importBlueprintFile(file: File) {
+    if (busy || historyBusy || !designer) return
+    setImportError('')
+    try {
+      const imported = await parseBlueprintFile(file)
+      const load = () => {
+        resetConversation(designer.id)
+        conversation.setImportedBlueprint(imported)
+        setNotice(`Imported "${imported.spec.name}" ready to remix.`)
+        setTimeout(() => editor.current?.focus(), 0)
+      }
+      confirmClear(
+        `Import "${imported.spec.name}" into a new chat?`,
+        'Import blueprint',
+        'Importing opens a new remix chat with this blueprint loaded in the Live Agent Canvas.',
+        load,
+      )
+    } catch (caught) {
+      const message =
+        caught instanceof Error ? caught.message : 'Could not import that file.'
+      setImportError(message)
+      setView('chat')
+    }
   }
 
   function exportChat() {
@@ -616,6 +645,9 @@ export default function ChatWorkspace() {
             onCreate={createFromTemplate}
             onTest={testFromLibrary}
             onCustomize={designer ? customizeFromLibrary : undefined}
+            onImportFile={
+              designer ? (file) => void importBlueprintFile(file) : undefined
+            }
             onOpenCreate={
               config.agent_creation && !readOnlyEntra
                 ? () => setView('create')
@@ -803,6 +835,15 @@ export default function ChatWorkspace() {
                 'This library preview is unavailable. Choose another agent.'
               : ''
           }
+          importError={importError}
+          onDismissImportError={() => setImportError('')}
+          onImportFile={
+            designer ? (file) => void importBlueprintFile(file) : undefined
+          }
+          onClearImport={() => {
+            conversation.setImportedBlueprint(null)
+            setImportError('')
+          }}
           welcomeInProgress={
             !!previewOptions.find((item) => item.agent.id === selected)
               ?.inProgress
