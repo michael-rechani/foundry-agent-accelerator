@@ -1,5 +1,5 @@
 import { type Page, expect, test } from '@playwright/test'
-import { registry } from './fixtures'
+import { docsScreenshot, registry } from './fixtures'
 import { openWorkspace } from './helpers/chat-lab'
 
 declare global {
@@ -284,4 +284,132 @@ test('shows fallback handoff pill and keeps explicit specialist turns free of ro
   const explicitTurn = page.locator('.assistant-message').last()
   await expect(explicitTurn).toContainText('Direct specialist reply.')
   await expect(explicitTurn.locator('.routing-pill')).toHaveCount(0)
+})
+
+test('captures Streamlined Auto-Route docs screenshots in light and dark themes', async ({
+  page,
+}, testInfo) => {
+  await installControlledAutoSse(page)
+  await openWorkspace(page, { config: autoConfig })
+
+  const dialog = await openAgentPicker(page)
+  await dialog.getByRole('button', { name: /Auto-route/ }).click()
+  await expect(page.locator('.agent-picker .agent-name')).toHaveText(
+    'Auto-route',
+  )
+
+  // Turn 1: Fast direct specialist dispatch (skips coordinator hop).
+  await page
+    .getByRole('textbox', { name: 'Message' })
+    .fill(
+      'Check the Riverview Community Center grant packet (APP-204) for missing documents or date conflicts.',
+    )
+  await page.getByRole('button', { name: 'Send message' }).click()
+  await expect
+    .poll(() => page.evaluate(() => window.__autoSse?.body.agent_id ?? null))
+    .toBe('auto')
+
+  const directAnswer = [
+    '- **Missing document:** Signed 2027 capital budget (Attachment B is listed but omitted).',
+    '- **Date conflict:** Section 2 opens **2027-06-15**, while contractor completion is **2027-08-01**.',
+  ].join('\n')
+
+  await page.evaluate((text) => {
+    const done = {
+      request_id: 'docs-auto-1',
+      status: 'completed',
+      agent: 'application-review-agent',
+      text,
+      receipts: [],
+      elapsed_ms: 390,
+      routing: {
+        mode: 'auto',
+        target_agent_id: 'application-review',
+        target_label: 'Checklist reviewer',
+        fallback: false,
+        triage_ms: 42,
+      },
+    }
+    window.__autoSse!.push(
+      'event: start\ndata: {"request_id":"docs-auto-1"}\n\n' +
+        'event: status\ndata: {"phase":"routed","agent_id":"application-review","agent_label":"Checklist reviewer","fallback":false,"elapsed_ms":42}\n\n' +
+        `event: done\ndata: ${JSON.stringify(done)}\n\n`,
+    )
+    window.__autoSse!.close()
+  }, directAnswer)
+
+  await expect(page.locator('.routing-pill').first()).toHaveText(
+    'Routed directly to Checklist reviewer',
+  )
+
+  // Turn 2: Multi-specialist request falls back seamlessly to Coordinator mode.
+  await page
+    .getByRole('textbox', { name: 'Message' })
+    .fill(
+      'Cross-check APP-204 with the inspector field notes and summarize what needs verification.',
+    )
+  await page.getByRole('button', { name: 'Send message' }).click()
+  await expect
+    .poll(() => page.evaluate(() => window.__autoSse?.body.agent_id ?? null))
+    .toBe('auto')
+
+  const coordinatorAnswer = [
+    '- **Verified from field notes:** Inspector confirmed ADA ramp dimensions on **2027-04-12**.',
+    '- **Open for human review:** Collect Attachment B and reconcile the June vs. August schedule.',
+  ].join('\n')
+
+  await page.evaluate((text) => {
+    const done = {
+      request_id: 'docs-auto-2',
+      status: 'completed',
+      agent: 'customer-review-coordinator',
+      text,
+      receipts: [
+        {
+          call_id: 'call-app-1',
+          tool: 'inspect_application',
+          agent: 'application-review-agent',
+          status: 'completed',
+          verified: true,
+        },
+        {
+          call_id: 'call-case-1',
+          tool: 'inspect_case',
+          agent: 'case-review-agent',
+          status: 'completed',
+          verified: true,
+        },
+      ],
+      elapsed_ms: 610,
+      routing: {
+        mode: 'auto',
+        target_agent_id: 'customer-review',
+        target_label: 'Checklist and case helper',
+        fallback: true,
+        triage_ms: 58,
+      },
+    }
+    window.__autoSse!.push(
+      'event: start\ndata: {"request_id":"docs-auto-2"}\n\n' +
+        'event: status\ndata: {"phase":"routed","agent_id":"customer-review","agent_label":"Checklist and case helper","fallback":true,"elapsed_ms":58}\n\n' +
+        `event: done\ndata: ${JSON.stringify(done)}\n\n`,
+    )
+    window.__autoSse!.close()
+  }, coordinatorAnswer)
+
+  const pills = page.locator('.routing-pill')
+  await expect(pills).toHaveCount(2)
+  await expect(pills.nth(1)).toHaveText(
+    'Handed off to Checklist and case helper',
+  )
+  await expect(page.locator('.user-message').first()).toBeInViewport({
+    ratio: 1,
+  })
+  await expect(pills.nth(0)).toBeInViewport({ ratio: 1 })
+  await expect(pills.nth(1)).toBeInViewport({ ratio: 1 })
+
+  await docsScreenshot(page, testInfo, 'auto-route.png')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await docsScreenshot(page, testInfo, 'auto-route-dark.png')
+  await page.emulateMedia({ colorScheme: 'light' })
 })

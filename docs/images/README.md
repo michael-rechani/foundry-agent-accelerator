@@ -15,7 +15,7 @@ update them together and keep the images readable at README width.
 | README headline | `readme-header.template.svg` | `./docs/images/build-architecture.ps1 -Name readme-header` generates the light and dark banners. |
 | Lab screenshots | Playwright tests in `workbench/frontend/tests/` | `npm test -- --project=desktop` in `workbench/frontend/`, then `./docs/images/refresh-screenshots.ps1` from the repo root |
 | README and scenario tours | Screenshots in `screenshots/` | `./docs/images/build-tour.ps1`, then `./docs/images/build-tour.ps1 -Tour scenarios` |
-| GitHub social preview card (`social-preview.png`, 1280 x 640) | `screenshots/lab-test-results-dark.png` | `python docs/images/build-social-preview.py`, then upload it under **Settings > General > Social preview**. GitHub has no API for that upload. |
+| GitHub social preview card (`social-preview.png`, 1280 x 640) | `screenshots/lab-live-canvas-dark.png` | `python docs/images/build-social-preview.py`, then upload it under **Settings > General > Social preview**. GitHub has no API for that upload. |
 
 ## Diagrams
 
@@ -304,11 +304,13 @@ light and dark mode. To capture another look, change the `data-look` value in
 
 | Screenshot | Shows | Test output | Used in |
 | --- | --- | --- | --- |
-| [lab-start.png](screenshots/lab-start.png) / [dark](screenshots/lab-start-dark.png) | The **Match by job description** drawer in **Agents** > **Library**: "What are you trying to do?" with a match | `start-page.png` / `start-page-dark.png` | [README tour](#readme-tour), [Lab guide](../lab-pages-and-access.md#pages) |
+| [lab-live-canvas.png](screenshots/lab-live-canvas.png) / [dark](screenshots/lab-live-canvas-dark.png) | The **Split-Pane Live Agent Canvas** docked beside live SSE **Chat**: imported `.agent-bundle.zip`, `Imported` / `v1` / `v2` revision history, and the **Changes** field/line diff tab | `live-canvas.png` / `live-canvas-dark.png` | [README tour](#readme-tour), [README](../../README.md#take-a-tour) |
+| [lab-auto-route.png](screenshots/lab-auto-route.png) / [dark](screenshots/lab-auto-route-dark.png) | Streamlined **Auto-Route** in **Chat**: direct specialist dispatch (`Routed directly to Checklist reviewer`) on Turn 1 and automatic Coordinator handoff (`Handed off to Checklist and case helper`) with specialist receipts on Turn 2 | `auto-route.png` / `auto-route-dark.png` | [README tour](#readme-tour), [README](../../README.md#take-a-tour) |
+| [lab-start.png](screenshots/lab-start.png) / [dark](screenshots/lab-start-dark.png) | The **Match by job description** drawer in **Agents** > **Library**: "What are you trying to do?" with a match | `start-page.png` / `start-page-dark.png` | [Lab guide](../lab-pages-and-access.md#pages) |
 | [lab-library.png](screenshots/lab-library.png) / [dark](screenshots/lab-library-dark.png) | **Agents** > **Library**: the filter bar, **Match by job description** / **What can I create?** actions, and the first agent cards | `library-browse.png` / `library-browse-dark.png` | [README tour](#readme-tour) |
 | [lab-test-results.png](screenshots/lab-test-results.png) / [dark](screenshots/lab-test-results-dark.png) | The **Test results** tab of the Supplier invoice reviewer: answers passed, recorded test time, model cost per answer, and **Waiting for a person** | `library-test-results.png` / `library-test-results-dark.png` | README tour |
-| [lab-chat-start.png](screenshots/lab-chat-start.png) | An empty **Chat** with a selected agent's guide and example prompts | `demo-starters.png` | README tour, [demo guide](../demos.md#a-short-demonstration) |
-| [lab-chat-start-dark.png](screenshots/lab-chat-start-dark.png) | The same **Chat** with the **System** theme and a dark color scheme | `demo-starters-dark.png` | README tour, [demo guide](../demos.md#a-short-demonstration) |
+| [lab-chat-start.png](screenshots/lab-chat-start.png) | An empty **Chat** with a selected agent's guide and example prompts | `demo-starters.png` | [demo guide](../demos.md#a-short-demonstration) |
+| [lab-chat-start-dark.png](screenshots/lab-chat-start-dark.png) | The same **Chat** with the **System** theme and a dark color scheme | `demo-starters-dark.png` | [demo guide](../demos.md#a-short-demonstration) |
 | [lab-take-to-foundry.png](screenshots/lab-take-to-foundry.png) / [dark](screenshots/lab-take-to-foundry-dark.png) | The **Take it to Foundry** tab: the agent-definition and test-request downloads, and the steps for setting it up in your own project | `library-take-to-foundry.png` / `library-take-to-foundry-dark.png` | README tour |
 | [lab-addons.png](screenshots/lab-addons.png) / [dark](screenshots/lab-addons-dark.png) | The **Add-ons** tab: the preview-only notice, the rules every add-on follows, and cards grouped by job (such as **Find answers**), each marked **Lets an agent do more** or **Supports the agent** | `library-addons.png` / `library-addons-dark.png` | [Add-on package format](../addon-package-format.md) |
 | [lab-create-agent.png](screenshots/lab-create-agent.png) | The **Create agent** page: its three steps and the library's templates in sector groups, with the customer sidebar | `library-create-agent.png` | README tour and its full-size link, [agent creation](../agent-creation.md#what-a-participant-can-do) |
@@ -341,7 +343,7 @@ cd ../..
 The tests write 1440 x 1000 PNGs under `test-results/`, which Git ignores.
 The refresh script requires exactly one desktop result per selected source and
 validates every selected PNG before replacing documentation images. By default
-it refreshes all thirty images. For a focused UI change, run the relevant
+it refreshes all thirty-four images. For a focused UI change, run the relevant
 desktop tests and refresh just the affected light/dark pairs:
 
 ```powershell
@@ -363,13 +365,13 @@ and loops:
 
 | Step | Light frame | Dark frame |
 | --- | --- | --- |
-| 1 · Find an agent | `lab-start.png` | `lab-start-dark.png` |
-| 2 · Browse agents | `lab-library.png` | `lab-library-dark.png` |
-| 3 · Test results | `lab-test-results.png` | `lab-test-results-dark.png` |
-| 4 · Chat with it | `lab-chat-start.png` | `lab-chat-start-dark.png` |
-| 5 · Take it to Foundry | `lab-take-to-foundry.png` | `lab-take-to-foundry-dark.png` |
-| 6 · Create an agent | `lab-create-agent.png` | `lab-create-agent-dark.png` |
-| 7 · Test a draft | `lab-design-loop-review.png` | `lab-design-loop-review-dark.png` |
+| 1 · Live agent canvas | `lab-live-canvas.png` | `lab-live-canvas-dark.png` |
+| 2 · Auto-route chat | `lab-auto-route.png` | `lab-auto-route-dark.png` |
+| 3 · Browse agents | `lab-library.png` | `lab-library-dark.png` |
+| 4 · Test results | `lab-test-results.png` | `lab-test-results-dark.png` |
+| 5 · Test a draft | `lab-design-loop-review.png` | `lab-design-loop-review-dark.png` |
+| 6 · Take it to Foundry | `lab-take-to-foundry.png` | `lab-take-to-foundry-dark.png` |
+| 7 · Create an agent | `lab-create-agent.png` | `lab-create-agent-dark.png` |
 
 [scenario-tour-dark.svg](scenario-tour-dark.svg)
 uses the application, invoice, and casework screenshots as three separate
@@ -392,13 +394,14 @@ The build embeds each PNG unchanged as base64 data and animates with CSS only.
 The SVGs have no scripts or external references, because GitHub shows README
 SVGs as images. The build fails if a screenshot is missing or isn't 1440 x 1000
 desktop test output, and reruns give byte-identical files. Keep each SVG under
-about 2.2 MB (the Aurora gradients make the PNGs larger than Classic), and don't recompress the frames as JPEG,
+about 2.6 MB (the Aurora gradients and split-pane screens make the PNGs larger
+than Classic), and don't recompress the frames as JPEG,
 which blurs UI text.
 
 For readers who turn on reduced motion in their operating system, the SVGs'
 `prefers-reduced-motion: reduce` rules stop every animation and show only the
-first frame, **Find an agent** (or the application story in the scenario tour),
-with its step label. The README alt text describes the full sequence.
+first frame, **Live agent canvas** (or the application story in the scenario
+tour), with its step label. The README alt text describes the full sequence.
 
 ## Visual review checklist
 

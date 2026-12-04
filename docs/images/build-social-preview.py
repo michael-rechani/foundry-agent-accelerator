@@ -1,4 +1,4 @@
-# Rebuilds social-preview.png (1280x640) from the Test results screenshot. Needs Pillow and the Segoe UI fonts (Windows).
+# Rebuilds social-preview.png (1280x640) from the Split-Pane Live Agent Canvas screenshot. Needs Pillow and the Segoe UI fonts (Windows).
 import os
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
@@ -16,11 +16,11 @@ gd.ellipse((700, 300, 1500, 900), fill=(70, 40, 140))
 glow = glow.filter(ImageFilter.GaussianBlur(160))
 card = Image.blend(card, glow, 0.55)
 
-shot = Image.open(os.path.join(ROOT, "screenshots", "lab-test-results-dark.png")).convert("RGB")
+shot = Image.open(os.path.join(ROOT, "screenshots", "lab-live-canvas-dark.png")).convert("RGB")
 sw = 640
 sh = int(shot.height * sw / shot.width)
 shot = shot.resize((sw, sh), Image.LANCZOS)
-x, y = W - sw + 70, 190
+x, y = W - sw - 28, (H - sh) // 2
 shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
 ImageDraw.Draw(shadow).rounded_rectangle((x - 2, y - 2, x + sw + 2, y + sh + 2), 16, fill=(0, 0, 0, 200))
 shadow = shadow.filter(ImageFilter.GaussianBlur(18))
@@ -35,15 +35,15 @@ f = lambda n, s: ImageFont.truetype(rf"C:\Windows\Fonts\{n}.ttf" if os.name == "
 d.text((64, 70), "OPEN-SOURCE SAMPLE", font=f("segoeuib", 22), fill=(110, 200, 255))
 d.text((64, 122), "Foundry Agent", font=f("segoeuib", 62), fill=(255, 255, 255))
 d.text((64, 190), "Accelerator", font=f("segoeuib", 62), fill=(190, 170, 255))
-tag = ["Try, test and build agents on", "Microsoft Foundry. A private Lab,", "sample agents, and Terraform."]
+tag = ["Design, test & deploy hosted agents", "on Microsoft Foundry. Live canvas,", "Auto-Route & private Terraform."]
 for i, line in enumerate(tag):
-    d.text((64, 300 + i * 38), line, font=f("segoeuil", 28), fill=(205, 214, 235))
+    d.text((64, 296 + i * 38), line, font=f("segoeuil", 27), fill=(205, 214, 235))
 px = 64
-pf = f("segoeui", 20)
-for label, col in [("Hosted agents", (110, 200, 255)), ("Terraform", (190, 170, 255)), ("Private by design", (120, 220, 160))]:
+pf = f("segoeui", 19)
+for label, col in [("Live Agent Canvas", (110, 200, 255)), ("Auto-Route", (190, 170, 255)), ("Private Terraform", (120, 220, 160))]:
     tw = int(d.textlength(label, font=pf))
-    d.rounded_rectangle((px, 490, px + tw + 36, 534), 22, outline=col, width=2)
-    d.text((px + 18, 499), label, font=pf, fill=col)
-    px += tw + 36 + 14
+    d.rounded_rectangle((px, 490, px + tw + 32, 534), 22, outline=col, width=2)
+    d.text((px + 16, 500), label, font=pf, fill=col)
+    px += tw + 32 + 12
 card.save(os.path.join(ROOT, "social-preview.png"), optimize=True)
 print(card.size)
