@@ -179,6 +179,7 @@ class AppendTests(unittest.TestCase):
                 'variable "name" {\n  default = "foundry-workbench"\n}\n'
                 'variable "bootstrap_only" {\n  default = false\n}\n'
                 'variable "enable_front_door" {\n  default = true\n}\n'
+                'variable "entra_auth_enabled" {\n  default = false\n}\n'
                 f'variable "image_digest" {{\n  default = "{DIGEST}"\n}}\n'
                 'variable "platform_state" {\n  default = null\n}\n'
                 'variable "other" {\n  type = string\n  default = "default"\n}\n'
@@ -222,6 +223,17 @@ class AppendTests(unittest.TestCase):
                     self.assertIn(b"Invalid value for variable", rejected.stdout + rejected.stderr)
                     with self.assertRaises(ValueError):
                         json.loads(json.loads(rejected.stdout))
+            with self.subTest(case="empty-allowlist-requires-entra"):
+                rejected = console(b"front_door_allowed_cidrs = []\n")
+                self.assertIn(b"Invalid value for variable", rejected.stdout + rejected.stderr)
+            with self.subTest(case="empty-allowlist-allowed-with-entra"):
+                entra_empty = resolved(b"entra_auth_enabled = true\nfront_door_allowed_cidrs = []\n")
+                self.assertEqual(entra_empty["allowed"], [])
+            with self.subTest(case="empty-allowlist-rejected-with-entra-bootstrap"):
+                rejected = console(
+                    b"entra_auth_enabled = true\nbootstrap_only = true\nfront_door_allowed_cidrs = []\n"
+                )
+                self.assertIn(b"Invalid value for variable", rejected.stdout + rejected.stderr)
 
 
 class TerraformCommandTests(unittest.TestCase):

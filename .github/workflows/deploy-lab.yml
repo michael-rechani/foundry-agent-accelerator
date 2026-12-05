@@ -44,7 +44,6 @@ jobs:
           SOURCE_SHA: ${{ github.sha }}
           REVIEWED_SOURCE_SHA: ${{ inputs.reviewed_source_sha }}
         # Confirmation is enforced by the job condition, not by Bash.
-          CONFIRM_ROLOUT: ${{ inputs.confirm_rollout }}
         run: |
           set -euo pipefail
           [[ "$REVIEWED_SOURCE_SHA" =~ ^[0-9a-f]{40}$ && "$REVIEWED_SOURCE_SHA" == "$SOURCE_SHA" ]] || {
