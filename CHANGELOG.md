@@ -14,6 +14,18 @@ Pull request numbers link to the full discussion.
 
 ### Added
 
+- **Unified full-topology Interactive Architecture Explorer (Management VNet, Private CI Deploy & optional Bastion toggle).**
+  Folded the peered **Management VNet** slice from `azure-architecture-dark.svg`
+  (`GitHub Actions (OIDC) → Private CI Runner` over VNet peering plus optional
+  off-by-default `Azure Bastion → Jumpbox VM` fallback) into the existing
+  single-source Interactive Architecture Explorer (`workbench/frontend/src/architecture/`,
+  served at `/#architecture` in the Lab and standalone on GitHub Pages with no
+  duplicate route or app config). Added Scenario **6. Private CI Deploy**, an
+  interactive **Bastion: Off / On** toolbar toggle with SVG `OFF`/`ON` state
+  badges, Lab-to-Cosmos private write and Entra RBAC inspection details,
+  automated SVG icon XML well-formedness checks, updated unit/Playwright tests,
+  refreshed light/dark screenshots, and direct click-through from
+  `azure-architecture-dark.svg` in `README.md`.
 - **Interactive Azure Private Infrastructure & Live Traffic Flow Explorer (Lab + GitHub Pages).**
   Added a strict-CSP single-source React + TypeScript architecture explorer
   (`workbench/frontend/src/architecture/`) wired into both the Lab web app

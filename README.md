@@ -162,7 +162,7 @@ networks using **Terraform** and **Azure Verified Modules**, with managed
 identities throughout (zero API keys) and public network access disabled on
 runtime and data services.
 
-<img alt="Azure architecture at a glance: one subscription and resource group hold a private workload network, a peered management network, Microsoft Foundry, data services, and shared services. Public access is off except an opt-in Azure Front Door Premium edge with WAF and opt-in Microsoft Entra ID sign-in. Six numbered steps follow one user request from Front Door Premium (1) over Private Link into the internal Azure Container Apps Lab (2), from the Lab over HTTPS and the Responses API with live SSE streaming and managed identity to Microsoft Foundry Agent Service (3), from Foundry's VM-isolated agent sandboxes to Foundry Models using model-router by default (4), from Foundry Agent Service through the delegated agent network to Cosmos DB, Storage, and AI Search via private endpoints (5), and from the Lab to Cosmos DB for its own saved records (6). Separately, GitHub Actions triggers an approved private self-hosted CI runner VM in the management network to run Terraform, push Lab images to private Azure Container Registry, and deploy hosted agents over private endpoints without Bastion. Optional, off-by-default Azure Bastion and a private Jumpbox VM sit in the management network as an admin or presenter fallback." src="docs/images/azure-architecture-dark.svg">
+<a href="https://michael-rechani.github.io/foundry-agent-accelerator/"><img alt="Azure architecture at a glance: one subscription and resource group hold a private workload network, a peered management network, Microsoft Foundry, data services, and shared services. Public access is off except an opt-in Azure Front Door Premium edge with WAF and opt-in Microsoft Entra ID sign-in. Six numbered steps follow one user request from Front Door Premium (1) over Private Link into the internal Azure Container Apps Lab (2), from the Lab over HTTPS and the Responses API with live SSE streaming and managed identity to Microsoft Foundry Agent Service (3), from Foundry's VM-isolated agent sandboxes to Foundry Models using model-router by default (4), from Foundry Agent Service through the delegated agent network to Cosmos DB, Storage, and AI Search via private endpoints (5), and from the Lab to Cosmos DB for its own saved records (6). Separately, GitHub Actions triggers an approved private self-hosted CI runner VM in the management network to run Terraform, push Lab images to private Azure Container Registry, and deploy hosted agents over private endpoints without Bastion. Optional, off-by-default Azure Bastion and a private Jumpbox VM sit in the management network as an admin or presenter fallback. Click to open the interactive explorer." src="docs/images/azure-architecture-dark.svg"></a>
 
 1. **Private-Link edge (opt-in):** Users and presenters connect over HTTPS to
    **Azure Front Door Premium** protected by WAF (IP allowlist or Entra client
@@ -210,18 +210,20 @@ component is off by default and requires explicit Terraform approval. Review the
 [Agent names](docs/README.md#agent-names)
 
 > [!TIP]
-> **Walk through live traffic interactively:** Open the
+> **Walk through live traffic interactively:** Click the diagram above or open
+> the
 > [Interactive Azure Private Infrastructure & Live Traffic Flow Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/)
 > right in your browser (or visit `/#architecture` inside the Lab) to compare
-> **Streamlined Auto-Route** vs **Coordinator** mode across all 6 traffic
-> scenarios, step through animated packet flows, and click any Azure service to
-> inspect SKUs, Private Endpoints, Private DNS zones, Entra RBAC, and Terraform
-> source files.
+> **Streamlined Auto-Route** vs **Coordinator** mode across all 7 traffic
+> scenarios—including **6. Private CI Deploy** across the peered Management VNet
+> and an opt-in **Bastion: Off / On** toggle for the admin/presenter fallback—step
+> through animated packet flows, and click any Azure service to inspect SKUs,
+> Private Endpoints, Private DNS zones, Entra RBAC, and Terraform source files.
 
 <a href="https://michael-rechani.github.io/foundry-agent-accelerator/">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/lab-architecture-flow-dark.png">
-    <img alt="Interactive Azure Private Infrastructure and Live Traffic Flow Explorer comparing Streamlined Auto-Route and Coordinator routing across Private Link, Container Apps, Microsoft Foundry, Private Endpoints, Private Data Plane, and AMPLS telemetry — click to launch on GitHub Pages." src="docs/images/screenshots/lab-architecture-flow.png">
+    <img alt="Interactive Azure Private Infrastructure and Live Traffic Flow Explorer comparing Streamlined Auto-Route and Coordinator routing across Private Link, Container Apps, Microsoft Foundry, Private Endpoints, Private Data Plane, Shared Services, and the peered Management VNet with Private CI Runner and optional Bastion/Jumpbox toggle — click to launch on GitHub Pages." src="docs/images/screenshots/lab-architecture-flow.png">
   </picture>
 </a>
 

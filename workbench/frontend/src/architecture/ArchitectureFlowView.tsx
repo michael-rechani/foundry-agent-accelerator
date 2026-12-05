@@ -3,6 +3,7 @@ import {
   Moon,
   Pause,
   Play,
+  Shield,
   SkipForward,
   Sun,
   Zap,
@@ -22,6 +23,7 @@ import {
   DEFAULT_SCENARIO_INDEX,
   LAYOUTS,
   PE_COMPACT_CHIPS,
+  getActiveEdgesForMode,
   getActiveStep,
   getArchConfig,
   getNextSpeed,
@@ -152,6 +154,7 @@ export function ArchitectureFlowView({
   const [stepIdx, setStepIdx] = useState<number>(0)
   const [playing, setPlaying] = useState<boolean>(() => !prefersReducedMotion())
   const [speed, setSpeed] = useState<PlaybackSpeed>(1.0)
+  const [bastionEnabled, setBastionEnabled] = useState<boolean>(false)
   const [selectedNode, setSelectedNode] = useState<string>(
     getArchConfig(DEFAULT_ARCH_MODE).defaultNode,
   )
@@ -176,6 +179,10 @@ export function ArchitectureFlowView({
 
   const cfg = useMemo(() => getArchConfig(archMode), [archMode])
   const nodes = useMemo(() => getNodesForMode(archMode), [archMode])
+  const activeEdges = useMemo(
+    () => getActiveEdgesForMode(archMode, bastionEnabled),
+    [archMode, bastionEnabled],
+  )
   const edgeMap = useMemo(
     () => Object.fromEntries(cfg.edges.map((e) => [e.id, e])),
     [cfg.edges],
@@ -186,7 +193,7 @@ export function ArchitectureFlowView({
   const callouts =
     orient === 'portrait' ? cfg.portraitCallouts : cfg.landscapeCallouts
   const scenario = getScenario(archMode, scenarioIdx)
-  const step = getActiveStep(archMode, scenarioIdx, stepIdx)
+  const step = getActiveStep(archMode, scenarioIdx, stepIdx, bastionEnabled)
 
   const activeEdgeSet = useMemo(() => new Set(step.edges), [step.edges])
   const activeNodeSet = useMemo(() => new Set(step.nodes), [step.nodes])
@@ -197,8 +204,10 @@ export function ArchitectureFlowView({
     stepIdx,
     playing,
     speed,
+    bastionEnabled,
     cfg,
     nodes,
+    activeEdges,
     edgeMap,
     scenario,
     step,
@@ -210,8 +219,10 @@ export function ArchitectureFlowView({
       stepIdx,
       playing,
       speed,
+      bastionEnabled,
       cfg,
       nodes,
+      activeEdges,
       edgeMap,
       scenario,
       step,
@@ -386,9 +397,9 @@ export function ArchitectureFlowView({
         if (spawnTimerRef.current >= 0.72) {
           spawnTimerRef.current = 0
           cur.step.edges.forEach((eid) => spawnPacketOnEdge(eid, 0))
-          if (cur.scenario.ambient && cur.cfg.edges.length > 0) {
-            const idx = Math.floor((now / 137) % cur.cfg.edges.length)
-            spawnPacketOnEdge(cur.cfg.edges[idx].id, 0)
+          if (cur.scenario.ambient && cur.activeEdges.length > 0) {
+            const idx = Math.floor((now / 137) % cur.activeEdges.length)
+            spawnPacketOnEdge(cur.activeEdges[idx].id, 0)
           }
         }
 
@@ -399,7 +410,12 @@ export function ArchitectureFlowView({
             cur.scenarioIdx,
             cur.stepIdx,
           )
-          const nextStep = getActiveStep(cur.archMode, cur.scenarioIdx, nextIdx)
+          const nextStep = getActiveStep(
+            cur.archMode,
+            cur.scenarioIdx,
+            nextIdx,
+            cur.bastionEnabled,
+          )
           setStepIdx(nextIdx)
           spawnStepBurst(nextStep.edges, true, cur.archMode)
         }
@@ -463,7 +479,7 @@ export function ArchitectureFlowView({
       setStepIdx(0)
       stepTimerRef.current = 0
       setSelectedNode((prev) => resolveSelectedNode(nextMode, prev))
-      const firstStep = getActiveStep(nextMode, scenarioIdx, 0)
+      const firstStep = getActiveStep(nextMode, scenarioIdx, 0, bastionEnabled)
       const nextCfg = getArchConfig(nextMode)
       const nextNodes = getNodesForMode(nextMode)
       const map = Object.fromEntries(nextCfg.edges.map((e) => [e.id, e]))
@@ -472,7 +488,7 @@ export function ArchitectureFlowView({
         .filter((e): e is EdgeDef => Boolean(e))
       setWireLog(buildWireEntries(list, nextNodes, wireIdRef).slice(0, 10))
     },
-    [archMode, scenarioIdx],
+    [archMode, bastionEnabled, scenarioIdx],
   )
 
   const handleSelectScenario = useCallback(
@@ -480,26 +496,51 @@ export function ArchitectureFlowView({
       setScenarioIdx(idx)
       setStepIdx(0)
       stepTimerRef.current = 0
-      const nextStep = getActiveStep(archMode, idx, 0)
+      const nextStep = getActiveStep(archMode, idx, 0, bastionEnabled)
       spawnStepBurst(nextStep.edges, true, archMode)
     },
-    [archMode, spawnStepBurst],
+    [archMode, bastionEnabled, spawnStepBurst],
   )
 
   const handleStep = useCallback(() => {
     const nextIdx = getNextStepIndex(archMode, scenarioIdx, stepIdx)
-    const nextStep = getActiveStep(archMode, scenarioIdx, nextIdx)
+    const nextStep = getActiveStep(
+      archMode,
+      scenarioIdx,
+      nextIdx,
+      bastionEnabled,
+    )
     setStepIdx(nextIdx)
     stepTimerRef.current = 0
     spawnStepBurst(nextStep.edges, true, archMode)
-  }, [archMode, scenarioIdx, stepIdx, spawnStepBurst])
+  }, [archMode, bastionEnabled, scenarioIdx, stepIdx, spawnStepBurst])
 
   const handleBurst = useCallback(() => {
-    cfg.edges.forEach((edge, i) => {
+    activeEdges.forEach((edge, i) => {
       spawnPacketOnEdge(edge.id, (i % 5) * 0.06)
     })
     pushEdgesToWire(step.edges, archMode)
-  }, [archMode, cfg.edges, pushEdgesToWire, spawnPacketOnEdge, step.edges])
+  }, [activeEdges, archMode, pushEdgesToWire, spawnPacketOnEdge, step.edges])
+
+  const handleToggleBastion = useCallback(() => {
+    const next = !bastionEnabled
+    setBastionEnabled(next)
+    if (next) {
+      setSelectedNode('bastion')
+      spawnStepBurst(['e-bastion-jump', 'e-jump-aca'], true, archMode)
+    } else {
+      clearDynamicLayers()
+      const refreshed = getActiveStep(archMode, scenarioIdx, stepIdx, false)
+      spawnStepBurst(refreshed.edges, false, archMode)
+    }
+  }, [
+    archMode,
+    bastionEnabled,
+    clearDynamicLayers,
+    scenarioIdx,
+    spawnStepBurst,
+    stepIdx,
+  ])
 
   // Global keyboard shortcuts (never hijack inputs or focused interactive controls)
   useEffect(() => {
@@ -527,7 +568,7 @@ export function ArchitectureFlowView({
       } else if (e.key === 'ArrowRight' && !isInteractive) {
         e.preventDefault()
         handleStep()
-      } else if (e.key >= '0' && e.key <= '5' && !isInteractive) {
+      } else if (e.key >= '0' && e.key <= '6' && !isInteractive) {
         handleSelectScenario(Number(e.key))
       }
     }
@@ -643,11 +684,26 @@ export function ArchitectureFlowView({
           <button
             type="button"
             className="arch-btn arch-btn-burst"
-            title="Fire a live packet wave across all conduits"
+            title="Fire a live packet wave across all active conduits"
             onClick={handleBurst}
           >
             <Zap size={13} aria-hidden="true" />
             <span>Burst</span>
+          </button>
+
+          <button
+            type="button"
+            className={
+              bastionEnabled
+                ? 'arch-btn arch-btn-bastion is-active'
+                : 'arch-btn arch-btn-bastion'
+            }
+            aria-pressed={bastionEnabled}
+            title="Preview optional off-by-default Azure Bastion & Jumpbox VM fallback path"
+            onClick={handleToggleBastion}
+          >
+            <Shield size={13} aria-hidden="true" />
+            <span>{bastionEnabled ? 'Bastion: On' : 'Bastion: Off'}</span>
           </button>
 
           {variant === 'standalone' && onToggleTheme && (
@@ -835,7 +891,7 @@ export function ArchitectureFlowView({
                   data-tone="ops"
                   aria-hidden="true"
                 />
-                <span>ACR / KV / AMPLS</span>
+                <span>CI / ACR / KV / AMPLS</span>
               </span>
             </div>
             <span className="arch-orient-tag">{orient.toUpperCase()}</span>
@@ -898,27 +954,37 @@ export function ArchitectureFlowView({
               <g id="arch-layer-conduits">
                 {cfg.edges.map((edge) => {
                   const d = routes[edge.id]
-                  const isHit = activeEdgeSet.has(edge.id)
+                  const isOptionalOff =
+                    edge.optionalGroup === 'bastion' && !bastionEnabled
+                  const isHit = !isOptionalOff && activeEdgeSet.has(edge.id)
                   const touchesSelected =
                     edge.from === selectedNode || edge.to === selectedNode
-                  const activeOpacity = isHit
-                    ? '0.95'
-                    : touchesSelected
-                      ? '0.45'
-                      : '0'
-                  const baseOpacity =
-                    isHit || touchesSelected || scenario.ambient
+                  const activeOpacity = isOptionalOff
+                    ? '0'
+                    : isHit
+                      ? '0.95'
+                      : touchesSelected
+                        ? '0.45'
+                        : '0'
+                  const baseOpacity = isOptionalOff
+                    ? touchesSelected
+                      ? '0.42'
+                      : '0.2'
+                    : isHit || touchesSelected || scenario.ambient
                       ? '0.85'
                       : '0.28'
+                  const baseClasses = [
+                    'arch-conduit-base',
+                    edge.dashed ? 'is-dashed' : '',
+                    isOptionalOff ? 'is-optional-off' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')
                   return (
                     <g key={edge.id}>
                       <path
                         d={d}
-                        className={
-                          edge.dashed
-                            ? 'arch-conduit-base is-dashed'
-                            : 'arch-conduit-base'
-                        }
+                        className={baseClasses}
                         opacity={baseOpacity}
                         data-edge={edge.id}
                       />
@@ -939,18 +1005,26 @@ export function ArchitectureFlowView({
                     </g>
                   )
                 })}
-                {callouts.map((c) => (
-                  <text
-                    key={`${c.x}-${c.y}-${c.text}`}
-                    className="arch-callout"
-                    data-tone={c.tone}
-                    x={c.x}
-                    y={c.y}
-                    textAnchor="middle"
-                  >
-                    {c.text}
-                  </text>
-                ))}
+                {callouts.map((c) => {
+                  const calloutText =
+                    c.bastionCallout && bastionEnabled
+                      ? 'OPTIONAL FALLBACK · ENABLED'
+                      : c.text
+                  const calloutTone =
+                    c.bastionCallout && bastionEnabled ? 'comms' : c.tone
+                  return (
+                    <text
+                      key={`${c.x}-${c.y}-${c.text}`}
+                      className="arch-callout"
+                      data-tone={calloutTone}
+                      x={c.x}
+                      y={c.y}
+                      textAnchor="middle"
+                    >
+                      {calloutText}
+                    </text>
+                  )
+                })}
               </g>
 
               {/* 3. Interactive Component Nodes */}
@@ -958,9 +1032,16 @@ export function ArchitectureFlowView({
                 {Object.values(nodes).map((node) => {
                   const box = layout.nodes[node.id]
                   if (!box) return null
-                  const isActive = activeNodeSet.has(node.id)
+                  const isOptionalNode = node.optionalGroup === 'bastion'
+                  const isOptionalOff = isOptionalNode && !bastionEnabled
+                  const isOptionalOn = isOptionalNode && bastionEnabled
+                  const isActive = !isOptionalOff && activeNodeSet.has(node.id)
                   const isSelected = selectedNode === node.id
-                  const isDim = !scenario.ambient && !isActive && !isSelected
+                  const isDim =
+                    !scenario.ambient &&
+                    !isActive &&
+                    !isSelected &&
+                    !isOptionalOff
                   const narrowCard = box.w < 145
                   const tallBus = node.id === 'pebus' && orient === 'landscape'
                   const compactBus = node.id === 'pebus' && isCompact
@@ -969,9 +1050,16 @@ export function ArchitectureFlowView({
                     isActive ? 'is-active' : '',
                     isSelected ? 'is-selected' : '',
                     isDim ? 'is-dim' : '',
+                    isOptionalOff ? 'is-optional-off' : '',
+                    isOptionalOn ? 'is-optional-on' : '',
                   ]
                     .filter(Boolean)
                     .join(' ')
+                  const optionalLabel = isOptionalNode
+                    ? bastionEnabled
+                      ? ' (Optional fallback enabled)'
+                      : ' (Optional, off by default)'
+                    : ''
 
                   return (
                     <g
@@ -982,7 +1070,7 @@ export function ArchitectureFlowView({
                       transform={`translate(${box.x}, ${box.y})`}
                       role="button"
                       tabIndex={0}
-                      aria-label={`${node.name} — ${node.sub}. Inspect component details.`}
+                      aria-label={`${node.name} — ${node.sub}${optionalLabel}. Inspect component details.`}
                       aria-pressed={isSelected}
                       onClick={() => setSelectedNode(node.id)}
                       onKeyDown={(e) => {
@@ -1181,6 +1269,34 @@ export function ArchitectureFlowView({
                           </text>
                         </>
                       )}
+
+                      {isOptionalNode && (
+                        <g
+                          className={
+                            bastionEnabled
+                              ? 'arch-opt-pill is-on'
+                              : 'arch-opt-pill'
+                          }
+                          aria-hidden="true"
+                        >
+                          <rect
+                            className="arch-opt-pill-bg"
+                            x={box.w - 38}
+                            y={9}
+                            width={30}
+                            height={16}
+                            rx={8}
+                          />
+                          <text
+                            className="arch-opt-pill-text"
+                            x={box.w - 23}
+                            y={20}
+                            textAnchor="middle"
+                          >
+                            {bastionEnabled ? 'ON' : 'OFF'}
+                          </text>
+                        </g>
+                      )}
                     </g>
                   )
                 })}
@@ -1241,6 +1357,11 @@ export function ArchitectureFlowView({
                 <h3 className="arch-inspector-name">{inspectedNode.name}</h3>
                 <div className="arch-inspector-role">
                   {inspectedNode.sub} · {inspectedNode.cidr}
+                  {inspectedNode.optionalGroup === 'bastion'
+                    ? bastionEnabled
+                      ? ' · Preview ON'
+                      : ' · Off by default'
+                    : ''}
                 </div>
               </div>
             </div>

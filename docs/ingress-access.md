@@ -26,11 +26,14 @@ browser doesn't receive Azure keys or need Foundry project permissions.
 [View full size](images/lab-access-paths-dark.svg) · [Edit the SVG template](images/lab-access-paths.template.svg) · [Interactive Traffic Flow Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/)
 
 > [!TIP]
-> Want to trace the Front Door Premium + WAF + Managed Private Link hop
-> interactively? Open Scenario **1. Edge → Private Link** in the
+> Want to trace the Front Door Premium + WAF + Managed Private Link hop or the
+> optional Bastion + Jumpbox fallback interactively? Open Scenario **1. Edge →
+> Private Link** or **6. Private CI Deploy** (with the **Bastion: Off / On**
+> toggle) in the
 > [Interactive Architecture & Traffic Flow Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/)
 > (also built into the Lab at `/#architecture`) and select **Azure Front Door**,
-> **Container Apps**, and **Private Endpoints** in the Component Inspector.
+> **Container Apps**, **Private CI Runner**, or **Azure Bastion** in the
+> Component Inspector.
 
 ## In this guide
 

@@ -334,6 +334,17 @@
   background: color-mix(in srgb, var(--arch-c-data) 12%, transparent);
 }
 
+.arch-btn-bastion {
+  border-color: var(--arch-border);
+  color: var(--arch-text-muted);
+}
+
+.arch-btn-bastion.is-active {
+  border-color: var(--arch-c-comms);
+  background: color-mix(in srgb, var(--arch-c-comms) 15%, transparent);
+  color: var(--arch-text);
+}
+
 .arch-btn-repo {
   border-color: var(--arch-border-strong);
 }
@@ -707,6 +718,10 @@
   stroke-dasharray: 5 4;
 }
 
+.arch-conduit-base.is-optional-off {
+  stroke-dasharray: 3 4;
+}
+
 .arch-conduit-active {
   fill: none;
   stroke: var(--arch-tone);
@@ -773,6 +788,51 @@
 
 .arch-node-g.is-dim {
   opacity: 0.42;
+}
+
+.arch-node-g.is-optional-off {
+  opacity: 0.62;
+}
+
+.arch-node-g.is-optional-off .arch-node-box {
+  stroke-dasharray: 5 4;
+}
+
+.arch-node-g.is-optional-off .arch-node-accent {
+  fill: var(--arch-text-dim);
+}
+
+.arch-node-g.is-optional-off:hover,
+.arch-node-g.is-optional-off:focus-visible,
+.arch-node-g.is-optional-off.is-selected {
+  opacity: 1;
+}
+
+.arch-node-g.is-optional-on .arch-node-box {
+  stroke: var(--arch-c-comms);
+}
+
+.arch-opt-pill-bg {
+  fill: var(--arch-surface-elev);
+  stroke: var(--arch-border);
+  stroke-width: 1;
+}
+
+.arch-opt-pill-text {
+  font-family: var(--arch-mono);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  fill: var(--arch-text-muted);
+}
+
+.arch-opt-pill.is-on .arch-opt-pill-bg {
+  fill: color-mix(in srgb, var(--arch-c-comms) 20%, var(--arch-surface-elev));
+  stroke: var(--arch-c-comms);
+}
+
+.arch-opt-pill.is-on .arch-opt-pill-text {
+  fill: var(--arch-c-comms);
 }
 
 .arch-node-accent {
