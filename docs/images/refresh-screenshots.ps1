@@ -5,6 +5,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $sources = [ordered]@{
+    'lab-architecture-flow.png' = 'architecture-flow.png'
+    'lab-architecture-flow-dark.png' = 'architecture-flow-dark.png'
     'lab-live-canvas.png' = 'live-canvas.png'
     'lab-live-canvas-dark.png' = 'live-canvas-dark.png'
     'lab-auto-route.png' = 'auto-route.png'

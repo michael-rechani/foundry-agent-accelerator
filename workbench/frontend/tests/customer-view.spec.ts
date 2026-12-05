@@ -48,7 +48,13 @@ test('the customer view hides technical details until Under the hood is on', asy
     page.getByRole('navigation', { name: 'Breadcrumb' }),
   ).toContainText(/Agents\s*Library/)
   await expect(workspaceNav(page).locator('.nav-section-label')).toHaveCount(0)
-  for (const name of ['Overview', 'Performance', 'Projects', 'Add-ons'])
+  for (const name of [
+    'Overview',
+    'Architecture',
+    'Performance',
+    'Projects',
+    'Add-ons',
+  ])
     await expect(workspaceNav(page).getByRole('button', { name })).toHaveCount(
       0,
     )
@@ -69,7 +75,7 @@ test('the customer view hides technical details until Under the hood is on', asy
     workspaceNav(page)
       .getByRole('group', { name: 'Operations' })
       .getByRole('button'),
-  ).toHaveText(['Overview', 'Performance', /^Request log/])
+  ).toHaveText(['Overview', 'Architecture', 'Performance', /^Request log/])
 
   await page.reload()
   await expect(hoodSwitch(page)).toBeChecked()

@@ -1,5 +1,12 @@
 import { useMemo } from 'react'
-import { ArrowRight, Bot, Coins, HeartPulse, ScrollText } from 'lucide-react'
+import {
+  ArrowRight,
+  Bot,
+  Coins,
+  HeartPulse,
+  Network,
+  ScrollText,
+} from 'lucide-react'
 import { FoundryLink } from './FoundryLink'
 import {
   type DependencyHealthSnapshot,
@@ -87,6 +94,7 @@ export function OperationsView({
   health,
   onRefreshHealth,
   onLog,
+  onArchitecture,
 }: {
   measurements: Measurement[]
   sampleCount?: number
@@ -96,6 +104,7 @@ export function OperationsView({
   health: DependencyHealthSnapshot | null
   onRefreshHealth: () => void
   onLog: () => void
+  onArchitecture: () => void
 }) {
   const totals = useMemo(
     () => totalUsage(measurements.map((item) => item.usage ?? null)),
@@ -273,6 +282,34 @@ export function OperationsView({
             </tbody>
           </table>
         </div>
+      </section>
+
+      <section
+        className="operations-section operations-arch-card"
+        aria-labelledby="architecture-explorer-heading"
+      >
+        <div className="operations-arch-copy">
+          <div className="operations-arch-title-row">
+            <Network size={18} aria-hidden="true" />
+            <h2 className="request-heading" id="architecture-explorer-heading">
+              Private infrastructure &amp; live traffic flow
+            </h2>
+          </div>
+          <p className="table-note">
+            Explore how requests travel from Front Door Private Link through
+            Container Apps, the Two-Tier Model Router, Private Endpoints, and
+            AMPLS telemetry—including streamlined Auto-Route vs. Coordinator
+            paths.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="operations-arch-btn"
+          onClick={onArchitecture}
+        >
+          <span>Open interactive architecture &amp; traffic flow</span>
+          <ArrowRight size={14} aria-hidden="true" />
+        </button>
       </section>
 
       <div className="operations-columns">

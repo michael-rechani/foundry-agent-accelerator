@@ -12,6 +12,8 @@
 
 [![Validation](https://github.com/michael-rechani/foundry-agent-accelerator/actions/workflows/validate.yml/badge.svg)](https://github.com/michael-rechani/foundry-agent-accelerator/actions/workflows/validate.yml)
 &nbsp;·&nbsp;
+[Live Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/)
+&nbsp;·&nbsp;
 [Latest release](https://github.com/michael-rechani/foundry-agent-accelerator/releases)
 &nbsp;·&nbsp;
 [Changelog](CHANGELOG.md)
@@ -103,8 +105,10 @@ Primary sidebar navigation stays flat: **Chat**, **Agents** (**Library**,
 **Ready to chat**, **Made in this Lab**, plus **Guided demos** and **Create
 agent**), and **Shared history** (shown as **Saved history** when opt-in Entra
 sign-in is enabled). Toggle **Under the hood** at the bottom of the sidebar to
-reveal **Operations** (**Overview**, **Performance**, **Request log**),
-**Workspace tools** (**Projects**, **Add-ons**), and Foundry portal links.
+reveal **Operations** (**Overview**, **Architecture**, **Performance**,
+**Request log**), **Workspace tools** (**Projects**, **Add-ons**), and Foundry
+portal links. **Architecture** also opens directly via `/#architecture` (or
+standalone on [GitHub Pages](https://michael-rechani.github.io/foundry-agent-accelerator/)).
 **Document reviews** opens via `/#reviews` or a saved-review link. See the
 [Lab guide](docs/lab-pages-and-access.md#pages) for every page.
 
@@ -133,6 +137,7 @@ Choose your path based on what you have available today.
 
 | I want to... | Start here | Prerequisites |
 | --- | --- | --- |
+| Explore the private Azure architecture & live traffic flow | [Launch Interactive Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/) (also `/#architecture` in the Lab) | Browser only — zero Azure setup or sign-in. |
 | Preview the Lab with zero Azure setup | [Open in GitHub Codespaces](workbench/README.md#github-codespaces) | GitHub account only. Local preview makes no model calls. |
 | Present or walk through guided demos | [Showcase and presenter guide](docs/showcase.md) · [Demo guide](docs/demos.md) | Reading needs nothing; live runs need a deployed Lab. |
 | Design, remix, or publish a hosted agent | [Create and try a baseline agent](docs/agent-creation.md) | Operator-enabled Lab, model deployments, and cost confirmation. |
@@ -198,10 +203,27 @@ component is off by default and requires explicit Terraform approval. Review the
 [Terraform guide](terraform/README.md) and
 [How people reach the Lab](docs/ingress-access.md) before enabling one.*
 
+[Interactive Explorer (GitHub Pages)](https://michael-rechani.github.io/foundry-agent-accelerator/) ·
 [Full size](docs/images/azure-architecture-dark.svg) ·
 [SVG template](docs/images/azure-architecture.template.svg) ·
 [Architecture guide](docs/architecture.md) ·
 [Agent names](docs/README.md#agent-names)
+
+> [!TIP]
+> **Walk through live traffic interactively:** Open the
+> [Interactive Azure Private Infrastructure & Live Traffic Flow Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/)
+> right in your browser (or visit `/#architecture` inside the Lab) to compare
+> **Streamlined Auto-Route** vs **Coordinator** mode across all 6 traffic
+> scenarios, step through animated packet flows, and click any Azure service to
+> inspect SKUs, Private Endpoints, Private DNS zones, Entra RBAC, and Terraform
+> source files.
+
+<a href="https://michael-rechani.github.io/foundry-agent-accelerator/">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/lab-architecture-flow-dark.png">
+    <img alt="Interactive Azure Private Infrastructure and Live Traffic Flow Explorer comparing Streamlined Auto-Route and Coordinator routing across Private Link, Container Apps, Microsoft Foundry, Private Endpoints, Private Data Plane, and AMPLS telemetry — click to launch on GitHub Pages." src="docs/images/screenshots/lab-architecture-flow.png">
+  </picture>
+</a>
 
 ### Agents working together
 
@@ -395,6 +417,7 @@ or jump straight to:
   [The Lab](workbench/README.md) · [Ingress access](docs/ingress-access.md) ·
   [Troubleshooting](docs/troubleshooting.md)
 - **Build & govern:** [Architecture](docs/architecture.md) ·
+  [Interactive Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/) ·
   [Governance & OWASP map](docs/governance.md) ·
   [Extension guide](docs/architecture-assessment.md) ·
   [Portable agent bundles](hosted-agents/README.md#portable-agent-bundles)

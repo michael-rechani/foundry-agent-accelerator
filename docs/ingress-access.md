@@ -23,7 +23,14 @@ browser doesn't receive Azure keys or need Foundry project permissions.
 
 <img alt="How people reach the Lab: the default ingress rule allows the management subnet, but Azure Bastion and the jumpbox are optional and off by default. Path 1 shows a presenter or admin using those resources when enabled. Path 2, a design reference that isn't deployed, is an employee on an approved private network using Application Gateway WAF v2. Path 3, an optional draft that is off by default, is a customer on the internet using Azure Front Door Premium with a WAF and Private Link. Each path needs its own ingress rule. The Lab then calls Foundry privately with a managed identity. By default (entra_auth_enabled = false), the Lab shares records with no end-user sign-in; opt-in Microsoft Entra ID sign-in adds user sign-in, creator allowlists, and owner-scoped saved history." src="images/lab-access-paths-dark.svg">
 
-[View full size](images/lab-access-paths-dark.svg) · [Edit the SVG template](images/lab-access-paths.template.svg)
+[View full size](images/lab-access-paths-dark.svg) · [Edit the SVG template](images/lab-access-paths.template.svg) · [Interactive Traffic Flow Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/)
+
+> [!TIP]
+> Want to trace the Front Door Premium + WAF + Managed Private Link hop
+> interactively? Open Scenario **1. Edge → Private Link** in the
+> [Interactive Architecture & Traffic Flow Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/)
+> (also built into the Lab at `/#architecture`) and select **Azure Front Door**,
+> **Container Apps**, and **Private Endpoints** in the Component Inspector.
 
 ## In this guide
 

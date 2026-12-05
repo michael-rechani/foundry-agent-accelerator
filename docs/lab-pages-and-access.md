@@ -17,7 +17,9 @@ says who can reach the Lab and what they share.
 Workspace navigation updates the URL, so reloading, copying a page link, and
 browser Back/Forward follow the page you selected. Page links include
 `/#library` (Library), `/#agents` (Ready to chat), `/#created` (Made in this Lab),
-`/#history` (Shared history), and `/#create` (Create agent). Creation links
+`/#history` (Shared history), `/#create` (Create agent), and `/#architecture`
+(Interactive Architecture & Traffic Flow Explorer, directly reachable even when
+**Under the hood** is off). Creation links
 fall back to Library when the Lab does not advertise creation. Saved document
 reviews retain their own `/#review-...` links. These links select a page, not
 a particular chat, library filter, or unsaved setup.
@@ -46,8 +48,8 @@ mistaken for the **Agents** hub tabs.
 
 The Lab opens in a plain customer view. Turn on **Under the hood** at the bottom
 of the sidebar to show models, token counts, execution details, setup commands,
-**Operations** (**Overview**, **Performance**, **Request log**), and
-**Workspace tools** (**Projects**, **Add-ons**). The Lab saves the choice in
+**Operations** (**Overview**, **Architecture**, **Performance**, **Request log**),
+and **Workspace tools** (**Projects**, **Add-ons**). The Lab saves the choice in
 this browser. A breadcrumb in the top bar shows the current section and page.
 
 With **Under the hood** on, the Lab also links into Microsoft Foundry: **Open project in Foundry** in the sidebar, **Open in Foundry** next to each agent and specialist in **Developer setup details** and **How I got this**, and a project link on **Overview**, **Performance**, and **Request log** for traces and monitoring across every session. The links need `WORKBENCH_FOUNDRY_PROJECT_ID`, the project's Azure resource ID. `workbench/infra` sets it from `foundry_account_name` and `foundry_project_name`. The Lab builds the portal address the same way the Azure Developer CLI does (`https://ai.azure.com/nextgen/r/...`). To open a link, you need a Foundry sign-in with access to the project. Library previews run on the model directly, so they have no Foundry agent to link to. Without the setting, or in local preview mode, no Foundry links appear.
@@ -63,7 +65,8 @@ With **Under the hood** on, the Lab also links into Microsoft Foundry: **Open pr
 | Agents | **Create agent** | Opened from the **Agents** header button, the Chat spec card, a template's **Start from this**, the job matcher's **Create an agent**, or `/#create`. Describe a job, pick a library template, edit the name and instructions, and publish a new Foundry hosted agent on the [model that suits the job](agent-creation.md#how-the-lab-picks-a-model). Available only when the server advertises creation. Actual publication needs operator enablement. |
 | Agents | **Guided demos** | Opened from the **Agents** header strip. Start with application evidence, invoice discrepancies, or case notes. Read an example walkthrough, copy its sample input, or load it into an enabled matching agent, or into its library preview when previews are on. |
 | Operations (Under the hood) | **Add-ons** | Shown under **Operations** when **Under the hood** is on (or via `/#addons`). See which optional tools and skills an agent could use later, what each would cost and need, and how it stays safe. A preview only. **Knowledge search** shows as a **Sample pilot** because it runs in Checklist and case helper, and every other add-on shows as **Not available yet**. |
-| Operations (Under the hood) | **Overview** | See at a glance whether the Lab is healthy (**Services**: the Lab, its Foundry connection, and its history store), how many agents there are, and the latest requests and tokens from this browser tab. **Refresh** checks again. The Lab re-checks itself every minute, so the status can be up to a minute behind. **Go deeper in Foundry** lists what Foundry shows for every user and session. |
+| Operations (Under the hood) | **Overview** | See at a glance whether the Lab is healthy (**Services**: the Lab, its Foundry connection, and its history store), how many agents there are, the latest requests and tokens from this browser tab, and a direct **Open interactive architecture & traffic flow** card jumping to `/#architecture`. **Refresh** checks again. The Lab re-checks itself every minute, so the status can be up to a minute behind. **Go deeper in Foundry** lists what Foundry shows for every user and session. |
+| Operations (Under the hood) | **Architecture** | Opened from **Operations** > **Architecture**, the **Overview** jump card, or directly at `/#architecture` (even with **Under the hood** off). Interactive private Azure topology & live traffic flow explorer with **Streamlined: App Router → Direct** vs **Current: Coordinator → Specialists** comparison, an indicator badge showing whether Auto-Route is active in this Lab instance, all 6 traffic scenarios, Play/Pause/Step/Speed/Burst controls, clickable and keyboard-accessible **Component Inspector** (SKUs, Private Endpoints, DNS, RBAC, Terraform files), and **Live Wire Stream**. Also published standalone on [GitHub Pages](https://michael-rechani.github.io/foundry-agent-accelerator/) from the same single-source React module. |
 | Operations (Under the hood) | **Performance** | See completed and unsuccessful requests, average and 90th-percentile response time, recent requests, and **Token usage and cost** for this browser session. To compare agents, use each agent's **Test results** in the library. Enter your own per-1M-token rates for an estimate, because the Lab ships no prices. |
 | Operations (Under the hood) | **Request log** | See each live request from this browser tab with its time, agent, outcome, elapsed time, reported tokens, and a copyable reference that matches the server's `request_id` log entry. |
 

@@ -304,6 +304,7 @@ light and dark mode. To capture another look, change the `data-look` value in
 
 | Screenshot | Shows | Test output | Used in |
 | --- | --- | --- | --- |
+| [lab-architecture-flow.png](screenshots/lab-architecture-flow.png) / [dark](screenshots/lab-architecture-flow-dark.png) | The interactive **Azure Infrastructure & Traffic Flow** explorer (`/#architecture`) in **Operations**: dual flow mode switcher (Streamlined Auto-Route vs. Coordinator), clickable traffic scenarios, Two-Tier Model Router inspector, and Live Wire stream | `architecture-flow.png` / `architecture-flow-dark.png` | [README](../../README.md#how-it-works), [architecture guide](../architecture.md), [ingress guide](../ingress-access.md) |
 | [lab-live-canvas.png](screenshots/lab-live-canvas.png) / [dark](screenshots/lab-live-canvas-dark.png) | The **Split-Pane Live Agent Canvas** docked beside live SSE **Chat**: imported `.agent-bundle.zip`, `Imported` / `v1` / `v2` revision history, and the **Changes** field/line diff tab | `live-canvas.png` / `live-canvas-dark.png` | [README tour](#readme-tour), [README](../../README.md#take-a-tour) |
 | [lab-auto-route.png](screenshots/lab-auto-route.png) / [dark](screenshots/lab-auto-route-dark.png) | Streamlined **Auto-Route** in **Chat**: direct specialist dispatch (`Routed directly to Checklist reviewer`) on Turn 1 and automatic Coordinator handoff (`Handed off to Checklist and case helper`) with specialist receipts on Turn 2 | `auto-route.png` / `auto-route-dark.png` | [README tour](#readme-tour), [README](../../README.md#take-a-tour) |
 | [lab-start.png](screenshots/lab-start.png) / [dark](screenshots/lab-start-dark.png) | The **Match by job description** drawer in **Agents** > **Library**: "What are you trying to do?" with a match | `start-page.png` / `start-page-dark.png` | [Lab guide](../lab-pages-and-access.md#pages) |
@@ -343,7 +344,7 @@ cd ../..
 The tests write 1440 x 1000 PNGs under `test-results/`, which Git ignores.
 The refresh script requires exactly one desktop result per selected source and
 validates every selected PNG before replacing documentation images. By default
-it refreshes all thirty-four images. For a focused UI change, run the relevant
+it refreshes all thirty-six images. For a focused UI change, run the relevant
 desktop tests and refresh just the affected light/dark pairs:
 
 ```powershell
