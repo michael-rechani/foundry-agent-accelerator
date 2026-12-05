@@ -135,6 +135,13 @@ Open **Take it to Foundry** and choose **Download agent definition**. Say:
 running agent. You configure a model and replace sample lookups with authorized
 connections in your own environment, then test again."
 
+If the audience asks how private networking, Private Endpoints, or Auto-Route
+vs Coordinator traffic flows work behind the scenes, open `/#architecture`
+(**Operations** > **Architecture**, or the standalone
+[Interactive Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/)
+on GitHub Pages) to step through all 6 scenarios and inspect SKUs, DNS zones,
+and Terraform files live without making any model calls.
+
 ## Alternative: the medical-bill story
 
 Use **Medical bill reviewer** or **Agents** > **Guided demos** >

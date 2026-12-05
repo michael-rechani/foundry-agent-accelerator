@@ -9,6 +9,7 @@ export const viewHashes: Record<View, string> = {
   chat: '#chat',
   catalog: '#agents',
   operations: '#operations',
+  architecture: '#architecture',
   performance: '#performance',
   log: '#logs',
   history: '#history',
@@ -49,6 +50,7 @@ export const crumbs: Record<View, [string, string]> = {
   reviews: ['Workspace', 'Document reviews'],
   history: ['Workspace', 'Shared history'],
   operations: ['Operations', 'Overview'],
+  architecture: ['Operations', 'Architecture'],
   performance: ['Operations', 'Performance'],
   log: ['Operations', 'Request log'],
 }

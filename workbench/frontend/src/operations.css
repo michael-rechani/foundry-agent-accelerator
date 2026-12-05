@@ -99,6 +99,60 @@
   margin-top: 12px;
 }
 
+.operations-arch-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  flex-wrap: wrap;
+}
+
+.operations-arch-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 240px;
+  flex: 1 1 360px;
+}
+
+.operations-arch-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+}
+
+.operations-arch-copy .table-note {
+  margin-top: 0;
+}
+
+.operations-arch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-hover);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.operations-arch-btn:hover {
+  border-color: var(--accent, var(--line));
+}
+
+.operations-arch-btn:focus-visible {
+  outline: 2px solid var(--accent, currentColor);
+  outline-offset: 2px;
+}
+
 /* Recent requests beside the Foundry pointers; stacked in a narrow window. */
 .operations-columns {
   display: grid;

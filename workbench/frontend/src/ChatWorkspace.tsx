@@ -26,6 +26,7 @@ import { PerformanceView } from './PerformanceView'
 import type { Measurement } from './performance-stats'
 import { RequestLog } from './RequestLog'
 import { OperationsView } from './OperationsView'
+import { ArchitectureFlowView } from './architecture/ArchitectureFlowView'
 import { AgentLibrary, type ReadyAgent } from './AgentLibrary'
 import { ExploreDemos } from './ExploreDemos'
 import { AddOns } from './AddOns'
@@ -760,7 +761,15 @@ export default function ChatWorkspace() {
             health={dependencyHealth}
             onRefreshHealth={() => void loadDependencyHealth(true)}
             onLog={() => setView('log')}
+            onArchitecture={() => setView('architecture')}
           />
+        ) : view === 'architecture' ? (
+          <main className="secondary-view arch-secondary-view">
+            <ArchitectureFlowView
+              variant="lab"
+              autoRouteEnabled={config?.auto_route?.enabled}
+            />
+          </main>
         ) : view === 'log' ? (
           <RequestLog
             measurements={measurements}

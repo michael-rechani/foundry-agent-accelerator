@@ -28,6 +28,7 @@ test('the workspace navigation has flat primary items and groups technical secti
     /^Agents\s*\d*$/,
     /^Shared history/,
     'Overview',
+    'Architecture',
     'Performance',
     /^Request log/,
     'Projects',

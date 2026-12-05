@@ -40,6 +40,7 @@ Thumbs.db
 node_modules/
 workbench/static/
 workbench/frontend/dist/
+workbench/frontend/dist-pages/
 workbench/frontend/test-results/
 workbench/frontend/playwright-report/
 /evaluations/results/

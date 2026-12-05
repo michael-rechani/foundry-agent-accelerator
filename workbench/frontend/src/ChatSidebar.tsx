@@ -8,6 +8,7 @@ import {
   History,
   Layers3,
   MessageSquare,
+  Network,
   Plus,
   ScrollText,
   X,
@@ -24,6 +25,7 @@ export type View =
   | 'chat'
   | 'catalog'
   | 'operations'
+  | 'architecture'
   | 'performance'
   | 'log'
   | 'history'
@@ -53,6 +55,7 @@ const sectionOf: Record<View, Section> = {
   reviews: 'primary',
   history: 'primary',
   operations: 'operations',
+  architecture: 'operations',
   performance: 'operations',
   log: 'operations',
   projects: 'more',
@@ -148,6 +151,7 @@ export function ChatSidebar({
       hood: true,
       items: [
         { view: 'operations', label: 'Overview', icon: Activity },
+        { view: 'architecture', label: 'Architecture', icon: Network },
         { view: 'performance', label: 'Performance', icon: Activity },
         {
           view: 'log',

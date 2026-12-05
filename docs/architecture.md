@@ -34,10 +34,20 @@ extend or operate the sample.
 
 For every Azure service and private endpoint on one page, with numbered
 request steps, see
-[Azure architecture at a glance](images/azure-architecture-dark.svg). For how
-presenters, employees, and customers can reach the Lab, including the optional
-Front Door and Application Gateway paths, see
+[Azure architecture at a glance](images/azure-architecture-dark.svg). For an
+interactive walkthrough with animated traffic flows, clickable/keyboard
+component inspection (SKUs, Private Endpoints, Private DNS zones, Entra RBAC,
+and Terraform files), and side-by-side **Streamlined Auto-Route** vs
+**Coordinator** comparison across all 6 scenarios, launch the
+[Interactive Architecture & Traffic Flow Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/)
+on GitHub Pages—or open `/#architecture` (**Operations** > **Architecture**)
+inside the Lab. Both render from the same React + TypeScript source module
+(`workbench/frontend/src/architecture/`). For how presenters, employees, and
+customers can reach the Lab, including the optional Front Door and Application
+Gateway paths, see
 [How people reach the Lab](images/lab-access-paths-dark.svg).
+
+<a href="https://michael-rechani.github.io/foundry-agent-accelerator/"><img alt="Interactive Azure Private Infrastructure and Live Traffic Flow Explorer inside Foundry Agent Lab showing Streamlined Auto-Route vs Coordinator modes, 6 traffic scenarios, clickable Azure components, Component Inspector, and Live Wire Stream." src="images/screenshots/lab-architecture-flow-dark.png"></a>
 
 ## In this guide
 
@@ -79,6 +89,7 @@ question:
 
 | View | Use it to understand | Scope |
 | --- | --- | --- |
+| [Interactive Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/) (`/#architecture` in Lab) | Animated private traffic flows, Streamlined Auto-Route vs Coordinator hops, SKUs, Private Endpoints, DNS zones, and Terraform paths. | Interactive single-source explorer (GitHub Pages + Lab **Operations** > **Architecture**). |
 | [Agent creation](agent-creation.md) | How a prepared task setup becomes a named, usable Foundry agent. | Opt-in publication, shared registry, and recovery. No cloud creation in local preview. |
 | [Agent collaboration](#agent-collaboration) | Who asks whom, what information is passed, and who checks the result. | Default coordinator and review specialists. |
 | [Orchestration pattern](#orchestration-pattern) | Which of Microsoft's agent orchestration patterns the coordinator resembles, and how it differs. | Default coordinator. |

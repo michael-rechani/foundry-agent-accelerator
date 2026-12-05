@@ -133,7 +133,11 @@ enabled (`entra_auth_enabled = true`), each signed-in user sees their own
 **Saved history** for chats and reviews, while created-agent setups stay shared.
 
 The root URL opens **Chat** on the **Agent designer** studio. You can bookmark
-`/#demos` to open **Guided demos** directly, `/#library` for **Agents**, or
+`/#demos` to open **Guided demos** directly, `/#library` for **Agents**,
+`/#architecture` for the **Interactive Architecture & Traffic Flow Explorer**
+(also available standalone on
+[GitHub Pages](https://michael-rechani.github.io/foundry-agent-accelerator/)
+for pre-demo or customer architecture walkthroughs with zero Azure sign-in), or
 `/#create` (which requires the creation capability). Valid saved-review deep
 links continue to open their review directly.
 

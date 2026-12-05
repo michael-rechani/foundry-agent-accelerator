@@ -1,0 +1,309 @@
+import { type Page, expect, test } from '@playwright/test'
+import { docsScreenshot, registry } from './fixtures'
+import { openOverview, openWorkspace } from './helpers/chat-lab'
+import { hoodSwitch, workspaceNav } from './helpers/navigation'
+
+// Exact CSP served by workbench/app.py so browser tests catch any inline style,
+// inline script, or external asset regression before it reaches Container Apps.
+const LAB_CSP =
+  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+
+const autoConfig = {
+  agents: registry,
+  auto_route: {
+    enabled: true,
+    id: 'auto',
+    label: 'Auto-route',
+    targets: ['application-review', 'case-review'],
+  },
+}
+
+async function attachStrictCspAndMonitors(page: Page) {
+  const consoleErrors: string[] = []
+  const pageErrors: string[] = []
+  const cspViolations: string[] = []
+
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text())
+  })
+  page.on('pageerror', (err) => {
+    pageErrors.push(err.message)
+  })
+
+  await page.addInitScript(() => {
+    ;(window as unknown as { __cspViolations?: string[] }).__cspViolations = []
+    document.addEventListener('securitypolicyviolation', (event) => {
+      ;(
+        window as unknown as { __cspViolations: string[] }
+      ).__cspViolations.push(
+        `${event.violatedDirective}: ${event.blockedURI || 'inline'}`,
+      )
+    })
+  })
+
+  await page.route('**/*', async (route) => {
+    const request = route.request()
+    const url = request.url()
+    if (
+      request.resourceType() === 'document' &&
+      (url.startsWith('http://127.0.0.1') || url.startsWith('http://localhost'))
+    ) {
+      const response = await route.fetch()
+      const headers = {
+        ...response.headers(),
+        'content-security-policy': LAB_CSP,
+        'x-frame-options': 'DENY',
+      }
+      await route.fulfill({ response, headers })
+      return
+    }
+    await route.fallback()
+  })
+
+  return {
+    async expectClean() {
+      const recorded = await page.evaluate(
+        () =>
+          (window as unknown as { __cspViolations?: string[] })
+            .__cspViolations ?? [],
+      )
+      cspViolations.push(...recorded)
+      expect(cspViolations, 'CSP violations').toEqual([])
+      expect(consoleErrors, 'Console errors').toEqual([])
+      expect(pageErrors, 'Page errors').toEqual([])
+    },
+  }
+}
+
+test('Architecture explorer opens via #architecture, Operations sidebar, and Operations Overview card with zero CSP violations', async ({
+  page,
+}) => {
+  const monitor = await attachStrictCspAndMonitors(page)
+  await openWorkspace(page, { config: autoConfig })
+
+  // 1) Navigate from Operations Overview jump card -> #architecture
+  await openOverview(page)
+  const archJump = page.getByRole('button', {
+    name: /Open interactive architecture & traffic flow/,
+  })
+  await expect(archJump).toBeVisible()
+  await archJump.click()
+
+  await expect(page).toHaveURL(/#architecture$/)
+  await expect(
+    page.getByRole('navigation', { name: 'Breadcrumb' }),
+  ).toContainText(/Operations\s*Architecture/)
+  await expect(
+    workspaceNav(page).getByRole('button', {
+      name: 'Architecture',
+      exact: true,
+    }),
+  ).toHaveAttribute('aria-current', 'page')
+  await expect(
+    page.getByRole('heading', {
+      level: 1,
+      name: 'Azure Infrastructure & Traffic Flow',
+    }),
+  ).toBeVisible()
+  await expect(page.getByText('Auto-Route active in this Lab')).toBeVisible()
+
+  // 2) Toggling Under the hood off keeps #architecture reachable (no redirect)
+  await hoodSwitch(page).uncheck()
+  await expect(page).toHaveURL(/#architecture$/)
+  await expect(
+    page.getByRole('heading', {
+      level: 1,
+      name: 'Azure Infrastructure & Traffic Flow',
+    }),
+  ).toBeVisible()
+
+  // 3) Zero inline style attributes anywhere in the explorer (strict CSP)
+  const inlineStyleCount = await page.evaluate(
+    () => document.querySelectorAll('.arch-explorer [style]').length,
+  )
+  expect(inlineStyleCount).toBe(0)
+
+  // 4) Zero horizontal overflow and well-formed SVG viewBox
+  const layoutCheck = await page.evaluate(() => {
+    const doc = document.documentElement
+    const svg = document.querySelector('.arch-flow-svg')
+    const svgRect = svg?.getBoundingClientRect()
+    const nodeBoxes = Array.from(
+      document.querySelectorAll('.arch-flow-svg .arch-node-g'),
+    ).map((el) => {
+      const r = el.getBoundingClientRect()
+      return {
+        id: el.getAttribute('data-node'),
+        left: r.left,
+        right: r.right,
+        top: r.top,
+        bottom: r.bottom,
+        width: r.width,
+        height: r.height,
+      }
+    })
+    let overlaps = 0
+    for (let i = 0; i < nodeBoxes.length; i += 1) {
+      for (let j = i + 1; j < nodeBoxes.length; j += 1) {
+        const a = nodeBoxes[i]
+        const b = nodeBoxes[j]
+        const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left)
+        const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)
+        if (overlapX > 2 && overlapY > 2) overlaps += 1
+      }
+    }
+    return {
+      horizontalOverflow: doc.scrollWidth > doc.clientWidth + 1,
+      svgWidth: svgRect?.width ?? 0,
+      svgHeight: svgRect?.height ?? 0,
+      nodeCount: nodeBoxes.length,
+      overlaps,
+    }
+  })
+  expect(layoutCheck.horizontalOverflow).toBe(false)
+  expect(layoutCheck.svgWidth).toBeGreaterThan(500)
+  expect(layoutCheck.svgHeight).toBeGreaterThan(300)
+  expect(layoutCheck.nodeCount).toBe(15)
+  expect(layoutCheck.overlaps).toBe(0)
+
+  await monitor.expectClean()
+})
+
+test('supports Streamlined vs Coordinator modes, all 6 scenarios, playback controls, keyboard node inspection, and reduced motion', async ({
+  page,
+}) => {
+  const monitor = await attachStrictCspAndMonitors(page)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await openWorkspace(page, { config: autoConfig })
+  await page.goto('/#architecture')
+
+  // Reduced motion starts paused while still allowing manual Step / Play
+  const playToggle = page.getByRole('button', { name: 'Play', exact: true })
+  await expect(playToggle).toBeVisible()
+  await expect(playToggle).toHaveAttribute('aria-pressed', 'false')
+
+  // Default mode is Streamlined
+  const modeTabs = page.getByRole('tablist', { name: 'Routing architecture' })
+  await expect(
+    modeTabs.getByRole('tab', { name: /Streamlined/ }),
+  ).toHaveAttribute('aria-selected', 'true')
+  const scenarioNav = page.getByRole('navigation', {
+    name: 'Infrastructure traffic scenarios',
+  })
+  await expect(scenarioNav.getByRole('button')).toHaveCount(6)
+  await expect(scenarioNav.getByRole('button').nth(2)).toContainText(
+    'App Router → Direct',
+  )
+
+  // Step through all 6 scenarios in Streamlined mode
+  for (let i = 0; i < 6; i += 1) {
+    const btn = scenarioNav.getByRole('button').nth(i)
+    await btn.click()
+    await expect(btn).toHaveAttribute('aria-pressed', 'true')
+  }
+
+  // Switch to Coordinator mode
+  await modeTabs.getByRole('tab', { name: /Coordinator/ }).click()
+  await expect(
+    modeTabs.getByRole('tab', { name: /Coordinator/ }),
+  ).toHaveAttribute('aria-selected', 'true')
+  await expect(scenarioNav.getByRole('button').nth(2)).toContainText(
+    'Chat → Coordinator → Specialists',
+  )
+  await expect(page.locator('.arch-inspector-name')).toContainText(
+    'Coordinator',
+  )
+
+  // Switch back to Streamlined, test Step, Speed, Burst, and Play/Pause
+  await modeTabs.getByRole('tab', { name: /Streamlined/ }).click()
+  const hudTitleBefore = await page.locator('.arch-hud-title').textContent()
+  await page.getByRole('button', { name: 'Step', exact: true }).click()
+  const hudTitleAfter = await page.locator('.arch-hud-title').textContent()
+  expect(hudTitleAfter).not.toBe(hudTitleBefore)
+
+  const speedBtn = page.getByRole('button', { name: /Animation speed/ })
+  await expect(speedBtn).toHaveText('1.0×')
+  await speedBtn.click()
+  await expect(speedBtn).toHaveText('2.0×')
+  await speedBtn.click()
+  await expect(speedBtn).toHaveText('0.5×')
+  await speedBtn.click()
+  await expect(speedBtn).toHaveText('1.0×')
+
+  await page.getByRole('button', { name: 'Burst', exact: true }).click()
+  await expect(page.locator('.arch-wire-item').first()).toBeVisible()
+
+  await playToggle.click()
+  const pauseToggle = page.getByRole('button', { name: 'Pause', exact: true })
+  await expect(pauseToggle).toHaveAttribute('aria-pressed', 'true')
+  await pauseToggle.click()
+  await expect(playToggle).toHaveAttribute('aria-pressed', 'false')
+
+  // Inspect node by click
+  await page.locator('[data-node="router"]').click()
+  await expect(page.locator('.arch-inspector-name')).toHaveText(
+    'Foundry Models (Work)',
+  )
+  await expect(page.locator('.arch-spec-grid')).toContainText(
+    'terraform/model-router.tf',
+  )
+
+  // Inspect node by keyboard (focus + Enter)
+  const frontDoorNode = page.locator('[data-node="frontdoor"]')
+  await frontDoorNode.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.arch-inspector-name')).toHaveText(
+    'Azure Front Door',
+  )
+  await expect(page.locator('.arch-spec-grid')).toContainText(
+    'Premium_AzureFrontDoor',
+  )
+
+  // Inspect node by keyboard (Space)
+  const peNode = page.locator('[data-node="pebus"]')
+  await peNode.focus()
+  await page.keyboard.press('Space')
+  await expect(page.locator('.arch-inspector-name')).toHaveText(
+    'Private Endpoints',
+  )
+  await expect(page.locator('.arch-spec-grid')).toContainText(
+    'terraform/network.tf',
+  )
+
+  await monitor.expectClean()
+})
+
+test('captures deterministic 1440x1000 Architecture Explorer docs screenshots in light and dark themes', async ({
+  page,
+}, testInfo) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await openWorkspace(page, { config: autoConfig })
+  await page.goto('/#architecture')
+
+  await expect(
+    page.getByRole('heading', {
+      level: 1,
+      name: 'Azure Infrastructure & Traffic Flow',
+    }),
+  ).toBeVisible()
+
+  // Capture Scenario 0 ("All Traffic", step "1. TRIAGE (~100t)") with Foundry
+  // Models (Work) selected so every node in the private backbone renders at
+  // full contrast while the streamlined routing conduits and live wire stream
+  // showcase both ingress and triage hops cleanly.
+  await page
+    .getByRole('navigation', { name: 'Infrastructure traffic scenarios' })
+    .getByRole('button')
+    .nth(0)
+    .click()
+  await page.getByRole('button', { name: 'Step', exact: true }).click()
+  await page.locator('[data-node="router"]').click()
+  await expect(page.locator('.arch-inspector-name')).toHaveText(
+    'Foundry Models (Work)',
+  )
+
+  await docsScreenshot(page, testInfo, 'architecture-flow.png')
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+  await docsScreenshot(page, testInfo, 'architecture-flow-dark.png')
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
+})
