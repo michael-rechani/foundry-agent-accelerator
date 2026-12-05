@@ -163,13 +163,13 @@ test('Architecture explorer opens via #architecture, Operations sidebar, and Ope
   expect(layoutCheck.horizontalOverflow).toBe(false)
   expect(layoutCheck.svgWidth).toBeGreaterThan(500)
   expect(layoutCheck.svgHeight).toBeGreaterThan(300)
-  expect(layoutCheck.nodeCount).toBe(15)
+  expect(layoutCheck.nodeCount).toBe(19)
   expect(layoutCheck.overlaps).toBe(0)
 
   await monitor.expectClean()
 })
 
-test('supports Streamlined vs Coordinator modes, all 6 scenarios, playback controls, keyboard node inspection, and reduced motion', async ({
+test('supports Streamlined vs Coordinator modes, all 7 scenarios, Private CI Deploy, optional Bastion toggle, playback controls, keyboard node inspection, and reduced motion', async ({
   page,
 }) => {
   const monitor = await attachStrictCspAndMonitors(page)
@@ -190,17 +190,60 @@ test('supports Streamlined vs Coordinator modes, all 6 scenarios, playback contr
   const scenarioNav = page.getByRole('navigation', {
     name: 'Infrastructure traffic scenarios',
   })
-  await expect(scenarioNav.getByRole('button')).toHaveCount(6)
+  await expect(scenarioNav.getByRole('button')).toHaveCount(7)
   await expect(scenarioNav.getByRole('button').nth(2)).toContainText(
     'App Router → Direct',
   )
+  await expect(scenarioNav.getByRole('button').nth(6)).toContainText(
+    '6. Private CI Deploy',
+  )
 
-  // Step through all 6 scenarios in Streamlined mode
-  for (let i = 0; i < 6; i += 1) {
+  // Step through all 7 scenarios in Streamlined mode
+  for (let i = 0; i < 7; i += 1) {
     const btn = scenarioNav.getByRole('button').nth(i)
     await btn.click()
     await expect(btn).toHaveAttribute('aria-pressed', 'true')
   }
+
+  // Verify Scenario 6 (Private CI Deploy) + optional Bastion Off -> On -> Off toggle
+  const stepBtn = page.getByRole('button', { name: 'Step', exact: true })
+  await stepBtn.click() // step 2/4
+  await stepBtn.click() // step 3/4
+  await stepBtn.click() // step 4/4 (NO BASTION default)
+  await expect(page.locator('.arch-hop-badge')).toContainText('NO BASTION')
+
+  const bastionToggle = page.getByRole('button', { name: /Bastion:/ })
+  await expect(bastionToggle).toHaveText('Bastion: Off')
+  await expect(bastionToggle).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.locator('[data-node="bastion"]')).toHaveClass(
+    /is-optional-off/,
+  )
+  await expect(
+    page.locator('[data-edge-active="e-bastion-jump"]'),
+  ).toHaveAttribute('opacity', '0')
+
+  await bastionToggle.click()
+  await expect(bastionToggle).toHaveText('Bastion: On')
+  await expect(bastionToggle).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.arch-inspector-name')).toHaveText('Azure Bastion')
+  await expect(page.locator('.arch-hop-badge')).toContainText('BASTION ON')
+  await expect(page.locator('[data-node="bastion"]')).toHaveClass(
+    /is-optional-on/,
+  )
+  await expect(
+    page.locator('[data-edge-active="e-bastion-jump"]'),
+  ).toHaveAttribute('opacity', '0.95')
+
+  await bastionToggle.click()
+  await expect(bastionToggle).toHaveText('Bastion: Off')
+  await expect(page.locator('.arch-hop-badge')).toContainText('NO BASTION')
+
+  // Inspect Private CI Runner node in the peered Management VNet
+  await page.locator('[data-node="runner"]').click()
+  await expect(page.locator('.arch-inspector-name')).toHaveText(
+    'Private CI Runner',
+  )
+  await expect(page.locator('.arch-spec-grid')).toContainText('Bastion-free')
 
   // Switch to Coordinator mode
   await modeTabs.getByRole('tab', { name: /Coordinator/ }).click()
@@ -211,13 +254,14 @@ test('supports Streamlined vs Coordinator modes, all 6 scenarios, playback contr
     'Chat → Coordinator → Specialists',
   )
   await expect(page.locator('.arch-inspector-name')).toContainText(
-    'Coordinator',
+    'Private CI Runner',
   )
 
   // Switch back to Streamlined, test Step, Speed, Burst, and Play/Pause
   await modeTabs.getByRole('tab', { name: /Streamlined/ }).click()
+  await scenarioNav.getByRole('button').nth(0).click()
   const hudTitleBefore = await page.locator('.arch-hud-title').textContent()
-  await page.getByRole('button', { name: 'Step', exact: true }).click()
+  await stepBtn.click()
   const hudTitleAfter = await page.locator('.arch-hud-title').textContent()
   expect(hudTitleAfter).not.toBe(hudTitleBefore)
 
@@ -269,6 +313,45 @@ test('supports Streamlined vs Coordinator modes, all 6 scenarios, playback contr
   await expect(page.locator('.arch-spec-grid')).toContainText(
     'terraform/network.tf',
   )
+
+  // Verify portrait responsive layout (narrow viewport < 720px) has 19 nodes and zero overlaps
+  await page.setViewportSize({ width: 412, height: 900 })
+  await expect(page.locator('.arch-explorer')).toHaveAttribute(
+    'data-orientation',
+    'portrait',
+  )
+  const portraitCheck = await page.evaluate(() => {
+    const doc = document.documentElement
+    const nodeBoxes = Array.from(
+      document.querySelectorAll('.arch-flow-svg .arch-node-g'),
+    ).map((el) => {
+      const r = el.getBoundingClientRect()
+      return {
+        left: r.left,
+        right: r.right,
+        top: r.top,
+        bottom: r.bottom,
+      }
+    })
+    let overlaps = 0
+    for (let i = 0; i < nodeBoxes.length; i += 1) {
+      for (let j = i + 1; j < nodeBoxes.length; j += 1) {
+        const a = nodeBoxes[i]
+        const b = nodeBoxes[j]
+        const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left)
+        const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)
+        if (overlapX > 2 && overlapY > 2) overlaps += 1
+      }
+    }
+    return {
+      horizontalOverflow: doc.scrollWidth > doc.clientWidth + 1,
+      nodeCount: nodeBoxes.length,
+      overlaps,
+    }
+  })
+  expect(portraitCheck.horizontalOverflow).toBe(false)
+  expect(portraitCheck.nodeCount).toBe(19)
+  expect(portraitCheck.overlaps).toBe(0)
 
   await monitor.expectClean()
 })

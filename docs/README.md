@@ -53,7 +53,7 @@ For developers who change agents, evaluate quality, or extend the architecture.
 
 | Guide | Use it to |
 | --- | --- |
-| [Interactive Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/) | Explore the private Azure topology, compare Streamlined Auto-Route vs Coordinator traffic flows across 6 scenarios, and inspect Private Endpoints, DNS, RBAC, and Terraform paths (also at `/#architecture` in the Lab). |
+| [Interactive Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/) | Explore the unified private Azure topology (Workload VNet + peered Management VNet with Private CI Runner and optional Bastion/Jumpbox toggle), compare Streamlined Auto-Route vs Coordinator traffic flows across 7 scenarios, and inspect Private Endpoints, DNS, RBAC, and Terraform paths (also at `/#architecture` in the Lab). |
 | [Architecture](architecture.md) | Understand the components, data flows, and trust boundaries. |
 | [Agent governance and risk map](governance.md) | Map the sample's controls (including the `lab-baseline` Foundry RAI policy and `content_filtered` handling) and gaps to the OWASP Top 10 for Agentic Applications, and see the known limitations in one place. |
 | [Extension guide](architecture-assessment.md) | Add new agent examples without rebuilding the platform. |
