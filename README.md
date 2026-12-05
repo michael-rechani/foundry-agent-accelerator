@@ -12,7 +12,7 @@
 
 [![Validation](https://github.com/michael-rechani/foundry-agent-accelerator/actions/workflows/validate.yml/badge.svg)](https://github.com/michael-rechani/foundry-agent-accelerator/actions/workflows/validate.yml)
 &nbsp;·&nbsp;
-[Live Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/)
+[**▶ Launch Interactive Architecture Explorer ↗**](https://michael-rechani.github.io/foundry-agent-accelerator/)
 &nbsp;·&nbsp;
 [Latest release](https://github.com/michael-rechani/foundry-agent-accelerator/releases)
 &nbsp;·&nbsp;
@@ -27,6 +27,27 @@ Modules), hosted-agent code, and offline/live evaluations—so teams can move
 from a free-form prompt idea or imported `.agent-bundle.zip` to a reviewed,
 governed Foundry deployment without public runtime endpoints or Bastion-first
 deployments.
+
+<a id="interactive-architecture"></a>
+
+## Interactive Azure Architecture & Live Traffic Flow
+
+<a href="https://michael-rechani.github.io/foundry-agent-accelerator/">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-explorer-preview-dark.gif">
+    <img alt="Animated preview of the Interactive Azure Private Infrastructure and Live Traffic Flow Explorer showing Streamlined Auto-Route vs Coordinator routing, all 7 traffic scenarios including Private CI Deploy across the peered Management VNet, optional Bastion/Jumpbox toggle, Component Inspector, and Live Wire Stream — click to launch the live interactive explorer on GitHub Pages." src="docs/images/architecture-explorer-preview.gif">
+  </picture>
+</a>
+
+[**▶ Launch the Live Interactive Explorer (GitHub Pages) ↗**](https://michael-rechani.github.io/foundry-agent-accelerator/)
+&nbsp;·&nbsp; Also built into the Lab at `/#architecture` (**Operations** > **Architecture**) — browser only, zero Azure setup or sign-in.
+
+Click the diagram above to open the live interactive explorer: compare
+**Streamlined Auto-Route** vs **Coordinator**, step through all **7 traffic
+scenarios** (including **6. Private CI Deploy** across the peered Management
+VNet), toggle the optional **Bastion: Off / On** admin fallback, and inspect
+every Azure service's SKU, Private Endpoint, Private DNS zone, Entra RBAC role,
+and Terraform source file.
 
 > [!NOTE]
 > **Sample accelerator, not an official Microsoft product.** Local preview makes
@@ -210,22 +231,14 @@ component is off by default and requires explicit Terraform approval. Review the
 [Agent names](docs/README.md#agent-names)
 
 > [!TIP]
-> **Walk through live traffic interactively:** Click the diagram above or open
-> the
+> **Explore this full topology interactively:** Click the static diagram above
+> or launch the
 > [Interactive Azure Private Infrastructure & Live Traffic Flow Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/)
-> right in your browser (or visit `/#architecture` inside the Lab) to compare
-> **Streamlined Auto-Route** vs **Coordinator** mode across all 7 traffic
-> scenarios—including **6. Private CI Deploy** across the peered Management VNet
-> and an opt-in **Bastion: Off / On** toggle for the admin/presenter fallback—step
-> through animated packet flows, and click any Azure service to inspect SKUs,
-> Private Endpoints, Private DNS zones, Entra RBAC, and Terraform source files.
-
-<a href="https://michael-rechani.github.io/foundry-agent-accelerator/">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/lab-architecture-flow-dark.png">
-    <img alt="Interactive Azure Private Infrastructure and Live Traffic Flow Explorer comparing Streamlined Auto-Route and Coordinator routing across Private Link, Container Apps, Microsoft Foundry, Private Endpoints, Private Data Plane, Shared Services, and the peered Management VNet with Private CI Runner and optional Bastion/Jumpbox toggle — click to launch on GitHub Pages." src="docs/images/screenshots/lab-architecture-flow.png">
-  </picture>
-</a>
+> (previewed at the [top of this page](#interactive-architecture) and built
+> into the Lab at `/#architecture`) to compare **Streamlined Auto-Route** vs
+> **Coordinator** across all 7 scenarios, toggle **Bastion: Off / On**, and
+> inspect every Azure component's SKU, Private Endpoint, Private DNS zone,
+> Entra RBAC role, and Terraform file.
 
 ### Agents working together
 
