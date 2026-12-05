@@ -34,8 +34,8 @@ deployments.
 
 <a href="https://michael-rechani.github.io/foundry-agent-accelerator/">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-explorer-preview-dark.gif">
-    <img alt="Animated preview of the Interactive Azure Private Infrastructure and Live Traffic Flow Explorer showing Streamlined Auto-Route vs Coordinator routing, all 7 traffic scenarios including Private CI Deploy across the peered Management VNet, optional Bastion/Jumpbox toggle, Component Inspector, and Live Wire Stream — click to launch the live interactive explorer on GitHub Pages." src="docs/images/architecture-explorer-preview.gif">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-explorer-preview-dark.webp">
+    <img alt="Animated preview of the Interactive Azure Private Infrastructure and Live Traffic Flow Explorer showing live traffic across all 7 scenarios including Streamlined Auto-Route, Private CI Deploy across the peered Management VNet, and the optional Bastion/Jumpbox toggle — click to launch the live interactive explorer on GitHub Pages." src="docs/images/architecture-explorer-preview.webp">
   </picture>
 </a>
 
