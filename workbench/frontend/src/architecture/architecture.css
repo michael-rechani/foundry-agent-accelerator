@@ -728,7 +728,7 @@
   stroke-width: 2.6;
   stroke-linecap: round;
   stroke-dasharray: 8 6;
-  animation: arch-march 0.9s linear infinite;
+  animation: arch-march 1.5s linear infinite;
 }
 
 @keyframes arch-march {
