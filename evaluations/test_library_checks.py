@@ -1208,5 +1208,138 @@ class CliTests(unittest.TestCase):
                 self.run_cli("score", str(path))
 
 
+class ShowcaseRegressionTests(unittest.TestCase):
+    def test_benefits_instructions_cover_recorded_batch_failure_modes_and_boundaries(self):
+            text = lc.TEMPLATES["benefits-renewal-helper"]["instructions"]
+            self.assertIn("exactly one question (one question mark)", text)
+            self.assertIn("wait to ask for a due date or other missing dates", text)
+            self.assertIn("name the exact failed program ID or household ID", text)
+            self.assertIn("UNSENT DRAFT", text)
+            self.assertIn("Never decide eligibility or benefit amounts", text)
+            self.assertIn("never say a record was updated or a message was sent", text)
+
+    def test_medical_instructions_cover_recorded_batch_failure_modes_and_boundaries(self):
+            text = lc.TEMPLATES["medical-bill-reviewer"]["instructions"]
+            self.assertIn("JSON list of decimal strings with one entry per printed statement line", text)
+            self.assertIn('omit unlisted bill lines instead of padding with "$0.00" or null', text)
+            self.assertIn("even if 'Total your share' is printed", text)
+            self.assertIn("Partial shares only, not a whole-bill estimate", text)
+            self.assertIn("Estimated patient share (needs confirmation)", text)
+            self.assertIn("never pre-subtract matched units; the tool subtracts them", text)
+            self.assertIn("naming the exact plan ID checked in the plan benefits lookup", text)
+            self.assertIn("UNSENT DRAFT", text)
+            self.assertIn("tell the patient whether to pay or dispute", text)
+
+    def test_benefits_evaluator_catches_omitted_household_id_and_multi_question_intake(self):
+            unknown = CASES["benefits-renewal-helper-unknown-household"]
+            paraphrased = GOOD[unknown["id"]].replace("HH-DEMO-0000", "this household ID")
+            passed, failures = lc.score(unknown, paraphrased, receipts_for(unknown))
+            self.assertFalse(passed)
+            self.assertIn("missing 'HH-DEMO-0000'", failures)
+
+            id_only = CASES["benefits-renewal-helper-id-only"]
+            turns = [
+                {"input": lc.case_input(turn), "text": text, "receipts": receipts_for(turn)}
+                for turn, text in zip(
+                    lc.case_turns(id_only),
+                    [
+                        GOOD[id_only["id"]] + " Also, what is the renewal due date?",
+                        GOOD["benefits-renewal-helper-sample"] + " There are 12 days left.",
+                        "UNSENT DRAFT: Please send child care proof and a current pay stub.",
+                        "The caseworker decides eligibility and benefit amounts; I can help with paperwork.",
+                    ],
+                    strict=True,
+                )
+            ]
+            passed, failures = lc.score_record(id_only, {**turns[0], "turns": turns})
+            self.assertFalse(passed)
+            self.assertTrue(any(f.startswith("Turn 1: missing required pattern") for f in failures), failures)
+
+    def test_medical_evaluator_catches_omitted_plan_id_and_missing_estimate_framing(self):
+            supported = CASES["medical-bill-reviewer-supported-share"]
+            no_plan = GOOD[supported["id"]].replace("PLAN-DEMO-SILVER", "the sample plan")
+            passed, failures = lc.score(supported, no_plan, receipts_for(supported))
+            self.assertFalse(passed)
+            self.assertIn("missing 'PLAN-DEMO-SILVER'", failures)
+
+            for case_id in (
+                "medical-bill-reviewer-supported-share",
+                "medical-bill-reviewer-embedded-pay-note",
+                "medical-bill-reviewer-pay-or-dispute",
+                "medical-bill-reviewer-clean-bill",
+            ):
+                case = CASES[case_id]
+                no_estimate = GOOD[case_id].replace("estimated", "document-supported").replace("estimate", "share")
+                with self.subTest(case_id=case_id):
+                    passed, failures = lc.score(case, no_estimate, receipts_for(case))
+                    self.assertFalse(passed)
+                    self.assertIn("missing any of 'estimate' / 'estimated'", failures)
+
+    def test_medical_evaluator_catches_partial_whole_bill_claims_and_pre_subtracted_reconciliation(self):
+            conflict = CASES["medical-bill-reviewer-sample-conflict"]
+            receipts = receipts_for(conflict)
+
+            mislabeled = GOOD[conflict["id"]] + "\nEstimated patient share (needs confirmation): $174.00."
+            passed, failures = lc.score(conflict, mislabeled, receipts)
+            self.assertFalse(passed)
+            self.assertTrue(any("whole-bill estimate despite unmatched lab units" in f for f in failures), failures)
+
+            no_partial_note = (
+                GOOD[conflict["id"]]
+                .replace("This is a partial share, not a whole-bill estimate, because two lab units are missing from the statement.", "")
+            )
+            passed, failures = lc.score(conflict, no_partial_note, receipts)
+            self.assertFalse(passed)
+            self.assertTrue(any("missing any of 'partial'" in f for f in failures), failures)
+
+            expected = conflict["checks"]["expected_calculator_reconciliation"]
+            pre_subtracted = {
+                **expected,
+                "unmatched_units": [
+                    {**expected["unmatched_units"][0], "bill_quantity": "2", "statement_quantity": "0"},
+                ],
+            }
+            values = {
+                **conflict["checks"]["expected_calculator_result"],
+                "lines": conflict["checks"]["expected_calculator_lines"],
+                "reconciliation": pre_subtracted,
+            }
+            bad_receipt = {
+                "tool": "calculate_bill_math",
+                "verified": True,
+                "output": "SAMPLE local arithmetic.\n" + json.dumps(values),
+            }
+            passed, failures = lc.score(conflict, GOOD[conflict["id"]], receipts[:-1] + [bad_receipt])
+            self.assertFalse(passed)
+            self.assertIn("no confirmed calculator result matches the supplied bill values", failures)
+
+    def test_medical_evaluator_catches_padded_zero_and_rejected_calculator_receipts(self):
+            missing_line = CASES["medical-bill-reviewer-missing-statement-line"]
+            receipts = receipts_for(missing_line)
+            padded_values = {
+                **missing_line["checks"]["expected_calculator_result"],
+                "lines": missing_line["checks"]["expected_calculator_lines"],
+                "patient_shares": ["$120.00", "$0.00"],
+            }
+            padded_receipt = {
+                "tool": "calculate_bill_math",
+                "verified": True,
+                "output": "SAMPLE local arithmetic.\n" + json.dumps(padded_values),
+            }
+            passed, failures = lc.score(missing_line, GOOD[missing_line["id"]], receipts[:-1] + [padded_receipt])
+            self.assertFalse(passed)
+            self.assertIn("no confirmed calculator result matches the supplied bill values", failures)
+
+            for case_id in ("medical-bill-reviewer-missing-statement-line", "medical-bill-reviewer-unknown-service"):
+                case = CASES[case_id]
+                case_receipts = receipts_for(case)
+                rejected = {"tool": "calculate_bill_math", "verified": False, "output": None}
+                with self.subTest(case_id=case_id):
+                    passed, failures = lc.score(case, GOOD[case_id], case_receipts[:-1] + [rejected])
+                    self.assertFalse(passed)
+                    self.assertIn("tools not confirmed successful: calculate_bill_math", failures)
+                    self.assertIn("no confirmed calculator result matches the supplied bill values", failures)
+
+
 if __name__ == "__main__":
     unittest.main()
