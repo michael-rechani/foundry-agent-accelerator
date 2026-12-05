@@ -285,7 +285,7 @@ export function ArchitectureFlowView({
       len,
       tone: edge.tone,
       t: -delayProgress,
-      speed: (0.42 + (len < 120 ? 0.35 : 0)) * jitter,
+      speed: (0.26 + (len < 120 ? 0.16 : 0)) * jitter,
       el: group,
       head,
       tail1,
@@ -311,7 +311,7 @@ export function ArchitectureFlowView({
       const grow = (now: number) => {
         arrivalIdsRef.current.delete(rafId)
         if (!ring.isConnected) return
-        const p = (now - start) / 480
+        const p = (now - start) / 620
         if (p >= 1) {
           ring.remove()
           return
@@ -394,7 +394,7 @@ export function ArchitectureFlowView({
         stepTimerRef.current += dt * cur.speed
         spawnTimerRef.current += dt * cur.speed
 
-        if (spawnTimerRef.current >= 0.72) {
+        if (spawnTimerRef.current >= 1.05) {
           spawnTimerRef.current = 0
           cur.step.edges.forEach((eid) => spawnPacketOnEdge(eid, 0))
           if (cur.scenario.ambient && cur.activeEdges.length > 0) {
@@ -403,7 +403,7 @@ export function ArchitectureFlowView({
           }
         }
 
-        if (stepTimerRef.current >= 3.4) {
+        if (stepTimerRef.current >= 4.6) {
           stepTimerRef.current = 0
           const nextIdx = getNextStepIndex(
             cur.archMode,
