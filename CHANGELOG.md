@@ -14,6 +14,17 @@ Pull request numbers link to the full discussion.
 
 ### Added
 
+- **Interactive Azure Private Infrastructure & Live Traffic Flow Explorer (Lab + GitHub Pages).**
+  Added a strict-CSP single-source React + TypeScript architecture explorer
+  (`workbench/frontend/src/architecture/`) wired into both the Lab web app
+  (`/#architecture` under **Operations**) and a standalone automated GitHub
+  Pages deployment (`.github/workflows/deploy-pages.yml` ->
+  `https://michael-rechani.github.io/foundry-agent-accelerator/`), complete
+  with dual routing modes (**Streamlined: App Router → Direct** vs.
+  **Coordinator → Specialists**), 6 traffic filters, component inspector, live
+  wire telemetry, unit/Playwright E2E tests, light/dark screenshots, and links
+  across `README.md` and `docs/`
+  ([#608](https://github.com/michael-rechani/foundry-agent-accelerator/pull/608)).
 - **Streamlined `Auto-route` intent router and opt-in `cost`-mode `model-router-triage`.**
   Added single-pass bounded intent triage (`workbench/intent_router.py`,
   `workbench/app.py`, `workbench/frontend/src/auto-route.ts`) that dispatches
