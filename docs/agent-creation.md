@@ -285,22 +285,17 @@ job uses and whether it has sample lookups.
 | Stage | What happens | What doesn't happen |
 | --- | --- | --- |
 | Prepare a draft | The Lab uses deterministic templates and the supplied description. | It doesn't ask a model to design an agent, save a resource, or spend model tokens. An ambiguous description asks for a template instead of guessing. |
-| Review setup | You can edit the display name and task instructions before creation. | The selected template fixes the tools and runtime policy, and a prompt can't add any. Eleven of the 18 templates have no tools, and no template uses specialist delegation. |
+| Review setup | You can edit the display name and task instructions before creation. | The selected template fixes the tools and runtime policy, and a prompt can't add any. Two of the 4 flagship templates have no tools (`customer-support-escalation` and `document-intake`), and no template uses specialist delegation. |
 | Create in Foundry | Confirming creation publishes a new generated `lab-demo-...` named agent using the Foundry software development kit (SDK). Progress follows the actual application stages. | Progress isn't driven by a timer. |
 | Try the agent | Ready means the hosted version is active and its Responses route was checked. Send the fictional sample in **Chat** to see its first actual answer and check quality yourself. | No hidden billable model smoke test runs. |
 
-Templates with tools have two fixed, local, **simulated read-only** lookups
-each. The medical bill reviewer also has a local calculator:
+Templates with tools have fixed, local, **simulated read-only** lookups (and
+deterministic local control math for finance):
 
 | Template | Local tools |
 | --- | --- |
-| Service request planner | `lookup_demo_request`, `lookup_demo_service` |
-| Medical bill reviewer | `lookup_plan_benefits`, `lookup_usual_price`, `calculate_bill_math` |
-| Insurance pre-approval helper | `lookup_preapproval_rules`, `lookup_facility` |
-| Benefits renewal helper | `lookup_renewal_rules`, `lookup_documents_on_file` |
-| Supplier invoice reviewer | `lookup_purchase_order`, `lookup_delivery_record` |
-| Expense report checker (private sector) | `lookup_expense_policy`, `lookup_trip_request` |
-| Order delay helper (private sector) | `lookup_order`, `lookup_shipment` |
+| Finance and contract control | `lookup_contract_terms`, `lookup_purchase_order`, `lookup_delivery_record`, `calculate_control_math` |
+| Field operations and safety copilot | `lookup_asset_history`, `lookup_sop_procedure` |
 
 They can propose next steps and draft letters or notes, but can't open a ticket,
 approve a request or payment, decide eligibility, send a message, or connect to
@@ -742,8 +737,8 @@ Its current instructions and recorded evidence remain unchanged.
 The file behind it, `workbench/agent_scorecards.json`, is generated offline by
 [`evaluations/scorecards.py`](../evaluations/scorecards.py) from recorded
 acceptance answers, response times and token counts. The endpoint never calls a
-model or storage. All 18 listed templates have a scorecard; a template without a
-recorded run would show no results. Every case is recorded several times, and it
+model or storage. Templates with recorded runs show their scorecard; a template
+without a recorded run shows no results yet (`Not yet reviewed`). Every case is recorded several times, and it
 passes only when every run passes. Each case carries `runs` and `runs_passed`,
 and each summary carries `runs_per_case`, `runs` and `runs_passed`. Each recorded
 answer also carries a fingerprint of the instructions its agent had when it ran,
@@ -753,7 +748,7 @@ instructions or a test the Lab no longer uses. Each case includes the
 request that was sent, which the library's **Take it to Foundry** tab turns into
 a downloadable evaluation file.
 
-Only `main.py`, `demo_tools.py`, `bill_math.py`, and `requirements.txt` enter the
+Only `main.py`, `demo_tools.py`, and `requirements.txt` enter the
 deterministic ZIP package. Prompts can't upload source, install dependencies, select
 endpoints, change the model, or register tools. Hosted allocation is fixed at
 0.5 CPU / 1 GiB. Remote build uses `python_3_14`, matching the existing

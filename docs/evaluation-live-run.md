@@ -45,9 +45,10 @@ job and no new model deployment.
 
 Before live execution:
 
-- Deploy the three samples to an isolated staging project using the existing
+- Deploy the flagship agents (or `basic-responses-agent`) to an isolated staging project using the existing
   [deployment procedure](../hosted-agents/README.md#deployment-walkthrough).
-  Coordinator cases use `application-review-agent` and `case-review-agent`.
+  Flagship evaluations target `customer-support-escalation`,
+  `finance-contract-control`, `document-intake`, and `field-ops-copilot`.
 - Model/deployment/version changes and prompt/instruction changes require
   **separately approved staging publication before live evaluation**. Publish
   the reviewed agent instructions and configuration through the existing
@@ -139,26 +140,24 @@ remote code provenance. Choose a new report filename each time.
 
 ```powershell
 & $python evaluations\run.py --run --approve-billable-run --authorize-content-capture `
-  --sample application-review-agent `
-  --profile application-completeness `
+  --sample document-intake `
+  --profile document-intake `
   --endpoint 'https://<account>.services.ai.azure.com/api/projects/<project>' `
-  --agent-name application-review-agent `
+  --agent-name document-intake `
   --agent-version '<routed-version>' `
   --judge-model '<judge-deployment-name>' `
   --source-revision '<full-40-character-deployed-git-revision>' `
   --candidate-label candidate-a `
   --prompt-version '<reviewed-prompt-version>' `
   --conditions-label staging-idle-v1 `
-  --output evaluations\results\application-candidate.jsonl
+  --output evaluations\results\document-intake-candidate.jsonl
 if ($LASTEXITCODE -ne 0) { throw 'Evaluation failed; inspect the retained report and Foundry run' }
 ```
 
-Repeat for `case-review-agent` and `review-coordinator-agent` with their actual
-routed versions, matching profile names or omitted `--profile`, and different
-report paths. For requirements/proposal coverage, keep
-`--sample application-review-agent` and use
-`--profile requirements-proposal-experimental`. Don't deploy a new evaluator
-agent or present this as a validated business-triage workflow.
+Repeat for `customer-support-escalation`, `finance-contract-control`, and
+`field-ops-copilot` with their actual routed versions, matching profile names
+or omitted `--profile`, and different report paths. Don't deploy a new
+evaluator agent or present offline validation as live quality proof.
 
 The runner inventories actual agent/specialist versions and model names,
 versions, and publishers, plus the judge deployment. It invokes named staging

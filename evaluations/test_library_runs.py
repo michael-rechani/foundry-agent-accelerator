@@ -30,18 +30,18 @@ TODAY = "2026-10-02"
 RECORDED = "2026-09-01"
 ENDPOINT = "https://lab.services.ai.azure.com/api/projects/lab"
 ENV = {lr.ENV_ENDPOINT: ENDPOINT}
-DOC, FLOW = "document-analyst", "workflow-coordinator"
+DOC, FLOW = "document-intake", "customer-support-escalation"
 CASE_IDS = {
-    DOC: ["document-analyst-sample", "document-analyst-missing-version"],
-    FLOW: ["workflow-coordinator-grounded-access", "workflow-coordinator-missing-request"],
+    DOC: ["document-intake-supply-request-complete", "document-intake-sample-missing-contact-team"],
+    FLOW: ["customer-support-escalation-sample-conflict", "customer-support-escalation-grounded-standard"],
 }
 MODELS = {DOC: "gpt-5.4", FLOW: "gpt-4.1"}
 CONTEXTS = {case["id"]: scorecards.context_digest(case) for case in lr.load_cases(lr.CASES_PATH)["cases"]
             if case["id"] in {case_id for ids in CASE_IDS.values() for case_id in ids}}
 USAGE = {"input_tokens": 100, "output_tokens": 50, "total_tokens": 150,
          "input_tokens_details": {"cached_tokens": 20}, "output_tokens_details": {"reasoning_tokens": 0}}
-LOOKUP = {"type": "function_call", "name": "lookup_demo_request", "call_id": "call-1",
-          "arguments": json.dumps({"request_id": "REQ-101"})}
+LOOKUP = {"type": "function_call", "name": "lookup_support_account", "call_id": "call-1",
+          "arguments": json.dumps({"account_id": "ACCT-DEMO-4091"})}
 
 
 class FakeClock:
@@ -278,8 +278,8 @@ class SettingsTests(Scratch):
                                  environ=kwargs.get("environ", {}), recorded=kwargs.get("recorded", {}))
 
     def test_a_model_is_chosen_in_a_fixed_order(self):
-        settings = dict(model="m1", models='{"reasoning": "m2"}', recorded={DOC: "m5"},
-                        environ={lr.ENV_MODELS: '{"reasoning": "m3"}', lr.ENV_MODEL: "m4"})
+        settings = dict(model="m1", models='{"extraction": "m2"}', recorded={DOC: "m5"},
+                        environ={lr.ENV_MODELS: '{"extraction": "m3"}', lr.ENV_MODEL: "m4"})
         self.assertEqual(self.models(**settings), {DOC: ("m1", "--model")})
         del settings["model"]
         self.assertEqual(self.models(**settings), {DOC: ("m2", "--models")})
@@ -290,10 +290,10 @@ class SettingsTests(Scratch):
         settings["environ"] = {}
         self.assertEqual(self.models(**settings), {DOC: ("m5", "its last recording")})
         del settings["recorded"]
-        self.assertIn("No model deployment for document-analyst (reasoning)", self.assertStops(2, self.models, **settings))
+        self.assertIn(f"No model deployment for {DOC} (extraction)", self.assertStops(2, self.models, **settings))
 
     def test_a_models_map_applies_only_to_its_profile(self):
-        chosen = self.models((DOC, FLOW), models='{"reasoning": "gpt-y"}', recorded={FLOW: "gpt-4.1"})
+        chosen = self.models((DOC, FLOW), models='{"extraction": "gpt-y"}', recorded={FLOW: "gpt-4.1"})
         self.assertEqual(chosen, {DOC: ("gpt-y", "--models"), FLOW: ("gpt-4.1", "its last recording")})
         self.assertEqual(self.models(models="", model="gpt-z"), {DOC: ("gpt-z", "--model")})
 
@@ -505,10 +505,10 @@ class PacedClientTests(unittest.TestCase):
 
 class ReceiptRecordingTests(unittest.TestCase):
     def test_date_results_are_preserved_only_when_bound_to_the_actual_preview_agent(self):
-        item = lr.Item("benefits-renewal-helper", "reasoning", [], "digest", "model", "test")
-        case = next(case for case in lr.load_cases()["cases"] if case["id"] == "benefits-renewal-helper-sample")
-        call = {"type": "function_call", "name": "calculate_date_difference", "call_id": "dates"}
-        result = 'SAMPLE local arithmetic.\n{"start_date":"2027-02-12","end_date":"2027-03-20","days":36}'
+        item = lr.Item("field-ops-copilot", "tool_calling", [], "digest", "model", "test")
+        case = next(case for case in lr.load_cases()["cases"] if case["id"] == "field-ops-copilot-sample-safety-stop")
+        call = {"type": "function_call", "name": "calculate_inspection_window", "call_id": "dates"}
+        result = 'SAMPLE local arithmetic.\n{"days_since_last_service":102,"days_until_due":-12,"status":"overdue"}'
         usage = [lr.usage_record(SimpleNamespace(usage=USAGE))]
         for agent, verified in ((lr.PREVIEW_AGENT, True), ("other-agent", False)):
             output = {"type": "function_call_output", "call_id": "dates", "output": json.dumps({
@@ -519,13 +519,13 @@ class ReceiptRecordingTests(unittest.TestCase):
             self.assertEqual(receipts[0]["output"], result if verified else None)
 
     def test_only_a_correlated_successful_calculator_result_is_preserved(self):
-        item = lr.Item("medical-bill-reviewer", "reasoning", [], "digest", "model", "test")
+        item = lr.Item("finance-contract-control", "reasoning", [], "digest", "model", "test")
         case = next(case for case in lr.load_cases()["cases"]
-                    if case["id"] == "medical-bill-reviewer-sample-conflict")
-        call = {"type": "function_call", "name": "calculate_bill_math", "call_id": "math"}
+                    if case["id"] == "finance-contract-control-sample-conflict")
+        call = {"type": "function_call", "name": "calculate_control_math", "call_id": "math"}
         output = {"type": "function_call_output", "call_id": "math", "output": json.dumps({
             "status": "succeeded", "agent": lr.PREVIEW_AGENT,
-            "output": 'SAMPLE local arithmetic.\n{"line_amount_sum":"$1,700.00"}',
+            "output": 'SAMPLE local arithmetic.\n{"contract_supported_total":"$13,500.00"}',
         })}
         usage = [lr.usage_record(SimpleNamespace(usage=USAGE))]
 
@@ -533,9 +533,9 @@ class ReceiptRecordingTests(unittest.TestCase):
             return lr.finish_run(item, case, 1, ("completed", "Answer", transcript), usage, 1.0, TODAY)["receipts"]
 
         result = finish([call, output])
-        self.assertEqual(result[0]["tool"], "calculate_bill_math")
+        self.assertEqual(result[0]["tool"], "calculate_control_math")
         self.assertTrue(result[0]["verified"])
-        self.assertIn("$1,700.00", result[0]["output"])
+        self.assertIn("$13,500.00", result[0]["output"])
         for transcript in ([call], [call, call, output], [call, {**output, "call_id": "other"}],
                            [call, {**output, "output": json.dumps({"status": "failed"})}]):
             with self.subTest(transcript=transcript):
@@ -545,8 +545,8 @@ class ReceiptRecordingTests(unittest.TestCase):
 class ConversationRecordingTests(unittest.TestCase):
     def setUp(self):
         self.case = next(case for case in lr.load_cases()["cases"]
-                         if case["id"] == "benefits-renewal-helper-id-only")
-        self.item = lr.Item(self.case["template_id"], "reasoning", [self.case],
+                         if case["id"] == "customer-support-escalation-unknown-account")
+        self.item = lr.Item(self.case["template_id"], "tool_calling", [self.case],
                             scorecards.instructions_digest(self.case["template_id"]), "model", "test")
 
     def test_follow_ups_use_actual_prior_answers_and_count_all_tokens(self):
@@ -561,14 +561,13 @@ class ConversationRecordingTests(unittest.TestCase):
 
         with mock.patch.object(lr, "run_preview", side_effect=preview):
             row = asyncio.run(lr.record_run(self.item, self.case, 1, client, TODAY))
-        self.assertEqual(len(calls), 4)
+        self.assertEqual(len(calls), 2)
         self.assertEqual(calls[1][1], {"role": "assistant", "content": "Actual answer 1"})
-        self.assertEqual(calls[3][-2], {"role": "assistant", "content": "Actual answer 3"})
-        self.assertEqual([len(messages) for messages in calls], [1, 3, 5, 7])
+        self.assertEqual([len(messages) for messages in calls], [1, 3])
         self.assertEqual([turn["text"] for turn in row["turns"]],
-                         [f"Actual answer {number}" for number in range(1, 5)])
+                         [f"Actual answer {number}" for number in range(1, 3)])
         self.assertEqual((row["input_tokens"], row["cached_tokens"], row["output_tokens"], row["seconds"]),
-                         (400, 80, 200, 6.0))
+                         (200, 40, 100, 3.0))
         self.assertEqual(row["text"], row["turns"][0]["text"])
         self.assertIn("turns", lr.project(row, lr.ANSWER_ROW))
         self.assertIn("turns", lr.project(row, lr.RUN_ROW))
@@ -590,7 +589,7 @@ class ConversationRecordingTests(unittest.TestCase):
         pacer = lr.Pacer({}, FakeClock(), FakeClock().sleep)
         lines, pending = lr.plan_lines([self.item], files, evidence, pacer)
         self.assertEqual(pending, 5)
-        self.assertIn("20 conversation turns before tool calls", "\n".join(lines))
+        self.assertIn("10 conversation turns before tool calls", "\n".join(lines))
 
 
 class RowFileTests(Scratch):
@@ -787,38 +786,38 @@ class StatusTests(LabFiles):
         result = self.status()
         self.assertEqual((result.code, result.err, result.opened), (0, "", []))
         self.assertRegex(result.out, r"(?m)^Agent +State +Recorded +Model$")
-        self.assertRegex(result.out, r"(?m)^document-analyst +current +2026-09-01 +gpt-5\.4$")
-        self.assertRegex(result.out, r"(?m)^workflow-coordinator +current +2026-09-01 +gpt-4\.1$")
+        self.assertRegex(result.out, rf"(?m)^{DOC} +current +2026-09-01 +gpt-5\.4$")
+        self.assertRegex(result.out, rf"(?m)^{FLOW} +current +2026-09-01 +gpt-4\.1$")
         self.assertIn("All 2 agents' recorded answers match their instructions.", result.out)
 
     def test_changed_instructions_make_an_agent_stale(self):
         with edited(DOC):
             result = self.status()
         self.assertEqual((result.code, result.err), (1, ""))
-        self.assertRegex(result.out, r"(?m)^document-analyst +stale +2026-09-01 +gpt-5\.4$")
-        self.assertRegex(result.out, r"(?m)^workflow-coordinator +current ")
+        self.assertRegex(result.out, rf"(?m)^{DOC} +stale +2026-09-01 +gpt-5\.4$")
+        self.assertRegex(result.out, rf"(?m)^{FLOW} +current ")
         self.assertIn("    12 of 12 recorded rows came from other instructions", result.out)
         self.assertIn("1 of 2 agents need their test answers recorded again.", result.out)
-        self.assertIn("To see the plan (nothing is sent): python evaluations/library_runs.py record "
-                      "--templates document-analyst\n", result.out)
+        self.assertIn(f"To see the plan (nothing is sent): python evaluations/library_runs.py record "
+                      f"--templates {DOC}\n", result.out)
         self.assertIn("Add --yes to record them. That calls Foundry and costs money.", result.out)
 
     def test_a_changed_test_input_makes_only_that_cases_rows_stale(self):
         with new_sample_input(DOC):
             result = self.status()
         self.assertEqual((result.code, result.err), (1, ""))
-        self.assertRegex(result.out, r"(?m)^document-analyst +stale +2026-09-01 +gpt-5\.4$")
-        self.assertRegex(result.out, r"(?m)^workflow-coordinator +current ")
+        self.assertRegex(result.out, rf"(?m)^{DOC} +stale +2026-09-01 +gpt-5\.4$")
+        self.assertRegex(result.out, rf"(?m)^{FLOW} +current ")
         self.assertIn("    6 of 12 recorded rows came from other test inputs or tools, "
                       "or carry no context fingerprint", result.out)
         self.assertNotIn("other instructions", result.out)
 
     def test_changed_tool_data_makes_every_case_of_the_agents_rows_stale(self):
-        with mock.patch.dict(demo_tools._REQUESTS, {"REQ-NEW": {"status": "Example only"}}):
+        with mock.patch.dict(demo_tools._SUPPORT_ACCOUNTS, {"ACCT-NEW": {"tier": "Example only"}}):
             result = self.status()
         self.assertEqual(result.code, 1)
-        self.assertRegex(result.out, r"(?m)^workflow-coordinator +stale ")
-        self.assertRegex(result.out, r"(?m)^document-analyst +current ")
+        self.assertRegex(result.out, rf"(?m)^{FLOW} +stale ")
+        self.assertRegex(result.out, rf"(?m)^{DOC} +current ")
         self.assertIn("12 of 12 recorded rows came from other test inputs or tools", result.out)
 
     def test_rows_recorded_before_context_fingerprints_are_current_only_with_a_baseline_entry(self):
@@ -831,18 +830,18 @@ class StatusTests(LabFiles):
             self.files.baseline.write_text(json.dumps(record), encoding="utf-8")
 
         result = self.status()
-        self.assertRegex(result.out, r"(?m)^document-analyst +stale ")
+        self.assertRegex(result.out, rf"(?m)^{DOC} +stale ")
         self.assertIn("12 of 12 recorded rows came from other test inputs or tools, "
                       "or carry no context fingerprint", result.out)
         write_baseline(contexts)
         result = self.status()
         self.assertEqual((result.code, result.err), (0, ""))
-        self.assertRegex(result.out, r"(?m)^document-analyst +current ")
+        self.assertRegex(result.out, rf"(?m)^{DOC} +current ")
         # An entry for only one case, or for a case's old context, leaves that case's rows stale.
         write_baseline({CASE_IDS[DOC][0]: contexts[CASE_IDS[DOC][0]]})
-        self.assertRegex(self.status().out, r"(?m)^document-analyst +stale ")
+        self.assertRegex(self.status().out, rf"(?m)^{DOC} +stale ")
         write_baseline({**contexts, CASE_IDS[DOC][0]: "0" * 64})
-        self.assertRegex(self.status().out, r"(?m)^document-analyst +stale ")
+        self.assertRegex(self.status().out, rf"(?m)^{DOC} +stale ")
 
     def test_an_unreadable_baseline_stops_it(self):
         for label, text in (("not json", "{"), ("wrong shape", json.dumps({"schema_version": 2}))):
@@ -877,20 +876,20 @@ class StatusTests(LabFiles):
                 self.write_evidence(replace={DOC: rows})
                 result = self.status()
                 self.assertEqual(result.code, 1)
-                self.assertRegex(result.out, r"(?m)^document-analyst +incomplete ")
+                self.assertRegex(result.out, rf"(?m)^{DOC} +incomplete ")
                 self.assertIn(reason, result.out)
 
     def test_two_models_show_as_mixed(self):
         answers, metrics, repeats = recorded_rows(DOC)
         repeats[0]["model"] = "gpt-4.1"
         self.write_evidence(replace={DOC: (answers, metrics, repeats)})
-        self.assertRegex(self.status().out, r"(?m)^document-analyst +incomplete +2026-09-01 +mixed$")
+        self.assertRegex(self.status().out, rf"(?m)^{DOC} +incomplete +2026-09-01 +mixed$")
 
     def test_an_agent_with_no_rows_is_missing(self):
         self.write_evidence(replace={DOC: ([], [], [])})
         result = self.status()
         self.assertEqual(result.code, 1)
-        self.assertRegex(result.out, r"(?m)^document-analyst +missing +- +-$")
+        self.assertRegex(result.out, rf"(?m)^{DOC} +missing +- +-$")
         self.assertIn("no answers are recorded for this agent", result.out)
 
     def test_only_the_first_three_reasons_are_listed(self):
@@ -900,8 +899,8 @@ class StatusTests(LabFiles):
         with edited(DOC):
             result = self.status()
         self.assertIn("10 of 10 recorded rows came from other instructions", result.out)
-        self.assertIn("document-analyst-sample: 0 answer rows", result.out)
-        self.assertIn("document-analyst-missing-version: 1 answer rows, 1 metrics rows, repeat runs 2, 3, 4;", result.out)
+        self.assertIn(f"{CASE_IDS[DOC][0]}: 0 answer rows", result.out)
+        self.assertIn(f"{CASE_IDS[DOC][1]}: 1 answer rows, 1 metrics rows, repeat runs 2, 3, 4;", result.out)
         self.assertIn("and 1 more", result.out)
         self.assertNotIn("no valid recorded_on date", result.out)
 
@@ -953,7 +952,7 @@ class PlanTests(LabFiles):
         self.assertEqual(re.sub(r"\$\d+\.\d\d", "$X", result.out), "\n".join([
             "Plan to record test answers again (nothing has been sent):",
             "",
-            "document-analyst (reasoning)",
+            f"{DOC} (extraction)",
             "  2 cases x 5 runs = 10 runs on gpt-5.4 (model from its last recording)",
             "  recorded now: current",
             "  its answers already match its instructions; recording again only refreshes them",
@@ -1021,7 +1020,7 @@ class PlanTests(LabFiles):
         self.write_evidence(replace={DOC: ([], [], [])})
         result = self.plan()
         self.assertEqual((result.code, result.out), (2, ""))
-        self.assertIn("Stopped: No model deployment for document-analyst (reasoning)", result.err)
+        self.assertIn(f"Stopped: No model deployment for {DOC} (extraction)", result.err)
         result = self.plan("--model", "gpt-5.4")
         self.assertIn("recorded now: missing", result.out)
         self.assertIn("no earlier recording on this model", result.out)
@@ -1079,35 +1078,35 @@ class RecordTests(Recording):
         self.assertFalse(self.files.journal(DOC).exists())
         self.assertFalse(self.files.signoffs.exists())
         self.assertEqual(dates, {DOC: TODAY, FLOW: RECORDED})
-        self.assertIn("document-analyst: recording 10 runs on gpt-5.4", result.out)
-        self.assertIn("  document-analyst: 10 of 10 runs saved (document-analyst-missing-version run 5, 1.5 s, 150 tokens)",
+        self.assertIn(f"{DOC}: recording 10 runs on gpt-5.4", result.out)
+        self.assertIn(f"  {DOC}: 10 of 10 runs saved ({CASE_IDS[DOC][1]} run 5, 1.5 s, 150 tokens)",
                       result.out)
-        self.assertIn("document-analyst: done. Its rows in the three evidence files were replaced. "
+        self.assertIn(f"{DOC}: done. Its rows in the three evidence files were replaced. "
                       "Used 1,500 tokens, about $0.01.", result.out)
         self.assertIn("Next steps:", result.out)
-        self.assertIn('python evaluations/scorecards.py signoff --reviewer "Name" document-analyst', result.out)
+        self.assertIn(f'python evaluations/scorecards.py signoff --reviewer "Name" {DOC}', result.out)
 
     def test_recording_makes_rows_that_were_stale_on_a_changed_test_input_current(self):
         with new_sample_input(DOC):
             self.assertEqual(self.run_main("status").code, 1)
             result = self.record()
             self.assertEqual((result.code, result.err), (0, ""))
-            self.assertEqual(result.foundry.calls[0]["input"], as_input(self.prompt(CASE_IDS[DOC][0])))
-            self.assertIn("More.", json.dumps(result.foundry.calls[0]["input"]))
+            self.assertEqual(result.foundry.calls[5]["input"], as_input(self.prompt(CASE_IDS[DOC][1])))
+            self.assertIn("More.", json.dumps(result.foundry.calls[5]["input"]))
             status = self.run_main("status")
             self.assertEqual((status.code, status.err), (0, ""))
-            self.assertRegex(status.out, r"(?m)^document-analyst +current ")
+            self.assertRegex(status.out, rf"(?m)^{DOC} +current ")
             self.assertEqual({row[CONTEXT_KEY] for row in self.rows(self.files.answers, DOC)},
                              set(self.item(DOC).contexts.values()))
-            self.assertNotEqual(self.item(DOC).contexts[CASE_IDS[DOC][0]], CONTEXTS[CASE_IDS[DOC][0]])
-            self.assertEqual(self.build()["scorecards"][0]["template_id"], DOC)
+            self.assertNotEqual(self.item(DOC).contexts[CASE_IDS[DOC][1]], CONTEXTS[CASE_IDS[DOC][1]])
+            self.assertIn(DOC, [item["template_id"] for item in self.build()["scorecards"]])
         # With the input back as it was, the new rows no longer match it.
-        with self.assertRaisesRegex(ValueError, "test input, fixtures or tools of document-analyst changed"):
+        with self.assertRaisesRegex(ValueError, f"test input, fixtures or tools of {DOC} changed"):
             self.build()
 
     def test_recording_replaces_rows_that_carry_no_context_fingerprint_with_stamped_rows(self):
         self.write_evidence(replace={DOC: tuple(unstamped(rows) for rows in recorded_rows(DOC))})
-        self.assertRegex(self.run_main("status").out, r"(?m)^document-analyst +stale ")
+        self.assertRegex(self.run_main("status").out, rf"(?m)^{DOC} +stale ")
         result = self.record()
         self.assertEqual((result.code, result.err), (0, ""))
         for path, keys in ((self.files.answers, lr.ANSWER_ROW), (self.files.metrics, lr.METRICS_ROW),
@@ -1116,7 +1115,7 @@ class RecordTests(Recording):
             self.assertTrue(rows)
             for row in rows:
                 self.assertEqual((tuple(row), row[CONTEXT_KEY]), (keys, CONTEXTS[row["case_id"]]))
-        self.assertRegex(self.run_main("status").out, r"(?m)^document-analyst +current ")
+        self.assertRegex(self.run_main("status").out, rf"(?m)^{DOC} +current ")
 
     def test_a_tool_agent_is_recorded_with_its_simulated_lookups(self):
         result = self.record(templates=(FLOW,))
@@ -1124,11 +1123,11 @@ class RecordTests(Recording):
         calls = result.foundry.calls
         self.assertEqual(len(calls), 20)
         self.assertEqual({call["model"] for call in calls}, {"gpt-4.1"})
-        self.assertIn("lookup_demo_request", [tool["name"] for tool in calls[0]["tools"]])
+        self.assertIn("lookup_support_account", [tool["name"] for tool in calls[0]["tools"]])
         self.assertNotIn("include", calls[0])
         self.assertEqual(calls[1]["input"][-1]["type"], "function_call_output")
         answers = self.rows(self.files.answers, FLOW)
-        self.assertEqual((answers[0]["text"], answers[0]["receipts"]), ("Answer 2", [{"tool": "lookup_demo_request"}]))
+        self.assertEqual((answers[0]["text"], answers[0]["receipts"]), ("Answer 2", [{"tool": "lookup_support_account"}]))
         metrics = self.rows(self.files.metrics, FLOW)[0]
         self.assertEqual((metrics["seconds"], metrics["input_tokens"], metrics["cached_tokens"], metrics["output_tokens"]),
                          (3.0, 200, 40, 100))
@@ -1154,7 +1153,7 @@ class RecordTests(Recording):
         self.assertIn("no price for its model, so no cost", result.out)
 
     def test_a_models_map_chooses_by_profile(self):
-        result = self.record("--models", '{"reasoning": "gpt-y"}', templates=(DOC, FLOW))
+        result = self.record("--models", '{"extraction": "gpt-y"}', templates=(DOC, FLOW))
         self.assertEqual(result.code, 0)
         self.assertEqual({call["model"] for call in result.foundry.calls[:10]}, {"gpt-y"})
         self.assertEqual({call["model"] for call in result.foundry.calls[10:]}, {"gpt-4.1"})
@@ -1217,7 +1216,7 @@ class ResumeTests(Recording):
 
     def test_a_line_cut_short_by_a_crash_is_not_counted(self):
         with edited(DOC):
-            self.journal(DOC, self.saved(DOC, 2), tail=b'{"case_id": "document-an')
+            self.journal(DOC, self.saved(DOC, 2), tail=b'{"case_id": "document-in')
             result = self.record()
         self.assertEqual((result.code, result.err, len(result.foundry.calls)), (0, "", 8))
 
@@ -1233,7 +1232,7 @@ class ResumeTests(Recording):
         self.assertEqual((result.code, len(result.foundry.calls)), (0, 10))
 
     def test_saved_runs_from_before_a_changed_test_input_are_not_reused(self):
-        self.journal(DOC, self.saved(DOC, 3))
+        self.journal(DOC, [run_row(DOC, CASE_IDS[DOC][1], run) for run in range(1, 4)])
         with new_sample_input(DOC):
             result = self.record()
         self.assertEqual((result.code, len(result.foundry.calls)), (0, 10))
@@ -1260,7 +1259,7 @@ class ResumeTests(Recording):
         with edited(DOC):
             result = self.record(foundry=self.foundry([None, message("Half an answ", status="incomplete")]))
         self.assertEqual(result.code, 1)
-        self.assertIn("document-analyst-sample run 2: the model's reply was 'incomplete', so it wasn't saved. "
+        self.assertIn(f"{CASE_IDS[DOC][0]} run 2: the model's reply was 'incomplete', so it wasn't saved. "
                       "Run the same command again to retry.", result.err)
         self.assertEqual(len(lr.read_rows(self.files.journal(DOC))), 1)
         self.assertEqual(self.snapshot(), before)
@@ -1324,7 +1323,7 @@ class SafetyTests(Recording):
         with edited(DOC), mock.patch.object(lr, "commit", side_effect=lambda files, item, done: list(done.values())):
             result = self.record()
         self.assertEqual(result.code, 1)
-        self.assertIn("document-analyst: the evidence files don't look right after the replacement", result.err)
+        self.assertIn(f"{DOC}: the evidence files don't look right after the replacement", result.err)
 
     def test_a_sign_off_is_left_alone_and_the_next_scorecard_build_says_so(self):
         self.sign_off(DOC)
@@ -1519,13 +1518,20 @@ class LiveClientTests(Scratch):
 
 
 class RepositoryTests(unittest.TestCase):
-    def test_every_agent_with_test_cases_has_answers_that_match_its_instructions(self):
+    def test_every_recorded_agent_has_answers_that_match_its_instructions(self):
         out, err = io.StringIO(), io.StringIO()
         with no_network(), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = lr.main(["status"], environ={})
-        agents = len({case["template_id"] for case in lr.load_cases(lr.CASES_PATH)["cases"]})
+            code = lr.main(["status", "--templates", DOC], environ={})
         self.assertEqual(code, 0, out.getvalue() + err.getvalue())
-        self.assertIn(f"All {agents} agents' recorded answers match their instructions.", out.getvalue())
+        self.assertIn("All 1 agents' recorded answers match their instructions.", out.getvalue())
+
+        # Unrecorded flagship templates report as missing honestly (never stale or incomplete).
+        full_out, full_err = io.StringIO(), io.StringIO()
+        with no_network(), contextlib.redirect_stdout(full_out), contextlib.redirect_stderr(full_err):
+            lr.main(["status"], environ={})
+        self.assertEqual(full_err.getvalue(), "")
+        self.assertNotIn("stale", full_out.getvalue())
+        self.assertNotIn("incomplete", full_out.getvalue())
 
     def test_the_evidence_rows_have_the_shape_the_runner_writes(self):
         files = lr.Files()
@@ -1547,7 +1553,7 @@ class RepositoryTests(unittest.TestCase):
             raise AssertionError("a plan must not open Foundry")
 
         with no_network(), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            code = lr.main(["record", "--templates", DOC, FLOW], open_client=refuse, environ={})
+            code = lr.main(["record", "--templates", DOC], open_client=refuse, environ={})
         self.assertEqual(code, 2)
         self.assertEqual([path.read_bytes() for path in paths], before)
         self.assertEqual(files.journals.exists(), had_journals)

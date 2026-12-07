@@ -69,10 +69,7 @@ For developers who change agents, evaluate quality, or extend the architecture.
 | [Cost comparison](../cost-comparison/README.md) | Compare Azure GPU VM costs with Foundry hosted-agent costs. |
 | [Optional integrations](optional-integrations.md) | Review integration paths that sit outside the core demo. |
 | [Add-on package format](addon-package-format.md) | See how an add-on is described, checked, and prepared for a Terraform deployment that a person approves. It also covers the plan check and the draft knowledge search package. Nothing is deployed from it yet. |
-| [Knowledge retrieval design](knowledge-retrieval.md) | Review the flag-gated, read-only Azure AI Search lookup for the case agent. It's off by default. A small sample pilot has run in the dev Lab since 2026-10-01. |
-| [Staff workflow assistant](staff-workflow-assistant.md) | Read a proposed agent definition. It isn't implemented. |
-| [Agent drafts](agent-drafts/README.md) | Read documentation-only definitions for public-sector and healthcare agents. None is implemented. |
-| [Guided expert agent blueprint](guided-expert-agent-blueprint.md) | Read a proposed pattern for conversational, domain-expert agents, with persona cards for healthcare, public sector, and financial public sector. It isn't implemented. |
+| [Knowledge retrieval design](knowledge-retrieval.md) | Review the flag-gated, read-only Azure AI Search lookup pattern for hosted agents. It's off by default. |
 | [Lab frontend](../workbench/frontend/README.md) | Run, test, and rebuild the React app and its catalog snapshot. |
 | [Architecture artwork](images/README.md) | Edit and rebuild the diagrams. |
 
@@ -97,20 +94,20 @@ For developers who change agents, evaluate quality, or extend the architecture.
 
 ## Agent names
 
-Each prebuilt agent has a display name in the Lab, a catalog ID in the Lab
-configuration, and an agent name in Foundry. Use the Foundry name when you look
-for the agent or its traces in the Foundry portal.
+Each flagship agent has a display name in the Lab, a catalog ID in
+`workbench/agents.json`, and an agent name in Foundry. Use the Foundry name
+when you look for the agent or its traces in the Foundry portal.
 
 | Lab display name | Lab catalog ID | Foundry agent name | Source |
 | --- | --- | --- | --- |
-| **Checklist and case helper** (default) | `customer-review` | `customer-review-coordinator` | [`review-coordinator-agent/`](../hosted-agents/review-coordinator-agent/) with the [evidence-review profile](../hosted-agents/review-coordinator-agent/profiles/evidence-review.example.json) |
-| **Checklist and case helper (base setup)** | `review-coordinator` | `review-coordinator-agent` | [`review-coordinator-agent/`](../hosted-agents/review-coordinator-agent/) |
-| **Checklist reviewer** | `application-review` | `application-review-agent` | [`application-review-agent/`](../hosted-agents/application-review-agent/) |
-| **Case notes summarizer** | `case-review` | `case-review-agent` | [`case-review-agent/`](../hosted-agents/case-review-agent/) |
+| **Support escalation triage** (default) | `customer-support-escalation` | `customer-support-escalation-agent` | [`customer-support-escalation.json`](../workbench/agent_templates/agents/customer-support-escalation.json) |
+| **Finance & contract control** | `finance-contract-control` | `finance-contract-control-agent` | [`finance-contract-control.json`](../workbench/agent_templates/agents/finance-contract-control.json) |
+| **Document & form extraction** | `document-intake` | `document-intake-agent` | [`document-intake.json`](../workbench/agent_templates/agents/document-intake.json) |
+| **Field operations & safety copilot** | `field-ops-copilot` | `field-ops-copilot-agent` | [`field-ops-copilot.json`](../workbench/agent_templates/agents/field-ops-copilot.json) |
 | Not listed in the Lab | Not applicable | `basic-responses-agent` (default name) | [`basic-responses-agent/`](../hosted-agents/basic-responses-agent/) |
 
-The Lab shows only **Checklist and case helper** by default. Operators can
-show the others with the `visible_agents` setting described in the
+The Lab shows all four flagship agents by default. Operators can narrow the
+visible catalog with the `visible_agents` setting described in the
 [Lab guide](../workbench/README.md).
 
 ## Related content

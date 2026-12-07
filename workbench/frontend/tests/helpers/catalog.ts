@@ -44,8 +44,8 @@ export const addOnManifests: {
 
 export const templateById = (id: string) =>
   templates.find((item) => item.id === id)!
-export const support = templateById('customer-support-brief')
-export const invoice = templateById('supplier-invoice-reviewer')
+export const support = templateById('customer-support-escalation')
+export const finance = templateById('finance-contract-control')
 
 // Scorecards as the Lab would serve them when one template has no results yet.
 export function scorecardsWithout(templateId?: string, results = scorecards) {

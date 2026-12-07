@@ -1,11 +1,8 @@
-"""Start-up shared by the review hosted agents and the knowledge overlay.
+"""Shared start-up helpers for Microsoft Foundry hosted agents.
 
-A hosted agent is uploaded as a standalone zip, so deployment.create_package and
-deployment.knowledge_package ship this file next to main.py, the way they ship
-review_output.py. Each main.py still opens its own credential, because the
-coordinator needs the async one and the knowledge agent needs the credential to
-build its tools. The basic-responses sample keeps its own start-up on purpose, so
-that it stays one self-contained file to read.
+A hosted agent is uploaded as a standalone zip. Agents that import this helper
+ship it beside main.py. The basic-responses sample keeps its own start-up on
+purpose so that it stays one self-contained file to read.
 """
 
 import os

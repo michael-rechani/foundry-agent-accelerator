@@ -17,7 +17,7 @@ const project: ProjectBrief = {
   decisions: 'A staff member makes every decision.',
   deliverables: 'A draft and a reviewed test report.',
   demoPrompt: 'Fictional notice: office hours are 09:00.',
-  agentId: 'document-analyst',
+  agentId: 'document-intake',
   updatedAt: '2026-11-12T03:00:00Z',
 }
 

@@ -376,9 +376,13 @@ export default function ChatWorkspace() {
 
   function loadPrompt(text: string) {
     conversation.prefill(text)
-    const demo = !turns.length
-      ? demoForSample(templateIdFor(selected), text)
-      : undefined
+    const isTemplateChat =
+      !!previewTemplateId(selected) ||
+      createdAgents.records.some((record) => record.id === selected)
+    const demo =
+      !turns.length && isTemplateChat
+        ? demoForSample(templateIdFor(selected), text)
+        : undefined
     conversation.setActiveDemo(demo ?? null)
     if (demo) clearDemoChecks(demo.id)
   }

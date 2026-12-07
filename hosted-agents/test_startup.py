@@ -1,13 +1,7 @@
-"""Pin what each hosted agent's main() does at start-up, with the SDKs stubbed.
+"""Pin hosted-agent start-up and hosted_runtime.py contracts, with SDKs stubbed.
 
 The basic-responses agent keeps its own copy of the start-up so it stays one file
-to read. The review agents, the coordinator and the knowledge overlay share
-hosted_runtime.py. These tests state the contract they all follow, so a change to
-either route can't alter it unnoticed. The packaged tests run each built package
-with only its own files importable, because a hosted agent is uploaded as a
-standalone zip and a missing shared file would fail only after deployment.
-knowledge_main.py is also covered next to the retrieval tests in
-test_knowledge_retrieval.py.
+to read. hosted_runtime.py provides the reusable start-up and optimizer helpers.
 """
 
 import asyncio
@@ -30,15 +24,11 @@ ENVIRONMENT = {
     "FOUNDRY_MODEL_NAME": "model",
 }
 MESSAGE = "FOUNDRY_PROJECT_ENDPOINT and FOUNDRY_MODEL_NAME must both be set"
-SHARED_MODULES = ("hosted_runtime", "review_output", "knowledge_retrieval", "configuration")
+SHARED_MODULES = ("hosted_runtime",)
 
-# folder, default agent name, whether the quotation check wraps the model client
 AGENTS = (
-    ("basic-responses-agent", "basic-responses-agent", False),
-    ("case-review-agent", "case-review-agent", True),
-    ("application-review-agent", "application-review-agent", True),
+    ("basic-responses-agent", "basic-responses-agent"),
 )
-SHARED_RUNTIME_AGENTS = AGENTS[1:]
 
 
 def sdk_stubs():
@@ -96,8 +86,7 @@ def run_main(folder, environ, extra_modules=None):
     """Run a hosted agent's main() against stubbed SDKs and return what it built."""
     modules, built = sdk_stubs()
     modules.update(extra_modules or {})
-    with (patch.dict(sys.modules, modules), patch.dict(os.environ, environ, clear=True),
-          patch("review_output.quotation_middleware", return_value="quotation-check")):
+    with patch.dict(sys.modules, modules), patch.dict(os.environ, environ, clear=True):
         load_and_run(HOSTED / folder / "main.py")
     return built
 
@@ -131,36 +120,34 @@ class HostedStartupTests(unittest.TestCase):
             {"FOUNDRY_MODEL_NAME": "model"}, {**ENVIRONMENT, "FOUNDRY_MODEL_NAME": ""},
             {**ENVIRONMENT, "FOUNDRY_PROJECT_ENDPOINT": ""},
         )
-        for folder, _, _ in AGENTS:
+        for folder, _ in AGENTS:
             for environ in partial:
                 with self.subTest(agent=folder, environ=sorted(environ)):
                     with self.assertRaisesRegex(RuntimeError, MESSAGE):
                         run_main(folder, environ)
 
     def test_a_missing_setting_opens_no_credential(self):
-        for folder, _, _ in AGENTS:
+        for folder, _ in AGENTS:
             with self.subTest(agent=folder):
                 modules, built = sdk_stubs()
-                with (patch.dict(sys.modules, modules), patch.dict(os.environ, {}, clear=True),
-                      patch("review_output.quotation_middleware", return_value="quotation-check")):
+                with patch.dict(sys.modules, modules), patch.dict(os.environ, {}, clear=True):
                     with self.assertRaisesRegex(RuntimeError, MESSAGE):
                         load_and_run(HOSTED / folder / "main.py")
                 built.identity.assert_not_called()
                 built.agent.assert_not_called()
 
     def test_defaults_build_one_agent_and_serve_it(self):
-        for folder, name, checked in AGENTS:
+        for folder, name in AGENTS:
             with self.subTest(agent=folder):
                 built = run_main(folder, ENVIRONMENT)
                 built.identity.assert_called_once_with()
                 built.identity.return_value.__exit__.assert_called_once()
-                expected_client = {
-                    "project_endpoint": ENVIRONMENT["FOUNDRY_PROJECT_ENDPOINT"], "model": "model",
-                    "credential": built.credential, "allow_preview": True,
-                }
-                if checked:
-                    expected_client["middleware"] = ["quotation-check"]
-                built.client.assert_called_once_with(**expected_client)
+                built.client.assert_called_once_with(
+                    project_endpoint=ENVIRONMENT["FOUNDRY_PROJECT_ENDPOINT"],
+                    model="model",
+                    credential=built.credential,
+                    allow_preview=True,
+                )
                 instructions = (HOSTED / folder / "instructions.md").read_text(encoding="utf-8")
                 built.agent.assert_called_once_with(
                     client=built.client.return_value, name=name, instructions=instructions,
@@ -171,48 +158,15 @@ class HostedStartupTests(unittest.TestCase):
 
     def test_name_and_instructions_can_be_overridden(self):
         environ = {**ENVIRONMENT, "AGENT_NAME": "renamed-agent", "AGENT_INSTRUCTIONS": "Use only supplied text."}
-        for folder, _, _ in AGENTS:
+        for folder, _ in AGENTS:
             with self.subTest(agent=folder):
                 kwargs = run_main(folder, environ).agent.call_args.kwargs
                 self.assertEqual((kwargs["name"], kwargs["instructions"]), ("renamed-agent", "Use only supplied text."))
 
-    def test_an_active_optimizer_candidate_replaces_instructions_and_model(self):
-        environ = {**ENVIRONMENT, "AGENT_INSTRUCTIONS": "Deployed instructions."}
-        for folder, _, _ in SHARED_RUNTIME_AGENTS:
-            for source in ("env:OPTIMIZATION_CONFIG", "api:candidate:c1"):
-                with self.subTest(agent=folder, source=source):
-                    built = run_main(folder, environ, optimizer_stubs(source, skills="\n- skill"))
-                    self.assertEqual(built.agent.call_args.kwargs["instructions"], "Candidate instructions.\n- skill")
-                    self.assertEqual(built.client.call_args.kwargs["model"], "candidate-model")
-
-    def test_the_baseline_folder_and_a_missing_candidate_change_nothing(self):
-        environ = {**ENVIRONMENT, "AGENT_INSTRUCTIONS": "Deployed instructions."}
-        for folder, _, _ in SHARED_RUNTIME_AGENTS:
-            for label, extra in (("baseline", optimizer_stubs("local:/agent/.agent_configs/baseline")),
-                                 ("none", optimizer_stubs("")), ("not installed", {})):
-                with self.subTest(agent=folder, config=label):
-                    built = run_main(folder, environ, extra)
-                    self.assertEqual(built.agent.call_args.kwargs["instructions"], "Deployed instructions.")
-                    self.assertEqual(built.client.call_args.kwargs["model"], "model")
-
-    def test_a_candidate_without_instructions_or_model_keeps_the_deployed_ones(self):
-        environ = {**ENVIRONMENT, "AGENT_INSTRUCTIONS": "Deployed instructions."}
-        built = run_main("case-review-agent", environ, optimizer_stubs("env:OPTIMIZATION_CONFIG", "", None))
-        self.assertEqual(built.agent.call_args.kwargs["instructions"], "Deployed instructions.")
-        self.assertEqual(built.client.call_args.kwargs["model"], "model")
-
-    def test_optimizer_files_stay_out_of_the_deployed_package(self):
-        for folder, _, _ in SHARED_RUNTIME_AGENTS:
-            with self.subTest(agent=folder):
-                self.assertTrue((HOSTED / folder / ".agent_configs" / "baseline" / "metadata.yaml").is_file())
-                names = set(packaged_files(folder))
-                self.assertFalse({"eval.yaml", "eval.jsonl"} & names)
-                self.assertFalse([name for name in names if ".agent_configs" in name])
-
     def test_responses_are_stored_only_when_the_setting_is_true(self):
         for value, stored in (("true", True), ("TRUE", True), ("True", True), ("false", False), ("", False),
                               ("yes", False), ("1", False), ("truee", False)):
-            for folder, _, _ in AGENTS:
+            for folder, _ in AGENTS:
                 with self.subTest(agent=folder, value=value):
                     environ = {**ENVIRONMENT, "AGENT_STORE_RESPONSES": value}
                     options = run_main(folder, environ).agent.call_args.kwargs["default_options"]
@@ -220,45 +174,6 @@ class HostedStartupTests(unittest.TestCase):
 
 
 class PackagedStartupTests(unittest.TestCase):
-    def test_review_packages_start_from_their_own_files_alone(self):
-        for folder, name, _ in SHARED_RUNTIME_AGENTS:
-            with self.subTest(agent=folder):
-                files = packaged_files(folder)
-                self.assertIn("hosted_runtime.py", files)
-                built = run_packaged(files, ENVIRONMENT)
-                kwargs = built.agent.call_args.kwargs
-                self.assertEqual((kwargs["name"], kwargs["default_options"]), (name, {"store": False}))
-                self.assertEqual(len(built.client.call_args.kwargs["middleware"]), 1)
-                built.server.return_value.run_async.assert_awaited_once_with()
-
-    def test_coordinator_package_starts_from_its_own_files_alone(self):
-        files = packaged_files("review-coordinator-agent")
-        built = run_packaged(files, ENVIRONMENT)
-        kwargs = built.agent.call_args.kwargs
-        self.assertEqual((kwargs["name"], kwargs["default_options"]), ("review-coordinator-agent", {"store": False}))
-        self.assertEqual([tool.__name__ for tool in kwargs["tools"]], ["review_application", "review_case"])
-        self.assertEqual(len(built.client.call_args.kwargs["middleware"]), 1)
-        built.async_identity.assert_called_once_with()
-        built.async_identity.return_value.__aexit__.assert_awaited_once()
-        built.server.return_value.run_async.assert_awaited_once_with()
-
-    def test_knowledge_package_starts_from_its_own_files_alone(self):
-        files = {}
-        with ZipFile(BytesIO(deployment.knowledge_package(HOSTED / "case-review-agent"))) as archive:
-            files = {name: archive.read(name) for name in archive.namelist()}
-        self.assertIn("hosted_runtime.py", files)
-        built = run_packaged(files, ENVIRONMENT)
-        kwargs = built.agent.call_args.kwargs
-        self.assertEqual(kwargs["name"], "case-review-agent")
-        self.assertNotIn("tools", kwargs)
-        self.assertEqual(len(built.client.call_args.kwargs["middleware"]), 1)
-
-    def test_a_package_without_the_shared_runtime_fails_at_import(self):
-        files = packaged_files("case-review-agent")
-        del files["hosted_runtime.py"]
-        with self.assertRaises(ModuleNotFoundError):
-            run_packaged(files, ENVIRONMENT)
-
     def test_basic_responses_package_stays_standalone(self):
         files = packaged_files("basic-responses-agent")
         self.assertEqual(set(files), {"main.py", "requirements.txt", "instructions.md"})
@@ -294,6 +209,24 @@ class HostedRuntimeTests(unittest.TestCase):
         runtime, _ = self.load_runtime()
         with patch.dict(os.environ, {**ENVIRONMENT, "AGENT_NAME": "from-process"}, clear=True):
             self.assertEqual(runtime.agent_settings("name", "text").name, "from-process")
+
+    def test_optimizer_candidate_replaces_instructions_and_model_only_for_active_sources(self):
+        runtime, _ = self.load_runtime()
+        base = runtime.agent_settings("name", "Deployed instructions.", ENVIRONMENT)
+        for source in ("env:OPTIMIZATION_CONFIG", "api:candidate:c1"):
+            with self.subTest(source=source), patch.dict(sys.modules, optimizer_stubs(source, skills="\n- skill")):
+                updated = runtime.apply_optimization(base, runtime.load_optimization_config())
+                self.assertEqual(updated.instructions, "Candidate instructions.\n- skill")
+                self.assertEqual(updated.model, "candidate-model")
+        for label, extra in (("baseline", optimizer_stubs("local:/agent/.agent_configs/baseline")),
+                             ("none", optimizer_stubs(""))):
+            with self.subTest(config=label), patch.dict(sys.modules, extra):
+                self.assertIsNone(runtime.load_optimization_config())
+                self.assertEqual(runtime.apply_optimization(base, None), base)
+        with patch.dict(sys.modules, optimizer_stubs("env:OPTIMIZATION_CONFIG", "", None)):
+            updated = runtime.apply_optimization(base, runtime.load_optimization_config())
+            self.assertEqual(updated.instructions, "Deployed instructions.")
+            self.assertEqual(updated.model, "model")
 
     def test_middleware_and_tools_are_passed_only_when_given(self):
         runtime, built = self.load_runtime()

@@ -8,6 +8,7 @@ import {
   operatorKey,
   prepare,
   recordFor,
+  templates,
 } from './helpers/creation-lab'
 import { parseCreatedAgent } from '../src/agent-creation-client'
 
@@ -127,7 +128,7 @@ test('leaving creation removes the password without losing the prepared task', a
   await expect(page.locator('input[type="password"]')).toHaveCount(0)
   await navigate(page, 'Create agent')
   await expect(page.getByLabel('Agent name', { exact: true })).toHaveValue(
-    'Document explainer',
+    'Support escalation triage',
   )
   await expect(page.getByLabel('Operator key', { exact: true })).toHaveValue('')
   expect(
@@ -210,7 +211,7 @@ test('template and collection errors stay visible and can be refreshed', async (
   ).toBeVisible()
   state.templateFailure = false
   await page.getByRole('button', { name: 'Retry templates' }).click()
-  await expect(page.locator('.creation-template')).toHaveCount(9)
+  await expect(page.locator('.creation-template')).toHaveCount(templates.length)
   await navigate(page, 'Created agents')
   await expect(page.getByRole('alert')).toContainText('storage is unavailable')
   state.listFailure = false

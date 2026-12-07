@@ -101,7 +101,7 @@ test('chat starts with focused controls and preserves drafts when choosing an ag
   const state = await openWorkspace(page)
   await expect(
     page.getByRole('heading', {
-      name: 'Checklist and case helper',
+      name: 'Support escalation triage',
       exact: true,
     }),
   ).toBeVisible()
@@ -133,7 +133,7 @@ test('chat starts with focused controls and preserves drafts when choosing an ag
   const switcher = page.getByRole('dialog', { name: 'Choose an agent' })
   await expect(switcher).toBeVisible()
   await expect(
-    switcher.getByRole('button', { name: /Checklist and case helper/ }),
+    switcher.getByRole('button', { name: /Support escalation triage/ }),
   ).toHaveAttribute('aria-current', 'true')
   await page.keyboard.press('Escape')
   await expect(switcher).toHaveCount(0)
@@ -151,7 +151,7 @@ test('default helper explains its job and offers example tasks without auto-send
     config: { agents: [guidedReview] },
   })
   await expect(page.locator('.agent-picker .agent-name')).toHaveText(
-    'Checklist and case helper',
+    'Support escalation triage',
   )
   await expect(page.locator('.chat-welcome')).not.toContainText(
     'You are using an existing agent, not creating one',
@@ -171,25 +171,18 @@ test('default helper explains its job and offers example tasks without auto-send
   )
   await page.locator('.agent-about > summary').click()
   const starterButtons = page.locator('.prompt-options button')
-  await expect(starterButtons).toHaveText([
-    'Check against a checklist',
-    'Summarize case notes',
-    'Compare a proposal (preview)',
-    'Help me get started',
-  ])
+  await expect(starterButtons).toHaveText(
+    guidedReview.prompts.map((prompt) => prompt.label),
+  )
   await expect(starterButtons.nth(0)).toHaveAttribute(
     'title',
-    'Before this project goes for sign-off, check it against our checklist.',
+    'Can you triage this escalation before our support lead and CSM respond?',
   )
   await expect(starterButtons.nth(1)).toHaveAttribute(
     'title',
-    "Summarize these client notes for the team's handoff.",
+    'Triage this escalation and check who has authority to approve the credit request.',
   )
   await expect(starterButtons.nth(2)).toHaveAttribute(
-    'title',
-    'Compare this vendor proposal with our requirements.',
-  )
-  await expect(starterButtons.nth(3)).toHaveAttribute(
     'title',
     'What can you help me with?',
   )
@@ -220,7 +213,7 @@ test('default helper explains its job and offers example tasks without auto-send
   await expect(page.locator('.catalog-agent')).toHaveCount(1)
   await expect(
     page.getByRole('heading', {
-      name: 'Checklist and case helper',
+      name: 'Support escalation triage',
       exact: true,
     }),
   ).toBeVisible()
@@ -235,7 +228,7 @@ test('default helper explains its job and offers example tasks without auto-send
   ).toBeEnabled()
   expect(state.requests).toEqual([
     {
-      agent_id: 'customer-review',
+      agent_id: 'customer-support-escalation',
       input: proposal.text,
       history: [],
       thread: expect.stringMatching(
@@ -248,9 +241,9 @@ test('default helper explains its job and offers example tasks without auto-send
   await expect(
     page.getByText('Verified receipt', { exact: true }),
   ).toBeVisible()
-  await expect(page.locator('.receipt')).toContainText('inspect_application')
+  await expect(page.locator('.receipt')).toContainText('lookup_support_account')
   await expect(page.locator('.receipt')).toContainText(
-    'application-review-agent',
+    'customer-support-escalation-agent',
   )
 })
 

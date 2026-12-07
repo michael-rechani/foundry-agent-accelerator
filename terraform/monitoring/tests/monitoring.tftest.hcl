@@ -126,15 +126,15 @@ run "agent_publishers_scoped_to_insights_component" {
 
   variables {
     agent_principal_ids = {
-      "case-review"        = "22222222-2222-2222-2222-222222222222"
-      "application-review" = "33333333-3333-3333-3333-333333333333"
+      "customer-support-escalation" = "22222222-2222-2222-2222-222222222222"
+      "finance-contract-control"    = "33333333-3333-3333-3333-333333333333"
     }
   }
 
   assert {
     condition = (
       length(azapi_resource.publisher) == 3 &&
-      toset(keys(azapi_resource.publisher)) == toset(["project", "case-review", "application-review"]) &&
+      toset(keys(azapi_resource.publisher)) == toset(["project", "customer-support-escalation", "finance-contract-control"]) &&
       length(azapi_resource.connection) == 0 &&
       alltrue([
         for key, assignment in azapi_resource.publisher : (
@@ -144,8 +144,8 @@ run "agent_publishers_scoped_to_insights_component" {
           assignment.name == uuidv5("url", "${azapi_resource.insights.id}/${assignment.body.properties.principalId}/Monitoring Metrics Publisher")
         )
       ]) &&
-      azapi_resource.publisher["case-review"].body.properties.principalId == "22222222-2222-2222-2222-222222222222" &&
-      azapi_resource.publisher["application-review"].body.properties.principalId == "33333333-3333-3333-3333-333333333333"
+      azapi_resource.publisher["customer-support-escalation"].body.properties.principalId == "22222222-2222-2222-2222-222222222222" &&
+      azapi_resource.publisher["finance-contract-control"].body.properties.principalId == "33333333-3333-3333-3333-333333333333"
     )
     error_message = "Each hosted agent principal must receive Monitoring Metrics Publisher scoped only to the Application Insights component with a deterministic UUIDv5 name."
   }

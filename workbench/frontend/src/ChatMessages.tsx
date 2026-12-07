@@ -1,4 +1,5 @@
 import type { RefObject } from 'react'
+import { CircleDashed } from 'lucide-react'
 import type { ChatFailure } from './chat-failure'
 import { ChatError } from './ChatError'
 import { UserMessage } from './UserMessage'
@@ -14,6 +15,7 @@ import { DESIGNER_ID } from './agent-designer'
 import { stripStreamingSpec } from './agent-spec'
 import { liveToolLabel } from './answer-steps'
 import { routingStatusLabel } from './auto-route'
+import { inProgressNote } from './library-helpers'
 import { StreamingMessage } from './StreamingMessage'
 import type { StreamingState } from './use-conversation'
 import { WaitingIndicator } from './WaitingIndicator'
@@ -27,6 +29,7 @@ export function ChatMessages({
   agent,
   agentLabels,
   isPreview,
+  inProgress = false,
   presenting,
   busy,
   historyBusy,
@@ -60,6 +63,7 @@ export function ChatMessages({
   agent?: Agent
   agentLabels: Record<string, string>
   isPreview: boolean
+  inProgress?: boolean
   presenting: boolean
   busy: boolean
   historyBusy: boolean
@@ -111,6 +115,13 @@ export function ChatMessages({
 
   return (
     <div className="conversation-scroll" aria-label="Conversation">
+      {inProgress && !turns.length && (
+        <div className="welcome-tags">
+          <span className="progress-pill" title={inProgressNote}>
+            <CircleDashed size={12} aria-hidden="true" /> Not yet reviewed
+          </span>
+        </div>
+      )}
       {activeDemo && (
         <DemoRunGuide
           scenario={activeDemo}

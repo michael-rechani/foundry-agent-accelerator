@@ -5,7 +5,9 @@ import { openWorkspace, send } from './helpers/chat-lab'
 import { openAgent, openLibrary } from './helpers/library-lab'
 import { libraryNav, openChat, workspaceNav } from './helpers/navigation'
 
-const caseHelper = registry.find((item) => item.id === 'case-review')!
+const caseHelper = registry.find(
+  (item) => item.id === 'finance-contract-control',
+)!
 const twoAgents = { agents: [guidedReview, caseHelper] }
 
 const picker = (page: Page) => page.locator('.agent-picker')

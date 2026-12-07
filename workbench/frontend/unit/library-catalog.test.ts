@@ -54,14 +54,15 @@ describe('agent library catalog', () => {
         JSON.stringify(item).toLowerCase().includes('invoice'),
       ),
     )
-    const publicReview = filterTemplates(catalog, '', {
-      sectors: 'public',
+    const crossReview = filterTemplates(catalog, '', {
+      sectors: 'cross-sector',
       tasks: 'review',
     })
+    assert.ok(crossReview.length > 0)
     assert.ok(
-      publicReview.every(
+      crossReview.every(
         (item) =>
-          item.sector.id === 'public' &&
+          item.sector.id === 'cross-sector' &&
           item.tasks.some((task) => task.id === 'review'),
       ),
     )
@@ -76,16 +77,16 @@ describe('agent library catalog', () => {
         group.items.map((item) => [item.id, item.count]),
         catalog.facets[group.key].map((item) => [item.id, item.count]),
       )
-    const sectors = liveFacets(catalog, '', { sectors: 'public' })[0]
+    const sectors = liveFacets(catalog, '', { sectors: 'cross-sector' })[0]
     assert.deepEqual(
       sectors.items.map((item) => item.count),
       catalog.facets.sectors.map((item) => item.count),
       'a facet does not narrow its own counts',
     )
-    const readiness = liveFacets(catalog, '', { sectors: 'public' })[3]
+    const readiness = liveFacets(catalog, '', { sectors: 'cross-sector' })[3]
     assert.equal(
       readiness.items.reduce((total, item) => total + item.count, 0),
-      filterTemplates(catalog, '', { sectors: 'public' }).length,
+      filterTemplates(catalog, '', { sectors: 'cross-sector' }).length,
     )
   })
 })
@@ -112,18 +113,21 @@ describe('sector and industry as one filter', () => {
   })
 
   it('leaves the other filters alone and does not change its input', () => {
-    const before = { sectors: 'public', tasks: 'review' }
+    const before = { sectors: 'cross-sector', tasks: 'review' }
     const after = toggleFacet(before, 'industries', 'finance')
-    assert.deepEqual(before, { sectors: 'public', tasks: 'review' })
+    assert.deepEqual(before, { sectors: 'cross-sector', tasks: 'review' })
     assert.equal(after.tasks, 'review')
-    assert.equal(toggleFacet(before, 'readiness', 'reviewed').sectors, 'public')
+    assert.equal(
+      toggleFacet(before, 'readiness', 'sample').sectors,
+      'cross-sector',
+    )
   })
 
   it('does not let one narrow the other but still applies the rest', () => {
     const catalog = parseCatalog(raw)
     const all = liveFacets(catalog, '', {})
     for (const selection of [
-      { sectors: 'public' },
+      { sectors: 'cross-sector' },
       { industries: 'finance' },
     ]) {
       const narrowed = liveFacets(catalog, '', selection)
@@ -135,7 +139,7 @@ describe('sector and industry as one filter', () => {
     }
     const review = filterTemplates(catalog, '', { tasks: 'review' }).length
     const reviewing = liveFacets(catalog, '', {
-      sectors: 'public',
+      sectors: 'cross-sector',
       tasks: 'review',
     })
     for (const key of ['sectors', 'industries'] as const)
@@ -181,19 +185,13 @@ describe('sector and industry as one filter', () => {
   it('opens the chosen sector, or the sector of the chosen industry', () => {
     const catalog = parseCatalog(raw)
     assert.equal(openSector(catalog, {}), undefined)
-    assert.equal(openSector(catalog, { sectors: 'public' }), 'public')
-    assert.equal(openSector(catalog, { industries: 'retail' }), 'private')
-    assert.equal(openSector(catalog, { industries: 'finance' }), 'cross-sector')
     assert.equal(
-      openSector(catalog, { industries: 'finance' }, 'private'),
-      'private',
-    )
-    assert.equal(
-      openSector(catalog, { industries: 'finance' }, 'public'),
+      openSector(catalog, { sectors: 'cross-sector' }),
       'cross-sector',
     )
+    assert.equal(openSector(catalog, { industries: 'finance' }), 'cross-sector')
     assert.equal(
-      openSector(catalog, { industries: 'procurement' }),
+      openSector(catalog, { industries: 'customer-operations' }),
       'cross-sector',
     )
     assert.equal(
@@ -201,10 +199,29 @@ describe('sector and industry as one filter', () => {
       'cross-sector',
     )
     assert.equal(
-      openSector(catalog, { industries: 'field-operations' }, 'private'),
-      'private',
+      openSector(catalog, { industries: 'general-operations' }),
+      'cross-sector',
     )
     assert.equal(openSector(catalog, { industries: 'nothing' }), undefined)
+    const multiSector = {
+      ...catalog,
+      templates: [
+        ...catalog.templates,
+        {
+          ...catalog.templates[1],
+          id: 'private-finance-sample',
+          sector: { id: 'private', label: 'Private sector' },
+        },
+      ],
+    }
+    assert.equal(
+      openSector(multiSector, { industries: 'finance' }, 'private'),
+      'private',
+    )
+    assert.equal(
+      openSector(multiSector, { industries: 'finance' }, 'public'),
+      'cross-sector',
+    )
   })
 })
 
@@ -255,13 +272,13 @@ describe('library previews', () => {
       ],
     }
     assert.deepEqual(previewAgents(connected, 'lab-library-preview'), [])
-    assert.equal(isPreviewId('customer-review'), false)
+    assert.equal(isPreviewId('customer-support-escalation'), false)
   })
 
   it('recovers the template from a preview id and ignores other agents', () => {
     const [first] = previewAgents(parseCatalog(raw), 'lab-library-preview')
     assert.equal(previewTemplateId(first.id), parseCatalog(raw).templates[0].id)
-    assert.equal(previewTemplateId('customer-review'), undefined)
+    assert.equal(previewTemplateId('customer-support-escalation'), undefined)
     assert.equal(previewTemplateId('created-abc'), undefined)
   })
 

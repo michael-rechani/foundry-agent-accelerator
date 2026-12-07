@@ -87,7 +87,7 @@ const sampleSpec: AgentSpec = {
   outputs: 'A checklist',
   tools_needed: ['CRM', 'Document Search'],
   human_decision: 'A caseworker decides eligibility.',
-  closest_template: 'document-analyst',
+  closest_template: 'document-intake',
 }
 
 describe('bundle-import', () => {
@@ -104,7 +104,7 @@ describe('bundle-import', () => {
     assert.equal(imported.spec.outputs, sampleSpec.outputs)
     assert.deepEqual(imported.spec.tools_needed, ['CRM', 'Document Search'])
     assert.equal(imported.spec.human_decision, sampleSpec.human_decision)
-    assert.equal(imported.spec.closest_template, 'document-analyst')
+    assert.equal(imported.spec.closest_template, 'document-intake')
   })
 
   it('parses a deflated .agent-bundle.zip archive with manifest.json', async () => {

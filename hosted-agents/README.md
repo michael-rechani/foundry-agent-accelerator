@@ -1,10 +1,11 @@
-# Hosted-agent samples
+# Hosted agents
 
 [Home](../README.md) / Hosted agents
 
-The repository's prebuilt agents, with the steps to publish and validate them
-in Microsoft Foundry. It's for developers and operators who publish
-hosted-agent versions, test routes, and recover from a failed promotion.
+Core packaging, deployment, portable bundling, and baseline hosted-agent source
+for Microsoft Foundry. Use this folder to publish the minimal
+[`basic-responses-agent/`](basic-responses-agent/) baseline or export and deploy
+flagship agents created in the Lab.
 
 This is for demonstration and technical validation. Customer-system
 integration and production deployment need separate scoping and agreement.
@@ -13,7 +14,7 @@ integration and production deployment need separate scoping and agreement.
 
 | Item | Details |
 | --- | --- |
-| What you publish | Prebuilt agents from `hosted-agents/` as immutable hosted-agent versions. |
+| What you publish | [`basic-responses-agent/`](basic-responses-agent/) and Lab-created flagship agents as immutable hosted-agent versions. |
 | Where they run | Foundry Agent Service, in per-session VM-isolated sandboxes. |
 | Foundry project | `hosted-agents-dev` is a Foundry project name, not an agent name. |
 | Primary roles | Developers change agent code and publish versions. Operators confirm Azure resources, permissions, and private access. |
@@ -24,9 +25,8 @@ observability, and version lifecycle.
 
 ## In this guide
 
-- [Included samples](#included-samples)
+- [Included samples and Lab flagships](#included-samples-and-lab-flagships)
 - [Scope and safety boundaries](#scope-and-safety-boundaries)
-- [Coordinator delegation pattern](#coordinator-delegation-pattern)
 - [Deployment walkthrough](#deployment-walkthrough)
 - [What publication does](#what-publication-does)
 - [Portable agent bundles](#portable-agent-bundles)
@@ -37,35 +37,29 @@ observability, and version lifecycle.
 - [Operational checklist](#operational-checklist)
 - [Related content](#related-content)
 
-## Included samples
+## Included samples and Lab flagships
 
-| Sample | Purpose | Decision boundary |
+| Source | Purpose | Decision boundary |
 | --- | --- | --- |
 | [`basic-responses-agent/`](basic-responses-agent/) | Minimal Microsoft Agent Framework and Responses protocol baseline. | General-purpose demonstration only. |
-| [`case-review-agent/`](case-review-agent/) | Casework assistance, **Available**: cited summaries, missing or conflicting evidence, and staff questions. | Doesn't determine eligibility, liability, enforcement, or clinical status. |
-| [`application-review-agent/`](application-review-agent/) | Application completeness, **Available**; requirements and proposal review, **Preview**: compare supplied material with stated criteria. | Missing evidence isn't automatic noncompliance. Doesn't score, rank, approve, deny, or recommend an outcome. |
-| [`review-coordinator-agent/`](review-coordinator-agent/) | Route review requests to the application or case specialist. | Doesn't replace specialist review or make consequential decisions. |
+| Lab flagship agents ([lineup](../docs/flagship-agent-lineup.md)) | **Support escalation triage**, **Finance & contract control**, **Document & form extraction**, and **Field operations & safety copilot**, published from the Lab's shared runtime (`workbench/agent_runtime/`). | Simulated tools and fictional inputs only; no live customer-system writes or autonomous decisions. |
 
-> [!NOTE]
-> **Available** means the code and walkthrough are included. It doesn't mean an
-> environment is deployed or that answers were validated. The review coordinator
-> routes reviews only; it doesn't triage business requests.
+Core reusable packaging and deployment modules live directly in `hosted-agents/`:
 
-The preview proposal workflow needs no additional agent or infrastructure
-stack. The coordinator is an optional pattern for delegating reviews.
+- [`deployment.py`](deployment.py): Deterministic ZIP packaging, preflight checks, version creation, route promotion, smoke testing, and safe rollback recovery.
+- [`bundle.py`](bundle.py): Offline `.agent-bundle.zip` export, inspection, and explicit-destination deployment for `basic-responses-agent` and Lab-created agents.
+- [`hosted_runtime.py`](hosted_runtime.py): Reusable Microsoft Agent Framework start-up and Agent Optimizer candidate overlay helpers.
 
 ## Scope and safety boundaries
 
-All samples use `DefaultAzureCredential`. No credentials are embedded in the
-image or passed as environment variables. The two review samples work only with
-the context supplied in the conversation. The primary demo uses fictional data
-only, with no customer-system, Microsoft 365/Copilot/SharePoint connections or
-external business actions.
+All hosted agents use `DefaultAzureCredential`. No credentials are embedded in
+the image or passed as environment variables. The primary demo uses fictional
+data only, with no customer-system, Microsoft 365/Copilot/SharePoint
+connections or external business actions.
 
-Optional integrations require separate review and agreement. Profiles aren't
-customer isolation boundaries. For any additional Azure service the generated
-agent identity must reach, grant it a named least-privilege role-based access
-control (RBAC) role.
+Optional integrations require separate review and agreement. For any additional
+Azure service the generated agent identity must reach, grant it a named
+least-privilege role-based access control (RBAC) role.
 
 The generated agent identity can invoke project models and use session storage
 by default.
@@ -77,70 +71,6 @@ asks for Foundry Project Manager, so this walkthrough does too. Learn's pages
 disagree on whether Foundry User is enough, and this repository hasn't tested
 it. See
 [Foundry User and Foundry Project Manager](../docs/permissions.md#foundry-user-and-foundry-project-manager).
-
-## Coordinator delegation pattern
-
-The review coordinator calls the two specialist hosted-agent endpoints through
-the Foundry project, using its managed identity. By default it selects one
-specialist, forwards the complete request, and returns that specialist's
-findings. Deploy both specialist agents before the coordinator.
-
-Keep the three responsibilities distinct:
-
-| Agent | Useful task and required input | Result a person can use | Capability boundary |
-| --- | --- | --- | --- |
-| Checklist reviewer | Compare supplied application or proposal text with an explicit checklist. Ask for either if missing. | One cited row per item, budget calculations where relevant, and specific questions for incomplete or ambiguous evidence. | No invented criteria, external verification, approval, scoring, or business writes. |
-| Case notes summarizer | Summarize supplied notes. Use policy only when it's supplied and the question needs it. | Attributed facts, unresolved dates or conflicting notes, and focused staff questions. A basic summary doesn't require policy. | No inferred deadlines, unsupported reconciliation, eligibility decisions, or system updates. |
-| Checklist and case helper | Select the appropriate specialist for a review. Explain needed inputs without specialist execution. | The complete specialist findings, not another review or a serialized receipt. | Routing is model-directed. It adds inference work, so use a directly enabled specialist for a known single task. |
-
-These assistants work only from the evidence you supply. Retrieval or write
-tools would change their permissions, data boundary, and evaluation
-requirements, and these tasks don't need them. **Chat** owns conversation context and **Document reviews** owns
-saved review state. Neither belongs in the coordinator or its specialists.
-
-Refine and validate one layer at a time: application specialist, case specialist,
-then coordinator. The [evaluation guide](../evaluations/README.md#offline-validation)
-provides separate offline selectors. After separately approved staging publication,
-test each specialist's answer first. Then compare it with the coordinator's
-visible answer and execution receipt. Confirm that the findings are useful and
-that no unnecessary questions appear. Passing packaging or mock tests says
-nothing about model quality. No source edit changes an already deployed agent.
-
-The coordinator needs `interact/action` on each specialist's endpoint. This
-repository doesn't know yet whether an agent's default access covers that. The
-deployer prints each new version's agent identity principal ID. To grant
-Foundry Agent Consumer on each specialist, set `coordinator_agent_access` in the
-[platform Terraform](../terraform/README.md#coordinator-agent-access) to the
-coordinator's principal ID and apply. See
-[coordinator agent access](../docs/permissions.md#coordinator-agent-access) for
-the order to follow on a first deployment.
-
-To swap use cases, use an operator-managed
-[coordinator profile](../docs/agent-profiles.md). A profile supplies
-instructions, named specialist bindings, and mandatory per-tool smoke checks
-without changing Terraform. Deploy its specialists first.
-
-The coordinator uses cancellable async requests with a 90-second deadline,
-including time waiting for a concurrency slot. It doesn't retry specialist
-calls automatically, and it allows at most four specialist calls in flight per
-process. Set `SPECIALIST_TIMEOUT_SECONDS` and `SPECIALIST_MAX_CONCURRENCY` in
-the runtime environment to tune these limits. Cancelling the HTTP request
-releases local resources, but it doesn't guarantee the remote service stops
-work it has already started. The coordinator keeps one authenticated client per
-specialist for the life of the process, so repeated calls reuse open
-connections. Each request still gets a current access token.
-
-The coordinator also reuses specialist sessions to skip the cold start of a new
-sandbox. After a specialist call completes, the coordinator sends that call's
-`agent_session_id` with its next call to the same specialist. Each session
-serves one call at a time, and a failed call discards its session. A session is
-reused for at most `SPECIALIST_SESSION_REUSE_SECONDS` after it's created, 600 by
-default, which is shorter than the default 900-second idle timeout. Set it to
-`0` to turn reuse off. A session stays on the agent version that created it, so
-after you deploy a new specialist version, a running coordinator can keep
-calling the previous version until the window ends. Reuse doesn't carry
-conversation history between calls. The coordinator doesn't store responses and
-doesn't send a previous response or conversation ID.
 
 ## Deployment walkthrough
 
@@ -181,19 +111,13 @@ $env:FOUNDRY_MODEL_NAME = '<verified-model-router-deployment-name>'
 
 The platform deploys Model Router by default; use `model_deployment_name`
 instead only when deliberately publishing against the fixed primary model.
-After a prebuilt agent's new hosted version is active and verified, update its
-`prebuilt_agent_models` entry in the Lab's reviewed Terraform inputs to match
-the actual deployment. That setting affects Lab budget accounting only; it
-doesn't publish or switch an agent.
 
-### 3. Prepare the selected sample
+### 3. Prepare the baseline sample
 
-The example below selects the case specialist. Change `$sample` on purpose
-when you want another sample. Don't reuse another environment's installed
-dependencies.
+Don't reuse another environment's installed dependencies:
 
 ```powershell
-$sample = 'hosted-agents/case-review-agent'
+$sample = 'hosted-agents/basic-responses-agent'
 python -m venv "$sample/.venv"
 $python = Join-Path $PWD "$sample/.venv/Scripts/python.exe"
 & $python -m pip install -r "$sample/requirements-deploy.txt"
@@ -209,8 +133,6 @@ the next command rather than relying on shell activation or PATH.
    with the chosen agent name.
 2. Record the routed version and recovery target.
 3. Review source, instructions, dependency pins, and deployment options.
-4. For a coordinator, confirm both specialists are deployed and independently
-   tested.
 
 ### 5. Deploy explicitly
 
@@ -236,10 +158,7 @@ Terraform plan or a dry run. Require successful activation and all smoke checks.
 
 The deployer packages `main.py`, `requirements.txt`, and the sample's reviewed
 instructions and `configuration.py` when present into a deterministic ZIP with
-portable regular-file permissions. Review agents also include the shared
-`review_output.py` quotation and result-preservation middleware and the shared
-`hosted_runtime.py` start-up. Stage both files beside `deployment.py` when
-deploying source rather than a portable bundle.
+portable regular-file permissions.
 
 Before upload, the deployer checks the model and specialists and snapshots the
 existing route. Existing routes must use specific versions, have valid traffic
@@ -281,15 +200,6 @@ rollback above. Inspect the route before you rerun the deployment.
 Run `python deploy.py --help` to override the agent name, supported runtime
 allocation, instructions, smoke-test prompt, or polling timeout.
 
-Coordinator deployments also run application and case delegation checks.
-Each check requires a completed response, exactly the expected structured
-function call, and a matching successful tool result with nonempty specialist
-output. An empty `--smoke-test-prompt` doesn't disable these checks. Text
-naming a specialist alone can't pass. Smoke-test logs report outcomes, not
-review bodies. If the service omits function-call outputs, verification fails
-closed. Inspect the protocol output rather than weakening the check to text
-matching.
-
 Hosted-agent code deployment currently uses the documented `python_3_14`
 remote-build runtime. This is independent of the local Python version used to
 run the deployment client. The hosting package is still a beta dependency, so
@@ -322,24 +232,20 @@ test fails if the two copies drift apart. Check the download with `inspect`,
 review the instructions, then deploy it as below. Nothing is sent to Foundry from
 the Lab.
 
-### Export a prebuilt agent
+### Export the baseline sample
 
 ```powershell
 New-Item -ItemType Directory -Path agent-exports -Force | Out-Null
-python hosted-agents\bundle.py export --sample case-review-agent --output agent-exports\case.agent-bundle.zip
-python hosted-agents\bundle.py inspect agent-exports\case.agent-bundle.zip
+python hosted-agents\bundle.py export --sample basic-responses-agent --output agent-exports\basic.agent-bundle.zip
+python hosted-agents\bundle.py inspect agent-exports\basic.agent-bundle.zip
 ```
 
-Select any of the four sample directory names with `--sample`. For a coordinator,
-add `--profile <reviewed-profile.json>` to capture its instructions, specialist
-bindings, and mandatory delegation checks. For an unprofiled sample, use
-`--instructions-file <reviewed-instructions.txt>` to preserve an instruction
+Use `--instructions-file <reviewed-instructions.txt>` to preserve an instruction
 override. `--model`, `--cpu`, and `--memory` record source configuration. CPU
 and memory default to `0.5` / `1Gi`.
 
 This exports **the reviewed checkout**, not a snapshot of live Azure overrides.
-Confirm that the checkout, profile, and instructions match the version you want
-to move. The CLI never overwrites output files. It prints a SHA-256 for
+Confirm that the checkout and instructions match the version you want to move. The CLI never overwrites output files. It prints a SHA-256 for
 transfer verification. `inspect` verifies integrity without executing bundled
 Python or printing prompt text.
 
@@ -390,17 +296,16 @@ the earlier walkthrough. Transfer the reviewed bundle and use this repository's
 `hosted-agents\bundle.py` and `deployment.py` as the deployment tooling:
 
 ```powershell
-& $python hosted-agents\bundle.py deploy agent-exports\case.agent-bundle.zip `
+& $python hosted-agents\bundle.py deploy agent-exports\basic.agent-bundle.zip `
     --endpoint '<verified-destination-project-endpoint>' `
     --model '<existing-destination-model-deployment>' `
-    --agent-name 'destination-case-review'
+    --agent-name 'destination-basic-agent'
 if ($LASTEXITCODE -ne 0) { throw 'Bundle deployment failed; inspect routing before retrying' }
 ```
 
 The destination name matters. Using an existing name updates its route.
-Deploy specialists first. When moving a coordinator, repeat
-`--specialist OLD=NEW` for renamed specialists, for example
-`--specialist case-review-agent=destination-case-review`. The CLI remaps both
+When moving a multi-agent coordinator bundle, deploy specialists first and
+repeat `--specialist OLD=NEW` for renamed specialists. The CLI remaps both
 runtime bindings and delegation checks. Missing or inactive dependencies and
 self-delegation fail before upload. Unmapped specialists keep their names.
 
@@ -446,27 +351,23 @@ python -m pip install -r .github\requirements-validation.txt
 python -m ruff check cost-comparison hosted-agents workbench evaluations .github/scripts addons scripts/terraform
 python -m pip check
 python -m unittest discover -s hosted-agents -p "test_*.py" -v
-python -m unittest discover -s hosted-agents/review-coordinator-agent -p "test_*.py" -v
 ```
 
-Install the coordinator's `requirements.txt` in an isolated environment to run
-the real software development kit (SDK) contract tests. Deployment-only SDK
-tests need `requirements-deploy.txt`. Unavailable SDK contracts are skipped.
-They use an in-memory HTTP transport and don't call Azure. Live
-delegation checks still need a deployment from the private network.
+Deployment SDK contract tests need `requirements-deploy.txt`. Unavailable SDK
+contracts are skipped. They use an in-memory HTTP transport and don't call
+Azure.
 
 For answer quality beyond smoke checks, use the
-[synthetic review evaluation runner](../evaluations/README.md). It evaluates an
+[synthetic evaluation runner](../evaluations/README.md). It evaluates an
 already routed staging version without publishing or promoting agents. Its SDK
 dependencies are isolated from these runtime and deployment environments.
 Passing offline contract tests doesn't show that the live agent passed
 evaluation.
 
-To test the agent locally before deployment, install `requirements.txt` in a
-separate virtual environment, set the same two environment variables, run
-`python main.py`, and send a Responses request to
-`http://localhost:8088/responses`. The review agents import `review_output.py`
-and `hosted_runtime.py` from this folder, so put this folder on `PYTHONPATH` first.
+To test `basic-responses-agent` locally before deployment, install
+`requirements.txt` in a separate virtual environment, set the same two
+environment variables, run `python main.py`, and send a Responses request to
+`http://localhost:8088/responses`.
 
 ## Roll back and recover
 
@@ -496,29 +397,18 @@ and `hosted_runtime.py` from this folder, so put this folder on `PYTHONPATH` fir
 
 ## Scenario selection and optional extensions
 
-Start with the [scenario/status matrix](../docs/demos.md#at-a-glance). Reuse
-the supplied casework and application examples. Validate the preview proposal adaptation before presenting it as
-proven. Review delegation isn't business-request triage. For simulated request
-lookups, use the **Service request planner** template in
-[Create agent](../docs/agent-creation.md).
+Start with the [flagship agent lineup](../docs/flagship-agent-lineup.md) and
+the [guided demo guide](../docs/demos.md#at-a-glance), then deploy flagship
+agents directly from [Create agent](../docs/agent-creation.md).
 
 The [extension guide](../docs/architecture-assessment.md) and
 [optional integrations](../docs/optional-integrations.md) preserve the technical
 paths for separately scoped work. They aren't part of the primary demo or a
-commitment to connect organizational data. Education knowledge assistants and
-Microsoft 365/Copilot/SharePoint integrations are excluded from the primary
-path.
-
-The case agent has an optional, read-only policy guidance lookup over Azure AI
-Search behind `KNOWLEDGE_RETRIEVAL_ENABLED`, which is off by default. With the
-flag off, packages, bundles, and published agents are unchanged. A sample
-guidance set and an index script are included, and a small pilot has run in the
-dev environment since 2026-10-01. It isn't a finished evaluation. See the
-[knowledge retrieval design](../docs/knowledge-retrieval.md).
+commitment to connect organizational data.
 
 Responses remains the Lab contract. Invocations for webhooks, batch payloads, or
 custom streaming would need a separately justified adapter and validation, not a
-change to every existing chat or review agent.
+change to every existing chat or flagship agent.
 
 For metadata-only operational traces in the Foundry portal, see the
 [private monitoring runbook](../terraform/monitoring/README.md). The publisher
@@ -553,9 +443,9 @@ covers those scenarios.
 
 ## Related content
 
+- [Flagship agent lineup](../docs/flagship-agent-lineup.md)
 - [Agent governance and risk map](../docs/governance.md)
-- [Coordinator profiles](../docs/agent-profiles.md)
 - [Private deployment runbook](../docs/private-deployment.md)
-- [Synthetic review evaluations](../evaluations/README.md)
+- [Synthetic evaluations](../evaluations/README.md)
 - [Agent Optimizer](../docs/agent-optimizer.md)
 - [Agent monitoring](../terraform/monitoring/README.md)

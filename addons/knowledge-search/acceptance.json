@@ -28,10 +28,10 @@
     },
     {
       "id": "answers-from-one-passage",
-      "summary": "With the grant, the case agent answers a question from one sample passage and cites it.",
+      "summary": "With the grant, the wired hosted agent answers a question from one sample passage and cites it.",
       "live": true,
       "steps": [
-        "After the grant and the agent wiring are approved and applied, ask the case-review agent what to do when evidence is missing."
+        "After the grant and the agent wiring are approved and applied, ask the wired hosted agent what to do when evidence is missing."
       ],
       "expect": [
         "The answer follows the sample passage POL-EVID-001.",
@@ -43,7 +43,7 @@
       "summary": "A question that no sample passage answers says no guidance was found.",
       "live": true,
       "steps": [
-        "Ask the case-review agent a policy question that none of the ten sample passages covers."
+        "Ask the wired hosted agent a policy question that none of the ten sample passages covers."
       ],
       "expect": [
         "The agent says no guidance was found.",

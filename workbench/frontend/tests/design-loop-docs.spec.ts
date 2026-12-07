@@ -8,7 +8,7 @@ import { openCreation, templates } from './helpers/creation-lab'
 test.use({ storageState: { cookies: [], origins: [] } })
 
 const template = templates.find(
-  (item) => item.id === 'benefits-renewal-helper',
+  (item) => item.id === 'customer-support-escalation',
 )!
 const draft = [
   'Act as a benefits renewal helper for a fictional county office.',

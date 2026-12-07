@@ -27,14 +27,7 @@ class LockSpec:
 
 CI_PYTHON_SOURCES = (
     "hosted-agents/basic-responses-agent/requirements-deploy.txt",
-    "hosted-agents/case-review-agent/requirements-deploy.txt",
-    "hosted-agents/application-review-agent/requirements-deploy.txt",
-    "hosted-agents/review-coordinator-agent/requirements-deploy.txt",
     "hosted-agents/basic-responses-agent/requirements.txt",
-    "hosted-agents/case-review-agent/requirements.txt",
-    "hosted-agents/case-review-agent/requirements-knowledge.txt",
-    "hosted-agents/application-review-agent/requirements.txt",
-    "hosted-agents/review-coordinator-agent/requirements.txt",
     "workbench/agent_runtime/requirements.txt",
     "workbench/requirements.txt",
 )

@@ -1,6 +1,6 @@
-name: case-review-agent-instructions
+name: basic-responses-agent-instructions
 agent:
-  name: case-review-agent
+  name: basic-responses-agent
   kind: hosted
   model: model-router
 dataset:

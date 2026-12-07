@@ -8,15 +8,15 @@ import { libraryNav, openGuidedDemos } from './helpers/navigation'
 import { type CreatedAgent } from '../src/agent-creation-client'
 import { demoScenarios } from '../src/demo-scenarios'
 
-const invoice = demoScenarios.find((item) => item.id === 'invoice')!
+const finance = demoScenarios.find((item) => item.id === 'finance-control')!
 
-function invoiceRecord(status: CreatedAgent['status']): CreatedAgent {
+function financeRecord(status: CreatedAgent['status']): CreatedAgent {
   const id = 'created-12345678-1234-4234-9234-123456789abc'
   return {
     id,
-    name: 'Supplier invoice reviewer',
-    template_id: invoice.templateId,
-    instructions: 'Review fictional invoices using the fixed simulated tools.',
+    name: 'Finance and contract control',
+    template_id: finance.templateId,
+    instructions: 'Check fictional invoices using the fixed simulated tools.',
     runtime_name: 'lab-demo-12345678123442349234123456789abc',
     version: '1',
     status,
@@ -31,9 +31,9 @@ function invoiceRecord(status: CreatedAgent['status']): CreatedAgent {
         ? {
             ...guidedReview,
             id,
-            label: 'Supplier invoice reviewer',
+            label: 'Finance and contract control',
             agent: 'lab-demo-12345678123442349234123456789abc',
-            prompts: [{ label: 'Try the sample', text: invoice.input }],
+            prompts: [{ label: 'Try the sample', text: finance.input }],
           }
         : null,
   }
@@ -118,9 +118,9 @@ async function openShowcase(
 test('exploration is read-only and every scenario has an honest customer story', async ({
   page,
 }, testInfo) => {
-  // A ready invoice agent keeps the invoice screenshot on its working state
+  // A ready finance agent keeps the finance screenshot on its working state
   // instead of the "no matching agent" notice.
-  const state = await openShowcase(page, { record: invoiceRecord('ready') })
+  const state = await openShowcase(page, { record: financeRecord('ready') })
   await expect(
     libraryNav(page).getByRole('button', { name: 'Guided demos' }),
   ).toHaveAttribute('aria-current', 'page')
@@ -295,28 +295,30 @@ test('preview and hidden agents never become a simulated live connection', async
 })
 
 for (const status of ['ready', 'failed'] as const) {
-  test(`invoice story only uses an explicitly ready created agent (${status})`, async ({
+  test(`finance story only uses an explicitly ready created agent (${status})`, async ({
     page,
   }) => {
-    const state = await openShowcase(page, { record: invoiceRecord(status) })
+    const state = await openShowcase(page, { record: financeRecord(status) })
     await page
       .getByRole('navigation', { name: 'Demo scenarios' })
-      .getByRole('button', { name: /Supplier invoice review/ })
+      .getByRole('button', { name: /Finance & contract control/ })
       .click()
     if (status === 'ready') {
       await page.getByRole('button', { name: 'Load sample input' }).click()
       await expect(page.locator('.agent-picker .agent-name')).toHaveText(
-        'Supplier invoice reviewer',
+        'Finance and contract control',
       )
       await expect(
         page.getByRole('textbox', { name: 'Message', exact: true }),
-      ).toHaveValue(invoice.input)
+      ).toHaveValue(finance.input)
     } else {
       await expect(
         page.getByRole('button', { name: 'Load sample input' }),
       ).toHaveCount(0)
       await expect(
-        page.getByRole('button', { name: 'Choose Supplier invoice reviewer' }),
+        page.getByRole('button', {
+          name: 'Choose Finance and contract control',
+        }),
       ).toBeVisible()
     }
     expect(state.writes).toEqual([])
@@ -330,14 +332,13 @@ test('agent storage failures remain explicit while the walkthrough is usable', a
   await expect(page.locator('.demo-error')).toContainText(
     'storage is unavailable',
   )
-  await expect(page.locator('.demo-story h2')).toHaveText("Find what's missing")
+  await expect(page.locator('.demo-story h2')).toHaveText(
+    demoScenarios[0].title,
+  )
 })
 
 test('bundled fictional inputs stay aligned with the downloadable demo sources', async () => {
   for (const [id, filename] of [
-    ['application', 'application'],
-    ['casework', 'casework'],
-    ['invoice', 'supplier-invoice'],
     ['support-escalation', 'customer-support-escalation'],
     ['finance-control', 'finance-contract-control'],
     ['form-extraction', 'document-intake'],

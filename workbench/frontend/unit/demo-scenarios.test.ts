@@ -21,8 +21,8 @@ const catalog = parseCatalog(
 const previews = previewAgents(catalog, 'lab-preview-agent')
 const previewFor = (templateId: string) =>
   previews.find((item) => item.id === `library-${templateId}`)
-const invoice = demoScenarios.find((item) => item.id === 'invoice')!
-const application = demoScenarios.find((item) => item.id === 'application')!
+const finance = demoScenarios.find((item) => item.id === 'finance-control')!
+const support = demoScenarios.find((item) => item.id === 'support-escalation')!
 
 function agent(id: string): Agent {
   return {
@@ -68,9 +68,9 @@ describe('guided demo agent choice', () => {
     }
   })
 
-  it('keeps the medical, support escalation, finance control, form extraction and field ops demo inputs identical to the catalog samples', () => {
+  it('keeps all four flagship demo inputs identical to the catalog samples', () => {
+    assert.equal(demoScenarios.length, 4)
     for (const demoId of [
-      'medical-bill',
       'support-escalation',
       'finance-control',
       'form-extraction',
@@ -90,18 +90,10 @@ describe('guided demo agent choice', () => {
         undefined,
       )
       assert.equal(
-        demoForSample('customer-support-brief', template.sample_input),
+        demoForSample('unrelated-template-id', template.sample_input),
         undefined,
       )
     }
-  })
-
-  it('does not present the medical statement share as a whole-bill estimate', () => {
-    const medical = demoScenarios.find(
-      (scenario) => scenario.id === 'medical-bill',
-    )!
-    assert.match(medical.expectedReturn, /not a whole-bill estimate/i)
-    assert.match(medical.findings[0].detail, /not a whole-bill estimate/i)
   })
 
   it('has a library preview for every demo template', () => {
@@ -110,13 +102,13 @@ describe('guided demo agent choice', () => {
   })
 
   it('uses a configured agent before anything else', () => {
-    const configured = agent('customer-review')
+    const configured = agent('customer-support-escalation')
     const copy = agent('created-1')
     assert.equal(
       agentForDemo(
-        application,
+        support,
         [configured, copy],
-        [created(application.templateId, 'ready', copy)],
+        [created(support.templateId, 'ready', copy)],
         previewFor,
       ),
       configured,
@@ -127,9 +119,9 @@ describe('guided demo agent choice', () => {
     const copy = agent('created-1')
     assert.equal(
       agentForDemo(
-        invoice,
+        finance,
         [copy],
-        [created(invoice.templateId, 'ready', copy)],
+        [created(finance.templateId, 'ready', copy)],
         previewFor,
       ),
       copy,
@@ -137,28 +129,28 @@ describe('guided demo agent choice', () => {
   })
 
   it('falls back to the library preview when nothing else can run', () => {
-    const chosen = agentForDemo(invoice, [], [], previewFor)
-    assert.equal(chosen?.id, 'library-supplier-invoice-reviewer')
+    const chosen = agentForDemo(finance, [], [], previewFor)
+    assert.equal(chosen?.id, 'library-finance-contract-control')
   })
 
   it('does not use an agent made from the template that is not ready', () => {
     for (const status of ['creating', 'failed', 'interrupted'] as const) {
       const copy = agent('created-1')
       const chosen = agentForDemo(
-        invoice,
+        finance,
         [copy],
-        [created(invoice.templateId, status, copy)],
+        [created(finance.templateId, status, copy)],
         previewFor,
       )
-      assert.equal(chosen?.id, 'library-supplier-invoice-reviewer', status)
+      assert.equal(chosen?.id, 'library-finance-contract-control', status)
     }
   })
 
   it('offers nothing when there is no preview for the template', () => {
-    assert.equal(agentForDemo(invoice, [], []), undefined)
+    assert.equal(agentForDemo(finance, [], []), undefined)
     assert.equal(
-      agentForDemo(invoice, [], [], (templateId) =>
-        templateId === invoice.templateId ? undefined : previewFor(templateId),
+      agentForDemo(finance, [], [], (templateId) =>
+        templateId === finance.templateId ? undefined : previewFor(templateId),
       ),
       undefined,
     )

@@ -15,32 +15,32 @@ import { requestPayload } from '../src/chat-helpers.ts'
 import type { Agent, Config } from '../src/workspace-config.ts'
 
 const specialistA: Agent = {
-  id: 'application-review',
-  label: 'Checklist reviewer',
-  category: 'Check a submission',
-  description: 'Check an application against a checklist.',
-  agent: 'application-review-agent',
+  id: 'finance-contract-control',
+  label: 'Finance & contract control',
+  category: 'Check a billing variance',
+  description: 'Check a vendor invoice against contract terms.',
+  agent: 'finance-contract-control',
   tools: {},
-  prompts: [{ label: 'Check application', text: 'Check APP-1' }],
+  prompts: [{ label: 'Check invoice', text: 'Check INV-1' }],
 }
 
 const specialistB: Agent = {
-  id: 'case-review',
-  label: 'Case notes helper',
-  category: 'Summarize notes',
-  description: 'Summarize case notes.',
-  agent: 'case-review-agent',
+  id: 'document-intake',
+  label: 'Document & form extraction',
+  category: 'Extract form fields',
+  description: 'Extract fields from a form.',
+  agent: 'document-intake',
   tools: {},
-  prompts: [{ label: 'Summarize case', text: 'Summarize CASE-1' }],
+  prompts: [{ label: 'Extract fields', text: 'Extract FORM-1' }],
 }
 
 const coordinator: Agent = {
-  id: 'customer-review',
-  label: 'Checklist and case helper',
-  category: 'Work through a request',
-  description: 'Coordinates checklist and case helpers.',
-  agent: 'customer-review-coordinator',
-  tools: { inspect_application: 'application-review-agent' },
+  id: 'customer-support-escalation',
+  label: 'Support escalation triage',
+  category: 'Triage an escalation',
+  description: 'Coordinates support triage and escalation helpers.',
+  agent: 'customer-support-escalation',
+  tools: { inspect_invoice: 'finance-contract-control' },
   prompts: [{ label: 'Full review', text: 'Review everything' }],
 }
 
@@ -49,12 +49,12 @@ function baseConfig(overrides: Partial<Config> = {}): Config {
     title: 'Foundry Agent Lab',
     mode: 'private',
     agents: [coordinator, specialistA, specialistB],
-    default_agent: 'customer-review',
+    default_agent: 'customer-support-escalation',
     auto_route: {
       enabled: true,
       id: 'auto',
       label: 'Auto-route',
-      targets: ['application-review', 'case-review'],
+      targets: ['finance-contract-control', 'document-intake'],
     },
     max_characters: 20000,
     max_request_bytes: 65536,
@@ -88,7 +88,7 @@ describe('validAutoRoute', () => {
           enabled: true,
           id: 'auto',
           label: 'Auto-route',
-          targets: ['application-review'],
+          targets: ['finance-contract-control'],
         },
         knownIds,
       ),
@@ -100,7 +100,7 @@ describe('validAutoRoute', () => {
           enabled: true,
           id: 'auto',
           label: 'Auto-route',
-          targets: ['application-review', 'hidden-specialist'],
+          targets: ['finance-contract-control', 'hidden-specialist'],
         },
         knownIds,
       ),
@@ -117,13 +117,13 @@ describe('auto-route helpers', () => {
     assert.equal(agent.label, 'Auto-route')
     assert.equal(agent.description, AUTO_ROUTE_DESCRIPTION)
     assert.equal(isAutoRouteId(agent.id), true)
-    assert.equal(isAutoRouteId('application-review'), false)
+    assert.equal(isAutoRouteId('finance-contract-control'), false)
     assert.deepEqual(
       agent.prompts.map((item) => item.label),
-      ['Check application', 'Summarize case'],
+      ['Check invoice', 'Extract fields'],
     )
-    assert.match(agent.guidance?.delegation ?? '', /Checklist reviewer/)
-    assert.match(agent.guidance?.delegation ?? '', /Case notes helper/)
+    assert.match(agent.guidance?.delegation ?? '', /Finance & contract control/)
+    assert.match(agent.guidance?.delegation ?? '', /Document & form extraction/)
   })
 
   it('returns undefined when auto_route is disabled or missing', () => {
@@ -156,37 +156,37 @@ describe('auto-route helpers', () => {
 
     const routed = parseRoutingStatus({
       phase: 'routed',
-      agent_id: 'application-review',
-      agent_label: 'Checklist reviewer',
+      agent_id: 'finance-contract-control',
+      agent_label: 'Finance & contract control',
       fallback: false,
       elapsed_ms: 42,
     })
     assert.deepEqual(routed, {
       phase: 'routed',
-      agent_id: 'application-review',
-      agent_label: 'Checklist reviewer',
+      agent_id: 'finance-contract-control',
+      agent_label: 'Finance & contract control',
       fallback: false,
       elapsed_ms: 42,
     })
     assert.equal(
       routingStatusLabel(routed!),
-      'Routed directly to Checklist reviewer',
+      'Routed directly to Finance & contract control',
     )
 
     const fallback = parseRoutingStatus({
       phase: 'routed',
-      agent_id: 'customer-review',
-      agent_label: 'Checklist and case helper',
+      agent_id: 'customer-support-escalation',
+      agent_label: 'Support escalation triage',
       fallback: true,
       elapsed_ms: 95,
     })
     assert.equal(
       routingStatusLabel(fallback!),
-      'Handed off to Checklist and case helper',
+      'Handed off to Support escalation triage',
     )
 
     assert.equal(
-      parseRoutingStatus({ stage: 'tool', tool: 'inspect_application' }),
+      parseRoutingStatus({ stage: 'tool', tool: 'inspect_invoice' }),
       null,
     )
   })
@@ -194,33 +194,33 @@ describe('auto-route helpers', () => {
   it('validates completed turn routing metadata and formats pill text without internal model names', () => {
     const direct = parseRoutingInfo({
       mode: 'auto',
-      target_agent_id: 'application-review',
-      target_label: 'Checklist reviewer',
+      target_agent_id: 'finance-contract-control',
+      target_label: 'Finance & contract control',
       fallback: false,
       triage_ms: 38.4,
     })
     assert.deepEqual(direct, {
       mode: 'auto',
-      target_agent_id: 'application-review',
-      target_label: 'Checklist reviewer',
+      target_agent_id: 'finance-contract-control',
+      target_label: 'Finance & contract control',
       fallback: false,
       triage_ms: 38,
     })
     assert.equal(
       routingPillText(direct!),
-      'Routed directly to Checklist reviewer',
+      'Routed directly to Finance & contract control',
     )
 
     const fallback = parseRoutingInfo({
       mode: 'auto',
-      target_agent_id: 'customer-review',
-      target_label: 'Checklist and case helper',
+      target_agent_id: 'customer-support-escalation',
+      target_label: 'Support escalation triage',
       fallback: true,
       triage_ms: 120,
     })
     assert.equal(
       routingPillText(fallback!),
-      'Handed off to Checklist and case helper',
+      'Handed off to Support escalation triage',
     )
 
     assert.equal(parseRoutingInfo({ mode: 'explicit' }), undefined)

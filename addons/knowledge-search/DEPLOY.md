@@ -21,7 +21,7 @@ You need:
 
 - The platform's Agent Service Search service, reachable from your private
   network. Its resource ID is `search_service_id`.
-- The case-review agent's runtime identity, which the hosted-agent deployer
+- The hosted agent's runtime identity, which the hosted-agent deployer
   prints as `instance_identity.principal_id`. That's `principal_id`.
 - An index that already exists. [`bootstrap.md`](bootstrap.md) creates the
   sample one. The grant is scoped to the index, so do it first.
@@ -103,19 +103,19 @@ since the plan, so a stale plan can't apply.
 
 1. `terraform plan` shows no changes.
 2. Run the offline cases in [`acceptance.json`](acceptance.json).
-3. Run `python hosted-agents/knowledge_index.py verify` from the private
-   network. It only reads.
+3. Verify the target index contents from the private network with a read-only
+   Entra-authenticated Search query.
 4. With approval for billable calls, run the live cases in
    [`acceptance.json`](acceptance.json) after you wire the agent.
 
 ## Wire the agent
 
 The module only grants access. Turning retrieval on is a separate, approved
-step: install the knowledge dependency, set `KNOWLEDGE_RETRIEVAL_ENABLED`,
-`KNOWLEDGE_SEARCH_ENDPOINT` and `KNOWLEDGE_SEARCH_INDEX`, and deploy a new
-agent version in a quiet window. Follow steps 5 to 7 of the
-[operator rollout](../../docs/knowledge-retrieval.md#operator-rollout), and add
-the live cases to the evaluation dataset.
+step: wire the Azure AI Search client into the hosted agent runtime, set
+`KNOWLEDGE_RETRIEVAL_ENABLED`, `KNOWLEDGE_SEARCH_ENDPOINT` and
+`KNOWLEDGE_SEARCH_INDEX`, and deploy a new agent version in a quiet window.
+Follow the [operator rollout](../../docs/knowledge-retrieval.md#operator-rollout),
+and add the live cases to the evaluation dataset.
 
 ## Tear down
 
@@ -129,9 +129,9 @@ the live cases to the evaluation dataset.
    ```
 
    The check passes a plan that deletes only the role assignment.
-3. If nothing else uses the sample index, delete it with
-   `knowledge_index.py remove --confirm`. That changes shared data, so it needs
-   approval and the temporary operator roles from [`bootstrap.md`](bootstrap.md).
+3. If nothing else uses the sample index, remove it from the private network
+   after obtaining approval and assigning the temporary operator roles from
+   [`bootstrap.md`](bootstrap.md).
 
 A live teardown test hasn't been run. It's tracked on
 [#121](https://github.com/michael-rechani/foundry-agent-accelerator/issues/121).

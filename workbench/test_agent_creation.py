@@ -158,7 +158,7 @@ class AgentCreationTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             creation=CreationSettings(True, "test-model", KEY_HASH, max_agents=2), unfinished_agents=True,
         )
         self.body = {
-            "idempotency_key": str(uuid4()), "template_id": "document-analyst",
+            "idempotency_key": str(uuid4()), "template_id": "document-intake",
             "name": "Fictional document helper", "instructions": "Analyze only fictional supplied text.",
             "confirm_cost": True,
         }
@@ -260,7 +260,7 @@ class AgentCreationTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             self.settings.creation, models={"tool_calling": "reason-model"},
             hosted_encrypted_reasoning={"reason-model": True},
         ))
-        self.body["template_id"] = "workflow-coordinator"
+        self.body["template_id"] = "customer-support-escalation"
         async with self.make_client(settings) as first:
             response = await first.post("/api/agents", json=self.body, headers=self.operator)
             self.assertEqual(response.status_code, 202, response.text)
@@ -317,13 +317,13 @@ class AgentCreationTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(templates.status_code, 200)
         self.assertEqual(templates.json()["draft_mode"], "template")
         self.assertEqual(templates.json()["schema_version"], 1)
-        self.assertEqual(len(templates.json()["templates"]), 21)
+        self.assertEqual(len(templates.json()["templates"]), 4)
         self.assertEqual(
             sum(item["count"] for item in templates.json()["facets"]["sectors"]),
-            21,
+            4,
         )
         response = await self.client.post("/api/agent-drafts", json={
-            "goal": "Summarize a fictional policy document.", "template_id": "document-analyst",
+            "goal": "Summarize a fictional policy document.", "template_id": "document-intake",
         })
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["source"], "template")
@@ -337,9 +337,7 @@ class AgentCreationTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         body = response.json()
         self.assertEqual(body["schema_version"], 1)
         cards = {card["template_id"]: card for card in body["scorecards"]}
-        self.assertIn("supplier-invoice-reviewer", cards)
-        self.assertIn("customer-support-brief", cards)
-        self.assertEqual(len(cards), 18)
+        self.assertEqual(set(cards), {"document-intake"})
         for card in cards.values():
             self.assertEqual(card["summary"]["cases"], len(card["cases"]))
             self.assertEqual(card["signed_off"], card["signed_off_by"] is not None)
@@ -400,7 +398,7 @@ class AgentCreationTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             self.assertFalse(config["agent_creation"]["storage_enabled"])
             self.assertEqual(config["agent_creation"]["reason"], "local_preview")
             response = await client.post("/api/agent-drafts", json={
-                "goal": "Summarize a fictional policy.", "template_id": "document-analyst",
+                "goal": "Summarize a fictional policy.", "template_id": "document-intake",
             })
             self.assertEqual(response.status_code, 200)
             self.assertEqual((await client.post("/api/agents", json=self.body)).status_code, 503)
@@ -701,7 +699,7 @@ class AgentCreationTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             self.assertEqual(loaded.status_code, 200)
             self.assertEqual(loaded.json()["agent_id"], record["id"])
             config = (await client.get("/api/config")).json()
-            self.assertEqual(config["default_agent"], "customer-review")
+            self.assertEqual(config["default_agent"], "customer-support-escalation")
             self.assertNotIn(record["id"], [agent["id"] for agent in config["agents"]])
 
     async def test_created_agent_turns_are_budgeted_on_the_model_saved_with_the_record(self):
@@ -724,14 +722,14 @@ class AgentCreationTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
     async def test_not_ready_hidden_foreign_or_forged_agents_cannot_be_invoked(self):
         record = await self.ready()
         for changes in ({"status": "creating"}, {"project": "foreign"},
-                        {"runtime_name": "customer-review-coordinator"}, {"kind": "review"}):
+                        {"runtime_name": "customer-support-escalation-agent"}, {"kind": "review"}):
             original = deepcopy(self.store.rows[record["id"]])
             self.store.rows[record["id"]].update(changes)
             with self.subTest(changes=changes):
                 response = await self.client.post("/api/reviews", json={"agent_id": record["id"], "input": "Test only."})
                 self.assertEqual(response.status_code, 400)
             self.store.rows[record["id"]] = original
-        hidden = await self.client.post("/api/reviews", json={"agent_id": "case-review", "input": "Fictional case."})
+        hidden = await self.client.post("/api/reviews", json={"agent_id": "finance-contract-control", "input": "Fictional invoice."})
         self.assertEqual(hidden.status_code, 400)
         self.gateway.review.assert_not_awaited()
 
@@ -759,8 +757,8 @@ class AgentCreationTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
 
     async def test_lookup_catalogs_report_fixed_local_tools(self):
         expected = {
-            "workflow-coordinator": {"lookup_demo_request", "lookup_demo_service"},
-            "medical-bill-reviewer": {"lookup_plan_benefits", "lookup_usual_price", "calculate_bill_math"},
+            "customer-support-escalation": {"lookup_support_account", "lookup_escalation_policy", "calculate_sla_elapsed"},
+            "finance-contract-control": {"lookup_vendor_contract", "lookup_approval_matrix", "calculate_control_math"},
         }
         for template_id, tools in expected.items():
             with self.subTest(template_id=template_id):
@@ -772,9 +770,9 @@ class AgentCreationTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
 
     async def test_published_guidance_and_model_do_not_drift_when_templates_change(self):
         record = await self.ready()
-        changed = deepcopy(TEMPLATES["document-analyst"])
+        changed = deepcopy(TEMPLATES["document-intake"])
         changed.update(description="A later template revision", tools=[{"name": "unpublished_tool"}])
-        with patch.dict(TEMPLATES, {"document-analyst": changed}):
+        with patch.dict(TEMPLATES, {"document-intake": changed}):
             loaded = (await self.client.get("/api/agents/" + record["id"])).json()
             self.assertEqual(loaded["agent"], record["agent"])
             self.assertEqual(loaded["model"], "test-model")
@@ -799,8 +797,10 @@ class AgentCreationTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         })
         templates = {item["id"]: item for item in (await self.client.get("/api/agent-templates")).json()["templates"]}
         expected = {
-            "document-intake": "fast-model", "workflow-coordinator": "tool-model", "criteria-checker": "test-model",
-            "medical-bill-reviewer": "test-model", "insurance-preapproval-helper": "test-model",
+            "document-intake": "fast-model",
+            "customer-support-escalation": "tool-model",
+            "finance-contract-control": "test-model",
+            "field-ops-copilot": "tool-model",
         }
         for template_id, model in expected.items():
             with self.subTest(template_id=template_id):

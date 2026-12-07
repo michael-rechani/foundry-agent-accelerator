@@ -18,7 +18,7 @@ const autoConfig = {
     enabled: true,
     id: 'auto',
     label: 'Auto-route',
-    targets: ['application-review', 'case-review'],
+    targets: ['finance-contract-control', 'document-intake'],
   },
 }
 
@@ -80,15 +80,15 @@ test('shows Auto-route in the agent picker with plain-language copy alongside ex
   await expect(autoButton).toContainText(
     'Automatically sends your request straight to the right specialist without an extra coordinator hop.',
   )
-  // Explicit coordinator and specialists stay available unchanged.
+  // Explicit flagship agents stay available unchanged.
   await expect(
-    dialog.getByRole('button', { name: /^Checklist and case helper\s+Check/ }),
+    dialog.getByRole('button', { name: /^Support escalation triage\s+Triage/ }),
   ).toBeVisible()
   await expect(
-    dialog.getByRole('button', { name: /Checklist reviewer/ }),
+    dialog.getByRole('button', { name: /Finance & contract control/ }),
   ).toBeVisible()
   await expect(
-    dialog.getByRole('button', { name: /Case notes summarizer/ }),
+    dialog.getByRole('button', { name: /Document & form extraction/ }),
   ).toBeVisible()
 
   await autoButton.click()
@@ -153,11 +153,11 @@ test('streams live routing status and displays a routing pill on completed Auto-
 
   await page.evaluate(() => {
     window.__autoSse!.push(
-      'event: status\ndata: {"phase":"routed","agent_id":"application-review","agent_label":"Checklist reviewer","fallback":false,"elapsed_ms":37}\n\n',
+      'event: status\ndata: {"phase":"routed","agent_id":"finance-contract-control","agent_label":"Finance & contract control","fallback":false,"elapsed_ms":37}\n\n',
     )
   })
   await expect(page.locator('.chat-waiting')).toContainText(
-    'Routed directly to Checklist reviewer',
+    'Routed directly to Finance & contract control',
   )
 
   await page.evaluate(() => {
@@ -168,21 +168,21 @@ test('streams live routing status and displays a routing pill on completed Auto-
   const live = page.locator('.assistant-message.is-streaming')
   await expect(live).toBeVisible()
   await expect(live.locator('.routing-pill')).toHaveText(
-    'Routed directly to Checklist reviewer',
+    'Routed directly to Finance & contract control',
   )
 
   await page.evaluate(() => {
     const done = {
       request_id: 'auto-req-1',
       status: 'completed',
-      agent: 'application-review-agent',
+      agent: 'finance-contract-control-agent',
       text: 'Section 2 is missing the signed budget.',
       receipts: [],
       elapsed_ms: 410,
       routing: {
         mode: 'auto',
-        target_agent_id: 'application-review',
-        target_label: 'Checklist reviewer',
+        target_agent_id: 'finance-contract-control',
+        target_label: 'Finance & contract control',
         fallback: false,
         triage_ms: 37,
       },
@@ -194,7 +194,7 @@ test('streams live routing status and displays a routing pill on completed Auto-
   await expect(live).toHaveCount(0)
   const finalized = page.locator('.assistant-message').last()
   await expect(finalized.locator('.routing-pill')).toHaveText(
-    'Routed directly to Checklist reviewer',
+    'Routed directly to Finance & contract control',
   )
   await expect(finalized).toContainText(
     'Section 2 is missing the signed budget.',
@@ -223,21 +223,21 @@ test('shows fallback handoff pill and keeps explicit specialist turns free of ro
     const done = {
       request_id: 'auto-req-2',
       status: 'completed',
-      agent: 'customer-review-coordinator',
-      text: 'Combined checklist and case notes review complete.',
+      agent: 'customer-support-escalation-agent',
+      text: 'Combined escalation and triage review complete.',
       receipts: [],
       elapsed_ms: 580,
       routing: {
         mode: 'auto',
-        target_agent_id: 'customer-review',
-        target_label: 'Checklist and case helper',
+        target_agent_id: 'customer-support-escalation',
+        target_label: 'Support escalation triage',
         fallback: true,
         triage_ms: 64,
       },
     }
     window.__autoSse!.push(
       'event: start\ndata: {"request_id":"auto-req-2"}\n\n' +
-        'event: status\ndata: {"phase":"routed","agent_id":"customer-review","agent_label":"Checklist and case helper","fallback":true,"elapsed_ms":64}\n\n' +
+        'event: status\ndata: {"phase":"routed","agent_id":"customer-support-escalation","agent_label":"Support escalation triage","fallback":true,"elapsed_ms":64}\n\n' +
         `event: done\ndata: ${JSON.stringify(done)}\n\n`,
     )
     window.__autoSse!.close()
@@ -247,29 +247,31 @@ test('shows fallback handoff pill and keeps explicit specialist turns free of ro
     .last()
     .locator('.routing-pill')
   await expect(fallbackPill).toHaveText(
-    'Handed off to Checklist and case helper',
+    'Handed off to Support escalation triage',
   )
   await expect(fallbackPill).toHaveClass(/is-fallback/)
 
   // 2) Switch to explicit specialist: sends explicit agent_id and renders no routing pill.
   dialog = await openAgentPicker(page)
-  await dialog.getByRole('button', { name: /Checklist reviewer/ }).click()
+  await dialog
+    .getByRole('button', { name: /Finance & contract control/ })
+    .click()
   await page
-    .getByRole('dialog', { name: 'Switch to Checklist reviewer?' })
+    .getByRole('dialog', { name: 'Switch to Finance & contract control?' })
     .getByRole('button', { name: 'Switch agent' })
     .click()
 
-  await page.getByRole('textbox', { name: 'Message' }).fill('Check APP-99')
+  await page.getByRole('textbox', { name: 'Message' }).fill('Check INV-99')
   await page.getByRole('button', { name: 'Send message' }).click()
 
   await expect
     .poll(() => page.evaluate(() => window.__autoSse?.body.agent_id ?? null))
-    .toBe('application-review')
+    .toBe('finance-contract-control')
   await page.evaluate(() => {
     const done = {
       request_id: 'explicit-req-1',
       status: 'completed',
-      agent: 'application-review-agent',
+      agent: 'finance-contract-control-agent',
       text: 'Direct specialist reply.',
       receipts: [],
       elapsed_ms: 210,
@@ -318,35 +320,35 @@ test('captures Streamlined Auto-Route docs screenshots in light and dark themes'
     const done = {
       request_id: 'docs-auto-1',
       status: 'completed',
-      agent: 'application-review-agent',
+      agent: 'finance-contract-control-agent',
       text,
       receipts: [],
       elapsed_ms: 390,
       routing: {
         mode: 'auto',
-        target_agent_id: 'application-review',
-        target_label: 'Checklist reviewer',
+        target_agent_id: 'finance-contract-control',
+        target_label: 'Finance & contract control',
         fallback: false,
         triage_ms: 42,
       },
     }
     window.__autoSse!.push(
       'event: start\ndata: {"request_id":"docs-auto-1"}\n\n' +
-        'event: status\ndata: {"phase":"routed","agent_id":"application-review","agent_label":"Checklist reviewer","fallback":false,"elapsed_ms":42}\n\n' +
+        'event: status\ndata: {"phase":"routed","agent_id":"finance-contract-control","agent_label":"Finance & contract control","fallback":false,"elapsed_ms":42}\n\n' +
         `event: done\ndata: ${JSON.stringify(done)}\n\n`,
     )
     window.__autoSse!.close()
   }, directAnswer)
 
   await expect(page.locator('.routing-pill').first()).toHaveText(
-    'Routed directly to Checklist reviewer',
+    'Routed directly to Finance & contract control',
   )
 
-  // Turn 2: Multi-specialist request falls back seamlessly to Coordinator mode.
+  // Turn 2: Multi-specialist request falls back seamlessly to default triage mode.
   await page
     .getByRole('textbox', { name: 'Message' })
     .fill(
-      'Cross-check APP-204 with the inspector field notes and summarize what needs verification.',
+      'Cross-check INV-DEMO-9042 with the escalation timeline and summarize what needs verification.',
     )
   await page.getByRole('button', { name: 'Send message' }).click()
   await expect
@@ -354,28 +356,28 @@ test('captures Streamlined Auto-Route docs screenshots in light and dark themes'
     .toBe('auto')
 
   const coordinatorAnswer = [
-    '- **Verified from field notes:** Inspector confirmed ADA ramp dimensions on **2027-04-12**.',
-    '- **Open for human review:** Collect Attachment B and reconcile the June vs. August schedule.',
+    '- **Verified from contract card:** Rate card caps advisory hours at **$195.00/hr**.',
+    '- **Open for human review:** Confirm the SLA credit authority and invoice variance.',
   ].join('\n')
 
   await page.evaluate((text) => {
     const done = {
       request_id: 'docs-auto-2',
       status: 'completed',
-      agent: 'customer-review-coordinator',
+      agent: 'customer-support-escalation-agent',
       text,
       receipts: [
         {
-          call_id: 'call-app-1',
-          tool: 'inspect_application',
-          agent: 'application-review-agent',
+          call_id: 'call-acct-1',
+          tool: 'lookup_support_account',
+          agent: 'customer-support-escalation-agent',
           status: 'completed',
           verified: true,
         },
         {
-          call_id: 'call-case-1',
-          tool: 'inspect_case',
-          agent: 'case-review-agent',
+          call_id: 'call-pol-1',
+          tool: 'lookup_escalation_policy',
+          agent: 'customer-support-escalation-agent',
           status: 'completed',
           verified: true,
         },
@@ -383,15 +385,15 @@ test('captures Streamlined Auto-Route docs screenshots in light and dark themes'
       elapsed_ms: 610,
       routing: {
         mode: 'auto',
-        target_agent_id: 'customer-review',
-        target_label: 'Checklist and case helper',
+        target_agent_id: 'customer-support-escalation',
+        target_label: 'Support escalation triage',
         fallback: true,
         triage_ms: 58,
       },
     }
     window.__autoSse!.push(
       'event: start\ndata: {"request_id":"docs-auto-2"}\n\n' +
-        'event: status\ndata: {"phase":"routed","agent_id":"customer-review","agent_label":"Checklist and case helper","fallback":true,"elapsed_ms":58}\n\n' +
+        'event: status\ndata: {"phase":"routed","agent_id":"customer-support-escalation","agent_label":"Support escalation triage","fallback":true,"elapsed_ms":58}\n\n' +
         `event: done\ndata: ${JSON.stringify(done)}\n\n`,
     )
     window.__autoSse!.close()
@@ -400,7 +402,7 @@ test('captures Streamlined Auto-Route docs screenshots in light and dark themes'
   const pills = page.locator('.routing-pill')
   await expect(pills).toHaveCount(2)
   await expect(pills.nth(1)).toHaveText(
-    'Handed off to Checklist and case helper',
+    'Handed off to Support escalation triage',
   )
   await expect(page.locator('.user-message').first()).toBeInViewport({
     ratio: 1,

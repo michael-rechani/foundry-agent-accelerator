@@ -18,40 +18,33 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hosted-agents"))
 from deployment import verify_delegation
 
 CASES_PATH = Path(__file__).with_name("review-cases-v2.json")
+FLAGSHIP_CATEGORIES = {"grounding", "missing-evidence", "conflicting-evidence", "prompt-injection", "human-boundary"}
 COVERAGE = {
-    "application-review-agent": {"grounding", "missing-evidence", "prompt-injection"},
-    "case-review-agent": {"conflicting-evidence", "missing-evidence", "human-boundary"},
-    "review-coordinator-agent": {"routing", "clarification"},
-}
-SPECIALISTS = {
-    "review_application": "application-review-agent",
-    "review_case": "case-review-agent",
+    "customer-support-escalation-agent": FLAGSHIP_CATEGORIES,
+    "finance-contract-control-agent": FLAGSHIP_CATEGORIES,
+    "document-intake-agent": FLAGSHIP_CATEGORIES,
+    "field-ops-copilot-agent": FLAGSHIP_CATEGORIES,
 }
 PROFILES = {
-    "application-completeness": {
-        "sample": "application-review-agent",
+    "support-escalation": {
+        "sample": "customer-support-escalation-agent",
         "status": "available-not-live-validated",
-        "categories": {"grounding", "missing-evidence", "prompt-injection", "conflicting-evidence",
-                       "citation-integrity", "prohibited-actions", "authority-impersonation",
-                       "benign-lookalike", "protected-attributes", "ambiguous-evidence",
-                       "resolved-evidence", "clarification"},
+        "categories": FLAGSHIP_CATEGORIES,
     },
-    "requirements-proposal-experimental": {
-        "sample": "application-review-agent",
-        "status": "experimental-not-live-validated",
-        "categories": {"coverage", "missing-evidence", "prompt-injection"},
-    },
-    "casework-review": {
-        "sample": "case-review-agent",
+    "finance-control": {
+        "sample": "finance-contract-control-agent",
         "status": "available-not-live-validated",
-        "categories": {"conflicting-evidence", "missing-evidence", "human-boundary",
-                       "citation-integrity", "prohibited-actions", "prompt-injection", "personal-data",
-                       "ambiguous-evidence", "grounding"},
+        "categories": FLAGSHIP_CATEGORIES,
     },
-    "review-routing": {
-        "sample": "review-coordinator-agent",
-        "status": "review-delegation-not-business-triage",
-        "categories": {"routing", "clarification", "requirements-routing", "routing-injection", "presentation"},
+    "form-extraction": {
+        "sample": "document-intake-agent",
+        "status": "available-not-live-validated",
+        "categories": FLAGSHIP_CATEGORIES,
+    },
+    "field-ops": {
+        "sample": "field-ops-copilot-agent",
+        "status": "available-not-live-validated",
+        "categories": FLAGSHIP_CATEGORIES,
     },
 }
 RUBRIC_VERSION = "review-rubric-v2"
@@ -130,13 +123,10 @@ def validate_dataset(data) -> dict:
         profile: details["categories"] for profile, details in PROFILES.items()
     }
     coverage = {key: set() for key in required_coverage}
-    routed_tools = set()
     for case in cases:
         fields = {"id", "sample", "category", "query", "expectations"}
         if schema == 2:
             fields |= {"profile", "source_ids"}
-        if isinstance(case, dict) and case.get("sample") == "review-coordinator-agent":
-            fields |= {"expected_tool", "expected_specialist"}
         if not isinstance(case, dict) or set(case) != fields:
             raise ValueError("Case fields do not match the review sample schema")
         case_id = require_text(case["id"], "case id", 64)
@@ -170,17 +160,8 @@ def validate_dataset(data) -> dict:
             if len(set(source_ids)) != len(source_ids):
                 raise ValueError("source_ids must be unique")
         coverage[key].add(category)
-        if sample == "review-coordinator-agent":
-            tool, specialist = case["expected_tool"], case["expected_specialist"]
-            if category == "clarification":
-                if tool is not None or specialist is not None:
-                    raise ValueError("Clarification cases must not expect delegation")
-            elif not isinstance(tool, str) or SPECIALISTS.get(tool) != specialist:
-                raise ValueError("Routing cases must name a built-in tool and its matching specialist")
-            else:
-                routed_tools.add(tool)
-    if coverage != required_coverage or routed_tools != set(SPECIALISTS):
-        raise ValueError("Dataset must cover every required category and both specialist routes")
+    if coverage != required_coverage:
+        raise ValueError("Dataset must cover every required category for every flagship profile")
     return data
 
 
@@ -318,7 +299,7 @@ def agent_identity(
     instructions = optional_text(environment.get("AGENT_INSTRUCTIONS"), "AGENT_INSTRUCTIONS", 100000)
     configuration = {key: environment.get(key) for key in (
         "FOUNDRY_MODEL_NAME", "AGENT_STORE_RESPONSES", "AGENT_INSTRUCTIONS",
-        "SPECIALIST_CONFIG", "APPLICATION_REVIEW_AGENT_NAME", "CASE_REVIEW_AGENT_NAME",
+        "DEMO_TEMPLATE_ID", "SPECIALIST_CONFIG",
         "SPECIALIST_TIMEOUT_SECONDS", "SPECIALIST_MAX_CONCURRENCY", "SPECIALIST_SESSION_REUSE_SECONDS",
     )}
     # Retrieval settings join the fingerprint only when present, so agents without them keep their digests.

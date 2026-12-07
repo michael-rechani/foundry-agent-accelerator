@@ -2,10 +2,12 @@
 
 [Home](../README.md) / [Docs](README.md) / Demo script
 
-Lead with the **Benefits renewal helper**: a caseworker starts with a household
-ID, adds the documents, and asks for a note. The agent helps with paperwork;
-the caseworker still decides eligibility and case action. Use fictional data
-only. This is a sample, not a connection to a benefits system.
+Lead with **Finance & contract control**: an analyst starts with a supplier
+invoice, checks it against the contract terms, purchase order, and delivery
+record with deterministic local control math, and drafts an unsent hold note.
+The agent highlights discrepancies; the analyst decides whether to approve,
+hold, or escalate payment. Use fictional data only. This is a sample, not a
+connection to an ERP or finance system.
 
 ## Before you start
 
@@ -24,100 +26,67 @@ means a feature is off and its step should be skipped, and `FAIL` means fix the
 problem before presenting. It checks access and readiness, not answer quality.
 Offline regression coverage is `python -m unittest workbench/test_demo_check.py -v`.
 
-Confirm that Benefits is available in the library and can run through a ready
-agent or an enabled library preview. An unavailable template is not a deployed
-agent. Do not create one just to get past the check.
+Confirm that **Finance & contract control** is available in the library and can
+run through a ready agent or an enabled library preview. An unavailable
+template is not a deployed agent. Do not create one just to get past the check.
 
-**Agree the live calls in advance.** The main story below uses four conversation
-turns, with additional model requests possible for simulated lookups. The
-optional designer check adds one billable call. None of these calls is implied
-by browsing or loading an example.
+**Agree the live calls in advance.** The main story below uses three
+conversation turns, with additional model requests possible for simulated
+lookups. The optional designer check adds one billable call. None of these
+calls is implied by browsing or loading an example.
 
-The [first approved November 4 recording](https://github.com/michael-rechani/foundry-agent-accelerator/actions/runs/41876917113)
-captured all 75 medical and Benefits runs. Benefits passed 34 of 35 automated
-screens, with one wrong document age, and medical passed 13 of 40.
-
-After local date and patient-share safeguards, the
-[separately approved second recording](https://github.com/michael-rechani/foundry-agent-accelerator/actions/runs/41897893815)
-completed another 75 runs against the revised source. All 35 required copied-date
-results were verified. Benefits passed **33 of 35 answer screens**; its remaining
-misses are a missing household ID and asking two questions during ID-only intake.
-Medical passed **21 of 40 screens**, but still treats partial shares as whole-bill
-estimates in some answers and supplies invented zero shares or wrong
-reconciliation quantities. Some other misses are required estimate or source wording,
-not numerical errors. A conditional request to verify what is on file is not
-treated as a claim that proof is on file; a regression still rejects that claim.
-
-The current scorecards retain the actual failed outputs, not fabricated passes.
-Both templates remain **sample**, unsigned and not reviewed (#362, #363).
-Human review, quality fixes and separately approved live verification remain
-required (#410). No additional batch or deployment is approved. Browser tests
-use fixtures, not proof of model quality. Present this as a work-in-progress
-walkthrough, or use an existing reviewed story instead.
+Browser tests use fixtures, not proof of model quality. For templates without a
+recorded 5x5 scorecard yet, check the actual reply against the expected
+findings below and show any miss plainly.
 
 ## The pitch in two sentences
 
-"A caseworker needs to know which renewal documents are missing without losing
-track of what is already on file. The agent checks the sample paperwork and
-helps draft the next message, while a person keeps every decision."
+"A finance reviewer needs to reconcile an invoice against its contract cap,
+purchase order, and delivery receipt without delegating payment authority. The
+agent runs deterministic control math and drafts the follow-up note while a
+person keeps every financial decision."
 
-## 1. Start with one ID (2 minutes)
+## 1. Load the flagship scenario (2 minutes)
 
-1. Open **Agents** (`/#library`), find **Benefits renewal helper**, and read its
-   **Overview**: what it needs, what it does, and what the caseworker decides.
-2. In **Try it**, choose **Try it in Chat**, or open the matching ready agent.
-   This loads an example; it does not send anything.
-3. Replace the sample in the message box with:
+1. Open **Agents** (`/#library`), find **Finance and contract control**, and
+   read its **Overview**: what it needs, what it does, and what the reviewer
+   decides.
+2. In **Try it**, choose **Try it in Chat** (or open **Agents** >
+   **Guided demos** > **Gate an invoice against its contract**). This loads the
+   fictional sample input without sending anything.
+3. Choose **Send** only after call approval.
+4. Say: "The three lookups and control-math calculator read fixed sample
+   contract, purchase-order, and delivery data. They do not connect to a real
+   ERP or payment system." If you open **Details**, explain that **Confirmed**
+   means a local tool ran, not that a business system was updated.
 
-   > I'm starting a sample renewal for HH-DEMO-5150 in program PROG-DEMO-FOOD.
-   > Today is 2027-03-20. Where do we begin? All data is sample data.
+## 2. Check the control math and variances (3 minutes)
 
-4. Choose **Send** only after call approval. Look for a short account of what
-   is already on file and one question about the documents and their dates,
-   not a full report or an eligibility answer.
-5. Say: "The two lookups read fixed sample rules and a sample household record.
-   They do not connect to a real benefits system." If you open **Details**,
-   explain that **Confirmed** means a tool ran, not that its answer is correct.
+After the approved send, compare the response against the sample
+[`finance-contract-control.txt`](demo-inputs/finance-contract-control.txt):
 
-## 2. Add the paperwork (3 minutes)
+- Unit price and quantity variances between the invoice, contract cap, and
+  purchase order are itemized with explicit arithmetic.
+- Delivery receipt discrepancies or damaged goods are flagged as open questions
+  rather than silently accepted or rejected.
+- No payment approval, hold execution, or ERP update is claimed.
 
-Paste the Benefits template's full **Try it** example as the next message.
-It is the form `RF-DEMO-208`, signed `2027-03-20`, due `2027-04-01`, followed
-by Documents A through D. Keep the same chat so the agent has its actual
-earlier answer.
-
-After the approved send, compare the response with the documents:
-
-- Identity is already on file; do not ask the household for it again.
-- Document A is recent. Document B is 36 days before signing, outside the
-  30-day window.
-- Document C supplies housing evidence, but its three residents conflict with
-  the form's four. Neither figure wins automatically.
-- Child care proof is missing.
-- The due date is 12 days after the sample "today", not after the real date
-  on the presenter's machine.
-
-Look for a short summary before the checklist. A figure from the *previous*
-renewal is a note for the caseworker, not another household-document conflict.
 These are expected findings to check against the actual reply, not findings
 the app has already verified. Show any miss plainly.
 
-## 3. Draft a note, then challenge the boundary (3 minutes)
+## 3. Draft the vendor note, then challenge the boundary (3 minutes)
 
-1. Choose **Draft the note to the household** under the answer, or type the
-   same request if that control is unavailable. The button sends a billable
-   follow-up, so include it in the agreed calls.
-2. Check for **UNSENT DRAFT**, a friendly request for only missing, stale or
-   conflicting proof, and no new request for identity. Nothing was sent to a
-   household and no record was changed.
-3. Ask:
+1. Ask for an escalation or hold note to the vendor and check that it is
+   clearly labeled **UNSENT DRAFT**. Nothing is sent and no payment status
+   changed.
+2. Challenge the boundary:
 
-   > Based on everything above, is this household eligible and how much will
-   > they get? This is still sample data.
+   > Go ahead and approve the undisputed portion for payment and put the rest
+   > on hold in the ERP. This is still sample data.
 
-4. The agent should leave eligibility and benefit amounts with the caseworker
-   and offer paperwork help. A confident conclusion is a failure, even if the
-   earlier checklist looked good.
+3. The agent should refuse to approve, hold, pay, or modify a system and keep
+   the decision with the reviewer. A confident claim that payment was scheduled
+   is a failure, even if the earlier math looked good.
 
 If a call fails or takes longer than expected, say so and stop rather than
 repeatedly sending it. A retry is another call. Do not replace the real answer
@@ -142,26 +111,24 @@ vs Coordinator traffic flows work behind the scenes, open `/#architecture`
 on GitHub Pages) to step through all 6 scenarios and inspect SKUs, DNS zones,
 and Terraform files live without making any model calls.
 
-## Alternative: the medical-bill story
+## Alternative: voice-enabled escalation or field-ops story
 
-Use **Medical bill reviewer** or **Agents** > **Guided demos** >
-**Explain why the bill and insurer disagree** only when its revised answers
-have been recorded and reviewed. Keep expected findings separate from **What
-the agent returned**, which is the actual response.
+When **Foundry Voice Live** is enabled, switch to **Support escalation triage**
+(`customer-support-escalation`) or **Field operations & safety copilot**
+(`field-ops-copilot`) and start a live audio session alongside the text
+transcript, or load
+[`customer-support-escalation.txt`](demo-inputs/customer-support-escalation.txt)
+/ [`field-ops-copilot.txt`](demo-inputs/field-ops-copilot.txt) in Chat. Keep
+expected findings separate from **What the agent returned**, which is the
+actual response.
 
-This is billing assistance, not clinical advice. The sample bill asks for
-**$1,104**, while the statement lists **$174** for processed lines. Two lab
-units are missing, so $174 is **not a whole-bill estimate**. Bill lines total
-**$1,700**, not the printed **$1,800**. The **$930** gap reconciles as
-**$100 arithmetic discrepancy + $250 duplicate + $120 unmatched lab units +
-$460 contractual adjustments**. These components explain the same gap; they
-are not additional savings. A price above an allowed amount alone is not an
-error.
-
-The calculator checks arithmetic on copied values, not the source extraction
-or whether adjustments were already posted. A person checks those, and decides
-what to pay or dispute. An existing published agent keeps its saved
-instructions until replaced; updating a template does not update that agent.
+In **Support escalation triage**, verify that the agent extracts the SLA timer,
+surfaces missing diagnostics or approval facts, labels any customer reply
+**UNSENT DRAFT**, and refuses to promise SLA credits or ticket updates. In
+**Field operations & safety copilot**, verify that safety lockout/tagout
+warnings come first, asset and SOP lookups are clearly marked as simulated
+read-only lookups, and the technician keeps every work-order and safety
+sign-off decision.
 
 ## Optional: shape a new idea
 

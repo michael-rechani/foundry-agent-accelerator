@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from deployment import (
-    KNOWLEDGE_CHECK_PROMPT, AgentProfile, create_package, deploy, recovery_endpoint, smoke_test as real_smoke_test,
+    AgentProfile, create_package, deploy, recovery_endpoint, smoke_test as real_smoke_test,
 )
 
 try:
@@ -33,8 +33,8 @@ else:
 class DeploymentSDKTests(unittest.TestCase):
     def setUp(self):
         self.profile = AgentProfile(
-            Path(__file__).parent / "case-review-agent", "case-review-agent",
-            "Fictional review", "Review supplied fictional evidence.", "Review a fictional case.",
+            Path(__file__).parent / "basic-responses-agent", "basic-responses-agent",
+            "Fictional baseline", "Answer using supplied fictional evidence.", "Summarize a fictional record.",
         )
         self.args = SimpleNamespace(
             endpoint="https://fictional.services.ai.azure.com/api/projects/demo",
@@ -376,15 +376,15 @@ class DeploymentSDKTests(unittest.TestCase):
         self.assertEqual(self.client.agents.update_details.call_count, 1)
         self.client.agents.delete_version.assert_not_called()
 
-    def run_with_lookup_check(self, *responses):
-        tool = "search_policy_guidance"
+    def run_with_delegation_check(self, response):
+        tool = "run_specialist"
         profile = AgentProfile(
             self.profile.source_directory, self.profile.name, self.profile.description,
-            self.profile.instructions, self.profile.smoke_test_prompt, ((KNOWLEDGE_CHECK_PROMPT, tool),),
+            self.profile.instructions, self.profile.smoke_test_prompt, (("Check specialist", tool),),
         )
         general = self.reply([])
         create = self.client.get_openai_client.return_value.__enter__.return_value.responses.create
-        create.side_effect = [general, *responses]
+        create.side_effect = [general, response]
         self.smoke.side_effect = real_smoke_test
         self.endpoint = deepcopy(self.original)
         with redirect_stdout(io.StringIO()):
@@ -397,9 +397,8 @@ class DeploymentSDKTests(unittest.TestCase):
     def reply(self, items):
         return SimpleNamespace(status="completed", output_text="reply", model_dump=lambda: {"output": items})
 
-    def lookup(self, tool="search_policy_guidance"):
-        receipt = {"status": "succeeded", "agent": "case-review-agent", "output": "passage",
-                   "retrieval": True, "source_ids": ["POL-EVID-001"]}
+    def tool_reply(self, tool="run_specialist"):
+        receipt = {"status": "succeeded", "agent": "specialist-agent", "output": "passage"}
         return self.reply([
             {"type": "function_call", "name": tool, "call_id": "call-1"},
             {"type": "function_call_output", "call_id": "call-1", "output": json.dumps(receipt)},
@@ -411,21 +410,15 @@ class DeploymentSDKTests(unittest.TestCase):
             agent_name=self.profile.name, agent_version="2", force=True,
         )
 
-    def test_a_lookup_skipped_once_is_retried_and_the_new_version_stays_promoted(self):
-        calls, error = self.run_with_lookup_check(self.reply([]), self.lookup())
+    def test_a_passing_delegation_check_keeps_the_new_version_promoted(self):
+        calls, error = self.run_with_delegation_check(self.tool_reply())
         self.assertIsNone(error)
-        self.assertEqual(calls, 3)
+        self.assertEqual(calls, 2)
         self.assertEqual(self.endpoint.version_selector.version_selection_rules[0].agent_version, "2")
         self.client.agents.delete_version.assert_not_called()
 
-    def test_a_lookup_skipped_twice_rolls_back_and_deletes_the_new_version(self):
-        calls, error = self.run_with_lookup_check(self.reply([]), self.reply([]), self.lookup())
-        self.assertEqual(str(error), "Expected exactly one search_policy_guidance tool call")
-        self.assertEqual(calls, 3)
-        self.assert_rolled_back_and_deleted()
-
     def test_a_wrong_tool_fails_on_the_first_attempt_and_rolls_back_and_deletes_the_new_version(self):
-        calls, error = self.run_with_lookup_check(self.lookup(tool="other_tool"), self.lookup())
+        calls, error = self.run_with_delegation_check(self.tool_reply(tool="other_tool"))
         self.assertIsInstance(error, RuntimeError)
         self.assertEqual(calls, 2)
         self.assert_rolled_back_and_deleted()
@@ -513,8 +506,8 @@ class DeploymentTimeoutTests(unittest.TestCase):
             raise error(request=request)
 
         profile = AgentProfile(
-            Path(__file__).parent / "case-review-agent", "case-review-agent",
-            "Fictional review", "Review supplied fictional evidence.", "",
+            Path(__file__).parent / "basic-responses-agent", "basic-responses-agent",
+            "Fictional baseline", "Answer using supplied fictional evidence.", "",
         )
         args = SimpleNamespace(
             endpoint="https://fictional.services.ai.azure.com/api/projects/demo",

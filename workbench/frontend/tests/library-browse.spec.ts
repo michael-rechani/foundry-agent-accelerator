@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { screenshot } from './fixtures'
-import { catalog, support, templates } from './helpers/catalog'
+import { catalog, finance, support, templates } from './helpers/catalog'
 import { expectFitsViewport } from './helpers/layout'
 import { openLibrary } from './helpers/library-lab'
 import { workspaceNav } from './helpers/navigation'
@@ -21,32 +21,32 @@ test('browse, filter and search the catalog with live counts', async ({
     'Focus or preview',
     'Works with',
   ])
-  const publicCount = templates.filter(
-    (item) => item.sector.id === 'public',
+  const crossSectorCount = templates.filter(
+    (item) => item.sector.id === 'cross-sector',
   ).length
   await strip.locator('.library-filter-menu > summary').first().click()
   const facet = (name: string) =>
     strip
       .locator('.library-facet')
       .filter({ has: page.getByText(name, { exact: true }) })
-  await expect(facet('Healthcare and public sector')).toContainText(
-    String(publicCount),
+  await expect(facet('Works in any sector')).toContainText(
+    String(crossSectorCount),
   )
-  await facet('Healthcare and public sector').click()
-  await expect(facet('Healthcare and public sector')).toHaveAttribute(
+  await facet('Works in any sector').click()
+  await expect(facet('Works in any sector')).toHaveAttribute(
     'aria-pressed',
     'true',
   )
-  await expect(results).toHaveText(`${publicCount} agents`)
-  await expect(cards).toHaveCount(publicCount)
+  await expect(results).toHaveText(`${crossSectorCount} agents`)
+  await expect(cards).toHaveCount(crossSectorCount)
   for (const card of await cards.all())
-    await expect(card).toContainText('Healthcare and public sector')
+    await expect(card).toContainText('Works in any sector')
   await page.keyboard.press('Escape')
   await screenshot(page, testInfo, 'library-filtered.png')
 
-  await page.getByRole('searchbox', { name: 'Search agents' }).fill('renewal')
+  await page.getByRole('searchbox', { name: 'Search agents' }).fill('contract')
   await expect(cards).toHaveCount(1)
-  await expect(cards.first()).toContainText('Benefits renewal helper')
+  await expect(cards.first()).toContainText(finance.label)
   await page
     .getByRole('searchbox', { name: 'Search agents' })
     .fill('fictional-nothing-matches-this')
@@ -104,9 +104,9 @@ test('the library switches between cards and a list and remembers the choice', a
 
   // Search and the filter menus work in the list too.
   const search = page.getByRole('searchbox', { name: 'Search agents' })
-  await search.fill('renewal')
+  await search.fill('contract')
   await expect(rows).toHaveCount(1)
-  await expect(rows.first()).toContainText('Benefits renewal helper')
+  await expect(rows.first()).toContainText(finance.label)
   await expect(results).toHaveText('1 agent')
   await search.fill('')
   await expect(rows).toHaveCount(templates.length)
@@ -118,21 +118,21 @@ test('the library switches between cards and a list and remembers the choice', a
     'Focus or preview',
     'Works with',
   ])
-  const publicCount = templates.filter(
-    (item) => item.sector.id === 'public',
+  const crossSectorCount = templates.filter(
+    (item) => item.sector.id === 'cross-sector',
   ).length
   await strip.locator('.library-filter-menu > summary').first().click()
   await strip
     .locator('.library-facet')
     .filter({
-      has: page.getByText('Healthcare and public sector', { exact: true }),
+      has: page.getByText('Works in any sector', { exact: true }),
     })
     .click()
-  await expect(rows).toHaveCount(publicCount)
-  await expect(results).toHaveText(`${publicCount} agents`)
+  await expect(rows).toHaveCount(crossSectorCount)
+  await expect(results).toHaveText(`${crossSectorCount} agents`)
   await expect(
     strip.locator('.library-filter-menu > summary strong'),
-  ).toHaveText('Healthcare and public sector')
+  ).toHaveText('Works in any sector')
   await page.keyboard.press('Escape')
   await strip.getByRole('button', { name: 'Clear filters' }).click()
   await expect(rows).toHaveCount(templates.length)
@@ -212,41 +212,40 @@ test('sector and industry are one list that opens a sector to show its industrie
   const industriesIn = (id: string) => [
     ...new Set(inSector(id).map((item) => item.industry.label)),
   ]
-  const priv = catalog.facets.sectors.find(
-    (item: { id: string }) => item.id === 'private',
+  const crossSector = catalog.facets.sectors.find(
+    (item: { id: string }) => item.id === 'cross-sector',
   ).label
-  const publicLabel = catalog.facets.sectors.find(
-    (item: { id: string }) => item.id === 'public',
-  ).label
-  const privateIndustries = industriesIn('private')
-  const chosen = inSector('private').find(
+  const sectorIndustries = industriesIn('cross-sector')
+  const chosen = inSector('cross-sector').find(
     (item) => item.industry.id === 'finance',
+  )!.industry
+  const second = inSector('cross-sector').find(
+    (item) => item.industry.id === 'field-operations',
   )!.industry
 
   await expect(strip.locator('.library-filter-menu')).toHaveCount(5)
   await expect(sectorMenu.locator('.library-facet[data-nested]')).toHaveCount(0)
   await expect(facet(chosen.label)).toHaveCount(0)
-  await expect(facet(priv)).toHaveAttribute('aria-expanded', 'false')
+  await expect(facet(crossSector)).toHaveAttribute('aria-expanded', 'false')
 
-  await facet(priv).click()
-  await expect(facet(priv)).toHaveAttribute('aria-pressed', 'true')
-  await expect(facet(priv)).toHaveAttribute('aria-expanded', 'true')
+  await facet(crossSector).click()
+  await expect(facet(crossSector)).toHaveAttribute('aria-pressed', 'true')
+  await expect(facet(crossSector)).toHaveAttribute('aria-expanded', 'true')
   const industries = sectorMenu.getByRole('group', {
-    name: `Industries in ${priv}`,
+    name: `Industries in ${crossSector}`,
   })
   await expect(industries.locator('.library-facet')).toHaveCount(
-    privateIndustries.length,
+    sectorIndustries.length,
   )
-  await expect(cards).toHaveCount(inSector('private').length)
-  await expect(facet(publicLabel)).toHaveAttribute('aria-expanded', 'false')
+  await expect(cards).toHaveCount(inSector('cross-sector').length)
 
   await facet(chosen.label).click()
   const financeCount = templates.filter(
     (item) => item.industry.id === chosen.id,
   ).length
   await expect(facet(chosen.label)).toHaveAttribute('aria-pressed', 'true')
-  await expect(facet(priv)).toHaveAttribute('aria-pressed', 'false')
-  await expect(facet(priv)).toHaveAttribute('aria-expanded', 'true')
+  await expect(facet(crossSector)).toHaveAttribute('aria-pressed', 'false')
+  await expect(facet(crossSector)).toHaveAttribute('aria-expanded', 'true')
   await expect(cards).toHaveCount(financeCount)
   for (const card of await cards.all())
     await expect(card).toContainText(chosen.label)
@@ -254,13 +253,13 @@ test('sector and industry are one list that opens a sector to show its industrie
     page.getByRole('heading', { level: 2, name: /agents?$/ }),
   ).toHaveText(`${financeCount} ${financeCount === 1 ? 'agent' : 'agents'}`)
 
-  await facet(publicLabel).click()
-  await expect(facet(publicLabel)).toHaveAttribute('aria-pressed', 'true')
-  await expect(facet(chosen.label)).toHaveCount(0)
-  await expect(cards).toHaveCount(inSector('public').length)
-  await expect(
-    sectorMenu.getByRole('group', { name: `Industries in ${publicLabel}` }),
-  ).toBeVisible()
+  await facet(second.label).click()
+  const fieldCount = templates.filter(
+    (item) => item.industry.id === second.id,
+  ).length
+  await expect(facet(second.label)).toHaveAttribute('aria-pressed', 'true')
+  await expect(facet(chosen.label)).toHaveAttribute('aria-pressed', 'false')
+  await expect(cards).toHaveCount(fieldCount)
 
   await page.keyboard.press('Escape')
   await strip.getByRole('button', { name: 'Clear filters' }).click()

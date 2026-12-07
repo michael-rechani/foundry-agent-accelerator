@@ -77,11 +77,11 @@ test('streams tool activity, live markdown deltas, and finalizes cleanly', async
   await page.evaluate(() => {
     window.__sseStream!.push(
       'event: start\ndata: {"request_id":"stream-req-1"}\n\n' +
-        'event: status\ndata: {"stage":"tool","tool":"inspect_application"}\n\n',
+        'event: status\ndata: {"stage":"tool","tool":"lookup_support_account"}\n\n',
     )
   })
   await expect(page.locator('.chat-waiting')).toContainText(
-    'Checking the application…',
+    'Looking up the support account…',
   )
 
   // First token transitions smoothly into the live streaming assistant message.
@@ -115,8 +115,8 @@ test('streams tool activity, live markdown deltas, and finalizes cleanly', async
       text: '**Budget missing.** Add the budget table in Section 2.',
       receipts: [
         {
-          tool: 'inspect_application',
-          agent: 'application-review-agent',
+          tool: 'lookup_support_account',
+          agent: 'customer-support-escalation-agent',
           call_id: 'call-1',
           verified: true,
           output: null,

@@ -438,7 +438,7 @@ class EntraAgentManagementTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCas
         return {
             "idempotency_key": str(uuid4()),
             "name": "Entra Checklist",
-            "template_id": "document-analyst",
+            "template_id": "document-intake",
             "instructions": "Review the submitted package for missing budget approvals and risks.",
             "confirm_cost": True,
         }
@@ -696,7 +696,7 @@ class EntraAgentManagementTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCas
     async def test_preexisting_agent_without_created_by_lists_and_reads_gracefully(self):
         legacy_id = f"created-{uuid4()}"
         endpoint = "https://example.services.ai.azure.com/api/projects/test"
-        template = {key: deepcopy(TEMPLATES["document-analyst"][key]) for key in (
+        template = {key: deepcopy(TEMPLATES["document-intake"][key]) for key in (
             "id", "label", "description", "input", "output", "limits", "delegation", "sample_input", "tools")}
         legacy_doc = {
             "id": legacy_id,
@@ -704,7 +704,7 @@ class EntraAgentManagementTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCas
             "workspace": "shared",
             "project": hashlib.sha256(endpoint.encode("utf-8")).hexdigest(),
             "name": "Legacy Checklist",
-            "template_id": "document-analyst",
+            "template_id": "document-intake",
             "instructions": "Review submissions for missing approvals.",
             "runtime_name": resource_name(legacy_id),
             "version": "1",
@@ -785,12 +785,7 @@ class EntraOwnerScopedHistoryAndReviewTests(CapturedLabLogs, unittest.IsolatedAs
             "findings": [{"criterion_id": "CRIT-1", "assessment": "gap", "explanation": "No budget supplied.", "citations": []}],
             "questions": ["What is the budget?"],
         }
-        self.review_output = [
-            {"type": "function_call", "call_id": "call-1", "name": "inspect_application"},
-            {"type": "function_call_output", "call_id": "call-1", "output": json.dumps({
-                "status": "succeeded", "agent": "application-review-agent", "output": "Budget missing",
-            })},
-        ]
+        self.review_output = []
         self.gateway.review.return_value = ("completed", json.dumps(self.review_result), self.review_output)
         self.publisher = FakePublisher(self.store)
         self.base_headers = {"X-Workbench-Request": "1", "Origin": "https://testserver"}
@@ -812,7 +807,7 @@ class EntraOwnerScopedHistoryAndReviewTests(CapturedLabLogs, unittest.IsolatedAs
         }
         self.review_body = {
             "title": "Synthetic Entra review",
-            "agent_id": "customer-review",
+            "agent_id": "customer-support-escalation",
             "criteria": ["Budget supplied"],
             "evidence": [{"id": "SRC-1", "text": "No budget supplied."}],
         }
@@ -859,7 +854,7 @@ class EntraOwnerScopedHistoryAndReviewTests(CapturedLabLogs, unittest.IsolatedAs
             created = await client.post("/api/agents", json={
                 "idempotency_key": str(uuid4()),
                 "name": "Shared Helper",
-                "template_id": "document-analyst",
+                "template_id": "document-intake",
                 "instructions": "Review supplied sample text for missing budget details.",
                 "confirm_cost": True,
             }, headers=self.creator_headers)
@@ -1001,31 +996,31 @@ class EntraOwnerScopedHistoryAndReviewTests(CapturedLabLogs, unittest.IsolatedAs
         container = FakeContainer([
             {
                 "id": "review-a", "kind": "review", "workspace": f"owner:{ALLOWED_USER_OID}",
-                "owner_id": ALLOWED_USER_OID, "title": "Ada review", "agent_id": "customer-review",
+                "owner_id": ALLOWED_USER_OID, "title": "Ada review", "agent_id": "customer-support-escalation",
                 "status": "draft", "updated_at": "2026-01-02T00:00:00+00:00",
             },
             {
                 "id": "review-b", "kind": "review", "workspace": f"owner:{READER_OID}",
-                "owner_id": READER_OID, "title": "Bob review", "agent_id": "customer-review",
+                "owner_id": READER_OID, "title": "Bob review", "agent_id": "customer-support-escalation",
                 "status": "draft", "updated_at": "2026-01-03T00:00:00+00:00",
             },
             {
                 "id": "review-legacy", "kind": "review", "workspace": SHARED_WORKSPACE,
-                "title": "Legacy review", "agent_id": "customer-review",
+                "title": "Legacy review", "agent_id": "customer-support-escalation",
                 "status": "draft", "updated_at": "2026-01-04T00:00:00+00:00",
             },
         ])
         store = CosmosHistory.__new__(CosmosHistory)
         store.container = container
 
-        owner_page = await store.list_reviews(["customer-review"], None, owner_id=ALLOWED_USER_OID)
+        owner_page = await store.list_reviews(["customer-support-escalation"], None, owner_id=ALLOWED_USER_OID)
         self.assertEqual([item["id"] for item in owner_page["items"]], ["review-a"])
         query, params = container.queries[-1]
         self.assertEqual(container.partition_keys[-1], f"owner:{ALLOWED_USER_OID}")
         self.assertIn("c.owner_id = @owner_id", query)
         self.assertIn({"name": "@owner_id", "value": ALLOWED_USER_OID}, params)
 
-        shared_page = await store.list_reviews(["customer-review"], None)
+        shared_page = await store.list_reviews(["customer-support-escalation"], None)
         self.assertEqual([item["id"] for item in shared_page["items"]], ["review-legacy"])
         self.assertEqual(container.partition_keys[-1], SHARED_WORKSPACE)
 

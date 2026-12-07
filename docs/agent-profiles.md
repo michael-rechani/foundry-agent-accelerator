@@ -45,29 +45,20 @@ A scenario starter is a task and sample message, not a new profile or runtime.
 Chat can use only enabled prebuilt agents and ready agents created in this Lab.
 New creation doesn't expose hidden catalog entries.
 
-| Display name | Unchanged catalog ID | Runtime configuration source |
+| Display name | Catalog ID | Runtime configuration source |
 | --- | --- | --- |
-| **Checklist and case helper** | `customer-review` | [Example coordinator profile](../hosted-agents/review-coordinator-agent/profiles/evidence-review.example.json), published as `customer-review-coordinator`. |
-| **Checklist and case helper (base setup)** | `review-coordinator` | [Base instructions](../hosted-agents/review-coordinator-agent/instructions.md) and [runtime defaults](../hosted-agents/review-coordinator-agent/main.py), published as `review-coordinator-agent`. |
-| **Checklist reviewer** | `application-review` | [Application instructions](../hosted-agents/application-review-agent/instructions.md) and that specialist's deployment. |
-| **Case notes summarizer** | `case-review` | [Case instructions](../hosted-agents/case-review-agent/instructions.md) and that specialist's deployment. |
+| **Support escalation triage** | `customer-support-escalation` | Flagship template [`customer-support-escalation.json`](../workbench/agent_templates/agents/customer-support-escalation.json) and `workbench/agents.json`. |
+| **Finance & contract control** | `finance-contract-control` | Flagship template [`finance-contract-control.json`](../workbench/agent_templates/agents/finance-contract-control.json) and `workbench/agents.json`. |
+| **Document & form extraction** | `document-intake` | Flagship template [`document-intake.json`](../workbench/agent_templates/agents/document-intake.json) and `workbench/agents.json`. |
+| **Field operations & safety copilot** | `field-ops-copilot` | Flagship template [`field-ops-copilot.json`](../workbench/agent_templates/agents/field-ops-copilot.json) and `workbench/agents.json`. |
 
-The two coordinator entries offer the **same application and case review jobs**.
-The example uses `inspect_application` and `inspect_case`. The base setup uses
-`review_application` and `review_case`. Both call the same two specialists and
-can ask what input is needed. Keeping both IDs preserves existing routes and
-visibility choices. It doesn't mean they are different scenarios.
-
-The checked-in example profile now carries the same behavioral instructions as
-the base coordinator, with only tool names changed. A local parity test stops
-one entry point from silently losing the other's formatting, clarification,
-or decision-boundary rules. Operator-authored profiles can still use different
-instructions, and they need their own acceptance checks.
+The four flagship catalog entries cover the active cross-industry lineup in
+`workbench/agents.json`. When an operator introduces a custom coordinator
+profile pointing at named specialists in a Foundry project, keep `agents.json`
+and its expected receipt map aligned with the deployed runtime.
 
 The deployed version's instructions and environment settings govern runtime
-behavior. Profile publication captures its instructions and `SPECIALIST_CONFIG`.
-Without a profile, the base files and defaults apply unless the deployed
-environment overrides them. Changing source files alone doesn't update a running
+behavior. Changing source files alone doesn't update a running
 agent. Runtime-instruction changes need publication and live acceptance checks
 under the existing deployment process.
 
@@ -79,13 +70,12 @@ the runtime. [Lab settings](lab-configuration-and-cost.md#workspace-configuratio
 separately own the visible entries, default agent, and title. Neither selection
 nor prompt editing is an administrative control.
 
-The new templates don't modify these profiles or specialist bindings. Document
-explainer, Checklist gap finder, Form field extractor, and Case summary
-writer are single-agent jobs that work on text you supply and use no tools.
-Service request planner, Medical bill reviewer, Insurance pre-approval helper,
-Benefits renewal helper, and Supplier invoice reviewer each have two local
-fictional-data lookups. None of them uses specialist delegation or live
-integration.
+The four flagship templates don't modify coordinator profiles or specialist
+bindings. Support escalation triage and Form field extractor are single-agent
+jobs that work on text you supply and use no tools. Finance and contract control
+and Field operations and safety copilot use fixed local fictional-data lookups
+(and deterministic local control math for finance). None of them uses
+specialist delegation or live integration.
 
 The saved creation setup owns a template's task instructions.
 [`agent_runtime`](../workbench/agent_runtime) owns the immutable policy and tool
@@ -155,7 +145,7 @@ only after the response completes successfully and contains nonempty output:
 ```json
 {
   "status": "succeeded",
-  "agent": "application-review-agent",
+  "agent": "document-intake",
   "output": "CRIT-1 is not demonstrated by APP-1. Ask for the project budget."
 }
 ```
@@ -199,11 +189,12 @@ preservation don't make the content factually accurate.
 | A specialist fails, times out, or returns empty output | No successful tool receipt is produced. The coordinator is instructed to report an incomplete review and not replace the specialist with its own answer. |
 | A response names a specialist but has no matching tool record | Don't treat that name alone as proof of delegation. |
 
-The [tool implementation](../hosted-agents/review-coordinator-agent/main.py)
-defines the invocation and result wrapper. Each call uses the configured
-deadline and shared process-local concurrency limit, with no automatic transport
-retries. Specialists don't inherit shared conversation memory, so the
-coordinator must pass the context they need in each request.
+The hosted runtime contract ([`hosted_runtime.py`](../hosted-agents/hosted_runtime.py)
+and [`deployment.py`](../hosted-agents/deployment.py)) defines how hosted agents
+validate inputs, invoke tools, and wrap results. Each downstream specialist call
+should use a bounded deadline and a shared process-local concurrency limit, with
+no automatic transport retries. Specialists don't inherit shared conversation
+memory, so any coordinator must pass the context they need in each request.
 
 ## Select a use case
 
@@ -212,47 +203,37 @@ step before continuing. Offline validation doesn't authorize a live mutation.
 
 ### 1. Choose and review the profile
 
-The [example profile](../hosted-agents/review-coordinator-agent/profiles/evidence-review.example.json)
-binds differently named tools to the two existing review specialists. It uses a
-separate coordinator name, so trying the example doesn't overwrite the default
-coordinator's route. It creates another billable agent only when deployed.
+An operator-authored coordinator profile binds named tools to deployed
+specialist endpoints (such as `document-intake` or `finance-contract-control`).
+Use a separate coordinator name so trying a new profile doesn't overwrite an
+existing route. Deploying a separate coordinator creates another billable agent
+only when published.
 
 ### 2. Validate offline
 
-Run from the repository root without Azure access or runtime software
-development kit (SDK) packages:
-
-```powershell
-python hosted-agents/review-coordinator-agent/deploy.py --profile hosted-agents/review-coordinator-agent/profiles/evidence-review.example.json --validate-profile
-```
+Validate the profile schema, specialist bindings, and smoke prompts offline
+before staging a deployment, without Azure access or live model calls.
 
 ### 3. Prepare and inventory the private deployment
 
 Follow steps 1 through 4 of the [private deployment runbook](private-deployment.md).
-Stage the selected profile with the coordinator, install its requirements, and
+Stage the selected profile with your coordinator runtime, install its requirements, and
 set the verified project and model inputs. Confirm every bound specialist is
-active and independently tested. Record the current coordinator route before
+active and independently tested. Record the current route before
 you change anything.
 
 ### 4. Deploy the reviewed profile
 
-From the staged `hosted-agents` directory, use the runbook's `$python`
-executable:
-
-```powershell
-& $python review-coordinator-agent/deploy.py --profile review-coordinator-agent/profiles/evidence-review.example.json
-if ($LASTEXITCODE -ne 0) { throw 'Profile deployment or specialist verification failed' }
-```
+From the staged `hosted-agents` directory, deploy with the runbook's `$python`
+executable (for example using [`basic-responses-agent/deploy.py`](../hosted-agents/basic-responses-agent/deploy.py)
+or a custom coordinator entrypoint built on [`deployment.py`](../hosted-agents/deployment.py)).
 
 This creates a version and changes routing. Require all mandatory checks, and
 verify the new route using runbook steps 6 and 7. Inspect failures before
 retrying.
 
-Without `--profile`, the existing review coordinator behavior is preserved. With
-a profile, the name and instructions belong in the profile, and CLI overrides
-and `FOUNDRY_HOSTED_AGENT_NAME` are rejected. The validated registry is captured
-in the immutable version's `SPECIALIST_CONFIG` environment variable. This takes
-precedence over the legacy application/case agent-name environment variables.
+With a profile, keep the coordinator name, instructions, and specialist bindings
+inside the reviewed profile rather than overriding them ad hoc on the CLI.
 Profiles hold configuration and smoke-test prompts, never credentials or
 customer records. They don't create specialists or grant role-based access
 control (RBAC) automatically.
@@ -308,7 +289,7 @@ follow the [private deployment runbook](private-deployment.md).
 ## Related content
 
 - [Hosted agents](../hosted-agents/README.md)
-- [Checklist and case helper](../hosted-agents/review-coordinator-agent/README.md)
+- [Cross-industry flagship agent lineup](flagship-agent-lineup.md)
 - [Extension guide](architecture-assessment.md)
 - [Governed review API](apim-review-api.md)
 - [Evaluations](../evaluations/README.md)

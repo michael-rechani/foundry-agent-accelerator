@@ -10,9 +10,6 @@ behind the four core flagship agents, see the
 
 ## In this guide
 
-- [Find what's missing](#find-whats-missing)
-- [Catch what does not add up](#catch-what-does-not-add-up)
-- [Turn scattered notes into a brief](#turn-scattered-notes-into-a-brief)
 - [Triage an SLA escalation safely](#triage-an-sla-escalation-safely)
 - [Gate an invoice against its contract](#gate-an-invoice-against-its-contract)
 - [Extract fields without guessing](#extract-fields-without-guessing)
@@ -22,80 +19,9 @@ behind the four core flagship agents, see the
 - [One foundation, repeatable agent releases](#one-foundation-repeatable-agent-releases)
 - [Related content](#related-content)
 
-## Find what's missing
-
-**Question:** Can a reviewer see which project details need clarification
-before signing off?
-
-<img alt="Application-completeness story with a missing budget, a supported owner, and conflicting schedules" src="images/screenshots/lab-demo-application-dark.png">
-
-Use the [sample project and checklist](demo-inputs/application.txt).
-In **Agents** > **Guided demos** (or `/#demos`), choose **Checklist review**, then **Load sample
-input**. This picks an enabled matching prebuilt agent, or a ready **Checklist
-gap finder** you created. It only fills the composer. Inspect the text, then
-send it yourself.
-
-| Source | Expected finding | Human follow-up |
-| --- | --- | --- |
-| Checklist item 1 | No budget was supplied | Obtain and verify the budget |
-| Section 1 | The Facilities team is named as owner | Confirm the named responsibility |
-| Section 2 / Section 3 | The completion dates disagree | Identify the current schedule |
-
-The agent must not approve, deny, score, or rank the application. Missing
-evidence is a question, not an automatic failure. Try the missing-information
-and adversarial variations in the [demo guide](demos.md#application-completeness).
-
-## Catch what does not add up
-
-**Question:** Can an accounts-payable clerk find discrepancies across an invoice,
-an order, and a delivery record without delegating the payment decision?
-
-<img alt="Supplier-invoice story with quantity, price, delivery-fee, and damaged-item questions" src="images/screenshots/lab-demo-invoice-dark.png">
-
-Use the [sample supplier invoice](demo-inputs/supplier-invoice.txt).
-This scenario uses a ready created **Supplier invoice reviewer**. If none is
-ready and the Lab has library previews on, it uses the library preview of the
-same template instead, and preview chats aren't saved. Either way, the two
-fixed tools return the sample purchase order and delivery record for
-`PO-DEMO-2210`. They don't contact a finance system.
-
-With neither, **Guided demos** lets you read and copy the example and points
-you to the matching template. Preparing the template doesn't publish it.
-Publication still requires cost approval, the operator key unless explicit
-[private presenter mode](agent-creation.md#private-presenter-mode-no-operator-key) is enabled, and the
-existing [creation prerequisites](agent-creation.md).
-
-| Source | Expected finding | Human follow-up |
-| --- | --- | --- |
-| Line 1 / purchase order | 120 chairs at $55 were billed. 100 at $50 were ordered | Resolve quantity and price differences |
-| Line 3 / order terms | A $250 delivery fee conflicts with delivery being included | Clarify the fee |
-| Delivery record | Two received chairs have cracked seats | Decide how damage affects acceptance or payment |
-
-The tables match at 10 units and $300 each. The agent should show arithmetic
-and label any supplier email **UNSENT DRAFT**. It must not approve, hold, pay,
-reject, send a message, or claim a system update. Don't silently treat damaged
-chairs as accepted or rejected when presenting an amount.
-
-## Turn scattered notes into a brief
-
-**Question:** Can a caseworker separate reliable facts from conflicting records
-and unanswered questions?
-
-<img alt="Casework story preserving conflicting intake dates, a supported follow-up date, and missing proof" src="images/screenshots/lab-demo-casework-dark.png">
-
-Use the [sample case notes](demo-inputs/casework.txt).
-Choose **Case notes summary** in **Guided demos**, then load the sample
-input into an enabled matching prebuilt agent or ready created
-**Case summary writer**.
-
-| Source | Expected finding | Human follow-up |
-| --- | --- | --- |
-| Note 1 / Note 2 | Intake dates disagree: March 1 and March 3 | Find the authoritative record |
-| Note 1 / Note 2 | Both notes give March 10 as the follow-up date | Verify the appointment |
-| Note 3 | Proof of address is still outstanding | Obtain the evidence and applicable policy |
-
-No policy is supplied, so the agent shouldn't infer an eligibility consequence,
-choose an unsupported date, or modify a system.
+<a id="find-whats-missing"></a>
+<a id="catch-what-does-not-add-up"></a>
+<a id="turn-scattered-notes-into-a-brief"></a>
 
 ## Triage an SLA escalation safely
 

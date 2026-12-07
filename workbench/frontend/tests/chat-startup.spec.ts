@@ -48,8 +48,8 @@ test('configured title, default agent, prompts and character limits drive the UI
 }) => {
   const specialist = {
     ...agent,
-    id: 'case-review',
-    label: 'Casework assistance',
+    id: 'document-intake',
+    label: 'Document extraction',
     prompts: [{ label: 'Check a date', text: 'CASE-1' }],
   }
   const state = await openWorkspace(page, {

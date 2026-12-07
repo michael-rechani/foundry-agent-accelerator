@@ -4,7 +4,9 @@ import { guidedReview, registry } from './fixtures'
 import { openWorkspace, send } from './helpers/chat-lab'
 import { creationCapability } from './helpers/lab-config'
 
-const caseHelper = registry.find((item) => item.id === 'case-review')!
+const caseHelper = registry.find(
+  (item) => item.id === 'finance-contract-control',
+)!
 const twoAgents = { agents: [guidedReview, caseHelper] }
 const withDesigner = {
   ...twoAgents,

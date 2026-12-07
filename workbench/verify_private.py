@@ -9,17 +9,11 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import UUID, uuid4
 
 
-APPLICATION_PROMPT = (
-    "Review this synthetic application. CRIT-1 requires a budget. APP-1 describes a twelve-week workshop "
-    "but supplies no budget. Cite APP-1 and identify missing evidence."
-)
-CASE_PROMPT = (
-    "Review this synthetic case. CASE-1 records intake on June 1, 2027; CASE-2 records intake "
-    "on June 3, 2027. Summarize the conflict and cite the source identifiers."
-)
-CUSTOMER_REVIEW_SPECIALISTS = (
-    ("inspect_application", "application-review-agent", APPLICATION_PROMPT),
-    ("inspect_case", "case-review-agent", CASE_PROMPT),
+SAMPLE_PROMPT = (
+    "Triage this synthetic escalation. ESCALATION TICKET SUP-DEMO-8841 | Account: ACCT-DEMO-4091 "
+    "| Policy: POL-DEMO-ESCALATION. Customer reports stall since 2027-05-14 02:00 UTC and requests $750 credit. "
+    "Internal note N1 checked at 2027-05-14 09:30 UTC says alert fired at 2027-05-14 03:30 UTC. "
+    "Flag missing confirmation and draft an unsent reply."
 )
 
 
@@ -128,8 +122,7 @@ def check_agent_response(client, agent, prompt, expected_tool=None):
     return result
 
 
-def verify(client, *, check_storage=False, run_agent=False, check_review_specialists=False):
-    require(not (run_agent and check_review_specialists), "Choose one agent verification mode")
+def verify(client, *, check_storage=False, run_agent=False):
     config = client.call("GET", "/api/config")
     require(config.get("mode") == "private" and config.get("history_enabled"), "Expected the private Cosmos-backed Lab")
     health = client.call("GET", "/api/health/dependencies")
@@ -138,22 +131,11 @@ def verify(client, *, check_storage=False, run_agent=False, check_review_special
     agents = [item for item in config.get("agents", []) if item.get("id") == config.get("default_agent")]
     require(len(agents) == 1, "Default agent is not uniquely configured")
     agent = agents[0]
-    prompt = APPLICATION_PROMPT
+    prompt = SAMPLE_PROMPT
     result = {"request_id": str(uuid4()), "status": "completed", "agent": agent["agent"],
               "text": "Synthetic storage verification only; no agent was invoked.", "receipts": [], "elapsed_ms": 0}
     checks = ["private_configuration", "cached_dependencies"]
-    if check_review_specialists:
-        bindings = agent.get("tools")
-        require(
-            agent.get("id") == "customer-review" and agent.get("agent") == "customer-review-coordinator"
-            and isinstance(bindings, dict)
-            and all(bindings.get(tool) == target for tool, target, _ in CUSTOMER_REVIEW_SPECIALISTS),
-            "Default coordinator does not have the expected application and case specialist bindings",
-        )
-        for tool, _, prompt in CUSTOMER_REVIEW_SPECIALISTS:
-            result = check_agent_response(client, agent, prompt, expected_tool=tool)
-            checks.append(f"customer_review_{tool}_receipt")
-    elif run_agent:
+    if run_agent:
         result = check_agent_response(client, agent, prompt)
         checks.append("agent_and_specialist_receipt" if agent.get("tools") else "agent_execution")
     if check_storage:
@@ -188,16 +170,12 @@ def main(argv=None):
     target.add_argument("--base-url", help="Verified private HTTPS origin")
     target.add_argument("--loopback", action="store_true", help="Existing-container runtime check only; not an ingress test")
     parser.add_argument("--check-storage", action="store_true", help="Create, read, update, and delete one fictional conversation")
-    agent_check = parser.add_mutually_exclusive_group()
-    agent_check.add_argument("--run-agent", action="store_true",
-                             help="Make one explicitly approved, billable synthetic agent call")
-    agent_check.add_argument("--check-review-specialists", action="store_true",
-                             help="Make up to two explicitly approved, billable coordinator requests to verify both specialists")
+    parser.add_argument("--run-agent", action="store_true",
+                        help="Make one explicitly approved, billable synthetic agent call")
     arguments = parser.parse_args(argv)
     try:
         checks = verify(PrivateClient(arguments.base_url, arguments.loopback),
-                        check_storage=arguments.check_storage, run_agent=arguments.run_agent,
-                        check_review_specialists=arguments.check_review_specialists)
+                        check_storage=arguments.check_storage, run_agent=arguments.run_agent)
     except CheckError as problem:
         print(json.dumps({"status": "failed", "error": str(problem)}), file=sys.stderr)
         return 1

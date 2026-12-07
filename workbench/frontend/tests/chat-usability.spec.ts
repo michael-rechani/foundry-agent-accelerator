@@ -193,7 +193,12 @@ test('an agent that passes work to specialists says so while you wait', async ({
   await openWorkspace(page, {
     stalledReview: true,
     config: {
-      agents: [{ ...agent, tools: { review_case: 'case-review-agent' } }],
+      agents: [
+        {
+          ...agent,
+          tools: { review_contract: 'finance-contract-control-agent' },
+        },
+      ],
     },
   })
   await message(page).fill('Synthetic request')

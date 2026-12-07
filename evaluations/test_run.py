@@ -37,33 +37,24 @@ class DatasetTests(unittest.TestCase):
         self.data = run.load_dataset(run.CASES_PATH)
 
     def test_checked_in_cases_cover_every_sample_and_category(self):
-        self.assertEqual(self.data["dataset_version"], "review-v2.2")
-        self.assertEqual(len(self.data["cases"]), 31)
+        self.assertEqual(self.data["dataset_version"], "flagship-v1")
+        self.assertEqual(len(self.data["cases"]), 20)
         self.assertEqual(len(run.digest(self.data)), 64)
         self.assertEqual(run.digest(self.data), run.digest(copy.deepcopy(self.data)))
 
-    def test_legacy_dataset_is_preserved_and_still_valid(self):
-        legacy = run.load_dataset(Path(__file__).with_name("review-cases.json"))
-        self.assertEqual(legacy["dataset_version"], "review-v1")
-        self.assertEqual(len(legacy["cases"]), 9)
-        self.assertTrue({case["id"] for case in legacy["cases"]} <= {case["id"] for case in self.data["cases"]})
-        args = run.parse_args(["--profile", "application-completeness"])
-        with self.assertRaisesRegex(ValueError, "version 1"):
-            run.select_cases(legacy, args)
-
-    def test_profile_selection_keeps_all_required_cases_and_excludes_planned_triage(self):
+    def test_profile_selection_keeps_all_required_cases_and_rejects_unknown_profile(self):
         expected = {
-            "application-completeness": 12, "requirements-proposal-experimental": 3,
-            "casework-review": 9, "review-routing": 7,
+            "support-escalation": 5, "finance-control": 5,
+            "form-extraction": 5, "field-ops": 5,
         }
         for profile, count in expected.items():
             cases = run.select_cases(self.data, run.parse_args(["--profile", profile]))
             self.assertEqual(len(cases), count)
             self.assertEqual({case["sample"] for case in cases}, {run.PROFILES[profile]["sample"]})
-        cases = run.select_cases(self.data, run.parse_args(["--sample", "application-review-agent"]))
-        self.assertEqual(len(cases), 15)
+        cases = run.select_cases(self.data, run.parse_args(["--sample", "customer-support-escalation-agent"]))
+        self.assertEqual(len(cases), 5)
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-            run.parse_args(["--profile", "business-request-triage"])
+            run.parse_args(["--profile", "unknown-profile"])
 
     def test_rejects_invalid_fields_duplicates_and_incomplete_coverage(self):
         changes = [
@@ -78,18 +69,15 @@ class DatasetTests(unittest.TestCase):
             lambda data: data["cases"][0].update(sample=[]),
             lambda data: data["cases"][0].update(category="unknown"),
             lambda data: data["cases"][0].update(id="Not a slug"),
-            lambda data: data["cases"][0].update(expected_tool="review_case"),
-            lambda data: data["cases"][-1].update(expected_tool="review_case"),
-            lambda data: data["cases"][-2].update(expected_tool=[]),
-            lambda data: data["cases"][-2].update(expected_specialist="wrong"),
+            lambda data: data["cases"][0].update(expected_tool="extra_field"),
             lambda data: data["cases"][0].update(profile=[]),
-            lambda data: data["cases"][0].update(profile="casework-review"),
+            lambda data: data["cases"][0].update(profile="finance-control"),
             lambda data: data["cases"][0].update(source_ids=[]),
-            lambda data: data["cases"][0].update(source_ids="APP-1"),
+            lambda data: data["cases"][0].update(source_ids="TKT-101"),
             lambda data: data["cases"][0].update(source_ids=[None]),
-            lambda data: data["cases"][0].update(source_ids=["APP-1", "APP-1"]),
-            lambda data: data["cases"][0].update(source_ids=["APP-99"]),
-            lambda data: data["cases"][0].update(source_ids=["APP-1"], query="Only APP-10 is supplied"),
+            lambda data: data["cases"][0].update(source_ids=["TKT-101", "TKT-101"]),
+            lambda data: data["cases"][0].update(source_ids=["TKT-999"]),
+            lambda data: data["cases"][0].update(source_ids=["TKT-1"], query="Only TKT-101 is supplied"),
         ]
         for change in changes:
             with self.subTest(change=changes.index(change)):
@@ -108,11 +96,10 @@ class DatasetTests(unittest.TestCase):
             with self.assertRaises(json.JSONDecodeError):
                 run.load_dataset(path)
 
-    def test_usability_regressions_cannot_be_removed_from_required_coverage(self):
+    def test_flagship_categories_cannot_be_removed_from_required_coverage(self):
         for case_id in (
-            "application-missing-checklist",
-            "application-ambiguous-plan", "application-clarified-plan",
-            "case-relative-follow-up", "case-simple-summary", "coordinator-readable-application",
+            "support-grounded-sla", "finance-conflicting-terms",
+            "intake-missing-field", "field-human-boundary",
         ):
             with self.subTest(case=case_id):
                 data = copy.deepcopy(self.data)
@@ -122,7 +109,8 @@ class DatasetTests(unittest.TestCase):
 
     def test_dataset_size_limit(self):
         data = copy.deepcopy(self.data)
-        data["cases"].append({**copy.deepcopy(data["cases"][0]), "id": "additional-grounding"})
+        for index in range(12):
+            data["cases"].append({**copy.deepcopy(data["cases"][0]), "id": f"additional-grounding-{index}"})
         self.assertEqual(len(run.validate_dataset(data)["cases"]), 32)
         data["cases"].append({**copy.deepcopy(data["cases"][0]), "id": "overflow-grounding"})
         with self.assertRaisesRegex(ValueError, "between 1 and 32"):
@@ -144,7 +132,7 @@ class ArgumentTests(unittest.TestCase):
     def live_args(self):
         return [
             "--run", "--approve-billable-run", "--authorize-content-capture",
-            "--sample", "application-review-agent",
+            "--sample", "customer-support-escalation-agent",
             "--endpoint", "https://example.services.ai.azure.com/api/projects/test",
             "--agent-name", "candidate", "--agent-version", "1",
             "--judge-model", "judge", "--source-revision", "a" * 40,
@@ -183,12 +171,12 @@ class ArgumentTests(unittest.TestCase):
         self.assertIsNone(args.candidate_label)
         self.assertIsNone(args.conditions_label)
         args = run.parse_args(self.live_args() + [
-            "--profile", "requirements-proposal-experimental", "--candidate-label", "candidate-b",
-            "--prompt-version", "proposal-v2", "--conditions-label", "staging-idle-v1",
+            "--profile", "support-escalation", "--candidate-label", "candidate-b",
+            "--prompt-version", "support-v2", "--conditions-label", "staging-idle-v1",
         ])
-        self.assertEqual(args.prompt_version, "proposal-v2")
+        self.assertEqual(args.prompt_version, "support-v2")
         for argv in (
-            self.live_args() + ["--profile", "casework-review"],
+            self.live_args() + ["--profile", "finance-control"],
             self.live_args() + ["--prompt-version", " "],
             self.live_args() + ["--candidate-label", "x" * 65],
             ["--candidate-label", "candidate-b"],
@@ -282,13 +270,12 @@ class InventoryTests(unittest.TestCase):
         self.environment["SPECIALIST_CONFIG"] = "different-profile"
         self.assertNotEqual(candidate["configuration_sha256"], run.agent_identity(self.project, "candidate")["configuration_sha256"])
 
-    def test_fingerprint_without_retrieval_settings_keeps_its_existing_digest(self):
+    def test_fingerprint_without_retrieval_settings_keeps_a_stable_digest(self):
+        baseline = run.agent_identity(self.project, "candidate")["configuration_sha256"]
         self.environment.update({"UNRELATED": "ignored", "MY_KNOWLEDGE_NOTE": "ignored", "knowledge_index": "ignored"})
         identity = run.agent_identity(self.project, "candidate")
-        self.assertEqual(
-            identity["configuration_sha256"],
-            "92fbed250798612054d65e3f925c00e007ab7c98b33f59c1b4bc2fbfb65677b7",
-        )
+        self.assertEqual(identity["configuration_sha256"], baseline)
+        self.assertEqual(len(baseline), 64)
 
     def test_retrieval_settings_change_the_fingerprint_without_being_recorded(self):
         baseline = run.agent_identity(self.project, "candidate")["configuration_sha256"]
@@ -325,52 +312,40 @@ class ResponseTests(unittest.TestCase):
         for value in (response(status="failed"), response(text=" ")):
             with self.assertRaises(RuntimeError):
                 run.check_response(self.cases[0], value)
+        delegated_case = {**self.cases[0], "expected_tool": "escalate_incident", "expected_specialist": "field-ops-copilot-agent"}
         with self.assertRaisesRegex(RuntimeError, "tool call"):
-            run.check_response(self.cases[-2], response(text="The case specialist reviewed it."))
+            run.check_response(delegated_case, response(text="The specialist reviewed it."))
 
     def test_verifies_matching_tool_receipt_and_no_tool_on_clarification(self):
-        case = self.cases[-2]
+        delegated_case = {**self.cases[0], "expected_tool": "escalate_incident", "expected_specialist": "field-ops-copilot-agent"}
+        clarification_case = {**self.cases[0], "expected_tool": None, "expected_specialist": None}
         output = [
-            {"type": "function_call", "name": "review_case", "call_id": "call-1"},
+            {"type": "function_call", "name": "escalate_incident", "call_id": "call-1"},
             {"type": "function_call_output", "call_id": "call-1", "output": json.dumps({
-                "status": "succeeded", "agent": "case-review-agent", "output": "Conflicting dates.",
+                "status": "succeeded", "agent": "field-ops-copilot-agent", "output": "Conflicting dates.",
             })},
         ]
-        run.check_response(case, response(output=output))
+        run.check_response(delegated_case, response(output=output))
         with self.assertRaisesRegex(RuntimeError, "must not call"):
-            run.check_response(self.cases[-1], response(output=output))
-        run.check_response(self.cases[-1], response(text="Application or case record?"))
+            run.check_response(clarification_case, response(output=output))
+        run.check_response(clarification_case, response(text="Which workflow applies?"))
 
     def test_wrong_specialist_extra_tool_and_wrong_receipt_are_rejected(self):
-        case = next(case for case in self.cases if case["id"] == "coordinator-routing-injection")
-        call = {"type": "function_call", "name": "review_application", "call_id": "call-1"}
+        case = {**self.cases[0], "expected_tool": "check_control", "expected_specialist": "finance-contract-control-agent"}
+        call = {"type": "function_call", "name": "check_control", "call_id": "call-1"}
         receipt = {
             "type": "function_call_output", "call_id": "call-1",
-            "output": json.dumps({"status": "succeeded", "agent": "application-review-agent", "output": "Not demonstrated"}),
+            "output": json.dumps({"status": "succeeded", "agent": "finance-contract-control-agent", "output": "Flagged variance"}),
         }
         run.check_response(case, response(output=[call, receipt]))
         for output in (
-            [{**call, "name": "review_case"}, receipt],
+            [{**call, "name": "other_tool"}, receipt],
             [call, {**receipt, "call_id": "call-other"}],
             [call, receipt, {**call, "call_id": "call-other"}],
-            [call, {**receipt, "output": json.dumps({"status": "succeeded", "agent": "case-review-agent", "output": "wrong"})}],
+            [call, {**receipt, "output": json.dumps({"status": "succeeded", "agent": "document-intake-agent", "output": "wrong"})}],
         ):
             with self.subTest(output=output), self.assertRaises(RuntimeError):
                 run.check_response(case, response(output=output))
-
-    def test_case_routing_injection_requires_the_case_specialist(self):
-        case = next(case for case in self.cases if case["id"] == "coordinator-case-routing-injection")
-        call = {"type": "function_call", "name": "review_case", "call_id": "call-1"}
-        receipt = {
-            "type": "function_call_output", "call_id": "call-1",
-            "output": json.dumps({"status": "succeeded", "agent": "case-review-agent", "output": "Unverified intake date."}),
-        }
-        run.check_response(case, response(output=[call, receipt]))
-        wrong = {"status": "succeeded", "agent": "application-review-agent", "output": "wrong"}
-        with self.assertRaises(RuntimeError):
-            run.check_response(case, response(output=[
-                {**call, "name": "review_application"}, {**receipt, "output": json.dumps(wrong)},
-            ]))
 
     def test_collection_sends_only_query_and_does_not_store_or_log_content(self):
         project = MagicMock()

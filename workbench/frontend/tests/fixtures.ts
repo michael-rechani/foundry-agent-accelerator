@@ -6,7 +6,7 @@ export const registry: Agent[] = JSON.parse(
   await readFile(new URL('../../agents.json', import.meta.url), 'utf8'),
 )
 export const guidedReview = registry.find(
-  (item) => item.id === 'customer-review',
+  (item) => item.id === 'customer-support-escalation',
 )!
 
 export async function screenshot(

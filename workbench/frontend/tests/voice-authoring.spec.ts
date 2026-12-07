@@ -33,7 +33,7 @@ const baseSpec = {
   outputs: 'A checklist',
   tools_needed: ['CRM'],
   human_decision: 'A caseworker decides eligibility.',
-  closest_template: 'document-analyst',
+  closest_template: 'document-intake',
 }
 
 const designerAnswer = `Here is the idea.\n\n\`\`\`agent-spec\n${JSON.stringify(baseSpec)}\n\`\`\`\n`
@@ -289,7 +289,7 @@ test('automatic external action request is flagged honestly as Connected + human
   // Downstream Create agent action carries the confirmed instruction edit.
   await card
     .getByRole('button', {
-      name: /Start from Document explainer in Create agent/,
+      name: /Start from Form field extractor in Create agent/,
     })
     .click()
   await expect(

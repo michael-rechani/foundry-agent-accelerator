@@ -28,7 +28,6 @@ def load(name, path, *search):
 
 
 bundle = load("rule_copies_bundle", "hosted-agents/bundle.py", "hosted-agents")
-configuration = load("rule_copies_configuration", "hosted-agents/review-coordinator-agent/configuration.py")
 library_runs = load("rule_copies_library_runs", "evaluations/library_runs.py", "evaluations")
 run = load("rule_copies_run", "evaluations/run.py", "evaluations")
 
@@ -62,7 +61,7 @@ BAD_ENDPOINTS = {
     "no path": f"https://{HOST}",
 }
 
-GOOD_NAMES = ("a", "_", "_x", "case-review-agent", "Agent_9", "a" * 64)
+GOOD_NAMES = ("a", "_", "_x", "customer-support-escalation", "Agent_9", "a" * 64)
 BAD_NAMES = {
     "empty": "", "starts with a digit": "1agent", "starts with a hyphen": "-agent", "too long": "a" * 65,
     "space": "an agent", "period": "an.agent", "slash": "../agent", "trailing newline": "agent\n",
@@ -74,7 +73,7 @@ def endpoint_copies():
     """Each copy of the endpoint rule, as a function from a URL to whether it is accepted."""
     environment = {"FOUNDRY_MODEL_NAME": "model", "AGENT_NAME": "agent", "AGENT_INSTRUCTIONS": "x" * 20,
                    "DEMO_TEMPLATE_ID": next(iter(runtime.TEMPLATE_IDS))}
-    live = ["--run", "--approve-billable-run", "--authorize-content-capture", "--sample", "application-review-agent",
+    live = ["--run", "--approve-billable-run", "--authorize-content-capture", "--sample", "customer-support-escalation-agent",
             "--agent-name", "candidate", "--agent-version", "1", "--judge-model", "judge",
             "--source-revision", "a" * 40, "--output", "report.jsonl"]
 
@@ -109,33 +108,9 @@ def endpoint_copies():
 
 def name_copies():
     """Each copy of the agent-name pattern, as a function from text to whether it is accepted."""
-    def specialist(field):
-        value = {"tool": "a_tool", "agent": "other-agent", "description": "Does a thing."}
-
-        def check(name):
-            try:
-                configuration.validate_specialists([{**value, field: name}])
-            except ValueError:
-                return False
-            return True
-        return check
-
-    def coordinator(name):
-        profile = {"schema_version": 1, "name": name, "description": "d", "instructions": "i",
-                   "specialists": [{"tool": "a_tool", "agent": "other-agent", "description": "Does a thing."}],
-                   "smoke_tests": [{"tool": "a_tool", "prompt": "p"}]}
-        try:
-            configuration.validate_profile(profile)
-        except ValueError:
-            return False
-        return True
-
     return {
         "workbench/app.py": lambda name: app.NAME.fullmatch(name) is not None,
         "hosted-agents/bundle.py": lambda name: bundle.NAME.fullmatch(name) is not None,
-        "review-coordinator-agent/configuration.py (tool)": specialist("tool"),
-        "review-coordinator-agent/configuration.py (agent)": specialist("agent"),
-        "review-coordinator-agent/configuration.py (coordinator name)": coordinator,
     }
 
 
@@ -165,8 +140,8 @@ class AgentNamePatternTests(unittest.TestCase):
             with self.subTest(case=label):
                 self.assertEqual({copy for copy, check in name_copies().items() if check(name)}, set())
 
-    def test_all_five_copies_are_checked(self):
-        self.assertEqual(len(name_copies()), 5)
+    def test_all_copies_are_checked(self):
+        self.assertEqual(len(name_copies()), 2)
 
 
 if __name__ == "__main__":

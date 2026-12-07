@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { docsScreenshot, screenshot } from './fixtures'
 import { seedAppearance } from './helpers/appearance'
-import { invoice, support, templates } from './helpers/catalog'
+import { support, templateById, templates } from './helpers/catalog'
 import { expectFitsViewport } from './helpers/layout'
 import { openAgent, openLibrary } from './helpers/library-lab'
 import { openJobFinder, workspaceNav } from './helpers/navigation'
@@ -88,7 +88,8 @@ for (const mode of ['light', 'dark'] as const)
     await expect(page.locator('.library-card')).toHaveCount(templates.length)
     await docsScreenshot(page, testInfo, `library-browse${suffix}.png`)
 
-    await openAgent(page, invoice.label)
+    const scored = templateById('document-intake')
+    await openAgent(page, scored.label)
     const tabs = page.getByRole('tablist', { name: 'Agent details' })
     const panel = page.getByRole('tabpanel')
     await tabs.getByRole('tab', { name: 'Test results' }).click()
@@ -138,7 +139,7 @@ for (const mode of ['light', 'dark'] as const)
   })
 
 for (const mode of ['light', 'dark'] as const)
-  test(`the Create agent page offers every library template in three groups in ${mode} mode`, async ({
+  test(`the Create agent page offers every flagship template in ${mode} mode`, async ({
     page,
   }, testInfo) => {
     await seedAppearance(page, { mode, accent: 'foundry' })
@@ -148,8 +149,6 @@ for (const mode of ['light', 'dark'] as const)
     await expect(cards).toHaveCount(templates.length)
     await expect(page.locator('.creation-template-group h2')).toHaveText([
       'Works in any sector',
-      'Private sector',
-      'Healthcare and public sector',
     ])
     if (mode === 'dark') {
       await cards.nth(1).click()

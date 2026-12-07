@@ -5,8 +5,7 @@
 This blueprint defines the four core cross-industry flagship agents in the
 Foundry Agent Lab, how each maps across major enterprise verticals, how to
 tailor a customer demo in one day without touching safety controls or math,
-and how the lineup connects to upcoming **Foundry Voice Live** integration and
-legacy template retirement.
+and how the lineup runs across **Text**, **Docs**, and **Foundry Voice Live**.
 
 ## In this guide
 
@@ -14,7 +13,7 @@ legacy template retirement.
 - [Optional voice-native variant: Inbound Intake & Verification Concierge](#optional-voice-native-variant-inbound-intake--verification-concierge)
 - [Multi-industry adaptation matrix](#multi-industry-adaptation-matrix)
 - [1-day-before-a-call customization playbook](#1-day-before-a-call-customization-playbook)
-- [Roadmap: Voice Live (Phase 3) and legacy cleanup (Phase 4)](#roadmap-voice-live-phase-3-and-legacy-cleanup-phase-4)
+- [Rollout status: Phases 1–4 complete](#rollout-status-phases-14-complete)
 - [Related content](#related-content)
 
 ## The four core flagship agents
@@ -109,29 +108,31 @@ weakening safeguards.
 - [ ] Complete the [pre-demo check](demo-script.md#before-you-start) and verify
       the first-turn warm-up timing (~30 seconds) before participants join.
 
-## Roadmap: Voice Live (Phase 3) and legacy cleanup (Phase 4)
+<a id="roadmap-voice-live-phase-3-and-legacy-cleanup-phase-4"></a>
 
-The four-flagship rollout follows four phases so each capability lands behind
-tests and clear boundaries:
+## Rollout status: Phases 1–4 complete
+
+All four rollout phases have landed behind deterministic offline tests,
+Playwright end-to-end checks, and explicit human-decision boundaries:
 
 1. **Phase 1 & Phase 2 (complete):** Shipped all four core cross-industry
    flagships (`customer-support-escalation`, `finance-contract-control`,
    `document-intake`, `field-ops-copilot`), deterministic local calculators,
    Guided Demos, synced downloadable inputs, and this blueprint.
-2. **Phase 3 — Foundry Voice Live channel integration:** Connect **Foundry
-   Voice Live** (low-latency bidirectional audio) to the voice-ready flagships
-   (`field-ops-copilot` for hands-free field/safety walkthroughs and
-   `customer-support-escalation` for live escalation triage, plus the optional
-   **Inbound Intake & Verification Concierge** combination). Both voice-ready
-   flagships already use compact instructions (`< 3,500` chars), lead with
-   safety/policy gates, and ask one clear question at a time so spoken turns
-   stay crisp without sacrificing tool grounding or audit trails.
-3. **Phase 4 — Legacy template and prebuilt agent retirement:** Once all four
-   flagships are live and validated across text and voice channels, retire
-   overlapping legacy non-flagship library templates and prebuilt specialist
-   agents in a dedicated cleanup phase—reducing maintenance overhead, catalog
-   clutter, and evaluation surface area while keeping private infrastructure
-   and evaluation gates intact.
+2. **Phase 3 — Foundry Voice Live channel integration (complete):** Shipped
+   bidirectional **Foundry Voice Live** (`workbench/voice_live.py`,
+   `workbench/frontend/src/voice/*`, and `workbench/infra/tests/voice-live.tftest.hcl`)
+   wired to the voice-ready flagships (`field-ops-copilot` for hands-free
+   field/safety walkthroughs and `customer-support-escalation` for live
+   escalation triage, plus the optional **Inbound Intake & Verification
+   Concierge** combination) with local simulation fallback and barge-in.
+3. **Phase 4 — Legacy template and prebuilt agent retirement (complete):**
+   Removed all 17 overlapping non-flagship library templates, `bill_math.py`,
+   legacy prebuilt hosted agents (`case-review-agent`,
+   `application-review-agent`, `review-coordinator-agent`, `knowledge-sample`),
+   and stale drafts/demo inputs—leaving the 4 cross-industry flagships,
+   Foundry Voice Live, the `basic-responses-agent` baseline, and the private
+   VNet platform cleanly validated end to end.
 
 ## Related content
 

@@ -16,23 +16,6 @@ from agent_runtime.main import DEMO_POLICY, build_agent, demo_policy, read_confi
 from agent_templates import TEMPLATES
 
 SAMPLE_LOOKUPS = {
-    "workflow-coordinator": [("lookup_demo_request", "REQ-101"), ("lookup_demo_service", "SVC-DEMO-ACCESS")],
-    "medical-bill-reviewer": [("lookup_plan_benefits", "PLAN-DEMO-SILVER")] + [
-        ("lookup_usual_price", code) for code in ("DEMO-ER-3", "DEMO-XR-2", "DEMO-LAB-7", "DEMO-SUP-1")
-    ],
-    "insurance-preapproval-helper": [
-        ("lookup_preapproval_rules", "PLAN-DEMO-SILVER", "DEMO-MRI-LS"), ("lookup_facility", "FAC-DEMO-22"),
-    ],
-    "benefits-renewal-helper": [
-        ("lookup_renewal_rules", "PROG-DEMO-FOOD"), ("lookup_documents_on_file", "HH-DEMO-5150"),
-    ],
-    "supplier-invoice-reviewer": [
-        ("lookup_purchase_order", "PO-DEMO-2210"), ("lookup_delivery_record", "PO-DEMO-2210"),
-    ],
-    "expense-report-checker": [
-        ("lookup_expense_policy", "POL-DEMO-TRAVEL"), ("lookup_trip_request", "TRIP-DEMO-4410"),
-    ],
-    "order-delay-helper": [("lookup_order", "ORD-DEMO-3307"), ("lookup_shipment", "ORD-DEMO-3307")],
     "customer-support-escalation": [
         ("lookup_support_account", "ACCT-DEMO-4091"), ("lookup_escalation_policy", "POL-DEMO-ESCALATION"),
     ],
@@ -44,15 +27,13 @@ SAMPLE_LOOKUPS = {
     ],
 }
 CALCULATOR_JOBS = {
-    "medical-bill-reviewer": "calculate_bill_math",
-    "benefits-renewal-helper": "calculate_date_difference",
     "customer-support-escalation": "calculate_sla_elapsed",
     "finance-contract-control": "calculate_control_math",
     "field-ops-copilot": "calculate_inspection_window",
 }
 
 
-def environment(template="document-analyst"):
+def environment(template="document-intake"):
     return {
         "FOUNDRY_PROJECT_ENDPOINT": "https://fictional.services.ai.azure.com/api/projects/demo",
         "FOUNDRY_MODEL_NAME": "fictional-model", "AGENT_NAME": "lab-demo-fictional",
@@ -94,8 +75,8 @@ class RuntimeTests(unittest.TestCase):
                     self.assertEqual(tools[name](*[f"  {item.lower()} " for item in arguments]), tools[name](*arguments))
 
     def test_simulated_results_have_receipts_bound_to_actual_runtime_name(self):
-        request, service = create_demo_tools("workflow-coordinator", "lab-demo-fictional")
-        for tool, identifier in ((request, "REQ-101"), (service, "SVC-DEMO-ACCESS")):
+        account, policy, _calc = create_demo_tools("customer-support-escalation", "lab-demo-fictional")
+        for tool, identifier in ((account, "ACCT-DEMO-4091"), (policy, "POL-DEMO-ESCALATION")):
             result = json.loads(tool(identifier))
             self.assertEqual(result["status"], "succeeded")
             self.assertEqual(result["agent"], "lab-demo-fictional")
@@ -103,10 +84,10 @@ class RuntimeTests(unittest.TestCase):
             self.assertIn("SAMPLE", result["output"])
             self.assertIn("No external system was contacted or changed", result["output"])
             self.assertIn(identifier, result["output"])
-        self.assertIn("SVC-DEMO-ACCESS", json.loads(request("REQ-101"))["output"])
+        self.assertIn("Northwind Logistics", json.loads(account("ACCT-DEMO-4091"))["output"])
 
     def test_unknown_ids_and_unsupported_templates_do_not_fake_success(self):
-        for template, name in (("unknown", "demo-agent"), ("document-analyst", ""), ("workflow-coordinator", "bad/name")):
+        for template, name in (("unknown", "demo-agent"), ("document-intake", ""), ("customer-support-escalation", "bad/name")):
             with self.subTest(template=template, name=name), self.assertRaises(ValueError):
                 create_demo_tools(template, name)
         for template in SAMPLE_LOOKUPS:
@@ -117,15 +98,15 @@ class RuntimeTests(unittest.TestCase):
                         tool(*[identifier] * width)
 
     def test_lookup_results_are_read_only_and_deterministic(self):
-        tools = create_demo_tools("workflow-coordinator", "demo-agent")
-        first = tools[0]("REQ-101")
+        tools = create_demo_tools("customer-support-escalation", "demo-agent")
+        first = tools[0]("ACCT-DEMO-4091")
         result = json.loads(first)
         result["output"] = "Changed outside the tool"
-        self.assertEqual(tools[0]("REQ-101"), first)
+        self.assertEqual(tools[0]("ACCT-DEMO-4091"), first)
 
     def test_configuration_is_required_bounded_and_never_stores_responses(self):
         config = environment()
-        self.assertEqual(read_configuration(config)["DEMO_TEMPLATE_ID"], "document-analyst")
+        self.assertEqual(read_configuration(config)["DEMO_TEMPLATE_ID"], "document-intake")
         for key in ("FOUNDRY_PROJECT_ENDPOINT", "FOUNDRY_MODEL_NAME", "AGENT_NAME", "AGENT_INSTRUCTIONS", "DEMO_TEMPLATE_ID"):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 read_configuration({**config, key: ""})
@@ -150,7 +131,7 @@ class RuntimeTests(unittest.TestCase):
         from agent_framework.foundry import FoundryChatClient
 
         credential = MagicMock()
-        for identifier in ("document-analyst", "workflow-coordinator", "medical-bill-reviewer", "benefits-renewal-helper"):
+        for identifier in ("document-intake", "customer-support-escalation", "finance-contract-control", "field-ops-copilot"):
             with self.subTest(identifier=identifier), patch(
                 "agent_framework.foundry.FoundryChatClient", wraps=FoundryChatClient,
             ) as client, patch("agent_framework.Agent", wraps=Agent) as constructor:
@@ -162,8 +143,7 @@ class RuntimeTests(unittest.TestCase):
                 self.assertTrue(options["instructions"].startswith(demo_policy(identifier)))
                 self.assertIn(environment()["AGENT_INSTRUCTIONS"], options["instructions"])
                 self.assertEqual(options["default_options"], {"store": False})
-                self.assertEqual(len(options["tools"]),
-                                 0 if identifier == "document-analyst" else 2 if identifier == "workflow-coordinator" else 3)
+                self.assertEqual(len(options["tools"]), 0 if identifier == "document-intake" else 3)
         credential.get_token.assert_not_called()
 
     def test_encrypted_reasoning_is_only_added_to_tool_enabled_agents(self):
@@ -172,9 +152,9 @@ class RuntimeTests(unittest.TestCase):
         credential = MagicMock()
         for template, flag, expected in (
             ("prompt-only", "true", {"store": False}),
-            ("document-analyst", "true", {"store": False}),
-            ("workflow-coordinator", "false", {"store": False}),
-            ("workflow-coordinator", "true", {"store": False, "include": ["reasoning.encrypted_content"]}),
+            ("document-intake", "true", {"store": False}),
+            ("customer-support-escalation", "false", {"store": False}),
+            ("customer-support-escalation", "true", {"store": False, "include": ["reasoning.encrypted_content"]}),
         ):
             with self.subTest(template=template, flag=flag), patch("agent_framework.Agent", wraps=Agent) as constructor:
                 build_agent(credential, {**environment(template), "AGENT_INCLUDE_ENCRYPTED_REASONING": flag})
@@ -197,7 +177,7 @@ class RuntimeTests(unittest.TestCase):
 
         async def exercise():
             credential = MagicMock()
-            config = {**environment("workflow-coordinator"), "FOUNDRY_MODEL_NAME": "model-router"}
+            config = {**environment("customer-support-escalation"), "FOUNDRY_MODEL_NAME": "model-router"}
             agent = build_agent(credential, config)
             response = MagicMock(
                 id="response_1", model="fixture", created_at=1000000000, metadata={}, output_parsed=None,
@@ -233,12 +213,12 @@ class RuntimeTests(unittest.TestCase):
         async def exercise():
             credential = MagicMock()
             agent = build_agent(credential, {
-                **environment("workflow-coordinator"), "AGENT_INCLUDE_ENCRYPTED_REASONING": "true",
+                **environment("customer-support-escalation"), "AGENT_INCLUDE_ENCRYPTED_REASONING": "true",
             })
             reason = ResponseReasoningItem(id="rs_1", type="reasoning", summary=[],
                                            encrypted_content="opaque-synthetic")
             call = ResponseFunctionToolCall(type="function_call", id="fc_1", call_id="call_1",
-                                            name="lookup_demo_request", arguments='{"request_id":"REQ-101"}',
+                                            name="lookup_support_account", arguments='{"account_id":"ACCT-DEMO-4091"}',
                                             status="completed")
 
             def raw(identifier, output):
@@ -253,7 +233,7 @@ class RuntimeTests(unittest.TestCase):
                 target = agent.client.client.responses.with_raw_response
                 with patch.object(target, "create", new_callable=AsyncMock,
                                   side_effect=[raw("response_1", [reason, call]), raw("response_2", [])]) as create:
-                    await agent.run("Review REQ-101.")
+                    await agent.run("Review ACCT-DEMO-4091.")
                     self.assertEqual(create.await_count, 2)
                     for request in create.await_args_list:
                         self.assertIs(request.kwargs["store"], False)
@@ -293,18 +273,6 @@ class RuntimeTests(unittest.TestCase):
             script = (
                 "import json, sys; sys.path.insert(0, sys.argv[1]); "
                 "from demo_tools import create_demo_tools; "
-                "tool = next(t for t in create_demo_tools('medical-bill-reviewer', 'demo-agent') "
-                "if t.__name__ == 'calculate_bill_math'); "
-                "data = {'lines': [{'label': 'one', 'amount': '2', 'quantity': '1', 'unit_price': '2'}], "
-                "'patient_shares': None, 'statement_share': None}; "
-                "receipt = json.loads(tool(json.dumps(data))); "
-                "result = json.loads(receipt['output'].split('\\n', 1)[1]); "
-                "assert receipt['status'] == 'succeeded' and result['line_amount_sum'] == '$2.00'; "
-                "dates = next(t for t in create_demo_tools('benefits-renewal-helper', 'demo-agent') "
-                "if t.__name__ == 'calculate_date_difference'); "
-                "receipt = json.loads(dates('2027-02-12', '2027-03-20')); "
-                "result = json.loads(receipt['output'].split('\\n', 1)[1]); "
-                "assert receipt['agent'] == 'demo-agent' and result['days'] == 36; "
                 "sla = next(t for t in create_demo_tools('customer-support-escalation', 'demo-agent') "
                 "if t.__name__ == 'calculate_sla_elapsed'); "
                 "receipt = json.loads(sla('2027-05-14 02:00 UTC', '2027-05-14 09:30 UTC')); "
@@ -531,27 +499,6 @@ class RuntimeTests(unittest.TestCase):
         for bad_interval in ("0", "-10", "090", "90.5", "ninety", "100000", "", None, 90, True):
             with self.subTest(interval=bad_interval), self.assertRaisesRegex(ValueError, "interval_days"):
                 calc("2027-02-01", "2027-05-14", bad_interval)
-
-    def test_date_arithmetic_echoes_copied_dates_and_signed_calendar_days(self):
-        tool = next(tool for tool in create_demo_tools("benefits-renewal-helper", "demo-agent")
-                    if tool.__name__ == "calculate_date_difference")
-        for start, end, days in (
-            ("2027-02-12", "2027-03-20", 36), ("2027-03-12", "2027-03-20", 8),
-            ("2027-03-20", "2027-04-01", 12), ("2028-02-28", "2028-03-01", 2),
-            ("2027-03-20", "2027-03-20", 0), ("2027-03-21", "2027-03-20", -1),
-        ):
-            with self.subTest(start=start, end=end):
-                receipt = json.loads(tool(start, end))
-                self.assertEqual((receipt["status"], receipt["agent"], receipt["simulation"]),
-                                 ("succeeded", "demo-agent", True))
-                self.assertIn("No external system was contacted or changed", receipt["output"])
-                result = json.loads(receipt["output"].split("\n", 1)[1])
-                self.assertEqual((result["start_date"], result["end_date"], result["days"]), (start, end, days))
-        for invalid in ("20270320", "2027-W11-6", "2027-3-20", "2027-03-20T00:00:00", " 2027-03-20",
-                        "2027-02-29", "2027-04-31", "", None, 20270320, True):
-            for arguments in ((invalid, "2027-03-20"), ("2027-03-20", invalid)):
-                with self.subTest(arguments=arguments), self.assertRaisesRegex(ValueError, "date"):
-                    tool(*arguments)
 
 
 if __name__ == "__main__":

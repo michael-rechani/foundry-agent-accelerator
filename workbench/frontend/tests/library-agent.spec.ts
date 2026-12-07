@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { screenshot } from './fixtures'
-import { scorecards, support, templates } from './helpers/catalog'
+import { scorecards, support, templateById, templates } from './helpers/catalog'
 import { foundryPortal } from './helpers/lab-config'
 import {
   openAgent,
@@ -176,7 +176,7 @@ test('take it to Foundry downloads the definition and test requests without crea
   page,
 }) => {
   const state = await openLibrary(page)
-  const agent = templates.find((item) => item.id === 'casework-assistant')!
+  const agent = templates.find((item) => item.id === 'document-intake')!
   await openAgent(page, agent.label)
   await page.getByRole('tab', { name: 'Take it to Foundry' }).click()
   const panel = page.getByRole('tabpanel')
@@ -185,7 +185,7 @@ test('take it to Foundry downloads the definition and test requests without crea
   await panel.getByRole('button', { name: 'Download agent definition' }).click()
   const definitionFile = await definitionDownload
   expect(definitionFile.suggestedFilename()).toBe(
-    'casework-assistant.foundry-agent.json',
+    'document-intake.foundry-agent.json',
   )
   const definition = JSON.parse(
     await readFile(await definitionFile.path(), 'utf8'),
@@ -211,7 +211,7 @@ test('take it to Foundry downloads the definition and test requests without crea
   await panel.getByRole('button', { name: 'Download test requests' }).click()
   const casesFile = await casesDownload
   expect(casesFile.suggestedFilename()).toBe(
-    'casework-assistant.foundry-test-cases.jsonl',
+    'document-intake.foundry-test-cases.jsonl',
   )
   const rows = (await readFile(await casesFile.path(), 'utf8'))
     .trimEnd()
@@ -250,7 +250,7 @@ test('an agent without test results still offers its definition', async ({
 test('test requests that fail to load can be retried', async ({ page }) => {
   const state = await openLibrary(page)
   state.failScorecards = true
-  await openAgent(page, 'Case summary writer')
+  await openAgent(page, templateById('document-intake').label)
   await page.getByRole('tab', { name: 'Take it to Foundry' }).click()
   const panel = page.getByRole('tabpanel')
   await expect(panel).toContainText('The test requests did not load.')

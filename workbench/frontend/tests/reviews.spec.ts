@@ -106,7 +106,9 @@ test('review guide explains findings, storage and human decision boundaries', as
 test('document reviews use the Lab default and do not transfer Chat drafts', async ({
   page,
 }, testInfo) => {
-  const caseAgent = registry.find((item) => item.id === 'case-review')!
+  const caseAgent = registry.find(
+    (item) => item.id === 'finance-contract-control',
+  )!
   const state = await openReviews(page, false, [guidedReview, caseAgent])
   const navigation = workspaceNav(page)
   await navigation.getByRole('button', { name: /^Agents/ }).click()
@@ -131,7 +133,7 @@ test('document reviews use the Lab default and do not transfer Chat drafts', asy
   await expect(page.getByLabel('Checklist, one item per line')).toHaveValue('')
   await expect(page.getByLabel('Document 1', { exact: true })).toHaveValue('')
   await expect(page.locator('.review-form-bar')).toContainText(
-    'Agent doing this check: Checklist and case helper',
+    'Agent doing this check: Support escalation triage',
   )
   await expect(page.locator('.review-form-bar')).toContainText(
     "Uses the Lab's default agent, not your Chat selection",
@@ -164,7 +166,7 @@ test('document reviews use the Lab default and do not transfer Chat drafts', asy
     page.getByRole('button', { name: 'Run review', exact: true }),
   ).toBeVisible()
   expect(state.creations).toHaveLength(1)
-  expect(state.creations[0].agent_id).toBe('customer-review')
+  expect(state.creations[0].agent_id).toBe('customer-support-escalation')
   expect(Object.keys(state.creations[0]).sort()).toEqual([
     'agent_id',
     'criteria',

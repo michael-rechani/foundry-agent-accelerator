@@ -1,4 +1,4 @@
-# Hash-pinned pip lockfile for: hosted-agents/basic-responses-agent/requirements-deploy.txt, hosted-agents/case-review-agent/requirements-deploy.txt, hosted-agents/application-review-agent/requirements-deploy.txt, hosted-agents/review-coordinator-agent/requirements-deploy.txt, hosted-agents/basic-responses-agent/requirements.txt, hosted-agents/case-review-agent/requirements.txt, hosted-agents/case-review-agent/requirements-knowledge.txt, hosted-agents/application-review-agent/requirements.txt, hosted-agents/review-coordinator-agent/requirements.txt, workbench/agent_runtime/requirements.txt, workbench/requirements.txt
+# Hash-pinned pip lockfile for: hosted-agents/basic-responses-agent/requirements-deploy.txt, hosted-agents/basic-responses-agent/requirements.txt, workbench/agent_runtime/requirements.txt, workbench/requirements.txt
 # Refresh hashes with: python .github/scripts/pip_locks.py --refresh-hashes
 agent-framework-core==1.26.0 \
     --hash=sha256:175b75f07e15d1bb7b6cea9cb35b965ac2528cd96e3eae8f791c85c48c7232b3 \
@@ -228,9 +228,6 @@ azure-identity==1.27.0 \
 azure-monitor-opentelemetry-exporter==1.0.0b60 \
     --hash=sha256:3193f70adcb9359e6320e704812c775e4918f95115fa2792edae53b2c4ff00c9 \
     --hash=sha256:68c9ba06e17551975b1ad592cf20f985043ccad5df408b54d43cf2e1c504878c
-azure-search-documents==12.1.0 \
-    --hash=sha256:28b6e56f70822771bc782c4b85ffa9799b1c6e25285a3b965cbd652b29134cfb \
-    --hash=sha256:ba4694c321cd9318ed02dea9078d4fa2f582ae93a33e800c7d7b8f99cb95ac6e
 azure-storage-blob==12.31.1 \
     --hash=sha256:0d6e5b860a1357efc602db04cfa7c9950ac86126edcf7db89320cde281555fe5 \
     --hash=sha256:9e012d5f4ab658b7cb8a4581329d7a7aa2bf5f39b4d63baeefaae7f9e90fe6f0
