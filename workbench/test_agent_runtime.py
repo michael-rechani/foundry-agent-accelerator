@@ -39,12 +39,16 @@ SAMPLE_LOOKUPS = {
     "finance-contract-control": [
         ("lookup_vendor_contract", "MSA-DEMO-310"), ("lookup_approval_matrix", "FIN-DEMO-CTRL"),
     ],
+    "field-ops-copilot": [
+        ("lookup_field_asset", "ASSET-DEMO-410"), ("lookup_safety_checklist", "PROC-DEMO-LOTO-04"),
+    ],
 }
 CALCULATOR_JOBS = {
     "medical-bill-reviewer": "calculate_bill_math",
     "benefits-renewal-helper": "calculate_date_difference",
     "customer-support-escalation": "calculate_sla_elapsed",
     "finance-contract-control": "calculate_control_math",
+    "field-ops-copilot": "calculate_inspection_window",
 }
 
 
@@ -273,6 +277,9 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn("UNSENT DRAFT", demo_policy("customer-support-escalation"))
         self.assertIn("calculate_control_math", demo_policy("finance-contract-control"))
         self.assertIn("UNSENT DRAFT", demo_policy("finance-contract-control"))
+        self.assertIn("calculate_inspection_window", demo_policy("field-ops-copilot"))
+        self.assertIn("LOTO", demo_policy("field-ops-copilot"))
+        self.assertIn("UNSENT DRAFT", demo_policy("field-ops-copilot"))
         for identifier in TEMPLATE_IDS - set(CALCULATOR_JOBS):
             self.assertEqual(demo_policy(identifier), DEMO_POLICY)
 
@@ -309,7 +316,13 @@ class RuntimeTests(unittest.TestCase):
                 "'billed_unit_price': '$10.00', 'printed_amount': '$20.00', 'contracted_unit_price': '$8.00', "
                 "'contracted_quantity': '2'}], 'printed_invoice_total': '$20.00'}))); "
                 "result = json.loads(receipt['output'].split('\\n', 1)[1]); "
-                "assert result['total_variance_vs_printed'] == '$4.00'"
+                "assert result['total_variance_vs_printed'] == '$4.00'; "
+                "field = next(t for t in create_demo_tools('field-ops-copilot', 'demo-agent') "
+                "if t.__name__ == 'calculate_inspection_window'); "
+                "receipt = json.loads(field('2027-02-01', '2027-05-14', '90')); "
+                "result = json.loads(receipt['output'].split('\\n', 1)[1]); "
+                "assert result['days_since_service'] == 102 and result['overdue_days'] == 12 "
+                "and result['status'] == 'overdue'"
             )
             result = subprocess.run([sys.executable, "-I", "-c", script, directory],
                                     cwd=directory, capture_output=True, text=True, timeout=30, check=False)
@@ -460,6 +473,64 @@ class RuntimeTests(unittest.TestCase):
         for bad in bad_payloads:
             with self.subTest(bad=bad[:60]), self.assertRaises(ValueError):
                 calc(bad)
+
+    def test_field_ops_copilot_lookups_and_inspection_window_calculator(self):
+        tools = {tool.__name__: tool for tool in create_demo_tools("field-ops-copilot", "demo-agent")}
+        for asset_id, expected_name, expected_lead in (
+            ("ASSET-DEMO-410", "Chilled-Water Pump #4", "Marcus Vance"),
+            ("ASSET-DEMO-411", "Backup Transfer Switch #2", "Elena Cho"),
+        ):
+            receipt = json.loads(tools["lookup_field_asset"](asset_id))
+            record = json.loads(receipt["output"].split("\n", 1)[1])
+            self.assertEqual(record["asset_name"], expected_name)
+            self.assertEqual(record["site_lead"], expected_lead)
+        asset_410 = json.loads(json.loads(tools["lookup_field_asset"]("ASSET-DEMO-410"))["output"].split("\n", 1)[1])
+        self.assertEqual(asset_410["lockout_point"], "LOTO-B4-480V")
+        self.assertEqual(asset_410["max_bearing_temp_f"], 165)
+        self.assertEqual(asset_410["pm_interval_days"], 90)
+
+        checklist = json.loads(
+            json.loads(tools["lookup_safety_checklist"]("PROC-DEMO-LOTO-04"))["output"].split("\n", 1)[1]
+        )
+        self.assertEqual(checklist["procedure_id"], "PROC-DEMO-LOTO-04")
+        self.assertTrue(checklist["mandatory_gates"])
+        self.assertTrue(checklist["human_authority_rules"])
+
+        with self.assertRaisesRegex(ValueError, "available_sample_ids: ASSET-DEMO-410, ASSET-DEMO-411"):
+            tools["lookup_field_asset"]("ASSET-UNKNOWN")
+        with self.assertRaisesRegex(ValueError, "available_sample_ids: PROC-DEMO-LOTO-04"):
+            tools["lookup_safety_checklist"]("PROC-UNKNOWN")
+
+        calc = tools["calculate_inspection_window"]
+        for last_service, inspection, interval, elapsed, overdue, remaining, status, conflict in (
+            ("2027-02-01", "2027-05-14", "90", 102, 12, 0, "overdue", False),
+            ("2027-04-20", "2027-05-14", "90", 24, 0, 66, "within_interval", False),
+            ("2027-02-13", "2027-05-14", "90", 90, 0, 0, "within_interval", False),
+            ("2027-05-14", "2027-05-14", "90", 0, 0, 90, "within_interval", False),
+            ("2028-02-28", "2028-03-01", "30", 2, 0, 28, "within_interval", False),
+            ("2027-05-20", "2027-05-14", "90", -6, None, None, "date_conflict", True),
+        ):
+            with self.subTest(last_service=last_service, inspection=inspection, interval=interval):
+                receipt = json.loads(calc(last_service, inspection, interval))
+                self.assertEqual((receipt["status"], receipt["agent"], receipt["simulation"]),
+                                 ("succeeded", "demo-agent", True))
+                result = json.loads(receipt["output"].split("\n", 1)[1])
+                self.assertEqual(
+                    (result["last_service_date"], result["inspection_date"], result["interval_days"],
+                     result["days_since_service"], result["overdue_days"], result["days_remaining"],
+                     result["status"], result["date_conflict"]),
+                    (last_service, inspection, int(interval), elapsed, overdue, remaining, status, conflict),
+                )
+                self.assertIn("never clears an asset for operation", result["note"])
+
+        for bad_date in ("20270514", "2027-5-14", "2027-02-29", "2027-04-31", "2027-05-14T00:00:00",
+                         " 2027-05-14", "", None, 20270514, True):
+            for arguments in ((bad_date, "2027-05-14", "90"), ("2027-02-01", bad_date, "90")):
+                with self.subTest(arguments=arguments), self.assertRaisesRegex(ValueError, "date"):
+                    calc(*arguments)
+        for bad_interval in ("0", "-10", "090", "90.5", "ninety", "100000", "", None, 90, True):
+            with self.subTest(interval=bad_interval), self.assertRaisesRegex(ValueError, "interval_days"):
+                calc("2027-02-01", "2027-05-14", bad_interval)
 
     def test_date_arithmetic_echoes_copied_dates_and_signed_calendar_days(self):
         tool = next(tool for tool in create_demo_tools("benefits-renewal-helper", "demo-agent")

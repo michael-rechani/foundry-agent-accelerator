@@ -40,6 +40,7 @@ def demo_policy(template_id):
         "benefits-renewal-helper",
         "customer-support-escalation",
         "finance-contract-control",
+        "field-ops-copilot",
     }:
         policy = DEMO_POLICY.replace(
             "the fixed local sample-lookup tools.",
@@ -76,6 +77,18 @@ def demo_policy(template_id):
                 "conflicts (such as payment terms, auto-renewal or liability caps) separately from "
                 "arithmetic variances. Never approve, pay, hold, reject or amend a contract, never give "
                 "legal advice, and label every vendor message UNSENT DRAFT.\n\n"
+            )
+        if template_id == "field-ops-copilot":
+            return policy + (
+                "Field operations safety and inspection-window arithmetic: call lookup_field_asset, "
+                "lookup_safety_checklist and calculate_inspection_window using copied identifiers, "
+                "dates and pm_interval_days. Lead every response with the mandatory safety and "
+                "lockout/tagout (LOTO) gate before any inspection step. Verify echoed dates and "
+                "interval values; flag any negative days_since_service (status date_conflict) as a "
+                "date conflict rather than taking an absolute value. Interval math alone never clears "
+                "an asset for operation. Never waive LOTO or PPE, verify zero energy, diagnose root "
+                "cause, dispatch staff or authorize isolation, shutdown, energization or return to "
+                "service, and label every closeout or escalation note UNSENT DRAFT.\n\n"
             )
         return policy + (
             "Bill arithmetic: include patient_shares and statement_share explicitly in every calculator "
