@@ -26,6 +26,7 @@ test('the workspace navigation has flat primary items and groups technical secti
   await expect(workspaceNav(page).getByRole('button')).toHaveText([
     'Chat',
     /^Agents\s*\d*$/,
+    'Voice Live',
     /^Shared history/,
     'Overview',
     'Architecture',

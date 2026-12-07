@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import {
   Activity,
+  AudioLines,
   Blocks,
   Bot,
   FileCheck2,
@@ -23,6 +24,7 @@ export type View =
   | 'explore'
   | 'addons'
   | 'chat'
+  | 'voice'
   | 'catalog'
   | 'operations'
   | 'architecture'
@@ -47,6 +49,7 @@ type Item = {
 
 const sectionOf: Record<View, Section> = {
   chat: 'primary',
+  voice: 'primary',
   library: 'primary',
   catalog: 'primary',
   create: 'primary',
@@ -125,6 +128,7 @@ export function ChatSidebar({
           count: libraryCount,
           current: libraryViews.includes(view),
         },
+        { view: 'voice', label: 'Voice Live', icon: AudioLines },
         // Reviews are reached only from /#reviews or a saved-review link.
         ...(view === 'reviews'
           ? [

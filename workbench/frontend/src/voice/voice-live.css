@@ -1,0 +1,828 @@
+/* Foundry Voice Live Studio — calm light/editorial workspace matching Lab tokens. */
+
+.voice-studio {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 28px 32px 32px;
+  min-height: 0;
+}
+
+.voice-studio-inner {
+  width: 100%;
+  max-width: 1240px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  flex: 1;
+  min-height: 0;
+}
+
+/* ---------- Header & Availability Badge ---------- */
+.voice-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.voice-header-copy {
+  max-width: 72ch;
+}
+
+.voice-header h1 {
+  font-size: 24px;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.voice-header p {
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+
+.voice-mode-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.voice-mode-badge.is-live {
+  border-color: var(--success-line);
+  background: var(--success-bg);
+  color: var(--success-fg);
+}
+
+.voice-mode-badge.is-simulated {
+  border-color: var(--warning-line);
+  background: var(--warning-bg);
+  color: var(--warning-fg);
+}
+
+.voice-mode-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+/* ---------- Agent Selector Strip ---------- */
+.voice-agent-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.voice-agent-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.voice-agent-card:hover:not(:disabled) {
+  border-color: var(--accent-line);
+  background: var(--surface-subtle);
+}
+
+.voice-agent-card[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+  box-shadow: 0 2px 10px var(--shadow-soft);
+}
+
+.voice-agent-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.voice-agent-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.voice-agent-card-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.voice-agent-role {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.voice-agent-card[aria-pressed='true'] .voice-agent-role {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-strong);
+}
+
+.voice-agent-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.voice-agent-voice {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+/* ---------- Call Controls & Status Panel ---------- */
+.voice-control-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 2px 10px var(--shadow-soft);
+}
+
+.voice-controls-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.voice-button-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.voice-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 6px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.voice-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.voice-btn-primary {
+  border-color: var(--accent-fill);
+  background: var(--accent-fill);
+  color: var(--on-accent);
+}
+
+.voice-btn-primary:hover:not(:disabled) {
+  border-color: var(--accent-fill-hover);
+  background: var(--accent-fill-hover);
+}
+
+.voice-btn-secondary {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.voice-btn-secondary:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.voice-btn-danger {
+  border-color: var(--danger-line);
+  background: var(--danger-soft);
+  color: var(--danger-fg);
+}
+
+.voice-btn-danger:hover:not(:disabled) {
+  background: var(--danger-bg);
+}
+
+.voice-btn-barge {
+  border-color: var(--warning-line);
+  background: var(--warning-bg);
+  color: var(--warning-fg);
+}
+
+.voice-btn-barge:hover:not(:disabled) {
+  border-color: var(--warning-strong);
+}
+
+.voice-btn[aria-pressed='true'] {
+  border-color: var(--danger-line);
+  background: var(--danger-soft);
+  color: var(--danger-fg);
+}
+
+.voice-status-cluster {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.voice-speech-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.voice-speech-toggle input {
+  accent-color: var(--accent);
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  cursor: pointer;
+}
+
+.voice-state-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.voice-state-pill.state-listening {
+  border-color: var(--success-line);
+  background: var(--success-bg);
+  color: var(--success-fg);
+}
+
+.voice-state-pill.state-speaking,
+.voice-state-pill.state-thinking,
+.voice-state-pill.state-calling_tool {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.voice-state-pill.state-error {
+  border-color: var(--danger-line);
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+}
+
+.voice-level-meter {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 14px;
+  width: 22px;
+}
+
+.voice-level-bar {
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: currentColor;
+  transform-origin: bottom;
+  transform: scaleY(0.28);
+  opacity: 0.45;
+  transition: transform 0.12s ease;
+}
+
+.voice-level-meter.is-active .voice-level-bar {
+  opacity: 0.9;
+}
+
+.voice-level-meter.is-pulsing .voice-level-bar:nth-child(1) {
+  animation: voice-bar 0.9s ease-in-out infinite 0s;
+}
+.voice-level-meter.is-pulsing .voice-level-bar:nth-child(2) {
+  animation: voice-bar 0.9s ease-in-out infinite 0.14s;
+}
+.voice-level-meter.is-pulsing .voice-level-bar:nth-child(3) {
+  animation: voice-bar 0.9s ease-in-out infinite 0.28s;
+}
+.voice-level-meter.is-pulsing .voice-level-bar:nth-child(4) {
+  animation: voice-bar 0.9s ease-in-out infinite 0.18s;
+}
+.voice-level-meter.is-pulsing .voice-level-bar:nth-child(5) {
+  animation: voice-bar 0.9s ease-in-out infinite 0.08s;
+}
+
+@keyframes voice-bar {
+  0%,
+  100% {
+    transform: scaleY(0.28);
+  }
+  50% {
+    transform: scaleY(0.95);
+  }
+}
+
+.voice-timer {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  padding: 4px 8px;
+  border-radius: 5px;
+  background: var(--surface-sunken);
+  border: 1px solid var(--line);
+}
+
+/* ---------- Typed Spoken Turn & Sample Prompt Chips ---------- */
+.voice-turn-form {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.voice-turn-input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--field-line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.voice-turn-input:focus {
+  border-color: var(--accent);
+}
+
+.voice-samples {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.voice-samples-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.voice-sample-chip {
+  max-width: 100%;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.voice-sample-chip:hover:not(:disabled) {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+/* ---------- Two-Column Workspace ---------- */
+.voice-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+  flex: 1;
+  min-height: 0;
+}
+
+.voice-panel {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.voice-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 18px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-subtle);
+}
+
+.voice-panel-header h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.voice-panel-count {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.voice-panel-body {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.voice-transcript-body {
+  min-height: 360px;
+  max-height: 520px;
+  overflow-y: auto;
+}
+
+.voice-empty-state {
+  margin: auto 0;
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.voice-empty-state strong {
+  display: block;
+  color: var(--text-secondary);
+  margin-bottom: 4px;
+}
+
+.voice-transcript-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.voice-utterance {
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface-subtle);
+}
+
+.voice-utterance.is-caller {
+  background: var(--accent-tint);
+  border-color: var(--accent-line);
+  margin-left: 24px;
+}
+
+.voice-utterance.is-agent {
+  background: var(--surface);
+  border-color: var(--line);
+  margin-right: 16px;
+}
+
+.voice-utterance-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 11px;
+}
+
+.voice-utterance-speaker {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.voice-utterance.is-caller .voice-utterance-speaker {
+  color: var(--accent-strong);
+}
+
+.voice-utterance-time {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.voice-utterance-text {
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.voice-typing-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 1.05em;
+  margin-left: 3px;
+  vertical-align: text-bottom;
+  background: var(--accent);
+  animation: stream-caret 0.9s steps(2, start) infinite;
+}
+
+/* ---------- Right Column Stack: Tool Receipts + Unsent Draft ---------- */
+.voice-right-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.voice-receipt-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.voice-receipt-card {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 12px 14px;
+  background: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.voice-receipt-card.status-ok {
+  border-color: var(--success-line);
+}
+
+.voice-receipt-card.status-error {
+  border-color: var(--danger-line);
+}
+
+.voice-receipt-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.voice-receipt-name {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.voice-receipt-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.voice-receipt-badge.status-running {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.voice-receipt-badge.status-ok {
+  background: var(--success-bg);
+  color: var(--success-fg);
+}
+
+.voice-receipt-badge.status-error {
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+}
+
+.voice-receipt-duration {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.voice-receipt-details {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.voice-receipt-details summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 600;
+  width: fit-content;
+  padding: 2px 0;
+}
+
+.voice-receipt-details pre {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font: 11px/1.6 var(--mono);
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+/* ---------- Unsent Handoff / Closeout Draft Card ---------- */
+.voice-draft-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  background: var(--warning-bg);
+  border-bottom: 1px solid var(--warning-line);
+  color: var(--warning-fg);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.voice-draft-title {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.voice-draft-text {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--surface-sunken);
+  color: var(--text);
+  font: 12px/1.65 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.voice-draft-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.voice-draft-feedback {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--success-fg);
+}
+
+/* ---------- Inline Error Banner ---------- */
+.voice-error-banner {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--danger-line);
+  background: var(--danger-soft);
+  color: var(--danger-fg);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.voice-error-copy {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+
+.voice-error-dismiss {
+  background: transparent;
+  color: inherit;
+  border: 1px solid var(--danger-line);
+  border-radius: 5px;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+/* ---------- Footer Session Meter ---------- */
+.voice-meter-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  padding: 11px 18px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.voice-meter-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.voice-meter-label {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.voice-meter-value {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+/* ---------- Reduced Motion ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .voice-level-meter.is-pulsing .voice-level-bar,
+  .voice-typing-cursor {
+    animation: none !important;
+  }
+  .voice-level-bar,
+  .voice-agent-card {
+    transition: none !important;
+  }
+}
+
+/* ---------- Desktop Narrow Split Fallback ---------- */
+@media (max-width: 1100px) {
+  .voice-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .voice-agent-strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

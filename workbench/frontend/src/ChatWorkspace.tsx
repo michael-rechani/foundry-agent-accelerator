@@ -27,6 +27,7 @@ import type { Measurement } from './performance-stats'
 import { RequestLog } from './RequestLog'
 import { OperationsView } from './OperationsView'
 import { ArchitectureFlowView } from './architecture/ArchitectureFlowView'
+import { VoiceLiveWorkspace } from './voice/VoiceLiveWorkspace'
 import { AgentLibrary, type ReadyAgent } from './AgentLibrary'
 import { ExploreDemos } from './ExploreDemos'
 import { AddOns } from './AddOns'
@@ -770,6 +771,8 @@ export default function ChatWorkspace() {
               autoRouteEnabled={config?.auto_route?.enabled}
             />
           </main>
+        ) : view === 'voice' ? (
+          <VoiceLiveWorkspace onNotice={setNotice} />
         ) : view === 'log' ? (
           <RequestLog
             measurements={measurements}

@@ -1,0 +1,884 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import {
+  AlertTriangle,
+  AudioLines,
+  Check,
+  CheckCircle2,
+  Copy,
+  FileText,
+  Hand,
+  Headphones,
+  LoaderCircle,
+  Mic,
+  MicOff,
+  PhoneCall,
+  PhoneOff,
+  Play,
+  Radio,
+  SendHorizontal,
+  ShieldAlert,
+  Wrench,
+  XCircle,
+} from 'lucide-react'
+import './voice-live.css'
+import {
+  VoiceAudioPlayer,
+  VoiceMicCapture,
+  VoiceSpeechSynthesizer,
+} from './voice-audio'
+import {
+  FALLBACK_VOICE_CONFIG,
+  connectVoiceSession,
+  formatCallDuration,
+  formatJsonValue,
+  formatTimestamp,
+  formatVoiceReason,
+  initialVoiceSessionState,
+  loadVoiceConfig,
+  reduceVoiceEvent,
+  type VoiceSessionConnection,
+} from './voice-client'
+import type {
+  VoiceCallState,
+  VoiceClientMessage,
+  VoiceConfig,
+  VoiceMode,
+  VoiceServerEvent,
+  VoiceSessionState,
+} from './voice-types'
+
+const BAR_WEIGHTS = [0.55, 0.85, 1, 0.8, 0.5]
+
+const STATE_LABELS: Record<VoiceCallState, string> = {
+  idle: 'Idle',
+  connecting: 'Connecting…',
+  listening: 'Listening',
+  thinking: 'Thinking…',
+  calling_tool: 'Checking tools…',
+  speaking: 'Speaking',
+  error: 'Error',
+}
+
+export function VoiceLiveWorkspace({
+  onNotice,
+}: {
+  onNotice?: (message: string) => void
+}) {
+  const [config, setConfig] = useState<VoiceConfig>(FALLBACK_VOICE_CONFIG)
+  const [configFallback, setConfigFallback] = useState(true)
+  const [configLoading, setConfigLoading] = useState(true)
+  const [selectedTemplateId, setSelectedTemplateId] = useState(
+    FALLBACK_VOICE_CONFIG.agents[0].template_id,
+  )
+  const [session, setSession] = useState<VoiceSessionState>(() =>
+    initialVoiceSessionState(
+      FALLBACK_VOICE_CONFIG,
+      FALLBACK_VOICE_CONFIG.agents[0],
+    ),
+  )
+  const [callMode, setCallMode] = useState<VoiceMode | null>(null)
+  const [micMuted, setMicMuted] = useState(false)
+  const [speechPlayback, setSpeechPlayback] = useState(false)
+  const [audioLevel, setAudioLevel] = useState(0)
+  const [callSeconds, setCallSeconds] = useState(0)
+  const [typedTurn, setTypedTurn] = useState('')
+  const [draftCopied, setDraftCopied] = useState(false)
+
+  const connectionRef = useRef<VoiceSessionConnection | null>(null)
+  const micRef = useRef<VoiceMicCapture | null>(null)
+  const playerRef = useRef<VoiceAudioPlayer | null>(null)
+  const speechRef = useRef<VoiceSpeechSynthesizer>(new VoiceSpeechSynthesizer())
+  const speechPlaybackRef = useRef(speechPlayback)
+  const callModeRef = useRef<VoiceMode | null>(callMode)
+  const turnInputRef = useRef<HTMLInputElement | null>(null)
+  const transcriptEndRef = useRef<HTMLDivElement | null>(null)
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    speechPlaybackRef.current = speechPlayback
+    if (!speechPlayback) speechRef.current.cancel()
+  }, [speechPlayback])
+
+  useEffect(() => {
+    callModeRef.current = callMode
+  }, [callMode])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void loadVoiceConfig(controller.signal)
+      .then(({ config: loaded, fallback }) => {
+        if (controller.signal.aborted) return
+        setConfig(loaded)
+        setConfigFallback(fallback)
+        setConfigLoading(false)
+        const nextProfile =
+          loaded.agents.find(
+            (item) => item.template_id === selectedTemplateId,
+          ) ?? loaded.agents[0]
+        setSelectedTemplateId(nextProfile.template_id)
+        setSession((prev) =>
+          prev.active ? prev : initialVoiceSessionState(loaded, nextProfile),
+        )
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setConfigLoading(false)
+      })
+    return () => controller.abort()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Load voice config once on mount.
+  }, [])
+
+  useEffect(() => {
+    if (!session.active) return
+    const timer = setInterval(() => {
+      setCallSeconds((prev) => prev + 1)
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [session.active])
+
+  useEffect(() => {
+    if (session.transcript.length === 0) return
+    transcriptEndRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [session.transcript])
+
+  useEffect(() => {
+    const speech = speechRef.current
+    return () => {
+      connectionRef.current?.close()
+      connectionRef.current = null
+      micRef.current?.stop()
+      micRef.current = null
+      playerRef.current?.close()
+      playerRef.current = null
+      speech.cancel()
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+    }
+  }, [])
+
+  const profile =
+    config.agents.find((item) => item.template_id === selectedTemplateId) ??
+    config.agents[0]
+
+  function stopMedia() {
+    micRef.current?.stop()
+    micRef.current = null
+    playerRef.current?.close()
+    playerRef.current = null
+    speechRef.current.cancel()
+    setAudioLevel(0)
+    setMicMuted(false)
+  }
+
+  function handleServerEvent(event: VoiceServerEvent) {
+    if (event.type === 'session.ready') {
+      playerRef.current?.setSampleRate(event.sample_rate_hz)
+    } else if (event.type === 'audio.delta') {
+      playerRef.current?.enqueueBase64(event.audio)
+    } else if (event.type === 'speech.started') {
+      playerRef.current?.flush()
+      speechRef.current.cancel()
+      setAudioLevel(0)
+    } else if (
+      event.type === 'transcript.assistant.done' &&
+      speechPlaybackRef.current &&
+      callModeRef.current === 'simulate'
+    ) {
+      speechRef.current.speak(event.text)
+    }
+    setSession((prev) => reduceVoiceEvent(prev, event, formatTimestamp()))
+  }
+
+  function teardownConnection() {
+    if (connectionRef.current) {
+      const existing = connectionRef.current
+      connectionRef.current = null
+      existing.close()
+    }
+    stopMedia()
+  }
+
+  function startSession(mode: VoiceMode, initialMessage?: VoiceClientMessage) {
+    teardownConnection()
+    setDraftCopied(false)
+    setCallSeconds(0)
+    setCallMode(mode)
+    callModeRef.current = mode
+
+    const fresh = initialVoiceSessionState(config, profile)
+    setSession({
+      ...fresh,
+      active: true,
+      callState: 'connecting',
+      statusDetail:
+        mode === 'live'
+          ? 'Connecting to Foundry Voice Live and microphone…'
+          : 'Starting simulated voice walkthrough…',
+      meter: {
+        ...fresh.meter,
+        mode,
+      },
+    })
+
+    const player = new VoiceAudioPlayer({
+      sampleRate: config.sample_rate_hz,
+      onLevel: setAudioLevel,
+    })
+    playerRef.current = player
+
+    const connection = connectVoiceSession({
+      templateId: profile.template_id,
+      mode,
+      useLocalSimulator: mode === 'simulate' && configFallback,
+      callbacks: {
+        onEvent: handleServerEvent,
+        onClose: (reason) => {
+          if (connectionRef.current === connection) {
+            connectionRef.current = null
+          }
+          stopMedia()
+          setCallMode(null)
+          setSession((prev) => ({
+            ...prev,
+            active: false,
+            connected: false,
+            callState: prev.callState === 'error' ? 'error' : 'idle',
+            statusDetail:
+              prev.callState === 'error'
+                ? prev.statusDetail
+                : reason === 'disconnected'
+                  ? 'Call disconnected'
+                  : 'Call ended',
+          }))
+        },
+      },
+    })
+    connectionRef.current = connection
+
+    if (initialMessage) {
+      connection.send(initialMessage)
+    }
+
+    if (mode === 'live') {
+      const mic = new VoiceMicCapture()
+      micRef.current = mic
+      void mic
+        .start({
+          sampleRate: config.sample_rate_hz,
+          onChunk: (audio) => {
+            if (connectionRef.current === connection) {
+              connection.send({ type: 'audio.append', audio })
+            }
+          },
+          onLevel: setAudioLevel,
+        })
+        .catch((caught) => {
+          const message =
+            caught instanceof Error
+              ? caught.message
+              : 'Could not access microphone.'
+          if (connectionRef.current === connection) {
+            connectionRef.current = null
+            connection.close()
+          }
+          stopMedia()
+          setCallMode(null)
+          setSession((prev) => ({
+            ...prev,
+            active: false,
+            connected: false,
+            callState: 'error',
+            statusDetail: message,
+            error: { code: 'microphone_error', message },
+          }))
+        })
+    }
+  }
+
+  function handleEndCall() {
+    teardownConnection()
+    setCallMode(null)
+    setSession((prev) => ({
+      ...prev,
+      active: false,
+      connected: false,
+      callState: 'idle',
+      statusDetail: 'Call ended',
+      activeAssistantItemId: null,
+      transcript: prev.transcript.map((entry) =>
+        entry.final ? entry : { ...entry, final: true },
+      ),
+    }))
+  }
+
+  function handleInterrupt() {
+    playerRef.current?.flush()
+    speechRef.current.cancel()
+    setAudioLevel(0)
+    connectionRef.current?.send({ type: 'response.cancel' })
+  }
+
+  function handleToggleMute() {
+    const next = !micMuted
+    setMicMuted(next)
+    micRef.current?.setMuted(next)
+    if (next) setAudioLevel(0)
+  }
+
+  function handleSelectAgent(templateId: string) {
+    if (templateId === profile.template_id) return
+    const nextProfile = config.agents.find(
+      (item) => item.template_id === templateId,
+    )
+    if (!nextProfile) return
+    teardownConnection()
+    setCallMode(null)
+    setCallSeconds(0)
+    setDraftCopied(false)
+    setSelectedTemplateId(nextProfile.template_id)
+    setSession(initialVoiceSessionState(config, nextProfile))
+  }
+
+  function sendSpokenTurn(text: string) {
+    const trimmed = text.trim()
+    if (!trimmed) return
+    setTypedTurn('')
+    if (session.active && connectionRef.current) {
+      playerRef.current?.flush()
+      speechRef.current.cancel()
+      connectionRef.current.send({ type: 'text.send', text: trimmed })
+      return
+    }
+    startSession('simulate', { type: 'text.send', text: trimmed })
+  }
+
+  function handleTurnSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    sendSpokenTurn(typedTurn)
+  }
+
+  function handleSampleClick(utterance: string) {
+    if (session.active && connectionRef.current) {
+      sendSpokenTurn(utterance)
+    } else {
+      setTypedTurn(utterance)
+      turnInputRef.current?.focus()
+    }
+  }
+
+  async function handleCopyDraft() {
+    if (!session.handoffDraft) return
+    try {
+      await navigator.clipboard.writeText(session.handoffDraft.text)
+      setDraftCopied(true)
+      onNotice?.('Unsent draft copied.')
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+      copyTimerRef.current = setTimeout(() => setDraftCopied(false), 2500)
+    } catch {
+      onNotice?.('Clipboard unavailable. Select and copy the draft manually.')
+    }
+  }
+
+  const canStartLive = config.live_available && !session.active
+  const canStartSim = !session.active
+  const canInterrupt = session.active
+  const isPulsing =
+    audioLevel <= 0.02 &&
+    (session.callState === 'speaking' ||
+      (session.callState === 'listening' && callMode === 'live' && !micMuted))
+  const meterActive =
+    audioLevel > 0.02 ||
+    session.callState === 'speaking' ||
+    session.callState === 'listening'
+  const speechSupported = VoiceSpeechSynthesizer.isSupported()
+
+  return (
+    <main className="secondary-view voice-studio">
+      <div className="voice-studio-inner">
+        <header className="voice-header">
+          <div className="voice-header-copy">
+            <h1>Voice Live Studio</h1>
+            <p>
+              Run real-time voice or zero-credential simulated walkthroughs with
+              live tool verification and human-reviewed handoff drafts.
+            </p>
+          </div>
+          <div
+            className={`voice-mode-badge ${config.live_available ? 'is-live' : 'is-simulated'}`}
+            title={formatVoiceReason(config.reason)}
+            data-testid="voice-availability-badge"
+          >
+            <span className="voice-mode-dot" aria-hidden="true" />
+            {config.live_available ? (
+              <>
+                <Radio size={14} aria-hidden="true" />
+                <span>Live Foundry Voice</span>
+              </>
+            ) : (
+              <>
+                <AudioLines size={14} aria-hidden="true" />
+                <span>Simulated Voice Walkthrough (Local Preview)</span>
+              </>
+            )}
+          </div>
+        </header>
+
+        <section
+          className="voice-agent-strip"
+          aria-label="Voice agents"
+          aria-busy={configLoading}
+        >
+          {config.agents.map((item) => {
+            const selected = item.template_id === profile.template_id
+            const isField = item.template_id === 'field-ops-copilot'
+            return (
+              <button
+                key={item.template_id}
+                type="button"
+                className="voice-agent-card"
+                aria-pressed={selected}
+                aria-label={`${item.label} — ${item.role}`}
+                onClick={() => handleSelectAgent(item.template_id)}
+              >
+                <span className="voice-agent-card-top">
+                  <span className="voice-agent-card-title">
+                    <span className="voice-agent-card-icon" aria-hidden="true">
+                      {isField ? (
+                        <ShieldAlert size={16} />
+                      ) : (
+                        <Headphones size={16} />
+                      )}
+                    </span>
+                    <span>{item.label}</span>
+                  </span>
+                  <span className="voice-agent-role">{item.role}</span>
+                </span>
+                <span className="voice-agent-meta">
+                  <span className="voice-agent-voice">{item.voice}</span>
+                  <span>{selected ? 'Selected' : 'Switch agent'}</span>
+                </span>
+              </button>
+            )
+          })}
+        </section>
+
+        <section className="voice-control-panel" aria-label="Call controls">
+          <div className="voice-controls-row">
+            <div className="voice-button-group">
+              <button
+                type="button"
+                className="voice-btn voice-btn-primary"
+                disabled={!canStartLive}
+                title={
+                  config.live_available
+                    ? 'Start a live Foundry Voice Live microphone session'
+                    : 'Live Foundry Voice is unavailable in this environment; use Run Simulated Call.'
+                }
+                onClick={() => startSession('live')}
+              >
+                <PhoneCall size={16} aria-hidden="true" />
+                <span>Start Live Call</span>
+              </button>
+
+              <button
+                type="button"
+                className="voice-btn voice-btn-secondary"
+                disabled={!canStartSim}
+                onClick={() =>
+                  startSession('simulate', { type: 'simulate.scenario' })
+                }
+              >
+                <Play size={16} aria-hidden="true" />
+                <span>Run Simulated Call</span>
+              </button>
+
+              <button
+                type="button"
+                className="voice-btn voice-btn-barge"
+                disabled={!canInterrupt}
+                onClick={handleInterrupt}
+              >
+                <Hand size={16} aria-hidden="true" />
+                <span>Interrupt (Barge-in)</span>
+              </button>
+
+              {callMode === 'live' && (
+                <button
+                  type="button"
+                  className="voice-btn"
+                  aria-pressed={micMuted}
+                  disabled={!session.active}
+                  onClick={handleToggleMute}
+                >
+                  {micMuted ? (
+                    <MicOff size={16} aria-hidden="true" />
+                  ) : (
+                    <Mic size={16} aria-hidden="true" />
+                  )}
+                  <span>{micMuted ? 'Unmute Mic' : 'Mute Mic'}</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                className="voice-btn voice-btn-danger"
+                disabled={!session.active}
+                onClick={handleEndCall}
+              >
+                <PhoneOff size={16} aria-hidden="true" />
+                <span>End Call</span>
+              </button>
+            </div>
+
+            <div className="voice-status-cluster">
+              <label className="voice-speech-toggle">
+                <input
+                  type="checkbox"
+                  checked={speechPlayback}
+                  disabled={!speechSupported}
+                  onChange={(event) =>
+                    setSpeechPlayback(event.currentTarget.checked)
+                  }
+                />
+                <span>Browser speech playback</span>
+              </label>
+
+              <div
+                className={`voice-state-pill state-${session.callState}`}
+                role="status"
+                aria-live="polite"
+                title={session.statusDetail}
+              >
+                <span
+                  className={`voice-level-meter${meterActive ? ' is-active' : ''}${isPulsing ? ' is-pulsing' : ''}`}
+                  aria-hidden="true"
+                >
+                  {BAR_WEIGHTS.map((weight, index) => (
+                    <span
+                      key={index}
+                      className="voice-level-bar"
+                      style={
+                        audioLevel > 0.02
+                          ? {
+                              transform: `scaleY(${Math.max(0.24, Math.min(1, audioLevel * weight))})`,
+                            }
+                          : undefined
+                      }
+                    />
+                  ))}
+                </span>
+                <span>{STATE_LABELS[session.callState]}</span>
+              </div>
+
+              <span className="voice-timer" aria-label="Call duration">
+                {formatCallDuration(callSeconds)}
+              </span>
+            </div>
+          </div>
+
+          <form className="voice-turn-form" onSubmit={handleTurnSubmit}>
+            <label htmlFor="voice-turn-input" className="visually-hidden">
+              Type a spoken turn
+            </label>
+            <input
+              id="voice-turn-input"
+              ref={turnInputRef}
+              type="text"
+              className="voice-turn-input"
+              placeholder="Type a spoken turn to test without speaking aloud…"
+              value={typedTurn}
+              onChange={(event) => setTypedTurn(event.currentTarget.value)}
+            />
+            <button
+              type="submit"
+              className="voice-btn voice-btn-primary"
+              disabled={!typedTurn.trim()}
+            >
+              <SendHorizontal size={15} aria-hidden="true" />
+              <span>Send turn</span>
+            </button>
+          </form>
+
+          {profile.sample_utterances.length > 0 && (
+            <div className="voice-samples" aria-label="Sample spoken prompts">
+              <span className="voice-samples-label">
+                Sample spoken prompts:
+              </span>
+              {profile.sample_utterances.map((utterance) => (
+                <button
+                  key={utterance}
+                  type="button"
+                  className="voice-sample-chip"
+                  title={
+                    session.active
+                      ? `Send spoken turn: ${utterance}`
+                      : `Load into spoken turn box: ${utterance}`
+                  }
+                  onClick={() => handleSampleClick(utterance)}
+                >
+                  {utterance}
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {session.error && (
+          <div className="voice-error-banner" role="alert">
+            <div className="voice-error-copy">
+              <XCircle size={16} aria-hidden="true" />
+              <div>
+                <strong>{session.error.code}:</strong> {session.error.message}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="voice-error-dismiss"
+              onClick={() =>
+                setSession((prev) => ({
+                  ...prev,
+                  error: null,
+                  callState: prev.active ? 'listening' : 'idle',
+                }))
+              }
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        <div className="voice-columns">
+          <section className="voice-panel" aria-label="Live transcript">
+            <div className="voice-panel-header">
+              <h2>
+                <AudioLines size={16} aria-hidden="true" />
+                <span>Live Transcript</span>
+              </h2>
+              <span className="voice-panel-count">
+                {session.transcript.length}{' '}
+                {session.transcript.length === 1 ? 'turn' : 'turns'}
+              </span>
+            </div>
+            <div
+              className="voice-panel-body voice-transcript-body"
+              role="log"
+              aria-live="polite"
+            >
+              {session.transcript.length === 0 ? (
+                <div className="voice-empty-state">
+                  <strong>No spoken turns yet</strong>
+                  Start a live call, run a simulated walkthrough, or type a
+                  spoken turn above. Fictional sample data only.
+                </div>
+              ) : (
+                <ol className="voice-transcript-list">
+                  {session.transcript.map((entry) => (
+                    <li
+                      key={entry.id}
+                      className={`voice-utterance ${entry.speaker === 'caller' ? 'is-caller' : 'is-agent'}`}
+                    >
+                      <div className="voice-utterance-meta">
+                        <span className="voice-utterance-speaker">
+                          {entry.speaker === 'caller'
+                            ? 'Caller'
+                            : profile.label}
+                        </span>
+                        <span className="voice-utterance-time">
+                          {entry.timestamp}
+                        </span>
+                      </div>
+                      <p className="voice-utterance-text">
+                        {entry.text}
+                        {!entry.final && (
+                          <span
+                            className="voice-typing-cursor"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </p>
+                    </li>
+                  ))}
+                </ol>
+              )}
+              <div ref={transcriptEndRef} />
+            </div>
+          </section>
+
+          <div className="voice-right-stack">
+            <section className="voice-panel" aria-label="How I got this">
+              <div className="voice-panel-header">
+                <h2>
+                  <Wrench size={16} aria-hidden="true" />
+                  <span>How I got this</span>
+                </h2>
+                <span className="voice-panel-count">
+                  {session.receipts.length}{' '}
+                  {session.receipts.length === 1 ? 'receipt' : 'receipts'}
+                </span>
+              </div>
+              <div className="voice-panel-body">
+                {session.receipts.length === 0 ? (
+                  <div className="voice-empty-state">
+                    <strong>Live tool receipts</strong>
+                    Every read-only lookup the voice agent runs appears here in
+                    real time with arguments, timing, and output.
+                  </div>
+                ) : (
+                  <ol className="voice-receipt-list">
+                    {session.receipts.map((receipt) => (
+                      <li
+                        key={receipt.call_id}
+                        className={`voice-receipt-card status-${receipt.status}`}
+                      >
+                        <div className="voice-receipt-head">
+                          <code className="voice-receipt-name">
+                            {receipt.name}
+                          </code>
+                          <span
+                            className={`voice-receipt-badge status-${receipt.status}`}
+                          >
+                            {receipt.status === 'running' ? (
+                              <>
+                                <LoaderCircle
+                                  size={12}
+                                  className="spin"
+                                  aria-hidden="true"
+                                />
+                                <span>Running</span>
+                              </>
+                            ) : receipt.status === 'ok' ? (
+                              <>
+                                <CheckCircle2 size={12} aria-hidden="true" />
+                                <span>Verified</span>
+                              </>
+                            ) : (
+                              <>
+                                <XCircle size={12} aria-hidden="true" />
+                                <span>Error</span>
+                              </>
+                            )}
+                          </span>
+                          {receipt.duration_ms !== undefined && (
+                            <span className="voice-receipt-duration">
+                              {receipt.duration_ms} ms
+                            </span>
+                          )}
+                        </div>
+                        <details className="voice-receipt-details">
+                          <summary>Arguments &amp; output</summary>
+                          <pre>
+                            {formatJsonValue({
+                              arguments: receipt.arguments,
+                              ...(receipt.output !== undefined
+                                ? { output: receipt.output }
+                                : {}),
+                            })}
+                          </pre>
+                        </details>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </div>
+            </section>
+
+            <section className="voice-panel" aria-label="Unsent draft">
+              <div className="voice-panel-header">
+                <h2>
+                  <FileText size={16} aria-hidden="true" />
+                  <span>Handoff &amp; Closeout Draft</span>
+                </h2>
+              </div>
+              {session.handoffDraft ? (
+                <>
+                  <div className="voice-draft-banner">
+                    <AlertTriangle size={14} aria-hidden="true" />
+                    <span>UNSENT DRAFT — Human confirmation required</span>
+                  </div>
+                  <div className="voice-panel-body">
+                    <h3 className="voice-draft-title">
+                      {session.handoffDraft.title}
+                    </h3>
+                    <pre className="voice-draft-text">
+                      {session.handoffDraft.text}
+                    </pre>
+                    <div className="voice-draft-actions">
+                      <button
+                        type="button"
+                        className="voice-btn voice-btn-secondary"
+                        onClick={() => void handleCopyDraft()}
+                      >
+                        {draftCopied ? (
+                          <Check size={15} aria-hidden="true" />
+                        ) : (
+                          <Copy size={15} aria-hidden="true" />
+                        )}
+                        <span>
+                          {draftCopied ? 'Copied draft' : 'Copy draft'}
+                        </span>
+                      </button>
+                      {draftCopied && (
+                        <span
+                          className="voice-draft-feedback"
+                          role="status"
+                          aria-live="polite"
+                        >
+                          Draft copied to clipboard.
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div className="voice-panel-body">
+                  <div className="voice-empty-state">
+                    <strong>No handoff draft yet</strong>
+                    Escalation notes and safety closeout summaries appear here
+                    as unsent drafts for human review.
+                  </div>
+                </div>
+              )}
+            </section>
+          </div>
+        </div>
+
+        <footer className="voice-meter-bar" aria-label="Session meter">
+          <div className="voice-meter-item">
+            <span className="voice-meter-label">Model</span>
+            <span className="voice-meter-value">{session.meter.model}</span>
+          </div>
+          <div className="voice-meter-item">
+            <span className="voice-meter-label">Voice</span>
+            <span className="voice-meter-value">{session.meter.voice}</span>
+          </div>
+          <div className="voice-meter-item">
+            <span className="voice-meter-label">API</span>
+            <span className="voice-meter-value">
+              {session.meter.api_version}
+            </span>
+          </div>
+          <div className="voice-meter-item">
+            <span className="voice-meter-label">Audio</span>
+            <span className="voice-meter-value">
+              {Math.round(session.meter.sample_rate_hz / 1000)} kHz PCM16
+            </span>
+          </div>
+          <div className="voice-meter-item">
+            <span className="voice-meter-label">Elapsed</span>
+            <span className="voice-meter-value">
+              {session.meter.elapsed_ms.toLocaleString()} ms
+            </span>
+          </div>
+          <div className="voice-meter-item">
+            <span className="voice-meter-label">Tokens</span>
+            <span className="voice-meter-value">
+              {session.meter.input_tokens.toLocaleString()} in ·{' '}
+              {session.meter.output_tokens.toLocaleString()} out
+              {session.meter.cached_tokens > 0
+                ? ` · ${session.meter.cached_tokens.toLocaleString()} cached`
+                : ''}
+            </span>
+          </div>
+        </footer>
+      </div>
+    </main>
+  )
+}
