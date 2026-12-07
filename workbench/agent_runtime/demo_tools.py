@@ -18,7 +18,7 @@ TEMPLATE_IDS = frozenset({
     "public-records-intake", "grant-reporting-checker", "community-program-brief", "customer-support-brief",
     "cash-application-reviewer", "maintenance-work-order-planner", "contract-playbook-checker", "rfp-answer-drafter",
     "expense-report-checker", "incident-timeline-writer", "customer-feedback-themes", "order-delay-helper",
-    "customer-support-escalation", "finance-contract-control",
+    "customer-support-escalation", "finance-contract-control", "field-ops-copilot",
 })
 _EXAMPLE = "Example only; not a real record"
 
@@ -361,6 +361,77 @@ _APPROVAL_MATRICES = {
         "status": "Example only; not a real approval policy",
     },
 }
+_FIELD_ASSETS = {
+    "ASSET-DEMO-410": {
+        "asset_id": "ASSET-DEMO-410",
+        "asset_name": "Chilled-Water Pump #4",
+        "location": "Bldg B Mechanical Room",
+        "lockout_point": "LOTO-B4-480V",
+        "required_ppe": ["arc-flash face shield", "Class 0 insulated gloves", "personal lockout padlock"],
+        "last_service_date": "2027-02-01",
+        "pm_interval_days": 90,
+        "max_bearing_temp_f": 165,
+        "max_vibration_ips": 0.25,
+        "site_lead": "Marcus Vance",
+        "note": (
+            "Asset specs only. Qualified technicians and site leads verify zero energy, diagnose equipment "
+            "and authorize isolation, shutdown or return to service."
+        ),
+        "status": "Example only; not a real field asset",
+    },
+    "ASSET-DEMO-411": {
+        "asset_id": "ASSET-DEMO-411",
+        "asset_name": "Backup Transfer Switch #2",
+        "location": "Bldg A Electrical Room",
+        "lockout_point": "LOTO-A2-480V",
+        "required_ppe": ["arc-flash face shield", "Class 0 insulated gloves", "personal lockout padlock"],
+        "last_service_date": "2027-04-01",
+        "pm_interval_days": 90,
+        "max_bearing_temp_f": 140,
+        "max_vibration_ips": 0.15,
+        "site_lead": "Elena Cho",
+        "note": (
+            "Asset specs only. Qualified technicians and site leads verify zero energy, diagnose equipment "
+            "and authorize isolation, shutdown or return to service."
+        ),
+        "status": "Example only; not a real field asset",
+    },
+}
+_SAFETY_CHECKLISTS = {
+    "PROC-DEMO-LOTO-04": {
+        "procedure_id": "PROC-DEMO-LOTO-04",
+        "procedure_name": "Pre-Inspection Lockout/Tagout & Zero-Energy Verification",
+        "mandatory_gates": [
+            {
+                "id": "GATE-1",
+                "step": "Apply personal lock and tag at the asset lockout point and verify zero energy before opening any guard or housing.",
+            },
+            {
+                "id": "GATE-2",
+                "step": "Confirm all asset-required PPE is worn before entering the hazard boundary.",
+            },
+            {
+                "id": "GATE-3",
+                "step": "Record bearing temperature and vibration readings only after safe access is confirmed.",
+            },
+        ],
+        "stop_and_escalation_triggers": [
+            "Unverified lockout/tagout or any request to inspect energized equipment",
+            "Bearing housing temperature above the OEM maximum limit",
+            "Abnormal vibration, noise or burning odor",
+            "Preventive maintenance interval overdue",
+        ],
+        "human_authority_rules": [
+            "The agent cannot waive LOTO or PPE, verify zero energy, diagnose root cause, or authorize isolation, shutdown, energization or return to service.",
+            "Escalate stop conditions to the site lead before continuing physical inspection or restarting equipment.",
+        ],
+        "note": (
+            "Safety checklist only. Qualified technicians and site leads verify zero energy, diagnose equipment "
+            "and authorize isolation, shutdown or return to service."
+        ),
+        "status": "Example only; not a real EHS procedure",
+    },
+}
 _UTC_TS = re.compile(
     r"([0-9]{4})-([0-9]{2})-([0-9]{2})"
     r"(?: ([0-9]{2}):([0-9]{2})(?::([0-9]{2}))?(?: UTC)?|T([0-9]{2}):([0-9]{2})(?::([0-9]{2}))?Z)\Z"
@@ -639,6 +710,64 @@ def _lookup(records, identifier):
     return deepcopy(records[key])
 
 
+def _lookup_sample(records, identifier, label):
+    key = identifier.strip().upper() if isinstance(identifier, str) else None
+    if key not in records:
+        available = ", ".join(sorted(records))
+        raise ValueError(
+            f"Unknown sample {label}; use an identifier from the supplied example "
+            f"(available_sample_ids: {available})"
+        )
+    return deepcopy(records[key])
+
+
+def _inspection_window(last_service_date, inspection_date, interval_days):
+    parsed = []
+    for field, value in (("last_service_date", last_service_date), ("inspection_date", inspection_date)):
+        if not isinstance(value, str) or len(value) != 10 or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+            raise ValueError(f"{field} must be a calendar date in YYYY-MM-DD format")
+        try:
+            parsed.append(date.fromisoformat(value))
+        except ValueError as error:
+            raise ValueError(f"{field} must be a valid calendar date") from error
+    if not isinstance(interval_days, str) or not re.fullmatch(r"[1-9][0-9]{0,4}", interval_days):
+        raise ValueError("interval_days must be a positive integer string")
+    interval = int(interval_days)
+    days_since_service = (parsed[1] - parsed[0]).days
+    if days_since_service < 0:
+        return {
+            "last_service_date": last_service_date,
+            "inspection_date": inspection_date,
+            "interval_days": interval,
+            "days_since_service": days_since_service,
+            "overdue_days": None,
+            "days_remaining": None,
+            "status": "date_conflict",
+            "date_conflict": True,
+            "note": (
+                "Signed calendar days, inspection_date minus last_service_date. Negative values indicate a "
+                "date conflict; never take an absolute value. Copied dates are not source-verified, and "
+                "interval math alone never clears an asset for operation."
+            ),
+        }
+    overdue_days = max(0, days_since_service - interval)
+    days_remaining = max(0, interval - days_since_service)
+    return {
+        "last_service_date": last_service_date,
+        "inspection_date": inspection_date,
+        "interval_days": interval,
+        "days_since_service": days_since_service,
+        "overdue_days": overdue_days,
+        "days_remaining": days_remaining,
+        "status": "overdue" if overdue_days > 0 else "within_interval",
+        "date_conflict": False,
+        "note": (
+            "Signed calendar days, inspection_date minus last_service_date. Copied dates are not "
+            "source-verified, and interval math alone never clears an asset for operation."
+        ),
+    }
+
+
 def _date_difference(start_date, end_date):
     dates = []
     for field, value in (("start_date", start_date), ("end_date", end_date)):
@@ -808,6 +937,24 @@ def create_demo_tools(template_id, agent_name):
         """
         return receipt(_control_math(control_data_json), calculation=True)
 
+    def lookup_field_asset(asset_id: str) -> str:
+        """Read a fixed sample field asset's specs, operating limits, lockout point, required PPE, last service date and site lead by asset ID. SAMPLE DATA, read-only; never changes a CMMS record."""
+        return receipt(_lookup_sample(_FIELD_ASSETS, asset_id, "field asset"))
+
+    def lookup_safety_checklist(procedure_id: str) -> str:
+        """Read fixed sample safety procedure gates, escalation triggers and authority boundaries by procedure ID. SAMPLE DATA, read-only; never waives LOTO or authorizes work."""
+        return receipt(_lookup_sample(_SAFETY_CHECKLISTS, procedure_id, "safety checklist"))
+
+    def calculate_inspection_window(last_service_date: str, inspection_date: str, interval_days: str) -> str:
+        """Calculate signed calendar days since last service and overdue or remaining interval days locally. SAMPLE DATA, read-only.
+
+        Requires YYYY-MM-DD dates for last_service_date and inspection_date and a positive integer string for
+        interval_days. Negative days_since_service returns status date_conflict; never take an absolute value.
+        Compare echoed dates with the source records; no external system is contacted. Interval math alone never
+        clears an asset for operation.
+        """
+        return receipt(_inspection_window(last_service_date, inspection_date, interval_days), calculation=True)
+
     return {
         "workflow-coordinator": [lookup_demo_request, lookup_demo_service],
         "medical-bill-reviewer": [lookup_plan_benefits, lookup_usual_price, calculate_bill_math],
@@ -818,4 +965,5 @@ def create_demo_tools(template_id, agent_name):
         "order-delay-helper": [lookup_order, lookup_shipment],
         "customer-support-escalation": [lookup_support_account, lookup_escalation_policy, calculate_sla_elapsed],
         "finance-contract-control": [lookup_vendor_contract, lookup_approval_matrix, calculate_control_math],
+        "field-ops-copilot": [lookup_field_asset, lookup_safety_checklist, calculate_inspection_window],
     }.get(template_id, [])

@@ -340,6 +340,8 @@ test('bundled fictional inputs stay aligned with the downloadable demo sources',
     ['invoice', 'supplier-invoice'],
     ['support-escalation', 'customer-support-escalation'],
     ['finance-control', 'finance-contract-control'],
+    ['form-extraction', 'document-intake'],
+    ['field-ops', 'field-ops-copilot'],
   ]) {
     const source = await readFile(
       new URL(`../../../docs/demo-inputs/${filename}.txt`, import.meta.url),

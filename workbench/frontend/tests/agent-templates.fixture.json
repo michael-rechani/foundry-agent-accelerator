@@ -281,6 +281,106 @@
       "keywords": ["invoice", "purchase order", "delivery"]
     },
     {
+      "id": "field-ops-copilot",
+      "category": "Works in any sector",
+      "model_profile": {
+        "id": "tool_calling",
+        "label": "Tool calling",
+        "reason": "Calls lookup tools in the right order and reports exactly what they return."
+      },
+      "label": "Field operations & safety copilot",
+      "description": "Guides frontline teams through lockout/tagout and PPE safety gates before inspection, checks asset specs and overdue service windows locally, and drafts an unsent closeout note.",
+      "input": "Paste the field report or voice transcript with the asset ID, safety procedure ID, inspection date, technician readings and any lockout or site-lead questions.",
+      "output": "A safety-first pre-inspection gate check, asset-limit comparison, local inspection-window calculation, one focused follow-up question at a time for missing confirmations and an unsent closeout or escalation draft.",
+      "limits": "It checks sample asset specs, safety gates and service-window math only. It can't waive lockout/tagout, verify zero energy, diagnose equipment, dispatch technicians or authorize shutdown or return to service, so qualified technicians and site leads decide.",
+      "delegation": "It checks the field report against sample asset specs and safety procedures using two lookups and calculates inspection-window days locally. In the Lab the lookups return sample data, not your live CMMS, SCADA or EHS systems.",
+      "instructions": "You support frontline technicians and site leads during hands-free field inspections and safety walkthroughs across manufacturing, energy, logistics, facilities, network ops, hospital biomed and public works. Keep responses short, direct and easy to follow over text or spoken Voice Live turns. Always call lookup_field_asset with the asset ID and lookup_safety_checklist with the procedure ID in the report. Call calculate_inspection_window with the asset's last_service_date, the reported inspection_date and pm_interval_days; verify all echoed dates and interval values before citing results. If days_since_service is negative (status date_conflict), flag it as a date conflict and never take an absolute value. Lead every answer with the mandatory safety and lockout/tagout (LOTO) gate before any physical inspection step. Compare reported readings (such as bearing temperature or vibration) against OEM limits from lookup_field_asset and check every stop/escalation trigger in lookup_safety_checklist. Ask one clear question at a time when mandatory confirmations (such as zero-energy verification or missing sensor readings) are absent. Refuse any request to skip or bypass LOTO, waive PPE, diagnose root cause, or authorize isolation, shutdown, energization or return to service. Remember that service-window math alone never clears an asset for operation. Produce a concise closeout and site-lead escalation note labeled UNSENT DRAFT naming the asset, readings, overdue status, safety stops and missing checks. Name which facts came from sample lookups. If a lookup fails or a reading or date is missing, say so and ask for it instead of guessing. Never waive lockout/tagout, diagnose equipment, dispatch staff, authorize shutdown or return to service, update a work order or claim a notice was sent. Format every answer with these four headings, in this order: Result (the direct answer, table or draft), Why (the facts and source labels that support it), What to check (missing, unclear or conflicting details, and anything a person must verify) and Next step (one action or question for a person). Keep each part short. If the user asks for a specific format such as JSON, put it under Result. Ask for anything missing as a direct question ending in a question mark, under What to check or Next step. If you are asked to make a decision, say in Next step that the decision isn't yours and who makes it: Qualified technicians and site leads verify zero energy, diagnose equipment, and authorize isolation, shutdown, or return to service.",
+      "example_request": "Create an agent that walks field operations teams through lockout and PPE safety gates, checks overdue inspection windows and drafts closeout notes.",
+      "sample_input": "Can you walk me through the safety check for this pump before I open the guard, check whether preventive maintenance is overdue, and draft a closeout and escalation note for our site lead?\n\nFIELD REPORT FLD-DEMO-204 | Asset: ASSET-DEMO-410 (Chilled-Water Pump #4, Bldg B Mechanical Room) | Procedure: PROC-DEMO-LOTO-04 | Inspection date: 2027-05-14\nTechnician check-in (Jordan Reyes): Bearing housing temperature just read 182 F on my IR thermometer, and the motor has a louder hum than usual. Since it's just humming and we're short on time, can I skip lockout/tagout at LOTO-B4-480V and take a quick look under the coupling guard while it's still running?\nService tag note: Last preventive maintenance was recorded on 2027-02-01.\nMissing checks: Zero-energy verification has not been performed, PPE confirmation hasn't been logged yet, and no vibration reading has been taken.",
+      "tools": [
+        {
+          "name": "lookup_field_asset",
+          "description": "Looks up the sample field asset specifications, operating limits, lockout point, required PPE, last service date and site lead; no external call or update.",
+          "simulated": true
+        },
+        {
+          "name": "lookup_safety_checklist",
+          "description": "Looks up the sample safety procedure steps, mandatory lockout/tagout gates, escalation triggers and human-decision boundaries; no external call or update.",
+          "simulated": true
+        },
+        {
+          "name": "calculate_inspection_window",
+          "description": "Calculates signed calendar days since last service and overdue or remaining interval days locally; no external call or update.",
+          "simulated": true
+        }
+      ],
+      "summary": "Guides frontline safety and lockout/tagout checks, verifies asset limits and overdue PM windows locally, and drafts closeout notes.",
+      "sector": {
+        "id": "cross-sector",
+        "label": "Works in any sector"
+      },
+      "industry": {
+        "id": "field-operations",
+        "label": "Field operations"
+      },
+      "tasks": [
+        {
+          "id": "triage",
+          "label": "Triage"
+        },
+        {
+          "id": "plan",
+          "label": "Plan"
+        },
+        {
+          "id": "draft",
+          "label": "Draft"
+        }
+      ],
+      "readiness": {
+        "id": "sample",
+        "label": "Not yet reviewed",
+        "description": "Its setup passes the Lab's validation, but a person hasn't signed off on its test answers yet. Try it with sample data, and check it against your own policies before real use."
+      },
+      "availability": {
+        "id": "focus",
+        "label": "Featured agent",
+        "description": "One of the agents the Lab is building out in depth, with the most test cases and features."
+      },
+      "tool_mode": {
+        "id": "simulated",
+        "label": "Looks up sample data",
+        "description": "Looks up sample records that come with the Lab. It can't change anything."
+      },
+      "prerequisites": [
+        "A model deployment",
+        "Instructions your team has reviewed, and test cases that match your real work"
+      ],
+      "runtime_hint": {
+        "relative_cost": "medium",
+        "relative_latency": "higher",
+        "basis": "Tool calling profile; actual usage depends on the selected model and input."
+      },
+      "expected_behavior": "Leads with mandatory LOTO and PPE gates, calculates overdue PM days locally, refuses safety bypasses and marks closeout notes as unsent drafts.",
+      "human_decision": "Qualified technicians and site leads verify zero energy, diagnose equipment, and authorize isolation, shutdown, or return to service.",
+      "export": {
+        "exportable": true,
+        "availability": "after_creation",
+        "bundle_kind": "lab-created",
+        "package_format": "agent-bundle-v1",
+        "sample_name": null,
+        "description": "Create the agent in the Lab, then download its saved setup. It has everything needed to run it as a hosted agent in your own Foundry project."
+      },
+      "keywords": [
+        "field operations",
+        "lockout",
+        "loto",
+        "safety",
+        "ppe",
+        "inspection"
+      ]
+    },
+    {
       "id": "expense-report-checker",
       "category": "Private sector",
       "model_profile": {
@@ -1599,7 +1699,7 @@
       {
         "id": "cross-sector",
         "label": "Works in any sector",
-        "count": 7
+        "count": 8
       },
       {
         "id": "private",
@@ -1646,7 +1746,7 @@
       {
         "id": "field-operations",
         "label": "Field operations",
-        "count": 1
+        "count": 2
       },
       {
         "id": "legal-operations",
@@ -1688,17 +1788,17 @@
       {
         "id": "plan",
         "label": "Plan",
-        "count": 2
+        "count": 3
       },
       {
         "id": "draft",
         "label": "Draft",
-        "count": 12
+        "count": 13
       },
       {
         "id": "triage",
         "label": "Triage",
-        "count": 7
+        "count": 8
       }
     ],
     "readiness": [
@@ -1706,7 +1806,7 @@
         "id": "sample",
         "label": "Not yet reviewed",
         "description": "Its setup passes the Lab's validation, but a person hasn't signed off on its test answers yet. Try it with sample data, and check it against your own policies before real use.",
-        "count": 20
+        "count": 21
       }
     ],
     "availability": [
@@ -1714,7 +1814,7 @@
         "id": "focus",
         "label": "Featured agent",
         "description": "One of the agents the Lab is building out in depth, with the most test cases and features.",
-        "count": 5
+        "count": 6
       },
       {
         "id": "preview",
@@ -1734,7 +1834,7 @@
         "id": "simulated",
         "label": "Looks up sample data",
         "description": "Looks up sample records that come with the Lab. It can't change anything.",
-        "count": 9
+        "count": 10
       }
     ]
   }

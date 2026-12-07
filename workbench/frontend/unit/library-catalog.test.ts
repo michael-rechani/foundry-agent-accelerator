@@ -196,6 +196,14 @@ describe('sector and industry as one filter', () => {
       openSector(catalog, { industries: 'procurement' }),
       'cross-sector',
     )
+    assert.equal(
+      openSector(catalog, { industries: 'field-operations' }),
+      'cross-sector',
+    )
+    assert.equal(
+      openSector(catalog, { industries: 'field-operations' }, 'private'),
+      'private',
+    )
     assert.equal(openSector(catalog, { industries: 'nothing' }), undefined)
   })
 })
