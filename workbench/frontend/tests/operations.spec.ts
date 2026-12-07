@@ -176,7 +176,7 @@ test('replies show reported tokens and Performance estimates cost from user rate
     /Output tokens\s*300/,
     /Estimated cost\s*Add your rates/,
   ])
-  await cost.getByLabel('Input rate per 1M tokens').fill('2')
+  await cost.getByLabel('Input rate per 1M tokens', { exact: true }).fill('2')
   await cost.getByLabel('Output rate per 1M tokens').fill('8')
   await cost.getByRole('button', { name: 'Use rates' }).click()
   await expect(cost).toContainText(
@@ -195,7 +195,9 @@ test('replies show reported tokens and Performance estimates cost from user rate
   )
   await page.reload()
   await nav.getByRole('button', { name: 'Performance', exact: true }).click()
-  await expect(cost.getByLabel('Input rate per 1M tokens')).toHaveValue('2')
+  await expect(
+    cost.getByLabel('Input rate per 1M tokens', { exact: true }),
+  ).toHaveValue('2')
   await cost.getByRole('button', { name: 'Clear' }).click()
   expect(
     await page.evaluate(() => localStorage.getItem('foundry-lab-token-rates')),
@@ -236,7 +238,7 @@ test('small positive cost estimates never appear as zero', async ({ page }) => {
   const nav = workspaceNav(page)
   await nav.getByRole('button', { name: 'Performance', exact: true }).click()
   const cost = page.getByRole('region', { name: 'Token usage and cost' })
-  await cost.getByLabel('Input rate per 1M tokens').fill('0.4')
+  await cost.getByLabel('Input rate per 1M tokens', { exact: true }).fill('0.4')
   await cost.getByLabel('Output rate per 1M tokens').fill('1.6')
   await cost.getByRole('button', { name: 'Use rates' }).click()
   await expect(cost.locator('.metric-strip > div').nth(2)).toContainText(
@@ -247,7 +249,7 @@ test('small positive cost estimates never appear as zero', async ({ page }) => {
     'Estimated at your rates for all models: <0.0001',
   )
   await nav.getByRole('button', { name: 'Performance', exact: true }).click()
-  await cost.getByLabel('Input rate per 1M tokens').fill('0')
+  await cost.getByLabel('Input rate per 1M tokens', { exact: true }).fill('0')
   await cost.getByLabel('Output rate per 1M tokens').fill('0')
   await cost.getByRole('button', { name: 'Use rates' }).click()
   await expect(cost.locator('.metric-strip > div').nth(2)).toHaveText(
@@ -276,7 +278,7 @@ test('replies without reported tokens say so instead of showing zero', async ({
   await expect(cost.locator('.metric-strip > div').first()).toContainText(
     'Unavailable',
   )
-  await cost.getByLabel('Input rate per 1M tokens').fill('2')
+  await cost.getByLabel('Input rate per 1M tokens', { exact: true }).fill('2')
   await cost.getByLabel('Output rate per 1M tokens').fill('8')
   await cost.getByRole('button', { name: 'Use rates' }).click()
   await expect(cost.locator('.metric-strip > div').nth(2)).toContainText(
@@ -318,7 +320,7 @@ test('partial token reports are excluded rather than estimated as free', async (
   await expect(cost.locator('.metric-strip > div').first()).toContainText(
     'Unavailable',
   )
-  await cost.getByLabel('Input rate per 1M tokens').fill('2')
+  await cost.getByLabel('Input rate per 1M tokens', { exact: true }).fill('2')
   await cost.getByLabel('Output rate per 1M tokens').fill('8')
   await cost.getByRole('button', { name: 'Use rates' }).click()
   await expect(cost.locator('.metric-strip > div').nth(2)).toContainText(

@@ -460,6 +460,17 @@
   border-color: var(--line-strong);
   box-shadow: 0 12px 28px -8px var(--shadow);
 }
+:root[data-look='console'] .turn-activity-pulse {
+  animation: none;
+  border-radius: 0;
+}
+:root[data-look='console'] .answer-details[open] {
+  background: var(--surface-subtle);
+  border-color: var(--line-strong);
+}
+:root[data-look='console'] .session-meter {
+  border-top-color: var(--line);
+}
 
 /* ---------- More contrast, forced colors ---------- */
 @media (prefers-contrast: more) {

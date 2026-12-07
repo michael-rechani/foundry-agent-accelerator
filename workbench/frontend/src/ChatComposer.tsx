@@ -2,7 +2,9 @@ import { useRef, type RefObject } from 'react'
 import { ArrowUp, Copy, GitBranch, Mic, Square, Upload } from 'lucide-react'
 import { ACCEPTED_BLUEPRINT_EXTENSIONS } from './bundle-import'
 import { saveStateText } from './chat-helpers'
+import type { Turn } from './conversation-types'
 import { DESIGNER_ID } from './agent-designer'
+import { SessionMeter } from './SessionMeter'
 import { useVoiceInput } from './use-voice-input'
 import { DICTATION_DISCLOSURE } from './voice-input'
 import type { Agent, Config } from './workspace-config'
@@ -16,6 +18,7 @@ export function ChatComposer({
   draft,
   busy,
   historyBusy,
+  turns = [],
   turnCount,
   characters,
   requestBytes,
@@ -35,6 +38,7 @@ export function ChatComposer({
   onCopyPrompt,
   onStop,
   onContinue,
+  onOpenRates,
 }: {
   editor: RefObject<HTMLTextAreaElement | null>
   // The first screen is not about one agent yet.
@@ -46,6 +50,7 @@ export function ChatComposer({
   draft: string
   busy: boolean
   historyBusy: boolean
+  turns?: Turn[]
   turnCount: number
   characters: number
   requestBytes: number
@@ -65,6 +70,7 @@ export function ChatComposer({
   onCopyPrompt: () => void
   onStop: () => void
   onContinue: () => void
+  onOpenRates?: () => void
 }) {
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const exceedsLimit = limitReasons.length > 0
@@ -326,50 +332,22 @@ export function ChatComposer({
         </div>
       )}
       {showDetails && (
-        <div className="composer-details">
-          {config && (
-            <details
-              className={`context-budget ${contextUsage >= 0.9 ? 'near-limit' : 'hood-only'}`}
-              id="context-budget"
-            >
-              <summary>
-                Conversation limits{' '}
-                <span>{Math.round(contextUsage * 100)}%</span>
-              </summary>
-              <dl>
-                <div>
-                  <dt>Characters</dt>
-                  <dd>
-                    {characters.toLocaleString()} /{' '}
-                    {config.max_characters.toLocaleString()}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Request bytes</dt>
-                  <dd>
-                    {requestBytes.toLocaleString()} /{' '}
-                    {config.max_request_bytes.toLocaleString()}
-                  </dd>
-                </div>
-                <div className="reply-limit">
-                  <dt>Reply limit</dt>
-                  <dd>
-                    {turnCount} of {config.max_history_turns + 1} replies used
-                  </dd>
-                </div>
-              </dl>
-            </details>
-          )}
-          <span className="save-state">
-            {saveStateText({
-              isPreview: unsavedPreview,
-              saved,
-              dirty,
-              draft,
-              ownerScoped: config?.history_scope === 'owner',
-            })}
-          </span>
-        </div>
+        <SessionMeter
+          config={config}
+          turns={turns}
+          turnCount={turnCount}
+          characters={characters}
+          requestBytes={requestBytes}
+          contextUsage={contextUsage}
+          saveState={saveStateText({
+            isPreview: unsavedPreview,
+            saved,
+            dirty,
+            draft,
+            ownerScoped: config?.history_scope === 'owner',
+          })}
+          onOpenRates={onOpenRates}
+        />
       )}
       {exceedsLimit ? (
         <p className="composer-warning" role="alert">

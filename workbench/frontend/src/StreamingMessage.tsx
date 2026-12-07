@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { liveToolLabel } from './answer-steps'
 import { routingStatusLabel, type RoutingStatus } from './auto-route'
 import { loadedMarkdown, preloadMarkdown } from './markdown-loader'
+import { useElapsedSeconds } from './use-elapsed-seconds'
 
 // Live assistant reply rendered token-by-token while an SSE stream is open.
 export function StreamingMessage({
@@ -10,15 +11,18 @@ export function StreamingMessage({
   text,
   tool,
   routing,
+  startedAt = null,
   draftingSpec = false,
 }: {
   label?: string
   text: string
   tool?: string
   routing?: RoutingStatus
+  startedAt?: number | null
   draftingSpec?: boolean
 }) {
   const [Formatter, setFormatter] = useState(loadedMarkdown)
+  const elapsed = useElapsedSeconds(startedAt)
   useEffect(() => {
     if (Formatter) return
     let active = true
@@ -56,9 +60,12 @@ export function StreamingMessage({
             <span>{routingStatusLabel(routing)}</span>
           </span>
         )}
-        <span className="streaming-status" role="status">
-          <LoaderCircle size={12} className="spin" aria-hidden="true" />
-          {statusText}
+      </div>
+      <div className="turn-activity is-working" role="status">
+        <span className="turn-activity-pulse" aria-hidden="true" />
+        <span className="turn-activity-text">Working… · {statusText}</span>
+        <span className="turn-activity-elapsed" aria-hidden="true">
+          {elapsed}s
         </span>
       </div>
       {text && (

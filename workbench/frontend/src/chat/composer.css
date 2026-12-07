@@ -116,10 +116,52 @@
 }
 .composer-details {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: 4px 12px;
   margin-top: 8px;
+}
+.session-meter {
+  padding: 5px 4px 0;
+  border-top: 1px solid var(--line);
+  font: 11px/1.55 var(--mono);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.session-meter-metrics {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+}
+.session-meter-item {
+  white-space: nowrap;
+}
+.session-meter-sep {
+  color: var(--line-strong);
+  user-select: none;
+}
+.session-meter-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.session-meter-link:hover {
+  color: var(--text-secondary);
+}
+.session-meter-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 2px;
 }
 .composer-hint {
   display: block;
@@ -172,23 +214,34 @@
 }
 .save-state {
   margin-left: auto;
-  padding-top: 3px;
+  padding-top: 2px;
   color: var(--muted);
-  font-size: 12px;
+  font: 11px/1.55 var(--mono);
   white-space: nowrap;
 }
 .context-budget {
   min-width: 0;
-  font: 10px/1.6 var(--mono);
+  font: 11px/1.55 var(--mono);
   color: var(--muted);
 }
+.context-budget[open] {
+  flex: 1 0 100%;
+  margin-bottom: 4px;
+}
 .context-budget summary {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 5px;
   cursor: pointer;
+  list-style: none;
   width: fit-content;
-  padding: 3px 0;
+  padding: 2px 0;
+}
+.context-budget summary::-webkit-details-marker {
+  display: none;
+}
+.context-budget summary:hover {
+  color: var(--text-secondary);
 }
 .context-budget summary::before {
   content: '+';
@@ -197,22 +250,25 @@
   content: '-';
 }
 .context-budget summary span {
-  min-width: 4ch;
-  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 .context-budget dl {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 24px;
-  margin: 6px 0 0;
+  gap: 6px 20px;
+  margin: 4px 0 0;
+  color: var(--muted);
 }
 .context-budget dl > div {
   display: flex;
   flex-wrap: wrap;
-  gap: 7px;
+  gap: 6px;
 }
 .context-budget dd {
   margin: 0;
+}
+.context-budget.warn-limit {
+  color: var(--warning-fg);
 }
 .context-budget.near-limit {
   color: var(--danger-fg);

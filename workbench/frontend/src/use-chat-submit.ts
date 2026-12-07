@@ -95,6 +95,7 @@ export function useChatSubmit({
     setError,
     setPending,
     setStreaming,
+    setTurnStartedAt,
     setTurns,
     setDirty,
     setDraft,
@@ -149,8 +150,10 @@ export function useChatSubmit({
       return
     const abort = new AbortController()
     const started = performance.now()
+    const startedAt = Date.now()
     const measurementId = crypto.randomUUID()
     controller.current = abort
+    setTurnStartedAt(startedAt)
     setBusy(true)
     setStreaming(null)
     void preloadMarkdown()
@@ -219,7 +222,7 @@ export function useChatSubmit({
           if (!pendingDelta) return
           pendingDelta = false
           const snapshot = accumulated
-          setStreaming({ text: snapshot, routing: routingStatus })
+          setStreaming({ text: snapshot, startedAt, routing: routingStatus })
         }
 
         const scheduleDelta = () => {
@@ -251,7 +254,11 @@ export function useChatSubmit({
               const nextRouting = parseRoutingStatus(parsed)
               if (nextRouting) {
                 routingStatus = nextRouting
-                setStreaming({ text: accumulated, routing: routingStatus })
+                setStreaming({
+                  text: accumulated,
+                  startedAt,
+                  routing: routingStatus,
+                })
                 return
               }
               const stage =
@@ -260,6 +267,7 @@ export function useChatSubmit({
                 typeof parsed.tool === 'string' ? parsed.tool : undefined
               setStreaming({
                 text: accumulated,
+                startedAt,
                 status: stage,
                 tool,
                 routing: routingStatus,
@@ -268,7 +276,7 @@ export function useChatSubmit({
               cancelFlush()
               pendingDelta = false
               accumulated = ''
-              setStreaming({ text: '', routing: routingStatus })
+              setStreaming({ text: '', startedAt, routing: routingStatus })
             } else if (event === 'done') {
               cancelFlush()
               pendingDelta = false
@@ -396,6 +404,7 @@ export function useChatSubmit({
       window.clearTimeout(timeout)
       controller.current = null
       setStreaming(null)
+      setTurnStartedAt(null)
       setBusy(false)
       editor.current?.focus()
     }

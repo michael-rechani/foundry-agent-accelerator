@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowDownToLine, ArrowUpFromLine, Coins } from 'lucide-react'
 import {
   estimateCost,
@@ -7,6 +7,7 @@ import {
   loadRates,
   parseRates,
   storeRates,
+  subscribeRates,
   totalUsage,
   type Rates,
   type Usage,
@@ -47,7 +48,23 @@ export function TokenCost({
   const [rates, setRates] = useState<Rates | null>(() => loadRates())
   const [input, setInput] = useState(() => rates?.input.toString() ?? '')
   const [output, setOutput] = useState(() => rates?.output.toString() ?? '')
-  const typed = parseRates({ input: Number(input), output: Number(output) })
+  const [cachedInput, setCachedInput] = useState(
+    () => rates?.cachedInput?.toString() ?? '',
+  )
+  useEffect(
+    () =>
+      subscribeRates(() => {
+        const next = loadRates()
+        setRates(next)
+      }),
+    [],
+  )
+  const cachedTrimmed = cachedInput.trim()
+  const typed = parseRates({
+    input: Number(input),
+    output: Number(output),
+    ...(cachedTrimmed ? { cachedInput: Number(cachedTrimmed) } : {}),
+  })
   const apply = () => {
     const next = input.trim() && output.trim() ? typed : null
     setRates(next)
@@ -56,6 +73,7 @@ export function TokenCost({
   const clear = () => {
     setInput('')
     setOutput('')
+    setCachedInput('')
     setRates(null)
     storeRates(null)
   }
@@ -126,6 +144,15 @@ export function TokenCost({
             placeholder="From your price sheet"
           />
         </label>
+        <label>
+          Cached input rate per 1M tokens
+          <input
+            inputMode="decimal"
+            value={cachedInput}
+            onChange={(event) => setCachedInput(event.target.value)}
+            placeholder="Optional (defaults to input rate)"
+          />
+        </label>
         <button
           type="submit"
           disabled={!typed || !input.trim() || !output.trim()}
@@ -142,8 +169,9 @@ export function TokenCost({
         The Lab doesn&apos;t include prices. Rates you enter stay in this
         browser. The same input and output rates apply to all models, even when
         their prices differ or Model Router selects different models. The
-        estimate uses your rates&apos; currency, prices cached input at the full
-        input rate, and isn&apos;t invoiced spend.
+        estimate uses your rates&apos; currency, prices cached input at your
+        optional cached input rate (or the full input rate if left blank), and
+        isn&apos;t invoiced spend.
       </p>
       <h3 className="cost-heading">What costs money in the Lab</h3>
       <ul className="cost-list">

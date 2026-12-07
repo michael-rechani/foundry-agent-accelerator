@@ -898,6 +898,7 @@ export default function ChatWorkspace() {
           onFollowUp={(text) => void ask(text)}
           onStop={stop}
           onContinue={() => setContinuing(true)}
+          onOpenRates={() => setView('performance')}
           templates={library.catalog?.templates}
           onCreateFromTemplate={
             config?.agent_creation && !readOnlyEntra

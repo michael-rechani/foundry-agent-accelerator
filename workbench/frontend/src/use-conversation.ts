@@ -10,6 +10,7 @@ export type SavedVersion = { id: string; _etag: string }
 
 export type StreamingState = {
   text: string
+  startedAt?: number
   status?: string
   tool?: string
   routing?: RoutingStatus
@@ -31,6 +32,7 @@ export function useConversation(defaultAgent: string | undefined) {
   const [turns, setTurns] = useState<Turn[]>([])
   const [pending, setPending] = useState('')
   const [streaming, setStreaming] = useState<StreamingState | null>(null)
+  const [turnStartedAt, setTurnStartedAt] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<ChatFailure | null>(null)
   const [saved, setSaved] = useState<SavedVersion | null>(null)
@@ -48,6 +50,7 @@ export function useConversation(defaultAgent: string | undefined) {
     setSeed(initialDraft)
     setPending('')
     setStreaming(null)
+    setTurnStartedAt(null)
     setError(null)
     setSaved(null)
     setDirty(false)
@@ -90,6 +93,7 @@ export function useConversation(defaultAgent: string | undefined) {
     setSeed('')
     setPending('')
     setStreaming(null)
+    setTurnStartedAt(null)
     setError(null)
     setActiveDemo(null)
     setImportedBlueprint(null)
@@ -102,6 +106,7 @@ export function useConversation(defaultAgent: string | undefined) {
     turns,
     pending,
     streaming,
+    turnStartedAt,
     busy,
     error,
     saved,
@@ -113,6 +118,7 @@ export function useConversation(defaultAgent: string | undefined) {
     setTurns,
     setPending,
     setStreaming,
+    setTurnStartedAt,
     setBusy,
     setError,
     setSaved,

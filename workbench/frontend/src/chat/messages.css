@@ -1,6 +1,5 @@
 /* Message list, user and assistant messages, and rendered Markdown. */
 .message-list,
-.chat-waiting,
 .chat-error {
   max-width: 720px;
   margin-left: auto;
@@ -41,12 +40,19 @@
   margin-top: 6px;
   font-size: 11px;
 }
-.assistant-message {
+.assistant-message,
+.assistant-waiting {
   padding: 0 6px;
   scroll-margin-top: 16px;
+}
+.assistant-message {
   animation: arrive 0.24s ease-out both;
 }
 .assistant-message.is-streaming {
+  padding-bottom: 24px;
+  animation: none;
+}
+.assistant-waiting {
   padding-bottom: 24px;
 }
 .assistant-heading {
@@ -54,7 +60,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 8px 10px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
   font-size: 12px;
 }
 .assistant-heading .agent-avatar {
@@ -81,13 +87,6 @@
 .assistant-heading > span:last-child {
   margin-left: auto;
   font: 9px var(--mono);
-  color: var(--muted);
-}
-.assistant-heading .streaming-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font: 11px var(--mono);
   color: var(--muted);
 }
 .streaming-plain {

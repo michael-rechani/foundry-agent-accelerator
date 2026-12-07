@@ -56,3 +56,12 @@
     opacity: 0;
   }
 }
+@keyframes turn-pulse {
+  0%,
+  100% {
+    opacity: 0.95;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
