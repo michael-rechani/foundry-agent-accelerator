@@ -235,28 +235,32 @@ class VoiceLiveConfigAndHelpersTests(CapturedLabLogs, unittest.TestCase):
         self.assertIsNone(extract_handoff_draft("Just a normal spoken answer.", "customer-support-escalation"))
 
     def test_field_ops_runtime_uses_registered_template_when_present(self):
-        # Fallback path when field-ops-copilot isn't registered yet.
-        fallback_instructions, fallback_tools = resolve_voice_runtime("field-ops-copilot")
-        self.assertIn("Lockout/Tagout", fallback_instructions)
-        self.assertIn("lookup_asset_record", fallback_tools)
-        self.assertIn("calculate_inspection_window", fallback_tools)
+        # Registered path: field-ops-copilot is in TEMPLATES and TEMPLATE_IDS.
+        instructions, tools = resolve_voice_runtime("field-ops-copilot")
+        self.assertIn("lockout/tagout (LOTO)", instructions)
+        self.assertEqual(
+            set(tools.keys()),
+            {"lookup_field_asset", "lookup_safety_checklist", "calculate_inspection_window"},
+        )
 
-        # Registered path once parallel branch merges field-ops-copilot into TEMPLATES/demo_tools.
-        def custom_asset_lookup(asset_id: str) -> str:
-            """Custom merged asset lookup."""
-            return json.dumps({"status": "succeeded", "output": f"merged:{asset_id}"})
-
-        fake_templates = {**voice_live.TEMPLATES, "field-ops-copilot": {"instructions": "MERGED_FIELD_OPS_RULES"}}
-        fake_ids = frozenset(set(voice_live.TEMPLATE_IDS) | {"field-ops-copilot"})
+        # Fallback path when field-ops-copilot is absent from TEMPLATES/TEMPLATE_IDS.
+        without_field_ops = {k: v for k, v in voice_live.TEMPLATES.items() if k != "field-ops-copilot"}
+        ids_without_field_ops = frozenset(i for i in voice_live.TEMPLATE_IDS if i != "field-ops-copilot")
         with (
-            patch.object(voice_live, "TEMPLATES", fake_templates),
-            patch.object(voice_live, "TEMPLATE_IDS", fake_ids),
-            patch.object(voice_live, "create_demo_tools", return_value=[custom_asset_lookup]) as mock_create,
+            patch.object(voice_live, "TEMPLATES", without_field_ops),
+            patch.object(voice_live, "TEMPLATE_IDS", ids_without_field_ops),
         ):
-            instructions, tools = resolve_voice_runtime("field-ops-copilot")
-        mock_create.assert_called_once()
-        self.assertIn("MERGED_FIELD_OPS_RULES", instructions)
-        self.assertEqual(list(tools.keys()), ["custom_asset_lookup"])
+            fallback_instructions, fallback_tools = resolve_voice_runtime("field-ops-copilot")
+        self.assertIn("Lockout/Tagout", fallback_instructions)
+        self.assertEqual(
+            set(fallback_tools.keys()),
+            {"lookup_field_asset", "lookup_safety_checklist", "calculate_inspection_window"},
+        )
+        fallback_window = json.loads(
+            fallback_tools["calculate_inspection_window"]("2027-02-01", "2027-05-14", "90")
+        )
+        self.assertIn('"days_since_service": 102', fallback_window["output"])
+        self.assertIn('"overdue_days": 12', fallback_window["output"])
 
 
 class VoiceLiveWebSocketSecurityAndSimulateTests(CapturedLabLogs, unittest.TestCase):
@@ -466,12 +470,15 @@ class VoiceLiveWebSocketSecurityAndSimulateTests(CapturedLabLogs, unittest.TestC
             ws.send_json({"type": "session.close"})
 
         receipts = [e for e in events if e["type"] == "tool.receipt"]
-        self.assertEqual(len(receipts), 3)
+        self.assertEqual(
+            [r["name"] for r in receipts],
+            ["lookup_field_asset", "lookup_safety_checklist", "calculate_inspection_window"],
+        )
         self.assertTrue(all(r["status"] == "ok" for r in receipts))
         combined_receipts = "\n".join(r["output"] for r in receipts)
         self.assertIn("ASSET-DEMO-410", combined_receipts)
         self.assertIn("PROC-DEMO-LOTO-04", combined_receipts)
-        self.assertIn('"elapsed_days": 102', combined_receipts)
+        self.assertIn('"days_since_service": 102', combined_receipts)
         self.assertIn('"overdue_days": 12', combined_receipts)
 
         done = [e for e in events if e["type"] == "transcript.assistant.done"]

@@ -182,54 +182,69 @@ def _fallback_lookup(records: dict[str, dict[str, Any]], identifier: str) -> dic
     return deepcopy(records[key])
 
 
-def _fallback_inspection_window(last_pm_date: str, inspection_date: str, interval_days: str) -> dict[str, Any]:
+def _fallback_inspection_window(last_service_date: str, inspection_date: str, interval_days: str) -> dict[str, Any]:
     parsed_dates = []
-    for field, value in (("last_pm_date", last_pm_date), ("inspection_date", inspection_date)):
+    for field, value in (("last_service_date", last_service_date), ("inspection_date", inspection_date)):
         if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
             raise ValueError(f"{field} must be a calendar date in YYYY-MM-DD format")
         try:
             parsed_dates.append(date.fromisoformat(value))
         except ValueError as error:
             raise ValueError(f"{field} must be a valid calendar date") from error
-    if not isinstance(interval_days, str) or not re.fullmatch(r"[0-9]{1,5}", interval_days.strip()):
+    if not isinstance(interval_days, str) or not re.fullmatch(r"[1-9][0-9]{0,4}", interval_days.strip()):
         raise ValueError("interval_days must be a positive integer string")
     interval = int(interval_days.strip())
-    if interval <= 0:
-        raise ValueError("interval_days must be greater than zero")
-    elapsed_days = (parsed_dates[1] - parsed_dates[0]).days
-    overdue_days = elapsed_days - interval
+    days_since_service = (parsed_dates[1] - parsed_dates[0]).days
+    if days_since_service < 0:
+        return {
+            "last_service_date": last_service_date,
+            "inspection_date": inspection_date,
+            "interval_days": interval,
+            "days_since_service": days_since_service,
+            "overdue_days": None,
+            "days_remaining": None,
+            "status": "date_conflict",
+            "date_conflict": True,
+            "note": (
+                "Signed calendar days, inspection_date minus last_service_date. Negative values indicate a "
+                "date conflict; never take an absolute value. Copied dates are not source-verified."
+            ),
+        }
+    overdue_days = max(0, days_since_service - interval)
+    days_remaining = max(0, interval - days_since_service)
     return {
-        "last_pm_date": last_pm_date,
+        "last_service_date": last_service_date,
         "inspection_date": inspection_date,
         "interval_days": interval,
-        "elapsed_days": elapsed_days,
-        "overdue_days": max(0, overdue_days),
-        "overdue": elapsed_days > interval,
-        "date_conflict": elapsed_days < 0,
+        "days_since_service": days_since_service,
+        "overdue_days": overdue_days,
+        "days_remaining": days_remaining,
+        "status": "overdue" if overdue_days > 0 else "within_interval",
+        "date_conflict": False,
         "note": (
-            "Signed calendar days (inspection_date minus last_pm_date) compared with interval_days. "
-            "Negative elapsed_days flags a date conflict. Copied dates are not source-verified."
+            "Signed calendar days, inspection_date minus last_service_date. Copied dates are not "
+            "source-verified, and interval math alone never clears an asset for operation."
         ),
     }
 
 
 def _create_field_ops_fallback_tools() -> list[Any]:
-    def lookup_asset_record(asset_id: str) -> str:
+    def lookup_field_asset(asset_id: str) -> str:
         """Read a fixed sample plant asset record, OEM limits, PM interval and supervisor by asset ID. SAMPLE DATA, read-only."""
         return _fallback_receipt(_fallback_lookup(_FALLBACK_ASSETS, asset_id))
 
-    def lookup_safety_procedure(procedure_id: str) -> str:
+    def lookup_safety_checklist(procedure_id: str) -> str:
         """Read a fixed sample Lockout/Tagout safety procedure and escalation rules by procedure ID. SAMPLE DATA, read-only."""
         return _fallback_receipt(_fallback_lookup(_FALLBACK_PROCEDURES, procedure_id))
 
-    def calculate_inspection_window(last_pm_date: str, inspection_date: str, interval_days: str) -> str:
-        """Calculate elapsed and overdue calendar days between last_pm_date and inspection_date against interval_days. SAMPLE DATA, read-only."""
+    def calculate_inspection_window(last_service_date: str, inspection_date: str, interval_days: str) -> str:
+        """Calculate signed calendar days since last service and overdue or remaining interval days locally. SAMPLE DATA, read-only."""
         return _fallback_receipt(
-            _fallback_inspection_window(last_pm_date, inspection_date, interval_days),
+            _fallback_inspection_window(last_service_date, inspection_date, interval_days),
             calculation=True,
         )
 
-    return [lookup_asset_record, lookup_safety_procedure, calculate_inspection_window]
+    return [lookup_field_asset, lookup_safety_checklist, calculate_inspection_window]
 
 
 def resolve_voice_runtime(template_id: str) -> tuple[str, dict[str, Any]]:
@@ -1261,8 +1276,12 @@ class VoiceLiveService:
             "detail": "Checking asset record, LOTO safety procedure, and preventive maintenance window...",
         })
 
-        asset_tool = _pick_tool(functions, ("lookup_asset_record", "lookup_asset"), ("asset",))
-        proc_tool = _pick_tool(functions, ("lookup_safety_procedure", "lookup_procedure"), ("procedure", "safety", "loto"))
+        asset_tool = _pick_tool(functions, ("lookup_field_asset", "lookup_asset_record", "lookup_asset"), ("asset",))
+        proc_tool = _pick_tool(
+            functions,
+            ("lookup_safety_checklist", "lookup_safety_procedure", "lookup_procedure"),
+            ("procedure", "safety", "loto"),
+        )
         window_tool = _pick_tool(
             functions,
             ("calculate_inspection_window", "calculate_pm_window", "calculate_date_difference"),
@@ -1270,12 +1289,12 @@ class VoiceLiveService:
         )
 
         # Ensure all three read-only receipts run using real registered tools when available,
-        # falling back gracefully if a parallel branch hasn't added them yet.
+        # falling back gracefully if any tool isn't registered.
         fallback_map = {fn.__name__: fn for fn in _create_field_ops_fallback_tools()}
         effective_functions = {**fallback_map, **functions}
 
-        asset_name = asset_tool or "lookup_asset_record"
-        proc_name = proc_tool or "lookup_safety_procedure"
+        asset_name = asset_tool or "lookup_field_asset"
+        proc_name = proc_tool or "lookup_safety_checklist"
         window_name = window_tool or "calculate_inspection_window"
 
         asset_args = _bind_arguments(effective_functions[asset_name], {"asset_id": "ASSET-DEMO-410"}, ("ASSET-DEMO-410",))
@@ -1287,6 +1306,7 @@ class VoiceLiveService:
         window_args = _bind_arguments(
             effective_functions[window_name],
             {
+                "last_service_date": "2027-02-01",
                 "last_pm_date": "2027-02-01",
                 "inspection_date": "2027-05-14",
                 "start_date": "2027-02-01",
@@ -1422,13 +1442,26 @@ class VoiceLiveService:
         else:
             fallback_map = {fn.__name__: fn for fn in _create_field_ops_fallback_tools()}
             effective_functions = {**fallback_map, **functions}
-            asset_tool = _pick_tool(effective_functions, ("lookup_asset_record", "lookup_asset"), ("asset",)) or "lookup_asset_record"
-            proc_tool = _pick_tool(effective_functions, ("lookup_safety_procedure", "lookup_procedure"), ("procedure", "safety", "loto")) or "lookup_safety_procedure"
-            window_tool = _pick_tool(
-                effective_functions,
-                ("calculate_inspection_window", "calculate_pm_window", "calculate_date_difference"),
-                ("inspection", "window", "pm", "date"),
-            ) or "calculate_inspection_window"
+            asset_tool = (
+                _pick_tool(functions, ("lookup_field_asset", "lookup_asset_record", "lookup_asset"), ("asset",))
+                or "lookup_field_asset"
+            )
+            proc_tool = (
+                _pick_tool(
+                    functions,
+                    ("lookup_safety_checklist", "lookup_safety_procedure", "lookup_procedure"),
+                    ("procedure", "safety", "loto"),
+                )
+                or "lookup_safety_checklist"
+            )
+            window_tool = (
+                _pick_tool(
+                    functions,
+                    ("calculate_inspection_window", "calculate_pm_window", "calculate_date_difference"),
+                    ("inspection", "window", "pm", "date"),
+                )
+                or "calculate_inspection_window"
+            )
 
             asset_match = re.search(r"ASSET-DEMO-\d+", text, flags=re.IGNORECASE)
             asset_id = asset_match.group(0).upper() if asset_match else "ASSET-DEMO-410"
@@ -1458,6 +1491,7 @@ class VoiceLiveService:
                     arguments=_bind_arguments(
                         effective_functions[window_tool],
                         {
+                            "last_service_date": "2027-02-01",
                             "last_pm_date": "2027-02-01",
                             "inspection_date": "2027-05-14",
                             "start_date": "2027-02-01",
