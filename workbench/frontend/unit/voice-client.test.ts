@@ -1,0 +1,370 @@
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import {
+  TARGET_SAMPLE_RATE,
+  base64ToPcm16,
+  computeRmsLevel,
+  encodeAudioChunk,
+  float32ToPcm16,
+  pcm16ToBase64,
+  pcm16ToFloat32,
+  resampleLinear,
+} from '../src/voice/voice-audio.ts'
+import {
+  FALLBACK_VOICE_CONFIG,
+  buildVoiceWebSocketUrl,
+  createLocalVoiceSimulator,
+  formatCallDuration,
+  initialVoiceSessionState,
+  loadVoiceConfig,
+  parseVoiceConfig,
+  parseVoiceServerEvent,
+  reduceVoiceEvent,
+  serializeVoiceClientMessage,
+} from '../src/voice/voice-client.ts'
+import type { VoiceClientMessage } from '../src/voice/voice-types.ts'
+
+describe('voice config parsing and fallback', () => {
+  it('parses a valid /api/voice/config payload', () => {
+    const parsed = parseVoiceConfig({
+      enabled: true,
+      live_available: true,
+      reason: null,
+      api_version: '2025-10-01',
+      model: 'gpt-realtime',
+      sample_rate_hz: 24000,
+      agents: [
+        {
+          template_id: 'customer-support-escalation',
+          label: 'Support escalation triage',
+          voice: 'en-US-Ava:DragonHDLatestNeural',
+          role: 'Text + Foundry Voice Live',
+          sample_utterances: ['Check SLA for SUP-4821.'],
+          simulated_script_available: true,
+        },
+      ],
+    })
+    assert.ok(parsed)
+    assert.equal(parsed.live_available, true)
+    assert.equal(parsed.sample_rate_hz, 24000)
+    assert.equal(parsed.agents.length, 1)
+    assert.equal(parsed.agents[0].voice, 'en-US-Ava:DragonHDLatestNeural')
+  })
+
+  it('rejects malformed payloads cleanly', () => {
+    assert.equal(parseVoiceConfig(null), null)
+    assert.equal(parseVoiceConfig({}), null)
+    assert.equal(parseVoiceConfig({ enabled: true, agents: [] }), null)
+  })
+
+  it('falls back to local preview config when /api/voice/config returns 404 or fails', async () => {
+    const originalFetch = globalThis.fetch
+    try {
+      globalThis.fetch = (async () =>
+        new Response('not found', { status: 404 })) as typeof fetch
+      const from404 = await loadVoiceConfig()
+      assert.equal(from404.fallback, true)
+      assert.equal(from404.config.live_available, false)
+      assert.equal(from404.config.reason, 'local_preview')
+      assert.deepEqual(
+        from404.config.agents.map((a) => a.template_id),
+        ['customer-support-escalation', 'field-ops-copilot'],
+      )
+
+      globalThis.fetch = (async () => {
+        throw new Error('network down')
+      }) as typeof fetch
+      const fromNetworkError = await loadVoiceConfig()
+      assert.equal(fromNetworkError.fallback, true)
+      assert.equal(fromNetworkError.config.agents.length, 2)
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+})
+
+describe('voice WebSocket protocol helpers', () => {
+  it('builds ws and wss session URLs with encoded parameters', () => {
+    assert.equal(
+      buildVoiceWebSocketUrl('customer-support-escalation', 'simulate', {
+        protocol: 'http:',
+        host: '127.0.0.1:4173',
+      }),
+      'ws://127.0.0.1:4173/api/voice/session?template_id=customer-support-escalation&mode=simulate',
+    )
+    assert.equal(
+      buildVoiceWebSocketUrl('field-ops-copilot', 'live', {
+        protocol: 'https:',
+        host: 'lab.example.com',
+      }),
+      'wss://lab.example.com/api/voice/session?template_id=field-ops-copilot&mode=live',
+    )
+  })
+
+  it('serializes all locked client-to-server messages', () => {
+    const messages: VoiceClientMessage[] = [
+      { type: 'audio.append', audio: 'AAAA' },
+      { type: 'audio.commit' },
+      { type: 'text.send', text: 'Check ticket SUP-4821' },
+      { type: 'simulate.scenario' },
+      { type: 'response.cancel' },
+      { type: 'session.close' },
+    ]
+    for (const msg of messages) {
+      assert.deepEqual(JSON.parse(serializeVoiceClientMessage(msg)), msg)
+    }
+  })
+
+  it('parses all 13 locked server-to-client events and rejects unknown ones', () => {
+    const payloads = [
+      {
+        type: 'session.ready',
+        session_id: 'vs-1',
+        mode: 'simulate',
+        template_id: 'customer-support-escalation',
+        voice: 'en-US-Ava:DragonHDLatestNeural',
+        model: 'gpt-realtime',
+        sample_rate_hz: 24000,
+      },
+      { type: 'status', state: 'calling_tool', detail: 'Checking ticket' },
+      {
+        type: 'transcript.user',
+        item_id: 'u-1',
+        text: 'Hello',
+        final: true,
+      },
+      { type: 'transcript.assistant.delta', item_id: 'a-1', delta: 'Hi ' },
+      { type: 'transcript.assistant.done', item_id: 'a-1', text: 'Hi there' },
+      { type: 'audio.delta', audio: 'AAAA' },
+      { type: 'audio.done' },
+      { type: 'speech.started' },
+      {
+        type: 'tool.start',
+        call_id: 'c-1',
+        name: 'lookup_ticket',
+        arguments: { id: 'SUP-4821' },
+      },
+      {
+        type: 'tool.receipt',
+        call_id: 'c-1',
+        name: 'lookup_ticket',
+        arguments: { id: 'SUP-4821' },
+        output: { sla: 'Platinum' },
+        status: 'ok',
+        duration_ms: 88,
+      },
+      {
+        type: 'handoff.draft',
+        title: 'Escalation draft',
+        text: 'UNSENT DRAFT',
+      },
+      {
+        type: 'meter.update',
+        input_tokens: 410,
+        output_tokens: 185,
+        cached_tokens: 64,
+        elapsed_ms: 1420,
+      },
+      { type: 'error', code: 'voice_unavailable', message: 'Offline' },
+    ]
+    for (const payload of payloads) {
+      const parsed = parseVoiceServerEvent(JSON.stringify(payload))
+      assert.deepEqual(parsed, payload)
+    }
+    assert.equal(parseVoiceServerEvent('{bad json'), null)
+    assert.equal(
+      parseVoiceServerEvent(JSON.stringify({ type: 'unknown' })),
+      null,
+    )
+    assert.equal(
+      parseVoiceServerEvent(
+        JSON.stringify({ type: 'status', state: 'invalid', detail: 'x' }),
+      ),
+      null,
+    )
+  })
+})
+
+describe('voice session reducer', () => {
+  it('streams transcript deltas, tracks tool receipts, handles barge-in, draft, and meter updates', () => {
+    const profile = FALLBACK_VOICE_CONFIG.agents[0]
+    let state = initialVoiceSessionState(FALLBACK_VOICE_CONFIG, profile)
+
+    state = reduceVoiceEvent(
+      state,
+      {
+        type: 'session.ready',
+        session_id: 'vs-42',
+        mode: 'simulate',
+        template_id: profile.template_id,
+        voice: profile.voice,
+        model: 'gpt-realtime',
+        sample_rate_hz: 24000,
+      },
+      '10:00:01',
+    )
+    assert.equal(state.connected, true)
+    assert.equal(state.meter.session_id, 'vs-42')
+    assert.equal(state.callState, 'listening')
+
+    state = reduceVoiceEvent(
+      state,
+      {
+        type: 'transcript.user',
+        item_id: 'u-1',
+        text: 'Check ticket SUP-4821',
+        final: true,
+      },
+      '10:00:02',
+    )
+    assert.equal(state.transcript.length, 1)
+    assert.equal(state.transcript[0].speaker, 'caller')
+
+    state = reduceVoiceEvent(
+      state,
+      {
+        type: 'tool.start',
+        call_id: 'c-1',
+        name: 'lookup_support_ticket',
+        arguments: { ticket_id: 'SUP-4821' },
+      },
+      '10:00:03',
+    )
+    assert.equal(state.callState, 'calling_tool')
+    assert.equal(state.receipts.length, 1)
+    assert.equal(state.receipts[0].status, 'running')
+
+    state = reduceVoiceEvent(
+      state,
+      {
+        type: 'tool.receipt',
+        call_id: 'c-1',
+        name: 'lookup_support_ticket',
+        arguments: { ticket_id: 'SUP-4821' },
+        output: { tier: 'Platinum' },
+        status: 'ok',
+        duration_ms: 91,
+      },
+      '10:00:03',
+    )
+    assert.equal(state.receipts[0].status, 'ok')
+    assert.equal(state.receipts[0].duration_ms, 91)
+
+    state = reduceVoiceEvent(
+      state,
+      { type: 'transcript.assistant.delta', item_id: 'a-1', delta: 'Ticket ' },
+      '10:00:04',
+    )
+    state = reduceVoiceEvent(
+      state,
+      {
+        type: 'transcript.assistant.delta',
+        item_id: 'a-1',
+        delta: 'SUP-4821 is Platinum.',
+      },
+      '10:00:04',
+    )
+    assert.equal(state.transcript.length, 2)
+    assert.equal(state.transcript[1].text, 'Ticket SUP-4821 is Platinum.')
+    assert.equal(state.transcript[1].final, false)
+
+    // Barge-in finalizes active assistant utterance and returns to listening.
+    state = reduceVoiceEvent(state, { type: 'speech.started' }, '10:00:05')
+    assert.equal(state.callState, 'listening')
+    assert.equal(state.activeAssistantItemId, null)
+    assert.equal(state.transcript[1].final, true)
+
+    state = reduceVoiceEvent(
+      state,
+      {
+        type: 'handoff.draft',
+        title: 'Tier-2 Escalation Draft',
+        text: 'UNSENT DRAFT — Human confirmation required',
+      },
+      '10:00:06',
+    )
+    assert.equal(state.handoffDraft?.title, 'Tier-2 Escalation Draft')
+
+    state = reduceVoiceEvent(
+      state,
+      {
+        type: 'meter.update',
+        input_tokens: 500,
+        output_tokens: 210,
+        cached_tokens: 80,
+        elapsed_ms: 2100,
+      },
+      '10:00:07',
+    )
+    assert.equal(state.meter.input_tokens, 500)
+    assert.equal(state.meter.output_tokens, 210)
+    assert.equal(state.meter.cached_tokens, 80)
+    assert.equal(state.meter.elapsed_ms, 2100)
+  })
+
+  it('formats call durations cleanly', () => {
+    assert.equal(formatCallDuration(0), '00:00')
+    assert.equal(formatCallDuration(14), '00:14')
+    assert.equal(formatCallDuration(125), '02:05')
+  })
+})
+
+describe('PCM16 audio DSP helpers', () => {
+  it('resamples 48 kHz mono Float32 down to 24 kHz cleanly', () => {
+    const input = new Float32Array(480)
+    for (let i = 0; i < input.length; i++) {
+      input[i] = Math.sin((2 * Math.PI * i) / 48)
+    }
+    const resampled = resampleLinear(input, 48000, TARGET_SAMPLE_RATE)
+    assert.equal(resampled.length, 240)
+    assert.equal(resampleLinear(new Float32Array(0), 48000, 24000).length, 0)
+  })
+
+  it('round-trips Float32 -> PCM16 -> base64 -> PCM16 -> Float32 with clamping', () => {
+    const samples = new Float32Array([-1.5, -1, -0.5, 0, 0.5, 1, 1.5])
+    const pcm = float32ToPcm16(samples)
+    assert.equal(pcm[0], -32768)
+    assert.equal(pcm[3], 0)
+    assert.equal(pcm[6], 32767)
+
+    const b64 = pcm16ToBase64(pcm)
+    const decoded = base64ToPcm16(b64)
+    assert.deepEqual(Array.from(decoded), Array.from(pcm))
+
+    const floats = pcm16ToFloat32(decoded)
+    assert.ok(Math.abs(floats[2] - -0.5) < 0.001)
+    assert.ok(Math.abs(floats[4] - 0.5) < 0.001)
+  })
+
+  it('encodes audio chunks at 24 kHz and measures RMS level', () => {
+    const tone = new Float32Array(480).fill(0.5)
+    const encoded = encodeAudioChunk(tone, 48000, TARGET_SAMPLE_RATE)
+    const decoded = base64ToPcm16(encoded.base64)
+    assert.equal(decoded.length, 240)
+    assert.equal(computeRmsLevel(new Float32Array(32)), 0)
+    assert.ok(encoded.level > 0.4 && encoded.level <= 1)
+  })
+})
+
+describe('local voice simulator fallback', () => {
+  it('emits session.ready and responds to barge-in and close cleanly', async () => {
+    const events: string[] = []
+    let closed = false
+    const sim = createLocalVoiceSimulator(
+      'field-ops-copilot',
+      {
+        onEvent: (event) => events.push(event.type),
+        onClose: () => {
+          closed = true
+        },
+      },
+      { stepMs: 5 },
+    )
+    await new Promise<void>((resolve) => queueMicrotask(resolve))
+    assert.deepEqual(events, ['session.ready'])
+    sim.send({ type: 'response.cancel' })
+    assert.deepEqual(events, ['session.ready', 'speech.started', 'status'])
+    sim.send({ type: 'session.close' })
+    assert.equal(closed, true)
+  })
+})

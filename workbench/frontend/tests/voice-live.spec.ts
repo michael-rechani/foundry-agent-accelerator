@@ -1,0 +1,439 @@
+import { expect, test, type Page, type WebSocketRoute } from '@playwright/test'
+import { catalog } from './helpers/catalog'
+import { labConfig } from './helpers/lab-config'
+import { expectFitsViewport } from './helpers/layout'
+import { mockApi } from './helpers/mock-api'
+import { waitForLab, workspaceNav } from './helpers/navigation'
+import type { VoiceConfig } from '../src/voice/voice-types'
+
+const defaultVoiceConfig: VoiceConfig = {
+  enabled: true,
+  live_available: false,
+  reason: 'voice_live_not_configured',
+  api_version: '2025-10-01',
+  model: 'gpt-realtime',
+  sample_rate_hz: 24000,
+  agents: [
+    {
+      template_id: 'customer-support-escalation',
+      label: 'Support escalation triage',
+      voice: 'en-US-Ava:DragonHDLatestNeural',
+      role: 'Text + Foundry Voice Live',
+      sample_utterances: [
+        'Case SUP-4821 has been waiting 18 hours — check the SLA tier and draft an escalation note.',
+        'Confirm whether a workaround is already active on SUP-4821.',
+      ],
+      simulated_script_available: true,
+    },
+    {
+      template_id: 'field-ops-copilot',
+      label: 'Field operations & safety copilot',
+      voice: 'en-US-Andrew:DragonHDLatestNeural',
+      role: 'Hands-Free Voice Live + Text',
+      sample_utterances: [
+        'Pull the lockout-tagout checklist for Substation B-14 breaker panel 3.',
+      ],
+      simulated_script_available: true,
+    },
+  ],
+}
+
+async function openVoiceStudio(
+  page: Page,
+  options: {
+    voiceConfig?: VoiceConfig | '404'
+    hash?: string
+  } = {},
+) {
+  const voiceConfig = options.voiceConfig ?? defaultVoiceConfig
+  await mockApi(page, async ({ path, respond }) => {
+    if (path === '/api/config')
+      return respond(labConfig({ reviews_enabled: false }))
+    if (path === '/api/agent-templates') return respond(catalog)
+    if (path === '/api/voice/config') {
+      if (voiceConfig === '404') return respond({ error: 'not_found' }, 404)
+      return respond(voiceConfig)
+    }
+    return respond({ error: 'not_found' }, 404)
+  })
+  await page.goto('/' + (options.hash ?? '#voice'))
+  await waitForLab(page)
+}
+
+test('opens Voice Live from the sidebar, switches agents, and fits desktop viewport', async ({
+  page,
+}) => {
+  await openVoiceStudio(page, { hash: '#chat' })
+  await workspaceNav(page)
+    .getByRole('button', { name: 'Voice Live', exact: true })
+    .click()
+  await expect(page).toHaveURL(/#voice$/)
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Voice Live Studio' }),
+  ).toBeVisible()
+  await expect(page.getByTestId('voice-availability-badge')).toContainText(
+    'Simulated Voice Walkthrough (Local Preview)',
+  )
+  await expect(
+    page.getByRole('button', { name: 'Start Live Call' }),
+  ).toBeDisabled()
+  await expect(
+    page.getByRole('button', { name: /Support escalation triage/ }),
+  ).toHaveAttribute('aria-pressed', 'true')
+
+  const fieldCard = page.getByRole('button', {
+    name: /Field operations & safety copilot/,
+  })
+  await fieldCard.click()
+  await expect(fieldCard).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByLabel('Session meter')).toContainText(
+    'en-US-Andrew:DragonHDLatestNeural',
+  )
+  await expectFitsViewport(page)
+})
+
+test('streams a simulated call over WebSocket with live tool receipts, meter, and copyable unsent draft', async ({
+  page,
+}) => {
+  let seenUrl = ''
+  const received: unknown[] = []
+  let wsRoute: WebSocketRoute | null = null
+
+  await page.routeWebSocket(/\/api\/voice\/session/, (ws) => {
+    wsRoute = ws
+    seenUrl = ws.url()
+    ws.onMessage((raw) => {
+      const msg = JSON.parse(String(raw)) as { type: string }
+      received.push(msg)
+      if (msg.type === 'simulate.scenario') {
+        ws.send(
+          JSON.stringify({
+            type: 'session.ready',
+            session_id: 'vs-e2e-1',
+            mode: 'simulate',
+            template_id: 'customer-support-escalation',
+            voice: 'en-US-Ava:DragonHDLatestNeural',
+            model: 'gpt-realtime',
+            sample_rate_hz: 24000,
+          }),
+        )
+        ws.send(
+          JSON.stringify({
+            type: 'transcript.user',
+            item_id: 'u-1',
+            text: 'Case SUP-4821 has been waiting 18 hours — check the SLA tier and draft an escalation note.',
+            final: true,
+          }),
+        )
+        ws.send(
+          JSON.stringify({
+            type: 'tool.start',
+            call_id: 'tc-1',
+            name: 'lookup_support_ticket',
+            arguments: { ticket_id: 'SUP-4821' },
+          }),
+        )
+      }
+    })
+  })
+
+  await page.addInitScript(() => {
+    const writes: string[] = []
+    ;(window as unknown as { __copiedText?: string[] }).__copiedText = writes
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          writes.push(text)
+        },
+      },
+    })
+  })
+
+  await openVoiceStudio(page)
+  await page.getByRole('button', { name: 'Run Simulated Call' }).click()
+
+  await expect(page.getByLabel('Live transcript')).toContainText(
+    'Case SUP-4821 has been waiting 18 hours',
+  )
+  await expect(page.getByLabel('How I got this')).toContainText(
+    'lookup_support_ticket',
+  )
+  await expect(page.getByLabel('How I got this')).toContainText('Running')
+  expect(seenUrl).toContain(
+    '/api/voice/session?template_id=customer-support-escalation&mode=simulate',
+  )
+  expect(received).toContainEqual({ type: 'simulate.scenario' })
+
+  // Finish tool receipt, stream assistant response, deliver unsent draft and meter.
+  wsRoute!.send(
+    JSON.stringify({
+      type: 'tool.receipt',
+      call_id: 'tc-1',
+      name: 'lookup_support_ticket',
+      arguments: { ticket_id: 'SUP-4821' },
+      output: { tier: 'Platinum', sla_hours: 12, breach_hours: 6 },
+      status: 'ok',
+      duration_ms: 88,
+    }),
+  )
+  wsRoute!.send(
+    JSON.stringify({
+      type: 'status',
+      state: 'speaking',
+      detail: 'Responding with SLA findings',
+    }),
+  )
+  wsRoute!.send(
+    JSON.stringify({
+      type: 'transcript.assistant.delta',
+      item_id: 'a-1',
+      delta: 'SUP-4821 is a Platinum account ',
+    }),
+  )
+  await expect(page.locator('.voice-typing-cursor')).toBeVisible()
+
+  wsRoute!.send(
+    JSON.stringify({
+      type: 'transcript.assistant.done',
+      item_id: 'a-1',
+      text: 'SUP-4821 is a Platinum account 6 hours past its 12-hour SLA. I prepared an unsent Tier-2 draft.',
+    }),
+  )
+  wsRoute!.send(
+    JSON.stringify({
+      type: 'handoff.draft',
+      title: 'Tier-2 Escalation Note — SUP-4821',
+      text: 'UNSENT DRAFT — Human confirmation required\nTicket: SUP-4821\nAction: Escalate to Tier-2 billing on-call.',
+    }),
+  )
+  wsRoute!.send(
+    JSON.stringify({
+      type: 'meter.update',
+      input_tokens: 612,
+      output_tokens: 245,
+      cached_tokens: 96,
+      elapsed_ms: 1840,
+    }),
+  )
+
+  await expect(page.getByLabel('How I got this')).toContainText('Verified')
+  await expect(page.getByLabel('How I got this')).toContainText('88 ms')
+  await page
+    .getByLabel('How I got this')
+    .getByText('Arguments & output')
+    .click()
+  await expect(page.getByLabel('How I got this')).toContainText(
+    '"breach_hours": 6',
+  )
+
+  await expect(page.locator('.voice-typing-cursor')).toBeHidden()
+  await expect(page.getByLabel('Live transcript')).toContainText(
+    '6 hours past its 12-hour SLA',
+  )
+
+  const draftPanel = page.getByLabel('Unsent draft')
+  await expect(draftPanel).toContainText(
+    'UNSENT DRAFT — Human confirmation required',
+  )
+  await expect(draftPanel).toContainText('Tier-2 Escalation Note — SUP-4821')
+  await draftPanel.getByRole('button', { name: 'Copy draft' }).click()
+  await expect(draftPanel).toContainText('Copied draft')
+  await expect(draftPanel).toContainText('Draft copied to clipboard.')
+  const copied = await page.evaluate(
+    () => (window as unknown as { __copiedText?: string[] }).__copiedText ?? [],
+  )
+  expect(copied[0]).toContain('Ticket: SUP-4821')
+
+  const meter = page.getByLabel('Session meter')
+  await expect(meter).toContainText('1,840 ms')
+  await expect(meter).toContainText('612 in')
+  await expect(meter).toContainText('245 out')
+  await expect(meter).toContainText('96 cached')
+})
+
+test('supports Interrupt (Barge-in), typed spoken turns, and End Call over WebSocket', async ({
+  page,
+}) => {
+  const received: { type: string; text?: string }[] = []
+
+  await page.routeWebSocket(/\/api\/voice\/session/, (ws) => {
+    ws.onMessage((raw) => {
+      const msg = JSON.parse(String(raw)) as { type: string; text?: string }
+      received.push(msg)
+      if (msg.type === 'simulate.scenario') {
+        ws.send(
+          JSON.stringify({
+            type: 'session.ready',
+            session_id: 'vs-barge',
+            mode: 'simulate',
+            template_id: 'customer-support-escalation',
+            voice: 'en-US-Ava:DragonHDLatestNeural',
+            model: 'gpt-realtime',
+            sample_rate_hz: 24000,
+          }),
+        )
+        ws.send(
+          JSON.stringify({
+            type: 'status',
+            state: 'speaking',
+            detail: 'Speaking long response',
+          }),
+        )
+        ws.send(
+          JSON.stringify({
+            type: 'transcript.assistant.delta',
+            item_id: 'a-long',
+            delta: 'Beginning detailed SLA policy walkthrough…',
+          }),
+        )
+      } else if (msg.type === 'response.cancel') {
+        ws.send(JSON.stringify({ type: 'speech.started' }))
+        ws.send(
+          JSON.stringify({
+            type: 'status',
+            state: 'listening',
+            detail: 'Interrupted by caller',
+          }),
+        )
+      } else if (msg.type === 'text.send' && msg.text) {
+        ws.send(
+          JSON.stringify({
+            type: 'transcript.user',
+            item_id: 'u-typed',
+            text: msg.text,
+            final: true,
+          }),
+        )
+        ws.send(
+          JSON.stringify({
+            type: 'transcript.assistant.done',
+            item_id: 'a-typed',
+            text: 'Confirmed: no workaround is active on SUP-4821 yet.',
+          }),
+        )
+      }
+    })
+  })
+
+  await openVoiceStudio(page)
+  await page.getByRole('button', { name: 'Run Simulated Call' }).click()
+  await expect(page.locator('.voice-typing-cursor')).toBeVisible()
+  await expect(page.locator('.voice-state-pill')).toContainText('Speaking')
+
+  await page.getByRole('button', { name: 'Interrupt (Barge-in)' }).click()
+  await expect(page.locator('.voice-typing-cursor')).toBeHidden()
+  await expect(page.locator('.voice-state-pill')).toContainText('Listening')
+  expect(received).toContainEqual({ type: 'response.cancel' })
+
+  await page
+    .getByLabel('Type a spoken turn')
+    .fill('Skip to whether a workaround exists.')
+  await page.getByRole('button', { name: 'Send turn' }).click()
+  await expect(page.getByLabel('Live transcript')).toContainText(
+    'Skip to whether a workaround exists.',
+  )
+  await expect(page.getByLabel('Live transcript')).toContainText(
+    'Confirmed: no workaround is active on SUP-4821 yet.',
+  )
+  expect(received).toContainEqual({
+    type: 'text.send',
+    text: 'Skip to whether a workaround exists.',
+  })
+
+  await page.getByRole('button', { name: 'End Call' }).click()
+  await expect(page.locator('.voice-state-pill')).toContainText('Idle')
+  expect(received).toContainEqual({ type: 'session.close' })
+})
+
+test('falls back cleanly when /api/voice/config returns 404 and runs local simulation', async ({
+  page,
+}) => {
+  await openVoiceStudio(page, { voiceConfig: '404' })
+  await expect(page.getByTestId('voice-availability-badge')).toContainText(
+    'Simulated Voice Walkthrough (Local Preview)',
+  )
+  await page.getByRole('button', { name: 'Run Simulated Call' }).click()
+  await expect(page.getByLabel('Live transcript')).toContainText('SUP-4821', {
+    timeout: 8000,
+  })
+  await expect(page.getByLabel('How I got this')).toContainText(
+    'lookup_support_ticket',
+    { timeout: 8000 },
+  )
+  await expect(page.getByLabel('Unsent draft')).toContainText(
+    'UNSENT DRAFT — Human confirmation required',
+    { timeout: 10000 },
+  )
+})
+
+test('shows Live Foundry Voice badge and enables Start Live Call when live_available is true', async ({
+  page,
+}) => {
+  await openVoiceStudio(page, {
+    voiceConfig: {
+      ...defaultVoiceConfig,
+      live_available: true,
+      reason: null,
+    },
+  })
+  await expect(page.getByTestId('voice-availability-badge')).toContainText(
+    'Live Foundry Voice',
+  )
+  await expect(
+    page.getByRole('button', { name: 'Start Live Call' }),
+  ).toBeEnabled()
+})
+
+test('disables live waveform and typing cursor animations under prefers-reduced-motion', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.routeWebSocket(/\/api\/voice\/session/, (ws) => {
+    ws.onMessage((raw) => {
+      const msg = JSON.parse(String(raw)) as { type: string }
+      if (msg.type === 'simulate.scenario') {
+        ws.send(
+          JSON.stringify({
+            type: 'session.ready',
+            session_id: 'vs-motion',
+            mode: 'simulate',
+            template_id: 'customer-support-escalation',
+            voice: 'en-US-Ava:DragonHDLatestNeural',
+            model: 'gpt-realtime',
+            sample_rate_hz: 24000,
+          }),
+        )
+        ws.send(
+          JSON.stringify({
+            type: 'status',
+            state: 'speaking',
+            detail: 'Speaking',
+          }),
+        )
+        ws.send(
+          JSON.stringify({
+            type: 'transcript.assistant.delta',
+            item_id: 'a-motion',
+            delta: 'Checking reduced motion.',
+          }),
+        )
+      }
+    })
+  })
+
+  await openVoiceStudio(page)
+  await page.getByRole('button', { name: 'Run Simulated Call' }).click()
+  await expect(page.locator('.voice-typing-cursor')).toBeVisible()
+
+  const animations = await page.evaluate(() => {
+    const bar = document.querySelector('.voice-level-bar')
+    const cursor = document.querySelector('.voice-typing-cursor')
+    return {
+      bar: bar ? getComputedStyle(bar).animationName : null,
+      cursor: cursor ? getComputedStyle(cursor).animationName : null,
+    }
+  })
+  expect(animations.bar).toBe('none')
+  expect(animations.cursor).toBe('none')
+})
