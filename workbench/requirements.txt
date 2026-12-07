@@ -1,7 +1,7 @@
-fastapi==0.165.0
+fastapi==0.165.1
 uvicorn==0.55.0
 azure-ai-projects==2.11.0
-azure-identity==1.27.0
+azure-identity==1.27.1
 openai==3.60.0
 httpx==0.29.0
 azure-cosmos==4.17.1
