@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, WebSocket
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
@@ -41,6 +41,7 @@ from request_guard import (
     read_json_body, record_request_failure, request_allowed, response_content_filtered,
 )
 from tool_receipts import execution_receipts
+from voice_live import DEFAULT_API_VERSION, VoiceLiveService
 
 
 ROOT = Path(__file__).resolve().parent
@@ -111,6 +112,10 @@ class Settings:
     prebuilt_agent_models: dict[str, str] = field(default_factory=dict)
     extra_benchmark_models: tuple[str, ...] = ()
     triage_model: str = ""
+    voice_live_enabled: bool = False
+    voice_studio_enabled: bool = True
+    voice_live_model: str = ""
+    voice_live_api_version: str = DEFAULT_API_VERSION
 
     @classmethod
     def from_env(cls):
@@ -138,6 +143,11 @@ class Settings:
             raise ValueError("WORKBENCH_PREBUILT_AGENT_MODELS must be a JSON object") from problem
         extra_benchmark_models = parse_benchmark_models(os.getenv("WORKBENCH_BENCHMARK_MODELS", ""))
         triage_model = os.getenv("WORKBENCH_TRIAGE_MODEL", "").strip()
+        voice_live_raw = os.getenv("WORKBENCH_VOICE_LIVE_ENABLED")
+        if voice_live_raw is not None and voice_live_raw not in {"true", "false"}:
+            raise ValueError("WORKBENCH_VOICE_LIVE_ENABLED must be true or false")
+        voice_live_model = os.getenv("WORKBENCH_VOICE_LIVE_MODEL", "").strip()
+        voice_live_api_version = os.getenv("WORKBENCH_VOICE_LIVE_API_VERSION", DEFAULT_API_VERSION).strip()
         return cls(mode, endpoint, hosts, origins, Path(os.getenv("WORKBENCH_AGENTS_FILE", ROOT / "agents.json")),
                visible_agents=visible_agents, default_agent=os.getenv("WORKBENCH_DEFAULT_AGENT") or None,
                title=os.getenv("WORKBENCH_TITLE", "Foundry Agent Lab"), creation=CreationSettings.from_env(),
@@ -148,7 +158,11 @@ class Settings:
                foundry_project_id=os.getenv("WORKBENCH_FOUNDRY_PROJECT_ID", ""), model_limits=model_limits,
                prebuilt_agent_models=prebuilt_agent_models,
                extra_benchmark_models=extra_benchmark_models,
-               triage_model=triage_model)
+               triage_model=triage_model,
+               voice_live_enabled=voice_live_raw == "true",
+               voice_studio_enabled=voice_live_raw != "false",
+               voice_live_model=voice_live_model,
+               voice_live_api_version=voice_live_api_version)
 
     def validate(self):
         if not isinstance(self.title, str) or not self.title.strip() or len(self.title) > 80 or any(ord(char) < 32 for char in self.title):
@@ -185,6 +199,16 @@ class Settings:
         if not isinstance(self.triage_model, str) or (
                 self.triage_model and not DEPLOYMENT_NAME.fullmatch(self.triage_model)):
             raise ValueError("WORKBENCH_TRIAGE_MODEL must be a valid model deployment name")
+        if type(self.voice_live_enabled) is not bool:
+            raise ValueError("Voice Live enablement must be a boolean")
+        if type(self.voice_studio_enabled) is not bool:
+            raise ValueError("Voice studio enablement must be a boolean")
+        if not isinstance(self.voice_live_model, str) or (
+                self.voice_live_model and not DEPLOYMENT_NAME.fullmatch(self.voice_live_model)):
+            raise ValueError("WORKBENCH_VOICE_LIVE_MODEL must be a valid model deployment name")
+        if not isinstance(self.voice_live_api_version, str) or not re.fullmatch(
+                r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:-[A-Za-z0-9-]+)?", self.voice_live_api_version):
+            raise ValueError("WORKBENCH_VOICE_LIVE_API_VERSION must be a valid API version")
         if not isinstance(self.foundry_project_id, str):
             raise ValueError("Foundry project ID must be a string")
         if self.foundry_project_id:
@@ -910,7 +934,7 @@ class DependencyMonitor:
                 await self.probe()
 
 
-def create_app(settings=None, gateway=None, history_store=None, publisher=None):
+def create_app(settings=None, gateway=None, history_store=None, publisher=None, voice_live=None):
     settings = settings or Settings.from_env()
     settings.validate()
     agents = load_agents(settings.agents_path, settings.prebuilt_agent_models)
@@ -933,6 +957,7 @@ def create_app(settings=None, gateway=None, history_store=None, publisher=None):
     created_agents = AgentCreations(settings, history_store, publisher)
     chat = ChatReviews(settings, registry, gateway, created_agents, model_gate, model_budgets)
     design_loop = DesignLoop(settings, gateway, execution_receipts, retry_after_seconds, model_gate, model_budgets)
+    voice_live = voice_live or VoiceLiveService(settings)
     dependencies = DependencyMonitor(settings, gateway, agents, history_store)
 
     @asynccontextmanager
@@ -951,6 +976,7 @@ def create_app(settings=None, gateway=None, history_store=None, publisher=None):
                 await asyncio.gather(monitor, return_exceptions=True)
             await review_runs.close()
             await created_agents.close()
+            await voice_live.close()
             await gateway.close()
             if history_store is not None:
                 await history_store.close()
@@ -1020,6 +1046,14 @@ def create_app(settings=None, gateway=None, history_store=None, publisher=None):
             "library_preview": settings.library_preview_capability(),
             "budget_alerts": settings.mode == "private" and settings.budget_alerts,
             "foundry_portal": settings.foundry_portal}
+
+    @application.get("/api/voice/config")
+    async def voice_config():
+        return voice_live.config()
+
+    @application.websocket("/api/voice/session")
+    async def voice_session(websocket: WebSocket):
+        await voice_live.handle_websocket(websocket)
 
     application.add_api_route("/api/reviews", chat.admit, methods=["POST"])
     application.include_router(history_router(settings, registry, history_store, created_agents))

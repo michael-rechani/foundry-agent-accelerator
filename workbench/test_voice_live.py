@@ -1,0 +1,721 @@
+import asyncio
+import base64
+import json
+import os
+import unittest
+from contextlib import asynccontextmanager
+from dataclasses import replace
+from unittest.mock import AsyncMock, patch
+
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+from agent_creation import CreationSettings
+from app import Settings, create_app
+from log_capture import CapturedLabLogs
+import voice_live
+from voice_live import (
+    DEFAULT_API_VERSION,
+    SAMPLE_RATE_HZ,
+    VoiceLiveService,
+    build_session_update_payload,
+    build_voice_live_ws_url,
+    extract_handoff_draft,
+    resolve_voice_runtime,
+)
+
+
+class FakeUpstreamWebSocket:
+    """In-memory mock of aiohttp.ClientWebSocketResponse for Voice Live bridge tests."""
+
+    def __init__(self, *, on_send=None):
+        self.sent: list[dict] = []
+        self._incoming: asyncio.Queue = asyncio.Queue()
+        self._on_send = on_send
+
+    async def send_json(self, payload: dict):
+        self.sent.append(payload)
+        if self._on_send is not None:
+            await self._on_send(self, payload)
+
+    async def push(self, event: dict):
+        await self._incoming.put(event)
+
+    async def close_stream(self):
+        await self._incoming.put(None)
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        item = await self._incoming.get()
+        if item is None:
+            raise StopAsyncIteration
+        return item
+
+
+class VoiceLiveConfigAndHelpersTests(CapturedLabLogs, unittest.TestCase):
+    def _make_settings(self, **overrides):
+        mode = overrides.get("mode", "preview")
+        if mode == "preview":
+            base = Settings(
+                mode="preview",
+                endpoint="",
+                hosts=("127.0.0.1", "localhost"),
+                origins=("http://127.0.0.1:8080",),
+            )
+        else:
+            base = Settings(
+                mode="private",
+                endpoint="https://example.services.ai.azure.com/api/projects/demo",
+                hosts=("testserver",),
+                origins=("https://testserver",),
+            )
+        return replace(base, **overrides)
+
+    def test_config_in_local_preview_matches_contract(self):
+        client = TestClient(create_app(self._make_settings(), AsyncMock()), base_url="http://127.0.0.1:8080")
+        response = client.get("/api/voice/config")
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["enabled"], True)
+        self.assertEqual(body["live_available"], False)
+        self.assertEqual(body["reason"], "local_preview")
+        self.assertEqual(body["api_version"], "2026-04-10")
+        self.assertEqual(body["model"], "gpt-4.1")
+        self.assertEqual(body["sample_rate_hz"], 24000)
+
+        agents = body["agents"]
+        self.assertEqual(len(agents), 2)
+        self.assertEqual(agents[0]["template_id"], "customer-support-escalation")
+        self.assertEqual(agents[0]["label"], "Support escalation triage")
+        self.assertEqual(agents[0]["voice"], "en-US-Ava:DragonHDLatestNeural")
+        self.assertEqual(agents[0]["role"], "Front-office customer support & SLA escalation")
+        self.assertEqual(len(agents[0]["sample_utterances"]), 2)
+        self.assertIn("ACCT-DEMO-4091", agents[0]["sample_utterances"][0])
+        self.assertTrue(agents[0]["simulated_script_available"])
+
+        self.assertEqual(agents[1]["template_id"], "field-ops-copilot")
+        self.assertEqual(agents[1]["label"], "Field operations & safety copilot")
+        self.assertEqual(agents[1]["voice"], "en-US-Andrew:DragonHDLatestNeural")
+        self.assertEqual(agents[1]["role"], "Hands-free frontline asset inspection & safety walkthrough")
+        self.assertEqual(len(agents[1]["sample_utterances"]), 2)
+        self.assertIn("ASSET-DEMO-410", agents[1]["sample_utterances"][0])
+        self.assertTrue(agents[1]["simulated_script_available"])
+
+    def test_config_in_private_mode_enabled_and_disabled(self):
+        disabled_private = self._make_settings(
+            mode="private",
+            endpoint="https://example.services.ai.azure.com/api/projects/demo",
+            voice_live_enabled=False,
+            voice_studio_enabled=True,
+        )
+        body_disabled = TestClient(create_app(disabled_private, AsyncMock())).get("/api/voice/config").json()
+        self.assertEqual(body_disabled["enabled"], True)
+        self.assertEqual(body_disabled["live_available"], False)
+        self.assertEqual(body_disabled["reason"], "not_enabled")
+
+        enabled_private = self._make_settings(
+            mode="private",
+            endpoint="https://example.services.ai.azure.com/api/projects/demo",
+            voice_live_enabled=True,
+            voice_studio_enabled=True,
+            voice_live_model="gpt-realtime",
+            voice_live_api_version="2026-04-10",
+        )
+        body_enabled = TestClient(create_app(enabled_private, AsyncMock())).get("/api/voice/config").json()
+        self.assertEqual(body_enabled["enabled"], True)
+        self.assertEqual(body_enabled["live_available"], True)
+        self.assertIsNone(body_enabled["reason"])
+        self.assertEqual(body_enabled["model"], "gpt-realtime")
+
+        fallback_model_private = self._make_settings(
+            mode="private",
+            endpoint="https://example.services.ai.azure.com/api/projects/demo",
+            voice_live_enabled=True,
+            voice_studio_enabled=True,
+            creation=CreationSettings(model="model-router"),
+        )
+        body_fallback = TestClient(create_app(fallback_model_private, AsyncMock())).get("/api/voice/config").json()
+        self.assertEqual(body_fallback["model"], "model-router")
+
+    def test_config_explicit_false_env_disables_studio(self):
+        with patch.dict(
+            os.environ,
+            {
+                "WORKBENCH_MODE": "preview",
+                "WORKBENCH_VOICE_LIVE_ENABLED": "false",
+            },
+            clear=True,
+        ):
+            settings = Settings.from_env()
+        self.assertFalse(settings.voice_live_enabled)
+        self.assertFalse(settings.voice_studio_enabled)
+        body = TestClient(create_app(settings, AsyncMock()), base_url="http://127.0.0.1:8080").get("/api/voice/config").json()
+        self.assertEqual(body["enabled"], False)
+        self.assertEqual(body["live_available"], False)
+        self.assertEqual(body["reason"], "not_enabled")
+
+    def test_settings_from_env_and_validation(self):
+        env = {
+            "WORKBENCH_MODE": "private",
+            "FOUNDRY_PROJECT_ENDPOINT": "https://demo.services.ai.azure.com/api/projects/p1",
+            "WORKBENCH_ALLOWED_HOSTS": "lab.internal",
+            "WORKBENCH_ORIGINS": "https://lab.internal",
+            "WORKBENCH_VOICE_LIVE_ENABLED": "true",
+            "WORKBENCH_VOICE_LIVE_MODEL": "gpt-realtime",
+            "WORKBENCH_VOICE_LIVE_API_VERSION": "2026-04-10",
+        }
+        with patch.dict(os.environ, env, clear=True):
+            settings = Settings.from_env()
+            settings.validate()
+        self.assertTrue(settings.voice_live_enabled)
+        self.assertTrue(settings.voice_studio_enabled)
+        self.assertEqual(settings.voice_live_model, "gpt-realtime")
+        self.assertEqual(settings.voice_live_api_version, "2026-04-10")
+
+        bad_model = replace(settings, voice_live_model="bad model/name")
+        with self.assertRaises(ValueError):
+            bad_model.validate()
+
+        bad_api = replace(settings, voice_live_api_version="2026/04/10")
+        with self.assertRaises(ValueError):
+            bad_api.validate()
+
+    def test_build_voice_live_ws_url_validates_foundry_hostname(self):
+        url = build_voice_live_ws_url(
+            "https://my-foundry.services.ai.azure.com/api/projects/demo",
+            api_version="2026-04-10",
+            model="gpt-4.1",
+        )
+        self.assertEqual(url, "wss://my-foundry.services.ai.azure.com/voice-live/realtime?api-version=2026-04-10&model=gpt-4.1")
+
+        for bad in (
+            "",
+            "http://my-foundry.services.ai.azure.com/api/projects/demo",
+            "https://evil.example.com/api/projects/demo",
+            "https://.services.ai.azure.com/api/projects/demo",
+            "https://services.ai.azure.com/api/projects/demo",
+            "https://my-foundry.services.ai.azure.com:8443/api/projects/demo",
+            "https://user:pass@my-foundry.services.ai.azure.com/api/projects/demo",
+        ):
+            with self.assertRaises(ValueError, msg=f"expected rejection for {bad!r}"):
+                build_voice_live_ws_url(bad, api_version=DEFAULT_API_VERSION, model="gpt-4.1")
+
+    def test_build_session_update_payload_and_handoff_extraction(self):
+        instructions, functions = resolve_voice_runtime("customer-support-escalation")
+        payload = build_session_update_payload(
+            "customer-support-escalation",
+            voice="en-US-Ava:DragonHDLatestNeural",
+            instructions=instructions,
+            functions=functions,
+        )
+        self.assertEqual(payload["type"], "session.update")
+        session = payload["session"]
+        self.assertEqual(session["modalities"], ["text", "audio"])
+        self.assertEqual(session["voice"], {"name": "en-US-Ava:DragonHDLatestNeural", "type": "azure-standard"})
+        self.assertEqual(session["input_audio_format"], "pcm16")
+        self.assertEqual(session["output_audio_format"], "pcm16")
+        self.assertEqual(session["input_audio_sampling_rate"], SAMPLE_RATE_HZ)
+        self.assertEqual(session["input_audio_transcription"], {"model": "azure-speech"})
+        self.assertEqual(session["input_audio_noise_reduction"], {"type": "azure_deep_noise_suppression"})
+        self.assertEqual(session["input_audio_echo_cancellation"], {"type": "server_echo_cancellation"})
+        self.assertEqual(session["turn_detection"]["type"], "azure_semantic_vad")
+        self.assertEqual(session["tool_choice"], "auto")
+        tool_names = {tool["name"] for tool in session["tools"]}
+        self.assertEqual(tool_names, {"lookup_support_account", "lookup_escalation_policy", "calculate_sla_elapsed"})
+
+        draft = extract_handoff_draft(
+            "Spoken summary.\n\nUNSENT DRAFT — Customer Update\nHi Priya, our Support Lead is reviewing ticket SUP-DEMO-8841.",
+            "customer-support-escalation",
+        )
+        self.assertIsNotNone(draft)
+        self.assertIn("UNSENT DRAFT", draft["title"])
+        self.assertIn("SUP-DEMO-8841", draft["text"])
+        self.assertIsNone(extract_handoff_draft("Just a normal spoken answer.", "customer-support-escalation"))
+
+    def test_field_ops_runtime_uses_registered_template_when_present(self):
+        # Registered path: field-ops-copilot is in TEMPLATES and TEMPLATE_IDS.
+        instructions, tools = resolve_voice_runtime("field-ops-copilot")
+        self.assertIn("lockout/tagout (LOTO)", instructions)
+        self.assertEqual(
+            set(tools.keys()),
+            {"lookup_field_asset", "lookup_safety_checklist", "calculate_inspection_window"},
+        )
+
+        # Fallback path when field-ops-copilot is absent from TEMPLATES/TEMPLATE_IDS.
+        without_field_ops = {k: v for k, v in voice_live.TEMPLATES.items() if k != "field-ops-copilot"}
+        ids_without_field_ops = frozenset(i for i in voice_live.TEMPLATE_IDS if i != "field-ops-copilot")
+        with (
+            patch.object(voice_live, "TEMPLATES", without_field_ops),
+            patch.object(voice_live, "TEMPLATE_IDS", ids_without_field_ops),
+        ):
+            fallback_instructions, fallback_tools = resolve_voice_runtime("field-ops-copilot")
+        self.assertIn("Lockout/Tagout", fallback_instructions)
+        self.assertEqual(
+            set(fallback_tools.keys()),
+            {"lookup_field_asset", "lookup_safety_checklist", "calculate_inspection_window"},
+        )
+        fallback_window = json.loads(
+            fallback_tools["calculate_inspection_window"]("2027-02-01", "2027-05-14", "90")
+        )
+        self.assertIn('"days_since_service": 102', fallback_window["output"])
+        self.assertIn('"overdue_days": 12', fallback_window["output"])
+
+
+class VoiceLiveWebSocketSecurityAndSimulateTests(CapturedLabLogs, unittest.TestCase):
+    ORIGIN = "http://127.0.0.1:8080"
+    WS_URL = "ws://127.0.0.1:8080/api/voice/session"
+
+    def _build_client(self, settings=None, **service_kwargs):
+        effective_settings = settings or Settings(
+            mode="preview",
+            endpoint="",
+            hosts=("127.0.0.1", "localhost"),
+            origins=(self.ORIGIN,),
+        )
+        service = VoiceLiveService(effective_settings, simulate_step_delay=0.0, **service_kwargs)
+        return TestClient(
+            create_app(effective_settings, AsyncMock(), voice_live=service),
+            base_url=self.ORIGIN,
+        ), service
+
+    def test_rejects_missing_unlisted_and_cross_site_origins_with_1008(self):
+        client, _ = self._build_client()
+
+        with self.assertRaises(WebSocketDisconnect) as missing_origin:
+            with client.websocket_connect(f"{self.WS_URL}?template_id=customer-support-escalation&mode=simulate"):
+                pass
+        self.assertEqual(missing_origin.exception.code, 1008)
+
+        with self.assertRaises(WebSocketDisconnect) as bad_origin:
+            with client.websocket_connect(
+                f"{self.WS_URL}?template_id=customer-support-escalation&mode=simulate",
+                headers={"Origin": "https://evil.example"},
+            ):
+                pass
+        self.assertEqual(bad_origin.exception.code, 1008)
+
+        with self.assertRaises(WebSocketDisconnect) as cross_site:
+            with client.websocket_connect(
+                f"{self.WS_URL}?template_id=customer-support-escalation&mode=simulate",
+                headers={"Origin": self.ORIGIN, "Sec-Fetch-Site": "cross-site"},
+            ):
+                pass
+        self.assertEqual(cross_site.exception.code, 1008)
+
+    def test_rejects_unknown_template_invalid_mode_and_disabled_studio(self):
+        client, _ = self._build_client()
+        headers = {"Origin": self.ORIGIN}
+
+        with self.assertRaises(WebSocketDisconnect) as bad_template:
+            with client.websocket_connect(f"{self.WS_URL}?template_id=unknown-agent&mode=simulate", headers=headers):
+                pass
+        self.assertEqual(bad_template.exception.code, 1008)
+
+        with self.assertRaises(WebSocketDisconnect) as bad_mode:
+            with client.websocket_connect(
+                f"{self.WS_URL}?template_id=customer-support-escalation&mode=bogus",
+                headers=headers,
+            ):
+                pass
+        self.assertEqual(bad_mode.exception.code, 1008)
+
+        disabled_settings = Settings(
+            mode="preview",
+            endpoint="",
+            hosts=("127.0.0.1", "localhost"),
+            origins=(self.ORIGIN,),
+            voice_live_enabled=False,
+            voice_studio_enabled=False,
+        )
+        disabled_client, _ = self._build_client(disabled_settings)
+        with self.assertRaises(WebSocketDisconnect) as disabled:
+            with disabled_client.websocket_connect(
+                f"{self.WS_URL}?template_id=customer-support-escalation&mode=simulate",
+                headers=headers,
+            ):
+                pass
+        self.assertEqual(disabled.exception.code, 1008)
+
+    def test_live_mode_when_unavailable_emits_error_and_closes_cleanly(self):
+        client, _ = self._build_client()
+        with client.websocket_connect(
+            f"{self.WS_URL}?template_id=customer-support-escalation&mode=live",
+            headers={"Origin": self.ORIGIN},
+        ) as ws:
+            frame = ws.receive_json()
+            self.assertEqual(frame["type"], "error")
+            self.assertEqual(frame["code"], "live_unavailable")
+            with self.assertRaises(WebSocketDisconnect) as closed:
+                ws.receive_json()
+            self.assertEqual(closed.exception.code, 1000)
+
+    def test_concurrency_cap_and_idle_timeout(self):
+        client, _ = self._build_client(max_concurrent_sessions=1)
+        headers = {"Origin": self.ORIGIN}
+        with client.websocket_connect(
+            f"{self.WS_URL}?template_id=customer-support-escalation&mode=simulate",
+            headers=headers,
+        ) as first:
+            self.assertEqual(first.receive_json()["type"], "session.ready")
+            self.assertEqual(first.receive_json()["type"], "status")
+            with client.websocket_connect(
+                f"{self.WS_URL}?template_id=customer-support-escalation&mode=simulate",
+                headers=headers,
+            ) as second:
+                busy = second.receive_json()
+                self.assertEqual(busy["type"], "error")
+                self.assertEqual(busy["code"], "busy")
+                with self.assertRaises(WebSocketDisconnect) as closed:
+                    second.receive_json()
+                self.assertEqual(closed.exception.code, 1013)
+            first.send_json({"type": "session.close"})
+
+        # After the first closes, a new session is admitted.
+        with client.websocket_connect(
+            f"{self.WS_URL}?template_id=customer-support-escalation&mode=simulate",
+            headers=headers,
+        ) as third:
+            self.assertEqual(third.receive_json()["type"], "session.ready")
+            third.send_json({"type": "session.close"})
+
+        timeout_client, _ = self._build_client(idle_timeout_seconds=0.05)
+        with timeout_client.websocket_connect(
+            f"{self.WS_URL}?template_id=customer-support-escalation&mode=simulate",
+            headers=headers,
+        ) as ws:
+            self.assertEqual(ws.receive_json()["type"], "session.ready")
+            self.assertEqual(ws.receive_json()["type"], "status")
+            timeout_frame = ws.receive_json()
+            self.assertEqual(timeout_frame["type"], "error")
+            self.assertEqual(timeout_frame["code"], "idle_timeout")
+
+    def test_simulated_support_escalation_executes_real_local_tools(self):
+        client, _ = self._build_client()
+        events: list[dict] = []
+        with client.websocket_connect(
+            f"{self.WS_URL}?template_id=customer-support-escalation",
+            headers={"Origin": self.ORIGIN},
+        ) as ws:
+            ready = ws.receive_json()
+            self.assertEqual(ready["type"], "session.ready")
+            self.assertEqual(ready["mode"], "simulate")
+            self.assertEqual(ready["template_id"], "customer-support-escalation")
+            self.assertEqual(ready["voice"], "en-US-Ava:DragonHDLatestNeural")
+            self.assertEqual(ready["sample_rate_hz"], 24000)
+            self.assertEqual(ws.receive_json()["state"], "idle")
+
+            ws.send_json({"type": "simulate.scenario"})
+            while True:
+                frame = ws.receive_json()
+                events.append(frame)
+                if frame["type"] == "status" and frame["state"] == "idle":
+                    break
+            ws.send_json({"type": "session.close"})
+
+        receipts = [e for e in events if e["type"] == "tool.receipt"]
+        self.assertEqual(
+            [r["name"] for r in receipts],
+            [
+                "lookup_support_account",
+                "lookup_escalation_policy",
+                "calculate_sla_elapsed",
+                "calculate_sla_elapsed",
+            ],
+        )
+        self.assertTrue(all(r["status"] == "ok" for r in receipts))
+        self.assertIn("Northwind Logistics", receipts[0]["output"])
+        self.assertIn("POL-DEMO-ESCALATION", receipts[1]["output"])
+        self.assertIn('"elapsed_hours": "7.50"', receipts[2]["output"])
+        self.assertIn('"hours_and_minutes": "7h 30m"', receipts[2]["output"])
+        self.assertIn('"elapsed_hours": "6.00"', receipts[3]["output"])
+        self.assertIn('"hours_and_minutes": "6h 00m"', receipts[3]["output"])
+
+        starts = [e for e in events if e["type"] == "tool.start"]
+        self.assertEqual([s["call_id"] for s in starts], [r["call_id"] for r in receipts])
+
+        deltas = "".join(e["delta"] for e in events if e["type"] == "transcript.assistant.delta")
+        done = [e for e in events if e["type"] == "transcript.assistant.done"]
+        self.assertEqual(len(done), 1)
+        self.assertEqual(deltas, done[0]["text"])
+        self.assertIn("VP Customer Success", done[0]["text"])
+
+        drafts = [e for e in events if e["type"] == "handoff.draft"]
+        self.assertEqual(len(drafts), 1)
+        self.assertIn("UNSENT DRAFT", drafts[0]["text"])
+        self.assertIn("SUP-DEMO-8841", drafts[0]["text"])
+
+        meters = [e for e in events if e["type"] == "meter.update"]
+        self.assertEqual(len(meters), 1)
+        self.assertGreater(meters[0]["input_tokens"], 0)
+        self.assertGreater(meters[0]["output_tokens"], 0)
+
+    def test_simulated_field_ops_executes_safety_and_overdue_checks(self):
+        client, _ = self._build_client()
+        events: list[dict] = []
+        with client.websocket_connect(
+            f"{self.WS_URL}?template_id=field-ops-copilot&mode=simulate",
+            headers={"Origin": self.ORIGIN},
+        ) as ws:
+            ready = ws.receive_json()
+            self.assertEqual(ready["voice"], "en-US-Andrew:DragonHDLatestNeural")
+            self.assertEqual(ws.receive_json()["state"], "idle")
+            ws.send_json({"type": "simulate.scenario"})
+            while True:
+                frame = ws.receive_json()
+                events.append(frame)
+                if frame["type"] == "status" and frame["state"] == "idle":
+                    break
+            ws.send_json({"type": "session.close"})
+
+        receipts = [e for e in events if e["type"] == "tool.receipt"]
+        self.assertEqual(
+            [r["name"] for r in receipts],
+            ["lookup_field_asset", "lookup_safety_checklist", "calculate_inspection_window"],
+        )
+        self.assertTrue(all(r["status"] == "ok" for r in receipts))
+        combined_receipts = "\n".join(r["output"] for r in receipts)
+        self.assertIn("ASSET-DEMO-410", combined_receipts)
+        self.assertIn("PROC-DEMO-LOTO-04", combined_receipts)
+        self.assertIn('"days_since_service": 102', combined_receipts)
+        self.assertIn('"overdue_days": 12', combined_receipts)
+
+        done = [e for e in events if e["type"] == "transcript.assistant.done"]
+        self.assertEqual(len(done), 1)
+        self.assertIn("182", done[0]["text"])
+        self.assertIn("165", done[0]["text"])
+        self.assertIn("Marcus Vance", done[0]["text"])
+
+        drafts = [e for e in events if e["type"] == "handoff.draft"]
+        self.assertEqual(len(drafts), 1)
+        self.assertIn("UNSENT DRAFT", drafts[0]["text"])
+        self.assertIn("Marcus Vance", drafts[0]["text"])
+
+    def test_simulated_text_turn_and_input_validation(self):
+        client, _ = self._build_client()
+        with client.websocket_connect(
+            f"{self.WS_URL}?template_id=customer-support-escalation&mode=simulate",
+            headers={"Origin": self.ORIGIN},
+        ) as ws:
+            self.assertEqual(ws.receive_json()["type"], "session.ready")
+            self.assertEqual(ws.receive_json()["state"], "idle")
+
+            # Oversized text rejected.
+            ws.send_json({"type": "text.send", "text": "x" * 4001})
+            self.assertEqual(ws.receive_json()["code"], "invalid_text")
+
+            # Invalid base64 audio rejected.
+            ws.send_json({"type": "audio.append", "audio": "%%%not-base64%%%"})
+            self.assertEqual(ws.receive_json()["code"], "invalid_audio")
+
+            # Oversized audio (>256 KB raw) rejected.
+            oversized = base64.b64encode(b"\x00" * (256 * 1024 + 2)).decode("ascii")
+            ws.send_json({"type": "audio.append", "audio": oversized})
+            self.assertEqual(ws.receive_json()["code"], "invalid_audio")
+
+            # Valid interactive text turn executes local lookups and drafts a handoff.
+            ws.send_json({"type": "text.send", "text": "Check ACCT-DEMO-4091 SLA elapsed since 02:00 UTC and draft escalation"})
+            turn_events = []
+            while True:
+                frame = ws.receive_json()
+                turn_events.append(frame)
+                if frame["type"] == "status" and frame["state"] == "idle":
+                    break
+            self.assertTrue(any(e["type"] == "tool.receipt" and e["name"] == "calculate_sla_elapsed" for e in turn_events))
+            self.assertTrue(any(e["type"] == "handoff.draft" for e in turn_events))
+
+            ws.send_json({"type": "response.cancel"})
+            self.assertEqual(ws.receive_json()["state"], "idle")
+            ws.send_json({"type": "session.close"})
+
+        with client.websocket_connect(
+            f"{self.WS_URL}?template_id=field-ops-copilot&mode=simulate",
+            headers={"Origin": self.ORIGIN},
+        ) as ws:
+            self.assertEqual(ws.receive_json()["type"], "session.ready")
+            self.assertEqual(ws.receive_json()["state"], "idle")
+            ws.send_json({"type": "text.send", "text": "Is ASSET-DEMO-410 preventive maintenance overdue as of 2027-05-14? Draft closeout for Marcus."})
+            field_events = []
+            while True:
+                frame = ws.receive_json()
+                field_events.append(frame)
+                if frame["type"] == "status" and frame["state"] == "idle":
+                    break
+            self.assertTrue(any(e["type"] == "tool.receipt" and '"overdue_days": 12' in e["output"] for e in field_events))
+            self.assertTrue(any(e["type"] == "handoff.draft" and "Marcus Vance" in e["text"] for e in field_events))
+            ws.send_json({"type": "session.close"})
+
+
+class VoiceLiveRealtimeBridgeTests(CapturedLabLogs, unittest.TestCase):
+    def test_live_bridge_full_realtime_turn_and_secret_redaction(self):
+        fake_token = "SECRET-ENTRA-BEARER-TOKEN-DO-NOT-LOG"
+        sample_pcm_b64 = base64.b64encode(b"\x01\x02" * 64).decode("ascii")
+        connected_calls: list[tuple[str, str]] = []
+        upstream_holder: list[FakeUpstreamWebSocket] = []
+
+        async def on_upstream_send(upstream: FakeUpstreamWebSocket, payload: dict):
+            event_type = payload.get("type")
+            if event_type == "response.create":
+                # First response.create triggers speech + transcription + tool call;
+                # second response.create (after function_call_output) triggers audio, transcript + UNSENT DRAFT, usage, and sanitized error.
+                has_tool_output = any(
+                    msg.get("type") == "conversation.item.create"
+                    and msg.get("item", {}).get("type") == "function_call_output"
+                    for msg in upstream.sent
+                )
+                if not has_tool_output:
+                    await upstream.push({"type": "input_audio_buffer.speech_started"})
+                    await upstream.push({
+                        "type": "conversation.item.input_audio_transcription.completed",
+                        "item_id": "user-item-1",
+                        "transcript": "Check account ACCT-DEMO-4091 right now.",
+                    })
+                    await upstream.push({
+                        "type": "response.function_call_arguments.done",
+                        "call_id": "call-live-1",
+                        "name": "lookup_support_account",
+                        "arguments": json.dumps({"account_id": "ACCT-DEMO-4091"}),
+                    })
+                else:
+                    await upstream.push({"type": "response.audio.delta", "delta": sample_pcm_b64})
+                    await upstream.push({"type": "response.audio.done"})
+                    await upstream.push({
+                        "type": "response.audio_transcript.delta",
+                        "item_id": "asst-item-1",
+                        "delta": "Northwind Logistics checked.\n",
+                    })
+                    await upstream.push({
+                        "type": "response.audio_transcript.done",
+                        "item_id": "asst-item-1",
+                        "transcript": "Northwind Logistics checked.\nUNSENT DRAFT — Escalation Handoff\nRoute $750 credit to VP Customer Success.",
+                    })
+                    await upstream.push({
+                        "type": "response.done",
+                        "response": {
+                            "usage": {
+                                "input_tokens": 310,
+                                "output_tokens": 145,
+                                "input_tokens_details": {"cached_tokens": 64},
+                            }
+                        },
+                    })
+                    await upstream.push({
+                        "type": "error",
+                        "error": {
+                            "code": "rate_limit_exceeded",
+                            "message": f"INTERNAL_TRACE_SECRET {fake_token}",
+                        },
+                    })
+
+        @asynccontextmanager
+        async def fake_connector(url: str, token: str):
+            connected_calls.append((url, token))
+            upstream = FakeUpstreamWebSocket(on_send=on_upstream_send)
+            upstream_holder.append(upstream)
+            try:
+                yield upstream
+            finally:
+                await upstream.close_stream()
+
+        settings = Settings(
+            mode="private",
+            endpoint="https://example.services.ai.azure.com/api/projects/demo",
+            hosts=("testserver",),
+            origins=("https://testserver",),
+            voice_live_enabled=True,
+            voice_studio_enabled=True,
+            voice_live_model="gpt-realtime",
+            voice_live_api_version="2026-04-10",
+        )
+        service = VoiceLiveService(
+            settings,
+            token_provider=lambda: fake_token,
+            upstream_connector=fake_connector,
+        )
+        client = TestClient(create_app(settings, AsyncMock(), voice_live=service))
+
+        received: list[dict] = []
+        with self.assertLogs("uvicorn.error", level="INFO") as captured_logs:
+            with client.websocket_connect(
+                "/api/voice/session?template_id=customer-support-escalation&mode=live",
+                headers={"Origin": "https://testserver"},
+            ) as ws:
+                ready = ws.receive_json()
+                self.assertEqual(ready["type"], "session.ready")
+                self.assertEqual(ready["mode"], "live")
+                self.assertEqual(ready["model"], "gpt-realtime")
+                self.assertEqual(ws.receive_json()["state"], "idle")
+
+                ws.send_json({"type": "audio.append", "audio": sample_pcm_b64})
+                ws.send_json({"type": "audio.commit"})
+
+                while True:
+                    frame = ws.receive_json()
+                    received.append(frame)
+                    if frame["type"] == "error":
+                        break
+
+                ws.send_json({"type": "text.send", "text": "Follow-up question"})
+                ws.send_json({"type": "response.cancel"})
+                ws.send_json({"type": "session.close"})
+
+        # Verify upstream URL & token auth.
+        self.assertEqual(len(connected_calls), 1)
+        self.assertEqual(
+            connected_calls[0],
+            ("wss://example.services.ai.azure.com/voice-live/realtime?api-version=2026-04-10&model=gpt-realtime", fake_token),
+        )
+
+        # Verify initial session.update + forwarded client frames + tool output submission.
+        upstream = upstream_holder[0]
+        self.assertEqual(upstream.sent[0]["type"], "session.update")
+        self.assertEqual(upstream.sent[0]["session"]["voice"]["name"], "en-US-Ava:DragonHDLatestNeural")
+        self.assertTrue(any(m.get("type") == "input_audio_buffer.append" and m.get("audio") == sample_pcm_b64 for m in upstream.sent))
+        self.assertTrue(any(m.get("type") == "input_audio_buffer.commit" for m in upstream.sent))
+        tool_outputs = [
+            m for m in upstream.sent
+            if m.get("type") == "conversation.item.create" and m.get("item", {}).get("type") == "function_call_output"
+        ]
+        self.assertEqual(len(tool_outputs), 1)
+        self.assertEqual(tool_outputs[0]["item"]["call_id"], "call-live-1")
+        self.assertIn("Northwind Logistics", tool_outputs[0]["item"]["output"])
+        self.assertTrue(any(m.get("type") == "response.cancel" for m in upstream.sent))
+
+        # Verify downstream frames emitted to the browser.
+        self.assertTrue(any(e["type"] == "speech.started" for e in received))
+        self.assertTrue(any(e["type"] == "transcript.user" and e["final"] is True for e in received))
+        tool_starts = [e for e in received if e["type"] == "tool.start"]
+        tool_receipts = [e for e in received if e["type"] == "tool.receipt"]
+        self.assertEqual(len(tool_starts), 1)
+        self.assertEqual(len(tool_receipts), 1)
+        self.assertEqual(tool_receipts[0]["call_id"], "call-live-1")
+        self.assertEqual(tool_receipts[0]["status"], "ok")
+        self.assertIn("Northwind Logistics", tool_receipts[0]["output"])
+        self.assertTrue(any(e["type"] == "audio.delta" and e["audio"] == sample_pcm_b64 for e in received))
+        self.assertTrue(any(e["type"] == "audio.done" for e in received))
+        self.assertTrue(any(e["type"] == "transcript.assistant.delta" for e in received))
+        self.assertTrue(any(e["type"] == "transcript.assistant.done" for e in received))
+        self.assertTrue(any(e["type"] == "handoff.draft" and "UNSENT DRAFT" in e["text"] for e in received))
+
+        meters = [e for e in received if e["type"] == "meter.update"]
+        self.assertEqual(len(meters), 1)
+        self.assertEqual(meters[0]["input_tokens"], 310)
+        self.assertEqual(meters[0]["output_tokens"], 145)
+        self.assertEqual(meters[0]["cached_tokens"], 64)
+
+        errors = [e for e in received if e["type"] == "error"]
+        self.assertEqual(len(errors), 1)
+        self.assertEqual(errors[0]["code"], "rate_limit_exceeded")
+        self.assertNotIn("INTERNAL_TRACE_SECRET", errors[0]["message"])
+        self.assertNotIn(fake_token, errors[0]["message"])
+
+        # Never log raw bearer tokens or customer audio payloads.
+        logs = "\n".join(captured_logs.output)
+        self.assertIn("workbench_voice_session", logs)
+        self.assertNotIn(fake_token, logs)
+        self.assertNotIn(sample_pcm_b64, logs)
+
+
+if __name__ == "__main__":
+    unittest.main()
