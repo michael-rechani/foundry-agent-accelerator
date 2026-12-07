@@ -215,7 +215,13 @@ class ScorecardTests(unittest.TestCase):
         listed = sorted(key for key in TEMPLATE_METADATA if key in TEMPLATES and key not in RETIRED_TEMPLATES)
         self.assertTrue(listed)
         for template_id in listed:
-            card = cards[template_id]
+            card = cards.get(template_id)
+            if card is None:
+                self.assertNotEqual(
+                    TEMPLATE_METADATA[template_id]["readiness"], "reviewed",
+                    f"{template_id}: cannot be marked Reviewed without recorded signed-off evaluation runs",
+                )
+                continue
             summary = card["summary"]
             earned = card["signed_off"] and summary["runs_passed"] == summary["runs"]
             self.assertEqual(

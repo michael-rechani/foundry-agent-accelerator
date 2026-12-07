@@ -31,6 +31,8 @@ LOOKUP_JOBS = {
     "supplier-invoice-reviewer",
     "expense-report-checker",
     "order-delay-helper",
+    "customer-support-escalation",
+    "finance-contract-control",
 }
 CUSTOMER_TEXT = (
     "label", "description", "input", "output", "limits", "delegation", "example_request", "sample_input",
@@ -55,16 +57,17 @@ PREVIEW_JOBS = {
 
 class TemplateTests(unittest.TestCase):
     def test_supplier_showcase_input_matches_the_reviewed_template(self):
-        sample = (
-            Path(__file__).resolve().parents[1]
-            / "docs"
-            / "demo-inputs"
-            / "supplier-invoice.txt"
-        )
-        self.assertEqual(
-            sample.read_text(encoding="utf-8").strip(),
-            TEMPLATES["supplier-invoice-reviewer"]["sample_input"],
-        )
+        demo_inputs = Path(__file__).resolve().parents[1] / "docs" / "demo-inputs"
+        for filename, template_id in (
+            ("supplier-invoice.txt", "supplier-invoice-reviewer"),
+            ("customer-support-escalation.txt", "customer-support-escalation"),
+            ("finance-contract-control.txt", "finance-contract-control"),
+        ):
+            with self.subTest(template_id=template_id):
+                self.assertEqual(
+                    (demo_inputs / filename).read_text(encoding="utf-8").strip(),
+                    TEMPLATES[template_id]["sample_input"],
+                )
 
     def test_all_jobs_have_complete_bounded_guidance_and_examples(self):
         # The hosted runtime keeps its own allowlist of ids it will build demo tools for. It is generated from
@@ -116,8 +119,8 @@ class TemplateTests(unittest.TestCase):
         self.assertEqual(len(listed), len(set(listed)))
         self.assertEqual(
             listed[:5],
-            ["supplier-invoice-reviewer", "expense-report-checker", "order-delay-helper",
-             "customer-support-brief", "customer-feedback-themes"],
+            ["customer-support-escalation", "finance-contract-control",
+             "supplier-invoice-reviewer", "expense-report-checker", "order-delay-helper"],
         )
         self.assertEqual(
             {key for key, item in TEMPLATES.items() if item["category"] == "Healthcare and public sector"},
@@ -176,6 +179,8 @@ class TemplateTests(unittest.TestCase):
             "incident-timeline-writer": "reasoning",
             "customer-feedback-themes": "reasoning",
             "order-delay-helper": "tool_calling",
+            "customer-support-escalation": "tool_calling",
+            "finance-contract-control": "reasoning",
         }
         self.assertEqual(
             {key: template["model_profile"] for key, template in TEMPLATES.items()},
@@ -241,7 +246,16 @@ class TemplateTests(unittest.TestCase):
             key for key in LIBRARY_ORDER
             if TEMPLATE_METADATA[key]["availability"] == "focus" or TEMPLATE_METADATA[key]["readiness"] == "reviewed"
         ]
-        self.assertEqual(featured, ["document-intake", "medical-bill-reviewer", "insurance-preapproval-helper"])
+        self.assertEqual(
+            featured,
+            [
+                "customer-support-escalation",
+                "finance-contract-control",
+                "document-intake",
+                "medical-bill-reviewer",
+                "insurance-preapproval-helper",
+            ],
+        )
         self.assertEqual([item["id"] for item in list_templates(False)], featured)
         self.assertEqual([item["id"] for item in list_templates()], list(LIBRARY_ORDER))
         facets = catalog_facets(False)
@@ -379,21 +393,43 @@ class TemplateTests(unittest.TestCase):
                 self.assertNotIn("Format every answer", TEMPLATES[identifier]["instructions"])
 
     def test_only_tool_jobs_have_local_sample_tools(self):
+        three_tool_jobs = {
+            "medical-bill-reviewer",
+            "benefits-renewal-helper",
+            "customer-support-escalation",
+            "finance-contract-control",
+        }
         for identifier, template in TEMPLATES.items():
             with self.subTest(identifier=identifier):
                 self.assertEqual(
                     len(template["tools"]),
-                    3 if identifier in {"medical-bill-reviewer", "benefits-renewal-helper"}
+                    3 if identifier in three_tool_jobs
                     else 2 if identifier in LOOKUP_JOBS else 0,
                 )
                 self.assertTrue(all(tool["simulated"] for tool in template["tools"]))
                 for tool in template["tools"]:
-                    if identifier in SECTOR_JOBS or identifier in PREVIEW_JOBS:
+                    if identifier in SECTOR_JOBS or identifier in PREVIEW_JOBS or identifier in three_tool_jobs:
                         self.assertIn(tool["name"], template["instructions"])
                     self.assertTrue(
                         tool["description"].endswith("no external call or update.")
                     )
         self.assertIn("in preview", TEMPLATES["criteria-checker"]["limits"])
+
+    def test_cross_sector_flagship_agents_keep_human_decisions_and_unsent_drafts(self):
+        for identifier, prohibited, owner in (
+            ("customer-support-escalation", "never issue or promise sla credits", "support leads and account owners"),
+            ("finance-contract-control", "never approve, pay, hold, reject or amend a contract", "finance controllers and legal counsel"),
+        ):
+            with self.subTest(identifier=identifier):
+                template = TEMPLATES[identifier]
+                meta = TEMPLATE_METADATA[identifier]
+                self.assertEqual(meta["sector"], "cross-sector")
+                self.assertEqual(meta["availability"], "focus")
+                self.assertEqual(meta["readiness"], "sample")
+                self.assertIn("UNSENT DRAFT", template["instructions"])
+                self.assertIn("sample lookups", template["instructions"].lower())
+                self.assertIn(prohibited, template["instructions"].lower())
+                self.assertIn(owner, meta["human_decision"].lower())
 
     def test_healthcare_and_public_sector_jobs_keep_a_person_in_charge(self):
         for identifier in SECTOR_JOBS:

@@ -145,7 +145,7 @@ describe('sector and industry as one filter', () => {
       )
   })
 
-  it('lists every industry once, under the sector its agents belong to', () => {
+  it('lists each industry under every sector whose agents belong to it', () => {
     const catalog = parseCatalog(raw)
     const groups = fieldGroups(
       catalog,
@@ -157,10 +157,16 @@ describe('sector and industry as one filter', () => {
       catalog.facets.sectors.map((item) => item.id),
     )
     assert.deepEqual(
-      groups.flatMap((group) => group.industries.map((item) => item.id)).sort(),
+      [
+        ...new Set(
+          groups.flatMap((group) => group.industries.map((item) => item.id)),
+        ),
+      ].sort(),
       catalog.facets.industries.map((item) => item.id).sort(),
     )
-    for (const group of groups)
+    for (const group of groups) {
+      const ids = group.industries.map((item) => item.id)
+      assert.equal(new Set(ids).size, ids.length)
       for (const industry of group.industries)
         assert.ok(
           catalog.templates.some(
@@ -169,13 +175,23 @@ describe('sector and industry as one filter', () => {
               item.industry.id === industry.id,
           ),
         )
+    }
   })
 
   it('opens the chosen sector, or the sector of the chosen industry', () => {
     const catalog = parseCatalog(raw)
     assert.equal(openSector(catalog, {}), undefined)
     assert.equal(openSector(catalog, { sectors: 'public' }), 'public')
-    assert.equal(openSector(catalog, { industries: 'finance' }), 'private')
+    assert.equal(openSector(catalog, { industries: 'retail' }), 'private')
+    assert.equal(openSector(catalog, { industries: 'finance' }), 'cross-sector')
+    assert.equal(
+      openSector(catalog, { industries: 'finance' }, 'private'),
+      'private',
+    )
+    assert.equal(
+      openSector(catalog, { industries: 'finance' }, 'public'),
+      'cross-sector',
+    )
     assert.equal(
       openSector(catalog, { industries: 'procurement' }),
       'cross-sector',

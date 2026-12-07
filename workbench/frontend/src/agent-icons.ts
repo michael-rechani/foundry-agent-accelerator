@@ -6,6 +6,8 @@ import {
   FileText,
   HardHat,
   Headset,
+  Landmark,
+  LifeBuoy,
   ListChecks,
   MessagesSquare,
   NotebookPen,
@@ -24,6 +26,8 @@ import {
 // One icon per library agent, shared by the library cards and the Create page.
 // A test checks that every agent in the catalog has its own.
 export const agentIcons: Record<string, LucideIcon> = {
+  'customer-support-escalation': LifeBuoy,
+  'finance-contract-control': Landmark,
   'supplier-invoice-reviewer': PackageCheck,
   'expense-report-checker': Receipt,
   'order-delay-helper': Truck,

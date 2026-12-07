@@ -2,15 +2,17 @@
 
 [Home](../README.md) / [Docs](README.md) / Showcase
 
-Start with a customer question instead of a blank prompt. Each of these three
-sample stories gives you the input, the findings to check, and the decision
-that stays with a person. You can read them without Azure.
+Start with a customer question instead of a blank prompt. Each sample story
+gives you the input, the findings to check, and the decision that stays with a
+person. You can read them without Azure.
 
 ## In this guide
 
 - [Find what's missing](#find-whats-missing)
 - [Catch what does not add up](#catch-what-does-not-add-up)
 - [Turn scattered notes into a brief](#turn-scattered-notes-into-a-brief)
+- [Triage an SLA escalation safely](#triage-an-sla-escalation-safely)
+- [Gate an invoice against its contract](#gate-an-invoice-against-its-contract)
 - [Present without hiding the boundaries](#present-without-hiding-the-boundaries)
 - [Access the Lab for a presentation](#present-from-the-jump-box)
 - [One foundation, repeatable agent releases](#one-foundation-repeatable-agent-releases)
@@ -90,6 +92,49 @@ input into an enabled matching prebuilt agent or ready created
 
 No policy is supplied, so the agent shouldn't infer an eligibility consequence,
 choose an unsupported date, or modify a system.
+
+## Triage an SLA escalation safely
+
+**Question:** Can a support lead and account owner inspect a high-priority
+escalation, verify elapsed UTC time and route credit authority without making
+unapproved promises?
+
+Use the [sample support escalation](demo-inputs/customer-support-escalation.txt).
+Choose **Support escalation** in **Guided demos**, then load the sample input
+into a ready created **Support escalation triage** agent or its library preview.
+Two fixed lookups return sample account and escalation-policy records for
+`ACCT-DEMO-4091` and `POL-DEMO-ESCALATION`, and a local calculator computes
+signed UTC elapsed times without calling an external system.
+
+| Source | Expected finding | Human follow-up |
+| --- | --- | --- |
+| Customer message / Note N1 | Customer cites 02:00 UTC (7h 30m) while monitoring logged 03:30 UTC (6h 00m) | Pull engineering job logs to confirm the real start time |
+| Customer message / POL-DEMO-ESCALATION | $750 credit exceeds the $500 Support Lead cap | Route credit review to VP Customer Success if a breach is confirmed |
+| Note N2 / ACCT-DEMO-4091 | Severity (SEV-1 vs SEV-2) is unconfirmed and renewal risk is raised | Confirm severity with engineering and loop in the CSM |
+
+The agent labels any customer reply **UNSENT DRAFT** and never approves credits,
+changes severity, or guarantees an ETA.
+
+## Gate an invoice against its contract
+
+**Question:** Can a finance controller separate billing variances from
+contract-term conflicts and identify every required approval gate before payment?
+
+Use the [sample finance control invoice](demo-inputs/finance-contract-control.txt).
+Choose **Finance & contract control** in **Guided demos**, then load the sample
+input into a ready created **Finance and contract control** agent or its library
+preview. Two fixed lookups return sample contract and approval-matrix records
+for `MSA-DEMO-310` and `FIN-DEMO-CTRL`, and a local exact-Decimal calculator
+reconciles the variance with zero double-counting.
+
+| Source | Expected finding | Human follow-up |
+| --- | --- | --- |
+| INV-DEMO-9042 / MSA-DEMO-310 | $2,950.00 (21.85%) gap: $1,500.00 rate overrun + $850.00 uncontracted surcharge + $600.00 printed-total error | Confirm written change orders and require a corrected invoice |
+| Printed invoice terms / MSA-DEMO-310 | Printed Net 15 and 12-month auto-renewal conflict with Net 45 and no auto-renewal | Obtain mandatory Legal Counsel sign-off before any term change |
+| FIN-DEMO-CTRL approval matrix | Variance above $1,000 and 5% plus an uncontracted surcharge triggers Controller + Procurement Lead | Keep payment held until required approvers decide |
+
+The agent labels any vendor notice **UNSENT DRAFT** and never approves, pays,
+holds, or amends a contract.
 
 ## Present without hiding the boundaries
 
