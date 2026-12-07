@@ -123,6 +123,33 @@ test('Architecture explorer opens via #architecture, Operations sidebar, and Ope
   )
   expect(inlineStyleCount).toBe(0)
 
+  // 3b) Directional arrowhead markers exist for idle + every flow tone
+  const markerCheck = await page.evaluate(() => {
+    const markerIds = Array.from(
+      document.querySelectorAll('.arch-flow-svg defs marker'),
+    ).map((m) => m.id)
+    const activeWithMarker = document.querySelectorAll(
+      '.arch-conduit-active[marker-end^="url(#arch-arrow-"]',
+    ).length
+    const idleWithMarker = document.querySelectorAll(
+      '.arch-conduit-base[marker-end="url(#arch-arrow-idle)"]',
+    ).length
+    return { markerIds, activeWithMarker, idleWithMarker }
+  })
+  expect(markerCheck.markerIds).toEqual(
+    expect.arrayContaining([
+      'arch-arrow-idle',
+      'arch-arrow-edge',
+      'arch-arrow-comms',
+      'arch-arrow-ai',
+      'arch-arrow-data',
+      'arch-arrow-ops',
+      'arch-arrow-dns',
+    ]),
+  )
+  expect(markerCheck.activeWithMarker).toBeGreaterThan(0)
+  expect(markerCheck.idleWithMarker).toBeGreaterThan(0)
+
   // 4) Zero horizontal overflow and well-formed SVG viewBox
   const layoutCheck = await page.evaluate(() => {
     const doc = document.documentElement
@@ -257,13 +284,19 @@ test('supports Streamlined vs Coordinator modes, all 7 scenarios, Private CI Dep
     'Private CI Runner',
   )
 
-  // Switch back to Streamlined, test Step, Speed, Burst, and Play/Pause
+  // Switch back to Streamlined, test Step, active PE row highlight, Speed, Burst, and Play/Pause
   await modeTabs.getByRole('tab', { name: /Streamlined/ }).click()
   await scenarioNav.getByRole('button').nth(0).click()
   const hudTitleBefore = await page.locator('.arch-hud-title').textContent()
   await stepBtn.click()
   const hudTitleAfter = await page.locator('.arch-hud-title').textContent()
   expect(hudTitleAfter).not.toBe(hudTitleBefore)
+  await expect(page.locator('[data-bus-ep="Foundry PE"]')).toHaveClass(
+    /is-active/,
+  )
+  await expect(page.locator('[data-bus-ep="Cosmos DB PE"]')).not.toHaveClass(
+    /is-active/,
+  )
 
   const speedBtn = page.getByRole('button', { name: /Animation speed/ })
   await expect(speedBtn).toHaveText('1.0×')

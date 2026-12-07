@@ -123,6 +123,10 @@
     rgba(100, 116, 139, 0.32),
     rgba(148, 163, 184, 0.24)
   );
+  --arch-arrow-idle: light-dark(
+    rgba(100, 116, 139, 0.54),
+    rgba(148, 163, 184, 0.44)
+  );
   --arch-shadow-card: light-dark(
     0 4px 14px rgba(15, 23, 42, 0.07),
     0 8px 24px rgba(0, 0, 0, 0.32)
@@ -731,6 +735,14 @@
   animation: arch-march 1.5s linear infinite;
 }
 
+.arch-arrow-shape {
+  fill: var(--arch-tone);
+}
+
+.arch-arrow-shape.is-idle {
+  fill: var(--arch-arrow-idle);
+}
+
 @keyframes arch-march {
   from {
     stroke-dashoffset: 28;
@@ -881,7 +893,22 @@
   fill: var(--arch-surface-2);
   stroke: var(--arch-tone);
   stroke-width: 1;
-  stroke-opacity: 0.55;
+  stroke-opacity: 0.48;
+  transition:
+    fill 0.2s ease,
+    stroke-opacity 0.2s ease,
+    stroke-width 0.2s ease;
+}
+
+.arch-bus-row.is-active {
+  fill: color-mix(in srgb, var(--arch-tone) 18%, var(--arch-surface-2));
+  stroke-width: 1.5;
+  stroke-opacity: 0.96;
+}
+
+.arch-bus-ep.is-active .arch-node-sub.is-bus {
+  fill: var(--arch-text);
+  font-weight: 700;
 }
 
 .arch-bus-dot {
@@ -892,13 +919,27 @@
   fill: var(--arch-surface-2);
   stroke: var(--arch-tone);
   stroke-width: 1;
-  stroke-opacity: 0.65;
+  stroke-opacity: 0.55;
+  transition:
+    fill 0.2s ease,
+    stroke-opacity 0.2s ease,
+    stroke-width 0.2s ease;
+}
+
+.arch-pe-chip.is-active {
+  fill: color-mix(in srgb, var(--arch-tone) 22%, var(--arch-surface-2));
+  stroke-width: 1.5;
+  stroke-opacity: 0.98;
 }
 
 .arch-pe-chip-text {
   font-family: var(--arch-mono);
   font-size: 9px;
   font-weight: 700;
+  fill: var(--arch-text);
+}
+
+.arch-bus-ep.is-active .arch-pe-chip-text {
   fill: var(--arch-text);
 }
 

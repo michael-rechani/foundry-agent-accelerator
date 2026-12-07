@@ -23,7 +23,6 @@ import {
   DEFAULT_SCENARIO_INDEX,
   LAYOUTS,
   PE_COMPACT_CHIPS,
-  getActiveEdgesForMode,
   getActiveStep,
   getArchConfig,
   getNextSpeed,
@@ -31,15 +30,38 @@ import {
   getNodesForMode,
   getOrientationForWidth,
   getScenario,
+  getStepWaves,
   resolveSelectedNode,
   type ArchMode,
   type EdgeDef,
   type FlowTone,
   type Orientation,
   type PlaybackSpeed,
+  type ScenarioStep,
 } from './topology'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
+const FLOW_TONES: readonly FlowTone[] = [
+  'edge',
+  'comms',
+  'ai',
+  'data',
+  'ops',
+  'dns',
+]
+const PACKET_PX_PER_SEC = 145
+const MIN_HOP_DURATION_SEC = 0.42
+const MAX_HOP_DURATION_SEC = 2.3
+const TAIL1_PX = 7
+const TAIL2_PX = 14
+const MIN_STEP_DWELL_SEC = 3.6
+
+function computeEdgeDurationSec(pathLength: number): number {
+  return Math.min(
+    MAX_HOP_DURATION_SEC,
+    Math.max(MIN_HOP_DURATION_SEC, pathLength / PACKET_PX_PER_SEC),
+  )
+}
 
 type WireEntry = {
   id: number
@@ -55,7 +77,8 @@ type PacketState = {
   len: number
   tone: FlowTone
   t: number
-  speed: number
+  delaySec: number
+  durationSec: number
   el: SVGGElement
   head: SVGCircleElement
   tail1: SVGCircleElement
@@ -173,16 +196,14 @@ export function ArchitectureFlowView({
   const pktWindowRef = useRef<number[]>([])
   const totalPacketsRef = useRef<number>(0)
   const stepTimerRef = useRef<number>(0)
+  const stepDurationSecRef = useRef<number>(MIN_STEP_DWELL_SEC)
   const spawnTimerRef = useRef<number>(0)
+  const waveReplaySecRef = useRef<number>(2.4)
   const lastUiSyncRef = useRef<number>(0)
   const arrivalIdsRef = useRef<Set<number>>(new Set())
 
   const cfg = useMemo(() => getArchConfig(archMode), [archMode])
   const nodes = useMemo(() => getNodesForMode(archMode), [archMode])
-  const activeEdges = useMemo(
-    () => getActiveEdgesForMode(archMode, bastionEnabled),
-    [archMode, bastionEnabled],
-  )
   const edgeMap = useMemo(
     () => Object.fromEntries(cfg.edges.map((e) => [e.id, e])),
     [cfg.edges],
@@ -207,7 +228,6 @@ export function ArchitectureFlowView({
     bastionEnabled,
     cfg,
     nodes,
-    activeEdges,
     edgeMap,
     scenario,
     step,
@@ -222,7 +242,6 @@ export function ArchitectureFlowView({
       bastionEnabled,
       cfg,
       nodes,
-      activeEdges,
       edgeMap,
       scenario,
       step,
@@ -245,7 +264,17 @@ export function ArchitectureFlowView({
     [],
   )
 
-  const spawnPacketOnEdge = useCallback((edgeId: string, delayProgress = 0) => {
+  const measureEdgeDuration = useCallback((edgeId: string): number => {
+    const pathEl = activePathRefs.current.get(edgeId)
+    if (!pathEl || typeof pathEl.getTotalLength !== 'function') {
+      return 1.0
+    }
+    const len = pathEl.getTotalLength()
+    if (!len || len < 2) return MIN_HOP_DURATION_SEC
+    return computeEdgeDurationSec(len)
+  }, [])
+
+  const spawnPacketOnEdge = useCallback((edgeId: string, delaySec = 0) => {
     const packetLayer = packetLayerRef.current
     const pathEl = activePathRefs.current.get(edgeId)
     const edge = liveStateRef.current.edgeMap[edgeId]
@@ -254,23 +283,33 @@ export function ArchitectureFlowView({
     const len = pathEl.getTotalLength()
     if (!len || len < 2) return
 
+    const startPt = pathEl.getPointAtLength(0)
+    const sx = startPt.x.toFixed(1)
+    const sy = startPt.y.toFixed(1)
+
     const group = createSvgElement('g', {
       filter: 'url(#arch-pkt-glow)',
       'data-tone': edge.tone,
-      opacity: delayProgress > 0 ? '0' : '1',
+      opacity: '0',
     })
     const tail2 = createSvgElement('circle', {
       class: 'arch-pkt-tail',
+      cx: sx,
+      cy: sy,
       r: '2.3',
       opacity: '0.3',
     })
     const tail1 = createSvgElement('circle', {
       class: 'arch-pkt-tail',
+      cx: sx,
+      cy: sy,
       r: '3.2',
       opacity: '0.6',
     })
     const head = createSvgElement('circle', {
       class: 'arch-pkt-head',
+      cx: sx,
+      cy: sy,
       r: '4.4',
     })
     group.appendChild(tail2)
@@ -278,20 +317,38 @@ export function ArchitectureFlowView({
     group.appendChild(head)
     packetLayer.appendChild(group)
 
-    const jitter = 0.92 + (packetsRef.current.length % 5) * 0.04
+    const durationSec = computeEdgeDurationSec(len)
     packetsRef.current.push({
       edgeId,
       path: pathEl,
       len,
       tone: edge.tone,
-      t: -delayProgress,
-      speed: (0.26 + (len < 120 ? 0.16 : 0)) * jitter,
+      t: 0,
+      delaySec,
+      durationSec,
       el: group,
       head,
       tail1,
       tail2,
     })
   }, [])
+
+  const scheduleWaves = useCallback(
+    (waves: string[][], initialDelaySec = 0): number => {
+      let cursorSec = initialDelaySec
+      for (const wave of waves) {
+        let maxWaveDur = 0
+        for (const edgeId of wave) {
+          const dur = measureEdgeDuration(edgeId)
+          if (dur > maxWaveDur) maxWaveDur = dur
+          spawnPacketOnEdge(edgeId, cursorSec)
+        }
+        cursorSec += maxWaveDur
+      }
+      return cursorSec - initialDelaySec
+    },
+    [measureEdgeDuration, spawnPacketOnEdge],
+  )
 
   const spawnArrivalRing = useCallback(
     (x: number, y: number, tone: FlowTone) => {
@@ -327,17 +384,26 @@ export function ArchitectureFlowView({
     [],
   )
 
-  const spawnStepBurst = useCallback(
-    (edgeIds: string[], logToWire: boolean, modeForLookup?: ArchMode) => {
-      edgeIds.forEach((eid, idx) => {
-        spawnPacketOnEdge(eid, idx * 0.08)
-        spawnPacketOnEdge(eid, idx * 0.08 + 0.32)
-      })
+  const spawnStepWaves = useCallback(
+    (
+      targetStep: ScenarioStep,
+      logToWire: boolean,
+      modeForLookup?: ArchMode,
+    ) => {
+      const waves = getStepWaves(targetStep)
+      const totalWaveSec = scheduleWaves(waves, 0)
+      const replayEverySec = Math.max(1.35, totalWaveSec + 0.55)
+      waveReplaySecRef.current = replayEverySec
+      stepDurationSecRef.current = Math.max(
+        MIN_STEP_DWELL_SEC,
+        totalWaveSec + 0.55,
+      )
+      spawnTimerRef.current = 0
       if (logToWire) {
-        pushEdgesToWire(edgeIds, modeForLookup)
+        pushEdgesToWire(targetStep.edges, modeForLookup)
       }
     },
-    [pushEdgesToWire, spawnPacketOnEdge],
+    [pushEdgesToWire, scheduleWaves],
   )
 
   const clearDynamicLayers = useCallback(() => {
@@ -377,9 +443,9 @@ export function ArchitectureFlowView({
   useEffect(() => {
     clearDynamicLayers()
     const currentStep = liveStateRef.current.step
-    spawnStepBurst(currentStep.edges, false)
+    spawnStepWaves(currentStep, false)
     return () => clearDynamicLayers()
-  }, [archMode, orient, clearDynamicLayers, spawnStepBurst])
+  }, [archMode, orient, clearDynamicLayers, spawnStepWaves])
 
   // Animation loop
   useEffect(() => {
@@ -391,19 +457,19 @@ export function ArchitectureFlowView({
       const cur = liveStateRef.current
 
       if (cur.playing) {
-        stepTimerRef.current += dt * cur.speed
-        spawnTimerRef.current += dt * cur.speed
+        const scaledDt = dt * cur.speed
+        stepTimerRef.current += scaledDt
+        spawnTimerRef.current += scaledDt
 
-        if (spawnTimerRef.current >= 1.05) {
+        if (
+          spawnTimerRef.current >= waveReplaySecRef.current &&
+          stepTimerRef.current < stepDurationSecRef.current - 0.35
+        ) {
           spawnTimerRef.current = 0
-          cur.step.edges.forEach((eid) => spawnPacketOnEdge(eid, 0))
-          if (cur.scenario.ambient && cur.activeEdges.length > 0) {
-            const idx = Math.floor((now / 137) % cur.activeEdges.length)
-            spawnPacketOnEdge(cur.activeEdges[idx].id, 0)
-          }
+          scheduleWaves(getStepWaves(cur.step), 0)
         }
 
-        if (stepTimerRef.current >= 4.6) {
+        if (stepTimerRef.current >= stepDurationSecRef.current) {
           stepTimerRef.current = 0
           const nextIdx = getNextStepIndex(
             cur.archMode,
@@ -417,17 +483,23 @@ export function ArchitectureFlowView({
             cur.bastionEnabled,
           )
           setStepIdx(nextIdx)
-          spawnStepBurst(nextStep.edges, true, cur.archMode)
+          spawnStepWaves(nextStep, true, cur.archMode)
         }
 
         const alive: PacketState[] = []
         let arrived = false
         for (const p of packetsRef.current) {
-          p.t += dt * p.speed * cur.speed
-          if (p.t < 0) {
-            p.el.setAttribute('opacity', '0')
-            alive.push(p)
-            continue
+          if (p.delaySec > 0) {
+            p.delaySec -= scaledDt
+            if (p.delaySec > 0) {
+              p.el.setAttribute('opacity', '0')
+              alive.push(p)
+              continue
+            }
+            p.t = Math.min(1, -p.delaySec / p.durationSec)
+            p.delaySec = 0
+          } else {
+            p.t += scaledDt / p.durationSec
           }
           if (p.t >= 1) {
             const endPt = p.path.getPointAtLength(p.len)
@@ -439,9 +511,12 @@ export function ArchitectureFlowView({
             continue
           }
           p.el.setAttribute('opacity', '1')
-          const pt = p.path.getPointAtLength(p.t * p.len)
-          const t1 = p.path.getPointAtLength(Math.max(0, p.t - 0.055) * p.len)
-          const t2 = p.path.getPointAtLength(Math.max(0, p.t - 0.11) * p.len)
+          const dist = p.t * p.len
+          const gap1 = Math.min(TAIL1_PX, p.len * 0.28)
+          const gap2 = Math.min(TAIL2_PX, p.len * 0.56)
+          const pt = p.path.getPointAtLength(dist)
+          const t1 = p.path.getPointAtLength(Math.max(0, dist - gap1))
+          const t2 = p.path.getPointAtLength(Math.max(0, dist - gap2))
           p.head.setAttribute('cx', pt.x.toFixed(1))
           p.head.setAttribute('cy', pt.y.toFixed(1))
           p.tail1.setAttribute('cx', t1.x.toFixed(1))
@@ -470,7 +545,7 @@ export function ArchitectureFlowView({
       window.cancelAnimationFrame(rafId)
       clearDynamicLayers()
     }
-  }, [clearDynamicLayers, spawnArrivalRing, spawnPacketOnEdge, spawnStepBurst])
+  }, [clearDynamicLayers, scheduleWaves, spawnArrivalRing, spawnStepWaves])
 
   const handleSwitchMode = useCallback(
     (nextMode: ArchMode) => {
@@ -496,10 +571,11 @@ export function ArchitectureFlowView({
       setScenarioIdx(idx)
       setStepIdx(0)
       stepTimerRef.current = 0
+      clearDynamicLayers()
       const nextStep = getActiveStep(archMode, idx, 0, bastionEnabled)
-      spawnStepBurst(nextStep.edges, true, archMode)
+      spawnStepWaves(nextStep, true, archMode)
     },
-    [archMode, bastionEnabled, spawnStepBurst],
+    [archMode, bastionEnabled, clearDynamicLayers, spawnStepWaves],
   )
 
   const handleStep = useCallback(() => {
@@ -512,33 +588,42 @@ export function ArchitectureFlowView({
     )
     setStepIdx(nextIdx)
     stepTimerRef.current = 0
-    spawnStepBurst(nextStep.edges, true, archMode)
-  }, [archMode, bastionEnabled, scenarioIdx, stepIdx, spawnStepBurst])
-
-  const handleBurst = useCallback(() => {
-    activeEdges.forEach((edge, i) => {
-      spawnPacketOnEdge(edge.id, (i % 5) * 0.06)
-    })
-    pushEdgesToWire(step.edges, archMode)
-  }, [activeEdges, archMode, pushEdgesToWire, spawnPacketOnEdge, step.edges])
-
-  const handleToggleBastion = useCallback(() => {
-    const next = !bastionEnabled
-    setBastionEnabled(next)
-    if (next) {
-      setSelectedNode('bastion')
-      spawnStepBurst(['e-bastion-jump', 'e-jump-aca'], true, archMode)
-    } else {
-      clearDynamicLayers()
-      const refreshed = getActiveStep(archMode, scenarioIdx, stepIdx, false)
-      spawnStepBurst(refreshed.edges, false, archMode)
-    }
+    clearDynamicLayers()
+    spawnStepWaves(nextStep, true, archMode)
   }, [
     archMode,
     bastionEnabled,
     clearDynamicLayers,
     scenarioIdx,
-    spawnStepBurst,
+    spawnStepWaves,
+    stepIdx,
+  ])
+
+  const handleBurst = useCallback(() => {
+    scheduleWaves(getStepWaves(step), 0)
+    pushEdgesToWire(step.edges, archMode)
+  }, [archMode, pushEdgesToWire, scheduleWaves, step])
+
+  const handleToggleBastion = useCallback(() => {
+    const next = !bastionEnabled
+    setBastionEnabled(next)
+    clearDynamicLayers()
+    if (next) {
+      setSelectedNode('bastion')
+      scheduleWaves([['e-bastion-jump'], ['e-jump-aca']], 0)
+      pushEdgesToWire(['e-bastion-jump', 'e-jump-aca'], archMode)
+    } else {
+      const refreshed = getActiveStep(archMode, scenarioIdx, stepIdx, false)
+      spawnStepWaves(refreshed, false, archMode)
+    }
+  }, [
+    archMode,
+    bastionEnabled,
+    clearDynamicLayers,
+    pushEdgesToWire,
+    scenarioIdx,
+    scheduleWaves,
+    spawnStepWaves,
     stepIdx,
   ])
 
@@ -918,6 +1003,41 @@ export function ArchitectureFlowView({
                     <feMergeNode in="SourceGraphic" />
                   </feMerge>
                 </filter>
+                <marker
+                  id="arch-arrow-idle"
+                  viewBox="0 0 8 7"
+                  markerUnits="userSpaceOnUse"
+                  markerWidth="8"
+                  markerHeight="7"
+                  refX="7.6"
+                  refY="3.5"
+                  orient="auto"
+                >
+                  <path
+                    className="arch-arrow-shape is-idle"
+                    d="M 0 0.7 L 6.8 3.5 L 0 6.3 L 1.6 3.5 Z"
+                  />
+                </marker>
+                {FLOW_TONES.map((tone) => (
+                  <marker
+                    key={tone}
+                    id={`arch-arrow-${tone}`}
+                    data-tone={tone}
+                    viewBox="0 0 8 7"
+                    markerUnits="userSpaceOnUse"
+                    markerWidth="8"
+                    markerHeight="7"
+                    refX="7.6"
+                    refY="3.5"
+                    orient="auto"
+                  >
+                    <path
+                      className="arch-arrow-shape"
+                      data-tone={tone}
+                      d="M 0 0.7 L 6.8 3.5 L 0 6.3 L 1.6 3.5 Z"
+                    />
+                  </marker>
+                ))}
               </defs>
 
               {/* 1. Architecture Zones */}
@@ -986,6 +1106,11 @@ export function ArchitectureFlowView({
                         d={d}
                         className={baseClasses}
                         opacity={baseOpacity}
+                        markerEnd={
+                          activeOpacity !== '0'
+                            ? undefined
+                            : 'url(#arch-arrow-idle)'
+                        }
                         data-edge={edge.id}
                       />
                       <path
@@ -1000,6 +1125,11 @@ export function ArchitectureFlowView({
                         className="arch-conduit-active"
                         data-tone={edge.tone}
                         opacity={activeOpacity}
+                        markerEnd={
+                          activeOpacity !== '0'
+                            ? `url(#arch-arrow-${edge.tone})`
+                            : undefined
+                        }
                         data-edge-active={edge.id}
                       />
                     </g>
@@ -1042,7 +1172,7 @@ export function ArchitectureFlowView({
                     !isActive &&
                     !isSelected &&
                     !isOptionalOff
-                  const narrowCard = box.w < 145
+                  const narrowCard = box.w < 170
                   const tallBus = node.id === 'pebus' && orient === 'landscape'
                   const compactBus = node.id === 'pebus' && isCompact
                   const classes = [
@@ -1103,41 +1233,57 @@ export function ArchitectureFlowView({
                           <image
                             href={AZURE_ICONS[node.icon]}
                             x={10}
-                            y={10}
-                            width={22}
-                            height={22}
+                            y={8}
+                            width={20}
+                            height={20}
                           />
                           <text
                             className="arch-node-title is-bus"
-                            x={38}
-                            y={20}
+                            x={36}
+                            y={18}
                           >
                             Private Endpoints
                           </text>
-                          <text className="arch-node-cidr" x={38} y={33}>
+                          <text className="arch-node-cidr" x={36} y={30}>
                             Private Subnet
                           </text>
                           {cfg.tallBusEndpoints.map((ep) => {
                             const localY = ep.y - box.y
+                            const isEpActive = ep.edges.some((eid) =>
+                              activeEdgeSet.has(eid),
+                            )
                             return (
-                              <g key={ep.label} data-tone={ep.tone}>
+                              <g
+                                key={ep.label}
+                                className={
+                                  isEpActive
+                                    ? 'arch-bus-ep is-active'
+                                    : 'arch-bus-ep'
+                                }
+                                data-tone={ep.tone}
+                                data-bus-ep={ep.label}
+                              >
                                 <rect
-                                  className="arch-bus-row"
+                                  className={
+                                    isEpActive
+                                      ? 'arch-bus-row is-active'
+                                      : 'arch-bus-row'
+                                  }
                                   x={10}
-                                  y={localY - 12}
+                                  y={localY - 11}
                                   width={box.w - 20}
-                                  height={24}
+                                  height={22}
                                   rx={6}
                                 />
                                 <circle
                                   className="arch-bus-dot"
-                                  cx={22}
+                                  cx={21}
                                   cy={localY}
                                   r={3.5}
                                 />
                                 <text
                                   className="arch-node-sub is-bus"
-                                  x={32}
+                                  x={31}
                                   y={localY + 3.5}
                                 >
                                   {ep.label}
@@ -1166,40 +1312,58 @@ export function ArchitectureFlowView({
                           >
                             Private Subnet
                           </text>
-                          {PE_CHIP_POSITIONS.map((chip) => (
-                            <g key={chip.label} data-tone={chip.tone}>
-                              <rect
-                                className="arch-pe-chip"
-                                x={chip.x}
-                                y={44}
-                                width={chip.width}
-                                height={21}
-                                rx={5}
-                              />
-                              <text
-                                className="arch-pe-chip-text"
-                                x={chip.x + chip.width / 2}
-                                y={58}
-                                textAnchor="middle"
+                          {PE_CHIP_POSITIONS.map((chip) => {
+                            const isChipActive = chip.edges.some((eid) =>
+                              activeEdgeSet.has(eid),
+                            )
+                            return (
+                              <g
+                                key={chip.label}
+                                className={
+                                  isChipActive
+                                    ? 'arch-bus-ep is-active'
+                                    : 'arch-bus-ep'
+                                }
+                                data-tone={chip.tone}
+                                data-bus-ep={chip.label}
                               >
-                                {chip.label}
-                              </text>
-                            </g>
-                          ))}
+                                <rect
+                                  className={
+                                    isChipActive
+                                      ? 'arch-pe-chip is-active'
+                                      : 'arch-pe-chip'
+                                  }
+                                  x={chip.x}
+                                  y={44}
+                                  width={chip.width}
+                                  height={21}
+                                  rx={5}
+                                />
+                                <text
+                                  className="arch-pe-chip-text"
+                                  x={chip.x + chip.width / 2}
+                                  y={58}
+                                  textAnchor="middle"
+                                >
+                                  {chip.label}
+                                </text>
+                              </g>
+                            )
+                          })}
                         </>
                       ) : narrowCard ? (
                         <>
                           <image
                             href={AZURE_ICONS[node.icon]}
                             x={(box.w - 26) / 2}
-                            y={10}
+                            y={box.h >= 110 ? 18 : 10}
                             width={26}
                             height={26}
                           />
                           <text
                             className="arch-node-title is-narrow"
                             x={box.w / 2}
-                            y={50}
+                            y={box.h >= 110 ? 60 : 50}
                             textAnchor="middle"
                           >
                             {node.shortName ?? node.name.replace('Azure ', '')}
@@ -1207,10 +1371,10 @@ export function ArchitectureFlowView({
                           <text
                             className="arch-node-sub is-narrow"
                             x={box.w / 2}
-                            y={64}
+                            y={box.h >= 110 ? 76 : 64}
                             textAnchor="middle"
                           >
-                            {node.sub.length > 18
+                            {box.w < 140 && node.sub.length > 18
                               ? `${node.sub.slice(0, 17)}…`
                               : node.sub}
                           </text>
@@ -1218,7 +1382,7 @@ export function ArchitectureFlowView({
                             <text
                               className="arch-node-cidr is-narrow"
                               x={box.w / 2}
-                              y={box.h - 10}
+                              y={box.h - (box.h >= 110 ? 16 : 10)}
                               textAnchor="middle"
                             >
                               {node.cidr}
@@ -1258,13 +1422,25 @@ export function ArchitectureFlowView({
                             width={28}
                             height={28}
                           />
-                          <text className="arch-node-title" x={44} y={26}>
+                          <text
+                            className="arch-node-title"
+                            x={44}
+                            y={box.h <= 70 ? 24 : 26}
+                          >
                             {node.name}
                           </text>
-                          <text className="arch-node-sub" x={44} y={44}>
+                          <text
+                            className="arch-node-sub"
+                            x={44}
+                            y={box.h <= 70 ? 41 : 44}
+                          >
                             {node.sub}
                           </text>
-                          <text className="arch-node-cidr" x={44} y={62}>
+                          <text
+                            className="arch-node-cidr"
+                            x={44}
+                            y={box.h <= 70 ? 57 : 62}
+                          >
                             {node.cidr}
                           </text>
                         </>
