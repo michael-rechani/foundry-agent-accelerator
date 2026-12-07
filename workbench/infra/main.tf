@@ -224,6 +224,21 @@ variable "subnet_prefix" {
   default     = "10.42.2.0/24"
   description = "Address range of the delegated Container Apps subnet in the workload virtual network. It must not overlap another subnet."
 }
+variable "voice_live_enabled" {
+  type        = bool
+  default     = false
+  nullable    = false
+  description = "Opt in to Microsoft Foundry Voice Live realtime sessions from the Lab Container App. Grants Cognitive Services User on the Foundry account to the Lab managed identity and enables live Voice Studio sessions."
+}
+variable "voice_live_model" {
+  type        = string
+  default     = null
+  description = "Optional existing model deployment name for Microsoft Foundry Voice Live realtime sessions. When omitted, the Lab falls back to its creation model."
+  validation {
+    condition     = var.voice_live_model == null ? true : can(regex("^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$", var.voice_live_model))
+    error_message = "Set voice_live_model to an existing model deployment name."
+  }
+}
 data "azurerm_virtual_network" "workload" {
   name                = local.workload_vnet_name
   resource_group_name = local.resource_group_name
@@ -239,9 +254,10 @@ data "azurerm_subnet" "management" {
 }
 
 locals {
-  project_id = "/subscriptions/${var.subscription_id}/resourceGroups/${local.resource_group_name}/providers/Microsoft.CognitiveServices/accounts/${local.foundry_account_name}/projects/${local.foundry_project_name}"
-  hostname   = "${var.name}.${azurerm_container_app_environment.this.default_domain}"
-  tags       = { workload = "foundry-workbench", managed-by = "terraform" }
+  foundry_account_id = "/subscriptions/${var.subscription_id}/resourceGroups/${local.resource_group_name}/providers/Microsoft.CognitiveServices/accounts/${local.foundry_account_name}"
+  project_id         = "${local.foundry_account_id}/projects/${local.foundry_project_name}"
+  hostname           = "${var.name}.${azurerm_container_app_environment.this.default_domain}"
+  tags               = { workload = "foundry-workbench", managed-by = "terraform" }
   agent_creation_model = var.agent_creation_model != null ? var.agent_creation_model : coalesce(
     try(local.platform_outputs.model_router_deployment_name, null),
     try(local.platform_outputs.model_deployment_name, null),
@@ -298,6 +314,15 @@ resource "azurerm_role_assignment" "foundry" {
   scope              = local.project_id
   role_definition_id = "/subscriptions/${var.subscription_id}/providers/Microsoft.Authorization/roleDefinitions/53ca6127-db72-4b80-b1b0-d745d6d5456d"
   principal_id       = azurerm_user_assigned_identity.this.principal_id
+}
+# Cognitive Services User: opt-in access for Microsoft Foundry Voice Live realtime
+# WebSocket sessions, scoped to the configured Foundry account.
+resource "azurerm_role_assignment" "foundry_voice_live" {
+  count              = var.voice_live_enabled ? 1 : 0
+  scope              = local.foundry_account_id
+  role_definition_id = "/subscriptions/${var.subscription_id}/providers/Microsoft.Authorization/roleDefinitions/a97b65f3-24c7-4388-baec-2e87135dc908"
+  principal_id       = azurerm_user_assigned_identity.this.principal_id
+  description        = "Foundry Lab Voice Live realtime sessions"
 }
 # Key Vault Secrets User: lets the Container App resolve its Key Vault reference
 # to the operator-key verifier. It covers that one secret only. The variable is
@@ -537,6 +562,14 @@ resource "azurerm_container_app" "this" {
           !(var.entra_auth_enabled && length(var.allowed_creator_principal_ids) > 0) ? {} : {
             WORKBENCH_ALLOWED_CREATOR_PRINCIPAL_IDS = join(",", var.allowed_creator_principal_ids)
           },
+          !var.voice_live_enabled ? {} : merge(
+            {
+              WORKBENCH_VOICE_LIVE_ENABLED = "true"
+            },
+            var.voice_live_model == null ? {} : {
+              WORKBENCH_VOICE_LIVE_MODEL = var.voice_live_model
+            },
+          ),
         )
         content {
           name  = env.key
@@ -570,7 +603,7 @@ resource "azurerm_container_app" "this" {
       }
     }
   }
-  depends_on = [azurerm_role_assignment.pull, azurerm_role_assignment.foundry, azurerm_role_assignment.creation_key_verifier, azurerm_role_assignment.entra_auth_client_secret, azurerm_cosmosdb_sql_role_assignment.history]
+  depends_on = [azurerm_role_assignment.pull, azurerm_role_assignment.foundry, azurerm_role_assignment.foundry_voice_live, azurerm_role_assignment.creation_key_verifier, azurerm_role_assignment.entra_auth_client_secret, azurerm_cosmosdb_sql_role_assignment.history]
 }
 
 output "registry_name" { value = azurerm_container_registry.this.name }
