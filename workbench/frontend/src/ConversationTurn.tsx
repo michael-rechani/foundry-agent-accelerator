@@ -17,7 +17,7 @@ import {
   askedLine,
   plainStep,
   receiptState,
-  stepsSummary,
+  turnActivitySummary,
   type ReceiptState,
 } from './answer-steps'
 import { routingPillText } from './auto-route'
@@ -164,13 +164,6 @@ function AnswerSteps({
   )
 }
 
-function detailsSummary(turn: Turn) {
-  const earlier = turn.earlier?.length ?? 0
-  const steps = stepsSummary(turn)
-  if (!earlier) return steps
-  return `${steps} \u00b7 ${earlier} earlier ${earlier === 1 ? 'answer' : 'answers'}`
-}
-
 function Markdown({ text }: { text: string }) {
   const [Formatter, setFormatter] = useState(loadedMarkdown)
   const [failed, setFailed] = useState(false)
@@ -198,8 +191,12 @@ function Markdown({ text }: { text: string }) {
 }
 
 function EarlierAnswers({ answers }: { answers: Result[] }) {
+  const [open, setOpen] = useState(false)
   return (
-    <details className="earlier-answers">
+    <details
+      className="earlier-answers"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
       <summary>
         <ChevronRight
           className="answer-steps-chevron"
@@ -213,21 +210,32 @@ function EarlierAnswers({ answers }: { answers: Result[] }) {
         </strong>
         <span>Kept so you can compare. Not saved to shared history.</span>
       </summary>
-      {answers.map((answer, index) => (
-        <section
-          className="earlier-answer"
-          key={`${answer.request_id}-${index}`}
-          aria-label={`Earlier answer ${index + 1}`}
-        >
-          <h4>
-            Answer {index + 1} · {(answer.elapsed_ms / 1000).toFixed(1)}s
-            {usageLabel(answer.usage) && (
-              <span className="hood-only"> · {usageLabel(answer.usage)}</span>
-            )}
-          </h4>
-          <Markdown text={answer.text} />
-        </section>
-      ))}
+      {open &&
+        answers.map((answer, index) => (
+          <section
+            className="earlier-answer"
+            key={`${answer.request_id}-${index}`}
+            aria-label={`Earlier answer ${index + 1}`}
+          >
+            <h4>
+              Answer {index + 1} · {(answer.elapsed_ms / 1000).toFixed(1)}s
+              {usageLabel(answer.usage) && (
+                <span className="hood-only"> · {usageLabel(answer.usage)}</span>
+              )}
+            </h4>
+            <Markdown text={answer.text} />
+          </section>
+        ))}
+    </details>
+  )
+}
+
+function ReceiptOutput({ output }: { output: string }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>What it returned</summary>
+      {open && <Markdown text={output} />}
     </details>
   )
 }
@@ -396,7 +404,7 @@ export function ConversationTurn({
             {askedLine(turn, agentLabels) && (
               <span
                 className="asked-chip"
-                title="Open Details under the answer for each step."
+                title="Open the turn activity summary above the answer for each step."
               >
                 {askedLine(turn, agentLabels)}
               </span>
@@ -410,6 +418,74 @@ export function ConversationTurn({
             )}
           </span>
         </div>
+        {!plain && (
+          <details className="answer-details">
+            <summary>
+              <ChevronRight
+                className="answer-steps-chevron"
+                size={13}
+                aria-hidden="true"
+              />
+              <span className="turn-activity-summary">
+                {turnActivitySummary(turn)}
+              </span>
+            </summary>
+            <AnswerSteps
+              turn={turn}
+              agentLabels={agentLabels}
+              foundryPortal={foundryPortal}
+              agentName={agentName}
+            />
+            {turn.earlier?.length ? (
+              <EarlierAnswers answers={turn.earlier} />
+            ) : null}
+            <details className="receipt-details hood-only">
+              <summary>
+                <Activity size={14} aria-hidden="true" /> Execution details
+                <span>
+                  {turn.result.receipts.length === 0
+                    ? 'No tool calls'
+                    : `${turn.result.receipts.length} tool ${turn.result.receipts.length === 1 ? 'call' : 'calls'}`}
+                </span>
+              </summary>
+              <code>{turn.result.request_id}</code>
+              {turn.result.usage !== undefined && (
+                <p className="usage-detail">
+                  {turn.result.usage
+                    ? `Tokens: ${usageDetail(turn.result.usage)}.`
+                    : turn.result.model_observation
+                      ? 'Complete token totals were not reported for this answer.'
+                      : 'The service did not report token usage for this answer.'}{' '}
+                  {turn.result.model_observation
+                    ? 'Totals combine direct calls; a count missing from any call is not totaled.'
+                    : "Counts come from the answering agent's response. A coordinator's count may not include specialists it calls."}
+                </p>
+              )}
+              <ModelObservationDetails turn={turn} />
+              {turn.result.receipts.length ? (
+                turn.result.receipts.map((receipt, index) => (
+                  <div className="receipt" key={`${receipt.call_id}-${index}`}>
+                    <div>
+                      {receiptState(turn, receipt) === 'verified' ? (
+                        <CheckCheck size={16} />
+                      ) : (
+                        <CircleAlert size={16} />
+                      )}
+                      <strong>{receipt.tool}</strong>
+                      <span>{receiptLabels[receiptState(turn, receipt)]}</span>
+                    </div>
+                    <code>{receipt.agent || 'Target not verified'}</code>
+                    {receipt.output && (
+                      <ReceiptOutput output={receipt.output} />
+                    )}
+                  </div>
+                ))
+              ) : (
+                <p>No tool calls were recorded for this answer.</p>
+              )}
+            </details>
+          </details>
+        )}
         {demo && (
           <>
             <DemoBrief scenario={demo} inAnswer />
@@ -539,76 +615,6 @@ export function ConversationTurn({
               <ModelObservationDetails turn={turn} />
             </details>
           )}
-        {!plain && (
-          <details className="answer-details">
-            <summary>
-              <ChevronRight
-                className="answer-steps-chevron"
-                size={14}
-                aria-hidden="true"
-              />
-              <strong>Details</strong>
-              <span>{detailsSummary(turn)}</span>
-            </summary>
-            <AnswerSteps
-              turn={turn}
-              agentLabels={agentLabels}
-              foundryPortal={foundryPortal}
-              agentName={agentName}
-            />
-            {turn.earlier?.length ? (
-              <EarlierAnswers answers={turn.earlier} />
-            ) : null}
-            <details className="receipt-details hood-only">
-              <summary>
-                <Activity size={14} aria-hidden="true" /> Execution details
-                <span>
-                  {turn.result.receipts.length === 0
-                    ? 'No tool calls'
-                    : `${turn.result.receipts.length} tool ${turn.result.receipts.length === 1 ? 'call' : 'calls'}`}
-                </span>
-              </summary>
-              <code>{turn.result.request_id}</code>
-              {turn.result.usage !== undefined && (
-                <p className="usage-detail">
-                  {turn.result.usage
-                    ? `Tokens: ${usageDetail(turn.result.usage)}.`
-                    : turn.result.model_observation
-                      ? 'Complete token totals were not reported for this answer.'
-                      : 'The service did not report token usage for this answer.'}{' '}
-                  {turn.result.model_observation
-                    ? 'Totals combine direct calls; a count missing from any call is not totaled.'
-                    : "Counts come from the answering agent's response. A coordinator's count may not include specialists it calls."}
-                </p>
-              )}
-              <ModelObservationDetails turn={turn} />
-              {turn.result.receipts.length ? (
-                turn.result.receipts.map((receipt, index) => (
-                  <div className="receipt" key={`${receipt.call_id}-${index}`}>
-                    <div>
-                      {receiptState(turn, receipt) === 'verified' ? (
-                        <CheckCheck size={16} />
-                      ) : (
-                        <CircleAlert size={16} />
-                      )}
-                      <strong>{receipt.tool}</strong>
-                      <span>{receiptLabels[receiptState(turn, receipt)]}</span>
-                    </div>
-                    <code>{receipt.agent || 'Target not verified'}</code>
-                    {receipt.output && (
-                      <details>
-                        <summary>What it returned</summary>
-                        <Markdown text={receipt.output} />
-                      </details>
-                    )}
-                  </div>
-                ))
-              ) : (
-                <p>No tool calls were recorded for this answer.</p>
-              )}
-            </details>
-          </details>
-        )}
         {latest && showReviewNote && (
           <p className="review-note" role="note">
             <UserCheck size={14} aria-hidden="true" /> Check this answer before

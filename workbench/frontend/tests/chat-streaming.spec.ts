@@ -138,7 +138,9 @@ test('streams tool activity, live markdown deltas, and finalizes cleanly', async
   await expect(live).toHaveCount(0)
   const finalized = page.locator('.assistant-message').last()
   await expect(finalized).toContainText('Add the budget table in Section 2.')
-  await expect(finalized.getByText('Details', { exact: true })).toBeVisible()
+  await expect(finalized.locator('.answer-details > summary')).toHaveText(
+    'Worked for 0.4s · Used 1 lookup',
+  )
 })
 
 test('hides agent-spec JSON while streaming in Agent Designer and shows the blueprint card on done', async ({

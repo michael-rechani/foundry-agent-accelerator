@@ -5,6 +5,7 @@ import {
   plainStep,
   receiptState,
   stepsSummary,
+  turnActivitySummary,
 } from '../src/answer-steps.ts'
 import type { Receipt, Turn } from '../src/conversation-types.ts'
 
@@ -103,6 +104,47 @@ describe('answer steps', () => {
     assert.equal(
       stepsSummary(turn([receipt('calculate_date_difference', null)])),
       'Ran 1 calculation',
+    )
+  })
+
+  it('formats calm folded turn activity summaries with timing, steps, and earlier answers', () => {
+    const base = turn([
+      receipt('lookup_vendor_contract', null),
+      receipt('lookup_support_account', null),
+      receipt('calculate_finance_control_math', null),
+    ])
+    base.result.elapsed_ms = 4200
+    assert.equal(
+      turnActivitySummary(base),
+      'Worked for 4.2s · Used 2 lookups and ran 1 calculation',
+    )
+
+    const handoff = turn([
+      receipt('inspect_submission', 'finance-specialist-agent'),
+    ])
+    handoff.result.elapsed_ms = 420
+    assert.equal(
+      turnActivitySummary(handoff),
+      'Worked for 0.4s · Asked another agent',
+    )
+
+    const withEarlier = {
+      ...turn([]),
+      earlier: [base.result, handoff.result],
+    }
+    withEarlier.result.elapsed_ms = 390
+    assert.equal(
+      turnActivitySummary(withEarlier),
+      'Worked for 0.4s · No lookups or other agents recorded · 2 earlier answers',
+    )
+
+    const withOneEarlier = {
+      ...turn([]),
+      earlier: [base.result],
+    }
+    assert.equal(
+      turnActivitySummary(withOneEarlier),
+      'Worked for 1.2s · No lookups or other agents recorded · 1 earlier answer',
     )
   })
 

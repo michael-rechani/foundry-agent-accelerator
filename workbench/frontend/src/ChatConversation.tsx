@@ -72,6 +72,7 @@ export function ChatConversation({
   onFollowUp,
   onStop,
   onContinue,
+  onOpenRates,
   templates,
   onCreateFromTemplate,
   build,
@@ -109,6 +110,7 @@ export function ChatConversation({
   onFollowUp: (text: string) => void
   onStop: () => void
   onContinue: () => void
+  onOpenRates?: () => void
   templates?: { id: string; label: string }[]
   onCreateFromTemplate?: (
     templateId: string,
@@ -124,6 +126,7 @@ export function ChatConversation({
     turns,
     pending,
     streaming,
+    turnStartedAt,
     busy,
     error,
     saved,
@@ -303,6 +306,7 @@ export function ChatConversation({
       draft={draft}
       busy={busy}
       historyBusy={historyBusy}
+      turns={turns}
       turnCount={turns.length}
       characters={limits.characters}
       requestBytes={limits.requestBytes}
@@ -325,6 +329,7 @@ export function ChatConversation({
       onCopyPrompt={() => onCopy(draft, 'Prompt copied.')}
       onStop={onStop}
       onContinue={onContinue}
+      onOpenRates={onOpenRates}
     />
   )
 
@@ -457,6 +462,7 @@ export function ChatConversation({
               turns={turns}
               pending={pending}
               streaming={streaming}
+              turnStartedAt={turnStartedAt}
               error={error}
               activeDemo={activeDemo}
               isDemoInput={draft.trim() === activeDemo?.input.trim()}

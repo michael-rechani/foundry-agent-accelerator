@@ -118,3 +118,14 @@ export function stepsSummary(turn: Turn) {
   const text = parts.join(' and ')
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
+
+// Single-line folded summary displayed above a completed assistant reply.
+export function turnActivitySummary(turn: Turn) {
+  const seconds = Math.max(0, turn.result.elapsed_ms || 0) / 1000
+  const parts = [`Worked for ${seconds.toFixed(1)}s`, stepsSummary(turn)]
+  const earlier = turn.earlier?.length ?? 0
+  if (earlier) {
+    parts.push(`${earlier} earlier ${earlier === 1 ? 'answer' : 'answers'}`)
+  }
+  return parts.join(' \u00b7 ')
+}

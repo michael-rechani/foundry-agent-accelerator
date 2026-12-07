@@ -552,6 +552,15 @@
 :root[data-look='aurora'] .assistant-heading > span:last-child {
   font-size: 10px;
 }
+:root[data-look='aurora'] .answer-details[open] {
+  border-color: var(--line);
+  background: var(--look-glass);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+:root[data-look='aurora'] .session-meter {
+  border-top-color: var(--line);
+}
 
 /* ---------- Primary actions and session metrics ---------- */
 :root[data-look='aurora'] .aside-rows dd {

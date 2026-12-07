@@ -1,31 +1,82 @@
-/* Waiting and error states. */
+/* Waiting, live turn-activity strip, and error states. */
 .chat-waiting {
-  font-size: 12px;
-  padding: 12px 6px;
   color: var(--muted);
 }
-.chat-waiting-row {
+.turn-activity.is-working {
   display: flex;
-  gap: 10px;
   align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  margin: 0 0 10px;
+  padding: 3px 0;
+  font: 11.5px/1.5 var(--mono);
+  color: var(--muted);
 }
-.chat-waiting-row > span:last-child {
+.chat-waiting .turn-activity.is-working {
+  margin-bottom: 4px;
+}
+.turn-activity-pulse {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: turn-pulse 1.6s ease-in-out infinite;
+}
+.turn-activity-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.turn-activity-elapsed {
   margin-left: auto;
-  font: 10px var(--mono);
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.turn-waiting-slow {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.turn-waiting-details {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.turn-waiting-details > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+  cursor: pointer;
+  list-style: none;
+  color: var(--muted);
+}
+.turn-waiting-details > summary:hover {
+  color: var(--text-secondary);
+}
+.turn-waiting-details > summary::-webkit-details-marker {
+  display: none;
+}
+.turn-waiting-details[open] > summary .answer-steps-chevron {
+  transform: rotate(90deg);
 }
 .chat-waiting-note {
-  margin: 8px 0 0 28px;
-  line-height: 1.6;
+  margin: 6px 0 0 16px;
+  line-height: 1.55;
+  color: var(--muted);
 }
 .chat-waiting-note strong {
-  display: block;
-  font-size: 10px;
+  color: var(--text-secondary);
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 .spin {
   animation: chat-spin 1.5s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .turn-activity-pulse {
+    animation: none;
+  }
 }
 .chat-error {
   display: flex;

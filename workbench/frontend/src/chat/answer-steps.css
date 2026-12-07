@@ -1,37 +1,42 @@
-/* One closed "Details" disclosure per answer: steps, earlier answers and
-   execution details. */
+/* One folded monochrome turn-activity disclosure above each answer: steps,
+   earlier answers and execution details. */
 .answer-details {
-  margin: 4px 0 0;
+  margin: 0 0 10px;
   border: 1px solid transparent;
   border-radius: 6px;
   font-size: 12px;
   color: var(--text-secondary, var(--muted));
 }
 .answer-details[open] {
+  margin-bottom: 12px;
   border-color: var(--line);
   background: var(--surface-sunken);
 }
 .answer-details > summary {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 0;
+  gap: 6px;
+  min-height: 26px;
+  padding: 3px 0;
   cursor: pointer;
   list-style: none;
+  font: 11.5px/1.5 var(--mono);
+  color: var(--muted);
+}
+.answer-details > summary:hover {
+  color: var(--text-secondary);
 }
 .answer-details[open] > summary {
-  padding: 8px 12px;
+  padding: 6px 10px;
+  color: var(--text-secondary);
 }
 .answer-details > summary::-webkit-details-marker {
   display: none;
 }
-.answer-details > summary strong {
-  color: var(--text);
-  font-weight: 600;
-}
-.answer-details > summary > span {
+.answer-details > summary > .turn-activity-summary {
   min-width: 0;
   overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
 }
 .answer-steps-chevron {
   flex: none;

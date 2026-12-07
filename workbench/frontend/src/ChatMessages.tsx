@@ -36,6 +36,7 @@ export function ChatMessages({
   turns,
   pending,
   streaming,
+  turnStartedAt = null,
   error,
   activeDemo,
   isDemoInput,
@@ -70,6 +71,7 @@ export function ChatMessages({
   turns: Turn[]
   pending: string
   streaming: StreamingState | null
+  turnStartedAt?: number | null
   error: ChatFailure | null
   activeDemo: DemoScenario | null
   isDemoInput: boolean
@@ -135,7 +137,7 @@ export function ChatMessages({
       {activeDemo && !turns.length && isDemoInput && !pending && (
         <DemoBrief scenario={activeDemo} showExpected />
       )}
-      {(turns.length > 0 || !!pending || showStreaming) && (
+      {(turns.length > 0 || !!pending || busy) && (
         <div className="message-list">
           {turns.map((turn, index) => (
             <ConversationTurn
@@ -195,18 +197,21 @@ export function ChatMessages({
               text={streamed.text}
               tool={streaming?.tool}
               routing={streaming?.routing}
+              startedAt={streaming?.startedAt ?? turnStartedAt}
               draftingSpec={streamed.draftingSpec}
             />
           )}
+          {busy && !showStreaming && (
+            <WaitingIndicator
+              label={agent?.label}
+              expects={agent?.guidance?.output}
+              delegates={!!agent && Object.keys(agent.tools).length > 0}
+              activity={waitingActivity}
+              routing={streaming?.routing}
+              startedAt={streaming?.startedAt ?? turnStartedAt}
+            />
+          )}
         </div>
-      )}
-      {busy && !showStreaming && (
-        <WaitingIndicator
-          label={agent?.label}
-          expects={agent?.guidance?.output}
-          delegates={!!agent && Object.keys(agent.tools).length > 0}
-          activity={waitingActivity}
-        />
       )}
       {error && (
         <ChatError

@@ -21,7 +21,7 @@ test('How I got this lists the recorded steps in plain words', async ({
   const panel = page.locator('.answer-details')
   await expect(panel).not.toHaveAttribute('open')
   await expect(panel.locator(':scope > summary')).toHaveText(
-    /Details\s*Asked another agent/,
+    /Worked for \d+\.\ds · Asked another agent/,
   )
   await expect(page.locator('.assistant-heading .asked-chip')).toHaveText(
     'Asked Finance contract control agent',
@@ -123,7 +123,7 @@ test('self-targeted lookups on a created agent read as lookups, not a handoff', 
   })
   await send(page)
   await expect(page.locator('.answer-details > summary')).toHaveText(
-    /Details\s*Used 1 lookup/,
+    /Worked for \d+\.\ds · Used 1 lookup/,
   )
   const steps = await openSteps(page)
   await expect(steps.locator('.answer-step-text').first()).toHaveText(
@@ -141,7 +141,7 @@ test('answers without receipts say no steps were recorded', async ({
     'Section 1 is missing a budget.',
   )
   await expect(page.locator('.answer-details > summary')).toHaveText(
-    /Details\s*No lookups or other agents recorded/,
+    /Worked for \d+\.\ds · No lookups or other agents recorded/,
   )
   const steps = await openSteps(page)
   await expect(steps.locator('.answer-step-text')).toHaveText([

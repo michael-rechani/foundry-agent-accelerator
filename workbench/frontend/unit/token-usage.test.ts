@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
+  cacheHitRate,
   estimateCost,
+  formatCompactTokens,
   formatEstimatedCost,
   parseRates,
   parseUsage,
@@ -62,13 +64,30 @@ describe('token usage', () => {
         input: 2400,
         output: 600,
         total: 3000,
+        cached: 400,
+        reasoning: 240,
         measured: 2,
         missing: 2,
       },
     )
   })
 
-  it('estimates from user rates per million tokens', () => {
+  it('formats compact token counts and calculates cache hit rate', () => {
+    assert.equal(formatCompactTokens(0), '0')
+    assert.equal(formatCompactTokens(850), '850')
+    assert.equal(formatCompactTokens(1_000), '1k')
+    assert.equal(formatCompactTokens(12_400), '12.4k')
+    assert.equal(formatCompactTokens(125_400), '125k')
+    assert.equal(formatCompactTokens(999_950), '1M')
+    assert.equal(formatCompactTokens(1_250_000), '1.3M')
+
+    assert.equal(cacheHitRate({ input: 0, cached: 0 }), null)
+    assert.equal(cacheHitRate({ input: 1000, cached: 0 }), null)
+    assert.equal(cacheHitRate({ input: 1000, cached: 620 }), 0.62)
+    assert.equal(cacheHitRate({ input: 500, cached: 800 }), 1)
+  })
+
+  it('estimates from user rates per million tokens including optional cached input rate', () => {
     assert.equal(
       estimateCost(
         { input: 2_000_000, output: 500_000 },
@@ -76,15 +95,38 @@ describe('token usage', () => {
       ),
       8,
     )
+    // Without cachedInput, cached tokens remain priced at full input rate.
+    assert.equal(
+      estimateCost(
+        { input: 2_000_000, cached: 1_000_000, output: 500_000 },
+        { input: 2, output: 8 },
+      ),
+      8,
+    )
+    // With cachedInput, cached portion uses cachedInput and uncached uses input.
+    assert.equal(
+      estimateCost(
+        { input: 2_000_000, cached: 1_000_000, output: 500_000 },
+        { input: 2, output: 8, cachedInput: 0.5 },
+      ),
+      6.5,
+    )
     assert.deepEqual(parseRates({ input: 0, output: 1.5 }), {
       input: 0,
       output: 1.5,
+    })
+    assert.deepEqual(parseRates({ input: 2, output: 8, cachedInput: 0.5 }), {
+      input: 2,
+      output: 8,
+      cachedInput: 0.5,
     })
     for (const bad of [
       null,
       { input: -1, output: 1 },
       { input: 1 },
       { input: NaN, output: 1 },
+      { input: 2, output: 8, cachedInput: -0.1 },
+      { input: 2, output: 8, cachedInput: 'free' },
     ])
       assert.equal(parseRates(bad), null)
   })

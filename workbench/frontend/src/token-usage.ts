@@ -7,7 +7,7 @@ export type Usage = {
 }
 
 // Prices per one million tokens that the user types in; never shipped with the Lab.
-export type Rates = { input: number; output: number }
+export type Rates = { input: number; output: number; cachedInput?: number }
 
 const fields = [
   'input_tokens',
@@ -33,6 +33,23 @@ export function parseUsage(value: unknown): Usage | null {
 }
 
 export const formatTokens = (value: number) => value.toLocaleString('en-US')
+
+export function formatCompactTokens(value: number) {
+  const n = Math.max(0, value)
+  if (n < 1_000) return String(Math.round(n))
+  if (n < 999_950) {
+    const k = n / 1_000
+    return `${k >= 100 ? Math.round(k) : k.toFixed(1).replace(/\.0$/, '')}k`
+  }
+  const m = n / 1_000_000
+  return `${m >= 100 ? Math.round(m) : m.toFixed(1).replace(/\.0$/, '')}M`
+}
+
+export function cacheHitRate(totals: { input: number; cached?: number }) {
+  const cached = totals.cached ?? 0
+  if (totals.input <= 0 || cached <= 0) return null
+  return Math.min(1, cached / totals.input)
+}
 
 export function usageLabel(usage: Usage | null | undefined) {
   if (usage === undefined) return null
@@ -70,6 +87,8 @@ export function totalUsage(items: (Usage | null)[]) {
   let input = 0
   let output = 0
   let total = 0
+  let cached = 0
+  let reasoning = 0
   let missing = 0
   for (const usage of items) {
     if (
@@ -83,15 +102,35 @@ export function totalUsage(items: (Usage | null)[]) {
     input += usage.input_tokens
     output += usage.output_tokens
     total += usage.total_tokens
+    cached += usage.cached_tokens ?? 0
+    reasoning += usage.reasoning_tokens ?? 0
   }
-  return { input, output, total, measured: items.length - missing, missing }
+  return {
+    input,
+    output,
+    total,
+    cached,
+    reasoning,
+    measured: items.length - missing,
+    missing,
+  }
 }
 
-/** Estimate at the user's rates. Cached input is priced at the full input rate, so it can overstate. */
+/** Estimate at the user's rates. Uses optional cachedInput rate when configured; otherwise prices cached input at the full input rate. */
 export function estimateCost(
-  totals: { input: number; output: number },
+  totals: { input: number; output: number; cached?: number },
   rates: Rates,
 ) {
+  if (rates.cachedInput != null && (totals.cached ?? 0) > 0) {
+    const cached = Math.min(totals.input, Math.max(0, totals.cached ?? 0))
+    const uncached = Math.max(0, totals.input - cached)
+    return (
+      (uncached * rates.input +
+        cached * rates.cachedInput +
+        totals.output * rates.output) /
+      1_000_000
+    )
+  }
   return (totals.input * rates.input + totals.output * rates.output) / 1_000_000
 }
 
@@ -103,15 +142,23 @@ export function formatEstimatedCost(cost: number) {
 
 export function parseRates(value: unknown): Rates | null {
   if (!value || typeof value !== 'object') return null
-  const { input, output } = value as Record<string, unknown>
+  const { input, output, cachedInput } = value as Record<string, unknown>
   const valid = (rate: unknown) =>
     typeof rate === 'number' && Number.isFinite(rate) && rate >= 0 && rate < 1e6
-  return valid(input) && valid(output)
-    ? { input: input as number, output: output as number }
-    : null
+  if (!valid(input) || !valid(output)) return null
+  if (cachedInput === undefined || cachedInput === null) {
+    return { input: input as number, output: output as number }
+  }
+  if (!valid(cachedInput)) return null
+  return {
+    input: input as number,
+    output: output as number,
+    cachedInput: cachedInput as number,
+  }
 }
 
 const RATES_KEY = 'foundry-lab-token-rates'
+export const RATES_CHANGED_EVENT = 'foundry-lab-rates-changed'
 
 export function loadRates(): Rates | null {
   try {
@@ -127,5 +174,21 @@ export function storeRates(rates: Rates | null) {
     else localStorage.removeItem(RATES_KEY)
   } catch {
     // Storage can be unavailable in private browsing; the estimate still works for this tab.
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(RATES_CHANGED_EVENT))
+  }
+}
+
+export function subscribeRates(listener: () => void) {
+  if (typeof window === 'undefined') return () => {}
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === RATES_KEY) listener()
+  }
+  window.addEventListener(RATES_CHANGED_EVENT, listener)
+  window.addEventListener('storage', onStorage)
+  return () => {
+    window.removeEventListener(RATES_CHANGED_EVENT, listener)
+    window.removeEventListener('storage', onStorage)
   }
 }

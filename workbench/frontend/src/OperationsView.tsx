@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   ArrowRight,
   Bot,
@@ -18,6 +18,7 @@ import {
   formatEstimatedCost,
   formatTokens,
   loadRates,
+  subscribeRates,
   totalUsage,
   usageLabel,
 } from './token-usage'
@@ -110,7 +111,8 @@ export function OperationsView({
     () => totalUsage(measurements.map((item) => item.usage ?? null)),
     [measurements],
   )
-  const rates = loadRates()
+  const [rates, setRates] = useState(() => loadRates())
+  useEffect(() => subscribeRates(() => setRates(loadRates())), [])
   const recent = [...measurements].reverse().slice(0, 5)
   const checkingServices =
     !health ||
