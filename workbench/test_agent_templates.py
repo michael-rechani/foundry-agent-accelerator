@@ -33,6 +33,7 @@ LOOKUP_JOBS = {
     "order-delay-helper",
     "customer-support-escalation",
     "finance-contract-control",
+    "field-ops-copilot",
 }
 CUSTOMER_TEXT = (
     "label", "description", "input", "output", "limits", "delegation", "example_request", "sample_input",
@@ -62,6 +63,8 @@ class TemplateTests(unittest.TestCase):
             ("supplier-invoice.txt", "supplier-invoice-reviewer"),
             ("customer-support-escalation.txt", "customer-support-escalation"),
             ("finance-contract-control.txt", "finance-contract-control"),
+            ("document-intake.txt", "document-intake"),
+            ("field-ops-copilot.txt", "field-ops-copilot"),
         ):
             with self.subTest(template_id=template_id):
                 self.assertEqual(
@@ -120,7 +123,7 @@ class TemplateTests(unittest.TestCase):
         self.assertEqual(
             listed[:5],
             ["customer-support-escalation", "finance-contract-control",
-             "supplier-invoice-reviewer", "expense-report-checker", "order-delay-helper"],
+             "supplier-invoice-reviewer", "field-ops-copilot", "expense-report-checker"],
         )
         self.assertEqual(
             {key for key, item in TEMPLATES.items() if item["category"] == "Healthcare and public sector"},
@@ -181,6 +184,7 @@ class TemplateTests(unittest.TestCase):
             "order-delay-helper": "tool_calling",
             "customer-support-escalation": "tool_calling",
             "finance-contract-control": "reasoning",
+            "field-ops-copilot": "tool_calling",
         }
         self.assertEqual(
             {key: template["model_profile"] for key, template in TEMPLATES.items()},
@@ -251,6 +255,7 @@ class TemplateTests(unittest.TestCase):
             [
                 "customer-support-escalation",
                 "finance-contract-control",
+                "field-ops-copilot",
                 "document-intake",
                 "medical-bill-reviewer",
                 "insurance-preapproval-helper",
@@ -341,6 +346,7 @@ class TemplateTests(unittest.TestCase):
             "Write a timeline for last night's outage.": "incident-timeline-writer",
             "Group our survey feedback into themes.": "customer-feedback-themes",
             "Where is my late order?": "order-delay-helper",
+            "Walk me through a lockout tagout safety check on this pump.": "field-ops-copilot",
         }
         for goal, identifier in expected.items():
             with self.subTest(goal=goal):
@@ -398,6 +404,7 @@ class TemplateTests(unittest.TestCase):
             "benefits-renewal-helper",
             "customer-support-escalation",
             "finance-contract-control",
+            "field-ops-copilot",
         }
         for identifier, template in TEMPLATES.items():
             with self.subTest(identifier=identifier):
@@ -419,6 +426,7 @@ class TemplateTests(unittest.TestCase):
         for identifier, prohibited, owner in (
             ("customer-support-escalation", "never issue or promise sla credits", "support leads and account owners"),
             ("finance-contract-control", "never approve, pay, hold, reject or amend a contract", "finance controllers and legal counsel"),
+            ("field-ops-copilot", "never waive lockout/tagout", "qualified technicians and site leads"),
         ):
             with self.subTest(identifier=identifier):
                 template = TEMPLATES[identifier]

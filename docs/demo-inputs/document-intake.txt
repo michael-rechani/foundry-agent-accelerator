@@ -1,0 +1,3 @@
+Pull these fields from the supply request below: request_id, item, quantity, requested_date and contact_team. Leave anything that isn't there blank and tell me where each value came from.
+
+Form 1: Request SUP-104 asks for 12 storage bins. Requested date: 2027-04-12. No contact team is listed.

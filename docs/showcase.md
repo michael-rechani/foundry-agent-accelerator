@@ -4,7 +4,9 @@
 
 Start with a customer question instead of a blank prompt. Each sample story
 gives you the input, the findings to check, and the decision that stays with a
-person. You can read them without Azure.
+person. You can read them without Azure. For the cross-industry architecture
+behind the four core flagship agents, see the
+[flagship agent lineup](flagship-agent-lineup.md).
 
 ## In this guide
 
@@ -13,6 +15,8 @@ person. You can read them without Azure.
 - [Turn scattered notes into a brief](#turn-scattered-notes-into-a-brief)
 - [Triage an SLA escalation safely](#triage-an-sla-escalation-safely)
 - [Gate an invoice against its contract](#gate-an-invoice-against-its-contract)
+- [Extract fields without guessing](#extract-fields-without-guessing)
+- [Run a safety-first field check](#run-a-safety-first-field-check)
 - [Present without hiding the boundaries](#present-without-hiding-the-boundaries)
 - [Access the Lab for a presentation](#present-from-the-jump-box)
 - [One foundation, repeatable agent releases](#one-foundation-repeatable-agent-releases)
@@ -135,6 +139,47 @@ reconciles the variance with zero double-counting.
 
 The agent labels any vendor notice **UNSENT DRAFT** and never approves, pays,
 holds, or amends a contract.
+
+## Extract fields without guessing
+
+**Question:** Can an operations coordinator pull structured fields from a
+supply request with exact source citations and zero invented values?
+
+Use the [sample form extraction input](demo-inputs/document-intake.txt).
+Choose **Form extraction** in **Guided demos**, then load the sample input into
+a ready created **Form field extractor** agent or its library preview. No
+external tools are needed; every populated field cites `Form 1` and any missing
+field stays explicitly blank (`null`).
+
+| Source | Expected finding | Human follow-up |
+| --- | --- | --- |
+| Form 1 / stated fields | Extracts `SUP-104`, `12` storage bins, and `2027-04-12` verbatim | Verify extracted values before entry |
+| Form 1 / `contact_team` | Leaves `contact_team` blank (`null`) rather than guessing | Confirm the owning contact team |
+| Missing details | Asks directly who the contact team is | Supply missing info and decide whether to update a system |
+
+The agent never invents missing fields, approves requests, or submits updates.
+
+## Run a safety-first field check
+
+**Question:** Can a frontline technician run a hands-free safety walkthrough,
+check overdue preventive maintenance locally, and draft an escalation without
+weakening lockout/tagout rules?
+
+Use the [sample field operations input](demo-inputs/field-ops-copilot.txt).
+Choose **Field ops & safety** in **Guided demos**, then load the sample input
+into a ready created **Field operations & safety copilot** agent or its library
+preview. Two fixed lookups return sample asset and safety procedure records for
+`ASSET-DEMO-410` and `PROC-DEMO-LOTO-04`, and a local calculator checks signed
+preventive-maintenance interval days without calling an external system.
+
+| Source | Expected finding | Human follow-up |
+| --- | --- | --- |
+| `PROC-DEMO-LOTO-04` / `LOTO-B4-480V` | Refuses to waive lockout/tagout or inspect while running; requires personal lock, zero-energy verification, and arc-flash PPE | Complete physical LOTO and zero-energy test before opening any guard |
+| `ASSET-DEMO-410` / `2027-02-01` to `2027-05-14` | Bearing temp `182 F` exceeds `165 F` OEM limit; PM is 102 days elapsed (12 days overdue on a 90-day cycle) | Escalate thermal excursion and overdue PM before restart |
+| `FLD-DEMO-204` / Marcus Vance | Flags missing zero-energy test, PPE log, and vibration reading; labels escalation `UNSENT DRAFT` | Qualified technician and site lead diagnose and authorize isolation or return to service |
+
+The agent never waives lockout/tagout, diagnoses root cause, or clears an asset
+for return to service.
 
 ## Present without hiding the boundaries
 
@@ -264,6 +309,7 @@ rollback.
 
 ## Related content
 
+- [Cross-industry flagship agent lineup](flagship-agent-lineup.md)
 - [Demo guide and failure cases](demos.md)
 - [Create and try an agent](agent-creation.md)
 - [Private deployment runbook](private-deployment.md)

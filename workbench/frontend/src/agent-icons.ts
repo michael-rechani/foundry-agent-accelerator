@@ -12,6 +12,7 @@ import {
   MessagesSquare,
   NotebookPen,
   PackageCheck,
+  Radio,
   Receipt,
   Route,
   Scale,
@@ -28,6 +29,7 @@ import {
 export const agentIcons: Record<string, LucideIcon> = {
   'customer-support-escalation': LifeBuoy,
   'finance-contract-control': Landmark,
+  'field-ops-copilot': Radio,
   'supplier-invoice-reviewer': PackageCheck,
   'expense-report-checker': Receipt,
   'order-delay-helper': Truck,

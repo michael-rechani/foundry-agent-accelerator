@@ -8,7 +8,9 @@ import {
   Landmark,
   LifeBuoy,
   MessageSquare,
+  Radio,
   ReceiptText,
+  ScanText,
   Stethoscope,
   type LucideIcon,
 } from 'lucide-react'
@@ -38,6 +40,8 @@ const scenarioIcons: Record<string, LucideIcon> = {
   'medical-bill': Stethoscope,
   'support-escalation': LifeBuoy,
   'finance-control': Landmark,
+  'form-extraction': ScanText,
+  'field-ops': Radio,
 }
 
 export function ExploreDemos({

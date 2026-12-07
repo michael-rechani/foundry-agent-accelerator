@@ -15,8 +15,8 @@ boundaries.
 
 Each guided demo states the **Problem statement**, **What the agent does** and
 **Expected sample result** before a run. The matching medical-bill, supplier
-invoice, support escalation and finance contract control library examples carry
-that framing into Chat. After sending the
+invoice, support escalation, finance contract control, form extraction and
+field operations & safety library examples carry that framing into Chat. After sending the
 unchanged sample, **What the agent returned** labels the actual response; it
 does not substitute the expected findings or automatically mark checks as
 passed. The medical-bill guide explains the $1,104 bill versus $174 insurer
@@ -31,6 +31,8 @@ Status values use the definitions in [terms used in these guides](README.md#term
 | [Create and try a baseline agent](#create-and-try-a-baseline-agent) | **Available** | **Create agent**, then **Agents** > **Made in this Lab** and **Chat** | A prepared template becomes a small Foundry agent, then a person checks its sample output. |
 | [Support escalation triage](showcase.md#triage-an-sla-escalation-safely) | **Available** | **Guided demos** > **Support escalation** (or **Support escalation triage** in **Agents**) | Conflicting UTC timestamps are preserved with local elapsed-time math, credit authority above $500 routes to VP Customer Success, and replies stay unsent drafts. |
 | [Finance and contract control](showcase.md#gate-an-invoice-against-its-contract) | **Available** | **Guided demos** > **Finance & contract control** (or **Finance and contract control** in **Agents**) | Non-overlapping variance math ($2,950.00 / 21.85%) stays separate from Net 15 and auto-renewal conflicts, routing Controller, Procurement and Legal gates. |
+| [Form field extraction](showcase.md#extract-fields-without-guessing) | **Available** | **Guided demos** > **Form extraction** (or **Form field extractor** in **Agents**) | Requested fields cite `Form 1` verbatim, missing `contact_team` stays blank (`null`), and no request is approved or submitted. |
+| [Field operations & safety](showcase.md#run-a-safety-first-field-check) | **Available** | **Guided demos** > **Field ops & safety** (or **Field operations & safety copilot** in **Agents**) | Refuses to waive `LOTO-B4-480V`, flags `182 F` over the `165 F` limit and 12-day overdue PM locally, and labels the site-lead escalation `UNSENT DRAFT`. |
 | [Casework assistance](#casework-assistance) | **Available** | **Checklist and case helper** with **Summarize case notes**. Optional direct **Case notes summarizer** if enabled | The answer keeps known facts, missing evidence, and conflicting case notes separate. |
 | [Application completeness](#application-completeness) | **Available** | **Checklist and case helper** with **Check against a checklist**. Optional direct **Checklist reviewer** if enabled | The answer compares supplied evidence with a checklist without approving or denying the application. |
 | [Requirements and proposal review](#requirements-and-proposal-review) | **Preview** | **Checklist and case helper** with **Compare a proposal (preview)** | The answer separates product claims, supported requirements, gaps, and conflicts without selecting a vendor. |
@@ -323,6 +325,7 @@ telemetry, and live-validation limitations in the handoff.
 
 ## Related content
 
+- [Cross-industry flagship agent lineup](flagship-agent-lineup.md)
 - [Demo handoff](demo-handoff.md)
 - [Create and try a baseline agent](agent-creation.md)
 - [The Lab](../workbench/README.md)

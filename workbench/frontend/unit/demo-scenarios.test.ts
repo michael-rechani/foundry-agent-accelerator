@@ -68,11 +68,13 @@ describe('guided demo agent choice', () => {
     }
   })
 
-  it('keeps the medical, support escalation and finance control demo inputs identical to the catalog samples', () => {
+  it('keeps the medical, support escalation, finance control, form extraction and field ops demo inputs identical to the catalog samples', () => {
     for (const demoId of [
       'medical-bill',
       'support-escalation',
       'finance-control',
+      'form-extraction',
+      'field-ops',
     ]) {
       const scenario = demoScenarios.find((item) => item.id === demoId)!
       const template = catalog.templates.find(
