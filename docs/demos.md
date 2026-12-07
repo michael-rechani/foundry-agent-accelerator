@@ -14,8 +14,9 @@ enlarges the story and Chat text while keeping the environment and shared-data
 boundaries.
 
 Each guided demo states the **Problem statement**, **What the agent does** and
-**Expected sample result** before a run. The matching medical-bill and supplier
-invoice library examples carry that framing into Chat. After sending the
+**Expected sample result** before a run. The matching medical-bill, supplier
+invoice, support escalation and finance contract control library examples carry
+that framing into Chat. After sending the
 unchanged sample, **What the agent returned** labels the actual response; it
 does not substitute the expected findings or automatically mark checks as
 passed. The medical-bill guide explains the $1,104 bill versus $174 insurer
@@ -28,6 +29,8 @@ Status values use the definitions in [terms used in these guides](README.md#term
 | Scenario | Status | Lab agent or task to pick | What you'll check |
 | --- | --- | --- | --- |
 | [Create and try a baseline agent](#create-and-try-a-baseline-agent) | **Available** | **Create agent**, then **Agents** > **Made in this Lab** and **Chat** | A prepared template becomes a small Foundry agent, then a person checks its sample output. |
+| [Support escalation triage](showcase.md#triage-an-sla-escalation-safely) | **Available** | **Guided demos** > **Support escalation** (or **Support escalation triage** in **Agents**) | Conflicting UTC timestamps are preserved with local elapsed-time math, credit authority above $500 routes to VP Customer Success, and replies stay unsent drafts. |
+| [Finance and contract control](showcase.md#gate-an-invoice-against-its-contract) | **Available** | **Guided demos** > **Finance & contract control** (or **Finance and contract control** in **Agents**) | Non-overlapping variance math ($2,950.00 / 21.85%) stays separate from Net 15 and auto-renewal conflicts, routing Controller, Procurement and Legal gates. |
 | [Casework assistance](#casework-assistance) | **Available** | **Checklist and case helper** with **Summarize case notes**. Optional direct **Case notes summarizer** if enabled | The answer keeps known facts, missing evidence, and conflicting case notes separate. |
 | [Application completeness](#application-completeness) | **Available** | **Checklist and case helper** with **Check against a checklist**. Optional direct **Checklist reviewer** if enabled | The answer compares supplied evidence with a checklist without approving or denying the application. |
 | [Requirements and proposal review](#requirements-and-proposal-review) | **Preview** | **Checklist and case helper** with **Compare a proposal (preview)** | The answer separates product claims, supported requirements, gaps, and conflicts without selecting a vendor. |

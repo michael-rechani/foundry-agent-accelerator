@@ -177,7 +177,7 @@ test('an agent page leads with plain actions and keeps setup details under the h
 }) => {
   await openCustomerView(page)
   await expect(page.locator('.library-card').first()).toContainText(
-    invoice.label,
+    catalog.templates[0].label,
   )
   await page.locator('.library-card').filter({ hasText: invoice.label }).click()
   const detail = page.locator('.library-detail')

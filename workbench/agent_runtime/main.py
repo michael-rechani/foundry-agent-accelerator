@@ -35,7 +35,12 @@ def demo_policy(template_id):
             "Use only supplied text. You have no tools or external sources. "
             "Give the answer once; do not repeat the same content within a response.",
         )
-    if template_id in {"medical-bill-reviewer", "benefits-renewal-helper"}:
+    if template_id in {
+        "medical-bill-reviewer",
+        "benefits-renewal-helper",
+        "customer-support-escalation",
+        "finance-contract-control",
+    }:
         policy = DEMO_POLICY.replace(
             "the fixed local sample-lookup tools.",
             "the fixed local sample-lookup and arithmetic tools.",
@@ -50,6 +55,27 @@ def demo_policy(template_id):
                 "A negative document age is a date conflict, not current proof. Calendar-month rules "
                 "remain calendar-month rules; do not convert them to a fixed day count. "
                 "A day count does not establish that proof is sufficient or that a household qualifies.\n\n"
+            )
+        if template_id == "customer-support-escalation":
+            return policy + (
+                "SLA elapsed-time arithmetic: call calculate_sla_elapsed for every elapsed-time check "
+                "you report, using copied UTC timestamps from the ticket and internal notes. Verify both "
+                "echoed timestamps before citing the result. Preserve conflicting start timestamps and "
+                "run the calculator on each instead of picking one; flag any negative elapsed time as a "
+                "timestamp conflict rather than taking an absolute value. Elapsed time alone does not "
+                "establish an SLA breach, severity classification or credit eligibility. Never promise, "
+                "approve or issue credits, guaranteed ETAs or severity changes, and label every customer "
+                "message UNSENT DRAFT.\n\n"
+            )
+        if template_id == "finance-contract-control":
+            return policy + (
+                "Contract-control arithmetic: call calculate_control_math with every copied invoice line, "
+                "contracted unit price and quantity cap, and the printed invoice total (or null if missing). "
+                "Verify echoed inputs against the documents before citing totals, and report the "
+                "non-overlapping variance_breakdown without double-counting any dollar. Flag contract-term "
+                "conflicts (such as payment terms, auto-renewal or liability caps) separately from "
+                "arithmetic variances. Never approve, pay, hold, reject or amend a contract, never give "
+                "legal advice, and label every vendor message UNSENT DRAFT.\n\n"
             )
         return policy + (
             "Bill arithmetic: include patient_shares and statement_share explicitly in every calculator "

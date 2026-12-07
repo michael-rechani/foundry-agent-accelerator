@@ -68,23 +68,30 @@ describe('guided demo agent choice', () => {
     }
   })
 
-  it('keeps the medical demo input identical to the real catalog sample', () => {
-    const medical = demoScenarios.find(
-      (scenario) => scenario.id === 'medical-bill',
-    )!
-    const template = catalog.templates.find(
-      (item) => item.id === medical.templateId,
-    )!
-    assert.equal(medical.input, template.sample_input)
-    assert.equal(demoForSample(template.id, template.sample_input), medical)
-    assert.equal(
-      demoForSample(template.id, `${template.sample_input}\nChanged request.`),
-      undefined,
-    )
-    assert.equal(
-      demoForSample('customer-support-brief', template.sample_input),
-      undefined,
-    )
+  it('keeps the medical, support escalation and finance control demo inputs identical to the catalog samples', () => {
+    for (const demoId of [
+      'medical-bill',
+      'support-escalation',
+      'finance-control',
+    ]) {
+      const scenario = demoScenarios.find((item) => item.id === demoId)!
+      const template = catalog.templates.find(
+        (item) => item.id === scenario.templateId,
+      )!
+      assert.equal(scenario.input, template.sample_input, demoId)
+      assert.equal(demoForSample(template.id, template.sample_input), scenario)
+      assert.equal(
+        demoForSample(
+          template.id,
+          `${template.sample_input}\nChanged request.`,
+        ),
+        undefined,
+      )
+      assert.equal(
+        demoForSample('customer-support-brief', template.sample_input),
+        undefined,
+      )
+    }
   })
 
   it('does not present the medical statement share as a whole-bill estimate', () => {

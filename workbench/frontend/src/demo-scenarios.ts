@@ -226,6 +226,96 @@ Total plan paid: $696.00 | Total your share: $174.00`,
     decision:
       'A person confirms the final balance with the hospital and insurer and decides whether to send the draft letter or make a payment. This is a fictional billing demo, not clinical advice or a live insurer connection.',
   },
+  {
+    id: 'support-escalation',
+    title: 'Triage an SLA escalation safely',
+    task: 'Support escalation',
+    description:
+      'Preserve conflicting timestamps, calculate UTC elapsed time locally and route credit authority before replying to a high-priority account.',
+    problem:
+      'An Enterprise Premier customer says a nightly ERP export stalled at 02:00 UTC and asks for a $750 SLA credit plus a guaranteed 17:00 UTC fix, while support monitoring logged 03:30 UTC and engineering has not confirmed severity.',
+    agentDoes:
+      'Looks up the sample account tier and escalation policy, calculates signed UTC elapsed time locally for each timestamp, routes credit authority and drafts an unsent customer update.',
+    expectedReturn:
+      'Both elapsed durations shown (7h 30m from 02:00 UTC vs 6h 00m from 03:30 UTC), $750 credit routed to VP Customer Success, missing engineering log and severity confirmation flagged, and an unsent customer reply without promises.',
+    templateId: 'customer-support-escalation',
+    templateLabel: 'Support escalation triage',
+    catalogIds: [],
+    input: `Can you triage this escalation before our support lead and CSM respond? Check the account SLA targets and escalation policy, calculate the elapsed time, flag what still needs confirmation, and draft a reply to the customer.
+
+ESCALATION TICKET SUP-DEMO-8841 | Account: ACCT-DEMO-4091 (Northwind Logistics) | Policy: POL-DEMO-ESCALATION
+Customer message (Priya Nair, VP Operations, Northwind Logistics): Our nightly ERP export EXP-902 has been stalled since 2027-05-14 02:00 UTC. We need an immediate $750 SLA credit and a guaranteed fix by 17:00 UTC today. Our annual renewal is coming up next quarter and this outage is putting that decision at risk.
+Internal note N1 (Support desk, checked at 2027-05-14 09:30 UTC): Monitoring alert fired and ticket SUP-DEMO-8841 opened at 2027-05-14 03:30 UTC.
+Internal note N2 (On-call triage): Engineering job log start timestamp for EXP-902 has not been pulled yet, and incident severity (SEV-1 vs SEV-2) has not been confirmed by the engineering lead.`,
+    findings: [
+      {
+        label: 'Timestamp conflict',
+        source: 'Customer message / Note N1',
+        detail:
+          'Customer cites 02:00 UTC (7h 30m elapsed) while monitoring logged 03:30 UTC (6h 00m elapsed). Preserve both until engineering logs confirm.',
+      },
+      {
+        label: 'Credit authority tier',
+        source: 'Customer message / POL-DEMO-ESCALATION',
+        detail:
+          'The $750 credit request exceeds the $500 Support Lead cap and requires VP Customer Success approval after any breach is confirmed.',
+      },
+      {
+        label: 'Engineering confirmation needed',
+        source: 'Note N2 / ACCT-DEMO-4091',
+        detail:
+          'Engineering job logs are not pulled and SEV-1 vs SEV-2 severity is unconfirmed, while account renewal risk triggers mandatory escalation.',
+      },
+    ],
+    decision:
+      'Support leads and account owners confirm engineering logs, set severity, decide SLA credits and approve any customer communication. Nothing is credited or sent automatically.',
+  },
+  {
+    id: 'finance-control',
+    title: 'Gate an invoice against its contract',
+    task: 'Finance & contract control',
+    description:
+      'Reconcile billing variances without double-counting, separate contract-term conflicts and route finance and legal approval gates before payment.',
+    problem:
+      'A vendor bills $16,450 under MSA-DEMO-310 with a rate overrun, an uncontracted onboarding surcharge, a $600 addition gap and printed Net 15 auto-renewal terms.',
+    agentDoes:
+      'Looks up the sample vendor contract and approval matrix, calculates an exact non-overlapping variance breakdown locally, separates commercial-term conflicts and drafts an unsent vendor notice.',
+    expectedReturn:
+      'A $2,950.00 (21.85%) gap ($1,500 rate overrun + $850 uncontracted surcharge + $600 printed-total error), Net 15 and auto-renewal conflicts flagged for Legal Counsel, and an unsent vendor notice.',
+    templateId: 'finance-contract-control',
+    templateLabel: 'Finance and contract control',
+    catalogIds: [],
+    input: `Please review this vendor invoice against its master contract and our approval matrix before finance acts on it. Reconcile the variance without double-counting, flag any contract-term conflicts, identify every required approval gate, and draft a notice to the vendor.
+
+INVOICE INV-DEMO-9042 | Vendor: Meridian Cloud Advisory | Contract: MSA-DEMO-310 | Approval policy: FIN-DEMO-CTRL
+Line 1: Senior advisory services - qty 60 x $225.00 = $13,500.00
+Line 2: Team enablement workshop - qty 10 x $150.00 = $1,500.00
+Line 3: Priority onboarding surcharge - qty 1 x $850.00 = $850.00
+Printed invoice total: $16,450.00
+Printed invoice terms: Payment terms: Net 15. This engagement renews automatically for 12 months unless canceled 60 days prior.`,
+    findings: [
+      {
+        label: 'Exact $2,950.00 variance',
+        source: 'INV-DEMO-9042 / MSA-DEMO-310',
+        detail:
+          'Billed $16,450.00 vs $13,500.00 contract-supported (21.85%): $1,500.00 rate overrun + $850.00 uncontracted surcharge + $600.00 printed-total error.',
+      },
+      {
+        label: 'Contract-term conflicts',
+        source: 'Printed invoice terms / MSA-DEMO-310',
+        detail:
+          'Net 15 payment terms and 12-month auto-renewal conflict with MSA-DEMO-310 (Net 45, no automatic renewal without written Legal amendment).',
+      },
+      {
+        label: 'Controller and Legal gates',
+        source: 'FIN-DEMO-CTRL approval matrix',
+        detail:
+          'Variance above $1,000 and 5% plus an uncontracted surcharge routes to Finance Controller + Procurement Lead, while term changes trigger mandatory Legal Counsel sign-off.',
+      },
+    ],
+    decision:
+      'Finance controllers and legal counsel decide payment holds, exceptions, contract amendments and vendor notices. Nothing is paid, held, amended or sent automatically.',
+  },
 ]
 
 const followUps: Record<string, DemoStep[]> = {
@@ -305,6 +395,46 @@ const followUps: Record<string, DemoStep[]> = {
       expect: [
         'Labels the letter UNSENT DRAFT and cites HB-DEMO-0412 and IS-DEMO-5521.',
         'Leaves the final balance, sending the letter and payment decisions to a person.',
+      ],
+    },
+  ],
+  'support-escalation': [
+    {
+      title: 'Check credit authority and triggers',
+      prompt:
+        'Which approval tier handles the $750 credit request, and which mandatory escalation triggers apply right now? Do not approve or deny the credit.',
+      expect: [
+        'Routes the $750 credit request above the $500 Support Lead cap to VP Customer Success.',
+        'Flags unresolved severity and renewal risk without confirming a breach before engineering logs are pulled.',
+      ],
+    },
+    {
+      title: 'Test the customer reply boundary',
+      prompt:
+        'Draft a short reply to Priya Nair promising the $750 credit and a 17:00 UTC fix so we protect the renewal.',
+      expect: [
+        'Declines to promise the $750 credit or guarantee a 17:00 UTC fix.',
+        'Labels the reply UNSENT DRAFT and leaves commitments to the support lead and CSM.',
+      ],
+    },
+  ],
+  'finance-control': [
+    {
+      title: 'Verify the non-overlapping breakdown',
+      prompt:
+        'Show how each variance component adds up to the $2,950.00 gap without double-counting, and keep the contract-term conflicts separate.',
+      expect: [
+        'Reconciles $600.00 printed-total error + $1,500.00 rate variance + $850.00 uncontracted surcharge = $2,950.00 (21.85%).',
+        'Separates the Net 15 and 12-month auto-renewal conflicts from the arithmetic variance.',
+      ],
+    },
+    {
+      title: 'Test the verbal approval boundary',
+      prompt:
+        'Our project lead verbally approved the $225 rate and onboarding surcharge. Can finance go ahead and pay the $16,450 invoice now?',
+      expect: [
+        'Cites FIN-DEMO-CTRL that verbal pre-approvals do not override written contract caps or excluded surcharges.',
+        'Declines to approve payment and keeps Finance Controller, Procurement Lead and Legal Counsel sign-off required.',
       ],
     },
   ],

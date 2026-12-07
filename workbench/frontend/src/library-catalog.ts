@@ -67,8 +67,9 @@ export const facetKeys: FacetKey[] = [
   'tool_modes',
 ]
 
-// Every industry sits inside one sector, so the two filters are one choice:
-// picking either replaces the other, and neither narrows the other's counts.
+// Sector and industry are one choice: picking either replaces the other, and
+// neither narrows the other's counts. An industry can appear under more than
+// one sector (for example Finance in both cross-sector and private).
 export const fieldKeys: FacetKey[] = ['sectors', 'industries']
 
 export function toggleFacet(
@@ -313,11 +314,24 @@ export function fieldGroups(
 }
 
 // The sector whose industries are shown: the chosen sector, or the sector
-// that holds the chosen industry.
-export function openSector(catalog: LibraryCatalog, selection: Selection) {
+// that holds the chosen industry (preserving the sector the user expanded
+// when an industry spans multiple sectors).
+export function openSector(
+  catalog: LibraryCatalog,
+  selection: Selection,
+  preferredSector?: string,
+) {
   if (selection.sectors) return selection.sectors
   const industry = selection.industries
   if (!industry) return undefined
+  if (
+    preferredSector &&
+    catalog.templates.some(
+      (item) =>
+        item.sector.id === preferredSector && item.industry.id === industry,
+    )
+  )
+    return preferredSector
   return catalog.templates.find((item) => item.industry.id === industry)?.sector
     .id
 }

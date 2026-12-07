@@ -5,9 +5,12 @@ import {
   Clipboard,
   FileCheck2,
   FlaskConical,
+  Landmark,
+  LifeBuoy,
   MessageSquare,
   ReceiptText,
   Stethoscope,
+  type LucideIcon,
 } from 'lucide-react'
 import { DemoBrief } from './DemoBrief'
 import {
@@ -28,7 +31,14 @@ import { isPreviewId } from './library-catalog'
 import type { Agent, Config } from './workspace-config'
 import './showcase.css'
 
-const icons = [FileCheck2, ReceiptText, MessageSquare, Stethoscope]
+const scenarioIcons: Record<string, LucideIcon> = {
+  application: FileCheck2,
+  invoice: ReceiptText,
+  casework: MessageSquare,
+  'medical-bill': Stethoscope,
+  'support-escalation': LifeBuoy,
+  'finance-control': Landmark,
+}
 
 export function ExploreDemos({
   config,
@@ -96,8 +106,8 @@ export function ExploreDemos({
       </div>
       <div className="demo-layout">
         <nav className="demo-choices" aria-label="Demo scenarios">
-          {demoScenarios.map((scenario, index) => {
-            const Icon = icons[index]
+          {demoScenarios.map((scenario) => {
+            const Icon = scenarioIcons[scenario.id] ?? FileCheck2
             return (
               <button
                 key={scenario.id}

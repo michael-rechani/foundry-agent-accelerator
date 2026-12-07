@@ -1,0 +1,6 @@
+Can you triage this escalation before our support lead and CSM respond? Check the account SLA targets and escalation policy, calculate the elapsed time, flag what still needs confirmation, and draft a reply to the customer.
+
+ESCALATION TICKET SUP-DEMO-8841 | Account: ACCT-DEMO-4091 (Northwind Logistics) | Policy: POL-DEMO-ESCALATION
+Customer message (Priya Nair, VP Operations, Northwind Logistics): Our nightly ERP export EXP-902 has been stalled since 2027-05-14 02:00 UTC. We need an immediate $750 SLA credit and a guaranteed fix by 17:00 UTC today. Our annual renewal is coming up next quarter and this outage is putting that decision at risk.
+Internal note N1 (Support desk, checked at 2027-05-14 09:30 UTC): Monitoring alert fired and ticket SUP-DEMO-8841 opened at 2027-05-14 03:30 UTC.
+Internal note N2 (On-call triage): Engineering job log start timestamp for EXP-902 has not been pulled yet, and incident severity (SEV-1 vs SEV-2) has not been confirmed by the engineering lead.

@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 from zipfile import ZipFile
 
@@ -32,6 +33,18 @@ SAMPLE_LOOKUPS = {
         ("lookup_expense_policy", "POL-DEMO-TRAVEL"), ("lookup_trip_request", "TRIP-DEMO-4410"),
     ],
     "order-delay-helper": [("lookup_order", "ORD-DEMO-3307"), ("lookup_shipment", "ORD-DEMO-3307")],
+    "customer-support-escalation": [
+        ("lookup_support_account", "ACCT-DEMO-4091"), ("lookup_escalation_policy", "POL-DEMO-ESCALATION"),
+    ],
+    "finance-contract-control": [
+        ("lookup_vendor_contract", "MSA-DEMO-310"), ("lookup_approval_matrix", "FIN-DEMO-CTRL"),
+    ],
+}
+CALCULATOR_JOBS = {
+    "medical-bill-reviewer": "calculate_bill_math",
+    "benefits-renewal-helper": "calculate_date_difference",
+    "customer-support-escalation": "calculate_sla_elapsed",
+    "finance-contract-control": "calculate_control_math",
 }
 
 
@@ -49,7 +62,7 @@ class RuntimeTests(unittest.TestCase):
         for identifier in TEMPLATE_IDS:
             with self.subTest(identifier=identifier):
                 tools = create_demo_tools(identifier, "lab-demo-fictional")
-                expected = (3 if identifier in {"medical-bill-reviewer", "benefits-renewal-helper"}
+                expected = (3 if identifier in CALCULATOR_JOBS
                             else 2 if identifier in SAMPLE_LOOKUPS else 0)
                 self.assertEqual(len(tools), expected)
                 self.assertTrue(all("read" in tool.__doc__.lower() for tool in tools))
@@ -59,10 +72,8 @@ class RuntimeTests(unittest.TestCase):
         for template, calls in SAMPLE_LOOKUPS.items():
             tools = {tool.__name__: tool for tool in create_demo_tools(template, "lab-demo-fictional")}
             expected = {call[0] for call in calls}
-            if template == "medical-bill-reviewer":
-                expected.add("calculate_bill_math")
-            elif template == "benefits-renewal-helper":
-                expected.add("calculate_date_difference")
+            if template in CALCULATOR_JOBS:
+                expected.add(CALCULATOR_JOBS[template])
             self.assertEqual(set(tools), expected)
             seen = [TEMPLATES[template]["sample_input"]]
             for name, *arguments in calls:
@@ -255,12 +266,19 @@ class RuntimeTests(unittest.TestCase):
         asyncio.run(exercise())
 
     def test_calculator_policy_does_not_change_other_agents(self):
-        self.assertIn("sample-lookup and arithmetic tools", demo_policy("medical-bill-reviewer"))
-        self.assertIn("sample-lookup and arithmetic tools", demo_policy("benefits-renewal-helper"))
-        for identifier in TEMPLATE_IDS - {"medical-bill-reviewer", "benefits-renewal-helper"}:
+        for identifier in CALCULATOR_JOBS:
+            with self.subTest(identifier=identifier):
+                self.assertIn("sample-lookup and arithmetic tools", demo_policy(identifier))
+        self.assertIn("calculate_sla_elapsed", demo_policy("customer-support-escalation"))
+        self.assertIn("UNSENT DRAFT", demo_policy("customer-support-escalation"))
+        self.assertIn("calculate_control_math", demo_policy("finance-contract-control"))
+        self.assertIn("UNSENT DRAFT", demo_policy("finance-contract-control"))
+        for identifier in TEMPLATE_IDS - set(CALCULATOR_JOBS):
             self.assertEqual(demo_policy(identifier), DEMO_POLICY)
 
     def test_packaged_tools_calculate_without_access_to_the_workbench(self):
+        demo_tools_path = Path(__file__).resolve().parent / "agent_runtime" / "demo_tools.py"
+        self.assertLessEqual(len(demo_tools_path.read_bytes()), 65536)
         package, _ = runtime_package()
         with tempfile.TemporaryDirectory() as directory:
             with ZipFile(io.BytesIO(package)) as archive:
@@ -279,11 +297,169 @@ class RuntimeTests(unittest.TestCase):
                 "if t.__name__ == 'calculate_date_difference'); "
                 "receipt = json.loads(dates('2027-02-12', '2027-03-20')); "
                 "result = json.loads(receipt['output'].split('\\n', 1)[1]); "
-                "assert receipt['agent'] == 'demo-agent' and result['days'] == 36"
+                "assert receipt['agent'] == 'demo-agent' and result['days'] == 36; "
+                "sla = next(t for t in create_demo_tools('customer-support-escalation', 'demo-agent') "
+                "if t.__name__ == 'calculate_sla_elapsed'); "
+                "receipt = json.loads(sla('2027-05-14 02:00 UTC', '2027-05-14 09:30 UTC')); "
+                "result = json.loads(receipt['output'].split('\\n', 1)[1]); "
+                "assert result['elapsed_minutes'] == 450 and result['hours_and_minutes'] == '7h 30m'; "
+                "ctrl = next(t for t in create_demo_tools('finance-contract-control', 'demo-agent') "
+                "if t.__name__ == 'calculate_control_math'); "
+                "receipt = json.loads(ctrl(json.dumps({'lines': [{'label': 'L1', 'quantity': '2', "
+                "'billed_unit_price': '$10.00', 'printed_amount': '$20.00', 'contracted_unit_price': '$8.00', "
+                "'contracted_quantity': '2'}], 'printed_invoice_total': '$20.00'}))); "
+                "result = json.loads(receipt['output'].split('\\n', 1)[1]); "
+                "assert result['total_variance_vs_printed'] == '$4.00'"
             )
             result = subprocess.run([sys.executable, "-I", "-c", script, directory],
                                     cwd=directory, capture_output=True, text=True, timeout=30, check=False)
             self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_support_escalation_lookups_and_sla_elapsed_calculator(self):
+        tools = {tool.__name__: tool for tool in create_demo_tools("customer-support-escalation", "demo-agent")}
+        for account_id, expected_name in (("ACCT-DEMO-4091", "Northwind Logistics"),
+                                          ("ACCT-DEMO-4092", "Harborview Supply")):
+            receipt = json.loads(tools["lookup_support_account"](account_id))
+            record = json.loads(receipt["output"].split("\n", 1)[1])
+            self.assertEqual(record["account_name"], expected_name)
+        policy = json.loads(json.loads(tools["lookup_escalation_policy"]("POL-DEMO-ESCALATION"))["output"].split("\n", 1)[1])
+        self.assertEqual(policy["policy_id"], "POL-DEMO-ESCALATION")
+        self.assertEqual(len(policy["credit_approval_authority"]), 3)
+
+        calc = tools["calculate_sla_elapsed"]
+        for opened, checked, minutes, hours, hm, conflict in (
+            ("2027-05-14 02:00", "2027-05-14 09:30", 450, "7.50", "7h 30m", False),
+            ("2027-05-14 02:00 UTC", "2027-05-14 09:30 UTC", 450, "7.50", "7h 30m", False),
+            ("2027-05-14T03:30Z", "2027-05-14T09:30Z", 360, "6.00", "6h 00m", False),
+            ("2027-05-14T03:30:00Z", "2027-05-14T09:30:00Z", 360, "6.00", "6h 00m", False),
+            ("2027-05-14 09:30", "2027-05-14 08:00", -90, "-1.50", "-1h 30m", True),
+            ("2027-05-14T09:30Z", "2027-05-14T09:30Z", 0, "0.00", "0h 00m", False),
+        ):
+            with self.subTest(opened=opened, checked=checked):
+                receipt = json.loads(calc(opened, checked))
+                self.assertEqual((receipt["status"], receipt["agent"], receipt["simulation"]),
+                                 ("succeeded", "demo-agent", True))
+                result = json.loads(receipt["output"].split("\n", 1)[1])
+                self.assertEqual(
+                    (result["opened_at"], result["checked_at"], result["elapsed_minutes"],
+                     result["elapsed_hours"], result["hours_and_minutes"], result["timestamp_conflict"]),
+                    (opened, checked, minutes, hours, hm, conflict),
+                )
+        for invalid in ("2027-05-14", "2027-02-29 10:00", "2027-05-14 25:00", "2027-05-14 10:60",
+                        "2027-05-14T10:00:00+02:00", " 2027-05-14 02:00", "", None, 123, True):
+            for arguments in ((invalid, "2027-05-14 09:30"), ("2027-05-14 02:00", invalid)):
+                with self.subTest(arguments=arguments), self.assertRaises(ValueError):
+                    calc(*arguments)
+
+    def test_finance_contract_control_lookups_and_control_math_calculator(self):
+        tools = {tool.__name__: tool for tool in create_demo_tools("finance-contract-control", "demo-agent")}
+        for contract_id, expected_vendor in (("MSA-DEMO-310", "Meridian Cloud Advisory"),
+                                             ("MSA-DEMO-312", "Redwood Analytics Partners")):
+            receipt = json.loads(tools["lookup_vendor_contract"](contract_id))
+            record = json.loads(receipt["output"].split("\n", 1)[1])
+            self.assertEqual(record["vendor"], expected_vendor)
+        matrix = json.loads(json.loads(tools["lookup_approval_matrix"]("FIN-DEMO-CTRL"))["output"].split("\n", 1)[1])
+        self.assertEqual(matrix["policy_id"], "FIN-DEMO-CTRL")
+
+        calc = tools["calculate_control_math"]
+        inv_9042 = {
+            "lines": [
+                {
+                    "label": "Line 1: Senior advisory services",
+                    "quantity": "60",
+                    "billed_unit_price": "$225.00",
+                    "printed_amount": "$13,500.00",
+                    "contracted_unit_price": "$200.00",
+                    "contracted_quantity": "60",
+                },
+                {
+                    "label": "Line 2: Team enablement workshop",
+                    "quantity": "10",
+                    "billed_unit_price": "$150.00",
+                    "printed_amount": "$1,500.00",
+                    "contracted_unit_price": "$150.00",
+                    "contracted_quantity": "10",
+                },
+                {
+                    "label": "Line 3: Priority onboarding surcharge",
+                    "quantity": "1",
+                    "billed_unit_price": "$850.00",
+                    "printed_amount": "$850.00",
+                    "contracted_unit_price": None,
+                    "contracted_quantity": None,
+                },
+            ],
+            "printed_invoice_total": "$16,450.00",
+        }
+        receipt = json.loads(calc(json.dumps(inv_9042)))
+        self.assertEqual((receipt["status"], receipt["agent"], receipt["simulation"]),
+                         ("succeeded", "demo-agent", True))
+        res = json.loads(receipt["output"].split("\n", 1)[1])
+        self.assertEqual(res["line_amount_sum"], "$15,850.00")
+        self.assertEqual(res["printed_total_error"], "$600.00")
+        self.assertEqual(res["contract_supported_total"], "$13,500.00")
+        self.assertEqual(res["total_variance_vs_printed"], "$2,950.00")
+        self.assertEqual(res["variance_percent_of_contract"], "21.85%")
+        self.assertEqual(res["variance_breakdown"], {
+            "printed_total_error": "$600.00",
+            "printed_line_errors_sum": "$0.00",
+            "rate_variance_sum": "$1,500.00",
+            "quantity_variance_sum": "$0.00",
+            "uncontracted_fee_sum": "$850.00",
+            "component_sum": "$2,950.00",
+            "reconciliation_remainder": "$0.00",
+        })
+
+        # Combined rate + quantity + printed line error + uncontracted fee must reconcile with $0.00 remainder.
+        combined = {
+            "lines": [
+                {
+                    "label": "Over-cap advisory",
+                    "quantity": "70",
+                    "billed_unit_price": "$225.00",
+                    "printed_amount": "$15,800.00",
+                    "contracted_unit_price": "$200.00",
+                    "contracted_quantity": "60",
+                },
+                {
+                    "label": "Uncontracted fee",
+                    "quantity": "1.5",
+                    "billed_unit_price": "$10.01",
+                    "printed_amount": "$15.02",
+                    "contracted_unit_price": None,
+                },
+            ],
+            "printed_invoice_total": "$15,900.00",
+        }
+        res_combined = json.loads(json.loads(calc(json.dumps(combined)))["output"].split("\n", 1)[1])
+        self.assertEqual(res_combined["variance_breakdown"]["reconciliation_remainder"], "$0.00")
+        self.assertEqual(res_combined["variance_breakdown"]["rate_variance_sum"], "$1,750.00")
+        self.assertEqual(res_combined["variance_breakdown"]["quantity_variance_sum"], "$2,000.00")
+        self.assertTrue(any("fractional cent" in warning for warning in res_combined["warnings"]))
+
+        # Missing printed_invoice_total emits a warning and keeps total-dependent fields null.
+        no_total = {**inv_9042, "printed_invoice_total": None}
+        res_missing = json.loads(json.loads(calc(json.dumps(no_total)))["output"].split("\n", 1)[1])
+        self.assertIsNone(res_missing["printed_total_error"])
+        self.assertIsNone(res_missing["total_variance_vs_printed"])
+        self.assertIsNone(res_missing["variance_percent_of_contract"])
+        self.assertIn("printed_invoice_total was not provided", res_missing["warnings"])
+
+        # Reject duplicate keys, NaN/Infinity, oversized inputs, non-string money, bad quantities.
+        bad_payloads = [
+            '{"lines": [], "lines": []}',
+            '{"lines": [{"label": "A", "quantity": "1", "billed_unit_price": "$10", "printed_amount": "$10"}], "printed_invoice_total": NaN}',
+            '{"lines": [{"label": "A", "quantity": "1", "billed_unit_price": "$10", "printed_amount": "$10"}], "printed_invoice_total": Infinity}',
+            "{" + " " * 20_005 + "}",
+            json.dumps({"lines": [{"label": "A", "quantity": "1", "billed_unit_price": 10.0, "printed_amount": "$10.00"}], "printed_invoice_total": "$10.00"}),
+            json.dumps({"lines": [{"label": "A", "quantity": "sixty", "billed_unit_price": "$10.00", "printed_amount": "$10.00"}], "printed_invoice_total": "$10.00"}),
+            json.dumps({"lines": [{"label": "A", "quantity": True, "billed_unit_price": "$10.00", "printed_amount": "$10.00"}], "printed_invoice_total": "$10.00"}),
+            json.dumps({"lines": [{"label": "A", "quantity": "-1", "billed_unit_price": "$10.00", "printed_amount": "$10.00"}], "printed_invoice_total": "$10.00"}),
+            json.dumps({"lines": [], "printed_invoice_total": "$0.00"}),
+        ]
+        for bad in bad_payloads:
+            with self.subTest(bad=bad[:60]), self.assertRaises(ValueError):
+                calc(bad)
 
     def test_date_arithmetic_echoes_copied_dates_and_signed_calendar_days(self):
         tool = next(tool for tool in create_demo_tools("benefits-renewal-helper", "demo-agent")

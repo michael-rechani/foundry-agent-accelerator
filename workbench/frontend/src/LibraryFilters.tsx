@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import {
   fieldGroups,
@@ -74,10 +74,11 @@ export function FacetGroups({
   selection: Selection
   onToggle: (key: FacetKey, id: string) => void
 }) {
+  const [preferredSector, setPreferredSector] = useState<string | undefined>()
   const itemsOf = (key: FacetKey) =>
     facets.find((group) => group.key === key)?.items ?? []
   const groups = fieldGroups(catalog, itemsOf('sectors'), itemsOf('industries'))
-  const open = openSector(catalog, selection)
+  const open = openSector(catalog, selection, preferredSector)
   return (
     <>
       <fieldset>
@@ -91,7 +92,10 @@ export function FacetGroups({
                 pressed={selection.sectors === sector.id}
                 expandable={industries.length > 0}
                 open={expanded}
-                onClick={() => onToggle('sectors', sector.id)}
+                onClick={() => {
+                  setPreferredSector(sector.id)
+                  onToggle('sectors', sector.id)
+                }}
               />
               {expanded && (
                 <div
@@ -105,7 +109,10 @@ export function FacetGroups({
                       item={industry}
                       nested
                       pressed={selection.industries === industry.id}
-                      onClick={() => onToggle('industries', industry.id)}
+                      onClick={() => {
+                        setPreferredSector(sector.id)
+                        onToggle('industries', industry.id)
+                      }}
                     />
                   ))}
                 </div>
@@ -145,10 +152,11 @@ export function FacetMenus({
   onToggle: (key: FacetKey, id: string) => void
 }) {
   const rootRef = useRef<HTMLDivElement>(null)
+  const [preferredSector, setPreferredSector] = useState<string | undefined>()
   const itemsOf = (key: FacetKey) =>
     facets.find((group) => group.key === key)?.items ?? []
   const groups = fieldGroups(catalog, itemsOf('sectors'), itemsOf('industries'))
-  const open = openSector(catalog, selection)
+  const open = openSector(catalog, selection, preferredSector)
 
   useEffect(() => {
     function closeMenus(target?: EventTarget | null) {
@@ -233,7 +241,10 @@ export function FacetMenus({
                   pressed={selection.sectors === sector.id}
                   expandable={industries.length > 0}
                   open={expanded}
-                  onClick={() => onToggle('sectors', sector.id)}
+                  onClick={() => {
+                    setPreferredSector(sector.id)
+                    onToggle('sectors', sector.id)
+                  }}
                 />
                 {expanded && (
                   <div
@@ -247,7 +258,10 @@ export function FacetMenus({
                         item={industry}
                         nested
                         pressed={selection.industries === industry.id}
-                        onClick={() => onToggle('industries', industry.id)}
+                        onClick={() => {
+                          setPreferredSector(sector.id)
+                          onToggle('industries', industry.id)
+                        }}
                       />
                     ))}
                   </div>
