@@ -14,7 +14,7 @@ const autoConfig = {
     enabled: true,
     id: 'auto',
     label: 'Auto-route',
-    targets: ['application-review', 'case-review'],
+    targets: ['finance-contract-control', 'document-intake'],
   },
 }
 

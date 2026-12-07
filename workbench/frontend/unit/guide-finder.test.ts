@@ -42,17 +42,19 @@ describe('guide finder', () => {
 
   it('finds templates from the library catalog', () => {
     const found = findMatches(
-      'review a supplier invoice',
+      'check a vendor invoice against the contract',
       [],
       catalog.templates,
     )
-    assert.equal(found.templates[0].label, 'Supplier invoice reviewer')
+    assert.equal(found.templates[0].label, 'Finance and contract control')
   })
 
   it('does not repeat a template for an agent with the same name', () => {
-    const named = [agent('invoice', 'Supplier invoice reviewer', 'Reviews.')]
-    const found = findMatches('supplier invoice', named, catalog.templates)
-    assert.equal(found.agents[0].id, 'invoice')
+    const named = [
+      agent('finance', 'Finance and contract control', 'Checks invoices.'),
+    ]
+    const found = findMatches('finance contract', named, catalog.templates)
+    assert.equal(found.agents[0].id, 'finance')
     assert.ok(found.templates.every((item) => item.label !== named[0].label))
   })
 

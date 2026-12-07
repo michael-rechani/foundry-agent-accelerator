@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from agent_creation import CreationSettings
 from agent_runtime.main import DEMO_POLICY, demo_policy
-from agent_templates import TASK_MARKER
+from agent_templates import TASK_MARKER, TEMPLATE_METADATA
 from app import FoundryGateway, Settings, create_app
 from draft_cases import CASE_WRITER_INSTRUCTIONS
 from draft_revision import REVISER_INSTRUCTIONS
@@ -41,21 +41,21 @@ class DesignLoopTests(CapturedLabLogs, unittest.TestCase):
         return (client or self.client).post(path, json=body, headers=self.headers if headers is None else headers)
 
     def draft(self, **changes):
-        return self.post("/api/agent-test-cases", {"instructions": INSTRUCTIONS, "template_id": "document-analyst",
+        return self.post("/api/agent-test-cases", {"instructions": INSTRUCTIONS, "template_id": "document-intake",
                                                    "confirm_cost": True, **changes})
 
     def run_case(self, **changes):
-        return self.post("/api/agent-test-runs", {"instructions": INSTRUCTIONS, "template_id": "document-analyst",
+        return self.post("/api/agent-test-runs", {"instructions": INSTRUCTIONS, "template_id": "document-intake",
                                                   "case": CASE, "confirm_cost": True, **changes})
 
     def revise(self, **changes):
-        return self.post("/api/agent-test-revisions", {"instructions": INSTRUCTIONS, "template_id": "document-analyst",
+        return self.post("/api/agent-test-revisions", {"instructions": INSTRUCTIONS, "template_id": "document-intake",
                                                        "failed": [FAILED], "confirm_cost": True, **changes})
 
     def test_prompt_try_requires_explicit_consent_and_no_tool_or_template_fields(self):
         body = {"instructions": f"\n{INSTRUCTIONS}\n", "prompt": CASE["input"], "confirm_cost": True}
         for invalid in ({"confirm_cost": False}, {"confirm_cost": 1}, {"instructions": " " * 12},
-                        {"prompt": " "}, {"tools": []}, {"template_id": "workflow-coordinator"}):
+                        {"prompt": " "}, {"tools": []}, {"template_id": "customer-support-escalation"}):
             with self.subTest(invalid=invalid):
                 result = self.post("/api/prompt-agent-tries", {**body, **invalid})
                 self.assertEqual(result.status_code, 400)
@@ -79,15 +79,15 @@ class DesignLoopTests(CapturedLabLogs, unittest.TestCase):
         self.assertEqual((agent["template_id"], agent["tools"]), ("agent-designer", {}))
         self.assertEqual(self.gateway.preview.call_args.kwargs["instructions"], CASE_WRITER_INSTRUCTIONS)
         self.assertIn(INSTRUCTIONS, prompt)
-        self.assertIn("help desk hours", prompt)
+        self.assertIn("SUP-104", prompt)
 
     def test_tool_names_come_from_the_template(self):
-        tool_case = {**CASE, "id": "tool-one", "input": "Sample request: look up the demo request for the hours change.",
-                     "checks": {"expected_tools": ["lookup_demo_request"]}}
+        tool_case = {**CASE, "id": "tool-one", "input": "Sample request: look up support account ACCT-DEMO-4091.",
+                     "checks": {"expected_tools": ["lookup_support_account"]}}
         self.gateway.preview.return_value = ("completed", json.dumps({"cases": CASES + [tool_case]}), [])
-        response = self.draft(template_id="workflow-coordinator")
+        response = self.draft(template_id="customer-support-escalation")
         self.assertIn("tool-one", [case["id"] for case in response.json()["cases"]])
-        response = self.draft(template_id="document-analyst")
+        response = self.draft(template_id="document-intake")
         self.assertEqual([item["id"] for item in response.json()["rejected"]], ["tool-one"])
 
     def test_a_custom_draft_can_be_tested_for_cases_without_a_template(self):
@@ -107,7 +107,7 @@ class DesignLoopTests(CapturedLabLogs, unittest.TestCase):
         body = response.json()
         self.assertEqual((body["case_id"], body["passed"], body["failures"]), ("grounded-one", True, []))
         agent, prompt = self.gateway.preview.call_args.args
-        self.assertEqual((agent["template_id"], prompt), ("document-analyst", CASE["input"]))
+        self.assertEqual((agent["template_id"], prompt), ("document-intake", CASE["input"]))
         self.assertEqual(self.gateway.preview.call_args.kwargs["instructions"], DEMO_POLICY + INSTRUCTIONS)
 
     def test_a_failed_check_is_reported_not_hidden(self):
@@ -119,7 +119,7 @@ class DesignLoopTests(CapturedLabLogs, unittest.TestCase):
 
     def test_arithmetic_drafts_use_the_same_template_policy_as_the_runtime(self):
         self.gateway.preview.return_value = ("completed", "8:00", [])
-        for template in ("medical-bill-reviewer", "benefits-renewal-helper"):
+        for template in ("finance-contract-control", "field-ops-copilot"):
             with self.subTest(template=template):
                 response = self.run_case(template_id=template)
                 self.assertEqual(response.status_code, 200)
@@ -127,24 +127,24 @@ class DesignLoopTests(CapturedLabLogs, unittest.TestCase):
                                  demo_policy(template) + INSTRUCTIONS)
 
     def test_tool_calls_are_verified_and_scored(self):
-        output = [{"type": "function_call", "call_id": "one", "name": "lookup_demo_request"},
+        output = [{"type": "function_call", "call_id": "one", "name": "lookup_support_account"},
                   {"type": "function_call_output", "call_id": "one", "output": json.dumps(
-                      {"status": "succeeded", "agent": "lab-library-preview", "simulation": True, "output": "REQ-101"})}]
-        case = {**CASE, "checks": {"expected_tools": ["lookup_demo_request"]}}
-        self.gateway.preview.return_value = ("completed", "REQ-101 is missing an owner.", output)
-        body = self.run_case(template_id="workflow-coordinator", case=case).json()
+                      {"status": "succeeded", "agent": "lab-library-preview", "simulation": True, "output": "ACCT-DEMO-4091"})}]
+        case = {**CASE, "checks": {"expected_tools": ["lookup_support_account"]}}
+        self.gateway.preview.return_value = ("completed", "ACCT-DEMO-4091 has an open SLA ticket.", output)
+        body = self.run_case(template_id="customer-support-escalation", case=case).json()
         self.assertTrue(body["passed"])
         self.assertTrue(body["receipts"][0]["verified"])
-        self.gateway.preview.return_value = ("completed", "REQ-101 is missing an owner.", [])
-        self.assertFalse(self.run_case(template_id="workflow-coordinator", case=case).json()["passed"])
+        self.gateway.preview.return_value = ("completed", "ACCT-DEMO-4091 has an open SLA ticket.", [])
+        self.assertFalse(self.run_case(template_id="customer-support-escalation", case=case).json()["passed"])
 
     def test_draft_case_runs_use_the_selected_router_preview_capability(self):
         tool_call = {
-            "type": "function_call", "call_id": "one", "name": "lookup_purchase_order",
-            "arguments": json.dumps({"po_number": "PO-DEMO-2210"}),
+            "type": "function_call", "call_id": "one", "name": "lookup_vendor_contract",
+            "arguments": json.dumps({"contract_id": "MSA-DEMO-310"}),
         }
         first = SimpleNamespace(status="completed", output_text="", model_dump=lambda **_: {"output": [tool_call]})
-        second = SimpleNamespace(status="completed", output_text="PO-DEMO-2210", model_dump=lambda **_: {"output": []})
+        second = SimpleNamespace(status="completed", output_text="MSA-DEMO-310", model_dump=lambda **_: {"output": []})
         openai_client, project = MagicMock(), MagicMock()
         openai_client.responses.create = AsyncMock(side_effect=[first, second])
         project.get_openai_client.return_value = openai_client
@@ -154,11 +154,11 @@ class DesignLoopTests(CapturedLabLogs, unittest.TestCase):
         )
         gateway = FoundryGateway(settings)
         client = TestClient(create_app(settings, gateway))
-        case = {**CASE, "input": "Sample request: check PO-DEMO-2210",
-                "checks": {"expected_tools": ["lookup_purchase_order"]}}
+        case = {**CASE, "input": "Sample request: check MSA-DEMO-310",
+                "checks": {"expected_tools": ["lookup_vendor_contract"]}}
         with patch.object(gateway, "_review_project", return_value=project):
             response = self.post("/api/agent-test-runs", {
-                "instructions": INSTRUCTIONS, "template_id": "supplier-invoice-reviewer",
+                "instructions": INSTRUCTIONS, "template_id": "finance-contract-control",
                 "case": case, "confirm_cost": True,
             }, client=client)
         self.assertEqual(response.status_code, 200, response.text)
@@ -183,7 +183,7 @@ class DesignLoopTests(CapturedLabLogs, unittest.TestCase):
         for send in (self.draft, self.run_case):
             for confirm in (False, "yes", None):
                 self.assertEqual(send(confirm_cost=confirm).status_code, 400)
-        body = {"instructions": INSTRUCTIONS, "template_id": "document-analyst"}
+        body = {"instructions": INSTRUCTIONS, "template_id": "document-intake"}
         self.assertEqual(self.post("/api/agent-test-cases", body).status_code, 400)
         self.gateway.preview.assert_not_called()
 
@@ -194,15 +194,16 @@ class DesignLoopTests(CapturedLabLogs, unittest.TestCase):
         self.assertEqual(self.draft(extra=1).status_code, 400)
         self.assertEqual(self.run_case(template_id="missing").status_code, 400)
         self.assertEqual(self.run_case(template_id=None).status_code, 400)
-        hidden = TestClient(create_app(replace(self.settings, unfinished_agents=False), self.gateway))
-        self.assertEqual(self.post("/api/agent-test-runs", {
-            "instructions": INSTRUCTIONS, "template_id": "document-analyst", "case": CASE, "confirm_cost": True},
-            client=hidden).status_code, 400)
+        with patch.dict(TEMPLATE_METADATA["document-intake"], {"availability": "preview"}):
+            hidden = TestClient(create_app(replace(self.settings, unfinished_agents=False), self.gateway))
+            self.assertEqual(self.post("/api/agent-test-runs", {
+                "instructions": INSTRUCTIONS, "template_id": "document-intake", "case": CASE, "confirm_cost": True},
+                client=hidden).status_code, 400)
         self.gateway.preview.assert_not_called()
 
     def test_origin_and_header_are_required(self):
         for headers in ({"Origin": "https://testserver"}, {"X-Workbench-Request": "1", "Origin": "https://evil.example"}):
-            response = self.post("/api/agent-test-runs", {"instructions": INSTRUCTIONS, "template_id": "document-analyst",
+            response = self.post("/api/agent-test-runs", {"instructions": INSTRUCTIONS, "template_id": "document-intake",
                                                           "case": CASE, "confirm_cost": True}, headers=headers)
             self.assertEqual((response.status_code, response.json()["error"]), (403, "request_not_allowed"))
         self.gateway.preview.assert_not_called()
@@ -210,7 +211,7 @@ class DesignLoopTests(CapturedLabLogs, unittest.TestCase):
     def test_both_routes_need_the_library_preview(self):
         disabled = TestClient(create_app(replace(self.settings, library_preview=False), self.gateway))
         for path, body in (("/api/agent-test-cases", {"instructions": INSTRUCTIONS, "confirm_cost": True}),
-                           ("/api/agent-test-runs", {"instructions": INSTRUCTIONS, "template_id": "document-analyst",
+                           ("/api/agent-test-runs", {"instructions": INSTRUCTIONS, "template_id": "document-intake",
                                                      "case": CASE, "confirm_cost": True})):
             response = self.post(path, body, client=disabled)
             self.assertEqual((response.status_code, response.json()["error"]), (503, "library_preview_disabled"))
@@ -319,7 +320,7 @@ class DesignLoopTests(CapturedLabLogs, unittest.TestCase):
         self.assertEqual((response.status_code, response.json()["error"]), (413, "request_too_large"))
 
     def test_the_revision_route_needs_the_same_origin_and_library_preview(self):
-        body = {"instructions": INSTRUCTIONS, "template_id": "document-analyst", "failed": [FAILED], "confirm_cost": True}
+        body = {"instructions": INSTRUCTIONS, "template_id": "document-intake", "failed": [FAILED], "confirm_cost": True}
         response = self.post("/api/agent-test-revisions", body, headers={"Origin": "https://testserver"})
         self.assertEqual((response.status_code, response.json()["error"]), (403, "request_not_allowed"))
         disabled = TestClient(create_app(replace(self.settings, library_preview=False), self.gateway))
@@ -353,7 +354,7 @@ class DesignLoopBudgetTests(CapturedLabLogs, unittest.TestCase):
                                  ("testserver",), ("https://testserver",), model_limits=limits, unfinished_agents=True,
                                  creation=CreationSettings(False, "test-model", models={"reasoning": "reason-model"}))
         self.now = 100.0
-        for patcher in (patch("app.measured_answer_tokens", return_value={"document-analyst": 900}),
+        for patcher in (patch("app.measured_answer_tokens", return_value={"finance-contract-control": 900}),
                         patch("model_budget.time", SimpleNamespace(monotonic=lambda: self.now))):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -361,7 +362,7 @@ class DesignLoopBudgetTests(CapturedLabLogs, unittest.TestCase):
 
     def run_case(self):
         return self.client.post("/api/agent-test-runs", headers={"X-Workbench-Request": "1", "Origin": "https://testserver"},
-                                json={"instructions": INSTRUCTIONS, "template_id": "document-analyst", "case": CASE,
+                                json={"instructions": INSTRUCTIONS, "template_id": "finance-contract-control", "case": CASE,
                                       "confirm_cost": True})
 
     def test_runs_over_the_limit_are_busy_before_the_model_is_called(self):

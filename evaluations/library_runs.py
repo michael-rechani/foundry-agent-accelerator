@@ -637,7 +637,7 @@ def finish_run(item, case, run, outcome, usage, seconds, today):
     if cached > total["input_tokens"]:
         raise Stop(f"{where}: Foundry reported more cached tokens than input tokens.")
     receipts = []
-    calculations = {"calculate_bill_math", "calculate_date_difference"}
+    calculations = {"calculate_sla_elapsed", "calculate_control_math", "calculate_inspection_window"}
     for receipt in execution_receipts(transcript, dict.fromkeys(calculations, PREVIEW_AGENT)):
         recorded = {"tool": receipt["tool"]}
         if receipt["tool"] in calculations:

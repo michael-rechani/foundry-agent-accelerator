@@ -563,7 +563,7 @@ run "model_overrides_are_passed_to_lab" {
       reasoning = "reasoning-model"
     }
     prebuilt_agent_models = {
-      customer-review = "routed-agent-model"
+      customer-support-escalation = "routed-agent-model"
     }
   }
 
@@ -574,7 +574,7 @@ run "model_overrides_are_passed_to_lab" {
       ])) == { reasoning = "reasoning-model" } &&
       jsondecode(one([for env in azurerm_container_app.this[0].template[0].container[0].env :
         env.value if env.name == "WORKBENCH_PREBUILT_AGENT_MODELS"
-      ])) == { customer-review = "routed-agent-model" }
+      ])) == { customer-support-escalation = "routed-agent-model" }
     )
     error_message = "Creation-profile and verified prebuilt-agent overrides must reach the Lab as JSON."
   }
@@ -597,7 +597,7 @@ run "reject_invalid_prebuilt_model" {
 
   variables {
     prebuilt_agent_models = {
-      customer-review = "invalid model"
+      customer-support-escalation = "invalid model"
     }
   }
 

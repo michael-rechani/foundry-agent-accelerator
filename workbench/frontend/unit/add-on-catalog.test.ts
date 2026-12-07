@@ -144,7 +144,7 @@ describe('add-ons catalogue', () => {
         `${item.id} pilot`,
       )
     const pilot = addOns[0].pilot ?? ''
-    assert.match(pilot, /Checklist and case helper/)
+    assert.match(pilot, /hosted flagship agent/)
     assert.match(pilot, /ten approved sample passages/)
     assert.match(pilot, /own documents cannot be added yet/)
   })

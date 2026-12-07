@@ -11,14 +11,14 @@ import {
 import { modelPlaceholder } from '../src/foundry-handoff.ts'
 
 const spec = {
-  name: 'Benefits Renewal Helper',
-  summary: 'Helps a person renew benefits.',
-  instructions: 'Ask for the renewal date, then list what is needed.',
-  inputs: 'A renewal notice',
-  outputs: 'A checklist',
-  tools_needed: ['lookup_case'],
-  human_decision: 'A caseworker decides eligibility.',
-  closest_template: 'benefits-renewal-helper',
+  name: 'Support Escalation Helper',
+  summary: 'Triages enterprise support escalations.',
+  instructions: 'Check the account tier and list what is missing.',
+  inputs: 'An escalation ticket',
+  outputs: 'A triage brief',
+  tools_needed: ['lookup_support_account'],
+  human_decision: 'A support lead approves any SLA credit.',
+  closest_template: 'customer-support-escalation',
 }
 const reply = (body: string) =>
   `Here is the idea.\n\n\`\`\`agent-spec\n${body}\n\`\`\`\n`
@@ -111,8 +111,11 @@ describe('specDefinition', () => {
     assert.equal(file.definition.instructions, spec.instructions)
     assert.deepEqual(file.definition.tools, [])
     assert.equal(file.metadata.source, 'Foundry Agent Lab Agent designer')
-    assert.equal(file.metadata.tools_to_connect, 'lookup_case')
-    assert.equal(file.metadata.closest_library_agent, 'benefits-renewal-helper')
+    assert.equal(file.metadata.tools_to_connect, 'lookup_support_account')
+    assert.equal(
+      file.metadata.closest_library_agent,
+      'customer-support-escalation',
+    )
   })
 
   it('keeps requested lookups descriptive rather than adding unconfigured tools', () => {
@@ -127,7 +130,7 @@ describe('specDefinition', () => {
   it('names the file from the agent name', () => {
     assert.equal(
       specFileName(spec),
-      'benefits-renewal-helper.foundry-agent.json',
+      'support-escalation-helper.foundry-agent.json',
     )
     assert.equal(specFileName({ name: '!!!' }), 'agent.foundry-agent.json')
   })

@@ -20,9 +20,38 @@ class BundleTests(unittest.TestCase):
         self.directory = Path(self.temporary.name)
         self.path = self.directory / "sample.agent-bundle.zip"
 
-    def write_bundle(self, sample="case-review-agent", **options):
+    def write_bundle(self, sample="basic-responses-agent", **options):
         self.path.write_bytes(bundle.export_sample(sample, **options))
         return bundle.read_bundle(self.path)
+
+    def coordinator_bundle(self):
+        specialists = [
+            {"tool": "run_support", "agent": "support-specialist", "description": "Support escalation"},
+            {"tool": "run_finance", "agent": "finance-specialist", "description": "Finance control"},
+        ]
+        code = bundle.zip_bytes({
+            "main.py": b"print('coordinator')\n",
+            "requirements.txt": b"example==1\n",
+            "instructions.md": b"Route requests to the right specialist.\n",
+            "configuration.py": b"SPECIALISTS = ()\n",
+            "hosted_runtime.py": (bundle.HERE / "hosted_runtime.py").read_bytes(),
+        })
+        profile = bundle.AgentProfile(
+            self.directory,
+            "flagship-coordinator",
+            "Synthetic coordinator fixture",
+            "Route requests to the right specialist.",
+            "",
+            (
+                ("Check support", "run_support", "support-specialist"),
+                ("Check finance", "run_finance", "finance-specialist"),
+            ),
+            (("SPECIALIST_CONFIG", json.dumps(specialists)),),
+        )
+        content = bundle.make_bundle(profile, code)
+        self.path.write_bytes(content)
+        manifest, restored_code, _ = bundle.read_bundle(self.path)
+        return content, manifest, restored_code
 
     def rewrite(self, content, *, manifest_changes=None, code=None):
         files = bundle.zip_contents(content)
@@ -43,7 +72,7 @@ class BundleTests(unittest.TestCase):
             sys.path[:] = previous
         record = {
             "status": "ready", "runtime_name": "lab-demo-source",
-            "template_id": "document-analyst", "model": "source-model",
+            "template_id": "document-intake", "model": "source-model",
             "instructions": "Summarize only the fictional supplied document.",
             "runtime_hash": runtime_hash, "operator_key": "must-not-be-exported",
             "project": "must-not-be-exported", "events": ["must-not-be-exported"],
@@ -70,21 +99,17 @@ class BundleTests(unittest.TestCase):
                     self.assertEqual(manifest["instructions"], instructions.read_text(encoding="utf-8"))
                     self.assertEqual(bundle.zip_contents(code)["instructions.md"], instructions.read_bytes())
 
-    def test_profiles_and_instruction_overrides_are_preserved(self):
-        profile = bundle.HERE / "review-coordinator-agent" / "profiles" / "evidence-review.example.json"
-        manifest, _, _ = self.write_bundle("review-coordinator-agent", profile_path=profile)
-        self.assertEqual(manifest["name"], "customer-review-coordinator")
-        self.assertEqual({check[1] for check in manifest["delegation_checks"]}, {"inspect_application", "inspect_case"})
+    def test_instruction_overrides_are_preserved_and_profiles_are_rejected(self):
         instructions = self.directory / "instructions.txt"
         instructions.write_text("Use this reviewed fictional instruction override.")
         manifest, _, _ = self.write_bundle(instructions_path=instructions, model="source-model", cpu="1", memory="2Gi")
         self.assertEqual(manifest["instructions"], instructions.read_text())
         self.assertEqual(manifest["model"], "source-model")
         self.assertEqual(manifest["memory"], "2Gi")
+        profile = self.directory / "profile.json"
+        profile.write_text("{}")
         with self.assertRaises(ValueError):
-            bundle.export_sample("case-review-agent", profile)
-        with self.assertRaises(ValueError):
-            bundle.export_sample("review-coordinator-agent", profile, instructions)
+            bundle.export_sample("basic-responses-agent", profile)
 
     def test_created_export_uses_exact_runtime_and_only_portable_record_fields(self):
         record, path, original = self.created_record()
@@ -92,12 +117,12 @@ class BundleTests(unittest.TestCase):
         manifest, code, _ = bundle.read_bundle(self.path)
         self.assertEqual(code, original)
         self.assertEqual(manifest["code_sha256"], record["runtime_hash"])
-        self.assertEqual(manifest["environment"], {"DEMO_TEMPLATE_ID": "document-analyst"})
+        self.assertEqual(manifest["environment"], {"DEMO_TEMPLATE_ID": "document-intake"})
         self.assertEqual(manifest["instructions"], record["instructions"])
         self.assertEqual(manifest["smoke_test_prompt"], "")
         self.assertNotIn("must-not-be-exported", json.dumps(manifest))
         self.assertEqual(set(bundle.zip_contents(code)),
-                         {"main.py", "demo_tools.py", "bill_math.py", "requirements.txt"})
+                         {"main.py", "demo_tools.py", "requirements.txt"})
 
     def test_created_export_requires_ready_record_and_matching_runtime(self):
         record, path, _ = self.created_record()
@@ -137,32 +162,14 @@ class BundleTests(unittest.TestCase):
             bundle.export_created(path, runtime)
         self.assertGreater(len(original), 0)
 
-    def test_created_export_accepts_matching_legacy_runtime_source(self):
-        record, path, _ = self.created_record()
-        runtime = self.directory / "legacy-runtime"
-        runtime.mkdir()
-        for name in ("main.py", "demo_tools.py", "requirements.txt"):
-            (runtime / name).write_text(f"# archived {name}\n", encoding="utf-8")
-        from agent_package import runtime_package
-        original, record["runtime_hash"] = runtime_package(runtime, legacy=True)
-        path.write_text(json.dumps(record))
-        for extra in (False, True):
-            with self.subTest(extra_calculator=extra):
-                if extra:
-                    (runtime / "bill_math.py").write_text("# not part of this archive\n", encoding="utf-8")
-                self.path.write_bytes(bundle.export_created(path, runtime))
-                manifest, code, _ = bundle.read_bundle(self.path)
-                self.assertEqual(code, original)
-                self.assertEqual(set(manifest["files"]), {"main.py", "demo_tools.py", "requirements.txt"})
-
-    def test_legacy_runtime_cannot_claim_or_enable_new_reasoning_support(self):
+    def test_archived_runtime_without_marker_cannot_claim_or_enable_reasoning_support(self):
         record, path, _ = self.created_record()
         runtime = self.directory / "old-runtime"
         runtime.mkdir()
         for name in ("main.py", "demo_tools.py", "requirements.txt"):
             (runtime / name).write_text(f"# archived {name}\n", encoding="utf-8")
         from agent_package import runtime_package
-        _, record["runtime_hash"] = runtime_package(runtime, legacy=True)
+        _, record["runtime_hash"] = runtime_package(runtime)
         path.write_text(json.dumps(record))
         self.path.write_bytes(bundle.export_created(path, runtime))
         manifest, code, _ = bundle.read_bundle(self.path)
@@ -187,18 +194,8 @@ class BundleTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "supported runtime"):
             bundle.export_created(path, runtime)
 
-    def test_missing_calculator_cannot_export_a_new_runtime(self):
-        _, path, code = self.created_record()
-        runtime = self.directory / "incomplete-runtime"
-        runtime.mkdir()
-        for name, content in bundle.zip_contents(code).items():
-            if name != "bill_math.py":
-                (runtime / name).write_bytes(content)
-        with self.assertRaisesRegex(ValueError, "Runtime changed"):
-            bundle.export_created(path, runtime)
-
     def test_corrupt_hashes_unknown_fields_and_environments_are_rejected(self):
-        original = bundle.export_sample("case-review-agent")
+        original = bundle.export_sample("basic-responses-agent")
         for changes in (
             {"schema_version": True}, {"schema_version": 2}, {"unknown": "field"},
             {"environment": {"AZURE_CLIENT_SECRET": "not-exportable"}},
@@ -222,7 +219,7 @@ class BundleTests(unittest.TestCase):
             bundle.validate_manifest(manifest, code)
 
     def test_every_shared_file_travels_in_a_bundle_and_one_more_file_is_refused(self):
-        _, code, _ = self.write_bundle("review-coordinator-agent")
+        _, _, code = self.coordinator_bundle()
         files = bundle.zip_contents(code)
         self.assertEqual(set(files), bundle.PACKAGE_FILES)
         self.assertEqual(files["hosted_runtime.py"], (bundle.HERE / "hosted_runtime.py").read_bytes())
@@ -270,20 +267,20 @@ class BundleTests(unittest.TestCase):
             bundle.make_bundle(profile, code)
 
     def test_bundle_includes_standalone_readme_and_accepts_legacy_two_file_bundles(self):
-        content = bundle.export_sample("review-coordinator-agent")
+        content, _, _ = self.coordinator_bundle()
         entries = bundle.zip_contents(content)
         self.assertEqual(list(entries), ["manifest.json", "agent.zip", "README.md"])
         readme = entries["README.md"].decode("utf-8")
         self.assertIn("Option 1: Import in Microsoft Foundry Portal", readme)
         self.assertIn("Option 3: Run locally or deploy standalone", readme)
-        self.assertIn("--specialist application-review-agent=", readme)
+        self.assertIn("--specialist support-specialist=", readme)
         self.assertIn("SPECIALIST_CONFIG", readme)
 
         # Older bundles containing only manifest.json and agent.zip remain valid.
         legacy = bundle.zip_bytes({"manifest.json": entries["manifest.json"], "agent.zip": entries["agent.zip"]})
         self.path.write_bytes(legacy)
         manifest, _, _ = bundle.read_bundle(self.path)
-        self.assertEqual(manifest["name"], "review-coordinator-agent")
+        self.assertEqual(manifest["name"], "flagship-coordinator")
 
         # Unexpected outer files and malformed README.md payloads are rejected.
         self.path.write_bytes(bundle.zip_bytes({**entries, "extra.txt": b"nope"}))
@@ -296,26 +293,26 @@ class BundleTests(unittest.TestCase):
                     bundle.read_bundle(self.path)
 
     def test_remapping_updates_runtime_bindings_and_all_checks(self):
-        manifest, code, _ = self.write_bundle("review-coordinator-agent")
+        _, manifest, code = self.coordinator_bundle()
         profile = bundle.deployment_profile(
             manifest, code, "destination-coordinator",
-            ["application-review-agent=destination-application", "case-review-agent=destination-case"],
+            ["support-specialist=destination-support", "finance-specialist=destination-finance"],
         )
         specialists = json.loads(dict(profile.environment_variables)["SPECIALIST_CONFIG"])
-        self.assertEqual({item["agent"] for item in specialists}, {"destination-application", "destination-case"})
-        self.assertEqual({check[2] for check in profile.delegation_checks}, {"destination-application", "destination-case"})
+        self.assertEqual({item["agent"] for item in specialists}, {"destination-support", "destination-finance"})
+        self.assertEqual({check[2] for check in profile.delegation_checks}, {"destination-support", "destination-finance"})
         self.assertEqual(profile.code_archive, code)
-        self.assertEqual(manifest["name"], "review-coordinator-agent")
+        self.assertEqual(manifest["name"], "flagship-coordinator")
         for mappings in (
-            ["unknown=destination"], ["case-review-agent=destination-coordinator"],
-            ["case-review-agent=a", "case-review-agent=b"], ["case-review-agent=../invalid"],
+            ["unknown=destination"], ["support-specialist=destination-coordinator"],
+            ["support-specialist=a", "support-specialist=b"], ["support-specialist=../invalid"],
         ):
             with self.subTest(mappings=mappings), self.assertRaises(ValueError):
                 bundle.deployment_profile(manifest, code, "destination-coordinator", mappings)
 
     def test_cli_export_refuses_overwrite_and_inspect_omits_prompt_content(self):
         with redirect_stdout(io.StringIO()):
-            bundle.main(["export", "--sample", "case-review-agent", "--output", str(self.path)])
+            bundle.main(["export", "--sample", "basic-responses-agent", "--output", str(self.path)])
         before = self.path.read_bytes()
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
             bundle.main(["export", "--sample", "basic-responses-agent", "--output", str(self.path)])
@@ -335,12 +332,12 @@ class BundleTests(unittest.TestCase):
             publish.assert_not_called()
             bundle.main([
                 "deploy", str(self.path), "--endpoint", "https://target.services.ai.azure.com/api/projects/demo",
-                "--model", "destination-model", "--agent-name", "destination-case",
+                "--model", "destination-model", "--agent-name", "destination-agent",
             ])
         profile, options = publish.call_args.args
         self.assertEqual(profile.code_archive, code)
         self.assertEqual(options.model, "destination-model")
-        self.assertEqual(options.agent_name, "destination-case")
+        self.assertEqual(options.agent_name, "destination-agent")
         self.assertEqual(options.instructions, manifest["instructions"])
 
     def test_invalid_destination_never_calls_deployer(self):
@@ -367,7 +364,7 @@ class BundleTests(unittest.TestCase):
         self.assertEqual(options.smoke_test_prompt, "")
         self.assertEqual(options.model, "new-model")
         self.assertEqual(profile.name, "independent-demo")
-        self.assertEqual(dict(profile.environment_variables), {"DEMO_TEMPLATE_ID": "document-analyst"})
+        self.assertEqual(dict(profile.environment_variables), {"DEMO_TEMPLATE_ID": "document-intake"})
 
     def test_created_bundle_requires_destination_choice_for_enabled_source_reasoning(self):
         record, path, _ = self.created_record()
@@ -411,13 +408,13 @@ class BundleTests(unittest.TestCase):
         for invalid in ("TRUE", "", 1, True, None, []):
             with self.subTest(invalid=invalid):
                 self.path.write_bytes(self.rewrite(original, manifest_changes={
-                    "environment": {"DEMO_TEMPLATE_ID": "document-analyst", bundle.ENCRYPTED_REASONING: invalid},
+                    "environment": {"DEMO_TEMPLATE_ID": "document-intake", bundle.ENCRYPTED_REASONING: invalid},
                 }))
                 with self.assertRaises(ValueError):
                     bundle.read_bundle(self.path)
         self.write_bundle()
         args = ["deploy", str(self.path), "--endpoint", "https://target.services.ai.azure.com/api/projects/demo",
-                "--model", "destination-model", "--agent-name", "destination-case"]
+                "--model", "destination-model", "--agent-name", "destination-agent"]
         with patch.object(bundle, "deploy") as publish, redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             bundle.main([*args, "--encrypted-reasoning"])
         publish.assert_not_called()

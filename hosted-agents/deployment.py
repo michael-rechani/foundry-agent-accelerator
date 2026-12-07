@@ -2,16 +2,14 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import io
 import json
 import math
 import os
-import re
 import stat
 import tempfile
 import time
 from copy import deepcopy
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
@@ -21,19 +19,14 @@ if TYPE_CHECKING:
 
 SOURCE_FILES = ("main.py", "requirements.txt")
 OPTIONAL_SOURCE_FILES = ("instructions.md", "configuration.py")
-# Every prebuilt hosted agent under hosted-agents/ (a folder with a main.py), and whether its main.py imports
-# SHARED_FILES. bundle.py takes its --sample choices from here, and test_prebuilt_agents.py checks that
-# validate.yml and dependabot.yml name each one, so a new agent is added here and in those two files.
+# Prebuilt hosted-agent samples under hosted-agents/ (folders with main.py).
 PREBUILT_AGENTS = {
     "basic-responses-agent": False,
-    "application-review-agent": True,
-    "case-review-agent": True,
-    "review-coordinator-agent": True,
 }
 SAMPLES = tuple(PREBUILT_AGENTS)
 REVIEW_SAMPLES = frozenset(name for name, uses_shared_files in PREBUILT_AGENTS.items() if uses_shared_files)
-# Files beside deployment.py that a review sample's main.py imports, so they ship inside its package.
-SHARED_FILES = ("review_output.py", "hosted_runtime.py")
+# Optional shared runtime module beside deployment.py that sample packages may include.
+SHARED_FILES = ("hosted_runtime.py",)
 # The same choices as evaluations/run.py. A version create is not safe to replay, so a stalled
 # call fails in about 90 seconds and the rollback below runs, instead of retrying with SDK defaults.
 FOUNDRY_CLIENT_OPTIONS = {"allow_preview": True, "retry_total": 0, "connection_timeout": 30, "read_timeout": 60}
@@ -128,56 +121,6 @@ def create_package(source_directory: Path, destination: Path) -> None:
                 zip_entry(archive, name, (Path(__file__).parent / name).read_bytes())
 
 
-KNOWLEDGE_CHECK_PROMPT = (
-    'Call search_policy_guidance exactly once with the query "missing evidence", '
-    "then summarize in your own words what it returned and cite each source_id. "
-    "Do not use quotation marks. Do not make an eligibility decision."
-)
-
-
-def knowledge_package(source_directory: Path) -> bytes:
-    shared = Path(__file__).resolve().parent
-    extra = source_directory / "requirements-knowledge.txt"
-    if not extra.is_file():
-        raise FileNotFoundError("Knowledge retrieval requires requirements-knowledge.txt")
-    requirements = [
-        line.strip()
-        for source in (source_directory / "requirements.txt", extra)
-        for line in source.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
-    files = {
-        "main.py": (shared / "knowledge_main.py").read_bytes(),
-        "requirements.txt": ("\n".join(requirements) + "\n").encode("utf-8"),
-        "knowledge_retrieval.py": (shared / "knowledge_retrieval.py").read_bytes(),
-        **{name: (shared / name).read_bytes() for name in SHARED_FILES},
-    }
-    if (source_directory / "instructions.md").is_file():
-        files["instructions.md"] = (source_directory / "instructions.md").read_bytes()
-    output = io.BytesIO()
-    with ZipFile(output, "w", compression=ZIP_DEFLATED) as archive:
-        for name, content in files.items():
-            zip_entry(archive, name, content)
-    return output.getvalue()
-
-
-def with_knowledge_retrieval(profile: AgentProfile, environ=None) -> AgentProfile:
-    """Return the profile unchanged unless KNOWLEDGE_RETRIEVAL_ENABLED is exactly true."""
-    from knowledge_retrieval import TOOL_NAME, read_settings
-
-    settings = read_settings(os.environ if environ is None else environ)
-    if settings is None:
-        return profile
-    if profile.code_archive is not None:
-        raise ValueError("Knowledge retrieval applies only to repository source profiles")
-    return replace(
-        profile,
-        code_archive=knowledge_package(profile.source_directory),
-        environment_variables=(*profile.environment_variables, *settings.environment()),
-        delegation_checks=(*profile.delegation_checks, (KNOWLEDGE_CHECK_PROMPT, TOOL_NAME)),
-    )
-
-
 def wait_until_active(
     client: AIProjectClient,
     agent_name: str,
@@ -202,19 +145,9 @@ def wait_until_active(
     raise TimeoutError(f"Agent version {version} did not become active")
 
 
-# Fixed words only; the reply text itself is never printed.
-RETRIEVED_CLAIM = re.compile(r"\b(?:retriev\w*|searched|looked up)\b", re.IGNORECASE)
-
-
-class NoToolCall(RuntimeError):
-    """The response made no tool call, so the model skipped the tool rather than misusing it."""
-
-
 def verify_delegation(response, expected_tool: str, expected_agent: str | None = None) -> None:
     items = response.model_dump().get("output", [])
     calls = [item for item in items if item.get("type") == "function_call"]
-    if not calls:
-        raise NoToolCall(f"Expected exactly one {expected_tool} tool call")
     if len(calls) != 1 or calls[0].get("name") != expected_tool or not calls[0].get("call_id"):
         raise RuntimeError(f"Expected exactly one {expected_tool} tool call")
     results = [
@@ -259,28 +192,13 @@ def smoke_test(
         print("Skipped hosted-agent smoke test")
         return
 
-    from knowledge_retrieval import TOOL_NAME
+    with client.get_openai_client(agent_name=agent_name, timeout=180, max_retries=0) as openai_client:
+        response = openai_client.responses.create(input=prompt, store=False)
 
-    # The lookup is optional for the model, so a skipped call gets one more try. Nothing else is retried.
-    attempts = 2 if expected_tool == TOOL_NAME else 1
-    for attempt in range(1, attempts + 1):
-        with client.get_openai_client(agent_name=agent_name, timeout=180, max_retries=0) as openai_client:
-            response = openai_client.responses.create(input=prompt, store=False)
-
-        if response.status != "completed" or not response.output_text.strip():
-            raise RuntimeError("Hosted-agent smoke test did not return a completed, nonempty response")
-        try:
-            if expected_tool:
-                verify_delegation(response, expected_tool, expected_agent)
-            break
-        except NoToolCall:
-            if attempts > 1:
-                print(f"Attempt {attempt} of {attempts} made no {expected_tool} call"
-                      + ("; retrying once" if attempt < attempts else ""))
-                if RETRIEVED_CLAIM.search(response.output_text):
-                    print(f"Attempt {attempt}'s reply claims guidance was retrieved although no lookup ran")
-            if attempt == attempts:
-                raise
+    if response.status != "completed" or not response.output_text.strip():
+        raise RuntimeError("Hosted-agent smoke test did not return a completed, nonempty response")
+    if expected_tool:
+        verify_delegation(response, expected_tool, expected_agent)
     print(f"Smoke test passed: {expected_tool or agent_name}")
 
 

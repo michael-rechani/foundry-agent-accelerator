@@ -30,8 +30,8 @@ class OptimizerDatasetTests(unittest.TestCase):
                     self.assertTrue(row["criteria"][0]["instruction"].strip())
 
     def test_sample_input_cases_use_the_catalog_sample(self):
-        rows = {row["name"]: row for row in od.tasks(("casework-assistant",))}
-        self.assertIn("Note 1", rows["casework-assistant-sample"]["query"])
+        rows = {row["name"]: row for row in od.tasks(("document-intake",))}
+        self.assertIn("SUP-104", rows["document-intake-sample-missing-contact-team"]["query"])
 
     def test_unknown_templates_are_an_error(self):
         with self.assertRaises(ValueError):
@@ -75,9 +75,9 @@ class OptimizerDatasetTests(unittest.TestCase):
                 self.assertEqual(config.model, od.DEFAULT_MODEL)
 
     def test_check_flags_a_stale_file_and_write_clears_it(self):
-        files = od.render("case-review-agent")
+        files = od.render("basic-responses-agent")
         files["eval.yaml"] += "# edited\n"
-        self.assertEqual(od.stale("case-review-agent", files), ["eval.yaml"])
+        self.assertEqual(od.stale("basic-responses-agent", files), ["eval.yaml"])
 
 
 if __name__ == "__main__":

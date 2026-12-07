@@ -31,7 +31,7 @@ export async function openReviews(
           mode: modeFor(preview),
           reviews_enabled: !preview,
           history_enabled: !preview,
-          default_agent: 'customer-review',
+          default_agent: agents[0]?.id ?? guidedReview.id,
           agents,
         }),
       )
@@ -166,7 +166,7 @@ export async function openReviews(
     await expect(page.locator('.agent-picker')).toHaveCount(0)
   } else
     await expect(page.locator('.agent-picker')).toContainText(
-      'Checklist and case helper',
+      'Support escalation triage',
     )
   const navigation = workspaceNav(page)
   await expect(navigation.getByRole('button').first()).toHaveText('Chat')

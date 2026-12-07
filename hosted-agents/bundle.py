@@ -129,7 +129,7 @@ def validate_archive(manifest, code):
     allowed = PACKAGE_FILES
     if manifest["kind"] == "lab-created":
         required = LAB_RUNTIME_FILES
-        allowed = LAB_RUNTIME_FILES | {"bill_math.py"}
+        allowed = LAB_RUNTIME_FILES
     if not required <= files.keys() <= allowed:
         raise ValueError("Runtime archive has missing or unsupported files")
     if manifest["files"] != {name: digest(content) for name, content in files.items()}:
@@ -300,16 +300,14 @@ def read_bundle(path):
 def export_sample(sample, profile_path=None, instructions_path=None, **options):
     if sample not in SAMPLES:
         raise ValueError("Select a repository sample")
-    if profile_path is not None and sample != "review-coordinator-agent":
-        raise ValueError("Profiles apply only to the review coordinator")
-    if profile_path is not None and instructions_path is not None:
-        raise ValueError("Set instructions in the coordinator profile")
+    if profile_path is not None:
+        raise ValueError("Profiles are not supported for this sample")
     source = HERE / sample
     previous_path = sys.path[:]
     try:
         sys.path.insert(0, str(source))
         module = runpy.run_path(str(source / "deploy.py"))
-        profile = module["profile_from_file"](profile_path) if profile_path else module["default_profile"]()
+        profile = module["default_profile"]()
     finally:
         sys.path[:] = previous_path
     if instructions_path is not None:
@@ -333,12 +331,7 @@ def export_created(record_path, runtime_directory=None):
         sys.path.insert(0, str(HERE.parent / "workbench"))
         from agent_package import RUNTIME_DIRECTORY, runtime_package
         directory = runtime_directory or RUNTIME_DIRECTORY
-        legacy = runtime_directory is not None and not (directory / "bill_math.py").is_file()
-        code, runtime_hash = runtime_package(directory, legacy=legacy)
-        if runtime_directory is not None and not legacy and runtime_hash != record["runtime_hash"]:
-            legacy_code, legacy_hash = runtime_package(directory, legacy=True)
-            if legacy_hash == record["runtime_hash"]:
-                code, runtime_hash = legacy_code, legacy_hash
+        code, runtime_hash = runtime_package(directory)
     finally:
         sys.path[:] = previous_path
     if runtime_hash != record["runtime_hash"]:

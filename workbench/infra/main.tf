@@ -71,7 +71,7 @@ variable "registry_public_network_access_enabled" {
 }
 variable "visible_agents" {
   type        = list(string)
-  default     = ["customer-review"]
+  default     = ["customer-support-escalation", "finance-contract-control", "document-intake", "field-ops-copilot"]
   description = "IDs of the agents from agents.json that the Lab shows to visitors."
   validation {
     condition     = length(var.visible_agents) > 0 && alltrue([for agent in var.visible_agents : contains([for configured in jsondecode(file("${path.module}/../agents.json")) : configured.id], agent)])

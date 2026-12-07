@@ -96,7 +96,7 @@ test('local preview rejects a keyless presenter capability', async ({
   )
 })
 
-test('creation is the entry point with nine honest jobs in two groups and usable navigation', async ({
+test('creation is the entry point with four flagship jobs and usable navigation', async ({
   page,
 }, testInfo) => {
   const state = await openCreation(page)
@@ -111,19 +111,19 @@ test('creation is the entry point with nine honest jobs in two groups and usable
   )
   await expect(
     page
-      .getByRole('region', { name: 'Healthcare and public sector' })
+      .getByRole('region', { name: 'Works in any sector' })
       .locator('.creation-template small'),
   ).toHaveText([
     'Sample lookups + calculator',
-    'Sample read-only lookups',
-    'Sample read-only lookups',
-    'Sample read-only lookups',
+    'Sample lookups + calculator',
+    'Sample lookups + calculator',
+    'Supplied text; no tools',
   ])
   await expect(
     page
       .getByRole('combobox', { name: 'Prepared template', exact: true })
       .locator('optgroup'),
-  ).toHaveCount(2)
+  ).toHaveCount(1)
   await expect(page.locator('.creation-heading')).toContainText(
     'Start from a prepared template',
   )
@@ -145,7 +145,7 @@ test('creation is the entry point with nine honest jobs in two groups and usable
   }
   await expect(
     workspaceNav(page).getByRole('button', {
-      name: 'Agents 9',
+      name: `Agents ${templates.length}`,
       exact: true,
     }),
   ).toBeVisible()
@@ -239,13 +239,13 @@ test('ambiguous descriptions require a template and preparation creates no agent
   )
   await page
     .getByRole('combobox', { name: 'Prepared template', exact: true })
-    .selectOption('casework-assistant')
+    .selectOption('field-ops-copilot')
   await page.getByRole('button', { name: 'Prepare setup', exact: true }).click()
   await expect(
     page.getByRole('heading', { name: 'Review your agent setup' }),
   ).toBeVisible()
   await expect(page.getByLabel('Agent name', { exact: true })).toHaveValue(
-    'Case summary writer',
+    'Field operations & safety copilot',
   )
   await expect(page.getByLabel('Task instructions')).toHaveValue(
     /Help our fictional team/,
@@ -264,7 +264,7 @@ test('publishes reviewed setup, uses its real ID in chat, saves and restores his
   const state = await openCreation(page)
   await prepare(page)
   await expect(page.locator('.creation-explanation')).toContainText(
-    'demo-reasoning-model, chosen for Reasoning.',
+    'demo-model, chosen for Tool calling.',
   )
   await page
     .getByLabel('Agent name', { exact: true })
@@ -292,7 +292,7 @@ test('publishes reviewed setup, uses its real ID in chat, saves and restores his
   expect(state.posts[0].name).toBe('Policy notice helper')
   expect(state.posts[0].instructions).toContain('missing implementation date')
   await expect(page.locator('.creation-runtime')).toContainText(
-    'demo-reasoning-model, chosen for Reasoning',
+    'demo-model, chosen for Tool calling',
   )
   await page
     .getByRole('heading', { name: 'Policy notice helper', exact: true })
@@ -357,7 +357,7 @@ test('publishes reviewed setup, uses its real ID in chat, saves and restores his
   expect(state.posts).toHaveLength(1)
 })
 
-test('local preview prepares all nine templates but cannot publish or load saved agents', async ({
+test('local preview prepares all four flagship templates but cannot publish or load saved agents', async ({
   page,
 }, testInfo) => {
   const state = await openCreation(page, { preview: true })
@@ -380,9 +380,9 @@ test('local preview prepares all nine templates but cannot publish or load saved
       await expect(page.locator('.creation-tool-list')).toContainText(
         '(sample data)',
       )
-      if (template.id === 'medical-bill-reviewer') {
+      if (template.id === 'finance-contract-control') {
         await expect(page.locator('.creation-tool-list')).toContainText(
-          'calculate_bill_math',
+          'calculate_control_math',
         )
         await expect(page.locator('.creation-tool-list')).toContainText(
           '(local calculation)',
@@ -492,7 +492,7 @@ for (const rejection of [400, 413]) {
       .click()
     await expect(page.getByRole('alert')).toBeVisible()
     await expect(page.getByLabel('Agent name', { exact: true })).toHaveValue(
-      'Document explainer',
+      'Support escalation triage',
     )
     await expect(page.getByLabel('Task instructions')).toBeEnabled()
     await expect(

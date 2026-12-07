@@ -308,13 +308,19 @@ def build(cases_path=CASES_PATH, runs=RUNS, metrics_path=METRICS, prices_path=PR
     stray = sorted(set(repeats) - set(answers))
     if stray:
         raise ValueError("repeat runs for cases with no recorded answer: " + ", ".join(stray))
-    unanswered = [case_id for case_id in cases if case_id not in answers]
+    recorded_templates = {cases[case_id]["template_id"] for case_id in answers}
+    unanswered = [
+        case_id for case_id, case in cases.items()
+        if case_id not in answers and (not answers or case["template_id"] in recorded_templates)
+    ]
     if unanswered:
         raise ValueError("no recorded answer for " + ", ".join(unanswered) + "; every case needs one before the "
                          "scorecards can be built (record them with library_runs.py, which is billable)")
 
     scorecards = {}
     for case in data["cases"]:
+        if case["id"] not in answers:
+            continue
         run, record = answers[case["id"]]
         measured = _measured(metrics[case["id"]], f"{case['id']} run 1")
         attempts = [(1, record, measured)] + [

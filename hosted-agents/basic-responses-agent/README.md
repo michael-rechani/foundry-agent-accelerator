@@ -57,6 +57,5 @@ python deploy.py
 ## Related content
 
 - [Hosted agents](../README.md)
-- [Case notes summarizer](../case-review-agent/README.md)
-- [Checklist reviewer](../application-review-agent/README.md)
-- [Checklist and case helper](../review-coordinator-agent/README.md)
+- [Flagship agent lineup](../../docs/flagship-agent-lineup.md)
+- [Create agent](../../docs/agent-creation.md)

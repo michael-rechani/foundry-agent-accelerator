@@ -98,7 +98,7 @@ class Settings:
     origins: tuple[str, ...]
     agents_path: Path = ROOT / "agents.json"
     timeout: float = 180
-    visible_agents: tuple[str, ...] = ("customer-review",)
+    visible_agents: tuple[str, ...] = ("customer-support-escalation",)
     default_agent: str | None = None
     title: str = "Foundry Agent Lab"
     creation: CreationSettings = field(default_factory=CreationSettings)
@@ -123,7 +123,7 @@ class Settings:
         endpoint = os.getenv("FOUNDRY_PROJECT_ENDPOINT", "")
         hosts = tuple(filter(None, os.getenv("WORKBENCH_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")))
         origins = tuple(filter(None, os.getenv("WORKBENCH_ORIGINS", "http://127.0.0.1:8080,http://localhost:8080").split(",")))
-        visible_agents = tuple(filter(None, os.getenv("WORKBENCH_VISIBLE_AGENTS", "customer-review").split(",")))
+        visible_agents = tuple(filter(None, os.getenv("WORKBENCH_VISIBLE_AGENTS", "customer-support-escalation").split(",")))
         library_preview = os.getenv("WORKBENCH_LIBRARY_PREVIEW_ENABLED", "true")
         if library_preview not in {"true", "false"}:
             raise ValueError("WORKBENCH_LIBRARY_PREVIEW_ENABLED must be true or false")

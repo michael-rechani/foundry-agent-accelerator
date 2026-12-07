@@ -18,7 +18,7 @@ const baseSpec: AgentSpec = {
   outputs: 'A checklist',
   tools_needed: ['CRM'],
   human_decision: 'A caseworker decides eligibility.',
-  closest_template: 'document-analyst',
+  closest_template: 'document-intake',
 }
 
 const speechResult = (

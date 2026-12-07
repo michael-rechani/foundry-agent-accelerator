@@ -1,14 +1,13 @@
 # Prepare the sample index
 
 The grant in [`DEPLOY.md`](DEPLOY.md) is scoped to one index, so the index has to
-exist first. Nothing in this package creates it. The platform's index script
-does, and it changes shared Search data, so a person approves each step that
-writes.
+exist first. Nothing in this package creates it. An operator creates and loads
+the dedicated index from the private network, and because it changes shared
+Search data, a person approves each step that writes.
 
-The sample set is ten fictional policy passages in
-[`policy-guidance.json`](../../hosted-agents/knowledge-sample/policy-guidance.json)
-(version `sample-v1`). They contain no customer, personal, or health
-information. Your own documents can't be added with this package.
+Use a small approved sample passage set (ten fictional policy passages with no
+customer, personal, or health information). Your own production documents
+cannot be added with this draft package until the add-on rollout is approved.
 
 ## Before you start
 
@@ -32,18 +31,14 @@ index, from the module.
 
 ## Steps
 
-From `hosted-agents`:
+From the private network, with the temporary operator roles assigned:
 
-```powershell
-python knowledge_index.py plan
-python knowledge_index.py load --confirm
-python knowledge_index.py verify
-```
-
-1. `plan` is offline. It prints the version and digest to approve.
-2. `load --confirm` creates the dedicated index, uploads the passages, and ends
-   with `verify`. Confirm it reports the approved version and digest.
-3. Remove the temporary operator roles.
+1. Create the dedicated index (`lab-sample-policy-guidance` by default) using
+   Microsoft Entra authentication over the private endpoint.
+2. Upload the approved fictional sample passages and record the passage set's
+   version and SHA-256 digest on the tracking issue.
+3. Verify the document count and sample IDs with a read-only query, then remove
+   the temporary operator roles.
 
 Then continue with [`DEPLOY.md`](DEPLOY.md). The design, roles, and checks are
-in [Knowledge retrieval](../../docs/knowledge-retrieval.md#sample-documents-and-the-index-script).
+in [Knowledge retrieval](../../docs/knowledge-retrieval.md).

@@ -180,12 +180,12 @@ def validate_cases(data):
                           + ", ".join(sorted(set(verified) - tool_names)))
         differences = checks.get("expected_date_differences")
         if differences is not None and (
-            "calculate_date_difference" not in tool_names or not _valid_date_differences(differences)
+            "calculate_inspection_window" not in tool_names or not _valid_date_differences(differences)
         ):
             errors.append(prefix + "expected_date_differences must list valid copied date pairs and exact signed days")
         calculation = checks.get("expected_calculator_result")
         if calculation is not None and (
-            "calculate_bill_math" not in tool_names or not isinstance(calculation, dict) or not calculation
+            "calculate_control_math" not in tool_names or not isinstance(calculation, dict) or not calculation
             or bool(calculation.keys() - _CALCULATOR_FIELDS)
             or any(not isinstance(key, str) or not key or not (
                 value is None or isinstance(value, str)
@@ -195,14 +195,14 @@ def validate_cases(data):
             errors.append(prefix + "expected_calculator_result must map result fields to null, text or lists of text")
         lines = checks.get("expected_calculator_lines")
         if lines is not None and (
-            "calculate_bill_math" not in tool_names or not isinstance(lines, list) or not lines
+            "calculate_control_math" not in tool_names or not isinstance(lines, list) or not lines
             or any(not isinstance(line, dict) or set(line) != set(_CALCULATOR_LINE_FIELDS)
                    or _calculation_line(line) is None for line in lines)
         ):
             errors.append(prefix + "expected_calculator_lines must list quantities, unit prices and printed amounts")
         reconciliation = checks.get("expected_calculator_reconciliation")
         if reconciliation is not None and (
-            "calculate_bill_math" not in tool_names or not _valid_reconciliation_expected(reconciliation)
+            "calculate_control_math" not in tool_names or not _valid_reconciliation_expected(reconciliation)
         ):
             errors.append(prefix + "expected_calculator_reconciliation must describe valid reconciliation inputs and results")
         errors.extend(prefix + problem for problem in _fixture_problems(case, tool_names))

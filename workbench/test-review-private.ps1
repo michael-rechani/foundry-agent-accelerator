@@ -30,7 +30,7 @@ if ($Mode -eq 'Start') {
     if ($health.status -ne 'ready') { throw 'Dependencies are not ready' }
     $draft = Invoke-ReviewApi '' @{
         title = 'Synthetic rollout verification'
-        agent_id = 'customer-review'
+        agent_id = 'customer-support-escalation'
         criteria = @('The proposed workshop must last twelve weeks.', 'An explicit total budget in USD must be supplied. Ask for the total budget when it is missing; no further detail is required.')
         evidence = @(@{ id = 'SRC-1'; text = 'Synthetic application: The proposed workshop lasts twelve weeks. No total budget has been supplied.' })
     } $null

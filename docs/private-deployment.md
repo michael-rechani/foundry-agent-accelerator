@@ -30,7 +30,7 @@ instructions.
 - [2. Stage the reviewed sources](#2-stage-the-reviewed-sources)
 - [3. Prepare the private runner](#3-prepare-the-private-runner)
 - [4. Inventory before mutation](#4-inventory-before-mutation)
-- [5. Deploy the coordinator](#5-deploy-the-coordinator)
+- [5. Deploy the hosted agent](#5-deploy-the-hosted-agent)
 - [6. Verify deployment and routing](#6-verify-deployment-and-routing)
 - [7. Handle failure and cleanup](#7-handle-failure-and-cleanup)
 - [Related content](#related-content)
@@ -59,12 +59,10 @@ Keep this layout on the private runner:
 ```text
 hosted-agents/
   deployment.py
-  review_output.py
   hosted_runtime.py
-  review-coordinator-agent/
+  basic-responses-agent/
     deploy.py
     main.py
-    configuration.py
     instructions.md
     requirements.txt
     requirements-deploy.txt
@@ -98,7 +96,7 @@ executable:
 ```powershell
 python -m venv .venv
 $python = Join-Path $PWD '.venv/Scripts/python.exe'
-& $python -m pip install -r review-coordinator-agent/requirements-deploy.txt
+& $python -m pip install -r basic-responses-agent/requirements-deploy.txt
 if ($LASTEXITCODE -ne 0) { throw 'Deployment dependency installation failed' }
 $env:AZURE_TOKEN_CREDENTIALS = 'ManagedIdentityCredential'
 $env:FOUNDRY_PROJECT_ENDPOINT = '<verified-project-endpoint>'
@@ -128,7 +126,13 @@ with ManagedIdentityCredential() as credential, AIProjectClient(
     credential=credential,
     allow_preview=True,
 ) as project:
-    for name in ('application-review-agent', 'case-review-agent', 'review-coordinator-agent'):
+    for name in (
+        'customer-support-escalation',
+        'finance-contract-control',
+        'document-intake',
+        'field-ops-copilot',
+        'basic-responses-agent',
+    ):
         try:
             agent = project.agents.get(agent_name=name)
             print(name, 'route:', agent.agent_endpoint)
@@ -146,14 +150,14 @@ An existing agent must route to a named version before redeployment.
 Reconcile `@latest`, unknown aliases, or an unrouted agent with an operator
 instead of letting a new version change a symbolic recovery target.
 
-## 5. Deploy the coordinator
+## 5. Deploy the hosted agent
 
 Remain in the staged `hosted-agents` directory and use the `$python` executable
 from step 3. This is a mutating operation, not a Terraform plan or dry run.
 
 ```powershell
-& $python -u review-coordinator-agent/deploy.py --poll-seconds 10 --max-polls 120
-if ($LASTEXITCODE -ne 0) { throw 'Coordinator deployment or verification failed' }
+& $python -u basic-responses-agent/deploy.py --poll-seconds 10 --max-polls 120
+if ($LASTEXITCODE -ne 0) { throw 'Hosted agent deployment or verification failed' }
 ```
 
 The deployer checks the model and specialists and snapshots the previous endpoint

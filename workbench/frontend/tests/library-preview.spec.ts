@@ -211,53 +211,53 @@ test('without agent creation, Chat shows no Create pointer or button', async ({
   await expect(save).toHaveAttribute('title', "Preview chats can't be saved.")
 })
 
-test('with library previews on, the invoice guided demo runs as a library preview', async ({
+test('with library previews on, the finance guided demo runs as a library preview', async ({
   page,
 }) => {
-  const invoice = demoScenarios.find((item) => item.id === 'invoice')!
+  const finance = demoScenarios.find((item) => item.id === 'finance-control')!
   const state = await openLibrary(page, {
     libraryPreview: true,
     hash: '#demos',
   })
   await page
     .getByRole('navigation', { name: 'Demo scenarios' })
-    .getByRole('button', { name: /Supplier invoice review/ })
+    .getByRole('button', { name: /Finance & contract control/ })
     .click()
   const note = page.locator('.demo-execution-note')
   await expect(note).toContainText(
-    `Uses the ${invoice.templateLabel} library preview.`,
+    `Uses the ${finance.templateLabel} library preview.`,
   )
   await expect(note).toContainText('Preview chats are not saved.')
   await expect(
-    page.getByRole('button', { name: `Choose ${invoice.templateLabel}` }),
+    page.getByRole('button', { name: `Choose ${finance.templateLabel}` }),
   ).toHaveCount(0)
   await page.getByRole('button', { name: 'Load sample input' }).click()
   await expect(
     page.getByRole('textbox', { name: 'Message', exact: true }),
-  ).toHaveValue(invoice.input)
+  ).toHaveValue(finance.input)
   await expect(page.locator('.agent-picker')).toContainText(
-    invoice.templateLabel,
+    finance.templateLabel,
   )
   expect(state.chat).toEqual([])
   await page.getByRole('button', { name: 'Send message' }).click()
   await expect.poll(() => state.chat.length).toBe(1)
   expect(state.chat[0]).toMatchObject({
-    agent_id: 'library-supplier-invoice-reviewer',
-    input: invoice.input,
+    agent_id: 'library-finance-contract-control',
+    input: finance.input,
   })
 })
 
-test('without library previews, the invoice guided demo still offers to create the agent', async ({
+test('without library previews, the finance guided demo still offers to create the agent', async ({
   page,
 }) => {
-  const invoice = demoScenarios.find((item) => item.id === 'invoice')!
+  const finance = demoScenarios.find((item) => item.id === 'finance-control')!
   const state = await openLibrary(page, { hash: '#demos' })
   await page
     .getByRole('navigation', { name: 'Demo scenarios' })
-    .getByRole('button', { name: /Supplier invoice review/ })
+    .getByRole('button', { name: /Finance & contract control/ })
     .click()
   await expect(
-    page.getByRole('button', { name: `Choose ${invoice.templateLabel}` }),
+    page.getByRole('button', { name: `Choose ${finance.templateLabel}` }),
   ).toBeVisible()
   await expect(
     page.getByRole('button', { name: 'Load sample input' }),

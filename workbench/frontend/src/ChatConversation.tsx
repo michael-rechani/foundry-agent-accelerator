@@ -450,6 +450,7 @@ export function ChatConversation({
               agent={agent}
               agentLabels={agentLabels}
               isPreview={isPreview}
+              inProgress={welcomeInProgress}
               presenting={presenting}
               busy={busy}
               historyBusy={historyBusy}

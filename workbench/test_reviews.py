@@ -21,7 +21,7 @@ from review_runs import RECOVERY_GRACE_SECONDS, ReviewRuns
 
 class ReviewContractTests(unittest.TestCase):
     def setUp(self):
-        self.review = ReviewInput(title="Synthetic application", agent_id="customer-review",
+        self.review = ReviewInput(title="Synthetic application", agent_id="customer-support-escalation",
                                   criteria=["Budget supplied"], evidence=[{"id": "SRC-1", "text": "Budget: $100."}])
         self.result = {"summary": "Budget supplied", "findings": [{"criterion_id": "CRIT-1",
                        "assessment": "supported", "explanation": "A budget is stated.",
@@ -33,7 +33,7 @@ class ReviewContractTests(unittest.TestCase):
 
     def test_resume_prompt_bounds_questions_to_unresolved_criteria(self):
         review = ReviewInput(
-            title="Synthetic rollout verification", agent_id="customer-review",
+            title="Synthetic rollout verification", agent_id="customer-support-escalation",
             criteria=["The workshop must last twelve weeks.", "An explicit total budget in USD must be supplied."],
             evidence=[
                 {"id": "SRC-1", "text": "The proposed workshop lasts twelve weeks. No total budget has been supplied."},
@@ -83,8 +83,20 @@ class ReviewContractTests(unittest.TestCase):
             validate_result(json.dumps({**self.result, "verified": True}), self.review)
 
     def test_proposal_demo_reuses_review_contract_and_exact_citations(self):
-        path = Path(__file__).resolve().parent.parent / "docs" / "demo-inputs" / "requirements-review.json"
-        review = ReviewInput.model_validate_json(path.read_text(encoding="utf-8"))
+        review = ReviewInput(
+            title="Synthetic requirements review",
+            agent_id="customer-support-escalation",
+            criteria=[
+                "The product exports service-request records as CSV.",
+                "Audit records must be retained for at least seven years.",
+                "SSO protocol support must be documented.",
+            ],
+            evidence=[
+                {"id": "SRC-1", "text": "Product note: exports service-request records as CSV and retains audit records for seven years."},
+                {"id": "SRC-2", "text": "Security addendum: audit records are deleted after thirty days."},
+                {"id": "SRC-3", "text": "Brochure: Enterprise-ready sign-in available."},
+            ],
+        )
         result = {
             "summary": "CSV export is described; retention conflicts and SSO evidence needs human review.",
             "findings": [
@@ -102,7 +114,7 @@ class ReviewContractTests(unittest.TestCase):
             "questions": ["Which retention statement is authoritative?", "What SSO protocols are documented?"],
         }
         self.assertEqual(validate_result(json.dumps(result), review), result)
-        self.assertEqual(review.agent_id, "customer-review")
+        self.assertEqual(review.agent_id, "customer-support-escalation")
         prompt = review_prompt(review)
         self.assertIn("CRIT-3", prompt)
         self.assertIn("Brochure:", prompt)
@@ -155,11 +167,11 @@ class ReviewLifecycleTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.settings = Settings("private", "https://example.services.ai.azure.com/api/projects/test", ("testserver",), ("https://testserver",))
         self.headers = {"X-Workbench-Request": "1", "Origin": "https://testserver"}
         self.client = AsyncClient(transport=ASGITransport(app=create_app(self.settings, self.gateway, self.store)), base_url="https://testserver", headers=self.headers)
-        self.body = {"title": "Synthetic review", "agent_id": "customer-review", "criteria": ["Budget supplied"],
+        self.body = {"title": "Synthetic review", "agent_id": "customer-support-escalation", "criteria": ["Budget supplied"],
                      "evidence": [{"id": "SRC-1", "text": "No budget supplied."}]}
         self.result = {"summary": "Budget missing", "findings": [{"criterion_id": "CRIT-1", "assessment": "gap", "explanation": "Missing budget", "citations": []}], "questions": ["What is the budget?"]}
-        self.output = [{"type": "function_call", "call_id": "call-1", "name": "inspect_application"},
-                       {"type": "function_call_output", "call_id": "call-1", "output": json.dumps({"status": "succeeded", "agent": "application-review-agent", "output": "Budget missing"})}]
+        self.output = [{"type": "function_call", "call_id": "call-1", "name": "inspect_escalation"},
+                       {"type": "function_call_output", "call_id": "call-1", "output": json.dumps({"status": "succeeded", "agent": "escalation-specialist-agent", "output": "Budget missing"})}]
 
     async def asyncTearDown(self):
         await self.client.aclose()
@@ -170,7 +182,7 @@ class ReviewLifecycleTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         return await self.store.get(response.json()["id"])
 
     def controller(self):
-        return ReviewRuns(self.settings, {"customer-review": {"agent": "customer-review-coordinator", "tools": {"inspect_application": "application-review-agent"}}},
+        return ReviewRuns(self.settings, {"customer-support-escalation": {"agent": "customer-support-escalation-agent", "tools": {"inspect_escalation": "escalation-specialist-agent"}}},
                           self.store, self.gateway, execution_receipts, RateGate(20, 4))
 
     async def run_direct(self, document):
@@ -398,7 +410,7 @@ class ReviewLifecycleTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         document = await self.store.replace(document, document["_etag"])
         self.assertEqual((await self.resume(document)).status_code, 409)
         document = await self.interrupted_review()
-        document["runs"][0]["input"]["agent_id"] = "case-review"
+        document["runs"][0]["input"]["agent_id"] = "finance-contract-control"
         document = await self.store.replace(document, document["_etag"])
         self.assertEqual((await self.resume(document)).status_code, 409)
         self.gateway.review.assert_not_called()
@@ -691,6 +703,6 @@ class ReviewLifecycleTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.get('/api/conversations/' + document["id"])).status_code, 400)
 
     async def test_hidden_agent_and_browser_supplied_results_rejected(self):
-        for changes in [{"agent_id": "case-review"}, {"runs": []}, {"status": "completed"}]:
+        for changes in [{"agent_id": "finance-contract-control"}, {"runs": []}, {"status": "completed"}]:
             response = await self.client.post('/api/review-runs', json={**self.body, **changes})
             self.assertEqual(response.status_code, 400)

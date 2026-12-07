@@ -39,86 +39,53 @@ const profiles: Record<string, AgentTemplate['model_profile']> = {
   },
 }
 const templateProfiles: Record<string, string> = {
-  'document-analyst': 'reasoning',
-  'criteria-checker': 'reasoning',
+  'customer-support-escalation': 'tool_calling',
+  'finance-contract-control': 'reasoning',
+  'field-ops-copilot': 'tool_calling',
   'document-intake': 'extraction',
-  'casework-assistant': 'reasoning',
-  'workflow-coordinator': 'tool_calling',
-  'medical-bill-reviewer': 'reasoning',
-  'insurance-preapproval-helper': 'reasoning',
-  'benefits-renewal-helper': 'reasoning',
-  'supplier-invoice-reviewer': 'reasoning',
 }
 const localTools: Record<string, string[]> = {
-  'workflow-coordinator': ['lookup_demo_request', 'lookup_demo_service'],
-  'medical-bill-reviewer': [
-    'lookup_plan_benefits',
-    'lookup_usual_price',
-    'calculate_bill_math',
+  'customer-support-escalation': [
+    'lookup_support_account',
+    'lookup_escalation_policy',
+    'calculate_date_difference',
   ],
-  'insurance-preapproval-helper': [
-    'lookup_preapproval_rules',
-    'lookup_facility',
+  'finance-contract-control': [
+    'lookup_vendor_contract',
+    'lookup_approval_matrix',
+    'calculate_control_math',
   ],
-  'benefits-renewal-helper': [
-    'lookup_renewal_rules',
-    'lookup_documents_on_file',
-  ],
-  'supplier-invoice-reviewer': [
-    'lookup_purchase_order',
-    'lookup_delivery_record',
+  'field-ops-copilot': [
+    'lookup_field_asset',
+    'lookup_safety_procedure',
+    'calculate_date_difference',
   ],
 }
-export const categories = ['General', 'Healthcare and public sector']
+export const categories = ['Works in any sector']
 export const templates: AgentTemplate[] = [
   [
-    'document-analyst',
-    'Document explainer',
-    'Explain policy or product documents and identify questions for staff.',
+    'customer-support-escalation',
+    'Support escalation triage',
+    'Triage a priority support escalation using sample account, SLA policy, and UTC duration checks.',
   ],
   [
-    'criteria-checker',
-    'Checklist gap finder',
-    'Compare a supplied checklist with labeled documents, without approving a submission.',
+    'finance-contract-control',
+    'Finance and contract control',
+    'Reconcile a vendor invoice against sample contract rates, delivery receipts, and local control math.',
+  ],
+  [
+    'field-ops-copilot',
+    'Field operations & safety copilot',
+    'Guide hands-free safety lockout checks and draft an escalation note for a field asset.',
   ],
   [
     'document-intake',
     'Form field extractor',
     'Extract stated fields from sample administrative forms or invoices.',
   ],
-  [
-    'casework-assistant',
-    'Case summary writer',
-    'Summarize sample case notes and draft follow-up questions.',
-  ],
-  [
-    'workflow-coordinator',
-    'Service request planner',
-    'Plan a sample service request using sample read-only lookups.',
-  ],
-  [
-    'medical-bill-reviewer',
-    'Medical bill reviewer',
-    'Check a sample hospital bill against the insurer statement.',
-  ],
-  [
-    'insurance-preapproval-helper',
-    'Insurance pre-approval helper',
-    'Check a sample pre-approval request has every required document.',
-  ],
-  [
-    'benefits-renewal-helper',
-    'Benefits renewal helper',
-    'Sort sample renewal paperwork and flag what is missing.',
-  ],
-  [
-    'supplier-invoice-reviewer',
-    'Supplier invoice reviewer',
-    'Compare what was ordered, delivered and billed.',
-  ],
-].map(([id, label, description], index) => ({
+].map(([id, label, description]) => ({
   id,
-  category: categories[index < 5 ? 0 : 1],
+  category: categories[0],
   label,
   description,
   input: 'Supply labeled fictional text and a clear task.',
@@ -126,9 +93,9 @@ export const templates: AgentTemplate[] = [
   limits:
     'No business, clinical, payment or eligibility decisions. No live writes. Human review required.',
   delegation: localTools[id]
-    ? id === 'medical-bill-reviewer'
+    ? id === 'finance-contract-control'
       ? 'Uses sample read-only lookups and a local calculator, not specialist agents.'
-      : 'Uses two simulated read-only lookups, not specialist agents.'
+      : 'Uses sample read-only lookups and a local time helper, not specialist agents.'
     : 'Works directly on supplied text; no tools or other agents.',
   instructions: `Act as a ${label}. Use fictional supplied material, cite sources and ask for missing information.`,
   example_request: `Create a ${label} for a fictional demonstration.`,
@@ -183,6 +150,11 @@ export function recordFor(
       : templates.find((item) => item.id === payload.template_id)!
   const id = 'created-' + payload.idempotency_key
   const runtime = 'lab-demo-' + payload.idempotency_key.replaceAll('-', '')
+  const modelByProfile: Record<string, string> = {
+    reasoning: 'demo-reasoning-model',
+    extraction: 'demo-fast-model',
+    tool_calling: 'demo-model',
+  }
   return {
     id,
     name: status === 'deleted' ? 'Deleted agent' : payload.name,
@@ -191,7 +163,7 @@ export function recordFor(
     instructions: status === 'deleted' ? '' : payload.instructions,
     runtime_name: runtime,
     version: status === 'creating' ? null : '1',
-    model: 'demo-reasoning-model',
+    model: modelByProfile[template.model_profile.id] ?? 'demo-model',
     model_profile: template.model_profile,
     ...(createdBy ? { created_by: createdBy } : {}),
     status,
@@ -535,7 +507,7 @@ export async function navigate(page: Page, name: string) {
   await workspaceNav(page).getByRole('button', { name, exact: true }).click()
 }
 
-export async function prepare(page: Page, label = 'Document explainer') {
+export async function prepare(page: Page, label = 'Support escalation triage') {
   await page
     .locator('.creation-template')
     .filter({ has: page.getByText(label, { exact: true }) })

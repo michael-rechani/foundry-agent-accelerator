@@ -90,14 +90,14 @@ and Terraform source file.
    `v2`, …), field- and line-level **Changes** diffs, draft testing, and
    one-click export to a prompt definition or portable `.agent-bundle.zip`.
 2. **Auto-route chat.** Choose **Auto-Route** from the Chat header for fast
-   direct specialist dispatch (`Routed directly to Checklist reviewer`) on
-   single-specialist turns, with automatic fallback handoff
-   (`Handed off to Checklist and case helper` plus verified specialist receipts)
-   whenever a turn needs multi-specialist synthesis.
-3. **Browse agents.** **Agents** > **Library** lists featured sample agents
-   (**Library**, **Ready to chat**, and **Made in this Lab**), offline
-   **Match by job description** word matching (no AI call, nothing sent or
-   saved), and **Guided demos** for three ready-made walkthroughs.
+   direct specialist dispatch (`Routed directly to Finance & contract control`)
+   on single-agent turns, with automatic fallback handoff whenever a turn
+   needs multi-agent coordination.
+3. **Browse agents.** **Agents** > **Library** lists the four cross-industry
+   flagship agents (**Library**, **Ready to chat**, and **Made in this Lab**),
+   offline **Match by job description** word matching (no AI call, nothing sent
+   or saved), **Voice Live** for hands-free spoken walkthroughs, and **Guided
+   demos** for four ready-made scenarios.
 4. **Test results.** Inspect five-by-five scorecard metrics for each sample
    agent: answers passed, latency, model cost per answer, and human sign-off
    status (**Waiting for a person** until someone reviews the recorded answers).
@@ -137,7 +137,7 @@ standalone on [GitHub Pages](https://michael-rechani.github.io/foundry-agent-acc
 
 **On this page:**
 [Get started](#get-started) · [How it works](#how-it-works) ·
-[Three stories](#explore-three-stories) · [Deploy to Azure](#deploy-to-azure) ·
+[Four flagship stories](#explore-four-flagship-stories) · [Deploy to Azure](#deploy-to-azure) ·
 [Scope and limitations](#scope-and-limitations) ·
 [What's included](#whats-included) · [Documentation](#documentation) ·
 [Automated checks](#automated-checks)
@@ -166,9 +166,9 @@ Choose your path based on what you have available today.
 | Run offline checks or live evaluations | [Evaluations](evaluations/README.md) | Offline checks: nothing. Live Foundry runs: test environment and approval. |
 | Deploy the full private platform to Azure | [Deploy to Azure](#deploy-to-azure) · [`./deploy.ps1`](deploy.ps1) | Azure permissions, model quota, private network access, and cost approval. |
 
-Exploring early public-sector and healthcare agent concepts? Browse the
-[agent drafts](docs/agent-drafts/README.md) (documentation only, not
-implemented or deployed).
+Review the four cross-industry flagship agents, Voice Live channels, and
+1-day customization playbook in the
+[flagship agent lineup](docs/flagship-agent-lineup.md).
 
 ---
 
@@ -287,23 +287,27 @@ the version active and its route is verified, chat with it immediately. See
 <a id="catch-what-does-not-add-up"></a>
 <a id="turn-scattered-notes-into-a-brief"></a>
 
-## Explore three stories
+## Explore four flagship stories
 
-Open **Guided demos** from **Agents** to walk through three realistic review
+Open **Guided demos** from **Agents** (or **Voice Live** in the sidebar for
+hands-free spoken scenarios) to walk through four cross-industry flagship
 stories. Each pairs fictional evidence with findings to check and keeps every
 decision with a person.
 
 | Story | What to spot | People decide |
 | --- | --- | --- |
-| [Find what's missing](docs/showcase.md#find-whats-missing) | A missing budget, a named owner, and conflicting schedules. | Verify the documents and determine the application outcome. |
-| [Catch what does not add up](docs/showcase.md#catch-what-does-not-add-up) | Billed quantities and prices that differ from the purchase order. | Resolve damaged items and determine what to pay. |
-| [Turn scattered notes into a brief](docs/showcase.md#turn-scattered-notes-into-a-brief) | Supported facts, conflicting dates, and missing evidence. | Verify the authoritative record and determine the next steps. |
+| [Triage an SLA escalation safely](docs/showcase.md#triage-an-sla-escalation-safely) | Conflicting UTC timestamps preserved with local elapsed-time math, plus $750 credit authority routing to VP Customer Success. | Confirm incident severity, approve credits, and send the `UNSENT DRAFT` reply. |
+| [Gate an invoice against its contract](docs/showcase.md#gate-an-invoice-against-its-contract) | Exact non-overlapping variance math ($2,950.00 / 21.85%) kept separate from Net 15 and auto-renewal conflicts. | Finance controllers, procurement, and legal counsel decide holds and vendor notices. |
+| [Extract fields without guessing](docs/showcase.md#extract-fields-without-guessing) | Requested supply fields cited verbatim from `Form 1`, with missing `contact_team` left blank (`null`). | Validate extracted fields and decide whether to update downstream records. |
+| [Run a safety-first field check](docs/showcase.md#run-a-safety-first-field-check) | Mandatory LOTO refusal (`LOTO-B4-480V`), `182 F` over the `165 F` limit, and 12-day overdue PM math. | Qualified technicians verify zero energy and site leads authorize shutdown or restart. |
 
-The invoice story runs on a **Supplier invoice reviewer** created from its
-template or on that template's library preview—both use built-in simulated
-lookups on sample data with no finance integration.
+Every flagship runs on its hosted agent definition or library preview using
+read-only local fixtures and deterministic local calculators with zero live
+enterprise integrations. See the
+[flagship agent lineup](docs/flagship-agent-lineup.md) for the multi-industry
+adaptation matrix and 1-day customization playbook.
 
-[Watch all three stories](docs/images/scenario-tour-dark.svg)
+[Watch the scenario tour](docs/images/scenario-tour-dark.svg)
 
 ---
 
@@ -415,7 +419,7 @@ Deploying from a separate private host? Follow the
 | Folder | What it contains |
 | --- | --- |
 | [`workbench/`](workbench/) | Agent Factory Studio ("the Lab"): React + TypeScript UI, FastAPI SSE backend, desktop Playwright suite, and its own Terraform |
-| [`hosted-agents/`](hosted-agents/) | Coordinator and specialist agents, portable `.agent-bundle.zip` tooling, and scripts to publish, test, and roll back versions |
+| [`hosted-agents/`](hosted-agents/) | Minimal `basic-responses-agent` baseline, hosted-agent runtime/deployment library, portable `.agent-bundle.zip` tooling, and publish/verify/rollback scripts |
 | [`terraform/`](terraform/) | Private Microsoft Foundry landing zone (Azure Verified Modules), plus optional CI runner, identity, monitoring, and Bastion roots |
 | [`evaluations/`](evaluations/) | Test cases, deterministic offline checks, and optional live Foundry evaluations |
 | [`addons/`](addons/) | Optional add-on manifests, validation checks, and data backing the Lab's **Add-ons** tab |

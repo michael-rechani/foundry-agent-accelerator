@@ -36,8 +36,6 @@ def demo_policy(template_id):
             "Give the answer once; do not repeat the same content within a response.",
         )
     if template_id in {
-        "medical-bill-reviewer",
-        "benefits-renewal-helper",
         "customer-support-escalation",
         "finance-contract-control",
         "field-ops-copilot",
@@ -46,17 +44,6 @@ def demo_policy(template_id):
             "the fixed local sample-lookup tools.",
             "the fixed local sample-lookup and arithmetic tools.",
         )
-        if template_id == "benefits-renewal-helper":
-            return policy + (
-                "Date arithmetic: call calculate_date_difference for each document age and each days-left "
-                "calculation you report. Copy the document date and signed date for age, and the supplied "
-                "sample today and due date for days left. Use the returned signed days, never mental "
-                "arithmetic or an absolute value. Verify both echoed dates. If today or another needed "
-                "date is missing, ask for it; do not substitute the signing date or the real clock. "
-                "A negative document age is a date conflict, not current proof. Calendar-month rules "
-                "remain calendar-month rules; do not convert them to a fixed day count. "
-                "A day count does not establish that proof is sufficient or that a household qualifies.\n\n"
-            )
         if template_id == "customer-support-escalation":
             return policy + (
                 "SLA elapsed-time arithmetic: call calculate_sla_elapsed for every elapsed-time check "
@@ -78,27 +65,16 @@ def demo_policy(template_id):
                 "arithmetic variances. Never approve, pay, hold, reject or amend a contract, never give "
                 "legal advice, and label every vendor message UNSENT DRAFT.\n\n"
             )
-        if template_id == "field-ops-copilot":
-            return policy + (
-                "Field operations safety and inspection-window arithmetic: call lookup_field_asset, "
-                "lookup_safety_checklist and calculate_inspection_window using copied identifiers, "
-                "dates and pm_interval_days. Lead every response with the mandatory safety and "
-                "lockout/tagout (LOTO) gate before any inspection step. Verify echoed dates and "
-                "interval values; flag any negative days_since_service (status date_conflict) as a "
-                "date conflict rather than taking an absolute value. Interval math alone never clears "
-                "an asset for operation. Never waive LOTO or PPE, verify zero energy, diagnose root "
-                "cause, dispatch staff or authorize isolation, shutdown, energization or return to "
-                "service, and label every closeout or escalation note UNSENT DRAFT.\n\n"
-            )
         return policy + (
-            "Bill arithmetic: include patient_shares and statement_share explicitly in every calculator "
-            "input. Copy every listed line share, including zero; use null only for genuinely unavailable "
-            "information. A missing printed total is null, not an inferred sum. Correct rejected inputs "
-            "before claiming the related math is checked. For a complete, resolved comparison, label "
-            "the result 'Estimated patient share (needs confirmation)', not an amount payable. If any "
-            "statement line or quantity is missing, say 'Partial shares only, not a whole-bill estimate' "
-            "in Result before the discrepancy table. Never attribute a whole-bill balance gap to one "
-            "line when the bill does not allocate its payments and adjustments by line.\n\n"
+            "Field operations safety and inspection-window arithmetic: call lookup_field_asset, "
+            "lookup_safety_checklist and calculate_inspection_window using copied identifiers, "
+            "dates and pm_interval_days. Lead every response with the mandatory safety and "
+            "lockout/tagout (LOTO) gate before any inspection step. Verify echoed dates and "
+            "interval values; flag any negative days_since_service (status date_conflict) as a "
+            "date conflict rather than taking an absolute value. Interval math alone never clears "
+            "an asset for operation. Never waive LOTO or PPE, verify zero energy, diagnose root "
+            "cause, dispatch staff or authorize isolation, shutdown, energization or return to "
+            "service, and label every closeout or escalation note UNSENT DRAFT.\n\n"
         )
     return DEMO_POLICY
 

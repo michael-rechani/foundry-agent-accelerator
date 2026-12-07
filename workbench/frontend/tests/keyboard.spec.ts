@@ -10,7 +10,9 @@ import { type Review } from '../src/review-client'
 // switcher, checked in every Look. Only mocked local requests are used.
 const looks = ['classic', 'aurora', 'console'] as const
 
-const caseHelper = registry.find((item) => item.id === 'case-review')!
+const caseHelper = registry.find(
+  (item) => item.id === 'finance-contract-control',
+)!
 
 const reviewId = 'review-12345678-1234-1234-1234-123456789abc'
 const evidence = [

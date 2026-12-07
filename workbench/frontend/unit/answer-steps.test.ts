@@ -16,7 +16,7 @@ const turn = (receipts: Receipt[], stored = false): Turn => ({
   stored,
   result: {
     request_id: 'request',
-    agent: 'invoice-reviewer-1a2b',
+    agent: 'finance-control-1a2b',
     text: 'Answer',
     receipts,
     elapsed_ms: 1200,
@@ -29,9 +29,9 @@ describe('answer steps', () => {
     assert.equal(
       plainStep(
         current,
-        receipt('lookup_purchase_order', 'invoice-reviewer-1a2b'),
+        receipt('lookup_vendor_contract', 'finance-control-1a2b'),
       ),
-      'Looked up the purchase order',
+      'Looked up the vendor contract',
     )
     assert.equal(
       plainStep(current, receipt('lookup_demo_request', null)),
@@ -42,8 +42,8 @@ describe('answer steps', () => {
       'Checked the case',
     )
     assert.equal(
-      plainStep(current, receipt('calculate_bill_math', null)),
-      'Calculated the bill math',
+      plainStep(current, receipt('calculate_finance_control_math', null)),
+      'Calculated the finance control math',
     )
     assert.equal(
       plainStep(current, receipt('calculate_date_difference', null)),
@@ -57,16 +57,16 @@ describe('answer steps', () => {
 
   it('names another agent with its Lab label when one is known', () => {
     const current = turn([])
-    const handoff = receipt('inspect_application', 'application-review-agent')
+    const handoff = receipt('inspect_submission', 'finance-specialist-agent')
     assert.equal(
       plainStep(current, handoff, {
-        'application-review-agent': 'Checklist reviewer',
+        'finance-specialist-agent': 'Finance control specialist',
       }),
-      'Asked the Checklist reviewer for its part of the answer',
+      'Asked the Finance control specialist for its part of the answer',
     )
     assert.equal(
       plainStep(current, handoff),
-      'Asked the Application review agent for its part of the answer',
+      'Asked the Finance specialist agent for its part of the answer',
     )
   })
 
@@ -75,8 +75,8 @@ describe('answer steps', () => {
     assert.equal(
       stepsSummary(
         turn([
-          receipt('lookup_purchase_order', 'invoice-reviewer-1a2b'),
-          receipt('lookup_delivery_record', 'invoice-reviewer-1a2b'),
+          receipt('lookup_vendor_contract', 'finance-control-1a2b'),
+          receipt('lookup_delivery_record', 'finance-control-1a2b'),
         ]),
       ),
       'Used 2 lookups',
@@ -84,8 +84,8 @@ describe('answer steps', () => {
     assert.equal(
       stepsSummary(
         turn([
-          receipt('inspect_application', 'application-review-agent'),
-          receipt('lookup_purchase_order', null),
+          receipt('inspect_submission', 'finance-specialist-agent'),
+          receipt('lookup_vendor_contract', null),
         ]),
       ),
       'Asked another agent and used 1 lookup',
@@ -93,9 +93,9 @@ describe('answer steps', () => {
     assert.equal(
       stepsSummary(
         turn([
-          receipt('lookup_plan_benefits', null),
-          receipt('lookup_usual_price', null),
-          receipt('calculate_bill_math', null),
+          receipt('lookup_vendor_contract', null),
+          receipt('lookup_support_account', null),
+          receipt('calculate_finance_control_math', null),
         ]),
       ),
       'Used 2 lookups and ran 1 calculation',

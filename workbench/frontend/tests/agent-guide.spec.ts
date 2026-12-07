@@ -12,36 +12,38 @@ test('catalog uses customer names while retaining runtime targets and scenario s
     registry.map(({ id, agent, tools }) => ({ id, agent, tools })),
   ).toEqual([
     {
-      id: 'customer-review',
-      agent: 'customer-review-coordinator',
-      tools: {
-        inspect_application: 'application-review-agent',
-        inspect_case: 'case-review-agent',
-      },
+      id: 'customer-support-escalation',
+      agent: 'customer-support-escalation-agent',
+      tools: {},
     },
     {
-      id: 'review-coordinator',
-      agent: 'review-coordinator-agent',
-      tools: {
-        review_application: 'application-review-agent',
-        review_case: 'case-review-agent',
-      },
+      id: 'finance-contract-control',
+      agent: 'finance-contract-control-agent',
+      tools: {},
     },
-    { id: 'application-review', agent: 'application-review-agent', tools: {} },
-    { id: 'case-review', agent: 'case-review-agent', tools: {} },
+    {
+      id: 'document-intake',
+      agent: 'document-intake-agent',
+      tools: {},
+    },
+    {
+      id: 'field-ops-copilot',
+      agent: 'field-ops-copilot-agent',
+      tools: {},
+    },
   ])
   await openLibraryTab(page, /^Ready to chat/)
   await expect(page.locator('.catalog-agent h2')).toHaveText([
-    'Checklist and case helper',
-    'Checklist and case helper (base setup)',
-    'Checklist reviewer',
-    'Case notes summarizer',
+    'Support escalation triage',
+    'Finance & contract control',
+    'Document & form extraction',
+    'Field operations & safety copilot',
   ])
   await expect(page.locator('.category-label')).toHaveText([
-    'Coordinator: hands off to specialists',
-    'Coordinator: developer variant',
-    'Specialist: works on its own',
-    'Specialist: works on its own',
+    'Flagship: text + Voice Live',
+    'Flagship: docs + control math',
+    'Flagship: docs + forms',
+    'Flagship: hands-free Voice Live',
   ])
   await expect(page.locator('.catalog-paths strong')).toHaveText([
     'Use an agent',
@@ -59,14 +61,6 @@ test('catalog uses customer names while retaining runtime targets and scenario s
   await expect(page.locator('.catalog-status')).toContainText(
     "They aren't an official Microsoft product.",
   )
-  await expect(
-    page.locator('.catalog-agent').filter({
-      has: page.getByRole('heading', {
-        name: 'Checklist and case helper (base setup)',
-        exact: true,
-      }),
-    }),
-  ).toContainText('it does not add capabilities')
   for (const item of registry) {
     const card = page.locator('.catalog-agent').filter({
       has: page.getByRole('heading', { name: item.label, exact: true }),
@@ -101,10 +95,10 @@ test('catalog uses customer names while retaining runtime targets and scenario s
       "Editing it does not change a deployed agent's instructions or tools.",
     )
   }
-  await page.getByRole('textbox', { name: 'Search agents' }).fill('case notes')
+  await page.getByRole('textbox', { name: 'Search agents' }).fill('Voice Live')
   await expect(page.locator('.catalog-agent h2')).toHaveText([
-    'Checklist and case helper',
-    'Case notes summarizer',
+    'Support escalation triage',
+    'Field operations & safety copilot',
   ])
   await expectFitsViewport(page)
   expect(state.requests).toHaveLength(0)

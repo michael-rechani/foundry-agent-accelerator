@@ -222,8 +222,8 @@ class GuardRejectionTests(unittest.TestCase):
             ("WORKBENCH_AGENT_CREATION_MODEL", "private-fixed", "private-router"),
             ("WORKBENCH_AGENT_CREATION_MODELS", '{"reasoning":"private-fixed"}',
              '{"reasoning":"private-router"}'),
-            ("WORKBENCH_PREBUILT_AGENT_MODELS", '{"customer-review":"private-fixed"}',
-             '{"customer-review":"private-router"}'),
+            ("WORKBENCH_PREBUILT_AGENT_MODELS", '{"customer-support-escalation":"private-fixed"}',
+             '{"customer-support-escalation":"private-router"}'),
             ("WORKBENCH_PREVIEW_ENCRYPTED_REASONING", '{"private-fixed":true}', '{"private-fixed":false}'),
             ("WORKBENCH_HOSTED_ENCRYPTED_REASONING", '{"private-fixed":true}', '{"private-fixed":false}'),
         )

@@ -62,7 +62,7 @@ control and protect any plan or state files that include these values.
 | `review_api.audience` | Dedicated Microsoft Entra ID API audience. Terraform accepts a GUID or `api://GUID`, and it rejects a general Azure audience. |
 | `review_api.allowed_caller_object_ids` | Nonempty set of approved caller principal object IDs. For app-only callers, use the tenant's service principal object ID, not the application ID. For delegated access, use the user's object ID. |
 | `review_api.allowed_client_app_ids` | Nonempty set of approved client application IDs. |
-| `review_api.agent_name` | Named coordinator endpoint. Defaults to `review-coordinator-agent`. Use a valid named agent, not a URL or path. |
+| `review_api.agent_name` | Named target agent endpoint. Defaults to `customer-support-escalation`. Use a valid named agent, not a URL or path. |
 
 ## Publication prerequisites
 
@@ -101,7 +101,7 @@ enable APIM just to use the internal Lab.
      audience                  = "<dedicated-api-audience>"
      allowed_caller_object_ids = ["<approved-principal-object-id>"]
      allowed_client_app_ids    = ["<approved-client-application-id>"]
-     agent_name               = "customer-review-coordinator"
+     agent_name                = "customer-support-escalation"
    }
    ```
 

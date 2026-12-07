@@ -342,14 +342,13 @@ The remaining architecture decisions can be worked out from those examples.
 
 - [Architecture](architecture.md)
 - [Agent governance and risk map](governance.md)
-- [Staff workflow assistant](staff-workflow-assistant.md), a proposed example
-  that isn't implemented
+- [Cross-industry flagship agent lineup](flagship-agent-lineup.md)
 - [Coordinator profiles](agent-profiles.md)
 - [Optional integrations](optional-integrations.md)
 - [Knowledge retrieval design](knowledge-retrieval.md)
 - Implementation code: [gateway and catalog validation](../workbench/app.py),
   [shared deployer](../hosted-agents/deployment.py),
-  [coordinator configuration](../hosted-agents/review-coordinator-agent/configuration.py),
+  [hosted agent runtime](../workbench/agent_runtime/main.py),
   and [review execution](../workbench/review_runs.py)
 - [Foundry Agent Service overview](https://learn.microsoft.com/azure/foundry/agents/overview):
   agent choices, tools and toolboxes, evaluation and tracing lifecycle, and

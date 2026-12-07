@@ -41,10 +41,8 @@ agent. New reviews use the Lab's configured default agent, independently of the
 review creates a shared **record**, not an agent. The local preview allows a
 draft only, with no model calls and no saved records.
 
-For a customer-facing walkthrough, choose [one demonstration](demos.md).
-Application completeness is available in source. Requirements and proposal
-coverage is **Preview** and reuses this criteria-and-evidence contract. The
-[fictional proposal input](demo-inputs/requirements-review.json) can be pasted into
+For a customer-facing walkthrough, choose [one flagship demonstration](demos.md).
+Each [flagship sample input](demo-inputs/document-intake.txt) can be pasted into
 the existing fields. There's no file import and no new agent requirement.
 Ordinary **Chat** remains separate and doesn't require this JSON schema or
 review receipts.
@@ -289,7 +287,7 @@ digest.
 Run from the repository root on authorized private-network access. Replace the
 URL with the verified Lab output. This is a live model call that can incur
 charges. It isn't an offline test. The script expects the sample
-customer-review catalog.
+flagship catalog in `workbench/agents.json`.
 
 ```powershell
 $baseUrl = '<verified-private-url>'

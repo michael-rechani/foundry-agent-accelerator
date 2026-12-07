@@ -2,7 +2,7 @@ import { type Page, expect, test } from '@playwright/test'
 import { guidedReview } from './fixtures'
 import {
   catalog,
-  invoice,
+  finance,
   scorecards,
   scorecardsWithout,
   support,
@@ -179,7 +179,7 @@ test('an agent page leads with plain actions and keeps setup details under the h
   await expect(page.locator('.library-card').first()).toContainText(
     catalog.templates[0].label,
   )
-  await page.locator('.library-card').filter({ hasText: invoice.label }).click()
+  await page.locator('.library-card').filter({ hasText: finance.label }).click()
   const detail = page.locator('.library-detail')
   await expect(
     detail.getByRole('button', { name: 'Try it with an example' }),
@@ -191,7 +191,7 @@ test('an agent page leads with plain actions and keeps setup details under the h
   await expect(page.getByText('Before you use it')).toBeHidden()
   await expect(detail.locator('.library-tools code').first()).toBeHidden()
   await expect(detail.locator('.library-tools')).toContainText(
-    invoice.tools[0].description,
+    finance.tools[0].description,
   )
 
   await detail.getByRole('button', { name: 'Try it with an example' }).click()
@@ -199,7 +199,7 @@ test('an agent page leads with plain actions and keeps setup details under the h
     'aria-selected',
     'true',
   )
-  await expect(page.getByRole('tabpanel')).toContainText(invoice.sample_input)
+  await expect(page.getByRole('tabpanel')).toContainText(finance.sample_input)
 })
 
 test('test results read plainly and keep case details under the hood', async ({

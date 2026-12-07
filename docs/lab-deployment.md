@@ -796,7 +796,7 @@ the expected coordinator and both specialist bindings, then requires exactly
 one verified receipt for the expected specialist in each response. It stops on a
 failure without retrying and does not save a Lab conversation unless
 `--check-storage` is also supplied. In that case it saves and deletes the final
-case-review turn. Do not combine it with `--run-agent`, which is the separate
+verification turn. Do not combine it with `--run-agent`, which is the separate
 single-request check. Receipt checks do not prove which model a hosted agent
 used, establish answer quality, or replace a browser-based private UI check.
 

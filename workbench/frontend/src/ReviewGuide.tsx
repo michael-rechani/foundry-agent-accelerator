@@ -78,8 +78,8 @@ export function ReviewGuide({
         not a continuation of Chat.
       </p>
       <p>
-        Requirements and proposal review is in preview and uses the same
-        Checklist reviewer specialist. It cannot fetch documents or change a
+        Requirements and proposal review is in preview and runs on the
+        configured Lab review agent. It cannot fetch documents or change a
         business system.
       </p>
     </details>

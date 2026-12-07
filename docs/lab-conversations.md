@@ -52,10 +52,10 @@ data contract and deployment checks. You don't need it to use **Chat**.
 
 | Agent or entry | Availability | Behavior |
 | --- | --- | --- |
-| **Checklist and case helper** (`customer-review`, formerly Guided review) | Default visible prebuilt agent. | A coordinator. It hands the task to the **Checklist reviewer** or **Case notes summarizer** specialist, then returns the findings. |
-| **Checklist and case helper (base setup)** (`review-coordinator`, formerly Review planning) | Visible only when enabled. | A developer variant of the coordinator. It uses the same specialists through different tool names and doesn't add capabilities. |
-| **Checklist reviewer** | Visible only when enabled. | The application specialist on its own. It does the check itself and calls no other agents. |
-| **Case notes summarizer** | Visible only when enabled. | The case-notes specialist on its own. It writes the summary itself and calls no other agents. |
+| **Support escalation triage** (`customer-support-escalation`) | Default visible flagship agent. | Text + Foundry Voice Live escalation triage with severity tagging, missing-fact checks, and unsent draft reply. |
+| **Finance & contract control** (`finance-contract-control`) | Visible flagship agent. | Three-way invoice, contract, PO, and delivery variance control with deterministic local control math. |
+| **Document & form extraction** (`document-intake`) | Visible flagship agent. | Grounded structured field extraction from forms and documents with exact citations and missing-field flags. |
+| **Field operations & safety copilot** (`field-ops-copilot`) | Visible flagship agent. | Hands-free Voice Live + text field inspection assistant with safety-first lockout/SOP checks. |
 | Ready created agents | Listed under **Agents** > **Ready to chat** and managed under **Agents** > **Made in this Lab**. | They can be selected in **Chat** after publication is ready. |
 
 Each catalog card is marked **Prebuilt agent** or **Made in this Lab**. Its

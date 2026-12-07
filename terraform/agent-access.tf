@@ -43,7 +43,7 @@ resource "azapi_resource" "coordinator_agent_consumer" {
   }
 }
 
-# Search Index Data Reader on one index: the case-review agent can query it but not load documents,
+# Search Index Data Reader on one index: the authorized hosted agent can query it but not load documents,
 # change the index or read keys. Scoping to the index, not the service, is deliberate (#143).
 resource "azurerm_role_assignment" "knowledge_search_reader" {
   count = var.knowledge_search_access == null ? 0 : 1

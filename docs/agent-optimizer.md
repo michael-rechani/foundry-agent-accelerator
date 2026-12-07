@@ -5,7 +5,8 @@
 The [Foundry Agent Optimizer](https://learn.microsoft.com/azure/foundry/agents/concepts/agent-optimizer-overview)
 proposes better instructions and model choices for a hosted agent by
 running it against a dataset and scoring each candidate. This page covers the
-two review agents, `case-review-agent` and `application-review-agent`.
+hosted-agent optimizer harness used with `hosted-agents/basic-responses-agent`
+and Lab-created flagship agents.
 Everything the repository ships is offline. **The optimizer run itself is
 billable and needs approval** (tracked in #275).
 
@@ -17,21 +18,19 @@ billable and needs approval** (tracked in #275).
 | `eval.jsonl` | The agent's acceptance cases as optimizer tasks (`name`, `query`, `criteria`). The case rubric is the criterion. |
 | `eval.yaml` | The run configuration for `azd ai agent optimize --config eval.yaml`. |
 
-`evaluations/optimizer_dataset.py` writes all of these. `instructions.md` stays
-the source of truth, and a test fails when the copies go stale:
+`evaluations/optimizer_dataset.py` writes all of these when configured for a
+target agent folder (`instructions.md` stays the source of truth, and
+`--check` fails when copies go stale):
 
 ```powershell
 python evaluations/optimizer_dataset.py          # rewrite
 python evaluations/optimizer_dataset.py --check  # fail when stale
 ```
 
-| Hosted agent | Library cases used | Cases |
-| --- | --- | --- |
-| `case-review-agent` | `casework-assistant` | 5 |
-| `application-review-agent` | `criteria-checker` | 5 |
-
-Those cases and rubrics were written for the library templates, not for these
-agents. Read the scores as a comparison between candidates, not as a pass mark.
+Library acceptance cases in `evaluations/library-cases.json` cover the four
+flagship templates (`customer-support-escalation`, `finance-contract-control`,
+`document-intake`, and `field-ops-copilot`), 5 cases each. Read optimizer
+scores as a comparison between candidates, not as a pass mark.
 Defaults are the baseline model `gpt-4.1`, the scoring model `gpt-5.4-mini`, the
 candidate-writing model `gpt-5.4` and two candidates. Change them with
 `--model`, `--eval-model`, `--optimization-model` and `--max-candidates`.
@@ -73,7 +72,7 @@ on every task.
    baseline instruction. Choose `.agent_configs/baseline/instructions.md`:
 
    ```powershell
-   azd ai agent optimize --agent case-review-agent --config eval.yaml
+   azd ai agent optimize --agent <deployed-agent-name> --config eval.yaml
    azd ai agent optimize status <operation-id> --watch
    ```
 

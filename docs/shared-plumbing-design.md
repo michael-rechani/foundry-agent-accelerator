@@ -248,7 +248,7 @@ Some checks sit in code that ships as a standalone zip, which doesn't contain
   `hosted-agents/bundle.py`, `evaluations/library_runs.py`, `evaluations/run.py`,
   `workbench/agent_runtime/main.py` and `workbench/app.py`.
 - The agent-name pattern `[A-Za-z_][A-Za-z0-9_-]{0,63}` is in `app.py` and in
-  `hosted-agents/review-coordinator-agent/configuration.py`.
+  `hosted-agents/deployment.py`.
 
 Don't force these into one file. `workbench/test_rule_copies.py` asserts that the
 copies accept and reject the same examples, so a change in one place fails until
@@ -258,17 +258,14 @@ the others match. Merging the endpoint copies later is optional.
 
 ### Migration context
 
-Status: done. `hosted_runtime.py` is in place and the case-review,
-application-review and coordinator agents and `knowledge_main.py` use it.
-`hosted-agents/test_startup.py` also builds each package and starts it with only
-its own files importable. The basic-responses agent stays separate, for the reason
-under "Left separate on purpose". This section keeps the original design for the
-record, and the code block below shows the final signatures.
+Status: done. `hosted_runtime.py` is in place as the shared hosted-agent
+startup helper, and `hosted-agents/test_startup.py` verifies the baseline
+`basic-responses-agent` startup contract. (The earlier legacy prebuilt review
+agents were removed in Phase 4; see `docs/flagship-agent-lineup.md`.) This
+section keeps the original design for the record, and the code block below
+shows the final signatures.
 
-Five `main()` functions did the same job:
-`hosted-agents/{basic-responses,case-review,application-review,review-coordinator}-agent/main.py`
-and `hosted-agents/knowledge_main.py`. The last one is packaged as `main.py` when
-`KNOWLEDGE_RETRIEVAL_ENABLED=true`. Each one:
+Each hosted-agent `main()` function follows the same startup pattern:
 
 1. Reads `FOUNDRY_PROJECT_ENDPOINT` and `FOUNDRY_MODEL_NAME` and raises
    `RuntimeError("FOUNDRY_PROJECT_ENDPOINT and FOUNDRY_MODEL_NAME must both be set")`.
@@ -278,15 +275,9 @@ and `hosted-agents/knowledge_main.py`. The last one is packaged as `main.py` whe
    instructions=AGENT_INSTRUCTIONS or instructions.md, default_options={"store": ...})`.
 5. Runs `ResponsesHostServer(agent).run_async()`.
 
-They differ in three ways: middleware (none, `quotation_middleware()` or
-`passthrough_middleware(bindings)`), tools (none, knowledge lookups or the
-coordinator's specialist calls) and the credential (the coordinator uses the
-async one). Each now has a start-up test. The basic-responses, case-review and
-application-review agents share `hosted-agents/test_startup.py`, which pins the
-settings error, the defaults, the `AGENT_NAME` and `AGENT_INSTRUCTIONS`
-overrides, the `AGENT_STORE_RESPONSES` rule and the middleware. The same file
-starts the coordinator from its built package. `knowledge_main.py` is covered
-next to the retrieval tests in `test_knowledge_retrieval.py`.
+They differ in middleware, tools, and credentials. `hosted-agents/test_startup.py`
+pins the settings error, defaults, `AGENT_NAME` and `AGENT_INSTRUCTIONS`
+overrides, and `AGENT_STORE_RESPONSES` rule for `basic-responses-agent`.
 
 The `deploy.py` files are already thin: each builds an `AgentProfile(...)` and
 calls `deployment.run(...)`. What is left is data (name, description, smoke-test
@@ -334,11 +325,10 @@ start-up into a second file would cost that for a gain of about fifteen lines.
 `workbench/agent_runtime/main.py` stays as it is. It is the runtime for agents
 created in the Lab and is a different codebase: it reads its settings through its
 own `read_configuration`, prefixes a `DEMO_POLICY`, and ships in a fixed
-three-file package (`RUNTIME_FILES` in `workbench/agent_package.py`, each file at
-most 65,536 bytes). Adding a shared file would change that package's hash and
-size limits for a gain of about ten lines.
-The current runtime also packages `bill_math.py` for the medical reviewer; that
-later change does not add a dependency on the Lab to the hosted runtime.
+three-file package (`RUNTIME_FILES` in `workbench/agent_package.py`: `main.py`,
+`demo_tools.py`, and `requirements.txt`, each file at most 65,536 bytes). Adding
+a shared file would change that package's hash and size limits for a gain of
+about ten lines.
 
 ## 4. Per-agent metadata
 
@@ -418,15 +408,10 @@ issue's checkbox to say so.
   library's display order (`order`) and the order the agents were first written in
   (`definition_order`). Callers iterated `TEMPLATES` and the matchers in the second
   one, and the `template_required` answer listed its `candidates` in it. Now there
-  is one order. The tables follow `order`, with retired agents last by id, and
-  `candidates` come in the order the library lists the agents. So `candidates`
-  changes order whenever a task matches several agents. For example,
-  `supplier-invoice-reviewer` now comes before `document-intake`, and
-  `expense-report-checker` before `document-analyst` or `criteria-checker`. The set
-  of candidates and the agent chosen for a task that matches one agent are the same
-  as before. Nothing in the Lab's front end reads that order, and the served library
-  and the frontend snapshot are unchanged. The loader refuses a file that still has a
-  `definition_order` field as an unknown field.
+  is one order. The tables follow `order`, and `candidates` come in the order
+  the library lists the agents. Nothing in the Lab's front end reads that order,
+  and the loader refuses a file that still has a `definition_order` field as an
+  unknown field.
 - **A new agent still touches a few places, and the issue's checkbox is reworded
   to say so.** A text-only agent is one file, a run of
   `python -m agent_templates.runtime_ids`, its cases in
@@ -436,20 +421,11 @@ issue's checkbox to say so.
   `agents/*.json` by that command, not kept by hand. It stays a literal inside
   `demo_tools.py` because that file ships inside the created agent's package and
   can't import the catalog. Its allowlist is what refuses an unknown template id
-  inside that agent, so the generated list holds the same 21 ids as before and the
-  package still holds exactly `main.py`, `demo_tools.py` and `requirements.txt`.
-  Written at the same width as the old hand list, it is byte-for-byte the same
-  text, so the package's `runtime_hash` doesn't change. Ids already in the literal
-  keep their place and a new id goes last, so reordering the library, as dropping
-  `definition_order` did, doesn't move them either. `test_runtime_ids.py` fails
-  when the literal is stale, and `test_agent_templates.py` names the command to
-  run. Its three hard-coded counts (21, 18, 18) follow the catalog.
-- **Prebuilt hosted agents:** `deployment.PREBUILT_AGENTS` is the one list.
-  `bundle.SAMPLES` and `deployment.REVIEW_SAMPLES` are derived from it, and
-  `hosted-agents/test_prebuilt_agents.py` checks that every `hosted-agents/*/main.py`
-  folder is in it, is named in `validate.yml` (its requirements files and
-  `deploy.py --help`) and in `dependabot.yml`, and that its shared-files flag
-  matches what its `main.py` imports.
+  inside that agent, and the package still holds exactly `main.py`,
+  `demo_tools.py`, and `requirements.txt`. `test_runtime_ids.py` fails when the
+  literal is stale, and `test_agent_templates.py` names the command to run.
+- **Prebuilt hosted agents:** `deployment.PREBUILT_AGENTS` is the one list,
+  and `bundle.SAMPLES` is derived from it (`basic-responses-agent`).
 - **Packaging:** `agent_templates/agents/*.json` ships through `.dockerignore`,
   `build.ps1` and `test-build.ps1`, and `test_image_context.py` fails if a library
   agent file isn't let into the image context or `build.ps1` stops staging it.

@@ -37,10 +37,10 @@ class HistoryTests(CapturedLabLogs, unittest.TestCase):
         self.client = TestClient(create_app(self.settings, AsyncMock(), self.store))
         self.headers = {"X-Workbench-Request": "1", "Origin": "https://testserver"}
         self.identifier = "a" * 8 + "-" + "b" * 4 + "-" + "c" * 4 + "-" + "d" * 4 + "-" + "e" * 12
-        self.body = {"agent_id": "customer-review", "turns": [{"question": "Review APP-1", "result": {
-            "request_id": "request", "agent": "customer-review-coordinator", "text": "Missing budget",
+        self.body = {"agent_id": "customer-support-escalation", "turns": [{"question": "Review SUP-1", "result": {
+            "request_id": "request", "agent": "customer-support-escalation-agent", "text": "Missing timestamp",
             "elapsed_ms": 1000, "receipts": []}}]}
-        self.document = {**self.body, "id": self.identifier, "_etag": '"one"', "title": "Review APP-1", "updated_at": "now"}
+        self.document = {**self.body, "id": self.identifier, "_etag": '"one"', "title": "Review SUP-1", "updated_at": "now"}
         self.store.get.return_value = self.document
         self.store.create.side_effect = lambda document: {**document, "_etag": '"one"'}
         self.store.replace.side_effect = lambda document, etag: {**document, "_etag": '"two"'}
@@ -51,7 +51,7 @@ class HistoryTests(CapturedLabLogs, unittest.TestCase):
         saved = self.store.create.call_args.args[0]
         self.assertEqual(saved["workspace"], "shared")
         self.assertEqual(saved["ttl"], 2592000)
-        self.assertEqual(saved["title"], "Review APP-1")
+        self.assertEqual(saved["title"], "Review SUP-1")
 
     def test_designer_conversation_can_be_saved_listed_reopened_updated_and_deleted(self):
         settings = replace(self.settings, creation=CreationSettings(False, "test-model"))
@@ -71,7 +71,7 @@ class HistoryTests(CapturedLabLogs, unittest.TestCase):
 
         listing = client.get("/api/conversations", headers=self.headers)
         self.assertEqual(listing.json()["items"][0]["agent_id"], DESIGNER_ID)
-        self.assertEqual(self.store.list.call_args.args[0], ["customer-review", DESIGNER_ID])
+        self.assertEqual(self.store.list.call_args.args[0], ["customer-support-escalation", DESIGNER_ID])
         path = f"/api/conversations/{saved['id']}"
         reopened = client.get(path, headers=self.headers).json()["turns"]
         self.assertEqual(reopened, saved["turns"])
@@ -105,7 +105,7 @@ class HistoryTests(CapturedLabLogs, unittest.TestCase):
         settings = replace(self.settings, creation=CreationSettings(False, "test-model"))
         client = TestClient(create_app(settings, AsyncMock(), self.store))
         for identifier, runtime in ((DESIGNER_ID, "unconfigured-agent"),
-                                    ("library-document-analyst", PREVIEW_AGENT),
+                                    ("library-document-intake", PREVIEW_AGENT),
                                     ("library-missing-template", PREVIEW_AGENT)):
             with self.subTest(identifier=identifier, runtime=runtime):
                 body = deepcopy(self.body)
@@ -238,11 +238,11 @@ class HistoryTests(CapturedLabLogs, unittest.TestCase):
         self.store.list.return_value = {"items": [], "cursor": "next"}
         response = self.client.get("/api/conversations?cursor=first", headers=self.headers)
         self.assertEqual(response.json()["cursor"], "next")
-        self.assertEqual(list(self.store.list.call_args.args[0]), ["customer-review"])
+        self.assertEqual(list(self.store.list.call_args.args[0]), ["customer-support-escalation"])
 
     def test_cross_origin_invalid_and_oversize_are_rejected(self):
         self.assertEqual(self.client.post("/api/conversations", json=self.body).status_code, 403)
-        self.assertEqual(self.client.post("/api/conversations", json={**self.body, "agent_id": "case-review"}, headers=self.headers).status_code, 400)
+        self.assertEqual(self.client.post("/api/conversations", json={**self.body, "agent_id": "finance-contract-control"}, headers=self.headers).status_code, 400)
         oversize = self.client.post("/api/conversations", content="x" * 524289, headers={**self.headers, "Content-Type": "application/json"})
         self.assertEqual((oversize.status_code, oversize.json()["error"]), (413, "conversation_too_large"))
         self.store.create.assert_not_called()
@@ -468,7 +468,7 @@ THEIRS = hashlib.sha256(b"https://other.services.ai.azure.com/api/projects/other
 
 def created_agent(project, number, updated_at, *, kind="created-agent", status="ready"):
     identifier = f"created-{UUID(int=number)}"
-    template = {key: deepcopy(TEMPLATES["document-analyst"][key]) for key in (
+    template = {key: deepcopy(TEMPLATES["document-intake"][key]) for key in (
         "id", "label", "description", "input", "output", "limits", "delegation", "sample_input", "tools")}
     return {
         "id": identifier, "kind": kind, "workspace": "shared", "project": project, "template_id": template["id"],
@@ -572,8 +572,8 @@ class OwnerScopedHistoryTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase)
             **self.base_headers,
             **easyauth_headers(READER_OID, name="Bob Reader", upn="bob@contoso.com"),
         }
-        self.body = {"agent_id": "customer-review", "turns": [{"question": "Review APP-1", "result": {
-            "request_id": "request", "agent": "customer-review-coordinator", "text": "Missing budget",
+        self.body = {"agent_id": "customer-support-escalation", "turns": [{"question": "Review SUP-1", "result": {
+            "request_id": "request", "agent": "customer-support-escalation-agent", "text": "Missing timestamp",
             "elapsed_ms": 1000, "receipts": []}}]}
 
     def _make_client(self, *, entra_auth=None, creation=None, store=None):

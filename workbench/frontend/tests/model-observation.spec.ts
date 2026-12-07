@@ -348,7 +348,7 @@ test('hosted chat hides benchmark selector even when preview benchmark_models ex
     .getByRole('button', { name: /What can I create\?/ })
     .click()
   await page
-    .getByRole('button', { name: 'Use Checklist and case helper' })
+    .getByRole('button', { name: 'Use Support escalation triage' })
     .click()
   await expect(page.getByRole('combobox', { name: 'Model' })).toHaveCount(0)
 

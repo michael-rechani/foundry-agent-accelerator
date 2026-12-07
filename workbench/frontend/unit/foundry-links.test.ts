@@ -23,14 +23,14 @@ describe('Foundry links', () => {
 
   it('links an agent by its Foundry name', () => {
     assert.equal(
-      foundryAgentUrl(portal, 'case-review-agent'),
-      `${portal}/build/agents/case-review-agent/build`,
+      foundryAgentUrl(portal, 'customer-support-escalation'),
+      `${portal}/build/agents/customer-support-escalation/build`,
     )
     assert.equal(
       foundryAgentUrl(portal, 'a b/c'),
       `${portal}/build/agents/a%20b%2Fc/build`,
     )
-    assert.equal(foundryAgentUrl(null, 'case-review-agent'), null)
+    assert.equal(foundryAgentUrl(null, 'customer-support-escalation'), null)
     assert.equal(foundryAgentUrl(portal, ''), null)
   })
 })

@@ -163,7 +163,7 @@ run "swapped_coordinator" {{
       audience                  = "{GUID}"
       allowed_caller_object_ids = ["{GUID}"]
       allowed_client_app_ids    = ["{GUID}"]
-      agent_name                = "customer-review-coordinator"
+      agent_name                = "finance-contract-control-agent"
     }}
   }}
 }}
@@ -428,7 +428,7 @@ class ReviewApiValidationTests(unittest.TestCase):
                     "audience": f"api://{GUID}",
                     "allowed_client_app_ids": [GUID, SECOND_CLIENT_GUID],
                     "caller_values": f"<value>{GUID}</value>",
-                    "backend_url": "https://example.services.ai.azure.com/api/projects/test/agents/customer-review-coordinator/endpoint/protocols/openai",
+                    "backend_url": "https://example.services.ai.azure.com/api/projects/test/agents/customer-support-escalation-agent/endpoint/protocols/openai",
                 }
             )
             expression = f"jsonencode(templatefile({template_path}, {bindings}))\n"
@@ -479,7 +479,7 @@ class ReviewApiValidationTests(unittest.TestCase):
             assert backend_service is not None
             self.assertRegex(
                 backend_service.attrib.get("base-url", ""),
-                r"/agents/customer-review-coordinator/endpoint/protocols/openai$",
+                r"/agents/customer-support-escalation-agent/endpoint/protocols/openai$",
             )
 
             managed_identity = inbound.find("authentication-managed-identity")

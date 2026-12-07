@@ -21,12 +21,11 @@ from library_checks import case_input, load_cases
 ROOT = Path(__file__).resolve().parents[1]
 HOSTED = ROOT / "hosted-agents"
 
-# Library cases are written for the library templates, so each hosted agent borrows the template
-# closest to its job. Their rubrics were written for those templates' prompts, so read scores as a
-# comparison between candidates, not as an absolute pass mark.
+# Library cases are written for the library templates, so the starter hosted agent borrows a
+# template whose prompt stays text-only. Read scores as a comparison between candidates, not an
+# absolute pass mark.
 AGENT_TEMPLATES = {
-    "case-review-agent": ("casework-assistant",),
-    "application-review-agent": ("criteria-checker",),
+    "basic-responses-agent": ("document-intake",),
 }
 DEFAULT_MODEL = "model-router"
 DEFAULT_EVAL_MODEL = "gpt-5.4-mini"

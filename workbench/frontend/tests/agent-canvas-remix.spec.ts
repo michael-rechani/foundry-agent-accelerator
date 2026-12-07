@@ -3,9 +3,11 @@ import { type Page, expect, test } from '@playwright/test'
 import { docsScreenshot, guidedReview, registry } from './fixtures'
 import { openWorkspace } from './helpers/chat-lab'
 
-const caseHelper = registry.find((item) => item.id === 'case-review')!
+const financeHelper = registry.find(
+  (item) => item.id === 'finance-contract-control',
+)!
 const withDesigner = {
-  agents: [guidedReview, caseHelper],
+  agents: [guidedReview, financeHelper],
   library_preview: {
     enabled: true,
     reason: null,

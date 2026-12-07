@@ -158,11 +158,11 @@ export async function openWorkspace(
           : {}),
         receipts: options.receipts ?? [
           {
-            tool: 'inspect_application',
+            tool: 'lookup_support_account',
             call_id: 'call-1',
             verified: true,
-            agent: 'application-review-agent',
-            output: 'Budget missing.',
+            agent: 'customer-support-escalation-agent',
+            output: 'Account tier: Enterprise Premier.',
           },
         ],
       })

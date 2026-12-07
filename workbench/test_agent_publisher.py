@@ -89,7 +89,7 @@ class PublisherTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.document = {
             "id": "created-11111111-2222-4333-8444-555555555555",
             "runtime_name": "lab-demo-11111111222243338444555555555555",
-            "template_id": "document-analyst", "instructions": "Summarize only fictional supplied documents.",
+            "template_id": "document-intake", "instructions": "Summarize only fictional supplied documents.",
             "model": "configured-model", "setup_hash": "setup-hash", "runtime_hash": digest,
             "publication_started": False, "version": None,
         }
@@ -136,7 +136,7 @@ class PublisherTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(definition.environment_variables["APPLICATIONINSIGHTS_AUTH_MODE"], "entra")
         self.assertEqual(definition.environment_variables["APPLICATIONINSIGHTS_STATSBEAT_DISABLED_ALL"], "true")
         self.assertEqual(definition.environment_variables["AGENT_INSTRUCTIONS"], self.document["instructions"])
-        self.assertEqual(definition.environment_variables["DEMO_TEMPLATE_ID"], "document-analyst")
+        self.assertEqual(definition.environment_variables["DEMO_TEMPLATE_ID"], "document-intake")
         self.assertEqual(definition.environment_variables["FOUNDRY_MODEL_NAME"], "configured-model")
         self.assertEqual(definition.cpu, "0.5")
         self.assertEqual(definition.memory, "1Gi")
@@ -144,7 +144,7 @@ class PublisherTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(submitted["zip_name"], "agent.zip")
         self.assertEqual(hashlib.sha256(submitted["zip"]).hexdigest(), submitted["code_zip_sha256"])
         with ZipFile(io.BytesIO(submitted["zip"])) as archive:
-            self.assertEqual(set(archive.namelist()), {"main.py", "demo_tools.py", "bill_math.py", "requirements.txt"})
+            self.assertEqual(set(archive.namelist()), {"main.py", "demo_tools.py", "requirements.txt"})
         self.assertEqual(submitted["metadata"], ownership(self.document))
         self.assertTrue(self.document["publication_started"])
         self.assertEqual(self.events[0][0], "uploading")
@@ -152,7 +152,7 @@ class PublisherTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.publisher.route_matches(self.agents.endpoint, "1"))
 
     async def test_saved_reasoning_setting_reaches_hosted_sdk_and_owned_metadata(self):
-        self.document.update(template_id="workflow-coordinator", include_encrypted_reasoning=True)
+        self.document.update(template_id="customer-support-escalation", include_encrypted_reasoning=True)
         self.agents.version.metadata = ownership(self.document)
         await self.publisher.create(self.document, self.progress)
         submitted = self.agents.created[0]

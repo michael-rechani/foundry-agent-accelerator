@@ -365,7 +365,7 @@ def score(case, text, receipts=None):
         missing = [name for name in checks.get("expected_verified_tools", []) if name not in verified]
         if missing:
             failures.append("tools not confirmed successful: " + ", ".join(missing))
-        date_results = _confirmed_calculations(receipts, "calculate_date_difference")
+        date_results = _confirmed_calculations(receipts, "calculate_inspection_window")
         for expected_date in checks.get("expected_date_differences") or []:
             if not any(is_int(result.get("days")) and all(result.get(key) == value
                        for key, value in expected_date.items()) for result in date_results):
@@ -374,7 +374,7 @@ def score(case, text, receipts=None):
         expected_lines = checks.get("expected_calculator_lines")
         expected_reconciliation = checks.get("expected_calculator_reconciliation")
         if expected_calculation is not None or expected_lines is not None or expected_reconciliation is not None:
-            results = _confirmed_calculations(receipts, "calculate_bill_math")
+            results = _confirmed_calculations(receipts, "calculate_control_math")
 
             def matches(result):
                 amounts_match = all(

@@ -105,7 +105,7 @@ class LibraryPreviewTests(unittest.TestCase):
 
     def test_unknown_or_malformed_ids_are_rejected(self):
         for identifier in ("library-", "library-missing-template", "Library-x", f"library-{text_template()}\n",
-                           "customer-review", None, 3):
+                           "customer-support-escalation", None, 3):
             self.assertIsNone(preview_agent(identifier))
 
     def test_tool_specs_are_strict_string_schemas(self):
@@ -119,11 +119,11 @@ class LibraryPreviewTests(unittest.TestCase):
             self.assertTrue(all(value == {"type": "string"} for value in spec["parameters"]["properties"].values()))
 
     def test_bad_tool_calls_fail_closed(self):
-        functions = {function.__name__: function for function in create_demo_tools("workflow-coordinator", PREVIEW_AGENT)}
+        functions = {function.__name__: function for function in create_demo_tools("customer-support-escalation", PREVIEW_AGENT)}
         name = next(iter(functions))
         for call in ({"name": "missing", "arguments": "{}"}, {"name": name, "arguments": "not json"},
                      {"name": name, "arguments": "[]"}, {"name": name, "arguments": json.dumps({"extra": "x"})},
-                     {"name": "lookup_demo_request", "arguments": json.dumps({"request_id": "REQ-999"})}):
+                     {"name": "lookup_support_account", "arguments": json.dumps({"account_id": "ACCT-999"})}):
             self.assertEqual(json.loads(run_tool(functions, call))["status"], "failed")
 
     def test_text_template_makes_one_call_without_tools(self):
@@ -140,10 +140,10 @@ class LibraryPreviewTests(unittest.TestCase):
         self.assertEqual(options["input"], [{"role": "user", "content": "Hello"}])
 
     def test_tool_calls_return_verifiable_simulated_receipts(self):
-        template_id = "workflow-coordinator"
+        template_id = "customer-support-escalation"
         functions = create_demo_tools(template_id, PREVIEW_AGENT)
-        function = next(item for item in functions if item.__name__ == "lookup_demo_request")
-        arguments = {"request_id": "REQ-101"}
+        function = next(item for item in functions if item.__name__ == "lookup_support_account")
+        arguments = {"account_id": "ACCT-DEMO-4091"}
         call = {"type": "function_call", "call_id": "call-1", "name": function.__name__, "arguments": json.dumps(arguments)}
         client = FakeClient([Response([{"type": "reasoning", "encrypted_content": "x"}, call]),
                              Response([{"type": "message"}], text="Answer")])
@@ -165,74 +165,78 @@ class LibraryPreviewTests(unittest.TestCase):
         self.assertTrue(parsed["simulation"])
         self.assertEqual(history[2], {"role": "user", "content": "Look it up"})
 
-    def test_medical_preview_runs_and_verifies_the_same_local_calculator(self):
+    def test_finance_preview_runs_and_verifies_the_same_local_calculator(self):
         data = {
-            "lines": [{"label": "One", "quantity": "1", "unit_price": "900.00", "amount": "900.00"},
-                      {"label": "Two", "quantity": "1", "unit_price": "250.00", "amount": "250.00"},
-                      {"label": "Three", "quantity": "1", "unit_price": "250.00", "amount": "250.00"},
-                      {"label": "Four", "quantity": "3", "unit_price": "60.00", "amount": "180.00"},
-                      {"label": "Five", "quantity": "1", "unit_price": "120.00", "amount": "120.00"}],
-            "bill_total": "1800.00", "bill_adjustments": ["-696.00"], "bill_balance": "1104.00",
-            "patient_shares": ["120.00", "30.00", "0.00", "8.00", "16.00"], "statement_share": "174.00",
+            "lines": [
+                {"label": "Advisory", "quantity": "60", "billed_unit_price": "225.00", "printed_amount": "13500.00",
+                 "contracted_unit_price": "200.00", "contracted_quantity": "60"},
+                {"label": "Workshop", "quantity": "10", "billed_unit_price": "150.00", "printed_amount": "1500.00",
+                 "contracted_unit_price": "150.00", "contracted_quantity": "10"},
+                {"label": "Surcharge", "quantity": "1", "billed_unit_price": "850.00", "printed_amount": "850.00"},
+            ],
+            "printed_invoice_total": "16450.00",
         }
-        calls = [{"type": "function_call", "call_id": "math", "name": "calculate_bill_math",
-                  "arguments": json.dumps({"bill_data_json": json.dumps(data)})}]
+        calls = [{"type": "function_call", "call_id": "math", "name": "calculate_control_math",
+                  "arguments": json.dumps({"control_data_json": json.dumps(data)})}]
         client = FakeClient([Response(calls), Response([{"type": "message"}], text="Answer")])
         status, _, transcript = asyncio.run(run_preview(
-            client, template_id="medical-bill-reviewer", model="gpt-test", prompt="Review sample bill"))
+            client, template_id="finance-contract-control", model="gpt-test", prompt="Review sample invoice"))
         self.assertEqual(status, "completed")
-        spec = next(tool for tool in client.calls[0]["tools"] if tool["name"] == "calculate_bill_math")
-        self.assertEqual(spec["parameters"]["required"], ["bill_data_json"])
-        receipts = execution_receipts(transcript, preview_agent("library-medical-bill-reviewer")["tools"])
+        spec = next(tool for tool in client.calls[0]["tools"] if tool["name"] == "calculate_control_math")
+        self.assertEqual(spec["parameters"]["required"], ["control_data_json"])
+        receipts = execution_receipts(transcript, preview_agent("library-finance-contract-control")["tools"])
         self.assertEqual(len(receipts), 1)
         self.assertTrue(receipts[0]["verified"])
         result = json.loads(receipts[0]["output"].split("\n", 1)[1])
-        self.assertEqual(result["line_amount_sum"], "$1,700.00")
-        self.assertEqual(result["bill_total_minus_line_sum"], "$100.00")
-        self.assertEqual(result["bill_balance_minus_statement_share"], "$930.00")
+        self.assertEqual(result["line_amount_sum"], "$15,850.00")
+        self.assertEqual(result["printed_total_error"], "$600.00")
+        self.assertEqual(result["total_variance_vs_printed"], "$2,950.00")
 
-    def test_benefits_preview_executes_exact_dates_and_reports_invalid_dates_explicitly(self):
-        for start, succeeded in (("2027-02-12", True), ("2027-02-29", False)):
-            with self.subTest(start=start):
-                call = {"type": "function_call", "call_id": "dates", "name": "calculate_date_difference",
-                        "arguments": json.dumps({"start_date": start, "end_date": "2027-03-20"})}
+    def test_field_ops_preview_executes_exact_dates_and_reports_invalid_dates_explicitly(self):
+        for last_service, succeeded in (("2027-02-01", True), ("2027-02-29", False)):
+            with self.subTest(last_service=last_service):
+                call = {"type": "function_call", "call_id": "dates", "name": "calculate_inspection_window",
+                        "arguments": json.dumps({"last_service_date": last_service, "inspection_date": "2027-05-14",
+                                                 "interval_days": "90"})}
                 client = FakeClient([Response([call]), Response([{"type": "message"}], text="Answer")])
                 status, _, transcript = asyncio.run(run_preview(
-                    client, template_id="benefits-renewal-helper", model="gpt-test", prompt="Check sample dates"))
+                    client, template_id="field-ops-copilot", model="gpt-test", prompt="Check sample dates"))
                 self.assertEqual(status, "completed")
-                spec = next(tool for tool in client.calls[0]["tools"] if tool["name"] == "calculate_date_difference")
-                self.assertEqual(spec["parameters"]["required"], ["start_date", "end_date"])
-                receipts = execution_receipts(transcript, preview_agent("library-benefits-renewal-helper")["tools"])
+                spec = next(tool for tool in client.calls[0]["tools"] if tool["name"] == "calculate_inspection_window")
+                self.assertEqual(spec["parameters"]["required"], ["last_service_date", "inspection_date", "interval_days"])
+                receipts = execution_receipts(transcript, preview_agent("library-field-ops-copilot")["tools"])
                 self.assertEqual(receipts[0]["verified"], succeeded)
                 if succeeded:
                     result = json.loads(receipts[0]["output"].split("\n", 1)[1])
-                    self.assertEqual(result["days"], 36)
+                    self.assertEqual(result["days_since_service"], 102)
+                    self.assertEqual(result["overdue_days"], 12)
                 else:
                     failed = next(item for item in transcript if item["type"] == "function_call_output")
                     self.assertEqual(json.loads(failed["output"])["status"], "failed")
                     self.assertIn("valid calendar date", json.loads(failed["output"])["error"])
                     self.assertIsNone(receipts[0]["output"])
 
-    def test_medical_missing_shares_fail_explicitly_and_can_be_corrected_in_the_next_round(self):
-        data = {"lines": [{"label": "One", "amount": "10"}], "statement_share": "1"}
-        calls = [{"type": "function_call", "call_id": name, "name": "calculate_bill_math",
-                  "arguments": json.dumps({"bill_data_json": json.dumps(value)})}
-                 for name, value in (("missing", data), ("copied", {**data, "patient_shares": ["1"]}))]
+    def test_finance_invalid_control_input_fails_explicitly_and_can_be_corrected_in_the_next_round(self):
+        bad = {"lines": [{"label": "One", "quantity": "1", "billed_unit_price": "10.00"}]}
+        fixed = {"lines": [{"label": "One", "quantity": "1", "billed_unit_price": "10.00", "printed_amount": "10.00"}],
+                 "printed_invoice_total": "10.00"}
+        calls = [{"type": "function_call", "call_id": name, "name": "calculate_control_math",
+                  "arguments": json.dumps({"control_data_json": json.dumps(value)})}
+                 for name, value in (("missing", bad), ("copied", fixed))]
         client = FakeClient([Response([calls[0]]), Response([calls[1]]),
                              Response([{"type": "message"}], text="Answer")])
         status, _, transcript = asyncio.run(run_preview(
-            client, template_id="medical-bill-reviewer", model="gpt-test", prompt="Check sample bill"))
+            client, template_id="finance-contract-control", model="gpt-test", prompt="Check sample invoice"))
         self.assertEqual(status, "completed")
         outputs = [json.loads(item["output"]) for item in transcript if item["type"] == "function_call_output"]
         self.assertEqual(outputs[0]["status"], "failed")
-        self.assertIn("patient_shares", outputs[0]["error"])
-        receipts = execution_receipts(transcript, preview_agent("library-medical-bill-reviewer")["tools"])
+        receipts = execution_receipts(transcript, preview_agent("library-finance-contract-control")["tools"])
         self.assertEqual([receipt["verified"] for receipt in receipts], [False, True])
-        self.assertEqual(json.loads(receipts[1]["output"].split("\n", 1)[1])["provided_patient_shares_sum"], "$1.00")
+        self.assertEqual(json.loads(receipts[1]["output"].split("\n", 1)[1])["line_amount_sum"], "$10.00")
 
     def test_usage_is_summed_across_tool_rounds(self):
-        call = {"type": "function_call", "call_id": "call-1", "name": "lookup_demo_request",
-                "arguments": json.dumps({"request_id": "REQ-101"})}
+        call = {"type": "function_call", "call_id": "call-1", "name": "lookup_support_account",
+                "arguments": json.dumps({"account_id": "ACCT-DEMO-4091"})}
         first = {"input_tokens": 100, "output_tokens": 20, "total_tokens": 120,
                  "input_tokens_details": {"cached_tokens": 0}, "output_tokens_details": {"reasoning_tokens": 8}}
         second = {"input_tokens": 150, "output_tokens": 40, "total_tokens": 190,
@@ -241,7 +245,7 @@ class LibraryPreviewTests(unittest.TestCase):
                              Response([{"type": "message"}], text="Answer", usage=second,
                                       model="gpt-4.1-mini-2025-04-14")])
         usage = []
-        asyncio.run(run_preview(client, template_id="workflow-coordinator", model="model-router", prompt="Check", usage=usage))
+        asyncio.run(run_preview(client, template_id="customer-support-escalation", model="model-router", prompt="Check", usage=usage))
         self.assertEqual(summarize_usage(usage), {"input_tokens": 250, "output_tokens": 60, "total_tokens": 310,
                                                   "cached_tokens": 64, "reasoning_tokens": 20})
         self.assertEqual(model_observation("model-router", usage), {
@@ -258,14 +262,14 @@ class LibraryPreviewTests(unittest.TestCase):
         self.assertEqual([call["model"] for call in client.calls], ["model-router", "model-router"])
 
     def test_content_filtered_preview_stops_immediately_without_continuing_tools(self):
-        call = {"type": "function_call", "call_id": "call-1", "name": "lookup_demo_request",
-                "arguments": json.dumps({"request_id": "REQ-101"})}
+        call = {"type": "function_call", "call_id": "call-1", "name": "lookup_support_account",
+                "arguments": json.dumps({"account_id": "ACCT-DEMO-4091"})}
         client = FakeClient([
             Response([call], status="incomplete", incomplete_details={"reason": "content_filter"}),
             Response([{"type": "message"}], text="Should never run"),
         ])
         with self.assertRaises(ContentFilterBlocked):
-            asyncio.run(run_preview(client, template_id="workflow-coordinator", model="gpt-test", prompt="Check"))
+            asyncio.run(run_preview(client, template_id="customer-support-escalation", model="gpt-test", prompt="Check"))
         self.assertEqual(len(client.calls), 1)
 
     def test_model_observations_distinguish_missing_and_invalid_metadata(self):
@@ -288,7 +292,7 @@ class LibraryPreviewTests(unittest.TestCase):
         self.assertEqual(missing, {"reported_model": None, "model_status": "not_reported", "usage": None})
 
     def test_each_preview_model_call_is_admitted_with_its_current_input_history(self):
-        template_id = "workflow-coordinator"
+        template_id = "customer-support-escalation"
         function = create_demo_tools(template_id, PREVIEW_AGENT)[0]
         call = {"type": "function_call", "call_id": "call-1", "name": function.__name__, "arguments": "{}"}
         client = FakeClient([Response([call]), Response([{"type": "message"}], text="Answer")])
@@ -373,9 +377,9 @@ class LibraryPreviewTests(unittest.TestCase):
                     raise StopAsyncIteration
                 return self._events.pop(0)
 
-        template_id = "workflow-coordinator"
-        call = {"type": "function_call", "call_id": "call-1", "name": "lookup_demo_request",
-                "arguments": json.dumps({"request_id": "REQ-101"})}
+        template_id = "customer-support-escalation"
+        call = {"type": "function_call", "call_id": "call-1", "name": "lookup_support_account",
+                "arguments": json.dumps({"account_id": "ACCT-DEMO-4091"})}
         first_stream = FakeStream([
             SimpleNamespace(type="response.output_text.delta", delta="Checking "),
             SimpleNamespace(type="response.output_item.added", item=call),
@@ -393,16 +397,16 @@ class LibraryPreviewTests(unittest.TestCase):
             seen.append(event)
 
         status, text, transcript = asyncio.run(run_preview(
-            client, template_id=template_id, model="gpt-test", prompt="Check REQ-101", on_event=collect,
+            client, template_id=template_id, model="gpt-test", prompt="Check ACCT-DEMO-4091", on_event=collect,
         ))
         self.assertEqual((status, text), ("completed", "Ready now."))
         self.assertTrue(all(call_opts["stream"] for call_opts in client.calls))
         self.assertTrue(first_stream.closed and second_stream.closed)
         self.assertEqual(seen, [
             {"type": "delta", "text": "Checking "},
-            {"type": "status", "stage": "tool", "tool": "lookup_demo_request"},
+            {"type": "status", "stage": "tool", "tool": "lookup_support_account"},
             {"type": "reset"},
-            {"type": "status", "stage": "tool", "tool": "lookup_demo_request"},
+            {"type": "status", "stage": "tool", "tool": "lookup_support_account"},
             {"type": "delta", "text": "Ready "},
             {"type": "delta", "text": "now."},
         ])

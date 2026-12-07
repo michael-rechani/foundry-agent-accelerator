@@ -36,23 +36,20 @@ From the repository root:
 
 ```powershell
 python evaluations\run.py
-python evaluations\run.py --sample application-review-agent
-python evaluations\run.py --sample case-review-agent
-python evaluations\run.py --sample review-coordinator-agent
-python evaluations\run.py --profile requirements-proposal-experimental
-python evaluations\run.py --cases evaluations\review-cases.json
+python evaluations\run.py --sample customer-support-escalation-agent
+python evaluations\run.py --sample finance-contract-control-agent
+python evaluations\run.py --sample document-intake-agent
+python evaluations\run.py --sample field-ops-copilot-agent
+python evaluations\run.py --profile support-escalation
 python -m unittest discover -s evaluations -p 'test_*.py' -v
 ```
 
-Run the three sample selectors in that order when refining the review agents, so
-each specialist's contract is proven before you assess the coordinator handoff.
 These commands validate acceptance-case structure only. They don't run a
-model. You can also check packaging and coordinator transport with the
-existing standard-library tests, without installing tools:
+model. You can also check packaging with the existing standard-library tests,
+without installing tools:
 
 ```powershell
 python -m unittest discover -s hosted-agents -p 'test_bundle.py' -v
-python -m unittest discover -s hosted-agents\review-coordinator-agent -p 'test_*.py' -v
 ```
 
 Without the evaluation dependencies, the real SDK contract tests are skipped.

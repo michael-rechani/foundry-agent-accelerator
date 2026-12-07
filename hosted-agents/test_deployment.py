@@ -11,14 +11,14 @@ from unittest.mock import MagicMock
 from zipfile import ZipFile
 
 from deployment import (
-    KNOWLEDGE_CHECK_PROMPT, AgentProfile, cleanup_failed_version, create_package, smoke_test,
+    AgentProfile, cleanup_failed_version, create_package, smoke_test,
     verify_delegation, verify_specialist_endpoints, concrete_route, verify_recovery_targets, verify_route,
 )
 
 
 class DeploymentPackageTests(unittest.TestCase):
     def test_packages_are_deterministic_with_portable_regular_file_permissions(self):
-        source = Path(__file__).parent / "case-review-agent"
+        source = Path(__file__).parent / "basic-responses-agent"
         with tempfile.TemporaryDirectory() as temporary:
             first, second = Path(temporary) / "first.zip", Path(temporary) / "second.zip"
             create_package(source, first)
@@ -29,13 +29,14 @@ class DeploymentPackageTests(unittest.TestCase):
                     self.assertEqual(info.create_system, 3)
                     self.assertTrue(stat.S_ISREG(info.external_attr >> 16))
 
-    def test_package_includes_reviewed_instructions(self) -> None:
+    def test_package_includes_reviewed_instructions_and_optional_configuration(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             source = Path(temporary) / "source"
             source.mkdir()
             (source / "main.py").write_text("print('ready')\n", encoding="utf-8")
             (source / "requirements.txt").write_text("example==1\n", encoding="utf-8")
             (source / "instructions.md").write_text("Use supplied facts.\n", encoding="utf-8")
+            (source / "configuration.py").write_text("SPECIALISTS = ()\n", encoding="utf-8")
             destination = Path(temporary) / "agent.zip"
 
             create_package(source, destination)
@@ -43,7 +44,7 @@ class DeploymentPackageTests(unittest.TestCase):
             with ZipFile(destination) as archive:
                 self.assertEqual(
                     set(archive.namelist()),
-                    {"main.py", "requirements.txt", "instructions.md"},
+                    {"main.py", "requirements.txt", "instructions.md", "configuration.py"},
                 )
 
     def test_package_requires_runtime_sources(self) -> None:
@@ -54,46 +55,17 @@ class DeploymentPackageTests(unittest.TestCase):
             with self.assertRaisesRegex(FileNotFoundError, "main.py"):
                 create_package(source, destination)
 
-    def test_coordinator_package_contains_runtime_and_instructions(self) -> None:
-        source = Path(__file__).parent / "review-coordinator-agent"
-
-        with tempfile.TemporaryDirectory() as temporary:
-            destination = Path(temporary) / "coordinator.zip"
-            create_package(source, destination)
-
-            with ZipFile(destination) as archive:
-                self.assertEqual(
-                    set(archive.namelist()),
-                    {"main.py", "requirements.txt", "instructions.md", "configuration.py", "review_output.py",
-                     "hosted_runtime.py"},
-                )
-
-    def test_review_samples_ship_their_shared_files_and_basic_responses_stays_standalone(self) -> None:
-        shared = Path(__file__).parent
-        for name in ("case-review-agent", "application-review-agent", "review-coordinator-agent"):
-            with self.subTest(agent=name), tempfile.TemporaryDirectory() as temporary:
-                destination = Path(temporary) / "agent.zip"
-                create_package(shared / name, destination)
-                with ZipFile(destination) as archive:
-                    for file in ("review_output.py", "hosted_runtime.py"):
-                        self.assertEqual(archive.read(file), (shared / file).read_bytes())
+    def test_basic_responses_package_stays_standalone_with_reviewed_instructions(self) -> None:
+        source = Path(__file__).parent / "basic-responses-agent"
         with tempfile.TemporaryDirectory() as temporary:
             destination = Path(temporary) / "agent.zip"
-            create_package(shared / "basic-responses-agent", destination)
+            create_package(source, destination)
             with ZipFile(destination) as archive:
                 self.assertEqual(set(archive.namelist()), {"main.py", "requirements.txt", "instructions.md"})
-
-    def test_demo_agents_package_the_reviewed_scenario_instructions(self) -> None:
-        for name in ("case-review-agent", "application-review-agent"):
-            with self.subTest(agent=name), tempfile.TemporaryDirectory() as temporary:
-                source = Path(__file__).parent / name
-                destination = Path(temporary) / "agent.zip"
-                create_package(source, destination)
-                with ZipFile(destination) as archive:
-                    self.assertEqual(
-                        archive.read("instructions.md"),
-                        (source / "instructions.md").read_bytes(),
-                    )
+                self.assertEqual(
+                    archive.read("instructions.md"),
+                    (source / "instructions.md").read_bytes(),
+                )
 
 
 class DelegationTests(unittest.TestCase):
@@ -102,16 +74,16 @@ class DelegationTests(unittest.TestCase):
         response.model_dump.return_value = {"output": items}
         return response
 
-    def items(self, tool="review_application", call_id="call-1", output=None):
+    def items(self, tool="run_specialist", call_id="call-1", output=None):
         return [
             {"type": "function_call", "name": tool, "call_id": "call-1"},
             {"type": "function_call_output", "call_id": call_id, "output": output or json.dumps(
-                {"status": "succeeded", "agent": "application-review-agent", "output": "finding"}
+                {"status": "succeeded", "agent": "specialist-agent", "output": "finding"}
             )},
         ]
 
     def test_requires_matching_successful_execution_for_each_tool(self):
-        for tool in ("review_application", "review_case"):
+        for tool in ("run_specialist", "run_secondary"):
             verify_delegation(self.response(self.items(tool=tool)), tool)
 
     def test_rejects_unverified_delegation(self):
@@ -121,7 +93,7 @@ class DelegationTests(unittest.TestCase):
             self.items(output='[]'), self.items()[:1], self.items() * 2,
         ):
             with self.subTest(items=items), self.assertRaises(RuntimeError):
-                verify_delegation(self.response(items), "review_application")
+                verify_delegation(self.response(items), "run_specialist")
 
     def test_nonempty_failed_response_does_not_pass_smoke_test(self):
         client = MagicMock()
@@ -132,117 +104,74 @@ class DelegationTests(unittest.TestCase):
 
     def test_checks_expected_agent_when_configured(self):
         response = self.response(self.items())
-        verify_delegation(response, "review_application", "application-review-agent")
+        verify_delegation(response, "run_specialist", "specialist-agent")
         with self.assertRaisesRegex(RuntimeError, "unexpected agent"):
-            verify_delegation(response, "review_application", "different-agent")
+            verify_delegation(response, "run_specialist", "different-agent")
 
 
-class LookupRetryTests(unittest.TestCase):
-    TOOL = "search_policy_guidance"
+class SmokeTestTests(unittest.TestCase):
+    TOOL = "run_specialist"
     REPLY = "UNIQUE-REPLY-TEXT"
-    GOOD = {"status": "succeeded", "agent": "case-review-agent", "output": "passage", "retrieval": True,
-            "source_ids": ["POL-EVID-001"]}
+    GOOD = {"status": "succeeded", "agent": "specialist-agent", "output": "passage", "retrieval": True,
+            "source_ids": ["DOC-001"]}
 
     def response(self, items=None, text=REPLY, status="completed"):
         return SimpleNamespace(
             status=status, output_text=text, model_dump=lambda: {"output": [] if items is None else items},
         )
 
-    def lookup(self, receipt=None, tool=TOOL, call_id="call-1"):
+    def tool_reply(self, receipt=None, tool=TOOL, call_id="call-1"):
         items = [{"type": "function_call", "name": tool, "call_id": "call-1"}]
         if receipt is not False:
             items.append({"type": "function_call_output", "call_id": call_id,
                           "output": json.dumps(self.GOOD if receipt is None else receipt)})
         return self.response(items)
 
-    def run_check(self, *responses, tool=TOOL, agent=None):
+    def run_check(self, response, tool=TOOL, agent=None):
         client = MagicMock()
         create = client.get_openai_client.return_value.__enter__.return_value.responses.create
-        create.side_effect = list(responses)
+        create.return_value = response
         output = io.StringIO()
         error = None
         with redirect_stdout(output):
             try:
-                smoke_test(client, "case-review-agent", KNOWLEDGE_CHECK_PROMPT, tool, agent)
+                smoke_test(client, "basic-responses-agent", "Check tool delegation", tool, agent)
             except RuntimeError as raised:
                 error = raised
         return create.call_count, output.getvalue(), error
 
-    def test_a_skipped_lookup_is_retried_once_and_the_retry_is_reported(self):
-        calls, output, error = self.run_check(self.response(), self.lookup())
+    def test_successful_tool_call_passes_without_printing_reply_text(self):
+        calls, output, error = self.run_check(self.tool_reply(), agent="specialist-agent")
         self.assertIsNone(error)
-        self.assertEqual(calls, 2)
-        self.assertIn(f"Attempt 1 of 2 made no {self.TOOL} call; retrying once", output)
+        self.assertEqual(calls, 1)
         self.assertIn(f"Smoke test passed: {self.TOOL}", output)
         self.assertNotIn(self.REPLY, output)
 
-    def test_a_first_attempt_lookup_passes_without_a_retry(self):
-        calls, output, error = self.run_check(self.lookup())
-        self.assertIsNone(error)
-        self.assertEqual(calls, 1)
-        self.assertNotIn("Attempt", output)
-
-    def test_two_skips_fail_with_the_existing_message_after_one_retry(self):
-        calls, output, error = self.run_check(self.response(), self.response(), self.lookup())
-        self.assertEqual(str(error), f"Expected exactly one {self.TOOL} tool call")
-        self.assertEqual(calls, 2)
-        self.assertIn("Attempt 1 of 2 made no", output)
-        self.assertIn("Attempt 2 of 2 made no", output)
-        self.assertEqual(output.count("retrying once"), 1)
-        self.assertNotIn("Smoke test passed", output)
-
-    def test_other_failures_are_not_retried(self):
-        two_calls = self.lookup()
+    def test_invalid_or_missing_tool_calls_fail_closed_in_one_attempt(self):
+        two_calls = self.tool_reply()
         two_calls = self.response(two_calls.model_dump()["output"] * 2)
         failures = {
-            "wrong tool": self.lookup(tool="other_tool"),
+            "missing call": self.response(),
+            "wrong tool": self.tool_reply(tool="other_tool"),
             "two calls": two_calls,
-            "no receipt": self.lookup(receipt=False),
-            "unmatched receipt": self.lookup(call_id="unrelated"),
-            "invalid receipt": self.lookup(receipt={"status": "failed"}),
-            "no passages": self.lookup({**self.GOOD, "source_ids": []}),
+            "no receipt": self.tool_reply(receipt=False),
+            "unmatched receipt": self.tool_reply(call_id="unrelated"),
+            "invalid receipt": self.tool_reply(receipt={"status": "failed"}),
+            "no passages": self.tool_reply({**self.GOOD, "source_ids": []}),
             "not completed": self.response(status="failed"),
             "empty reply": self.response(text=" "),
         }
-        for name, first in failures.items():
+        for name, response in failures.items():
             with self.subTest(failure=name):
-                calls, output, error = self.run_check(first, self.lookup())
+                calls, output, error = self.run_check(response)
                 self.assertIsInstance(error, RuntimeError)
                 self.assertEqual(calls, 1)
-                self.assertNotIn("Attempt", output)
-                self.assertNotIn("retrying", output)
+                self.assertNotIn("Smoke test passed", output)
 
-    def test_wrong_agent_is_not_retried(self):
-        calls, _, error = self.run_check(self.lookup(), self.lookup(), agent="different-agent")
+    def test_wrong_agent_fails_closed(self):
+        calls, _, error = self.run_check(self.tool_reply(), agent="different-agent")
         self.assertRegex(str(error), "unexpected agent")
         self.assertEqual(calls, 1)
-
-    def test_only_the_lookup_check_gets_a_retry(self):
-        for tool, agent in (("review_application", "application-review-agent"), ("review_case", None)):
-            with self.subTest(tool=tool):
-                calls, output, error = self.run_check(self.response(), self.lookup(), tool=tool, agent=agent)
-                self.assertIsInstance(error, RuntimeError)
-                self.assertEqual(calls, 1)
-                self.assertNotIn("Attempt", output)
-
-    def test_a_retrieved_claim_without_a_lookup_is_flagged_without_printing_the_reply(self):
-        for text in ("Guidance was RETRIEVED: see POL-EVID-001.", "I retrieved the policy.", "I searched the index."):
-            with self.subTest(text=text):
-                _, output, error = self.run_check(self.response(text=text), self.lookup())
-                self.assertIsNone(error)
-                self.assertIn("Attempt 1's reply claims guidance was retrieved although no lookup ran", output)
-                self.assertNotIn(text, output)
-
-    def test_a_reply_that_makes_no_claim_is_not_flagged(self):
-        _, output, _ = self.run_check(self.response(text="Nothing to report."), self.lookup())
-        self.assertIn("made no", output)
-        self.assertNotIn("claims", output)
-
-    def test_a_claim_on_the_final_skipped_attempt_is_flagged_before_failing(self):
-        _, output, error = self.run_check(self.response(), self.response(text="Guidance retrieved."))
-        self.assertIsInstance(error, RuntimeError)
-        self.assertNotIn("Attempt 1's reply claims", output)
-        self.assertIn("Attempt 2's reply claims guidance was retrieved", output)
 
 
 class SpecialistPreflightTests(unittest.TestCase):

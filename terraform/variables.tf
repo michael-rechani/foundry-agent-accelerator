@@ -342,9 +342,9 @@ variable "review_api" {
     audience                  = string
     allowed_caller_object_ids = set(string)
     allowed_client_app_ids    = set(string)
-    agent_name                = optional(string, "review-coordinator-agent")
+    agent_name                = optional(string, "customer-support-escalation-agent")
   })
-  description = "Opt-in coordinator API authorization. Use a dedicated Entra API audience and explicit principal and client application allowlists. Null leaves the API unpublished."
+  description = "Opt-in agent API authorization. Use a dedicated Entra API audience and explicit principal and client application allowlists. Null leaves the API unpublished."
   default     = null
 
   validation {
@@ -371,9 +371,9 @@ variable "review_api" {
 variable "coordinator_agent_access" {
   type = object({
     principal_id      = string
-    specialist_agents = optional(set(string), ["application-review-agent", "case-review-agent"])
+    specialist_agents = optional(set(string), ["finance-contract-control-agent", "document-intake-agent"])
   })
-  description = "Opt-in Foundry Agent Consumer grants that let the review coordinator call its specialists. Set principal_id to the coordinator's instance_identity.principal_id, which the hosted-agent deployer prints. Null creates no grants."
+  description = "Opt-in Foundry Agent Consumer grants that let an orchestrator call listed downstream hosted agents. Set principal_id to the calling agent's instance_identity.principal_id, which the hosted-agent deployer prints. Null creates no grants."
   default     = null
 
   validation {
@@ -395,7 +395,7 @@ variable "knowledge_search_access" {
     principal_id = string
     index_name   = optional(string, "lab-sample-policy-guidance")
   })
-  description = "Opt-in Search Index Data Reader grant for the knowledge-search pilot (#143). Set principal_id to the case-review agent's instance_identity.principal_id, which the hosted-agent deployer prints. The grant covers the one index named by index_name on the Agent Service Search service, not the service. Null creates no grant. The index itself isn't managed here; the index script creates it first."
+  description = "Opt-in Search Index Data Reader grant for the knowledge-search pilot (#143). Set principal_id to the hosted agent's instance_identity.principal_id, which the hosted-agent deployer prints. The grant covers the one index named by index_name on the Agent Service Search service, not the service. Null creates no grant. The index itself isn't managed here; create it before applying this grant."
   default     = null
 
   validation {

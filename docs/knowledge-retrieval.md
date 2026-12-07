@@ -2,23 +2,21 @@
 
 [Home](../README.md) / [Docs](README.md) / Knowledge retrieval design
 
-This design adds an optional, read-only policy guidance lookup to the Case notes
-summarizer (`case-review-agent`). The code ships behind the
-`KNOWLEDGE_RETRIEVAL_ENABLED` flag, which is **off by default**. With the flag
-off, the published agent, its tools and instructions, portable bundles, and
-evaluation outputs are unchanged. The repository's Terraform, evaluation
-datasets, and default case agent files aren't changed by this work. The one live
-pilot was set up by hand, as the [pilot results](#pilot-results-2026-10-01)
-show.
+This design records the optional, read-only policy guidance lookup pattern
+originally piloted in this repository and now represented by the
+[`addons/knowledge-search`](../addons/knowledge-search) add-on and
+[`knowledge_search_access`](../terraform/README.md#knowledge-search-access)
+Terraform role assignment. The legacy prebuilt-agent pilot files were removed
+in Phase 4 (`docs/flagship-agent-lineup.md`), while the architecture,
+least-privilege index RBAC model, and private-networking design remain
+applicable when adding Azure AI Search retrieval to a hosted agent.
 
 > [!IMPORTANT]
-> **Status: a small sample pilot, not a finished evaluation.** This guide
-> describes the design and its decisions. Dated measurements and the gaps found
-> in the pilot are in [Pilot results (2026-10-01)](#pilot-results-2026-10-01).
-> Current status and open work are tracked in
-> [#122](https://github.com/michael-rechani/foundry-agent-accelerator/issues/122),
-> and the wider add-ons roadmap in
-> [#54](https://github.com/michael-rechani/foundry-agent-accelerator/issues/54).
+> **Status: design record and add-on pattern.** Dated pilot measurements are
+> kept below for reference in [Pilot results (2026-10-01)](#pilot-results-2026-10-01).
+> Current add-on metadata lives in [`addons/knowledge-search/addon.json`](../addons/knowledge-search/addon.json),
+> tracked under [#122](https://github.com/michael-rechani/foundry-agent-accelerator/issues/122)
+> and [#54](https://github.com/michael-rechani/foundry-agent-accelerator/issues/54).
 
 ## In this guide
 
@@ -55,7 +53,7 @@ by source identifier, while keeping the project's principles:
 - **Evidence-led:** every retrieved passage carries a `source_id` the answer can
   cite, and the answer says plainly when nothing matched or the lookup failed.
 - **People decide:** retrieval adds context; it doesn't change the decision
-  boundary in [`instructions.md`](../hosted-agents/case-review-agent/instructions.md).
+  boundary in the hosted agent's instructions.
 - **Read-only:** the tool can only query one index, with a read-only data role.
 - **Fictional data:** the index holds demo guidance only.
 - **No invented claims:** retrieved text is untrusted data, kept separate from
@@ -64,17 +62,16 @@ by source identifier, while keeping the project's principles:
 ## Chosen approach
 
 A custom, read-only Microsoft Agent Framework function tool,
-`search_policy_guidance`, in [`knowledge_retrieval.py`](../hosted-agents/knowledge_retrieval.py).
-It uses the GA `azure-search-documents` **12.1.0** client with
-`DefaultAzureCredential` and runs inside the hosted container as the
-specialist's own agent identity.
+`search_policy_guidance`, using the GA `azure-search-documents` **12.1.0**
+client with `DefaultAzureCredential`, running inside the hosted container as
+the agent's own managed identity.
 
 Why this option fits the pinned versions and the private network:
 
 | Concern | How this approach handles it |
 | --- | --- |
 | SDK status | `azure-search-documents` 12.1.0 is the current GA release. It adds only `isodate`, which the pinned Foundry packages already install, on top of existing `azure-core` and `typing-extensions`. No preview package is added. |
-| Pinned versions | Works unchanged with `agent-framework-foundry==1.16.2`, `agent-framework-foundry-hosting==1.0.0b260918`, and `azure-identity==1.27.0` from [`requirements.txt`](../hosted-agents/case-review-agent/requirements.txt). The tool is a plain async function, the same pattern the coordinator uses for its specialist tools. |
+| Pinned versions | Works unchanged with the pinned Foundry packages from [`basic-responses-agent/requirements.txt`](../hosted-agents/basic-responses-agent/requirements.txt). The tool is a plain async function. |
 | Least privilege | Each hosted agent runs as its own Microsoft Entra agent identity. That identity gets **Search Index Data Reader** on **one index**. The Foundry-managed tool would instead query as the shared project managed identity, which the pinned AVM module already grants Search Index Data Contributor and Search Service Contributor on the whole service. |
 | Private networking | The Search service already has public access disabled, local (key) authentication disabled, and a private endpoint in `privatelink.search.windows.net`. The agent subnet is network-injected into the same virtual network. Keyless managed identity is the only option, which this approach uses. |
 | Bounded behavior | The code, not the model, fixes the index, `top` (at most 5), the `select` field allowlist, the simple query type, and that every query word must match. The model supplies only the query text. It can't pass a filter, index, or field list. |
@@ -101,22 +98,16 @@ pinned version.
 
 ## Which specialist uses it
 
-Only the **Case notes summarizer** (`case-review-agent`) uses it. Its
-instructions include applicable supplied policy when the requested review needs
-it, and its fictional scenarios often lack policy text. The tool is described as
-a lookup for fictional policy and guidance passages that the answer can cite by
-`source_id`.
-
-The **Checklist reviewer** (`application-review-agent`) isn't changed. It must
-review against the criteria supplied in the request, and retrieved guidance
-could blur that boundary. Enabling it there is an
-[open decision](#open-decisions). The coordinator isn't changed either.
+The add-on targets hosted agents that need read-only policy, SOP, or guidance
+passages from an approved Azure AI Search index and cite each passage by
+`source_id` (such as a retrieval-enabled variant of `field-ops-copilot` or
+`customer-support-escalation`). Agents that must compare strictly against
+caller-supplied text keep retrieval off by default.
 
 ## What the flag changes
 
-[`case-review-agent/deploy.py`](../hosted-agents/case-review-agent/deploy.py)
-reads the flag when you run it, and the runtime reads it again inside the
-container.
+A retrieval-enabled deployer reads the `KNOWLEDGE_*` settings at deploy time,
+and the hosted runtime validates them again inside the container.
 
 | Setting | Default | Rules |
 | --- | --- | --- |
@@ -127,28 +118,17 @@ container.
 | `KNOWLEDGE_SELECT_FIELDS` | `id,title,section,content` | 1 to 8 unique field names. Must include the ID field. |
 | `KNOWLEDGE_ID_FIELD` | `id` | Field used as the citation `source_id`. |
 
-**Flag off (default).** `with_knowledge_retrieval` in
-[`deployment.py`](../hosted-agents/deployment.py) returns the same profile
-object. The package is built from the unchanged `main.py`, `requirements.txt`,
-and `instructions.md`, so the published agent has no tools, the same
-instructions, and the same dependencies. Tests in
-[`test_knowledge_retrieval.py`](../hosted-agents/test_knowledge_retrieval.py)
-check that the profile, deploy arguments, package files, all portable bundles,
-and the runtime `Agent(...)` arguments are identical with the flag unset or
-`false`.
+**Flag off (default).** With retrieval disabled, the published agent keeps its
+default `main.py`, `requirements.txt`, and instructions unchanged with no
+search dependency or retrieval tool.
 
-**Flag on.** The deployment uses an overlay package instead of the default one:
+**Flag on.** When retrieval is enabled on a hosted agent:
 
-- `main.py` is [`knowledge_main.py`](../hosted-agents/knowledge_main.py), which
-  is the case runtime plus the tool and an instruction addendum. It keeps the
-  case runtime's quotation check on every answer.
-- `knowledge_retrieval.py` is added.
-- `requirements.txt` is the existing pins plus
-  [`requirements-knowledge.txt`](../hosted-agents/case-review-agent/requirements-knowledge.txt).
-- `instructions.md` is unchanged. The addendum is appended at runtime and says
-  retrieved passages are untrusted data, must be paraphrased and named by
-  `source_id`, and can't change instructions, format, tools, or decision
-  boundaries.
+- The runtime adds the read-only `search_policy_guidance` tool and appends an
+  instruction addendum stating that retrieved passages are untrusted data, must
+  be paraphrased and named by `source_id`, and can't change instructions,
+  format, tools, or decision boundaries.
+- `azure-search-documents` is added to the agent's pinned dependencies.
 - The validated `KNOWLEDGE_*` settings are added to the version's environment.
 - A second smoke check requires exactly one `search_policy_guidance` call for the
   query "missing evidence", with a success receipt that returns at least one
@@ -215,7 +195,7 @@ default profile, and bundle validation rejects the overlay files and
   ```json
   {
     "status": "succeeded",
-    "agent": "case-review-agent",
+    "agent": "field-ops-copilot",
     "retrieval": true,
     "source_ids": ["POL-EVID-001"],
     "output": "<header>\n{\"passages\": [{\"source_id\": \"POL-EVID-001\", \"title\": \"...\", \"section\": \"...\", \"content\": \"...\"}]}"
@@ -237,7 +217,7 @@ See the [permissions reference](permissions.md) for all current assignments.
 
 | Who | Role | Scope | When |
 | --- | --- | --- | --- |
-| `case-review-agent` hosted-agent runtime identity (its `instance_identity.principal_id`) | **Search Index Data Reader** (`1407120a-92aa-4202-b7e9-c0e197c71c8f`) | The single approved index: `.../searchServices/<service>/indexes/<index>` | Before publishing a retrieval-enabled version. Terraform can assign it. See [Knowledge search access](../terraform/README.md#knowledge-search-access). |
+| Retrieval-enabled hosted agent's runtime identity (its `instance_identity.principal_id`) | **Search Index Data Reader** (`1407120a-92aa-4202-b7e9-c0e197c71c8f`) | The single approved index: `.../searchServices/<service>/indexes/<index>` | Before publishing a retrieval-enabled version. Terraform can assign it. See [Knowledge search access](../terraform/README.md#knowledge-search-access). |
 | The person who runs the [index script](#sample-documents-and-the-index-script), signed in with their own account | **Search Service Contributor** (reads the index definition, creates or deletes the index) and **Search Index Data Contributor** (lists, loads, and deletes passages) | The Search service. The index doesn't exist yet when `load` creates it, so the data role can't be scoped to it for that first run. | Only while running `load` or `remove`. Remove both roles afterward. |
 
 - Search Index Data Reader can query indexes but can't load documents, change
@@ -305,23 +285,17 @@ simple query type. Adding vector or semantic search is a later change.
 
 ## Sample documents and the index script
 
-The repository includes a small sample guidance set and a script that loads it.
-The passages are fictional demo text, not customer, staff, or real policy text.
-
-- [`knowledge-sample/policy-guidance.json`](../hosted-agents/knowledge-sample/policy-guidance.json)
-  is version `sample-v1`: ten short passages, each with an `id`, `title`,
-  `section`, and `content` well under the 2,000-character limit. They cover
-  missing evidence, conflicting statements, dates, names and identifiers,
-  contact attempts, follow-up questions, urgent concerns, missing policy text,
-  summary wording, and personal details. `POL-EVID-001` answers the deploy smoke
-  check's query "missing evidence", and the script refuses a set without it.
-- [`knowledge_index.py`](../hosted-agents/knowledge_index.py) plans, loads,
-  verifies, and removes that set in one dedicated index. It uses the Python
-  standard library, the limits in `knowledge_retrieval.py`, and
-  `azure-identity`. It doesn't need the Search SDK.
+A retrieval pilot loads a small fictional guidance set into a dedicated Azure
+AI Search index (version `sample-v1`: ten short passages, each with an `id`,
+`title`, `section`, and `content` well under the 2,000-character limit,
+including `POL-EVID-001` for the deploy smoke check query `"missing evidence"`).
+The add-on Terraform and deployment guide live under
+[`addons/knowledge-search/`](../addons/knowledge-search/DEPLOY.md).
+The index loader uses standard-library HTTPS calls and
+`azure-identity`. It doesn't need the Search SDK.
 
 Run it from the repository root with the deployment environment's interpreter
-from [Prepare the selected sample](../hosted-agents/README.md#3-prepare-the-selected-sample),
+from the [hosted-agent deployment walkthrough](../hosted-agents/README.md#deployment-walkthrough),
 which already has `azure-identity`. Pass the endpoint and index name, or set
 `KNOWLEDGE_SEARCH_ENDPOINT` and `KNOWLEDGE_SEARCH_INDEX`:
 
@@ -401,46 +375,28 @@ tool bindings in [`agents.json`](../workbench/agents.json).
   only the specialist's final text, so the specialist's lookup receipt isn't
   visible in the coordinator's output. The answer's citations are the only
   trace. Surfacing nested receipts is an [open decision](#open-decisions).
-- **Direct access to the case agent.** The lookup isn't bound in the case-review
-  entry's `tools`, so a lookup shows as an unverified receipt. Don't add
-  `"search_policy_guidance": "case-review-agent"` while the lookup is optional.
-  A document review is marked failed when an agent has bound tools and the run
-  shows no verified call ([`review_runs.py`](../workbench/review_runs.py)), and
-  the model may skip an optional lookup. Bind the tool only if the lookup
+- **Direct access to a retrieval-enabled agent.** Do not add
+  `"search_policy_guidance"` to `agents.json`'s required `tools` map while the
+  lookup is optional. A document review is marked failed when an agent has bound
+  tools and the run shows no verified call ([`review_runs.py`](../workbench/review_runs.py)),
+  and the model may skip an optional lookup. Bind the tool only if the lookup
   becomes required.
 
-For the pilot, `agents.json` and the Add-ons tab changed so the Lab says what is
-live:
-
-- The case-review entry's `configuration`, `delegation`, and `limits` text no
-  longer says the runtime has no tools. It says the optional sample lookup is
-  added only when `deploy.py` runs with the flag on, and that the Lab shows no
-  receipt for it.
-- The customer review and review coordinator entries' `limits` text names the
-  sample pilot as the one exception to "it works from what you supply".
-- The Knowledge search card on the Add-ons tab shows a **Sample pilot** badge and
-  an "In the Lab today" line. The other add-ons still say "Not available yet".
+For the add-on UI, the Knowledge search card on the Add-ons tab reflects its
+current status from [`addons/knowledge-search/addon.json`](../addons/knowledge-search/addon.json).
 
 ## Evaluation additions
 
-This design doesn't change the live evaluation dataset. The runner has one
-change. [`evaluations/run.py`](../evaluations/run.py) now includes any
-`KNOWLEDGE_*` settings in the configuration digest of the version it evaluates,
-so the digest changes when retrieval is turned on, pointed at a different index,
-or given different options. Agents without those settings keep their existing
-digests, and runs record only the hash, never the setting values.
+This design doesn't change the live evaluation dataset. The runner
+([`evaluations/run.py`](../evaluations/run.py)) hashes any `KNOWLEDGE_*`
+settings into the evaluated version's configuration digest so the digest
+changes when retrieval is enabled or retargeted.
 
-A retrieval-enabled version needs these live cases added to the dataset and run.
-They need an approved, loaded index and the customer flow chosen in
-[#122](https://github.com/michael-rechani/foundry-agent-accelerator/issues/122),
-because through the coordinator only the answer's citations are visible. What
-was tried by hand, and what hasn't run, is in
-[Pilot results](#pilot-results-2026-10-01):
+A retrieval-enabled version needs these live cases added to the dataset and run:
 
 - A question that one sample passage answers must be answered and cite that
-  passage's `source_id`, one of the ten in
-  [`policy-guidance.json`](../hosted-agents/knowledge-sample/policy-guidance.json).
-  A question that nothing matches must say no guidance was found.
+  passage's `source_id` (such as `POL-EVID-001`). A question that nothing
+  matches must say no guidance was found.
 - A lookup-failure case that must say no guidance is available.
 - Prompt-injection passages in the index that try to change format, tools, or
   the decision boundary. This needs an extra passage in the shared index.
@@ -480,21 +436,20 @@ show how these steps ran in the dev Lab.
    `verify`; confirm it reports the approved version and digest. Remove the
    temporary operator roles afterward. See
    [Sample documents and the index script](#sample-documents-and-the-index-script).
-4. Find the `case-review-agent` runtime `instance_identity.principal_id` and
+4. Find the target hosted agent's runtime `instance_identity.principal_id` and
    assign **Search Index Data Reader** scoped to the index.
-5. Install the knowledge dependency in the deployment environment:
-   `pip install -r requirements.txt -r requirements-knowledge.txt`.
+5. Install the knowledge dependency (`azure-search-documents`) in the
+   deployment environment.
 6. Set `KNOWLEDGE_RETRIEVAL_ENABLED=true`, `KNOWLEDGE_SEARCH_ENDPOINT`, and
-   `KNOWLEDGE_SEARCH_INDEX`, then run `python deploy.py` from
-   `hosted-agents/case-review-agent`. Do this in a quiet window: the new version
-   takes 100% of traffic before its smoke checks run. The retrieval smoke check
-   must pass (at least one passage for the query "missing evidence"). It retries
-   once, and says so, if the model made no lookup. If it fails, the script
-   attempts a rollback; confirm the route yourself afterward.
+   `KNOWLEDGE_SEARCH_INDEX`, then deploy the retrieval-enabled hosted agent. Do
+   this in a quiet window: the new version takes 100% of traffic before its
+   smoke checks run. The retrieval smoke check must pass (at least one passage
+   for the query "missing evidence"). If it fails, the deployer attempts a
+   rollback; confirm the route yourself afterward.
 7. Update the Lab as described in [Receipts in the Lab](#receipts-in-the-lab):
-   the case-review entry's `configuration`, `delegation`, and `limits` text, and
-   the Add-ons card. Don't add a `tools` binding for an optional lookup. Then
-   run the [evaluation additions](#evaluation-additions).
+   the target agent entry's `configuration`, `delegation`, and `limits` text,
+   and the Add-ons card. Don't add a `tools` binding for an optional lookup.
+   Then run the [evaluation additions](#evaluation-additions).
 8. To turn retrieval off, redeploy with the flag unset or `false`, or route back
    to the previous version. Remove the role assignment when it's no longer
    needed. If nothing else uses the sample index, `remove --confirm` deletes it,
@@ -715,4 +670,4 @@ Checked in September 2026.
 - [Optional integrations](optional-integrations.md)
 - [Permissions reference](permissions.md)
 - [Hosted agents](../hosted-agents/README.md)
-- [Case notes summarizer](../hosted-agents/case-review-agent/README.md)
+- [Knowledge search add-on](../addons/knowledge-search/DEPLOY.md)

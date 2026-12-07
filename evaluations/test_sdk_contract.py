@@ -206,10 +206,10 @@ class SDKContractTests(unittest.TestCase):
         project = MagicMock()
         project.evaluators.create_version.return_value = SimpleNamespace(name="review-rubric", version="1")
         args = SimpleNamespace(
-            sample="application-review-agent", agent_name="candidate", agent_version="1",
+            sample="customer-support-escalation-agent", agent_name="candidate", agent_version="1",
             judge_model="judge", source_revision="a" * 40, timeout_seconds=10, poll_seconds=1,
-            profile="application-completeness", candidate_label="candidate-b",
-            prompt_version="application-v2", conditions_label="staging-idle-v1",
+            profile="support-escalation", candidate_label="candidate-b",
+            prompt_version="support-v2", conditions_label="staging-idle-v1",
         )
 
         def respond(request):
@@ -279,8 +279,8 @@ class SDKContractTests(unittest.TestCase):
         payload = json.loads(requests[0].content)
         self.assertEqual(payload["testing_criteria"][0]["type"], "azure_ai_evaluator")
         self.assertEqual(payload["testing_criteria"][0]["initialization_parameters"], {"deployment_name": "judge"})
-        self.assertEqual(payload["metadata"]["prompt_version"], "application-v2")
-        self.assertEqual(payload["metadata"]["profile"], "application-completeness")
+        self.assertEqual(payload["metadata"]["prompt_version"], "support-v2")
+        self.assertEqual(payload["metadata"]["profile"], "support-escalation")
         self.assertEqual(payload["metadata"]["selected_cases_sha256"], run.digest(cases))
         self.assertEqual(json.loads(requests[1].content)["data_source"]["source"]["content"], rows)
         self.assertTrue(all(request.url.host == "example.services.ai.azure.com" for request in requests))
@@ -397,7 +397,7 @@ class SDKContractTests(unittest.TestCase):
     def arguments(self, output):
         return [
             "--run", "--approve-billable-run", "--authorize-content-capture",
-            "--sample", "application-review-agent",
+            "--sample", "customer-support-escalation-agent",
             "--endpoint", "https://example.services.ai.azure.com/api/projects/test",
             "--agent-name", "candidate", "--agent-version", "1", "--judge-model", "judge",
             "--source-revision", "a" * 40, "--output", str(output),

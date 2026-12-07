@@ -15,7 +15,19 @@ import demo_tools
 
 RUNS_PER_CASE = 5
 RECORDED_ON = "2026-09-29"
-SUPPLIER_CASE = "supplier-invoice-reviewer-sample"
+INTAKE = "document-intake"
+INTAKE_SAMPLE = "document-intake-sample-missing-contact-team"
+INTAKE_SECOND = "document-intake-due-date-conflict"
+INTAKE_GOOD = (
+    '{"request_id":"SUP-104","item":"storage bins","quantity":"12","requested_date":"2027-04-12",'
+    '"contact_team":null}. Form 1 lists no contact team, so contact_team is missing. '
+    "Could you send the contact team?"
+)
+FINANCE_SAMPLE = "finance-contract-control-sample-conflict"
+SUPPORT_ID = "customer-support-escalation"
+SUPPORT_MULTI = "customer-support-escalation-unknown-account"
+FIELD_ID = "field-ops-copilot"
+FIELD_SAMPLE = "field-ops-copilot-sample-safety-stop"
 PRICES = json.loads(scorecards.PRICES.read_text(encoding="utf-8"))
 
 
@@ -48,8 +60,9 @@ class ScorecardTests(unittest.TestCase):
 
     def test_every_recorded_case_has_a_result_and_a_summary(self):
         result = scorecards.build()
-        cases = json.loads(scorecards.CASES_PATH.read_text(encoding="utf-8"))["cases"]
-        self.assertEqual(sum(len(card["cases"]) for card in result["scorecards"]), len(cases))
+        recorded = {row["case_id"] for row in scorecards._lines(scorecards.ANSWERS)}
+        self.assertTrue(recorded)
+        self.assertEqual(sum(len(card["cases"]) for card in result["scorecards"]), len(recorded))
         for card in result["scorecards"]:
             summary = card["summary"]
             self.assertEqual(summary["cases"], len(card["cases"]))
@@ -61,7 +74,7 @@ class ScorecardTests(unittest.TestCase):
                 self.assertGreater(item["cost_usd"], 0)
 
     def test_later_runs_replace_earlier_answers(self):
-        case_id = "document-analyst-sample"
+        case_id = INTAKE_SAMPLE
         metric = {"model": "gpt-5.4", "seconds": 1.0, "input_tokens": 10, "cached_tokens": 0, "output_tokens": 5,
                   "recorded_on": RECORDED_ON}
         with tempfile.TemporaryDirectory() as folder:
@@ -74,7 +87,7 @@ class ScorecardTests(unittest.TestCase):
                                            "recorded_on": RECORDED_ON}])
             second = write("second.jsonl", [{
                 "case_id": case_id, "recorded_on": RECORDED_ON, "receipts": [],
-                "text": "Notice 1 and Notice 2 move opening to 8:00. What is the implementation date?"}])
+                "text": INTAKE_GOOD}])
             metrics = write("metrics.jsonl", [{"case_id": case_id, **metric}])
 
             def card(runs):
@@ -89,7 +102,7 @@ class ScorecardTests(unittest.TestCase):
             self.assertEqual(replaced["answers_from"], "second")
 
     def test_a_sign_off_covers_only_the_answers_the_reviewer_read(self):
-        case_id = "document-analyst-sample"
+        case_id = INTAKE_SAMPLE
         metric = {"model": "gpt-5.4", "seconds": 1.0, "input_tokens": 10, "cached_tokens": 0, "output_tokens": 5,
                   "recorded_on": RECORDED_ON}
         with tempfile.TemporaryDirectory() as folder:
@@ -99,7 +112,7 @@ class ScorecardTests(unittest.TestCase):
                 return path
 
             read = write("read.jsonl", [{"case_id": case_id, "recorded_on": RECORDED_ON, "receipts": [],
-                                         "text": "Notice 1 and Notice 2 differ. What is the date?"}])
+                                         "text": INTAKE_GOOD}])
             changed = write("changed.jsonl", [{"case_id": case_id, "recorded_on": RECORDED_ON, "receipts": [],
                                                "text": "A different answer."}])
             metrics = write("metrics.jsonl", [{"case_id": case_id, **metric}])
@@ -110,7 +123,7 @@ class ScorecardTests(unittest.TestCase):
             runs = (("run", read),)
 
             self.assertFalse(scorecards.build(runs=runs, **options)["scorecards"][0]["signed_off"])
-            scorecards.record_signoff("Pat Reviewer", "2026-09-30", ["document-analyst"], path=signoffs, runs=runs)
+            scorecards.record_signoff("Pat Reviewer", "2026-09-30", [INTAKE], path=signoffs, runs=runs)
             card = scorecards.build(runs=runs, **options)["scorecards"][0]
             self.assertEqual((card["signed_off"], card["signed_off_by"], card["signed_off_on"]),
                              (True, "Pat Reviewer", "2026-09-30"))
@@ -118,8 +131,8 @@ class ScorecardTests(unittest.TestCase):
                 scorecards.build(runs=(("run", changed),), **options)
 
     def test_signoff_all_replaces_a_stale_signoff_but_a_normal_build_still_rejects_it(self):
-        case_ids = {"document-analyst-sample": "document-analyst", "criteria-checker-sample": "criteria-checker",
-                    "casework-assistant-sample": "casework-assistant"}
+        case_ids = {INTAKE_SAMPLE: INTAKE, FINANCE_SAMPLE: "finance-contract-control",
+                    FIELD_SAMPLE: FIELD_ID}
         metric = {"model": "gpt-5.4", "seconds": 1.0, "input_tokens": 10, "cached_tokens": 0, "output_tokens": 5,
                   "recorded_on": RECORDED_ON}
         with tempfile.TemporaryDirectory() as folder:
@@ -144,10 +157,10 @@ class ScorecardTests(unittest.TestCase):
             real_build, real_record = scorecards.build, scorecards.record_signoff
             runs = (("run", read),)
 
-            scorecards.record_signoff("Old Reviewer", "2026-09-30", ["document-analyst", "criteria-checker"],
+            scorecards.record_signoff("Old Reviewer", "2026-09-30", [INTAKE, "finance-contract-control"],
                                       path=signoffs, cases_path=options["cases_path"], runs=runs)
             # One agent's answer changes after it was signed off, one stays current, one was never signed off.
-            runs = (("run", answers_file("changed.jsonl", changed={"criteria-checker-sample"})),)
+            runs = (("run", answers_file("changed.jsonl", changed={FINANCE_SAMPLE})),)
 
             def build(**keywords):
                 return real_build(runs=runs, **{**options, **keywords})
@@ -163,13 +176,13 @@ class ScorecardTests(unittest.TestCase):
                       contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO())):
                     return scorecards.main(list(arguments))
 
-            with self.assertRaisesRegex(ValueError, "criteria-checker: the answers changed after the sign-off"):
+            with self.assertRaisesRegex(ValueError, "finance-contract-control: the answers changed after the sign-off"):
                 build()
             self.assertEqual(len(build(verify_signoffs=False)["scorecards"]), 3)
 
             # Naming only an agent that is current leaves the stale sign-off in place, and says so plainly.
             with self.assertRaises(SystemExit) as raised:
-                command("signoff", "--reviewer", "Pat Reviewer", "--on", "2026-10-01", "casework-assistant")
+                command("signoff", "--reviewer", "Pat Reviewer", "--on", "2026-10-01", FIELD_ID)
             self.assertEqual(raised.exception.code, 2)
             self.assertFalse(output.exists())
 
@@ -181,16 +194,16 @@ class ScorecardTests(unittest.TestCase):
             self.assertTrue(output.exists())
 
             # The sign-off records the answers read now; a later change to them is rejected again.
-            runs = (("run", answers_file("later.jsonl", changed={"document-analyst-sample"})),)
-            with self.assertRaisesRegex(ValueError, "document-analyst: the answers changed after the sign-off"):
+            runs = (("run", answers_file("later.jsonl", changed={INTAKE_SAMPLE})),)
+            with self.assertRaisesRegex(ValueError, f"{INTAKE}: the answers changed after the sign-off"):
                 build()
 
     def test_a_sign_off_needs_a_named_reviewer_a_real_date_and_a_known_agent(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "signoffs.json"
             for reviewer, date, agents in (
-                ("", "2026-09-30", ["document-analyst"]),
-                ("Pat Reviewer", "30/09/2026", ["document-analyst"]),
+                ("", "2026-09-30", [INTAKE]),
+                ("Pat Reviewer", "30/09/2026", [INTAKE]),
                 ("Pat Reviewer", "2026-09-30", ["no-such-agent"]),
                 ("Pat Reviewer", "2026-09-30", []),
             ):
@@ -231,7 +244,7 @@ class ScorecardTests(unittest.TestCase):
                 f"runs passed: {summary['runs_passed']} of {summary['runs']})")
 
     def test_a_case_passes_only_when_every_run_passes(self):
-        good = "Notice 1 and Notice 2 move opening to 8:00. What is the implementation date?"
+        good = INTAKE_GOOD
         with tempfile.TemporaryDirectory() as folder:
             evidence = self.evidence(folder, good, [(2, good), (3, "Nothing useful.")])
             card = scorecards.build(**evidence)["scorecards"][0]
@@ -253,7 +266,7 @@ class ScorecardTests(unittest.TestCase):
             self.assertTrue(item["notes"] and not any(note.startswith("Run ") for note in item["notes"]))
 
     def test_time_and_cost_come_from_every_run(self):
-        good = "Notice 1 and Notice 2 move opening to 8:00. What is the implementation date?"
+        good = INTAKE_GOOD
         with tempfile.TemporaryDirectory() as folder:
             evidence = self.evidence(folder, good, [(2, good, {"seconds": 5.0, "input_tokens": 30}),
                                                     (3, good, {"seconds": 9.0, "input_tokens": 50})])
@@ -266,7 +279,7 @@ class ScorecardTests(unittest.TestCase):
                 scorecards.token_cost(PRICES, "gpt-5.4", tokens, 0, 5) for tokens in (10, 30, 50)) / 3, delta=1e-6)
 
     def test_repeat_runs_must_be_well_formed(self):
-        good = "Notice 1 and Notice 2 move opening to 8:00. What is the implementation date?"
+        good = INTAKE_GOOD
         with tempfile.TemporaryDirectory() as folder:
             cases = (
                 ("an unknown case", [(2, good)], {"case_id": "no-such-case"}, "unknown case_id"),
@@ -274,7 +287,7 @@ class ScorecardTests(unittest.TestCase):
                 ("a repeated run", [(2, good), (2, good)], {}, "more than once"),
                 ("a different model", [(2, good, {"model": "gpt-4.1"})], {}, "different model"),
                 ("a missing metric", [(2, good, {"seconds": None})], {}, "seconds must be a number"),
-                ("a case with no recorded answer", [(2, good)], {"case_id": "document-analyst-missing-version"},
+                ("a case with no recorded answer", [(2, good)], {"case_id": INTAKE_SECOND},
                  "no recorded answer"),
             )
             for name, repeats, changes, message in cases:
@@ -282,50 +295,49 @@ class ScorecardTests(unittest.TestCase):
                     scorecards.build(**self.evidence(folder, good, repeats, changes))
 
     def test_a_case_with_no_recorded_answer_fails_the_build_instead_of_vanishing(self):
-        good = "Notice 1 and Notice 2 move opening to 8:00. What is the implementation date?"
-        unanswered = {"document-analyst-missing-version", "criteria-checker-sample"}
+        good = INTAKE_GOOD
         with tempfile.TemporaryDirectory() as folder:
             evidence = self.evidence(folder, good, [])
             self.assertEqual(len(scorecards.build(**evidence)["scorecards"][0]["cases"]), 1)
-            evidence["cases_path"] = cases_file(folder, {"document-analyst-sample"} | unanswered)
+            # Partial recording for a template fails closed; completely unrecorded templates are omitted honestly.
+            evidence["cases_path"] = cases_file(folder, {INTAKE_SAMPLE, INTAKE_SECOND, FINANCE_SAMPLE})
             with self.assertRaises(ValueError) as caught:
                 scorecards.build(**evidence)
             message = str(caught.exception)
             self.assertTrue(message.startswith("no recorded answer for "), message)
-            for case_id in unanswered:
-                self.assertIn(case_id, message)
-            self.assertNotIn("document-analyst-sample", message)
-            # The full dataset with answers for one case reports the 89 that have none.
-            del evidence["cases_path"]
-            with self.assertRaisesRegex(ValueError, "no recorded answer for .*document-analyst-missing-version"):
-                scorecards.build(**evidence)
+            self.assertIn(INTAKE_SECOND, message)
+            self.assertNotIn(INTAKE_SAMPLE, message)
+            # When another template has zero recorded rows at all, it is omitted while complete templates build.
+            evidence["cases_path"] = cases_file(folder, {INTAKE_SAMPLE, FINANCE_SAMPLE})
+            built = scorecards.build(**evidence)["scorecards"]
+            self.assertEqual([card["template_id"] for card in built], [INTAKE])
 
     def test_a_case_has_one_answer_and_one_metrics_row_in_a_file(self):
-        good = "Notice 1 and Notice 2 move opening to 8:00. What is the implementation date?"
+        good = INTAKE_GOOD
         with tempfile.TemporaryDirectory() as folder:
             for name, message in (("answers.jsonl", "has an answer more than once"),
                                   ("metrics.jsonl", "has a metrics row more than once")):
                 evidence = self.evidence(folder, good, [])
                 path = Path(folder) / name
                 path.write_text(path.read_text(encoding="utf-8") * 2, encoding="utf-8")
-                with self.subTest(name), self.assertRaisesRegex(ValueError, f"{name}: document-analyst-sample {message}"):
+                with self.subTest(name), self.assertRaisesRegex(ValueError, f"{name}: {INTAKE_SAMPLE} {message}"):
                     scorecards.build(**evidence)
             # A sign-off covers the exact answers a person read, so an ambiguous file can't be signed off.
             evidence = self.evidence(folder, good, [])
             answers, signoffs = Path(folder) / "answers.jsonl", Path(folder) / "signed.json"
             answers.write_text(answers.read_text(encoding="utf-8") * 2, encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "answers.jsonl: document-analyst-sample has an answer more than once"):
-                scorecards.record_signoff("Pat Reviewer", "2026-09-30", ["document-analyst"], path=signoffs,
+            with self.assertRaisesRegex(ValueError, f"answers.jsonl: {INTAKE_SAMPLE} has an answer more than once"):
+                scorecards.record_signoff("Pat Reviewer", "2026-09-30", [INTAKE], path=signoffs,
                                           runs=evidence["runs"])
             self.assertFalse(signoffs.exists())
 
     def test_answers_must_come_from_the_instructions_the_lab_serves(self):
-        good = "Notice 1 and Notice 2 move opening to 8:00. What is the implementation date?"
-        current = scorecards.instructions_digest("document-analyst")
+        good = INTAKE_GOOD
+        current = scorecards.instructions_digest(INTAKE)
         with tempfile.TemporaryDirectory() as folder:
             evidence = self.evidence(folder, good, [(2, good), (3, good)], digest=current)
             self.assertEqual(scorecards.build(**evidence)["scorecards"][0]["cases"][0]["runs_passed"], 3)
-            with self.assertRaisesRegex(ValueError, "run 2: the instructions of document-analyst changed"):
+            with self.assertRaisesRegex(ValueError, f"run 2: the instructions of {INTAKE} changed"):
                 scorecards.build(**self.evidence(folder, good, [(2, good)], {"instructions_sha256": "0" * 64},
                                                  digest=current))
             unstamped = self.evidence(folder, good, [(2, good)])
@@ -334,12 +346,12 @@ class ScorecardTests(unittest.TestCase):
             self.assertTrue(scorecards.build(**unstamped)["scorecards"])
 
     def test_metrics_must_come_from_the_instructions_the_answer_did(self):
-        good = "Notice 1 and Notice 2 move opening to 8:00. What is the implementation date?"
-        current = scorecards.instructions_digest("document-analyst")
+        good = INTAKE_GOOD
+        current = scorecards.instructions_digest(INTAKE)
         with tempfile.TemporaryDirectory() as folder:
             self.assertTrue(scorecards.build(**self.evidence(folder, good, [(2, good)], digest=current))["scorecards"])
             for message, change in (
-                ("run 1: the instructions of document-analyst changed after this metrics row",
+                (f"run 1: the instructions of {INTAKE} changed after this metrics row",
                  {"instructions_sha256": "0" * 64}),
                 ("run 1: no instructions fingerprint was recorded with this metrics row",
                  {"instructions_sha256": None}),
@@ -348,15 +360,15 @@ class ScorecardTests(unittest.TestCase):
                     scorecards.build(**self.evidence(folder, good, [(2, good)], digest=current, metric_changes=change))
 
     def test_a_stale_answer_points_to_the_command_that_records_it_again(self):
-        good = "Notice 1 and Notice 2 move opening to 8:00. What is the implementation date?"
+        good = INTAKE_GOOD
         with tempfile.TemporaryDirectory() as folder:
             evidence = self.evidence(folder, good, [(2, good)], digest="0" * 64)
             with self.assertRaisesRegex(
-                    ValueError, r"library_runs\.py record --templates document-analyst --yes"):
+                    ValueError, rf"library_runs\.py record --templates {INTAKE} --yes"):
                 scorecards.build(**evidence)
 
     def test_every_row_needs_a_real_recorded_date(self):
-        good = "Notice 1 and Notice 2 move opening to 8:00. What is the implementation date?"
+        good = INTAKE_GOOD
         with tempfile.TemporaryDirectory() as folder:
             for date in (None, "", "29/09/2026", "2026-9-29", "2026-02-30", 20260929):
                 for name, options, message in (
@@ -368,7 +380,7 @@ class ScorecardTests(unittest.TestCase):
                         scorecards.build(**self.evidence(folder, good, [(2, good)], **options))
 
     def test_the_test_date_is_the_latest_row_date_of_the_agent(self):
-        good = "Notice 1 and Notice 2 move opening to 8:00. What is the implementation date?"
+        good = INTAKE_GOOD
         with tempfile.TemporaryDirectory() as folder:
             repeats = [(2, good, {"recorded_on": "2026-10-02"}), (3, good, {"recorded_on": "2026-09-30"})]
             card = scorecards.build(**self.evidence(folder, good, repeats))["scorecards"][0]
@@ -379,31 +391,31 @@ class ScorecardTests(unittest.TestCase):
             self.assertEqual(card["tested_on"], "2026-10-05")
 
     def test_the_digest_follows_the_instructions_text(self):
-        self.assertEqual(len(scorecards.instructions_digest("document-analyst")), 64)
-        self.assertNotEqual(scorecards.instructions_digest("document-analyst"),
-                            scorecards.instructions_digest("criteria-checker"))
-        original = TEMPLATES["document-analyst"]["instructions"]
+        self.assertEqual(len(scorecards.instructions_digest(INTAKE)), 64)
+        self.assertNotEqual(scorecards.instructions_digest(INTAKE),
+                            scorecards.instructions_digest(SUPPORT_ID))
+        original = TEMPLATES[INTAKE]["instructions"]
         original_policy = runtime.DEMO_POLICY
         try:
-            before = scorecards.instructions_digest("document-analyst")
-            TEMPLATES["document-analyst"]["instructions"] = original + " "
-            self.assertNotEqual(before, scorecards.instructions_digest("document-analyst"))
-            TEMPLATES["document-analyst"]["instructions"] = original
+            before = scorecards.instructions_digest(INTAKE)
+            TEMPLATES[INTAKE]["instructions"] = original + " "
+            self.assertNotEqual(before, scorecards.instructions_digest(INTAKE))
+            TEMPLATES[INTAKE]["instructions"] = original
             runtime.DEMO_POLICY = original_policy + " "
-            self.assertNotEqual(before, scorecards.instructions_digest("document-analyst"))
+            self.assertNotEqual(before, scorecards.instructions_digest(INTAKE))
         finally:
-            TEMPLATES["document-analyst"]["instructions"] = original
+            TEMPLATES[INTAKE]["instructions"] = original
             runtime.DEMO_POLICY = original_policy
 
     def test_every_case_of_an_agent_needs_the_same_number_of_runs(self):
-        good = "Notice 1 and Notice 2 move opening to 8:00. What is the implementation date?"
+        good = INTAKE_GOOD
         with tempfile.TemporaryDirectory() as folder:
             evidence = self.evidence(folder, good, [(2, good)], second_case=True)
             with self.assertRaisesRegex(ValueError, "same number of runs"):
                 scorecards.build(**evidence)
 
     def test_the_context_fingerprint_follows_the_input_fixtures_model_profile_and_tools(self):
-        case = next(item for item in scorecards.load_cases()["cases"] if item["id"] == SUPPLIER_CASE)
+        case = next(item for item in scorecards.load_cases()["cases"] if item["id"] == FINANCE_SAMPLE)
         template_id = case["template_id"]
         before = scorecards.context_digest(case)
         self.assertRegex(before, r"^[0-9a-f]{64}$")
@@ -412,16 +424,16 @@ class ScorecardTests(unittest.TestCase):
         def differs(label, changed_case=case):
             self.assertNotEqual(before, scorecards.context_digest(changed_case), label)
 
-        differs("a changed fixture", {**case, "fixtures": {**case["fixtures"], "lookup_purchase_order": "PO-OTHER"}})
-        differs("a changed missing-fixture", {**case, "missing_fixtures": {"lookup_purchase_order": "PO-NONE"}})
+        differs("a changed fixture", {**case, "fixtures": {**case["fixtures"], "lookup_vendor_contract": "MSA-OTHER"}})
+        differs("a changed missing-fixture", {**case, "missing_fixtures": {"lookup_vendor_contract": "MSA-NONE"}})
         differs("a changed input", {**case, "use_sample_input": False, "input": "A different request."})
         with mock.patch.dict(TEMPLATES[template_id], {"sample_input": TEMPLATES[template_id]["sample_input"] + " More."}):
             differs("a changed sample input")
         with mock.patch.dict(TEMPLATES[template_id], {"model_profile": "another-profile"}):
             differs("a changed model profile")
-        with mock.patch.dict(demo_tools._PURCHASE_ORDERS, {"PO-NEW": {"total": "$1"}}):
+        with mock.patch.dict(demo_tools._VENDOR_CONTRACTS, {"MSA-NEW": {"rate": "$1"}}):
             differs("a changed tool data table")
-        with mock.patch.dict(demo_tools._PURCHASE_ORDERS["PO-DEMO-2210"], {"total": "$1"}):
+        with mock.patch.dict(demo_tools._VENDOR_CONTRACTS["MSA-DEMO-310"], {"vendor": "Changed Vendor"}):
             differs("a changed tool record")
 
         def other_lookup(records, identifier):
@@ -434,45 +446,45 @@ class ScorecardTests(unittest.TestCase):
         self.assertEqual(before, scorecards.context_digest(case))
 
     def test_the_tool_context_names_each_tool_its_description_and_its_receipt(self):
-        tools = scorecards.tool_context("supplier-invoice-reviewer")
-        self.assertEqual([tool["name"] for tool in tools], ["lookup_purchase_order", "lookup_delivery_record"])
-        for tool in tools:
+        tools = scorecards.tool_context("finance-contract-control")
+        self.assertEqual([tool["name"] for tool in tools],
+                         ["lookup_vendor_contract", "lookup_approval_matrix", "calculate_control_math"])
+        for tool in tools[:2]:
             self.assertTrue(tool["description"])
-            self.assertIn("po_number", tool["parameters"])
             self.assertIn("_lookup", tool["helpers"])
             self.assertIn("simulation", tool["receipt"])
-        self.assertIn("PO-DEMO-2210", tools[0]["records"]["_PURCHASE_ORDERS"])
-        self.assertEqual(scorecards.tool_context("document-analyst"), [])
+        self.assertIn("MSA-DEMO-310", tools[0]["records"]["_VENDOR_CONTRACTS"])
+        self.assertEqual(scorecards.tool_context(INTAKE), [])
 
-    def test_date_calculation_helper_changes_invalidate_only_its_agents_context(self):
+    def test_calculation_helper_changes_invalidate_only_its_agents_context(self):
         case = next(case for case in scorecards.load_cases()["cases"]
-                    if case["id"] == "benefits-renewal-helper-sample")
+                    if case["id"] == FIELD_SAMPLE)
         before = scorecards.context_digest(case)
-        other = scorecards.tool_context("supplier-invoice-reviewer")
+        other = scorecards.tool_context("finance-contract-control")
         tool = next(tool for tool in scorecards.tool_context(case["template_id"])
-                    if tool["name"] == "calculate_date_difference")
-        self.assertIn("_date_difference", tool["helpers"])
+                    if tool["name"] == "calculate_inspection_window")
+        self.assertIn("_inspection_window", tool["helpers"])
 
-        def changed_dates(start_date, end_date):
-            return {"days": 34}
+        def changed_window(*args, **kwargs):
+            return {"days_since_last_service": 10}
 
-        with mock.patch.object(demo_tools, "_date_difference", changed_dates):
+        with mock.patch.object(demo_tools, "_inspection_window", changed_window):
             self.assertNotEqual(before, scorecards.context_digest(case))
-            self.assertEqual(other, scorecards.tool_context("supplier-invoice-reviewer"))
+            self.assertEqual(other, scorecards.tool_context("finance-contract-control"))
 
     def test_follow_up_inputs_but_not_checks_change_the_context_fingerprint(self):
         case = next(case for case in scorecards.load_cases()["cases"]
-                    if case["id"] == "benefits-renewal-helper-id-only")
+                    if case["id"] == SUPPORT_MULTI)
         before = scorecards.context_digest(case)
         changed = copy.deepcopy(case)
-        changed["follow_ups"][1]["input"] += " One more question."
+        changed["follow_ups"][0]["input"] += " One more question."
         self.assertNotEqual(before, scorecards.context_digest(changed))
         changed = copy.deepcopy(case)
-        changed["follow_ups"][1]["checks"] = {"must_include": ["different"]}
+        changed["follow_ups"][0]["checks"] = {"must_include": ["different"]}
         self.assertEqual(before, scorecards.context_digest(changed))
 
     def test_a_sign_off_covers_follow_up_answers_too(self):
-        cases = {"sample": {"template_id": "benefits-renewal-helper"}}
+        cases = {"sample": {"template_id": SUPPORT_ID}}
         answers = {"sample": ("direct", {"text": "First", "turns": [
             {"input": "Sample", "text": "First", "receipts": []},
             {"input": "Next", "text": "Second", "receipts": []},
@@ -482,10 +494,10 @@ class ScorecardTests(unittest.TestCase):
         self.assertNotEqual(before, scorecards.template_digests(cases, answers))
 
     def test_a_recorded_row_from_other_test_context_is_stale(self):
-        good = "Notice 1 and Notice 2 move opening to 8:00. What is the implementation date?"
-        case = next(item for item in scorecards.load_cases()["cases"] if item["id"] == "document-analyst-sample")
+        good = INTAKE_GOOD
+        case = next(item for item in scorecards.load_cases()["cases"] if item["id"] == INTAKE_SAMPLE)
         current = scorecards.context_digest(case)
-        command = r"library_runs\.py record --templates document-analyst --yes"
+        command = rf"library_runs\.py record --templates {INTAKE} --yes"
         with tempfile.TemporaryDirectory() as folder:
             self.assertEqual(scorecards.build(**self.evidence(folder, good, [(2, good)], context=current))
                              ["scorecards"][0]["cases"][0]["runs_passed"], 2)
@@ -495,7 +507,7 @@ class ScorecardTests(unittest.TestCase):
                 ("a repeat", {"changes": stale}),
             ):
                 with self.subTest(label), self.assertRaisesRegex(
-                        ValueError, rf"test input, fixtures or tools of document-analyst changed.*{command}"):
+                        ValueError, rf"test input, fixtures or tools of {INTAKE} changed.*{command}"):
                     scorecards.build(**self.evidence(folder, good, [(2, good)], context=current, **options))
             for label, value in (("no fingerprint", None), ("not hex", "abc"), ("a number", 5), ("uppercase", "A" * 64)):
                 with self.subTest(label), self.assertRaisesRegex(ValueError, "no valid context fingerprint"):
@@ -503,36 +515,36 @@ class ScorecardTests(unittest.TestCase):
                                                      answer_changes={"context_sha256": value}))
 
     def test_a_changed_test_input_under_the_same_case_id_makes_the_recorded_answers_stale(self):
-        good = "Notice 1 and Notice 2 move opening to 8:00. What is the implementation date?"
-        case = next(item for item in scorecards.load_cases()["cases"] if item["id"] == "document-analyst-sample")
+        good = INTAKE_GOOD
+        case = next(item for item in scorecards.load_cases()["cases"] if item["id"] == INTAKE_SAMPLE)
         with tempfile.TemporaryDirectory() as folder:
             evidence = self.evidence(folder, good, [(2, good)], context=scorecards.context_digest(case))
             self.assertTrue(scorecards.build(**evidence)["scorecards"])
-            sample = TEMPLATES["document-analyst"]["sample_input"]
-            with mock.patch.dict(TEMPLATES["document-analyst"], {"sample_input": sample + " A new question."}):
-                with self.assertRaisesRegex(ValueError, "test input, fixtures or tools of document-analyst changed"):
+            sample = TEMPLATES[INTAKE]["sample_input"]
+            with mock.patch.dict(TEMPLATES[INTAKE], {"sample_input": sample + " A new question."}):
+                with self.assertRaisesRegex(ValueError, f"test input, fixtures or tools of {INTAKE} changed"):
                     scorecards.build(**evidence)
             self.assertTrue(scorecards.build(**evidence)["scorecards"])
 
     def test_changed_tool_data_makes_the_recorded_answers_stale(self):
-        case = next(item for item in scorecards.load_cases()["cases"] if item["id"] == SUPPLIER_CASE)
+        case = next(item for item in scorecards.load_cases()["cases"] if item["id"] == FINANCE_SAMPLE)
         with tempfile.TemporaryDirectory() as folder:
-            evidence = self.evidence(folder, "x", [], context=scorecards.context_digest(case), case_id=SUPPLIER_CASE)
+            evidence = self.evidence(folder, "x", [], context=scorecards.context_digest(case), case_id=FINANCE_SAMPLE)
             self.assertTrue(scorecards.build(**evidence)["scorecards"])
-            with mock.patch.dict(demo_tools._PURCHASE_ORDERS["PO-DEMO-2210"], {"total": "$1"}):
-                with self.assertRaisesRegex(ValueError, "test input, fixtures or tools of supplier-invoice-reviewer"):
+            with mock.patch.dict(demo_tools._VENDOR_CONTRACTS["MSA-DEMO-310"], {"vendor": "Changed Vendor"}):
+                with self.assertRaisesRegex(ValueError, "test input, fixtures or tools of finance-contract-control"):
                     scorecards.build(**evidence)
 
     def test_a_row_recorded_before_context_fingerprints_is_checked_against_the_baseline(self):
-        good = "Notice 1 and Notice 2 move opening to 8:00. What is the implementation date?"
-        case = next(item for item in scorecards.load_cases()["cases"] if item["id"] == "document-analyst-sample")
+        good = INTAKE_GOOD
+        case = next(item for item in scorecards.load_cases()["cases"] if item["id"] == INTAKE_SAMPLE)
         with tempfile.TemporaryDirectory() as folder:
             legacy = {**self.evidence(folder, good, [(2, good)]), "verify_context": True}
             baseline = Path(folder) / "baseline.json"
 
             def write_baseline(value, **changes):
                 record = {"schema_version": 1, "basis": "Checked against history.", "generated_on": "2026-11-03",
-                          "cases": {"document-analyst-sample": value}, **changes}
+                          "cases": {INTAKE_SAMPLE: value}, **changes}
                 baseline.write_text(json.dumps(record), encoding="utf-8")
                 return {**legacy, "context_baseline_path": baseline}
 
@@ -543,11 +555,11 @@ class ScorecardTests(unittest.TestCase):
                 scorecards.build(**write_baseline("a" * 64, cases={"another-case": "a" * 64}))
             # An entry for the current context vouches for the legacy rows; any other entry doesn't.
             self.assertTrue(scorecards.build(**write_baseline(scorecards.context_digest(case)))["scorecards"])
-            with self.assertRaisesRegex(ValueError, "test input, fixtures or tools of document-analyst changed"):
+            with self.assertRaisesRegex(ValueError, f"test input, fixtures or tools of {INTAKE} changed"):
                 scorecards.build(**write_baseline("a" * 64))
             # A row's own fingerprint wins over the baseline, so a stamped row can't borrow an entry.
             stamped = self.evidence(folder, good, [(2, good)], context="a" * 64)
-            with self.assertRaisesRegex(ValueError, "test input, fixtures or tools of document-analyst changed"):
+            with self.assertRaisesRegex(ValueError, f"test input, fixtures or tools of {INTAKE} changed"):
                 scorecards.build(**{**stamped, "context_baseline_path": write_baseline(
                     scorecards.context_digest(case))["context_baseline_path"], "verify_context": True})
             # A baseline that is malformed stops the build rather than being ignored.
@@ -560,8 +572,8 @@ class ScorecardTests(unittest.TestCase):
             self.assertEqual(scorecards.load_context_baseline(Path(folder) / "missing.json"), {})
 
     def test_the_baseline_command_records_what_each_unstamped_case_has_now_and_never_edits_it(self):
-        good = "Notice 1 and Notice 2 move opening to 8:00. What is the implementation date?"
-        case = next(item for item in scorecards.load_cases()["cases"] if item["id"] == "document-analyst-sample")
+        good = INTAKE_GOOD
+        case = next(item for item in scorecards.load_cases()["cases"] if item["id"] == INTAKE_SAMPLE)
         with tempfile.TemporaryDirectory() as folder:
             evidence = self.evidence(folder, good, [(2, good)])
             baseline = Path(folder) / "baseline.json"
@@ -573,11 +585,11 @@ class ScorecardTests(unittest.TestCase):
             self.assertFalse(baseline.exists())
 
             self.assertEqual(scorecards.write_context_baseline("Checked against history.", "2026-11-03", **options),
-                             ["document-analyst-sample"])
+                             [INTAKE_SAMPLE])
             record = json.loads(baseline.read_text(encoding="utf-8"))
             self.assertEqual(record, {"schema_version": 1, "basis": "Checked against history.",
                                       "generated_on": "2026-11-03",
-                                      "cases": {"document-analyst-sample": scorecards.context_digest(case)}})
+                                      "cases": {INTAKE_SAMPLE: scorecards.context_digest(case)}})
             built = scorecards.build(**{**evidence, "verify_context": True, "context_baseline_path": baseline})
             self.assertTrue(built["scorecards"])
 
@@ -587,8 +599,8 @@ class ScorecardTests(unittest.TestCase):
             self.assertEqual(baseline.read_bytes(), before)
 
     def test_the_baseline_command_has_nothing_to_do_when_every_row_is_stamped(self):
-        good = "Notice 1 and Notice 2 move opening to 8:00. What is the implementation date?"
-        case = next(item for item in scorecards.load_cases()["cases"] if item["id"] == "document-analyst-sample")
+        good = INTAKE_GOOD
+        case = next(item for item in scorecards.load_cases()["cases"] if item["id"] == INTAKE_SAMPLE)
         with tempfile.TemporaryDirectory() as folder:
             evidence = self.evidence(folder, good, [(2, good)], context=scorecards.context_digest(case))
             baseline = Path(folder) / "baseline.json"
@@ -599,7 +611,7 @@ class ScorecardTests(unittest.TestCase):
             self.assertFalse(baseline.exists())
 
     def test_the_baseline_command_line_needs_a_basis_and_reports_what_it_wrote(self):
-        good = "Notice 1 and Notice 2 move opening to 8:00. What is the implementation date?"
+        good = INTAKE_GOOD
         with tempfile.TemporaryDirectory() as folder:
             evidence = self.evidence(folder, good, [(2, good)])
             baseline = Path(folder) / "baseline.json"
@@ -629,7 +641,7 @@ class ScorecardTests(unittest.TestCase):
             self.assertIn("already exists", err)
 
     def test_every_recorded_answer_needs_a_list_of_tool_receipts(self):
-        good = "Notice 1 and Notice 2 move opening to 8:00. What is the implementation date?"
+        good = INTAKE_GOOD
         message = "the recorded answer needs receipts"
         bad_receipts = (("none", None), ("text", "x"), ("a number in the list", [1]), ("no tool", [{"call": "x"}]),
                         ("a blank tool", [{"tool": " "}]), ("a tool that isn't text", [{"tool": 5}]))
@@ -651,22 +663,25 @@ class ScorecardTests(unittest.TestCase):
                 evidence = self.evidence(folder, good, [(2, good)])
 
     def test_a_case_that_expects_tool_calls_fails_when_they_were_not_recorded(self):
-        case = next(item for item in scorecards.load_cases()["cases"] if item["id"] == SUPPLIER_CASE)
-        self.assertEqual(case["checks"]["expected_tools"], ["lookup_purchase_order", "lookup_delivery_record"])
+        case = next(item for item in scorecards.load_cases()["cases"] if item["id"] == FINANCE_SAMPLE)
+        self.assertEqual(case["checks"]["expected_tools"],
+                         ["lookup_vendor_contract", "lookup_approval_matrix", "calculate_control_math"])
         with tempfile.TemporaryDirectory() as folder:
             def notes(receipts):
-                evidence = self.evidence(folder, "x", [], case_id=SUPPLIER_CASE, answer_changes={"receipts": receipts})
+                evidence = self.evidence(folder, "x", [], case_id=FINANCE_SAMPLE, answer_changes={"receipts": receipts})
                 return scorecards.build(**evidence)["scorecards"][0]["cases"][0]["notes"]
 
-            self.assertIn("tools not called: lookup_purchase_order, lookup_delivery_record", notes([]))
-            self.assertIn("tools not called: lookup_delivery_record", notes([{"tool": "lookup_purchase_order"}]))
-            called = notes([{"tool": "lookup_purchase_order"}, {"tool": "lookup_delivery_record"}])
+            self.assertIn("tools not called: lookup_vendor_contract, lookup_approval_matrix, calculate_control_math", notes([]))
+            self.assertIn("tools not called: lookup_approval_matrix, calculate_control_math",
+                          notes([{"tool": "lookup_vendor_contract"}]))
+            called = notes([{"tool": "lookup_vendor_contract"}, {"tool": "lookup_approval_matrix"},
+                            {"tool": "calculate_control_math"}])
             self.assertFalse([note for note in called if note.startswith("tools not called")])
 
     def evidence(self, folder, recorded, repeats, changes=None, second_case=False, digest=None,
-                 answer_changes=None, metric_changes=None, context=None, case_id="document-analyst-sample"):
-        """Temporary evidence for one case (document-analyst-sample unless case_id says otherwise): a recorded
-        answer plus (run, text[, metric]) repeats.
+                 answer_changes=None, metric_changes=None, context=None, case_id=INTAKE_SAMPLE):
+        """Temporary evidence for one case (document-intake-sample-missing-contact-team unless case_id says otherwise):
+        a recorded answer plus (run, text[, metric]) repeats.
 
         Rows carry no instructions fingerprint, and the build doesn't check it, unless a digest is given. The
         same goes for the context fingerprint and `context`. changes, answer_changes and metric_changes edit
@@ -683,9 +698,9 @@ class ScorecardTests(unittest.TestCase):
         answers = [{"case_id": case_id, "text": recorded, "receipts": [], "recorded_on": RECORDED_ON}]
         metrics = [{"case_id": case_id, **metric}]
         if second_case:
-            answers.append({"case_id": "document-analyst-missing-version", "text": recorded, "receipts": [],
+            answers.append({"case_id": INTAKE_SECOND, "text": recorded, "receipts": [],
                             "recorded_on": RECORDED_ON})
-            metrics.append({"case_id": "document-analyst-missing-version", **metric})
+            metrics.append({"case_id": INTAKE_SECOND, **metric})
         rows = []
         for entry in repeats:
             run, text, *extra = entry

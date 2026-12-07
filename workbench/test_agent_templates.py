@@ -1,5 +1,6 @@
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from agent_templates import (
     AVAILABILITY_LEVELS,
@@ -24,13 +25,6 @@ from agent_runtime.demo_tools import TEMPLATE_IDS, create_demo_tools
 
 
 LOOKUP_JOBS = {
-    "workflow-coordinator",
-    "medical-bill-reviewer",
-    "insurance-preapproval-helper",
-    "benefits-renewal-helper",
-    "supplier-invoice-reviewer",
-    "expense-report-checker",
-    "order-delay-helper",
     "customer-support-escalation",
     "finance-contract-control",
     "field-ops-copilot",
@@ -40,27 +34,12 @@ CUSTOMER_TEXT = (
 )
 # Customer-facing text reads like a real request, not a test script.
 TEST_SCRIPT_WORDING = r"(?i)fictional|made[- ]up|all (data|text) is|do not (certify|approve|infer)|\bcontoso\b"
-SECTOR_JOBS = {
-    "medical-bill-reviewer",
-    "insurance-preapproval-helper",
-    "benefits-renewal-helper",
-    "supplier-invoice-reviewer",
-}
-PREVIEW_JOBS = {
-    "contract-playbook-checker": ("legal advice", "legal counsel"),
-    "rfp-answer-drafter": ("invent capabilities", "subject-matter experts"),
-    "expense-report-checker": ("never approve", "finance approver"),
-    "incident-timeline-writer": ("declare a root cause", "incident commander"),
-    "customer-feedback-themes": ("decide product priorities", "product owners"),
-    "order-delay-helper": ("never issue or promise a refund", "customer service staff"),
-}
 
 
 class TemplateTests(unittest.TestCase):
-    def test_supplier_showcase_input_matches_the_reviewed_template(self):
+    def test_flagship_showcase_inputs_match_the_templates(self):
         demo_inputs = Path(__file__).resolve().parents[1] / "docs" / "demo-inputs"
         for filename, template_id in (
-            ("supplier-invoice.txt", "supplier-invoice-reviewer"),
             ("customer-support-escalation.txt", "customer-support-escalation"),
             ("finance-contract-control.txt", "finance-contract-control"),
             ("document-intake.txt", "document-intake"),
@@ -115,20 +94,16 @@ class TemplateTests(unittest.TestCase):
                     ],
                 )
 
-    def test_library_leads_with_everyday_business_jobs_and_hides_retired_ones(self):
+    def test_library_lists_the_four_flagship_agents_in_order(self):
         listed = [template["id"] for template in list_templates()]
         self.assertEqual(listed, list(LIBRARY_ORDER))
         self.assertEqual(set(listed), set(TEMPLATES) - RETIRED_TEMPLATES)
         self.assertEqual(len(listed), len(set(listed)))
         self.assertEqual(
-            listed[:5],
-            ["customer-support-escalation", "finance-contract-control",
-             "supplier-invoice-reviewer", "field-ops-copilot", "expense-report-checker"],
+            listed,
+            ["customer-support-escalation", "finance-contract-control", "field-ops-copilot", "document-intake"],
         )
-        self.assertEqual(
-            {key for key, item in TEMPLATES.items() if item["category"] == "Healthcare and public sector"},
-            (SECTOR_JOBS - {"supplier-invoice-reviewer"}) | {"casework-assistant"} | RETIRED_TEMPLATES,
-        )
+        self.assertEqual(RETIRED_TEMPLATES, set())
         self.assertEqual(sum(item["count"] for item in catalog_facets()["sectors"]), len(listed))
 
     def test_create_page_groups_use_the_library_sector_names(self):
@@ -148,43 +123,12 @@ class TemplateTests(unittest.TestCase):
                 groups.append(item["category"])
         self.assertEqual(groups, [sector["label"] for sector in catalog_facets()["sectors"]])
 
-    def test_retired_jobs_stay_loadable_but_cannot_be_matched_or_chosen(self):
-        for identifier in RETIRED_TEMPLATES:
-            with self.subTest(identifier=identifier):
-                self.assertIn(identifier, TEMPLATES)
-                self.assertIn(identifier, TEMPLATE_METADATA)
-                with self.assertRaises(ValueError):
-                    prepare_draft("A valid task description.", identifier)
-                with self.assertRaises(TemplateRequiredError) as error:
-                    prepare_draft(TEMPLATES[identifier]["example_request"])
-                self.assertNotIn(identifier, error.exception.candidates)
-
     def test_each_job_names_the_kind_of_model_it_needs(self):
         expected = {
-            "document-analyst": "reasoning",
-            "criteria-checker": "reasoning",
-            "casework-assistant": "reasoning",
-            "document-intake": "extraction",
-            "workflow-coordinator": "tool_calling",
-            "medical-bill-reviewer": "reasoning",
-            "insurance-preapproval-helper": "reasoning",
-            "benefits-renewal-helper": "reasoning",
-            "supplier-invoice-reviewer": "reasoning",
-            "public-records-intake": "extraction",
-            "grant-reporting-checker": "reasoning",
-            "community-program-brief": "reasoning",
-            "customer-support-brief": "reasoning",
-            "cash-application-reviewer": "extraction",
-            "maintenance-work-order-planner": "reasoning",
-            "contract-playbook-checker": "reasoning",
-            "rfp-answer-drafter": "reasoning",
-            "expense-report-checker": "tool_calling",
-            "incident-timeline-writer": "reasoning",
-            "customer-feedback-themes": "reasoning",
-            "order-delay-helper": "tool_calling",
             "customer-support-escalation": "tool_calling",
             "finance-contract-control": "reasoning",
             "field-ops-copilot": "tool_calling",
+            "document-intake": "extraction",
         }
         self.assertEqual(
             {key: template["model_profile"] for key, template in TEMPLATES.items()},
@@ -210,11 +154,11 @@ class TemplateTests(unittest.TestCase):
         data = list_templates()
         data[0]["label"] = "Mutated"
         data[-1]["tasks"].clear()
-        supplier = next(item for item in data if item["id"] == "supplier-invoice-reviewer")
-        supplier["tools"].clear()
-        self.assertNotEqual(TEMPLATES["document-analyst"]["label"], "Mutated")
+        finance = next(item for item in data if item["id"] == "finance-contract-control")
+        finance["tools"].clear()
+        self.assertNotEqual(TEMPLATES["customer-support-escalation"]["label"], "Mutated")
         self.assertTrue(TEMPLATE_METADATA[data[-1]["id"]]["tasks"])
-        self.assertEqual(len(TEMPLATES["supplier-invoice-reviewer"]["tools"]), 2)
+        self.assertEqual(len(TEMPLATES["finance-contract-control"]["tools"]), 3)
 
     def test_catalog_metadata_uses_closed_taxonomy_and_complete_display_fields(self):
         sector_ids = {item["id"] for item in SECTORS}
@@ -257,24 +201,26 @@ class TemplateTests(unittest.TestCase):
                 "finance-contract-control",
                 "field-ops-copilot",
                 "document-intake",
-                "medical-bill-reviewer",
-                "insurance-preapproval-helper",
             ],
         )
         self.assertEqual([item["id"] for item in list_templates(False)], featured)
         self.assertEqual([item["id"] for item in list_templates()], list(LIBRARY_ORDER))
-        facets = catalog_facets(False)
-        for name in ("sectors", "industries", "tasks", "readiness", "availability", "tool_modes"):
-            self.assertLessEqual(sum(item["count"] for item in facets[name]), sum(item["count"] for item in catalog_facets()[name]))
-        self.assertEqual(sum(item["count"] for item in facets["sectors"]), len(featured))
         self.assertTrue(all(is_available(key, False) for key in featured))
-        self.assertFalse(is_available("document-analyst", False))
-        self.assertTrue(is_available("document-analyst"))
         self.assertTrue(is_featured("document-intake"))
-        self.assertFalse(is_featured("document-analyst"))
         self.assertFalse(is_featured("no-such-agent"))
-        with self.assertRaisesRegex(ValueError, "Unknown prepared template"):
-            prepare_draft("Summarize a fictional policy document.", "document-analyst", include_unfinished=False)
+        with patch.dict(TEMPLATE_METADATA["document-intake"], {"availability": "preview"}):
+            self.assertFalse(is_available("document-intake", False))
+            self.assertTrue(is_available("document-intake"))
+            self.assertFalse(is_featured("document-intake"))
+            facets = catalog_facets(False)
+            for name in ("sectors", "industries", "tasks", "readiness", "availability", "tool_modes"):
+                self.assertLessEqual(
+                    sum(item["count"] for item in facets[name]),
+                    sum(item["count"] for item in catalog_facets()[name]),
+                )
+            self.assertEqual(sum(item["count"] for item in facets["sectors"]), len(featured) - 1)
+            with self.assertRaisesRegex(ValueError, "Unknown prepared template"):
+                prepare_draft("Summarize a fictional intake form.", "document-intake", include_unfinished=False)
         self.assertEqual(
             prepare_draft("Review a fictional intake form.", "document-intake", include_unfinished=False)["template_id"],
             "document-intake",
@@ -315,12 +261,8 @@ class TemplateTests(unittest.TestCase):
     def test_ambiguous_and_unmatched_input_ask_instead_of_guessing(self):
         expected = {
             "Help me with this general review.": [],
-            "Analyze policy and extract invoice fields.": [
-                "document-analyst",
-                "document-intake",
-            ],
-            "Check a supplier invoice for me.": [
-                "supplier-invoice-reviewer",
+            "Check contract variance on this invoice.": [
+                "finance-contract-control",
                 "document-intake",
             ],
         }
@@ -332,20 +274,11 @@ class TemplateTests(unittest.TestCase):
                 prepare_draft(goal)
             self.assertEqual(error.exception.candidates, candidates)
 
-    def test_everyday_wording_finds_the_new_jobs(self):
+    def test_everyday_wording_finds_the_flagship_jobs(self):
         expected = {
-            "Find mistakes in my medical bill.": "medical-bill-reviewer",
-            "Is this prior authorization packet ready to send?": "insurance-preapproval-helper",
-            "Help a caseworker with a family's renewal paperwork.": "benefits-renewal-helper",
-            "Compare our purchase order with what was delivered.": "supplier-invoice-reviewer",
-            "Find overcharges on my hospital statement.": "medical-bill-reviewer",
-            "Help families renew their food assistance.": "benefits-renewal-helper",
-            "Compare this contract with our clause playbook.": "contract-playbook-checker",
-            "Draft answers to this security questionnaire.": "rfp-answer-drafter",
-            "Check my expense report before I submit it.": "expense-report-checker",
-            "Write a timeline for last night's outage.": "incident-timeline-writer",
-            "Group our survey feedback into themes.": "customer-feedback-themes",
-            "Where is my late order?": "order-delay-helper",
+            "Triage this SLA breach and escalation for an enterprise support account.": "customer-support-escalation",
+            "Check contract variance and approval gates on this vendor MSA.": "finance-contract-control",
+            "Extract fields from this intake form into structured rows.": "document-intake",
             "Walk me through a lockout tagout safety check on this pump.": "field-ops-copilot",
         }
         for goal, identifier in expected.items():
@@ -369,19 +302,19 @@ class TemplateTests(unittest.TestCase):
 
     def test_explicit_choice_allows_task_wording_without_matching_keywords(self):
         result = prepare_draft(
-            "Help me with this general review.", "casework-assistant"
+            "Help me with this general review.", "document-intake"
         )
-        self.assertEqual(result["template_id"], "casework-assistant")
+        self.assertEqual(result["template_id"], "document-intake")
         self.assertIn("Task described by the user:", result["instructions"])
 
     def test_goal_bounds_and_invalid_template_fail_explicitly(self):
         for goal in ("short", " " * 10, "x" * 1201, "valid description\x00", None, 123):
             with self.subTest(goal=goal), self.assertRaises(ValueError):
-                prepare_draft(goal, "document-analyst")
+                prepare_draft(goal, "document-intake")
         for identifier in ("", "unknown", [], 7):
             with self.subTest(identifier=identifier), self.assertRaises(ValueError):
                 prepare_draft("A valid task description.", identifier)
-        result = prepare_draft("\U0001f600" * 1200, "document-analyst")
+        result = prepare_draft("\U0001f600" * 1200, "document-intake")
         self.assertEqual(len(result["goal"]), 1200)
         self.assertLessEqual(len(result["instructions"]), 6000)
 
@@ -394,33 +327,20 @@ class TemplateTests(unittest.TestCase):
                              for heading in headings]
                 self.assertEqual(positions, sorted(positions))
                 self.assertTrue(text.endswith(template["human_decision"]))
-        for identifier in RETIRED_TEMPLATES:
-            with self.subTest(identifier=identifier):
-                self.assertNotIn("Format every answer", TEMPLATES[identifier]["instructions"])
 
     def test_only_tool_jobs_have_local_sample_tools(self):
-        three_tool_jobs = {
-            "medical-bill-reviewer",
-            "benefits-renewal-helper",
-            "customer-support-escalation",
-            "finance-contract-control",
-            "field-ops-copilot",
-        }
         for identifier, template in TEMPLATES.items():
             with self.subTest(identifier=identifier):
                 self.assertEqual(
                     len(template["tools"]),
-                    3 if identifier in three_tool_jobs
-                    else 2 if identifier in LOOKUP_JOBS else 0,
+                    3 if identifier in LOOKUP_JOBS else 0,
                 )
                 self.assertTrue(all(tool["simulated"] for tool in template["tools"]))
                 for tool in template["tools"]:
-                    if identifier in SECTOR_JOBS or identifier in PREVIEW_JOBS or identifier in three_tool_jobs:
-                        self.assertIn(tool["name"], template["instructions"])
+                    self.assertIn(tool["name"], template["instructions"])
                     self.assertTrue(
                         tool["description"].endswith("no external call or update.")
                     )
-        self.assertIn("in preview", TEMPLATES["criteria-checker"]["limits"])
 
     def test_cross_sector_flagship_agents_keep_human_decisions_and_unsent_drafts(self):
         for identifier, prohibited, owner in (
@@ -439,49 +359,14 @@ class TemplateTests(unittest.TestCase):
                 self.assertIn(prohibited, template["instructions"].lower())
                 self.assertIn(owner, meta["human_decision"].lower())
 
-    def test_healthcare_and_public_sector_jobs_keep_a_person_in_charge(self):
-        for identifier in SECTOR_JOBS:
-            template = TEMPLATES[identifier]
-            with self.subTest(identifier=identifier):
-                self.assertIn("UNSENT DRAFT", template["instructions"])
-                self.assertIn("sample lookups", template["instructions"].lower())
-                self.assertRegex(
-                    template["instructions"],
-                    r"(?i)\b(never|do not) (judge|decide|approve)",
-                )
-                self.assertNotRegex(template["sample_input"], TEST_SCRIPT_WORDING)
-
-    def test_new_library_jobs_preserve_their_human_decision_boundary(self):
-        expected = {
-            "public-records-intake": ("release", "records officer"),
-            "grant-reporting-checker": ("certify compliance", "grant officer"),
-            "community-program-brief": ("allocate funding", "program staff"),
-            "customer-support-brief": ("issue credits", "support staff"),
-            "cash-application-reviewer": ("post cash", "finance staff"),
-            "maintenance-work-order-planner": ("diagnose equipment", "qualified staff"),
-        }
-        for identifier, (prohibited_action, owner) in expected.items():
-            with self.subTest(identifier=identifier):
-                template = TEMPLATES[identifier]
-                self.assertIn(prohibited_action, template["instructions"].lower())
-                self.assertIn(owner, TEMPLATE_METADATA[identifier]["human_decision"].lower())
-                self.assertEqual(template["tools"], [])
-
-    def test_private_preview_jobs_are_previews_that_keep_a_person_in_charge(self):
-        public = {item["id"]: item for item in list_templates()}
-        for identifier, (prohibited, owner) in PREVIEW_JOBS.items():
-            with self.subTest(identifier=identifier):
-                template = TEMPLATES[identifier]
-                self.assertEqual(template["category"], "Private sector")
-                self.assertEqual(public[identifier]["sector"]["id"], "private")
-                self.assertEqual(public[identifier]["readiness"], {"id": "sample", **{
-                    key: value for key, value in READINESS_LEVELS[1].items() if key != "id"}})
-                self.assertEqual(public[identifier]["readiness"]["label"], "Not yet reviewed")
-                self.assertIn(prohibited, template["instructions"].lower())
-                self.assertIn(owner, public[identifier]["human_decision"].lower())
-                self.assertNotRegex(template["sample_input"], TEST_SCRIPT_WORDING)
-                if identifier != "customer-feedback-themes":
-                    self.assertRegex(template["instructions"], r"UNSENT DRAFT|SUGGESTION FOR COUNSEL REVIEW")
+    def test_document_intake_preserves_extraction_boundaries(self):
+        template = TEMPLATES["document-intake"]
+        meta = TEMPLATE_METADATA["document-intake"]
+        self.assertEqual(meta["sector"], "cross-sector")
+        self.assertEqual(meta["availability"], "focus")
+        self.assertEqual(template["tools"], [])
+        self.assertIn("source", template["instructions"].lower())
+        self.assertTrue(meta["human_decision"].strip())
 
 if __name__ == "__main__":
     unittest.main()
