@@ -12,6 +12,37 @@ Pull request numbers link to the full discussion.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-08
+
+### Changed
+
+- **Voice Live Studio GA upgrade (`gpt-realtime-2.1`, API `2026-07-15`, `mai-transcribe-2`).**
+  Upgraded `workbench/voice_live.py` and the Voice Live frontend fallback and
+  mocks from preview defaults to GA `gpt-realtime-2.1` on API `2026-07-15` with
+  model/API-aware input transcription (`mai-transcribe-2` on `>= 2026-07-15`),
+  hardened `2026-07-15` realtime event bridging, and expanded unit and
+  Playwright regression coverage
+  ([#641](https://github.com/michael-rechani/foundry-agent-accelerator/pull/641)).
+- **Terraform AVM module upgrades and `modtm` cleanup.** Upgraded
+  `Azure/avm-ptn-aiml-ai-foundry/azurerm` (`0.11.3` -> `0.14.0`),
+  `Azure/avm-res-apimanagement-service/azurerm` (`0.9.0` -> `0.10.0`), and
+  `Azure/avm-res-cdn-profile/azurerm` (`0.1.9` -> `0.3.0`), added
+  `enable_telemetry` opt-out (`default = true`) across platform and Lab roots,
+  fixed Front Door subscription-scope telemetry location, removed obsolete
+  `azure/modtm` and `hashicorp/random` providers from `workbench/infra/`, and
+  removed the orphaned `monitoring-dependencies.tf.tftpl` fixture
+  ([#640](https://github.com/michael-rechani/foundry-agent-accelerator/pull/640)).
+- **Permissions and identity reconciliation (`#128`, `#390`).** Verified live in
+  the clean `westus3` dev Lab (`rg-aifnd-dev-lammb`) that `Foundry User` alone
+  at project scope is sufficient for Lab agent creation, invocation, and
+  deletion without `Foundry Project Manager`, verified zero-drift
+  `terraform/identity` state synced to private remote storage, and updated
+  [docs/permissions.md](docs/permissions.md),
+  [docs/agent-creation.md](docs/agent-creation.md), and
+  [docs/lab-deployment.md](docs/lab-deployment.md)
+  ([#128](https://github.com/michael-rechani/foundry-agent-accelerator/issues/128),
+  [#390](https://github.com/michael-rechani/foundry-agent-accelerator/issues/390)).
+
 ## [0.2.0] - 2026-12-07
 
 ### Added
@@ -625,6 +656,7 @@ First tagged release. The repository went public on 2026-10-15
 - Mobile and phone-width support. The Lab is a desktop web app
   ([#335](https://github.com/michael-rechani/foundry-agent-accelerator/pull/335)).
 
-[Unreleased]: https://github.com/michael-rechani/foundry-agent-accelerator/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/michael-rechani/foundry-agent-accelerator/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/michael-rechani/foundry-agent-accelerator/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/michael-rechani/foundry-agent-accelerator/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/michael-rechani/foundry-agent-accelerator/releases/tag/v0.1.0

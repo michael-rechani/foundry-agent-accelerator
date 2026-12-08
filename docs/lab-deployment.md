@@ -193,16 +193,18 @@ Record readiness in distinct steps:
 | Inputs prepared | Reviewed source and ignored configuration only; no live claim. |
 | Infrastructure installed | Approved private resources, immutable image and application health; no agent/demo claim. |
 | Agent-ready | Explicitly published, healthy agent versions and verified catalogue/model routing; separate billable approval. |
-| Authoring-ready | Operator gate/identity configured and least-privilege publication proven under #128; not implied by app health. |
+| Authoring-ready | Operator gate or Entra creator allowlist configured, Terraform-managed **Foundry User** verified at project scope (proven sufficient on 2026-12-08 under #128/#390), and an approved live create/invoke/delete check confirmed; not implied by app health. |
 | Demo-ready | An approved synthetic end-to-end scenario succeeds, including dependencies and invocation; retain evidence under #410. |
 
-Terraform gives the Lab **Foundry User**, while the existing dev Lab has a manually
-assigned **Foundry Project Manager** role whose necessity remains unconfirmed
-(#128). No broader role or opt-in assignment is added merely to mimic that
-installation. Fresh authoring remains blocked pending the isolated, explicitly
-approved least-privilege test in the [permissions runbook](permissions.md#test-whether-the-lab-needs-foundry-project-manager).
-An installed UI, offline library answers or a successful no-agent health check
-is not evidence that a fresh deployment can publish agents or run a demo.
+Terraform gives the Lab **Foundry User** at Foundry project scope. Live
+verification on 2026-12-08 (#128, #390) in the clean `westus3` dev Lab
+confirmed that **Foundry User** alone is sufficient for Lab agent creation,
+invocation, and deletion without **Foundry Project Manager** (see the
+[permissions runbook](permissions.md#test-whether-the-lab-needs-foundry-project-manager)).
+No broader role is needed. An installed UI, offline library answers, or a
+successful no-agent health check is still not evidence that a fresh deployment
+can publish agents or run a demo until its operator gate or Entra allowlist and
+live checks are verified in that environment.
 
 Ordinary hosted Validate now runs `workbench/build.ps1 -SmokeOnly`: the same
 allowlisted Docker context, non-root imports, runtime/source bundles and static

@@ -16,8 +16,8 @@ Two phrases mark where a statement comes from:
   repository's code doesn't show it.
 
 This is a sample, not a production access model. Nothing on this page has been
-checked against a live deployment, except the dated notes about grants made by
-hand in the dev Lab.
+checked against a live deployment, except the dated notes about the dev Lab
+grants and live verification results below.
 
 ## At a glance
 
@@ -82,8 +82,8 @@ before GitHub adopts them into state. The Lab application never grants roles its
 | Review coordinator's agent identity, from `coordinator_agent_access.principal_id` | Foundry Agent Consumer | Each specialist agent in `coordinator_agent_access.specialist_agents`, at `<project ID>/agents/<name>`. The default list is `customer-support-escalation` and `finance-contract-control`. | [`terraform/agent-access.tf`](../terraform/agent-access.tf): `azapi_resource.coordinator_agent_consumer`. Only when `coordinator_agent_access` is set. The default is `null`. | Per Microsoft Learn, calling an agent endpoint with `DefaultAzureCredential` needs `Microsoft.CognitiveServices/accounts/AIServices/endpoints/interact/action`, and Foundry Agent Consumer is the least-privilege built-in role for it ([agent interaction](https://learn.microsoft.com/azure/foundry/agents/concepts/hosted-agent-permissions#agent-interaction)). Per Microsoft Learn, an agent-scope assignment applies only to that agent's endpoint ([agent-scope role assignments](https://learn.microsoft.com/azure/foundry/concepts/rbac-foundry#agent-scope-role-assignments)). See [coordinator agent access](#coordinator-agent-access). |
 | Retrieval-enabled hosted agent's runtime identity, from `knowledge_search_access.principal_id` | Search Index Data Reader | The one index named by `knowledge_search_access.index_name` (default `lab-sample-policy-guidance`) on the Agent Service Search service, not the service | [`terraform/agent-access.tf`](../terraform/agent-access.tf): `azurerm_role_assignment.knowledge_search_reader`. Only when `knowledge_search_access` is set. The default is `null`. | Querying indexed policy guidance in the [knowledge-search add-on](knowledge-retrieval.md#identity-and-rbac). The retrieval smoke check fails closed without it. Retrieval is off by default, and an environment that keeps it off doesn't need this. See [Knowledge search access](#knowledge-search-access). |
 | Lab user-assigned identity, `id-<name>` | AcrPull | The Lab's container registry | [`workbench/infra/main.tf`](../workbench/infra/main.tf): `azurerm_role_assignment.pull` | The Container App pulls its image with this identity (the `registry` block in `azurerm_container_app.this`). The registry admin account is disabled. |
-| Lab user-assigned identity | Foundry User | The Foundry project named by `foundry_account_name` and `foundry_project_name` | [`workbench/infra/main.tf`](../workbench/infra/main.tf): `azurerm_role_assignment.foundry` | The Lab calls Foundry with this identity, so chat, reviews, dependency checks, and created-agent publication fail. Publication reports [`operator_permissions_required`](agent-creation.md#troubleshooting) on a 401 or 403. Per Microsoft Learn, this role covers the agent calls that publication makes; see [Foundry User and Foundry Project Manager](#foundry-user-and-foundry-project-manager). |
-| Lab user-assigned identity, only when `agent_creation_key_secret_resource_id` is set | Key Vault Secrets User | The one operator-key verifier secret, not the whole vault | [`workbench/infra/main.tf`](../workbench/infra/main.tf): `azurerm_role_assignment.creation_key_verifier`. Only when `agent_creation_key_secret_resource_id` is set. The default is `null`. A precondition requires it to name the same vault and secret as `agent_creation_key_secret_id`. | Confirmed from source: the `agent-creation-key-verifier` secret in `azurerm_container_app.this` reads that secret with the Lab identity. Per Microsoft Learn, a Container App's managed identity needs Key Vault Secrets User to use a Key Vault reference ([Container Apps Key Vault references](https://learn.microsoft.com/azure/container-apps/manage-secrets#reference-secret-from-key-vault)). The dev Lab's grant was made by hand first; see [Grants made by hand in the dev Lab](#grants-made-by-hand-in-the-dev-lab). |
+| Lab user-assigned identity | Foundry User | The Foundry project named by `foundry_account_name` and `foundry_project_name` | [`workbench/infra/main.tf`](../workbench/infra/main.tf): `azurerm_role_assignment.foundry` | The Lab calls Foundry with this identity, so chat, reviews, dependency checks, and created-agent publication fail. Publication reports [`operator_permissions_required`](agent-creation.md#troubleshooting) on a 401 or 403. Verified live on 2026-12-08 (#128, #390) to cover Lab agent creation, invocation, and deletion without Foundry Project Manager; see [Foundry User and Foundry Project Manager](#foundry-user-and-foundry-project-manager). |
+| Lab user-assigned identity, only when `agent_creation_key_secret_resource_id` is set | Key Vault Secrets User | The one operator-key verifier secret, not the whole vault | [`workbench/infra/main.tf`](../workbench/infra/main.tf): `azurerm_role_assignment.creation_key_verifier`. Only when `agent_creation_key_secret_resource_id` is set. The default is `null`. A precondition requires it to name the same vault and secret as `agent_creation_key_secret_id`. | Confirmed from source: the `agent-creation-key-verifier` secret in `azurerm_container_app.this` reads that secret with the Lab identity. Per Microsoft Learn, a Container App's managed identity needs Key Vault Secrets User to use a Key Vault reference ([Container Apps Key Vault references](https://learn.microsoft.com/azure/container-apps/manage-secrets#reference-secret-from-key-vault)). The retired earlier dev Lab's grant was made by hand first; see [Grants made by hand in the dev Lab](#grants-made-by-hand-in-the-dev-lab). |
 | Lab user-assigned identity, only when `entra_auth_enabled = true` and `entra_auth_client_secret_resource_id` is set | Key Vault Secrets User | The one Entra sign-in client secret, not the whole vault | [`workbench/infra/entra-auth.tf`](../workbench/infra/entra-auth.tf): `azurerm_role_assignment.entra_auth_client_secret`. Off by default (`entra_auth_enabled = false`, `entra_auth_client_secret_resource_id = null`). A precondition requires it to name the same vault and secret as `entra_auth_client_secret_id`. | Confirmed from source: the `microsoft-provider-authentication-secret` secret in `azurerm_container_app.this` reads the Entra app client secret for Container Apps EasyAuth (`azapi_resource.entra_auth`) with the Lab identity. Not needed when using secretless Entra OIDC (`entra_auth_client_secret_id = null`), as verified live in the `westus3` dev Lab (#278). |
 | Lab user-assigned identity | Cosmos DB Built-in Data Contributor (Cosmos DB SQL role) | The `workbench/conversations` container only | [`workbench/infra/history.tf`](../workbench/infra/history.tf): `azurerm_cosmosdb_sql_role_assignment.history` | Saved chats, reviews, and created-agent records can't be read or written. When opt-in Microsoft Entra sign-in is enabled (`WORKBENCH_ENTRA_AUTH_ENABLED=true`, verified live in the dev Lab under #278), the Lab enforces per-owner isolation for saved chats and document reviews using per-owner partition keys (`owner:<oid>`) inside this same container; the Lab's managed identity still holds container-scoped data access, and private Container Apps ingress stays unchanged. See [Storage and cost](lab-configuration-and-cost.md#storage-and-cost). |
 | Foundry project system-assigned identity | Monitoring Metrics Publisher | The Application Insights component that the monitoring root creates | [`terraform/monitoring/main.tf`](../terraform/monitoring/main.tf): `azapi_resource.publisher["project"]` | The component sets `DisableLocalAuth = true`, so ingestion depends on Microsoft Entra ID grants. Without this one, project-connected traces can't be published. See [Agent monitoring](../terraform/monitoring/README.md#at-a-glance). |
@@ -176,25 +176,38 @@ used that vault.
 
 ### Grants made by hand in the dev Lab
 
-On 2026-09-23, two roles were assigned by hand to the dev Lab's identity, both
-with the description `Foundry Lab agent creation`. Neither was in Terraform.
+On 2026-09-23, two roles were assigned by hand to the retired earlier dev Lab's
+identity, both with the description `Foundry Lab agent creation`. Neither was
+in Terraform at the time.
+
+Those 2026-09-23 manual grants are no longer present in the clean `westus3` dev
+Lab (`rg-aifnd-dev-lammb`), verified on 2026-12-08 (#128, #390). There,
+`id-foundry-workbench` holds only Terraform-managed roles: **Foundry User** at
+Foundry project scope, **Cognitive Services User** (for Voice Live),
+**AcrPull** on the Lab registry, and **Cosmos DB Built-in Data Contributor** on
+the `workbench/conversations` container.
 
 - **Key Vault Secrets User on the operator-key verifier secret.** It's now
   optional Terraform: `azurerm_role_assignment.creation_key_verifier`, created
-  when `agent_creation_key_secret_resource_id` is set. The dev Lab's assignment
-  still exists as made by hand, so [adopt it](#adopt-the-key-vault-grant)
-  before you set the variable there.
-- **Foundry Project Manager on the Foundry project.** Still not in Terraform.
-  Whether the Lab needs it isn't confirmed. See
+  when `agent_creation_key_secret_resource_id` is set. Environments that still
+  carry an earlier hand-made assignment must
+  [adopt it](#adopt-the-key-vault-grant) before setting that variable.
+- **Foundry Project Manager on the Foundry project.** Not in Terraform and not
+  needed by the Lab. Confirmed live on 2026-12-08 (#128, #390) in
+  `rg-aifnd-dev-lammb` that **Foundry User** alone at project scope is
+  sufficient for Lab agent creation, invocation, and deletion; see
   [Test whether the Lab needs Foundry Project Manager](#test-whether-the-lab-needs-foundry-project-manager).
 
 ### Grants made by hand for the deploy workflow
 
 On 2026-10-18, a setup script created the custom role
 **Lab runner starter** (read, instance view and start on one virtual machine)
-and assigned it to the Lab deploy identity on the runner VM only. It's now
-Terraform in [terraform/identity](../terraform/identity/README.md); import the
-live role and assignment before the first apply. The draft
+and assigned it to the Lab deploy identity on the runner VM only. In the clean
+`westus3` dev Lab (`rg-aifnd-dev-lammb`),
+[terraform/identity](../terraform/identity/README.md) now manages the
+`lab-deploy` OIDC custom role and assignments in private remote state with zero
+drift (#390). Environments that still have an earlier hand-created role should
+import the live role and assignment before their first apply. The draft
 [Deploy Lab image](lab-deployment.md#deploy-a-new-image-from-github-actions)
 workflow no longer starts the runner; its approved bootstrap remains unresolved
 (#522). The
@@ -365,18 +378,22 @@ permissions itself. The **Documented in** column is the source for each row.
 
 ## Foundry User and Foundry Project Manager
 
-The publishing guides ask for Foundry Project Manager, but Terraform gives the
-Lab identity and the platform deployer Foundry User. The dev Lab identity also
-got Foundry Project Manager by hand on 2026-09-23; see
+The Microsoft Learn publishing guides continue to ask for Foundry Project
+Manager, while Terraform gives the Lab identity and the platform deployer
+Foundry User. The retired earlier dev Lab identity also had a manual Foundry
+Project Manager assignment from 2026-09-23; that manual grant is no longer
+present in the clean `westus3` dev Lab (`rg-aifnd-dev-lammb`), see
 [Grants made by hand in the dev Lab](#grants-made-by-hand-in-the-dev-lab).
 
-**Fresh-install blocker (#128):** do not treat the manually augmented dev
-identity as proof that Terraform's Foundry User grant alone can publish.
-Keep fresh-install authoring disabled until the isolated, explicitly approved
-test below establishes the minimum role. Source preparation adds no broader role
-or speculative conditional grant; if a broader role is proven necessary, review
-its scope and opt-in configuration separately. Application health and offline
-image/import checks cannot settle permission parity.
+**Status: Confirmed on 2026-12-08 (#128, #390).** In the clean `westus3` dev
+Lab (`rg-aifnd-dev-lammb`), with `id-foundry-workbench` holding **only**
+Foundry User at Foundry project scope (no Foundry Project Manager assignment),
+live end-to-end Lab agent creation (`POST /api/agent-drafts` ->
+`POST /api/agents` -> provisioned `ready` -> live `POST /api/reviews` `200`
+`completed` -> `DELETE /api/agents/{id}` -> `deleted`, with `0` created agents
+remaining in the Lab and in Foundry) succeeded cleanly. Lab Terraform's
+existing Foundry User grant is sufficient for Lab agent authoring without
+adding Foundry Project Manager.
 
 - **Same data actions.** Per Microsoft Learn, both roles have the
   `Microsoft.CognitiveServices/*` data actions. Foundry Project Manager adds
@@ -406,46 +423,48 @@ image/import checks cannot settle permission parity.
   delete versions or agents, and call agent responses. Neither creates role
   assignments or pushes images.
 
-So per Microsoft Learn, Foundry User covers the calls that created-agent
-publication makes, and the deployer's Foundry User covers the same calls in
-`deployment.py`. Foundry Project Manager is still the documented role for
-publishing hosted agents. See [unconfirmed items](#unconfirmed-items).
+For the Lab (`workbench/agent_publisher.py`), live verification on 2026-12-08
+confirmed that Foundry User at project scope is sufficient without Foundry
+Project Manager. For standalone CLI deployments with
+[`hosted-agents/deployment.py`](../hosted-agents/deployment.py), runs so far
+have still used broader operator or deployer roles, and Microsoft Learn's
+hosted-agent publishing docs continue to mention Foundry Project Manager; see
+[unconfirmed items](#unconfirmed-items).
 
 ### Test whether the Lab needs Foundry Project Manager
 
-**Status:** not run. [#128](https://github.com/michael-rechani/foundry-agent-accelerator/issues/128) tracks it.
+**Status: Confirmed on 2026-12-08 (#128, #390).**
 
-Everything checked without the key points to Foundry User being enough. The
-role definitions in Azure give both roles the same data actions (see above).
-Microsoft Learn lists Foundry User as able to create an agent at project scope
-and calls hosted-agent deployment a data plane operation. Foundry Project
-Manager's role assignment right covers only the Foundry User role
-([hosted agent permissions](https://learn.microsoft.com/azure/foundry/agents/concepts/hosted-agent-permissions#agent-creation)).
-Only a live create settles it, because nothing here exercises Foundry's own
-first-agent setup. A first attempt on 2026-10-04 stopped before it created
-anything. The key holder wasn't available, so the role was removed for about a
-minute and then assigned again with the same scope and description.
+In the clean `westus3` dev Lab (`rg-aifnd-dev-lammb`), `id-foundry-workbench`
+held **only** Foundry User at Foundry project scope (with no Foundry Project
+Manager assignment). Live end-to-end Lab agent creation succeeded cleanly:
 
-The dev Lab identity got Foundry Project Manager by hand on 2026-09-23. While
-it holds that role, a test can't show whether Foundry User alone is enough. One
-real test agent settles it. Get the environment owner's approval first, because
-a created agent keeps billing until it's deleted.
+1. Created a draft (`POST /api/agent-drafts`) and published a test agent
+   (`POST /api/agents`), which provisioned to `ready`.
+2. Sent a live invocation (`POST /api/reviews`), which returned `200`
+   `completed`.
+3. Deleted the test agent (`DELETE /api/agents/{id}`), reaching `deleted`, and
+   confirmed `0` created agents remained in both the Lab and Foundry.
 
-1. Remove Foundry Project Manager from the Lab identity at the Foundry project.
-   Wait at least 15 minutes for the change to apply.
-2. The person who holds the operator key opens the private Lab, creates one
-   agent from a fictional sample, sends it the sample, and deletes it. Only that
-   person types the key.
-3. Confirm that no created agent remains in the Lab or in Foundry.
+Result: the Lab does **not** need Foundry Project Manager. Keep the Lab
+identity on Terraform's Foundry User assignment (`azurerm_role_assignment.foundry`
+in [`workbench/infra/main.tf`](../workbench/infra/main.tf)) and do not add
+Foundry Project Manager.
 
-If publication succeeds, leave the role removed and update this page. If it
-reports [`operator_permissions_required`](agent-creation.md#troubleshooting),
-wait about 10 minutes and try once more. If it still fails, assign the role
-again, record that the Lab needs it, and add it to Terraform:
+To re-verify in another environment after an SDK or Foundry service change
+(get the environment owner's approval first, because a created agent keeps
+billing until deleted):
 
-```powershell
-az role assignment create --assignee-object-id <Lab identity principal ID> --assignee-principal-type ServicePrincipal --role eadc314b-1a2d-4efa-be10-5d325db5065e --scope <Foundry project resource ID> --description "Foundry Lab agent creation"
-```
+1. Confirm the Lab identity holds only Foundry User at the Foundry project
+   (no Foundry Project Manager assignment).
+2. Open the private Lab with an authorized creator or operator credential,
+   create one agent from a fictional sample, invoke it, and delete it.
+3. Confirm that `0` created agents remain in the Lab and in Foundry.
+
+If publication reports
+[`operator_permissions_required`](agent-creation.md#troubleshooting) after an
+RBAC change, wait at least 15 minutes for role propagation and try once more
+before investigating role drift or Foundry service permission changes.
 
 ## Least-privilege guidance
 
@@ -489,15 +508,17 @@ This follows the [credentials guide](credentials.md) and the deployment guides.
 These couldn't be confirmed from the repository or Microsoft Learn. Check them
 before relying on the tables.
 
-- **Whether Foundry User alone publishes hosted agents.** Per Microsoft Learn,
-  the hosted-agent permissions page says Foundry User can create versions and
-  update routing, but the deployment pages ask for Foundry Project Manager.
-  The [Foundry RBAC table](https://learn.microsoft.com/azure/foundry/concepts/rbac-foundry#permissions-for-each-built-in-role)
-  also marks **Publish agents** as not allowed for Foundry User. Neither the
-  Lab's publication nor `deployment.py` has been tested with Foundry User only.
-  The dev Lab identity also got Foundry Project Manager by hand on 2026-09-23,
-  so a test there can't separate the two roles until it's removed. See
+- **Whether `hosted-agents/deployment.py` works with Foundry User alone.**
+  Lab agent creation (`workbench/agent_publisher.py`) was confirmed live on
+  2026-12-08 (#128, #390) to succeed with **Foundry User** alone at project
+  scope (no Foundry Project Manager); see
   [Test whether the Lab needs Foundry Project Manager](#test-whether-the-lab-needs-foundry-project-manager).
+  However, standalone CLI deployments via
+  [`hosted-agents/deployment.py`](../hosted-agents/deployment.py) have still
+  been run with broader operator or deployer roles, and Microsoft Learn's
+  hosted-agent publishing pages and
+  [Foundry RBAC table](https://learn.microsoft.com/azure/foundry/concepts/rbac-foundry#permissions-for-each-built-in-role)
+  continue to mention Foundry Project Manager.
 - **Whether the coordinator needs its grant, and whether the grant applies.**
   Per Microsoft Learn, an agent's default access covers model inference and
   session storage. Learn doesn't say whether that covers calling another agent

@@ -397,11 +397,12 @@ Before enabling, complete these checks.
 1. Review the Lab managed identity's ability to read, publish, route, and delete
    the new hosted agents. Lab Terraform gives it Foundry User on the project
    (`azurerm_role_assignment.foundry` in
-   [`workbench/infra/main.tf`](../workbench/infra/main.tf)). Microsoft Learn's
-   deployment guide asks for Foundry Project Manager to publish, and Learn's
-   pages disagree on whether Foundry User is enough. Foundry User alone hasn't
-   been tested here, and the dev Lab identity also got Foundry Project Manager
-   by hand; see
+   [`workbench/infra/main.tf`](../workbench/infra/main.tf)). Live verification
+   on 2026-12-08 (#128, #390) in the clean `westus3` dev Lab confirmed that
+   Foundry User alone at project scope is sufficient for Lab agent creation,
+   invocation, and deletion without Foundry Project Manager (though Microsoft
+   Learn's hosted-agent deployment guide still mentions Foundry Project
+   Manager); see
    [Foundry User and Foundry Project Manager](permissions.md#foundry-user-and-foundry-project-manager).
    Creation doesn't grant roles or alter existing identities or permissions.
    The only role Lab Terraform can add for it is the optional Key Vault grant
@@ -849,7 +850,7 @@ ContainerAppConsoleLogs
 | Code | What it means | What to do |
 | --- | --- | --- |
 | `model_unavailable` | The template's model deployment doesn't exist in the Foundry project. Nothing was uploaded. | Deploy the model or change `agent_creation_models`. Then delete the failed record and create the agent again. |
-| `operator_permissions_required` | Foundry returned 401 or 403 to the Lab's managed identity. | Review the identity's role on the Foundry project. The Lab never grants roles itself. Whether Foundry User alone is enough isn't confirmed; see [Test whether the Lab needs Foundry Project Manager](permissions.md#test-whether-the-lab-needs-foundry-project-manager). |
+| `operator_permissions_required` | Foundry returned 401 or 403 to the Lab's managed identity. | Review the identity's role on the Foundry project. The Lab never grants roles itself. Foundry User at project scope was verified sufficient on 2026-12-08 (#128, #390) for Lab agent creation, invocation, and deletion; confirm that assignment exists and has propagated, and see [Test whether the Lab needs Foundry Project Manager](permissions.md#test-whether-the-lab-needs-foundry-project-manager). |
 | `runtime_failed` | The hosted version was built but didn't become active. | Check `service_error` in the log and open the version in the Foundry portal. `CodeError` means the uploaded package was rejected. For example, Foundry reports "No Python dependency manifest found" when the ZIP entries have no regular-file mode bits. Delete the record, then create the agent again. |
 | `publication_timeout` or `publication_unconfirmed` | The Lab couldn't confirm the outcome. Foundry work may still be running. | Select **Refresh status**, then **Resume setup** on the same record. Don't start a new creation. |
 | `resource_changed` | The Foundry agent, its versions, or its route no longer match this record, often after a change made outside the Lab. | Inspect the agent in Foundry with an operator. The Lab stops making automatic changes. |
