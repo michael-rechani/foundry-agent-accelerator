@@ -71,7 +71,17 @@ class HistoryTests(CapturedLabLogs, unittest.TestCase):
 
         listing = client.get("/api/conversations", headers=self.headers)
         self.assertEqual(listing.json()["items"][0]["agent_id"], DESIGNER_ID)
-        self.assertEqual(self.store.list.call_args.args[0], ["customer-support-escalation", DESIGNER_ID])
+        self.assertEqual(
+            self.store.list.call_args.args[0],
+            [
+                "customer-support-escalation",
+                "finance-contract-control",
+                "document-intake",
+                "field-ops-copilot",
+                "auto",
+                DESIGNER_ID,
+            ],
+        )
         path = f"/api/conversations/{saved['id']}"
         reopened = client.get(path, headers=self.headers).json()["turns"]
         self.assertEqual(reopened, saved["turns"])
@@ -238,6 +248,14 @@ class HistoryTests(CapturedLabLogs, unittest.TestCase):
         self.store.list.return_value = {"items": [], "cursor": "next"}
         response = self.client.get("/api/conversations?cursor=first", headers=self.headers)
         self.assertEqual(response.json()["cursor"], "next")
+        self.assertEqual(
+            list(self.store.list.call_args.args[0]),
+            ["customer-support-escalation", "finance-contract-control", "document-intake", "field-ops-copilot", "auto"],
+        )
+        restricted = TestClient(
+            create_app(replace(self.settings, visible_agents=("customer-support-escalation",)), AsyncMock(), self.store)
+        )
+        restricted.get("/api/conversations?cursor=second", headers=self.headers)
         self.assertEqual(list(self.store.list.call_args.args[0]), ["customer-support-escalation"])
 
     def test_cross_origin_invalid_and_oversize_are_rejected(self):

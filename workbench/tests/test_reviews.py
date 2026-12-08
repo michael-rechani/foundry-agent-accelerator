@@ -707,6 +707,14 @@ class ReviewLifecycleTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.get('/api/conversations/' + document["id"])).status_code, 400)
 
     async def test_hidden_agent_and_browser_supplied_results_rejected(self):
-        for changes in [{"agent_id": "finance-contract-control"}, {"runs": []}, {"status": "completed"}]:
+        restricted_settings = replace(self.settings, visible_agents=("customer-support-escalation",))
+        async with AsyncClient(
+            transport=ASGITransport(app=create_app(restricted_settings, self.gateway, self.store)),
+            base_url="https://testserver",
+            headers=self.headers,
+        ) as restricted:
+            response = await restricted.post('/api/review-runs', json={**self.body, "agent_id": "finance-contract-control"})
+            self.assertEqual(response.status_code, 400)
+        for changes in [{"runs": []}, {"status": "completed"}]:
             response = await self.client.post('/api/review-runs', json={**self.body, **changes})
             self.assertEqual(response.status_code, 400)
