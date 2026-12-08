@@ -44,7 +44,7 @@ class DeploymentSDKTests(unittest.TestCase):
         )
         project = self.enterContext(patch("azure.ai.projects.AIProjectClient"))
         self.project = project
-        self.enterContext(patch("azure.identity.DefaultAzureCredential"))
+        self.identity_cls = self.enterContext(patch("azure.identity.DefaultAzureCredential"))
         self.smoke = self.enterContext(patch("deployment.smoke_test"))
         self.client = project.return_value.__enter__.return_value
         self.endpoint = self.route("1")
@@ -484,6 +484,22 @@ class DeploymentSDKTests(unittest.TestCase):
         )
         deploy(profile, self.args)
         self.assertEqual(self.uploaded, package.getvalue())
+
+    def test_invalid_deploy_arguments_fail_before_opening_credentials(self):
+        invalid_overrides = (
+            {"endpoint": "http://fictional.services.ai.azure.com/api/projects/demo"},
+            {"endpoint": "https://attacker.example/api/projects/demo"},
+            {"model": "bad model"},
+            {"agent_name": "../bad"},
+            {"instructions": "   "},
+        )
+        for overrides in invalid_overrides:
+            with self.subTest(overrides=overrides):
+                bad_args = SimpleNamespace(**{**vars(self.args), **overrides})
+                with self.assertRaises(ValueError):
+                    deploy(self.profile, bad_args)
+                self.identity_cls.assert_not_called()
+                self.project.assert_not_called()
 
 
 @unittest.skipUnless(SDK_AVAILABLE, "Install requirements-deploy.txt for the real deployment SDK")

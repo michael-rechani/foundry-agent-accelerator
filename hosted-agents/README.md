@@ -42,7 +42,7 @@ observability, and version lifecycle.
 | Source | Purpose | Decision boundary |
 | --- | --- | --- |
 | [`basic-responses-agent/`](basic-responses-agent/) | Minimal Microsoft Agent Framework and Responses protocol baseline. | General-purpose demonstration only. |
-| Lab flagship agents ([lineup](../docs/flagship-agent-lineup.md)) | **Support escalation triage**, **Finance & contract control**, **Document & form extraction**, and **Field operations & safety copilot**, published from the Lab's shared runtime (`workbench/agent_runtime/`). | Simulated tools and fictional inputs only; no live customer-system writes or autonomous decisions. |
+| Lab flagship agents ([lineup](../docs/flagship-agent-lineup.md)) | **Support escalation triage** (`customer-support-escalation`), **Finance and contract control** (`finance-contract-control`), **Form field extractor** (`document-intake`), and **Field operations & safety copilot** (`field-ops-copilot`), published from the Lab's shared runtime (`workbench/agent_runtime/`). | Simulated tools and fictional inputs only; no live customer-system writes or autonomous decisions. |
 
 Core reusable packaging and deployment modules live directly in `hosted-agents/`:
 
@@ -156,9 +156,12 @@ Terraform plan or a dry run. Require successful activation and all smoke checks.
 
 ## What publication does
 
-The deployer packages `main.py`, `requirements.txt`, and the sample's reviewed
-instructions and `configuration.py` when present into a deterministic ZIP with
-portable regular-file permissions.
+Before opening Azure credentials, the deployer validates that the endpoint is
+an HTTPS Microsoft Foundry project URL, confirms the model, agent, and runtime
+names and supported CPU/memory pairing, and packages `main.py`,
+`requirements.txt`, and the sample's reviewed instructions and
+`configuration.py` when present into a deterministic ZIP with portable
+regular-file permissions (refusing symlinked or >256 KiB source files).
 
 Before upload, the deployer checks the model and specialists and snapshots the
 existing route. Existing routes must use specific versions, have valid traffic

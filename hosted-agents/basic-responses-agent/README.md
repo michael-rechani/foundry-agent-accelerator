@@ -34,11 +34,11 @@ a published agent.
 
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
-| `FOUNDRY_PROJECT_ENDPOINT` | Yes | None | Foundry project endpoint. |
-| `FOUNDRY_MODEL_NAME` | Yes | None | Model deployment name. |
-| `AGENT_NAME` | No | `basic-responses-agent` | Name reported by the agent. |
+| `FOUNDRY_PROJECT_ENDPOINT` | Yes | None | Verified HTTPS Foundry project endpoint (`https://<resource>.services.ai.azure.com/api/projects/<project>`). |
+| `FOUNDRY_MODEL_NAME` | Yes | None | Model deployment name (use Terraform's `model_router_deployment_name` output, typically `model-router`, by default). |
+| `AGENT_NAME` | No | `basic-responses-agent` | Name reported by the agent (`FOUNDRY_HOSTED_AGENT_NAME` sets the Foundry agent name in `deploy.py`). |
 | `AGENT_INSTRUCTIONS` | No | Contents of [`instructions.md`](instructions.md) | Replaces the default instructions. |
-| `AGENT_STORE_RESPONSES` | No | `false` | Set to `true` to store responses. |
+| `AGENT_STORE_RESPONSES` | No | `false` | Set to `true` to store responses (stateless by default). |
 
 ## Deployment
 

@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import stat
 import tempfile
 import time
@@ -12,6 +13,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
+from urllib.parse import urlparse
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 if TYPE_CHECKING:
@@ -19,6 +21,13 @@ if TYPE_CHECKING:
 
 SOURCE_FILES = ("main.py", "requirements.txt")
 OPTIONAL_SOURCE_FILES = ("instructions.md", "configuration.py")
+MAX_FILE_BYTES = 256 * 1024
+MAX_TEXT_BYTES = 32768
+SUPPORTED_ALLOCATIONS = {"0.5": "1Gi", "1": "2Gi", "2": "4Gi"}
+NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_-]{0,63}")
+MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
+RUNTIME = re.compile(r"[a-z][a-z0-9_]{0,63}")
+TERMINAL_FAILURE_STATUSES = frozenset({"failed", "canceled", "cancelled", "deleted"})
 # Prebuilt hosted-agent samples under hosted-agents/ (folders with main.py).
 PREBUILT_AGENTS = {
     "basic-responses-agent": False,
@@ -51,26 +60,98 @@ def positive_number(value: str) -> str:
     return value
 
 
+def valid_project_endpoint(value: str) -> bool:
+    """An HTTPS Foundry project URL. test_rule_copies.py checks that every copy of this rule agrees."""
+    if not isinstance(value, str):
+        return False
+    try:
+        endpoint = urlparse(value)
+        port = endpoint.port
+    except ValueError:
+        return False
+    return (
+        endpoint.scheme == "https"
+        and (endpoint.hostname or "").endswith(".services.ai.azure.com")
+        and not endpoint.username
+        and not endpoint.password
+        and port in (None, 443)
+        and not endpoint.params
+        and not endpoint.query
+        and not endpoint.fragment
+        and re.fullmatch(r"/api/projects/[A-Za-z0-9_-]+", endpoint.path) is not None
+    )
+
+
+def _env_nonempty(name: str, default: str | None = None) -> str | None:
+    value = os.getenv(name)
+    if value is None or not value.strip():
+        return default
+    return value.strip()
+
+
+def validate_deploy_args(args: argparse.Namespace) -> None:
+    if not valid_project_endpoint(args.endpoint):
+        raise ValueError(
+            "endpoint must be an HTTPS Microsoft Foundry project URL "
+            "(https://<resource>.services.ai.azure.com/api/projects/<project>)"
+        )
+    if not isinstance(args.model, str) or not MODEL.fullmatch(args.model):
+        raise ValueError("invalid model deployment name")
+    if not isinstance(args.agent_name, str) or not NAME.fullmatch(args.agent_name):
+        raise ValueError("invalid agent name")
+    if not isinstance(args.runtime, str) or not RUNTIME.fullmatch(args.runtime):
+        raise ValueError("invalid hosted-agent runtime")
+    if (
+        not isinstance(args.instructions, str)
+        or "\x00" in args.instructions
+        or len(args.instructions) > MAX_TEXT_BYTES
+        or not args.instructions.strip()
+    ):
+        raise ValueError("instructions must be nonempty text without NUL bytes")
+    if (
+        not isinstance(args.smoke_test_prompt, str)
+        or "\x00" in args.smoke_test_prompt
+        or len(args.smoke_test_prompt) > MAX_TEXT_BYTES
+    ):
+        raise ValueError("smoke-test prompt must be bounded text without NUL bytes")
+    if (
+        type(args.poll_seconds) is not int
+        or type(args.max_polls) is not int
+        or args.poll_seconds <= 0
+        or args.max_polls <= 0
+    ):
+        raise ValueError("--poll-seconds and --max-polls must be greater than zero")
+    if SUPPORTED_ALLOCATIONS.get(args.cpu) != args.memory:
+        raise ValueError(
+            "unsupported allocation; use --cpu/--memory as 0.5/1Gi, "
+            "1/2Gi, or 2/4Gi"
+        )
+
+
 def parse_args(profile: AgentProfile, argv=None) -> argparse.Namespace:
+    default_endpoint = _env_nonempty("FOUNDRY_PROJECT_ENDPOINT")
+    default_model = _env_nonempty("FOUNDRY_MODEL_NAME")
+    default_agent_name = _env_nonempty("FOUNDRY_HOSTED_AGENT_NAME", profile.name)
+
     parser = argparse.ArgumentParser(
         description="Package and deploy a Foundry hosted-agent version.",
         allow_abbrev=False,
     )
     parser.add_argument(
         "--endpoint",
-        default=os.getenv("FOUNDRY_PROJECT_ENDPOINT"),
-        required=os.getenv("FOUNDRY_PROJECT_ENDPOINT") is None,
+        default=default_endpoint,
+        required=default_endpoint is None,
         help="Foundry project endpoint (or FOUNDRY_PROJECT_ENDPOINT).",
     )
     parser.add_argument(
         "--model",
-        default=os.getenv("FOUNDRY_MODEL_NAME"),
-        required=os.getenv("FOUNDRY_MODEL_NAME") is None,
+        default=default_model,
+        required=default_model is None,
         help="Foundry model deployment name (or FOUNDRY_MODEL_NAME).",
     )
     parser.add_argument(
         "--agent-name",
-        default=os.getenv("FOUNDRY_HOSTED_AGENT_NAME", profile.name),
+        default=default_agent_name,
     )
     parser.add_argument("--cpu", type=positive_number, default="0.5")
     parser.add_argument("--memory", default="1Gi")
@@ -85,15 +166,14 @@ def parse_args(profile: AgentProfile, argv=None) -> argparse.Namespace:
     parser.add_argument("--max-polls", type=int, default=60)
     args = parser.parse_args(argv)
 
-    if args.poll_seconds <= 0 or args.max_polls <= 0:
-        parser.error("--poll-seconds and --max-polls must be greater than zero")
-
-    supported_allocations = {"0.5": "1Gi", "1": "2Gi", "2": "4Gi"}
-    if supported_allocations.get(args.cpu) != args.memory:
-        parser.error(
-            "unsupported allocation; use --cpu/--memory as 0.5/1Gi, "
-            "1/2Gi, or 2/4Gi"
-        )
+    args.endpoint = args.endpoint.strip()
+    args.model = args.model.strip()
+    args.agent_name = args.agent_name.strip()
+    args.runtime = args.runtime.strip()
+    try:
+        validate_deploy_args(args)
+    except ValueError as error:
+        parser.error(str(error))
 
     return args
 
@@ -106,19 +186,39 @@ def zip_entry(archive: ZipFile, name: str, content: bytes) -> None:
     archive.writestr(info, content)
 
 
+def _read_package_file(source: Path) -> bytes:
+    if source.is_symlink():
+        raise ValueError(f"Refusing to package symlinked source file: {source.name}")
+    info = source.lstat()
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError(f"Refusing to package non-regular source file: {source.name}")
+    with source.open("rb") as handle:
+        content = handle.read(MAX_FILE_BYTES + 1)
+    if len(content) > MAX_FILE_BYTES:
+        raise ValueError(f"Source file {source.name} exceeds the {MAX_FILE_BYTES // 1024} KiB limit")
+    return content
+
+
 def create_package(source_directory: Path, destination: Path) -> None:
-    missing = [name for name in SOURCE_FILES if not (source_directory / name).is_file()]
+    missing = [
+        name for name in SOURCE_FILES
+        if not (source_directory / name).is_symlink() and not (source_directory / name).is_file()
+    ]
     if missing:
         raise FileNotFoundError(f"Missing agent source files: {', '.join(missing)}")
 
+    entries: list[tuple[str, bytes]] = []
+    for name in (*SOURCE_FILES, *OPTIONAL_SOURCE_FILES):
+        source = source_directory / name
+        if source.is_symlink() or source.is_file():
+            entries.append((name, _read_package_file(source)))
+    if source_directory.name in REVIEW_SAMPLES:
+        for name in SHARED_FILES:
+            entries.append((name, _read_package_file(Path(__file__).parent / name)))
+
     with ZipFile(destination, "w", compression=ZIP_DEFLATED) as archive:
-        for name in (*SOURCE_FILES, *OPTIONAL_SOURCE_FILES):
-            source = source_directory / name
-            if source.is_file():
-                zip_entry(archive, name, source.read_bytes())
-        if source_directory.name in REVIEW_SAMPLES:
-            for name in SHARED_FILES:
-                zip_entry(archive, name, (Path(__file__).parent / name).read_bytes())
+        for name, content in entries:
+            zip_entry(archive, name, content)
 
 
 def wait_until_active(
@@ -133,26 +233,30 @@ def wait_until_active(
             agent_name=agent_name,
             agent_version=version,
         )
-        status = details["status"]
+        status = details.get("status")
         print(f"Version {version}: {status} ({attempt}/{max_polls})")
 
         if status == "active":
             return
-        if status == "failed":
+        if isinstance(status, str) and status.lower() in TERMINAL_FAILURE_STATUSES:
             raise RuntimeError(f"Agent version provisioning failed: {dict(details)}")
-        time.sleep(poll_seconds)
+        if attempt < max_polls:
+            time.sleep(poll_seconds)
 
     raise TimeoutError(f"Agent version {version} did not become active")
 
 
 def verify_delegation(response, expected_tool: str, expected_agent: str | None = None) -> None:
-    items = response.model_dump().get("output", [])
-    calls = [item for item in items if item.get("type") == "function_call"]
+    items = response.model_dump().get("output") or []
+    if not isinstance(items, list):
+        raise RuntimeError(f"Expected exactly one {expected_tool} tool call")
+    calls = [item for item in items if isinstance(item, dict) and item.get("type") == "function_call"]
     if len(calls) != 1 or calls[0].get("name") != expected_tool or not calls[0].get("call_id"):
         raise RuntimeError(f"Expected exactly one {expected_tool} tool call")
     results = [
         item for item in items
-        if item.get("type") == "function_call_output"
+        if isinstance(item, dict)
+        and item.get("type") == "function_call_output"
         and item.get("call_id") == calls[0]["call_id"]
     ]
     if len(results) != 1:
@@ -188,14 +292,17 @@ def smoke_test(
     client: AIProjectClient, agent_name: str, prompt: str, expected_tool: str | None = None,
     expected_agent: str | None = None,
 ) -> None:
-    if not prompt:
+    if not prompt or not prompt.strip():
+        if expected_tool:
+            raise RuntimeError(f"Delegation smoke test for {expected_tool} requires a nonempty prompt")
         print("Skipped hosted-agent smoke test")
         return
 
     with client.get_openai_client(agent_name=agent_name, timeout=180, max_retries=0) as openai_client:
         response = openai_client.responses.create(input=prompt, store=False)
 
-    if response.status != "completed" or not response.output_text.strip():
+    output_text = getattr(response, "output_text", None)
+    if getattr(response, "status", None) != "completed" or not isinstance(output_text, str) or not output_text.strip():
         raise RuntimeError("Hosted-agent smoke test did not return a completed, nonempty response")
     if expected_tool:
         verify_delegation(response, expected_tool, expected_agent)
@@ -207,7 +314,7 @@ def concrete_route(endpoint) -> bool:
     rules = getattr(selector, "version_selection_rules", None)
     return isinstance(rules, list) and bool(rules) and all(
         isinstance(getattr(rule, "agent_version", None), str)
-        and rule.agent_version
+        and bool(rule.agent_version.strip())
         and not rule.agent_version.startswith("@")
         for rule in rules
     )
@@ -340,12 +447,16 @@ def verify_specialist_endpoints(client, profile: AgentProfile, coordinator_name:
         protocols = getattr(endpoint, "protocol_configuration", None)
         selector = getattr(endpoint, "version_selector", None)
         rules = getattr(selector, "version_selection_rules", None)
-        if getattr(protocols, "responses", None) is None or not rules:
+        if getattr(protocols, "responses", None) is None or not isinstance(rules, list) or not rules:
             raise RuntimeError(f"Specialist {agent_name} has no routed Responses endpoint")
         validate_traffic_rules(rules, f"Specialist {agent_name}")
-        versions = {str(rule.agent_version) for rule in rules if rule.traffic_percentage > 0 and rule.agent_version}
-        if any(not rule.agent_version for rule in rules if rule.traffic_percentage > 0):
+        positive_rules = [rule for rule in rules if rule.traffic_percentage > 0]
+        if any(
+            not isinstance(getattr(rule, "agent_version", None), str) or not rule.agent_version.strip()
+            for rule in positive_rules
+        ):
             raise RuntimeError(f"Specialist {agent_name} has an unversioned traffic rule")
+        versions = {rule.agent_version for rule in positive_rules}
         for version in sorted(versions):
             details = client.agents.get_version(agent_name=agent_name, agent_version=version)
             if not active_release(details):
@@ -362,6 +473,8 @@ def report_agent_identity(created) -> None:
 
 
 def deploy(profile: AgentProfile, args: argparse.Namespace) -> None:
+    validate_deploy_args(args)
+
     from azure.ai.projects import AIProjectClient
     from azure.ai.projects.models import (
         AgentEndpointConfig,

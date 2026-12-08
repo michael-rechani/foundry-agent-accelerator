@@ -11,23 +11,32 @@ import sys
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
-from urllib.parse import urlparse
-from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile, ZipInfo
+from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 
-from deployment import SAMPLES, SHARED_FILES, AgentProfile, create_package, deploy, parse_args
+from deployment import (
+    MAX_FILE_BYTES,
+    MODEL,
+    NAME,
+    SAMPLES,
+    SHARED_FILES,
+    SUPPORTED_ALLOCATIONS,
+    AgentProfile,
+    create_package,
+    deploy,
+    parse_args,
+    valid_project_endpoint,
+    zip_entry,
+)
 
 
 HERE = Path(__file__).resolve().parent
 MAX_BYTES = 2 * 1024 * 1024
-MAX_FILE_BYTES = 256 * 1024
 MAX_README_BYTES = 64 * 1024
 # Every file a prebuilt package may hold. Lab-created packages have a separate allowlist.
 PACKAGE_FILES = {"main.py", "requirements.txt", "instructions.md", "configuration.py", *SHARED_FILES}
 LAB_RUNTIME_FILES = {"main.py", "requirements.txt", "demo_tools.py"}
 REQUIRED_BUNDLE_FILES = {"manifest.json", "agent.zip"}
 ALLOWED_BUNDLE_FILES = REQUIRED_BUNDLE_FILES | {"README.md"}
-NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_-]{0,63}")
-MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 SHA256 = re.compile(r"[a-f0-9]{64}")
 ENCRYPTED_REASONING = "AGENT_INCLUDE_ENCRYPTED_REASONING"
 REASONING_CAPABILITY = b'HOSTED_RUNTIME_CAPABILITIES = ("encrypted_reasoning_v1",)'
@@ -51,11 +60,17 @@ def json_object(pairs):
     return result
 
 
+def reject_json_constant(token):
+    raise ValueError(f"Unsupported JSON constant: {token}")
+
+
 def read_json(content):
-    return json.loads(content, object_pairs_hook=json_object)
+    return json.loads(content, object_pairs_hook=json_object, parse_constant=reject_json_constant)
 
 
 def read_bounded(path):
+    if not stat.S_ISREG(path.stat().st_mode):
+        raise ValueError("Input must be a regular file")
     with path.open("rb") as source:
         content = source.read(MAX_BYTES + 1)
     if len(content) > MAX_BYTES:
@@ -73,30 +88,51 @@ def zip_contents(content, *, max_file_bytes=MAX_FILE_BYTES):
             raise ValueError("Archive has duplicate or excessive entries")
         if sum(entry.file_size for entry in entries) > MAX_BYTES:
             raise ValueError("Expanded archive exceeds the 2 MiB bundle limit")
+        files = {}
+        total_bytes = 0
         for entry in entries:
-            if (not re.fullmatch(r"[A-Za-z0-9_.-]+", entry.filename)
+            if (entry.filename in (".", "..")
+                    or not re.fullmatch(r"[A-Za-z0-9_.-]+", entry.filename)
+                    or entry.file_size < 0
                     or entry.file_size > max_file_bytes
                     or entry.flag_bits & 1
                     or entry.compress_type not in (0, ZIP_DEFLATED)
                     or not stat.S_ISREG(entry.external_attr >> 16)):
                 raise ValueError("Archive contains an unsupported path, file type, or size")
-        return {entry.filename: archive.read(entry) for entry in entries}
+            remaining = MAX_BYTES - total_bytes
+            limit = min(max_file_bytes, remaining)
+            chunks = bytearray()
+            with archive.open(entry) as member:
+                while len(chunks) <= limit:
+                    chunk = member.read(min(65536, limit + 1 - len(chunks)))
+                    if not chunk:
+                        break
+                    chunks.extend(chunk)
+                decompressor = getattr(member, "_decompressor", None)
+                if getattr(member, "_compress_left", 0) > 0 or (
+                    decompressor is not None and not decompressor.eof
+                ):
+                    raise ValueError("Archive contains an unsupported path, file type, or size")
+            data = bytes(chunks)
+            if len(data) > remaining:
+                raise ValueError("Expanded archive exceeds the 2 MiB bundle limit")
+            if len(data) > max_file_bytes or len(data) != entry.file_size:
+                raise ValueError("Archive contains an unsupported path, file type, or size")
+            total_bytes += len(data)
+            files[entry.filename] = data
+        return files
 
 
 def zip_bytes(files):
     output = io.BytesIO()
     with ZipFile(output, "w") as archive:
         for name, content in files.items():
-            info = ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
-            info.compress_type = ZIP_DEFLATED
-            info.create_system = 3
-            info.external_attr = (stat.S_IFREG | 0o644) << 16
-            archive.writestr(info, content)
+            zip_entry(archive, name, content)
     return output.getvalue()
 
 
 def nonempty(value, maximum=32768):
-    return isinstance(value, str) and 0 < len(value.strip()) <= maximum
+    return isinstance(value, str) and "\x00" not in value and len(value) <= maximum and len(value.strip()) > 0
 
 
 def validate_fields(manifest):
@@ -115,9 +151,11 @@ def validate_fields(manifest):
         raise ValueError("Invalid source model deployment name")
     if (manifest["runtime"] != "python_3_14"
             or not isinstance(manifest["cpu"], str)
-            or {"0.5": "1Gi", "1": "2Gi", "2": "4Gi"}.get(manifest["cpu"]) != manifest["memory"]):
+            or SUPPORTED_ALLOCATIONS.get(manifest["cpu"]) != manifest["memory"]):
         raise ValueError("Unsupported runtime or CPU/memory allocation")
-    if not isinstance(manifest["smoke_test_prompt"], str) or len(manifest["smoke_test_prompt"]) > 32768:
+    if (not isinstance(manifest["smoke_test_prompt"], str)
+            or "\x00" in manifest["smoke_test_prompt"]
+            or len(manifest["smoke_test_prompt"]) > 32768):
         raise ValueError("Invalid smoke-test prompt")
 
 
@@ -348,19 +386,6 @@ def export_created(record_path, runtime_directory=None):
         environment_variables=tuple(environment.items()),
     )
     return make_bundle(profile, code, kind="lab-created", model=record["model"])
-
-
-def valid_project_endpoint(value):
-    """An HTTPS Foundry project URL. test_rule_copies.py checks that every copy of this rule agrees."""
-    try:
-        endpoint = urlparse(value)
-        port = endpoint.port
-    except ValueError:
-        return False
-    return (endpoint.scheme == "https" and (endpoint.hostname or "").endswith(".services.ai.azure.com")
-            and not endpoint.username and not endpoint.password and port in (None, 443)
-            and not endpoint.params and not endpoint.query and not endpoint.fragment
-            and re.fullmatch(r"/api/projects/[A-Za-z0-9_-]+", endpoint.path) is not None)
 
 
 def deployment_profile(manifest, code, name, mappings, include_encrypted_reasoning=None):

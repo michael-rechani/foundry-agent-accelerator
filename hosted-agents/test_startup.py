@@ -201,9 +201,36 @@ class HostedRuntimeTests(unittest.TestCase):
 
     def test_settings_require_both_foundry_values(self):
         runtime, _ = self.load_runtime()
-        for environ in ({}, {"FOUNDRY_MODEL_NAME": "model"}, {**ENVIRONMENT, "FOUNDRY_PROJECT_ENDPOINT": ""}):
-            with self.subTest(environ=sorted(environ)), self.assertRaisesRegex(RuntimeError, MESSAGE):
+        for environ in (
+            {}, {"FOUNDRY_MODEL_NAME": "model"}, {**ENVIRONMENT, "FOUNDRY_PROJECT_ENDPOINT": ""},
+            {**ENVIRONMENT, "FOUNDRY_PROJECT_ENDPOINT": "   "}, {**ENVIRONMENT, "FOUNDRY_MODEL_NAME": "   "},
+        ):
+            with self.subTest(environ=environ), self.assertRaisesRegex(RuntimeError, MESSAGE):
                 runtime.agent_settings("name", "text", environ)
+
+    def test_settings_validate_endpoint_model_and_fall_back_on_blank_overrides(self):
+        runtime, _ = self.load_runtime()
+        for bad_env in (
+            {**ENVIRONMENT, "FOUNDRY_PROJECT_ENDPOINT": "http://example.services.ai.azure.com/api/projects/test"},
+            {**ENVIRONMENT, "FOUNDRY_PROJECT_ENDPOINT": "https://evil.example/api/projects/test"},
+            {**ENVIRONMENT, "FOUNDRY_MODEL_NAME": "invalid model"},
+            {**ENVIRONMENT, "AGENT_NAME": "bad\x00name"},
+            {**ENVIRONMENT, "AGENT_INSTRUCTIONS": "bad\x00instructions"},
+        ):
+            with self.subTest(bad_env=bad_env), self.assertRaises(ValueError):
+                runtime.agent_settings("default-name", "Default text.", bad_env)
+
+        settings = runtime.agent_settings("default-name", "Default text.", {
+            "FOUNDRY_PROJECT_ENDPOINT": f"  {ENVIRONMENT['FOUNDRY_PROJECT_ENDPOINT']}  ",
+            "FOUNDRY_MODEL_NAME": "  model-router  ",
+            "AGENT_NAME": "   ",
+            "AGENT_INSTRUCTIONS": "   ",
+            "AGENT_STORE_RESPONSES": "  true  ",
+        })
+        self.assertEqual(
+            tuple(settings),
+            (ENVIRONMENT["FOUNDRY_PROJECT_ENDPOINT"], "model-router", "default-name", "Default text.", True),
+        )
 
     def test_settings_read_the_process_environment_by_default(self):
         runtime, _ = self.load_runtime()
@@ -223,10 +250,12 @@ class HostedRuntimeTests(unittest.TestCase):
             with self.subTest(config=label), patch.dict(sys.modules, extra):
                 self.assertIsNone(runtime.load_optimization_config())
                 self.assertEqual(runtime.apply_optimization(base, None), base)
-        with patch.dict(sys.modules, optimizer_stubs("env:OPTIMIZATION_CONFIG", "", None)):
-            updated = runtime.apply_optimization(base, runtime.load_optimization_config())
-            self.assertEqual(updated.instructions, "Deployed instructions.")
-            self.assertEqual(updated.model, "model")
+        for instructions, model in (("", None), ("   ", "   "), ("bad\x00text", "bad model")):
+            with self.subTest(instructions=instructions, model=model):
+                with patch.dict(sys.modules, optimizer_stubs("env:OPTIMIZATION_CONFIG", instructions, model)):
+                    updated = runtime.apply_optimization(base, runtime.load_optimization_config())
+                    self.assertEqual(updated.instructions, "Deployed instructions.")
+                    self.assertEqual(updated.model, "model")
 
     def test_middleware_and_tools_are_passed_only_when_given(self):
         runtime, built = self.load_runtime()

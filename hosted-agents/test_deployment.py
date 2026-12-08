@@ -1,18 +1,20 @@
 import io
 import json
+import os
 import stat
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 from zipfile import ZipFile
 
 from deployment import (
-    AgentProfile, cleanup_failed_version, create_package, smoke_test,
-    verify_delegation, verify_specialist_endpoints, concrete_route, verify_recovery_targets, verify_route,
+    MAX_FILE_BYTES, AgentProfile, cleanup_failed_version, create_package, parse_args,
+    smoke_test, verify_delegation, verify_specialist_endpoints, concrete_route,
+    verify_recovery_targets, verify_route, wait_until_active,
 )
 
 
@@ -67,6 +69,110 @@ class DeploymentPackageTests(unittest.TestCase):
                     (source / "instructions.md").read_bytes(),
                 )
 
+    def test_package_rejects_symlinked_source_files(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            outside = root / "outside.txt"
+            outside.write_text("do not package\n", encoding="utf-8")
+            source = root / "source"
+            source.mkdir()
+            (source / "main.py").write_text("print('ready')\n", encoding="utf-8")
+            (source / "requirements.txt").write_text("example==1\n", encoding="utf-8")
+            destination = root / "agent.zip"
+            target = source / "instructions.md"
+            try:
+                target.symlink_to(outside)
+            except OSError:
+                target.write_text("fallback\n", encoding="utf-8")
+                with patch.object(Path, "is_symlink", autospec=True,
+                                  side_effect=lambda path: path == target):
+                    with self.assertRaisesRegex(ValueError, "symlinked source file"):
+                        create_package(source, destination)
+            else:
+                with self.assertRaisesRegex(ValueError, "symlinked source file"):
+                    create_package(source, destination)
+            self.assertFalse(destination.exists())
+
+    def test_package_rejects_oversized_source_files(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / "source"
+            source.mkdir()
+            (source / "main.py").write_bytes(b"#" * (MAX_FILE_BYTES + 1))
+            (source / "requirements.txt").write_text("example==1\n", encoding="utf-8")
+            destination = Path(temporary) / "agent.zip"
+            with self.assertRaisesRegex(ValueError, "exceeds the 256 KiB limit"):
+                create_package(source, destination)
+            self.assertFalse(destination.exists())
+
+
+class DeploymentArgsTests(unittest.TestCase):
+    ENDPOINT = "https://fictional.services.ai.azure.com/api/projects/demo"
+
+    def setUp(self) -> None:
+        self.profile = AgentProfile(
+            Path("."), "basic-responses-agent", "Fictional baseline", "Answer concisely.", "Say ready.",
+        )
+
+    def test_parse_args_trims_env_defaults_and_falls_back_on_blank_agent_name(self) -> None:
+        env = {
+            "FOUNDRY_PROJECT_ENDPOINT": f"  {self.ENDPOINT}  ",
+            "FOUNDRY_MODEL_NAME": "  model-router  ",
+            "FOUNDRY_HOSTED_AGENT_NAME": "   ",
+        }
+        with patch.dict(os.environ, env, clear=True):
+            args = parse_args(self.profile, [])
+        self.assertEqual(args.endpoint, self.ENDPOINT)
+        self.assertEqual(args.model, "model-router")
+        self.assertEqual(args.agent_name, self.profile.name)
+
+    def test_parse_args_rejects_blank_env_vars_and_invalid_values(self) -> None:
+        for env in (
+            {"FOUNDRY_PROJECT_ENDPOINT": "", "FOUNDRY_MODEL_NAME": "model-router"},
+            {"FOUNDRY_PROJECT_ENDPOINT": self.ENDPOINT, "FOUNDRY_MODEL_NAME": "   "},
+        ):
+            with self.subTest(env=env), patch.dict(os.environ, env, clear=True):
+                with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    parse_args(self.profile, [])
+
+        bad_argvs = (
+            ["--endpoint", "http://fictional.services.ai.azure.com/api/projects/demo", "--model", "model-router"],
+            ["--endpoint", "https://evil.example/api/projects/demo", "--model", "model-router"],
+            ["--endpoint", self.ENDPOINT, "--model", "bad model"],
+            ["--endpoint", self.ENDPOINT, "--model", "model-router", "--agent-name", "../escape"],
+            ["--endpoint", self.ENDPOINT, "--model", "model-router", "--runtime", "Python 3"],
+            ["--endpoint", self.ENDPOINT, "--model", "model-router", "--instructions", "   "],
+            ["--endpoint", self.ENDPOINT, "--model", "model-router", "--instructions", "ok\x00bad"],
+            ["--endpoint", self.ENDPOINT, "--model", "model-router", "--smoke-test-prompt", "ok\x00bad"],
+        )
+        with patch.dict(os.environ, {}, clear=True):
+            for argv in bad_argvs:
+                with self.subTest(argv=argv), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    parse_args(self.profile, argv)
+
+
+class WaitUntilActiveTests(unittest.TestCase):
+    def test_does_not_sleep_after_final_poll_and_fails_fast_on_terminal_states(self) -> None:
+        client = MagicMock()
+        client.agents.get_version.return_value = {"status": "creating"}
+        with patch("deployment.time.sleep") as sleep, redirect_stdout(io.StringIO()):
+            with self.assertRaises(TimeoutError):
+                wait_until_active(client, "agent", "2", poll_seconds=5, max_polls=2)
+        sleep.assert_called_once_with(5)
+
+        for status in ("failed", "canceled", "cancelled", "deleted"):
+            with self.subTest(status=status):
+                client.agents.get_version.return_value = {"status": status}
+                with patch("deployment.time.sleep") as sleep, redirect_stdout(io.StringIO()):
+                    with self.assertRaisesRegex(RuntimeError, "provisioning failed"):
+                        wait_until_active(client, "agent", "2", poll_seconds=5, max_polls=3)
+                sleep.assert_not_called()
+
+        client.agents.get_version.return_value = {}
+        with patch("deployment.time.sleep") as sleep, redirect_stdout(io.StringIO()):
+            with self.assertRaises(TimeoutError):
+                wait_until_active(client, "agent", "2", poll_seconds=5, max_polls=1)
+        sleep.assert_not_called()
+
 
 class DelegationTests(unittest.TestCase):
     def response(self, items):
@@ -107,6 +213,11 @@ class DelegationTests(unittest.TestCase):
         verify_delegation(response, "run_specialist", "specialist-agent")
         with self.assertRaisesRegex(RuntimeError, "unexpected agent"):
             verify_delegation(response, "run_specialist", "different-agent")
+
+    def test_rejects_none_or_malformed_output_items(self):
+        for payload in (None, "not-a-list", ["not-a-dict"]):
+            with self.subTest(payload=payload), self.assertRaises(RuntimeError):
+                verify_delegation(self.response(payload), "run_specialist")
 
 
 class SmokeTestTests(unittest.TestCase):
@@ -173,6 +284,20 @@ class SmokeTestTests(unittest.TestCase):
         self.assertRegex(str(error), "unexpected agent")
         self.assertEqual(calls, 1)
 
+    def test_none_output_text_and_blank_delegation_prompt_fail_closed(self):
+        calls, _, error = self.run_check(self.response(text=None))
+        self.assertIsInstance(error, RuntimeError)
+        self.assertEqual(calls, 1)
+
+        client = MagicMock()
+        with self.assertRaisesRegex(RuntimeError, "requires a nonempty prompt"):
+            smoke_test(client, "agent", "   ", expected_tool=self.TOOL)
+        client.get_openai_client.assert_not_called()
+
+        with redirect_stdout(io.StringIO()):
+            smoke_test(client, "agent", "   ")
+        client.get_openai_client.assert_not_called()
+
 
 class SpecialistPreflightTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -219,6 +344,12 @@ class SpecialistPreflightTests(unittest.TestCase):
             verify_specialist_endpoints(self.client, self.profile, "coordinator")
         self.rule.agent_version = None
         with self.assertRaisesRegex(RuntimeError, "unversioned"):
+            verify_specialist_endpoints(self.client, self.profile, "coordinator")
+        self.rule.agent_version = "   "
+        with self.assertRaisesRegex(RuntimeError, "unversioned"):
+            verify_specialist_endpoints(self.client, self.profile, "coordinator")
+        self.endpoint.version_selector.version_selection_rules = "not-a-list"
+        with self.assertRaisesRegex(RuntimeError, "Responses endpoint"):
             verify_specialist_endpoints(self.client, self.profile, "coordinator")
 
     def test_checks_all_routed_versions_but_not_unrouted_versions(self) -> None:
