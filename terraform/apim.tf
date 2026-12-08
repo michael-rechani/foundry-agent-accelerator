@@ -46,7 +46,7 @@ resource "azurerm_subnet_network_security_group_association" "api_management" {
 
 module "api_management" {
   source  = "Azure/avm-res-apimanagement-service/azurerm"
-  version = "0.9.0"
+  version = "0.10.0"
   count   = var.enable_api_management ? 1 : 0
 
   location            = var.api_management_location
@@ -62,7 +62,7 @@ module "api_management" {
       workspace_resource_id = azapi_resource.platform_logs.id
     }
   }
-  enable_telemetry = true
+  enable_telemetry = var.enable_telemetry
   managed_identities = {
     system_assigned = true
   }

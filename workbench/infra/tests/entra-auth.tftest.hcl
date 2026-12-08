@@ -1,6 +1,14 @@
 mock_provider "azapi" {
   override_during = plan
 
+  mock_data "azapi_client_config" {
+    defaults = {
+      subscription_id          = "00000000-0000-0000-0000-000000000000"
+      subscription_resource_id = "/subscriptions/00000000-0000-0000-0000-000000000000"
+      tenant_id                = "00000000-0000-0000-0000-000000000000"
+    }
+  }
+
   mock_resource "azapi_resource" {
     defaults = {
       id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/Microsoft.OperationalInsights/workspaces/log-test"
@@ -91,10 +99,6 @@ mock_provider "azurerm" {
       id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/Microsoft.Network/frontDoorWebApplicationFirewallPolicies/waffoundryworkbench"
     }
   }
-}
-
-mock_provider "modtm" {
-  override_during = plan
 }
 
 variables {
@@ -522,4 +526,32 @@ run "reject_front_door_empty_waf_ip_list_during_bootstrap_only" {
   }
 
   expect_failures = [var.front_door_allowed_cidrs]
+}
+
+run "front_door_allows_disabling_telemetry" {
+  command = plan
+
+  override_resource {
+    target = module.front_door[0].azapi_resource.front_door_profile
+    values = {
+      id   = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/Microsoft.Cdn/profiles/afd-foundry-workbench"
+      name = "afd-foundry-workbench"
+    }
+  }
+
+  variables {
+    enable_front_door              = true
+    approve_public_front_door      = true
+    front_door_allowed_cidrs       = ["203.0.113.10/32"]
+    front_door_ingress_allow_cidrs = ["100.64.0.0/10"]
+    enable_telemetry               = false
+  }
+
+  assert {
+    condition = (
+      var.enable_telemetry == false &&
+      output.front_door_url == "https://ep-foundry-workbench.z01.azurefd.net"
+    )
+    error_message = "Disabling AVM telemetry on Front Door must plan cleanly while preserving Front Door outputs."
+  }
 }

@@ -290,7 +290,7 @@ connectivity. Front Door doesn't need Application Gateway in this direct pattern
 [`workbench/infra/front-door.tf`](../workbench/infra/front-door.tf) implements
 Pattern B for one person, from their own machine. It uses the Azure Verified Module
 [`Azure/avm-res-cdn-profile/azurerm`](https://registry.terraform.io/modules/Azure/avm-res-cdn-profile/azurerm)
-(pinned to 0.1.9) beside the existing Lab Terraform. It's off by default. It has
+(pinned to 0.3.0) beside the existing Lab Terraform. It's off by default. It has
 been applied once to the dev Lab to test it from a single address, and
 [#240](https://github.com/michael-rechani/foundry-agent-accelerator/issues/240)
 tracks it.

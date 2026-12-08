@@ -562,6 +562,13 @@ variable "ai_search_replica_count" {
   }
 }
 
+variable "enable_telemetry" {
+  type        = bool
+  description = "Enables Azure Verified Modules (AVM) telemetry. Upstream AVM modules emit telemetry via subscription-scope Microsoft.Resources/deployments resources, which require subscription-scope deployment write and delete permissions when true. Set false when deploying with a resource-group-scoped identity."
+  default     = true
+  nullable    = false
+}
+
 variable "tags" {
   type        = map(string)
   description = "Additional tags to merge with the required workload tags."

@@ -95,7 +95,7 @@ locals {
 
 module "ai_foundry" {
   source  = "Azure/avm-ptn-aiml-ai-foundry/azurerm"
-  version = "0.11.3"
+  version = "0.14.0"
 
   depends_on = [
     azapi_resource.agent_storage,
@@ -186,7 +186,7 @@ module "ai_foundry" {
   } : {}
 
   create_private_endpoints            = true
-  enable_telemetry                    = true
+  enable_telemetry                    = var.enable_telemetry
   private_endpoint_subnet_resource_id = azurerm_subnet.private_endpoints.id
   tags                                = local.tags
 

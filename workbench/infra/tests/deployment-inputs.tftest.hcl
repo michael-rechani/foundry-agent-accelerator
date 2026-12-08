@@ -68,10 +68,6 @@ mock_provider "azurerm" {
   }
 }
 
-mock_provider "modtm" {
-  override_during = plan
-}
-
 variables {
   subscription_id                 = "00000000-0000-0000-0000-000000000000"
   resource_group_name             = "rg-test"

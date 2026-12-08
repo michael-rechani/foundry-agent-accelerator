@@ -100,6 +100,13 @@ variable "front_door_ingress_allow_cidrs" {
   }
 }
 
+variable "enable_telemetry" {
+  type        = bool
+  default     = true
+  nullable    = false
+  description = "Enables Azure Verified Modules (AVM) telemetry on optional AVM modules (Front Door). Upstream AVM emits telemetry via a subscription-scope Microsoft.Resources/deployments resource, which requires subscription-scope deployment write and delete permissions when true. Set false when deploying Front Door with a resource-group-scoped Lab identity."
+}
+
 locals {
   front_door_compact_name = replace(var.name, "-", "")
   front_door_ingress_rules = var.enable_front_door ? {
@@ -110,17 +117,19 @@ locals {
 module "front_door" {
   count   = var.enable_front_door ? 1 : 0
   source  = "Azure/avm-res-cdn-profile/azurerm"
-  version = "0.1.9"
+  version = "0.3.0"
 
   name                = "afd-${var.name}"
   resource_group_name = local.resource_group_name
-  location            = "global"
+  # The AVM module hardcodes "Global" on the Front Door profile and uses location for its
+  # subscription-scope telemetry deployment, which Azure requires to be a region.
+  location = data.azurerm_virtual_network.workload.location
   # Private Link origins need Premium; Standard cannot reach the internal environment.
   sku = "Premium_AzureFrontDoor"
   # The Lab's own model call timeout is up to 180 seconds.
   response_timeout_seconds = 200
   tags                     = local.tags
-  enable_telemetry         = true
+  enable_telemetry         = var.enable_telemetry
 
   front_door_endpoints = {
     lab = { name = "ep-${var.name}" }

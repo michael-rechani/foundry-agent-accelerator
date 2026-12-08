@@ -7,7 +7,7 @@ storage submodule's `ephemeral.azapi_resource_action.storage_account_keys`).
 
 This suite proves both fresh-install fixes offline against the real root
 `terraform/` configuration, real `Azure/naming/azurerm` 0.4.4, and real
-`Azure/avm-ptn-aiml-ai-foundry/azurerm` 0.11.3:
+`Azure/avm-ptn-aiml-ai-foundry/azurerm` 0.14.0:
 1. Full empty-state `terraform test` (`command = plan`) against the entire root
    `terraform/` module with `enable_agent_service = true` (and `false`), stripping
    only the two unsupported `ephemeral` blocks in a temporary copy while leaving
@@ -347,6 +347,27 @@ run "explicit_northcentralus_lrs_override" {
     error_message = "Explicit location = northcentralus must remain supported as Priority 2 with Standard_LRS agent storage."
   }
 }
+
+run "telemetry_disabled_with_agent_service_and_apim" {
+  command = plan
+
+  variables {
+    enable_agent_service           = true
+    enable_api_management          = true
+    approve_public_api_management  = true
+    api_management_publisher_email = "owner@example.com"
+    enable_telemetry               = false
+  }
+
+  assert {
+    condition = (
+      var.enable_telemetry == false &&
+      length(keys(module.ai_foundry.cosmos_db_id)) == 1 &&
+      length(keys(module.ai_foundry.storage_account_id)) == 1
+    )
+    error_message = "Disabling AVM telemetry must plan cleanly with both Agent Service and API Management enabled."
+  }
+}
 """
 
 EXPECTED_RUNS = (
@@ -359,6 +380,7 @@ EXPECTED_RUNS = (
     "single_region_westus3_defaults",
     "single_region_westus3_defaults_with_apim",
     "explicit_northcentralus_lrs_override",
+    "telemetry_disabled_with_agent_service_and_apim",
 )
 
 
