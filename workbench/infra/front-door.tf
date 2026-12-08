@@ -26,7 +26,7 @@ variable "approve_public_front_door" {
 variable "front_door_allowed_cidrs" {
   type        = list(string)
   default     = []
-  description = "Public client addresses the Front Door WAF allows, as single hosts: a.b.c.d/32, or an IPv6 address ending /128. Everything else gets a 403. Required when enable_front_door is true unless entra_auth_enabled is true (with bootstrap_only = false), in which case leaving this empty replaces the IP-only block rule with an edge rate-limit rule (RateLimitEntraClients) so authenticated users behind rotating corporate proxies can sign in via Entra ID. Keep real addresses in ignored deployment inputs, not in committed files."
+  description = "Public client addresses the Front Door WAF allows, as single hosts: a.b.c.d/32, or an IPv6 address ending /128. Everything else gets a 403. Required when enable_front_door is true unless entra_auth_enabled is true (with bootstrap_only = false), in which case leaving this empty replaces the IP-only block rule with an edge rate-limit rule (RateLimitEntraClients) and Microsoft_DefaultRuleSet 2.1 managed WAF rules so authenticated users behind rotating corporate proxies can sign in via Entra ID. Keep real addresses in ignored deployment inputs, not in committed files."
 
   validation {
     condition     = !var.enable_front_door || (var.entra_auth_enabled && !var.bootstrap_only) || length(var.front_door_allowed_cidrs) > 0
@@ -163,20 +163,22 @@ module "front_door" {
 
   front_door_routes = {
     lab = {
-      name                = "lab"
-      endpoint_key        = "lab"
-      origin_group_key    = "lab"
-      origin_keys         = ["lab"]
-      patterns_to_match   = ["/*"]
-      supported_protocols = ["Http", "Https"]
+      name                   = "lab"
+      endpoint_key           = "lab"
+      origin_group_key       = "lab"
+      origin_keys            = ["lab"]
+      patterns_to_match      = ["/*"]
+      supported_protocols    = ["Http", "Https"]
+      https_redirect_enabled = true
     }
   }
 
   # SocketAddr is the address Front Door sees connecting, so a forged X-Forwarded-For header cannot
   # satisfy it. Block everything that is not on the list, in Prevention mode. When Entra sign-in is
   # enabled and front_door_allowed_cidrs is intentionally empty, replace the IP-only block rule with
-  # an edge rate-limit rule so authenticated users behind rotating corporate proxies (such as Entra
-  # GSA) reach EasyAuth login while keeping the WAF active against request floods.
+  # an edge rate-limit rule and Microsoft_DefaultRuleSet 2.1 managed rules so authenticated users
+  # behind rotating corporate proxies (such as Entra GSA) reach EasyAuth login while keeping the
+  # WAF active against request floods and common web attacks.
   front_door_firewall_policies = {
     lab = {
       name                              = "waf${local.front_door_compact_name}"
@@ -220,6 +222,13 @@ module "front_door" {
           }
         } : {},
       )
+      managed_rules = var.entra_auth_enabled && length(var.front_door_allowed_cidrs) == 0 ? {
+        default_rule_set = {
+          type    = "Microsoft_DefaultRuleSet"
+          version = "2.1"
+          action  = "Block"
+        }
+      } : {}
       tags = local.tags
     }
   }

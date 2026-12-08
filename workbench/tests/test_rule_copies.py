@@ -14,7 +14,7 @@ from unittest.mock import patch
 import app
 from agent_runtime import main as runtime
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def load(name, path, *search):

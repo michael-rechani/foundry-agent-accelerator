@@ -551,19 +551,33 @@ export function VoiceLiveWorkspace({
                   className={`voice-level-meter${meterActive ? ' is-active' : ''}${isPulsing ? ' is-pulsing' : ''}`}
                   aria-hidden="true"
                 >
-                  {BAR_WEIGHTS.map((weight, index) => (
-                    <span
-                      key={index}
-                      className="voice-level-bar"
-                      style={
-                        audioLevel > 0.02
-                          ? {
-                              transform: `scaleY(${Math.max(0.24, Math.min(1, audioLevel * weight))})`,
-                            }
-                          : undefined
-                      }
-                    />
-                  ))}
+                  {BAR_WEIGHTS.map((weight, index) => {
+                    const levelStep =
+                      audioLevel > 0.02
+                        ? Math.min(
+                            10,
+                            Math.max(
+                              1,
+                              Math.round(
+                                ((Math.max(
+                                  0.24,
+                                  Math.min(1, audioLevel * weight),
+                                ) -
+                                  0.24) /
+                                  0.76) *
+                                  9,
+                              ) + 1,
+                            ),
+                          )
+                        : undefined
+                    return (
+                      <span
+                        key={index}
+                        className="voice-level-bar"
+                        data-level={levelStep}
+                      />
+                    )
+                  })}
                 </span>
                 <span>{STATE_LABELS[session.callState]}</span>
               </div>

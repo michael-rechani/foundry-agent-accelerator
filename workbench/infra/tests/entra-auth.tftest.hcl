@@ -304,7 +304,8 @@ run "entra_auth_with_front_door_preserves_waf_allowlist_and_proxy_headers" {
       module.front_door[0].frontdoor_firewall_policies["lab"].mode == "Prevention" &&
       module.front_door[0].frontdoor_firewall_policies["lab"].custom_block_response_status_code == 403 &&
       toset(one([for c in module.front_door[0].frontdoor_firewall_policies["lab"].custom_rule : c.match_condition[0].match_values if c.name == "BlockUnlistedClients"])) == toset(["203.0.113.10/32"]) &&
-      one([for c in module.front_door[0].frontdoor_firewall_policies["lab"].custom_rule : c.match_condition[0].negation_condition if c.name == "BlockUnlistedClients"]) == true
+      one([for c in module.front_door[0].frontdoor_firewall_policies["lab"].custom_rule : c.match_condition[0].negation_condition if c.name == "BlockUnlistedClients"]) == true &&
+      length(module.front_door[0].frontdoor_firewall_policies["lab"].managed_rule) == 0
     )
     error_message = "Front Door WAF IP allow-list and private Container App ingress rules must remain intact."
   }
@@ -464,6 +465,10 @@ run "entra_auth_with_front_door_allows_empty_waf_ip_list" {
       length(module.front_door[0].frontdoor_firewall_policies["lab"].custom_rule) == 1 &&
       tolist(module.front_door[0].frontdoor_firewall_policies["lab"].custom_rule)[0].name == "RateLimitEntraClients" &&
       tolist(module.front_door[0].frontdoor_firewall_policies["lab"].custom_rule)[0].type == "RateLimitRule" &&
+      length(module.front_door[0].frontdoor_firewall_policies["lab"].managed_rule) == 1 &&
+      one([for m in module.front_door[0].frontdoor_firewall_policies["lab"].managed_rule : m.type]) == "Microsoft_DefaultRuleSet" &&
+      one([for m in module.front_door[0].frontdoor_firewall_policies["lab"].managed_rule : m.version]) == "2.1" &&
+      one([for m in module.front_door[0].frontdoor_firewall_policies["lab"].managed_rule : m.action]) == "Block" &&
       azurerm_container_app_environment.this.internal_load_balancer_enabled == true &&
       azurerm_container_app_environment.this.public_network_access == "Disabled" &&
       toset([for r in azurerm_container_app.this[0].ingress[0].ip_security_restriction : "${r.name}=${r.ip_address_range}"]) ==

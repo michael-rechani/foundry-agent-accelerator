@@ -24,7 +24,7 @@ Without `-Designer`, this only reads configuration, health and the library. It
 makes no model calls and saves nothing. `PASS` means a check passed, `WARN`
 means a feature is off and its step should be skipped, and `FAIL` means fix the
 problem before presenting. It checks access and readiness, not answer quality.
-Offline regression coverage is `python -m unittest workbench/test_demo_check.py -v`.
+Offline regression coverage is `python -m unittest workbench/tests/test_demo_check.py -v`.
 
 Confirm that **Finance & contract control** is available in the library and can
 run through a ready agent or an enabled library preview. An unavailable

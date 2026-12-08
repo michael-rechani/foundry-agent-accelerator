@@ -508,6 +508,18 @@
   table-layout: fixed;
   font-size: 12px;
 }
+.library-list-col-agent {
+  width: 28%;
+}
+.library-list-col-sector {
+  width: 16%;
+}
+.library-list-col-readiness {
+  width: 15%;
+}
+.library-list-col-action {
+  width: 112px;
+}
 .library-list-table th,
 .library-list-table td {
   padding: 10px 12px;

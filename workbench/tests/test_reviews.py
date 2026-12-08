@@ -19,6 +19,10 @@ from request_guard import RateGate
 from review_runs import RECOVERY_GRACE_SECONDS, ReviewRuns
 
 
+WORKBENCH_DIR = Path(__file__).resolve().parents[1]
+DEFAULT_AGENTS = json.loads((WORKBENCH_DIR / "agents.json").read_text(encoding="utf-8"))
+
+
 class ReviewContractTests(unittest.TestCase):
     def setUp(self):
         self.review = ReviewInput(title="Synthetic application", agent_id="customer-support-escalation",
@@ -633,7 +637,7 @@ class ReviewLifecycleTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         # A review run is a model call too, so it spends the budget of the deployment its agent declares (#232).
         limits = {"review-model": {"requests_per_minute": 2, "tokens_per_minute": 10_000_000},
                   "other-model": {"requests_per_minute": 1, "tokens_per_minute": 10_000_000}}
-        agents = json.loads((Path(__file__).parent / "agents.json").read_text(encoding="utf-8"))
+        agents = deepcopy(DEFAULT_AGENTS)
         agents[0]["model"] = "review-model"
         self.gateway.review.return_value = ("completed", json.dumps({**self.result, "questions": []}), self.output)
         with TemporaryDirectory() as directory:

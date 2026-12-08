@@ -177,7 +177,7 @@ class WorkbenchTests(CapturedLabLogs, unittest.TestCase):
                 load_agents(path)
 
     def test_catalog_guidance_and_flagship_targets_are_consistent(self):
-        root = Path(__file__).resolve().parent.parent
+        root = Path(__file__).resolve().parents[2]
         agents = load_agents(root / "workbench" / "agents.json")
         self.assertTrue(all("guidance" in agent for agent in agents))
         expected = [
@@ -1457,7 +1457,7 @@ class ModelLimitTests(CapturedLabLogs, unittest.TestCase):
     def test_prebuilt_agents_that_declare_no_model_are_not_budgeted(self):
         tiny = {name: {"requests_per_minute": 1, "tokens_per_minute": 1}
                 for name in ("reason-model", "test-model", "gpt-4.1")}
-        agents = json.loads((Path(__file__).parent / "agents.json").read_text(encoding="utf-8"))
+        agents = json.loads((Path(__file__).resolve().parents[1] / "agents.json").read_text(encoding="utf-8"))
         for agent in agents:
             agent.pop("model", None)
         with TemporaryDirectory() as directory:
@@ -1498,7 +1498,7 @@ class ModelLimitTests(CapturedLabLogs, unittest.TestCase):
 
     def declaring_client(self, directory, models):
         """A client whose prebuilt agents declare a model deployment in agents.json (#232)."""
-        agents = json.loads((Path(__file__).parent / "agents.json").read_text(encoding="utf-8"))
+        agents = json.loads((Path(__file__).resolve().parents[1] / "agents.json").read_text(encoding="utf-8"))
         for agent_id, model in models.items():
             next(agent for agent in agents if agent["id"] == agent_id)["model"] = model
         path = Path(directory) / "agents.json"
@@ -1545,7 +1545,7 @@ class ModelLimitTests(CapturedLabLogs, unittest.TestCase):
     def test_prebuilt_model_override_preserves_other_agent_deployments(self):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "agents.json"
-            agents = json.loads((Path(__file__).parent / "agents.json").read_text(encoding="utf-8"))
+            agents = json.loads((Path(__file__).resolve().parents[1] / "agents.json").read_text(encoding="utf-8"))
             path.write_text(json.dumps(agents), encoding="utf-8")
             loaded = load_agents(path, {"customer-support-escalation": "custom-model"})
         self.assertEqual(next(agent for agent in loaded if agent["id"] == "customer-support-escalation")["model"],

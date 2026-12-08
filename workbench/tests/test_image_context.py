@@ -7,7 +7,7 @@ from pathlib import Path
 
 from agent_package import RUNTIME_FILES
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def in_context(rules, relative):
@@ -92,8 +92,12 @@ class ImageContextTests(unittest.TestCase):
 
     def test_tests_and_private_verification_stay_out_of_the_image(self):
         shipped = image_files(ROOT)
+        rules = dockerignore_rules(ROOT)
         self.assertIn("app.py", shipped)
         self.assertEqual(sorted(name for name in shipped if name.startswith("test_") or name == "verify_private.py"), [])
+        self.assertNotIn("tests", image_packages(ROOT))
+        self.assertFalse(in_context(rules, "tests/__init__.py"))
+        self.assertFalse(in_context(rules, "tests/test_app.py"))
 
     def test_a_module_app_imports_but_the_image_lacks_is_reported(self):
         with tempfile.TemporaryDirectory() as directory:

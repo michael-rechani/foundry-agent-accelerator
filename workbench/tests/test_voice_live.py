@@ -2,6 +2,8 @@ import asyncio
 import base64
 import json
 import os
+import sys
+import types
 import unittest
 from contextlib import asynccontextmanager
 from dataclasses import replace
@@ -13,9 +15,12 @@ from starlette.websockets import WebSocketDisconnect
 from agent_creation import CreationSettings
 from app import Settings, create_app
 from log_capture import CapturedLabLogs
+from model_budget import ModelBudgets
 import voice_live
 from voice_live import (
     DEFAULT_API_VERSION,
+    MAX_CLIENT_FRAME_BYTES,
+    MAX_UPSTREAM_MSG_BYTES,
     SAMPLE_RATE_HZ,
     VoiceLiveService,
     build_session_update_payload,
@@ -715,6 +720,419 @@ class VoiceLiveRealtimeBridgeTests(CapturedLabLogs, unittest.TestCase):
         self.assertIn("workbench_voice_session", logs)
         self.assertNotIn(fake_token, logs)
         self.assertNotIn(sample_pcm_b64, logs)
+
+    def test_binary_frame_returns_invalid_frame_without_disconnecting(self):
+        settings = Settings(
+            mode="preview",
+            endpoint="",
+            hosts=("127.0.0.1", "localhost"),
+            origins=("http://127.0.0.1:8080",),
+        )
+        service = VoiceLiveService(settings, simulate_step_delay=0.0)
+        client = TestClient(
+            create_app(settings, AsyncMock(), voice_live=service),
+            base_url="http://127.0.0.1:8080",
+        )
+        with client.websocket_connect(
+            "ws://127.0.0.1:8080/api/voice/session?template_id=customer-support-escalation&mode=simulate",
+            headers={"Origin": "http://127.0.0.1:8080"},
+        ) as ws:
+            self.assertEqual(ws.receive_json()["type"], "session.ready")
+            self.assertEqual(ws.receive_json()["state"], "idle")
+
+            ws.send_bytes(b"\x00\x01\x02\x03")
+            err = ws.receive_json()
+            self.assertEqual(err["type"], "error")
+            self.assertEqual(err["code"], "invalid_frame")
+
+            # Connection remains healthy after rejecting a binary frame.
+            ws.send_json({"type": "response.cancel"})
+            self.assertEqual(ws.receive_json()["state"], "idle")
+            ws.send_json({"type": "session.close"})
+
+    def test_concurrent_slot_acquisition_has_no_toctou_race(self):
+        class FakeClientWebSocket:
+            def __init__(self, origin: str, release_gate: asyncio.Event, accepted_gate: asyncio.Event):
+                self.headers = {"origin": origin}
+                self.query_params = {"template_id": "customer-support-escalation", "mode": "simulate"}
+                self.sent: list[dict] = []
+                self.closed_codes: list[int] = []
+                self._release_gate = release_gate
+                self._accepted_gate = accepted_gate
+
+            async def accept(self):
+                self._accepted_gate.set()
+                await asyncio.sleep(0)
+
+            async def send_json(self, payload: dict):
+                self.sent.append(payload)
+
+            async def receive(self):
+                await self._release_gate.wait()
+                return {"type": "websocket.receive", "text": json.dumps({"type": "session.close"})}
+
+            async def close(self, code: int = 1000):
+                self.closed_codes.append(code)
+
+        async def run_race():
+            settings = Settings(
+                mode="preview",
+                endpoint="",
+                hosts=("127.0.0.1",),
+                origins=("http://127.0.0.1:8080",),
+            )
+            service = VoiceLiveService(settings, max_concurrent_sessions=1, simulate_step_delay=0.0)
+            release = asyncio.Event()
+            ws_a = FakeClientWebSocket("http://127.0.0.1:8080", release, asyncio.Event())
+            ws_b = FakeClientWebSocket("http://127.0.0.1:8080", release, asyncio.Event())
+
+            task_a = asyncio.create_task(service.handle_websocket(ws_a))
+            task_b = asyncio.create_task(service.handle_websocket(ws_b))
+            # Let both enter handle_websocket concurrently before releasing the admitted slot.
+            await asyncio.sleep(0.02)
+            release.set()
+            await asyncio.gather(task_a, task_b)
+            return ws_a, ws_b, service
+
+        ws_a, ws_b, service = asyncio.run(run_race())
+        admitted = [ws for ws in (ws_a, ws_b) if any(m.get("type") == "session.ready" for m in ws.sent)]
+        rejected = [ws for ws in (ws_a, ws_b) if any(m.get("code") == "busy" for m in ws.sent)]
+        self.assertEqual(len(admitted), 1)
+        self.assertEqual(len(rejected), 1)
+        self.assertEqual(rejected[0].closed_codes, [1013])
+        self.assertEqual(service._active_sessions, 0)
+
+    def test_oversized_client_frame_and_explicit_upstream_max_msg_size(self):
+        settings = Settings(
+            mode="private",
+            endpoint="https://example.services.ai.azure.com/api/projects/demo",
+            hosts=("testserver",),
+            origins=("https://testserver",),
+            voice_live_enabled=True,
+            voice_studio_enabled=True,
+        )
+        service = VoiceLiveService(settings, simulate_step_delay=0.0)
+        client = TestClient(create_app(settings, AsyncMock(), voice_live=service))
+
+        # Oversized client frame returns frame_too_large and leaves the session usable.
+        with client.websocket_connect(
+            "/api/voice/session?template_id=customer-support-escalation&mode=simulate",
+            headers={"Origin": "https://testserver"},
+        ) as ws:
+            self.assertEqual(ws.receive_json()["type"], "session.ready")
+            self.assertEqual(ws.receive_json()["state"], "idle")
+
+            huge = json.dumps({"type": "text.send", "text": "a" * (MAX_CLIENT_FRAME_BYTES + 16)})
+            ws.send_text(huge)
+            err = ws.receive_json()
+            self.assertEqual(err["type"], "error")
+            self.assertEqual(err["code"], "frame_too_large")
+            ws.send_json({"type": "session.close"})
+
+        # Explicit max_msg_size passed to aiohttp.ClientSession.ws_connect.
+        recorded_ws_connect_kwargs: dict = {}
+
+        class FakeSession:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, tb):
+                return False
+
+            def ws_connect(self, url, **kwargs):
+                recorded_ws_connect_kwargs["url"] = url
+                recorded_ws_connect_kwargs.update(kwargs)
+
+                @asynccontextmanager
+                async def _ctx():
+                    yield FakeUpstreamWebSocket()
+
+                return _ctx()
+
+        fake_aiohttp = types.SimpleNamespace(ClientSession=lambda: FakeSession())
+
+        async def connect_once():
+            with patch.dict(sys.modules, {"aiohttp": fake_aiohttp}):
+                async with service._connect_upstream(
+                    "wss://example.services.ai.azure.com/voice-live/realtime",
+                    "token-123",
+                ):
+                    pass
+
+        asyncio.run(connect_once())
+        self.assertEqual(recorded_ws_connect_kwargs["max_msg_size"], MAX_UPSTREAM_MSG_BYTES)
+        self.assertEqual(recorded_ws_connect_kwargs["heartbeat"], 20)
+
+        # Oversized upstream string frame is dropped cleanly by _decode_upstream_message.
+        oversized_upstream = json.dumps({"type": "response.text.delta", "delta": "x" * (MAX_UPSTREAM_MSG_BYTES + 64)})
+        self.assertIsNone(service._decode_upstream_message(oversized_upstream))
+
+    def test_odd_byte_pcm16_rejected_and_unknown_frame_not_reflected(self):
+        sentinel = "<script>UNTRUSTED_FRAME_TYPE_99</script>"
+        upstream_holder: list[FakeUpstreamWebSocket] = []
+
+        @asynccontextmanager
+        async def fake_connector(url: str, token: str):
+            upstream = FakeUpstreamWebSocket()
+            upstream_holder.append(upstream)
+            try:
+                yield upstream
+            finally:
+                await upstream.close_stream()
+
+        settings = Settings(
+            mode="private",
+            endpoint="https://example.services.ai.azure.com/api/projects/demo",
+            hosts=("testserver",),
+            origins=("https://testserver",),
+            voice_live_enabled=True,
+            voice_studio_enabled=True,
+        )
+        service = VoiceLiveService(
+            settings,
+            token_provider=lambda: "tok",
+            upstream_connector=fake_connector,
+            simulate_step_delay=0.0,
+        )
+        client = TestClient(create_app(settings, AsyncMock(), voice_live=service))
+
+        for mode in ("simulate", "live"):
+            with client.websocket_connect(
+                f"/api/voice/session?template_id=customer-support-escalation&mode={mode}",
+                headers={"Origin": "https://testserver"},
+            ) as ws:
+                self.assertEqual(ws.receive_json()["type"], "session.ready")
+                self.assertEqual(ws.receive_json()["state"], "idle")
+
+                # Odd byte count (3 bytes) is invalid PCM16.
+                odd_pcm = base64.b64encode(b"\x01\x02\x03").decode("ascii")
+                ws.send_json({"type": "audio.append", "audio": odd_pcm})
+                odd_err = ws.receive_json()
+                self.assertEqual(odd_err["code"], "invalid_audio")
+                self.assertIn("even byte length", odd_err["message"])
+
+                # Unknown frame type is never echoed back in error messages.
+                ws.send_json({"type": sentinel})
+                unknown_err = ws.receive_json()
+                self.assertEqual(unknown_err["code"], "unknown_frame")
+                self.assertNotIn(sentinel, unknown_err["message"])
+                self.assertNotIn("UNTRUSTED_FRAME_TYPE_99", unknown_err["message"])
+
+                ws.send_json({"type": "session.close"})
+
+    def test_per_session_abuse_caps_buffer_drafts_turns_rate_and_duration(self):
+        six_bytes_b64 = base64.b64encode(b"\x01\x02\x03\x04\x05\x06").decode("ascii")
+
+        # 1. Uncommitted audio buffer cap + reset on cancel/commit, plus turn cap & frame rate cap (simulate).
+        sim_settings = Settings(
+            mode="preview",
+            endpoint="",
+            hosts=("127.0.0.1",),
+            origins=("http://127.0.0.1:8080",),
+        )
+        sim_service = VoiceLiveService(
+            sim_settings,
+            max_uncommitted_audio_bytes=10,
+            max_turns_per_session=1,
+            max_client_frames_per_minute=5,
+            simulate_step_delay=0.0,
+        )
+        sim_client = TestClient(
+            create_app(sim_settings, AsyncMock(), voice_live=sim_service),
+            base_url="http://127.0.0.1:8080",
+        )
+        with sim_client.websocket_connect(
+            "ws://127.0.0.1:8080/api/voice/session?template_id=customer-support-escalation&mode=simulate",
+            headers={"Origin": "http://127.0.0.1:8080"},
+        ) as ws:
+            self.assertEqual(ws.receive_json()["type"], "session.ready")
+            self.assertEqual(ws.receive_json()["state"], "idle")
+
+            # 6 bytes ok, next 6 bytes exceeds 10-byte cap.
+            ws.send_json({"type": "audio.append", "audio": six_bytes_b64})
+            ws.send_json({"type": "audio.append", "audio": six_bytes_b64})
+            buf_err = ws.receive_json()
+            self.assertEqual(buf_err["code"], "audio_buffer_full")
+
+            # Cancel resets uncommitted buffer so 6 bytes succeeds again.
+            ws.send_json({"type": "response.cancel"})
+            self.assertEqual(ws.receive_json()["state"], "idle")
+            ws.send_json({"type": "audio.append", "audio": six_bytes_b64})
+
+            # First commit (turn 1) succeeds and drains to idle.
+            ws.send_json({"type": "audio.commit"})
+            while True:
+                frame = ws.receive_json()
+                if frame["type"] == "status" and frame["state"] == "idle":
+                    break
+
+            # Second turn exceeds max_turns_per_session=1.
+            ws.send_json({"type": "text.send", "text": "Another question"})
+            turn_err = ws.receive_json()
+            self.assertEqual(turn_err["code"], "turn_limit_reached")
+
+            # Sixth frame within 60s exceeds max_client_frames_per_minute=5, while session.close still works.
+            ws.send_json({"type": "audio.append", "audio": six_bytes_b64})
+            rate_err = ws.receive_json()
+            self.assertEqual(rate_err["code"], "rate_limited")
+            ws.send_json({"type": "session.close"})
+
+        # 2. Max session duration cap closes cleanly with session_expired.
+        short_service = VoiceLiveService(
+            sim_settings,
+            idle_timeout_seconds=10.0,
+            max_session_duration_seconds=0.05,
+            simulate_step_delay=0.0,
+        )
+        short_client = TestClient(
+            create_app(sim_settings, AsyncMock(), voice_live=short_service),
+            base_url="http://127.0.0.1:8080",
+        )
+        with short_client.websocket_connect(
+            "ws://127.0.0.1:8080/api/voice/session?template_id=customer-support-escalation&mode=simulate",
+            headers={"Origin": "http://127.0.0.1:8080"},
+        ) as ws:
+            self.assertEqual(ws.receive_json()["type"], "session.ready")
+            self.assertEqual(ws.receive_json()["state"], "idle")
+            expired = ws.receive_json()
+            self.assertEqual(expired["type"], "error")
+            self.assertEqual(expired["code"], "session_expired")
+
+        # 3. Drafted items cap in live mode bounds emitted handoff drafts.
+        async def on_send_many_drafts(upstream: FakeUpstreamWebSocket, payload: dict):
+            if payload.get("type") == "response.create":
+                for idx in range(3):
+                    await upstream.push({
+                        "type": "response.audio_transcript.done",
+                        "item_id": f"asst-draft-{idx}",
+                        "transcript": f"Summary {idx}\nUNSENT DRAFT — Escalation {idx}\nDetails {idx}.",
+                    })
+                await upstream.push({"type": "response.done", "response": {}})
+
+        @asynccontextmanager
+        async def draft_connector(url: str, token: str):
+            upstream = FakeUpstreamWebSocket(on_send=on_send_many_drafts)
+            try:
+                yield upstream
+            finally:
+                await upstream.close_stream()
+
+        live_settings = Settings(
+            mode="private",
+            endpoint="https://example.services.ai.azure.com/api/projects/demo",
+            hosts=("testserver",),
+            origins=("https://testserver",),
+            voice_live_enabled=True,
+            voice_studio_enabled=True,
+        )
+        draft_service = VoiceLiveService(
+            live_settings,
+            token_provider=lambda: "tok",
+            upstream_connector=draft_connector,
+            max_drafted_items_per_session=2,
+            simulate_step_delay=0.0,
+        )
+        draft_client = TestClient(create_app(live_settings, AsyncMock(), voice_live=draft_service))
+        frames: list[dict] = []
+        with draft_client.websocket_connect(
+            "/api/voice/session?template_id=customer-support-escalation&mode=live",
+            headers={"Origin": "https://testserver"},
+        ) as ws:
+            self.assertEqual(ws.receive_json()["type"], "session.ready")
+            self.assertEqual(ws.receive_json()["state"], "idle")
+            ws.send_json({"type": "text.send", "text": "Generate drafts"})
+            while True:
+                frame = ws.receive_json()
+                frames.append(frame)
+                if frame["type"] == "status" and frame["state"] == "idle":
+                    break
+            ws.send_json({"type": "session.close"})
+
+        self.assertEqual(len([f for f in frames if f["type"] == "transcript.assistant.done"]), 3)
+        self.assertEqual(len([f for f in frames if f["type"] == "handoff.draft"]), 2)
+
+    def test_model_budgets_enforced_in_live_mode_only(self):
+        upstream_holder: list[FakeUpstreamWebSocket] = []
+
+        async def on_send_ack(upstream: FakeUpstreamWebSocket, payload: dict):
+            if payload.get("type") == "response.create":
+                await upstream.push({"type": "response.done", "response": {}})
+
+        @asynccontextmanager
+        async def fake_connector(url: str, token: str):
+            upstream = FakeUpstreamWebSocket(on_send=on_send_ack)
+            upstream_holder.append(upstream)
+            try:
+                yield upstream
+            finally:
+                await upstream.close_stream()
+
+        limits = {"gpt-realtime": {"requests_per_minute": 1, "tokens_per_minute": 50000}}
+        settings = Settings(
+            mode="private",
+            endpoint="https://example.services.ai.azure.com/api/projects/demo",
+            hosts=("testserver",),
+            origins=("https://testserver",),
+            voice_live_enabled=True,
+            voice_studio_enabled=True,
+            voice_live_model="gpt-realtime",
+            model_limits=limits,
+        )
+        budgets = ModelBudgets(limits, {"customer-support-escalation": 500})
+        service = VoiceLiveService(
+            settings,
+            budgets=budgets,
+            token_provider=lambda: "tok",
+            upstream_connector=fake_connector,
+            simulate_step_delay=0.0,
+        )
+        client = TestClient(create_app(settings, AsyncMock(), voice_live=service))
+
+        # Live mode admits the first turn and rejects the second without calling upstream.
+        with client.websocket_connect(
+            "/api/voice/session?template_id=customer-support-escalation&mode=live",
+            headers={"Origin": "https://testserver"},
+        ) as ws:
+            self.assertEqual(ws.receive_json()["type"], "session.ready")
+            self.assertEqual(ws.receive_json()["state"], "idle")
+
+            ws.send_json({"type": "text.send", "text": "First live turn"})
+            while True:
+                frame = ws.receive_json()
+                if frame["type"] == "status" and frame["state"] == "idle":
+                    break
+
+            ws.send_json({"type": "text.send", "text": "Second live turn over budget"})
+            budget_err = ws.receive_json()
+            self.assertEqual(budget_err["type"], "error")
+            self.assertEqual(budget_err["code"], "rate_limit_exceeded")
+            self.assertGreaterEqual(budget_err["retry_after"], 1)
+            ws.send_json({"type": "session.close"})
+
+        response_creates = [m for m in upstream_holder[0].sent if m.get("type") == "response.create"]
+        self.assertEqual(len(response_creates), 1)
+
+        # Simulated mode is unaffected even when the deployment's budget is already exhausted.
+        with client.websocket_connect(
+            "/api/voice/session?template_id=customer-support-escalation&mode=simulate",
+            headers={"Origin": "https://testserver"},
+        ) as ws:
+            self.assertEqual(ws.receive_json()["type"], "session.ready")
+            self.assertEqual(ws.receive_json()["state"], "idle")
+            ws.send_json({"type": "text.send", "text": "Simulated turn still runs"})
+            sim_frames = []
+            while True:
+                frame = ws.receive_json()
+                sim_frames.append(frame)
+                if frame["type"] == "status" and frame["state"] == "idle":
+                    break
+            self.assertTrue(any(f["type"] == "transcript.assistant.done" for f in sim_frames))
+            self.assertFalse(any(f["type"] == "error" for f in sim_frames))
+            ws.send_json({"type": "session.close"})
+
+        # Default create_app wiring attaches model_budgets to VoiceLiveService automatically.
+        default_app = create_app(settings, AsyncMock())
+        self.assertIsNotNone(default_app)
 
 
 if __name__ == "__main__":

@@ -18,7 +18,9 @@ import json
 import logging
 import os
 import re
+import threading
 import time
+from collections import deque
 from contextlib import asynccontextmanager, suppress
 from copy import deepcopy
 from datetime import date
@@ -32,6 +34,7 @@ from agent_runtime.demo_tools import TEMPLATE_IDS, create_demo_tools
 from agent_runtime.main import demo_policy
 from agent_templates import TEMPLATES
 from library_preview import PREVIEW_AGENT, run_tool
+from model_budget import ModelBudgets, estimate_input_tokens
 
 LOGGER = logging.getLogger("uvicorn.error")
 FOUNDRY_SCOPE = "https://ai.azure.com/.default"
@@ -40,12 +43,18 @@ DEFAULT_API_VERSION = "2026-04-10"
 SAMPLE_RATE_HZ = 24000
 MAX_CONCURRENT_SESSIONS = 8
 DEFAULT_IDLE_TIMEOUT_SECONDS = 300.0
+DEFAULT_MAX_SESSION_DURATION_SECONDS = 900.0
 DEFAULT_SIMULATE_STEP_DELAY = 0.02
 MAX_AUDIO_CHUNK_BYTES = 256 * 1024
 MAX_AUDIO_CHUNK_B64_CHARS = ((MAX_AUDIO_CHUNK_BYTES + 2) // 3) * 4 + 4
+MAX_UNCOMMITTED_AUDIO_BYTES = 8 * 1024 * 1024
 MAX_CLIENT_FRAME_BYTES = 384 * 1024
+MAX_UPSTREAM_MSG_BYTES = 1024 * 1024
 MAX_TEXT_CHARS = 4000
 MAX_TOOL_CALLS_PER_TURN = 16
+MAX_DRAFTED_ITEMS_PER_SESSION = 64
+MAX_TURNS_PER_SESSION = 60
+MAX_CLIENT_FRAMES_PER_MINUTE = 1800
 
 VOICE_INSTRUCTIONS_ADDENDUM = (
     "You are speaking live on a voice call. Sound like a calm, sharp, helpful human colleague on a real call: "
@@ -368,17 +377,25 @@ def _parse_tool_receipt(raw_output: str) -> tuple[str, str]:
     return "error", str(raw_output)
 
 
-def _validate_audio_chunk(audio: Any) -> str | None:
-    """Return an error message if `audio` is not valid base64 PCM16 within the size cap."""
+def _decode_audio_chunk(audio: Any) -> tuple[int, str | None]:
+    """Validate base64 PCM16 audio chunk and return `(decoded_byte_len, error_message)`."""
     if not isinstance(audio, str) or not audio or len(audio) > MAX_AUDIO_CHUNK_B64_CHARS:
-        return "Audio chunk must be non-empty base64 PCM16 up to 256 KB."
+        return 0, "Audio chunk must be non-empty base64 PCM16 up to 256 KB."
     try:
         decoded = base64.b64decode(audio, validate=True)
     except (binascii.Error, ValueError):
-        return "Audio chunk must be valid base64."
+        return 0, "Audio chunk must be valid base64."
     if not decoded or len(decoded) > MAX_AUDIO_CHUNK_BYTES:
-        return "Audio chunk exceeds the 256 KB limit."
-    return None
+        return 0, "Audio chunk exceeds the 256 KB limit."
+    if len(decoded) % 2 != 0:
+        return 0, "Audio chunk must contain whole 16-bit PCM samples (even byte length)."
+    return len(decoded), None
+
+
+def _validate_audio_chunk(audio: Any) -> str | None:
+    """Return an error message if `audio` is not valid base64 PCM16 within the size cap."""
+    _, error = _decode_audio_chunk(audio)
+    return error
 
 
 def _sanitize_upstream_error(event: dict[str, Any]) -> tuple[str, str]:
@@ -429,19 +446,64 @@ class VoiceLiveService:
         self,
         settings,
         *,
+        budgets: ModelBudgets | None = None,
         token_provider=None,
         upstream_connector=None,
         max_concurrent_sessions: int = MAX_CONCURRENT_SESSIONS,
         idle_timeout_seconds: float = DEFAULT_IDLE_TIMEOUT_SECONDS,
+        max_session_duration_seconds: float = DEFAULT_MAX_SESSION_DURATION_SECONDS,
+        max_uncommitted_audio_bytes: int = MAX_UNCOMMITTED_AUDIO_BYTES,
+        max_drafted_items_per_session: int = MAX_DRAFTED_ITEMS_PER_SESSION,
+        max_turns_per_session: int = MAX_TURNS_PER_SESSION,
+        max_client_frames_per_minute: int = MAX_CLIENT_FRAMES_PER_MINUTE,
+        max_upstream_msg_bytes: int = MAX_UPSTREAM_MSG_BYTES,
         simulate_step_delay: float = DEFAULT_SIMULATE_STEP_DELAY,
     ):
         self.settings = settings
+        self.budgets = budgets
         self._token_provider = token_provider
         self._upstream_connector = upstream_connector
         self._credential = None
-        self._slots = asyncio.Semaphore(max_concurrent_sessions)
+        self._max_concurrent_sessions = max(1, int(max_concurrent_sessions))
+        self._active_sessions = 0
+        self._slot_lock = threading.Lock()
         self.idle_timeout_seconds = idle_timeout_seconds
+        self.max_session_duration_seconds = max_session_duration_seconds
+        self.max_uncommitted_audio_bytes = max(2, int(max_uncommitted_audio_bytes))
+        self.max_drafted_items_per_session = max(1, int(max_drafted_items_per_session))
+        self.max_turns_per_session = max(1, int(max_turns_per_session))
+        self.max_client_frames_per_minute = max(1, int(max_client_frames_per_minute))
+        self.max_upstream_msg_bytes = max(1024, int(max_upstream_msg_bytes))
         self.simulate_step_delay = simulate_step_delay
+
+    def _try_acquire_slot(self) -> bool:
+        """Atomically reserve one concurrent session slot without queueing."""
+        with self._slot_lock:
+            if self._active_sessions >= self._max_concurrent_sessions:
+                return False
+            self._active_sessions += 1
+            return True
+
+    def _release_slot(self) -> None:
+        with self._slot_lock:
+            if self._active_sessions > 0:
+                self._active_sessions -= 1
+
+    def _admit_live_turn(self, model: str, template_id: str, *, input_tokens: int = 0) -> int:
+        """Check configured ModelBudgets for a live Voice Live turn; return wait seconds or 0."""
+        if self.budgets is None:
+            return 0
+        return self.budgets.try_admit(model, template_id, input_tokens=max(0, int(input_tokens)))
+
+    def _allow_client_frame(self, frame_timestamps: deque[float], *, now: float | None = None) -> bool:
+        current = time.monotonic() if now is None else now
+        cutoff = current - 60.0
+        while frame_timestamps and frame_timestamps[0] <= cutoff:
+            frame_timestamps.popleft()
+        if len(frame_timestamps) >= self.max_client_frames_per_minute:
+            return False
+        frame_timestamps.append(current)
+        return True
 
     def effective_model(self) -> str:
         return self.settings.voice_live_model or self.settings.creation.model or DEFAULT_VOICE_MODEL
@@ -515,7 +577,12 @@ class VoiceLiveService:
 
         headers = {"Authorization": f"Bearer {token}"}
         async with aiohttp.ClientSession() as session:
-            async with session.ws_connect(url, headers=headers, heartbeat=20) as upstream:
+            async with session.ws_connect(
+                url,
+                headers=headers,
+                heartbeat=20,
+                max_msg_size=self.max_upstream_msg_bytes,
+            ) as upstream:
                 yield upstream
 
     async def close(self):
@@ -557,7 +624,7 @@ class VoiceLiveService:
             await websocket.close(code=1000)
             return
 
-        if self._slots.locked():
+        if not self._try_acquire_slot():
             await websocket.accept()
             await self._safe_send(websocket, {
                 "type": "error",
@@ -567,7 +634,6 @@ class VoiceLiveService:
             await websocket.close(code=1013)
             return
 
-        await self._slots.acquire()
         session_id = str(uuid4())
         started = time.monotonic()
         outcome = "completed"
@@ -613,7 +679,7 @@ class VoiceLiveService:
             })
             await self._safe_close(websocket, code=1011)
         finally:
-            self._slots.release()
+            self._release_slot()
             LOGGER.info(json.dumps({
                 "event": "workbench_voice_session",
                 "session_id": session_id,
@@ -636,21 +702,68 @@ class VoiceLiveService:
         with suppress(Exception):
             await websocket.close(code=code)
 
-    async def _receive_client_frame(self, websocket: WebSocket) -> tuple[str, dict[str, Any] | None]:
+    async def _receive_client_frame(
+        self,
+        websocket: WebSocket,
+        *,
+        deadline: float | None = None,
+        frame_timestamps: deque[float] | None = None,
+    ) -> tuple[str, dict[str, Any] | None]:
         """Receive and parse one bounded client JSON frame.
 
-        Returns `(status, frame)` where status is one of `"ok"`, `"timeout"`, `"closed"`, `"invalid"`.
+        Returns `(status, frame)` where status is one of
+        `"ok"`, `"timeout"`, `"session_expired"`, `"closed"`, `"invalid"`.
         """
+        wait_timeout = self.idle_timeout_seconds
+        if deadline is not None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return "session_expired", None
+            wait_timeout = min(self.idle_timeout_seconds, remaining)
+
         try:
-            raw_text = await asyncio.wait_for(websocket.receive_text(), timeout=self.idle_timeout_seconds)
+            message = await asyncio.wait_for(websocket.receive(), timeout=wait_timeout)
         except TimeoutError:
+            if deadline is not None and time.monotonic() >= deadline:
+                return "session_expired", None
             return "timeout", None
         except WebSocketDisconnect:
             return "closed", None
         except RuntimeError:
             return "closed", None
 
-        if len(raw_text.encode("utf-8")) > MAX_CLIENT_FRAME_BYTES:
+        if not isinstance(message, dict):
+            return "closed", None
+        message_type = message.get("type")
+        if message_type == "websocket.disconnect":
+            return "closed", None
+        if deadline is not None and time.monotonic() >= deadline:
+            return "session_expired", None
+
+        raw_text = message.get("text")
+        if message_type != "websocket.receive" or not isinstance(raw_text, str):
+            if frame_timestamps is not None and not self._allow_client_frame(frame_timestamps):
+                await self._safe_send(websocket, {
+                    "type": "error",
+                    "code": "rate_limited",
+                    "message": "Too many voice frames sent. Slow down and retry.",
+                })
+                return "invalid", None
+            await self._safe_send(websocket, {
+                "type": "error",
+                "code": "invalid_frame",
+                "message": "Client message must be UTF-8 JSON text.",
+            })
+            return "invalid", None
+
+        if len(raw_text) > MAX_CLIENT_FRAME_BYTES or len(raw_text.encode("utf-8")) > MAX_CLIENT_FRAME_BYTES:
+            if frame_timestamps is not None and not self._allow_client_frame(frame_timestamps):
+                await self._safe_send(websocket, {
+                    "type": "error",
+                    "code": "rate_limited",
+                    "message": "Too many voice frames sent. Slow down and retry.",
+                })
+                return "invalid", None
             await self._safe_send(websocket, {
                 "type": "error",
                 "code": "frame_too_large",
@@ -660,6 +773,13 @@ class VoiceLiveService:
         try:
             payload = json.loads(raw_text)
         except ValueError:
+            if frame_timestamps is not None and not self._allow_client_frame(frame_timestamps):
+                await self._safe_send(websocket, {
+                    "type": "error",
+                    "code": "rate_limited",
+                    "message": "Too many voice frames sent. Slow down and retry.",
+                })
+                return "invalid", None
             await self._safe_send(websocket, {
                 "type": "error",
                 "code": "invalid_frame",
@@ -667,10 +787,28 @@ class VoiceLiveService:
             })
             return "invalid", None
         if not isinstance(payload, dict) or not isinstance(payload.get("type"), str):
+            if frame_timestamps is not None and not self._allow_client_frame(frame_timestamps):
+                await self._safe_send(websocket, {
+                    "type": "error",
+                    "code": "rate_limited",
+                    "message": "Too many voice frames sent. Slow down and retry.",
+                })
+                return "invalid", None
             await self._safe_send(websocket, {
                 "type": "error",
                 "code": "invalid_frame",
                 "message": "Client message must include a string 'type' field.",
+            })
+            return "invalid", None
+        if (
+            frame_timestamps is not None
+            and payload["type"] not in {"session.close", "response.cancel"}
+            and not self._allow_client_frame(frame_timestamps)
+        ):
+            await self._safe_send(websocket, {
+                "type": "error",
+                "code": "rate_limited",
+                "message": "Too many voice frames sent. Slow down and retry.",
             })
             return "invalid", None
         return "ok", payload
@@ -761,6 +899,7 @@ class VoiceLiveService:
                     websocket,
                     upstream,
                     template_id=template_id,
+                    model=model,
                     functions=functions,
                     started=started,
                 )
@@ -785,23 +924,65 @@ class VoiceLiveService:
         upstream: Any,
         *,
         template_id: str,
+        model: str,
         functions: dict[str, Any],
         started: float,
     ) -> str:
         stop_event = asyncio.Event()
         outcome = "completed"
         usage_totals = {"input_tokens": 0, "output_tokens": 0, "cached_tokens": 0}
-        state = {"current": "idle", "tool_calls_this_turn": 0}
+        state = {
+            "current": "idle",
+            "tool_calls_this_turn": 0,
+            "uncommitted_audio_bytes": 0,
+            "turns_used": 0,
+            "manual_commit_pending": False,
+        }
         drafted_items: set[str] = set()
+        frame_timestamps: deque[float] = deque()
+        deadline = started + self.max_session_duration_seconds
 
         async def set_status(new_state: str, detail: str):
             state["current"] = new_state
             await self._safe_send(websocket, {"type": "status", "state": new_state, "detail": detail})
 
+        async def reject_if_over_turn_or_budget(input_tokens: int) -> bool:
+            if state["turns_used"] >= self.max_turns_per_session:
+                await self._safe_send(websocket, {
+                    "type": "error",
+                    "code": "turn_limit_reached",
+                    "message": "Maximum turns reached for this voice session. Start a new session to continue.",
+                })
+                return True
+            wait = self._admit_live_turn(model, template_id, input_tokens=input_tokens)
+            if wait > 0:
+                await self._safe_send(websocket, {
+                    "type": "error",
+                    "code": "rate_limit_exceeded",
+                    "retry_after": wait,
+                    "message": f"The voice model deployment is temporarily at its configured limit. Retry in {wait}s.",
+                })
+                return True
+            state["turns_used"] += 1
+            return False
+
         async def client_to_upstream():
             nonlocal outcome
             while not stop_event.is_set():
-                frame_status, payload = await self._receive_client_frame(websocket)
+                frame_status, payload = await self._receive_client_frame(
+                    websocket,
+                    deadline=deadline,
+                    frame_timestamps=frame_timestamps,
+                )
+                if frame_status == "session_expired":
+                    outcome = "max_duration"
+                    await self._safe_send(websocket, {
+                        "type": "error",
+                        "code": "session_expired",
+                        "message": "Voice session reached the maximum allowed duration.",
+                    })
+                    stop_event.set()
+                    return
                 if frame_status == "timeout":
                     outcome = "idle_timeout"
                     await self._safe_send(websocket, {
@@ -820,12 +1001,25 @@ class VoiceLiveService:
 
                 frame_type = payload["type"]
                 if frame_type == "audio.append":
-                    audio_err = _validate_audio_chunk(payload.get("audio"))
+                    chunk_bytes, audio_err = _decode_audio_chunk(payload.get("audio"))
                     if audio_err:
                         await self._safe_send(websocket, {"type": "error", "code": "invalid_audio", "message": audio_err})
                         continue
+                    if state["uncommitted_audio_bytes"] + chunk_bytes > self.max_uncommitted_audio_bytes:
+                        await self._safe_send(websocket, {
+                            "type": "error",
+                            "code": "audio_buffer_full",
+                            "message": "Uncommitted audio buffer limit reached. Commit or cancel before sending more audio.",
+                        })
+                        continue
+                    state["uncommitted_audio_bytes"] += chunk_bytes
                     await upstream.send_json({"type": "input_audio_buffer.append", "audio": payload["audio"]})
                 elif frame_type == "audio.commit":
+                    audio_input_tokens = max(0, state["uncommitted_audio_bytes"] // 150)
+                    if await reject_if_over_turn_or_budget(audio_input_tokens):
+                        continue
+                    state["uncommitted_audio_bytes"] = 0
+                    state["manual_commit_pending"] = True
                     state["tool_calls_this_turn"] = 0
                     await upstream.send_json({"type": "input_audio_buffer.commit"})
                     await upstream.send_json({"type": "response.create"})
@@ -838,6 +1032,8 @@ class VoiceLiveService:
                             "code": "invalid_text",
                             "message": f"Text must be non-empty and at most {MAX_TEXT_CHARS} characters.",
                         })
+                        continue
+                    if await reject_if_over_turn_or_budget(estimate_input_tokens(text)):
                         continue
                     state["tool_calls_this_turn"] = 0
                     item_id = str(uuid4())
@@ -859,6 +1055,8 @@ class VoiceLiveService:
                     await set_status("thinking", "Thinking...")
                 elif frame_type == "simulate.scenario":
                     utterance = VOICE_AGENT_MAP[template_id]["sample_utterances"][0]
+                    if await reject_if_over_turn_or_budget(estimate_input_tokens(utterance)):
+                        continue
                     state["tool_calls_this_turn"] = 0
                     await self._safe_send(websocket, {
                         "type": "transcript.user",
@@ -877,6 +1075,8 @@ class VoiceLiveService:
                     await upstream.send_json({"type": "response.create"})
                     await set_status("thinking", "Running scenario prompt...")
                 elif frame_type == "response.cancel":
+                    state["uncommitted_audio_bytes"] = 0
+                    state["manual_commit_pending"] = False
                     await upstream.send_json({"type": "response.cancel"})
                     await set_status("idle", "Cancelled.")
                 elif frame_type == "session.close":
@@ -887,7 +1087,7 @@ class VoiceLiveService:
                     await self._safe_send(websocket, {
                         "type": "error",
                         "code": "unknown_frame",
-                        "message": f"Unsupported client message type: {frame_type}",
+                        "message": "Unsupported client message type.",
                     })
 
         async def upstream_to_client():
@@ -895,7 +1095,7 @@ class VoiceLiveService:
             async for message in upstream:
                 if stop_event.is_set():
                     break
-                event = self._decode_upstream_message(message)
+                event = self._decode_upstream_message(message, max_msg_bytes=self.max_upstream_msg_bytes)
                 if event is None:
                     continue
                 event_type = event.get("type")
@@ -904,7 +1104,20 @@ class VoiceLiveService:
                     await self._safe_send(websocket, {"type": "speech.started"})
                     await set_status("listening", "Listening...")
                 elif event_type == "input_audio_buffer.speech_stopped":
-                    await set_status("thinking", "Processing speech...")
+                    if state["manual_commit_pending"]:
+                        state["manual_commit_pending"] = False
+                        await set_status("thinking", "Processing speech...")
+                    else:
+                        audio_input_tokens = max(0, state["uncommitted_audio_bytes"] // 150)
+                        state["uncommitted_audio_bytes"] = 0
+                        if await reject_if_over_turn_or_budget(audio_input_tokens):
+                            await upstream.send_json({"type": "response.cancel"})
+                            await set_status("idle", "Ready.")
+                        else:
+                            await set_status("thinking", "Processing speech...")
+                elif event_type == "input_audio_buffer.committed":
+                    state["uncommitted_audio_bytes"] = 0
+                    state["manual_commit_pending"] = False
                 elif event_type == "conversation.item.input_audio_transcription.delta":
                     delta = event.get("delta")
                     if isinstance(delta, str) and delta:
@@ -948,7 +1161,7 @@ class VoiceLiveService:
                         "item_id": item_id,
                         "text": text,
                     })
-                    if item_id not in drafted_items:
+                    if item_id not in drafted_items and len(drafted_items) < self.max_drafted_items_per_session:
                         draft = extract_handoff_draft(text, template_id)
                         if draft is not None:
                             drafted_items.add(item_id)
@@ -997,6 +1210,7 @@ class VoiceLiveService:
                     await upstream.send_json({"type": "response.create"})
                     await set_status("thinking", "Synthesizing response...")
                 elif event_type == "response.done":
+                    state["manual_commit_pending"] = False
                     response = event.get("response") if isinstance(event.get("response"), dict) else {}
                     usage = response.get("usage") if isinstance(response.get("usage"), dict) else None
                     if usage:
@@ -1044,11 +1258,13 @@ class VoiceLiveService:
         return outcome
 
     @staticmethod
-    def _decode_upstream_message(message: Any) -> dict[str, Any] | None:
+    def _decode_upstream_message(message: Any, *, max_msg_bytes: int = MAX_UPSTREAM_MSG_BYTES) -> dict[str, Any] | None:
         """Accept either an aiohttp WSMessage or a plain dict/JSON string in unit tests."""
         if isinstance(message, dict):
             return message
         if isinstance(message, str):
+            if len(message) > max_msg_bytes or len(message.encode("utf-8")) > max_msg_bytes:
+                return None
             try:
                 parsed = json.loads(message)
                 return parsed if isinstance(parsed, dict) else None
@@ -1058,6 +1274,8 @@ class VoiceLiveService:
         data = getattr(message, "data", None)
         # aiohttp.WSMsgType.TEXT has value 1; compare loosely to avoid importing aiohttp at module load.
         if msg_type is not None and getattr(msg_type, "name", "") == "TEXT" and isinstance(data, str):
+            if len(data) > max_msg_bytes or len(data.encode("utf-8")) > max_msg_bytes:
+                return None
             try:
                 parsed = json.loads(data)
                 return parsed if isinstance(parsed, dict) else None
@@ -1095,9 +1313,26 @@ class VoiceLiveService:
     ) -> str:
         _, functions = resolve_voice_runtime(template_id)
         meter = {"input_tokens": 0, "output_tokens": 0, "cached_tokens": 0}
+        uncommitted_audio_bytes = 0
+        turns_used = 0
+        draft_state = {"emitted": 0}
+        frame_timestamps: deque[float] = deque()
+        deadline = started + self.max_session_duration_seconds
 
         while True:
-            frame_status, payload = await self._receive_client_frame(websocket)
+            frame_status, payload = await self._receive_client_frame(
+                websocket,
+                deadline=deadline,
+                frame_timestamps=frame_timestamps,
+            )
+            if frame_status == "session_expired":
+                await self._safe_send(websocket, {
+                    "type": "error",
+                    "code": "session_expired",
+                    "message": "Voice session reached the maximum allowed duration.",
+                })
+                await self._safe_close(websocket, code=1000)
+                return "max_duration"
             if frame_status == "timeout":
                 await self._safe_send(websocket, {
                     "type": "error",
@@ -1116,18 +1351,45 @@ class VoiceLiveService:
                 await self._safe_close(websocket, code=1000)
                 return "closed"
             if frame_type == "response.cancel":
+                uncommitted_audio_bytes = 0
                 await self._safe_send(websocket, {"type": "status", "state": "idle", "detail": "Cancelled."})
                 continue
             if frame_type == "audio.append":
-                audio_err = _validate_audio_chunk(payload.get("audio"))
+                chunk_bytes, audio_err = _decode_audio_chunk(payload.get("audio"))
                 if audio_err:
                     await self._safe_send(websocket, {"type": "error", "code": "invalid_audio", "message": audio_err})
+                    continue
+                if uncommitted_audio_bytes + chunk_bytes > self.max_uncommitted_audio_bytes:
+                    await self._safe_send(websocket, {
+                        "type": "error",
+                        "code": "audio_buffer_full",
+                        "message": "Uncommitted audio buffer limit reached. Commit or cancel before sending more audio.",
+                    })
+                    continue
+                uncommitted_audio_bytes += chunk_bytes
                 continue
             if frame_type == "audio.commit":
-                await self._run_simulated_scenario(websocket, template_id, functions, meter, started)
+                if turns_used >= self.max_turns_per_session:
+                    await self._safe_send(websocket, {
+                        "type": "error",
+                        "code": "turn_limit_reached",
+                        "message": "Maximum turns reached for this voice session. Start a new session to continue.",
+                    })
+                    continue
+                uncommitted_audio_bytes = 0
+                turns_used += 1
+                await self._run_simulated_scenario(websocket, template_id, functions, meter, started, draft_state)
                 continue
             if frame_type == "simulate.scenario":
-                await self._run_simulated_scenario(websocket, template_id, functions, meter, started)
+                if turns_used >= self.max_turns_per_session:
+                    await self._safe_send(websocket, {
+                        "type": "error",
+                        "code": "turn_limit_reached",
+                        "message": "Maximum turns reached for this voice session. Start a new session to continue.",
+                    })
+                    continue
+                turns_used += 1
+                await self._run_simulated_scenario(websocket, template_id, functions, meter, started, draft_state)
                 continue
             if frame_type == "text.send":
                 text = payload.get("text")
@@ -1138,14 +1400,32 @@ class VoiceLiveService:
                         "message": f"Text must be non-empty and at most {MAX_TEXT_CHARS} characters.",
                     })
                     continue
-                await self._run_simulated_text_turn(websocket, template_id, functions, text.strip(), meter, started)
+                if turns_used >= self.max_turns_per_session:
+                    await self._safe_send(websocket, {
+                        "type": "error",
+                        "code": "turn_limit_reached",
+                        "message": "Maximum turns reached for this voice session. Start a new session to continue.",
+                    })
+                    continue
+                turns_used += 1
+                await self._run_simulated_text_turn(websocket, template_id, functions, text.strip(), meter, started, draft_state)
                 continue
 
             await self._safe_send(websocket, {
                 "type": "error",
                 "code": "unknown_frame",
-                "message": f"Unsupported client message type: {frame_type}",
+                "message": "Unsupported client message type.",
             })
+
+    async def _emit_simulated_draft(self, websocket: WebSocket, draft_state: dict[str, int], *, title: str, text: str):
+        if draft_state["emitted"] >= self.max_drafted_items_per_session:
+            return
+        draft_state["emitted"] += 1
+        await self._safe_send(websocket, {
+            "type": "handoff.draft",
+            "title": title,
+            "text": text,
+        })
 
     async def _run_simulated_scenario(
         self,
@@ -1154,11 +1434,12 @@ class VoiceLiveService:
         functions: dict[str, Any],
         meter: dict[str, int],
         started: float,
+        draft_state: dict[str, int],
     ):
         if template_id == "customer-support-escalation":
-            await self._simulate_support_escalation(websocket, functions, meter, started)
+            await self._simulate_support_escalation(websocket, functions, meter, started, draft_state)
         else:
-            await self._simulate_field_ops(websocket, functions, meter, started)
+            await self._simulate_field_ops(websocket, functions, meter, started, draft_state)
 
     async def _simulate_support_escalation(
         self,
@@ -1166,6 +1447,7 @@ class VoiceLiveService:
         functions: dict[str, Any],
         meter: dict[str, int],
         started: float,
+        draft_state: dict[str, int],
     ):
         await self._safe_send(websocket, {"type": "speech.started"})
         await self._safe_send(websocket, {"type": "status", "state": "listening", "detail": "Caller speaking..."})
@@ -1234,11 +1516,12 @@ class VoiceLiveService:
             "approve a credit before engineering verification and leadership review, but our team is on it and "
             "will follow up directly with confirmed next steps."
         )
-        await self._safe_send(websocket, {
-            "type": "handoff.draft",
-            "title": "UNSENT DRAFT — Escalation Handoff & Customer Update (SUP-DEMO-8841)",
-            "text": draft_text,
-        })
+        await self._emit_simulated_draft(
+            websocket,
+            draft_state,
+            title="UNSENT DRAFT — Escalation Handoff & Customer Update (SUP-DEMO-8841)",
+            text=draft_text,
+        )
 
         meter["input_tokens"] += 420
         meter["output_tokens"] += 265
@@ -1258,6 +1541,7 @@ class VoiceLiveService:
         functions: dict[str, Any],
         meter: dict[str, int],
         started: float,
+        draft_state: dict[str, int],
     ):
         await self._safe_send(websocket, {"type": "speech.started"})
         await self._safe_send(websocket, {"type": "status", "state": "listening", "detail": "Technician speaking..."})
@@ -1354,11 +1638,12 @@ class VoiceLiveService:
             "- Next Step: Site-lead review and authorization before shutdown, inspection, or work-order dispatch "
             "(sample records only — nothing submitted)."
         )
-        await self._safe_send(websocket, {
-            "type": "handoff.draft",
-            "title": "UNSENT DRAFT — Field Safety Escalation (ASSET-DEMO-410)",
-            "text": draft_text,
-        })
+        await self._emit_simulated_draft(
+            websocket,
+            draft_state,
+            title="UNSENT DRAFT — Field Safety Escalation (ASSET-DEMO-410)",
+            text=draft_text,
+        )
 
         meter["input_tokens"] += 385
         meter["output_tokens"] += 240
@@ -1380,6 +1665,7 @@ class VoiceLiveService:
         text: str,
         meter: dict[str, int],
         started: float,
+        draft_state: dict[str, int],
     ):
         await self._safe_send(websocket, {
             "type": "transcript.user",
@@ -1434,15 +1720,16 @@ class VoiceLiveService:
                 )
             await self._stream_assistant_text(websocket, f"sim-asst-{uuid4().hex[:8]}", reply)
             if any(word in lower for word in ("draft", "reply", "handoff", "escalat")):
-                await self._safe_send(websocket, {
-                    "type": "handoff.draft",
-                    "title": f"UNSENT DRAFT — Escalation Note ({account_id})",
-                    "text": (
+                await self._emit_simulated_draft(
+                    websocket,
+                    draft_state,
+                    title=f"UNSENT DRAFT — Escalation Note ({account_id})",
+                    text=(
                         f"UNSENT DRAFT — Escalation Note ({account_id})\n"
                         "Waiting on engineering logs to confirm start time and severity, plus leadership review "
                         "for any credit over $500. No credit, ETA, or severity change has been promised."
                     ),
-                })
+                )
         else:
             fallback_map = {fn.__name__: fn for fn in _create_field_ops_fallback_tools()}
             effective_functions = {**fallback_map, **functions}
@@ -1517,16 +1804,17 @@ class VoiceLiveService:
                 reply = f"I couldn't find {asset_id} in the sample asset records ({asset_out}). Try ASSET-DEMO-410."
             await self._stream_assistant_text(websocket, f"sim-asst-{uuid4().hex[:8]}", reply)
             if any(word in lower for word in ("draft", "closeout", "escalat", "marcus")):
-                await self._safe_send(websocket, {
-                    "type": "handoff.draft",
-                    "title": f"UNSENT DRAFT — Field Safety Closeout ({asset_id})",
-                    "text": (
+                await self._emit_simulated_draft(
+                    websocket,
+                    draft_state,
+                    title=f"UNSENT DRAFT — Field Safety Closeout ({asset_id})",
+                    text=(
                         f"UNSENT DRAFT — Field Safety Closeout ({asset_id})\n"
                         "To: Marcus Vance. Guard stays closed pending LOTO-B4-480V lockout, zero-energy check, "
                         "and PPE confirmation; bearing temp exceeds 165 F OEM limit and PM is 12 days overdue "
                         "(102 days since Feb 1). Waiting on supervisor sign-off."
                     ),
-                })
+                )
 
         meter["input_tokens"] += max(32, len(text) // 3)
         meter["output_tokens"] += 110

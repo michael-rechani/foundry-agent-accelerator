@@ -4,7 +4,7 @@ from pathlib import Path
 
 from agent_templates import catalog_facets, list_templates
 
-FIXTURE = Path(__file__).parent / "frontend" / "tests" / "agent-templates.fixture.json"
+FIXTURE = Path(__file__).resolve().parents[1] / "frontend" / "tests" / "agent-templates.fixture.json"
 
 
 class FrontendCatalogFixtureTests(unittest.TestCase):

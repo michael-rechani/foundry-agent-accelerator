@@ -38,7 +38,7 @@ TEST_SCRIPT_WORDING = r"(?i)fictional|made[- ]up|all (data|text) is|do not (cert
 
 class TemplateTests(unittest.TestCase):
     def test_flagship_showcase_inputs_match_the_templates(self):
-        demo_inputs = Path(__file__).resolve().parents[1] / "docs" / "demo-inputs"
+        demo_inputs = Path(__file__).resolve().parents[2] / "docs" / "demo-inputs"
         for filename, template_id in (
             ("customer-support-escalation.txt", "customer-support-escalation"),
             ("finance-contract-control.txt", "finance-contract-control"),

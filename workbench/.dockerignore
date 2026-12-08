@@ -7,6 +7,7 @@
 # below only to keep a file out of the image.
 !*.py
 test_*.py
+tests/
 verify_private.py
 # Data files are listed individually.
 !agents.json

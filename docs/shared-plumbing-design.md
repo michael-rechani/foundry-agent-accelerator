@@ -19,7 +19,7 @@ per-agent metadata.
 | Area | Shared home | What to edit |
 | --- | --- | --- |
 | Request admission and errors | [`workbench/request_guard.py`](../workbench/request_guard.py) | Shared body limits, JSON checks, rate gates, error responses and Cosmos error mapping. All four routers use `api_error`, so their error bodies include `request_id`; the app middleware adds `X-Correlation-ID`. Router-specific codes and check order stay in each router. |
-| Library and evaluation rules | [`workbench/library_rules.py`](../workbench/library_rules.py) | Shared categories, deployment-name checks, numeric/date checks and evidence row keys. Standalone packages keep separate checks where necessary, with parity coverage in `workbench/test_rule_copies.py`. |
+| Library and evaluation rules | [`workbench/library_rules.py`](../workbench/library_rules.py) | Shared categories, deployment-name checks, numeric/date checks and evidence row keys. Standalone packages keep separate checks where necessary, with parity coverage in `workbench/tests/test_rule_copies.py`. |
 | Review hosted-agent start-up | [`hosted-agents/hosted_runtime.py`](../hosted-agents/hosted_runtime.py) | Shared settings, agent construction and serving. Credentials and tools stay with each entry point. The basic-responses sample and the Lab-created runtime remain separate on purpose. |
 | Library-agent definitions | [`workbench/agent_templates/agents/`](../workbench/agent_templates/agents/) | One JSON file per agent, including `metadata.readiness`, template instructions, match patterns and display order. The loader derives the catalog tables; follow [Add a library agent](agent-creation.md#add-a-library-agent) for regeneration steps. |
 | Prebuilt-agent inventory | [`hosted-agents/deployment.py`](../hosted-agents/deployment.py) | `PREBUILT_AGENTS`, from which deployment and bundle inventories are derived. Lab display and receipt bindings remain in `workbench/agents.json`. |
@@ -121,7 +121,7 @@ Status: `is_json` and `api_error` (Admission A), `RateGate` (Admission B) and
 done.
 
 Extend the file all four routers already import. It is already in every module
-list and has `workbench/test_request_guard.py`, so this adds no new module. The
+list and has `workbench/tests/test_request_guard.py`, so this adds no new module. The
 helpers are small pieces a router calls in its own order. That keeps each
 router's present check order, which is why the extraction changes nothing.
 
@@ -165,7 +165,7 @@ Admission D is `cosmos_failure`. It returns the response itself instead of a
 `(status, code)` pair, because all three callers wrapped that pair in
 `api_error` anyway. `agent_creation.py` passes `conflicts=(409, 412)` and the
 others keep the default. Each router has a test that pins its three codes, and
-`workbench/test_request_guard.py` covers the helper. The router tests passed
+`workbench/tests/test_request_guard.py` covers the helper. The router tests passed
 unchanged against the old copies.
 
 Not chosen: a new `admission.py`. It would cost a module-list edit in four
@@ -193,14 +193,14 @@ copy and the recorded evidence disagree.
 
 Status: Validation A is done. `workbench/library_rules.py` holds the constants and
 checks below, and the five consumers import them. `evaluations/test_shared_rules.py`
-and `workbench/test_library_rules.py` assert that each consumer uses the one copy,
+and `workbench/tests/test_library_rules.py` assert that each consumer uses the one copy,
 and that the Lab and the recorder accept and refuse the same model maps.
 
 Validation B is done too. `ANSWER_ROW`, `METRICS_ROW`, `RUN_ROW`, `COUNT_KEYS` and
 `METRIC_KEYS` moved into the same module, so the writer (`library_runs.py`) and
 the reader (`scorecards.py`) can't disagree on a row's keys, and a test checks that
 every row in the recorded evidence has exactly those keys in that order. The copies
-below stay separate, and `workbench/test_rule_copies.py` feeds the same examples to
+below stay separate, and `workbench/tests/test_rule_copies.py` feeds the same examples to
 all of them. Writing that test found three differences, which are now fixed: the
 two evaluation copies accepted any host and the three Lab and hosted copies
 accepted a URL with only a password (`https://:secret@...`) or with path
@@ -250,7 +250,7 @@ Some checks sit in code that ships as a standalone zip, which doesn't contain
 - The agent-name pattern `[A-Za-z_][A-Za-z0-9_-]{0,63}` is in `app.py` and in
   `hosted-agents/deployment.py`.
 
-Don't force these into one file. `workbench/test_rule_copies.py` asserts that the
+Don't force these into one file. `workbench/tests/test_rule_copies.py` asserts that the
 copies accept and reject the same examples, so a change in one place fails until
 the others match. Merging the endpoint copies later is optional.
 

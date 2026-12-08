@@ -148,9 +148,9 @@ billable message to the Agent designer and check its spec card. The
 Infrastructure initialization and validation are separate deployment steps. The
 local application checks don't require access to the remote state backend.
 
-Workbench test classes that exercise the app mix in `CapturedLabLogs` from
-`workbench/log_capture.py`. It collects the Lab's JSON log lines instead of
-printing them, so a clean run shows only the test summary. A failing test's
+Workbench test classes in `workbench/tests/` that exercise the app mix in
+`CapturedLabLogs` from `workbench/log_capture.py`. It collects the Lab's JSON
+log lines instead of printing them, so a clean run shows only the test summary. A failing test's
 report ends with a `Captured Lab log:` section, and `assertLogs("uvicorn.error")`
 still works in a test that checks a log line. Use the mixin in any new test class
 that drives the app or the gateway.
