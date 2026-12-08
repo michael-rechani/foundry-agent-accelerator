@@ -38,8 +38,23 @@ from model_budget import ModelBudgets, estimate_input_tokens
 
 LOGGER = logging.getLogger("uvicorn.error")
 FOUNDRY_SCOPE = "https://ai.azure.com/.default"
-DEFAULT_VOICE_MODEL = "gpt-4.1"
-DEFAULT_API_VERSION = "2026-04-10"
+DEFAULT_VOICE_MODEL = "gpt-realtime-2.1"
+DEFAULT_API_VERSION = "2026-07-15"
+_MAI_TRANSCRIBE_2_MIN_API_VERSION = (2026, 7, 15)
+_AUDIO_DELTA_EVENTS = frozenset({"response.audio.delta", "response.output_audio.delta"})
+_AUDIO_DONE_EVENTS = frozenset({"response.audio.done", "response.output_audio.done"})
+_TRANSCRIPT_DELTA_EVENTS = frozenset({
+    "response.audio_transcript.delta",
+    "response.output_audio_transcript.delta",
+    "response.text.delta",
+    "response.output_text.delta",
+})
+_AUDIO_TRANSCRIPT_DONE_EVENTS = frozenset({
+    "response.audio_transcript.done",
+    "response.output_audio_transcript.done",
+})
+_TEXT_DONE_EVENTS = frozenset({"response.text.done", "response.output_text.done"})
+_TRANSCRIPT_DONE_EVENTS = _AUDIO_TRANSCRIPT_DONE_EVENTS | _TEXT_DONE_EVENTS
 SAMPLE_RATE_HZ = 24000
 MAX_CONCURRENT_SESSIONS = 8
 DEFAULT_IDLE_TIMEOUT_SECONDS = 300.0
@@ -262,6 +277,37 @@ def _is_model_router_deployment(model: str) -> bool:
     return "model-router" in model.strip().casefold()
 
 
+def _is_realtime_model(model: str) -> bool:
+    """Return True when a deployment targets the GPT Realtime speech-to-speech family."""
+    return "gpt-realtime" in (model or "").strip().casefold()
+
+
+def _parse_api_version_date(api_version: str) -> tuple[int, int, int] | None:
+    """Parse the leading YYYY-MM-DD date tuple from a Foundry API version string."""
+    match = re.match(r"^(\d{4})-(\d{2})-(\d{2})(?:$|-)", (api_version or "").strip())
+    if not match:
+        return None
+    return (int(match.group(1)), int(match.group(2)), int(match.group(3)))
+
+
+def select_input_transcription_model(model: str, api_version: str = DEFAULT_API_VERSION) -> str:
+    """Choose a supported Voice Live `input_audio_transcription.model` for `model` and `api_version`.
+
+    On API version `2026-07-15` and newer, `mai-transcribe-2` is supported for both `gpt-realtime*`
+    and cascaded models across Voice Live regions. On older API versions (such as `2026-04-10`),
+    `gpt-realtime*` models do not accept `azure-speech` and must use `gpt-4o-transcribe`, while
+    cascaded models use `azure-speech`.
+    """
+    effective_model = (model or "").strip() or DEFAULT_VOICE_MODEL
+    effective_version = (api_version or "").strip() or DEFAULT_API_VERSION
+    version_date = _parse_api_version_date(effective_version)
+    if version_date is not None and version_date >= _MAI_TRANSCRIBE_2_MIN_API_VERSION:
+        return "mai-transcribe-2"
+    if _is_realtime_model(effective_model):
+        return "gpt-4o-transcribe"
+    return "azure-speech"
+
+
 def _voice_task_instructions(template_id: str) -> str:
     """Return template task instructions adapted for spoken Voice Live turns.
 
@@ -349,6 +395,8 @@ def build_session_update_payload(
     voice: str,
     instructions: str,
     functions: dict[str, Any],
+    model: str = DEFAULT_VOICE_MODEL,
+    api_version: str = DEFAULT_API_VERSION,
 ) -> dict[str, Any]:
     """Construct the initial Foundry Voice Live `session.update` event."""
     return {
@@ -360,7 +408,9 @@ def build_session_update_payload(
             "input_audio_format": "pcm16",
             "output_audio_format": "pcm16",
             "input_audio_sampling_rate": SAMPLE_RATE_HZ,
-            "input_audio_transcription": {"model": "azure-speech"},
+            "input_audio_transcription": {
+                "model": select_input_transcription_model(model, api_version),
+            },
             "input_audio_noise_reduction": {"type": "azure_deep_noise_suppression"},
             "input_audio_echo_cancellation": {"type": "server_echo_cancellation"},
             "turn_detection": {
@@ -906,10 +956,11 @@ class VoiceLiveService:
         started: float,
     ) -> str:
         instructions, functions = resolve_voice_runtime(template_id)
+        api_version = self.effective_api_version()
         try:
             url = build_voice_live_ws_url(
                 self.settings.endpoint,
-                api_version=self.effective_api_version(),
+                api_version=api_version,
                 model=model,
             )
             token = await self._acquire_token()
@@ -935,6 +986,8 @@ class VoiceLiveService:
                     voice=agent_profile["voice"],
                     instructions=instructions,
                     functions=functions,
+                    model=model,
+                    api_version=api_version,
                 )
                 await upstream.send_json(session_update)
                 return await self._bridge_live_streams(
@@ -979,10 +1032,20 @@ class VoiceLiveService:
             "uncommitted_audio_bytes": 0,
             "turns_used": 0,
             "manual_commit_pending": False,
+            "response_in_progress": False,
+            "pending_tool_response": False,
         }
         drafted_items: set[str] = set()
+        item_phases: dict[str, str] = {}
+        function_call_names: dict[str, str] = {}
         frame_timestamps: deque[float] = deque()
         deadline = started + self.max_session_duration_seconds
+
+        def remember(mapping: dict[str, str], key: str, value: str, *, limit: int = 256) -> None:
+            if key and value:
+                if key not in mapping and len(mapping) >= limit:
+                    mapping.pop(next(iter(mapping)))
+                mapping[key] = value
 
         async def set_status(new_state: str, detail: str):
             state["current"] = new_state
@@ -1063,6 +1126,7 @@ class VoiceLiveService:
                     state["uncommitted_audio_bytes"] = 0
                     state["manual_commit_pending"] = True
                     state["tool_calls_this_turn"] = 0
+                    state["pending_tool_response"] = False
                     await upstream.send_json({"type": "input_audio_buffer.commit"})
                     await upstream.send_json({"type": "response.create"})
                     await set_status("thinking", "Processing speech...")
@@ -1078,6 +1142,7 @@ class VoiceLiveService:
                     if await reject_if_over_turn_or_budget(estimate_input_tokens(text)):
                         continue
                     state["tool_calls_this_turn"] = 0
+                    state["pending_tool_response"] = False
                     item_id = str(uuid4())
                     await self._safe_send(websocket, {
                         "type": "transcript.user",
@@ -1100,6 +1165,7 @@ class VoiceLiveService:
                     if await reject_if_over_turn_or_budget(estimate_input_tokens(utterance)):
                         continue
                     state["tool_calls_this_turn"] = 0
+                    state["pending_tool_response"] = False
                     await self._safe_send(websocket, {
                         "type": "transcript.user",
                         "item_id": str(uuid4()),
@@ -1119,6 +1185,8 @@ class VoiceLiveService:
                 elif frame_type == "response.cancel":
                     state["uncommitted_audio_bytes"] = 0
                     state["manual_commit_pending"] = False
+                    state["response_in_progress"] = False
+                    state["pending_tool_response"] = False
                     await upstream.send_json({"type": "response.cancel"})
                     await set_status("idle", "Cancelled.")
                 elif frame_type == "session.close":
@@ -1143,6 +1211,7 @@ class VoiceLiveService:
                 event_type = event.get("type")
                 if event_type == "input_audio_buffer.speech_started":
                     state["tool_calls_this_turn"] = 0
+                    state["pending_tool_response"] = False
                     await self._safe_send(websocket, {"type": "speech.started"})
                     await set_status("listening", "Listening...")
                 elif event_type == "input_audio_buffer.speech_stopped":
@@ -1178,15 +1247,37 @@ class VoiceLiveService:
                             "text": transcript,
                             "final": True,
                         })
-                elif event_type == "response.audio.delta":
+                elif event_type == "conversation.item.input_audio_transcription.failed":
+                    code, _ = _sanitize_upstream_error(event)
+                    LOGGER.warning(json.dumps({
+                        "event": "workbench_voice_transcription_failed",
+                        "template_id": template_id,
+                        "error_code": code,
+                    }))
+                elif event_type == "response.created":
+                    state["response_in_progress"] = True
+                    state["pending_tool_response"] = False
+                elif event_type in {"response.output_item.added", "response.output_item.done"}:
+                    item = event.get("item")
+                    if isinstance(item, dict):
+                        item_id = str(item.get("id") or "")
+                        phase = item.get("phase")
+                        if isinstance(phase, str) and phase.strip():
+                            remember(item_phases, item_id, phase.strip().lower())
+                        if item.get("type") == "function_call":
+                            fn_name = str(item.get("name") or "").strip()
+                            fn_call_id = str(item.get("call_id") or "")
+                            remember(function_call_names, fn_call_id, fn_name)
+                            remember(function_call_names, item_id, fn_name)
+                elif event_type in _AUDIO_DELTA_EVENTS:
                     delta = event.get("delta")
                     if isinstance(delta, str) and delta:
                         if state["current"] != "speaking":
                             await set_status("speaking", "Speaking...")
                         await self._safe_send(websocket, {"type": "audio.delta", "audio": delta})
-                elif event_type == "response.audio.done":
+                elif event_type in _AUDIO_DONE_EVENTS:
                     await self._safe_send(websocket, {"type": "audio.done"})
-                elif event_type in {"response.audio_transcript.delta", "response.text.delta"}:
+                elif event_type in _TRANSCRIPT_DELTA_EVENTS:
                     delta = event.get("delta")
                     if isinstance(delta, str) and delta:
                         await self._safe_send(websocket, {
@@ -1194,16 +1285,24 @@ class VoiceLiveService:
                             "item_id": str(event.get("item_id") or ""),
                             "delta": delta,
                         })
-                elif event_type in {"response.audio_transcript.done", "response.text.done"}:
+                elif event_type in _TRANSCRIPT_DONE_EVENTS:
                     item_id = str(event.get("item_id") or str(uuid4()))
-                    text = event.get("transcript") if event_type == "response.audio_transcript.done" else event.get("text")
-                    text = text if isinstance(text, str) else ""
+                    if event_type in _AUDIO_TRANSCRIPT_DONE_EVENTS:
+                        raw_text = event.get("transcript") if isinstance(event.get("transcript"), str) else event.get("text")
+                    else:
+                        raw_text = event.get("text") if isinstance(event.get("text"), str) else event.get("transcript")
+                    text = raw_text if isinstance(raw_text, str) else ""
                     await self._safe_send(websocket, {
                         "type": "transcript.assistant.done",
                         "item_id": item_id,
                         "text": text,
                     })
-                    if item_id not in drafted_items and len(drafted_items) < self.max_drafted_items_per_session:
+                    phase = str(event.get("phase") or item_phases.get(item_id) or "").strip().lower()
+                    if (
+                        phase != "commentary"
+                        and item_id not in drafted_items
+                        and len(drafted_items) < self.max_drafted_items_per_session
+                    ):
                         draft = extract_handoff_draft(text, template_id)
                         if draft is not None:
                             drafted_items.add(item_id)
@@ -1211,7 +1310,13 @@ class VoiceLiveService:
                 elif event_type == "response.function_call_arguments.done":
                     state["tool_calls_this_turn"] += 1
                     call_id = str(event.get("call_id") or str(uuid4()))
-                    name = str(event.get("name") or "")
+                    item_id = str(event.get("item_id") or "")
+                    name = str(
+                        event.get("name")
+                        or function_call_names.get(call_id)
+                        or function_call_names.get(item_id)
+                        or ""
+                    )
                     raw_args = event.get("arguments")
                     raw_args_str = raw_args if isinstance(raw_args, str) else json.dumps(raw_args or {})
                     try:
@@ -1249,16 +1354,22 @@ class VoiceLiveService:
                             "output": raw_output,
                         },
                     })
-                    await upstream.send_json({"type": "response.create"})
+                    if state["response_in_progress"]:
+                        state["pending_tool_response"] = True
+                    else:
+                        await upstream.send_json({"type": "response.create"})
                     await set_status("thinking", "Synthesizing response...")
                 elif event_type == "response.done":
                     state["manual_commit_pending"] = False
+                    state["response_in_progress"] = False
                     response = event.get("response") if isinstance(event.get("response"), dict) else {}
                     usage = response.get("usage") if isinstance(response.get("usage"), dict) else None
                     if usage:
                         input_tokens = usage.get("input_tokens")
                         output_tokens = usage.get("output_tokens")
-                        input_details = usage.get("input_tokens_details")
+                        input_details = usage.get("input_token_details")
+                        if not isinstance(input_details, dict):
+                            input_details = usage.get("input_tokens_details")
                         cached_tokens = input_details.get("cached_tokens") if isinstance(input_details, dict) else 0
                         if isinstance(input_tokens, int) and input_tokens >= 0:
                             usage_totals["input_tokens"] += input_tokens
@@ -1273,7 +1384,28 @@ class VoiceLiveService:
                         "cached_tokens": usage_totals["cached_tokens"],
                         "elapsed_ms": round((time.monotonic() - started) * 1000),
                     })
-                    await set_status("idle", "Ready.")
+                    response_status = str(response.get("status") or "").strip().lower()
+                    output_items = response.get("output") if isinstance(response.get("output"), list) else []
+                    is_tool_call_response = response_status in {"", "completed"} and any(
+                        isinstance(item, dict) and item.get("type") == "function_call"
+                        for item in output_items
+                    )
+                    if response_status == "failed":
+                        state["pending_tool_response"] = False
+                        status_details = response.get("status_details")
+                        err_payload = status_details if isinstance(status_details, dict) else {}
+                        code, safe_message = _sanitize_upstream_error(err_payload)
+                        await self._safe_send(websocket, {"type": "error", "code": code, "message": safe_message})
+                        await set_status("idle", "Ready.")
+                    elif response_status == "cancelled":
+                        state["pending_tool_response"] = False
+                        await set_status("idle", "Ready.")
+                    elif state["pending_tool_response"]:
+                        state["pending_tool_response"] = False
+                        await upstream.send_json({"type": "response.create"})
+                        await set_status("thinking", "Synthesizing response...")
+                    elif not is_tool_call_response:
+                        await set_status("idle", "Ready.")
                 elif event_type == "error":
                     code, safe_message = _sanitize_upstream_error(event)
                     await self._safe_send(websocket, {"type": "error", "code": code, "message": safe_message})

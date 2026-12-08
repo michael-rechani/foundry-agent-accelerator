@@ -39,8 +39,8 @@ export const FALLBACK_VOICE_CONFIG: VoiceConfig = {
   enabled: true,
   live_available: false,
   reason: 'local_preview',
-  api_version: '2025-10-01',
-  model: 'gpt-realtime',
+  api_version: '2026-07-15',
+  model: 'gpt-realtime-2.1',
   sample_rate_hz: 24000,
   agents: FALLBACK_VOICE_AGENTS,
 }

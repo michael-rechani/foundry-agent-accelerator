@@ -29,6 +29,7 @@ from voice_live import (
     build_voice_live_ws_url,
     extract_handoff_draft,
     resolve_voice_runtime,
+    select_input_transcription_model,
 )
 
 
@@ -88,8 +89,10 @@ class VoiceLiveConfigAndHelpersTests(CapturedLabLogs, unittest.TestCase):
         self.assertEqual(body["enabled"], True)
         self.assertEqual(body["live_available"], False)
         self.assertEqual(body["reason"], "local_preview")
-        self.assertEqual(body["api_version"], "2026-04-10")
-        self.assertEqual(body["model"], "gpt-4.1")
+        self.assertEqual(DEFAULT_API_VERSION, "2026-07-15")
+        self.assertEqual(DEFAULT_VOICE_MODEL, "gpt-realtime-2.1")
+        self.assertEqual(body["api_version"], "2026-07-15")
+        self.assertEqual(body["model"], "gpt-realtime-2.1")
         self.assertEqual(body["sample_rate_hz"], 24000)
 
         agents = body["agents"]
@@ -127,14 +130,26 @@ class VoiceLiveConfigAndHelpersTests(CapturedLabLogs, unittest.TestCase):
             endpoint="https://example.services.ai.azure.com/api/projects/demo",
             voice_live_enabled=True,
             voice_studio_enabled=True,
-            voice_live_model="gpt-realtime",
-            voice_live_api_version="2026-04-10",
+            voice_live_model="gpt-realtime-2.1-mini",
+            voice_live_api_version="2026-07-15",
         )
         body_enabled = TestClient(create_app(enabled_private, AsyncMock())).get("/api/voice/config").json()
         self.assertEqual(body_enabled["enabled"], True)
         self.assertEqual(body_enabled["live_available"], True)
         self.assertIsNone(body_enabled["reason"])
-        self.assertEqual(body_enabled["model"], "gpt-realtime")
+        self.assertEqual(body_enabled["model"], "gpt-realtime-2.1-mini")
+        self.assertEqual(body_enabled["api_version"], "2026-07-15")
+
+        cascaded_override = self._make_settings(
+            mode="private",
+            endpoint="https://example.services.ai.azure.com/api/projects/demo",
+            voice_live_enabled=True,
+            voice_studio_enabled=True,
+            voice_live_model="gpt-5.4",
+            creation=CreationSettings(model="model-router"),
+        )
+        body_cascaded = TestClient(create_app(cascaded_override, AsyncMock())).get("/api/voice/config").json()
+        self.assertEqual(body_cascaded["model"], "gpt-5.4")
 
         non_router_fallback = self._make_settings(
             mode="private",
@@ -156,6 +171,7 @@ class VoiceLiveConfigAndHelpersTests(CapturedLabLogs, unittest.TestCase):
                     creation=CreationSettings(model=router_name),
                 )
                 body_router = TestClient(create_app(router_fallback, AsyncMock())).get("/api/voice/config").json()
+                self.assertEqual(body_router["model"], "gpt-realtime-2.1")
                 self.assertEqual(body_router["model"], DEFAULT_VOICE_MODEL)
 
     def test_voice_runtime_strips_text_answer_layout_and_keeps_human_decision_and_tools(self):
@@ -198,32 +214,41 @@ class VoiceLiveConfigAndHelpersTests(CapturedLabLogs, unittest.TestCase):
             "WORKBENCH_ALLOWED_HOSTS": "lab.internal",
             "WORKBENCH_ORIGINS": "https://lab.internal",
             "WORKBENCH_VOICE_LIVE_ENABLED": "true",
-            "WORKBENCH_VOICE_LIVE_MODEL": "gpt-realtime",
-            "WORKBENCH_VOICE_LIVE_API_VERSION": "2026-04-10",
+            "WORKBENCH_VOICE_LIVE_MODEL": "gpt-realtime-2.1",
+            "WORKBENCH_VOICE_LIVE_API_VERSION": "2026-07-15",
         }
         with patch.dict(os.environ, env, clear=True):
             settings = Settings.from_env()
             settings.validate()
         self.assertTrue(settings.voice_live_enabled)
         self.assertTrue(settings.voice_studio_enabled)
-        self.assertEqual(settings.voice_live_model, "gpt-realtime")
-        self.assertEqual(settings.voice_live_api_version, "2026-04-10")
+        self.assertEqual(settings.voice_live_model, "gpt-realtime-2.1")
+        self.assertEqual(settings.voice_live_api_version, "2026-07-15")
+
+        # Default API version from env when WORKBENCH_VOICE_LIVE_API_VERSION is omitted.
+        env_default_api = {k: v for k, v in env.items() if k != "WORKBENCH_VOICE_LIVE_API_VERSION"}
+        with patch.dict(os.environ, env_default_api, clear=True):
+            default_api_settings = Settings.from_env()
+        self.assertEqual(default_api_settings.voice_live_api_version, "2026-07-15")
 
         bad_model = replace(settings, voice_live_model="bad model/name")
         with self.assertRaises(ValueError):
             bad_model.validate()
 
-        bad_api = replace(settings, voice_live_api_version="2026/04/10")
+        bad_api = replace(settings, voice_live_api_version="2026/07/15")
         with self.assertRaises(ValueError):
             bad_api.validate()
 
     def test_build_voice_live_ws_url_validates_foundry_hostname(self):
         url = build_voice_live_ws_url(
             "https://my-foundry.services.ai.azure.com/api/projects/demo",
-            api_version="2026-04-10",
-            model="gpt-4.1",
+            api_version="2026-07-15",
+            model="gpt-realtime-2.1",
         )
-        self.assertEqual(url, "wss://my-foundry.services.ai.azure.com/voice-live/realtime?api-version=2026-04-10&model=gpt-4.1")
+        self.assertEqual(
+            url,
+            "wss://my-foundry.services.ai.azure.com/voice-live/realtime?api-version=2026-07-15&model=gpt-realtime-2.1",
+        )
 
         for bad in (
             "",
@@ -235,7 +260,43 @@ class VoiceLiveConfigAndHelpersTests(CapturedLabLogs, unittest.TestCase):
             "https://user:pass@my-foundry.services.ai.azure.com/api/projects/demo",
         ):
             with self.assertRaises(ValueError, msg=f"expected rejection for {bad!r}"):
-                build_voice_live_ws_url(bad, api_version=DEFAULT_API_VERSION, model="gpt-4.1")
+                build_voice_live_ws_url(bad, api_version=DEFAULT_API_VERSION, model=DEFAULT_VOICE_MODEL)
+
+    def test_select_input_transcription_model_respects_model_and_api_version(self):
+        realtime_models = (
+            "gpt-realtime-2.1",
+            "gpt-realtime-2.1-mini",
+            "gpt-realtime-1.5",
+            "gpt-realtime",
+            "gpt-realtime-mini",
+            "gpt-realtime-2.1-datazone",
+            "gpt-realtime-2.1-regional",
+            "GPT-REALTIME-2.1-DATAZONE",
+        )
+        for model in realtime_models:
+            with self.subTest(model=model, api_version="2026-07-15"):
+                chosen = select_input_transcription_model(model, "2026-07-15")
+                self.assertEqual(chosen, "mai-transcribe-2")
+                self.assertNotEqual(chosen, "azure-speech")
+            with self.subTest(model=model, api_version="2026-10-01"):
+                self.assertEqual(select_input_transcription_model(model, "2026-10-01"), "mai-transcribe-2")
+            with self.subTest(model=model, api_version="2026-04-10"):
+                chosen_legacy = select_input_transcription_model(model, "2026-04-10")
+                self.assertEqual(chosen_legacy, "gpt-4o-transcribe")
+                self.assertNotEqual(chosen_legacy, "azure-speech")
+            with self.subTest(model=model, api_version="2025-10-01"):
+                self.assertEqual(select_input_transcription_model(model, "2025-10-01"), "gpt-4o-transcribe")
+
+        cascaded_models = ("gpt-4.1", "gpt-5.4", "gpt-5.6-luna", "gpt-6.1-sol")
+        for model in cascaded_models:
+            with self.subTest(model=model, api_version="2026-07-15"):
+                self.assertEqual(select_input_transcription_model(model, "2026-07-15"), "mai-transcribe-2")
+            with self.subTest(model=model, api_version="2026-04-10"):
+                self.assertEqual(select_input_transcription_model(model, "2026-04-10"), "azure-speech")
+
+        # Default arguments resolve cleanly to mai-transcribe-2.
+        self.assertEqual(select_input_transcription_model(DEFAULT_VOICE_MODEL), "mai-transcribe-2")
+        self.assertEqual(select_input_transcription_model("", ""), "mai-transcribe-2")
 
     def test_build_session_update_payload_and_handoff_extraction(self):
         instructions, functions = resolve_voice_runtime("customer-support-escalation")
@@ -252,13 +313,51 @@ class VoiceLiveConfigAndHelpersTests(CapturedLabLogs, unittest.TestCase):
         self.assertEqual(session["input_audio_format"], "pcm16")
         self.assertEqual(session["output_audio_format"], "pcm16")
         self.assertEqual(session["input_audio_sampling_rate"], SAMPLE_RATE_HZ)
-        self.assertEqual(session["input_audio_transcription"], {"model": "azure-speech"})
+        self.assertEqual(session["input_audio_transcription"], {"model": "mai-transcribe-2"})
         self.assertEqual(session["input_audio_noise_reduction"], {"type": "azure_deep_noise_suppression"})
         self.assertEqual(session["input_audio_echo_cancellation"], {"type": "server_echo_cancellation"})
         self.assertEqual(session["turn_detection"]["type"], "azure_semantic_vad")
         self.assertEqual(session["tool_choice"], "auto")
         tool_names = {tool["name"] for tool in session["tools"]}
         self.assertEqual(tool_names, {"lookup_support_account", "lookup_escalation_policy", "calculate_sla_elapsed"})
+
+        # Model- and API-version-aware transcription overrides.
+        legacy_realtime_payload = build_session_update_payload(
+            "customer-support-escalation",
+            voice="en-US-Ava:DragonHDLatestNeural",
+            instructions=instructions,
+            functions=functions,
+            model="gpt-realtime-2.1-datazone",
+            api_version="2026-04-10",
+        )
+        self.assertEqual(
+            legacy_realtime_payload["session"]["input_audio_transcription"],
+            {"model": "gpt-4o-transcribe"},
+        )
+        legacy_cascaded_payload = build_session_update_payload(
+            "customer-support-escalation",
+            voice="en-US-Ava:DragonHDLatestNeural",
+            instructions=instructions,
+            functions=functions,
+            model="gpt-5.4",
+            api_version="2026-04-10",
+        )
+        self.assertEqual(
+            legacy_cascaded_payload["session"]["input_audio_transcription"],
+            {"model": "azure-speech"},
+        )
+        ga_cascaded_payload = build_session_update_payload(
+            "customer-support-escalation",
+            voice="en-US-Ava:DragonHDLatestNeural",
+            instructions=instructions,
+            functions=functions,
+            model="gpt-5.4",
+            api_version="2026-07-15",
+        )
+        self.assertEqual(
+            ga_cascaded_payload["session"]["input_audio_transcription"],
+            {"model": "mai-transcribe-2"},
+        )
 
         draft = extract_handoff_draft(
             "Spoken summary.\n\nUNSENT DRAFT — Customer Update\nHi Priya, our Support Lead is reviewing ticket SUP-DEMO-8841.",
@@ -706,6 +805,11 @@ class VoiceLiveRealtimeBridgeTests(CapturedLabLogs, unittest.TestCase):
         upstream = upstream_holder[0]
         self.assertEqual(upstream.sent[0]["type"], "session.update")
         self.assertEqual(upstream.sent[0]["session"]["voice"]["name"], "en-US-Ava:DragonHDLatestNeural")
+        # Legacy 2026-04-10 with gpt-realtime must never send azure-speech.
+        self.assertEqual(
+            upstream.sent[0]["session"]["input_audio_transcription"],
+            {"model": "gpt-4o-transcribe"},
+        )
         self.assertTrue(any(m.get("type") == "input_audio_buffer.append" and m.get("audio") == sample_pcm_b64 for m in upstream.sent))
         self.assertTrue(any(m.get("type") == "input_audio_buffer.commit" for m in upstream.sent))
         tool_outputs = [
@@ -750,6 +854,340 @@ class VoiceLiveRealtimeBridgeTests(CapturedLabLogs, unittest.TestCase):
         self.assertIn("workbench_voice_session", logs)
         self.assertNotIn(fake_token, logs)
         self.assertNotIn(sample_pcm_b64, logs)
+
+    def test_live_bridge_passes_resolved_model_and_api_version_into_session_update(self):
+        cases = (
+            ("", "", "gpt-realtime-2.1", "2026-07-15", "mai-transcribe-2"),
+            ("gpt-realtime-2.1-mini", "2026-07-15", "gpt-realtime-2.1-mini", "2026-07-15", "mai-transcribe-2"),
+            ("gpt-realtime-1.5", "2026-04-10", "gpt-realtime-1.5", "2026-04-10", "gpt-4o-transcribe"),
+            ("gpt-5.4", "2026-07-15", "gpt-5.4", "2026-07-15", "mai-transcribe-2"),
+            ("gpt-5.4", "2026-04-10", "gpt-5.4", "2026-04-10", "azure-speech"),
+        )
+        def make_connector(
+            urls: list[str],
+            holder: list[FakeUpstreamWebSocket],
+        ):
+            @asynccontextmanager
+            async def fake_connector(url: str, token: str):
+                urls.append(url)
+                upstream = FakeUpstreamWebSocket()
+                holder.append(upstream)
+                try:
+                    yield upstream
+                finally:
+                    await upstream.close_stream()
+
+            return fake_connector
+
+        for configured_model, configured_api, expected_model, expected_api, expected_stt in cases:
+            with self.subTest(model=expected_model, api_version=expected_api):
+                connected_urls: list[str] = []
+                upstream_holder: list[FakeUpstreamWebSocket] = []
+
+                settings_kwargs: dict = {
+                    "mode": "private",
+                    "endpoint": "https://example.services.ai.azure.com/api/projects/demo",
+                    "hosts": ("testserver",),
+                    "origins": ("https://testserver",),
+                    "voice_live_enabled": True,
+                    "voice_studio_enabled": True,
+                    "creation": CreationSettings(model="model-router"),
+                }
+                if configured_model:
+                    settings_kwargs["voice_live_model"] = configured_model
+                if configured_api:
+                    settings_kwargs["voice_live_api_version"] = configured_api
+
+                settings = Settings(**settings_kwargs)
+                service = VoiceLiveService(
+                    settings,
+                    token_provider=lambda: "tok",
+                    upstream_connector=make_connector(connected_urls, upstream_holder),
+                )
+                client = TestClient(create_app(settings, AsyncMock(), voice_live=service))
+                with client.websocket_connect(
+                    "/api/voice/session?template_id=customer-support-escalation&mode=live",
+                    headers={"Origin": "https://testserver"},
+                ) as ws:
+                    ready = ws.receive_json()
+                    self.assertEqual(ready["model"], expected_model)
+                    self.assertEqual(ws.receive_json()["state"], "idle")
+                    ws.send_json({"type": "session.close"})
+
+                self.assertEqual(
+                    connected_urls,
+                    [
+                        f"wss://example.services.ai.azure.com/voice-live/realtime"
+                        f"?api-version={expected_api}&model={expected_model}"
+                    ],
+                )
+                session_update = upstream_holder[0].sent[0]
+                self.assertEqual(session_update["type"], "session.update")
+                self.assertEqual(
+                    session_update["session"]["input_audio_transcription"],
+                    {"model": expected_stt},
+                )
+
+    def test_live_bridge_handles_2026_07_15_gpt_realtime_2_1_events(self):
+        sample_pcm_b64 = base64.b64encode(b"\x03\x04" * 64).decode("ascii")
+        upstream_holder: list[FakeUpstreamWebSocket] = []
+
+        async def on_upstream_send(upstream: FakeUpstreamWebSocket, payload: dict):
+            if payload.get("type") != "response.create":
+                return
+            tool_outputs = [
+                msg
+                for msg in upstream.sent
+                if msg.get("type") == "conversation.item.create"
+                and msg.get("item", {}).get("type") == "function_call_output"
+            ]
+            if not tool_outputs:
+                # Turn 1: transcription failure warning, commentary phase (must NOT emit draft),
+                # and two parallel function calls whose arguments.done omit `name`.
+                await upstream.push({
+                    "type": "conversation.item.input_audio_transcription.failed",
+                    "error": {"code": "invalid_audio", "message": "RAW_INTERNAL_DETAIL_DO_NOT_LEAK"},
+                })
+                await upstream.push({"type": "response.created", "response": {"id": "resp-1"}})
+                await upstream.push({
+                    "type": "response.output_item.added",
+                    "item": {
+                        "id": "item-commentary",
+                        "type": "message",
+                        "role": "assistant",
+                        "phase": "commentary",
+                    },
+                })
+                await upstream.push({
+                    "type": "response.output_audio_transcript.delta",
+                    "item_id": "item-commentary",
+                    "delta": "Let me check your account and draft an UNSENT DRAFT after verifying.",
+                })
+                await upstream.push({
+                    "type": "response.output_audio_transcript.done",
+                    "item_id": "item-commentary",
+                    "transcript": "Let me check your account and draft an UNSENT DRAFT after verifying.",
+                })
+                await upstream.push({
+                    "type": "response.output_item.added",
+                    "item": {
+                        "id": "item-fc-1",
+                        "type": "function_call",
+                        "call_id": "call-21-1",
+                        "name": "lookup_support_account",
+                    },
+                })
+                await upstream.push({
+                    "type": "response.function_call_arguments.done",
+                    "item_id": "item-fc-1",
+                    "call_id": "call-21-1",
+                    "arguments": json.dumps({"account_id": "ACCT-DEMO-4091"}),
+                })
+                await upstream.push({
+                    "type": "response.output_item.added",
+                    "item": {
+                        "id": "item-fc-2",
+                        "type": "function_call",
+                        "call_id": "call-21-2",
+                        "name": "lookup_escalation_policy",
+                    },
+                })
+                await upstream.push({
+                    "type": "response.function_call_arguments.done",
+                    "item_id": "item-fc-2",
+                    "call_id": "call-21-2",
+                    "arguments": json.dumps({"policy_id": "POL-DEMO-ESCALATION"}),
+                })
+                await upstream.push({
+                    "type": "response.done",
+                    "response": {
+                        "id": "resp-1",
+                        "status": "completed",
+                        "output": [
+                            {"id": "item-commentary", "type": "message", "phase": "commentary"},
+                            {"id": "item-fc-1", "type": "function_call", "call_id": "call-21-1"},
+                            {"id": "item-fc-2", "type": "function_call", "call_id": "call-21-2"},
+                        ],
+                        "usage": {
+                            "input_tokens": 200,
+                            "output_tokens": 60,
+                            "input_token_details": {"cached_tokens": 40},
+                        },
+                    },
+                })
+            else:
+                # Turn 2: final_answer phase with GA output_audio / output_audio_transcript + singular input_token_details.
+                await upstream.push({"type": "response.created", "response": {"id": "resp-2"}})
+                await upstream.push({
+                    "type": "response.output_item.added",
+                    "item": {
+                        "id": "item-final",
+                        "type": "message",
+                        "role": "assistant",
+                        "phase": "final_answer",
+                    },
+                })
+                await upstream.push({"type": "response.output_audio.delta", "delta": sample_pcm_b64})
+                await upstream.push({"type": "response.output_audio.done"})
+                await upstream.push({
+                    "type": "response.output_audio_transcript.delta",
+                    "item_id": "item-final",
+                    "delta": "Verified Northwind Logistics.\n",
+                })
+                await upstream.push({
+                    "type": "response.output_audio_transcript.done",
+                    "item_id": "item-final",
+                    "transcript": "Verified Northwind Logistics.\nUNSENT DRAFT — Final Escalation\nRoute $750 credit to VP Customer Success.",
+                })
+                await upstream.push({
+                    "type": "response.done",
+                    "response": {
+                        "id": "resp-2",
+                        "status": "completed",
+                        "output": [{"id": "item-final", "type": "message", "phase": "final_answer"}],
+                        "usage": {
+                            "input_tokens": 120,
+                            "output_tokens": 80,
+                            "input_token_details": {"cached_tokens": 35},
+                        },
+                    },
+                })
+
+        @asynccontextmanager
+        async def fake_connector(url: str, token: str):
+            upstream = FakeUpstreamWebSocket(on_send=on_upstream_send)
+            upstream_holder.append(upstream)
+            try:
+                yield upstream
+            finally:
+                await upstream.close_stream()
+
+        settings = Settings(
+            mode="private",
+            endpoint="https://example.services.ai.azure.com/api/projects/demo",
+            hosts=("testserver",),
+            origins=("https://testserver",),
+            voice_live_enabled=True,
+            voice_studio_enabled=True,
+        )
+        service = VoiceLiveService(
+            settings,
+            token_provider=lambda: "tok",
+            upstream_connector=fake_connector,
+        )
+        client = TestClient(create_app(settings, AsyncMock(), voice_live=service))
+
+        received: list[dict] = []
+        with self.assertLogs("uvicorn.error", level="INFO") as captured_logs:
+            with client.websocket_connect(
+                "/api/voice/session?template_id=customer-support-escalation&mode=live",
+                headers={"Origin": "https://testserver"},
+            ) as ws:
+                ready = ws.receive_json()
+                self.assertEqual(ready["model"], "gpt-realtime-2.1")
+                self.assertEqual(ws.receive_json()["state"], "idle")
+                ws.send_json({"type": "text.send", "text": "Check ACCT-DEMO-4091 and escalation policy."})
+                while True:
+                    frame = ws.receive_json()
+                    received.append(frame)
+                    if frame["type"] == "status" and frame["state"] == "idle":
+                        break
+                ws.send_json({"type": "session.close"})
+
+        upstream = upstream_holder[0]
+        # Only 2 response.create frames total: initial turn + single post-tool synthesis after response.done.
+        response_creates = [m for m in upstream.sent if m.get("type") == "response.create"]
+        self.assertEqual(len(response_creates), 2)
+        tool_outputs = [
+            m for m in upstream.sent
+            if m.get("type") == "conversation.item.create" and m.get("item", {}).get("type") == "function_call_output"
+        ]
+        self.assertEqual([m["item"]["call_id"] for m in tool_outputs], ["call-21-1", "call-21-2"])
+
+        receipts = [e for e in received if e["type"] == "tool.receipt"]
+        self.assertEqual([r["name"] for r in receipts], ["lookup_support_account", "lookup_escalation_policy"])
+        self.assertTrue(all(r["status"] == "ok" for r in receipts))
+
+        # Commentary was streamed to transcript, but only final_answer produced a handoff.draft card.
+        done_transcripts = [e for e in received if e["type"] == "transcript.assistant.done"]
+        self.assertEqual([t["item_id"] for t in done_transcripts], ["item-commentary", "item-final"])
+        drafts = [e for e in received if e["type"] == "handoff.draft"]
+        self.assertEqual(len(drafts), 1)
+        self.assertIn("UNSENT DRAFT — Final Escalation", drafts[0]["title"])
+
+        self.assertTrue(any(e["type"] == "audio.delta" and e["audio"] == sample_pcm_b64 for e in received))
+        self.assertTrue(any(e["type"] == "audio.done" for e in received))
+
+        meters = [e for e in received if e["type"] == "meter.update"]
+        self.assertEqual(meters[-1]["input_tokens"], 320)
+        self.assertEqual(meters[-1]["output_tokens"], 140)
+        self.assertEqual(meters[-1]["cached_tokens"], 75)
+
+        logs = "\n".join(captured_logs.output)
+        self.assertIn("workbench_voice_transcription_failed", logs)
+        self.assertNotIn("RAW_INTERNAL_DETAIL_DO_NOT_LEAK", logs)
+
+    def test_live_bridge_surfaces_sanitized_error_on_failed_response_done(self):
+        async def on_upstream_send(upstream: FakeUpstreamWebSocket, payload: dict):
+            if payload.get("type") == "response.create":
+                await upstream.push({"type": "response.created", "response": {"id": "resp-fail"}})
+                await upstream.push({
+                    "type": "response.done",
+                    "response": {
+                        "id": "resp-fail",
+                        "status": "failed",
+                        "status_details": {
+                            "type": "failed",
+                            "error": {
+                                "code": "content_filter_triggered",
+                                "message": "SENSITIVE_UPSTREAM_FILTER_TRACE",
+                            },
+                        },
+                    },
+                })
+
+        @asynccontextmanager
+        async def fake_connector(url: str, token: str):
+            upstream = FakeUpstreamWebSocket(on_send=on_upstream_send)
+            try:
+                yield upstream
+            finally:
+                await upstream.close_stream()
+
+        settings = Settings(
+            mode="private",
+            endpoint="https://example.services.ai.azure.com/api/projects/demo",
+            hosts=("testserver",),
+            origins=("https://testserver",),
+            voice_live_enabled=True,
+            voice_studio_enabled=True,
+        )
+        service = VoiceLiveService(
+            settings,
+            token_provider=lambda: "tok",
+            upstream_connector=fake_connector,
+        )
+        client = TestClient(create_app(settings, AsyncMock(), voice_live=service))
+
+        received: list[dict] = []
+        with client.websocket_connect(
+            "/api/voice/session?template_id=customer-support-escalation&mode=live",
+            headers={"Origin": "https://testserver"},
+        ) as ws:
+            self.assertEqual(ws.receive_json()["type"], "session.ready")
+            self.assertEqual(ws.receive_json()["state"], "idle")
+            ws.send_json({"type": "text.send", "text": "Trigger failed response"})
+            while True:
+                frame = ws.receive_json()
+                received.append(frame)
+                if frame["type"] == "status" and frame["state"] == "idle":
+                    break
+            ws.send_json({"type": "session.close"})
+
+        errors = [e for e in received if e["type"] == "error"]
+        self.assertEqual(len(errors), 1)
+        self.assertEqual(errors[0]["code"], "content_filter")
+        self.assertNotIn("SENSITIVE_UPSTREAM_FILTER_TRACE", errors[0]["message"])
 
     def test_binary_frame_returns_invalid_frame_without_disconnecting(self):
         settings = Settings(
