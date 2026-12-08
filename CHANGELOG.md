@@ -14,6 +14,11 @@ Pull request numbers link to the full discussion.
 
 ### Added
 
+- **Deterministic `fast-check` parser fuzzing.** Added property-based fuzz tests
+  (`workbench/frontend/unit/parsers.fuzz.test.ts`) covering untrusted-input
+  parsers (`bundle-import`, `agent-spec`, `sse`, `auto-route`, and `spec-diff`)
+  for OpenSSF Scorecard Fuzzing compliance
+  ([#629](https://github.com/michael-rechani/foundry-agent-accelerator/pull/629)).
 - **Foundry Voice Live Studio (`WS /api/voice/session`).** Added the Microsoft
   Foundry Voice Live realtime WebSocket backend (`GET /api/voice/config`,
   `WS /api/voice/session` in `workbench/voice_live.py`) with bidirectional
@@ -240,6 +245,27 @@ Pull request numbers link to the full discussion.
 
 ### Changed
 
+- **Documentation, Node pin, and media optimization pass.** Aligned the Node.js
+  image build pin in `docs/tool-versions.md` (`24.23.0`) with
+  `workbench/Dockerfile`, removed 20 unused or duplicate screenshots, optimized
+  the remaining screenshots, animated WebP previews, `social-preview.png`,
+  `lab-tour-dark.svg`, and `scenario-tour-dark.svg`, and aligned template, tool,
+  and handoff references in `docs/agent-creation.md` and `docs/demo-handoff.md`
+  ([#633](https://github.com/michael-rechani/foundry-agent-accelerator/pull/633)).
+- **Consolidated backend tests under `workbench/tests/` and strict `style-src 'self'` CSP.**
+  Moved all 27 Python test modules from `workbench/test_*.py` into
+  `workbench/tests/` (excluded from `.dockerignore`) and removed the final
+  inline JSX `style` attributes in `LibraryList.tsx` and
+  `VoiceLiveWorkspace.tsx` so the frontend complies strictly with
+  `style-src 'self'`
+  ([#632](https://github.com/michael-rechani/foundry-agent-accelerator/pull/632)).
+- **Humanized Lab copy, flagship tone, and refreshed desktop visuals.** Refined
+  Agent Designer and flagship agent instructions (preserving
+  `document-intake`'s scorecard digest), tightened Lab chat microcopy,
+  follow-up chips, JobFinder example, Voice Live simulated calls, and
+  Auto-Route / Live Agent Canvas showcase chats, and refreshed desktop
+  screenshots, `lab-tour-dark.svg`, and `social-preview.png`
+  ([#630](https://github.com/michael-rechani/foundry-agent-accelerator/pull/630)).
 - **README, static SVG diagrams, 40-screenshot suite, and docs polish.**
   Updated `README.md` for Foundry Voice Live Studio, folded turn activity, the
   monochrome session meter, and the 8-step Lab and 4-scenario flagship tours;
@@ -436,6 +462,16 @@ Pull request numbers link to the full discussion.
 
 ### Removed
 
+- **Completed one-off private rollout workflows and helper scripts.** Retired
+  12 completed November 2026 private-rollout and Model-Router diagnostic or
+  reconciliation workflows, the disabled approval-probe template, 30 exclusive
+  `.github/scripts/` helpers and tests, and unlinked
+  `docs/foundry-prerequisite-check.md`—preserving the 6 core workflows
+  (`validate.yml`, `deploy-pages.yml`, `deploy-lab.yml`, `scorecard.yml`,
+  `record-library-answers.yml`, `start-private-runner.yml`), inlining the HTTPS
+  JSON helper in `check_lab_image_release.py`, and cleaning workflow references
+  in docs
+  ([#631](https://github.com/michael-rechani/foundry-agent-accelerator/pull/631)).
 - **Legacy vertical agent templates, prebuilt hosted agents, and orphaned demo assets.**
   Retired the 17 legacy library templates (including `benefits-renewal-helper`,
   `medical-bill-reviewer`, and `insurance-pre-approval-helper`), legacy prebuilt
@@ -469,6 +505,25 @@ Pull request numbers link to the full discussion.
   runner
   ([#561](https://github.com/michael-rechani/foundry-agent-accelerator/pull/561),
   [#553](https://github.com/michael-rechani/foundry-agent-accelerator/issues/553)).
+
+### Security
+
+- **Voice Live WebSocket and Front Door WAF hardening.** Hardened
+  `workbench/voice_live.py` (binary WebSocket frame safety, semaphore TOCTOU
+  fix, client/upstream frame size caps, odd-byte PCM16 validation, safe error
+  reflection, and per-session draft, audio, turn, frame-rate, duration, and
+  live `ModelBudgets` caps with regression tests), set explicit
+  `https_redirect_enabled = true` on the Front Door Lab route, and enabled
+  `Microsoft_DefaultRuleSet` `2.1` (`Block`) managed WAF rules automatically
+  when `entra_auth_enabled = true` and `front_door_allowed_cidrs = []`
+  ([#632](https://github.com/michael-rechani/foundry-agent-accelerator/pull/632)).
+- **Untrusted-input parser hardening.** Hardened `bundle-import.ts` (ZIP
+  traversal, header, size, prototype, and backtick guards), `agent-spec.ts`
+  (unclosed fence, own-property, and bounded extraction guards), `auto-route.ts`
+  (non-object and ≥2 distinct target validation), `spec-diff.ts` (>1,000-line
+  reflexivity), and `workbench/intent_router.py` (linear-time fence stripping
+  replacing an O(n³) regex plus non-positive `max_chars` guard)
+  ([#629](https://github.com/michael-rechani/foundry-agent-accelerator/pull/629)).
 
 ## [0.1.0] - 2026-10-19
 

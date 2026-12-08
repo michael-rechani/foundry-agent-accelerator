@@ -166,10 +166,10 @@ Private Lab access uses whichever approved path is enabled for your environment:
 
 - **Optional Azure Front Door + Microsoft Entra ID sign-in:** When
   `enable_front_door = true` and `entra_auth_enabled = true`, open the Lab over
-  HTTPS through Front Door's Private Link origin (protected by IP allowlist
-  and/or Entra-gated WAF rate limiting) and sign in with your Microsoft Entra
-  account. Saved chats and reviews stay scoped to your account under **Saved
-  history**.
+  HTTPS through Front Door's Private Link origin (protected by IP allowlist, or
+  Entra-gated WAF rate limiting plus `Microsoft_DefaultRuleSet` `2.1` managed
+  WAF rules) and sign in with your Microsoft Entra account. Saved chats and
+  reviews stay scoped to your account under **Saved history**.
 - **Optional private jump box:** When `enable_jumpbox = true` (reached over
   optional Standard Azure Bastion from `terraform/bastion/`), connect to the
   jump box, open the Lab there, and share your screen.

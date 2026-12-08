@@ -2,12 +2,13 @@
 
 [Home](../README.md) / [Docs](README.md) / Demo script
 
-Lead with **Finance & contract control**: an analyst starts with a supplier
-invoice, checks it against the contract terms, purchase order, and delivery
-record with deterministic local control math, and drafts an unsent hold note.
-The agent highlights discrepancies; the analyst decides whether to approve,
-hold, or escalate payment. Use fictional data only. This is a sample, not a
-connection to an ERP or finance system.
+Lead with **Finance & contract control**: an analyst starts with a vendor
+invoice (`INV-DEMO-9042`), reconciles it against the master contract
+(`MSA-DEMO-310`) and approval matrix (`FIN-DEMO-CTRL`) with deterministic local
+control math, flags contract-term conflicts separately, and drafts an unsent
+vendor notice. The agent highlights discrepancies and approval gates; the
+analyst decides whether to approve, hold, or escalate payment. Use fictional
+data only. This is a sample, not a connection to an ERP or finance system.
 
 ## Before you start
 
@@ -41,10 +42,10 @@ findings below and show any miss plainly.
 
 ## The pitch in two sentences
 
-"A finance reviewer needs to reconcile an invoice against its contract cap,
-purchase order, and delivery receipt without delegating payment authority. The
-agent runs deterministic control math and drafts the follow-up note while a
-person keeps every financial decision."
+"A finance reviewer needs to reconcile an invoice against its master contract
+and approval matrix without delegating payment or legal authority. The agent
+runs deterministic control math, separates contract-term conflicts, and drafts
+the vendor notice while people keep every financial and legal decision."
 
 ## 1. Load the flagship scenario (2 minutes)
 
@@ -52,24 +53,29 @@ person keeps every financial decision."
    read its **Overview**: what it needs, what it does, and what the reviewer
    decides.
 2. In **Try it**, choose **Try it in Chat** (or open **Agents** >
-   **Guided demos** > **Gate an invoice against its contract**). This loads the
+   **Guided demos** > **Finance & contract control**). This loads the
    fictional sample input without sending anything.
 3. Choose **Send** only after call approval.
-4. Say: "The three lookups and control-math calculator read fixed sample
-   contract, purchase-order, and delivery data. They do not connect to a real
-   ERP or payment system." If you open **Details**, explain that **Confirmed**
-   means a local tool ran, not that a business system was updated.
+4. Say: "The two lookups (`lookup_vendor_contract` and `lookup_approval_matrix`)
+   and the `calculate_control_math` calculator read fixed sample contract and
+   approval-policy data. They do not connect to a real ERP or payment system."
+   If you open **Details**, explain that **Confirmed** means a local tool ran,
+   not that a business system was updated.
 
 ## 2. Check the control math and variances (3 minutes)
 
 After the approved send, compare the response against the sample
 [`finance-contract-control.txt`](demo-inputs/finance-contract-control.txt):
 
-- Unit price and quantity variances between the invoice, contract cap, and
-  purchase order are itemized with explicit arithmetic.
-- Delivery receipt discrepancies or damaged goods are flagged as open questions
-  rather than silently accepted or rejected.
-- No payment approval, hold execution, or ERP update is claimed.
+- Exact non-overlapping variances between `INV-DEMO-9042` and `MSA-DEMO-310`
+  ($1,500.00 rate overrun, $850.00 uncontracted surcharge, and $600.00
+  printed-total error = $2,950.00 / 21.85%) are itemized with explicit local
+  arithmetic.
+- Contract-term conflicts (printed Net 15 and 12-month auto-renewal vs. Net 45
+  and no auto-renewal) are kept separate from arithmetic variance and routed to
+  Controller, Procurement Lead, and Legal Counsel (`FIN-DEMO-CTRL`).
+- No payment approval, hold execution, contract amendment, or ERP update is
+  claimed.
 
 These are expected findings to check against the actual reply, not findings
 the app has already verified. Show any miss plainly.
@@ -108,7 +114,7 @@ If the audience asks how private networking, Private Endpoints, or Auto-Route
 vs Coordinator traffic flows work behind the scenes, open `/#architecture`
 (**Operations** > **Architecture**, or the standalone
 [Interactive Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/)
-on GitHub Pages) to step through all 6 scenarios and inspect SKUs, DNS zones,
+on GitHub Pages) to step through all 7 scenarios and inspect SKUs, DNS zones,
 and Terraform files live without making any model calls.
 
 ## Alternative: voice-enabled escalation or field-ops story

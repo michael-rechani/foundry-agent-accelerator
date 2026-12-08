@@ -8,7 +8,10 @@ Cosmos DB, and other platform dependencies private.
 
 > [!IMPORTANT]
 > This repository does **not** deploy Application Gateway. For Front Door, it
-> holds one opt-in, off-by-default Terraform draft that admits only your own IP
+> holds one opt-in, off-by-default Terraform draft that admits only allow-listed
+> client IPs—or, when opt-in Microsoft Entra sign-in is enabled with
+> `front_door_allowed_cidrs = []`, gates the edge with rate limiting and
+> `Microsoft_DefaultRuleSet` `2.1` managed WAF rules
 > (see [Draft: Front Door limited to your own IP](#draft-front-door-limited-to-your-own-ip)).
 > Nothing is applied until you approve each public resource, and the private
 > baseline doesn't change. Anything beyond that draft requires separately
@@ -297,12 +300,12 @@ path.
 | What | How |
 | --- | --- |
 | Switches | `enable_front_door` creates it. `approve_public_front_door` must also be true, because the endpoint name is publicly resolvable. Without both, nothing is created. |
-| Who gets in | The WAF runs in Prevention mode with one custom rule that blocks any client whose connecting address (`SocketAddr`) isn't in `front_door_allowed_cidrs`. Entries must be single hosts: `/32`, or `/128` for IPv6. There can be at most 10 entries. Ranges, `0.0.0.0/0`, and private, loopback, link-local, shared (CGNAT) and multicast addresses are rejected. `SocketAddr` is the address Front Door sees connecting, so a forged `X-Forwarded-For` header can't satisfy it. |
-| Path to the Lab | Front Door Premium, then Private Link (`managedEnvironments`) to the internal environment. The Lab's own hostname is sent as the host header, with certificate-name checks on and a `GET /healthz` probe over HTTPS. Responses may take up to 200 seconds, to cover the Lab's 180-second review deadline. |
+| Who gets in | The WAF runs in Prevention mode. By default (required whenever `entra_auth_enabled = false`), one custom rule (`BlockUnlistedClients`) blocks any client whose connecting address (`SocketAddr`) isn't in `front_door_allowed_cidrs` (single hosts `/32` or `/128`, up to 10 entries; ranges, `0.0.0.0/0`, and private, loopback, link-local, shared CGNAT, and multicast addresses are rejected; `SocketAddr` is the address Front Door sees connecting, so a forged `X-Forwarded-For` header can't satisfy it; IP-allowlisted policies keep custom IP rules only). When `entra_auth_enabled = true` (with `bootstrap_only = false`) and `front_door_allowed_cidrs = []`, the IP-only block rule is replaced automatically by an edge rate-limit rule (`RateLimitEntraClients`, 600 requests/minute) and `Microsoft_DefaultRuleSet` `2.1` (`Block`) managed WAF rules so authenticated users behind rotating corporate proxies can sign in via EasyAuth while keeping WAF protection active. |
+| Path to the Lab | Front Door Premium, then Private Link (`managedEnvironments`) to the internal environment. The Lab route explicitly sets `https_redirect_enabled = true` so HTTP requests redirect to HTTPS at the edge. The Lab's own hostname is sent as the host header, with certificate-name checks on and a `GET /healthz` probe over HTTPS. Responses may take up to 200 seconds, to cover the Lab's 180-second review deadline. |
 | Lab settings | The Front Door address is added to `WORKBENCH_ORIGINS` so the browser's origin check passes. `front_door_ingress_allow_cidrs` adds ingress rules after the jump box rule. Front Door's Private Link traffic arrives from a shared address range, not the Lab's own network. Set `front_door_ingress_allow_cidrs` to that range (see the variable's description in `front-door.tf`) or the app answers Front Door's probes with 403. It's empty by default and accepts only private ranges, never a public or internet-wide one. |
 | Region | Null uses the environment's region (default `westus3`). If the Lab runs in a region that Front Door Private Link doesn't support (such as `northcentralus`), set `front_door_private_link_location` (for example `centralus`). |
 | Your address | Put it in an untracked `.tfvars` file (`*.tfvars` is ignored). Don't commit it or add it to `dev.tfvars.example`. |
-| Offline checks | CI runs formatting and configuration validation for `workbench/infra/`. Native HCL behavior tests aren't included; review the plan for the WAF, origin, Private Link, and ingress settings before an approved rollout. |
+| Offline checks | CI runs formatting, configuration validation, and native `terraform test` plan assertions (`workbench/infra/tests/`, including `entra-auth.tftest.hcl` covering HTTPS redirect, IP allowlist vs. Entra rate-limit, and `Microsoft_DefaultRuleSet` `2.1` managed WAF rules). Still review the live plan for WAF, origin, Private Link, and ingress settings before an approved rollout. |
 
 **Rollout order.** Don't skip the 403 check.
 
@@ -345,8 +348,10 @@ Door link (it worked without one).
 When `entra_auth_enabled = false` (the default), the Lab has no end-user sign-in,
 so the IP rule is the only gate. When `entra_auth_enabled = true`, Container Apps
 EasyAuth requires Microsoft Entra sign-in before the Lab loads, and
-`front_door_allowed_cidrs` can either remain populated for IP defense-in-depth or
-be set to `[]` to use the edge `RateLimitEntraClients` WAF rule (see
+`front_door_allowed_cidrs` can either remain populated for IP defense-in-depth
+(custom IP block rule only) or be set to `[]` to enable the edge
+`RateLimitEntraClients` WAF rule and `Microsoft_DefaultRuleSet` `2.1` (`Block`)
+managed WAF rules automatically (see
 [Microsoft Entra sign-in](agent-creation.md#microsoft-entra-sign-in-opt-in)). Use
 fictional data only, and don't treat a single-IP WAF rule as a substitute for
 user sign-in and authorization before opening access to others.
@@ -392,7 +397,8 @@ az rest --method patch --url "https://management.azure.com/subscriptions/<subscr
 ```
 
 Before re-enabling, confirm the WAF policy is still in Prevention mode with its
-single allow-list rule and is attached to the endpoint. Then allow up to an hour
+expected allow-list (or Entra rate-limit plus `Microsoft_DefaultRuleSet` `2.1`
+managed) rules and is attached to the endpoint. Then allow up to an hour
 for the edge to catch up: on 9 October 2026 the address went from `404`, to the
 WAF's `403`, to `200` over about 50 minutes. Confirm the origin with the
 `OriginHealthPercentage` metric.

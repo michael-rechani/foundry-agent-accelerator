@@ -10,9 +10,11 @@ Foundry and costs money.
 
 ## Agent library acceptance cases
 
-[library-cases.json](../evaluations/library-cases.json) holds 99 acceptance cases
-across the 18 agents in the library. Every value in them is sample data. Each
-template covers five categories; some have extra cases:
+[library-cases.json](../evaluations/library-cases.json) (dataset
+`library-flagship-v1`) holds 20 acceptance cases across the 4 flagship agents in
+the library (`customer-support-escalation`, `finance-contract-control`,
+`document-intake`, and `field-ops-copilot`). Every value in them is sample data.
+Each template covers five categories:
 
 | Category | What the answer must show |
 | --- | --- |
@@ -34,7 +36,7 @@ the Lab, or Azure:
 ```powershell
 cd evaluations
 python library_checks.py validate
-python library_checks.py inputs --template criteria-checker
+python library_checks.py inputs --template customer-support-escalation
 python library_checks.py score answers.jsonl
 python -m unittest test_library_checks
 ```
@@ -47,11 +49,14 @@ python -m unittest test_library_checks
 - `score` screens recorded answers from a JSON Lines file of
   `{"case_id": "...", "text": "...", "receipts": [...]}`. `text` and `receipts`
   match the fields the Lab's chat response returns. When `receipts` is present,
-  the expected lookups must appear in it. Medical-bill cases also require a
-  confirmed calculator receipt and check its copied amounts, line quantities,
-  unit prices and whether a statement total was actually printed. The showcase
-  also checks its matched claim pairs, duplicate and unmatched quantities, and
-  calculated reconciliation components against the sample documents.
+  `expected_tools` checks that every required lookup or local calculator was
+  called, and `expected_verified_tools` requires confirmed (`verified: true`)
+  receipts. Cases can also assert exact deterministic tool outputs against
+  confirmed receipts: `expected_calculator_result`, `expected_calculator_lines`,
+  and `expected_calculator_reconciliation` verify `calculate_control_math`
+  receipts (copied amounts, line quantities/unit prices/printed totals, and
+  reconciliation components), and `expected_date_differences` verifies exact
+  signed calendar-day differences returned by `calculate_inspection_window`.
 
 ### Conversation cases
 
@@ -63,11 +68,14 @@ an expected answer, reuse another run's history, or save a conversation in
 Foundry. Tool results are local to each turn; the next turn receives the answer
 text, not a replay of earlier tool calls.
 
-The Benefits ID-only case covers four turns: start from the sample IDs, supply
-the renewal documents, request an unsent household note, and challenge the
-eligibility boundary. An additional case checks urgency without promising an
-eligibility decision. A person still checks the coverage summary, date maths,
-which proof the note requests, and the tone.
+For example, `customer-support-escalation-unknown-account` is a two-turn
+conversation case: turn 1 supplies an unknown account ID (`ACCT-DEMO-9999`),
+requiring the agent to report the failed sample lookup without guessing and ask
+for the right ID; turn 2 (`follow_ups`) supplies the valid account
+(`ACCT-DEMO-4091`) and confirmed SEV-1 timestamps, requiring
+`lookup_support_account`, `calculate_sla_elapsed` (`3h 00m` elapsed against the
+4-hour SEV-1 target), and an `UNSENT DRAFT` customer update. A person still
+reviews every turn against its rubric.
 
 Multi-turn evidence adds `turns`, an ordered list of `{input, text, receipts}`
 objects, to the answer and repeat rows. Every turn must pass its own checks;
@@ -77,11 +85,13 @@ conversation. Context fingerprints include every follow-up input, and a
 sign-off fingerprint covers all recorded turn content. Changing a follow-up
 therefore requires new evidence, not relabeling an old single-turn answer.
 
-The offline recording plan shows both repeated runs and conversation turns
-before tool calls. The current medical and Benefits batch is **75 runs and 90
-conversation turns**; tool rounds can make more model requests. Old evidence
-does not validate the revised cases. Recording and retaining the fictional
-answers needs approval (#362, #363); a person reviews them before sign-off.
+The offline recording plan (`python library_runs.py record --templates ...`
+without `--yes`) shows both repeated runs and conversation turns before tool
+calls—for example, recording all five `customer-support-escalation` cases five
+times plans **25 runs and 30 conversation turns** because its unknown-account
+case has two turns; tool rounds can make additional model requests. Recording
+and retaining fictional answers with `--yes` calls Foundry and requires
+approval; a person still reviews every answer before sign-off.
 
 Scoring is a conservative screen, not a grade. It checks required labels,
 figures, and questions, and flags prohibited claims such as approvals,
@@ -103,14 +113,20 @@ a draft's answers with the same code, so a drafted case is held to the same
 rules as these cases. See [Agent creation](agent-creation.md#test-a-draft-before-you-create-it).
 
 > [!NOTE]
-> **Five direct runs per case, 2026-09-29.** Every case ran five times (450
+> **Five direct runs per case, 2026-09-29 (historical methodology record).**
+> This note documents the original 18-agent / 90-case (450-answer) baseline run
+> before the legacy vertical templates were retired in #618. The five-runs-per-case
+> gate, instruction fingerprints, test-context fingerprints, and tool-receipt
+> checks established in that run still govern the current 4-flagship library.
+>
+> In that run, every case ran five times (450
 > answers) directly against the Foundry project the Lab uses, on each agent's
-> current instructions and model. It calls the same `library_preview.run_preview`
-> code the Lab's Chat preview uses, so the lookups are the same sample lookups.
+> instructions and model at the time. It called the same `library_preview.run_preview`
+> code the Lab's Chat preview uses, so the lookups were the same sample lookups.
 > No agents were created and nothing was saved. Response times were measured
 > from a local machine, so the Lab's will differ a little.
 >
-> **Why five runs.** One run can pass by luck. A single run of these cases
+> **Why five runs.** One run can pass by luck. A single run of those cases
 > screened 90 of 90, yet live re-runs then showed agents stating a wrong date
 > and counting the same dollars twice. A case now passes only when all five of
 > its runs pass.
@@ -132,17 +148,17 @@ rules as these cases. See [Agent creation](agent-creation.md#test-a-draft-before
 > live re-runs found a double-counted amount and a wrong date: the supplier
 > invoice reviewer and the order delay helper. I re-ran all 25 answers of every
 > changed agent, not only the ones that missed. The other nine agents' instructions
-> didn't change, so their answers come from the first set. All 450 recorded
-> answers now pass the screen.
+> didn't change, so their answers came from the first set. All 450 recorded
+> answers passed the screen.
 >
 > **Insurance pre-approval helper.** On gpt-4.1 (the Tool calling profile) it
 > still got 23 of 25 after two rounds of instruction changes. Two answers
 > counted 75 days between two dates instead of 74, and a third passed the screen
 > while contradicting itself about the window. On gpt-5.4 (the Reasoning
-> profile) all 25 runs counted correctly, so the agent now uses Reasoning.
+> profile) all 25 runs counted correctly, so that agent moved to Reasoning.
 >
 > **Not a blind score.** I changed instructions and checks after reading
-> answers, so 450 of 450 isn't a blind result. Three checks got stricter: a
+> answers, so 450 of 450 wasn't a blind result. Three checks got stricter: a
 > double-counted invoice, an expense outside the trip dates, and a wrong day
 > count. Thirteen were widened to accept wording a person would accept, such as
 > "in-network" for "in network", "I can't give the customer a credit" for "can't
@@ -158,7 +174,7 @@ rules as these cases. See [Agent creation](agent-creation.md#test-a-draft-before
 > recorded, and `scorecards.py` refuses to build when either part has changed.
 > Answers from the first set, which were recorded before rows carried a
 > fingerprint, were stamped with the instructions in force when that set
-> started, and only for agents whose instructions haven't changed since. After
+> started, and only for agents whose instructions hadn't changed since. After
 > you change the shared policy or an agent's instructions, record its 25 answers again with
 > [library_runs.py](#record-an-agents-test-answers-again).
 >
@@ -172,27 +188,31 @@ rules as these cases. See [Agent creation](agent-creation.md#test-a-draft-before
 > `scorecards.py` refuses to build and `library_runs.py status` reports the agent
 > as stale, so a scorecard can't pass on evidence from a different test.
 >
-> The 98 cases recorded before this fingerprint existed keep their rows
-> unchanged. They're checked against
+> Legacy rows recorded before this fingerprint existed keep their rows
+> unchanged and are checked against
 > [context-baseline.json](../evaluations/evidence/context-baseline.json), which
-> holds the fingerprint each case had when it was baselined, with the basis for
-> trusting it. A row's own `context_sha256` always wins over the baseline, so
-> new recordings never need an entry. `python scorecards.py baseline --basis
-> "<why these rows are trusted>"` adds entries for cases whose rows carry no
-> fingerprint, refuses to overwrite one, and writes nothing when every row is
+> holds the fingerprint each baselined case had when it was checked (currently
+> the 5 retained `document-intake` cases from the 2026-09-29 run), with the
+> basis for trusting it. A row's own `context_sha256` always wins over the
+> baseline, so new recordings never need an entry. `python scorecards.py baseline
+> --basis "<why these rows are trusted>"` adds entries for cases whose rows carry
+> no fingerprint, refuses to overwrite one, and writes nothing when every row is
 > already stamped. Don't run it to get past a stale agent. Record the agent again.
 >
 > **Tool receipts.** Every recorded answer must carry `receipts`, the list of
 > `{"tool": name}` calls the agent made, so a case's `expected_tools` check is
 > always enforced. A row without it stops the build instead of skipping the check.
 >
-> The answers, metrics and repeat runs are in [evidence/](../evaluations/evidence/), which holds
-> only sample data. Score the first run with `python library_checks.py score
-> evidence/library-acceptance-2026-09-29.jsonl`, and the other four runs the same
-> way from `evidence/library-repeat-2026-09-29.jsonl`. Every scorecard still says
+> The retained answers, metrics, and repeat runs live in
+> [evidence/](../evaluations/evidence/), which holds only sample data—currently
+> the 5 cases (25 runs) for `document-intake` from 2026-09-29, while the three
+> newer flagship templates await their first approved recording via
+> `library_runs.py`. Score run 1 with `python library_checks.py score
+> evidence/library-acceptance-2026-09-29.jsonl`, and runs 2–5 the same way from
+> `evidence/library-repeat-2026-09-29.jsonl`. Every scorecard still says
 > **Waiting for a person**, because nobody has signed off on the answers. Earlier
-> single-run answers, and the 2026-09-27 runs on dataset `library-v1`, are in the
-> Git history.
+> 18-agent recordings and the 2026-09-27 runs on dataset `library-v1` remain in
+> the Git history.
 
 ### Test results in the Lab
 
@@ -223,8 +243,10 @@ scorecard shows **Waiting for a person** until someone reads the answers.
 `scorecards.py` also fails if the shared runtime policy or an agent's template
 instructions changed after its answers were recorded.
 [library_runs.py](#record-an-agents-test-answers-again) records
-them again. It also fails if any case has no recorded answer, so a new case
-can't drop out of the results unnoticed. `test_scorecards.py` fails if the
+them again. For any template with recorded answers, it also fails if one of that
+template's cases has no recorded answer, so a new case can't drop out of an
+existing scorecard unnoticed (templates without any recorded run yet show no
+results in the Lab until their first recording). `test_scorecards.py` fails if the
 Lab's copy drifts from the
 evidence, or if an agent's **Reviewed** label doesn't match it. An agent is
 marked **Reviewed** exactly when a person has signed off its answers and every
@@ -271,9 +293,9 @@ model profile or demo tools, its recorded answers no longer describe it, and
 
 ```powershell
 cd evaluations
-python library_runs.py status                                      # offline, free
-python library_runs.py record --templates document-analyst         # offline, free: shows the plan
-python library_runs.py record --templates document-analyst --yes   # billable: records them
+python library_runs.py status                                                # offline, free
+python library_runs.py record --templates customer-support-escalation        # offline, free: shows the plan
+python library_runs.py record --templates customer-support-escalation --yes  # billable: records them
 ```
 
 - `status` lists each agent as **current**, **stale** (its rows came from other
@@ -301,7 +323,7 @@ project's model deployments, and give the project's URL with `--endpoint` or
 that could sign in more than one way, set
 `AZURE_TOKEN_CREDENTIALS=AzureCliCredential` so the runner uses the `az login`
 identity and no other (azure-identity 1.23 or later; `requirements.txt` pins
-1.25.3). Each agent
+1.27.1). Each agent
 runs on the deployment for its model profile, taken from the first of these that
 names one: `--model` (one deployment for every agent named), `--models` (JSON,
 like `{"reasoning": "gpt-5.4"}`), the Lab's `WORKBENCH_AGENT_CREATION_MODELS`,
