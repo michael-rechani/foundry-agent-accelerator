@@ -41,12 +41,14 @@ export type EdgeDef = {
 
 export type ScenarioStep = {
   edges: string[]
+  waves?: string[][]
   nodes: string[]
   badge: string
   proto: string
   desc: string
   bastionOnOverride?: {
     edges: string[]
+    waves?: string[][]
     nodes: string[]
     badge: string
     proto: string
@@ -76,6 +78,7 @@ export type BusEndpointDef = {
   y: number
   label: string
   tone: FlowTone
+  edges: string[]
 }
 
 export type DeltaChip = {
@@ -140,14 +143,27 @@ export const PE_COMPACT_CHIPS: readonly {
   label: string
   tone: FlowTone
   width: number
+  edges: readonly string[]
 }[] = [
-  { label: 'Foundry', tone: 'ai', width: 56 },
-  { label: 'Cosmos', tone: 'data', width: 52 },
-  { label: 'Blob', tone: 'data', width: 42 },
-  { label: 'Search', tone: 'data', width: 50 },
-  { label: 'KV', tone: 'ops', width: 34 },
-  { label: 'ACR', tone: 'ops', width: 40 },
-  { label: 'AMPLS', tone: 'ops', width: 52 },
+  {
+    label: 'Foundry',
+    tone: 'ai',
+    width: 56,
+    edges: [
+      'e-pe-triage',
+      'e-triage-pe',
+      'e-pe-work',
+      'e-work-pe',
+      'e-pe-coord',
+      'e-coord-pe',
+    ],
+  },
+  { label: 'Cosmos', tone: 'data', width: 52, edges: ['e-pe-cosmos'] },
+  { label: 'Blob', tone: 'data', width: 42, edges: ['e-pe-storage'] },
+  { label: 'Search', tone: 'data', width: 50, edges: ['e-pe-search'] },
+  { label: 'KV', tone: 'ops', width: 34, edges: ['e-pe-kv'] },
+  { label: 'ACR', tone: 'ops', width: 40, edges: ['e-pe-acr'] },
+  { label: 'AMPLS', tone: 'ops', width: 52, edges: ['e-pe-mon'] },
 ]
 
 export const BASE_NODES: Record<string, NodeDef> = {
@@ -161,7 +177,8 @@ export const BASE_NODES: Record<string, NodeDef> = {
     specs: {
       Exposure:
         'Allow-listed operator IP or opt-in Microsoft Entra ID OIDC signed-in user',
-      Protocol: 'HTTPS 443 (TLS 1.3, live SSE response streaming)',
+      Protocol:
+        'HTTPS 443 (TLS 1.3, live SSE streaming & WSS /api/voice/session for Foundry Voice Live)',
       Enforcement: 'Unmatched clients receive HTTP 403 at Front Door WAF',
       Terraform:
         'workbench/infra/front-door.tf + workbench/infra/entra-auth.tf',
@@ -194,10 +211,10 @@ export const BASE_NODES: Record<string, NodeDef> = {
     specs: {
       Federation:
         'GitHub OIDC federated credentials — zero long-lived client secrets',
-      Workflows: 'deploy-lab.yml, bootstrap-private-runner.yml, validate.yml',
+      Workflows: 'deploy-lab.yml, start-private-runner.yml, validate.yml',
       'Trigger Path':
         'Dispatches private Terraform, ACR image builds, and Foundry rollouts to the self-hosted runner',
-      Docs: 'docs/private-ci-runner.md + docs/github-actions-setup.md',
+      Docs: 'terraform/runner/README.md + docs/private-deployment.md',
     },
   },
   runner: {
@@ -295,7 +312,7 @@ export const BASE_NODES: Record<string, NodeDef> = {
     specs: {
       Subnet: 'snet-private-endpoints (network policies disabled)',
       '7 Private NICs':
-        'Foundry, Cosmos DB, Storage Blob, AI Search, Key Vault, ACR Premium, AMPLS',
+        'Foundry (Responses API + /voice-live/realtime), Cosmos DB, Storage Blob, AI Search, Key Vault, ACR Premium, AMPLS',
       'DNS Auto-Reg':
         'Private DNS Zone Groups bind every PaaS FQDN to its Private Endpoint NIC',
       Terraform: 'terraform/network.tf + workbench/infra/registry-network.tf',
@@ -425,11 +442,11 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
         icon: 'container-apps',
         tone: 'edge',
         specs: {
-          Role: 'Internal Container Apps Lab with opt-in Entra OIDC sign-in, Auto-Route intent classifier, and live SSE streaming',
+          Role: 'Internal Container Apps Lab with opt-in Entra OIDC sign-in, Auto-Route classifier, Agent Factory, live SSE chat, and Foundry Voice Live proxy (WSS /api/voice/session)',
           'Step 1 (Triage)':
             'Sends ONLY the ~100-token leading prompt excerpt (NOT full attachments) to opt-in cost-mode Triage Router',
           'Step 2 (Direct)':
-            'Receives {"agent":"..."} in ~250ms, then invokes the chosen Specialist directly over Foundry Private Endpoint',
+            'Receives {"agent":"..."} in ~250ms, then invokes the chosen Specialist (or Foundry Voice Live /voice-live/realtime) over Foundry Private Endpoint',
           Fallback:
             'Multi-specialist or ambiguous prompts hand off cleanly to the Coordinator without dropping the turn',
         },
@@ -706,6 +723,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
         steps: [
           {
             edges: ['e-client-afd', 'e-afd-aca', 'e-aca-dns'],
+            waves: [['e-client-afd'], ['e-afd-aca'], ['e-aca-dns']],
             nodes: ['client', 'frontdoor', 'aca', 'dnsmi'],
             badge: 'INGRESS',
             proto: 'HTTPS 443 -> Managed Private Link -> App Router',
@@ -713,6 +731,12 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
           },
           {
             edges: ['e-aca-pe', 'e-pe-triage', 'e-triage-pe', 'e-pe-aca'],
+            waves: [
+              ['e-aca-pe'],
+              ['e-pe-triage'],
+              ['e-triage-pe'],
+              ['e-pe-aca'],
+            ],
             nodes: ['aca', 'pebus', 'triage'],
             badge: '1. TRIAGE (~100t)',
             proto: 'Intent ONLY -> model-router (cost) -> {agent}',
@@ -730,6 +754,13 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
               'e-pe-storage',
               'e-pe-search',
             ],
+            waves: [
+              ['e-aca-pe'],
+              ['e-pe-work'],
+              ['e-work-rtr', 'e-agent-del'],
+              ['e-rtr-work', 'e-del-pe'],
+              ['e-pe-cosmos', 'e-pe-storage', 'e-pe-search'],
+            ],
             nodes: [
               'aca',
               'pebus',
@@ -746,6 +777,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
           },
           {
             edges: ['e-work-pe', 'e-pe-aca', 'e-aca-afd', 'e-pe-mon'],
+            waves: [['e-work-pe'], ['e-pe-aca', 'e-pe-mon'], ['e-aca-afd']],
             nodes: ['workers', 'pebus', 'aca', 'frontdoor', 'monitor'],
             badge: '3. DIRECT SSE',
             proto: 'Direct SSE Token Stream -> Client + AMPLS',
@@ -776,6 +808,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
           },
           {
             edges: ['e-aca-dns', 'e-aca-pe', 'e-pe-work'],
+            waves: [['e-aca-dns', 'e-aca-pe'], ['e-pe-work']],
             nodes: ['aca', 'dnsmi', 'pebus', 'workers'],
             badge: 'HOP 3/4',
             proto: 'Private DNS + Entra MI -> Direct Specialist',
@@ -783,6 +816,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
           },
           {
             edges: ['e-work-pe', 'e-pe-aca', 'e-aca-afd'],
+            waves: [['e-work-pe'], ['e-pe-aca'], ['e-aca-afd']],
             nodes: ['workers', 'pebus', 'aca', 'frontdoor'],
             badge: 'HOP 4/4',
             proto: 'Direct SSE Stream -> Front Door -> Client',
@@ -799,6 +833,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
         steps: [
           {
             edges: ['e-aca-pe', 'e-pe-triage'],
+            waves: [['e-aca-pe'], ['e-pe-triage']],
             nodes: ['aca', 'pebus', 'triage'],
             badge: 'STEP 1/4',
             proto: 'Container Apps -> Triage Router (~100t ONLY)',
@@ -806,6 +841,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
           },
           {
             edges: ['e-triage-pe', 'e-pe-aca'],
+            waves: [['e-triage-pe'], ['e-pe-aca']],
             nodes: ['triage', 'pebus', 'aca'],
             badge: 'STEP 2/4',
             proto: 'nano/mini (~250ms) -> {"agent": "<id>"}',
@@ -813,6 +849,12 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
           },
           {
             edges: ['e-aca-pe', 'e-pe-work', 'e-work-rtr', 'e-rtr-work'],
+            waves: [
+              ['e-aca-pe'],
+              ['e-pe-work'],
+              ['e-work-rtr'],
+              ['e-rtr-work'],
+            ],
             nodes: ['aca', 'pebus', 'workers', 'router'],
             badge: 'STEP 3/4',
             proto: 'Direct Specialist Invoke (1× Evidence) + Balanced Router',
@@ -820,6 +862,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
           },
           {
             edges: ['e-work-pe', 'e-pe-aca', 'e-aca-afd'],
+            waves: [['e-work-pe'], ['e-pe-aca'], ['e-aca-afd']],
             nodes: ['workers', 'pebus', 'aca', 'frontdoor'],
             badge: 'STEP 4/4',
             proto: 'Direct SSE Stream (Lower TTFT · Zero Coord Hop)',
@@ -836,6 +879,11 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
         steps: [
           {
             edges: ['e-aca-dns', 'e-aca-pe', 'e-pe-triage', 'e-triage-pe'],
+            waves: [
+              ['e-aca-dns', 'e-aca-pe'],
+              ['e-pe-triage'],
+              ['e-triage-pe'],
+            ],
             nodes: ['aca', 'dnsmi', 'pebus', 'triage'],
             badge: 'TIER 1 · COST',
             proto: 'model-router-triage · nano/mini Subset',
@@ -843,6 +891,12 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
           },
           {
             edges: ['e-aca-pe', 'e-pe-work', 'e-work-rtr', 'e-rtr-work'],
+            waves: [
+              ['e-aca-pe'],
+              ['e-pe-work'],
+              ['e-work-rtr'],
+              ['e-rtr-work'],
+            ],
             nodes: ['aca', 'pebus', 'workers', 'router'],
             badge: 'TIER 2 · BALANCED',
             proto: 'model-router · Full Reasoning Pool',
@@ -850,6 +904,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
           },
           {
             edges: ['e-work-pe', 'e-pe-aca', 'e-pe-mon'],
+            waves: [['e-work-pe'], ['e-pe-aca', 'e-pe-mon']],
             nodes: ['workers', 'pebus', 'aca', 'monitor'],
             badge: 'OBSERVABILITY',
             proto: 'response.model Telemetry -> AMPLS',
@@ -880,6 +935,10 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
           },
           {
             edges: ['e-aca-pe', 'e-pe-cosmos', 'e-pe-storage', 'e-pe-search'],
+            waves: [
+              ['e-aca-pe'],
+              ['e-pe-cosmos', 'e-pe-storage', 'e-pe-search'],
+            ],
             nodes: ['aca', 'pebus', 'cosmos', 'storage', 'search'],
             badge: 'HOP 3/3',
             proto: 'Keyless Entra RBAC · Lab + Agent Data Private EPs',
@@ -896,6 +955,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
         steps: [
           {
             edges: ['e-gh-runner', 'e-runner-pe', 'e-aca-pe', 'e-pe-acr'],
+            waves: [['e-gh-runner'], ['e-runner-pe', 'e-aca-pe'], ['e-pe-acr']],
             nodes: ['github', 'runner', 'aca', 'pebus', 'acr'],
             badge: 'HOP 1/3',
             proto: 'privatelink.azurecr.io · Private CI + AcrPull MI',
@@ -903,6 +963,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
           },
           {
             edges: ['e-aca-pe', 'e-pe-kv'],
+            waves: [['e-aca-pe'], ['e-pe-kv']],
             nodes: ['aca', 'pebus', 'keyvault'],
             badge: 'HOP 2/3',
             proto: 'privatelink.vaultcore.azure.net · RBAC',
@@ -910,6 +971,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
           },
           {
             edges: ['e-aca-pe', 'e-agent-del', 'e-del-pe', 'e-pe-mon'],
+            waves: [['e-aca-pe', 'e-agent-del'], ['e-del-pe'], ['e-pe-mon']],
             nodes: ['aca', 'workers', 'delegated', 'pebus', 'monitor'],
             badge: 'HOP 3/3',
             proto: 'AMPLS PrivateOnly · Log Analytics & App Insights',
@@ -933,6 +995,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
           },
           {
             edges: ['e-runner-pe', 'e-pe-acr'],
+            waves: [['e-runner-pe'], ['e-pe-acr']],
             nodes: ['runner', 'pebus', 'acr'],
             badge: 'STEP 2/4',
             proto: 'VNet Peering -> privatelink.azurecr.io',
@@ -940,6 +1003,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
           },
           {
             edges: ['e-runner-pe', 'e-pe-work', 'e-pe-kv'],
+            waves: [['e-runner-pe'], ['e-pe-work', 'e-pe-kv']],
             nodes: ['runner', 'pebus', 'workers', 'keyvault'],
             badge: 'STEP 3/4',
             proto: 'Private Terraform + Foundry Rollout · Entra RBAC',
@@ -947,12 +1011,14 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
           },
           {
             edges: ['e-runner-pe', 'e-pe-mon'],
+            waves: [['e-runner-pe'], ['e-pe-mon']],
             nodes: ['runner', 'pebus', 'monitor'],
             badge: 'STEP 4/4 · NO BASTION',
             proto: 'Bastion & Jumpbox OFF (Default) · Toggle Above',
             desc: 'Routine private deployments finish without Bastion or a Jumpbox VM. Use the Bastion toggle in the toolbar to preview the optional peered admin fallback.',
             bastionOnOverride: {
               edges: ['e-bastion-jump', 'e-jump-aca'],
+              waves: [['e-bastion-jump'], ['e-jump-aca']],
               nodes: ['bastion', 'jumpbox', 'aca'],
               badge: 'STEP 4/4 · BASTION ON',
               proto: 'Azure Bastion -> Jumpbox VM -> Container Apps (Opt-In)',
@@ -963,93 +1029,115 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
       },
     ],
     portraitCallouts: [
-      { x: 104, y: 507, text: 'STEP 1 · ~100t COST', tone: 'comms' },
-      { x: 230, y: 507, text: 'STEP 2 · WORK →', tone: 'ai' },
-      { x: 210, y: 436, text: 'DIRECT', tone: 'muted' },
-      { x: 210, y: 448, text: 'NO HOP', tone: 'muted' },
+      { x: 144, y: 521, text: 'STEP 1 · ~100t COST', tone: 'comms' },
+      { x: 266, y: 521, text: 'STEP 2 · WORK →', tone: 'ai' },
+      { x: 248, y: 450, text: 'DIRECT', tone: 'muted' },
+      { x: 248, y: 462, text: 'NO HOP', tone: 'muted' },
       {
-        x: 210,
-        y: 1031,
+        x: 248,
+        y: 1093,
         text: 'OPTIONAL · OFF BY DEFAULT',
         tone: 'muted',
         bastionCallout: true,
       },
     ],
     landscapeCallouts: [
-      { x: 747, y: 76, text: '~100t', tone: 'comms' },
-      { x: 982, y: 66, text: 'DIRECT', tone: 'ai' },
-      { x: 428, y: 379, text: 'VNET PEERING · PRIVATE CI', tone: 'ops' },
+      { x: 668, y: 121, text: '~100t', tone: 'comms' },
+      { x: 974, y: 41, text: 'DIRECT', tone: 'ai' },
+      { x: 970, y: 314, text: 'VNET INJECTION', tone: 'data' },
+      { x: 418, y: 493, text: 'VNET PEERING · PRIVATE CI', tone: 'ops' },
       {
         x: 150,
-        y: 454,
+        y: 574,
         text: 'OPTIONAL · OFF BY DEFAULT',
         tone: 'muted',
         bastionCallout: true,
       },
     ],
     portraitRoutes: {
-      'e-client-afd': 'M 200 72 L 220 72',
-      'e-afd-aca': 'M 300 106 C 300 136, 76 126, 76 160',
-      'e-aca-afd': 'M 96 160 C 96 132, 322 140, 322 106',
-      'e-aca-dns': 'M 142 203 L 150 203',
-      'e-aca-pe': 'M 72 246 L 72 268',
-      'e-pe-aca': 'M 104 268 L 104 246',
-      'e-pe-triage': 'M 80 340 L 80 396',
-      'e-triage-pe': 'M 114 396 L 114 340',
-      'e-pe-work': 'M 284 340 L 284 396',
-      'e-work-pe': 'M 316 396 L 316 340',
-      'e-work-rtr': 'M 298 484 L 298 522',
-      'e-rtr-work': 'M 326 522 L 326 484',
-      'e-agent-del': 'M 374 396 C 406 374, 406 270, 374 246',
-      'e-del-pe': 'M 338 246 L 338 268',
-      'e-pe-cosmos': 'M 42 340 C 12 372, 14 606, 82 660',
-      'e-pe-storage': 'M 50 340 C 18 386, 18 626, 210 660',
-      'e-pe-search': 'M 366 340 C 408 372, 408 606, 338 660',
-      'e-pe-kv': 'M 32 340 C 6 420, 6 736, 82 786',
-      'e-pe-acr': 'M 44 340 C 14 432, 14 758, 210 786',
-      'e-pe-mon': 'M 380 340 C 408 420, 408 736, 338 786',
-      'e-gh-runner': 'M 200 977 L 220 977',
-      'e-runner-pe': 'M 398 977 C 415 977, 415 316, 398 316',
-      'e-bastion-jump': 'M 200 1079 L 220 1079',
-      'e-jump-aca': 'M 309 1116 L 309 1134 L 5 1134 L 5 203 L 22 203',
+      'e-client-afd': 'M 234 74 L 262 74',
+      'e-afd-aca': 'M 336 108 C 336 138, 108 130, 108 166',
+      'e-aca-afd': 'M 130 166 C 130 136, 358 144, 358 108',
+      'e-aca-dns': 'M 172 209 L 195 209',
+      'e-aca-pe': 'M 104 252 L 104 276',
+      'e-pe-aca': 'M 134 276 L 134 252',
+      'e-pe-triage': 'M 120 348 L 120 410',
+      'e-triage-pe': 'M 156 410 L 156 348',
+      'e-pe-work': 'M 334 348 L 334 410',
+      'e-work-pe': 'M 370 410 L 370 348',
+      'e-work-rtr': 'M 338 498 L 338 536',
+      'e-rtr-work': 'M 366 536 L 366 498',
+      'e-agent-del':
+        'M 430 454 L 444 454 Q 452 454, 452 446 L 452 217 Q 452 209, 444 209 L 430 209',
+      'e-del-pe': 'M 377 252 L 377 276',
+      'e-pe-storage':
+        'M 66 294 L 54 294 Q 46 294, 46 302 L 46 682 Q 46 690, 54 690 L 240 690 Q 248 690, 248 698 L 248 710',
+      'e-pe-cosmos':
+        'M 66 304 L 46 304 Q 38 304, 38 312 L 38 745 Q 38 753, 46 753 L 66 753',
+      'e-pe-acr':
+        'M 66 314 L 38 314 Q 30 314, 30 322 L 30 812 Q 30 820, 38 820 L 240 820 Q 248 820, 248 828 L 248 844',
+      'e-pe-kv':
+        'M 66 324 L 30 324 Q 22 324, 22 332 L 22 884 Q 22 892, 30 892 L 66 892',
+      'e-pe-search':
+        'M 430 298 L 454 298 Q 462 298, 462 306 L 462 745 Q 462 753, 454 753 L 430 753',
+      'e-pe-mon':
+        'M 430 312 L 464 312 Q 472 312, 472 320 L 472 884 Q 472 892, 464 892 L 430 892',
+      'e-gh-runner': 'M 234 1039 L 262 1039',
+      'e-runner-pe':
+        'M 430 1039 L 474 1039 Q 482 1039, 482 1031 L 482 334 Q 482 326, 474 326 L 430 326',
+      'e-bastion-jump': 'M 234 1141 L 262 1141',
+      'e-jump-aca':
+        'M 346 1178 L 346 1196 Q 346 1204, 338 1204 L 22 1204 Q 12 1204, 12 1194 L 12 219 Q 12 209, 22 209 L 66 209',
     },
     landscapeRoutes: {
-      'e-client-afd': 'M 150 116 L 150 132',
-      'e-afd-aca': 'M 272 154 L 348 154',
-      'e-aca-afd': 'M 348 184 L 272 184',
-      'e-gh-runner': 'M 150 326 L 150 348',
-      'e-runner-pe': 'M 272 389 L 556 389',
-      'e-bastion-jump': 'M 150 540 L 150 562',
-      'e-jump-aca': 'M 272 600 C 304 600, 304 218, 348 218',
-      'e-aca-dns':
-        'M 392 244 L 392 302 C 392 320, 320 320, 320 338 L 320 715 C 320 731, 310 731, 294 731 L 272 731',
-      'e-aca-pe': 'M 528 164 L 556 164',
-      'e-pe-aca': 'M 556 196 L 528 196',
-      'e-pe-triage': 'M 720 90 L 774 90',
-      'e-triage-pe': 'M 774 114 L 720 114',
-      'e-pe-work': 'M 720 156 L 966 156 C 986 156, 986 82, 1006 82',
-      'e-work-pe': 'M 1006 112 C 988 112, 988 166, 968 166 L 720 166',
-      'e-work-rtr': 'M 1084 144 L 1084 178',
-      'e-rtr-work': 'M 1112 178 L 1112 144',
-      'e-agent-del':
-        'M 1164 144 C 1164 174, 1198 174, 1198 260 C 1198 278, 504 278, 504 300 L 504 462',
-      'e-del-pe': 'M 528 524 L 556 524',
-      'e-pe-cosmos': 'M 720 349 L 774 349',
-      'e-pe-storage': 'M 720 413 L 774 413',
-      'e-pe-search': 'M 720 477 L 774 477',
-      'e-pe-kv': 'M 720 633 L 774 633',
-      'e-pe-acr': 'M 720 716 L 968 716 C 982 716, 982 706, 982 692',
-      'e-pe-mon': 'M 720 744 L 1111 744 C 1125 744, 1125 734, 1125 692',
+      'e-client-afd': 'M 150 110 L 150 130',
+      'e-afd-aca': 'M 272 152 L 346 152',
+      'e-aca-afd': 'M 346 178 L 272 178',
+      'e-aca-dns': 'M 384 234 L 384 272 Q 384 282, 374 282 L 272 282',
+      'e-gh-runner': 'M 150 440 L 150 464',
+      'e-runner-pe': 'M 272 505 L 562 505',
+      'e-bastion-jump': 'M 150 660 L 150 684',
+      'e-jump-aca':
+        'M 272 722 L 300 722 Q 310 722, 310 712 L 310 222 Q 310 212, 320 212 L 346 212',
+      'e-aca-pe': 'M 474 234 L 474 416 Q 474 426, 484 426 L 562 426',
+      'e-pe-aca': 'M 562 448 L 460 448 Q 450 448, 450 438 L 450 234',
+      'e-triage-pe':
+        'M 774 130 L 560 130 Q 552 130, 552 138 L 552 354 Q 552 362, 560 362 L 562 362',
+      'e-pe-triage':
+        'M 562 369 L 548 369 Q 540 369, 540 361 L 540 114 Q 540 106, 548 106 L 774 106',
+      'e-work-pe':
+        'M 1032 74 L 1032 66 Q 1032 58, 1024 58 L 536 58 Q 528 58, 528 66 L 528 368 Q 528 376, 536 376 L 562 376',
+      'e-pe-work':
+        'M 562 383 L 524 383 Q 516 383, 516 375 L 516 54 Q 516 46, 524 46 L 1052 46 Q 1060 46, 1060 54 L 1060 74',
+      'e-work-rtr': 'M 1084 160 L 1084 188',
+      'e-rtr-work': 'M 1112 188 L 1112 160',
+      'e-agent-del': 'M 1166 160 L 1166 282 Q 1166 292, 1156 292 L 724 292',
+      'e-del-pe': 'M 643 302 L 643 324',
+      'e-pe-cosmos': 'M 724 404 L 774 404',
+      'e-pe-storage': 'M 724 462 L 774 462',
+      'e-pe-search': 'M 724 520 L 774 520',
+      'e-pe-kv': 'M 724 646 L 774 646',
+      'e-pe-acr': 'M 724 718 L 970 718 Q 982 718, 982 706 L 982 694',
+      'e-pe-mon': 'M 724 748 L 1113 748 Q 1125 748, 1125 736 L 1125 694',
     },
     tallBusEndpoints: [
-      { y: 102, label: 'Triage Router PE', tone: 'comms' },
-      { y: 161, label: 'Specialist PE', tone: 'ai' },
-      { y: 349, label: 'Cosmos DB PE', tone: 'data' },
-      { y: 413, label: 'Storage Blob PE', tone: 'data' },
-      { y: 477, label: 'AI Search PE', tone: 'data' },
-      { y: 633, label: 'Key Vault PE', tone: 'ops' },
-      { y: 716, label: 'ACR Premium PE', tone: 'ops' },
-      { y: 744, label: 'Monitor AMPLS', tone: 'ops' },
+      {
+        y: 372,
+        label: 'Foundry PE',
+        tone: 'ai',
+        edges: ['e-pe-triage', 'e-triage-pe', 'e-pe-work', 'e-work-pe'],
+      },
+      { y: 404, label: 'Cosmos DB PE', tone: 'data', edges: ['e-pe-cosmos'] },
+      {
+        y: 462,
+        label: 'Storage Blob PE',
+        tone: 'data',
+        edges: ['e-pe-storage'],
+      },
+      { y: 520, label: 'AI Search PE', tone: 'data', edges: ['e-pe-search'] },
+      { y: 646, label: 'Key Vault PE', tone: 'ops', edges: ['e-pe-kv'] },
+      { y: 718, label: 'ACR Premium PE', tone: 'ops', edges: ['e-pe-acr'] },
+      { y: 748, label: 'Monitor AMPLS', tone: 'ops', edges: ['e-pe-mon'] },
     ],
   },
 
@@ -1078,9 +1166,9 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
         specs: {
           Subnet: 'Private Workload VNet -> delegated Container Apps subnet',
           Ingress:
-            'Internal-only — admits Front Door Private Link / private VNet clients with opt-in Entra OIDC',
+            'Internal-only — admits Front Door Private Link / private VNet clients with opt-in Entra OIDC for SSE chat, Agent Factory, and Foundry Voice Live (WSS /api/voice/session)',
           'Receipt Check':
-            'Verifies agent tool-call records and streams SSE tokens to client',
+            'Verifies agent tool-call records, proxies Foundry Voice Live (/voice-live/realtime), and streams SSE tokens to client',
           Identity:
             'Managed Identity (Foundry User, Cosmos Contributor, AcrPull, KV Secrets User)',
         },
@@ -1374,6 +1462,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
         steps: [
           {
             edges: ['e-client-afd', 'e-afd-aca', 'e-aca-dns'],
+            waves: [['e-client-afd'], ['e-afd-aca'], ['e-aca-dns']],
             nodes: ['client', 'frontdoor', 'aca', 'dnsmi'],
             badge: 'INGRESS',
             proto: 'HTTPS 443 -> Managed Private Link -> Private DNS',
@@ -1381,6 +1470,12 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
           },
           {
             edges: ['e-aca-pe', 'e-pe-coord', 'e-coord-rtr', 'e-coord-work'],
+            waves: [
+              ['e-aca-pe'],
+              ['e-pe-coord'],
+              ['e-coord-rtr'],
+              ['e-coord-work'],
+            ],
             nodes: ['aca', 'pebus', 'coordinator', 'router', 'workers'],
             badge: 'DELEGATION',
             proto: 'Responses API -> Coordinator -> Tool-Call to Specialist',
@@ -1395,6 +1490,11 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
               'e-pe-cosmos',
               'e-pe-storage',
               'e-pe-search',
+            ],
+            waves: [
+              ['e-work-rtr', 'e-agent-del'],
+              ['e-rtr-work', 'e-del-pe'],
+              ['e-pe-cosmos', 'e-pe-storage', 'e-pe-search'],
             ],
             nodes: [
               'workers',
@@ -1416,6 +1516,12 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
               'e-pe-aca',
               'e-aca-afd',
               'e-pe-mon',
+            ],
+            waves: [
+              ['e-work-coord'],
+              ['e-coord-pe'],
+              ['e-pe-aca', 'e-pe-mon'],
+              ['e-aca-afd'],
             ],
             nodes: [
               'workers',
@@ -1454,6 +1560,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
           },
           {
             edges: ['e-aca-dns', 'e-aca-pe', 'e-pe-coord'],
+            waves: [['e-aca-dns', 'e-aca-pe'], ['e-pe-coord']],
             nodes: ['aca', 'dnsmi', 'pebus', 'coordinator'],
             badge: 'HOP 3/4',
             proto: 'Private DNS + Entra MI -> Foundry PE',
@@ -1461,6 +1568,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
           },
           {
             edges: ['e-coord-pe', 'e-pe-aca', 'e-aca-afd'],
+            waves: [['e-coord-pe'], ['e-pe-aca'], ['e-aca-afd']],
             nodes: ['coordinator', 'pebus', 'aca', 'frontdoor'],
             badge: 'HOP 4/4',
             proto: 'Verified SSE Stream -> Front Door -> Client',
@@ -1477,6 +1585,12 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
         steps: [
           {
             edges: ['e-aca-pe', 'e-pe-coord', 'e-coord-rtr', 'e-rtr-coord'],
+            waves: [
+              ['e-aca-pe'],
+              ['e-pe-coord'],
+              ['e-coord-rtr'],
+              ['e-rtr-coord'],
+            ],
             nodes: ['aca', 'pebus', 'coordinator', 'router'],
             badge: 'STEP 1/4',
             proto: 'Coordinator + Shared Model Router (1st Evidence Pass)',
@@ -1497,6 +1611,11 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
               'e-del-pe',
               'e-pe-search',
             ],
+            waves: [
+              ['e-work-rtr', 'e-agent-del'],
+              ['e-rtr-work', 'e-del-pe'],
+              ['e-pe-search'],
+            ],
             nodes: ['workers', 'router', 'delegated', 'pebus', 'search'],
             badge: 'STEP 3/4',
             proto: 'VM Sandbox Execution -> Model Router (2nd Pass)',
@@ -1504,6 +1623,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
           },
           {
             edges: ['e-work-coord', 'e-coord-pe', 'e-pe-aca'],
+            waves: [['e-work-coord'], ['e-coord-pe'], ['e-pe-aca']],
             nodes: ['workers', 'coordinator', 'pebus', 'aca'],
             badge: 'STEP 4/4',
             proto: 'Result + Receipt -> Passthrough -> App Verification',
@@ -1520,6 +1640,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
         steps: [
           {
             edges: ['e-aca-dns', 'e-aca-pe', 'e-pe-coord'],
+            waves: [['e-aca-dns', 'e-aca-pe'], ['e-pe-coord']],
             nodes: ['aca', 'dnsmi', 'pebus', 'coordinator'],
             badge: 'HOP 1/3',
             proto: 'Keyless Entra MI -> Foundry PE',
@@ -1527,6 +1648,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
           },
           {
             edges: ['e-coord-rtr', 'e-rtr-coord'],
+            waves: [['e-coord-rtr'], ['e-rtr-coord']],
             nodes: ['coordinator', 'router'],
             badge: 'HOP 2/3',
             proto: 'Coordinator <-> model-router (balanced)',
@@ -1534,6 +1656,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
           },
           {
             edges: ['e-work-rtr', 'e-rtr-work'],
+            waves: [['e-work-rtr'], ['e-rtr-work']],
             nodes: ['workers', 'router'],
             badge: 'HOP 3/3',
             proto: 'Specialists <-> model-router (balanced)',
@@ -1564,6 +1687,10 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
           },
           {
             edges: ['e-aca-pe', 'e-pe-cosmos', 'e-pe-storage', 'e-pe-search'],
+            waves: [
+              ['e-aca-pe'],
+              ['e-pe-cosmos', 'e-pe-storage', 'e-pe-search'],
+            ],
             nodes: ['aca', 'pebus', 'cosmos', 'storage', 'search'],
             badge: 'HOP 3/3',
             proto: 'Keyless Entra RBAC · Lab + Agent Data Private EPs',
@@ -1580,6 +1707,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
         steps: [
           {
             edges: ['e-gh-runner', 'e-runner-pe', 'e-aca-pe', 'e-pe-acr'],
+            waves: [['e-gh-runner'], ['e-runner-pe', 'e-aca-pe'], ['e-pe-acr']],
             nodes: ['github', 'runner', 'aca', 'pebus', 'acr'],
             badge: 'HOP 1/3',
             proto: 'privatelink.azurecr.io · Private CI + AcrPull MI',
@@ -1587,6 +1715,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
           },
           {
             edges: ['e-aca-pe', 'e-pe-kv'],
+            waves: [['e-aca-pe'], ['e-pe-kv']],
             nodes: ['aca', 'pebus', 'keyvault'],
             badge: 'HOP 2/3',
             proto: 'privatelink.vaultcore.azure.net · RBAC',
@@ -1594,6 +1723,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
           },
           {
             edges: ['e-aca-pe', 'e-agent-del', 'e-del-pe', 'e-pe-mon'],
+            waves: [['e-aca-pe', 'e-agent-del'], ['e-del-pe'], ['e-pe-mon']],
             nodes: ['aca', 'workers', 'delegated', 'pebus', 'monitor'],
             badge: 'HOP 3/3',
             proto: 'AMPLS PrivateOnly · Log Analytics & App Insights',
@@ -1617,6 +1747,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
           },
           {
             edges: ['e-runner-pe', 'e-pe-acr'],
+            waves: [['e-runner-pe'], ['e-pe-acr']],
             nodes: ['runner', 'pebus', 'acr'],
             badge: 'STEP 2/4',
             proto: 'VNet Peering -> privatelink.azurecr.io',
@@ -1624,6 +1755,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
           },
           {
             edges: ['e-runner-pe', 'e-pe-coord', 'e-pe-kv'],
+            waves: [['e-runner-pe'], ['e-pe-coord', 'e-pe-kv']],
             nodes: ['runner', 'pebus', 'coordinator', 'keyvault'],
             badge: 'STEP 3/4',
             proto: 'Private Terraform + Foundry Rollout · Entra RBAC',
@@ -1631,12 +1763,14 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
           },
           {
             edges: ['e-runner-pe', 'e-pe-mon'],
+            waves: [['e-runner-pe'], ['e-pe-mon']],
             nodes: ['runner', 'pebus', 'monitor'],
             badge: 'STEP 4/4 · NO BASTION',
             proto: 'Bastion & Jumpbox OFF (Default) · Toggle Above',
             desc: 'Routine private deployments finish without Bastion or a Jumpbox VM. Use the Bastion toggle in the toolbar to preview the optional peered admin fallback.',
             bastionOnOverride: {
               edges: ['e-bastion-jump', 'e-jump-aca'],
+              waves: [['e-bastion-jump'], ['e-jump-aca']],
               nodes: ['bastion', 'jumpbox', 'aca'],
               badge: 'STEP 4/4 · BASTION ON',
               proto: 'Azure Bastion -> Jumpbox VM -> Container Apps (Opt-In)',
@@ -1647,111 +1781,132 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
       },
     ],
     portraitCallouts: [
-      { x: 210, y: 416, text: 'TOOL →', tone: 'comms' },
-      { x: 210, y: 472, text: '← RCPT', tone: 'data' },
+      { x: 248, y: 431, text: 'TOOL →', tone: 'comms' },
+      { x: 248, y: 485, text: '← RCPT', tone: 'data' },
       {
-        x: 210,
-        y: 1031,
+        x: 248,
+        y: 1093,
         text: 'OPTIONAL · OFF BY DEFAULT',
         tone: 'muted',
         bastionCallout: true,
       },
     ],
     landscapeCallouts: [
-      { x: 982, y: 71, text: 'TOOL →', tone: 'comms' },
-      { x: 982, y: 128, text: '← RCPT', tone: 'data' },
-      { x: 428, y: 379, text: 'VNET PEERING · PRIVATE CI', tone: 'ops' },
+      { x: 982, y: 95, text: 'TOOL →', tone: 'comms' },
+      { x: 982, y: 149, text: '← RCPT', tone: 'data' },
+      { x: 970, y: 314, text: 'VNET INJECTION', tone: 'data' },
+      { x: 418, y: 493, text: 'VNET PEERING · PRIVATE CI', tone: 'ops' },
       {
         x: 150,
-        y: 454,
+        y: 574,
         text: 'OPTIONAL · OFF BY DEFAULT',
         tone: 'muted',
         bastionCallout: true,
       },
     ],
     portraitRoutes: {
-      'e-client-afd': 'M 200 72 L 220 72',
-      'e-afd-aca': 'M 300 106 C 300 136, 76 126, 76 160',
-      'e-aca-afd': 'M 96 160 C 96 132, 322 140, 322 106',
-      'e-aca-dns': 'M 142 203 L 150 203',
-      'e-aca-pe': 'M 72 246 L 72 268',
-      'e-pe-aca': 'M 104 268 L 104 246',
-      'e-pe-coord': 'M 80 340 L 80 396',
-      'e-coord-pe': 'M 114 396 L 114 340',
-      'e-coord-work': 'M 186 426 L 234 426',
-      'e-work-coord': 'M 234 456 L 186 456',
-      'e-coord-rtr': 'M 94 484 L 94 522',
-      'e-rtr-coord': 'M 122 522 L 122 484',
-      'e-work-rtr': 'M 298 484 L 298 522',
-      'e-rtr-work': 'M 326 522 L 326 484',
-      'e-agent-del': 'M 374 396 C 406 374, 406 270, 374 246',
-      'e-del-pe': 'M 338 246 L 338 268',
-      'e-pe-cosmos': 'M 42 340 C 12 372, 14 606, 82 660',
-      'e-pe-storage': 'M 50 340 C 18 386, 18 626, 210 660',
-      'e-pe-search': 'M 366 340 C 408 372, 408 606, 338 660',
-      'e-pe-kv': 'M 32 340 C 6 420, 6 736, 82 786',
-      'e-pe-acr': 'M 44 340 C 14 432, 14 758, 210 786',
-      'e-pe-mon': 'M 380 340 C 408 420, 408 736, 338 786',
-      'e-gh-runner': 'M 200 977 L 220 977',
-      'e-runner-pe': 'M 398 977 C 415 977, 415 316, 398 316',
-      'e-bastion-jump': 'M 200 1079 L 220 1079',
-      'e-jump-aca': 'M 309 1116 L 309 1134 L 5 1134 L 5 203 L 22 203',
+      'e-client-afd': 'M 234 74 L 262 74',
+      'e-afd-aca': 'M 336 108 C 336 138, 108 130, 108 166',
+      'e-aca-afd': 'M 130 166 C 130 136, 358 144, 358 108',
+      'e-aca-dns': 'M 172 209 L 195 209',
+      'e-aca-pe': 'M 104 252 L 104 276',
+      'e-pe-aca': 'M 134 276 L 134 252',
+      'e-pe-coord': 'M 120 348 L 120 410',
+      'e-coord-pe': 'M 156 410 L 156 348',
+      'e-coord-work': 'M 222 440 L 274 440',
+      'e-work-coord': 'M 274 470 L 222 470',
+      'e-coord-rtr': 'M 134 498 L 134 536',
+      'e-rtr-coord': 'M 162 536 L 162 498',
+      'e-work-rtr': 'M 338 498 L 338 536',
+      'e-rtr-work': 'M 366 536 L 366 498',
+      'e-agent-del':
+        'M 430 454 L 444 454 Q 452 454, 452 446 L 452 217 Q 452 209, 444 209 L 430 209',
+      'e-del-pe': 'M 377 252 L 377 276',
+      'e-pe-storage':
+        'M 66 294 L 54 294 Q 46 294, 46 302 L 46 682 Q 46 690, 54 690 L 240 690 Q 248 690, 248 698 L 248 710',
+      'e-pe-cosmos':
+        'M 66 304 L 46 304 Q 38 304, 38 312 L 38 745 Q 38 753, 46 753 L 66 753',
+      'e-pe-acr':
+        'M 66 314 L 38 314 Q 30 314, 30 322 L 30 812 Q 30 820, 38 820 L 240 820 Q 248 820, 248 828 L 248 844',
+      'e-pe-kv':
+        'M 66 324 L 30 324 Q 22 324, 22 332 L 22 884 Q 22 892, 30 892 L 66 892',
+      'e-pe-search':
+        'M 430 298 L 454 298 Q 462 298, 462 306 L 462 745 Q 462 753, 454 753 L 430 753',
+      'e-pe-mon':
+        'M 430 312 L 464 312 Q 472 312, 472 320 L 472 884 Q 472 892, 464 892 L 430 892',
+      'e-gh-runner': 'M 234 1039 L 262 1039',
+      'e-runner-pe':
+        'M 430 1039 L 474 1039 Q 482 1039, 482 1031 L 482 334 Q 482 326, 474 326 L 430 326',
+      'e-bastion-jump': 'M 234 1141 L 262 1141',
+      'e-jump-aca':
+        'M 346 1178 L 346 1196 Q 346 1204, 338 1204 L 22 1204 Q 12 1204, 12 1194 L 12 219 Q 12 209, 22 209 L 66 209',
     },
     landscapeRoutes: {
-      'e-client-afd': 'M 150 116 L 150 132',
-      'e-afd-aca': 'M 272 154 L 348 154',
-      'e-aca-afd': 'M 348 184 L 272 184',
-      'e-gh-runner': 'M 150 326 L 150 348',
-      'e-runner-pe': 'M 272 389 L 556 389',
-      'e-bastion-jump': 'M 150 540 L 150 562',
-      'e-jump-aca': 'M 272 600 C 304 600, 304 218, 348 218',
-      'e-aca-dns':
-        'M 392 244 L 392 302 C 392 320, 320 320, 320 338 L 320 715 C 320 731, 310 731, 294 731 L 272 731',
-      'e-aca-pe': 'M 528 164 L 556 164',
-      'e-pe-aca': 'M 556 196 L 528 196',
-      'e-pe-coord': 'M 720 90 L 774 90',
-      'e-coord-pe': 'M 774 114 L 720 114',
-      'e-coord-work': 'M 958 82 L 1006 82',
-      'e-work-coord': 'M 1006 112 L 958 112',
-      'e-coord-rtr': 'M 852 144 L 852 178',
-      'e-rtr-coord': 'M 880 178 L 880 144',
-      'e-work-rtr': 'M 1084 144 L 1084 178',
-      'e-rtr-work': 'M 1112 178 L 1112 144',
-      'e-agent-del':
-        'M 1164 144 C 1164 174, 1198 174, 1198 260 C 1198 278, 504 278, 504 300 L 504 462',
-      'e-del-pe': 'M 528 524 L 556 524',
-      'e-pe-cosmos': 'M 720 349 L 774 349',
-      'e-pe-storage': 'M 720 413 L 774 413',
-      'e-pe-search': 'M 720 477 L 774 477',
-      'e-pe-kv': 'M 720 633 L 774 633',
-      'e-pe-acr': 'M 720 716 L 968 716 C 982 716, 982 706, 982 692',
-      'e-pe-mon': 'M 720 744 L 1111 744 C 1125 744, 1125 734, 1125 692',
+      'e-client-afd': 'M 150 110 L 150 130',
+      'e-afd-aca': 'M 272 152 L 346 152',
+      'e-aca-afd': 'M 346 178 L 272 178',
+      'e-aca-dns': 'M 384 234 L 384 272 Q 384 282, 374 282 L 272 282',
+      'e-gh-runner': 'M 150 440 L 150 464',
+      'e-runner-pe': 'M 272 505 L 562 505',
+      'e-bastion-jump': 'M 150 660 L 150 684',
+      'e-jump-aca':
+        'M 272 722 L 300 722 Q 310 722, 310 712 L 310 222 Q 310 212, 320 212 L 346 212',
+      'e-aca-pe': 'M 474 234 L 474 416 Q 474 426, 484 426 L 562 426',
+      'e-pe-aca': 'M 562 448 L 460 448 Q 450 448, 450 438 L 450 234',
+      'e-coord-pe':
+        'M 774 130 L 560 130 Q 552 130, 552 138 L 552 358 Q 552 366, 560 366 L 562 366',
+      'e-pe-coord':
+        'M 562 378 L 544 378 Q 536 378, 536 370 L 536 114 Q 536 106, 544 106 L 774 106',
+      'e-coord-work': 'M 958 104 L 1006 104',
+      'e-work-coord': 'M 1006 134 L 958 134',
+      'e-coord-rtr': 'M 852 160 L 852 188',
+      'e-rtr-coord': 'M 880 188 L 880 160',
+      'e-work-rtr': 'M 1084 160 L 1084 188',
+      'e-rtr-work': 'M 1112 188 L 1112 160',
+      'e-agent-del': 'M 1166 160 L 1166 282 Q 1166 292, 1156 292 L 724 292',
+      'e-del-pe': 'M 643 302 L 643 324',
+      'e-pe-cosmos': 'M 724 404 L 774 404',
+      'e-pe-storage': 'M 724 462 L 774 462',
+      'e-pe-search': 'M 724 520 L 774 520',
+      'e-pe-kv': 'M 724 646 L 774 646',
+      'e-pe-acr': 'M 724 718 L 970 718 Q 982 718, 982 706 L 982 694',
+      'e-pe-mon': 'M 724 748 L 1113 748 Q 1125 748, 1125 736 L 1125 694',
     },
     tallBusEndpoints: [
-      { y: 102, label: 'Foundry PE', tone: 'ai' },
-      { y: 349, label: 'Cosmos DB PE', tone: 'data' },
-      { y: 413, label: 'Storage Blob PE', tone: 'data' },
-      { y: 477, label: 'AI Search PE', tone: 'data' },
-      { y: 633, label: 'Key Vault PE', tone: 'ops' },
-      { y: 716, label: 'ACR Premium PE', tone: 'ops' },
-      { y: 744, label: 'Monitor AMPLS', tone: 'ops' },
+      {
+        y: 372,
+        label: 'Foundry PE',
+        tone: 'ai',
+        edges: ['e-pe-coord', 'e-coord-pe'],
+      },
+      { y: 404, label: 'Cosmos DB PE', tone: 'data', edges: ['e-pe-cosmos'] },
+      {
+        y: 462,
+        label: 'Storage Blob PE',
+        tone: 'data',
+        edges: ['e-pe-storage'],
+      },
+      { y: 520, label: 'AI Search PE', tone: 'data', edges: ['e-pe-search'] },
+      { y: 646, label: 'Key Vault PE', tone: 'ops', edges: ['e-pe-kv'] },
+      { y: 718, label: 'ACR Premium PE', tone: 'ops', edges: ['e-pe-acr'] },
+      { y: 748, label: 'Monitor AMPLS', tone: 'ops', edges: ['e-pe-mon'] },
     ],
   },
 }
 
 export const LAYOUTS: Record<Orientation, LayoutDef> = {
   portrait: {
-    viewBox: '0 0 420 1142',
-    w: 420,
-    h: 1142,
+    viewBox: '0 0 496 1224',
+    w: 496,
+    h: 1224,
     zones: [
       {
         id: 'z-edge',
         title: 'EDGE & INGRESS',
         cidr: 'Public -> Private Link',
-        x: 10,
-        y: 10,
-        w: 400,
+        x: 56,
+        y: 12,
+        w: 384,
         h: 108,
         zoneTone: 'work',
       },
@@ -1759,19 +1914,19 @@ export const LAYOUTS: Record<Orientation, LayoutDef> = {
         id: 'z-work',
         title: 'WORKLOAD VNET',
         cidr: '3 Private Subnets',
-        x: 10,
-        y: 130,
-        w: 400,
-        h: 222,
+        x: 56,
+        y: 136,
+        w: 384,
+        h: 224,
         zoneTone: 'work',
       },
       {
         id: 'z-foundry',
         title: 'MICROSOFT FOUNDRY',
         cidr: 'App Router · Zero Coord',
-        x: 10,
-        y: 364,
-        w: 400,
+        x: 56,
+        y: 378,
+        w: 384,
         h: 248,
         zoneTone: 'paas',
       },
@@ -1779,50 +1934,50 @@ export const LAYOUTS: Record<Orientation, LayoutDef> = {
         id: 'z-data',
         title: 'DATA & PLATFORM PAAS',
         cidr: 'Keyless RBAC · AMPLS',
-        x: 10,
-        y: 624,
-        w: 400,
-        h: 272,
+        x: 56,
+        y: 654,
+        w: 384,
+        h: 298,
         zoneTone: 'data',
       },
       {
         id: 'z-mgmt',
         title: 'MANAGEMENT VNET (PEERED)',
         cidr: 'Private CI · Opt Bastion',
-        x: 10,
-        y: 908,
-        w: 400,
+        x: 56,
+        y: 970,
+        w: 384,
         h: 222,
         zoneTone: 'mgmt',
         dashed: true,
       },
     ],
     nodes: {
-      client: { x: 22, y: 38, w: 178, h: 68 },
-      frontdoor: { x: 220, y: 38, w: 178, h: 68 },
+      client: { x: 66, y: 40, w: 168, h: 68 },
+      frontdoor: { x: 262, y: 40, w: 168, h: 68 },
 
-      aca: { x: 22, y: 160, w: 120, h: 86 },
-      dnsmi: { x: 150, y: 160, w: 120, h: 86 },
-      delegated: { x: 278, y: 160, w: 120, h: 86 },
-      pebus: { x: 22, y: 268, w: 376, h: 72 },
+      aca: { x: 66, y: 166, w: 106, h: 86 },
+      dnsmi: { x: 195, y: 166, w: 106, h: 86 },
+      delegated: { x: 324, y: 166, w: 106, h: 86 },
+      pebus: { x: 66, y: 276, w: 364, h: 72 },
 
-      triage: { x: 22, y: 396, w: 164, h: 88 },
-      coordinator: { x: 22, y: 396, w: 164, h: 88 },
-      workers: { x: 234, y: 396, w: 164, h: 88 },
-      router: { x: 46, y: 522, w: 328, h: 74 },
+      triage: { x: 66, y: 410, w: 156, h: 88 },
+      coordinator: { x: 66, y: 410, w: 156, h: 88 },
+      workers: { x: 274, y: 410, w: 156, h: 88 },
+      router: { x: 92, y: 536, w: 312, h: 74 },
 
-      cosmos: { x: 22, y: 660, w: 120, h: 86 },
-      storage: { x: 150, y: 660, w: 120, h: 86 },
-      search: { x: 278, y: 660, w: 120, h: 86 },
+      cosmos: { x: 66, y: 710, w: 106, h: 86 },
+      storage: { x: 195, y: 710, w: 106, h: 86 },
+      search: { x: 324, y: 710, w: 106, h: 86 },
 
-      keyvault: { x: 22, y: 786, w: 120, h: 96 },
-      acr: { x: 150, y: 786, w: 120, h: 96 },
-      monitor: { x: 278, y: 786, w: 120, h: 96 },
+      keyvault: { x: 66, y: 844, w: 106, h: 96 },
+      acr: { x: 195, y: 844, w: 106, h: 96 },
+      monitor: { x: 324, y: 844, w: 106, h: 96 },
 
-      github: { x: 22, y: 940, w: 178, h: 74 },
-      runner: { x: 220, y: 940, w: 178, h: 74 },
-      bastion: { x: 22, y: 1042, w: 178, h: 74 },
-      jumpbox: { x: 220, y: 1042, w: 178, h: 74 },
+      github: { x: 66, y: 1002, w: 168, h: 74 },
+      runner: { x: 262, y: 1002, w: 168, h: 74 },
+      bastion: { x: 66, y: 1104, w: 168, h: 74 },
+      jumpbox: { x: 262, y: 1104, w: 168, h: 74 },
     },
   },
 
@@ -1838,7 +1993,17 @@ export const LAYOUTS: Record<Orientation, LayoutDef> = {
         x: 14,
         y: 14,
         w: 272,
-        h: 198,
+        h: 194,
+        zoneTone: 'work',
+      },
+      {
+        id: 'z-id',
+        title: 'IDENTITY & PRIVATE DNS',
+        cidr: '12 Zones',
+        x: 14,
+        y: 220,
+        w: 272,
+        h: 106,
         zoneTone: 'work',
       },
       {
@@ -1846,21 +2011,11 @@ export const LAYOUTS: Record<Orientation, LayoutDef> = {
         title: 'MANAGEMENT VNET (PEERED)',
         cidr: 'Private CI',
         x: 14,
-        y: 224,
+        y: 338,
         w: 272,
-        h: 430,
+        h: 440,
         zoneTone: 'mgmt',
         dashed: true,
-      },
-      {
-        id: 'z-id',
-        title: 'IDENTITY & PRIVATE DNS',
-        cidr: '12 Zones',
-        x: 14,
-        y: 668,
-        w: 272,
-        h: 110,
-        zoneTone: 'work',
       },
       {
         id: 'z-work',
@@ -1879,7 +2034,7 @@ export const LAYOUTS: Record<Orientation, LayoutDef> = {
         x: 758,
         y: 14,
         w: 448,
-        h: 256,
+        h: 264,
         zoneTone: 'paas',
       },
       {
@@ -1887,9 +2042,9 @@ export const LAYOUTS: Record<Orientation, LayoutDef> = {
         title: 'PRIVATE DATA PLANE',
         cidr: 'Keyless Entra RBAC',
         x: 758,
-        y: 288,
+        y: 342,
         w: 448,
-        h: 230,
+        h: 218,
         zoneTone: 'data',
       },
       {
@@ -1897,39 +2052,44 @@ export const LAYOUTS: Record<Orientation, LayoutDef> = {
         title: 'SHARED SERVICES & AMPLS',
         cidr: 'PrivateOnly · Zero Keys',
         x: 758,
-        y: 536,
+        y: 574,
         w: 448,
-        h: 242,
+        h: 204,
         zoneTone: 'ops',
       },
     ],
     nodes: {
-      client: { x: 28, y: 44, w: 244, h: 72 },
-      frontdoor: { x: 28, y: 132, w: 244, h: 70 },
-      github: { x: 28, y: 256, w: 244, h: 70 },
-      runner: { x: 28, y: 348, w: 244, h: 82 },
-      bastion: { x: 28, y: 468, w: 244, h: 72 },
-      jumpbox: { x: 28, y: 562, w: 244, h: 76 },
-      dnsmi: { x: 28, y: 696, w: 244, h: 70 },
+      client: { x: 28, y: 42, w: 244, h: 68 },
+      frontdoor: { x: 28, y: 130, w: 244, h: 68 },
+      dnsmi: { x: 28, y: 248, w: 244, h: 68 },
+      github: { x: 28, y: 368, w: 244, h: 72 },
+      runner: { x: 28, y: 464, w: 244, h: 82 },
+      bastion: { x: 28, y: 588, w: 244, h: 72 },
+      jumpbox: { x: 28, y: 684, w: 244, h: 76 },
 
-      aca: { x: 348, y: 112, w: 180, h: 132 },
-      delegated: { x: 348, y: 462, w: 180, h: 124 },
-      pebus: { x: 556, y: 48, w: 164, h: 716 },
+      aca: { x: 346, y: 114, w: 160, h: 120 },
+      delegated: { x: 562, y: 188, w: 162, h: 114 },
+      pebus: { x: 562, y: 324, w: 162, h: 446 },
 
-      triage: { x: 774, y: 50, w: 184, h: 94 },
-      coordinator: { x: 774, y: 50, w: 184, h: 94 },
-      workers: { x: 1006, y: 50, w: 184, h: 94 },
-      router: { x: 822, y: 178, w: 320, h: 74 },
+      triage: { x: 774, y: 74, w: 184, h: 86 },
+      coordinator: { x: 774, y: 74, w: 184, h: 86 },
+      workers: { x: 1006, y: 74, w: 184, h: 86 },
+      router: { x: 822, y: 188, w: 320, h: 74 },
 
-      cosmos: { x: 774, y: 322, w: 416, h: 54 },
-      storage: { x: 774, y: 386, w: 416, h: 54 },
-      search: { x: 774, y: 450, w: 416, h: 54 },
+      cosmos: { x: 774, y: 378, w: 416, h: 52 },
+      storage: { x: 774, y: 436, w: 416, h: 52 },
+      search: { x: 774, y: 494, w: 416, h: 52 },
 
-      keyvault: { x: 774, y: 574, w: 130, h: 118 },
-      acr: { x: 917, y: 574, w: 130, h: 118 },
-      monitor: { x: 1060, y: 574, w: 130, h: 118 },
+      keyvault: { x: 774, y: 598, w: 130, h: 96 },
+      acr: { x: 917, y: 598, w: 130, h: 96 },
+      monitor: { x: 1060, y: 598, w: 130, h: 96 },
     },
   },
+}
+
+export function getStepWaves(step: ScenarioStep): string[][] {
+  if (step.waves && step.waves.length > 0) return step.waves
+  return [step.edges]
 }
 
 export function getArchConfig(mode: ArchMode): ArchConfig {

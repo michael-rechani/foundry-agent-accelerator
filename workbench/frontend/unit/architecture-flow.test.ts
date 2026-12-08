@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
 import { describe, it } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { AZURE_ICONS } from '../src/architecture/icons.ts'
 import {
   ARCH_CONFIGS,
@@ -15,12 +18,133 @@ import {
   getNodesForMode,
   getOrientationForWidth,
   getScenario,
+  getStepWaves,
   resolveSelectedNode,
   type ArchMode,
+  type Box,
 } from '../src/architecture/topology.ts'
 import { crumbs, viewForHash, viewHashes } from '../src/navigation.ts'
 
 const MODES: ArchMode[] = ['streamlined', 'current']
+const REPO_ROOT = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '../../..',
+)
+
+type Point = { x: number; y: number }
+
+function sampleSvgPath(d: string, curveSteps = 20): Point[] {
+  const tokens = d.match(/[MLQC]|-?\d+(?:\.\d+)?/g) ?? []
+  const pts: Point[] = []
+  let i = 0
+  let cur: Point = { x: 0, y: 0 }
+  while (i < tokens.length) {
+    const cmd = tokens[i]
+    i += 1
+    if (cmd === 'M') {
+      cur = { x: Number(tokens[i]), y: Number(tokens[i + 1]) }
+      i += 2
+      pts.push(cur)
+    } else if (cmd === 'L') {
+      const next = { x: Number(tokens[i]), y: Number(tokens[i + 1]) }
+      i += 2
+      pts.push(next)
+      cur = next
+    } else if (cmd === 'Q') {
+      const c = { x: Number(tokens[i]), y: Number(tokens[i + 1]) }
+      const p2 = { x: Number(tokens[i + 2]), y: Number(tokens[i + 3]) }
+      i += 4
+      for (let s = 1; s <= curveSteps; s += 1) {
+        const t = s / curveSteps
+        const mt = 1 - t
+        pts.push({
+          x: mt * mt * cur.x + 2 * mt * t * c.x + t * t * p2.x,
+          y: mt * mt * cur.y + 2 * mt * t * c.y + t * t * p2.y,
+        })
+      }
+      cur = p2
+    } else if (cmd === 'C') {
+      const c1 = { x: Number(tokens[i]), y: Number(tokens[i + 1]) }
+      const c2 = { x: Number(tokens[i + 2]), y: Number(tokens[i + 3]) }
+      const p3 = { x: Number(tokens[i + 4]), y: Number(tokens[i + 5]) }
+      i += 6
+      for (let s = 1; s <= curveSteps; s += 1) {
+        const t = s / curveSteps
+        const mt = 1 - t
+        pts.push({
+          x:
+            mt ** 3 * cur.x +
+            3 * mt ** 2 * t * c1.x +
+            3 * mt * t ** 2 * c2.x +
+            t ** 3 * p3.x,
+          y:
+            mt ** 3 * cur.y +
+            3 * mt ** 2 * t * c1.y +
+            3 * mt * t ** 2 * c2.y +
+            t ** 3 * p3.y,
+        })
+      }
+      cur = p3
+    }
+  }
+  return pts
+}
+
+function segmentIntersectsBoxInterior(
+  a: Point,
+  b: Point,
+  box: Box,
+  pad = 1.5,
+): boolean {
+  const x0 = box.x + pad
+  const y0 = box.y + pad
+  const x1 = box.x + box.w - pad
+  const y1 = box.y + box.h - pad
+  if (x0 >= x1 || y0 >= y1) return false
+  let t0 = 0
+  let t1 = 1
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const checks: Array<[number, number]> = [
+    [-dx, a.x - x0],
+    [dx, x1 - a.x],
+    [-dy, a.y - y0],
+    [dy, y1 - a.y],
+  ]
+  for (const [p, q] of checks) {
+    if (Math.abs(p) < 1e-9) {
+      if (q < 0) return false
+    } else {
+      const r = q / p
+      if (p < 0) {
+        if (r > t1) return false
+        if (r > t0) t0 = r
+      } else {
+        if (r < t0) return false
+        if (r < t1) t1 = r
+      }
+    }
+  }
+  return t0 < t1 - 1e-6
+}
+
+function segmentsProperlyCross(
+  a1: Point,
+  a2: Point,
+  b1: Point,
+  b2: Point,
+): boolean {
+  const cross = (o: Point, p: Point, q: Point) =>
+    (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x)
+  const d1 = cross(b1, b2, a1)
+  const d2 = cross(b1, b2, a2)
+  const d3 = cross(a1, a2, b1)
+  const d4 = cross(a1, a2, b2)
+  return (
+    ((d1 > 1e-6 && d2 < -1e-6) || (d1 < -1e-6 && d2 > 1e-6)) &&
+    ((d3 > 1e-6 && d4 < -1e-6) || (d3 < -1e-6 && d4 > 1e-6))
+  )
+}
 
 describe('architecture flow topology', () => {
   it('defines both Streamlined and Coordinator modes with 7 scenarios and 19 nodes each', () => {
@@ -239,5 +363,196 @@ describe('architecture flow topology', () => {
     assert.equal(viewHashes.architecture, '#architecture')
     assert.equal(viewForHash('#architecture'), 'architecture')
     assert.deepEqual(crumbs.architecture, ['Operations', 'Architecture'])
+  })
+
+  it('defines valid causal waves matching step.edges on every multi-hop step', () => {
+    for (const mode of MODES) {
+      const cfg = getArchConfig(mode)
+      const allEdgeIds = new Set(cfg.edges.map((e) => e.id))
+      for (const scenario of cfg.scenarios) {
+        for (const step of scenario.steps) {
+          const variants = step.bastionOnOverride
+            ? [
+                {
+                  label: `${mode}/${scenario.id}/${step.badge}`,
+                  edges: step.edges,
+                  waves: step.waves,
+                  resolvedWaves: getStepWaves(step),
+                },
+                {
+                  label: `${mode}/${scenario.id}/${step.bastionOnOverride.badge}`,
+                  edges: step.bastionOnOverride.edges,
+                  waves: step.bastionOnOverride.waves,
+                  resolvedWaves: getStepWaves({
+                    ...step,
+                    ...step.bastionOnOverride,
+                  }),
+                },
+              ]
+            : [
+                {
+                  label: `${mode}/${scenario.id}/${step.badge}`,
+                  edges: step.edges,
+                  waves: step.waves,
+                  resolvedWaves: getStepWaves(step),
+                },
+              ]
+
+          for (const variant of variants) {
+            if (variant.edges.length > 1) {
+              assert.ok(
+                Array.isArray(variant.waves) && variant.waves.length > 0,
+                `${variant.label} has multiple edges and must define explicit causal waves`,
+              )
+            }
+            if (variant.waves) {
+              const flattened: string[] = []
+              for (const wave of variant.waves) {
+                assert.ok(
+                  wave.length > 0,
+                  `${variant.label} must not contain an empty wave`,
+                )
+                for (const eid of wave) {
+                  assert.ok(
+                    allEdgeIds.has(eid),
+                    `${variant.label} wave references unknown edge ${eid}`,
+                  )
+                  flattened.push(eid)
+                }
+              }
+              assert.deepEqual(
+                [...new Set(flattened)].sort(),
+                [...new Set(variant.edges)].sort(),
+                `${variant.label} waves must cover the exact set of step.edges`,
+              )
+            }
+            assert.ok(variant.resolvedWaves.length >= 1)
+          }
+        }
+      }
+
+      for (const ep of cfg.tallBusEndpoints) {
+        assert.ok(
+          ep.edges.length > 0,
+          `${mode} bus row ${ep.label} needs edges`,
+        )
+        for (const eid of ep.edges) {
+          assert.ok(
+            allEdgeIds.has(eid),
+            `${mode} bus row ${ep.label} references unknown edge ${eid}`,
+          )
+        }
+      }
+    }
+  })
+
+  it('routes conduits with zero node-interior intersections and zero landscape crossings (Bastion OFF)', () => {
+    for (const mode of MODES) {
+      const cfg = getArchConfig(mode)
+      const nodes = getNodesForMode(mode)
+      const defaultEdges = getActiveEdgesForMode(mode, false)
+
+      // Landscape: zero non-endpoint node-interior intersections + zero edge-to-edge crossings (Bastion OFF)
+      const landscapePolys = new Map<string, Point[]>()
+      for (const edge of cfg.edges) {
+        const pts = sampleSvgPath(cfg.landscapeRoutes[edge.id])
+        assert.ok(
+          pts.length >= 2,
+          `landscape ${mode} ${edge.id} has < 2 points`,
+        )
+        for (const pt of pts) {
+          assert.ok(
+            pt.x >= 0 &&
+              pt.x <= LAYOUTS.landscape.w &&
+              pt.y >= 0 &&
+              pt.y <= LAYOUTS.landscape.h,
+            `landscape ${mode} ${edge.id} leaves viewBox at (${pt.x}, ${pt.y})`,
+          )
+        }
+        for (const nodeId of Object.keys(nodes)) {
+          if (nodeId === edge.from || nodeId === edge.to) continue
+          const box = LAYOUTS.landscape.nodes[nodeId]
+          for (let i = 0; i < pts.length - 1; i += 1) {
+            assert.equal(
+              segmentIntersectsBoxInterior(pts[i], pts[i + 1], box),
+              false,
+              `landscape ${mode} ${edge.id} passes through node ${nodeId}`,
+            )
+          }
+        }
+        if (edge.optionalGroup !== 'bastion') {
+          landscapePolys.set(edge.id, pts)
+        }
+      }
+
+      for (let i = 0; i < defaultEdges.length; i += 1) {
+        for (let j = i + 1; j < defaultEdges.length; j += 1) {
+          const e1 = defaultEdges[i]
+          const e2 = defaultEdges[j]
+          const p1 = landscapePolys.get(e1.id)!
+          const p2 = landscapePolys.get(e2.id)!
+          for (let a = 0; a < p1.length - 1; a += 1) {
+            for (let b = 0; b < p2.length - 1; b += 1) {
+              assert.equal(
+                segmentsProperlyCross(p1[a], p1[a + 1], p2[b], p2[b + 1]),
+                false,
+                `landscape ${mode} conduits ${e1.id} and ${e2.id} cross`,
+              )
+            }
+          }
+        }
+      }
+
+      // Portrait: zero non-endpoint node-interior intersections + comfortably inside viewBox
+      for (const edge of cfg.edges) {
+        const pts = sampleSvgPath(cfg.portraitRoutes[edge.id])
+        assert.ok(pts.length >= 2, `portrait ${mode} ${edge.id} has < 2 points`)
+        for (const pt of pts) {
+          assert.ok(
+            pt.x >= 8 &&
+              pt.x <= LAYOUTS.portrait.w - 8 &&
+              pt.y >= 8 &&
+              pt.y <= LAYOUTS.portrait.h - 8,
+            `portrait ${mode} ${edge.id} clips viewBox edge at (${pt.x}, ${pt.y})`,
+          )
+        }
+        for (const nodeId of Object.keys(nodes)) {
+          if (nodeId === edge.from || nodeId === edge.to) continue
+          const box = LAYOUTS.portrait.nodes[nodeId]
+          for (let i = 0; i < pts.length - 1; i += 1) {
+            assert.equal(
+              segmentIntersectsBoxInterior(pts[i], pts[i + 1], box),
+              false,
+              `portrait ${mode} ${edge.id} passes through node ${nodeId}`,
+            )
+          }
+        }
+      }
+    }
+  })
+
+  it('cites only existing documentation and workflow files in BASE_NODES.github.specs', () => {
+    const docPaths = BASE_NODES.github.specs.Docs.split('+')
+      .map((entry) => entry.trim())
+      .filter(Boolean)
+    assert.ok(docPaths.length >= 2)
+    for (const relPath of docPaths) {
+      assert.ok(
+        fs.existsSync(path.join(REPO_ROOT, relPath)),
+        `BASE_NODES.github.specs.Docs cites missing file: ${relPath}`,
+      )
+    }
+
+    const workflows = BASE_NODES.github.specs.Workflows.split(',')
+      .map((entry) => entry.trim())
+      .filter(Boolean)
+    assert.ok(workflows.length >= 3)
+    for (const wf of workflows) {
+      const wfPath = path.join(REPO_ROOT, '.github/workflows', wf)
+      assert.ok(
+        fs.existsSync(wfPath),
+        `BASE_NODES.github.specs.Workflows cites missing workflow: .github/workflows/${wf}`,
+      )
+    }
   })
 })
