@@ -16,7 +16,7 @@ to an evaluation run.
 ## SDK contract evidence, not service assumptions
 
 [The offline SDK transport tests](../evaluations/test_sdk_contract.py) exercise the pinned
-Projects 2.11.0 and OpenAI 3.60.0 clients with synthetic HTTP responses. They
+Projects 2.11.0 and OpenAI 3.63.0 clients with synthetic HTTP responses. They
 check GA custom evaluator serialization via `project.evaluators.create_version(...)`
 (introduced as GA in `azure-ai-projects==2.8.0` and adopted at `2.11.0`),
 inline evaluation/run requests, paginated results, inventory deserialization,
