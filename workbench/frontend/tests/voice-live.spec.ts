@@ -11,8 +11,8 @@ const defaultVoiceConfig: VoiceConfig = {
   enabled: true,
   live_available: false,
   reason: 'voice_live_not_configured',
-  api_version: '2025-10-01',
-  model: 'gpt-realtime',
+  api_version: '2026-07-15',
+  model: 'gpt-realtime-2.1',
   sample_rate_hz: 24000,
   agents: [
     {
@@ -114,7 +114,7 @@ test('streams a simulated call over WebSocket with live tool receipts, meter, an
             mode: 'simulate',
             template_id: 'customer-support-escalation',
             voice: 'en-US-Ava:DragonHDLatestNeural',
-            model: 'gpt-realtime',
+            model: 'gpt-realtime-2.1',
             sample_rate_hz: 24000,
           }),
         )
@@ -270,7 +270,7 @@ test('supports Interrupt (Barge-in), typed spoken turns, and End Call over WebSo
             mode: 'simulate',
             template_id: 'customer-support-escalation',
             voice: 'en-US-Ava:DragonHDLatestNeural',
-            model: 'gpt-realtime',
+            model: 'gpt-realtime-2.1',
             sample_rate_hz: 24000,
           }),
         )
@@ -401,7 +401,7 @@ test('disables live waveform and typing cursor animations under prefers-reduced-
             mode: 'simulate',
             template_id: 'customer-support-escalation',
             voice: 'en-US-Ava:DragonHDLatestNeural',
-            model: 'gpt-realtime',
+            model: 'gpt-realtime-2.1',
             sample_rate_hz: 24000,
           }),
         )
@@ -453,7 +453,7 @@ test('captures Voice Live Studio docs screenshots in light and dark themes', asy
           mode: 'simulate',
           template_id: 'customer-support-escalation',
           voice: 'en-US-Ava:DragonHDLatestNeural',
-          model: 'gpt-realtime',
+          model: 'gpt-realtime-2.1',
           sample_rate_hz: 24000,
         }),
       )
@@ -535,7 +535,7 @@ test('captures Voice Live Studio docs screenshots in light and dark themes', asy
   await openVoiceStudio(page, {
     voiceConfig: {
       ...defaultVoiceConfig,
-      api_version: '2026-04-10',
+      api_version: '2026-07-15',
       agents: [
         {
           ...defaultVoiceConfig.agents[0],

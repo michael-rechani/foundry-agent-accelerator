@@ -30,8 +30,8 @@ describe('voice config parsing and fallback', () => {
       enabled: true,
       live_available: true,
       reason: null,
-      api_version: '2025-10-01',
-      model: 'gpt-realtime',
+      api_version: '2026-07-15',
+      model: 'gpt-realtime-2.1',
       sample_rate_hz: 24000,
       agents: [
         {
@@ -66,6 +66,8 @@ describe('voice config parsing and fallback', () => {
       assert.equal(from404.fallback, true)
       assert.equal(from404.config.live_available, false)
       assert.equal(from404.config.reason, 'local_preview')
+      assert.equal(from404.config.api_version, '2026-07-15')
+      assert.equal(from404.config.model, 'gpt-realtime-2.1')
       assert.deepEqual(
         from404.config.agents.map((a) => a.template_id),
         ['customer-support-escalation', 'field-ops-copilot'],
@@ -123,7 +125,7 @@ describe('voice WebSocket protocol helpers', () => {
         mode: 'simulate',
         template_id: 'customer-support-escalation',
         voice: 'en-US-Ava:DragonHDLatestNeural',
-        model: 'gpt-realtime',
+        model: 'gpt-realtime-2.1',
         sample_rate_hz: 24000,
       },
       { type: 'status', state: 'calling_tool', detail: 'Checking ticket' },
@@ -198,7 +200,7 @@ describe('voice session reducer', () => {
         mode: 'simulate',
         template_id: profile.template_id,
         voice: profile.voice,
-        model: 'gpt-realtime',
+        model: 'gpt-realtime-2.1',
         sample_rate_hz: 24000,
       },
       '10:00:01',
