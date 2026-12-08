@@ -57,7 +57,6 @@ separate installed infrastructure from working agents, authoring and demo readin
 - [Private access](#private-access)
 - [Optional administration resources](#optional-administration-resources)
 - [Existing deployments](#existing-deployments)
-- [Diagnose the existing platform Router plan](#diagnose-the-existing-platform-router-plan)
 - [Coordinator agent access](#coordinator-agent-access)
 - [API Management gateway](#api-management-gateway)
 - [Foundry safety guardrails](#foundry-safety-guardrails)
@@ -311,62 +310,6 @@ The next apply also updates the agent storage account in place to admit the
 Foundry project as a resource instance, so live evaluation can store results.
 It doesn't change public network access. A rule already added by hand for the
 same project ID produces no change.
-
-### Diagnose the existing platform Router plan
-
-The manual
-[`Diagnose private platform Router plan`](../.github/workflows/check-platform-router-plan.yml)
-workflow prepares a full, normally refreshed plan for the existing dev platform
-on the private GitHub runner. It is a diagnostic only: it cannot apply,
-publish agents, change the Lab, grant permissions, or start the runner. A clean
-plan is not approval for deployment. Live rollout remains tracked in #522.
-
-Before a separately approved run:
-
-1. Review and merge the workflow and Router configuration to `main`. Coordinate
-   the merge with the automatic Lab image workflow; merging workbench changes can
-   also roll out a new image.
-2. Reuse the protected `TF_LAB_PLAN_CONFIG` secret described in the
-   [Lab plan runbook](../docs/lab-deployment.md#diagnose-the-existing-lab-plan).
-   Set the protected `TF_PLATFORM_INPUT_BLOB` secret to the confirmed canonical
-   platform tfvars blob's path relative to `ai-foundry/`, such as
-   `platform/example.tfvars.json`. The example is not a known deployed path.
-   The workflow reads this existing blob; it does not create or modify inputs.
-3. Confirm that the protected inputs explicitly set `deployment_principal_id`
-   to the existing platform deployer recorded in state. Otherwise planning under
-   the state identity could propose unrelated role replacements. The diagnostic
-   stops if the IDs do not match. It also stops before planning if the configured
-   jumpbox would require reading its Key Vault secret; that access needs separate
-   review, not an automatic new grant.
-4. Review and separately approve the least-privileged, temporary read permissions
-   required by the **full platform refresh**. The state identity's existing
-   runner Reader grants are not platform deployment permissions and may not be
-   sufficient for this plan. Do not silently add deployment, secret-access, or
-   role-assignment permissions to the state-only identity.
-5. Separately approve starting the private runner, which incurs compute cost,
-   dispatch the workflow from `main`, and approve its `terraform-state`
-   environment gate. Never use public access or a different identity as a
-   fallback.
-
-The diagnostic stages the checked-in platform source, verifies that the state
-identifies a Foundry account in the approved subscription, requires the
-reviewed `lab-baseline` Foundry RAI policy (`terraform/guardrails.tf`) and
-default Router inputs (allowing configured fixed model deployments only to stay
-unchanged or adopt `lab-baseline`), and checks the preview capability output
-against the planned model inputs. It rejects imports, unrelated
-managed-resource changes, other deferred reads, unrelated output changes, drift,
-and nonpassing checks. The previously paused jumpbox disk and dependent role changes in #485 are not
-authorized by a Router plan and must be resolved separately. The report contains
-only fixed labels and action counts; raw plans, state, inputs, and provider
-diagnostics stay private and are cleaned from the run's scratch directory.
-
-Terraform's backend lease temporarily changes state lock metadata and can create
-retained blob versions even when state contents are unchanged. The diagnostic
-checks the state contents and post-lock metadata, and the input contents and
-version, before accepting its result. A Router readback may be deferred until an
-eventual apply; neither a plan nor management-plane readback verifies inference.
-The separate deployment identity, guarded apply, Lab configuration change, and
-live verification still require review.
 
 ### Adopt an existing backend private endpoint
 

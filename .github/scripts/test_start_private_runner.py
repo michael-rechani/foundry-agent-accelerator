@@ -9,8 +9,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import check_lab_runner_queue as queue_checker
-
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 WORKFLOW = (WORKFLOWS / "start-private-runner.yml").read_text(encoding="utf-8")
@@ -115,13 +113,6 @@ class WorkflowContractTests(unittest.TestCase):
             if "az vm start" in content:
                 vm_starters.add(workflow_path.name)
         self.assertEqual(vm_starters, {"record-library-answers.yml", "start-private-runner.yml"})
-
-    def test_queue_checker_targets_permanent_workflow_and_rejects_retired_paths(self):
-        self.assertEqual(queue_checker.WORKFLOW_PATH, ".github/workflows/start-private-runner.yml")
-        self.assertEqual(
-            queue_checker.RETIRED_WORKFLOW_PATHS,
-            frozenset(f".github/workflows/{name}" for name in RETIRED_ONE_SHOT_WORKFLOWS),
-        )
 
 
 @unittest.skipUnless(BASH, "Bash is required for mocked shell execution")

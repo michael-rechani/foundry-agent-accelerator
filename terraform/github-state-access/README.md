@@ -39,44 +39,25 @@ to allow only TCP 443 to the existing blob private endpoint. Preserve the
 registry and Foundry input lists and all deny rules. Use the existing management
 VNet's private DNS/peering; do not add a public storage exception or a new backend.
 
-## Verify without deploying infrastructure
+## Verification and security boundaries
 
-After review and integration into `main`, manually run
-[`check-state-backend.yml`](../../.github/workflows/check-state-backend.yml).
-The runner must already be online; this workflow does not start a VM.
-Approve the environment gate. The check:
+The one-off connectivity probe and November 2026 private-rollout plan
+diagnostic workflows that exercised this identity were retired after completing
+their reviewed rollout runs (see [Current Lab rollout](#current-lab-rollout)
+below for the historical evidence).
 
-- Requires DNS to resolve exclusively to the configured RFC1918 endpoint.
-- Exchanges the GitHub OIDC assertion directly for a storage token in memory.
-- Lists at most one blob under the authorized prefix, without logging its name.
-- Requires a request for a unique nonexistent path outside the prefix to be
-  denied, without reading any existing blob.
-- Creates a unique `ai-foundry/.access-probe/` blob, acquires a finite lease,
-  verifies an independent lease attempt is rejected, releases and deletes it.
+Blob connectivity and lease verification prove backend access and locking,
+**not** permission to deploy Terraform-managed infrastructure. Locked AzureRM
+Terraform plans acquire state-blob leases and write temporary lock metadata,
+which can create retained blob versions and change ETags under the storage
+account's retention policy even when state contents are unchanged.
 
-It never downloads state contents, leases an actual state file, runs Terraform,
-publishes artifacts, or applies infrastructure. Probe deletion is still subject
-to the existing account's soft-delete/version retention policies.
-
-A successful check proves blob connectivity and locking, **not** permission to
-deploy Terraform-managed infrastructure. The separately approved
+The separately approved
 [runner planning path](../runner-plan-access/README.md) adds only three scoped
-Reader grants and tests guarded state-only writes, without infrastructure-write
-permissions. Do not add deployment permissions to this identity silently.
-Do not remove the jumpbox exception until the intended
-replacement has been verified, unless explicitly directed to revoke it anyway.
-
-The separate [Lab plan diagnostic](../../docs/lab-deployment.md#diagnose-the-existing-lab-plan)
-also uses the private runner and this protected identity. It needs separately
-approved, temporary resource Reader access and runner startup; its full plan
-holds the state lease and writes temporary lock metadata, but does not persist
-state content or apply infrastructure. Those metadata writes can create blob
-versions under the existing retention policy.
-
-The [platform Router plan diagnostic](../README.md#diagnose-the-existing-platform-router-plan)
-uses the same state identity and approval boundary. It is also plan-only and
-requires separately reviewed platform read access; it does not authorize
-infrastructure deployment, role changes, or a jumpbox secret read.
+Reader grants without infrastructure-write permissions. Do not add deployment
+permissions to this identity silently, and do not remove the jumpbox exception
+until the intended replacement has been verified, unless explicitly directed to
+revoke it anyway.
 
 ## State adoption
 

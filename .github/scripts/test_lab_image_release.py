@@ -18,7 +18,6 @@ import check_lab_image_release as guard
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = (ROOT / ".github" / "workflows" / "deploy-lab.yml").read_text(encoding="utf-8")
-APPLY_WORKFLOW = (ROOT / ".github" / "workflows" / "apply-lab-terraform.yml").read_text(encoding="utf-8")
 SHA = "a" * 40
 SUBSCRIPTION = "12345678-1234-1234-1234-123456789abc"
 REGISTRY = "private.azurecr.io"
@@ -115,6 +114,24 @@ class ReleaseGuardTests(unittest.TestCase):
                 with self.assertRaises(guard.CheckError):
                     guard.verify_main(env, SHA)
                 get.assert_not_called()
+
+    def test_json_response_enforces_https_and_object_json(self):
+        for bad_url in (
+            "http://api.github.com/repos/owner/repo",
+            "https://user:pass@api.github.com/repos/owner/repo",
+            "https://api.github.com:8443/repos/owner/repo",
+        ):
+            with self.subTest(url=bad_url), self.assertRaises(guard.CheckError):
+                guard.json_response(bad_url)
+        for body in (b"not json", b'["list"]'):
+            with self.subTest(body=body), patch.object(guard, "_send", return_value=(body, {})):
+                with self.assertRaises(guard.CheckError):
+                    guard.json_response("https://api.github.com/repos/owner/repo/git/ref/heads/main")
+        with patch.object(guard, "_send", return_value=(b'{"object":{"sha":"abc"}}', {})):
+            self.assertEqual(
+                guard.json_response("https://api.github.com/repos/owner/repo/git/ref/heads/main"),
+                {"object": {"sha": "abc"}},
+            )
 
     def test_one_known_running_revision_is_accepted(self):
         guard.verify_live_image(environment(), IMAGE, snapshot())
@@ -292,9 +309,8 @@ class WorkflowTests(unittest.TestCase):
         with self.assertRaisesRegex(guard.CheckError, "must be explicitly confirmed"):
             guard.validate_dispatch(env)
 
-    def test_existing_lab_apply_and_image_release_share_concurrency(self):
+    def test_image_release_serializes_concurrency(self):
         self.assertRegex(WORKFLOW, r"(?s)concurrency:\s+group: deploy-lab\s+cancel-in-progress: false")
-        self.assertRegex(APPLY_WORKFLOW, r"(?s)concurrency:\s+group: deploy-lab\s+cancel-in-progress: false")
 
     def test_live_check_precedes_both_registry_push_and_app_update(self):
         self.assertEqual(WORKFLOW.count("bash .github/scripts/check_lab_live_image.sh"), 6)

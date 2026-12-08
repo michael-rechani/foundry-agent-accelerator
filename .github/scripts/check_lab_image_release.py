@@ -5,15 +5,58 @@ import json
 import os
 import re
 import sys
-from urllib.parse import quote
-
-from check_state_backend import CheckError, json_response
+from urllib import error, parse, request
 
 SHA = re.compile(r"[0-9a-f]{40}")
 IMAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]*/workbench@sha256:[0-9a-f]{64}")
 UUID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._()-]{0,89}")
 REVISION = re.compile(r"[A-Za-z0-9-]+")
+
+
+class CheckError(RuntimeError):
+    pass
+
+
+class NoRedirect(request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _send(url, *, method="GET", headers=None, data=None, expected=(200,)):
+    try:
+        target = parse.urlsplit(url)
+        if (target.scheme != "https" or not target.hostname or target.username
+                or target.password or target.port not in (None, 443)):
+            raise CheckError("Only HTTPS endpoints without embedded credentials are allowed.")
+    except ValueError:
+        raise CheckError("Invalid HTTPS endpoint.") from None
+    try:
+        with request.build_opener(NoRedirect).open(
+            request.Request(url, data=data, headers=headers or {}, method=method),  # noqa: S310 -- HTTPS checked above; redirects disabled.
+            timeout=30,
+        ) as response:
+            if response.status not in expected:
+                raise CheckError(f"{method} returned unexpected HTTP {response.status}.")
+            return response.read(), response.headers
+    except error.HTTPError as exc:
+        exc.close()
+        if exc.code in expected:
+            return b"", exc.headers
+        raise CheckError(f"{method} failed with HTTP {exc.code}.") from None
+    except (error.URLError, OSError):
+        raise CheckError(f"{method} could not reach its approved endpoint.") from None
+
+
+def json_response(url, **kwargs):
+    body, _ = _send(url, **kwargs)
+    try:
+        value = json.loads(body)
+    except (ValueError, UnicodeError):
+        raise CheckError("GitHub API returned invalid JSON.") from None
+    if not isinstance(value, dict):
+        raise CheckError("GitHub API returned a non-object response.")
+    return value
 
 
 def validate_dispatch(environ):
@@ -40,7 +83,7 @@ def verify_main(environ, reviewed):
         or not environ.get("GH_TOKEN")
     ):
         raise CheckError("GitHub main-branch verification is not configured.")
-    path = "/".join(quote(part, safe="") for part in parts)
+    path = "/".join(parse.quote(part, safe="") for part in parts)
     response = json_response(
         f"https://api.github.com/repos/{path}/git/ref/heads/main",
         headers={
