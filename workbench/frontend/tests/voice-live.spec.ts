@@ -1,4 +1,5 @@
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test'
+import { docsScreenshot } from './fixtures'
 import { catalog } from './helpers/catalog'
 import { labConfig } from './helpers/lab-config'
 import { expectFitsViewport } from './helpers/layout'
@@ -436,4 +437,143 @@ test('disables live waveform and typing cursor animations under prefers-reduced-
   })
   expect(animations.bar).toBe('none')
   expect(animations.cursor).toBe('none')
+})
+
+test('captures Voice Live Studio docs screenshots in light and dark themes', async ({
+  page,
+}, testInfo) => {
+  await page.routeWebSocket(/\/api\/voice\/session/, (ws) => {
+    ws.onMessage((raw) => {
+      const msg = JSON.parse(String(raw)) as { type: string }
+      if (msg.type !== 'simulate.scenario') return
+      ws.send(
+        JSON.stringify({
+          type: 'session.ready',
+          session_id: 'vs-docs-1',
+          mode: 'simulate',
+          template_id: 'customer-support-escalation',
+          voice: 'en-US-Ava:DragonHDLatestNeural',
+          model: 'gpt-realtime',
+          sample_rate_hz: 24000,
+        }),
+      )
+      ws.send(
+        JSON.stringify({
+          type: 'transcript.user',
+          item_id: 'u-docs-1',
+          text: 'Hi, Priya Nair at Northwind Logistics (ACCT-DEMO-4091). Our ERP export has been stalled since 02:00 UTC and we need a $750 SLA credit today.',
+          final: true,
+        }),
+      )
+      ws.send(
+        JSON.stringify({
+          type: 'tool.receipt',
+          call_id: 'tc-docs-1',
+          name: 'lookup_support_account',
+          arguments: { account_id: 'ACCT-DEMO-4091' },
+          output: {
+            tier: 'Enterprise Premier',
+            sla_target_hours: 4,
+            credit_cap_usd: 500,
+          },
+          status: 'ok',
+          duration_ms: 42,
+        }),
+      )
+      ws.send(
+        JSON.stringify({
+          type: 'tool.receipt',
+          call_id: 'tc-docs-2',
+          name: 'calculate_sla_elapsed',
+          arguments: {
+            customer_start: '02:00 UTC',
+            monitoring_start: '03:30 UTC',
+            checked_at: '09:30 UTC',
+          },
+          output: {
+            customer_elapsed: '7h 30m',
+            monitoring_elapsed: '6h 00m',
+            timestamp_conflict: true,
+          },
+          status: 'ok',
+          duration_ms: 19,
+        }),
+      )
+      ws.send(
+        JSON.stringify({
+          type: 'transcript.assistant.done',
+          item_id: 'a-docs-1',
+          text: 'I verified ACCT-DEMO-4091 (Enterprise Premier) and preserved both timestamps: 7h 30m from 02:00 UTC versus 6h 00m from monitoring at 03:30 UTC. A $750 credit exceeds the $500 Support Lead cap and requires VP Customer Success approval. I drafted an unsent escalation note for review.',
+        }),
+      )
+      ws.send(
+        JSON.stringify({
+          type: 'handoff.draft',
+          title: 'Escalation Handoff — SUP-DEMO-8841 (ACCT-DEMO-4091)',
+          text: 'UNSENT DRAFT — Human confirmation required\nTimestamps: 02:00 UTC (7h 30m) vs 03:30 UTC monitoring (6h 00m).\nAuthority: $750 credit exceeds $500 cap -> route to VP Customer Success.',
+        }),
+      )
+      ws.send(
+        JSON.stringify({
+          type: 'meter.update',
+          input_tokens: 612,
+          output_tokens: 245,
+          cached_tokens: 96,
+          elapsed_ms: 1840,
+        }),
+      )
+      ws.send(
+        JSON.stringify({
+          type: 'status',
+          state: 'listening',
+          detail: 'Listening for caller follow-up or barge-in',
+        }),
+      )
+    })
+  })
+
+  await openVoiceStudio(page, {
+    voiceConfig: {
+      ...defaultVoiceConfig,
+      api_version: '2026-04-10',
+      agents: [
+        {
+          ...defaultVoiceConfig.agents[0],
+          sample_utterances: [
+            'ACCT-DEMO-4091 ERP export stalled since 02:00 UTC — check SLA and $750 credit authority.',
+            'Confirm whether renewal risk requires VP Customer Success sign-off.',
+          ],
+        },
+        defaultVoiceConfig.agents[1],
+      ],
+    },
+  })
+  await page.getByRole('button', { name: 'Run Simulated Call' }).click()
+
+  await expect(page.locator('.voice-state-pill')).toContainText('Listening')
+  await expect(
+    page.getByRole('button', { name: 'Interrupt (Barge-in)' }),
+  ).toBeEnabled()
+  await expect(page.getByLabel('How I got this')).toContainText(
+    'lookup_support_account',
+  )
+  await expect(page.getByLabel('How I got this')).toContainText(
+    'calculate_sla_elapsed',
+  )
+  await expect(page.getByLabel('Unsent draft')).toContainText(
+    'UNSENT DRAFT — Human confirmation required',
+  )
+  await expect(page.getByLabel('Session meter')).toContainText('1,840 ms')
+
+  const draftBox = await page.getByLabel('Unsent draft').boundingBox()
+  const meterBox = await page.getByLabel('Session meter').boundingBox()
+  expect(draftBox).not.toBeNull()
+  expect(meterBox).not.toBeNull()
+  expect(draftBox!.y + draftBox!.height).toBeLessThanOrEqual(meterBox!.y)
+
+  await page.emulateMedia({ colorScheme: 'light' })
+  await docsScreenshot(page, testInfo, 'voice-live.png')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await docsScreenshot(page, testInfo, 'voice-live-dark.png')
+  await page.emulateMedia({ colorScheme: 'light' })
 })

@@ -18,7 +18,7 @@ limits, and configuration loading behave.
 
 ## Conversations
 
-The Lab opens on **Chat**. Bookmark `/#chat` for that page, `/#start` for **Agents** > **Library** (the old **Find an agent** link), `/#library` for **Agents** > **Library**, `/#agents` for **Ready to chat**, `/#reviews` for **Document reviews**,
+The Lab opens on **Chat**. Bookmark `/#chat` for that page, `/#start` for **Agents** > **Library** (the old **Find an agent** link), `/#library` for **Agents** > **Library**, `/#agents` for **Ready to chat**, `/#voice` for **Voice Live Studio**, `/#reviews` for **Document reviews**,
 `/#demos` for **Guided demos** (opened from the **Agents** header), `/#addons` for **Add-ons** (also under **Operations** when **Under the hood** is on), `/#performance`,
 `/#logs`, or `/#create` for the creator when its capability is advertised. A
 valid saved-review URL still opens its review directly, including after a
@@ -33,7 +33,7 @@ data contract and deployment checks. You don't need it to use **Chat**.
 | --- | --- | --- |
 | **Library** | Lists every agent definition from `GET /api/agent-templates` with server-derived filters and live counts. | Readiness and tool mode come from the catalog, and nothing claims a connected customer system. **Expected behavior** is an acceptance description, not a recorded model response. Export downloads a ready saved record for `bundle.py export-created`. There is no one-click cross-environment deployment. **Take it to Foundry** also offers two downloads built in the browser, with nothing created in the Lab: an agent definition (the body of Foundry's create-agent-version call for a prompt agent, with a placeholder for your own model deployment) and, for agents with test results, a JSONL file of their test requests for a Foundry evaluation. **Test results** shows recorded acceptance results from `GET /api/agent-scorecards`: answer checks passed (each case is asked several times and passes only if every answer does), median response time, model cost per answer at list prices, and whether a person has signed off. Case IDs, token counts and check notes appear under the hood. |
 | **Guided demos** | Opens from the **Agents** header strip. Shows sample stories and loads a sample into an enabled matching agent, or into its library preview when the Lab has previews on. | Expected findings are examples, not live model results. You can't select hidden, failed, or unavailable agents, and the Lab never sends a sample automatically. |
-| **Add-ons** | Lists nine planned add-ons from the add-on manifests in the repository's `addons` folder (see the [add-on package format](addon-package-format.md)). Shown under **Operations** when **Under the hood** is on. The cards sit under four job headings (**Find answers**, **Work with documents**, **Remember and reuse** and **Do the work and tell people**). Each card says whether it **Lets an agent do more** (knowledge search, document extraction, notifications, code interpreter and web search) or **Supports the agent** (conversation memory, document storage, a response cache and a job queue). | Preview only. The page makes no API call, saves nothing and turns nothing on. Knowledge search carries a **Sample pilot** badge because a lookup over ten approved sample passages runs in Checklist and case helper (see the [knowledge retrieval design](knowledge-retrieval.md)). The other eight show **Not available yet**. Every add-on is off by default, private, keyless and needs its cost shown first. Web search also needs separate data-handling approval. The response cache and the job queue would keep what people asked, so they need the same retention and deletion rules as conversation memory. Service names, billing meters and the roadmap issue appear under the hood. |
+| **Add-ons** | Lists nine planned add-ons from the add-on manifests in the repository's `addons` folder (see the [add-on package format](addon-package-format.md)). Shown under **Operations** when **Under the hood** is on. The cards sit under four job headings (**Find answers**, **Work with documents**, **Remember and reuse** and **Do the work and tell people**). Each card says whether it **Lets an agent do more** (knowledge search, document extraction, notifications, code interpreter and web search) or **Supports the agent** (conversation memory, document storage, a response cache and a job queue). | Preview only. The page makes no API call, saves nothing and turns nothing on. Knowledge search carries a **Sample pilot** badge documenting the ten-passage Azure AI Search pilot (see the [knowledge retrieval design](knowledge-retrieval.md)). The other eight show **Not available yet**. Every add-on is off by default, private, keyless and needs its cost shown first. Web search also needs separate data-handling approval. The response cache and the job queue would keep what people asked, so they need the same retention and deletion rules as conversation memory. Service names, billing meters and the roadmap issue appear under the hood. |
 | **New chat** | Starts a new Chat draft for the selected agent. It's available from every page, takes you to Chat and puts the cursor in the message box. | It doesn't create an agent or submit a starter prompt. When you have unsaved messages or a draft you typed, the Lab asks before clearing them. An example you haven't edited is replaced without asking. Saved history isn't deleted. |
 | **Create agent** | Opened from **Create agent** in the **Agents** header, the spec card, or a template. Prepares a setup from a built-in template and, when enabled, lets an operator publish it. | Preparation is deterministic template assembly, not a model-designed agent. |
 | **Made in this Lab** | Lists agents published from the Lab's creation flow as a top-level tab under **Agents** when creation is on. | Ready agents can be selected in **Chat**. |
@@ -71,9 +71,9 @@ enabled entries.
 **Developer setup details** shows unchanged catalog IDs, runtime names, expected
 tool bindings, and configuration sources. These describe configured
 capabilities, not observed execution. Each answer has a collapsed **How I got
-this** panel. Its steps come only from the answer's receipts, in plain words
-such as **Asked the Checklist reviewer** or **Looked up the purchase order**,
-followed by **Wrote the answer**. Each step is **Confirmed**, **Not confirmed**,
+this** panel inside the folded turn activity drawer. Its steps come only from
+the answer's receipts, in plain words such as **Asked Support escalation
+triage** or **Looked up the vendor contract**, followed by **Wrote the answer**. Each step is **Confirmed**, **Not confirmed**,
 or **Saved earlier** (reopened from shared history and not checked again). A
 step asks another agent only when the receipt targets a different agent. A
 created agent's lookups against its own runtime name read as lookups. Answers
@@ -109,8 +109,9 @@ lead with a short takeaway and one matrix row per supplied criterion, using
 noncompliance. Case replies keep source references beside the claims they
 support. Both ask questions only when needed and leave the decision to a person. Structured document-review schemas are unchanged.
 
-Coordinator replies use **Checklist reviewer** or **Case notes summarizer**
-as the specialist label. Runtime names, tool bindings, and receipt verification
+Coordinator replies display each configured specialist's catalog label (for
+example **Support escalation triage** or **Finance & contract control**).
+Runtime names, tool bindings, and receipt verification
 remain unchanged and inspectable under **How I got this** and **Execution details**.
 Agent instruction and output-integrity changes take effect only after you publish
 a new agent version. Rebuilding the Lab alone doesn't change deployed agents.

@@ -84,7 +84,7 @@ For developers who change agents, evaluate quality, or extend the architecture.
 | **Prebuilt agents** | The agents a developer publishes from [`hosted-agents/`](../hosted-agents/). See [agent names](#agent-names). |
 | **Created agents** | Agents published from the Lab's **Create agent** page. They appear under **Agents** > **Made in this Lab**. |
 | **Coordinator** | An agent that receives your request, asks one specialist to do the work, and returns the findings. |
-| **Specialist** | An agent that the coordinator calls as a tool, such as the checklist reviewer. |
+| **Specialist** | An agent that Auto-Route or the coordinator calls directly or as a tool, such as Support escalation triage or Finance & contract control. |
 | **Platform infrastructure** | The Azure resources in the [`terraform/`](../terraform/) root. The Lab, Bastion, and monitoring each have their own Terraform root and state. |
 | **Operator** | The person who deploys and administers Azure resources and the Lab, and who confirms agent publication. |
 | **Developer** | The person who changes agent code or instructions and publishes new prebuilt agent versions. |

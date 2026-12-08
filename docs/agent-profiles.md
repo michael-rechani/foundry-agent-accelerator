@@ -152,9 +152,10 @@ only after the response completes successfully and contains nonempty output:
 
 `call_id` belongs to the surrounding Responses `function_call` and
 `function_call_output`, not to this JSON object. The Lab matches that ID, the
-configured tool name, and the expected agent. The example profile below uses
-`inspect_application` instead. Verify against the configured binding, and don't
-assume every profile uses the default tool name.
+configured tool name, and the expected agent. Custom profiles can bind their own
+tool names (for example `support_escalation` or `finance_control`). Verify
+against the configured binding, and don't assume every profile uses the default
+tool name.
 
 > [!IMPORTANT]
 > Completed execution isn't verified truth. The `output` field is text, not a

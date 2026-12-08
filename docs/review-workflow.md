@@ -70,8 +70,8 @@ for everyone with Lab access and that backup retention is separate:
    release accepts pasted text only. It has no file uploads, fetched URLs, or
    Search retrieval.
 1. Choose **Create shared review** to save the record, then **Run review** to
-   call its agent. The form names the agent doing the check. The default
-   **Checklist and case helper** selects its existing specialist tools. The
+   call its agent. The form names the agent doing the check, and when a
+   coordinator profile is active it selects its configured specialist tools. The
    review creates, configures, and deploys no agent.
 1. Read **Results** beside **Original text**.
 1. If **More information needed** appears, enter the requested details and choose

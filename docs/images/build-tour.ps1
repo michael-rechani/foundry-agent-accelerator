@@ -11,17 +11,19 @@ $ErrorActionPreference = 'Stop'
 # at 20px semibold; textLength keeps every label inside its pill whichever
 # system font renders it.
 $steps = if ($Tour -eq 'scenarios') { @(
-    [ordered]@{ Label = 'Find missing evidence'; Width = 200; Light = 'lab-demo-application.png'; Dark = 'lab-demo-application-dark.png' }
-    [ordered]@{ Label = 'Check an invoice'; Width = 155; Light = 'lab-demo-invoice.png'; Dark = 'lab-demo-invoice-dark.png' }
-    [ordered]@{ Label = 'Prepare a case brief'; Width = 185; Light = 'lab-demo-casework.png'; Dark = 'lab-demo-casework-dark.png' }
+    [ordered]@{ Label = 'Support escalation triage'; Width = 238; Light = 'lab-demo-support-escalation.png'; Dark = 'lab-demo-support-escalation-dark.png' }
+    [ordered]@{ Label = 'Finance and contract control'; Width = 264; Light = 'lab-demo-finance-control.png'; Dark = 'lab-demo-finance-control-dark.png' }
+    [ordered]@{ Label = 'Form field extraction'; Width = 198; Light = 'lab-demo-form-extraction.png'; Dark = 'lab-demo-form-extraction-dark.png' }
+    [ordered]@{ Label = 'Field operations safety'; Width = 220; Light = 'lab-demo-field-ops.png'; Dark = 'lab-demo-field-ops-dark.png' }
 ) } else { @(
     [ordered]@{ Label = 'Live agent canvas'; Width = 166; Light = 'lab-live-canvas.png'; Dark = 'lab-live-canvas-dark.png' }
     [ordered]@{ Label = 'Auto-route chat'; Width = 147; Light = 'lab-auto-route.png'; Dark = 'lab-auto-route-dark.png' }
+    [ordered]@{ Label = 'Voice Live Studio'; Width = 164; Light = 'lab-voice-live.png'; Dark = 'lab-voice-live-dark.png' }
     [ordered]@{ Label = 'Browse agents'; Width = 136; Light = 'lab-library.png'; Dark = 'lab-library-dark.png' }
     [ordered]@{ Label = 'Test results'; Width = 106; Light = 'lab-test-results.png'; Dark = 'lab-test-results-dark.png' }
     [ordered]@{ Label = 'Test a draft'; Width = 105; Light = 'lab-design-loop-review.png'; Dark = 'lab-design-loop-review-dark.png' }
     [ordered]@{ Label = 'Take it to Foundry'; Width = 168; Light = 'lab-take-to-foundry.png'; Dark = 'lab-take-to-foundry-dark.png' }
-    [ordered]@{ Label = 'Create an agent'; Width = 147; Light = 'lab-create-agent.png'; Dark = 'lab-create-agent-dark.png' }
+    [ordered]@{ Label = 'Architecture explorer'; Width = 200; Light = 'lab-architecture-flow.png'; Dark = 'lab-architecture-flow-dark.png' }
 ) }
 $tourName = if ($Tour -eq 'scenarios') { 'scenario-tour' } else { 'lab-tour' }
 
@@ -36,19 +38,19 @@ $themes = [ordered]@{
 }
 
 $title = if ($Tour -eq 'scenarios') {
-    'Foundry Agent Lab: three example walkthroughs'
+    'Foundry Agent Lab: four flagship walkthroughs'
 } else {
     'Foundry Agent Lab: tour of the Agent Factory studio'
 }
 $description = if ($Tour -eq 'scenarios') {
-    'Three example customer walkthroughs: missing application evidence, supplier invoice discrepancies, and a casework brief.'
+    'Four cross-industry flagship walkthroughs: support escalation triage, finance and contract control, form field extraction, and field operations safety.'
 } else {
-    'Seven screenshots: the Split-Pane Live Agent Canvas with versioned revisions and .agent-bundle.zip remix, Streamlined Auto-Route chat showing direct specialist dispatch and coordinator handoff, browsing the agent library, one agent''s recorded test results, the Create agent review step carrying accepted draft-test instructions, the Take it to Foundry export steps, and the Create agent page.'
+    'Eight screenshots: the Split-Pane Live Agent Canvas with versioned revisions and .agent-bundle.zip remix, Streamlined Auto-Route chat with folded turn activity and session meter, Foundry Voice Live Studio with live tool receipts and unsent handoff drafts, browsing the agent library, one agent''s recorded test results, the Create agent review step carrying accepted draft-test instructions, the Take it to Foundry export steps, and the Interactive Architecture Explorer.'
 }
 
 # Each frame holds for $frameSeconds, including a $fadeSeconds crossfade into
 # the next one. The last frame fades back to the first, so the loop has no visible jump.
-$frameSeconds = 4
+$frameSeconds = if ($Tour -eq 'scenarios') { 4 } else { 3.5 }
 $fadeSeconds = 0.6
 $cycle = $steps.Count * $frameSeconds
 
@@ -151,8 +153,8 @@ function New-Tour([string]$Name, [Collections.IDictionary]$Theme, [string[]]$Fra
     $pillX = $windowX + 88
     $badgeX = $pillX + $pillHeight / 2
     $textX = $badgeX + 24
-    $segmentWidth = 72
-    $segmentGap = 10
+    $segmentWidth = if ($steps.Count -gt 7) { 56 } else { 72 }
+    $segmentGap = if ($steps.Count -gt 7) { 8 } else { 10 }
     $progressX = $windowX + $imageWidth - 28 - ($steps.Count * $segmentWidth + ($steps.Count - 1) * $segmentGap)
 
     $css = @(

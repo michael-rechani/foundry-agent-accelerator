@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1064" viewBox="0 0 1600 1064" role="img" aria-labelledby="title desc" style="max-width:100%;height:auto">
-  <title id="title">How the review agents collaborate</title>
-  <desc id="desc">Comparison of the Lab's two routing modes in Microsoft Foundry Agent Service. Top band shows the Streamlined Direct Specialist / Auto-Route single-specialist fast path: the Triage Router inside Container Apps reads a ~100-token prompt excerpt and calls a triage model to pick the right specialist (skipping triage when an agent is chosen explicitly), then dispatches the full prompt and attachments directly to that specialist via the Responses API without a coordinator hop. The specialist streams live SSE deltas back to the Lab, saving one full LLM round-trip and avoiding re-sending large files twice; turns that need multi-specialist synthesis or explicit handoff fall back to Coordinator mode. Bottom band shows Coordinator mode: a person asks a multi-specialist or explicit-handoff question in the Lab with supplied evidence (step 1); inside Microsoft Foundry Agent Service (reached through a private endpoint using model-router by default or the configured deployment), the Coordinator calls one specialist or multiple specialists when synthesis is needed, passing the full request, evidence, and source IDs (step 2); focused specialists (such as the criteria specialist inspect_application and case notes specialist inspect_case) return completed, nonempty outputs; the Coordinator returns findings plus a tool record to the Lab (step 3); and the Lab verifies tool records while a person checks the evidence, with no automatic approval, denial, or external action (step 4). If a request is unclear the Coordinator asks for details; if a specialist call fails it reports the failure.</desc>
+  <title id="title">How the Lab agents collaborate</title>
+  <desc id="desc">Comparison of the Lab's two routing modes in Microsoft Foundry Agent Service. Top band shows the Streamlined Direct Specialist / Auto-Route single-specialist fast path: the Triage Router inside Container Apps reads a ~100-token prompt excerpt and calls a triage model to pick the right specialist (skipping triage when an agent is chosen explicitly), then dispatches the full prompt and attachments directly to that specialist via the Responses API without a coordinator hop. The specialist streams live SSE deltas back to the Lab, saving one full LLM round-trip and avoiding re-sending large files twice; turns that need multi-specialist synthesis or explicit handoff fall back to Coordinator mode. Bottom band shows Coordinator mode: a person asks a multi-specialist or explicit-handoff question in the Lab with supplied evidence (step 1); inside Microsoft Foundry Agent Service (reached through a private endpoint using model-router by default or the configured deployment), the Coordinator calls one specialist or multiple specialists when synthesis is needed, passing the full request, evidence, and source IDs (step 2); focused flagship specialists (such as Support escalation triage / support_escalation and Finance &amp; contract control / finance_control, alongside Form field extractor and Field operations &amp; safety copilot) return completed, nonempty outputs; the Coordinator returns findings plus a tool record to the Lab (step 3); and the Lab verifies tool records while a person checks the evidence, with no automatic approval, denial, or external action (step 4). If a request is unclear the Coordinator asks for details; if a specialist call fails it reports the failure.</desc>
   <defs>
     <marker id="blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
       <path d="M0 0L10 5L0 10z" fill="#4aa8ff"/>
@@ -32,7 +32,7 @@
     </style>
   </defs>
   <rect width="1600" height="1064" fill="#0d1117"/>
-  <text x="24" y="50" class="title">How the review agents collaborate</text>
+  <text x="24" y="50" class="title">How the Lab agents collaborate</text>
   <text x="24" y="86" class="sub">Two routing modes: streamlined Auto-Route direct dispatch for single-specialist turns, and Coordinator mode for synthesis.</text>
 
   <!-- Top Band: Streamlined Direct Specialist / Auto-Route -->
@@ -106,16 +106,16 @@
   <text x="682" y="884" class="detail">It reports the failure.</text>
 
   <rect x="1200" y="516" width="336" height="154" rx="10" fill="#1f252e" stroke="#637484" stroke-width="1.5"/>
-  <text x="1216" y="552" class="name">Specialist — Criteria</text>
-  <text x="1216" y="576" class="small">Focused specialist agent</text>
-  <text x="1216" y="610" class="mono">inspect_application</text>
-  <text x="1216" y="638" class="detail">Checks criteria + evidence</text>
+  <text x="1216" y="552" class="name">Support escalation</text>
+  <text x="1216" y="576" class="small">Flagship · Text + Voice Live</text>
+  <text x="1216" y="610" class="mono">support_escalation</text>
+  <text x="1216" y="638" class="detail">Checks SLA + approval caps</text>
 
   <rect x="1200" y="772" width="336" height="154" rx="10" fill="#1f252e" stroke="#637484" stroke-width="1.5"/>
-  <text x="1216" y="808" class="name">Specialist — Case notes</text>
-  <text x="1216" y="832" class="small">Focused specialist agent</text>
-  <text x="1216" y="866" class="mono">inspect_case</text>
-  <text x="1216" y="894" class="detail">Finds gaps + conflicts</text>
+  <text x="1216" y="808" class="name">Finance &amp; contract</text>
+  <text x="1216" y="832" class="small">Flagship · Docs + Math</text>
+  <text x="1216" y="866" class="mono">finance_control</text>
+  <text x="1216" y="894" class="detail">Reconciles totals + conflicts</text>
 
   <path d="M338 564H642" class="request"/>
   <circle cx="474" cy="564" r="15" fill="#4aa8ff" stroke="#1f252e" stroke-width="2.5"/>
@@ -152,5 +152,5 @@
   <text x="726" y="1036" class="small">Auto-Route</text>
   <rect x="850" y="1016" width="40" height="28" rx="6" fill="#3b300d" stroke="#a08845" stroke-width="1.5"/>
   <text x="900" y="1036" class="small">Caveat</text>
-  <text x="1576" y="1036" class="small" text-anchor="end">Specialists run via direct Auto-Route or coordinator tool call</text>
+  <text x="1576" y="1036" class="small" text-anchor="end">4 flagship specialists run via direct Auto-Route or coordinator call</text>
 </svg>

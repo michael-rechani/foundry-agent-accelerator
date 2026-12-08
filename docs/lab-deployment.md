@@ -782,7 +782,7 @@ cached dependency checks:
 python workbench/verify_private.py --base-url '<verified-private-url>'
 ```
 
-For the default **Checklist and case helper**, an additional, explicitly
+For a configured multi-specialist coordinator profile, an additional, explicitly
 approved check can exercise both specialist handoffs through the same private
 API used by the Lab:
 
