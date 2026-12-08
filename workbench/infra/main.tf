@@ -9,11 +9,6 @@ terraform {
       source  = "hashicorp/azurerm"
       version = ">= 4.81.0, < 5.0.0"
     }
-    # Needed by the Front Door AVM module (front-door.tf).
-    modtm = {
-      source  = "azure/modtm"
-      version = "~> 0.3"
-    }
   }
 }
 

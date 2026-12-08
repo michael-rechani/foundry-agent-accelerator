@@ -14,7 +14,7 @@ with their own protected state files.
   Service setup needs.
 - **Optional gateway:** the AVM
   [`Azure/avm-res-apimanagement-service/azurerm`](https://registry.terraform.io/modules/Azure/avm-res-apimanagement-service/azurerm/latest)
-  module, pinned to 0.9.0.
+  module, pinned to 0.10.0.
 - **Names:** the account is
   `foundry-hosted-agents-<base>-<environment>-<unique>`, and the project is
   `hosted-agents-<environment>`.
@@ -558,7 +558,7 @@ Don't edit files under `.terraform/modules` to remove editor warnings. They're
 downloaded dependencies, not repository source. Edits would be lost on a fresh
 initialization and would make local validation differ from CI.
 
-The pinned Foundry pattern module `0.11.3` includes storage module `0.6.9`, whose
+The pinned Foundry pattern module `0.14.0` includes storage module `0.6.9`, whose
 customer-managed-key resource uses deprecated `key_name`, `key_vault_id`, and
 `key_version` arguments. These can appear in the editor even though this
 configuration passes an existing storage account ID and doesn't instantiate
