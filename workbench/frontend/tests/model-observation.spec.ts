@@ -368,3 +368,107 @@ test('hosted chat hides benchmark selector even when preview benchmark_models ex
     page.getByRole('table', { name: 'Recent requests' }).locator('tbody tr'),
   ).toContainText('—')
 })
+
+test('Performance reference prices estimate routed GA models, flag unpriced preview models, and fill manual rates', async ({
+  page,
+}) => {
+  await openLibrary(page, {
+    libraryPreview: {
+      default_model: 'model-router',
+      benchmark_models: ['model-router', 'gpt-4.1'],
+    },
+    chatUsage: {
+      input_tokens: 1_000_000,
+      output_tokens: 100_000,
+      total_tokens: 1_100_000,
+      cached_tokens: 0,
+      reasoning_tokens: 0,
+    },
+    chatObservation: {
+      deployment: 'model-router',
+      calls: [
+        {
+          reported_model: 'gpt-6-luna',
+          model_status: 'reported',
+          usage: {
+            input_tokens: 1_000_000,
+            output_tokens: 100_000,
+            total_tokens: 1_100_000,
+            cached_tokens: 0,
+            reasoning_tokens: 0,
+          },
+        },
+        {
+          reported_model: 'gpt-6.1-sol-2026-09-29',
+          model_status: 'reported',
+          usage: {
+            input_tokens: 1_000_000,
+            output_tokens: 100_000,
+            total_tokens: 1_100_000,
+            cached_tokens: 500_000,
+            reasoning_tokens: 0,
+          },
+        },
+        {
+          reported_model: 'DeepSeek-V4.1-Flash',
+          model_status: 'reported',
+          usage: {
+            input_tokens: 500,
+            output_tokens: 100,
+            total_tokens: 600,
+            cached_tokens: 0,
+            reasoning_tokens: 0,
+          },
+        },
+      ],
+    },
+  })
+
+  await page.getByRole('switch', { name: /Under the hood/ }).check()
+  await openAgent(page, support.label)
+  await page.getByRole('button', { name: 'Try it in Chat' }).click()
+  await page.getByRole('button', { name: 'Send message' }).click()
+  await expect(page.locator('.assistant-message')).toHaveCount(1)
+
+  await workspaceNav(page)
+    .getByRole('button', { name: 'Performance', exact: true })
+    .click()
+
+  const cost = page.getByRole('region', { name: 'Token usage and cost' })
+  // Manual rates remain empty until the user explicitly applies them.
+  await expect(cost.locator('.metric-strip')).toContainText(
+    /Estimated cost\s*Add your rates/,
+  )
+
+  await cost.locator('.reference-prices > summary').click()
+  const refTable = cost.getByRole('table', {
+    name: 'Per-model reference estimate',
+  })
+  await expect(refTable).toBeVisible()
+  await expect(refTable).toContainText('gpt-6-luna')
+  await expect(refTable).toContainText('gpt-6.1-sol')
+  await expect(cost.locator('.reference-prices')).toContainText('$2.48')
+  await expect(cost.locator('.reference-prices')).toContainText(
+    'Model Router fee at $0.14/1M input tokens',
+  )
+  await expect(cost.locator('.reference-prices')).toContainText(
+    'Unpriced model(s) not in the 2026-12-08 GA snapshot: DeepSeek-V4.1-Flash',
+  )
+  await expect(cost.locator('.reference-prices')).toContainText(
+    'gpt-realtime-2.1-mini',
+  )
+
+  await cost.getByLabel('Reference model preset').selectOption('gpt-6.1-sol')
+  await cost.getByRole('button', { name: 'Fill rates' }).click()
+  await expect(
+    cost.getByLabel('Input rate per 1M tokens', { exact: true }),
+  ).toHaveValue('2')
+  await expect(cost.getByLabel('Output rate per 1M tokens')).toHaveValue('10')
+  await expect(cost.getByLabel('Cached input rate per 1M tokens')).toHaveValue(
+    '0.1',
+  )
+  await cost.getByRole('button', { name: 'Use rates' }).click()
+  await expect(cost.locator('.metric-strip')).toContainText(
+    /Estimated cost\s*3$/,
+  )
+})

@@ -180,6 +180,7 @@ export function PerformanceView({
       </section>
       <TokenCost
         usages={completed.map((item) => item.usage ?? null)}
+        measurements={completed}
         budgetAlerts={budgetAlerts}
       />
       <h2 className="request-heading" id="recent-heading">

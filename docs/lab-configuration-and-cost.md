@@ -190,7 +190,7 @@ full line-by-line baseline table and planning budget.
 ## Model limits
 
 By default, the platform deploys **Model Router** (`model-router` `2025-11-18`,
-`balanced` routing across 21 cost-controlled models) exclusively
+`balanced` routing across 19 cost-controlled non-Preview models) exclusively
 (`model_deployment = null`), and the Lab's `model_limits` Terraform variable
 defaults to `{}` (so `WORKBENCH_MODEL_LIMITS` is omitted and only the Lab's
 global caps apply). Per-deployment limits cannot account for Model Router's
@@ -254,12 +254,16 @@ How the Lab counts a model request:
 - Per-deployment `model_limits` cannot account for **Model Router**'s internal model
   selection (`model_router_deployment` in `terraform/variables.tf`). By default,
   Model Router (`2025-11-18`) is deployed exclusively (`model_deployment = null`)
-  using `balanced` routing across 21 cost-controlled models that require zero extra
-  deployments (USD 0 idle cost) and stay at or below the `gpt-4.1` cost tier
+  using `balanced` routing across 19 cost-controlled non-Preview models that require
+  zero extra deployments (USD 0 idle cost) and stay at or below the `gpt-4.1` cost tier
   (`<= $2.00` input and `<= $10.00` output per 1M tokens), excluding
-  higher-cost/superseded, Anthropic Claude, Fireworks, unentitled, and retired
-  models by default. [`scripts/prepare-fresh-install.ps1`](../scripts/prepare-fresh-install.ps1)
-  also deploys this default 21-model `model-router` exclusively (leaving
+  Preview models (including `DeepSeek-V4.1-Flash`, retiring `2026-12-15`, and
+  `grok-4.6`), higher-cost/superseded, Anthropic Claude, Fireworks, unentitled,
+  and retired models by default. The optional 7-model OpenAI triage subset
+  (`model_router_triage_deployment`) routes GA `gpt-5.6-luna` and `gpt-6-luna`
+  alongside `gpt-5.4-nano`, `gpt-5.4-mini`, `gpt-5-nano`, `gpt-5-mini`, and
+  `gpt-4.1-nano`. [`scripts/prepare-fresh-install.ps1`](../scripts/prepare-fresh-install.ps1)
+  also deploys this default 19-model `model-router` exclusively (leaving
   `model_deployment = null` and `agent_creation_model = null` so the Lab inherits
   `model-router` from `platform_state`); pass `-DisableModelRouter` only when you
   strictly want a single fixed model without Model Router. Because the default
@@ -267,6 +271,22 @@ How the Lab counts a model request:
   `model_preview_encrypted_reasoning` omits `"model-router"` by default. Calls
   routed through Model Router are bounded only by the Lab's global caps unless a
   limit is explicitly configured for the Router deployment itself.
+- **Azure reference list prices and Model Router routing fee:** Model Router
+  adds a `$0.14 / 1M` input-token routing fee (`Model Routers GL 1M Tokens` in
+  Azure Retail Prices) on top of the underlying routed model's token rates.
+  Saved Global Standard list rates for `westus3` (retrieved `2026-12-08`) live
+  in [`evaluations/evidence/model-prices-2026-12.json`](../evaluations/evidence/model-prices-2026-12.json)
+  and are surfaced opt-in under **Performance -> Token usage and cost -> Azure
+  reference list prices**. Manual rates still never auto-apply; the collapsible
+  reference panel provides one-click preset fill, per-model routed reference
+  estimates (including the `$0.14 / 1M` routing fee and explicit callouts for
+  unpriced models), and Voice Live GA list rates (`gpt-realtime-2.1` default,
+  opt-in lower-cost `gpt-realtime-2.1-mini`, and `mai-transcribe-2` at
+  `$0.54 / hour`). Newer standalone GA models in `westus3` not yet inside
+  `model-router` `2025-11-18` (`gpt-6.2-sol`, `gpt-6.2-astra`,
+  `DeepSeek-V4-Flash`, `DeepSeek-V4-Pro`, `grok-4.7`) are also listed in the
+  pricing snapshot for fixed-deployment opt-in or future router upgrades once
+  gated by live regression testing.
 - Direct library previews support side-by-side model benchmarking against an
   operator-configured allowlist. `GET /api/config` exposes
   `library_preview.default_model` and `library_preview.benchmark_models` built in

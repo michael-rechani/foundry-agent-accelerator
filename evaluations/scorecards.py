@@ -61,24 +61,40 @@ RUNS = (("direct", ANSWERS),)
 METRICS = EVIDENCE / "library-acceptance-2026-09-29-metrics.jsonl"
 # Runs 2 and up of the same cases, each row carrying its own answer and metrics.
 REPEATS = EVIDENCE / "library-repeat-2026-09-29.jsonl"
-PRICES = EVIDENCE / "model-prices-2026-09.json"
+PRICES = EVIDENCE / "model-prices-2026-12.json"
 SIGNOFFS = EVIDENCE / "signoffs.json"
 # Rows recorded before the context fingerprint existed are accepted only if this committed file holds the
 # fingerprint their case had when they were checked. `scorecards.py baseline` adds entries; it never edits one.
 CONTEXT_BASELINE = EVIDENCE / "context-baseline.json"
 _SHA256 = re.compile(r"[0-9a-f]{64}")
+_MODEL_DATE_SUFFIX = re.compile(r"-(?:20\d{2}-\d{2}-\d{2}|\d{4})$")
 
 
 def _lines(path):
     return [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
+def _resolve_model_rate(prices, model):
+    models = prices["models"]
+    if model in models:
+        return models[model]
+    lowered = {key.lower(): value for key, value in models.items()}
+    candidate = model.strip()
+    if candidate.lower() in lowered:
+        return lowered[candidate.lower()]
+    stripped = _MODEL_DATE_SUFFIX.sub("", candidate)
+    if stripped.lower() in lowered:
+        return lowered[stripped.lower()]
+    raise KeyError(model)
+
+
 def token_cost(prices, model, input_tokens, cached_tokens, output_tokens):
-    rate = prices["models"][model]
+    rate = _resolve_model_rate(prices, model)
     uncached = input_tokens - cached_tokens
     if uncached < 0:
         raise ValueError(f"{model}: cached tokens exceed input tokens")
-    total = uncached * rate["input"] + cached_tokens * rate["cached_input"] + output_tokens * rate["output"]
+    cached_rate = rate["input"] if rate.get("cached_input") is None else rate["cached_input"]
+    total = uncached * rate["input"] + cached_tokens * cached_rate + output_tokens * rate["output"]
     return total / 1_000_000
 
 

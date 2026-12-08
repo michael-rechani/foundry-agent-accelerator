@@ -312,14 +312,15 @@ by **deployment**, not by the kind of work in the template. Platform Terraform s
 (`model_preview_encrypted_reasoning`) for the configured `gpt-4.1` /
 `gpt-4.1-mini` versions and for a Router restricted entirely to those versions,
 so those previews omit encrypted reasoning. Because the default Model Router
-configuration routes in `balanced` mode across a 21-model cost-controlled subset
+configuration routes in `balanced` mode across a 19-model cost-controlled non-Preview subset
 (`<= $2.00` input / `<= $10.00` output per 1M tokens, zero extra deployments;
+Preview models including retiring `DeepSeek-V4.1-Flash` and `grok-4.6`, plus
 higher-cost, Claude, Fireworks, unentitled, and retired models excluded by default) that
 includes models beyond `gpt-4.1` and `gpt-4.1-mini`, platform Terraform omits
 `"model-router"` from `model_preview_encrypted_reasoning` by default.
 
 The map describes the configured models, not the model that actually served a
-request. Model Router's behavior with these settings and the 21-model
+request. Model Router's behavior with these settings and the 19-model
 default subset should be verified privately after any deployment or routing change. After any
 deployment or routing change, verify routing and allow it to
 take effect before running approved private inference and tool-call checks.

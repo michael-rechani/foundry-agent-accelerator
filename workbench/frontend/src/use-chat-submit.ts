@@ -367,6 +367,7 @@ export function useChatSubmit({
                 reportedModels: reportedModelsFromObservation(
                   observed.observation,
                 ),
+                modelCalls: observed.observation.calls,
               }
             : {}),
         })
