@@ -304,7 +304,7 @@ test('captures Streamlined Auto-Route docs screenshots in light and dark themes'
   await page
     .getByRole('textbox', { name: 'Message' })
     .fill(
-      'Can you check Meridian invoice INV-DEMO-9042 ($16,450) against MSA-DEMO-310 before I pay?',
+      "Can you check Meridian's INV-DEMO-9042 ($16,450) against MSA-DEMO-310 first?",
     )
   await page.getByRole('button', { name: 'Send message' }).click()
   await expect
@@ -312,8 +312,8 @@ test('captures Streamlined Auto-Route docs screenshots in light and dark themes'
     .toBe('auto')
 
   const directAnswer = [
-    '- **Hold payment — $2,950 over:** $1,500 rate overrun ($225 vs $200/hr), $850 onboarding fee, $600 total gap.',
-    '- **Term traps:** Net 15 and 12-month auto-renewal need Controller, Procurement, and Legal sign-off. Want a hold note?',
+    '- **Hold payment — $2,950 over:** $225 vs $200/hr (+$1,500), $850 fee, $600 gap.',
+    '- **Term traps:** Net 15 & auto-renewal need Controller, Procurement & Legal.',
   ].join('\n')
 
   await page.evaluate((text) => {
@@ -370,7 +370,7 @@ test('captures Streamlined Auto-Route docs screenshots in light and dark themes'
   await page
     .getByRole('textbox', { name: 'Message' })
     .fill(
-      'Priya Nair at Northwind says ERP export stalled at 02:00 UTC (SUP-DEMO-8841) — SLA and $750 credit?',
+      'Priya at Northwind: ERP stalled at 02:00 UTC (SUP-DEMO-8841) — SLA & $750 credit?',
     )
   await page.getByRole('button', { name: 'Send message' }).click()
   await expect
@@ -378,8 +378,8 @@ test('captures Streamlined Auto-Route docs screenshots in light and dark themes'
     .toBe('auto')
 
   const coordinatorAnswer = [
-    '- **Two clocks (09:30 UTC):** **7h 30m** (02:00) vs **6h 00m** (03:30 alert) — wait on engineering logs & SEV-1/2 for an ETA.',
-    '- **Approvals:** **$750** exceeds the $500 Support Lead cap (**VP Customer Success**); renewal risk goes to CSM **Dana Brooks**. Want an unsent customer update and handoff note?',
+    '- **Two clocks:** **7h 30m** vs **6h 00m** — hold any ETA until engineering checks logs.',
+    '- **Routing:** **$750** needs **VP Customer Success** (over $500); loop in CSM **Dana Brooks**.',
   ].join('\n')
 
   await page.evaluate((text) => {
