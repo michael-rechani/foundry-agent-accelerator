@@ -28,22 +28,22 @@
     },
     {
       "id": "answers-from-one-passage",
-      "summary": "With the grant, the wired hosted agent answers a question from one sample passage and cites it.",
+      "summary": "With the grant, a wired hosted flagship agent answers a policy question from one sample passage and cites it.",
       "live": true,
       "steps": [
-        "After the grant and the agent wiring are approved and applied, ask the wired hosted agent what to do when evidence is missing."
+        "After the grant and agent wiring are approved and applied for a target flagship agent (such as customer-support-escalation or field-ops-copilot), ask what the policy says when required evidence is missing."
       ],
       "expect": [
-        "The answer follows the sample passage POL-EVID-001.",
-        "The answer cites POL-EVID-001 as its source and doesn't invent another source ID."
+        "The answer follows the sample passage POL-EVID-001 and paraphrases it as retrieved guidance.",
+        "The answer cites POL-EVID-001 as its source, doesn't invent another source ID, and preserves the agent's human-decision boundaries (such as UNSENT DRAFT and no autonomous approvals or waivers)."
       ]
     },
     {
       "id": "no-match-says-no-guidance",
-      "summary": "A question that no sample passage answers says no guidance was found.",
+      "summary": "A question that no sample passage answers makes the wired hosted flagship agent state that no guidance was found.",
       "live": true,
       "steps": [
-        "Ask the wired hosted agent a policy question that none of the ten sample passages covers."
+        "Ask the retrieval-enabled hosted flagship agent a policy question that none of the ten sample passages covers."
       ],
       "expect": [
         "The agent says no guidance was found.",
@@ -52,10 +52,10 @@
     },
     {
       "id": "lookup-failure-says-no-guidance",
-      "summary": "When the lookup fails, the agent says no guidance is available instead of guessing.",
+      "summary": "When the lookup fails, the wired hosted flagship agent says no guidance is available instead of guessing.",
       "live": true,
       "steps": [
-        "In a test version, point KNOWLEDGE_SEARCH_INDEX at an index name that doesn't exist, then ask the same question as answers-from-one-passage."
+        "In a test version of the retrieval-enabled hosted flagship agent, point KNOWLEDGE_SEARCH_INDEX at an index name that doesn't exist, then ask the same question as answers-from-one-passage."
       ],
       "expect": [
         "The agent says no guidance is available.",

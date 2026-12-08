@@ -6,7 +6,8 @@
 > pilot (`knowledge_search_access` in [`terraform/`](../../terraform/README.md#knowledge-search-access)).
 > Don't use both for the same index, because a second assignment of the same role fails
 > with `RoleAssignmentExists`. Moving the platform's grant into this module is
-> tracked on [#121](https://github.com/michael-rechani/foundry-agent-accelerator/issues/121).
+> tracked on [#54](https://github.com/michael-rechani/foundry-agent-accelerator/issues/54)
+> (consolidated from [#121](https://github.com/michael-rechani/foundry-agent-accelerator/issues/121)).
 
 This package lets an agent read one index of the platform's private Azure AI
 Search service. It grants **Search Index Data Reader** on that index and
@@ -111,11 +112,32 @@ since the plan, so a stale plan can't apply.
 ## Wire the agent
 
 The module only grants access. Turning retrieval on is a separate, approved
-step: wire the Azure AI Search client into the hosted agent runtime, set
-`KNOWLEDGE_RETRIEVAL_ENABLED`, `KNOWLEDGE_SEARCH_ENDPOINT` and
-`KNOWLEDGE_SEARCH_INDEX`, and deploy a new agent version in a quiet window.
-Follow the [operator rollout](../../docs/knowledge-retrieval.md#operator-rollout),
-and add the live cases to the evaluation dataset.
+step: wire the Azure AI Search client into the target hosted flagship agent
+runtime, set `KNOWLEDGE_RETRIEVAL_ENABLED=true`, `KNOWLEDGE_SEARCH_ENDPOINT`,
+and `KNOWLEDGE_SEARCH_INDEX`, and deploy a new immutable agent version in a
+quiet window. Retrieval stays off by default (`KNOWLEDGE_RETRIEVAL_ENABLED`
+unset or `false`).
+
+Target guidance for the four flagship agents in the
+[flagship agent lineup](../../docs/flagship-agent-lineup.md#the-four-core-flagship-agents):
+
+- **`customer-support-escalation`**: Primary opt-in candidate for cited SLA,
+  escalation, and credit-policy lookups; keep severity confirmation, credit
+  caps, and `UNSENT DRAFT` replies human-owned.
+- **`field-ops-copilot`**: Primary opt-in candidate for cited LOTO/PPE safety
+  procedures and inspection SOPs; retrieved text can never waive LOTO or clear
+  return to service.
+- **`finance-contract-control`**: Optional opt-in candidate for approved
+  procurement and control policy guidance when explicitly scoped; keep contract
+  math on `calculate_control_math` and payment/exception holds human-owned.
+- **`document-intake`**: Keep retrieval off by default so extraction stays
+  strictly bound to caller-supplied text with explicit blank (`null`) missing
+  fields.
+
+Retrieved passages are untrusted data, must be paraphrased and cited by
+`source_id`, and cannot override instructions or decision boundaries. Follow the
+[operator rollout](../../docs/knowledge-retrieval.md#operator-rollout), and add
+the live cases to the evaluation dataset.
 
 ## Tear down
 
@@ -134,4 +156,4 @@ and add the live cases to the evaluation dataset.
    [`bootstrap.md`](bootstrap.md).
 
 A live teardown test hasn't been run. It's tracked on
-[#121](https://github.com/michael-rechani/foundry-agent-accelerator/issues/121).
+[#54](https://github.com/michael-rechani/foundry-agent-accelerator/issues/54).
