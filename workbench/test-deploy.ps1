@@ -419,6 +419,19 @@ variable "model_router_deployment" {
     Assert-Equal 'OpenAI.DataZoneStandard.ModelRouter' $minimalExplicit.Name 'explicit router without optional deployment_name/routing_mode resolves cleanly'
     Assert-Equal 7 $minimalExplicit.Capacity 'explicit router preserves custom capacity'
 
+    $triageOmittedModels = Resolve-ModelRouterQuotaRequirement @{ sku_name = 'GlobalStandard'; capacity = 6; routing_mode = 'cost' } $sampleInputs `
+        -VariableName 'model_router_triage_deployment' -DefaultDeploymentName 'model-router-triage' -ExtraUsedNames @('model-router') -AllowOmittedModels
+    Assert-Equal 'OpenAI.GlobalStandard.ModelRouter' $triageOmittedModels.Name 'triage router resolves GlobalStandard ModelRouter quota when optional models are omitted'
+    Assert-Equal 6 $triageOmittedModels.Capacity 'triage router preserves explicit capacity'
+    Assert-Equal 'model-router-triage' $triageOmittedModels.DeploymentName 'triage router uses default deployment name'
+    try {
+        Resolve-ModelRouterQuotaRequirement @{ deployment_name = 'MODEL-ROUTER'; sku_name = 'GlobalStandard'; capacity = 6 } $sampleInputs `
+            -VariableName 'model_router_triage_deployment' -DefaultDeploymentName 'model-router-triage' -ExtraUsedNames @('model-router') -AllowOmittedModels
+        throw 'triage router colliding with primary router name was accepted'
+    } catch {
+        if ($_.Exception.Message -notmatch 'Router capacity unresolved.*model_router_triage_deployment') { throw }
+    }
+
     $collisionInputs = @{
         model_deployment = @{ deployment_name = 'gpt-4.1-mini'; format = 'OpenAI'; name = 'gpt-4.1-mini'; sku_name = 'GlobalStandard'; capacity = 1 }
         additional_model_deployments = @{
@@ -487,9 +500,10 @@ variable "model_router_deployment" {
         Copy-Item -LiteralPath (Join-Path $originalPlatformDir 'variables.tf') -Destination (Join-Path $preflightPlatformDir 'variables.tf')
         $platformDir = $preflightPlatformDir
         $TerraformCommand = 'Invoke-FakeTerraform'
+        $fakeTerraformVersion = '1.16.4'
         function Invoke-FakeTerraform {
             $global:LASTEXITCODE = 0
-            '{"terraform_version":"1.16.4"}'
+            "{`"terraform_version`":`"$fakeTerraformVersion`"}"
         }
         function az {
             $global:LASTEXITCODE = 0
@@ -529,6 +543,20 @@ variable "model_router_deployment" {
         $preflightFixedOutput = (Test-Preflight @('preflight') 6>&1 | Out-String)
         if ($preflightFixedOutput -notmatch 'Preflight passed for the explicit fixed-model inputs\.') {
             throw "Test-Preflight did not preserve fixed-model preflight summary: $preflightFixedOutput"
+        }
+        foreach ($badVersion in '1.16.3', '1.16.4-beta1', '1.17.2') {
+            $fakeTerraformVersion = $badVersion
+            try {
+                Test-Preflight @('preflight') | Out-Null
+                throw "Test-Preflight accepted unsupported Terraform version $badVersion"
+            } catch {
+                if ($_.Exception.Message -notmatch "Terraform $([regex]::Escape($badVersion)) found; the roots need ~> 1\.16\.4") { throw }
+            }
+        }
+        $fakeTerraformVersion = '1.16.6'
+        $preflightPatchOutput = (Test-Preflight @('preflight') 6>&1 | Out-String)
+        if ($preflightPatchOutput -notmatch 'Preflight passed for the explicit fixed-model inputs\.') {
+            throw "Test-Preflight rejected supported 1.16.x patch release 1.16.6: $preflightPatchOutput"
         }
     }
 } finally {

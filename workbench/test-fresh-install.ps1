@@ -309,6 +309,45 @@ state_backend_private_endpoint_ips = ["10.44.0.4"]
         Assert-Equal 1 $freshQuota.Count 'router-only fresh install resolves only default Model Router quota'
         Assert-Equal 'OpenAI.GlobalStandard.ModelRouter' $freshQuota[0].Name 'router-only fresh install includes OpenAI.GlobalStandard.ModelRouter quota'
         Assert-Equal 10 $freshQuota[0].Capacity 'router-only fresh install inherits Terraform default Model Router capacity'
+        $triageInputs = Get-Content -LiteralPath $inputsPath -Raw | ConvertFrom-Json -AsHashtable
+        try {
+            $triageInputs['model_router_triage_deployment'] = $null
+            $triageInputs | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $inputsPath
+            $nullTriageQuota = @(Get-ModelQuotaRequirements)
+            Assert-Equal 1 $nullTriageQuota.Count 'explicit null triage router adds no extra quota'
+            Assert-Equal 10 $nullTriageQuota[0].Capacity 'explicit null triage router keeps default capacity'
+
+            $triageInputs['model_router_triage_deployment'] = @{ sku_name = 'GlobalStandard'; capacity = 10; routing_mode = 'cost' }
+            $triageInputs | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $inputsPath
+            $combinedTriageQuota = @(Get-ModelQuotaRequirements)
+            Assert-Equal 1 $combinedTriageQuota.Count 'same-SKU triage router combines with primary Model Router quota'
+            Assert-Equal 'OpenAI.GlobalStandard.ModelRouter' $combinedTriageQuota[0].Name 'combined triage quota keeps GlobalStandard ModelRouter key'
+            Assert-Equal 20 $combinedTriageQuota[0].Capacity 'same-SKU triage router adds its capacity to primary Model Router quota'
+
+            $triageInputs['model_router_triage_deployment'] = @{ sku_name = 'DataZoneStandard'; capacity = 5; routing_mode = 'cost' }
+            $triageInputs | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $inputsPath
+            $splitTriageQuota = @(Get-ModelQuotaRequirements)
+            Assert-Equal 2 $splitTriageQuota.Count 'different-SKU triage router adds a separate ModelRouter quota requirement'
+            Assert-Equal 'OpenAI.DataZoneStandard.ModelRouter' $splitTriageQuota[0].Name 'split triage quota tracks DataZoneStandard ModelRouter'
+            Assert-Equal 5 $splitTriageQuota[0].Capacity 'split triage quota preserves DataZoneStandard capacity'
+            Assert-Equal 'OpenAI.GlobalStandard.ModelRouter' $splitTriageQuota[1].Name 'split triage quota preserves GlobalStandard primary ModelRouter'
+            Assert-Equal 10 $splitTriageQuota[1].Capacity 'split triage quota preserves GlobalStandard primary capacity'
+
+            foreach ($badTriage in @(
+                    @{},
+                    @{ sku_name = 'GlobalStandard'; capacity = 10; models = @() },
+                    @{ deployment_name = 'MODEL-ROUTER'; sku_name = 'GlobalStandard'; capacity = 10 }
+                )) {
+                $triageInputs['model_router_triage_deployment'] = $badTriage
+                $triageInputs | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $inputsPath
+                Assert-Rejected { Get-ModelQuotaRequirements } 'Router capacity unresolved'
+            }
+
+            $triageInputs['model_router_deployment'] = $null
+            $triageInputs['model_router_triage_deployment'] = @{ sku_name = 'GlobalStandard'; capacity = 10 }
+            $triageInputs | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $inputsPath
+            Assert-Rejected { Get-ModelQuotaRequirements } 'configure model_router_deployment, model_deployment, or additional_model_deployments'
+        } finally { Set-Content -LiteralPath $inputsPath -Value $savedPlatform -NoNewline }
         $freshRouterUsage = [pscustomobject]@{ name = @{ value = 'OpenAI.GlobalStandard.ModelRouter' }; limit = 20; currentValue = 11 }
         Assert-Rejected { Assert-ModelQuota $freshQuota @() } 'expected one numeric quota entry for OpenAI\.GlobalStandard\.ModelRouter'
         Assert-Rejected { Assert-ModelQuota $freshQuota @($freshRouterUsage) } 'OpenAI\.GlobalStandard\.ModelRouter has 9 units free'

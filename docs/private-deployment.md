@@ -17,7 +17,7 @@ instructions.
 
 | Area | Requirement |
 | --- | --- |
-| Deployment identity | Foundry Project Manager at project scope, as Microsoft Learn asks. Whether Foundry User is enough is unconfirmed; see [permissions](permissions.md#foundry-user-and-foundry-project-manager). |
+| Deployment identity | Foundry Project Manager at project scope for standalone CLI deployment, as Microsoft Learn asks (Foundry User alone is live-confirmed sufficient for the Lab, but standalone CLI runs have still used broader operator/deployer roles); see [permissions](permissions.md#foundry-user-and-foundry-project-manager). |
 | Credential model | Authorized managed identity only |
 | Runner | Private-network machine with Foundry DNS and routing |
 | Source transfer | Reviewed source files only |
@@ -41,10 +41,12 @@ instructions.
   This runner needs Python 3.14 and the staged deployment requirements, not
   Node, Docker, Terraform state, or `azd` just to publish Python source.
 - Confirm the subscription, tenant, project endpoint, intended agent, and change.
-- The deploying identity needs Foundry Project Manager at project scope, as
-  Microsoft Learn's
+- For standalone CLI deployment with `hosted-agents/deployment.py`, grant
+  Foundry Project Manager at project scope, as Microsoft Learn's
   [deployment guide](https://learn.microsoft.com/azure/foundry/agents/how-to/deploy-hosted-agent#required-permissions)
-  asks. Learn's pages disagree on whether Foundry User is enough; see
+  asks. Live verification on 2026-12-08 (#128, #390) confirmed Foundry User
+  alone is sufficient for the Lab (`workbench/agent_publisher.py`), while
+  standalone CLI runs have still used broader operator or deployer roles; see
   [Foundry User and Foundry Project Manager](permissions.md#foundry-user-and-foundry-project-manager).
 - Use an authorized managed identity; never transfer passwords or bearer tokens.
 - Transfer only reviewed source files, not Terraform state, plans, variable
@@ -142,9 +144,11 @@ with ManagedIdentityCredential() as credential, AIProjectClient(
             print(name, 'not deployed')
 ```
 
-Record the currently routed versions before continuing. Don't redeploy healthy
-specialists merely to update the coordinator. If a specialist is missing, stage
-its equivalent five source files and deploy it first using its own requirements.
+Record the currently routed versions before continuing. When deploying a custom
+coordinator profile, don't redeploy healthy specialists merely to update the
+coordinator; if a required specialist is missing, stage its equivalent five
+source files and deploy it first using its own requirements (`basic-responses-agent`
+and the four flagship Lab agents have no specialist dependencies).
 An inventory error other than not-found is a blocker, not permission to recreate.
 An existing agent must route to a named version before redeployment.
 Reconcile `@latest`, unknown aliases, or an unrouted agent with an operator
@@ -160,26 +164,31 @@ from step 3. This is a mutating operation, not a Terraform plan or dry run.
 if ($LASTEXITCODE -ne 0) { throw 'Hosted agent deployment or verification failed' }
 ```
 
-The deployer checks the model and specialists and snapshots the previous endpoint
-before creating an immutable version. It checks that the previous route's
-positive-traffic versions are active, non-draft releases, then checks them again
-after activation and before promotion. It verifies the endpoint hasn't changed
-and promotes the candidate while preserving authorization. It reads the exact
-active route back before and after the general smoke test and both mandatory
-delegation checks. Clients may reach the candidate during testing.
+The deployer checks the configured model deployment (and any configured
+specialists for a custom coordinator profile) and snapshots the previous
+endpoint before creating an immutable version. It checks that the previous
+route's positive-traffic versions are active, non-draft releases, then checks
+them again after activation and before promotion. It verifies the endpoint
+hasn't changed and promotes the candidate while preserving authorization. It
+reads the exact active route back before and after the smoke test (plus any
+configured delegation checks when deploying a custom coordinator profile).
+Clients may reach the candidate during testing.
 
 ## 6. Verify deployment and routing
 
 Treat the update as complete only when you have all of this evidence:
 
 - The new version becomes active.
-- Application and case delegation checks each report success.
+- The deployment smoke test reports success (and for a custom coordinator
+  profile, every configured specialist delegation check reports verified
+  structured tool results).
 - Deployment exits with code zero and reports the promoted version.
 - A fresh inventory shows that version receiving the intended endpoint traffic.
 
 Record timestamps, agent/version, test outcomes, and operator identity. Avoid
-logging review bodies. Don't label a coordinator-generated sentence as proof of
-a specialist call; the verifier checks correlated structured tool results.
+logging review bodies. For a custom coordinator profile, don't label a
+coordinator-generated sentence as proof of a specialist call; the verifier
+checks correlated structured tool results.
 
 ## 7. Handle failure and cleanup
 
@@ -199,9 +208,10 @@ aren't atomic, so serialize all route edits as well as deployments. An active
 status alone doesn't prove response health. Retained versions may incur costs.
 
 > [!CAUTION]
-> Don't weaken delegation assertions to get a green deployment. If the service
-> omits structured tool results, inspect the Responses protocol from the private
-> runner and resolve that contract before publishing APIM.
+> When deploying a custom coordinator profile, don't weaken delegation
+> assertions to get a green deployment. If the service omits structured tool
+> results, inspect the Responses protocol from the private runner and resolve
+> that contract before publishing APIM.
 
 ## Troubleshooting
 
@@ -209,7 +219,7 @@ status alone doesn't prove response health. Retained versions may incur costs.
 | --- | --- | --- |
 | Azure CLI works, but Foundry calls fail. | The runner can reach ARM but lacks private Foundry DNS or routing. | Move to an approved private-network runner and verify the project endpoint path. |
 | Dependency installation fails. | The private runner lacks a working Python 3.14 environment or package access. | Fix the runner environment before setting deployment variables or mutating agents. |
-| Inventory shows `not deployed` for a specialist. | The coordinator update depends on a missing specialist. | Stage that specialist's equivalent five source files and deploy it first. |
+| Inventory shows `not deployed` for a required specialist. | A custom coordinator profile update depends on a missing specialist. | Stage that specialist's equivalent five source files and deploy it first. |
 | Deployment starts but the client disconnects. | Remote execution can outlive the initiating client connection. | Use the recorded task name, exit code, and restricted log location to confirm the result. |
 | Promotion fails after candidate creation. | Route restoration may have retained the candidate. | Inspect the actual endpoint, restore a known-good route under the lock, and clean up deliberately. |
 

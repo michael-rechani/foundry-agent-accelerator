@@ -44,7 +44,7 @@ The [existing-platform adoption guide](../terraform/bootstrap/README.md#adopt-an
 keeps DNS records and state ownership changes separate from ordinary deployment.
 
 ```powershell
-./deploy.ps1 -Subscription '<subscription-id>' -Stage preflight   # fixed-model quota checks after input preparation
+./deploy.ps1 -Subscription '<subscription-id>' -Stage preflight   # Model Router and/or fixed-model quota checks after input preparation
 # Later, ONLY after the separate state/private-host approvals:
 ./deploy.ps1 -Subscription '<subscription-id>' -StateAccount '<approved-account>' `
   -StateContainer '<approved-container>' -StateResourceGroup '<approved-group>' `
@@ -132,16 +132,21 @@ It is not a "prepare first, then run all default stages" workflow:
   -StateContainer '<approved-container>' -StateResourceGroup '<approved-group>' `
   -BlobPrivateDnsZoneId '<reviewed-bootstrap-owned-zone-resource-id>' `
   -MonthlyBudget <operator-amount-in-billing-currency> `
-  -BudgetRecipient '<operator-email>' -BudgetStartDate '<YYYY-MM-01T00:00:00Z>' `
-  -ModelCapacity <operator-selected-positive-whole-capacity>
+  -BudgetRecipient '<operator-email>' -BudgetStartDate '<YYYY-MM-01T00:00:00Z>'
 ```
 
-The ignored `terraform/terraform.tfvars.json` selects Basic Search with one replica,
-one `gpt-4.1-mini` `2025-04-14` GlobalStandard deployment, no additional models,
-and **Router explicitly disabled** until #522 is proven. `-ModelCapacity` is written
-into the actual Terraform model object. The ignored `workbench/infra/dev.tfvars.json`
-selects the same fixed creation model, keeps authoring off, and supplies the
-operator's monthly `lab_budget` and recipient. It clears the tenant-specific
+By default, the ignored `terraform/terraform.tfvars.json` selects single-region
+`westus3`, Basic Search with one replica, `model_deployment = null`, no
+additional fixed models, and omits `model_router_deployment` so Terraform's
+default 21-model cost-capped Model Router (`model-router`, `GlobalStandard`,
+capacity `10`, `$0` idle cost) applies exclusively. The ignored
+`workbench/infra/dev.tfvars.json` sets `agent_creation_model = null` (inheriting
+`model-router` from `platform_state`), keeps authoring off, and supplies the
+operator's monthly `lab_budget` and recipient. Pass `-DisableModelRouter` (and
+optionally `-ModelCapacity <operator-selected-positive-whole-capacity>`) only to
+explicitly set `model_router_deployment = null`, pin one `gpt-4.1-mini`
+`2025-04-14` `GlobalStandard` deployment, and set
+`agent_creation_model = "gpt-4.1-mini"`. It clears the tenant-specific
 per-model admission limits; global application caps remain, and real per-model
 limits must be configured from the approved deployment's observed limits.
 No budget/contact is invented. The budget alerts on the shared platform/Lab
@@ -151,18 +156,24 @@ can replace a service and lose indexes; never copy this profile onto an existing
 installation. Private ACR and the other private platform services still incur
 fixed cost; "low-cost" is not "free". Existing Terraform defaults are unchanged.
 
-Quota preflight reads the **effective JSON inputs**, groups primary and additional
-fixed deployments by model/SKU, and fails on missing, ambiguous or insufficient
-quota. Its subscription and location must match the JSON inputs. HCL overlays,
+Quota preflight reads the **effective JSON inputs** (`terraform/terraform.tfvars.json`),
+groups fixed primary and additional deployments by model/SKU, resolves
+`model_router_deployment` (explicit in JSON or parsed from
+`terraform/variables.tf`'s static default when omitted) plus any explicit
+non-null `model_router_triage_deployment`, and fails on missing, ambiguous, or
+insufficient `OpenAI.<sku_name>.ModelRouter` or fixed-model quota. Its
+subscription and location must match the JSON inputs. HCL overlays,
 auto-inputs, `TF_VAR_*` and `TF_CLI_ARGS*` prevent a trustworthy static resolution
 and stop the helper instead of reporting success. Preserve such existing inputs
 and review their complete effective plan through the approved path; do not
-remove them to pass preflight. Non-null Router settings stop with **capacity
-unresolved**: a fixed GPT quota cannot establish Router availability or routed-model
-capacity. The old `deploy.ps1 -ModelCapacity/-ModelQuotaName` overrides now reject
-instead of checking a configuration that Terraform will not deploy.
+remove them to pass preflight. Malformed, overridden, or under-specified Router
+configurations stop with **capacity unresolved**. The old
+`deploy.ps1 -ModelCapacity/-ModelQuotaName` overrides now reject instead of
+checking a configuration that Terraform will not deploy.
 The free-capacity check is conservative for an existing deployment, not a resize
-calculation; it does not prove regional model-version/SKU availability.
+calculation; regional model-version availability, routed-model support, and
+routing-mode configuration are verified at apply time by Terraform's
+`model-router` module.
 
 ### Fresh-install approval and acceptance gates
 
@@ -231,6 +242,16 @@ access, Terraform 1.16.4, and an approved private-network path to the backend
 and workload. The state account and blob container must already exist. Check
 that the executing identity has the resource, role-assignment, and
 state-container access it needs.
+
+When `enable_front_door = true` and `enable_telemetry = true` (the default),
+the pinned `Azure/avm-res-cdn-profile/azurerm` (`0.3.0`) module creates an
+empty subscription-scope `Microsoft.Resources/deployments@2025-04-01` telemetry
+deployment (`azapi_resource.telemetry`), just as the platform's pinned
+`Azure/avm-ptn-aiml-ai-foundry/azurerm` (`0.14.0`) module does. Set
+`enable_telemetry = false` in inputs when running Lab or platform Terraform
+with a resource-group-scoped identity that lacks subscription-scope deployment
+write/delete permissions (see
+[Not assigned by this repository](permissions.md#not-assigned-by-this-repository)).
 
 If the runner is a virtual machine using its managed identity, grant any
 temporary roles before starting it. The instance metadata service caches tokens
@@ -491,11 +512,12 @@ approved access, run the sample-data runtime check:
 ./workbench/test-private.ps1 -BaseUrl '<verified-private-url>'
 ```
 
-Replace the URL placeholder with the Terraform output. The check uses the
-deployed default agent and its configured specialist bindings. Review the
-sample application prompt before using it against a different agent profile.
-It makes one billable sample request. When that agent has specialist tools, the
-check requires a verified specialist receipt, and a nonempty answer isn't enough.
+Replace the URL placeholder with the Terraform output. The check runs against
+the configured default agent (`customer-support-escalation` by default). Review
+the sample prompt before using it against a different agent profile.
+It makes one billable sample request. When that agent has configured specialist
+tool bindings, the check requires a verified specialist receipt, and a nonempty
+answer isn't enough.
 
 The same check verifies Cosmos create, read, conditional update, stale-ETag
 rejection, and deletion of its own test conversation. Use `-SkipAgentCall`
@@ -506,31 +528,21 @@ cached dependency checks:
 python workbench/verify_private.py --base-url '<verified-private-url>'
 ```
 
-For a configured multi-specialist coordinator profile, an additional, explicitly
-approved check can exercise both specialist handoffs through the same private
-API used by the Lab:
-
-```powershell
-python workbench/verify_private.py --base-url '<verified-private-url>' --check-review-specialists
-```
-
-This sends up to two fictional, billable coordinator requests; each can also
-invoke a billable specialist, including when a request fails. It first requires
-the expected coordinator and both specialist bindings, then requires exactly
-one verified receipt for the expected specialist in each response. It stops on a
-failure without retrying and does not save a Lab conversation unless
-`--check-storage` is also supplied. In that case it saves and deletes the final
-verification turn. Do not combine it with `--run-agent`, which is the separate
-single-request check. Receipt checks do not prove which model a hosted agent
-used, establish answer quality, or replace a browser-based private UI check.
+When `entra_auth_enabled = true`, Container Apps EasyAuth redirects
+unauthenticated requests (except `/healthz`) to Microsoft Entra sign-in, and
+`verify_private.py --base-url` rejects redirects. Verify Entra-protected Labs
+with a signed-in browser session on the approved ingress path, or use
+`--loopback` inside the container (which injects loopback EasyAuth test headers
+when `WORKBENCH_ENTRA_AUTH_ENABLED=true`).
 
 The verifier also supports `--loopback` inside the existing Lab container. This
 can check the runtime through approved container-console access without starting
 a virtual machine or changing ingress. Transfer only the reviewed helper through
 the approved administration path and remove that temporary artifact afterward.
-Verification scripts aren't bundled in the runtime image. Loopback results
-state that browser ingress was **not** verified. Neither path
-establishes model quality.
+Verification scripts aren't bundled in the runtime image (`deploy.ps1 -Stage verify`
+runs `workbench/test-private.ps1` from the private host checkout against
+`private_url`). Loopback results state that browser ingress was **not**
+verified. Neither path establishes model quality.
 
 Successful private HTTPS, agent execution, and Cosmos CRUD verification are all
 required. An infrastructure apply alone isn't an application acceptance test. For the
@@ -553,60 +565,45 @@ deployment check.
 
 ## Prepare a Model Router rollback
 
-This is a preparation checklist, not an already authorized or live-tested
-rollback. The existing environment still needs reviewed, protected GitHub-runner
-paths for Router-related platform and Lab applies and hosted-agent publication
-or route restoration. The Router diagnostics are plan-only; the Lab diagnostic
-checks the forward change, not a rollback. Neither authorizes an apply. Their
-state locks can change blob metadata and create retained versions. See
-[rollout issue #522](https://github.com/michael-rechani/foundry-agent-accelerator/issues/522)
-and the paused platform decision in #485.
+Model Router is the default platform model in `v0.2.1` and has been live-verified
+in the clean `westus3` dev deployment (`rg-aifnd-dev-lammb`). The
+`terraform/modules/model-router` module sends routing configuration in the
+documented deployment PUT and enforces fresh management-plane readback before
+treating the deployment as verified. If a deployment PUT or readback fails in a
+future environment, it can leave a deployment present with an unverified model
+subset; inspect the deployment and Terraform state through an approved private
+path rather than blindly retrying or running targeted state edits.
 
-The Router module sends routing only in the documented deployment PUT and
-retains strict fresh management-plane readback. Removing the unsupported
-routing PATCH is a code-contract correction, not a verified live-service fix.
-A failed PUT or readback can leave a deployment present with an unverified
-model subset, and state may reflect only part of the operation. Do not route
-requests to it or blindly retry or delete it. Use an approved private-runner
-path to inspect the deployment and state, then separately review the necessary
-reconciliation or removal; no such recovery path is approved yet.
+Use this checklist when an environment needs an approved rollback from Model
+Router to a standalone fixed model (`model_deployment` configured,
+`model_router_deployment = null`):
 
-The forward platform diagnostic accepts only the exact reviewed PUT creation
-or a verified no-op. Creation requires a single deferred readback and matching
-postcondition/instance evidence; a no-op requires known matching readback values
-and a passing postcondition/instance. Missing or duplicate evidence is rejected.
-It rejects in-place Router updates, replacements, deletes,
-and every legacy PATCH state entry, including no-op or deletion of the removed
-resource. Removing the PATCH from configuration does not authorize its state
-removal. Partial creation, legacy PATCH state, and unverified readback require
-a separately reviewed recovery path, not a targeted apply, state surgery, or a
-weaker forward guard. Unrelated managed changes, drift, imports, and nonpassing
-checks remain blockers.
+Before rollout or model changes:
 
-Before rollout:
-
-1. Confirm the fixed primary model deployment is available. Record the current
-   concrete endpoint routes, versions, and model deployments for each affected
-   coordinator and specialist; retain usable recovery versions. Include any
-   Lab-created agents whose routes may change.
-2. Record the Lab's creation model, profile-specific model overrides, preview
-   and hosted reasoning settings, and per-agent budget associations. Record the
-   running Lab image digest separately. Keep protected inputs and state private;
-   don't commit them to the repository.
+1. Confirm the fixed primary model deployment (`model_deployment`) is available
+   and has sufficient regional quota. Record the current concrete endpoint
+   routes, versions, and model deployments for each hosted agent (including any
+   Lab-created agents and any custom coordinator/specialist profiles); retain
+   usable recovery versions.
+2. Record the Lab's creation model (`agent_creation_model`), profile-specific
+   model overrides, preview and hosted reasoning settings, and per-agent budget
+   associations. Record the running Lab image digest separately. Keep protected
+   inputs and state private; don't commit them to the repository.
 3. Agree on the quality, latency, throttling, and cost signals that would
-   trigger recovery. Approve the required runner operations and any billable
-   verification separately.
+   trigger recovery. Approve the required Terraform/runner operations and any
+   billable verification separately.
 
 If recovery is needed:
 
-1. Use only a reviewed, approved private-runner path. If one isn't available,
-   stop rather than applying locally, granting ad hoc permissions, hiding drift,
-   or opening a public endpoint.
-2. Restore the recorded routes for affected specialists and then the
-   coordinator, or publish fixed-model versions if the previous versions aren't
-   usable. Verify each resulting route and model configuration. Address
-   already-published Lab-created agents individually as well: changing the Lab
-   default doesn't change their existing versions.
+1. Use only a reviewed, approved private path. If one isn't available, stop
+   rather than applying locally, granting ad hoc permissions, hiding drift, or
+   opening a public endpoint.
+2. Restore the recorded routes for any affected hosted agents (specialists
+   first if using a custom coordinator profile), or publish fixed-model
+   versions if the previous versions aren't usable. Verify each resulting route
+   and model configuration. Address already-published Lab-created agents
+   individually as well: changing the Lab default doesn't change their existing
+   versions.
 3. Restore the Lab's fixed `agent_creation_model`, replace any
    `agent_creation_models` overrides still pointing to Router, and restore the
    relevant reasoning settings. Update `prebuilt_agent_models` only to match
@@ -618,7 +615,7 @@ If recovery is needed:
 5. Keep Router deployed until all active and future consumers have been
    accounted for. Remove it only through a separately approved full platform
    plan after no agent or direct client needs it. With approval for billable
-   calls, verify the restored routes and specialist receipts through the private
+   calls, verify the restored routes and agent responses through the private
    Lab, including the browser.
 
 The publisher checks the current endpoint before attempting to restore its
