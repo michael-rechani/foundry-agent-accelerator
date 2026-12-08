@@ -63,7 +63,7 @@ test('turn activity keeps continuous elapsed time across waiting and streaming t
     .toBe(true)
 
   const waiting = page.locator('.chat-waiting')
-  await expect(waiting).toContainText('Working…')
+  await expect(waiting).toContainText(`Asking ${agent.label}…`)
   await expect(waiting.locator('.turn-activity-elapsed')).toHaveText('0s')
 
   await page.evaluate(() => {
@@ -72,9 +72,7 @@ test('turn activity keeps continuous elapsed time across waiting and streaming t
         'event: status\ndata: {"stage":"tool","tool":"lookup_vendor_contract"}\n\n',
     )
   })
-  await expect(waiting).toContainText(
-    'Working… · Looking up the vendor contract…',
-  )
+  await expect(waiting).toContainText('Looking up the vendor contract…')
 
   await page.clock.runFor(3_000)
   await expect(waiting.locator('.turn-activity-elapsed')).toHaveText('3s')
@@ -89,7 +87,7 @@ test('turn activity keeps continuous elapsed time across waiting and streaming t
   await expect(live).toBeVisible()
   await expect(page.locator('.chat-waiting')).toHaveCount(0)
   await expect(live.locator('.turn-activity.is-working')).toContainText(
-    'Working… · Streaming',
+    'Streaming',
   )
   await expect(live.locator('.turn-activity-elapsed')).toHaveText('3s')
 

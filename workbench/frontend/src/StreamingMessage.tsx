@@ -63,7 +63,7 @@ export function StreamingMessage({
       </div>
       <div className="turn-activity is-working" role="status">
         <span className="turn-activity-pulse" aria-hidden="true" />
-        <span className="turn-activity-text">Working… · {statusText}</span>
+        <span className="turn-activity-text">{statusText}</span>
         <span className="turn-activity-elapsed" aria-hidden="true">
           {elapsed}s
         </span>

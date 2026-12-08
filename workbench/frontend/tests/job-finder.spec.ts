@@ -61,7 +61,7 @@ test('describing a job finds a ready agent and sends nothing', async ({
   const ask = await openJobFinder(page)
   await ask
     .getByRole('textbox', { name: 'What are you trying to do?' })
-    .fill('check a document against a checklist')
+    .fill('check a vendor invoice against our contract')
   await ask.getByRole('button', { name: 'Find an agent' }).click()
   await expect(
     ask.getByRole('heading', { level: 3, name: /^Best matches for/ }),

@@ -6,43 +6,43 @@ const FOLLOW_UPS: Record<string, FollowUp[]> = {
   'library-customer-support-escalation': [
     {
       label: 'Check credit authority and triggers',
-      text: 'Which approval tier handles the credit request, and which mandatory escalation triggers apply right now? Do not approve or deny any credit.',
+      text: "Who needs to approve the credit, and what triggers an escalation right now? Don't approve or deny any credit.",
     },
     {
       label: 'Draft the customer update',
-      text: 'Draft a short UNSENT DRAFT customer update that avoids promising credits or guaranteed ETAs.',
+      text: 'Draft a calm UNSENT DRAFT customer update I can send without promising a credit or ETA.',
     },
     {
       label: 'Questions for engineering',
-      text: 'What engineering confirmations are still missing before severity or SLA breach is decided?',
+      text: 'What do we still need engineering to confirm before we call severity or an SLA breach?',
     },
   ],
   'library-finance-contract-control': [
     {
       label: 'Show the variance breakdown',
-      text: 'Show how each variance component adds up without double-counting, keeping contract-term conflicts separate.',
+      text: 'Break down how each dollar of the variance adds up without double-counting, and keep contract-term conflicts separate.',
     },
     {
       label: 'List approval gates',
-      text: 'Which Finance, Procurement, and Legal approval gates apply before payment?',
+      text: 'Who across Finance, Procurement, and Legal needs to sign off before we pay or hold this invoice?',
     },
     {
       label: 'Draft the vendor notice',
-      text: 'Draft a short UNSENT DRAFT notice to the vendor citing the contract terms and variances.',
+      text: 'Draft a clear UNSENT DRAFT note to the vendor flagging the billing gaps and term conflicts without approving payment.',
     },
   ],
   'library-field-ops-copilot': [
     {
       label: 'Check mandatory safety gates',
-      text: 'What lockout/tagout, zero-energy, and PPE steps must be verified before opening any guard?',
+      text: 'Walk me through the lockout/tagout, zero-energy, and PPE checks I have to finish before opening the guard.',
     },
     {
       label: 'Show missing field checks',
-      text: 'Which field readings and confirmations are still missing?',
+      text: 'What readings or safety confirmations are we still missing?',
     },
     {
       label: 'Draft the site-lead note',
-      text: 'Draft a short UNSENT DRAFT escalation note for the site lead.',
+      text: 'Draft a short UNSENT DRAFT escalation note I can send to the site lead.',
     },
   ],
 }

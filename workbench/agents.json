@@ -3,7 +3,7 @@
     "id": "customer-support-escalation",
     "label": "Support escalation triage",
     "category": "Flagship: text + Voice Live",
-    "description": "Triage a customer escalation against account SLA targets and escalation policy, reconcile elapsed time and timestamps, flag what still needs confirmation, and draft an unsent customer reply.",
+    "description": "Triage a support escalation against account SLAs and credit policy, check elapsed time, and draft an unsent customer update.",
     "guidance": {
       "input": "Paste an escalation ticket, customer message, and internal support or engineering notes (including sample account and policy IDs such as ACCT-DEMO-4091 and POL-DEMO-ESCALATION).",
       "output": "A four-part triage brief (Result, Why, What to check, Next step) with verified SLA math, preserved timestamp conflicts, escalation triggers, approval authority, and an UNSENT DRAFT customer reply.",
@@ -33,7 +33,7 @@
     "id": "finance-contract-control",
     "label": "Finance & contract control",
     "category": "Flagship: docs + control math",
-    "description": "Reconcile a vendor invoice against its master contract rate card and approval matrix with deterministic Decimal control math, flag contract-term conflicts separately from arithmetic variances, and draft an unsent vendor notice.",
+    "description": "Check a vendor invoice against its contract and approval rules, reconcile variances cleanly, and draft an unsent vendor notice.",
     "guidance": {
       "input": "Paste a vendor invoice with line quantities, billed unit prices, printed total, and printed terms alongside the contract and approval policy IDs (such as MSA-DEMO-310 and FIN-DEMO-CTRL).",
       "output": "A four-part control brief (Result, Why, What to check, Next step) with non-overlapping variance reconciliation, contract-term conflict flags, required Finance/Procurement/Legal gates, and an UNSENT DRAFT vendor notice.",
@@ -63,7 +63,7 @@
     "id": "document-intake",
     "label": "Document & form extraction",
     "category": "Flagship: docs + forms",
-    "description": "Extract requested fields from forms and intake packets into structured JSON or tables, leave missing values blank, preserve conflicting values without picking a winner, and cite every source label.",
+    "description": "Pull requested fields from forms and intake packets into clean tables or JSON, leaving blanks instead of guessing.",
     "guidance": {
       "input": "Paste labeled forms, requests, or intake notes along with the exact fields you want extracted.",
       "output": "A four-part extraction brief (Result with structured JSON or table, Why with source citations, What to check with gaps and conflicts, Next step with follow-up questions).",
@@ -93,7 +93,7 @@
     "id": "field-ops-copilot",
     "label": "Field operations & safety copilot",
     "category": "Flagship: hands-free Voice Live",
-    "description": "Guide hands-free pre-inspection lockout/tagout (LOTO) and PPE checks, compute preventive maintenance intervals, refuse unsafe energization shortcuts, and draft an unsent closeout or escalation note for the site lead.",
+    "description": "Walk through lockout/tagout and PPE safety gates, check overdue service windows, and draft an unsent note for the site lead.",
     "guidance": {
       "input": "Speak or paste a field report with the asset ID, safety procedure ID, inspection date, observed readings, and last service date (such as ASSET-DEMO-410 and PROC-DEMO-LOTO-04).",
       "output": "A four-part safety brief leading with mandatory LOTO and PPE gates, followed by verified PM interval math, stop-and-escalation triggers, and an UNSENT DRAFT note for the site lead.",
