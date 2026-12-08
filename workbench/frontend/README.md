@@ -194,7 +194,7 @@ production assets first.
 
 The `tests/library*.spec.ts` specs route `/api/agent-templates` (through
 `tests/helpers/library-lab.ts`) to `tests/agent-templates.fixture.json`, which
-`workbench/test_frontend_catalog_fixture.py` keeps identical to the served
+`workbench/tests/test_frontend_catalog_fixture.py` keeps identical to the served
 catalog. After a catalog change, regenerate it from `workbench` and format it:
 
 ```powershell

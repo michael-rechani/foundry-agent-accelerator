@@ -19,7 +19,7 @@ import agent_bundle
 from agent_creation import CreationSettings
 from app import Settings, create_app
 from log_capture import CapturedLabLogs
-from test_rule_copies import ROOT, load
+from .test_rule_copies import ROOT, load
 
 reference = load("agent_bundle_reference", "hosted-agents/bundle.py", "hosted-agents")
 SAMPLE = ROOT / "hosted-agents" / "basic-responses-agent"

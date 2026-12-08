@@ -20,7 +20,7 @@ from entra_auth import EntraAuthSettings
 from history import CosmosHistory
 from library_preview import DESIGNER_ID, MAX_TOOL_ROUNDS, PREVIEW_AGENT
 from log_capture import CapturedLabLogs
-from test_entra_auth import ALLOWED_USER_OID, CREATOR_GROUP, KEY_HASH, OPERATOR_KEY, READER_OID, easyauth_headers
+from .test_entra_auth import ALLOWED_USER_OID, CREATOR_GROUP, KEY_HASH, OPERATOR_KEY, READER_OID, easyauth_headers
 
 CREATED_AGENT_FIELDS = {
     "id", "kind", "project", "name", "template_id", "instructions", "runtime_name", "version", "status", "stage",

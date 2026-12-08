@@ -10,7 +10,7 @@ from agent_templates import LIBRARY_ORDER, RETIRED_TEMPLATES, TEMPLATE_METADATA,
 from agent_templates._loader import AGENTS_DIRECTORY, AgentFileError, load_agents
 from agent_templates.catalog import _MATCHERS
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[1]
 VOCABULARY = {
     "sectors": {"cross-sector": "Works in any sector", "private": "Private sector", "public": "Public sector"},
     "industries": {"finance", "retail"},

@@ -957,7 +957,7 @@ def create_app(settings=None, gateway=None, history_store=None, publisher=None, 
     created_agents = AgentCreations(settings, history_store, publisher)
     chat = ChatReviews(settings, registry, gateway, created_agents, model_gate, model_budgets)
     design_loop = DesignLoop(settings, gateway, execution_receipts, retry_after_seconds, model_gate, model_budgets)
-    voice_live = voice_live or VoiceLiveService(settings)
+    voice_live = voice_live or VoiceLiveService(settings, budgets=model_budgets)
     dependencies = DependencyMonitor(settings, gateway, agents, history_store)
 
     @asynccontextmanager

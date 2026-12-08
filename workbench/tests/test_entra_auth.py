@@ -24,7 +24,7 @@ from entra_auth import (
 )
 from history import CosmosHistory
 from log_capture import CapturedLabLogs
-from test_agent_creation import FakePublisher, MemoryStore
+from .test_agent_creation import FakePublisher, MemoryStore
 
 OPERATOR_KEY = "operator-secret-key-with-at-least-thirty-two-characters"
 KEY_HASH = hashlib.sha256(OPERATOR_KEY.encode("utf-8")).hexdigest()
@@ -991,7 +991,7 @@ class EntraOwnerScopedHistoryAndReviewTests(CapturedLabLogs, unittest.IsolatedAs
             self.assertEqual(added.json()["status"], "draft")
 
     async def test_cosmos_list_reviews_scopes_by_owner_partition_and_parameter(self):
-        from test_history import FakeContainer
+        from .test_history import FakeContainer
 
         container = FakeContainer([
             {

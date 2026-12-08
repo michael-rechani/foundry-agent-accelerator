@@ -53,11 +53,11 @@ export function LibraryList({
           Agents matching the current filters
         </caption>
         <colgroup>
-          <col style={{ width: '28%' }} />
-          <col />
-          <col style={{ width: '16%' }} />
-          <col style={{ width: '15%' }} />
-          <col style={{ width: '112px' }} />
+          <col className="library-list-col-agent" />
+          <col className="library-list-col-job" />
+          <col className="library-list-col-sector" />
+          <col className="library-list-col-readiness" />
+          <col className="library-list-col-action" />
         </colgroup>
         <thead>
           <tr>

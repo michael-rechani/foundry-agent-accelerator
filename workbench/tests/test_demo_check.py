@@ -19,7 +19,7 @@ import tempfile
 import threading
 import unittest
 
-WORKBENCH_DIR = Path(__file__).resolve().parent
+WORKBENCH_DIR = Path(__file__).resolve().parents[1]
 DEMO_CHECK_SCRIPT = WORKBENCH_DIR / "demo-check.ps1"
 
 PROXY_ENV_KEYS = frozenset(

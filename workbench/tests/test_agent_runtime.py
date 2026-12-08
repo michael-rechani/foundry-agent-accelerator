@@ -264,7 +264,7 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(demo_policy(identifier), DEMO_POLICY)
 
     def test_packaged_tools_calculate_without_access_to_the_workbench(self):
-        demo_tools_path = Path(__file__).resolve().parent / "agent_runtime" / "demo_tools.py"
+        demo_tools_path = Path(__file__).resolve().parents[1] / "agent_runtime" / "demo_tools.py"
         self.assertLessEqual(len(demo_tools_path.read_bytes()), 65536)
         package, _ = runtime_package()
         with tempfile.TemporaryDirectory() as directory:

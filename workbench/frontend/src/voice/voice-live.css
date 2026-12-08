@@ -343,6 +343,37 @@
   transition: transform 0.12s ease;
 }
 
+.voice-level-bar[data-level='1'] {
+  transform: scaleY(0.24);
+}
+.voice-level-bar[data-level='2'] {
+  transform: scaleY(0.32);
+}
+.voice-level-bar[data-level='3'] {
+  transform: scaleY(0.4);
+}
+.voice-level-bar[data-level='4'] {
+  transform: scaleY(0.49);
+}
+.voice-level-bar[data-level='5'] {
+  transform: scaleY(0.58);
+}
+.voice-level-bar[data-level='6'] {
+  transform: scaleY(0.66);
+}
+.voice-level-bar[data-level='7'] {
+  transform: scaleY(0.75);
+}
+.voice-level-bar[data-level='8'] {
+  transform: scaleY(0.83);
+}
+.voice-level-bar[data-level='9'] {
+  transform: scaleY(0.92);
+}
+.voice-level-bar[data-level='10'] {
+  transform: scaleY(1);
+}
+
 .voice-level-meter.is-active .voice-level-bar {
   opacity: 0.9;
 }
