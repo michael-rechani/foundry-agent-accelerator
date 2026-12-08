@@ -694,33 +694,40 @@ function Get-DefaultModelRouterDeployment([string]$Directory = $platformDir) {
     return , $defaultValue
 }
 
-function Resolve-ModelRouterQuotaRequirement([object]$Router, [System.Collections.IDictionary]$Inputs) {
+function Resolve-ModelRouterQuotaRequirement(
+    [object]$Router,
+    [System.Collections.IDictionary]$Inputs,
+    [string]$VariableName = 'model_router_deployment',
+    [string]$DefaultDeploymentName = 'model-router',
+    [string[]]$ExtraUsedNames = @(),
+    [switch]$AllowOmittedModels
+) {
     if ($Router -isnot [System.Collections.IDictionary]) {
-        throw 'Model Router capacity unresolved: model_router_deployment must be a JSON object or null.'
+        throw "Model Router capacity unresolved: $VariableName must be a JSON object or null."
     }
     $allowedKeys = @('deployment_name', 'sku_name', 'capacity', 'routing_mode', 'models')
     $unknownKeys = @($Router.Keys | Where-Object { $_ -cnotin $allowedKeys })
     if ($unknownKeys.Count) {
-        throw "Model Router capacity unresolved: unsupported model_router_deployment attribute(s): $($unknownKeys -join ', ')."
+        throw "Model Router capacity unresolved: unsupported $VariableName attribute(s): $($unknownKeys -join ', ')."
     }
     if (-not $Router.Contains('sku_name') -or $Router['sku_name'] -isnot [string] -or
         $Router['sku_name'] -cnotin @('GlobalStandard', 'DataZoneStandard')) {
-        throw 'Model Router capacity unresolved: supply explicit sku_name (GlobalStandard or DataZoneStandard) for model_router_deployment.'
+        throw "Model Router capacity unresolved: supply explicit sku_name (GlobalStandard or DataZoneStandard) for $VariableName."
     }
     if (-not $Router.Contains('capacity')) {
-        throw 'Model Router capacity unresolved: supply a positive whole capacity for model_router_deployment.'
+        throw "Model Router capacity unresolved: supply a positive whole capacity for $VariableName."
     }
     $capacity = $Router['capacity']
     if ($capacity -isnot [ValueType] -or $capacity -is [bool] -or
         -not [double]::IsFinite([double]$capacity) -or $capacity -le 0 -or
         [math]::Floor($capacity) -ne $capacity) {
-        throw 'Model Router capacity unresolved: supply a positive whole capacity for model_router_deployment.'
+        throw "Model Router capacity unresolved: supply a positive whole capacity for $VariableName."
     }
-    $deploymentName = 'model-router'
+    $deploymentName = $DefaultDeploymentName
     if ($Router.Contains('deployment_name') -and $null -ne $Router['deployment_name']) {
         $deploymentName = $Router['deployment_name']
         if ($deploymentName -isnot [string] -or $deploymentName -cnotmatch '^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$') {
-            throw 'Model Router capacity unresolved: model_router_deployment.deployment_name must be a valid deployment name.'
+            throw "Model Router capacity unresolved: $VariableName.deployment_name must be a valid deployment name."
         }
     }
     $usedNames = [Collections.Generic.List[string]]::new()
@@ -730,42 +737,52 @@ function Resolve-ModelRouterQuotaRequirement([object]$Router, [System.Collection
     foreach ($extraName in $Inputs.additional_model_deployments.Keys) {
         $usedNames.Add([string]$extraName)
     }
+    foreach ($extraName in $ExtraUsedNames) {
+        if ($extraName) { $usedNames.Add($extraName) }
+    }
     if (@($usedNames | Where-Object { $_ -ieq $deploymentName }).Count) {
-        throw 'Model Router capacity unresolved: model_router_deployment.deployment_name must be case-insensitively distinct from primary and additional deployment names.'
+        throw "Model Router capacity unresolved: $VariableName.deployment_name must be case-insensitively distinct from other configured deployment names."
     }
     if ($Router.Contains('routing_mode') -and $null -ne $Router['routing_mode']) {
         if ($Router['routing_mode'] -isnot [string] -or $Router['routing_mode'] -cnotin @('balanced', 'cost', 'quality')) {
-            throw 'Model Router capacity unresolved: model_router_deployment.routing_mode must be balanced, cost, or quality.'
+            throw "Model Router capacity unresolved: $VariableName.routing_mode must be balanced, cost, or quality."
         }
     }
-    if (-not $Router.Contains('models') -or $null -eq $Router['models'] -or
-        $Router['models'] -is [string] -or $Router['models'] -isnot [System.Collections.IList] -or
-        $Router['models'].Count -eq 0) {
-        throw 'Model Router capacity unresolved: model_router_deployment.models must be a nonempty list of model objects.'
-    }
-    $seenModels = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    foreach ($entry in $Router['models']) {
-        if ($entry -isnot [System.Collections.IDictionary]) {
-            throw 'Model Router capacity unresolved: each entry in model_router_deployment.models must be an object with format, name, and version.'
+    $hasModels = $Router.Contains('models') -and $null -ne $Router['models']
+    if (-not $hasModels) {
+        if (-not $AllowOmittedModels) {
+            throw "Model Router capacity unresolved: $VariableName.models must be a nonempty list of model objects."
         }
-        $badModelKeys = @($entry.Keys | Where-Object { $_ -cnotin @('format', 'name', 'version') })
-        if ($badModelKeys.Count) {
-            throw 'Model Router capacity unresolved: each entry in model_router_deployment.models must contain only format, name, and version.'
+    } else {
+        if ($Router['models'] -is [string] -or $Router['models'] -isnot [System.Collections.IList] -or
+            $Router['models'].Count -eq 0) {
+            throw "Model Router capacity unresolved: $VariableName.models must be a nonempty list of model objects."
         }
-        foreach ($field in 'format', 'name', 'version') {
-            if (-not $entry.Contains($field) -or $entry[$field] -isnot [string] -or
-                $entry[$field].Length -eq 0 -or $entry[$field].Trim() -cne $entry[$field]) {
-                throw 'Model Router capacity unresolved: each entry in model_router_deployment.models must have nonblank format, name, and version without surrounding whitespace.'
+        $seenModels = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($entry in $Router['models']) {
+            if ($entry -isnot [System.Collections.IDictionary]) {
+                throw "Model Router capacity unresolved: each entry in $VariableName.models must be an object with format, name, and version."
             }
-        }
-        $modelKey = ConvertTo-Json -InputObject @($entry['format'].ToLowerInvariant(), $entry['name'].ToLowerInvariant(), $entry['version'].ToLowerInvariant()) -Compress
-        if (-not $seenModels.Add($modelKey)) {
-            throw 'Model Router capacity unresolved: model_router_deployment.models must contain unique entries.'
+            $badModelKeys = @($entry.Keys | Where-Object { $_ -cnotin @('format', 'name', 'version') })
+            if ($badModelKeys.Count) {
+                throw "Model Router capacity unresolved: each entry in $VariableName.models must contain only format, name, and version."
+            }
+            foreach ($field in 'format', 'name', 'version') {
+                if (-not $entry.Contains($field) -or $entry[$field] -isnot [string] -or
+                    $entry[$field].Length -eq 0 -or $entry[$field].Trim() -cne $entry[$field]) {
+                    throw "Model Router capacity unresolved: each entry in $VariableName.models must have nonblank format, name, and version without surrounding whitespace."
+                }
+            }
+            $modelKey = ConvertTo-Json -InputObject @($entry['format'].ToLowerInvariant(), $entry['name'].ToLowerInvariant(), $entry['version'].ToLowerInvariant()) -Compress
+            if (-not $seenModels.Add($modelKey)) {
+                throw "Model Router capacity unresolved: $VariableName.models must contain unique entries."
+            }
         }
     }
     [pscustomobject]@{
-        Name     = "OpenAI.$($Router['sku_name']).ModelRouter"
-        Capacity = [long]$capacity
+        Name           = "OpenAI.$($Router['sku_name']).ModelRouter"
+        Capacity       = [long]$capacity
+        DeploymentName = $deploymentName
     }
 }
 
@@ -804,13 +821,22 @@ function Get-ModelQuotaRequirements {
     } else {
         $router = Get-DefaultModelRouterDeployment
     }
+    $primaryRouterNames = @()
     if ($null -ne $router) {
         $routerRequirement = Resolve-ModelRouterQuotaRequirement $router $inputs
         if (-not $totals.Contains($routerRequirement.Name)) { $totals[$routerRequirement.Name] = 0 }
         $totals[$routerRequirement.Name] += $routerRequirement.Capacity
+        $primaryRouterNames = @($routerRequirement.DeploymentName)
     }
     if ($totals.Count -eq 0) {
         throw 'Model capacity unresolved: configure model_router_deployment, model_deployment, or additional_model_deployments.'
+    }
+    if ($inputs.Contains('model_router_triage_deployment') -and $null -ne $inputs['model_router_triage_deployment']) {
+        $triageRequirement = Resolve-ModelRouterQuotaRequirement $inputs['model_router_triage_deployment'] $inputs `
+            -VariableName 'model_router_triage_deployment' -DefaultDeploymentName 'model-router-triage' `
+            -ExtraUsedNames $primaryRouterNames -AllowOmittedModels
+        if (-not $totals.Contains($triageRequirement.Name)) { $totals[$triageRequirement.Name] = 0 }
+        $totals[$triageRequirement.Name] += $triageRequirement.Capacity
     }
     foreach ($quota in ($totals.Keys | Sort-Object)) {
         [pscustomobject]@{ Name = $quota; Capacity = $totals[$quota] }
@@ -889,7 +915,7 @@ function Test-Preflight([string[]]$Selected) {
     }
     if ($problems.Count) { throw ($problems -join "`n") }
     $version = (& $TerraformCommand version -json | ConvertFrom-Json).terraform_version
-    if ($version -notmatch '^1\.16\.') { $problems.Add("Terraform $version found; the roots need 1.16.x.") }
+    if ($version -notmatch '^1\.16\.(\d+)$' -or [int]$Matches[1] -lt 4) { $problems.Add("Terraform $version found; the roots need ~> 1.16.4 (1.16.4 or a later 1.16 patch).") }
     if (@($Selected) -contains 'image' -and -not (Get-Command docker -ErrorAction SilentlyContinue)) { $problems.Add('docker is needed to build the image.') }
     if (@($Selected) -match '^(verify|agents)$' -and -not (Get-Command python -ErrorAction SilentlyContinue)) { $problems.Add('python is needed to verify and publish agents.') }
     if (@($Selected) -contains 'runner') { Assert-RunnerInputs }
@@ -1159,7 +1185,7 @@ function Invoke-VerifyStage {
 }
 
 function Invoke-AgentsStage {
-    if (-not $Agent) { throw 'Name the agents to publish with -Agent, specialists before coordinators. Publishing is billable and changes routing.' }
+    if (-not $Agent) { throw 'Name the hosted agents under hosted-agents/ to publish with -Agent (for example basic-responses-agent; if publishing a custom coordinator profile, publish its specialists first). Publishing is billable and changes routing.' }
     Initialize-PlatformRoot
     $endpoint = Get-Native $TerraformCommand @("-chdir=$platformDir", 'output', '-raw', 'foundry_project_endpoint')
     if ($AgentModel) {
