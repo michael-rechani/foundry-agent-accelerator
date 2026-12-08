@@ -18,6 +18,7 @@ export type Measurement = {
   usage?: Usage | null
   deployment?: string | null
   reportedModels?: string[]
+  modelCalls?: ModelObservation['calls']
 }
 
 export type ModelSummary = {

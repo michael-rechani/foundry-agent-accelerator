@@ -4,9 +4,9 @@
   "checks_dataset": "library-flagship-v1",
   "prices": {
     "currency": "USD",
-    "retrieved_on": "2026-09-28",
+    "retrieved_on": "2026-12-08",
     "source": "https://prices.azure.com/api/retail/prices",
-    "region": "northcentralus",
+    "region": "westus3",
     "deployment_type": "Global Standard"
   },
   "scorecards": [

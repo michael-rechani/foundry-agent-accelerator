@@ -654,3 +654,55 @@ run "router_only_without_primary_deployment" {
     error_message = "Router-only configuration without a primary fixed deployment must return only model-router."
   }
 }
+
+run "ga_routed_models_subset_verification" {
+  command   = apply
+  state_key = "ga-routed-subset"
+
+  variables {
+    primary_deployment_name           = null
+    additional_model_deployment_names = []
+    model_router_deployment = {
+      models = [
+        { format = "OpenAI", name = "gpt-5.6-luna", version = "2026-07-09" },
+        { format = "OpenAI", name = "gpt-6-luna", version = "2026-09-22" },
+        { format = "OpenAI", name = "gpt-6-sol", version = "2026-09-22" },
+        { format = "OpenAI", name = "gpt-6.1-sol", version = "2026-09-29" },
+        { format = "OpenAI", name = "gpt-6.1-terra", version = "2026-10-26" },
+        { format = "DeepSeek", name = "DeepSeek-V3.2", version = "1" },
+        { format = "xAI", name = "grok-4-1-fast-reasoning", version = "1" },
+      ]
+    }
+  }
+
+  override_data {
+    target = data.azapi_resource.model_router_routing[0]
+    values = {
+      name = "model-router"
+      output = {
+        properties = {
+          routing = {
+            mode = "balanced"
+            models = [
+              { format = "OpenAI", name = "gpt-5.6-luna", version = "2026-07-09" },
+              { format = "OpenAI", name = "gpt-6-luna", version = "2026-09-22" },
+              { format = "OpenAI", name = "gpt-6-sol", version = "2026-09-22" },
+              { format = "OpenAI", name = "gpt-6.1-sol", version = "2026-09-29" },
+              { format = "OpenAI", name = "gpt-6.1-terra", version = "2026-10-26" },
+              { format = "DeepSeek", name = "DeepSeek-V3.2", version = "1" },
+              { format = "xAI", name = "grok-4-1-fast-reasoning", version = "1" },
+            ]
+          }
+        }
+      }
+    }
+  }
+
+  assert {
+    condition = (
+      length(azapi_resource.model_router[0].body.properties.routing.models) == 7 &&
+      output.model_router_deployment_name == "model-router"
+    )
+    error_message = "Current westus3 GA router models must pass request serialization and readback verification."
+  }
+}

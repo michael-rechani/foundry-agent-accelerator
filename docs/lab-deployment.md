@@ -138,7 +138,7 @@ It is not a "prepare first, then run all default stages" workflow:
 By default, the ignored `terraform/terraform.tfvars.json` selects single-region
 `westus3`, Basic Search with one replica, `model_deployment = null`, no
 additional fixed models, and omits `model_router_deployment` so Terraform's
-default 21-model cost-capped Model Router (`model-router`, `GlobalStandard`,
+default 19-model non-Preview cost-capped Model Router (`model-router`, `GlobalStandard`,
 capacity `10`, `$0` idle cost) applies exclusively. The ignored
 `workbench/infra/dev.tfvars.json` sets `agent_creation_model = null` (inheriting
 `model-router` from `platform_state`), keeps authoring off, and supplies the

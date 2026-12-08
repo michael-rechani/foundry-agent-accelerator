@@ -464,7 +464,7 @@ variable "model_router_deployment" {
       version = string
     }))
   })
-  description = "Model Router deployment used by default. Set null only to disable it; Azure must return the requested settings before the deployment is considered verified."
+  description = "Model Router deployment used by default (non-Preview GA/supported models within <= $2 input / <= $10 output per 1M tokens in westus3). Set null only to disable it; Azure must return the requested settings before the deployment is considered verified."
   default = {
     deployment_name = "model-router"
     sku_name        = "GlobalStandard"
@@ -489,8 +489,6 @@ variable "model_router_deployment" {
       { format = "OpenAI-OSS", name = "gpt-oss-120b", version = "1" },
       { format = "Meta", name = "Llama-4-Maverick-17B-128E-Instruct-FP8", version = "1" },
       { format = "DeepSeek", name = "DeepSeek-V3.2", version = "1" },
-      { format = "DeepSeek", name = "DeepSeek-V4.1-Flash", version = "2026-09-10" },
-      { format = "xAI", name = "grok-4.6", version = "1" },
       { format = "xAI", name = "grok-4-1-fast-reasoning", version = "1" },
     ]
   }
@@ -512,13 +510,13 @@ variable "model_router_triage_deployment" {
       name    = string
       version = string
       })), [
-      { format = "OpenAI", name = "gpt-4o-mini", version = "2024-07-18" },
       { format = "OpenAI", name = "gpt-4.1-nano", version = "2025-04-14" },
-      { format = "OpenAI", name = "gpt-4.1-mini", version = "2025-04-14" },
       { format = "OpenAI", name = "gpt-5-nano", version = "2025-08-07" },
       { format = "OpenAI", name = "gpt-5-mini", version = "2025-08-07" },
       { format = "OpenAI", name = "gpt-5.4-nano", version = "2026-03-17" },
       { format = "OpenAI", name = "gpt-5.4-mini", version = "2026-03-17" },
+      { format = "OpenAI", name = "gpt-5.6-luna", version = "2026-07-09" },
+      { format = "OpenAI", name = "gpt-6-luna", version = "2026-09-22" },
     ])
   })
   description = "Optional opt-in cost-mode Model Router deployment dedicated to fast intent triage in the Lab. Null by default so existing environments remain unchanged until explicitly enabled."

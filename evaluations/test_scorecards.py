@@ -733,6 +733,63 @@ class ScorecardTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             scorecards.token_cost(prices, "m", 10, 20, 0)
 
+    def test_token_cost_resolves_dated_routed_models_and_models_without_cached_meter(self):
+        self.assertAlmostEqual(
+            scorecards.token_cost(PRICES, "gpt-6.1-sol-2026-09-29", 1_000_000, 500_000, 100_000),
+            1.0 + 0.05 + 1.0,
+        )
+        self.assertAlmostEqual(
+            scorecards.token_cost(PRICES, "gpt-6-luna-2026-09-22", 1_000_000, 0, 1_000_000),
+            0.10 + 0.50,
+        )
+        self.assertAlmostEqual(
+            scorecards.token_cost(PRICES, "gpt-6.1-terra", 1_000_000, 200_000, 200_000),
+            0.80 + 0.01 + 1.0,
+        )
+        # Models without a published cached-input meter fall back to the uncached input rate.
+        self.assertAlmostEqual(
+            scorecards.token_cost(PRICES, "gpt-oss-120b", 1_000_000, 250_000, 500_000),
+            0.15 + 0.30,
+        )
+        self.assertAlmostEqual(
+            scorecards.token_cost(PRICES, "llama-4-maverick-17b-128e-instruct-fp8", 1_000_000, 0, 1_000_000),
+            0.25 + 1.0,
+        )
+
+    def test_price_snapshot_covers_all_default_router_models_and_excludes_preview(self):
+        import re
+
+        variables_tf = (scorecards.HERE.parent / "terraform" / "variables.tf").read_text(encoding="utf-8")
+        router_match = re.search(
+            r'variable "model_router_deployment".*?models\s*=\s*\[(.*?)\]',
+            variables_tf,
+            re.DOTALL,
+        )
+        triage_match = re.search(
+            r'variable "model_router_triage_deployment".*?models\s*=\s*optional\(.*?,\s*\[(.*?)\]\)',
+            variables_tf,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(router_match)
+        self.assertIsNotNone(triage_match)
+        router_models = re.findall(r'name\s*=\s*"([^"]+)"', router_match.group(1))
+        triage_models = re.findall(r'name\s*=\s*"([^"]+)"', triage_match.group(1))
+        self.assertEqual(len(router_models), 19)
+        self.assertEqual(len(triage_models), 7)
+        self.assertTrue(set(triage_models).issubset(set(router_models)))
+        for model_name in router_models:
+            with self.subTest(model=model_name):
+                self.assertIn(model_name, PRICES["models"])
+                entry = PRICES["models"][model_name]
+                self.assertNotIn(entry["lifecycle"], ("Preview", "Deprecated"))
+                self.assertTrue(entry["routed_by_default"])
+                self.assertLessEqual(entry["input"], 2.0)
+                self.assertLessEqual(entry["output"], 10.0)
+        self.assertAlmostEqual(PRICES["routing_fee"]["per_million_input_tokens_usd"], 0.14)
+        self.assertIn("gpt-realtime-2.1", PRICES["voice_live"])
+        self.assertIn("gpt-realtime-2.1-mini", PRICES["voice_live"])
+        self.assertIn("mai-transcribe-2", PRICES["voice_live"])
+
 
 if __name__ == "__main__":
     unittest.main()

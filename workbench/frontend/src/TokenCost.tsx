@@ -1,6 +1,14 @@
 import { useEffect, useState } from 'react'
 import { ArrowDownToLine, ArrowUpFromLine, Coins } from 'lucide-react'
 import {
+  REFERENCE_MODEL_PRICES,
+  REFERENCE_PRICE_SNAPSHOT,
+  VOICE_LIVE_REFERENCE_PRICES,
+  lookupReferenceModelPrice,
+  summarizeReferenceCosts,
+} from './model-prices'
+import type { Measurement } from './performance-stats'
+import {
   estimateCost,
   formatEstimatedCost,
   formatTokens,
@@ -17,6 +25,10 @@ const billable = [
   [
     'Model tokens',
     'Every Chat message, including library previews. Input tokens grow with conversation length.',
+  ],
+  [
+    'Model Router fee',
+    'Calls through model-router add a $0.14 / 1M input-token routing fee on top of the underlying routed model.',
   ],
   [
     'Tool round trips',
@@ -36,21 +48,28 @@ const billable = [
   ],
 ] as const
 
+const formatUsd = (amount: number) => `$${formatEstimatedCost(amount)}`
+const formatRate = (value: number) => `$${value}`
+
 export function TokenCost({
   usages,
+  measurements = [],
   budgetAlerts = false,
 }: {
   usages: (Usage | null)[]
+  measurements?: Measurement[]
   budgetAlerts?: boolean
 }) {
   const totals = totalUsage(usages)
   const noCompleteUsage = totals.measured === 0 && totals.missing > 0
+  const referenceSummary = summarizeReferenceCosts(measurements)
   const [rates, setRates] = useState<Rates | null>(() => loadRates())
   const [input, setInput] = useState(() => rates?.input.toString() ?? '')
   const [output, setOutput] = useState(() => rates?.output.toString() ?? '')
   const [cachedInput, setCachedInput] = useState(
     () => rates?.cachedInput?.toString() ?? '',
   )
+  const [selectedPreset, setSelectedPreset] = useState<string>('gpt-6.1-sol')
   useEffect(
     () =>
       subscribeRates(() => {
@@ -76,6 +95,15 @@ export function TokenCost({
     setCachedInput('')
     setRates(null)
     storeRates(null)
+  }
+  const fillPreset = () => {
+    const entry = lookupReferenceModelPrice(selectedPreset)
+    if (!entry) return
+    setInput(entry.input.toString())
+    setOutput(entry.output.toString())
+    setCachedInput(
+      entry.cachedInput === null ? '' : entry.cachedInput.toString(),
+    )
   }
   return (
     <section className="token-cost" aria-labelledby="token-heading">
@@ -166,13 +194,139 @@ export function TokenCost({
         )}
       </form>
       <p className="table-note">
-        The Lab doesn&apos;t include prices. Rates you enter stay in this
-        browser. The same input and output rates apply to all models, even when
-        their prices differ or Model Router selects different models. The
-        estimate uses your rates&apos; currency, prices cached input at your
-        optional cached input rate (or the full input rate if left blank), and
-        isn&apos;t invoiced spend.
+        Rates you enter stay in this browser and are never auto-applied. The
+        same input and output rates apply to all models, even when their prices
+        differ or Model Router selects different models. The estimate uses your
+        rates&apos; currency, prices cached input at your optional cached input
+        rate (or the full input rate if left blank), and isn&apos;t invoiced
+        spend.
       </p>
+      <details className="reference-prices">
+        <summary>
+          Azure reference list prices ({REFERENCE_PRICE_SNAPSHOT.region},{' '}
+          {REFERENCE_PRICE_SNAPSHOT.deploymentType},{' '}
+          {REFERENCE_PRICE_SNAPSHOT.retrievedOn})
+        </summary>
+        <div className="reference-prices-body">
+          <div className="reference-preset-row">
+            <label>
+              Reference model preset
+              <select
+                value={selectedPreset}
+                onChange={(event) => setSelectedPreset(event.target.value)}
+              >
+                {REFERENCE_MODEL_PRICES.map((entry) => (
+                  <option key={entry.model} value={entry.model}>
+                    {entry.model} ({formatRate(entry.input)} /{' '}
+                    {entry.cachedInput === null
+                      ? 'no cache rate'
+                      : formatRate(entry.cachedInput)}{' '}
+                    / {formatRate(entry.output)})
+                    {entry.routedByDefault ? ' — routed' : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              className="reference-fill-btn"
+              onClick={fillPreset}
+            >
+              Fill rates
+            </button>
+          </div>
+          {referenceSummary.rows.length > 0 ? (
+            <>
+              <div className="request-table-wrap">
+                <table
+                  className="request-table reference-cost-table"
+                  aria-label="Per-model reference estimate"
+                >
+                  <thead>
+                    <tr>
+                      <th scope="col">Deployment</th>
+                      <th scope="col">Model</th>
+                      <th scope="col">Calls</th>
+                      <th scope="col">Tokens (in / out)</th>
+                      <th scope="col">Ref. est. (USD)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {referenceSummary.rows.map((row) => (
+                      <tr key={`${row.deployment}::${row.model}`}>
+                        <td>
+                          <code className="model-code">{row.deployment}</code>
+                        </td>
+                        <td>
+                          <code className="model-code">{row.model}</code>
+                        </td>
+                        <td className="model-numeric">{row.calls}</td>
+                        <td className="model-numeric">
+                          {formatTokens(row.inputTokens)} /{' '}
+                          {formatTokens(row.outputTokens)}
+                        </td>
+                        <td className="model-numeric">
+                          {formatUsd(row.totalCostUsd)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="table-note">
+                Per-model reference total across {referenceSummary.pricedCalls}{' '}
+                attributed{' '}
+                {referenceSummary.pricedCalls === 1 ? 'call' : 'calls'}:{' '}
+                <strong>{formatUsd(referenceSummary.totalCostUsd)}</strong>
+                {referenceSummary.routingFeeUsd > 0
+                  ? ` (includes ${formatUsd(referenceSummary.routingFeeUsd)} Model Router fee at ${formatRate(REFERENCE_PRICE_SNAPSHOT.routerFeePerMillionInputUsd)}/1M input tokens)`
+                  : ''}
+                .
+                {referenceSummary.unpricedModels.length > 0
+                  ? ` Unpriced model(s) not in the ${REFERENCE_PRICE_SNAPSHOT.retrievedOn} GA snapshot: ${referenceSummary.unpricedModels.join(', ')}.`
+                  : ''}
+                {referenceSummary.unattributedRequests > 0
+                  ? ` ${referenceSummary.unattributedRequests} ${referenceSummary.unattributedRequests === 1 ? 'call' : 'calls'} had no single attributable model.`
+                  : ''}
+                {referenceSummary.missingUsageCalls > 0
+                  ? ` ${referenceSummary.missingUsageCalls} ${referenceSummary.missingUsageCalls === 1 ? 'call' : 'calls'} lacked complete token counts.`
+                  : ''}
+              </p>
+            </>
+          ) : (
+            <p className="table-note">
+              Per-model reference estimates appear automatically once completed
+              requests report an underlying model (for example, direct library
+              previews routed through <code>model-router</code>).
+              {referenceSummary.unpricedModels.length > 0
+                ? ` Unpriced model(s): ${referenceSummary.unpricedModels.join(', ')}.`
+                : ''}
+            </p>
+          )}
+          <h4 className="reference-subhead">
+            Voice Live reference list rates ({REFERENCE_PRICE_SNAPSHOT.region},{' '}
+            {REFERENCE_PRICE_SNAPSHOT.retrievedOn})
+          </h4>
+          <ul className="cost-list">
+            {VOICE_LIVE_REFERENCE_PRICES.map((voice) => (
+              <li key={voice.model}>
+                <code>{voice.model}</code>{' '}
+                {voice.audioPerHourUsd !== null
+                  ? `(${formatRate(voice.audioPerHourUsd)} / hour audio; API ${voice.apiVersion})`
+                  : `(text ${formatRate(voice.textInput ?? 0)} / ${formatRate(voice.textCachedInput ?? 0)} / ${formatRate(voice.textOutput ?? 0)}, audio ${formatRate(voice.audioInput ?? 0)} / ${formatRate(voice.audioCachedInput ?? 0)} / ${formatRate(voice.audioOutput ?? 0)} per 1M tokens; version ${voice.version})`}
+              </li>
+            ))}
+          </ul>
+          <p className="table-note">
+            Saved from the Azure Retail Prices API (
+            {REFERENCE_PRICE_SNAPSHOT.currency},{' '}
+            {REFERENCE_PRICE_SNAPSHOT.deploymentType},{' '}
+            {REFERENCE_PRICE_SNAPSHOT.region},{' '}
+            {REFERENCE_PRICE_SNAPSHOT.retrievedOn}). List rates are reference
+            estimates only, not live billing quotes or enterprise discounts.
+          </p>
+        </div>
+      </details>
       <h3 className="cost-heading">What costs money in the Lab</h3>
       <ul className="cost-list">
         {billable.map(([label, detail]) => (

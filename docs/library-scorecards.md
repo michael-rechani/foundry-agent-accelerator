@@ -234,9 +234,13 @@ when all five of its runs pass, and the tab shows how many of an agent's runs
 passed. The answer a person reads is run 1. The repeats are screened but not
 read. An agent's median time and average cost cover all 25 of its runs. It prices
 the tokens with
-[saved Azure list prices](../evaluations/evidence/model-prices-2026-09.json): USD, Global
-Standard, North Central US, retrieved 2026-09-28 from the Azure Retail Prices
-API. Costs cover model tokens only, not hosting, storage or monitoring. The
+[saved Azure list prices](../evaluations/evidence/model-prices-2026-12.json): USD, Global
+Standard, West US 3 (`westus3`), retrieved 2026-12-08 from the Azure Retail Prices
+API (replacing the earlier 2026-09-28 North Central US snapshot, which remains in
+`evaluations/evidence/model-prices-2026-09.json`; `gpt-4.1`, `gpt-5.4`, and
+`gpt-5.4-mini` list rates are unchanged, and the 2026-12 snapshot adds all 19
+default Model Router models, the `$0.14 / 1M` routing fee, standalone GA models,
+and Voice Live rates). Costs cover model tokens only, not hosting, storage or monitoring. The
 times come from a direct run on a local machine, and the tab identifies them
 as recorded test times rather than typical live-Lab latency. Every
 scorecard shows **Waiting for a person** until someone reads the answers.
