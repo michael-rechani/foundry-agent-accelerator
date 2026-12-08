@@ -27,12 +27,21 @@ MIN_LEADIN_BEFORE_ATTACHMENT = 24
 
 LOGGER = logging.getLogger("uvicorn.error")
 
-_FENCED_JSON = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*\Z", re.DOTALL | re.IGNORECASE)
 _FENCED_BLOCK = re.compile(r"```.*?```", re.DOTALL)
 _ATTACHMENT_BOUNDARY = re.compile(
     r"(?im)(?:^|\n)[ \t]*(?:---+[ \t]*attachment\b.*|---+[ \t]*document\b.*|attachment\s*:.*|===+[ \t]*$|"
     r"---+[ \t]*$|begin\s+[a-z0-9 _-]{2,40}---)"
 )
+
+
+def _strip_fenced_json(cleaned: str) -> str:
+    """Strip a single outer Markdown code fence in linear time (no regex backtracking)."""
+    if not (cleaned.startswith("```") and cleaned.endswith("```") and len(cleaned) >= 6):
+        return cleaned
+    inner = cleaned[3:-3]
+    if inner[:4].lower() == "json" and (len(inner) == 4 or inner[4].isspace() or inner[4] in "{["):
+        inner = inner[4:]
+    return inner.strip()
 
 
 @dataclass(frozen=True)
@@ -106,6 +115,8 @@ def extract_intent_excerpt(prompt, max_chars: int = MAX_EXCERPT_CHARS) -> str:
     Large pasted attachments, document blocks, and prior history turns are excluded so
     full documents are sent only to the selected specialist.
     """
+    if max_chars <= 0:
+        return ""
     if isinstance(prompt, list):
         latest = ""
         for message in reversed(prompt):
@@ -164,10 +175,7 @@ def parse_triage_response(raw_text, allowed_ids: set[str]) -> tuple[str | None, 
     """
     if not isinstance(raw_text, str) or not raw_text.strip():
         return None, "low", "empty_response"
-    cleaned = raw_text.strip()
-    fenced = _FENCED_JSON.fullmatch(cleaned)
-    if fenced is not None:
-        cleaned = fenced.group(1).strip()
+    cleaned = _strip_fenced_json(raw_text.strip())
     try:
         parsed = json.loads(cleaned)
     except ValueError:
