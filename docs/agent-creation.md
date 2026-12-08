@@ -231,49 +231,20 @@ uses the same instructions and simulated read-only lookups as a library preview.
 The Lab scores the answer with `workbench/case_scoring.py`, the same screen the
 offline library checks use.
 
-The Create page lists the Lab's 18 templates in three groups, named and ordered
-the same as the sectors in the **Agent library**: **Works in any sector** (five
-jobs), **Private sector** (nine jobs), and **Healthcare and public sector**
-(four jobs). The tables below describe the **Works in any sector** and
-**Healthcare and public sector** groups. Every template is marked **Not yet
-reviewed** until a person has read its recorded test answers and signed off
-(see **Test results** in the **Agent library**). They pass offline contract and
-acceptance tests but aren't yet validated live. Open the **Agent library** to
+The Create page lists the Lab's four cross-industry flagship templates in the
+**Cross-sector** group, matching the **Agent library**. Every template is
+marked **Not yet reviewed** until a person has read its recorded test answers
+and signed off (see **Test results** in the **Agent library**). They pass
+offline contract and acceptance tests but aren't yet validated live. Open the
+**Agent library** (or the [flagship agent lineup](flagship-agent-lineup.md)) to
 see what each one does.
 
-The fictional examples in the healthcare and public-sector group suit
-public-sector, healthcare-operations, and independent software vendor (ISV)
-conversations. They don't reproduce any customer's work or implementation
-claims. Healthcare examples cover paperwork only. They don't give clinical
-advice or use real patient data.
-
-**Works in any sector**
-
 | Template | You give it | You get back |
 | --- | --- | --- |
-| **Document explainer** | Policy, notice, or product text | A sourced summary, changes, and open questions |
-| **Checklist gap finder** | Your checklist and a document | Supported items, missing information, and conflicts. It doesn't make an approval decision. |
-| **Form field extractor** | A fictional form or invoice and the fields to pull out | A field table with source references and unknown values called out |
-| **Service request planner** | A fictional request and service identifiers | Read-only **simulated** lookup results and proposed next steps. It doesn't carry out business actions. |
-| **Supplier invoice reviewer** | A fictional supplier invoice and the purchase order number | A line-by-line comparison of what was ordered, delivered, and billed, and the amount the documents support. It doesn't approve payment. |
-
-**Healthcare and public sector**
-
-| Template | You give it | You get back |
-| --- | --- | --- |
-| **Case summary writer** | Fictional case notes and any messages | A summary, a timeline, anything that conflicts or is missing, and draft follow-up questions |
-| **Medical bill reviewer** | A fictional hospital bill and the insurer's statement for the same visit | A statement-supported patient-share estimate when the documents support one, or a partial sum when statement lines are missing, plus distinct discrepancies and a reconciliation without double-counting. Normal billed-to-allowed adjustments aren't standalone errors. An unsent letter is included when requested. It doesn't contact anyone or pay or refuse the bill. |
-| **Insurance pre-approval helper** | A fictional pre-approval request packet | Each required document marked present, missing, or out of date, plus a network check and a draft note to the ordering office. It doesn't approve or submit the request. |
-| **Benefits renewal helper** | A family's fictional renewal form and supporting paperwork | What's missing, too old, or doesn't match, what's already on file, and a friendly draft note to the family. It doesn't decide eligibility. |
-
-The Medical bill reviewer, Insurance pre-approval helper, and Benefits renewal
-helper each use two fixed, sample, read-only lookups (for example, plan
-benefits and usual prices for the medical bill reviewer). The medical reviewer
-also has a local calculator for values copied from the supplied documents. It
-calculates selected reconciliation components but cannot decide which lines
-match, detect omissions, or know whether an adjustment was already posted.
-Someone must verify those selections and the copied values. The sum of listed
-patient shares is not a complete statement total when a line is missing.
+| **Support escalation triage** | Customer escalation message, ticket ID, account ID, policy ID, and internal triage notes with UTC timestamps | A verified timeline preserving conflicting timestamps, local SLA elapsed-time math, credit-authority routing, open engineering questions, and an unsent customer draft |
+| **Finance and contract control** | Vendor invoice lines, printed total, printed payment/term notices, contract ID, and approval policy ID | A line-by-line contract comparison, non-overlapping local variance math, contract-term conflict flags, required approval gates, and an unsent vendor draft |
+| **Form field extractor** | A fictional form or invoice and the fields to pull out | A field table with exact source citations and unknown values left explicitly blank (`null`) |
+| **Field operations & safety copilot** | Field report or voice transcript with asset ID, safety procedure ID, inspection date, technician readings, and any lockout or site-lead questions | A safety-first lockout/tagout and PPE gate check, asset-limit comparison, local inspection-window math, focused follow-up questions, and an unsent closeout or escalation draft |
 
 Each template card shows the [model profile](#how-the-lab-picks-a-model) the
 job uses and whether it has sample lookups.
@@ -285,17 +256,18 @@ job uses and whether it has sample lookups.
 | Stage | What happens | What doesn't happen |
 | --- | --- | --- |
 | Prepare a draft | The Lab uses deterministic templates and the supplied description. | It doesn't ask a model to design an agent, save a resource, or spend model tokens. An ambiguous description asks for a template instead of guessing. |
-| Review setup | You can edit the display name and task instructions before creation. | The selected template fixes the tools and runtime policy, and a prompt can't add any. Two of the 4 flagship templates have no tools (`customer-support-escalation` and `document-intake`), and no template uses specialist delegation. |
+| Review setup | You can edit the display name and task instructions before creation. | The selected template fixes the tools and runtime policy, and a prompt can't add any. **Form field extractor** (`document-intake`) has no tools, and no template uses specialist delegation. |
 | Create in Foundry | Confirming creation publishes a new generated `lab-demo-...` named agent using the Foundry software development kit (SDK). Progress follows the actual application stages. | Progress isn't driven by a timer. |
 | Try the agent | Ready means the hosted version is active and its Responses route was checked. Send the fictional sample in **Chat** to see its first actual answer and check quality yourself. | No hidden billable model smoke test runs. |
 
-Templates with tools have fixed, local, **simulated read-only** lookups (and
-deterministic local control math for finance):
+Templates with tools have fixed, local, **simulated read-only** lookups and
+deterministic local calculators:
 
 | Template | Local tools |
 | --- | --- |
-| Finance and contract control | `lookup_contract_terms`, `lookup_purchase_order`, `lookup_delivery_record`, `calculate_control_math` |
-| Field operations and safety copilot | `lookup_asset_history`, `lookup_sop_procedure` |
+| **Support escalation triage** | `lookup_support_account`, `lookup_escalation_policy`, `calculate_sla_elapsed` |
+| **Finance and contract control** | `lookup_vendor_contract`, `lookup_approval_matrix`, `calculate_control_math` |
+| **Field operations & safety copilot** | `lookup_field_asset`, `lookup_safety_checklist`, `calculate_inspection_window` |
 
 They can propose next steps and draft letters or notes, but can't open a ticket,
 approve a request or payment, decide eligibility, send a message, or connect to
@@ -322,9 +294,9 @@ prompt can't change it.
 
 | Kind of work | Templates | What the model needs to do |
 | --- | --- | --- |
-| **Reasoning** | Document explainer, Checklist gap finder, Case summary writer, Medical bill reviewer, Insurance pre-approval helper, Benefits renewal helper, Supplier invoice reviewer, Support ticket handoff, Customer feedback theme finder, Contract playbook checker, RFP answer drafter, IT incident timeline writer, Maintenance work order planner | Compare sources step by step and keep gaps and conflicts visible |
-| **Fast extraction** | Form field extractor, Payment matcher | Copy stated values into a fixed structure, where speed and cost matter more than deep reasoning |
-| **Tool calling** | Service request planner, Expense report checker, Order delay helper | Call lookup tools in the right order and report exactly what they return |
+| **Reasoning** | Finance and contract control | Compare sources step by step and keep gaps and conflicts visible |
+| **Fast extraction** | Form field extractor | Copy stated values into a fixed structure, where speed and cost matter more than deep reasoning |
+| **Tool calling** | Support escalation triage, Field operations & safety copilot | Call lookup and calculation tools in the right order and report exactly what they return |
 
 The review step shows the chosen deployment and the reason for it. Any kind of
 work without its own deployment uses the default one, so a Lab with a single

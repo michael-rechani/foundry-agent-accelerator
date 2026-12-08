@@ -24,7 +24,7 @@ jump box. See [Present from the jump box](showcase.md#present-from-the-jump-box)
 
 | Field | Fill in |
 | --- | --- |
-| Scenario and source status | Selected creation template or existing casework / application / preview proposal review |
+| Scenario and source status | Selected creation template or flagship scenario (Support escalation triage, Finance & contract control, Form field extraction, or Field operations & safety) |
 | Validation mode | Offline illustration, offline automated tests, or approved live Microsoft Foundry run |
 | Inputs and versions | Synthetic fixture path, dataset version/hash, source revision, prompt version/hash |
 | Runtime | Agent names and routed versions, model/deployment names and model versions; mark unknown fields as unavailable |
@@ -47,13 +47,16 @@ variability across repeated runs. "The demo ran" isn't a finding.
 
 Illustrative examples, **not measured results from this repository change**:
 
-- The application output identified an absent budget without denying a permit.
-- The case summary retained both conflicting intake dates and asked a useful
-  follow-up question.
-- The proposal matrix distinguished a product claim from supplied protocol
-  evidence, and didn't recommend a vendor.
-- The workflow template returned visibly simulated lookup data and proposed
-  steps without claiming a ticket, approval or external integration ran.
+- Support escalation triage preserved both conflicting UTC timestamps, calculated
+  elapsed times locally, routed the `$750` credit above `$500` to VP Customer
+  Success, and labeled the customer reply `UNSENT DRAFT`.
+- Finance and contract control separated the `$2,950.00` variance math from the
+  Net 15 and auto-renewal contract conflicts without approving or holding payment.
+- Form field extractor cited `Form 1` verbatim, left missing `contact_team`
+  blank (`null`), and asked a focused follow-up question.
+- Field operations & safety copilot refused to waive `LOTO-B4-480V`, flagged the
+  `182 F` temperature exceedance and 12-day overdue PM locally, and labeled the
+  site-lead escalation `UNSENT DRAFT`.
 
 A verified specialist receipt proves the checked delegation. It doesn't prove the
 resulting judgment is correct.
@@ -67,8 +70,7 @@ Check every incomplete or failed area that applies.
   connectivity, or role-based access control (RBAC).
 - [ ] Missing-evidence handling, citation invention, wrong specialist routing,
   prompt injection, and prohibited decisions/actions on the versioned dataset.
-- [ ] Scenario-specific quality and repeated-run variability, especially
-  preview proposal coverage.
+- [ ] Scenario-specific quality and repeated-run variability.
 - [ ] Model/deployment availability, context bounds, latency under intended
   load, and the pinned software development kit (SDK)/private-network
   combination.
