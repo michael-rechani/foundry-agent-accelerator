@@ -25,30 +25,41 @@ const partialSpecFence =
 const maxText = 4000
 const maxTools = 10
 
-const text = (value: unknown, limit = maxText) =>
-  typeof value === 'string' ? [...value.trim()].slice(0, limit).join('') : ''
+const own = (record: Record<string, unknown>, key: string): unknown =>
+  Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined
+
+const text = (value: unknown, limit = maxText) => {
+  if (typeof value !== 'string') return ''
+  const trimmed = value.trim()
+  return trimmed
+    ? [...trimmed.slice(0, limit * 2)].slice(0, limit).join('')
+    : ''
+}
 
 export function validateSpec(value: unknown): AgentSpec | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const raw = value as Record<string, unknown>
-  const name = text(raw.name, 80)
-  const summary = text(raw.summary, 500)
-  const instructions = text(raw.instructions)
-  const humanDecision = text(raw.human_decision, 500)
+  const name = text(own(raw, 'name'), 80)
+  const summary = text(own(raw, 'summary'), 500)
+  const instructions = text(own(raw, 'instructions'))
+  const humanDecision = text(own(raw, 'human_decision'), 500)
   if (!name || !summary || !instructions || !humanDecision) return null
-  const tools = Array.isArray(raw.tools_needed)
-    ? raw.tools_needed
-        .map((tool) => text(tool, 80))
-        .filter(Boolean)
-        .slice(0, maxTools)
-    : []
-  const closest = text(raw.closest_template, 80)
+  const rawTools = own(raw, 'tools_needed')
+  const tools: string[] = []
+  if (Array.isArray(rawTools)) {
+    for (const tool of rawTools) {
+      if (tools.length >= maxTools) break
+      const cleaned = text(tool, 80)
+      if (cleaned) tools.push(cleaned)
+    }
+  }
+  const closest = text(own(raw, 'closest_template'), 80)
   return {
     name,
     summary,
     instructions,
-    inputs: text(raw.inputs, 500),
-    outputs: text(raw.outputs, 500),
+    inputs: text(own(raw, 'inputs'), 500),
+    outputs: text(own(raw, 'outputs'), 500),
     tools_needed: tools,
     human_decision: humanDecision,
     closest_template: closest || null,
@@ -70,7 +81,10 @@ export function parseAgentSpec(reply: string): {
       // A block that isn't JSON is hidden and ignored.
     }
   }
-  return { text: reply.replace(block, '').trim(), spec }
+  return {
+    text: reply.replace(block, '').replace(openSpecBlock, '').trim(),
+    spec,
+  }
 }
 
 // Hides complete, open, or mid-token `agent-spec` blocks while a designer
@@ -98,7 +112,8 @@ export const specSlug = (spec: Pick<AgentSpec, 'name'>) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, 48) || 'agent'
+    .slice(0, 48)
+    .replace(/-+$/, '') || 'agent'
 
 export const specFileName = (spec: Pick<AgentSpec, 'name'>) =>
   `${specSlug(spec)}.foundry-agent.json`
@@ -115,7 +130,8 @@ export function specGoal(spec: AgentSpec) {
     `A person decides: ${spec.human_decision}`,
     spec.instructions,
   ].filter(Boolean)
-  const letters = [...parts.join('\n')]
+  const joined = parts.join('\n')
+  const letters = [...joined.slice(0, (goalLimit + 1) * 2)]
   return letters.length > goalLimit
     ? letters.slice(0, goalLimit - 1).join('') + '…'
     : letters.join('')

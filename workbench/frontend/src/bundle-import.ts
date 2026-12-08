@@ -22,13 +22,39 @@ export type ImportedBlueprint = {
 export const MAX_IMPORT_BYTES = 2 * 1024 * 1024
 export const MAX_MANIFEST_BYTES = 128 * 1024
 const MAX_ZIP_ENTRIES = 512
+const MAX_TOOLS = 10
+const MAX_SOURCE_FILE_NAME = 160
 const EOCD_SIGNATURE = 0x06054b50
 const CENTRAL_FILE_SIGNATURE = 0x02014b50
 const LOCAL_FILE_SIGNATURE = 0x04034b50
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 const DEFAULT_HUMAN_DECISION =
   'A person reviews the output before taking action.'
 
 const decoder = new TextDecoder('utf-8', { fatal: false })
+
+function own(record: Record<string, unknown>, key: string): unknown {
+  return Object.prototype.hasOwnProperty.call(record, key)
+    ? record[key]
+    : undefined
+}
+
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i)
+    if (code < 0x20 || code === 0x7f) return true
+  }
+  return false
+}
+
+function stripControlChars(value: string): string {
+  let out = ''
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i)
+    if (code >= 0x20 && code !== 0x7f) out += value[i]
+  }
+  return out
+}
 
 export const ACCEPTED_BLUEPRINT_EXTENSIONS = '.zip,.json'
 
@@ -48,9 +74,29 @@ function isZipMagic(bytes: Uint8Array): boolean {
 }
 
 function cleanText(value: unknown, limit = 4000): string {
-  return typeof value === 'string'
-    ? [...value.trim()].slice(0, limit).join('')
+  if (typeof value !== 'string') return ''
+  const trimmed = value.trim()
+  return trimmed
+    ? [...trimmed.slice(0, limit * 2)].slice(0, limit).join('')
     : ''
+}
+
+function sanitizeSourceFileName(fileName: string, fallback: string): string {
+  const base = fileName.split(/[\\/]/).pop() ?? ''
+  const cleaned = stripControlChars(base).replace(/["`]/g, '').trim()
+  if (!cleaned || cleaned === '.' || cleaned === '..') {
+    const safeFallback =
+      stripControlChars(fallback)
+        .replace(/[\\/"`]/g, '')
+        .trim() || 'blueprint'
+    const clipped = [...safeFallback.slice(0, (MAX_SOURCE_FILE_NAME - 5) * 2)]
+      .slice(0, MAX_SOURCE_FILE_NAME - 5)
+      .join('')
+    return `${clipped}.json`
+  }
+  return [...cleaned.slice(0, MAX_SOURCE_FILE_NAME * 2)]
+    .slice(0, MAX_SOURCE_FILE_NAME)
+    .join('')
 }
 
 function stemNameFromFile(fileName: string): string {
@@ -92,16 +138,19 @@ async function inflateRawBounded(
       if (done) break
       total += value.byteLength
       if (total > maxBytes) {
-        await reader.cancel()
+        await reader.cancel().catch(() => {})
         throw new Error('The bundle manifest is too large to import.')
       }
       chunks.push(value)
     }
   } catch (error) {
+    await reader.cancel().catch(() => {})
     if (error instanceof Error && error.message.includes('too large')) {
       throw error
     }
     throw new Error('Could not decompress manifest.json from this ZIP bundle.')
+  } finally {
+    reader.releaseLock()
   }
   const out = new Uint8Array(total)
   let offset = 0
@@ -112,17 +161,60 @@ async function inflateRawBounded(
   return out
 }
 
-function normalizeZipPath(rawName: string): string | null {
-  const cleaned = rawName.replace(/\\/g, '/').replace(/^\.\//, '')
-  if (!cleaned || cleaned.startsWith('/') || cleaned.includes('..')) {
-    return null
+type ZipPathResult =
+  { kind: 'file'; path: string } | { kind: 'dir' } | { kind: 'unsafe' }
+
+function classifyZipPath(rawName: string): ZipPathResult {
+  if (!rawName || hasControlChar(rawName)) return { kind: 'unsafe' }
+  const slashNormalized = rawName.replace(/\\/g, '/')
+  if (slashNormalized.startsWith('/') || /^[a-zA-Z]:/.test(slashNormalized)) {
+    return { kind: 'unsafe' }
   }
-  return cleaned
+  const isDir = slashNormalized.endsWith('/')
+  const rawSegments = (
+    isDir ? slashNormalized.slice(0, -1) : slashNormalized
+  ).split('/')
+  const safeSegments: string[] = []
+  for (const segment of rawSegments) {
+    if (segment === '..') return { kind: 'unsafe' }
+    if (segment === '' || segment === '.') continue
+    safeSegments.push(segment)
+  }
+  if (safeSegments.length === 0) {
+    return isDir || slashNormalized === '.'
+      ? { kind: 'dir' }
+      : { kind: 'unsafe' }
+  }
+  if (isDir) return { kind: 'dir' }
+  return { kind: 'file', path: safeSegments.join('/') }
+}
+
+function sanitizeManifestFileKeys(
+  files: Record<string, unknown>,
+): string[] | undefined {
+  const safe: string[] = []
+  for (const key of Object.keys(files)) {
+    if (safe.length >= MAX_ZIP_ENTRIES) break
+    if (FORBIDDEN_KEYS.has(key)) continue
+    const classified = classifyZipPath(key)
+    if (classified.kind !== 'file') continue
+    if (
+      FORBIDDEN_KEYS.has(classified.path) ||
+      classified.path.split('/').some((seg) => FORBIDDEN_KEYS.has(seg))
+    ) {
+      continue
+    }
+    safe.push(classified.path)
+  }
+  return safe.length > 0 ? safe : undefined
 }
 
 export async function readZipManifest(
   bytes: Uint8Array,
 ): Promise<{ manifestText: string; entryNames: string[] }> {
+  if (bytes.byteLength > MAX_IMPORT_BYTES) {
+    throw new Error('Files over 2 MB cannot be imported here.')
+  }
   if (bytes.byteLength < 22) {
     throw new Error('This file is not a valid ZIP archive.')
   }
@@ -141,9 +233,22 @@ export async function readZipManifest(
   if (eocdOffset < 0) {
     throw new Error('This file is not a valid ZIP archive.')
   }
+  const diskNumber = view.getUint16(eocdOffset + 4, true)
+  const cdStartDisk = view.getUint16(eocdOffset + 6, true)
+  const diskEntries = view.getUint16(eocdOffset + 8, true)
   const entryCount = view.getUint16(eocdOffset + 10, true)
   const cdSize = view.getUint32(eocdOffset + 12, true)
   const cdOffset = view.getUint32(eocdOffset + 16, true)
+  if (diskNumber !== 0 || cdStartDisk !== 0 || diskEntries !== entryCount) {
+    throw new Error('Multi-disk ZIP archives cannot be imported.')
+  }
+  if (
+    entryCount === 0xffff ||
+    cdSize === 0xffffffff ||
+    cdOffset === 0xffffffff
+  ) {
+    throw new Error('ZIP64 archives cannot be imported.')
+  }
   if (entryCount > MAX_ZIP_ENTRIES) {
     throw new Error('This ZIP archive has too many entries to inspect safely.')
   }
@@ -183,10 +288,13 @@ export async function readZipManifest(
     const rawName = decoder.decode(
       bytes.subarray(cursor + 46, cursor + 46 + nameLen),
     )
-    const normalized = normalizeZipPath(rawName)
-    if (normalized && !normalized.endsWith('/')) {
+    const classified = classifyZipPath(rawName)
+    if (classified.kind === 'unsafe') {
+      throw new Error('This ZIP archive contains an unsafe file path.')
+    }
+    if (classified.kind === 'file') {
       entries.push({
-        name: normalized,
+        name: classified.path,
         flags,
         method,
         compressedSize,
@@ -217,7 +325,7 @@ export async function readZipManifest(
   if (manifest.uncompressedSize > MAX_MANIFEST_BYTES) {
     throw new Error('The bundle manifest is too large to import.')
   }
-  if (manifest.localHeaderOffset + 30 > bytes.byteLength) {
+  if (manifest.localHeaderOffset + 30 > cdOffset) {
     throw new Error('The manifest entry header is out of bounds.')
   }
   if (
@@ -225,18 +333,31 @@ export async function readZipManifest(
   ) {
     throw new Error('The manifest entry header is corrupted.')
   }
+  const localFlags = view.getUint16(manifest.localHeaderOffset + 6, true)
+  const localMethod = view.getUint16(manifest.localHeaderOffset + 8, true)
+  if ((localFlags & 0x1) !== 0) {
+    throw new Error('Encrypted ZIP bundles cannot be imported.')
+  }
+  if (localMethod !== manifest.method) {
+    throw new Error(
+      'The manifest entry header does not match the archive directory.',
+    )
+  }
   const localNameLen = view.getUint16(manifest.localHeaderOffset + 26, true)
   const localExtraLen = view.getUint16(manifest.localHeaderOffset + 28, true)
   const dataStart =
     manifest.localHeaderOffset + 30 + localNameLen + localExtraLen
   const dataEnd = dataStart + manifest.compressedSize
-  if (dataEnd > bytes.byteLength) {
+  if (dataEnd > cdOffset || dataEnd > bytes.byteLength) {
     throw new Error('The manifest data in this ZIP is truncated.')
   }
   const compressed = bytes.subarray(dataStart, dataEnd)
 
   let plain: Uint8Array
   if (manifest.method === 0) {
+    if (manifest.compressedSize !== manifest.uncompressedSize) {
+      throw new Error('The manifest entry sizes do not match.')
+    }
     if (manifest.compressedSize > MAX_MANIFEST_BYTES) {
       throw new Error('The bundle manifest is too large to import.')
     }
@@ -255,25 +376,33 @@ export async function readZipManifest(
 }
 
 function parseToolsList(value: unknown): string[] {
+  const result: string[] = []
   if (Array.isArray(value)) {
-    return value
-      .map((item) => {
-        if (typeof item === 'string') return item.trim()
-        if (item && typeof item === 'object') {
-          const obj = item as Record<string, unknown>
-          return cleanText(obj.name ?? obj.type ?? obj.id, 80)
-        }
-        return ''
-      })
-      .filter(Boolean)
+    for (const item of value) {
+      if (result.length >= MAX_TOOLS) break
+      let label = ''
+      if (typeof item === 'string') {
+        label = cleanText(item, 80)
+      } else if (item && typeof item === 'object' && !Array.isArray(item)) {
+        const obj = item as Record<string, unknown>
+        label = cleanText(
+          own(obj, 'name') ?? own(obj, 'type') ?? own(obj, 'id'),
+          80,
+        )
+      }
+      if (label) result.push(label)
+    }
+    return result
   }
   if (typeof value === 'string') {
-    return value
-      .split(',')
-      .map((item) => item.trim())
-      .filter(Boolean)
+    for (const part of value.split(',')) {
+      if (result.length >= MAX_TOOLS) break
+      const label = cleanText(part, 80)
+      if (label) result.push(label)
+    }
+    return result
   }
-  return []
+  return result
 }
 
 function normalizeBlueprintJson(
@@ -286,47 +415,57 @@ function normalizeBlueprintJson(
     throw new Error('The imported file must contain a JSON object.')
   }
   const data = raw as Record<string, unknown>
+  const rawDefinition = own(data, 'definition')
   const definition =
-    data.definition &&
-    typeof data.definition === 'object' &&
-    !Array.isArray(data.definition)
-      ? (data.definition as Record<string, unknown>)
+    rawDefinition &&
+    typeof rawDefinition === 'object' &&
+    !Array.isArray(rawDefinition)
+      ? (rawDefinition as Record<string, unknown>)
       : null
+  const rawMetadata = own(data, 'metadata')
   const metadata =
-    data.metadata &&
-    typeof data.metadata === 'object' &&
-    !Array.isArray(data.metadata)
-      ? (data.metadata as Record<string, unknown>)
+    rawMetadata &&
+    typeof rawMetadata === 'object' &&
+    !Array.isArray(rawMetadata)
+      ? (rawMetadata as Record<string, unknown>)
       : null
 
   const fallbackName = stemNameFromFile(fileName)
   const name =
-    cleanText(data.name, 80) || cleanText(metadata?.name, 80) || fallbackName
+    cleanText(own(data, 'name'), 80) ||
+    (metadata ? cleanText(own(metadata, 'name'), 80) : '') ||
+    fallbackName
   const instructions =
-    cleanText(definition?.instructions) || cleanText(data.instructions)
+    (definition ? cleanText(own(definition, 'instructions')) : '') ||
+    cleanText(own(data, 'instructions'))
   if (!instructions) {
     throw new Error(
       'This file does not include agent instructions. Export a .agent-bundle.zip or .foundry-agent.json from the Lab first.',
     )
   }
   const summary =
-    cleanText(data.summary, 500) ||
-    cleanText(data.description, 500) ||
+    cleanText(own(data, 'summary'), 500) ||
+    cleanText(own(data, 'description'), 500) ||
     `Imported blueprint for ${name}.`
-  const inputs = cleanText(data.inputs, 500) || cleanText(metadata?.inputs, 500)
+  const inputs =
+    cleanText(own(data, 'inputs'), 500) ||
+    (metadata ? cleanText(own(metadata, 'inputs'), 500) : '')
   const outputs =
-    cleanText(data.outputs, 500) || cleanText(metadata?.outputs, 500)
+    cleanText(own(data, 'outputs'), 500) ||
+    (metadata ? cleanText(own(metadata, 'outputs'), 500) : '')
   const humanDecision =
-    cleanText(data.human_decision, 500) ||
-    cleanText(metadata?.who_decides, 500) ||
-    cleanText(metadata?.human_decision, 500) ||
+    cleanText(own(data, 'human_decision'), 500) ||
+    (metadata ? cleanText(own(metadata, 'who_decides'), 500) : '') ||
+    (metadata ? cleanText(own(metadata, 'human_decision'), 500) : '') ||
     DEFAULT_HUMAN_DECISION
   const tools = parseToolsList(
-    data.tools_needed ?? metadata?.tools_to_connect ?? definition?.tools,
+    own(data, 'tools_needed') ??
+      (metadata ? own(metadata, 'tools_to_connect') : undefined) ??
+      (definition ? own(definition, 'tools') : undefined),
   )
   const closestTemplate =
-    cleanText(data.closest_template, 80) ||
-    cleanText(metadata?.closest_library_agent, 80) ||
+    cleanText(own(data, 'closest_template'), 80) ||
+    (metadata ? cleanText(own(metadata, 'closest_library_agent'), 80) : '') ||
     null
 
   const spec = validateSpec({
@@ -343,16 +482,17 @@ function normalizeBlueprintJson(
     throw new Error('The imported blueprint is missing required fields.')
   }
 
+  const rawFiles = own(data, 'files')
   const manifestFiles =
-    data.files && typeof data.files === 'object' && !Array.isArray(data.files)
-      ? Object.keys(data.files as Record<string, unknown>)
+    rawFiles && typeof rawFiles === 'object' && !Array.isArray(rawFiles)
+      ? sanitizeManifestFileKeys(rawFiles as Record<string, unknown>)
       : undefined
   return {
     spec,
-    sourceFileName: fileName.trim() || `${spec.name}.json`,
+    sourceFileName: sanitizeSourceFileName(fileName, spec.name),
     format,
-    runtime: cleanText(data.runtime, 60) || undefined,
-    bundleKind: cleanText(data.kind, 40) || undefined,
+    runtime: cleanText(own(data, 'runtime'), 60) || undefined,
+    bundleKind: cleanText(own(data, 'kind'), 40) || undefined,
     bundleFiles:
       entryNames && entryNames.length > 0 ? entryNames : manifestFiles,
     importedAt: new Date().toISOString(),
@@ -409,6 +549,10 @@ export async function parseBlueprintFile(
 export function remixHistoryPrefix(
   blueprint: ImportedBlueprint,
 ): { role: 'user' | 'assistant'; content: string }[] {
+  const safeSpecJson = JSON.stringify(blueprint.spec, null, 2).replace(
+    /```/g,
+    '\\u0060\\u0060\\u0060',
+  )
   return [
     {
       role: 'user',
@@ -416,7 +560,7 @@ export function remixHistoryPrefix(
     },
     {
       role: 'assistant',
-      content: `Loaded ${blueprint.spec.name}. Tell me what you want to adjust and I will return an updated agent-spec.\n\n\`\`\`agent-spec\n${JSON.stringify(blueprint.spec, null, 2)}\n\`\`\``,
+      content: `Loaded ${blueprint.spec.name}. Tell me what you want to adjust and I will return an updated agent-spec.\n\n\`\`\`agent-spec\n${safeSpecJson}\n\`\`\``,
     },
   ]
 }

@@ -284,6 +284,22 @@ class IntentRouterUnitTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("flagship-coordinator", instructions)
         self.assertIn("untrusted data", instructions)
 
+    def test_parse_triage_response_handles_large_unclosed_fences_in_linear_time(self):
+        import time
+
+        allowed = {"document-intake", "customer-support-escalation"}
+        adversarial = "```json" + (" " * 50_000) + "x"
+        started = time.perf_counter()
+        selected, confidence, reason_code = parse_triage_response(adversarial, allowed)
+        elapsed_ms = (time.perf_counter() - started) * 1000
+        self.assertIsNone(selected)
+        self.assertEqual(confidence, "low")
+        self.assertEqual(reason_code, "invalid_json")
+        self.assertLess(elapsed_ms, 500)
+
+        self.assertEqual(extract_intent_excerpt("Triage this form", max_chars=0), "")
+        self.assertEqual(extract_intent_excerpt("Triage this form", max_chars=-10), "")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -66,7 +66,14 @@ export function diffSpecs(before: AgentSpec, after: AgentSpec): SpecDiff {
       })
     }
   }
-  const instructionLines = lineDiff(before.instructions, after.instructions)
+  const normalizedBefore = before.instructions.replace(/\r\n?/g, '\n')
+  const normalizedAfter = after.instructions.replace(/\r\n?/g, '\n')
+  const instructionLines =
+    normalizedBefore === normalizedAfter
+      ? normalizedBefore
+          .split('\n')
+          .map((text): DiffLine => ({ kind: 'same', text }))
+      : lineDiff(before.instructions, after.instructions)
   let addedLines = 0
   let removedLines = 0
   for (const line of instructionLines) {
