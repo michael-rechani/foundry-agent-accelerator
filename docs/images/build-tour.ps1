@@ -7,23 +7,23 @@ param(
 $ErrorActionPreference = 'Stop'
 
 # The README tours: Lab screenshots from automated browser tests. They crossfade inside a minimal window frame. Each step names its
-# light and dark screenshot. Label widths are the average of Segoe UI and Arial
+# dark screenshot. Label widths are the average of Segoe UI and Arial
 # at 20px semibold; textLength keeps every label inside its pill whichever
 # system font renders it.
 $steps = if ($Tour -eq 'scenarios') { @(
-    [ordered]@{ Label = 'Support escalation triage'; Width = 238; Light = 'lab-demo-support-escalation.png'; Dark = 'lab-demo-support-escalation-dark.png' }
-    [ordered]@{ Label = 'Finance and contract control'; Width = 264; Light = 'lab-demo-finance-control.png'; Dark = 'lab-demo-finance-control-dark.png' }
-    [ordered]@{ Label = 'Form field extraction'; Width = 198; Light = 'lab-demo-form-extraction.png'; Dark = 'lab-demo-form-extraction-dark.png' }
-    [ordered]@{ Label = 'Field operations safety'; Width = 220; Light = 'lab-demo-field-ops.png'; Dark = 'lab-demo-field-ops-dark.png' }
+    [ordered]@{ Label = 'Support escalation triage'; Width = 238; Dark = 'lab-demo-support-escalation-dark.png' }
+    [ordered]@{ Label = 'Finance and contract control'; Width = 264; Dark = 'lab-demo-finance-control-dark.png' }
+    [ordered]@{ Label = 'Form field extraction'; Width = 198; Dark = 'lab-demo-form-extraction-dark.png' }
+    [ordered]@{ Label = 'Field operations safety'; Width = 220; Dark = 'lab-demo-field-ops-dark.png' }
 ) } else { @(
-    [ordered]@{ Label = 'Live agent canvas'; Width = 166; Light = 'lab-live-canvas.png'; Dark = 'lab-live-canvas-dark.png' }
-    [ordered]@{ Label = 'Auto-route chat'; Width = 147; Light = 'lab-auto-route.png'; Dark = 'lab-auto-route-dark.png' }
-    [ordered]@{ Label = 'Voice Live Studio'; Width = 164; Light = 'lab-voice-live.png'; Dark = 'lab-voice-live-dark.png' }
-    [ordered]@{ Label = 'Browse agents'; Width = 136; Light = 'lab-library.png'; Dark = 'lab-library-dark.png' }
-    [ordered]@{ Label = 'Test results'; Width = 106; Light = 'lab-test-results.png'; Dark = 'lab-test-results-dark.png' }
-    [ordered]@{ Label = 'Test a draft'; Width = 105; Light = 'lab-design-loop-review.png'; Dark = 'lab-design-loop-review-dark.png' }
-    [ordered]@{ Label = 'Take it to Foundry'; Width = 168; Light = 'lab-take-to-foundry.png'; Dark = 'lab-take-to-foundry-dark.png' }
-    [ordered]@{ Label = 'Architecture explorer'; Width = 200; Light = 'lab-architecture-flow.png'; Dark = 'lab-architecture-flow-dark.png' }
+    [ordered]@{ Label = 'Live agent canvas'; Width = 166; Dark = 'lab-live-canvas-dark.png' }
+    [ordered]@{ Label = 'Auto-route chat'; Width = 147; Dark = 'lab-auto-route-dark.png' }
+    [ordered]@{ Label = 'Voice Live Studio'; Width = 164; Dark = 'lab-voice-live-dark.png' }
+    [ordered]@{ Label = 'Browse agents'; Width = 136; Dark = 'lab-library-dark.png' }
+    [ordered]@{ Label = 'Test results'; Width = 106; Dark = 'lab-test-results-dark.png' }
+    [ordered]@{ Label = 'Test a draft'; Width = 105; Dark = 'lab-design-loop-review-dark.png' }
+    [ordered]@{ Label = 'Take it to Foundry'; Width = 168; Dark = 'lab-take-to-foundry-dark.png' }
+    [ordered]@{ Label = 'Architecture explorer'; Width = 200; Dark = 'lab-architecture-flow-dark.png' }
 ) }
 $tourName = if ($Tour -eq 'scenarios') { 'scenario-tour' } else { 'lab-tour' }
 

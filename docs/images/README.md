@@ -281,9 +281,11 @@ and after the block so the surrounding Markdown still renders:
 ```
 
 Every diagram and screenshot embed uses this pattern, and the full-size links
-point to the dark file too. The light `<name>.svg` and light screenshots are
-still generated and committed, so a light-theme embed can come back without
-rework. Only the template link points to the template.
+point to the dark file too. The light `<name>.svg` diagrams are still generated
+and committed from their templates, so a light-theme diagram embed can come back
+without rework; committed screenshots keep only the dark variants used in docs
+(plus `lab-voice-live.png` for the light-mode `<picture>` fallback in
+`README.md`). Only the template link points to the template.
 
 ## Lab screenshots
 
@@ -304,29 +306,25 @@ light and dark mode. To capture another look, change the `data-look` value in
 
 | Screenshot | Shows | Test output | Used in |
 | --- | --- | --- | --- |
-| [lab-architecture-flow.png](screenshots/lab-architecture-flow.png) / [dark](screenshots/lab-architecture-flow-dark.png) | The unified interactive **Azure Infrastructure & Traffic Flow** explorer (`/#architecture`) in **Operations**: dual flow mode switcher (Streamlined Auto-Route vs. Coordinator), 7 clickable traffic scenarios (including **6. Private CI Deploy**), peered Management VNet with interactive **Bastion: Off / On** toggle, Component Inspector, and Live Wire stream (also paired with diagram-first animated `architecture-explorer-preview.webp` / `architecture-explorer-preview-dark.webp` hero previews at the top of `README.md`) | `architecture-flow.png` / `architecture-flow-dark.png` | [README](../../README.md#interactive-architecture), [architecture guide](../architecture.md), [ingress guide](../ingress-access.md) |
-| [lab-live-canvas.png](screenshots/lab-live-canvas.png) / [dark](screenshots/lab-live-canvas-dark.png) | The **Split-Pane Live Agent Canvas** docked beside live SSE **Chat**: imported `.agent-bundle.zip`, `Imported` / `v1` / `v2` revision history, and the **Changes** field/line diff tab | `live-canvas.png` / `live-canvas-dark.png` | [README tour](#readme-tour), [README](../../README.md#take-a-tour) |
-| [lab-auto-route.png](screenshots/lab-auto-route.png) / [dark](screenshots/lab-auto-route-dark.png) | Streamlined **Auto-Route** in **Chat** with folded turn activity and the monochrome session meter: direct specialist dispatch on Turn 1 and automatic Coordinator handoff with specialist receipts on Turn 2 | `auto-route.png` / `auto-route-dark.png` | [README tour](#readme-tour), [README](../../README.md#take-a-tour) |
+| [lab-architecture-flow-dark.png](screenshots/lab-architecture-flow-dark.png) | The unified interactive **Azure Infrastructure & Traffic Flow** explorer (`/#architecture`) in **Operations**: dual flow mode switcher (Streamlined Auto-Route vs. Coordinator), 7 clickable traffic scenarios (including **6. Private CI Deploy**), peered Management VNet with interactive **Bastion: Off / On** toggle, Component Inspector, and Live Wire stream (also paired with diagram-first animated `architecture-explorer-preview.webp` / `architecture-explorer-preview-dark.webp` hero previews at the top of `README.md`) | `architecture-flow-dark.png` | [README tour](#readme-tour), [architecture guide](../architecture.md) |
+| [lab-live-canvas-dark.png](screenshots/lab-live-canvas-dark.png) | The **Split-Pane Live Agent Canvas** docked beside live SSE **Chat**: imported `.agent-bundle.zip`, `Imported` / `v1` / `v2` revision history, and the **Changes** field/line diff tab | `live-canvas-dark.png` | [README tour](#readme-tour), [README](../../README.md#take-a-tour) |
+| [lab-auto-route-dark.png](screenshots/lab-auto-route-dark.png) | Streamlined **Auto-Route** in **Chat** with folded turn activity and the monochrome session meter: direct specialist dispatch on Turn 1 and automatic Coordinator handoff with specialist receipts on Turn 2 | `auto-route-dark.png` | [README tour](#readme-tour), [README](../../README.md#take-a-tour) |
 | [lab-voice-live.png](screenshots/lab-voice-live.png) / [dark](screenshots/lab-voice-live-dark.png) | **Foundry Voice Live Studio** (`/#voice`): live speech transcript, verified tool-call receipt, audio/barge-in controls, copyable `UNSENT DRAFT — Human confirmation required` handoff card, and session meter | `voice-live.png` / `voice-live-dark.png` | [README tour](#readme-tour), [README](../../README.md#foundry-voice-live-studio) |
-| [lab-start.png](screenshots/lab-start.png) / [dark](screenshots/lab-start-dark.png) | The **Match by job description** drawer in **Agents** > **Library**: "What are you trying to do?" with a match | `start-page.png` / `start-page-dark.png` | [Lab guide](../lab-pages-and-access.md#pages) |
-| [lab-library.png](screenshots/lab-library.png) / [dark](screenshots/lab-library-dark.png) | **Agents** > **Library**: the filter bar, **Match by job description** / **What can I create?** actions, and the first agent cards | `library-browse.png` / `library-browse-dark.png` | [README tour](#readme-tour) |
-| [lab-test-results.png](screenshots/lab-test-results.png) / [dark](screenshots/lab-test-results-dark.png) | The **Test results** tab of the Supplier invoice reviewer: answers passed, recorded test time, model cost per answer, and **Waiting for a person** | `library-test-results.png` / `library-test-results-dark.png` | README tour |
-| [lab-chat-start.png](screenshots/lab-chat-start.png) | An empty **Chat** with a selected agent's guide and example prompts | `demo-starters.png` | [demo guide](../demos.md#a-short-demonstration) |
-| [lab-chat-start-dark.png](screenshots/lab-chat-start-dark.png) | The same **Chat** with the **System** theme and a dark color scheme | `demo-starters-dark.png` | [demo guide](../demos.md#a-short-demonstration) |
-| [lab-take-to-foundry.png](screenshots/lab-take-to-foundry.png) / [dark](screenshots/lab-take-to-foundry-dark.png) | The **Take it to Foundry** tab: the agent-definition and test-request downloads, and the steps for setting it up in your own project | `library-take-to-foundry.png` / `library-take-to-foundry-dark.png` | README tour |
-| [lab-addons.png](screenshots/lab-addons.png) / [dark](screenshots/lab-addons-dark.png) | The **Add-ons** tab: the preview-only notice, the rules every add-on follows, and cards grouped by job (such as **Find answers**), each marked **Lets an agent do more** or **Supports the agent** | `library-addons.png` / `library-addons-dark.png` | [Add-on package format](../addon-package-format.md) |
-| [lab-create-agent.png](screenshots/lab-create-agent.png) | The **Create agent** page: its three steps and the library's templates in sector groups, with the customer sidebar | `library-create-agent.png` | README tour and its full-size link, [agent creation](../agent-creation.md#what-a-participant-can-do) |
-| [lab-create-agent-dark.png](screenshots/lab-create-agent-dark.png) | The same page in the **Dark** theme with one template selected | `library-create-agent-dark.png` | README tour and its full-size link, [agent creation](../agent-creation.md#what-a-participant-can-do) |
-| [lab-document-review.png](screenshots/lab-document-review.png) | A **Document reviews** record with a gap, a supported item, and its quoted source | `review-findings.png` | [Review workflow](../review-workflow.md#workflow) |
-| [lab-document-review-dark.png](screenshots/lab-document-review-dark.png) | The same review with the **System** theme and a dark color scheme | `review-findings-dark.png` | [Review workflow](../review-workflow.md#workflow) |
-| [lab-review-privacy.png](screenshots/lab-review-privacy.png) / [dark](screenshots/lab-review-privacy-dark.png) | The new-review form with sample text, scrolled to its shared-data and retention notice before **Create shared review** | `review-privacy.png` / `review-privacy-dark.png` | [Review workflow](../review-workflow.md#workflow) |
-| [lab-demo-support-escalation.png](screenshots/lab-demo-support-escalation.png) / [dark](screenshots/lab-demo-support-escalation-dark.png) | Support escalation triage story in **Guided demos** | `demo-support-escalation.png` / `demo-support-escalation-dark.png` | Scenario tour, [showcase](../showcase.md) |
-| [lab-demo-finance-control.png](screenshots/lab-demo-finance-control.png) / [dark](screenshots/lab-demo-finance-control-dark.png) | Finance & contract control story with verified exception findings | `demo-finance-control.png` / `demo-finance-control-dark.png` | Scenario tour, [showcase](../showcase.md) |
-| [lab-demo-form-extraction.png](screenshots/lab-demo-form-extraction.png) / [dark](screenshots/lab-demo-form-extraction-dark.png) | Form field extraction story mapping PDFs/scans into structured fields | `demo-form-extraction.png` / `demo-form-extraction-dark.png` | Scenario tour, [showcase](../showcase.md) |
-| [lab-demo-field-ops.png](screenshots/lab-demo-field-ops.png) / [dark](screenshots/lab-demo-field-ops-dark.png) | Field operations & safety copilot story preserving safety gates and human decisions | `demo-field-ops.png` / `demo-field-ops-dark.png` | Scenario tour, [showcase](../showcase.md) |
-| [lab-design-loop-test.png](screenshots/lab-design-loop-test.png) / [dark](screenshots/lab-design-loop-test-dark.png) | The **Test this draft** panel after a run: one case that did not pass, with its answer open, one that did, and **Propose a revision (1 call)** | `design-loop-test.png` / `design-loop-test-dark.png` | [Agent creation](../agent-creation.md#test-a-draft-before-you-create-it) |
-| [lab-design-loop-revision.png](screenshots/lab-design-loop-revision.png) / [dark](screenshots/lab-design-loop-revision-dark.png) | A proposed revision: its reason, the line diff of the task instructions, and **Accept revision** and **Discard** | `design-loop-revision.png` / `design-loop-revision-dark.png` | [Agent creation](../agent-creation.md#test-a-draft-before-you-create-it) |
-| [lab-design-loop-review.png](screenshots/lab-design-loop-review.png) / [dark](screenshots/lab-design-loop-review-dark.png) | The **Create agent** review step after **Start from**: the task instructions accepted while testing, with the note that says so and **Use the prepared text instead** | `design-loop-review.png` / `design-loop-review-dark.png` | [README tour](#readme-tour), [Agent creation](../agent-creation.md#test-a-draft-before-you-create-it) |
+| [lab-library-dark.png](screenshots/lab-library-dark.png) | **Agents** > **Library**: the filter bar, **Match by job description** / **What can I create?** actions, and the first agent cards | `library-browse-dark.png` | [README tour](#readme-tour) |
+| [lab-test-results-dark.png](screenshots/lab-test-results-dark.png) | The **Test results** tab of the Document & form extraction agent: answers passed, recorded test time, model cost per answer, and **Waiting for a person** | `library-test-results-dark.png` | [README tour](#readme-tour) |
+| [lab-chat-start-dark.png](screenshots/lab-chat-start-dark.png) | An empty **Chat** with a selected agent's guide and example prompts in dark mode | `demo-starters-dark.png` | [demo guide](../demos.md#a-short-demonstration) |
+| [lab-take-to-foundry-dark.png](screenshots/lab-take-to-foundry-dark.png) | The **Take it to Foundry** tab: the agent-definition and test-request downloads, and the steps for setting it up in your own project | `library-take-to-foundry-dark.png` | [README tour](#readme-tour) |
+| [lab-addons-dark.png](screenshots/lab-addons-dark.png) | The **Add-ons** tab: the preview-only notice, the rules every add-on follows, and cards grouped by job (such as **Find answers**), each marked **Lets an agent do more** or **Supports the agent** | `library-addons-dark.png` | [Add-on package format](../addon-package-format.md) |
+| [lab-create-agent-dark.png](screenshots/lab-create-agent-dark.png) | The **Create agent** page in the **Dark** theme with one template selected | `library-create-agent-dark.png` | [README](../../README.md#take-a-tour), [agent creation](../agent-creation.md#what-a-participant-can-do) |
+| [lab-document-review-dark.png](screenshots/lab-document-review-dark.png) | A **Document reviews** record with a gap, a supported item, and its quoted source in dark mode | `review-findings-dark.png` | [Review workflow](../review-workflow.md#workflow) |
+| [lab-review-privacy-dark.png](screenshots/lab-review-privacy-dark.png) | The new-review form with sample text, scrolled to its shared-data and retention notice before **Create shared review** | `review-privacy-dark.png` | [Review workflow](../review-workflow.md#workflow) |
+| [lab-demo-support-escalation-dark.png](screenshots/lab-demo-support-escalation-dark.png) | Support escalation triage story in **Guided demos** | `demo-support-escalation-dark.png` | Scenario tour, [showcase](../showcase.md) |
+| [lab-demo-finance-control-dark.png](screenshots/lab-demo-finance-control-dark.png) | Finance & contract control story with verified exception findings | `demo-finance-control-dark.png` | Scenario tour, [showcase](../showcase.md) |
+| [lab-demo-form-extraction-dark.png](screenshots/lab-demo-form-extraction-dark.png) | Form field extraction story mapping PDFs/scans into structured fields | `demo-form-extraction-dark.png` | Scenario tour, [showcase](../showcase.md) |
+| [lab-demo-field-ops-dark.png](screenshots/lab-demo-field-ops-dark.png) | Field operations & safety copilot story preserving safety gates and human decisions | `demo-field-ops-dark.png` | Scenario tour, [showcase](../showcase.md) |
+| [lab-design-loop-test-dark.png](screenshots/lab-design-loop-test-dark.png) | The **Test this draft** panel after a run: one case that did not pass, with its answer open, one that did, and **Propose a revision (1 call)** | `design-loop-test-dark.png` | [Agent creation](../agent-creation.md#test-a-draft-before-you-create-it) |
+| [lab-design-loop-revision-dark.png](screenshots/lab-design-loop-revision-dark.png) | A proposed revision: its reason, the line diff of the task instructions, and **Accept revision** and **Discard** | `design-loop-revision-dark.png` | [Agent creation](../agent-creation.md#test-a-draft-before-you-create-it) |
+| [lab-design-loop-review-dark.png](screenshots/lab-design-loop-review-dark.png) | The **Create agent** review step after **Start from**: the task instructions accepted while testing, with the note that says so and **Use the prepared text instead** | `design-loop-review-dark.png` | [README tour](#readme-tour), [Agent creation](../agent-creation.md#test-a-draft-before-you-create-it) |
 
 The three test-loop pictures come from `design-loop-docs.spec.ts`, which uses
 fictional text and mocked routes, so no model is called. The behavior itself is
@@ -346,11 +344,11 @@ cd ../..
 The tests write 1440 x 1000 PNGs under `test-results/`, which Git ignores.
 The refresh script requires exactly one desktop result per selected source and
 validates every selected PNG before replacing documentation images. By default
-it refreshes all forty images. For a focused UI change, run the relevant
-desktop tests and refresh just the affected light/dark pairs:
+it refreshes all twenty committed images. For a focused UI change, run the relevant
+desktop tests and refresh just the affected files:
 
 ```powershell
-./docs/images/refresh-screenshots.ps1 -Names lab-library.png,lab-library-dark.png,lab-test-results.png,lab-test-results-dark.png
+./docs/images/refresh-screenshots.ps1 -Names lab-library-dark.png,lab-test-results-dark.png
 ```
 
 Use `-TestResultsDirectory` for an isolated test copy. The script rebuilds both
@@ -366,16 +364,16 @@ dark tour is generated and committed.
 The tour crossfades between eight Lab screenshots, about 3.5 seconds each,
 and loops:
 
-| Step | Light frame | Dark frame |
-| --- | --- | --- |
-| 1 · Live agent canvas | `lab-live-canvas.png` | `lab-live-canvas-dark.png` |
-| 2 · Auto-route chat | `lab-auto-route.png` | `lab-auto-route-dark.png` |
-| 3 · Voice Live Studio | `lab-voice-live.png` | `lab-voice-live-dark.png` |
-| 4 · Browse agents | `lab-library.png` | `lab-library-dark.png` |
-| 5 · Test results | `lab-test-results.png` | `lab-test-results-dark.png` |
-| 6 · Test a draft | `lab-design-loop-review.png` | `lab-design-loop-review-dark.png` |
-| 7 · Take it to Foundry | `lab-take-to-foundry.png` | `lab-take-to-foundry-dark.png` |
-| 8 · Architecture explorer | `lab-architecture-flow.png` | `lab-architecture-flow-dark.png` |
+| Step | Dark frame |
+| --- | --- |
+| 1 · Live agent canvas | `lab-live-canvas-dark.png` |
+| 2 · Auto-route chat | `lab-auto-route-dark.png` |
+| 3 · Voice Live Studio | `lab-voice-live-dark.png` |
+| 4 · Browse agents | `lab-library-dark.png` |
+| 5 · Test results | `lab-test-results-dark.png` |
+| 6 · Test a draft | `lab-design-loop-review-dark.png` |
+| 7 · Take it to Foundry | `lab-take-to-foundry-dark.png` |
+| 8 · Architecture explorer | `lab-architecture-flow-dark.png` |
 
 [scenario-tour-dark.svg](scenario-tour-dark.svg)
 uses the four cross-industry flagship demo screenshots (support escalation
@@ -399,10 +397,10 @@ the screenshots and SVGs together:
 The build embeds each PNG unchanged as base64 data and animates with CSS only.
 The SVGs have no scripts or external references, because GitHub shows README
 SVGs as images. The build fails if a screenshot is missing or isn't 1440 x 1000
-desktop test output, and reruns give byte-identical files. Keep each SVG under
-about 2.8 MB (the Aurora gradients, split-pane screens, and 8-frame tour make
-the PNGs larger than Classic), and don't recompress the frames as JPEG,
-which blurs UI text.
+desktop test output, and reruns give byte-identical files. Keep each SVG compact
+(currently about 0.9 MB for the 8-frame tour and 0.4 MB for the 4-scenario tour
+after PNG optimization), and don't recompress the frames as JPEG, which blurs UI
+text.
 
 For readers who turn on reduced motion in their operating system, the SVGs'
 `prefers-reduced-motion: reduce` rules stop every animation and show only the
@@ -419,11 +417,11 @@ full sequence.
 - Confirm that each diagram follows the [diagram style](#diagram-style): gaps
   wide enough for arrow labels, no crossings, labels clear of borders, and
   numbered badges that match the steps in the surrounding page.
-- Refresh each `-dark` screenshot together with its light screenshot so the two
-  README tour variants show the same UI.
+- Refresh affected `-dark` screenshots (plus `lab-voice-live.png` when Voice Live
+  changes) via `./docs/images/refresh-screenshots.ps1`.
 - After you refresh any tour screenshot, rebuild the tour with
   `./docs/images/build-tour.ps1`, then check a paused frame, a mid-fade state,
-  and the reduced-motion first frame in both variants.
+  and the reduced-motion first frame.
 - Keep labels short and avoid crossing text with connectors.
 - Don't reduce type to fit more detail.
 - Use labels and callouts, not color alone, to explain requests, results,
