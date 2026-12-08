@@ -14,7 +14,7 @@
     "group": "abilities",
     "job": "answers",
     "summary": "Lets an agent answer from your own documents, not only from what it already knows.",
-    "example": "A grant reviewer asks what the policy says about travel. The agent finds the right passage and names where it came from.",
+    "example": "A support or field lead asks what the policy says about escalation caps or lockout rules. The agent finds the right passage and names where it came from.",
     "pilot": "Attach the sample policy guidance index to a hosted flagship agent when you want cited policy lookups. It queries ten approved sample passages and cites the passage it used. Your own documents cannot be added yet.",
     "cost": [
       "The search service is billed by the hour while it runs. The price depends on its size.",

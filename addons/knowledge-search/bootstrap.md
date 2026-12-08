@@ -9,6 +9,21 @@ Use a small approved sample passage set (ten fictional policy passages with no
 customer, personal, or health information). Your own production documents
 cannot be added with this draft package until the add-on rollout is approved.
 
+## Target flagship agents
+
+This sample index is designed for opt-in, read-only policy and SOP retrieval on
+hosted agents from the
+[flagship agent lineup](../../docs/flagship-agent-lineup.md#the-four-core-flagship-agents):
+
+- **`customer-support-escalation`** and **`field-ops-copilot`** are the primary
+  opt-in candidates for cited policy, escalation-cap, and safety SOP lookups.
+- **`finance-contract-control`** may attach an approved procurement or control
+  policy index when explicitly scoped, while keeping `calculate_control_math`
+  and payment/exception decisions unchanged.
+- **`document-intake`** stays retrieval-off by default so structured extraction
+  remains strictly grounded in caller-supplied text with explicit blank (`null`)
+  missing fields.
+
 ## Before you start
 
 - Get approval for the sample set's version and digest, the index name
