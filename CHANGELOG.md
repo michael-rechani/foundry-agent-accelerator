@@ -14,6 +14,41 @@ Pull request numbers link to the full discussion.
 
 ### Added
 
+- **Foundry Voice Live Studio (`WS /api/voice/session`).** Added the Microsoft
+  Foundry Voice Live realtime WebSocket backend (`GET /api/voice/config`,
+  `WS /api/voice/session` in `workbench/voice_live.py`) with bidirectional
+  24 kHz PCM16 speech-to-speech streaming, deterministic simulated walkthroughs,
+  verified live read-only tool execution, pinned `websockets` dependency locks,
+  and opt-in Terraform `Cognitive Services User` RBAC for the Lab Container App
+  ([#616](https://github.com/michael-rechani/foundry-agent-accelerator/pull/616)).
+  Paired it with the strict-CSP Voice Live Studio frontend workspace
+  (`workbench/frontend/src/voice/`) featuring 24 kHz PCM16 capture and playback,
+  live transcript streaming, barge-in cancellation, verified live tool receipts,
+  copyable `UNSENT DRAFT` handoffs, session meter, and light/dark desktop
+  screenshots
+  ([#617](https://github.com/michael-rechani/foundry-agent-accelerator/pull/617),
+  [#626](https://github.com/michael-rechani/foundry-agent-accelerator/pull/626)).
+- **Four cross-industry flagship agents and adaptation blueprint.** Added
+  cross-sector focus templates **Support escalation triage**
+  (`customer-support-escalation`, Guided Demo `support-escalation`) and
+  **Finance and contract control** (`finance-contract-control`, Guided Demo
+  `finance-control`) with read-only sample lookups and deterministic local
+  calculators (`calculate_sla_elapsed`, `calculate_control_math`)
+  ([#614](https://github.com/michael-rechani/foundry-agent-accelerator/pull/614)),
+  plus **Field operations & safety copilot** (`field-ops-copilot`, Guided Demo
+  `field-ops` with LOTO/PPE safety boundaries and `calculate_inspection_window`),
+  the `form-extraction` Guided Demo for **Form field extractor**
+  (`document-intake` document & form extraction), synced downloadable demo
+  inputs under `docs/demo-inputs/`, and the cross-industry customization
+  blueprint in [docs/flagship-agent-lineup.md](docs/flagship-agent-lineup.md)
+  ([#615](https://github.com/michael-rechani/foundry-agent-accelerator/pull/615)).
+- **Calm folded turn activity and always-visible monochrome session meter.**
+  Unified waiting, streaming, and completed turn activity into one calm folded
+  monochrome strip above each assistant answer with continuous elapsed timing,
+  and added an always-visible monochrome session meter beneath the composer with
+  context disclosure, compact token and cache-hit telemetry, optional cached
+  input pricing, and last-turn latency
+  ([#624](https://github.com/michael-rechani/foundry-agent-accelerator/pull/624)).
 - **Unified full-topology Interactive Architecture Explorer (Management VNet, Private CI Deploy & optional Bastion toggle).**
   Folded the peered **Management VNet** slice from `azure-architecture-dark.svg`
   (`GitHub Actions (OIDC) → Private CI Runner` over VNet peering plus optional
@@ -25,7 +60,8 @@ Pull request numbers link to the full discussion.
   badges, Lab-to-Cosmos private write and Entra RBAC inspection details,
   automated SVG icon XML well-formedness checks, updated unit/Playwright tests,
   refreshed light/dark screenshots, and direct click-through from
-  `azure-architecture-dark.svg` in `README.md`.
+  `azure-architecture-dark.svg` in `README.md`
+  ([#610](https://github.com/michael-rechani/foundry-agent-accelerator/pull/610)).
 - **Interactive Azure Private Infrastructure & Live Traffic Flow Explorer (Lab + GitHub Pages).**
   Added a strict-CSP single-source React + TypeScript architecture explorer
   (`workbench/frontend/src/architecture/`) wired into both the Lab web app
@@ -204,6 +240,36 @@ Pull request numbers link to the full discussion.
 
 ### Changed
 
+- **README, static SVG diagrams, 40-screenshot suite, and docs polish.**
+  Updated `README.md` for Foundry Voice Live Studio, folded turn activity, the
+  monochrome session meter, and the 8-step Lab and 4-scenario flagship tours;
+  rebuilt light/dark `agent-collaboration`, `lab-components`, and
+  `azure-architecture` SVG diagrams; refreshed all 40 desktop screenshots, both
+  animated dark tours, and `social-preview.png` via
+  `docs/images/refresh-screenshots.ps1` and `docs/images/build-tour.ps1`; and
+  scrubbed stale legacy references across `docs/` and `workbench/README.md`
+  ([#626](https://github.com/michael-rechani/foundry-agent-accelerator/pull/626)).
+- **Interactive Architecture Explorer planar zero-crossing overhaul and animated hero previews.**
+  Overhauled the Interactive Architecture Explorer for planar zero-crossing
+  layout (zero node-interior or edge-to-edge crossings with Bastion off), clean
+  outer-gutter portrait routing, CSP-compliant directional SVG arrowheads,
+  constant-pixel-velocity packets with fixed-pixel comet tails, explicit causal
+  hop-wave propagation, active Private Endpoint row highlights, updated
+  GitHub/Voice Live metadata, geometric and wave unit tests, calm default 1.0x
+  flow pace, diagram-first 24-bit animated WebP hero previews on `README.md`,
+  and refreshed light/dark screenshots
+  ([#611](https://github.com/michael-rechani/foundry-agent-accelerator/pull/611),
+  [#612](https://github.com/michael-rechani/foundry-agent-accelerator/pull/612),
+  [#613](https://github.com/michael-rechani/foundry-agent-accelerator/pull/613),
+  [#625](https://github.com/michael-rechani/foundry-agent-accelerator/pull/625)).
+- **Hardened CI checkout credentials and expanded real-Terraform test coverage.**
+  Added `persist-credentials: false` across remaining `actions/checkout` steps
+  in `.github/workflows/validate.yml`, enabled offline `terraform test` for
+  `terraform/monitoring` and `addons/knowledge-search/terraform`, ran
+  real-Terraform CI script suites inside the `terraform` job, and aligned
+  Terraform `required_version` pins across add-ons and modules
+  ([#607](https://github.com/michael-rechani/foundry-agent-accelerator/pull/607),
+  [#609](https://github.com/michael-rechani/foundry-agent-accelerator/pull/609)).
 - **Overhauled README front page, refreshed architecture SVGs, and regenerated Lab visual assets.**
   Overhauled `README.md` to showcase the Split-Pane Live Agent Canvas,
   Streamlined Auto-Route, private-by-default Azure landing zone, Bastion-free
@@ -334,6 +400,17 @@ Pull request numbers link to the full discussion.
 
 ### Fixed
 
+- **Voice Live Studio handoff card overflow at desktop width.** Fixed a flexbox
+  overflow where the **Handoff & Closeout Draft** card overlapped the Voice Live
+  session meter at `1440×1000`
+  ([#626](https://github.com/michael-rechani/foundry-agent-accelerator/pull/626)).
+- **WAF Terraform test fixture and `deploy-lab.yml` env var typo.** Declared
+  `entra_auth_enabled` in `test_reconcile_lab_waf_allowlist.py`'s real-Terraform
+  fixture to match
+  [#593](https://github.com/michael-rechani/foundry-agent-accelerator/pull/593)
+  and removed the unused misspelled `CONFIRM_ROLOUT` variable from
+  `.github/workflows/deploy-lab.yml`
+  ([#607](https://github.com/michael-rechani/foundry-agent-accelerator/pull/607)).
 - **Container Apps EasyAuth header compatibility and CSRF `Referrer-Policy`.**
   Updated Workbench EasyAuth principal parsing to accept Container Apps
   `http-auth` Entra headers (`auth_typ`, `aad` IDP, and `tid`) with non-PII
@@ -359,6 +436,17 @@ Pull request numbers link to the full discussion.
 
 ### Removed
 
+- **Legacy vertical agent templates, prebuilt hosted agents, and orphaned demo assets.**
+  Retired the 17 legacy library templates (including `benefits-renewal-helper`,
+  `medical-bill-reviewer`, and `insurance-pre-approval-helper`), legacy prebuilt
+  hosted agents (`case-review-agent`, `application-review-agent`,
+  `review-coordinator-agent`, `knowledge-sample`), `bill_math.py`, legacy demo
+  inputs and drafts, 6 orphaned legacy demo PNGs, and stale evaluation, CI,
+  frontend, Terraform, and documentation references while retaining the four
+  cross-industry flagship agents, Foundry Voice Live,
+  `hosted-agents/basic-responses-agent`, and the private-VNet platform
+  ([#618](https://github.com/michael-rechani/foundry-agent-accelerator/pull/618),
+  [#626](https://github.com/michael-rechani/foundry-agent-accelerator/pull/626)).
 - **Unused pre-streamlining frontend CSS.** Removed ~390 lines of unused
   pre-streamlining CSS selectors across `workbench/frontend/src/library.css`,
   `workbench/frontend/src/look-aurora.css`, and
