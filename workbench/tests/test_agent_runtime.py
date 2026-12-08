@@ -252,14 +252,23 @@ class RuntimeTests(unittest.TestCase):
     def test_calculator_policy_does_not_change_other_agents(self):
         for identifier in CALCULATOR_JOBS:
             with self.subTest(identifier=identifier):
-                self.assertIn("sample-lookup and arithmetic tools", demo_policy(identifier))
-        self.assertIn("calculate_sla_elapsed", demo_policy("customer-support-escalation"))
-        self.assertIn("UNSENT DRAFT", demo_policy("customer-support-escalation"))
-        self.assertIn("calculate_control_math", demo_policy("finance-contract-control"))
-        self.assertIn("UNSENT DRAFT", demo_policy("finance-contract-control"))
-        self.assertIn("calculate_inspection_window", demo_policy("field-ops-copilot"))
-        self.assertIn("LOTO", demo_policy("field-ops-copilot"))
-        self.assertIn("UNSENT DRAFT", demo_policy("field-ops-copilot"))
+                policy = demo_policy(identifier)
+                self.assertIn("sample-lookup and arithmetic tools", policy)
+                # Keep per-template policy concise without duplicating multi-sentence task instructions.
+                self.assertLess(len(policy) - len(DEMO_POLICY), 400)
+        support_policy = demo_policy("customer-support-escalation")
+        self.assertIn("calculate_sla_elapsed", support_policy)
+        self.assertIn("conflicts", support_policy)
+        self.assertIn("UNSENT DRAFT", support_policy)
+        finance_policy = demo_policy("finance-contract-control")
+        self.assertIn("calculate_control_math", finance_policy)
+        self.assertIn("legal advice", finance_policy)
+        self.assertIn("UNSENT DRAFT", finance_policy)
+        field_policy = demo_policy("field-ops-copilot")
+        self.assertIn("calculate_inspection_window", field_policy)
+        self.assertIn("LOTO", field_policy)
+        self.assertIn("date_conflict", field_policy)
+        self.assertIn("UNSENT DRAFT", field_policy)
         for identifier in TEMPLATE_IDS - set(CALCULATOR_JOBS):
             self.assertEqual(demo_policy(identifier), DEMO_POLICY)
 

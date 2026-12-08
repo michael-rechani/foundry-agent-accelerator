@@ -13,12 +13,14 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from agent_creation import CreationSettings
+from agent_templates import ANSWER_LAYOUT, TEMPLATE_METADATA, TEMPLATES
 from app import Settings, create_app
 from log_capture import CapturedLabLogs
 from model_budget import ModelBudgets
 import voice_live
 from voice_live import (
     DEFAULT_API_VERSION,
+    DEFAULT_VOICE_MODEL,
     MAX_CLIENT_FRAME_BYTES,
     MAX_UPSTREAM_MSG_BYTES,
     SAMPLE_RATE_HZ,
@@ -134,15 +136,43 @@ class VoiceLiveConfigAndHelpersTests(CapturedLabLogs, unittest.TestCase):
         self.assertIsNone(body_enabled["reason"])
         self.assertEqual(body_enabled["model"], "gpt-realtime")
 
-        fallback_model_private = self._make_settings(
+        non_router_fallback = self._make_settings(
             mode="private",
             endpoint="https://example.services.ai.azure.com/api/projects/demo",
             voice_live_enabled=True,
             voice_studio_enabled=True,
-            creation=CreationSettings(model="model-router"),
+            creation=CreationSettings(model="gpt-4.1-mini"),
         )
-        body_fallback = TestClient(create_app(fallback_model_private, AsyncMock())).get("/api/voice/config").json()
-        self.assertEqual(body_fallback["model"], "model-router")
+        body_non_router = TestClient(create_app(non_router_fallback, AsyncMock())).get("/api/voice/config").json()
+        self.assertEqual(body_non_router["model"], "gpt-4.1-mini")
+
+        for router_name in ("model-router", "Model-Router-v2"):
+            with self.subTest(creation_model=router_name):
+                router_fallback = self._make_settings(
+                    mode="private",
+                    endpoint="https://example.services.ai.azure.com/api/projects/demo",
+                    voice_live_enabled=True,
+                    voice_studio_enabled=True,
+                    creation=CreationSettings(model=router_name),
+                )
+                body_router = TestClient(create_app(router_fallback, AsyncMock())).get("/api/voice/config").json()
+                self.assertEqual(body_router["model"], DEFAULT_VOICE_MODEL)
+
+    def test_voice_runtime_strips_text_answer_layout_and_keeps_human_decision_and_tools(self):
+        for template_id, expected_tools in (
+            ("customer-support-escalation", ("lookup_support_account", "lookup_escalation_policy", "calculate_sla_elapsed")),
+            ("field-ops-copilot", ("lookup_field_asset", "lookup_safety_checklist", "calculate_inspection_window")),
+        ):
+            with self.subTest(template_id=template_id):
+                # Text-chat template instructions keep ANSWER_LAYOUT intact.
+                self.assertIn(ANSWER_LAYOUT, TEMPLATES[template_id]["instructions"])
+                instructions, _ = resolve_voice_runtime(template_id)
+                self.assertNotIn(ANSWER_LAYOUT, instructions)
+                self.assertNotIn("Format every answer with these four headings", instructions)
+                self.assertNotIn("a table of elapsed-time checks", instructions)
+                self.assertIn(TEMPLATE_METADATA[template_id]["human_decision"], instructions)
+                for tool_name in expected_tools:
+                    self.assertIn(tool_name, instructions)
 
     def test_config_explicit_false_env_disables_studio(self):
         with patch.dict(

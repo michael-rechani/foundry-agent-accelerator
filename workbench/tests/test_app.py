@@ -121,7 +121,10 @@ class WorkbenchTests(CapturedLabLogs, unittest.TestCase):
         self.assertEqual(TestClient(create_app(reordered, self.gateway)).get("/api/config").json()["default_agent"],
                          "finance-contract-control")
         with self.assertRaises(ValueError):
-            create_app(replace(self.settings, default_agent="finance-contract-control"), self.gateway)
+            create_app(
+                replace(self.settings, visible_agents=("customer-support-escalation",), default_agent="finance-contract-control"),
+                self.gateway,
+            )
         for timeout in (0, 181, float("nan"), True):
             with self.assertRaises(ValueError):
                 replace(self.settings, timeout=timeout).validate()
@@ -427,10 +430,29 @@ class WorkbenchTests(CapturedLabLogs, unittest.TestCase):
             with self.assertRaises(ValueError):
                 settings.validate()
 
-    def test_hidden_agents_cannot_be_called_directly(self):
+    def test_default_visible_agents_match_flagship_set_and_enable_auto_route(self):
+        expected = [
+            "customer-support-escalation",
+            "finance-contract-control",
+            "document-intake",
+            "field-ops-copilot",
+        ]
+        with patch.dict("os.environ", {}, clear=True):
+            env_settings = Settings.from_env()
+        self.assertEqual(list(env_settings.visible_agents), expected)
         config = self.client.get("/api/config").json()
+        self.assertEqual([agent["id"] for agent in config["agents"]], expected)
+        self.assertEqual(config["default_agent"], "customer-support-escalation")
+        self.assertEqual(
+            config["auto_route"],
+            {"enabled": True, "id": "auto", "label": "Auto-route", "targets": expected},
+        )
+
+    def test_hidden_agents_cannot_be_called_directly(self):
+        restricted = TestClient(create_app(replace(self.settings, visible_agents=("customer-support-escalation",)), self.gateway))
+        config = restricted.get("/api/config").json()
         self.assertEqual([agent["id"] for agent in config["agents"]], ["customer-support-escalation"])
-        self.assertEqual(self.client.post("/api/reviews", json={**self.body, "agent_id": "finance-contract-control"},
+        self.assertEqual(restricted.post("/api/reviews", json={**self.body, "agent_id": "finance-contract-control"},
                                          headers=self.headers).status_code, 400)
         self.gateway.review.assert_not_called()
 

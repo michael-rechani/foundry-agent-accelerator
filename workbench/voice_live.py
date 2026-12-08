@@ -32,7 +32,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 
 from agent_runtime.demo_tools import TEMPLATE_IDS, create_demo_tools
 from agent_runtime.main import demo_policy
-from agent_templates import TEMPLATES
+from agent_templates import ANSWER_LAYOUT, TEMPLATE_METADATA, TEMPLATES
 from library_preview import PREVIEW_AGENT, run_tool
 from model_budget import ModelBudgets, estimate_input_tokens
 
@@ -59,7 +59,7 @@ MAX_CLIENT_FRAMES_PER_MINUTE = 1800
 VOICE_INSTRUCTIONS_ADDENDUM = (
     "You are speaking live on a voice call. Sound like a calm, sharp, helpful human colleague on a real call: "
     "use short spoken sentences, natural contractions, and clear signposting (like 'First...', 'Here's the catch...'), "
-    "with zero markdown tables, dense bullet walls, or stiff helpdesk filler. Don't rattle off raw internal IDs "
+    "with zero markdown tables, four-part report headings, dense bullet walls, or stiff helpdesk filler. Don't rattle off raw internal IDs "
     "unless the caller needs one to track the case or procedure. Always call the local read-only lookup and arithmetic "
     "tools before citing account targets, safety procedures, thresholds, or elapsed-time/overdue calculations. Preserve "
     "conflicting facts and be upfront about what needs a human decision or sign-off. When providing a written handoff, "
@@ -257,6 +257,40 @@ def _create_field_ops_fallback_tools() -> list[Any]:
     return [lookup_field_asset, lookup_safety_checklist, calculate_inspection_window]
 
 
+def _is_model_router_deployment(model: str) -> bool:
+    """Return True when a deployment name points to a Foundry model-router (unsupported by Voice Live)."""
+    return "model-router" in model.strip().casefold()
+
+
+def _voice_task_instructions(template_id: str) -> str:
+    """Return template task instructions adapted for spoken Voice Live turns.
+
+    Strips the text-chat four-heading `ANSWER_LAYOUT` suffix and text-only table phrasing
+    while preserving tool requirements and the explicit human-decision boundary.
+    """
+    raw = TEMPLATES[template_id]["instructions"]
+    human_decision = (TEMPLATE_METADATA.get(template_id) or {}).get("human_decision", "").strip()
+    marker = " " + ANSWER_LAYOUT
+    if marker in raw:
+        body, _, trailing = raw.partition(marker)
+        decision = trailing.strip() or human_decision
+    elif ANSWER_LAYOUT in raw:
+        body, _, trailing = raw.partition(ANSWER_LAYOUT)
+        decision = trailing.strip() or human_decision
+    else:
+        body = raw
+        decision = human_decision
+    body = body.replace(
+        "a table of elapsed-time checks and escalation gates",
+        "a spoken summary of elapsed-time checks and escalation gates",
+    ).rstrip()
+    if decision:
+        decision_rule = f" If asked to make a decision, say clearly that the decision isn't yours: {decision}"
+        if decision not in body:
+            body += decision_rule
+    return body
+
+
 def resolve_voice_runtime(template_id: str) -> tuple[str, dict[str, Any]]:
     """Return (instructions, {tool_name: callable}) for a supported voice template.
 
@@ -266,7 +300,7 @@ def resolve_voice_runtime(template_id: str) -> tuple[str, dict[str, Any]]:
     if template_id not in VOICE_AGENT_MAP:
         raise ValueError("Unsupported voice template")
     if template_id in TEMPLATES and template_id in TEMPLATE_IDS:
-        instructions = VOICE_INSTRUCTIONS_ADDENDUM + demo_policy(template_id) + TEMPLATES[template_id]["instructions"]
+        instructions = VOICE_INSTRUCTIONS_ADDENDUM + demo_policy(template_id) + _voice_task_instructions(template_id)
         functions = {fn.__name__: fn for fn in create_demo_tools(template_id, PREVIEW_AGENT)}
         return instructions, functions
     instructions = VOICE_INSTRUCTIONS_ADDENDUM + demo_policy(template_id) + _FIELD_OPS_FALLBACK_INSTRUCTIONS
@@ -506,7 +540,12 @@ class VoiceLiveService:
         return True
 
     def effective_model(self) -> str:
-        return self.settings.voice_live_model or self.settings.creation.model or DEFAULT_VOICE_MODEL
+        if self.settings.voice_live_model:
+            return self.settings.voice_live_model
+        creation_model = self.settings.creation.model
+        if creation_model and not _is_model_router_deployment(creation_model):
+            return creation_model
+        return DEFAULT_VOICE_MODEL
 
     def effective_api_version(self) -> str:
         return self.settings.voice_live_api_version or DEFAULT_API_VERSION
@@ -715,16 +754,19 @@ class VoiceLiveService:
         `"ok"`, `"timeout"`, `"session_expired"`, `"closed"`, `"invalid"`.
         """
         wait_timeout = self.idle_timeout_seconds
+        waiting_for_deadline = False
         if deadline is not None:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 return "session_expired", None
-            wait_timeout = min(self.idle_timeout_seconds, remaining)
+            if remaining <= self.idle_timeout_seconds:
+                wait_timeout = remaining
+                waiting_for_deadline = True
 
         try:
             message = await asyncio.wait_for(websocket.receive(), timeout=wait_timeout)
         except TimeoutError:
-            if deadline is not None and time.monotonic() >= deadline:
+            if waiting_for_deadline or (deadline is not None and time.monotonic() >= deadline):
                 return "session_expired", None
             return "timeout", None
         except WebSocketDisconnect:

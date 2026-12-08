@@ -46,35 +46,21 @@ def demo_policy(template_id):
         )
         if template_id == "customer-support-escalation":
             return policy + (
-                "SLA elapsed-time arithmetic: call calculate_sla_elapsed for every elapsed-time check "
-                "you report, using copied UTC timestamps from the ticket and internal notes. Verify both "
-                "echoed timestamps before citing the result. Preserve conflicting start timestamps and "
-                "run the calculator on each instead of picking one; flag any negative elapsed time as a "
-                "timestamp conflict rather than taking an absolute value. Elapsed time alone does not "
-                "establish an SLA breach, severity classification or credit eligibility. Never promise, "
-                "approve or issue credits, guaranteed ETAs or severity changes, and label every customer "
-                "message UNSENT DRAFT.\n\n"
+                "SLA policy: use calculate_sla_elapsed on copied UTC timestamps (flag negative results as "
+                "conflicts, never absolute values); elapsed time alone never proves a breach or credit. "
+                "Never approve/promise credits, ETAs, or severity changes; label replies UNSENT DRAFT.\n\n"
             )
         if template_id == "finance-contract-control":
             return policy + (
-                "Contract-control arithmetic: call calculate_control_math with every copied invoice line, "
-                "contracted unit price and quantity cap, and the printed invoice total (or null if missing). "
-                "Verify echoed inputs against the documents before citing totals, and report the "
-                "non-overlapping variance_breakdown without double-counting any dollar. Flag contract-term "
-                "conflicts (such as payment terms, auto-renewal or liability caps) separately from "
-                "arithmetic variances. Never approve, pay, hold, reject or amend a contract, never give "
-                "legal advice, and label every vendor message UNSENT DRAFT.\n\n"
+                "Contract-control policy: use calculate_control_math on copied invoice and contract figures, "
+                "verify echoed inputs, and keep contract-term conflicts separate from variance math. "
+                "Never approve, pay, hold, reject, amend, or give legal advice; label notices UNSENT DRAFT.\n\n"
             )
         return policy + (
-            "Field operations safety and inspection-window arithmetic: call lookup_field_asset, "
-            "lookup_safety_checklist and calculate_inspection_window using copied identifiers, "
-            "dates and pm_interval_days. Lead every response with the mandatory safety and "
-            "lockout/tagout (LOTO) gate before any inspection step. Verify echoed dates and "
-            "interval values; flag any negative days_since_service (status date_conflict) as a "
-            "date conflict rather than taking an absolute value. Interval math alone never clears "
-            "an asset for operation. Never waive LOTO or PPE, verify zero energy, diagnose root "
-            "cause, dispatch staff or authorize isolation, shutdown, energization or return to "
-            "service, and label every closeout or escalation note UNSENT DRAFT.\n\n"
+            "Field safety policy: lead with mandatory LOTO/PPE gates; use lookup_field_asset, "
+            "lookup_safety_checklist, and calculate_inspection_window (flag negative days as date_conflict, "
+            "never clear an asset on math alone). Never waive LOTO/PPE, verify zero energy, diagnose, "
+            "dispatch, or authorize isolation/shutdown/return to service; label notes UNSENT DRAFT.\n\n"
         )
     return DEMO_POLICY
 

@@ -729,8 +729,9 @@ class AgentCreationTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
                 response = await self.client.post("/api/reviews", json={"agent_id": record["id"], "input": "Test only."})
                 self.assertEqual(response.status_code, 400)
             self.store.rows[record["id"]] = original
-        hidden = await self.client.post("/api/reviews", json={"agent_id": "finance-contract-control", "input": "Fictional invoice."})
-        self.assertEqual(hidden.status_code, 400)
+        async with self.make_client(replace(self.settings, visible_agents=("customer-support-escalation",))) as restricted:
+            hidden = await restricted.post("/api/reviews", json={"agent_id": "finance-contract-control", "input": "Fictional invoice."})
+            self.assertEqual(hidden.status_code, 400)
         self.gateway.review.assert_not_awaited()
 
     async def test_config_survives_created_agent_storage_outage_but_operations_report_it(self):
