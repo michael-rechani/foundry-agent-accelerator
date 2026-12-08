@@ -2,13 +2,15 @@ import io
 import json
 import random
 import stat
+import struct
 import sys
 import tempfile
 import unittest
+import zlib
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
-from zipfile import ZipFile, ZipInfo
+from zipfile import BadZipFile, ZipFile, ZipInfo
 
 import bundle
 
@@ -418,6 +420,61 @@ class BundleTests(unittest.TestCase):
         with patch.object(bundle, "deploy") as publish, redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             bundle.main([*args, "--encrypted-reasoning"])
         publish.assert_not_called()
+
+    @staticmethod
+    def _spoof_zip_entry(archive_bytes, payload, spoofed_size, *, spoof_crc=False):
+        old_size = struct.pack("<I", len(payload))
+        new_size = struct.pack("<I", spoofed_size)
+        patched = archive_bytes.replace(old_size, new_size)
+        assert patched != archive_bytes
+        if spoof_crc:
+            old_crc = struct.pack("<I", zlib.crc32(payload) & 0xFFFFFFFF)
+            new_crc = struct.pack("<I", zlib.crc32(payload[:spoofed_size]) & 0xFFFFFFFF)
+            patched = patched.replace(old_crc, new_crc)
+        return patched
+
+    def test_rejects_spoofed_zip_header_sizes_and_dot_traversal_entries(self):
+        # Spoofed-header ZIP bomb with forged prefix CRC (bypasses ZipExtFile CRC check).
+        bomb_payload = b"0" * (bundle.MAX_FILE_BYTES + 128 * 1024)
+        forged_bomb = self._spoof_zip_entry(
+            bundle.zip_bytes({"main.py": bomb_payload}), bomb_payload, 10, spoof_crc=True,
+        )
+        with self.assertRaisesRegex(ValueError, "unsupported path, file type, or size"):
+            bundle.zip_contents(forged_bomb)
+
+        # Spoofed smaller header without matching CRC is rejected without full expansion.
+        bad_crc_bomb = self._spoof_zip_entry(
+            bundle.zip_bytes({"main.py": bomb_payload}), bomb_payload, 10, spoof_crc=False,
+        )
+        with self.assertRaises((ValueError, BadZipFile)):
+            bundle.zip_contents(bad_crc_bomb)
+
+        # Inflated header claiming more bytes than actual decompressed payload.
+        short = self._spoof_zip_entry(bundle.zip_bytes({"main.py": b"pass\n"}), b"pass\n", 50)
+        with self.assertRaisesRegex(ValueError, "unsupported path, file type, or size"):
+            bundle.zip_contents(short)
+
+        # Dot and dot-dot entry names must never match the filename allowlist.
+        for bad_name in (".", ".."):
+            with self.subTest(bad_name=bad_name), self.assertRaisesRegex(ValueError, "unsupported path"):
+                bundle.zip_contents(bundle.zip_bytes({bad_name: b"nope"}))
+
+    def test_rejects_nul_bytes_oversized_padded_strings_and_nonstandard_json(self):
+        original = bundle.export_sample("basic-responses-agent")
+        for changes in (
+            {"description": "ok\x00bad"},
+            {"instructions": "ok\x00bad"},
+            {"instructions": " " * 32768 + "x"},
+            {"smoke_test_prompt": "ok\x00bad"},
+        ):
+            with self.subTest(changes=list(changes)):
+                self.path.write_bytes(self.rewrite(original, manifest_changes=changes))
+                with self.assertRaises(ValueError):
+                    bundle.read_bundle(self.path)
+
+        for bad_json in (b'{"x": NaN}', b'{"x": Infinity}', b'{"x": -Infinity}'):
+            with self.subTest(bad_json=bad_json), self.assertRaisesRegex(ValueError, "Unsupported JSON constant"):
+                bundle.read_json(bad_json)
 
 
 if __name__ == "__main__":
