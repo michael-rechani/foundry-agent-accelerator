@@ -269,13 +269,8 @@ jobs:
           terraform -chdir=workbench/infra init -backend=false
           terraform -chdir=workbench/infra validate
           terraform -chdir=workbench/infra test
-      - name: Test Lab monitoring and Terraform-backed CI scripts without Azure
-        run: |
-          python -m unittest discover -s .github/scripts -p 'test_lab_monitoring_*.py' -v
-          python -m unittest discover -s .github/scripts -p 'test_reconcile_lab_waf_allowlist.py' -v
-          python -m unittest discover -s .github/scripts -p 'test_check_lab_terraform_plan.py' -v
-          python -m unittest discover -s .github/scripts -p 'test_reconcile_lab_monitor_scope.py' -v
-          python -m unittest discover -s .github/scripts -p 'test_check_platform_router_plan.py' -v
+      - name: Test Lab monitoring Terraform contracts without Azure
+        run: python -m unittest discover -s .github/scripts -p 'test_lab_monitoring_*.py' -v
       - name: Validate the knowledge search add-on module without Azure
         run: |
           terraform -chdir=addons/knowledge-search/terraform fmt -check -recursive

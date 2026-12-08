@@ -10,8 +10,6 @@ Lab on your own machine without Azure, use
 ## In this guide
 
 - [1. Confirm prerequisites and state ownership](#1-confirm-prerequisites-and-state-ownership)
-- [Diagnose the existing platform Router plan](../terraform/README.md#diagnose-the-existing-platform-router-plan)
-- [Diagnose the existing Lab plan](#diagnose-the-existing-lab-plan)
 - [2. Configure and initialize](#2-configure-and-initialize)
 - [3. Bootstrap only a new Lab](#3-bootstrap-only-a-new-lab)
 - [4. Build and select an immutable image](#4-build-and-select-an-immutable-image)
@@ -265,281 +263,6 @@ remain sensitive operational data, not vault secrets. Use keyless Azure Resource
 Manager (ARM) resource reads, and keep historical backups under their
 retention policy.
 
-For the default Model Router rollout, the separate
-[platform plan diagnostic](../terraform/README.md#diagnose-the-existing-platform-router-plan)
-does not deploy Router or change the Lab. The Lab's current guarded apply also
-does not yet accept the Router model settings; review and a separate runner
-apply path are still required (#522).
-
-The manual [`Check private Lab Router plan`](../.github/workflows/check-lab-router-plan.yml)
-is a **plan-only** check to run after Router has been deployed and reviewed. It
-uses the same private runner, protected environment, configuration and separate
-approvals as the Lab diagnostic below, plus Reader access to the existing
-Foundry deployment. It verifies the platform's project and the live Router's
-model version, SKU, capacity and routing, then accepts only a full Lab plan
-changing the existing fixed creation model to Router and/or updating the
-preview capability setting to match platform state, or a no-change plan
-already configured for both. It rejects unrelated changes, drift, unknown
-values, changed images or inputs, and an explicit setting disabling private
-library preview. It also requires the planned image to match the active
-revision's digest. It cannot verify that the active image supports preview,
-apply the change, or verify inference. Work profiles can still override the
-default model, and existing hosted-agent versions are unaffected. A reviewed
-apply and a live UI test remain separate steps.
-
-### Diagnose the existing Lab plan
-
-The manual
-[`Diagnose private Lab Terraform plan`](../.github/workflows/check-lab-terraform-plan.yml)
-workflow is the read-only investigation path for #445. It uses the GitHub OIDC
-state identity on the private runner, the protected `terraform-state`
-environment, and the same concurrency group as other state operations. It does
-not start the runner, grant roles, apply a plan, or publish a plan artifact.
-Preparing or merging it is **not** approval to run it.
-
-Before a separately approved run:
-
-1. Review and merge the workflow to `main`. Configure the protected environment
-   secret `TF_LAB_PLAN_CONFIG` with the following JSON object. Its values must
-   match the existing `terraform-state` environment variables exactly; use the
-   existing state identity, not a new identity or credential. The secret masks
-   the configuration in Actions logs. Setting it is a separate environment
-   change, and the placeholders below are not valid values.
-
-   ```json
-   {
-     "AZURE_CLIENT_ID": "<existing state identity client ID>",
-     "AZURE_TENANT_ID": "<existing tenant ID>",
-     "AZURE_SUBSCRIPTION_ID": "<existing subscription ID>",
-     "TF_STATE_ACCOUNT": "<existing private state account>",
-     "TF_STATE_CONTAINER": "<existing state container>",
-     "TF_STATE_PREFIX": "ai-foundry/",
-     "TF_STATE_PRIVATE_ENDPOINT": "<approved private endpoint IPv4 address>"
-   }
-   ```
-
-2. Separately approve the least-privilege, temporary Reader grants needed for a
-   full Lab refresh. The existing state identity does not currently have Reader
-   over the WAF or alerts; other referenced platform resources may also need
-   read access. AzureRM also calls `Microsoft.App/containerApps/listSecrets/action`
-   to refresh the existing app. This action can expose app secrets to the
-   provider. It requires separate, explicit approval and a temporary role scoped
-   to that single app. Stop if it is not approved. Remove the temporary grants
-   after the approved investigation. Do not grant infrastructure-write
-   permissions or use the VM's managed identity.
-3. Separately approve starting the private runner and dispatching the workflow;
-   the runner has a compute cost while running. Approve the protected
-   environment gate for that run. Do not start the jumpbox, change a firewall,
-   or enable public backend access as a fallback.
-
-The check requires private DNS to resolve only to the approved state endpoint,
-uses OIDC rather than Azure CLI or managed-identity fallback, and rejects proxy
-settings. It reads the existing Lab state and canonical `workbench-dev.tfvars`
-without changing either. It verifies ownership of the existing Container App,
-WAF, and all three alerts. If `platform_state` is set, that state must be the
-`ai-foundry/dev.tfstate` key in the same approved subscription, account and
-container; otherwise the check stops rather than contacting another backend.
-For the staged diagnostic only, the platform remote-state data source is
-rewritten to use the same OIDC identity instead of Azure CLI. The checked-in
-Terraform source is not modified.
-
-The canonical inputs normally omit `image_digest`. The check reads the
-immutable image digest from the existing app's active, ready, single revision
-through ARM and supplies it in a private supplemental auto-input file.
-Canonical inputs take precedence, and a different canonical digest stops the
-check rather than being silently replaced. The app's image remains owned by the
-image rollout workflow and ignored by later Terraform changes. An unavailable,
-mutable, or changing active image also stops the check.
-
-The workflow stages only the checked-in Lab Terraform source and agent catalogue
-from the dispatched commit, so ignored local inputs cannot affect the result.
-It adds a diagnostic-only provider configuration that disables the Front Door
-module's telemetry during refresh without changing the module's resources or
-inputs. It then runs a full plan with refresh and locking enabled; Terraform
-temporarily acquires and releases the state blob lease and writes and removes
-lock metadata, but the workflow never persists the refreshed state. With blob
-versioning enabled, those metadata writes create retained blob versions and
-change the state ETag even when the state content is unchanged. Those versions
-can retain Terraform lock details under the account's retention policy. Account
-for that effect when approving the run.
-
-The check compares Lab state contents and non-lock metadata before and after,
-and requires the lease and lock metadata to be cleared. It also compares the
-contents and ETags of the canonical inputs and any referenced platform state,
-and verifies that the active revision did not change. The state content check
-cannot distinguish an identical concurrent rewrite from Terraform's own
-metadata-only ETag changes; the lease protects the state during the plan.
-
-The report lists only fixed target and resource-type labels, planned actions,
-whitelisted schema field names, unknown fields, refreshed-state drift, and
-aggregate counts. It classifies allow-list additions and removals, known WAF tag
-changes, alert query line-ending differences, known Container App environment
-key changes (including which attribute changed, such as `value` or
-`secret_name`, and only whether each side is absent, null, empty or set), and
-known check statuses without printing their values or arbitrary
-environment key names. Raw state, input values, addresses, IPs, plans, tokens,
-and raw provider diagnostics stay private. For `AuthorizationFailed`, only
-allowlisted Azure action names and provider resource types may appear in the
-error summary; resource IDs and names remain withheld. Normal completion and
-failure remove the run's scratch directory; if a runner crash or forced
-termination bypasses cleanup, privately inspect and remove only that run and
-attempt's scratch directory before reusing the runner. An
-incomplete or failed plan, unexpected target, unknown check, detected concurrent
-change, or missing permission is a failure, not evidence of a clean plan. A
-completed plan is a point-in-time diagnostic, not approval to apply its proposed
-changes.
-
-### Differences that were in the dev Lab plan
-
-After the monitoring scope and WAF allow-list were pinned in the private inputs,
-the protected plan passed all checks and showed three differences. None changed
-who can reach the Lab. The [guarded runner apply](#apply-the-reviewed-lab-differences)
-applied them from `main` (#502), and the follow-up plan showed no changes.
-
-| Difference | What it was | Result |
-| --- | --- | --- |
-| WAF policy tags `managed-by` and `workload` | Configured tags the live policy lacked | Applied. The allow-list was unchanged |
-| `WORKBENCH_UNFINISHED_AGENTS_ENABLED` added | The app already treated an absent flag as false | Applied. Same behavior |
-| `WORKBENCH_CREATION_KEY_SHA256` shown as changed | Only the `value` attribute differed: live was empty, configured was unset. The Key Vault secret reference was the same | Cleared by the same app update. It was never a different key and does not involve Entra sign-in (#278) |
-
-Differences that come from outside Terraform, such as the image moving through
-**Deploy Lab image**, are expected. Re-run the plan diagnostic before any apply.
-
-### Pin the existing Lab monitoring scope
-
-The manual
-[`Reconcile private Lab monitoring scope input`](../.github/workflows/reconcile-lab-monitor-scope.yml)
-workflow addresses the missing scope source in #445 without changing the live
-monitoring association or the WAF. Its default `inspect` operation writes no
-canonical inputs. The `pin-existing-scope` operation appends the existing dev
-scope to `workbench-dev.tfvars` only when neither an explicit scope nor a
-platform-state output already supplies it. It does not import addresses, change
-the allow-list, run a Terraform apply, or claim that a full plan is clean. It
-refuses unexpected non-null source values, including empty strings, rather than
-rewriting ambiguous inputs.
-
-Run it only from reviewed `main` on the private runner, with the protected
-`terraform-state` environment and `TF_LAB_PLAN_CONFIG` described above. Starting
-the runner and approving that environment are separate operator decisions. The
-state identity also needs temporary Reader access to the existing Container App
-and monitoring scoped service; remove those grants after the run. Unlike a full
-AzureRM plan, this operation does not require the app's secret-list action.
-
-The workflow checks the saved association and the live, healthy association
-against the existing Lab workspace, verifies the active immutable image, and
-reads any configured platform state from the approved private backend. It
-resolves both the original and proposed inputs with Terraform before writing.
-It also compares the known unfinished-agent flag with the active revision; this
-is a partial app inspection, not a substitute for the full plan.
-Unexpected scopes, duplicate assignments, changed state or inputs, a changing
-revision, or unsupported blob properties stop the operation. The input update
-uses the original ETag and a short exclusive blob lease, preserves the existing
-input bytes and supported metadata, and verifies the result before releasing
-the lease. If the write outcome is uncertain, inspect the protected input
-privately before retrying.
-
-Blob versioning can retain the prior canonical inputs after an update, and
-Terraform's temporary state lock can retain lock metadata in state versions.
-Both follow the existing storage retention policy. The workflow reports only
-fixed status labels and removes its private scratch files; it never publishes
-input values, IP addresses, state, or plans.
-
-### Pin the live Lab WAF allow-list
-
-Terraform plans from its inputs, not from state. A WAF allow-list entry added by
-hand in Azure therefore stays out of the saved inputs, and a full plan proposes
-to delete it. The manual
-[`Reconcile private Lab WAF allow-list input`](../.github/workflows/reconcile-lab-waf-allowlist.yml)
-workflow keeps those addresses without committing them to the repository. It
-appends the live entries that `workbench-dev.tfvars` lacks to that private
-input, next to the state, so the next plan stops proposing their removal.
-
-The default `inspect` operation writes nothing and reports only counts. The
-`pin-live-allowlist` operation also needs `expected_missing`, the reviewed
-number of live entries missing from the inputs (1 to 10). A different count
-stops the run, so unexpected live entries are never pinned. Run `inspect`
-first and review the count.
-
-It reads only the existing `foundry-workbench` Lab WAF, and only when that
-policy has exactly the expected enabled `BlockUnlistedClients` rule over the
-`SocketAddr` condition. It refuses duplicates, entries that are not single
-hosts, equivalent addresses written differently, and a list that would exceed
-ten entries. Terraform resolves the inputs before and after the change, and the
-only allowed difference is the appended entries. The write uses the original
-ETag and a short exclusive blob lease, preserves every other byte and the
-supported blob metadata, and verifies the result. Nothing is added when the
-inputs already hold every live entry. A completed pin does not make a full
-plan clean; confirm that with a fresh approved plan.
-
-Run it only from reviewed `main` on the private runner, with the protected
-`terraform-state` environment and `TF_LAB_PLAN_CONFIG` described above. Starting
-the runner and approving that environment are separate operator decisions. The
-state identity also needs temporary Reader access to the Lab WAF policy and the
-existing Container App (or their resource group), because the workflow verifies
-the active revision before it writes; remove both after the run. The workflow never runs a Terraform
-apply, changes the WAF, or changes any public access. Blob versioning and
-state-lock retention behave as described for the monitoring scope. It reports
-only fixed labels and counts and never publishes input values or IP addresses.
-
-### Apply the reviewed Lab differences
-
-The manual
-[`Apply reviewed private Lab Terraform changes`](../.github/workflows/apply-lab-terraform.yml)
-workflow is the only runner path that applies Lab Terraform. It exists for the
-two harmless differences in the table above: the WAF policy tags and the
-`WORKBENCH_UNFINISHED_AGENTS_ENABLED` setting. It runs from reviewed `main` on
-the private runner, in the protected `terraform-state` environment, with the
-same state identity and `TF_LAB_PLAN_CONFIG` as the plan diagnostic. It shares
-the `terraform-state-access` group with other state operations and the
-`deploy-lab` group with image rollouts, so a stale plan can't revert a newer
-image.
-
-It plans the whole Lab root and applies only when the plan holds nothing else:
-
-- The WAF policy changes only its two tags, and the allow-list is unchanged.
-- The Container App changes only its settings: it adds
-  `WORKBENCH_UNFINISHED_AGENTS_ENABLED` and may show the known
-  `WORKBENCH_CREATION_KEY_SHA256` representation difference. Its image,
-  secrets, ingress, scale and identity don't change.
-- The three alerts have no changes.
-- No resource is created, deleted, replaced or imported, no output changes, no
-  value is unknown, and every check passes.
-
-Anything else stops with nothing applied. The `check` operation, the default,
-plans and reports without applying. The `apply` operation re-checks that the
-state, the canonical inputs and the active image didn't change during planning,
-then applies the exact saved plan after verifying its digest. It never uses
-`-target`, `-refresh=false`, `-lock=false` or `-auto-approve`, and it doesn't
-change the allow-list or any public access.
-
-After the apply it verifies that the state recorded the change with the same
-lineage, the inputs are unchanged, and the active image digest is unchanged. It
-waits up to ten minutes for the new revision to become ready. A follow-up plan
-must again hold only reviewed changes; the creation-key representation
-difference may remain. The output has only actions, field names and counts.
-Locked plans and applies add retained state-blob versions, as the diagnostic
-does.
-
-The state identity has no write roles by default. A run needs these separately
-approved, temporary grants, all removed afterwards:
-
-1. The Reader and app `listSecrets` grants that the
-   [plan diagnostic](#diagnose-the-existing-lab-plan) needs.
-2. The custom role `Foundry Lab Terraform Apply`, created for the run and
-   deleted afterwards. Its assignable scope is the Lab resource
-   group, assigned at only four resources: the Container App
-   (`Microsoft.App/containerApps/write`), its managed environment
-   (`Microsoft.App/managedEnvironments/join/action`), its user-assigned identity
-   (`Microsoft.ManagedIdentity/userAssignedIdentities/assign/action`) and the
-   WAF policy (`Microsoft.Network/frontdoorWebApplicationFirewallPolicies/write`).
-   If a run fails with `AuthorizationFailed`, the log names the denied actions;
-   add only those and re-run.
-3. Starting the runner and approving the protected environment for that run.
-
-If only the WAF tags are planned, the app grants aren't used. Stop if any grant
-isn't approved, and don't use the VM's managed identity or a local apply as a
-fallback.
-
 ### 2. Configure and initialize
 
 Create or review the local `workbench/infra/dev.tfvars` using
@@ -567,10 +290,9 @@ An empty scope override does not count as a configured scope. If neither the
 override nor the platform state's `monitor_private_link_scope_name` output is
 nonempty, the Lab falls back to `ampls-aifnd-dev` and warns. That's right for
 the dev platform only. Review a platform plan before applying to refresh its
-outputs; an apply may include other infrastructure changes. For the existing dev Lab,
-the [guarded monitoring workflow](#pin-the-existing-lab-monitoring-scope) can
-pin its verified, already-live scope without an apply. For another environment,
-set its verified scope explicitly.
+outputs; an apply may include other infrastructure changes. Set the verified
+monitoring scope explicitly in the environment's canonical inputs if platform
+state outputs do not yet supply it.
 
 **Start from the canonical inputs, not an old local copy.** A stale
 `dev.tfvars` can plan to turn off agent creation, drop the creation-key secret,
@@ -928,62 +650,6 @@ recovery/readback path. Owner authorization does not bypass those checks.
 Starting the private runner is a separate operation requiring fresh, explicit
 owner authorization; this deployment workflow does not start it.
 
-The standalone approval evidence reader described below is not wired into this
-owner-authorized release path and is not used to claim independent review.
-
-`.github/scripts/check_lab_image_approval.py` is an isolated authenticated
-evidence reader, not wired to deployment. Its strict default requires an
-explicit, complete empty environment-secret inventory. The opt-in `no-secret-references` mode skips the inventory request and reports
-it as **not checked**; it does not assert the environment has no secrets. Its
-marker is only a caller assertion, not authenticated evidence or authorization
-that an owner accepted the changed invariant. Any operational integration
-requires separately verifiable owner acceptance and a review that the exact
-protected approval job has no `secrets.*` references, checkout, third-party
-actions, or OIDC permission. It would still pass only a deliberately scoped
-`GITHUB_TOKEN` to the fixed reader. Neither acceptance nor that workflow
-review has been granted.
-
-The reader binds API evidence to the current in-progress `approval` or `deploy`
-job, run, first attempt, exact source SHA, configured independent reviewer,
-review comment, and immutable recovery image. The workflow-run API's `path` is
-only the file path (for example, `.github/workflows/deploy-lab.yml`); it does
-not include the dispatch ref, as observed in run `42327760090`.
-`head_branch: main` is not proof of `github.ref == refs/heads/main`, and API
-enumeration of an in-progress job does not prove which job is calling the reader.
-`CallerContext` requires the caller to provide `github.repository`,
-`github.ref`, `github.workflow_ref`, `github.sha`, `github.run_id`,
-`github.run_attempt`, `github.event_name`, and `github.job`, and checks these
-against the expected repository, main ref, exact workflow path and SHA,
-first-attempt run, `workflow_dispatch`, and current job. A future workflow
-must populate this object directly from GitHub's trusted Actions context, not
-dispatch inputs or API-derived values. This context validation does not make
-the non-wired reader a deployment gate.
-
-The reader requires the deployment branch policy's actual `{id, name, type}`
-shape with `type: branch`; a tag policy named `main` is rejected. It rejects
-malformed reviewer entries, HTTP errors, pagination, truncation, malformed
-payloads, and missing policy fields. The approval-history API provides no approval
-timestamp or attempt field; the reader uses a run-age bound, not an asserted
-review time, and cannot enforce durable single-use. A repeat call within the
-same attempt succeeds on identical evidence.
-The mocked-only tests passed on a GitHub-hosted runner in
-[run 44580227324](https://github.com/michael-rechani/foundry-agent-accelerator/actions/runs/44580227324);
-they did not call GitHub APIs or access credentials.
-
-For a separate token capability check, `.github/probes/lab-approval-read-probe.yml`
-is a disabled template outside the Actions workflow directory. A temporary
-hosted probe using only `contents: read` and `deployments: read` read the inert
-`copilot` environment metadata (HTTP 200), but the secret inventory returned
-HTTP 403. The temporary trigger was removed. This is why the strict reader
-fails closed with the current candidate permissions. No live token probe of a
-production review environment or Azure operation occurred.
-
-The proposed approval would bind the source and recorded previous image, not a
-pre-reviewed new image digest: the current workflow builds that image after
-approval. It must not be represented as approval of an already-built artifact.
-Once an update has started, recovery and readback must not depend on GitHub
-remaining available.
-
 **Private runner wake and retired one-shot workflows.** The Lab image workflow
 does not start the runner VM. The permanent
 `.github/workflows/start-private-runner.yml` workflow (workflow ID `409987284`,
@@ -1004,27 +670,13 @@ through the GitHub API.
 | `start-private-runner-once-20261119-reissued.yml` | `424212774` | [44594832422](https://github.com/michael-rechani/foundry-agent-accelerator/actions/runs/44594832422) | `failure` | `2026-11-19T19:06:25Z` – `2026-11-19T19:06:40Z` | Failed closed before OIDC because GitHub had not materialized the dependent `smoke` job yet (`smoke` skipped). |
 | `start-private-runner-once-20261119-api-ready.yml` | `424227002` | [44597652177](https://github.com/michael-rechani/foundry-agent-accelerator/actions/runs/44597652177) | `success` | `2026-11-19T19:22:33Z` – `2026-11-19T19:24:16Z` | Owner-authorized one-shot wake (`start-runner`) and `smoke` succeeded. |
 
-`.github/scripts/check_lab_runner_queue.py` remains the fail-closed Actions
-queue guard. Its default target is the permanent
-`.github/workflows/start-private-runner.yml` path, and it explicitly rejects all
-four retired dated one-shot workflow paths. It requires the exact `main` commit
-to have a single successful `Validate` push run, binds the current
-first-run/first-attempt owner `workflow_dispatch` job on `refs/heads/main`,
-inspects `queued`, `in_progress`, `waiting`, and `pending` runs and their job
-labels, allows only the uniquely bound `start-runner` job (`queued` or
-`in_progress`) and at most one dependent `smoke` job (`queued`, `waiting`, or
-`pending` with exact `self-hosted`, `linux`, and `lab-runner` labels), and fails
-closed on incomplete/paginated API data or any other active `lab-runner` job.
-The queue check is a point-in-time snapshot, not an atomic reservation, so
-existing workflows must retain their own protected ref and environment gates.
-
 Retiring these consumed source files does **not** reset any first-run or
 first-attempt guard and does **not** authorize starting the private runner. Any
 future private runner wake requires fresh, explicit owner authorization and a
 separately reviewed workflow definition with main-only `lab-deploy` OIDC
-verification, a reviewed VM fingerprint, a successful `Validate` run on that
-exact `main` commit, and active `lab-runner` queue verification. Starting the VM
-incurs compute cost until its idle shutdown runs.
+verification, a reviewed VM fingerprint, and a successful `Validate` run on that
+exact `main` commit. Starting the VM incurs compute cost until its idle shutdown
+runs.
 
 When prerequisites are separately approved and the runner is online, the
 workflow checks the current main SHA and requires exactly one running, ready,
@@ -1049,10 +701,9 @@ GitHub availability. Forward push and app update checks still require current
 also verifies that the attempted revision is the sole active, running, ready
 revision and that its actual image is the exact pushed digest.
 
-The image workflow and the existing Lab apply job share the `deploy-lab`
-concurrency group with cancellation disabled. Only cooperating GitHub jobs
-are serialized; external Azure writes and workflows using another group are
-not. The checks and writes aren't atomic, so a change can still occur after a
+The image workflow uses the `deploy-lab` concurrency group with cancellation
+disabled. Only cooperating GitHub jobs are serialized; external Azure writes
+and workflows using another group are not. The checks and writes aren't atomic, so a change can still occur after a
 check and before a push, update, or restoration. Review the live state and
 investigate before retrying. Other future rollout or recovery workflows must
 participate in the same coordination and add their own scoped guards.
