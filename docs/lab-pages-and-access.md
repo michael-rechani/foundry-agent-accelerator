@@ -114,25 +114,35 @@ them all.
 
 | Scenario | Status | What it means |
 | --- | --- | --- |
-| [Casework assistance](demos.md#casework-assistance) | **Available** | The source and walkthrough are included. |
-| [Application completeness](demos.md#application-completeness) | **Available** | The source and walkthrough are included. |
-| [Requirements and proposal review](demos.md#requirements-and-proposal-review) | **Preview** | This reuses the application agent and the existing criteria-and-evidence workflow. It doesn't add another agent. |
+| [Support escalation triage](demos.md#support-escalation-triage) | **Available** | Guided demo **Support escalation** (`customer-support-escalation`, also available in **Voice Live** at `/#voice`): conflicting UTC timestamps, local elapsed-time math, credit-authority routing, and `UNSENT DRAFT` customer reply. |
+| [Finance and contract control](demos.md#finance-and-contract-control) | **Available** | Guided demo **Finance & contract control** (`finance-contract-control`): non-overlapping local variance math, separate contract-term conflict flags, multi-role approval gates, and `UNSENT DRAFT` vendor notice. |
+| [Form field extraction](demos.md#form-field-extraction) | **Available** | Guided demo **Form extraction** (`document-intake`, shown in Chat as **Document & form extraction**): verbatim field extraction with source labels, `null`/blank missing fields, and no record updates. |
+| [Field operations & safety](demos.md#field-operations--safety) | **Available** | Guided demo **Field ops & safety** (`field-ops-copilot`, also available in **Voice Live** at `/#voice`): mandatory LOTO/PPE refusal, local overdue-PM math, OEM limit check, and `UNSENT DRAFT` closeout note. |
 
-The creation jobs are grouped on the page by sector, using the same three names,
-in the same order, as the **Agent library**. With the default settings the Lab
-shows only the featured jobs, so the lists below describe what you see once
-`WORKBENCH_UNFINISHED_AGENTS_ENABLED` is `true`. **Works in any sector:** Document
-explainer, Checklist gap finder, Form field extractor, Service request planner,
-and Supplier invoice reviewer. **Private sector:** nine jobs. **Healthcare and
-public sector:** Case summary writer, Medical bill reviewer, Insurance
-pre-approval helper, and Benefits renewal helper. Every job is marked
-**Not yet reviewed** until a person signs off its recorded test answers. They pass
-offline contract and acceptance tests but aren't yet validated live. Seven jobs
-each have two **simulated read-only**
-lookups: the Service request planner, the Supplier invoice reviewer, the
-Medical bill reviewer, the Insurance pre-approval helper, the Benefits renewal
-helper, and two private-sector jobs. The other eleven use supplied text only.
-None connects to customer systems or performs business writes. See [Create and try a baseline Microsoft Foundry agent](agent-creation.md).
+For hands-free spoken demonstrations with zero Azure credentials required in
+simulated mode, open **Voice Live Studio** (`/#voice`) to run **Support
+escalation triage** or **Field operations & safety copilot**. To walk through
+the private Azure topology and live traffic flows without calling any model,
+open the **Interactive Architecture Explorer** (`/#architecture`).
+
+All four built-in creation templates sit in the **Works in any sector**
+(`cross-sector`) group and carry `"availability": "focus"` (**Featured agent**):
+**Support escalation triage** (`customer-support-escalation`), **Finance and
+contract control** (`finance-contract-control`), **Field operations & safety
+copilot** (`field-ops-copilot`), and **Form field extractor**
+(`document-intake`, listed in Chat as **Document & form extraction**). Every
+template is marked **Not yet reviewed** until a person signs off its recorded
+test answers; all four pass offline contract and acceptance tests
+([`evaluations/library-cases.json`](../evaluations/library-cases.json)) and
+aren't yet signed off from live recordings. Three templates (**Support
+escalation triage**, **Finance and contract control**, and **Field operations &
+safety copilot**) each pair two **simulated read-only** lookups with a
+deterministic local calculator; **Form field extractor** uses supplied text
+only. None connects to customer systems or performs business writes. When
+additional **Preview** templates (without `"availability": "focus"`) exist in
+the library, setting `WORKBENCH_UNFINISHED_AGENTS_ENABLED` to `true` shows them
+alongside featured templates. See
+[Create and try a baseline Microsoft Foundry agent](agent-creation.md).
 
 > [!IMPORTANT]
 > Use supplied sample inputs only. People verify evidence and make decisions.
@@ -166,7 +176,8 @@ For broader internal access or a controlled internet-facing entry point, see the
 [Application ingress options](ingress-access.md) guide. It covers
 private origins, Domain Name System (DNS), Transport Layer Security (TLS),
 authentication prerequisites, host/origin configuration, and agent-request
-behavior. This sample deploys neither gateway.
+behavior. Neither gateway is enabled by default (Front Door Premium is an
+opt-in, off-by-default Terraform option).
 
 By default (`WORKBENCH_ENTRA_AUTH_ENABLED=false`), the private Lab doesn't
 require end-user Microsoft Entra ID sign-in and isn't a user-isolated

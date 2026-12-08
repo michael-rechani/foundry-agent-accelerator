@@ -634,8 +634,9 @@ enable_creation_key_break_glass = false
 When `enable_front_door = true` and `entra_auth_enabled = true` (with `bootstrap_only = false`),
 you may keep `front_door_allowed_cidrs` populated for IP allowlist defense-in-depth or leave it
 empty (`[]`) to replace the IP-only block rule with an edge rate-limit rule
-(`RateLimitEntraClients`), allowing authenticated users behind rotating corporate proxies (such as
-Microsoft Entra Global Secure Access) to reach EasyAuth sign-in while keeping the WAF active.
+(`RateLimitEntraClients`) and `Microsoft_DefaultRuleSet` `2.1` (`Block`) managed WAF rules,
+allowing authenticated users behind rotating corporate proxies (such as Microsoft Entra Global
+Secure Access) to reach EasyAuth sign-in while keeping WAF protection active.
 Leaving `front_door_allowed_cidrs` empty is rejected whenever `entra_auth_enabled = false`.
 
 **Environment rollout checklist (verified in the dev Lab under #278):**
@@ -661,7 +662,8 @@ Leaving `front_door_allowed_cidrs` empty is rejected whenever `entra_auth_enable
 4. Keep private Container Apps ingress unchanged; Entra sign-in does not
    authorize unapproved public exposure. When Front Door is enabled alongside
    Entra sign-in, choose between `front_door_allowed_cidrs` (IP allowlist) or
-   `front_door_allowed_cidrs = []` (`RateLimitEntraClients` WAF rule) explicitly.
+   `front_door_allowed_cidrs = []` (`RateLimitEntraClients` plus
+   `Microsoft_DefaultRuleSet` `2.1` managed WAF rules) explicitly.
 
 ## Configuration ownership
 
@@ -697,12 +699,6 @@ Every listed agent's instructions end with the same answer layout: **Result**,
 **Why**, **What to check** and **Next step**, then who makes any decision the
 agent is asked to make. The layout is appended in `agent_templates/catalog.py`, so the
 served `instructions` field keeps its shape.
-
-The proposed task-sized layout and terminology alignment for **Checklist gap
-finder** are deferred until its sample answers can be re-recorded through the
-existing private Foundry endpoint (see
-[#244](https://github.com/michael-rechani/foundry-agent-accelerator/issues/244)).
-Its current instructions and recorded evidence remain unchanged.
 
 `GET /api/agent-scorecards` serves each template's recorded test results
 (`schema_version: 1`), kept separate so the catalog response stays unchanged.
@@ -748,10 +744,11 @@ know. The message names the file.
 `metadata.availability` is optional. `"focus"` marks an agent the Lab builds out in
 depth, shown as **Featured agent**; leaving it out makes the agent a **Preview**, which still works but isn't
 being developed further. The library shows the tag on cards and in the list, and
-people can filter by it. Today the focus agents are the Insurance pre-approval helper,
-the Medical bill reviewer and the Form field extractor (`document-intake`), which is
-meant to grow into the intake step that sorts an uploaded packet and routes it to the
-other two. It is separate from
+people can filter by it. Today all four flagship agents carry `"focus"`:
+**Support escalation triage** (`customer-support-escalation`), **Finance and
+contract control** (`finance-contract-control`), **Form field extractor**
+(`document-intake`), and **Field operations & safety copilot**
+(`field-ops-copilot`). It is separate from
 `readiness`, which only records whether a person signed off the test answers.
 
 1. Copy a similar file in `agents/`, rename it to the new id and edit it. Give it an
@@ -881,12 +878,13 @@ Complete the approved staging checks above and record the difference between
 source availability, enabled configuration, and observed execution in the
 [demo handoff](demo-handoff.md).
 
-One private dev environment ran a live check with the pinned SDK.
+One private dev environment ran a live check in October 2026 with the pinned
+SDK against earlier templates (prior to the flagship consolidation in `#618`).
 Three templates, each on a different model deployment (`gpt-5.4`,
 `gpt-5.4-mini`, and `gpt-4.1`), were published, answered a sample review, and
-were deleted. In a second pass, the Medical bill reviewer, Insurance pre-approval
-helper, Benefits renewal helper, and Supplier invoice reviewer templates
-were published the same way. Each called its simulated lookups, the Lab
+were deleted. In a second pass, the historical Medical bill reviewer, Insurance
+pre-approval helper, Benefits renewal helper, and Supplier invoice reviewer
+templates were published the same way. Each called its simulated lookups, the Lab
 verified every tool call, each answer found the main problems planted in its
 fictional sample, and all four agents were deleted. That shows the flow can
 work there. It doesn't prove it works in another environment, subscription,

@@ -134,9 +134,9 @@ copyable `UNSENT DRAFT — Human confirmation required` closeout cards.
    still need to be configured and tested in Foundry.
 8. **Architecture explorer.** Open **Architecture** (`/#architecture` or on
    [GitHub Pages](https://michael-rechani.github.io/foundry-agent-accelerator/))
-   to step through all 7 live traffic scenarios across the private Azure VNet
-   topology and inspect every service's SKU, Private Endpoint, Private DNS
-   zone, Entra RBAC role, and Terraform file.
+   to walk through all 7 live traffic scenarios, toggle optional Bastion
+   admin access, and inspect each service's networking, RBAC, and Terraform
+   source.
 
 [Open the full tour](docs/images/lab-tour-dark.svg) ·
 [Live Agent Canvas](docs/images/screenshots/lab-live-canvas-dark.png) ·
@@ -209,10 +209,12 @@ runtime and data services.
 
 <a href="https://michael-rechani.github.io/foundry-agent-accelerator/"><img alt="Azure architecture at a glance: one subscription and resource group hold a private workload network, a peered management network, Microsoft Foundry, data services, and shared services. Public access is off except an opt-in Azure Front Door Premium edge with WAF and opt-in Microsoft Entra ID sign-in. Six numbered steps follow one user request from Front Door Premium (1) over Private Link into the internal Azure Container Apps Lab (2), from the Lab over HTTPS and the Responses API with live SSE streaming and managed identity to Microsoft Foundry Agent Service (3), from Foundry's VM-isolated agent sandboxes to Foundry Models using model-router by default (4), from Foundry Agent Service through the delegated agent network to Cosmos DB, Storage, and AI Search via private endpoints (5), and from the Lab to Cosmos DB for its own saved records (6). Separately, GitHub Actions triggers an approved private self-hosted CI runner VM in the management network to run Terraform, push Lab images to private Azure Container Registry, and deploy hosted agents over private endpoints without Bastion. Optional, off-by-default Azure Bastion and a private Jumpbox VM sit in the management network as an admin or presenter fallback. Click to open the interactive explorer." src="docs/images/azure-architecture-dark.svg"></a>
 
-1. **Private-Link edge (opt-in):** Users and presenters connect over HTTPS to
-   **Azure Front Door Premium** protected by WAF (IP allowlist or Entra client
-   rate-limit), with optional **Microsoft Entra ID** sign-in via Container Apps
-   EasyAuth. ([Front Door Premium setup](docs/ingress-access.md#pattern-b-front-door-premium-with-private-link))
+1. **Private-Link edge (opt-in):** Users and presenters connect over HTTPS
+   (with explicit edge HTTP-to-HTTPS redirect) to **Azure Front Door Premium**
+   protected by WAF (IP allowlist, or Entra client rate-limit plus
+   `Microsoft_DefaultRuleSet` `2.1` managed WAF rules when Entra sign-in is
+   enabled without an IP allowlist), with optional **Microsoft Entra ID**
+   sign-in via Container Apps EasyAuth. ([Front Door Premium setup](docs/ingress-access.md#pattern-b-front-door-premium-with-private-link))
 2. **Internal Lab app:** Front Door reaches the internal **Azure Container
    Apps** Lab over Front Door-managed Private Link. The Container Apps
    environment keeps public network access disabled and enforces approved
@@ -255,16 +257,6 @@ component is off by default and requires explicit Terraform approval. Review the
 [SVG template](docs/images/azure-architecture.template.svg) ·
 [Architecture guide](docs/architecture.md) ·
 [Agent names](docs/README.md#agent-names)
-
-> [!TIP]
-> **Explore this full topology interactively:** Click the static diagram above
-> or launch the
-> [Interactive Azure Private Infrastructure & Live Traffic Flow Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/)
-> (previewed at the [top of this page](#interactive-architecture) and built
-> into the Lab at `/#architecture`) to compare **Streamlined Auto-Route** vs
-> **Coordinator** across all 7 scenarios, toggle **Bastion: Off / On**, and
-> inspect every Azure component's SKU, Private Endpoint, Private DNS zone,
-> Entra RBAC role, and Terraform file.
 
 ### Agents working together
 
@@ -471,13 +463,15 @@ or jump straight to:
 
 ## Automated checks
 
-Every pull request and push to `main` validates Python, TypeScript, and
-Terraform code plus the desktop Playwright suite. A docs gate rebuilds every
-diagram from its `.template.svg`, fails on SVG drift, and verifies every
-relative Markdown link, image path, and heading anchor. **CodeQL** and weekly
-**OpenSSF Scorecard** ([`scorecard.yml`](.github/workflows/scorecard.yml))
-checks cover supply-chain security—see
-[supply-chain checks](docs/governance.md#supply-chain-checks).
+Every pull request and push to `main` validates Python (`workbench/tests/` and
+CI scripts), TypeScript (including deterministic `fast-check` property-based
+parser fuzzing and strict `style-src 'self'` CSP enforcement), and Terraform
+(including native `terraform test` plan assertions) plus the desktop Playwright
+suite. A docs gate rebuilds every diagram from its `.template.svg`, fails on
+SVG drift, and verifies every relative Markdown link, image path, and heading
+anchor. **CodeQL** and weekly **OpenSSF Scorecard**
+([`scorecard.yml`](.github/workflows/scorecard.yml)) checks cover supply-chain
+security—see [supply-chain checks](docs/governance.md#supply-chain-checks).
 
 Code changes also run an offline Docker smoke build
 (`workbench/build.ps1 -SmokeOnly`) with no Azure credentials, registry push, or
