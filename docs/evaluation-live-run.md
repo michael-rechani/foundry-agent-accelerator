@@ -32,7 +32,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Evaluation dependency check failed' }
 if ($LASTEXITCODE -ne 0) { throw 'Evaluation contract tests failed' }
 ```
 
-This environment pins Projects SDK **2.11.0** and OpenAI **3.60.0**, the same
+This environment pins Projects SDK **2.11.0** and OpenAI **3.63.0**, the same
 versions as the deployment and Lab environments. OpenAI 3 sends requests through
 `httpx2`, which checks TLS certificates against the operating-system trust store
 instead of `certifi`. The hand-authored rubric uses the generally available (GA)
