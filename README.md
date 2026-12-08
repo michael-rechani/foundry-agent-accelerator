@@ -63,7 +63,8 @@ and Terraform source file.
 
 | Pillar | What ships today |
 | --- | --- |
-| **Agent Factory Studio & Split-Pane Live Agent Canvas** | Free-form **Chat** with live Server-Sent Events (SSE) streaming docks a live blueprint canvas beside the conversation—complete with versioned `Imported` / `v1` / `v2` revisions, field- and line-level **Changes** diffs, sample-case draft testing, and one-click portable `.agent-bundle.zip` export with drag-and-drop round-trip import and remix. |
+| **Agent Factory Studio & Split-Pane Live Agent Canvas** | Free-form **Chat** with live Server-Sent Events (SSE) streaming, a calm folded turn-activity drawer, and an always-visible monochrome session meter docks a live blueprint canvas beside the conversation—complete with versioned `Imported` / `v1` / `v2` revisions, field- and line-level **Changes** diffs, sample-case draft testing, and portable `.agent-bundle.zip` round-trip import and remix. |
+| **Foundry Voice Live Studio** | Bidirectional 24 kHz PCM16 speech-to-speech over same-origin `WS /api/voice/session` (with zero-credential simulated walkthroughs), voice barge-in, verified live tool-call receipts, and copyable `UNSENT DRAFT — Human confirmation required` handoff cards for **Support escalation triage** and **Field operations & safety copilot**. |
 | **Streamlined Auto-Route + Model Router** | Fast ~100-token Container Apps intent triage (with opt-in `cost`-mode `model-router-triage`) dispatches full evidence straight to the right specialist over live SSE—saving a full LLM hop and avoiding double-sending attachments—with deterministic fallback to **Coordinator** mode for multi-specialist synthesis. Uses Foundry `model-router` balanced routing by default. |
 | **Private-by-Default Azure Landing Zone** | Single-subscription private VNet topology with Private Link and private endpoints for Foundry, Cosmos DB, Storage, AI Search, and ACR; managed identities everywhere (zero API keys); opt-in **Azure Front Door Premium + WAF** and **Microsoft Entra ID EasyAuth** sign-in with owner-scoped history and creator allowlists. |
 | **Bastion-Free Private CI/CD** | An approved private self-hosted Ubuntu CI runner in the peered management VNet authenticates via OIDC to plan and apply Terraform against private state, build and push Lab images to private ACR, and deploy hosted agents over private endpoints. Azure Bastion and Jumpbox stay strictly optional, off-by-default fallbacks. |
@@ -71,65 +72,88 @@ and Terraform source file.
 
 <a id="take-a-tour"></a>
 
-<a href="docs/images/lab-tour-dark.svg"><img alt="Tour of the Foundry Agent Lab in seven steps: design and remix in the Split-Pane Live Agent Canvas with revision diffs and .agent-bundle.zip import, use Streamlined Auto-Route direct specialist dispatch and Coordinator fallback in Chat, browse the agent library, inspect five-by-five test results, test a draft and carry accepted instructions into Create agent, take a portable bundle to Microsoft Foundry, and create an agent from a template." src="docs/images/lab-tour-dark.svg"></a>
+<a href="docs/images/lab-tour-dark.svg"><img alt="Tour of the Foundry Agent Lab in eight steps: design and remix in the Split-Pane Live Agent Canvas with revision diffs and .agent-bundle.zip import, use Streamlined Auto-Route with folded turn activity and the session meter in Chat, run spoken walkthroughs in Foundry Voice Live Studio with verified tool receipts and unsent drafts, browse the four flagship agents in the Library, inspect five-by-five test results, test a draft and carry accepted instructions into Create agent, take a portable bundle to Microsoft Foundry, and explore the Interactive Architecture Explorer." src="docs/images/lab-tour-dark.svg"></a>
 
-| Split-Pane Live Agent Canvas & Bundle Remix | Streamlined Auto-Route in Chat |
+| Split-Pane Live Agent Canvas & Bundle Remix | Streamlined Auto-Route, Folded Activity & Session Meter |
 | :---: | :---: |
-| <a href="docs/images/screenshots/lab-live-canvas-dark.png"><img alt="Split-Pane Live Agent Canvas docked beside live SSE Chat showing an imported .agent-bundle.zip package, Imported/v1/v2 revision pills, and the Changes diff view." src="docs/images/screenshots/lab-live-canvas-dark.png"></a> | <a href="docs/images/screenshots/lab-auto-route-dark.png"><img alt="Streamlined Auto-Route in Chat showing direct specialist dispatch on Turn 1 and automatic Coordinator handoff with specialist receipts on Turn 2." src="docs/images/screenshots/lab-auto-route-dark.png"></a> |
-| Live SSE blueprint editing, `Imported`→`v2` diffs & round-trip `.agent-bundle.zip` remix ([guide](docs/agent-creation.md#split-pane-live-agent-canvas-and-bundle-remix)) | ~100-token direct specialist triage with automatic Coordinator fallback ([architecture](docs/architecture.md#agent-collaboration)) |
+| <a href="docs/images/screenshots/lab-live-canvas-dark.png"><img alt="Split-Pane Live Agent Canvas docked beside live SSE Chat showing an imported .agent-bundle.zip package, Imported/v1/v2 revision pills, and the Changes diff view." src="docs/images/screenshots/lab-live-canvas-dark.png"></a> | <a href="docs/images/screenshots/lab-auto-route-dark.png"><img alt="Streamlined Auto-Route in Chat showing direct specialist dispatch on Turn 1, Coordinator handoff on Turn 2, folded turn activity receipts, and the monochrome session meter." src="docs/images/screenshots/lab-auto-route-dark.png"></a> |
+| Live SSE blueprint editing, `Imported`→`v2` diffs & `.agent-bundle.zip` remix ([guide](docs/agent-creation.md#split-pane-live-agent-canvas-and-bundle-remix)) | ~100-token direct triage, calm folded activity drawer & monochrome session meter ([architecture](docs/architecture.md#agent-collaboration)) |
+
+### Foundry Voice Live Studio
+
+Open **Voice Live** in the sidebar (`/#voice`) to run bidirectional 24 kHz
+PCM16 speech-to-speech calls over `WS /api/voice/session`—or zero-credential
+simulated walkthroughs—with **Support escalation triage** and **Field
+operations & safety copilot**, live barge-in, verified tool-call receipts, and
+copyable `UNSENT DRAFT — Human confirmation required` closeout cards.
+
+<a href="docs/images/screenshots/lab-voice-live-dark.png">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/lab-voice-live-dark.png">
+    <img alt="Foundry Voice Live Studio showing an active Support escalation triage call with Interrupt (Barge-in) controls, live caller and assistant transcript turns, verified lookup_support_account and calculate_sla_elapsed tool receipts, a copyable UNSENT DRAFT — Human confirmation required handoff card, and the 24 kHz PCM16 session meter." src="docs/images/screenshots/lab-voice-live.png">
+  </picture>
+</a>
 
 <details>
-<summary><strong>What each step of the 7-step tour shows</strong></summary>
+<summary><strong>What each step of the 8-step tour shows</strong></summary>
 
 1. **Live agent canvas.** **Chat** opens as a clean, free-form conversation
    with the **Agent designer** and streams replies live over Server-Sent Events
-   (SSE). As a blueprint takes shape—or when you drag and drop an exported
+   (SSE) with a calm folded turn-activity drawer and monochrome session meter.
+   As a blueprint takes shape—or when you drag and drop an exported
    `.agent-bundle.zip` or `.foundry-agent.json` to remix—the
    [Split-Pane Live Agent Canvas](docs/agent-creation.md#split-pane-live-agent-canvas-and-bundle-remix)
    docks beside the chat with versioned revision history (`Imported`, `v1`,
    `v2`, …), field- and line-level **Changes** diffs, draft testing, and
    one-click export to a prompt definition or portable `.agent-bundle.zip`.
 2. **Auto-route chat.** Choose **Auto-Route** from the Chat header for fast
-   direct specialist dispatch (`Routed directly to Finance & contract control`)
-   on single-agent turns, with automatic fallback handoff whenever a turn
-   needs multi-agent coordination.
-3. **Browse agents.** **Agents** > **Library** lists the four cross-industry
+   direct specialist dispatch on single-agent turns, with automatic fallback
+   handoff whenever a turn needs multi-agent coordination—keeping routing and
+   tool receipts folded cleanly behind the turn activity toggle while the
+   monochrome session meter tracks tokens and latency.
+3. **Voice Live Studio.** Open **Voice Live** (`/#voice`) for bidirectional
+   24 kHz PCM16 speech-to-speech or zero-credential simulated calls with
+   **Support escalation triage** and **Field operations & safety copilot**,
+   complete with live barge-in, verified tool receipts, and copyable
+   `UNSENT DRAFT` handoff cards.
+4. **Browse agents.** **Agents** > **Library** lists the four cross-industry
    flagship agents (**Library**, **Ready to chat**, and **Made in this Lab**),
    offline **Match by job description** word matching (no AI call, nothing sent
-   or saved), **Voice Live** for hands-free spoken walkthroughs, and **Guided
-   demos** for four ready-made scenarios.
-4. **Test results.** Inspect five-by-five scorecard metrics for each sample
+   or saved), and **Guided demos** for four ready-made scenarios.
+5. **Test results.** Inspect five-by-five scorecard metrics for each sample
    agent: answers passed, latency, model cost per answer, and human sign-off
    status (**Waiting for a person** until someone reviews the recorded answers).
-5. **Test a draft.** **Test this draft first** evaluates a template draft on
+6. **Test a draft.** **Test this draft first** evaluates a template draft on
    sample cases without publishing, proposes a diffed revision of the task
    instructions for human **Accept revision** or **Discard**, and carries the
    accepted text straight into **Create agent**. See
    [test a draft before you create it](docs/agent-creation.md#test-a-draft-before-you-create-it).
-6. **Take it to Foundry.** Download the agent definition, sample test requests,
+7. **Take it to Foundry.** Download the agent definition, sample test requests,
    or a portable `.agent-bundle.zip` package, then follow the checklist to
    deploy it in your own Microsoft Foundry project. Tools and document sources
    still need to be configured and tested in Foundry.
-7. **Create an agent.** Prepare and publish a hosted agent from sector-grouped
-   library templates. Publishing stays off until enabled with the operator key
-   (or [presenter mode](docs/agent-creation.md#private-presenter-mode-no-operator-key),
-   or an allowed Entra creator account when opt-in sign-in is enabled) and a
-   cost confirmation.
+8. **Architecture explorer.** Open **Architecture** (`/#architecture` or on
+   [GitHub Pages](https://michael-rechani.github.io/foundry-agent-accelerator/))
+   to step through all 7 live traffic scenarios across the private Azure VNet
+   topology and inspect every service's SKU, Private Endpoint, Private DNS
+   zone, Entra RBAC role, and Terraform file.
 
 [Open the full tour](docs/images/lab-tour-dark.svg) ·
 [Live Agent Canvas](docs/images/screenshots/lab-live-canvas-dark.png) ·
 [Auto-Route Chat](docs/images/screenshots/lab-auto-route-dark.png) ·
+[Voice Live Studio](docs/images/screenshots/lab-voice-live-dark.png) ·
 [Create agent](docs/images/screenshots/lab-create-agent-dark.png) ·
 [All screenshots](docs/images/README.md#lab-screenshots)
 
 Primary sidebar navigation stays flat: **Chat**, **Agents** (**Library**,
 **Ready to chat**, **Made in this Lab**, plus **Guided demos** and **Create
-agent**), and **Shared history** (shown as **Saved history** when opt-in Entra
-sign-in is enabled). Toggle **Under the hood** at the bottom of the sidebar to
-reveal **Operations** (**Overview**, **Architecture**, **Performance**,
-**Request log**), **Workspace tools** (**Projects**, **Add-ons**), and Foundry
-portal links. **Architecture** also opens directly via `/#architecture` (or
-standalone on [GitHub Pages](https://michael-rechani.github.io/foundry-agent-accelerator/)).
+agent**), **Voice Live**, and **Shared history** (shown as **Saved history**
+when opt-in Entra sign-in is enabled). Toggle **Under the hood** at the bottom
+of the sidebar to reveal **Operations** (**Overview**, **Architecture**,
+**Performance**, **Request log**), **Workspace tools** (**Projects**,
+**Add-ons**), and Foundry portal links. **Architecture** also opens directly
+via `/#architecture` (or standalone on
+[GitHub Pages](https://michael-rechani.github.io/foundry-agent-accelerator/)).
 **Document reviews** opens via `/#reviews` or a saved-review link. See the
 [Lab guide](docs/lab-pages-and-access.md#pages) for every page.
 
@@ -193,9 +217,11 @@ runtime and data services.
    Apps** Lab over Front Door-managed Private Link. The Container Apps
    environment keeps public network access disabled and enforces approved
    ingress rules.
-3. **Live SSE Responses API:** The Lab calls **Microsoft Foundry Agent
-   Service** over HTTPS through its private endpoint using managed identity,
-   streaming live SSE replies and running optional Auto-Route intent triage.
+3. **Live SSE Responses API & Voice Live WebSocket:** The Lab calls
+   **Microsoft Foundry Agent Service** over HTTPS and WebSockets through its
+   private endpoint using managed identity, streaming live SSE replies,
+   running optional Auto-Route intent triage, and bridging bidirectional
+   24 kHz PCM16 Voice Live sessions.
 4. **VM-isolated agents & Model Router:** Foundry runs hosted agents inside
    managed, VM-isolated session sandboxes and routes inference through
    **Foundry Models** using `model-router` balanced routing by default (with
@@ -257,7 +283,7 @@ The Lab supports two routing modes for review specialists:
   answer against the source because a completed tool call is not proof of
   accuracy.
 
-<img alt="Two routing modes for review agents in Microsoft Foundry Agent Service: the top band shows streamlined Auto-Route where Container Apps Triage Router classifies a ~100-token excerpt and dispatches full evidence directly to the selected specialist over live SSE, saving one LLM round-trip; the bottom band shows Coordinator mode in four numbered steps where a person asks in the Lab (1), the Coordinator calls one or more specialists as tools such as inspect_application or inspect_case (2), returns findings with a tool record (3), and a person verifies the evidence (4)." src="docs/images/agent-collaboration-dark.svg">
+<img alt="Two routing modes for Lab agents in Microsoft Foundry Agent Service: the top band shows streamlined Auto-Route where Container Apps Triage Router classifies a ~100-token excerpt and dispatches full evidence directly to the selected specialist over live SSE, saving one LLM round-trip; the bottom band shows Coordinator mode in four numbered steps where a person asks in the Lab (1), the Coordinator calls one or more flagship specialists as tools such as support_escalation or finance_control (2), returns findings with a tool record (3), and a person verifies the evidence (4)." src="docs/images/agent-collaboration-dark.svg">
 
 *Auto-Route dispatches directly to one specialist; Coordinator mode calls one
 specialist by default, or both when synthesis is requested. Nothing is approved,
@@ -307,7 +333,7 @@ enterprise integrations. See the
 [flagship agent lineup](docs/flagship-agent-lineup.md) for the multi-industry
 adaptation matrix and 1-day customization playbook.
 
-[Watch the scenario tour](docs/images/scenario-tour-dark.svg)
+[Watch the 4-scenario flagship tour](docs/images/scenario-tour-dark.svg)
 
 ---
 
@@ -418,7 +444,7 @@ Deploying from a separate private host? Follow the
 
 | Folder | What it contains |
 | --- | --- |
-| [`workbench/`](workbench/) | Agent Factory Studio ("the Lab"): React + TypeScript UI, FastAPI SSE backend, desktop Playwright suite, and its own Terraform |
+| [`workbench/`](workbench/) | Agent Factory Studio ("the Lab"): React + TypeScript UI, FastAPI SSE & Voice Live WebSocket backend, desktop Playwright suite, and its own Terraform |
 | [`hosted-agents/`](hosted-agents/) | Minimal `basic-responses-agent` baseline, hosted-agent runtime/deployment library, portable `.agent-bundle.zip` tooling, and publish/verify/rollback scripts |
 | [`terraform/`](terraform/) | Private Microsoft Foundry landing zone (Azure Verified Modules), plus optional CI runner, identity, monitoring, and Bastion roots |
 | [`evaluations/`](evaluations/) | Test cases, deterministic offline checks, and optional live Foundry evaluations |

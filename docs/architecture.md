@@ -137,7 +137,7 @@ messaging each other:
   coordinator, which remains available for multi-specialist synthesis,
   clarification, fallback, and strict Document reviews.
 
-<img alt="Two routing modes for review agents in Microsoft Foundry Agent Service: top band shows streamlined Auto-Route where Container Apps Triage Router classifies a ~100-token excerpt and dispatches full evidence directly to the selected specialist over live SSE, saving one LLM round-trip; bottom band shows Coordinator mode in four numbered steps where a person asks in the Lab (1), the Coordinator calls focused specialists as tools such as inspect_application or inspect_case (2), returns findings with a tool record (3), and a person verifies the evidence (4)." src="images/agent-collaboration-dark.svg">
+<img alt="Two routing modes for Lab agents in Microsoft Foundry Agent Service: top band shows streamlined Auto-Route where Container Apps Triage Router classifies a ~100-token excerpt and dispatches full evidence directly to the selected specialist over live SSE, saving one LLM round-trip; bottom band shows Coordinator mode in four numbered steps where a person asks in the Lab (1), the Coordinator calls focused flagship specialists as tools such as support_escalation or finance_control (2), returns findings with a tool record (3), and a person verifies the evidence (4)." src="images/agent-collaboration-dark.svg">
 
 [View full size](images/agent-collaboration-dark.svg) · [Edit the SVG template](images/agent-collaboration.template.svg) · [Request and result example](agent-profiles.md#example-handoff)
 
@@ -146,7 +146,7 @@ In **Coordinator mode**, the four numbered steps work as follows:
 | Step | Responsibility | What crosses the boundary |
 | --- | --- | --- |
 | Ask | A person supplies the question and evidence in the Lab. The backend calls the configured named agent by using managed identity. | The new message and bounded conversation context. |
-| Delegate | The coordinator selects a specialist tool: `inspect_application` or `inspect_case` in the default setup. Its instructions allow both only when the user directly asks for both review types. | A text request containing the full task, supplied evidence, and source identifiers. |
+| Delegate | The coordinator selects a configured specialist tool (for example `support_escalation` or `finance_control`). Its instructions allow calling multiple specialists only when the user directly asks for multi-specialist synthesis. | A text request containing the full task, supplied evidence, and source identifiers. |
 | Return | The specialist responds to the coordinator's tool call. The tool wrapper accepts only a completed, nonempty response. | A tool result containing `status`, `agent`, and `output`. The Responses protocol carries the matching `call_id`. |
 | Review | The Lab checks the tool record and displays the answer. A person verifies sources and decides what to do next. | Findings, source references, questions, and verification flags. These aren't an approval or a guarantee of truth. |
 
@@ -162,13 +162,10 @@ health notifications are separate from agent behavior.
 
 In the bottom band, steps 2 and 3 are the request and response stages of the
 **same Coordinator agent**. The blue service boundary is logical hosting, not a
-virtual network. The specialist boxes represent custom code. In the Lab's
-default **Checklist and case helper** profile, the coordinator uses
-`inspect_application` (criteria specialist) and `inspect_case` (case notes
-specialist). **Checklist and case helper (base setup)** uses
-`review_application` and `review_case` with the same specialist targets. Both
-are configurations of the same review capabilities, not separate planning and
-review features. Profiles can change tool names and targets, so read the
+virtual network. The specialist boxes represent custom code for the four
+cross-industry flagship specialists (**Support escalation triage**, **Finance &
+contract control**, **Form field extractor**, and **Field operations & safety
+copilot**). Profiles can change tool names and targets, so read the
 [profile contract](agent-profiles.md#specialist-contract) before changing them.
 
 This design keeps roles and handoffs clear, but it isn't production-ready.
@@ -233,7 +230,7 @@ native capabilities before adding a custom orchestration layer.
 
 ## Component interactions
 
-<img alt="Lab components and connections: the browser runs the React web app over same-origin HTTPS (with opt-in Entra sign-in) to the Lab's internal Container App, where the FastAPI request boundary validates requests, application routes handle chat, history, reviews, agent creation, and portable bundles, and FoundryGateway calls Microsoft Foundry with a managed identity. The coordinator calls the Checklist reviewer or Case notes summarizer, and both use the configured model deployment (model-router by default). The routes read and write application records in Azure Cosmos DB (shared by default, or per-user when Entra sign-in is enabled). Foundry's platform dependencies are Storage, Cosmos DB, Azure AI Search, and Key Vault." src="images/lab-components-dark.svg">
+<img alt="Lab components and connections: the browser runs the React web app over same-origin HTTPS and Voice Live WebSockets (with opt-in Entra sign-in) to the Lab's internal Container App, where the FastAPI request boundary validates requests, application routes handle chat, Voice Live (/api/voice/config and WS /api/voice/session), history, reviews, agent creation, and portable bundles, and FoundryGateway and the Voice bridge call Microsoft Foundry with a managed identity. Auto-Route and the Coordinator dispatch to the four flagship agents (Support escalation, Finance and contract, Form field extractor, and Field ops and safety), all using the configured model deployment (model-router by default plus Voice Live). The routes read and write application records in Azure Cosmos DB (shared by default, or per-user when Entra sign-in is enabled). Foundry's platform dependencies are Storage, Cosmos DB, Azure AI Search, and Key Vault." src="images/lab-components-dark.svg">
 
 [View full size](images/lab-components-dark.svg) · [Edit the SVG template](images/lab-components.template.svg)
 

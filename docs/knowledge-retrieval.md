@@ -477,7 +477,7 @@ open work are in [Pilot results](#pilot-results-2026-10-01) and tracked in
 
 - Run a staging comparison with the Foundry Azure AI Search tool or a toolbox,
   and decide whether its identity model is acceptable.
-- Whether the Checklist reviewer should also get retrieval.
+- Whether additional flagship specialists should also get retrieval.
 - How to surface specialist tool receipts through the coordinator.
 - Whether retrieval-enabled portable bundles are needed.
 - Who owns the index, the sample document set, and its update process.
@@ -522,7 +522,7 @@ The live checks used fictional input only:
 | --- | --- | --- |
 | A question one passage answers | The case agent, directly | One lookup. The answer paraphrased the passage and cited `POL-EVID-001`, and every cited ID was in the approved set. |
 | A question nothing matches ("staff parking permit") | The case agent, directly | One lookup. The search still returned three loosely related passages, because it matches any query word. The answer said that no passage defined the rule. |
-| A question one passage answers | The Lab's chat, Checklist and case helper | Answered in about 35 seconds. It paraphrased the passage, named it as sample guidance `POL-EVID-001`, and showed "Asked another agent". Nothing was saved. |
+| A question one passage answers | The Lab's chat, coordinator (pilot profile) | Answered in about 35 seconds. It paraphrased the passage, named it as sample guidance `POL-EVID-001`, and showed "Asked another agent". Nothing was saved. |
 | The "Summarize case notes" example | The Lab's chat | Answered in about 34 seconds. It quoted the notes exactly, showed both conflicting dates, and said no policy was supplied. It made no lookup and named no `POL-*` source, which is right because the notes say no written policy exists. |
 | Application logs | Log Analytics, 21:07 to 21:23 UTC | Every request returned 200 and completed. No errors, warnings, or secrets. |
 

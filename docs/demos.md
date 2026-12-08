@@ -151,7 +151,7 @@ Allow roughly 10-15 minutes for one scenario. Model response time varies.
 4. **Handoff (2 minutes):** record [what worked, what needs further validation,
    and the recommended next step](demo-handoff.md). Reset as described below.
 
-<img alt="An empty Chat: the Checklist and case helper explains what to give it and what it returns, with example tasks to review an application, summarize case notes, or compare a proposal" src="images/screenshots/lab-chat-start-dark.png">
+<img alt="An empty Chat: Support escalation triage explains what to give it and what it returns, with starter prompts ready to fill the composer without submitting automatically" src="images/screenshots/lab-chat-start-dark.png">
 
 [View full size](images/screenshots/lab-chat-start-dark.png)
 

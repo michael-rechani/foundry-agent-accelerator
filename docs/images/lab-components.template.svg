@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1140" viewBox="0 0 1600 1140" role="img" aria-labelledby="title desc" style="max-width:100%;height:auto">
   <title id="title">Lab components and connections</title>
-  <desc id="desc">The Lab component map has a Browser panel for a React and TypeScript web app with free-form Agent Factory Chat, Agents (Library, Ready to chat, Made in this Lab, Guided demos, Create agent), saved history and Document reviews, and Under-the-hood operations and workspace tools. The browser uses same-origin HTTPS, has no Azure credentials, uses fictional data, and supports opt-in Microsoft Entra ID sign-in (off by default). A request arrow labeled Same-origin HTTPS goes to an Internal Container App panel for Azure Container Apps. Inside the app, a FastAPI request boundary performs host and origin checks, validation, and admission before application routes for chat, history, portable .agent-bundle.zip export, reviews, and agent creation. The routes call the FoundryGateway class, which uses a selected agent, the Responses API, and store=false. The app has one worker per replica, shared process-local limits, and signs server calls with a managed identity. A managed-identity request arrow goes from FoundryGateway to Microsoft Foundry Agent Service. The Microsoft Foundry panel contains Agent Service with named endpoints and routed versions, a Checklist and case helper coordinator with profile-defined tools, Checklist reviewer and Case notes summarizer specialist agents, and one configured model deployment (model-router by default) used by the coordinator and specialists. A request fork shows the coordinator calling specialists, and a gray link shows the coordinator and specialists use the configured model deployment. A data arrow labeled Cosmos reads and writes goes from application routes through the app's left channel to Application data, which is Azure Cosmos DB storing chat, review, and created-agent records (shared by default, or owner-scoped history when Entra sign-in is enabled) with container-scoped managed identity access. A link line connects Microsoft Foundry to platform dependencies: Storage, Cosmos DB, AI Search, and Key Vault as the Foundry platform backing services, with Key Vault for necessary secrets. A caveat states that APIM is optional and not in the default path, and boxes are logical, not deployment units.</desc>
+  <desc id="desc">The Lab component map has a Browser panel for a React and TypeScript web app with free-form Agent Factory Chat, Foundry Voice Live Studio, Agents (Library, Ready to chat, Made in this Lab, Guided demos, Create agent), saved history and Document reviews, and Under-the-hood architecture and operations tools. The browser uses same-origin HTTPS and WebSockets, has no Azure credentials, uses fictional data, and supports opt-in Microsoft Entra ID sign-in (off by default). A request arrow labeled Same-origin HTTPS + Voice Live WS goes to an Internal Container App panel for Azure Container Apps. Inside the app, a FastAPI request boundary performs host and origin checks, validation, and admission before application routes for chat, Voice Live (/api/voice/config and WS /api/voice/session), history, portable .agent-bundle.zip export, reviews, and agent creation. The routes call the FoundryGateway and Voice bridge boundary, which uses a selected agent, the Responses API (SSE, store=false), and 24 kHz PCM16 Voice Live WebSockets. The app has one worker per replica, shared process-local limits, and signs server calls with a managed identity. A managed-identity request arrow goes from FoundryGateway and Voice bridge to Microsoft Foundry Agent Service. The Microsoft Foundry panel contains Agent Service with named endpoints, routed versions, and Voice Live, an Auto-Route and Coordinator layer dispatching directly or synthesizing across the four cross-industry flagship agents (Support escalation, Finance and contract, Form field extractor, and Field ops and safety), and one configured model deployment (model-router by default, plus Voice Live) used by the coordinator and flagship agents. A data arrow labeled Cosmos reads and writes goes from application routes through the app's left channel to Application data, which is Azure Cosmos DB storing chat, review, and created-agent records (shared by default, or owner-scoped history when Entra sign-in is enabled) with container-scoped managed identity access. A link line connects Microsoft Foundry to platform dependencies: Storage, Cosmos DB, AI Search, and Key Vault as the Foundry platform backing services, with Key Vault for necessary secrets. A caveat states that APIM is optional and not in the default path, and boxes are logical, not deployment units.</desc>
   <defs>
     <marker id="blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
       <path d="M0 0L10 5L0 10z" fill="#0078d4"/>
@@ -46,55 +46,64 @@
   <image href="azure-icons/foundry.svg" x="1004" y="144" width="36" height="36"/>
   <text x="1050" y="168" class="name">Microsoft Foundry</text>
   <text x="1050" y="192" class="small">Named endpoints, routed versions, and one model deployment</text>
-  <rect x="48" y="222" width="282" height="190" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
-  <text x="64" y="258" class="name">Web app features</text>
-  <text x="64" y="290" class="detail">Chat &amp; Agent Factory</text>
-  <text x="64" y="316" class="detail">Agents &amp; Create agent</text>
-  <text x="64" y="342" class="detail">Saved history &amp; reviews</text>
-  <text x="64" y="368" class="detail">Under-the-hood tools</text>
-  <rect x="48" y="446" width="282" height="214" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
-  <text x="64" y="482" class="name">Browser trust</text>
-  <text x="64" y="514" class="detail">Same-origin HTTPS</text>
-  <text x="64" y="540" class="detail">No browser Azure keys</text>
-  <text x="64" y="566" class="detail">Fictional data only</text>
-  <text x="64" y="592" class="detail">Opt-in Entra sign-in</text>
-  <rect x="570" y="220" width="356" height="112" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
-  <text x="586" y="256" class="name">FastAPI request boundary</text>
-  <text x="586" y="288" class="detail">Host and origin checks</text>
-  <text x="586" y="314" class="detail">Validation and admission</text>
-  <rect x="570" y="368" width="356" height="150" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
-  <text x="586" y="404" class="name">Application routes</text>
-  <text x="586" y="436" class="detail">Chat, history, bundles, agent creation</text>
-  <text x="586" y="468" class="mono">/api/reviews  /api/conversations</text>
-  <text x="586" y="492" class="mono">/api/agents  /api/agent-bundles</text>
-  <rect x="570" y="560" width="356" height="120" rx="10" fill="#fff" stroke="#0078d4" stroke-width="2"/>
-  <text x="586" y="596" class="name">FoundryGateway</text>
-  <text x="586" y="620" class="small">Class boundary</text>
-  <text x="586" y="646" class="detail">Selected agent and Responses API</text>
-  <text x="586" y="670" class="mono">store=false</text>
+  <rect x="48" y="222" width="282" height="214" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
+  <text x="64" y="256" class="name">Web app features</text>
+  <text x="64" y="288" class="detail">Chat &amp; Agent Factory</text>
+  <text x="64" y="314" class="detail">Voice Live Studio</text>
+  <text x="64" y="340" class="detail">Agents &amp; Create agent</text>
+  <text x="64" y="366" class="detail">Saved history &amp; reviews</text>
+  <text x="64" y="392" class="detail">Architecture &amp; tools</text>
+  <rect x="48" y="462" width="282" height="214" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
+  <text x="64" y="498" class="name">Browser trust</text>
+  <text x="64" y="530" class="detail">Same-origin HTTPS + WS</text>
+  <text x="64" y="556" class="detail">No browser Azure keys</text>
+  <text x="64" y="582" class="detail">Fictional data only</text>
+  <text x="64" y="608" class="detail">Opt-in Entra sign-in</text>
+  <rect x="570" y="216" width="356" height="104" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
+  <text x="586" y="250" class="name">FastAPI request boundary</text>
+  <text x="586" y="280" class="detail">Host and origin checks</text>
+  <text x="586" y="304" class="detail">Validation and admission</text>
+  <rect x="570" y="352" width="356" height="174" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
+  <text x="586" y="380" class="name">Application routes</text>
+  <text x="586" y="408" class="detail">Chat, Voice Live, history, bundles</text>
+  <text x="586" y="436" class="mono">/api/reviews  /api/conversations</text>
+  <text x="586" y="460" class="mono">/api/agents  /api/agent-bundles</text>
+  <text x="586" y="484" class="mono">/api/voice/config</text>
+  <text x="586" y="508" class="mono">WS /api/voice/session</text>
+  <rect x="570" y="560" width="356" height="122" rx="10" fill="#fff" stroke="#0078d4" stroke-width="2"/>
+  <text x="586" y="592" class="name">FoundryGateway &amp; Voice</text>
+  <text x="586" y="616" class="small">Responses API + Voice Live WS</text>
+  <text x="586" y="644" class="detail">Selected agent, SSE, 24 kHz audio</text>
+  <text x="586" y="668" class="mono">store=false</text>
   <rect x="570" y="704" width="356" height="60" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
   <image href="azure-icons/managed-identity.svg" x="584" y="716" width="30" height="30"/>
   <text x="624" y="728" class="name">Managed identity</text>
   <text x="624" y="750" class="small">Signs calls; process-local limits</text>
-  <rect x="1022" y="220" width="520" height="126" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
-  <image href="azure-icons/agent-service.svg" x="1034" y="232" width="36" height="36"/>
-  <text x="1080" y="256" class="name">Foundry Agent Service</text>
-  <text x="1038" y="296" class="detail">Named agent endpoints</text>
-  <text x="1038" y="322" class="detail">Routed versions</text>
-  <rect x="1022" y="374" width="520" height="90" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
-  <text x="1038" y="410" class="name">Checklist and case helper</text>
-  <text x="1038" y="434" class="small">Coordinator with profile-defined tools</text>
-  <rect x="1022" y="544" width="246" height="96" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
-  <text x="1038" y="580" class="name">Checklist reviewer</text>
-  <text x="1038" y="604" class="small">Specialist agent</text>
-  <rect x="1298" y="544" width="246" height="96" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
-  <text x="1314" y="580" class="name">Case notes summarizer</text>
-  <text x="1314" y="604" class="small">Specialist agent</text>
-  <rect x="1022" y="668" width="520" height="124" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
-  <image href="azure-icons/foundry-models.svg" x="1034" y="686" width="36" height="36"/>
-  <text x="1084" y="704" class="name">Configured model deployment</text>
-  <text x="1084" y="730" class="small">model-router (default)</text>
-  <text x="1038" y="766" class="detail">Used by coordinator and specialists</text>
+  <rect x="1022" y="216" width="520" height="122" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
+  <image href="azure-icons/agent-service.svg" x="1034" y="228" width="36" height="36"/>
+  <text x="1080" y="252" class="name">Foundry Agent Service</text>
+  <text x="1038" y="292" class="detail">Named agent endpoints &amp; routed versions</text>
+  <text x="1038" y="318" class="detail">Responses SSE &amp; Foundry Voice Live</text>
+  <rect x="1022" y="362" width="520" height="86" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
+  <text x="1038" y="396" class="name">Auto-Route &amp; Coordinator</text>
+  <text x="1038" y="422" class="small">Direct specialist dispatch or multi-agent synthesis</text>
+  <rect x="1022" y="500" width="250" height="68" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
+  <text x="1036" y="530" class="name">Support escalation</text>
+  <text x="1036" y="554" class="small">Text + Voice Live</text>
+  <rect x="1292" y="500" width="250" height="68" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
+  <text x="1306" y="530" class="name">Finance &amp; contract</text>
+  <text x="1306" y="554" class="small">Docs + control math</text>
+  <rect x="1022" y="580" width="250" height="68" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
+  <text x="1036" y="610" class="name">Form field extractor</text>
+  <text x="1036" y="634" class="small">Docs + zero tools</text>
+  <rect x="1292" y="580" width="250" height="68" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
+  <text x="1306" y="610" class="name">Field ops &amp; safety</text>
+  <text x="1306" y="634" class="small">Voice Live + Text</text>
+  <rect x="1022" y="668" width="520" height="120" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
+  <image href="azure-icons/foundry-models.svg" x="1034" y="684" width="36" height="36"/>
+  <text x="1084" y="702" class="name">Configured model deployment</text>
+  <text x="1084" y="728" class="small">model-router (default) + Voice Live</text>
+  <text x="1038" y="764" class="detail">Used by coordinator and 4 flagship agents</text>
   <rect x="530" y="840" width="420" height="180" rx="12" fill="#edf7f4" stroke="#00786a" stroke-width="1.5"/>
   <text x="546" y="872" class="boundary">APPLICATION DATA</text>
   <rect x="552" y="892" width="376" height="112" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
@@ -122,19 +131,20 @@
   <text x="42" y="958" class="detail">Boxes are logical, not</text>
   <text x="42" y="983" class="detail">deployment units.</text>
   <path d="M330 286H562" class="request"/>
-  <text x="442" y="264" class="small" text-anchor="middle">Same-origin HTTPS</text>
-  <path d="M748 332V360" class="request"/>
-  <text x="766" y="354" class="small">Validated request</text>
-  <path d="M748 518V552" class="request"/>
-  <text x="766" y="544" class="small">Agent calls</text>
-  <path d="M926 618H960V419H1014" class="request"/>
-  <path d="M1283 464V512" class="line"/>
-  <path d="M1283 512H1145" class="line"/>
-  <path d="M1283 512H1421" class="line"/>
-  <path d="M1145 512V536" class="request"/>
-  <path d="M1421 512V536" class="request"/>
-  <text x="1297" y="500" class="small">Specialist calls</text>
-  <path d="M1283 512V668" class="link"/>
+  <text x="442" y="254" class="small" text-anchor="middle">Same-origin HTTPS</text>
+  <text x="442" y="276" class="small" text-anchor="middle">+ Voice Live WS</text>
+  <path d="M748 320V344" class="request"/>
+  <text x="766" y="340" class="small">Validated request</text>
+  <path d="M748 526V552" class="request"/>
+  <text x="766" y="546" class="small">Agent &amp; Voice calls</text>
+  <path d="M926 618H960V405H1014" class="request"/>
+  <path d="M1282 448V478" class="line"/>
+  <path d="M1282 478H1147" class="line"/>
+  <path d="M1282 478H1417" class="line"/>
+  <path d="M1147 478V492" class="request"/>
+  <path d="M1417 478V492" class="request"/>
+  <text x="1296" y="472" class="small">4 flagship agents</text>
+  <path d="M1282 478V668" class="link"/>
   <path d="M570 430H548V832" class="data"/>
   <text x="560" y="812" class="small">Cosmos reads and writes</text>
   <path d="M1283 780V832" class="link"/>

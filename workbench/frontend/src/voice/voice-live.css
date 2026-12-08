@@ -3,8 +3,8 @@
 .voice-studio {
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  padding: 28px 32px 32px;
+  gap: 14px;
+  padding: 20px 28px 24px;
   min-height: 0;
 }
 
@@ -13,9 +13,8 @@
   max-width: 1240px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  flex: 1;
-  min-height: 0;
+  gap: 14px;
+  flex: 1 0 auto;
 }
 
 /* ---------- Header & Availability Badge ---------- */
@@ -28,7 +27,7 @@
 }
 
 .voice-header-copy {
-  max-width: 72ch;
+  max-width: 88ch;
 }
 
 .voice-header h1 {
@@ -90,9 +89,9 @@
 .voice-agent-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   text-align: left;
-  padding: 16px 18px;
+  padding: 12px 16px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--surface);
@@ -177,8 +176,8 @@
 .voice-control-panel {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 16px 20px;
+  gap: 10px;
+  padding: 14px 18px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--surface);
@@ -449,10 +448,9 @@
 .voice-columns {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-  gap: 20px;
+  gap: 16px;
   align-items: start;
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 auto;
 }
 
 .voice-panel {
@@ -470,7 +468,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 13px 18px;
+  padding: 10px 16px;
   border-bottom: 1px solid var(--line);
   background: var(--surface-subtle);
 }
@@ -491,14 +489,14 @@
 }
 
 .voice-panel-body {
-  padding: 16px 18px;
+  padding: 12px 16px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
 }
 
 .voice-transcript-body {
-  min-height: 360px;
+  min-height: 320px;
   max-height: 520px;
   overflow-y: auto;
 }
@@ -592,7 +590,7 @@
 .voice-right-stack {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 12px;
   min-width: 0;
 }
 
@@ -602,17 +600,17 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .voice-receipt-card {
   border: 1px solid var(--line);
   border-radius: 7px;
-  padding: 12px 14px;
+  padding: 9px 12px;
   background: var(--surface-subtle);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .voice-receipt-card.status-ok {
@@ -718,12 +716,12 @@
 
 .voice-draft-text {
   margin: 0;
-  padding: 12px 14px;
+  padding: 10px 12px;
   border-radius: 6px;
   border: 1px solid var(--line);
   background: var(--surface-sunken);
   color: var(--text);
-  font: 12px/1.65 var(--mono);
+  font: 12px/1.5 var(--mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
