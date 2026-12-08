@@ -461,7 +461,7 @@ test('captures Voice Live Studio docs screenshots in light and dark themes', asy
         JSON.stringify({
           type: 'transcript.user',
           item_id: 'u-docs-1',
-          text: 'Hi, Priya Nair at Northwind Logistics (ACCT-DEMO-4091). Our ERP export has been stalled since 02:00 UTC and we need a $750 SLA credit today.',
+          text: 'Hi, this is Priya Nair at Northwind Logistics. Our nightly ERP export has been stalled since 02:00 UTC, our renewal is next quarter, and we need a $750 credit and a fix time today.',
           final: true,
         }),
       )
@@ -503,14 +503,14 @@ test('captures Voice Live Studio docs screenshots in light and dark themes', asy
         JSON.stringify({
           type: 'transcript.assistant.done',
           item_id: 'a-docs-1',
-          text: 'I verified ACCT-DEMO-4091 (Enterprise Premier) and preserved both timestamps: 7h 30m from 02:00 UTC versus 6h 00m from monitoring at 03:30 UTC. A $750 credit exceeds the $500 Support Lead cap and requires VP Customer Success approval. I drafted an unsent escalation note for review.',
+          text: "I hear you, Priya — with Northwind's renewal coming up, a stalled export is rough. I kept both clocks: 7h 30m from 02:00 UTC and 6h 00m from our 03:30 UTC alert, and engineering still needs to confirm the logs and SEV-1/SEV-2 before we can promise an ETA. A $750 credit is above the $500 Support Lead cap, so VP Customer Success has to sign off. I put an UNSENT DRAFT handoff and customer update on screen.",
         }),
       )
       ws.send(
         JSON.stringify({
           type: 'handoff.draft',
-          title: 'Escalation Handoff — SUP-DEMO-8841 (ACCT-DEMO-4091)',
-          text: 'UNSENT DRAFT — Human confirmation required\nTimestamps: 02:00 UTC (7h 30m) vs 03:30 UTC monitoring (6h 00m).\nAuthority: $750 credit exceeds $500 cap -> route to VP Customer Success.',
+          title: 'Escalation Handoff & Customer Update — SUP-DEMO-8841',
+          text: 'UNSENT DRAFT — Human confirmation required\nClocks: 02:00 UTC (7h 30m) vs 03:30 UTC alert (6h 00m) — pending engineering logs & SEV-1/2.\nRouting: Renewal risk -> CSM Dana Brooks; $750 credit (> $500 cap) -> VP Customer Success.',
         }),
       )
       ws.send(
@@ -540,8 +540,8 @@ test('captures Voice Live Studio docs screenshots in light and dark themes', asy
         {
           ...defaultVoiceConfig.agents[0],
           sample_utterances: [
-            'ACCT-DEMO-4091 ERP export stalled since 02:00 UTC — check SLA and $750 credit authority.',
-            'Confirm whether renewal risk requires VP Customer Success sign-off.',
+            'Our ERP export stalled at 02:00 UTC — check SLA and who approves a $750 credit.',
+            'Does Northwind’s renewal risk require escalating to Dana Brooks and VP CS?',
           ],
         },
         defaultVoiceConfig.agents[1],

@@ -304,7 +304,7 @@ test('captures Streamlined Auto-Route docs screenshots in light and dark themes'
   await page
     .getByRole('textbox', { name: 'Message' })
     .fill(
-      'Check the Riverview Community Center grant packet (APP-204) for missing documents or date conflicts.',
+      "Can you check Meridian's INV-DEMO-9042 ($16,450) against MSA-DEMO-310 first?",
     )
   await page.getByRole('button', { name: 'Send message' }).click()
   await expect
@@ -312,8 +312,8 @@ test('captures Streamlined Auto-Route docs screenshots in light and dark themes'
     .toBe('auto')
 
   const directAnswer = [
-    '- **Missing document:** Signed 2027 capital budget (Attachment B is listed but omitted).',
-    '- **Date conflict:** Section 2 opens **2027-06-15**, while contractor completion is **2027-08-01**.',
+    '- **Hold payment — $2,950 over:** $225 vs $200/hr (+$1,500), $850 fee, $600 gap.',
+    '- **Term traps:** Net 15 & auto-renewal need Controller, Procurement & Legal.',
   ].join('\n')
 
   await page.evaluate((text) => {
@@ -322,8 +322,30 @@ test('captures Streamlined Auto-Route docs screenshots in light and dark themes'
       status: 'completed',
       agent: 'finance-contract-control-agent',
       text,
-      receipts: [],
-      elapsed_ms: 390,
+      receipts: [
+        {
+          call_id: 'call-msa-1',
+          tool: 'lookup_vendor_contract',
+          agent: 'finance-contract-control-agent',
+          status: 'completed',
+          verified: true,
+        },
+        {
+          call_id: 'call-mat-1',
+          tool: 'lookup_approval_matrix',
+          agent: 'finance-contract-control-agent',
+          status: 'completed',
+          verified: true,
+        },
+        {
+          call_id: 'call-math-1',
+          tool: 'calculate_control_math',
+          agent: 'finance-contract-control-agent',
+          status: 'completed',
+          verified: true,
+        },
+      ],
+      elapsed_ms: 480,
       routing: {
         mode: 'auto',
         target_agent_id: 'finance-contract-control',
@@ -348,7 +370,7 @@ test('captures Streamlined Auto-Route docs screenshots in light and dark themes'
   await page
     .getByRole('textbox', { name: 'Message' })
     .fill(
-      'Cross-check INV-DEMO-9042 with the escalation timeline and summarize what needs verification.',
+      'Priya at Northwind: ERP stalled at 02:00 UTC (SUP-DEMO-8841) — SLA & $750 credit?',
     )
   await page.getByRole('button', { name: 'Send message' }).click()
   await expect
@@ -356,8 +378,8 @@ test('captures Streamlined Auto-Route docs screenshots in light and dark themes'
     .toBe('auto')
 
   const coordinatorAnswer = [
-    '- **Verified from contract card:** Rate card caps advisory hours at **$195.00/hr**.',
-    '- **Open for human review:** Confirm the SLA credit authority and invoice variance.',
+    '- **Two clocks:** **7h 30m** vs **6h 00m** — hold any ETA until engineering checks logs.',
+    '- **Routing:** **$750** needs **VP Customer Success** (over $500); loop in CSM **Dana Brooks**.',
   ].join('\n')
 
   await page.evaluate((text) => {
@@ -377,6 +399,13 @@ test('captures Streamlined Auto-Route docs screenshots in light and dark themes'
         {
           call_id: 'call-pol-1',
           tool: 'lookup_escalation_policy',
+          agent: 'customer-support-escalation-agent',
+          status: 'completed',
+          verified: true,
+        },
+        {
+          call_id: 'call-sla-1',
+          tool: 'calculate_sla_elapsed',
           agent: 'customer-support-escalation-agent',
           status: 'completed',
           verified: true,

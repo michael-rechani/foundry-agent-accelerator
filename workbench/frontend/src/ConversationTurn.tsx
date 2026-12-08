@@ -150,7 +150,7 @@ function AnswerSteps({
       )}
       {turn.result.receipts.length === 0 && (
         <p className="answer-steps-note">
-          No lookups or other agents were recorded for this answer.
+          Answered directly without running lookups or calling another agent.
         </p>
       )}
       {agentUrl && (

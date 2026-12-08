@@ -454,11 +454,11 @@ test('captures Split-Pane Live Agent Canvas docs screenshots in light and dark t
   }
   const remixReplies = [
     specReply(
-      'I updated **Permit Triage Helper** to add fire-safety escalation and an inspector roster lookup while keeping approvals with a licensing specialist.',
+      'Done — I updated **Permit Triage Helper** to flag urgent fire-safety filings right away and check the on-call inspector roster, while keeping every permit approval with a licensing specialist.',
       v2Spec,
     ),
     specReply(
-      'Refined the instructions to cite section references for every missing document and reinforce the human sign-off boundary. Review the diff in **Changes** or download the updated `.agent-bundle.zip`.',
+      'Updated v2 so every missing document cites its exact section and permit sign-off stays strictly with a human. Take a look at **Changes** on the right to compare against v1, or grab the bundle when it looks right.',
       v3Spec,
     ),
   ]
@@ -509,7 +509,7 @@ test('captures Split-Pane Live Agent Canvas docs screenshots in light and dark t
   await expect(canvas).toBeVisible()
 
   await editor(page).fill(
-    'Add fire-safety escalation and an inspector roster check.',
+    "Can you make sure it escalates urgent fire-safety filings right away and checks who's on call?",
   )
   await page.getByRole('button', { name: 'Send message' }).click()
   await expect(
@@ -517,7 +517,7 @@ test('captures Split-Pane Live Agent Canvas docs screenshots in light and dark t
   ).toHaveAttribute('aria-pressed', 'true')
 
   await editor(page).fill(
-    'Require section references for missing documents and keep licensing sign-off with a person.',
+    'Also have it point to the exact section for any missing document, and make sure it never approves a permit on its own.',
   )
   await page.getByRole('button', { name: 'Send message' }).click()
   await expect(

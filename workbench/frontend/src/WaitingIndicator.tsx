@@ -42,7 +42,7 @@ export function WaitingIndicator({
         <div className="turn-activity is-working">
           <span className="turn-activity-pulse" aria-hidden="true" />
           <span className="turn-activity-text">
-            Working… · {activity ?? `Asking ${label ?? 'the agent'}…`}
+            {activity ?? `Asking ${label ?? 'the agent'}…`}
           </span>
           <span className="turn-activity-elapsed" aria-hidden="true">
             {elapsed}s

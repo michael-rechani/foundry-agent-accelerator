@@ -114,7 +114,7 @@ export function stepsSummary(turn: Turn) {
         ? 'ran 1 calculation'
         : `ran ${calculations} calculations`,
     )
-  if (!parts.length) return 'No lookups or other agents recorded'
+  if (!parts.length) return 'Answered directly'
   const text = parts.join(' and ')
   return text.charAt(0).toUpperCase() + text.slice(1)
 }

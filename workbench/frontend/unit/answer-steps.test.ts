@@ -72,7 +72,7 @@ describe('answer steps', () => {
   })
 
   it('summarizes what was recorded without inventing steps', () => {
-    assert.equal(stepsSummary(turn([])), 'No lookups or other agents recorded')
+    assert.equal(stepsSummary(turn([])), 'Answered directly')
     assert.equal(
       stepsSummary(
         turn([
@@ -135,7 +135,7 @@ describe('answer steps', () => {
     withEarlier.result.elapsed_ms = 390
     assert.equal(
       turnActivitySummary(withEarlier),
-      'Worked for 0.4s · No lookups or other agents recorded · 2 earlier answers',
+      'Worked for 0.4s · Answered directly · 2 earlier answers',
     )
 
     const withOneEarlier = {
@@ -144,7 +144,7 @@ describe('answer steps', () => {
     }
     assert.equal(
       turnActivitySummary(withOneEarlier),
-      'Worked for 1.2s · No lookups or other agents recorded · 1 earlier answer',
+      'Worked for 1.2s · Answered directly · 1 earlier answer',
     )
   })
 

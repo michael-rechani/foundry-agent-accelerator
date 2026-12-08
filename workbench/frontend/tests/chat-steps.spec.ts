@@ -141,9 +141,12 @@ test('answers without receipts say no steps were recorded', async ({
     'Section 1 is missing a budget.',
   )
   await expect(page.locator('.answer-details > summary')).toHaveText(
-    /Worked for \d+\.\ds · No lookups or other agents recorded/,
+    /Worked for \d+\.\ds · Answered directly/,
   )
   const steps = await openSteps(page)
+  await expect(page.locator('.answer-steps-note')).toContainText(
+    'Answered directly without running lookups or calling another agent.',
+  )
   await expect(steps.locator('.answer-step-text')).toHaveText([
     /^Wrote the answer/,
   ])

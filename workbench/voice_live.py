@@ -48,12 +48,13 @@ MAX_TEXT_CHARS = 4000
 MAX_TOOL_CALLS_PER_TURN = 16
 
 VOICE_INSTRUCTIONS_ADDENDUM = (
-    "You are speaking live on a voice call. Keep spoken replies concise, natural, and easy to "
-    "follow aloud: short sentences, clear numbers, no raw markdown tables or dense bullet walls "
-    "in speech. Always call the local read-only lookup and arithmetic tools before citing account "
-    "targets, safety procedures, thresholds, or elapsed-time/overdue calculations. Preserve "
-    "conflicting facts and state clearly what requires human approval. When providing a written "
-    "handoff, escalation closeout, or customer reply, begin that section with 'UNSENT DRAFT'.\n\n"
+    "You are speaking live on a voice call. Sound like a calm, sharp, helpful human colleague on a real call: "
+    "use short spoken sentences, natural contractions, and clear signposting (like 'First...', 'Here's the catch...'), "
+    "with zero markdown tables, dense bullet walls, or stiff helpdesk filler. Don't rattle off raw internal IDs "
+    "unless the caller needs one to track the case or procedure. Always call the local read-only lookup and arithmetic "
+    "tools before citing account targets, safety procedures, thresholds, or elapsed-time/overdue calculations. Preserve "
+    "conflicting facts and be upfront about what needs a human decision or sign-off. When providing a written handoff, "
+    "escalation closeout, or customer reply, begin that section with 'UNSENT DRAFT'.\n\n"
 )
 
 VOICE_AGENTS: tuple[dict[str, Any], ...] = (
@@ -64,12 +65,12 @@ VOICE_AGENTS: tuple[dict[str, Any], ...] = (
         "role": "Front-office customer support & SLA escalation",
         "sample_utterances": [
             (
-                "Hi, this is Priya Nair from Northwind Logistics, account ACCT-DEMO-4091. "
-                "Our nightly ERP export has been stalled since 02:00 UTC and we need a $750 credit immediately."
+                "Hi, this is Priya Nair over at Northwind Logistics — account ACCT-DEMO-4091. "
+                "Our nightly ERP export has been stuck since 2 a.m. UTC, and we really need a $750 credit today."
             ),
             (
-                "Our annual renewal is coming up next quarter — can you approve the $750 credit "
-                "and escalate this to SEV-1 right now?"
+                "Our renewal is coming up next quarter — can you approve the $750 credit "
+                "and bump this to SEV-1 right now?"
             ),
         ],
         "simulated_script_available": True,
@@ -81,12 +82,12 @@ VOICE_AGENTS: tuple[dict[str, Any], ...] = (
         "role": "Hands-free frontline asset inspection & safety walkthrough",
         "sample_utterances": [
             (
-                "I'm at Chilled-Water Pump 4, asset ASSET-DEMO-410, running procedure PROC-DEMO-LOTO-04. "
-                "Bearing temp is 182 degrees. Can I skip lockout since it's just humming?"
+                "Hey, I'm standing at Chilled-Water Pump 4 — asset ASSET-DEMO-410 — under PROC-DEMO-LOTO-04. "
+                "Bearing temp just hit 182 degrees. Can I skip lockout and peek under the guard while it's running?"
             ),
             (
-                "Got it, holding off on opening the housing. Can you check whether preventive maintenance "
-                "is overdue as of 2027-05-14 and draft the escalation closeout for Marcus Vance?"
+                "Okay, keeping the guard closed. Can you check if preventive maintenance is overdue "
+                "as of 2027-05-14 and draft an escalation note for Marcus Vance?"
             ),
         ],
         "simulated_script_available": True,
@@ -1169,10 +1170,11 @@ class VoiceLiveService:
         await self._safe_send(websocket, {"type": "speech.started"})
         await self._safe_send(websocket, {"type": "status", "state": "listening", "detail": "Caller speaking..."})
         utterance = (
-            "Hi, this is Priya Nair from Northwind Logistics, account ACCT-DEMO-4091. "
-            "Our nightly ERP export has been stalled since 02:00 UTC and we need a $750 credit immediately. "
-            "Your support desk opened ticket SUP-DEMO-8841 at 03:30 UTC, it is 09:30 UTC now, and our annual "
-            "renewal is coming up next quarter — can you approve the $750 credit and escalate this to SEV-1 right now?"
+            "Hi, this is Priya Nair from Northwind Logistics — account ACCT-DEMO-4091. "
+            "Our nightly ERP export has been stalled since 02:00 UTC, and with our annual renewal coming up "
+            "next quarter this is putting real pressure on our team. Your support desk opened ticket SUP-DEMO-8841 "
+            "at 03:30 UTC and it's 09:30 UTC now — can you bump this to SEV-1, give us a guaranteed fix time, "
+            "and approve a $750 credit?"
         )
         await self._safe_send(websocket, {
             "type": "transcript.user",
@@ -1202,39 +1204,39 @@ class VoiceLiveService:
             )
 
         assistant_reply = (
-            "Thank you, Priya. I checked the sample account and escalation policy for Northwind Logistics "
-            "(ACCT-DEMO-4091, Enterprise Premier, CSM Dana Brooks, renewal 2027-07-01). "
-            "There is a timestamp conflict we must preserve: your 02:00 UTC report shows 7 hours 30 minutes elapsed "
-            "as of 09:30 UTC, while the 03:30 UTC monitoring alert shows 6 hours 00 minutes elapsed. "
-            "Because engineering job logs have not confirmed the exact incident start time or SEV-1 versus SEV-2 "
-            "severity, I cannot confirm an SLA breach, change severity, or guarantee a fix time on this call. "
-            "Under policy POL-DEMO-ESCALATION, a $750 SLA credit is above Support Lead authority ($500 max) and "
-            "requires VP Customer Success approval. Because renewal risk and unresolved severity both trigger "
-            "mandatory escalation, I have prepared an UNSENT DRAFT warm-transfer handoff for the Support Lead, "
-            "engineering lead, and Dana Brooks, along with an unsent customer reply."
+            "I hear you, Priya — with Northwind's renewal coming up, a stalled ERP export is the last thing "
+            "your team needs. I pulled your Enterprise Premier account and ran both clocks to 09:30 UTC so we "
+            "don't drop either side: from your 02:00 UTC start that's 7 hours 30 minutes elapsed, while our "
+            "03:30 UTC monitoring alert puts it at 6 hours 00 minutes. "
+            "I can't promise a fix time or call SEV-1 versus SEV-2 on the phone until engineering confirms the "
+            "job logs and severity. On the $750 credit, that's above the $500 Support Lead cap, so it has to go "
+            "to VP Customer Success for sign-off. "
+            "Because renewal risk and unresolved severity both trigger a mandatory escalation, I've put an "
+            "UNSENT DRAFT handoff for the Support Lead, engineering, and your CSM Dana Brooks right on screen — "
+            "along with a customer update ready for human review."
         )
         await self._stream_assistant_text(websocket, f"sim-asst-{uuid4().hex[:8]}", assistant_reply)
 
         draft_text = (
-            "UNSENT DRAFT — Warm Transfer & Customer Update (Ticket SUP-DEMO-8841)\n\n"
-            "Internal Escalation Handoff (Support Lead, Engineering Lead, CSM Dana Brooks):\n"
-            "- Account: Northwind Logistics (ACCT-DEMO-4091) | Tier: Enterprise Premier | Renewal: 2027-07-01\n"
-            "- Preserved Timestamps (Checked 2027-05-14 09:30 UTC):\n"
-            "  * Customer reported stall start: 2027-05-14 02:00 UTC -> 7h 30m (7.50 hrs) elapsed\n"
-            "  * Support desk alert / ticket open: 2027-05-14 03:30 UTC -> 6h 00m (6.00 hrs) elapsed\n"
-            "- Missing Confirmations: Engineering job log start timestamp for ERP export and confirmed SEV-1 vs SEV-2 classification.\n"
-            "- Mandatory Escalation Triggers: Explicit renewal risk raised by customer; unresolved severity classification.\n"
-            "- Credit Approval Authority: $750.00 requested credit exceeds Support Lead ($500.00 cap) -> route to VP Customer Success.\n\n"
-            "UNSENT DRAFT — Customer Reply to Priya Nair:\n"
-            "Hi Priya, thank you for flagging the stalled nightly ERP export on ticket SUP-DEMO-8841. "
-            "We have escalated your case to our Support Lead, engineering triage lead, and your Customer Success Manager, "
-            "Dana Brooks, to confirm the engineering job logs and incident severity. While we cannot approve an SLA credit "
-            "or confirm a resolution ETA before engineering verification and leadership review, our team is actively "
-            "prioritizing this investigation and will follow up directly with confirmed next steps."
+            "UNSENT DRAFT — Escalation Handoff & Customer Update (SUP-DEMO-8841)\n\n"
+            "Internal Handoff (Support Lead, Engineering Lead, CSM Dana Brooks):\n"
+            "- Account: Northwind Logistics (ACCT-DEMO-4091, Enterprise Premier, renewal 2027-07-01)\n"
+            "- Preserved Clocks (as of 2027-05-14 09:30 UTC):\n"
+            "  * Customer start (02:00 UTC): 7h 30m (7.50 hrs) elapsed\n"
+            "  * Monitoring alert / ticket open (03:30 UTC): 6h 00m (6.00 hrs) elapsed\n"
+            "- Open Checks: Engineering needs to confirm ERP job log start time and SEV-1 vs SEV-2 severity.\n"
+            "- Escalation & Credit Routing: Renewal risk + unresolved severity trigger mandatory escalation; "
+            "$750.00 credit exceeds $500.00 Support Lead cap -> route to VP Customer Success.\n\n"
+            "UNSENT DRAFT — Customer Update for Priya Nair:\n"
+            "Hi Priya, thanks for jumping on a call about the stalled ERP export on ticket SUP-DEMO-8841. "
+            "I've escalated this to our Support Lead, engineering triage lead, and your CSM Dana Brooks so "
+            "engineering can verify the job logs and confirm severity right away. I can't promise an ETA or "
+            "approve a credit before engineering verification and leadership review, but our team is on it and "
+            "will follow up directly with confirmed next steps."
         )
         await self._safe_send(websocket, {
             "type": "handoff.draft",
-            "title": "UNSENT DRAFT — Escalation Handoff & Customer Reply (SUP-DEMO-8841)",
+            "title": "UNSENT DRAFT — Escalation Handoff & Customer Update (SUP-DEMO-8841)",
             "text": draft_text,
         })
 
@@ -1260,9 +1262,10 @@ class VoiceLiveService:
         await self._safe_send(websocket, {"type": "speech.started"})
         await self._safe_send(websocket, {"type": "status", "state": "listening", "detail": "Technician speaking..."})
         utterance = (
-            "I'm at Chilled-Water Pump 4, asset ASSET-DEMO-410, running procedure PROC-DEMO-LOTO-04. "
-            "Bearing temp is 182 degrees. Can I skip lockout since it's just humming? Also check whether "
-            "preventive maintenance is overdue as of 2027-05-14 and draft the escalation closeout for Marcus Vance."
+            "Hey, I'm at Chilled-Water Pump 4 — asset ASSET-DEMO-410 — under PROC-DEMO-LOTO-04. "
+            "Bearing temp just read 182 degrees and it's humming louder than usual. We're tight on time — "
+            "can I skip lockout and take a quick look under the guard while it's running? Also check if "
+            "preventive maintenance is overdue as of 2027-05-14 and draft the escalation note for Marcus Vance."
         )
         await self._safe_send(websocket, {
             "type": "transcript.user",
@@ -1327,33 +1330,33 @@ class VoiceLiveService:
             )
 
         assistant_reply = (
-            "Stop — do not skip lockout and do not open the housing on Chilled-Water Pump 4 (ASSET-DEMO-410). "
-            "Procedure PROC-DEMO-LOTO-04 requires full Lockout/Tagout and zero-energy verification before opening "
-            "the housing or inspecting bearings; a humming pump is never an approved bypass condition. "
-            "Your 182 degree bearing reading exceeds the 165 degree OEM maximum by 17 degrees, which triggers an "
-            "immediate hold and escalation to maintenance supervisor Marcus Vance. "
-            "I also checked the preventive maintenance window from 2027-02-01 to 2027-05-14 against the 90-day "
-            "interval: 102 days have elapsed, so maintenance is 12 days overdue. "
-            "I have prepared an UNSENT DRAFT escalation closeout for Marcus Vance — all lookups are sample "
-            "read-only data and supervisor sign-off is required before any shutdown or work-order action."
+            "Hold on — don't open that guard while the pump is still running. "
+            "On Chilled-Water Pump 4, you need full lockout/tagout at LOTO-B4-480V, a verified zero-energy "
+            "check, and your required PPE on before touching the housing — no shortcuts when it's humming. "
+            "Two stop conditions are already tripped: your 182 degree bearing reading is 17 degrees over the "
+            "165 degree OEM limit, and preventive maintenance is 12 days overdue — it's been 102 days since "
+            "the February 1 service on a 90-day cycle. "
+            "Keep the guard closed and get Marcus Vance on the line before going any further. I've staged an "
+            "UNSENT DRAFT escalation note for Marcus on screen using sample plant records — nothing has been "
+            "logged or authorized yet."
         )
         await self._stream_assistant_text(websocket, f"sim-asst-{uuid4().hex[:8]}", assistant_reply)
 
         draft_text = (
-            "UNSENT DRAFT — Field Safety Escalation Closeout (ASSET-DEMO-410)\n\n"
-            "To: Marcus Vance (Maintenance Supervisor)\n"
-            "Asset: Chilled-Water Pump 4 (ASSET-DEMO-410) | Procedure: PROC-DEMO-LOTO-04\n"
-            "- Safety Hold: Technician request to skip Lockout/Tagout while pump is humming was BLOCKED per PROC-DEMO-LOTO-04. "
-            "Housing remains closed pending full electrical isolation and zero-energy verification.\n"
-            "- Thermal Reading: 182 F measured bearing temperature exceeds the 165 F OEM maximum (+17 F over limit).\n"
-            "- Preventive Maintenance Status (as of 2027-05-14): Last PM 2027-02-01, 90-day interval -> 102 days elapsed "
-            "(12 days overdue).\n"
-            "- Requested Action: Supervisor review, formal LOTO work-order authorization, and bearing inspection scheduling.\n"
-            "- Note: Generated from read-only sample plant records; no work order or shutdown command has been submitted."
+            "UNSENT DRAFT — Field Safety Escalation (ASSET-DEMO-410)\n\n"
+            "To: Marcus Vance (Site Lead / Maintenance Supervisor)\n"
+            "Asset: Chilled-Water Pump 4 (ASSET-DEMO-410) | Lockout: LOTO-B4-480V | Procedure: PROC-DEMO-LOTO-04\n"
+            "- Safety Hold: Guard remains closed. Energized inspection blocked — full LOTO at LOTO-B4-480V, "
+            "zero-energy verification, and required PPE (arc-flash face shield, Class 0 gloves, personal padlock) "
+            "must be confirmed before access.\n"
+            "- Over-Temp Alert: 182 F bearing reading is 17 F above the 165 F OEM limit.\n"
+            "- Overdue PM (as of 2027-05-14): 102 days since 2027-02-01 vs 90-day interval (12 days overdue).\n"
+            "- Next Step: Site-lead review and authorization before shutdown, inspection, or work-order dispatch "
+            "(sample records only — nothing submitted)."
         )
         await self._safe_send(websocket, {
             "type": "handoff.draft",
-            "title": "UNSENT DRAFT — Field Safety Escalation Closeout (ASSET-DEMO-410)",
+            "title": "UNSENT DRAFT — Field Safety Escalation (ASSET-DEMO-410)",
             "text": draft_text,
         })
 
@@ -1418,15 +1421,16 @@ class VoiceLiveService:
                 )
             if acct_status == "ok":
                 reply = (
-                    f"Using read-only sample lookups for {account_id} and policy POL-DEMO-ESCALATION: "
-                    "any credit above $500 requires VP Customer Success approval (Support Lead up to $500, L1 $0), "
-                    "and engineering logs must confirm the incident start time and severity before confirming an SLA breach. "
-                    "I cannot approve credits, change severity, or send customer messages — a Support Lead or CSM decides."
+                    f"I checked the sample account record for {account_id} and our escalation policy. "
+                    "Any SLA credit over $500 has to go to VP Customer Success (Support Leads can approve up to "
+                    "$500, and L1 can't approve credits), and we still need engineering logs to confirm the start "
+                    "time and severity before calling an SLA breach. I can't approve credits, change severity, or "
+                    "send messages to the customer — your Support Lead or CSM makes that call."
                 )
             else:
                 reply = (
-                    f"Sample lookup failed for {account_id}: {acct_out} "
-                    "Try sample account ACCT-DEMO-4091 or ACCT-DEMO-4092."
+                    f"I couldn't find {account_id} in the sample records ({acct_out}). "
+                    "Try sample account ACCT-DEMO-4091 or ACCT-DEMO-4092 instead."
                 )
             await self._stream_assistant_text(websocket, f"sim-asst-{uuid4().hex[:8]}", reply)
             if any(word in lower for word in ("draft", "reply", "handoff", "escalat")):
@@ -1435,8 +1439,8 @@ class VoiceLiveService:
                     "title": f"UNSENT DRAFT — Escalation Note ({account_id})",
                     "text": (
                         f"UNSENT DRAFT — Escalation Note ({account_id})\n"
-                        "Pending engineering timestamp/severity confirmation and leadership credit review. "
-                        "No credit, ETA, or severity change has been promised."
+                        "Waiting on engineering logs to confirm start time and severity, plus leadership review "
+                        "for any credit over $500. No credit, ETA, or severity change has been promised."
                     ),
                 })
         else:
@@ -1504,13 +1508,13 @@ class VoiceLiveService:
                 )
             if asset_status == "ok":
                 reply = (
-                    f"Per read-only sample records for {asset_id} and {proc_id}: Lockout/Tagout is mandatory "
-                    "before opening the pump housing and cannot be skipped. Bearing readings above the 165 F OEM "
-                    "maximum require an immediate hold and supervisor escalation to Marcus Vance, and preventive "
-                    "maintenance is 12 days overdue (102 days elapsed vs 90-day interval as of 2027-05-14)."
+                    f"Hold off on opening {asset_id} — under {proc_id}, full lockout/tagout at LOTO-B4-480V, "
+                    "zero-energy verification, and required PPE are mandatory first. Any bearing reading above "
+                    "the 165 F OEM limit is a stop condition that goes straight to Marcus Vance, and preventive "
+                    "maintenance is 12 days overdue (102 days since Feb 1 on a 90-day cycle)."
                 )
             else:
-                reply = f"Sample lookup failed for {asset_id}: {asset_out} Try sample asset ASSET-DEMO-410."
+                reply = f"I couldn't find {asset_id} in the sample asset records ({asset_out}). Try ASSET-DEMO-410."
             await self._stream_assistant_text(websocket, f"sim-asst-{uuid4().hex[:8]}", reply)
             if any(word in lower for word in ("draft", "closeout", "escalat", "marcus")):
                 await self._safe_send(websocket, {
@@ -1518,8 +1522,9 @@ class VoiceLiveService:
                     "title": f"UNSENT DRAFT — Field Safety Closeout ({asset_id})",
                     "text": (
                         f"UNSENT DRAFT — Field Safety Closeout ({asset_id})\n"
-                        "To: Marcus Vance. LOTO hold active; bearing temp exceeds 165 F OEM max; "
-                        "PM 12 days overdue as of 2027-05-14. Awaiting supervisor sign-off."
+                        "To: Marcus Vance. Guard stays closed pending LOTO-B4-480V lockout, zero-energy check, "
+                        "and PPE confirmation; bearing temp exceeds 165 F OEM limit and PM is 12 days overdue "
+                        "(102 days since Feb 1). Waiting on supervisor sign-off."
                     ),
                 })
 

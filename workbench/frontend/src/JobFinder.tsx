@@ -71,7 +71,7 @@ export function JobFinder({
             value={text}
             maxLength={300}
             autoComplete="off"
-            placeholder="For example: check a document against a checklist"
+            placeholder="For example: check a vendor invoice against our contract"
             onChange={(event) => setText(event.target.value)}
           />
           <button type="submit" disabled={!text.trim()}>
