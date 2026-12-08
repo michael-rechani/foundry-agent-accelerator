@@ -12,8 +12,18 @@ Pull request numbers link to the full discussion.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-07
+
 ### Added
 
+- **Draft `code-interpreter` add-on package and flagship-aligned `knowledge-search` add-on.**
+  Added the off-by-default `addons/code-interpreter/` draft package
+  (`DEPLOY.md`, `bootstrap.md`, `acceptance.json`, manifest updates, and
+  `addons/test_code_interpreter_addon.py`), refreshed `addons/knowledge-search/`
+  for the 4 flagship agents, and regenerated
+  `workbench/frontend/src/add-on-catalog.json`
+  ([#638](https://github.com/michael-rechani/foundry-agent-accelerator/pull/638),
+  [#54](https://github.com/michael-rechani/foundry-agent-accelerator/issues/54)).
 - **Deterministic `fast-check` parser fuzzing.** Added property-based fuzz tests
   (`workbench/frontend/unit/parsers.fuzz.test.ts`) covering untrusted-input
   parsers (`bundle-import`, `agent-spec`, `sse`, `auto-route`, and `spec-diff`)
@@ -245,6 +255,25 @@ Pull request numbers link to the full discussion.
 
 ### Changed
 
+- **Lab default visible agents, Voice Live fallback and prompt cleanup, and scoped Copilot instructions.**
+  Aligned `workbench/app.py` default `visible_agents` to all 4 flagship agents
+  (enabling Auto-Route out of the box), fixed Voice Live `model-router` fallback
+  (`gpt-4.1`) and stripped text-chat table/layout contradictions from Voice Live
+  prompts (−17% prompt size), deduplicated `demo_policy()`, and added 3
+  path-scoped `.github/instructions/*.instructions.md` files
+  ([#637](https://github.com/michael-rechani/foundry-agent-accelerator/pull/637)).
+- **Slimmed main `README.md` while preserving all anchors and visuals.**
+  Tightened `README.md` from 516 to 245 lines (−52.5%) for faster scanning while
+  preserving all 28 `<a id="...">` compatibility anchors, light/dark visuals,
+  and technical accuracy
+  ([#636](https://github.com/michael-rechani/foundry-agent-accelerator/pull/636)).
+- **Aligned README, CHANGELOG, and guides with the current 4-flagship repo state.**
+  Updated `README.md`, `CHANGELOG.md`, and core guides under `docs/` for the
+  4 cross-industry flagship agents (20 acceptance cases), 6 active workflows,
+  `workbench/tests/`, strict `style-src 'self'` CSP, and Front Door
+  `Microsoft_DefaultRuleSet` `2.1` managed WAF rules while preserving
+  compatibility anchors and historical run records
+  ([#634](https://github.com/michael-rechani/foundry-agent-accelerator/pull/634)).
 - **Documentation, Node pin, and media optimization pass.** Aligned the Node.js
   image build pin in `docs/tool-versions.md` (`24.23.0`) with
   `workbench/Dockerfile`, removed 20 unused or duplicate screenshots, optimized
@@ -508,6 +537,12 @@ Pull request numbers link to the full discussion.
 
 ### Security
 
+- **Hosted-agents deployment validation, bounded ZIP security, and runtime startup hardening.**
+  Hardened `hosted-agents/deployment.py` pre-auth endpoint/name validation and
+  polling/smoke checks, enforced bounded ZIP decompression in
+  `hosted-agents/bundle.py`, tightened `hosted-agents/hosted_runtime.py` startup
+  checks, and aligned `hosted-agents/` READMEs to the 4 flagship agents
+  ([#639](https://github.com/michael-rechani/foundry-agent-accelerator/pull/639)).
 - **Voice Live WebSocket and Front Door WAF hardening.** Hardened
   `workbench/voice_live.py` (binary WebSocket frame safety, semaphore TOCTOU
   fix, client/upstream frame size caps, odd-byte PCM16 validation, safe error
@@ -590,5 +625,6 @@ First tagged release. The repository went public on 2026-10-15
 - Mobile and phone-width support. The Lab is a desktop web app
   ([#335](https://github.com/michael-rechani/foundry-agent-accelerator/pull/335)).
 
-[Unreleased]: https://github.com/michael-rechani/foundry-agent-accelerator/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/michael-rechani/foundry-agent-accelerator/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/michael-rechani/foundry-agent-accelerator/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/michael-rechani/foundry-agent-accelerator/releases/tag/v0.1.0
