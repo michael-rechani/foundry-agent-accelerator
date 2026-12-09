@@ -85,8 +85,8 @@ export function CreatedAgentList({
         <h2>Nothing made in this Lab yet</h2>
         <p>
           {canCreate
-            ? 'Agents you create from a library template appear here, with their status. Once one is ready, it also shows up under My agents.'
-            : 'Agents created in this Lab appear here with their status. Once one is ready, it also shows up under My agents.'}
+            ? 'Agents you create from a library template appear here, with their status. Once one is ready, it also shows up under Ready to chat.'
+            : 'Agents created in this Lab appear here with their status. Once one is ready, it also shows up under Ready to chat.'}
         </p>
         {canCreate && (
           <button className="creation-primary" onClick={onCreate}>

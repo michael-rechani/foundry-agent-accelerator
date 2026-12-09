@@ -380,11 +380,15 @@ export function AgentCreationWorkspace({
     <main ref={workspace} className="creation-workspace" hidden={!active}>
       <div className="creation-heading">
         <div>
-          <h1>{view === 'create' ? 'Create an agent' : 'Made in this Lab'}</h1>
+          <h1>
+            {view === 'create'
+              ? 'Publish to Microsoft Foundry'
+              : 'Published agents'}
+          </h1>
           <p>
             {view === 'create'
-              ? 'Pick a template, describe the job, and review the setup before publishing a real Foundry agent.'
-              : 'Agents published in this shared Lab. Anyone with access can inspect their setup and chat with ready agents.'}
+              ? 'Start from a working example or describe your own workflow. You’ll review the name, instructions, and cost before anything is created.'
+              : 'Real Microsoft Foundry agents published in this Lab. Open any ready agent in chat or inspect its setup.'}
           </p>
         </div>
         {view === 'created' && (

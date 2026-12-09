@@ -359,10 +359,10 @@ describe('architecture flow topology', () => {
     assert.equal(getOrientationForWidth(1080), 'landscape')
   })
 
-  it('registers #architecture in workspace navigation under Operations', () => {
+  it('registers #architecture in workspace navigation under Developer tools', () => {
     assert.equal(viewHashes.architecture, '#architecture')
     assert.equal(viewForHash('#architecture'), 'architecture')
-    assert.deepEqual(crumbs.architecture, ['Operations', 'Architecture'])
+    assert.deepEqual(crumbs.architecture, ['Developer tools', 'Architecture'])
   })
 
   it('defines valid causal waves matching step.edges on every multi-hop step', () => {

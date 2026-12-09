@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { openDetails, openWorkspace, send } from './helpers/chat-lab'
 import { support } from './helpers/catalog'
 import { openAgent, openLibrary } from './helpers/library-lab'
-import { workspaceNav } from './helpers/navigation'
+import { openBuild, openChat, workspaceNav } from './helpers/navigation'
 
 test.use({ storageState: { cookies: [], origins: [] } })
 
@@ -111,6 +111,7 @@ test('designer details survive saving and are labeled unverified when reopened',
     receipts: [],
     modelObservation: singleCall,
   })
+  await openBuild(page)
   await send(page, 'Help me design an agent')
   expect(state.requests[0].agent_id).toBe('library-agent-designer')
   const modelDetails = page.locator('.receipt-details')
@@ -167,7 +168,7 @@ test('hosted answers record valid model observations in details, history, and Pe
   )
 
   await workspaceNav(page)
-    .getByRole('button', { name: 'Performance', exact: true })
+    .getByRole('button', { name: 'Performance & pricing', exact: true })
     .click()
   const breakdown = page.getByRole('table', { name: 'Models & routing' })
   await expect(breakdown.locator('tbody tr')).toHaveCount(1)
@@ -332,7 +333,7 @@ test('benchmark model selector switches models and Performance breaks down routi
 
   // Switching to a hosted/ready agent hides the benchmark selector and omits `model`.
   await workspaceNav(page)
-    .getByRole('button', { name: 'Performance', exact: true })
+    .getByRole('button', { name: 'Performance & pricing', exact: true })
     .click()
 
   const breakdown = page.getByRole('table', { name: 'Models & routing' })
@@ -381,22 +382,13 @@ test('hosted chat hides benchmark selector even when preview benchmark_models ex
     },
   })
   // Agent designer is a direct preview, so the selector appears and allows choosing an alternate model.
+  await openBuild(page)
   const selector = page.getByRole('combobox', { name: 'Model' })
   await expect(selector).toBeVisible()
   await selector.selectOption('gpt-4.1')
 
   // Switching to a hosted agent hides the selector and must not leak `model`.
-  await page
-    .getByRole('navigation', { name: 'Workspace' })
-    .getByRole('button', { name: /^Agents/ })
-    .click()
-  await page
-    .locator('.library-hero')
-    .getByRole('button', { name: /What can I create\?/ })
-    .click()
-  await page
-    .getByRole('button', { name: 'Use Support escalation triage' })
-    .click()
+  await openChat(page)
   await expect(page.getByRole('combobox', { name: 'Model' })).toHaveCount(0)
 
   await send(page, 'Review synthetic APP-1')
@@ -404,7 +396,7 @@ test('hosted chat hides benchmark selector even when preview benchmark_models ex
 
   await page.getByRole('switch', { name: /Developer tools/ }).check()
   await workspaceNav(page)
-    .getByRole('button', { name: 'Performance', exact: true })
+    .getByRole('button', { name: 'Performance & pricing', exact: true })
     .click()
   await expect(
     page.getByRole('region', { name: 'Models & routing' }),
@@ -478,7 +470,7 @@ test('Performance reference prices estimate routed GA models, flag unpriced prev
   await expect(page.locator('.assistant-message')).toHaveCount(1)
 
   await workspaceNav(page)
-    .getByRole('button', { name: 'Performance', exact: true })
+    .getByRole('button', { name: 'Performance & pricing', exact: true })
     .click()
 
   const cost = page.getByRole('region', { name: 'Token usage and cost' })

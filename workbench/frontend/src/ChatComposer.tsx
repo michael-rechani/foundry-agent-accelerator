@@ -4,6 +4,7 @@ import { ACCEPTED_BLUEPRINT_EXTENSIONS } from './bundle-import'
 import { saveStateText } from './chat-helpers'
 import type { Turn } from './conversation-types'
 import { DESIGNER_ID } from './agent-designer'
+import { isAutoRouteId } from './auto-route'
 import { SessionMeter } from './SessionMeter'
 import { useVoiceInput } from './use-voice-input'
 import { DICTATION_DISCLOSURE } from './voice-input'
@@ -116,9 +117,11 @@ export function ChatComposer({
                 ? `Describe how to change ${remixName}...`
                 : plain && turnCount > 0
                   ? 'Reply...'
-                  : clean
-                    ? 'Describe what you want to build, or just start chatting...'
-                    : `Message ${agent?.label || 'your agent'}...`
+                  : plain || clean
+                    ? 'Describe the agent you want to build in plain English...'
+                    : agent && isAutoRouteId(agent.id)
+                      ? 'Ask any support, billing, document, or safety question — Foundry routes it automatically...'
+                      : `Message ${agent?.label || 'your agent'}...`
           }
           value={draft}
           aria-describedby={

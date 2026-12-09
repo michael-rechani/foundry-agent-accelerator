@@ -6,6 +6,7 @@ import {
 } from './agent-creation-client'
 import type { View } from './ChatSidebar'
 import type { SavedChat } from './HistoryView'
+import { isDesignerId } from './agent-designer'
 import { useHistoryClient } from './history-client'
 import type { Conversation } from './use-conversation'
 import type { Agent, Config } from './workspace-config'
@@ -118,7 +119,7 @@ export function useChatHistory({
         data.turns,
       )
       setNotice('')
-      setView('chat')
+      setView(isDesignerId(data.agent_id) ? 'build' : 'chat')
     } catch (problem) {
       setNotice(problem instanceof Error ? problem.message : 'Open failed.')
     } finally {

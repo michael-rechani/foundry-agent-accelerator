@@ -223,9 +223,9 @@ class WorkbenchTests(CapturedLabLogs, unittest.TestCase):
         self.assertEqual(config["default_agent"], "customer-support-escalation")
         self.assertEqual(config["history_scope"], "shared")
         self.assertEqual(config["title"], "Foundry Agent Lab")
-        self.assertEqual(config["agents"][0]["prompts"][0]["label"], "Check an urgent customer outage")
-        self.assertIn("ticket notes", config["agents"][0]["guidance"]["input"])
-        self.assertIn("plain-English summary", config["agents"][0]["guidance"]["output"])
+        self.assertEqual(config["agents"][0]["prompts"][0]["label"], "Urgent outage & credit request")
+        self.assertIn("customer message", config["agents"][0]["guidance"]["input"])
+        self.assertIn("The bottom line", config["agents"][0]["guidance"]["output"])
         self.assertEqual(config["max_history_turns"], 10)
         self.assertEqual(config["review_timeout_ms"], 190000)
         self.assertEqual(config["history_timeout_ms"], 45000)
@@ -1296,6 +1296,7 @@ class FoundryGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             "status": "failed",
             "incomplete_reason": None,
             "error_code": "server_error",
+            "rate_limited": False,
             "output_types": ["reasoning"],
             "had_history": True,
             "reuse": "hit",
@@ -1344,6 +1345,61 @@ class FoundryGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sse_events[-1][0], "done")
         self.assertEqual(sse_events[-1][1]["text"], "Escalated to VP.")
         self.assertEqual(sse_events[-1][1]["model_observation"]["calls"][-1]["model_status"], "not_reported")
+
+    async def test_gateway_review_surfaces_upstream_rate_limit_without_flattened_retry(self):
+        from app import ModelBudgetWait
+
+        settings = Settings(
+            "private",
+            "https://demo.services.ai.azure.com/api/projects/demo",
+            ("testserver",),
+            ("https://testserver",),
+        )
+        gateway = FoundryGateway(settings)
+        thread_id = "11111111-1111-4111-8111-111111111111"
+        gateway._keep_session((thread_id, "customer-support-escalation-agent"), "sess-turn1", time.monotonic())
+
+        rate_limited = SimpleNamespace(
+            status="failed",
+            output_text="",
+            model="",
+            incomplete_details=None,
+            error=SimpleNamespace(code="rate_limit_exceeded", message="Too many requests (429)"),
+            usage=None,
+            model_dump=lambda: {"output": []},
+            model_extra={},
+        )
+        openai_client = MagicMock()
+        openai_client.responses.create = AsyncMock(return_value=rate_limited)
+        project = MagicMock()
+        project.get_openai_client.return_value = openai_client
+
+        turn2_history = [
+            {"role": "user", "content": "Check Northwind Logistics."},
+            {"role": "assistant", "content": "Enterprise Premier."},
+            {"role": "user", "content": "Approve $750?"},
+        ]
+        with (
+            patch.object(gateway, "_review_project", return_value=project),
+            self.assertLogs("uvicorn.error", level="WARNING") as logs,
+            self.assertRaises(ModelBudgetWait) as err,
+        ):
+            await gateway.review(
+                {"id": "customer-support-escalation", "agent": "customer-support-escalation-agent", "tools": {}},
+                turn2_history,
+                thread=thread_id,
+            )
+        self.assertGreaterEqual(err.exception.retry_after, 1)
+        self.assertEqual(openai_client.responses.create.await_count, 1)
+        incomplete_events = [
+            json.loads(record.getMessage())
+            for record in logs.records
+            if record.getMessage().startswith("{")
+            and json.loads(record.getMessage()).get("event") == "workbench_hosted_incomplete"
+        ]
+        self.assertEqual(len(incomplete_events), 1)
+        self.assertTrue(incomplete_events[0]["rate_limited"])
+        self.assertFalse(incomplete_events[0]["retrying_flattened"])
 
     async def test_gateway_review_stream_error_retry_and_no_retry_after_partial_text(self):
         class EventStream:
@@ -2204,7 +2260,7 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
         self.assertEqual(body["agent"], "document-intake-agent")
         self.assertEqual(body["routing"]["mode"], "auto")
         self.assertEqual(body["routing"]["target_agent_id"], "document-intake")
-        self.assertEqual(body["routing"]["target_label"], "Document & form extraction")
+        self.assertEqual(body["routing"]["target_label"], "Document Assistant")
         self.assertFalse(body["routing"]["fallback"])
         self.assertIsInstance(body["routing"]["triage_ms"], int)
         # Triage got only bounded excerpt; specialist got the entire document intact.
@@ -2303,7 +2359,7 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
         routed_status = events[2][1]
         self.assertEqual(routed_status["phase"], "routed")
         self.assertEqual(routed_status["agent_id"], "document-intake")
-        self.assertEqual(routed_status["agent_label"], "Document & form extraction")
+        self.assertEqual(routed_status["agent_label"], "Document Assistant")
         self.assertFalse(routed_status["fallback"])
         self.assertIsInstance(routed_status["elapsed_ms"], int)
         # Never leak internal triage model name or user prompt text in SSE events.
@@ -2313,7 +2369,7 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
         self.assertEqual(done["agent"], "document-intake-agent")
         self.assertEqual(done["routing"]["mode"], "auto")
         self.assertEqual(done["routing"]["target_agent_id"], "document-intake")
-        self.assertEqual(done["routing"]["target_label"], "Document & form extraction")
+        self.assertEqual(done["routing"]["target_label"], "Document Assistant")
         self.assertFalse(done["routing"]["fallback"])
 
     def test_auto_sse_enforces_target_budget_as_busy_error_event(self):

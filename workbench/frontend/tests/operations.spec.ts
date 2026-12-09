@@ -29,7 +29,9 @@ test('Operations Overview shows service health, when it was checked and re-check
   expect(state.healthRequests).toBe(1)
 
   // Coming back inside the minute re-uses the last answer.
-  await nav.getByRole('button', { name: 'Performance', exact: true }).click()
+  await nav
+    .getByRole('button', { name: 'Performance & pricing', exact: true })
+    .click()
   await openOverview(page)
   await expect(serviceStatus(page, 'Foundry connection')).toHaveText('Ready')
 
@@ -41,7 +43,9 @@ test('Operations Overview shows service health, when it was checked and re-check
 
   // Opening it again after a minute asks again.
   await page.clock.runFor(61_000)
-  await nav.getByRole('button', { name: 'Performance', exact: true }).click()
+  await nav
+    .getByRole('button', { name: 'Performance & pricing', exact: true })
+    .click()
   await openOverview(page)
   await expect.poll(() => state.healthRequests).toBe(3)
 })
@@ -127,7 +131,9 @@ test('preview calls do not count as live performance', async ({ page }) => {
     0,
   )
   await page.getByRole('button', { name: 'Copy prompt' }).click()
-  await page.getByRole('button', { name: 'Performance', exact: true }).click()
+  await page
+    .getByRole('button', { name: 'Performance & pricing', exact: true })
+    .click()
   await expect(page.locator('.metric-strip > div').first()).toContainText('0')
 })
 
@@ -165,7 +171,9 @@ test('replies show reported tokens and Performance estimates cost from user rate
   await expect(
     page.getByRole('table', { name: 'Request log' }).locator('tbody td').nth(4),
   ).toHaveText('1,500 tokens')
-  await nav.getByRole('button', { name: 'Performance', exact: true }).click()
+  await nav
+    .getByRole('button', { name: 'Performance & pricing', exact: true })
+    .click()
   const cost = page.getByRole('region', { name: 'Token usage and cost' })
   await expect(cost.locator('.metric-strip > div')).toHaveText([
     /Input tokens\s*1,200/,
@@ -190,7 +198,9 @@ test('replies show reported tokens and Performance estimates cost from user rate
     'Estimated at your rates for all models',
   )
   await page.reload()
-  await nav.getByRole('button', { name: 'Performance', exact: true }).click()
+  await nav
+    .getByRole('button', { name: 'Performance & pricing', exact: true })
+    .click()
   await expect(
     cost.getByLabel('Input rate per 1M tokens', { exact: true }),
   ).toHaveValue('2')
@@ -208,7 +218,7 @@ test('Performance says when an Azure budget alerts on Lab spend', async ({
 }) => {
   await openWorkspace(page, { config: { budget_alerts: true } })
   await workspaceNav(page)
-    .getByRole('button', { name: 'Performance', exact: true })
+    .getByRole('button', { name: 'Performance & pricing', exact: true })
     .click()
   const status = page.locator('#budget-alert-status')
   await expect(status).toContainText('50%, 80% and 100%')
@@ -232,7 +242,9 @@ test('small positive cost estimates never appear as zero', async ({ page }) => {
   await page.getByRole('button', { name: 'Send message' }).click()
   await expect(page.locator('.assistant-heading')).toContainText('20 tokens')
   const nav = workspaceNav(page)
-  await nav.getByRole('button', { name: 'Performance', exact: true }).click()
+  await nav
+    .getByRole('button', { name: 'Performance & pricing', exact: true })
+    .click()
   const cost = page.getByRole('region', { name: 'Token usage and cost' })
   await cost.getByLabel('Input rate per 1M tokens', { exact: true }).fill('0.4')
   await cost.getByLabel('Output rate per 1M tokens').fill('1.6')
@@ -244,7 +256,9 @@ test('small positive cost estimates never appear as zero', async ({ page }) => {
   await expect(page.locator('.metric-strip-4 > div').last()).toContainText(
     'Estimated at your rates for all models: <0.0001',
   )
-  await nav.getByRole('button', { name: 'Performance', exact: true }).click()
+  await nav
+    .getByRole('button', { name: 'Performance & pricing', exact: true })
+    .click()
   await cost.getByLabel('Input rate per 1M tokens', { exact: true }).fill('0')
   await cost.getByLabel('Output rate per 1M tokens').fill('0')
   await cost.getByRole('button', { name: 'Use rates' }).click()
@@ -265,7 +279,7 @@ test('replies without reported tokens say so instead of showing zero', async ({
     'Token total not reported',
   )
   await workspaceNav(page)
-    .getByRole('button', { name: 'Performance', exact: true })
+    .getByRole('button', { name: 'Performance & pricing', exact: true })
     .click()
   const cost = page.getByRole('region', { name: 'Token usage and cost' })
   await expect(cost).toContainText('1 didn’t report complete token counts')
@@ -305,7 +319,7 @@ test('partial token reports are excluded rather than estimated as free', async (
   await page.getByRole('button', { name: 'Send message' }).click()
   await expect(page.locator('.assistant-heading')).toContainText('1,500 tokens')
   await workspaceNav(page)
-    .getByRole('button', { name: 'Performance', exact: true })
+    .getByRole('button', { name: 'Performance & pricing', exact: true })
     .click()
   const cost = page.getByRole('region', { name: 'Token usage and cost' })
   await expect(cost).toContainText('1 didn’t report complete token counts')

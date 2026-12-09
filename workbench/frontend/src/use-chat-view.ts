@@ -4,8 +4,8 @@ import { viewForHash, viewHashes } from './navigation'
 import type { Config } from './workspace-config'
 
 // The page being shown. It follows the URL hash and opens on Chat when there is
-// none. Create agent falls back to the library in a Lab that cannot create
-// agents.
+// none. Publish/Published fall back to Design in plain English (or Try) when
+// agent creation isn't enabled.
 export function useChatView(config: Config | null) {
   const [selectedView, selectView] = useState<View>(() =>
     viewForHash(window.location.hash),
@@ -25,7 +25,11 @@ export function useChatView(config: Config | null) {
     (selectedView === 'create' || selectedView === 'created') &&
     config !== null &&
     !config.agent_creation
-  if (unavailable) selectView('library')
+  const fallback: View =
+    config?.library_preview?.enabled || config?.mode === 'preview'
+      ? 'build'
+      : 'chat'
+  if (unavailable) selectView(fallback)
   useEffect(() => {
     const linked = viewForHash(window.location.hash)
     if (
@@ -33,13 +37,13 @@ export function useChatView(config: Config | null) {
       !config.agent_creation &&
       (linked === 'create' || linked === 'created')
     )
-      window.history.replaceState(null, '', viewHashes.library)
-  }, [config, selectedView])
+      window.history.replaceState(null, '', viewHashes[fallback])
+  }, [config, selectedView, fallback])
   const setView = useCallback((next: View) => {
     const hash = viewHashes[next]
     if (window.location.hash !== hash) window.history.pushState(null, '', hash)
     selectView(next)
   }, [])
-  const view: View = unavailable ? 'library' : selectedView
+  const view: View = unavailable ? fallback : selectedView
   return { view, setView }
 }

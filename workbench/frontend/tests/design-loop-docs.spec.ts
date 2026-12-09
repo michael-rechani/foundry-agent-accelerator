@@ -1,5 +1,6 @@
 import { type Locator, expect, test } from '@playwright/test'
 import { docsScreenshot } from './fixtures'
+import { templateById } from './helpers/catalog'
 import { openCreation, templates } from './helpers/creation-lab'
 
 // These pictures are for the docs. design-loop.spec.ts checks the behavior;
@@ -10,6 +11,7 @@ test.use({ storageState: { cookies: [], origins: [] } })
 const template = templates.find(
   (item) => item.id === 'customer-support-escalation',
 )!
+const templateLabel = templateById(template.id).label
 const draft = [
   'Act as a benefits renewal helper for a fictional county office.',
   'Read the renewal notice the person pastes in.',
@@ -88,7 +90,7 @@ test('the test panel, a proposed revision and the accepted text in Create agent,
   page,
 }, testInfo) => {
   await openCreation(page, {
-    hash: '#chat',
+    hash: '#build',
     designerAnswer,
     disabled: true,
   })
@@ -149,6 +151,9 @@ test('the test panel, a proposed revision and the accepted text in Create agent,
     })
   })
 
+  await expect(page.locator('.chat-welcome h1')).toHaveText(
+    'Build your own agent',
+  )
   await page
     .getByRole('textbox', { name: 'Message', exact: true })
     .fill('Help people renew benefits')
@@ -192,12 +197,15 @@ test('the test panel, a proposed revision and the accepted text in Create agent,
   await revision.getByRole('button', { name: 'Accept revision' }).click()
   await expect(panel).toContainText('Revision accepted. Nothing is published')
   await card
-    .getByRole('button', { name: new RegExp(`Start from ${template.label}`) })
+    .getByRole('button', { name: new RegExp(`Start from ${templateLabel}`) })
     .click()
   await expect(
-    page.getByRole('heading', { name: 'Create an agent', level: 1 }),
+    page.getByRole('heading', {
+      name: 'Publish to Microsoft Foundry',
+      level: 1,
+    }),
   ).toBeVisible()
-  await page.getByRole('button', { name: 'Prepare setup', exact: true }).click()
+  await page.getByRole('button', { name: 'Review setup', exact: true }).click()
   const review = page.getByRole('heading', {
     name: 'Review your agent setup',
   })

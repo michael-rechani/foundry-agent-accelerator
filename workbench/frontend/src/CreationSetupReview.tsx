@@ -160,10 +160,11 @@ export function CreationSetupReview({
         <ul className="creation-tool-list">
           {template.tools.map((tool) => (
             <li key={tool.name}>
-              <code>{tool.name}</code> - {tool.description}
+              {tool.description}
               {tool.simulated && tool.name.startsWith('calculate_')
                 ? ' (calculation)'
                 : ''}
+              <code className="hood-only"> {tool.name}</code>
             </li>
           ))}
         </ul>

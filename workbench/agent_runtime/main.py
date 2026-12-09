@@ -162,6 +162,14 @@ def _compact_unreplayable_stateless_reasoning(messages):
 
         if isinstance(annotated_group_id, str):
             group_id = annotated_group_id
+            if getattr(message, "role", None) == "assistant" and call_ids:
+                pending_reasoning_group = None
+                active_tool_group = group_id
+            elif getattr(message, "role", None) == "assistant" and reasoning_contents and not call_ids:
+                pending_reasoning_group = group_id
+            elif getattr(message, "role", None) != "tool":
+                pending_reasoning_group = None
+                active_tool_group = None
         elif getattr(message, "role", None) == "assistant" and reasoning_contents and not call_ids:
             group_id = pending_reasoning_group or f"message_{index}"
             pending_reasoning_group = group_id
@@ -249,7 +257,15 @@ def _compact_unreplayable_stateless_reasoning(messages):
                     name = getattr(call, "name", None) or "tool"
                     raw_args = _format_tool_value(getattr(call, "arguments", None))
                     res = results.get(getattr(call, "call_id", None))
-                    raw_result = _format_tool_value(getattr(res, "result", None)) if res is not None else ""
+                    res_payload = getattr(res, "result", None) if res is not None else None
+                    if (res_payload is None or res_payload == "") and res is not None:
+                        res_items = getattr(res, "items", None)
+                        if res_items:
+                            res_payload = [
+                                getattr(item, "text", None) if getattr(item, "text", None) is not None else str(item)
+                                for item in res_items
+                            ]
+                    raw_result = _format_tool_value(res_payload) if res_payload is not None else ""
                     lines.append(f"- {name}({raw_args}) -> {raw_result}")
                 lines.append("Use these tool results to answer the user's latest request.")
                 compacted.append(Message(role="user", contents=[Content.from_text("\n".join(lines))]))
@@ -294,8 +310,11 @@ def _dedupe_stream_replace_middleware():
             if not getattr(context, "stream", False) or result is None or not hasattr(result, "with_update_transform"):
                 return
             seen_append = set()
+            last_text_message_id = None
+            last_ended_whitespace = True
 
             def filter_update(update):
+                nonlocal last_text_message_id, last_ended_whitespace
                 contents = getattr(update, "contents", None)
                 if not contents:
                     return update
@@ -315,6 +334,19 @@ def _dedupe_stream_replace_middleware():
                             seen_append.add(key)
                         elif content.text:
                             seen_append.add(key)
+                        if kind == "text" and content.text:
+                            # Separate distinct assistant text messages (e.g. a preamble before
+                            # tool calls and the final reply after) so words never glue together.
+                            if (
+                                last_text_message_id is not None
+                                and message_id is not None
+                                and message_id != last_text_message_id
+                                and not last_ended_whitespace
+                                and not content.text[0].isspace()
+                            ):
+                                content.text = "\n\n" + content.text
+                            last_text_message_id = message_id
+                            last_ended_whitespace = content.text[-1].isspace()
                     kept.append(content)
                 if dropped:
                     update.contents = kept

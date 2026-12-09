@@ -11,29 +11,63 @@ import type {
 export const FALLBACK_VOICE_AGENTS: VoiceAgentProfile[] = [
   {
     template_id: 'customer-support-escalation',
-    label: 'Support escalation triage',
+    label: 'Customer Support',
     voice: 'en-US-Ava:DragonHDLatestNeural',
-    role: 'Customer support & urgent escalations',
+    role: 'Customer issues, refunds & urgent escalations',
     sample_utterances: [
-      "Hi, this is Priya Nair at Northwind Logistics — account ACCT-DEMO-4091, policy POL-DEMO-ESCALATION. Our nightly order export has been stuck since 2 a.m. UTC, and we're asking for a $750 credit today.",
-      'Check whether Northwind Logistics already has a workaround logged for account ACCT-DEMO-4091.',
-      'Summarize who needs to sign off under policy POL-DEMO-ESCALATION before we escalate.',
+      "Hi, this is Priya Nair at Northwind Logistics. Our nightly order export has been stuck since 2 a.m. UTC, and we're asking for a $750 credit today.",
+      'Does Northwind Logistics already have a workaround on file?',
+      'Who needs to sign off on a $750 credit before we reply to the customer?',
     ],
     simulated_script_available: true,
   },
   {
     template_id: 'field-ops-copilot',
-    label: 'Field operations & safety copilot',
+    label: 'Operations & Safety',
     voice: 'en-US-Andrew:DragonHDLatestNeural',
-    role: 'Equipment safety check & supervisor updates',
+    role: 'Safety checks, maintenance & supervisor updates',
     sample_utterances: [
-      "I'm at Chilled-Water Pump #4, equipment ASSET-DEMO-410, checklist PROC-DEMO-LOTO-04 — bearing temp is 182 F. Walk me through power shutoff and safety gear steps before I open the guard, and draft a note for the supervisor.",
-      'What safety gear do I need for 480-volt work on ASSET-DEMO-410 before checking the pump?',
-      'Draft a short update for supervisor Marcus Vance after confirming power is off on ASSET-DEMO-410.',
+      "I'm at Chilled-Water Pump #4 in Building B — the bearing is reading 182 F. Walk me through shutting off power and safety gear before I open the guard, and draft a note for the supervisor.",
+      'What protective gear do I need for 480-volt work on Chilled-Water Pump #4?',
+      'Draft a quick update for supervisor Marcus Vance after I confirm power is off on Chilled-Water Pump #4.',
     ],
     simulated_script_available: true,
   },
 ]
+
+const VOICE_TOOL_LABELS: Record<string, string> = {
+  lookup_support_account: 'Checked customer plan',
+  lookup_support_ticket: 'Checked support ticket',
+  lookup_escalation_policy: 'Checked credit & escalation rules',
+  calculate_sla_elapsed: 'Calculated time open',
+  lookup_vendor_contract: 'Checked vendor contract',
+  lookup_approval_matrix: 'Checked approval rules',
+  calculate_control_math: 'Checked invoice totals',
+  lookup_field_asset: 'Checked equipment record',
+  lookup_safety_checklist: 'Checked safety checklist',
+  lookup_safety_procedure: 'Checked safety checklist',
+  calculate_inspection_window: 'Checked maintenance schedule',
+  stage_handoff_draft: 'Drafted handoff note',
+  verify_spoken_followup: 'Checked conversation details',
+}
+
+export function humanVoiceName(voiceId: string): string {
+  const match = /^([a-z]{2})-([A-Z]{2})-([A-Za-z]+)(?:[:_-]|$)/.exec(
+    voiceId.trim(),
+  )
+  if (!match) return voiceId
+  const [, lang, region, name] = match
+  if (lang === 'en' && region === 'US') return `${name} (US English)`
+  if (lang === 'en' && region === 'GB') return `${name} (UK English)`
+  return `${name} (${lang.toUpperCase()}-${region})`
+}
+
+export function humanToolName(toolName: string): string {
+  const known = VOICE_TOOL_LABELS[toolName]
+  if (known) return known
+  const cleaned = toolName.replace(/_/g, ' ').trim()
+  return cleaned ? cleaned[0].toUpperCase() + cleaned.slice(1) : toolName
+}
 
 export const FALLBACK_VOICE_CONFIG: VoiceConfig = {
   enabled: true,
@@ -543,7 +577,7 @@ export function reduceVoiceEvent(
       return {
         ...state,
         callState: 'calling_tool',
-        statusDetail: `Checking ${event.name}`,
+        statusDetail: humanToolName(event.name),
         receipts: nextReceipts,
       }
     }
@@ -712,12 +746,12 @@ const LOCAL_SCRIPTS: Record<string, SimulatedScript> = {
   'customer-support-escalation': {
     voice: 'en-US-Ava:DragonHDLatestNeural',
     callerText:
-      "Hi, this is Priya Nair at Northwind Logistics — account ACCT-DEMO-4091, policy POL-DEMO-ESCALATION. Our nightly order export has been stuck since 2 a.m. UTC, and we're asking for a $750 credit today.",
+      "Hi, this is Priya Nair at Northwind Logistics. Our nightly order export has been stuck since 2 a.m. UTC, and we're asking for a $750 credit today.",
     tools: [
       {
         call_id: 'sim-call-1',
         name: 'lookup_support_account',
-        arguments: { account_id: 'ACCT-DEMO-4091' },
+        arguments: { account_id: 'Northwind Logistics' },
         output: {
           account_id: 'ACCT-DEMO-4091',
           account: 'Northwind Logistics',
@@ -731,7 +765,7 @@ const LOCAL_SCRIPTS: Record<string, SimulatedScript> = {
       {
         call_id: 'sim-call-2',
         name: 'lookup_escalation_policy',
-        arguments: { policy_id: 'POL-DEMO-ESCALATION', credit_usd: 750 },
+        arguments: { policy_id: 'default', credit_usd: 750 },
         output: {
           policy_id: 'POL-DEMO-ESCALATION',
           exceeds_support_lead_cap: true,
@@ -743,16 +777,15 @@ const LOCAL_SCRIPTS: Record<string, SimulatedScript> = {
       },
     ],
     assistantChunks: [
-      'I checked Northwind Logistics under account ACCT-DEMO-4091 and policy POL-DEMO-ESCALATION. ',
-      'Their Enterprise Premier response target is four hours, and with renewal coming up next quarter this goes straight to account manager Dana Brooks. ',
+      'I checked Northwind Logistics and our credit rules. ',
+      'Their Enterprise Premier plan has a four-hour response target, and with renewal coming up next quarter this goes straight to account manager Dana Brooks. ',
       'Because a $750 credit is over the $500 Support Lead limit, VP Customer Success needs to approve it. ',
       "I've put an unsent draft handoff on the right for your review before anything goes out.",
     ],
     draft: {
-      title: 'Team Handoff Draft — ACCT-DEMO-4091',
+      title: 'Team Handoff Draft — Northwind Logistics',
       text: [
-        'Account: Northwind Logistics (ACCT-DEMO-4091)',
-        'Policy: POL-DEMO-ESCALATION',
+        'Customer: Northwind Logistics',
         'Issue: Nightly order export stuck since 02:00 UTC (Enterprise Premier 4-hour target)',
         'Who needs to step in: Renewal risk -> Account Manager Dana Brooks; $750 credit (over $500 limit) -> VP Customer Success',
         'Next step: Unsent draft — review and confirm before sending.',
@@ -763,12 +796,12 @@ const LOCAL_SCRIPTS: Record<string, SimulatedScript> = {
   'field-ops-copilot': {
     voice: 'en-US-Andrew:DragonHDLatestNeural',
     callerText:
-      "I'm at Chilled-Water Pump #4, equipment ASSET-DEMO-410, checklist PROC-DEMO-LOTO-04 — bearing temp is 182 F. Walk me through power shutoff and safety gear steps before I open the guard, and draft a note for the supervisor.",
+      "I'm at Chilled-Water Pump #4 in Building B — the bearing is reading 182 F. Walk me through shutting off power and safety gear before I open the guard, and draft a note for the supervisor.",
     tools: [
       {
         call_id: 'sim-field-1',
         name: 'lookup_field_asset',
-        arguments: { asset_id: 'ASSET-DEMO-410' },
+        arguments: { asset_id: 'Chilled-Water Pump #4' },
         output: {
           asset_id: 'ASSET-DEMO-410',
           name: 'Chilled-Water Pump #4',
@@ -782,8 +815,8 @@ const LOCAL_SCRIPTS: Record<string, SimulatedScript> = {
       },
       {
         call_id: 'sim-field-2',
-        name: 'lookup_safety_procedure',
-        arguments: { procedure_id: 'PROC-DEMO-LOTO-04' },
+        name: 'lookup_safety_checklist',
+        arguments: { checklist_id: 'default' },
         output: {
           procedure_id: 'PROC-DEMO-LOTO-04',
           breaker_id: 'LOTO-B4-480V',
@@ -800,16 +833,16 @@ const LOCAL_SCRIPTS: Record<string, SimulatedScript> = {
       },
     ],
     assistantChunks: [
-      'Hold off on opening the guard at Chilled-Water Pump #4 (ASSET-DEMO-410). ',
+      'Hold off on opening the guard at Chilled-Water Pump #4. ',
       '182 F is over the 165 F safe limit, and regular maintenance is 12 days overdue at 102 days. ',
-      'Under PROC-DEMO-LOTO-04, shut off and lock breaker LOTO-B4-480V, confirm power is completely off, and put on your insulated gloves, face shield, safety glasses, and steel-toe boots before anyone inspects the pump. ',
+      'Shut off and lock the main breaker, confirm power is completely off, and put on your insulated gloves, face shield, safety glasses, and steel-toe boots before anyone inspects the pump. ',
       "I've put an unsent note for supervisor Marcus Vance on the right for your review.",
     ],
     draft: {
-      title: 'Supervisor Safety Note — ASSET-DEMO-410',
+      title: 'Supervisor Safety Note — Chilled-Water Pump #4',
       text: [
-        'Equipment: Chilled-Water Pump #4 (ASSET-DEMO-410)',
-        'Checklist & Breaker: PROC-DEMO-LOTO-04 · LOTO-B4-480V',
+        'Equipment: Chilled-Water Pump #4 (Building B)',
+        'Power shutoff: Main breaker LOTO-B4-480V (personal lock + confirm power is off)',
         'Safety gear: Insulated gloves, arc-rated face shield, safety glasses, steel-toe boots',
         'What we found: Bearing temp 182 F (17 F over the 165 F safe limit); regular service 12 days overdue (102 days).',
         'Next step: Pause work, confirm power is off, and notify supervisor Marcus Vance.',

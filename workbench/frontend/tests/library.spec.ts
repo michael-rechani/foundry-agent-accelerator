@@ -2,19 +2,28 @@ import { expect, test } from '@playwright/test'
 import { addOnManifests, templates } from './helpers/catalog'
 import { expectFitsViewport } from './helpers/layout'
 import { openLibrary } from './helpers/library-lab'
-import { libraryNav, workspaceNav } from './helpers/navigation'
+import {
+  buildNav,
+  followLink,
+  libraryNav,
+  tryNav,
+  workspaceNav,
+} from './helpers/navigation'
 import { demoScenarios } from '../src/demo-scenarios'
 
-test('the workspace navigation has flat primary items and groups technical sections under the hood', async ({
+test('the workspace navigation has two primary destinations and groups diagnostics under developer tools', async ({
   page,
 }) => {
   await openLibrary(page)
   await expect(
-    workspaceNav(page).getByRole('button', { name: /^Agents/ }),
+    workspaceNav(page).getByRole('button', {
+      name: 'Try an agent',
+      exact: true,
+    }),
   ).toHaveAttribute('aria-current', 'page')
   await expect(
     workspaceNav(page).getByRole('group').locator('.nav-section-label'),
-  ).toHaveText(['Operations', 'Workspace tools'])
+  ).toHaveText(['Diagnostics'])
   const tabs = libraryNav(page)
   await expect(tabs.getByRole('button')).toHaveText([
     /^Library\s*\d+$/,
@@ -24,16 +33,12 @@ test('the workspace navigation has flat primary items and groups technical secti
     'Create agent',
   ])
   await expect(workspaceNav(page).getByRole('button')).toHaveText([
-    'Chat',
-    /^Agents\s*\d*$/,
-    'Voice Live',
-    /^Shared history/,
+    'Try an agent',
+    'Build your own',
     'Overview',
     'Architecture',
-    'Performance',
+    'Performance & pricing',
     /^Request log/,
-    'Projects',
-    'Add-ons',
   ])
   await expect(tabs.getByRole('button', { name: /^Library/ })).toHaveAttribute(
     'aria-current',
@@ -44,15 +49,18 @@ test('the workspace navigation has flat primary items and groups technical secti
     page.getByRole('heading', { level: 1, name: 'Ready to chat' }),
   ).toBeVisible()
   await expect(
-    workspaceNav(page).getByRole('button', { name: /^Agents/ }),
+    workspaceNav(page).getByRole('button', {
+      name: 'Try an agent',
+      exact: true,
+    }),
   ).toHaveAttribute('aria-current', 'page')
   await tabs.getByRole('button', { name: /^Library/ }).click()
   for (const [name, heading] of [
-    ['Chat', null],
+    ['Try an agent', null],
+    ['Build your own', 'Publish to Microsoft Foundry'],
     [/^Request log/, 'Request log'],
-    ['Performance', 'Performance'],
+    ['Performance & pricing', 'Performance'],
     ['Overview', 'Operations'],
-    [/^Agents/, 'Agent library'],
   ] as const) {
     await workspaceNav(page)
       .getByRole('button', { name, exact: typeof name === 'string' })
@@ -61,12 +69,17 @@ test('the workspace navigation has flat primary items and groups technical secti
       await expect(
         page.getByRole('heading', { level: 1, name: heading }),
       ).toBeVisible()
-    else
+    else {
       await expect(
         page.getByRole('textbox', { name: 'Message', exact: true }),
       ).toBeVisible()
-    await expect(tabs).toHaveCount(heading === 'Agent library' ? 1 : 0)
+      await expect(tryNav(page)).toBeVisible()
+    }
+    if (name === 'Build your own') await expect(buildNav(page)).toBeVisible()
+    await expect(tabs).toHaveCount(0)
   }
+  await followLink(page, '#library')
+  await expect(tabs).toHaveCount(1)
   await tabs.getByRole('button', { name: 'Guided demos' }).click()
   await expect(
     page.getByRole('heading', {
@@ -82,16 +95,23 @@ test('the workspace navigation has flat primary items and groups technical secti
   ).toBeVisible()
   await expect(page.getByText(/Terraform|Verified Modules/)).toHaveCount(0)
   await expect(
-    workspaceNav(page).getByRole('button', { name: /^Agents/ }),
+    workspaceNav(page).getByRole('button', {
+      name: 'Try an agent',
+      exact: true,
+    }),
   ).toHaveAttribute('aria-current', 'page')
   for (const [hash, name] of [
-    ['#library', /^Agents/],
-    ['#agents', /^Agents/],
-    ['#demos', /^Agents/],
+    ['#library', 'Try an agent'],
+    ['#agents', 'Try an agent'],
+    ['#demos', 'Try an agent'],
+    ['#chat', 'Try an agent'],
+    ['#voice', 'Try an agent'],
+    ['#create', 'Build your own'],
+    ['#created', 'Build your own'],
     ['#operations', 'Overview'],
-    ['#performance', 'Performance'],
+    ['#architecture', 'Architecture'],
+    ['#performance', 'Performance & pricing'],
     ['#logs', /^Request log/],
-    ['#addons', 'Add-ons'],
   ] as const) {
     await page.goto('/' + hash)
     await page.reload()
@@ -120,10 +140,10 @@ test('the Ready to chat and Made in this Lab tabs explain their counts at 1 and 
   await expect(intro).not.toContainText('as previews')
   await tabs.getByRole('button', { name: /^Made in this Lab\s*0$/ }).click()
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Made in this Lab' }),
+    page.getByRole('heading', { level: 1, name: 'Published agents' }),
   ).toBeVisible()
   await expect(
-    tabs.getByRole('button', { name: /^Made in this Lab/ }),
+    buildNav(page).getByRole('button', { name: /^Published\s*0$/ }),
   ).toHaveAttribute('aria-current', 'page')
   await expect(
     page.getByRole('heading', { name: 'Nothing made in this Lab yet' }),
@@ -132,7 +152,10 @@ test('the Ready to chat and Made in this Lab tabs explain their counts at 1 and 
     .getByRole('button', { name: 'Create an agent', exact: true })
     .click()
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Create an agent' }),
+    page.getByRole('heading', {
+      level: 1,
+      name: 'Publish to Microsoft Foundry',
+    }),
   ).toBeVisible()
 })
 
@@ -229,19 +252,17 @@ test('Guided demos offers the ready-made scenarios and opens an example without 
   expect(state.drafts).toBe(0)
 })
 
-test('the Add-ons page under Workspace tools previews what an agent could connect to without calling anything', async ({
+test('the Add-ons page previews what an agent could connect to without calling anything', async ({
   page,
 }) => {
   const state = await openLibrary(page)
-  await workspaceNav(page).getByRole('button', { name: 'Add-ons' }).click()
+  await followLink(page, '#addons')
   await expect(
     page.getByRole('heading', { level: 1, name: 'Add-ons an agent could use' }),
   ).toBeVisible()
   await expect(
-    workspaceNav(page).getByRole('button', {
-      name: 'Add-ons',
-    }),
-  ).toHaveAttribute('aria-current', 'page')
+    page.getByRole('navigation', { name: 'Breadcrumb' }),
+  ).toContainText(/Developer tools\s*Add-ons/)
   await expect(page.getByRole('note')).toContainText('A preview only.')
   await expect(page.getByRole('note')).toContainText(
     'Knowledge search, already runs as a small pilot',
@@ -308,7 +329,7 @@ test('an add-on card copies a request for a coding agent and calls nothing', asy
 }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   const state = await openLibrary(page)
-  await workspaceNav(page).getByRole('button', { name: 'Add-ons' }).click()
+  await followLink(page, '#addons')
   const card = page.locator('.addon-card').nth(1)
   await card
     .getByRole('button', { name: /Copy request for your coding agent/ })
@@ -333,7 +354,7 @@ test('the Add-ons page shows every add-on manifest in the repository, in order',
 }) => {
   expect(addOnManifests.length).toBeGreaterThan(0)
   await openLibrary(page)
-  await workspaceNav(page).getByRole('button', { name: 'Add-ons' }).click()
+  await followLink(page, '#addons')
   const cards = page.locator('.addon-card')
   await expect(cards.getByRole('heading', { level: 2 })).toHaveText(
     addOnManifests.map((manifest) => manifest.name),

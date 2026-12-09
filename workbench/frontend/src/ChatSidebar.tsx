@@ -1,22 +1,19 @@
 import { useEffect } from 'react'
 import {
   Activity,
-  AudioLines,
-  Blocks,
-  Bot,
   FileCheck2,
-  FolderOpen,
   History,
   Layers3,
   MessageSquare,
   Network,
   Plus,
   ScrollText,
+  Wand2,
   X,
   type LucideIcon,
 } from 'lucide-react'
 import { FoundryLink } from './FoundryLink'
-import { libraryViews } from './navigation'
+import { buildViews, libraryViews, tryViews } from './navigation'
 
 export type View =
   | 'projects'
@@ -25,6 +22,7 @@ export type View =
   | 'addons'
   | 'chat'
   | 'voice'
+  | 'build'
   | 'catalog'
   | 'operations'
   | 'architecture'
@@ -35,7 +33,7 @@ export type View =
   | 'create'
   | 'created'
 
-export type Section = 'primary' | 'operations' | 'more'
+export type Section = 'primary' | 'diagnostics'
 
 type Item = {
   view: View
@@ -50,19 +48,20 @@ type Item = {
 const sectionOf: Record<View, Section> = {
   chat: 'primary',
   voice: 'primary',
-  library: 'primary',
-  catalog: 'primary',
+  build: 'primary',
   create: 'primary',
   created: 'primary',
+  library: 'primary',
+  catalog: 'primary',
   explore: 'primary',
   reviews: 'primary',
   history: 'primary',
-  operations: 'operations',
-  architecture: 'operations',
-  performance: 'operations',
-  log: 'operations',
-  projects: 'more',
-  addons: 'more',
+  operations: 'diagnostics',
+  architecture: 'diagnostics',
+  performance: 'diagnostics',
+  log: 'diagnostics',
+  projects: 'diagnostics',
+  addons: 'diagnostics',
 }
 
 export function ChatSidebar({
@@ -72,7 +71,7 @@ export function ChatSidebar({
   ownerScoped = false,
   busy,
   historyBusy,
-  libraryCount,
+  createdCount,
   historyCount,
   requestCount,
   hood,
@@ -80,6 +79,8 @@ export function ChatSidebar({
   mobileOpen = false,
   onCloseMobile,
   onNewChat,
+  onTry,
+  onBuild,
   onView,
   onHistory,
   onHood,
@@ -90,7 +91,7 @@ export function ChatSidebar({
   ownerScoped?: boolean
   busy: boolean
   historyBusy: boolean
-  libraryCount?: number
+  createdCount?: number
   historyCount?: number
   requestCount: number
   hood: boolean
@@ -98,6 +99,8 @@ export function ChatSidebar({
   mobileOpen?: boolean
   onCloseMobile?: () => void
   onNewChat: () => void
+  onTry: () => void
+  onBuild: () => void
   onView: (view: View) => void
   onHistory: () => void
   onHood: (on: boolean) => void
@@ -120,15 +123,21 @@ export function ChatSidebar({
     {
       id: 'primary',
       items: [
-        { view: 'chat', label: 'Chat', icon: MessageSquare },
         {
-          view: 'library',
-          label: 'Agents',
-          icon: Bot,
-          count: libraryCount,
-          current: libraryViews.includes(view),
+          view: 'chat',
+          label: 'Try an agent',
+          icon: MessageSquare,
+          current: tryViews.includes(view) || libraryViews.includes(view),
+          onSelect: onTry,
         },
-        { view: 'voice', label: 'Voice Live', icon: AudioLines },
+        {
+          view: 'build',
+          label: 'Build your own',
+          icon: Wand2,
+          count: createdCount && createdCount > 0 ? createdCount : undefined,
+          current: buildViews.includes(view),
+          onSelect: onBuild,
+        },
         // Reviews are reached only from /#reviews or a saved-review link.
         ...(view === 'reviews'
           ? [
@@ -139,39 +148,34 @@ export function ChatSidebar({
               },
             ]
           : []),
-        {
-          view: 'history',
-          label: ownerScoped ? 'Saved history' : 'Shared history',
-          icon: History,
-          count: historyCount,
-          enabled: historyEnabled && !historyBusy,
-          onSelect: onHistory,
-        },
+        ...(historyEnabled
+          ? [
+              {
+                view: 'history' as const,
+                label: ownerScoped ? 'Recent chats' : 'Shared history',
+                icon: History,
+                count: historyCount,
+                enabled: !historyBusy,
+                onSelect: onHistory,
+              },
+            ]
+          : []),
       ],
     },
     {
-      id: 'operations',
-      label: 'Operations',
+      id: 'diagnostics',
+      label: 'Diagnostics',
       hood: true,
       items: [
         { view: 'operations', label: 'Overview', icon: Activity },
         { view: 'architecture', label: 'Architecture', icon: Network },
-        { view: 'performance', label: 'Performance', icon: Activity },
+        { view: 'performance', label: 'Performance & pricing', icon: Activity },
         {
           view: 'log',
           label: 'Request log',
           icon: ScrollText,
           count: requestCount,
         },
-      ],
-    },
-    {
-      id: 'more',
-      label: 'Workspace tools',
-      hood: true,
-      items: [
-        { view: 'projects', label: 'Projects', icon: FolderOpen },
-        { view: 'addons', label: 'Add-ons', icon: Blocks },
       ],
     },
   ]
@@ -279,8 +283,8 @@ export function ChatSidebar({
               Developer tools
               <small>
                 {hood
-                  ? 'Architecture, latency & logs'
-                  : 'Hidden in simple view'}
+                  ? 'Architecture, pricing & logs'
+                  : 'Hidden in showcase view'}
               </small>
             </span>
             <input

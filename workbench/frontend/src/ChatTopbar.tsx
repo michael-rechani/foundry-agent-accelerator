@@ -1,5 +1,6 @@
 import {
   ArrowDownToLine,
+  CheckCircle2,
   ChevronRight,
   Info,
   LoaderCircle,
@@ -18,12 +19,17 @@ import type { Turn } from './conversation-types'
 import { ownerDetail, userAccessSummary } from './entra-access'
 import { FoundryLink } from './FoundryLink'
 import { foundryAgentUrl } from './foundry-links'
-import { crumbs, libraryViews } from './navigation'
+import { buildViews, crumbs, libraryViews } from './navigation'
 import {
   createFromPreviewNote,
   previewBlurb,
   publishedBlurb,
 } from './library-helpers'
+import {
+  formatCostPerAnswer,
+  formatSeconds,
+  type Scorecards,
+} from './scorecards'
 import { ThemePicker } from './ThemePicker'
 import { formatTokens, totalUsage } from './token-usage'
 import type { Agent, Config } from './workspace-config'
@@ -35,6 +41,8 @@ export function ChatTopbar({
   detail,
   config,
   agent,
+  templateId,
+  scorecards = null,
   selected,
   generalOptions = [],
   autoRouteOption,
@@ -57,16 +65,20 @@ export function ChatTopbar({
   onToggleMobileNav,
   onPresent,
   onView,
+  onBuild,
   onSwitcherOpen,
   onChoose,
   onSave,
   onExport,
   onCreateThis,
+  onAboutOpen,
 }: {
   view: View
   detail?: string
   config: Config | null
   agent?: Agent
+  templateId?: string
+  scorecards?: Scorecards | null
   selected: string
   generalOptions?: SwitcherOption[]
   autoRouteOption?: SwitcherOption
@@ -91,6 +103,7 @@ export function ChatTopbar({
   onToggleMobileNav?: () => void
   onPresent: () => void
   onView: (view: View) => void
+  onBuild?: () => void
   onSwitcherOpen: (open: boolean) => void
   onChoose: (id: string) => void
   onSave: () => void
@@ -98,6 +111,7 @@ export function ChatTopbar({
   // Only for a library preview where creating agents is possible. It takes
   // the place of Save, which a preview never offers.
   onCreateThis?: () => void
+  onAboutOpen?: () => void
 }) {
   const tokens = totalUsage(turns.map((turn) => turn.result.usage ?? null))
   const last = turns.length ? turns[turns.length - 1].result : null
@@ -106,14 +120,15 @@ export function ChatTopbar({
     agent && !isAutoRouteId(agent.id)
       ? foundryAgentUrl(portal, agent.agent)
       : null
+  const scorecard = templateId
+    ? scorecards?.scorecards.find((item) => item.template_id === templateId)
+    : undefined
 
-  const emptyChat = view === 'chat' && !started && !onCreateThis
-  const showChatActions = view === 'chat' && (started || !!onCreateThis)
+  const isConversationView = view === 'chat' || view === 'build'
+  const showChatActions = isConversationView && (started || !!onCreateThis)
 
   return (
-    <header
-      className={emptyChat ? 'chat-topbar chat-topbar-empty' : 'chat-topbar'}
-    >
+    <header className="chat-topbar">
       <div className="topbar-lead">
         {onToggleMobileNav && (
           <button
@@ -134,7 +149,14 @@ export function ChatTopbar({
                 {!detail &&
                 libraryViews.includes(view) &&
                 view !== 'library' ? (
-                  <button type="button" onClick={() => onView('library')}>
+                  <button type="button" onClick={() => onView('chat')}>
+                    {crumbs[view][0]}
+                  </button>
+                ) : !detail &&
+                  buildViews.includes(view) &&
+                  view !== 'build' &&
+                  onBuild ? (
+                  <button type="button" onClick={onBuild}>
                     {crumbs[view][0]}
                   </button>
                 ) : (
@@ -167,7 +189,7 @@ export function ChatTopbar({
               open={switcherOpen}
               onOpenChange={onSwitcherOpen}
               onChoose={onChoose}
-              onBrowse={() => onView('library')}
+              onBrowse={onBuild ?? (() => onView('build'))}
             />
             {agent && isPreview && (
               <span className="agent-preview-badge" title={previewBlurb}>
@@ -180,6 +202,9 @@ export function ChatTopbar({
                 className="agent-about"
                 name="topbar-panel"
                 key={agent.id}
+                onToggle={(event) => {
+                  if (event.currentTarget.open) onAboutOpen?.()
+                }}
                 onKeyDown={(event) => {
                   if (event.key === 'Escape') event.currentTarget.open = false
                 }}
@@ -199,6 +224,34 @@ export function ChatTopbar({
                     </p>
                   )}
                   <p>{agent.description}</p>
+                  {scorecard && scorecards && (
+                    <div className="agent-info-scorecard">
+                      <div className="agent-info-scorecard-head">
+                        <span className="agent-info-scorecard-pass">
+                          <CheckCircle2 size={14} aria-hidden="true" />
+                          {scorecard.summary.runs_passed} of{' '}
+                          {scorecard.summary.runs} test checks passed
+                        </span>
+                        <span>
+                          {scorecard.summary.runs > 0
+                            ? `${Math.round(
+                                (scorecard.summary.runs_passed /
+                                  scorecard.summary.runs) *
+                                  100,
+                              )}%`
+                            : ''}
+                        </span>
+                      </div>
+                      <p className="agent-info-scorecard-meta">
+                        Typical reply{' '}
+                        {formatSeconds(scorecard.summary.median_seconds)}
+                        {' · '}
+                        {formatCostPerAnswer(
+                          scorecard.summary.average_cost_usd,
+                        )}
+                      </p>
+                    </div>
+                  )}
                   <AgentGuide agent={agent} />
                   {config && (
                     <dl className="aside-rows agent-session-metrics">
@@ -252,22 +305,16 @@ export function ChatTopbar({
                   <p>{isPreview ? previewBlurb : publishedBlurb}</p>
                   {isPreview && onCreateThis && <p>{createFromPreviewNote}</p>}
                   <AgentRuntime agent={agent} foundryPortal={portal} />
-                  <div className="agent-info-links">
-                    {agentUrl && (
+                  {agentUrl && (
+                    <div className="agent-info-links">
                       <FoundryLink
                         href={agentUrl}
                         className="aside-link hood-only"
                       >
                         See traces in Foundry
                       </FoundryLink>
-                    )}
-                    <button
-                      className="inline-link"
-                      onClick={() => onView('catalog')}
-                    >
-                      Change agent
-                    </button>
-                  </div>
+                    </div>
+                  )}
                 </aside>
               </details>
             )}
@@ -349,7 +396,7 @@ export function ChatTopbar({
               <span>Save</span>
             </button>
           ))}
-        {view === 'chat' && (started || !exportDisabled) && (
+        {isConversationView && (started || !exportDisabled) && (
           <button
             className="topbar-button"
             title="Export conversation. Downloads a file to your computer and shares nothing."

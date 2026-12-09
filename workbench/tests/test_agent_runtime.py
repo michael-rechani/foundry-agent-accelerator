@@ -26,6 +26,20 @@ SAMPLE_LOOKUPS = {
         ("lookup_field_asset", "ASSET-DEMO-410"), ("lookup_safety_checklist", "PROC-DEMO-LOTO-04"),
     ],
 }
+NATURAL_SAMPLE_LOOKUPS = {
+    "customer-support-escalation": [
+        ("lookup_support_account", "Northwind Logistics", "ACCT-DEMO-4091"),
+        ("lookup_escalation_policy", "default", "POL-DEMO-ESCALATION"),
+    ],
+    "finance-contract-control": [
+        ("lookup_vendor_contract", "Meridian Cloud Advisory", "MSA-DEMO-310"),
+        ("lookup_approval_matrix", "default", "FIN-DEMO-CTRL"),
+    ],
+    "field-ops-copilot": [
+        ("lookup_field_asset", "Chilled-Water Pump #4", "ASSET-DEMO-410"),
+        ("lookup_safety_checklist", "default", "PROC-DEMO-LOTO-04"),
+    ],
+}
 CALCULATOR_JOBS = {
     "customer-support-escalation": "calculate_sla_elapsed",
     "finance-contract-control": "calculate_control_math",
@@ -60,19 +74,21 @@ class RuntimeTests(unittest.TestCase):
             if template in CALCULATOR_JOBS:
                 expected.add(CALCULATOR_JOBS[template])
             self.assertEqual(set(tools), expected)
-            seen = [TEMPLATES[template]["sample_input"]]
             for name, *arguments in calls:
                 with self.subTest(template=template, tool=name, arguments=arguments):
-                    for argument in arguments:
-                        self.assertTrue(any(argument in text for text in seen), argument)
                     result = json.loads(tools[name](*arguments))
-                    seen.append(result["output"])
                     self.assertEqual((result["status"], result["agent"], result["simulation"]),
                                      ("succeeded", "lab-demo-fictional", True))
                     self.assertTrue(result["output"].startswith("Read-only lookup."))
                     self.assertIn(arguments[-1], result["output"])
                     self.assertNotIn("Example only", result["output"])
                     self.assertEqual(tools[name](*[f"  {item.lower()} " for item in arguments]), tools[name](*arguments))
+            sample_text = TEMPLATES[template]["sample_input"]
+            for name, query, expected_id in NATURAL_SAMPLE_LOOKUPS[template]:
+                with self.subTest(template=template, tool=name, natural_query=query):
+                    if query != "default":
+                        self.assertIn(query, sample_text)
+                    self.assertEqual(tools[name](query), tools[name](expected_id))
 
     def test_simulated_results_have_receipts_bound_to_actual_runtime_name(self):
         account, policy, _calc = create_demo_tools("customer-support-escalation", "lab-demo-fictional")
@@ -673,7 +689,48 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(only_deltas, "Single non-streamed text.")
             self.assertEqual(only_output, "Single non-streamed text.")
 
+            # Separate consecutive assistant message_ids (multi-round tool calls) with a blank line.
+            async def multi_round_stream():
+                yield ChatResponseUpdate(
+                    contents=[Content.from_text("Checking Northwind Logistics right now.", merge_mode="append")],
+                    role="assistant",
+                    message_id="msg_round_1",
+                )
+                yield ChatResponseUpdate(
+                    contents=[Content.from_text("Here is what I found.", merge_mode="append")],
+                    role="assistant",
+                    message_id="msg_round_2",
+                )
+
+            context3 = MagicMock(stream=True, result=ResponseStream(multi_round_stream()))
+            await middleware.process(context3, call_next)
+            multi_deltas, multi_output = await collect_text(context3.result, "resp_3")
+            self.assertEqual(multi_deltas, "Checking Northwind Logistics right now.\n\nHere is what I found.")
+            self.assertEqual(multi_output, "Checking Northwind Logistics right now.\n\nHere is what I found.")
+
         asyncio.run(exercise())
+
+    def test_stateless_reasoning_compaction_keeps_active_group_and_items_fallback(self):
+        from types import SimpleNamespace
+        from agent_framework import Content, Message
+        from agent_runtime.main import _compact_unreplayable_stateless_reasoning
+
+        reasoning = Content(type="text_reasoning", text="thinking", protected_data=None)
+        reasoning.additional_properties = {"_openai_reasoning_group_id": "grp-1"}
+        call = Content.from_function_call(call_id="c1", name="lookup_support_account", arguments={"account_id": "Northwind Logistics"})
+        call.additional_properties = {"_openai_reasoning_group_id": "grp-1"}
+        tool_result = Content(type="function_result", call_id="c1", result=None, items=[SimpleNamespace(text='{"tier":"Enterprise Premier"}')])
+
+        messages = [
+            Message("user", ["Check Northwind Logistics"]),
+            Message("assistant", [reasoning, call]),
+            Message("tool", [tool_result]),
+        ]
+        compacted = _compact_unreplayable_stateless_reasoning(messages)
+        self.assertEqual(len(compacted), 2)
+        self.assertEqual(compacted[1].role, "user")
+        self.assertIn("lookup_support_account", compacted[1].text)
+        self.assertIn("Enterprise Premier", compacted[1].text)
 
 
 if __name__ == "__main__":

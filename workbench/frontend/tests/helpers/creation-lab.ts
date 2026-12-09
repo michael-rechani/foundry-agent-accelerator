@@ -496,13 +496,18 @@ export async function navigate(page: Page, name: string) {
   if (name === 'Created agents') {
     await openMadeInLab(page)
     await expect(
-      page.getByRole('heading', { level: 1, name: 'Made in this Lab' }),
+      page.getByRole('heading', { level: 1, name: 'Published agents' }),
     ).toBeVisible()
     return
   }
-  // Create agent has no sidebar entry; it opens from cards and links.
   if (name === 'Create agent') {
     return followLink(page, '#create')
+  }
+  if (name === 'Chat') {
+    await workspaceNav(page)
+      .getByRole('button', { name: 'Try an agent', exact: true })
+      .click()
+    return
   }
   await workspaceNav(page).getByRole('button', { name, exact: true }).click()
 }
@@ -512,7 +517,7 @@ export async function prepare(page: Page, label = 'Support escalation triage') {
     .locator('.creation-template')
     .filter({ has: page.getByText(label, { exact: true }) })
     .click()
-  await page.getByRole('button', { name: 'Prepare setup', exact: true }).click()
+  await page.getByRole('button', { name: 'Review setup', exact: true }).click()
   await expect(
     page.getByRole('heading', { name: 'Review your agent setup' }),
   ).toBeVisible()

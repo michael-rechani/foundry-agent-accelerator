@@ -13,9 +13,11 @@ import { ReviewWorkspace } from './ReviewWorkspace'
 import { AgentCreationWorkspace } from './AgentCreationWorkspace'
 import { useCreatedAgents } from './agent-creation-client'
 import { ChatSidebar, type View } from './ChatSidebar'
-import { libraryViews } from './navigation'
+import { buildViews, libraryViews } from './navigation'
 import { LibraryTabs } from './LibraryTabs'
+import { BuildModeBar, TryModeBar } from './TryShowcase'
 import { ChatTopbar } from './ChatTopbar'
+import { useScorecards } from './scorecards-client'
 import { ChatConfigStatus } from './ChatConfigStatus'
 import { buildAutoRouteAgent } from './auto-route'
 import { ChatConversation } from './ChatConversation'
@@ -89,12 +91,22 @@ export default function ChatWorkspace() {
     previewNote,
     previewOptions,
   } = useLibraryPreviews(config, view)
-  // Chat opens on the clean free-form Agent Factory canvas whenever the
-  // designer is available, and only switches to a specific agent when chosen.
+  const autoRouteAgent = buildAutoRouteAgent(config)
+  const defaultTryAgent = autoRouteAgent?.id || config?.default_agent
+  // Capture whether this session opened directly on #build so navigating to
+  // sibling build tabs (#create/#created) never flips the active agent mid-chat.
+  const [initialBuild] = useState(() => view === 'build')
   const conversation = useConversation(
-    designer ? designer.id : config?.default_agent,
+    initialBuild && designer ? designer.id : defaultTryAgent,
   )
   const { selected, draft, seed, turns, busy, dirty, activeDemo } = conversation
+  const [scorecardsRequested, setScorecardsRequested] = useState(false)
+  const scorecardsState = useScorecards(
+    Boolean(config && (scorecardsRequested || view === 'library')),
+  )
+  const [voiceTemplateId, setVoiceTemplateId] = useState<string | undefined>(
+    undefined,
+  )
   const createdAgents = useCreatedAgents(config?.agent_creation)
   const availableAgents: Agent[] = [
     ...(config?.agents || []),
@@ -145,6 +157,22 @@ export default function ChatWorkspace() {
     setView,
     setNotice,
   })
+  const alignViewAgent = useEffectEvent(() => {
+    if (busy || historyBusy || turns.length > 0 || draft.trim() !== '') return
+    if (view === 'build' && designer && !isDesignerId(selected)) {
+      conversation.reset(designer.id)
+    } else if (
+      view === 'chat' &&
+      isDesignerId(selected) &&
+      defaultTryAgent &&
+      defaultTryAgent !== selected
+    ) {
+      conversation.reset(defaultTryAgent)
+    }
+  })
+  useEffect(() => {
+    alignViewAgent()
+  }, [view, designer?.id, defaultTryAgent])
   const loadLinkedHistory = useEffectEvent(() => {
     if (!historyLoaded && !historyBusy) void listHistory()
   })
@@ -153,7 +181,6 @@ export default function ChatWorkspace() {
   }, [view, config?.history_enabled])
   const isPreview = isPreviewId(selected)
   const designing = isDesignerId(selected)
-  const autoRouteAgent = buildAutoRouteAgent(config)
   const previewTemplate = designing ? undefined : previewTemplateId(selected)
   const agent = designing
     ? designer
@@ -208,7 +235,7 @@ export default function ChatWorkspace() {
   const libraryCount = library.catalog?.templates.length
   // Keep the top bar minimal during the general Agent Designer conversation
   // until a specific agent is chosen; once a reply exists, Save & Export appear.
-  const clean = view === 'chat' && designing
+  const clean = view === 'build' && designing
   const ownerScopedHistory = config?.history_scope === 'owner'
   const saveDisabled =
     (isPreview && !designing) ||
@@ -339,12 +366,99 @@ export default function ChatWorkspace() {
       )
   }
 
-  function resetConversation(agentId: string, initialDraft = '') {
+  function resetConversation(
+    agentId: string,
+    initialDraft = '',
+    targetView: 'chat' | 'build' = isDesignerId(agentId) ? 'build' : 'chat',
+  ) {
     setChatProjectId(null)
     conversation.reset(agentId, initialDraft)
     setNotice('')
     setImportError('')
-    setView('chat')
+    setView(targetView)
+  }
+
+  function openTry() {
+    if (busy || historyBusy) return
+    if (!isDesignerId(selected)) {
+      setView('chat')
+      return
+    }
+    const target = defaultTryAgent || availableAgents[0]?.id
+    if (!target) {
+      setView('chat')
+      return
+    }
+    confirmClear(
+      'Leave agent builder?',
+      'Switch to Try an agent',
+      'Switching to Try an agent clears your unsaved design chat.',
+      () => resetConversation(target, '', 'chat'),
+      designer?.label,
+    )
+  }
+
+  function openBuild(subview?: 'build' | 'create') {
+    if (busy || historyBusy) return
+    const targetView =
+      subview ??
+      (designer ? 'build' : config?.agent_creation ? 'create' : 'chat')
+    if (targetView !== 'build') {
+      setView(targetView)
+      return
+    }
+    if (!designer) {
+      if (config?.agent_creation) setView('create')
+      return
+    }
+    if (isDesignerId(selected)) {
+      setView('build')
+      return
+    }
+    confirmClear(
+      'Open Build your own?',
+      'Start designing',
+      'Opening the plain-English builder starts a fresh design chat.',
+      () => resetConversation(designer.id, '', 'build'),
+      agentLabel(selected),
+    )
+  }
+
+  function selectShowcaseAgent(agentId: string) {
+    if (busy || historyBusy || agentId === selected) return
+    newChat(agentId)
+  }
+
+  function tryShowcaseExample(target: Agent, scenario?: DemoScenario) {
+    if (busy || historyBusy) return
+    const input = scenario?.input ?? target.prompts[0]?.text ?? ''
+    if (!input) {
+      newChat(target.id, true)
+      return
+    }
+    const run = () => {
+      resetConversation(target.id, input, 'chat')
+      if (scenario) {
+        clearDemoChecks(scenario.id)
+        conversation.setActiveDemo(scenario)
+      }
+      setTimeout(() => editor.current?.focus(), 0)
+    }
+    if (target.id === selected && !turns.length) {
+      run()
+      return
+    }
+    confirmClear(
+      'Open this example in a new chat?',
+      'Open example',
+      `The new chat uses ${target.label}.`,
+      run,
+    )
+  }
+
+  function openVoiceFor(templateId: string) {
+    setVoiceTemplateId(templateId)
+    setView('voice')
   }
 
   async function importBlueprintFile(file: File) {
@@ -368,7 +482,7 @@ export default function ChatWorkspace() {
       const message =
         caught instanceof Error ? caught.message : 'Could not import that file.'
       setImportError(message)
-      setView('chat')
+      setView('build')
     }
   }
 
@@ -534,7 +648,9 @@ export default function ChatWorkspace() {
         ownerScoped={ownerScopedHistory}
         busy={busy}
         historyBusy={historyBusy}
-        libraryCount={libraryCount}
+        createdCount={
+          config?.agent_creation ? createdAgents.records.length : undefined
+        }
         historyCount={historyLoaded ? savedChats.length : undefined}
         requestCount={measurements.length}
         hood={hood}
@@ -542,8 +658,17 @@ export default function ChatWorkspace() {
         mobileOpen={mobileNavOpen}
         onCloseMobile={() => setMobileNavOpen(false)}
         onNewChat={() =>
-          newChat(designer ? designer.id : selected, true, null, true)
+          newChat(
+            buildViews.includes(view) && designer
+              ? designer.id
+              : defaultTryAgent || selected,
+            true,
+            null,
+            true,
+          )
         }
+        onTry={openTry}
+        onBuild={() => openBuild()}
         onView={setView}
         onHistory={() => void listHistory()}
         onHood={(on) => {
@@ -552,9 +677,12 @@ export default function ChatWorkspace() {
           if (
             !on &&
             ((hoodViews as readonly View[]).includes(view) ||
-              view === 'operations')
+              view === 'operations' ||
+              view === 'architecture' ||
+              view === 'projects' ||
+              view === 'addons')
           )
-            setView('library')
+            setView('chat')
         }}
       />
 
@@ -565,17 +693,14 @@ export default function ChatWorkspace() {
             view === 'library'
               ? libraryDetail
               : view === 'history' && ownerScopedHistory
-                ? 'Saved history'
+                ? 'Recent chats'
                 : ''
           }
           config={config}
           agent={agent}
+          templateId={agent ? templateIdFor(agent.id) : undefined}
+          scorecards={scorecardsState.scorecards}
           selected={selected}
-          generalOptions={
-            designer
-              ? [{ agent: designer, detail: 'Agent designer general chat' }]
-              : []
-          }
           autoRouteOption={autoRouteOption}
           readyOptions={readyOptions}
           previewOptions={previewOptions}
@@ -597,13 +722,37 @@ export default function ChatWorkspace() {
           onToggleMobileNav={() => setMobileNavOpen((value) => !value)}
           onPresent={() => setPresenting((value) => !value)}
           onView={setView}
+          onBuild={() => openBuild()}
           onChoose={(id) => {
             if (id !== selected) newChat(id)
           }}
           onSave={() => void saveChat()}
           onExport={exportChat}
           onCreateThis={createThis}
+          onAboutOpen={() => setScorecardsRequested(true)}
         />
+
+        {config && (view === 'chat' || view === 'voice') && (
+          <TryModeBar
+            view={view}
+            onView={(next) => (next === 'chat' ? openTry() : setView('voice'))}
+          />
+        )}
+        {config && buildViews.includes(view) && (
+          <BuildModeBar
+            view={view}
+            hasDesigner={!!designer}
+            canCreate={!!config.agent_creation && !readOnlyEntra}
+            publishedCount={
+              config.agent_creation ? createdAgents.records.length : undefined
+            }
+            onView={(next) => openBuild(next)}
+            onOpenPublished={() => {
+              setView('created')
+              void createdAgents.refresh()
+            }}
+          />
+        )}
 
         {!config && (
           <ChatConfigStatus error={configError} onRetry={retryConfig} />
@@ -634,27 +783,29 @@ export default function ChatWorkspace() {
             }
             onDesign={(project) => openProjectChat(project, true)}
             onDemonstrate={(project) => openProjectChat(project, false)}
-            onChat={() => setView('chat')}
+            onChat={() => setView(designing ? 'build' : 'chat')}
             onLibrary={() => setView('library')}
             onAddOns={() => setView('addons')}
           />
         )}
-        {view === 'chat' && chatProject && !presenting && (
-          <div className="project-chat-link">
-            <span>
-              Project: <strong>{chatProject.name}</strong> · brief saved in this
-              browser only
-            </span>
-            <button
-              disabled={projects.writing}
-              onClick={() => {
-                if (projects.select(chatProject.id)) setView('projects')
-              }}
-            >
-              Back to project
-            </button>
-          </div>
-        )}
+        {(view === 'chat' || view === 'build') &&
+          chatProject &&
+          !presenting && (
+            <div className="project-chat-link">
+              <span>
+                Project: <strong>{chatProject.name}</strong> · brief saved in
+                this browser only
+              </span>
+              <button
+                disabled={projects.writing}
+                onClick={() => {
+                  if (projects.select(chatProject.id)) setView('projects')
+                }}
+              >
+                Back to project
+              </button>
+            </div>
+          )}
         {config && libraryViews.includes(view) && (
           <LibraryTabs
             view={view}
@@ -794,7 +945,10 @@ export default function ChatWorkspace() {
             />
           </main>
         ) : view === 'voice' ? (
-          <VoiceLiveWorkspace onNotice={setNotice} />
+          <VoiceLiveWorkspace
+            initialTemplateId={voiceTemplateId}
+            onNotice={setNotice}
+          />
         ) : view === 'log' ? (
           <RequestLog
             measurements={measurements}
@@ -815,7 +969,7 @@ export default function ChatWorkspace() {
             cursor={cursor}
             busy={busy}
             historyBusy={historyBusy}
-            onChat={() => setView('chat')}
+            onChat={() => setView(designing ? 'build' : 'chat')}
             onOpen={openSaved}
             onDelete={(item) =>
               setChanging({
@@ -831,7 +985,7 @@ export default function ChatWorkspace() {
             }
             onMore={() => void listHistory(true)}
           />
-        ) : view === 'chat' ? null : view === 'catalog' ? (
+        ) : view === 'chat' || view === 'build' ? null : view === 'catalog' ? (
           <AgentCatalog
             agents={availableAgents}
             selected={selected}
@@ -862,7 +1016,7 @@ export default function ChatWorkspace() {
           />
         )}
         <ChatConversation
-          active={view === 'chat'}
+          active={view === 'chat' || view === 'build'}
           config={config}
           agent={agent}
           conversation={conversation}
@@ -878,6 +1032,11 @@ export default function ChatWorkspace() {
           presenting={presenting}
           clean={clean}
           agentLabels={agentLabels}
+          showcaseAgents={view === 'chat' ? availableAgents : []}
+          autoRouteId={autoRouteAgent?.id}
+          onSelectAgent={selectShowcaseAgent}
+          onTryExample={tryShowcaseExample}
+          onOpenVoice={openVoiceFor}
           agentNotice={
             selected.startsWith('created-') && !agent && !createdAgents.loading
               ? createdAgents.error ||
@@ -938,7 +1097,7 @@ export default function ChatWorkspace() {
             config?.library_preview?.enabled
               ? {
                   timeoutMs: config.review_timeout_ms,
-                  active: view === 'chat',
+                  active: view === 'chat' || view === 'build',
                 }
               : undefined
           }

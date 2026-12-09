@@ -1,17 +1,19 @@
 import { readFile } from 'node:fs/promises'
 import { type Locator, type Page, expect, test } from '@playwright/test'
+import { templateById } from './helpers/catalog'
 import {
   authorize,
   openCreation,
   operatorKey,
   templates,
 } from './helpers/creation-lab'
-import { openChat, workspaceNav } from './helpers/navigation'
+import { buildNav } from './helpers/navigation'
 
 // Start without stored choices, as a first-time visitor would.
 test.use({ storageState: { cookies: [], origins: [] } })
 
 const template = templates[0]
+const templateLabel = templateById(template.id).label
 const spec = {
   name: 'Renewal Checklist Helper',
   summary: 'Turns a renewal notice into a short checklist.',
@@ -190,12 +192,15 @@ async function openPanel(
   } = {},
 ) {
   const state = await openCreation(page, {
-    hash: '#chat',
+    hash: '#build',
     designerAnswer: answer(options.spec),
     disabled: !options.creation,
   })
   // Registered last so these routes win over the catch-all in openCreation.
   const tests = await mockTests(page, options.tests)
+  await expect(page.locator('.chat-welcome h1')).toHaveText(
+    'Build your own agent',
+  )
   await page
     .getByRole('textbox', { name: 'Message', exact: true })
     .fill('Help people renew benefits')
@@ -563,16 +568,21 @@ test('starting over with new cases drops an accepted revision', async ({
 
 async function startFromTemplate(page: Page, card: Locator) {
   await card
-    .getByRole('button', { name: new RegExp(`Start from ${template.label}`) })
+    .getByRole('button', { name: new RegExp(`Start from ${templateLabel}`) })
     .click()
   await expect(
-    page.getByRole('heading', { name: 'Create an agent', level: 1 }),
+    page.getByRole('heading', {
+      name: 'Publish to Microsoft Foundry',
+      level: 1,
+    }),
   ).toBeVisible()
-  return page.getByRole('textbox', { name: 'What should the agent help with?' })
+  return page.getByRole('textbox', {
+    name: 'What should your agent help with?',
+  })
 }
 
 async function reviewInstructions(page: Page) {
-  await page.getByRole('button', { name: 'Prepare setup', exact: true }).click()
+  await page.getByRole('button', { name: 'Review setup', exact: true }).click()
   await expect(
     page.getByRole('heading', { name: 'Review your agent setup' }),
   ).toBeVisible()
@@ -675,11 +685,13 @@ test('test evidence and accepted instructions survive a trip out of Chat', async
   const panel = await runAll(card, 3)
   await panel.getByRole('button', { name: propose }).click()
   await panel.getByRole('button', { name: 'Accept revision' }).click()
-  await workspaceNav(page)
-    .getByRole('button', { name: /^Agents/ })
+  await buildNav(page)
+    .getByRole('button', { name: 'Publish to Foundry' })
     .click()
   await expect(card).toBeHidden()
-  await openChat(page)
+  await buildNav(page)
+    .getByRole('button', { name: 'Design in plain English' })
+    .click()
   await expect(panel).toContainText('Revision accepted')
   await expect(panel).toContainText('600 tokens')
   expect(tests.writes).toHaveLength(1)
@@ -718,10 +730,12 @@ test('leaving Chat pauses tests without discarding finished calls or restarting 
   await panel.getByRole('button', { name: 'Write test cases' }).click()
   await panel.getByRole('button', { name: 'Run 3 test calls' }).click()
   await expect.poll(() => tests.runs.length).toBe(2)
-  await workspaceNav(page)
-    .getByRole('button', { name: /^Agents/ })
+  await buildNav(page)
+    .getByRole('button', { name: 'Publish to Foundry' })
     .click()
-  await openChat(page)
+  await buildNav(page)
+    .getByRole('button', { name: 'Design in plain English' })
+    .click()
   await expect(panel).toContainText('Stopped. A call already sent')
   await expect(panel).toContainText('1 of 1 run passed')
   expect(tests.runs.map((run) => run.case.id)).toEqual([

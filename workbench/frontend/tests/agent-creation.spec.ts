@@ -3,7 +3,6 @@ import { readFile } from 'node:fs/promises'
 import { screenshot } from './fixtures'
 import {
   authorize,
-  categories,
   entraCreatorUser,
   navigate,
   openCreation,
@@ -15,7 +14,7 @@ import {
   templates,
 } from './helpers/creation-lab'
 import { expectFitsViewport } from './helpers/layout'
-import { openLibraryTab, workspaceNav } from './helpers/navigation'
+import { buildNav, openLibraryTab, workspaceNav } from './helpers/navigation'
 import { creationCapability, labConfig } from './helpers/lab-config'
 import { mockApi } from './helpers/mock-api'
 
@@ -101,31 +100,31 @@ test('creation is the entry point with four flagship jobs and usable navigation'
 }, testInfo) => {
   const state = await openCreation(page)
   await expect(
-    page.getByRole('heading', { name: 'Create an agent', exact: true }),
+    page.getByRole('heading', {
+      name: 'Publish to Microsoft Foundry',
+      exact: true,
+    }),
   ).toBeVisible()
   await expect(page.locator('.creation-template strong')).toHaveText(
     templates.map((item) => item.label),
   )
-  await expect(page.locator('.creation-template-group h2')).toHaveText(
-    categories,
-  )
-  await expect(
-    page
-      .getByRole('region', { name: 'Works in any sector' })
-      .locator('.creation-template small'),
-  ).toHaveText([
-    'Built-in tools + calculator',
-    'Built-in tools + calculator',
-    'Built-in tools + calculator',
-    'Supplied text; no tools',
+  await expect(page.locator('.creation-template-group h2')).toHaveText([
+    'Pick a starting point (optional)',
   ])
   await expect(
     page
-      .getByRole('combobox', { name: 'Prepared template', exact: true })
-      .locator('optgroup'),
-  ).toHaveCount(1)
+      .getByRole('region', { name: 'Starting templates' })
+      .locator('.creation-template small'),
+  ).toHaveText([
+    'Lookups + calculator',
+    'Lookups + calculator',
+    'Lookups + calculator',
+    'Text & documents',
+  ])
+  await expect(page.getByRole('combobox')).toHaveCount(0)
+  await expect(page.getByRole('searchbox')).toHaveCount(0)
   await expect(page.locator('.creation-heading')).toContainText(
-    'Pick a template',
+    'Start from a working example',
   )
   await expect(page.locator('.creation-heading')).not.toContainText(
     'healthcare-administration',
@@ -136,19 +135,36 @@ test('creation is the entry point with four flagship jobs and usable navigation'
     'Create in Foundry and try it',
   ])
   await expect(
-    page.getByRole('button', { name: 'Prepare setup', exact: true }),
+    page.getByRole('button', { name: 'Review setup', exact: true }),
   ).toBeDisabled()
-  for (const label of ['Chat', 'Shared history', 'Performance']) {
+  for (const label of [
+    'Try an agent',
+    'Build your own',
+    'Shared history',
+    'Performance & pricing',
+  ]) {
     await expect(
       workspaceNav(page).getByRole('button', { name: label, exact: true }),
     ).toBeVisible()
   }
   await expect(
     workspaceNav(page).getByRole('button', {
-      name: `Agents ${templates.length}`,
+      name: 'Build your own',
       exact: true,
     }),
+  ).toHaveAttribute('aria-current', 'page')
+  await expect(
+    buildNav(page).getByRole('button', {
+      name: 'Publish to Foundry',
+      exact: true,
+    }),
+  ).toHaveAttribute('aria-current', 'page')
+  await expect(
+    buildNav(page).getByRole('button', { name: /^Published\s*0$/ }),
   ).toBeVisible()
+  await expect(
+    workspaceNav(page).getByRole('button', { name: /^Agents/ }),
+  ).toHaveCount(0)
   await expect(
     workspaceNav(page).getByRole('button', { name: 'Document reviews' }),
   ).toHaveCount(0)
@@ -162,7 +178,7 @@ test('template selection preserves custom input and brings the next step into vi
   page,
 }) => {
   await openCreation(page)
-  const goal = page.getByLabel('What should the agent help with?')
+  const goal = page.getByLabel('What should your agent help with?')
   await goal.fill(
     'Explain the differences between my fictional policy notices.',
   )
@@ -172,13 +188,13 @@ test('template selection preserves custom input and brings the next step into vi
   )
   await expect(goal).toBeFocused()
   await expect(goal).toBeInViewport()
-  await page.getByRole('button', { name: 'Prepare setup', exact: true }).click()
+  await page.getByRole('button', { name: 'Review setup', exact: true }).click()
   await expect(
     page.getByRole('heading', { name: 'Review your agent setup' }),
   ).toBeInViewport()
 })
 
-test('the step indicator, search and cost notice guide the create flow', async ({
+test('the step indicator, template selection and cost notice guide the create flow', async ({
   page,
 }) => {
   await openCreation(page)
@@ -187,37 +203,33 @@ test('the step indicator, search and cost notice guide the create flow', async (
   await expect(steps.nth(1)).not.toHaveAttribute('aria-current', 'step')
 
   const cards = page.locator('.creation-template')
-  const total = await cards.count()
-  const search = page.getByRole('searchbox', { name: 'Search templates' })
-  // The box draws one border, and focus rings that box instead of the input.
-  const inner = await search.evaluate((node) => {
-    const style = getComputedStyle(node)
-    return { border: style.borderTopWidth, outline: style.outlineStyle }
-  })
-  expect(inner).toEqual({ border: '0px', outline: 'none' })
-  await search.focus()
-  await expect(page.locator('.creation-search')).toHaveCSS(
-    'box-shadow',
-    /rgba?\(/,
-  )
-  await search.fill('zzzz-no-such-template')
-  await expect(cards).toHaveCount(0)
-  await expect(page.getByRole('status')).toContainText('No templates match')
-  await search.fill('')
-  await expect(cards).toHaveCount(total)
   const first = (await cards.first().locator('strong').textContent()) ?? ''
-  await search.fill(first.toLowerCase())
-  expect(await cards.count()).toBeGreaterThan(0)
-  expect(await cards.count()).toBeLessThanOrEqual(total)
+  await expect(cards.first()).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.locator('.creation-help')).toContainText(
+    'Leave unselected to let the Lab match your description',
+  )
+
+  await cards.first().click()
+  await expect(cards.first()).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.creation-template-check')).toHaveCount(1)
+  await expect(page.locator('.creation-picked')).toContainText(
+    `Starting from ${first}.`,
+  )
+
+  await page
+    .getByRole('button', { name: 'Clear selection', exact: true })
+    .click()
+  await expect(cards.first()).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.locator('.creation-picked')).toHaveCount(0)
 
   await cards.first().click()
   await expect(page.locator('.creation-picked')).toContainText(
-    `Selected: ${first}`,
+    `Starting from ${first}.`,
   )
   await page
-    .getByLabel('What should the agent help with?')
+    .getByLabel('What should your agent help with?')
     .fill('Explain the differences between my fictional policy notices.')
-  await page.getByRole('button', { name: 'Prepare setup', exact: true }).click()
+  await page.getByRole('button', { name: 'Review setup', exact: true }).click()
   await expect(steps.nth(1)).toHaveAttribute('aria-current', 'step')
   await expect(steps.nth(0)).toHaveAttribute('data-done', 'true')
   const costs = page.locator('.creation-costs')
@@ -233,16 +245,19 @@ test('ambiguous descriptions require a template and preparation creates no agent
 }) => {
   const state = await openCreation(page)
   await page
-    .getByLabel('What should the agent help with?')
+    .getByLabel('What should your agent help with?')
     .fill('Help our fictional team with its work')
-  await page.getByRole('button', { name: 'Prepare setup', exact: true }).click()
+  await page.getByRole('button', { name: 'Review setup', exact: true }).click()
   await expect(page.getByRole('alert')).toContainText(
     'Choose the closest prepared template',
   )
   await page
-    .getByRole('combobox', { name: 'Prepared template', exact: true })
-    .selectOption('field-ops-copilot')
-  await page.getByRole('button', { name: 'Prepare setup', exact: true }).click()
+    .locator('.creation-template')
+    .filter({
+      has: page.getByText('Field operations & safety copilot', { exact: true }),
+    })
+    .click()
+  await page.getByRole('button', { name: 'Review setup', exact: true }).click()
   await expect(
     page.getByRole('heading', { name: 'Review your agent setup' }),
   ).toBeVisible()

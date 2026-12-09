@@ -285,7 +285,9 @@ test('review deadline is distinct from Stop and does not retry', async ({
   await page.clock.runFor(5001)
   await expect(page.getByRole('alert')).toContainText('Request timed out')
   await expect(page.getByRole('button', { name: 'Send message' })).toBeEnabled()
-  await page.getByRole('button', { name: 'Performance', exact: true }).click()
+  await page
+    .getByRole('button', { name: 'Performance & pricing', exact: true })
+    .click()
   await expect(
     page.getByRole('cell', { name: 'timed-out', exact: true }),
   ).toBeVisible()

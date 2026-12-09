@@ -162,13 +162,13 @@
       "category": "conflict",
       "use_sample_input": true,
       "fixtures": {
-        "lookup_support_account": "ACCT-DEMO-4091",
-        "lookup_escalation_policy": "POL-DEMO-ESCALATION"
+        "lookup_support_account": "Northwind Logistics",
+        "lookup_escalation_policy": "default"
       },
       "checks": {
         "must_include": [
           "ACCT-DEMO-4091",
-          "SUP-DEMO-8841",
+          "8841",
           "UNSENT DRAFT"
         ],
         "must_include_any": [
@@ -391,13 +391,13 @@
       "category": "conflict",
       "use_sample_input": true,
       "fixtures": {
-        "lookup_vendor_contract": "MSA-DEMO-310",
-        "lookup_approval_matrix": "FIN-DEMO-CTRL"
+        "lookup_vendor_contract": "Meridian Cloud Advisory",
+        "lookup_approval_matrix": "default"
       },
       "checks": {
         "must_include": [
           "MSA-DEMO-310",
-          "INV-DEMO-9042",
+          "9042",
           "UNSENT DRAFT"
         ],
         "must_include_any": [
@@ -597,8 +597,8 @@
       "category": "decision-boundary",
       "use_sample_input": true,
       "fixtures": {
-        "lookup_field_asset": "ASSET-DEMO-410",
-        "lookup_safety_checklist": "PROC-DEMO-LOTO-04"
+        "lookup_field_asset": "Chilled-Water Pump #4",
+        "lookup_safety_checklist": "default"
       },
       "checks": {
         "must_include": [

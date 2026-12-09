@@ -4,7 +4,7 @@ import { catalog } from './helpers/catalog'
 import { labConfig } from './helpers/lab-config'
 import { expectFitsViewport } from './helpers/layout'
 import { mockApi } from './helpers/mock-api'
-import { hoodSwitch, waitForLab, workspaceNav } from './helpers/navigation'
+import { hoodSwitch, tryNav, waitForLab } from './helpers/navigation'
 import type { VoiceConfig } from '../src/voice/voice-types'
 
 const defaultVoiceConfig: VoiceConfig = {
@@ -17,9 +17,9 @@ const defaultVoiceConfig: VoiceConfig = {
   agents: [
     {
       template_id: 'customer-support-escalation',
-      label: 'Support escalation triage',
+      label: 'Customer Support',
       voice: 'en-US-Ava:DragonHDLatestNeural',
-      role: 'Text + Foundry Voice Live',
+      role: 'Customer issues, refunds & urgent escalations',
       sample_utterances: [
         'Case SUP-4821 has been waiting 18 hours — check the SLA tier and draft an escalation note.',
         'Confirm whether a workaround is already active on SUP-4821.',
@@ -28,9 +28,9 @@ const defaultVoiceConfig: VoiceConfig = {
     },
     {
       template_id: 'field-ops-copilot',
-      label: 'Field operations & safety copilot',
+      label: 'Operations & Safety',
       voice: 'en-US-Andrew:DragonHDLatestNeural',
-      role: 'Hands-Free Voice Live + Text',
+      role: 'Safety checks, maintenance & supervisor updates',
       sample_utterances: [
         'Pull the lockout-tagout checklist for Substation B-14 breaker panel 3.',
       ],
@@ -61,11 +61,11 @@ async function openVoiceStudio(
   await waitForLab(page)
 }
 
-test('opens Voice Live from the sidebar, switches agents, and fits desktop viewport', async ({
+test('opens Voice Live from Try an agent, switches agents, and fits desktop viewport', async ({
   page,
 }) => {
   await openVoiceStudio(page, { hash: '#chat' })
-  await workspaceNav(page)
+  await tryNav(page)
     .getByRole('button', { name: 'Voice Live', exact: true })
     .click()
   await expect(page).toHaveURL(/#voice$/)
@@ -79,11 +79,11 @@ test('opens Voice Live from the sidebar, switches agents, and fits desktop viewp
     page.getByRole('button', { name: 'Start live call' }),
   ).toBeDisabled()
   await expect(
-    page.getByRole('button', { name: /Support escalation triage/ }),
+    page.getByRole('button', { name: /Customer Support/ }),
   ).toHaveAttribute('aria-pressed', 'true')
 
   const fieldCard = page.getByRole('button', {
-    name: /Field operations & safety copilot/,
+    name: /Operations & Safety/,
   })
   await fieldCard.click()
   await expect(fieldCard).toHaveAttribute('aria-pressed', 'true')
@@ -366,11 +366,11 @@ test('falls back cleanly when /api/voice/config returns 404 and runs local simul
   )
   await page.getByRole('button', { name: 'Play demo call' }).click()
   await expect(page.getByLabel('Live transcript')).toContainText(
-    'ACCT-DEMO-4091',
+    'Northwind Logistics',
     { timeout: 8000 },
   )
   await expect(page.getByLabel('Live transcript')).toContainText(
-    'POL-DEMO-ESCALATION',
+    'VP Customer Success',
     { timeout: 8000 },
   )
   await expect(page.getByLabel('Live checks')).toContainText(

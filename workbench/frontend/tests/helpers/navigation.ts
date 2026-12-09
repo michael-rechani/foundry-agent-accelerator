@@ -3,6 +3,12 @@ import { expect, type Page } from '@playwright/test'
 export const workspaceNav = (page: Page) =>
   page.getByRole('navigation', { name: 'Workspace' })
 
+export const tryNav = (page: Page) =>
+  page.getByRole('navigation', { name: 'Try an agent' })
+
+export const buildNav = (page: Page) =>
+  page.getByRole('navigation', { name: 'Build your own' })
+
 export const libraryNav = (page: Page) =>
   page.getByRole('navigation', { name: 'Agents' })
 
@@ -13,24 +19,32 @@ export const waitForLab = (page: Page) =>
   expect(workspaceNav(page)).toBeVisible()
 
 export const openChat = (page: Page) =>
-  workspaceNav(page).getByRole('button', { name: 'Chat', exact: true }).click()
-
-// The library tabs live under "Agents" in the workspace navigation.
-export async function openLibraryTab(page: Page, name: string | RegExp) {
-  await workspaceNav(page)
-    .getByRole('button', { name: /^Agents/ })
+  workspaceNav(page)
+    .getByRole('button', { name: 'Try an agent', exact: true })
     .click()
+
+export const openBuild = (page: Page) =>
+  workspaceNav(page)
+    .getByRole('button', { name: /^Build your own/ })
+    .click()
+
+// Legacy library tabs remain reachable via URL hash links (#library / #agents / #demos).
+export async function openLibraryTab(page: Page, name: string | RegExp) {
+  await followLink(page, '#library')
   await libraryNav(page).getByRole('button', { name }).click()
 }
 
-// The agents made in this Lab have a direct tab inside Agents.
+// Published agents live under "Build your own" -> "Published".
 export async function openMadeInLab(page: Page) {
-  await openLibraryTab(page, /^Made in this Lab/)
+  await openBuild(page)
+  await buildNav(page)
+    .getByRole('button', { name: /^Published/ })
+    .click()
 }
 
-// Guided demos are reached directly from the Agents action bar.
+// Guided demos remain directly reachable via #demos.
 export async function openGuidedDemos(page: Page) {
-  await openLibraryTab(page, 'Guided demos')
+  await followLink(page, '#demos')
 }
 
 // Opens the progressive-disclosure job matcher inside Library.

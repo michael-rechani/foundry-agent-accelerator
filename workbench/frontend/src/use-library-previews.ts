@@ -16,7 +16,10 @@ export function useLibraryPreviews(config: Config | null, view: View) {
   const previewCapability = config?.library_preview
   const library = useLibraryCatalog(
     !!config &&
-      (view === 'library' || view === 'create' || !!previewCapability?.enabled),
+      (view === 'library' ||
+        view === 'build' ||
+        view === 'create' ||
+        !!previewCapability?.enabled),
   )
   const previewList = previewCapability?.enabled
     ? previewAgents(library.catalog, previewCapability.agent)

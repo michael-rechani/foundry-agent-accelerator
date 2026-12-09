@@ -97,13 +97,16 @@ test('a library preview offers to create that agent and opens Create with it cho
     .getByRole('button', { name: 'Create this agent', exact: true })
     .click()
   await expect(
-    page.getByRole('heading', { name: 'Create an agent', exact: true }),
+    page.getByRole('heading', {
+      name: 'Publish to Microsoft Foundry',
+      exact: true,
+    }),
   ).toBeVisible()
   await expect(
     page.locator('.creation-template[aria-pressed="true"]'),
   ).toContainText(support.label)
   await expect(
-    page.getByRole('textbox', { name: 'What should the agent help with?' }),
+    page.getByRole('textbox', { name: 'What should your agent help with?' }),
   ).toHaveValue(support.example_request)
   // Moving between the pages sends, prepares and creates nothing.
   expect(state.chat).toHaveLength(0)
@@ -138,7 +141,10 @@ test('on a wide screen the topbar and About this agent offer preview details and
     .getByRole('button', { name: 'Create this agent', exact: true })
     .click()
   await expect(
-    page.getByRole('heading', { name: 'Create an agent', exact: true }),
+    page.getByRole('heading', {
+      name: 'Publish to Microsoft Foundry',
+      exact: true,
+    }),
   ).toBeVisible()
   await expect(
     page.locator('.creation-template[aria-pressed="true"]'),
@@ -164,7 +170,10 @@ test('Chat has no creation pointer and cannot create an agent itself', async ({
   ).toHaveCount(0)
   await followLink(page, '#create')
   await expect(
-    page.getByRole('heading', { name: 'Create an agent', exact: true }),
+    page.getByRole('heading', {
+      name: 'Publish to Microsoft Foundry',
+      exact: true,
+    }),
   ).toBeVisible()
   expect(state.chat).toHaveLength(0)
   expect(state.drafts).toBe(0)
@@ -185,9 +194,7 @@ test('without agent creation, Chat shows no Create pointer or button', async ({
       .locator('.chat-welcome')
       .getByRole('button', { name: 'Create an agent' }),
   ).toHaveCount(0)
-  await workspaceNav(page)
-    .getByRole('button', { name: /^Agents/ })
-    .click()
+  await followLink(page, '#library')
   await openAgent(page, support.label)
   await page.getByRole('button', { name: 'Try it in Chat' }).click()
   await expect(
@@ -212,7 +219,7 @@ test('with library previews on, the finance guided demo runs as a library previe
   })
   await page
     .getByRole('navigation', { name: 'Demo scenarios' })
-    .getByRole('button', { name: /Finance & contract control/ })
+    .getByRole('button', { name: new RegExp(finance.title) })
     .click()
   const note = page.locator('.demo-execution-note')
   await expect(note).toContainText(
@@ -245,7 +252,7 @@ test('without library previews, the finance guided demo still offers to create t
   const state = await openLibrary(page, { hash: '#demos' })
   await page
     .getByRole('navigation', { name: 'Demo scenarios' })
-    .getByRole('button', { name: /Finance & contract control/ })
+    .getByRole('button', { name: new RegExp(finance.title) })
     .click()
   await expect(
     page.getByRole('button', { name: `Choose ${finance.templateLabel}` }),

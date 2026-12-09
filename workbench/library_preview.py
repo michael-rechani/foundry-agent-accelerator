@@ -274,14 +274,23 @@ async def consume_response_stream(stream, *, on_event, max_chars=MAX_STREAMED_CH
             elif event_type in {"response.completed", "response.incomplete", "response.failed"}:
                 final_response = getattr(event, "response", None)
             elif event_type == "error":
+                error = getattr(event, "error", None)
                 code = getattr(event, "code", None)
                 if not isinstance(code, str):
-                    error = getattr(event, "error", None)
                     code = error.get("code") if isinstance(error, dict) else getattr(error, "code", None)
+                message = getattr(event, "message", None)
+                if not isinstance(message, str):
+                    message = error.get("message") if isinstance(error, dict) else getattr(error, "message", None)
                 if isinstance(diagnostics, dict):
                     diagnostics["saw_text"] = saw_text
                     if isinstance(code, str) and code.strip():
                         diagnostics["error_code"] = code.strip()
+                    combined = f"{code or ''} {message or ''}".lower()
+                    if any(
+                        marker in combined
+                        for marker in ("rate_limit", "rate limit", "too many requests", "429", "tokens per minute")
+                    ):
+                        diagnostics["rate_limited"] = True
                 if isinstance(code, str) and code.lower() in CONTENT_FILTER_CODES:
                     raise ContentFilterBlocked("content_filter")
                 raise RuntimeError("response_stream_error")

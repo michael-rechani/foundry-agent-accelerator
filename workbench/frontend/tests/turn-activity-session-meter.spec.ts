@@ -1,6 +1,6 @@
 import { type Page, expect, test } from '@playwright/test'
 import { agent, openSteps, openWorkspace, send } from './helpers/chat-lab'
-import { hoodSwitch, workspaceNav } from './helpers/navigation'
+import { hoodSwitch, openChat } from './helpers/navigation'
 
 declare global {
   interface Window {
@@ -231,7 +231,7 @@ test('session meter stays visible without Under the hood, formats tokens and cac
 
   // Return to Chat without reloading; cost reflects cached rate:
   // (3800 * 2 + 6200 * 0.5 + 2400 * 10) / 1_000_000 = 0.0347
-  await workspaceNav(page).getByRole('button', { name: 'Chat' }).click()
+  await openChat(page)
   await expect(meter.locator('.session-meter-cost')).toHaveText('~$0.0347')
   await expect(meter.getByRole('button', { name: 'Set rates' })).toHaveCount(0)
 })

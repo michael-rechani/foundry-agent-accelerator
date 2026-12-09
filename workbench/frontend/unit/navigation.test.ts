@@ -9,7 +9,8 @@ describe('workspace links', () => {
   })
 
   it('keeps legacy and saved-review links', () => {
-    assert.equal(viewForHash('#start'), 'library')
+    assert.equal(viewForHash('#start'), 'chat')
+    assert.equal(viewForHash('#build'), 'build')
     assert.equal(
       viewForHash('#review-12345678-1234-1234-1234-123456789abc'),
       'reviews',

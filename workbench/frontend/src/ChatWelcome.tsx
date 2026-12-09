@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Check } from 'lucide-react'
 import { isDesignerId } from './agent-designer'
+import { isAutoRouteId } from './auto-route'
 import type { ImportedBlueprint } from './bundle-import'
 import { previewBlurb } from './library-helpers'
 import type { Agent, Config } from './workspace-config'
@@ -8,6 +9,21 @@ import type { Agent, Config } from './workspace-config'
 // What is in the message box: nothing, an example the app put there, or the
 // person's own words.
 export type DraftMode = 'empty' | 'example' | 'typed'
+
+const DESIGNER_STARTERS = [
+  {
+    label: 'Sales follow-up assistant',
+    text: 'Build an agent that drafts concise post-call follow-up emails for sales reps, lists next steps and owners, and never promises unapproved discounts or delivery dates.',
+  },
+  {
+    label: 'HR onboarding Q&A',
+    text: 'Build an agent that answers new-hire onboarding questions from supplied handbook excerpts, cites the exact policy section, and routes benefits or payroll exceptions to HR.',
+  },
+  {
+    label: 'Meeting action-item tracker',
+    text: 'Build an agent that turns messy meeting notes into a clean table of decisions, action items, owners, and due dates, flagging anything missing an owner or deadline.',
+  },
+] as const
 
 // The first sentence of a starter gives a concise hover tooltip.
 const outcome = (text: string) => {
@@ -18,11 +34,13 @@ const outcome = (text: string) => {
 export function ChatWelcome({
   agent,
   isPreview,
+  showShowcase = false,
   importedBlueprint = null,
 }: {
   agent?: Agent
   isPreview: boolean
   inProgress?: boolean
+  showShowcase?: boolean
   importedBlueprint?: ImportedBlueprint | null
 }) {
   const isDesigner = !!agent && isDesignerId(agent.id)
@@ -42,10 +60,23 @@ export function ChatWelcome({
   if (isDesigner) {
     return (
       <div className="chat-welcome simple">
-        <h1>What do you want to build?</h1>
+        <h1>Build your own agent</h1>
         <p className="welcome-subtitle">
-          Describe an agent in plain English — we&apos;ll shape its instructions
-          together, test it here, and package it for Microsoft Foundry.
+          Describe what you want in plain English — we&apos;ll shape the
+          instructions together, test it live, and get it ready for Microsoft
+          Foundry.
+        </p>
+      </div>
+    )
+  }
+
+  if (showShowcase) {
+    return (
+      <div className="chat-welcome">
+        <h1>Try Microsoft Foundry agents</h1>
+        <p className="welcome-subtitle">
+          Pick a workflow below to chat or talk live — or ask anything and let
+          Foundry route it automatically.
         </p>
       </div>
     )
@@ -70,21 +101,28 @@ export function ChatStarters({
   agent,
   config,
   draftMode,
+  imported = false,
   onPrompt,
 }: {
   agent?: Agent
   config: Config | null
   draftMode: DraftMode
+  imported?: boolean
   onPrompt: (text: string) => void
 }) {
   const [chosen, setChosen] = useState<string>()
-  if (!config || !agent || draftMode === 'typed' || isDesignerId(agent.id))
-    return null
+  if (!config || !agent || draftMode === 'typed') return null
 
-  const items = agent.prompts.map((prompt) => ({
-    label: prompt.label,
-    text: prompt.text,
-  }))
+  const isDesigner = isDesignerId(agent.id)
+  if (isDesigner && imported) return null
+  if (!isDesigner && isAutoRouteId(agent.id)) return null
+
+  const items = isDesigner
+    ? DESIGNER_STARTERS
+    : agent.prompts.map((prompt) => ({
+        label: prompt.label,
+        text: prompt.text,
+      }))
   if (!items.length) return null
 
   return (

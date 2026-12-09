@@ -2,7 +2,12 @@ import { expect, test } from '@playwright/test'
 import { registry, screenshot } from './fixtures'
 import { agent, openWorkspace, send } from './helpers/chat-lab'
 import { expectFitsViewport, useNarrowLayout } from './helpers/layout'
-import { hoodSwitch, openLibraryTab, workspaceNav } from './helpers/navigation'
+import {
+  hoodSwitch,
+  openChat,
+  openLibraryTab,
+  workspaceNav,
+} from './helpers/navigation'
 
 test('catalog uses customer names while retaining runtime targets and scenario status', async ({
   page,
@@ -34,16 +39,16 @@ test('catalog uses customer names while retaining runtime targets and scenario s
   ])
   await openLibraryTab(page, /^Ready to chat/)
   await expect(page.locator('.catalog-agent h2')).toHaveText([
-    'Support escalation triage',
-    'Finance & contract control',
-    'Document & form extraction',
-    'Field operations & safety copilot',
+    'Customer Support',
+    'Finance & Billing',
+    'Document Assistant',
+    'Operations & Safety',
   ])
   await expect(page.locator('.category-label')).toHaveText([
-    'Text & Voice Live',
+    'Chat & Voice',
     'Invoices & Contracts',
     'Documents & Forms',
-    'Voice Live & Field Safety',
+    'Chat & Voice',
   ])
   await expect(page.locator('.catalog-paths')).toHaveCount(0)
   await expect(page.locator('.catalog-status')).toHaveCount(0)
@@ -81,10 +86,12 @@ test('catalog uses customer names while retaining runtime targets and scenario s
       "Editing it does not change a deployed agent's instructions or tools.",
     )
   }
-  await page.getByRole('textbox', { name: 'Search agents' }).fill('Voice Live')
+  await page
+    .getByRole('textbox', { name: 'Search agents' })
+    .fill('Chat & Voice')
   await expect(page.locator('.catalog-agent h2')).toHaveText([
-    'Support escalation triage',
-    'Field operations & safety copilot',
+    'Customer Support',
+    'Operations & Safety',
   ])
   await expectFitsViewport(page)
   expect(state.requests).toHaveLength(0)
@@ -184,9 +191,11 @@ test('on a wide screen Chat stays focused and keeps agent details in About this 
   await aboutSummary.click()
   await expect(infoPanel).toBeHidden()
 
-  await nav.getByRole('button', { name: 'Performance', exact: true }).click()
+  await nav
+    .getByRole('button', { name: 'Performance & pricing', exact: true })
+    .click()
   await expect(aboutSummary).toHaveCount(0)
-  await nav.getByRole('button', { name: 'Chat', exact: true }).click()
+  await openChat(page)
   await expect(aboutSummary).toBeVisible()
   await page.setViewportSize({ width: 900, height: 900 })
   await expect(aboutSummary).toBeVisible()

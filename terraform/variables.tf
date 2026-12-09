@@ -456,7 +456,7 @@ variable "model_router_deployment" {
   type = object({
     deployment_name = optional(string, "model-router")
     sku_name        = optional(string, "GlobalStandard")
-    capacity        = optional(number, 10)
+    capacity        = optional(number, 250)
     routing_mode    = optional(string, "balanced")
     models = list(object({
       format  = string
@@ -468,7 +468,7 @@ variable "model_router_deployment" {
   default = {
     deployment_name = "model-router"
     sku_name        = "GlobalStandard"
-    capacity        = 10
+    capacity        = 250
     routing_mode    = "balanced"
     models = [
       { format = "OpenAI", name = "gpt-4o-mini", version = "2024-07-18" },

@@ -34,6 +34,8 @@ import {
   formatJsonValue,
   formatTimestamp,
   formatVoiceReason,
+  humanToolName,
+  humanVoiceName,
   initialVoiceSessionState,
   loadVoiceConfig,
   reduceVoiceEvent,
@@ -61,23 +63,27 @@ const STATE_LABELS: Record<VoiceCallState, string> = {
 }
 
 export function VoiceLiveWorkspace({
+  initialTemplateId,
   onNotice,
 }: {
+  initialTemplateId?: string
   onNotice?: (message: string) => void
 }) {
   const [config, setConfig] = useState<VoiceConfig>(FALLBACK_VOICE_CONFIG)
   const [configFallback, setConfigFallback] = useState(true)
   const [configLoading, setConfigLoading] = useState(true)
+  const initialAgent =
+    FALLBACK_VOICE_CONFIG.agents.find(
+      (item) => item.template_id === initialTemplateId,
+    ) ?? FALLBACK_VOICE_CONFIG.agents[0]
   const [selectedTemplateId, setSelectedTemplateId] = useState(
-    FALLBACK_VOICE_CONFIG.agents[0].template_id,
+    initialAgent.template_id,
   )
   const [session, setSession] = useState<VoiceSessionState>(() =>
-    initialVoiceSessionState(
-      FALLBACK_VOICE_CONFIG,
-      FALLBACK_VOICE_CONFIG.agents[0],
-    ),
+    initialVoiceSessionState(FALLBACK_VOICE_CONFIG, initialAgent),
   )
   const [callMode, setCallMode] = useState<VoiceMode | null>(null)
+  const [micActive, setMicActive] = useState(false)
   const [micMuted, setMicMuted] = useState(false)
   const [speechPlayback, setSpeechPlayback] = useState(false)
   const [audioLevel, setAudioLevel] = useState(0)
@@ -103,6 +109,19 @@ export function VoiceLiveWorkspace({
   useEffect(() => {
     callModeRef.current = callMode
   }, [callMode])
+
+  useEffect(() => {
+    if (!initialTemplateId) return
+    const nextProfile = config.agents.find(
+      (item) => item.template_id === initialTemplateId,
+    )
+    if (!nextProfile || nextProfile.template_id === selectedTemplateId) return
+    setSession((prev) => {
+      if (prev.active) return prev
+      setSelectedTemplateId(nextProfile.template_id)
+      return initialVoiceSessionState(config, nextProfile)
+    })
+  }, [initialTemplateId, config, selectedTemplateId])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -166,6 +185,7 @@ export function VoiceLiveWorkspace({
     playerRef.current = null
     speechRef.current.cancel()
     setAudioLevel(0)
+    setMicActive(false)
     setMicMuted(false)
   }
 
@@ -197,12 +217,18 @@ export function VoiceLiveWorkspace({
     stopMedia()
   }
 
-  function startSession(mode: VoiceMode, initialMessage?: VoiceClientMessage) {
+  function startSession(
+    mode: VoiceMode,
+    initialMessage?: VoiceClientMessage,
+    options?: { captureMic?: boolean },
+  ) {
     teardownConnection()
     setDraftCopied(false)
     setCallSeconds(0)
     setCallMode(mode)
     callModeRef.current = mode
+    const shouldCaptureMic = mode === 'live' && options?.captureMic !== false
+    setMicActive(shouldCaptureMic)
 
     const fresh = initialVoiceSessionState(config, profile)
     setSession({
@@ -211,7 +237,9 @@ export function VoiceLiveWorkspace({
       callState: 'connecting',
       statusDetail:
         mode === 'live'
-          ? 'Connecting to live voice and microphone…'
+          ? shouldCaptureMic
+            ? 'Connecting to live voice and microphone…'
+            : 'Connecting to live voice…'
           : 'Starting demo call…',
       meter: {
         ...fresh.meter,
@@ -258,7 +286,7 @@ export function VoiceLiveWorkspace({
       connection.send(initialMessage)
     }
 
-    if (mode === 'live') {
+    if (shouldCaptureMic) {
       const mic = new VoiceMicCapture()
       micRef.current = mic
       void mic
@@ -346,6 +374,14 @@ export function VoiceLiveWorkspace({
       playerRef.current?.flush()
       speechRef.current.cancel()
       connectionRef.current.send({ type: 'text.send', text: trimmed })
+      return
+    }
+    if (config.live_available) {
+      startSession(
+        'live',
+        { type: 'text.send', text: trimmed },
+        { captureMic: false },
+      )
       return
     }
     startSession('simulate', { type: 'text.send', text: trimmed })
@@ -470,7 +506,10 @@ export function VoiceLiveWorkspace({
                   <span className="voice-agent-role">{item.role}</span>
                 </span>
                 <span className="voice-agent-meta">
-                  <span className="voice-agent-voice">{item.voice}</span>
+                  <span className="voice-agent-voice">
+                    {humanVoiceName(item.voice)}
+                    <code className="hood-only"> · {item.voice}</code>
+                  </span>
                   <span>{selected ? 'Selected' : 'Switch agent'}</span>
                 </span>
               </button>
@@ -520,7 +559,7 @@ export function VoiceLiveWorkspace({
                 <span>Interrupt</span>
               </button>
 
-              {callMode === 'live' && (
+              {callMode === 'live' && micActive && (
                 <button
                   type="button"
                   className="voice-btn"
@@ -759,9 +798,10 @@ export function VoiceLiveWorkspace({
                         className={`voice-receipt-card status-${receipt.status}`}
                       >
                         <div className="voice-receipt-head">
-                          <code className="voice-receipt-name">
-                            {receipt.name}
-                          </code>
+                          <span className="voice-receipt-name">
+                            {humanToolName(receipt.name)}
+                            <code className="hood-only"> ({receipt.name})</code>
+                          </span>
                           <span
                             className={`voice-receipt-badge status-${receipt.status}`}
                           >

@@ -1,7 +1,7 @@
 import { type Page, expect, test } from '@playwright/test'
 import { guidedReview, registry } from './fixtures'
 import { openWorkspace } from './helpers/chat-lab'
-import { workspaceNav } from './helpers/navigation'
+import { followLink } from './helpers/navigation'
 
 const caseHelper = registry.find(
   (item) => item.id === 'finance-contract-control',
@@ -25,9 +25,7 @@ test('What can I create? lives in the Agent library header with no model call', 
   page,
 }) => {
   const state = await openWorkspace(page, { config: twoAgents })
-  await workspaceNav(page)
-    .getByRole('button', { name: /^Agents/ })
-    .click()
+  await followLink(page, '#library')
   const toggle = page
     .locator('.library-hero')
     .getByRole('button', { name: /What can I create\?/ })
@@ -47,9 +45,7 @@ test('choosing an agent from What can I create? starts a chat with it', async ({
   page,
 }) => {
   await openWorkspace(page, { config: twoAgents })
-  await workspaceNav(page)
-    .getByRole('button', { name: /^Agents/ })
-    .click()
+  await followLink(page, '#library')
   await page
     .locator('.library-hero')
     .getByRole('button', { name: /What can I create\?/ })

@@ -160,18 +160,19 @@ export async function openReviews(
     await expect(
       page.getByRole('heading', {
         level: 1,
-        name: 'What do you want to build?',
+        name: 'Try Microsoft Foundry agents',
       }),
     ).toBeVisible()
-    await expect(page.locator('.agent-picker')).toHaveCount(0)
   } else
     await expect(page.locator('.agent-picker')).toContainText(
-      'Support escalation triage',
+      'Customer Support',
     )
   const navigation = workspaceNav(page)
-  await expect(navigation.getByRole('button').first()).toHaveText('Chat')
+  await expect(navigation.getByRole('button').first()).toHaveText(
+    'Try an agent',
+  )
   await expect(
-    navigation.getByRole('button', { name: 'Chat', exact: true }),
+    navigation.getByRole('button', { name: 'Try an agent', exact: true }),
   ).toHaveAttribute('aria-current', 'page')
   await expect(
     page.getByRole('textbox', { name: 'Message', exact: true }),

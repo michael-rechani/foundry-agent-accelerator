@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { openSteps, openWorkspace, send } from './helpers/chat-lab'
 import { creationCapability } from './helpers/lab-config'
+import { openChat } from './helpers/navigation'
 
 test('sharing details sit in the composer and the top bar has no shared-lab badge', async ({
   page,
@@ -93,7 +94,13 @@ test('sharing details omit saved records when both services are disabled', async
 test('disconnected preview does not claim connected shared storage', async ({
   page,
 }) => {
-  await openWorkspace(page, { preview: true })
+  await openWorkspace(page, { preview: true, startup: true })
+  await expect(
+    page.getByRole('heading', {
+      level: 1,
+      name: 'Try Microsoft Foundry agents',
+    }),
+  ).toBeVisible()
   await expect(page.getByTitle('About this shared lab')).toHaveCount(0)
   await expect(page.getByText('Local preview', { exact: true })).toBeVisible()
   await expect(page.locator('.environment-badge')).toHaveAttribute(
@@ -200,7 +207,7 @@ test('history timeout releases controls without losing the draft', async ({
   await expect(page.getByRole('status')).toContainText(
     'History request stopped',
   )
-  await page.getByRole('button', { name: 'Chat', exact: true }).click()
+  await openChat(page)
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(
     'Keep this draft',
   )
@@ -239,7 +246,7 @@ test('Entra owner-scoped history uses account-private copy and surfaces sign-in 
     'Only your signed-in Microsoft Entra account can access your saved chats and your saved reviews.',
   )
   await expect(privacy).not.toContainText('Anyone with access to this Lab can')
-  const historyButton = page.getByRole('button', { name: /^Saved history/ })
+  const historyButton = page.getByRole('button', { name: /^Recent chats/ })
   await expect(historyButton).toBeVisible()
   await historyButton.click()
   await expect(

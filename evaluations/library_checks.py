@@ -239,7 +239,7 @@ def _fixture_problems(case, tool_names):
             found = False
         if found != should_exist:
             problems.append(f"{name}({identifier}) " + ("did not resolve" if should_exist else "unexpectedly resolved"))
-        if identifier.lower() not in case_input(case).lower():
+        if not (should_exist and identifier.strip().lower() == "default") and identifier.lower() not in case_input(case).lower():
             problems.append(f"fixture id {identifier} is not in the input")
     return problems
 

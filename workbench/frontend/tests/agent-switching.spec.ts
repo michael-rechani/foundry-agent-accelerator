@@ -3,7 +3,7 @@ import { guidedReview, registry } from './fixtures'
 import { support } from './helpers/catalog'
 import { openWorkspace, send } from './helpers/chat-lab'
 import { openAgent, openLibrary } from './helpers/library-lab'
-import { libraryNav, openChat, workspaceNav } from './helpers/navigation'
+import { followLink, libraryNav, openChat, tryNav } from './helpers/navigation'
 
 const caseHelper = registry.find(
   (item) => item.id === 'finance-contract-control',
@@ -61,8 +61,14 @@ test('switching agents says what will happen and waits for a yes', async ({
   await expect(pickerName(page)).toHaveText(caseHelper.label)
   await expect(editor(page)).toHaveValue('')
   await expect(
-    page.getByRole('heading', { name: caseHelper.label, exact: true }),
+    page.getByRole('heading', {
+      level: 1,
+      name: 'Try Microsoft Foundry agents',
+    }),
   ).toBeVisible()
+  await expect(
+    page.locator('.showcase-tile-main', { hasText: caseHelper.label }),
+  ).toHaveAttribute('aria-pressed', 'true')
 })
 
 test('a conversation asks before switching until it is saved', async ({
@@ -137,9 +143,7 @@ test('New chat is available from any view and opens an empty chat', async ({
 }) => {
   await openWorkspace(page, { config: twoAgents })
   await editor(page).fill('Fictional draft')
-  await workspaceNav(page)
-    .getByRole('button', { name: /^Agents/ })
-    .click()
+  await followLink(page, '#library')
   const newChat = page.getByRole('button', { name: 'New chat', exact: true })
   await expect(newChat).toBeVisible()
   await newChat.click()
@@ -170,7 +174,7 @@ test('New chat from Voice Live asks to start a new chat instead of switching to 
   await page.getByRole('button', { name: 'Send message' }).click()
   await expect(page.locator('.assistant-message')).toHaveCount(1)
 
-  await workspaceNav(page)
+  await tryNav(page)
     .getByRole('button', { name: 'Voice Live', exact: true })
     .click()
   await expect(
@@ -184,8 +188,12 @@ test('New chat from Voice Live asks to start a new chat instead of switching to 
   await expect(dialog).toContainText('Your unsaved conversation with')
   await dialog.getByRole('button', { name: 'Start new chat' }).click()
   await expect(
-    page.getByRole('heading', { level: 1, name: 'What do you want to build?' }),
+    page.getByRole('heading', {
+      level: 1,
+      name: 'Try Microsoft Foundry agents',
+    }),
   ).toBeVisible()
+  await expect(pickerName(page)).toHaveText(guidedReview.label)
 })
 
 test('examples step aside once the box has typed text, and stay while it holds an example', async ({
@@ -237,9 +245,7 @@ test('Agents opens the full list, but library tabs keep the agent you were readi
   await expect(agentPage).toBeVisible()
 
   await openChat(page)
-  await workspaceNav(page)
-    .getByRole('button', { name: /^Agents/ })
-    .click()
+  await followLink(page, '#library')
   await expect(list).toBeVisible()
   await expect(agentPage).toHaveCount(0)
 })
