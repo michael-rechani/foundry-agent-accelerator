@@ -17,7 +17,7 @@ instructions.
 
 | Area | Requirement |
 | --- | --- |
-| Deployment identity | Foundry Project Manager at project scope for standalone CLI deployment, as Microsoft Learn asks (Foundry User alone is live-confirmed sufficient for the Lab, but standalone CLI runs have still used broader operator/deployer roles); see [permissions](permissions.md#foundry-user-and-foundry-project-manager). |
+| Deployment identity | Foundry User at project scope (live-confirmed on 2026-12-08 under #128/#390/#393 for both the Lab and standalone CLI `hosted-agents/deployment.py`; Microsoft Learn lists Foundry Project Manager only when creating role assignments); see [permissions](permissions.md#foundry-user-and-foundry-project-manager). |
 | Credential model | Authorized managed identity only |
 | Runner | Private-network machine with Foundry DNS and routing |
 | Source transfer | Reviewed source files only |
@@ -41,12 +41,14 @@ instructions.
   This runner needs Python 3.14 and the staged deployment requirements, not
   Node, Docker, Terraform state, or `azd` just to publish Python source.
 - Confirm the subscription, tenant, project endpoint, intended agent, and change.
-- For standalone CLI deployment with `hosted-agents/deployment.py`, grant
-  Foundry Project Manager at project scope, as Microsoft Learn's
+- Grant **Foundry User** at project scope. Live verification on 2026-12-08
+  (#128, #390, #393) confirmed Foundry User alone is sufficient for both the
+  Lab (`workbench/agent_publisher.py`) and standalone CLI deployment
+  (`hosted-agents/deployment.py` / `hosted-agents/publish_flagship.py`) without
+  Foundry Project Manager (Microsoft Learn's
   [deployment guide](https://learn.microsoft.com/azure/foundry/agents/how-to/deploy-hosted-agent#required-permissions)
-  asks. Live verification on 2026-12-08 (#128, #390) confirmed Foundry User
-  alone is sufficient for the Lab (`workbench/agent_publisher.py`), while
-  standalone CLI runs have still used broader operator or deployer roles; see
+  mentions Foundry Project Manager for cases that create role assignments, which
+  these publishers do not perform); see
   [Foundry User and Foundry Project Manager](permissions.md#foundry-user-and-foundry-project-manager).
 - Use an authorized managed identity; never transfer passwords or bearer tokens.
 - Transfer only reviewed source files, not Terraform state, plans, variable

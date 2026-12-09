@@ -182,17 +182,11 @@ and Docker need the headroom. Change `vm_size` if you want to try it.
    addresses by resolving the account's private endpoint name from the runner.
    For backend access, also preserve the approved
    `state_backend_private_endpoint_ips` input on every runner plan.
-   The existing dev runner already has remote state. Inventory that state first;
-   the legacy [`import-live.ps1`](../../scripts/terraform/import-live.ps1) is only
-   for separately approved adoption of resources proven absent from it, not a
-   reason to write state from the jumpbox. GitHub is the normal state writer.
-   The helper checks managed resources in the root and all child modules for
-   existing ownership. It refuses unreadable, empty or mismatched runner state,
-   malformed modules or managed resources without IDs, and requires a nonempty
-   single-line registry address list. It is not wired into a protected import
-   workflow; any non-GitHub writer needs a separately approved and documented
-   exception. The address check does not verify every live exception; review the
-   full plan and all private endpoint inputs.
+   The clean `westus3` rollout manages the runner directly in remote Terraform
+   state; GitHub is the normal state writer, and any non-GitHub writer needs a
+   separately approved and documented exception (the legacy `import-live.ps1`
+   adoption helper was retired under #390/#393). Review the full plan and all
+   private endpoint inputs before applying.
 3. Copy `backend.hcl.example` to ignored `backend.hcl` and fill in the secured
    state account.
 4. Run:

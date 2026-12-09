@@ -8,7 +8,7 @@ that a remote installation is new: the operator must confirm ownership separatel
 Retain bootstrap inputs/state in their original working copy. After separately
 approved bootstrap, prepare this profile in another clean checkout using the
 reviewed DNS zone ID; existing bootstrap artifacts are intentionally rejected.
-By default this profile keeps Terraform's 21-model cost-capped Model Router enabled
+By default this profile keeps Terraform's 19-model cost-capped Model Router enabled
 exclusively ($0 idle cost, model_deployment = null, with agent_creation_model = null
 inheriting model-router from platform_state) and deploys no standalone fixed model.
 Pass -DisableModelRouter only to disable Model Router and pin gpt-4.1-mini.

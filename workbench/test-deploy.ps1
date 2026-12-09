@@ -277,12 +277,16 @@ try {
         if ($Arguments.Count -eq 1 -and $Arguments[0] -match 'deploy\.py$') {
             $script:publishedModels.Add($env:FOUNDRY_MODEL_NAME)
         }
+        if ($Arguments.Count -ge 3 -and $Arguments[0] -match 'publish_flagship\.py$' -and $Arguments[1] -eq '--agent') {
+            $script:publishedFlagships.Add("$($Arguments[2])@$($env:FOUNDRY_MODEL_NAME)")
+        }
     }
     $Agent = @('basic-responses-agent')
     $script:approval = $true
     $script:modelOutputReads = 0
     $script:failModelOutput = $false
     $script:publishedModels = [Collections.Generic.List[string]]::new()
+    $script:publishedFlagships = [Collections.Generic.List[string]]::new()
     $script:agentOutputs = $routerOutputs
     $stageOutput = (Invoke-AgentsStage 6>&1 | Out-String)
     if ($stageOutput -match 'private-sensitive-value') { throw 'Agent publication logged a sensitive Terraform output.' }
@@ -303,12 +307,56 @@ try {
         if ($_.Exception.Message -notmatch 'not approved') { throw }
     }
     Assert-Equal $before $script:publishedModels.Count 'a declined publication never starts'
+    # Flagship agent dispatch through hosted-agents/publish_flagship.py (no Azure/Python invoked).
     $script:approval = $true
+    $script:agentOutputs = $routerOutputs
+    $script:publishedFlagships.Clear()
+    $Agent = @('flagship')
+    Invoke-AgentsStage
+    Assert-Equal 'customer-support-escalation@custom-router,finance-contract-control@custom-router,document-intake@custom-router,field-ops-copilot@custom-router' ($script:publishedFlagships -join ',') 'flagship target expands and publishes all four Lab flagships'
+    $script:publishedFlagships.Clear()
+    $Agent = @('field-ops-copilot-agent')
+    Invoke-AgentsStage
+    Assert-Equal 'field-ops-copilot@custom-router' ($script:publishedFlagships -join ',') 'flagship agent name resolves to its catalog ID'
+
+    $Agent = @('basic-responses-agent')
     $AgentModel = 'explicit-fixed'
     $script:modelOutputReads = 0
     Invoke-AgentsStage
     Assert-Equal 'explicit-fixed' $script:publishedModels[-1] 'explicit agent model overrides the Router'
     Assert-Equal 0 $script:modelOutputReads 'explicit agent model does not read all platform outputs'
+
+    # Runner SSH key guard and existing dev.tfvars preservation on headless hosts.
+    $emptyKeyFile = Join-Path $temporary 'empty.pub'
+    Set-Content -LiteralPath $emptyKeyFile -Value '' -NoNewline
+    $RunnerSshPublicKeyPath = $emptyKeyFile
+    try { Get-RunnerSshPublicKey; throw 'empty SSH public key file was accepted' } catch {
+        if ($_.Exception.Message -notmatch 'not an SSH public key') { throw }
+    }
+    $RunnerSshPublicKeyPath = $null
+    $originalRunnerDir = $runnerDir
+    $runnerDir = Join-Path $temporary 'runner'
+    New-Item -ItemType Directory -Path $runnerDir | Out-Null
+    Set-Content -LiteralPath (Join-Path $runnerDir 'dev.tfvars') -Value "subscription_id = `"$subscription`"`n"
+    $originalAssertRunner = ${function:Assert-RunnerInputs}
+    $originalAssertNat = ${function:Assert-ExistingRunnerNat}
+    $originalGetKey = ${function:Get-RunnerSshPublicKey}
+    function Assert-RunnerInputs { }
+    function Assert-ExistingRunnerNat([string]$Group) { }
+    function Get-RunnerSshPublicKey { throw 'Get-RunnerSshPublicKey should not run when runner/dev.tfvars already exists.' }
+    function Get-Native([string]$Command, [string[]]$Arguments) {
+        switch (($Arguments | Select-Object -Skip 1) -join ',') {
+            'output,-raw,resource_group_name' { return 'rg-platform' }
+            'output,-raw,management_virtual_network_name' { return 'vnet-jumpbox' }
+            default { throw "Unexpected runner output request: $($Arguments -join ' ')" }
+        }
+    }
+    Invoke-RunnerStage
+    Assert-Equal 'runner' $script:plannedLabel 'existing runner dev.tfvars still runs reviewed plan without re-reading SSH key'
+    Set-Item Function:Assert-RunnerInputs -Value $originalAssertRunner
+    Set-Item Function:Assert-ExistingRunnerNat -Value $originalAssertNat
+    Set-Item Function:Get-RunnerSshPublicKey -Value $originalGetKey
+    $runnerDir = $originalRunnerDir
 
     $file = Join-Path $temporary 'x.tfvars'
     Set-Content -LiteralPath $file -Value "registry_name = `"abc123`"`n# image = `"no`""

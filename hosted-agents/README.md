@@ -47,6 +47,7 @@ observability, and version lifecycle.
 Core reusable packaging and deployment modules live directly in `hosted-agents/`:
 
 - [`deployment.py`](deployment.py): Deterministic ZIP packaging, preflight checks, version creation, route promotion, smoke testing, and safe rollback recovery.
+- [`publish_flagship.py`](publish_flagship.py): Packages and publishes one or all four Lab flagship agents from `workbench/agents.json` and `workbench/agent_templates/agents/` using `deployment.py` (also wired into `deploy.ps1 -Stage agents -Agent flagship`).
 - [`bundle.py`](bundle.py): Offline `.agent-bundle.zip` export, inspection, and explicit-destination deployment for `basic-responses-agent` and Lab-created agents.
 - [`hosted_runtime.py`](hosted_runtime.py): Reusable Microsoft Agent Framework start-up and Agent Optimizer candidate overlay helpers.
 
@@ -64,12 +65,13 @@ least-privilege role-based access control (RBAC) role.
 The generated agent identity can invoke project models and use session storage
 by default.
 
-The deploying identity needs permission to create versions and update endpoint
-routing at project scope. Microsoft Learn's
+The deploying identity needs **Foundry User** at project scope to create
+versions and update endpoint routing (live-verified on 2026-12-08 under #393
+for standalone CLI deployment, and #128/#390 for the Lab). Microsoft Learn's
 [deployment guide](https://learn.microsoft.com/azure/foundry/agents/how-to/deploy-hosted-agent#required-permissions)
-asks for Foundry Project Manager, so this walkthrough does too. Learn's pages
-disagree on whether Foundry User is enough, and this repository hasn't tested
-it. See
+mentions Foundry Project Manager for cases that also create role assignments
+for the generated agent identity, which this repository's publishers never do.
+See
 [Foundry User and Foundry Project Manager](../docs/permissions.md#foundry-user-and-foundry-project-manager).
 
 ## Deployment walkthrough
@@ -86,8 +88,8 @@ the working directory for the staged layout.
 
 1. Confirm the baseline Terraform apply succeeded.
 2. Confirm local Python 3.14 is available.
-3. Sign in with an Azure identity that has Foundry Project Manager at project
-   scope. See [Scope and safety boundaries](#scope-and-safety-boundaries).
+3. Sign in with an Azure identity that has **Foundry User** at project scope.
+   See [Scope and safety boundaries](#scope-and-safety-boundaries).
 4. Confirm private Domain Name System (DNS) and routing to the project.
 5. Confirm the tenant and subscription before mutation.
 6. Confirm no other deployment of the same agent is active.
@@ -136,13 +138,26 @@ the next command rather than relying on shell activation or PATH.
 
 ### 5. Deploy explicitly
 
+Publish the minimal baseline sample:
+
 ```powershell
 & $python "$sample/deploy.py"
 if ($LASTEXITCODE -ne 0) { throw 'Agent deployment or smoke verification failed' }
 ```
 
-This command creates a billable version and changes routing. It isn't a
-Terraform plan or a dry run. Require successful activation and all smoke checks.
+Or publish all four Lab flagship agents from `workbench/agents.json` (pass
+`--agent <id>` for a single flagship, or `--skip-smoke-test` when deferring
+billable smoke prompts to `workbench/test-private.ps1`):
+
+```powershell
+& $python hosted-agents/publish_flagship.py --all
+if ($LASTEXITCODE -ne 0) { throw 'Flagship agent deployment failed' }
+```
+
+Or run `deploy.ps1 -Stage agents -Agent flagship` from the repository root.
+
+These commands create billable versions and change routing. They aren't
+Terraform plans or dry runs. Require successful activation and smoke checks.
 
 ### 6. Verify the route and handle failures
 
