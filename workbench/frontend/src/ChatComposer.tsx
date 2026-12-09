@@ -120,7 +120,7 @@ export function ChatComposer({
                   : plain || clean
                     ? 'Describe the agent you want to build in plain English...'
                     : agent && isAutoRouteId(agent.id)
-                      ? 'Ask any support, billing, document, or safety question — Foundry routes it automatically...'
+                      ? 'Ask any support, billing, document, or safety question — the Lab picks the best specialist...'
                       : `Message ${agent?.label || 'your agent'}...`
           }
           value={draft}
@@ -285,7 +285,7 @@ export function ChatComposer({
                 ? config.history_scope === 'owner'
                   ? 'Saved chats are private to your account'
                   : 'Saved chats are shared in this Lab'
-                : 'Private to your account'}
+                : 'Chat history is off'}
           </p>
           <details>
             <summary>Privacy &amp; billing</summary>

@@ -19,7 +19,30 @@
 &nbsp;·&nbsp;
 [MIT license](LICENSE)
 
-Design, test, package, and deploy hosted agents on **Microsoft Foundry** in a private-by-default Azure landing zone. This accelerator pairs an interactive **Agent Factory Studio** ("the Lab") with reusable Terraform (Azure Verified Modules), hosted-agent code, and offline/live evaluations—taking teams from a prompt idea or imported `.agent-bundle.zip` to a reviewed, governed deployment with no public runtime endpoints or Bastion-first setup.
+Design, test, package, and deploy hosted agents on **Microsoft Foundry** in a private-by-default Azure landing zone. This accelerator pairs a thin interactive showcase (**Foundry Agent Lab**) with reusable Terraform (Azure Verified Modules), hosted-agent code, and offline/live evaluations—taking teams from a plain-English idea or imported `.agent-bundle.zip` to a reviewed, governed deployment with no public runtime endpoints or Bastion-first setup.
+
+> [!NOTE]
+> **Sample accelerator, not an official Microsoft product.** Local preview makes no model calls; all built-in tools use sample fictional records. Fresh Azure installs still require approved agent publication, verified routing, synthetic acceptance, and separate authoring approval ([readiness gates](docs/lab-deployment.md#fresh-install-approval-and-acceptance-gates) · [low-cost profile](docs/lab-deployment.md#fresh-install-low-cost-profile)).
+
+## Why Microsoft Foundry
+
+**Foundry Agent Lab** is a thin showcase — **Microsoft Foundry** is the production platform doing the work behind it.
+
+### See real Foundry proof in 2 minutes (Finance & Billing)
+
+Open **Try an agent** → **Finance & Billing** → **Try example** (or paste your own fictional vendor bill):
+
+1. **Grounded contract & policy lookups:** The hosted Foundry agent (`finance-contract-control-agent`) checks sample vendor contract rates and the finance/legal approval matrix in read-only mode.
+2. **Deterministic math with zero double-counting:** A local calculator breaks down printed-total math errors, rate overcharges, and uncontracted fees down to a `$0.00` remainder while separating changed terms (`Net 15` vs. `Net 45`, auto-renewal).
+3. **Human-in-the-loop boundary & direct Foundry traces:** Every reply ends with a clearly labeled `UNSENT DRAFT` vendor note and shows **How I got this** with the exact hosted Foundry agent and a direct **See this agent's traces in Foundry** link—no Developer tools required.
+
+| Why customers build on Microsoft Foundry | How this accelerator proves it |
+| --- | --- |
+| **Smart routing & lower cost** | **Model Router** (`model-router`) automatically matches each request to the right model tier for quality and cost, paired with lightweight Auto-Route triage so simple questions don't pay heavyweight reasoning costs. |
+| **Verified quality & safety guardrails** | Every agent ships with Terraform-managed content safety (`lab-baseline` RAI policy), deterministic math/policy checks, `UNSENT DRAFT` human-in-the-loop boundaries, and template test scorecards (`5 sample cases × 5 runs`) you can inspect before going live. |
+| **Chat & Voice Live in one governed project** | Run **four text specialists** (**Customer Support**, **Finance & Billing**, **Document Assistant**, **Operations & Safety**) on Foundry Agent Service alongside **two live 24 kHz Voice Live scenarios** (**Customer Support** and **Operations & Safety**) over a dedicated realtime voice session path in the same governed Foundry project. |
+| **Private-by-default enterprise security** | Deploy into your own Azure subscription with zero API keys (Entra ID + Managed Identity everywhere), Private Endpoints for Foundry, Cosmos DB, Storage, and AI Search, and opt-in Front Door Premium + WAF. |
+| **From plain-English idea to real deployment** | Design and test an agent in plain English with live revision diffs and `.agent-bundle.zip` export—or start from a ready template—then create it in Microsoft Foundry with explicit cost and operator approval gates backed by Terraform and private OIDC CI/CD. |
 
 <a id="interactive-architecture"></a>
 
@@ -32,22 +55,7 @@ Design, test, package, and deploy hosted agents on **Microsoft Foundry** in a pr
   </picture>
 </a>
 
-[**▶ Launch Live Interactive Explorer (GitHub Pages) ↗**](https://michael-rechani.github.io/foundry-agent-accelerator/) · Also built into the Lab at `/#architecture` (**Operations** > **Architecture**) — browser only, zero Azure setup. Step through all 7 traffic scenarios (Auto-Route vs. Coordinator, Private CI Deploy, optional Bastion toggle) and inspect every service's SKU, Private Endpoint, Private DNS zone, Entra RBAC role, and Terraform file.
-
-> [!NOTE]
-> **Sample accelerator, not an official Microsoft product.** Local preview makes no model calls. Fresh Azure installs still require approved agent publication, verified routing, synthetic acceptance, and separate authoring approval ([readiness gates](docs/lab-deployment.md#fresh-install-approval-and-acceptance-gates) · [low-cost profile](docs/lab-deployment.md#fresh-install-low-cost-profile)).
-
-## Why Microsoft Foundry
-
-The web app in this repo (**Foundry Agent Lab**) is a thin interactive showcase — **Microsoft Foundry** is the production platform doing the real work behind it.
-
-| Why customers build on Microsoft Foundry | How this accelerator proves it |
-| --- | --- |
-| **Smart routing & lower cost** | **Model Router** (`model-router`) automatically matches each request to the right model tier for quality and cost, paired with lightweight Auto-Route triage so simple questions don't pay heavyweight reasoning costs. |
-| **Verified quality & safety guardrails** | Every agent ships with Terraform-managed content safety (`lab-baseline` RAI policy), deterministic math/policy checks, `UNSENT DRAFT` human-in-the-loop boundaries, and automated scorecards you can verify before going live. |
-| **Chat, voice & tools on one runtime** | Run text specialists (**Customer Support**, **Finance & Billing**, **Document Assistant**, **Operations & Safety**) and live 24 kHz bidirectional **Voice Live** on the same governed Foundry Agent Service project. |
-| **Private-by-default enterprise security** | Deploy into your own Azure subscription with zero API keys (Entra ID + Managed Identity everywhere), Private Endpoints for Foundry, Cosmos DB, Storage, and AI Search, and opt-in Front Door Premium + WAF. |
-| **From plain-English idea to real deployment** | Design and test an agent in plain English with live revision diffs and `.agent-bundle.zip` export, then publish straight to Microsoft Foundry with explicit cost and operator approval gates — backed by reusable Terraform and private OIDC CI/CD. |
+[**▶ Launch Live Interactive Explorer (GitHub Pages) ↗**](https://michael-rechani.github.io/foundry-agent-accelerator/) · Also built into the Lab at `/#architecture` (**Developer tools** > **Diagnostics** > **Architecture**) — browser only, zero Azure setup. Step through all 7 traffic scenarios (Auto-Route vs. Coordinator, Private CI Deploy, optional Bastion toggle) and inspect every service's SKU, Private Endpoint, Private DNS zone, Entra RBAC role, and Terraform file.
 
 <a id="take-a-tour"></a>
 
@@ -76,7 +84,7 @@ Open **Try an agent** > **Voice Live** (`/#voice`) for bidirectional 24 kHz PCM1
 
 </details>
 
-The showcase keeps navigation to two clear destinations: **Try an agent** (Chat &amp; Voice Live across all four business agents, plus Auto-route) and **Build your own** (Design in plain English, Publish to Foundry, and Published agents), with **Recent chats** when history is enabled. Toggle **Developer tools** at the bottom of the sidebar for live **Diagnostics** (**Overview**, **Architecture**, **Performance &amp; pricing**, **Request log**). See the [Lab guide](docs/lab-pages-and-access.md#pages) for details.
+The showcase keeps navigation to two clear destinations: **Try an agent** (Chat across four business specialists + Auto-route, and Voice Live for **Customer Support** and **Operations & Safety**) and **Build your own** (Design in plain English, Start from a template, and Published agents), with **Recent chats** when history is enabled. Toggle **Developer tools** at the bottom of the sidebar for live **Diagnostics** (**Overview**, **Architecture**, **Performance &amp; pricing**, **Request log**). See the [Lab guide](docs/lab-pages-and-access.md#pages) for details.
 
 **On this page:** [Get started](#get-started) · [How it works](#how-it-works) · [Four flagship stories](#explore-four-flagship-stories) · [Deploy to Azure](#deploy-to-azure) · [Scope and limitations](#scope-and-limitations) · [What's included](#whats-included) · [Documentation](#documentation) · [Automated checks](#automated-checks)
 

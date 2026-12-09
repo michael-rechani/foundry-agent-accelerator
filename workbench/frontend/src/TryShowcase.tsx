@@ -84,7 +84,7 @@ export function BuildModeBar({
             onClick={() => onView('create')}
           >
             <Plus size={15} aria-hidden="true" />
-            <span>Publish to Foundry</span>
+            <span>Start from a template</span>
           </button>
         )}
         {publishedCount !== undefined && (
@@ -199,7 +199,7 @@ export function TryShowcase({
               onClick={() => onSelect(autoRouteId)}
             >
               <Sparkles size={13} aria-hidden="true" />
-              <span>Switch back to Auto-route</span>
+              <span>Let the Lab choose</span>
             </button>
           )}
           {custom.map((item) => {

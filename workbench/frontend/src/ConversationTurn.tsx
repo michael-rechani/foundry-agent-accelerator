@@ -76,7 +76,8 @@ function AnswerSteps({
   agentName?: string
 }) {
   const usage = usageLabel(turn.result.usage)
-  const agentUrl = foundryAgentUrl(foundryPortal, agentName)
+  const hostedAgent = turn.result.agent || agentName
+  const agentUrl = foundryAgentUrl(foundryPortal, hostedAgent)
   return (
     <section className="answer-steps">
       <h4>How I got this</h4>
@@ -144,12 +145,25 @@ function AnswerSteps({
           Answered directly with no extra lookups.
         </p>
       )}
-      {agentUrl && (
-        <p className="answer-steps-note hood-only">
-          <FoundryLink href={agentUrl}>
-            See this agent&apos;s traces in Foundry
-          </FoundryLink>
-        </p>
+      {(hostedAgent || agentUrl) && (
+        <div className="answer-foundry-proof">
+          <span>
+            Ran on <strong>Microsoft Foundry</strong>
+            {hostedAgent && (
+              <>
+                {' \u00b7 '}
+                <code>{hostedAgent}</code>
+              </>
+            )}
+            {' \u00b7 '}
+            {(turn.result.elapsed_ms / 1000).toFixed(1)} s
+          </span>
+          {agentUrl && (
+            <FoundryLink href={agentUrl}>
+              See this agent&apos;s traces in Foundry
+            </FoundryLink>
+          )}
+        </div>
       )}
     </section>
   )

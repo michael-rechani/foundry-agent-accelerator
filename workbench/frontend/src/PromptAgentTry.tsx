@@ -7,12 +7,14 @@ export function PromptAgentTry({
   disabled,
   active,
   onRunning,
+  onTested,
 }: {
   instructions: string
   timeoutMs: number
   disabled: boolean
   active?: boolean
   onRunning: (running: boolean) => void
+  onTested?: (instructions: string) => void
 }) {
   const [sample, setSample] = useState('')
   const [consent, setConsent] = useState(false)
@@ -50,7 +52,10 @@ export function PromptAgentTry({
         !result.text.trim()
       )
         throw new Error('The model did not return a usable response.')
-      if (!attempt.signal.aborted) setAnswer(result.text)
+      if (!attempt.signal.aborted) {
+        setAnswer(result.text)
+        onTested?.(instructions)
+      }
     } catch (problem) {
       setError(
         attempt.signal.aborted

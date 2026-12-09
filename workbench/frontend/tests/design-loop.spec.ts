@@ -572,7 +572,7 @@ async function startFromTemplate(page: Page, card: Locator) {
     .click()
   await expect(
     page.getByRole('heading', {
-      name: 'Publish to Microsoft Foundry',
+      name: 'Create from a template',
       level: 1,
     }),
   ).toBeVisible()
@@ -625,7 +625,7 @@ test('accepted revised instructions carry into Create agent, and the person can 
     page.getByText('These are the template’s prepared instructions'),
   ).toBeVisible()
 
-  await page.getByRole('button', { name: 'Use the accepted text' }).click()
+  await page.getByRole('button', { name: 'Use the tested text' }).click()
   await expect(instructions).toHaveValue(accepted)
 
   await authorize(page)
@@ -686,7 +686,7 @@ test('test evidence and accepted instructions survive a trip out of Chat', async
   await panel.getByRole('button', { name: propose }).click()
   await panel.getByRole('button', { name: 'Accept revision' }).click()
   await buildNav(page)
-    .getByRole('button', { name: 'Publish to Foundry' })
+    .getByRole('button', { name: 'Start from a template' })
     .click()
   await expect(card).toBeHidden()
   await buildNav(page)
@@ -731,7 +731,7 @@ test('leaving Chat pauses tests without discarding finished calls or restarting 
   await panel.getByRole('button', { name: 'Run 3 test calls' }).click()
   await expect.poll(() => tests.runs.length).toBe(2)
   await buildNav(page)
-    .getByRole('button', { name: 'Publish to Foundry' })
+    .getByRole('button', { name: 'Start from a template' })
     .click()
   await buildNav(page)
     .getByRole('button', { name: 'Design in plain English' })

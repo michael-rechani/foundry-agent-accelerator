@@ -4,7 +4,7 @@
   "template": {
     "model_profile": "extraction",
     "label": "Document Assistant",
-    "description": "Pulls key facts out of forms, emails, bills, or notes into a clean table or JSON—flagging gaps and conflicts without guessing.",
+    "description": "Pulls key facts out of pasted forms, emails, bills, or notes into a clean table or JSON—flagging gaps and conflicts without guessing.",
     "input": "Paste any form, email, meeting note, or invoice along with the fields you want pulled out.",
     "output": "A clean table (or JSON when asked), exact source labels for every value, and plain follow-up questions for anything missing or conflicting.",
     "limits": "Works strictly from the text you share—no file edits or database writes. Missing fields stay blank instead of being guessed.",
@@ -20,7 +20,7 @@
     "tasks": [
       "extract"
     ],
-    "summary": "Pulls key facts out of forms, emails, bills, or notes into a clean table or JSON—flagging gaps and conflicts without guessing.",
+    "summary": "Pulls key facts out of pasted forms, emails, bills, or notes into a clean table or JSON—flagging gaps and conflicts without guessing.",
     "expected_behavior": "Copies stated values with exact source labels, leaves missing fields blank (null), and flags conflicting details.",
     "human_decision": "A person validates extracted data and decides whether to update a record.",
     "keywords": [

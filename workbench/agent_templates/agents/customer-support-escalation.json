@@ -4,7 +4,7 @@
   "template": {
     "model_profile": "tool_calling",
     "label": "Customer Support",
-    "description": "Resolves customer issues, checks account and refund rules, tracks response times, and drafts calm replies.",
+    "description": "Triages customer issues, checks stored support plans and refund rules, calculates time open, and drafts calm replies.",
     "input": "Paste any customer message, complaint, or ticket — include a company name (like Northwind Logistics) or account ID to check a stored plan.",
     "output": "The bottom line, how long the issue has been open, who needs to approve any credit or refund, open questions for your team, and an unsent reply to the customer.",
     "limits": "Checks support plans and credit rules in read-only mode. Support leads and account owners approve credits, set priority levels, promise timelines, and send replies.",
@@ -35,7 +35,7 @@
       "review",
       "draft"
     ],
-    "summary": "Resolves customer issues, checks account and refund rules, tracks response times, and drafts calm replies.",
+    "summary": "Triages customer issues, checks stored support plans and refund rules, calculates time open, and drafts calm replies.",
     "expected_behavior": "Keeps conflicting timestamps visible, verifies how long the issue has been open, names who needs to approve any credit, and drafts a calm unsent reply.",
     "human_decision": "Support leads and account owners make the call on credits, priority changes, escalations, and sending customer updates.",
     "keywords": [

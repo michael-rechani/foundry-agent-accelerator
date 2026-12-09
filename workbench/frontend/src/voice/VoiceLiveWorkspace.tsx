@@ -62,11 +62,36 @@ const STATE_LABELS: Record<VoiceCallState, string> = {
   error: 'Call error',
 }
 
+function voiceErrorSummary(error: { code: string; message: string }) {
+  switch (error.code) {
+    case 'microphone_error':
+      return {
+        title: 'Microphone isn\u2019t available',
+        detail:
+          'Allow microphone access in your browser, type what you\u2019d say below, or click Play sample call instead.',
+      }
+    case 'websocket_error':
+    case 'connection_error':
+      return {
+        title: 'Voice connection interrupted',
+        detail:
+          'Try starting the call again, or use Play sample call to walk through the scenario.',
+      }
+    default:
+      return {
+        title: 'Voice call couldn\u2019t continue',
+        detail: error.message,
+      }
+  }
+}
+
 export function VoiceLiveWorkspace({
   initialTemplateId,
+  onTemplateChange,
   onNotice,
 }: {
   initialTemplateId?: string
+  onTemplateChange?: (templateId: string) => void
   onNotice?: (message: string) => void
 }) {
   const [config, setConfig] = useState<VoiceConfig>(FALLBACK_VOICE_CONFIG)
@@ -100,6 +125,9 @@ export function VoiceLiveWorkspace({
   const turnInputRef = useRef<HTMLInputElement | null>(null)
   const transcriptEndRef = useRef<HTMLDivElement | null>(null)
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const appliedInitialTemplateRef = useRef<string | undefined>(
+    initialTemplateId,
+  )
 
   useEffect(() => {
     speechPlaybackRef.current = speechPlayback
@@ -111,17 +139,24 @@ export function VoiceLiveWorkspace({
   }, [callMode])
 
   useEffect(() => {
-    if (!initialTemplateId) return
+    if (!initialTemplateId) {
+      appliedInitialTemplateRef.current = undefined
+      return
+    }
+    if (appliedInitialTemplateRef.current === initialTemplateId) return
     const nextProfile = config.agents.find(
       (item) => item.template_id === initialTemplateId,
     )
-    if (!nextProfile || nextProfile.template_id === selectedTemplateId) return
+    if (!nextProfile) return
+    appliedInitialTemplateRef.current = initialTemplateId
     setSession((prev) => {
       if (prev.active) return prev
-      setSelectedTemplateId(nextProfile.template_id)
       return initialVoiceSessionState(config, nextProfile)
     })
-  }, [initialTemplateId, config, selectedTemplateId])
+    setSelectedTemplateId((prev) =>
+      prev === nextProfile.template_id ? prev : nextProfile.template_id,
+    )
+  }, [initialTemplateId, config])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -362,7 +397,9 @@ export function VoiceLiveWorkspace({
     setCallMode(null)
     setCallSeconds(0)
     setDraftCopied(false)
+    appliedInitialTemplateRef.current = nextProfile.template_id
     setSelectedTemplateId(nextProfile.template_id)
+    onTemplateChange?.(nextProfile.template_id)
     setSession(initialVoiceSessionState(config, nextProfile))
   }
 
@@ -451,8 +488,9 @@ export function VoiceLiveWorkspace({
           <div className="voice-header-copy">
             <h1>Voice Live Studio</h1>
             <p>
-              Talk to an agent in real time, or play an instant demo call to see
-              live checks and handoff notes.
+              Talk to an agent in real time, or play a sample call to see live
+              checks and handoff notes. Use fictional data. No connection to
+              your systems.
             </p>
           </div>
           <div
@@ -522,29 +560,37 @@ export function VoiceLiveWorkspace({
             <div className="voice-button-group">
               <button
                 type="button"
-                className="voice-btn voice-btn-primary"
+                className={
+                  config.live_available
+                    ? 'voice-btn voice-btn-primary'
+                    : 'voice-btn voice-btn-secondary'
+                }
                 disabled={!canStartLive}
                 title={
                   config.live_available
                     ? 'Start a live voice call using your microphone'
-                    : 'Live voice isn’t connected here — click Play demo call to try a walkthrough.'
+                    : 'Live voice isn\u2019t connected here — click Play sample call to try a walkthrough.'
                 }
                 onClick={() => startSession('live')}
               >
                 <PhoneCall size={16} aria-hidden="true" />
-                <span>Start live call</span>
+                <span>Start live mic call</span>
               </button>
 
               <button
                 type="button"
-                className="voice-btn voice-btn-secondary"
+                className={
+                  config.live_available
+                    ? 'voice-btn voice-btn-secondary'
+                    : 'voice-btn voice-btn-primary'
+                }
                 disabled={!canStartSim}
                 onClick={() =>
                   startSession('simulate', { type: 'simulate.scenario' })
                 }
               >
                 <Play size={16} aria-hidden="true" />
-                <span>Play demo call</span>
+                <span>Play sample call</span>
               </button>
 
               <button
@@ -697,7 +743,16 @@ export function VoiceLiveWorkspace({
             <div className="voice-error-copy">
               <XCircle size={16} aria-hidden="true" />
               <div>
-                <strong>{session.error.code}:</strong> {session.error.message}
+                <strong>{voiceErrorSummary(session.error).title}</strong>{' '}
+                {voiceErrorSummary(session.error).detail}
+                <details className="voice-error-details">
+                  <summary>Technical details</summary>
+                  <code>{session.error.code}</code>
+                  {session.error.message !==
+                    voiceErrorSummary(session.error).detail && (
+                    <span>: {session.error.message}</span>
+                  )}
+                </details>
               </div>
             </div>
             <button
@@ -736,8 +791,8 @@ export function VoiceLiveWorkspace({
               {session.transcript.length === 0 ? (
                 <div className="voice-empty-state">
                   <strong>Ready when you are</strong>
-                  Start a live call, play a demo call, or type what you&apos;d
-                  say above.
+                  Start a live mic call, play a sample call, or type what
+                  you&apos;d say above.
                 </div>
               ) : (
                 <ol className="voice-transcript-list">
@@ -817,7 +872,11 @@ export function VoiceLiveWorkspace({
                             ) : receipt.status === 'ok' ? (
                               <>
                                 <CheckCircle2 size={12} aria-hidden="true" />
-                                <span>Verified</span>
+                                <span>
+                                  {receipt.name.startsWith('calculate_')
+                                    ? 'Calculation complete'
+                                    : 'Sample record found'}
+                                </span>
                               </>
                             ) : (
                               <>

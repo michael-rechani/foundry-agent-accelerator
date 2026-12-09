@@ -90,7 +90,7 @@ test('shows Auto-route in the agent picker with plain-language copy alongside ex
   // Explicit flagship agents stay available unchanged.
   await expect(
     dialog.getByRole('button', {
-      name: /^Customer Support\s+Resolves customer issues/,
+      name: /^Customer Support\s+Triages customer issues/,
     }),
   ).toBeVisible()
   await expect(

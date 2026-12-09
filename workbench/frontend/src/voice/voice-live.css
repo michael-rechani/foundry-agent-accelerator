@@ -801,6 +801,23 @@
   gap: 9px;
 }
 
+.voice-error-details {
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.voice-error-details summary {
+  cursor: pointer;
+  width: fit-content;
+  font-weight: 600;
+}
+
+.voice-error-details code {
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
 .voice-error-dismiss {
   background: transparent;
   color: inherit;

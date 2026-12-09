@@ -1,5 +1,5 @@
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test'
-import { docsScreenshot } from './fixtures'
+import { docsScreenshot, guidedReview } from './fixtures'
 import { catalog } from './helpers/catalog'
 import { labConfig } from './helpers/lab-config'
 import { expectFitsViewport } from './helpers/layout'
@@ -44,12 +44,18 @@ async function openVoiceStudio(
   options: {
     voiceConfig?: VoiceConfig | '404'
     hash?: string
+    agents?: (typeof guidedReview)[]
   } = {},
 ) {
   const voiceConfig = options.voiceConfig ?? defaultVoiceConfig
   await mockApi(page, async ({ path, respond }) => {
     if (path === '/api/config')
-      return respond(labConfig({ reviews_enabled: false }))
+      return respond(
+        labConfig({
+          reviews_enabled: false,
+          ...(options.agents ? { agents: options.agents } : {}),
+        }),
+      )
     if (path === '/api/agent-templates') return respond(catalog)
     if (path === '/api/voice/config') {
       if (voiceConfig === '404') return respond({ error: 'not_found' }, 404)
@@ -76,7 +82,7 @@ test('opens Voice Live from Try an agent, switches agents, and fits desktop view
     'Demo mode (local preview)',
   )
   await expect(
-    page.getByRole('button', { name: 'Start live call' }),
+    page.getByRole('button', { name: 'Start live mic call' }),
   ).toBeDisabled()
   await expect(
     page.getByRole('button', { name: /Customer Support/ }),
@@ -158,7 +164,7 @@ test('streams a simulated call over WebSocket with live tool receipts, meter, an
   })
 
   await openVoiceStudio(page)
-  await page.getByRole('button', { name: 'Play demo call' }).click()
+  await page.getByRole('button', { name: 'Play sample call' }).click()
 
   await expect(page.getByLabel('Live transcript')).toContainText(
     'Case SUP-4821 has been waiting 18 hours',
@@ -224,7 +230,9 @@ test('streams a simulated call over WebSocket with live tool receipts, meter, an
     }),
   )
 
-  await expect(page.getByLabel('Live checks')).toContainText('Verified')
+  await expect(page.getByLabel('Live checks')).toContainText(
+    'Sample record found',
+  )
   await expect(page.getByLabel('Live checks')).toContainText('88 ms')
   await page.getByLabel('Live checks').getByText('Inputs & result').click()
   await expect(page.getByLabel('Live checks')).toContainText(
@@ -328,7 +336,7 @@ test('supports Interrupt, typed turns, and End call over WebSocket', async ({
   })
 
   await openVoiceStudio(page)
-  await page.getByRole('button', { name: 'Play demo call' }).click()
+  await page.getByRole('button', { name: 'Play sample call' }).click()
   await expect(page.locator('.voice-typing-cursor')).toBeVisible()
   await expect(page.locator('.voice-state-pill')).toContainText('Speaking')
 
@@ -364,7 +372,7 @@ test('falls back cleanly when /api/voice/config returns 404 and runs local simul
   await expect(page.getByTestId('voice-availability-badge')).toContainText(
     'Demo mode (local preview)',
   )
-  await page.getByRole('button', { name: 'Play demo call' }).click()
+  await page.getByRole('button', { name: 'Play sample call' }).click()
   await expect(page.getByLabel('Live transcript')).toContainText(
     'Northwind Logistics',
     { timeout: 8000 },
@@ -383,7 +391,7 @@ test('falls back cleanly when /api/voice/config returns 404 and runs local simul
   )
 })
 
-test('shows Live Foundry Voice badge and enables Start live call when live_available is true', async ({
+test('shows Live Foundry Voice badge and enables Start live mic call when live_available is true', async ({
   page,
 }) => {
   await openVoiceStudio(page, {
@@ -397,7 +405,7 @@ test('shows Live Foundry Voice badge and enables Start live call when live_avail
     'Live Foundry Voice',
   )
   await expect(
-    page.getByRole('button', { name: 'Start live call' }),
+    page.getByRole('button', { name: 'Start live mic call' }),
   ).toBeEnabled()
 })
 
@@ -439,7 +447,7 @@ test('disables live waveform and typing cursor animations under prefers-reduced-
   })
 
   await openVoiceStudio(page)
-  await page.getByRole('button', { name: 'Play demo call' }).click()
+  await page.getByRole('button', { name: 'Play sample call' }).click()
   await expect(page.locator('.voice-typing-cursor')).toBeVisible()
 
   const animations = await page.evaluate(() => {
@@ -563,7 +571,7 @@ test('captures Voice Live Studio docs screenshots in light and dark themes', asy
       ],
     },
   })
-  await page.getByRole('button', { name: 'Play demo call' }).click()
+  await page.getByRole('button', { name: 'Play sample call' }).click()
 
   await expect(page.locator('.voice-state-pill')).toContainText('Listening')
   await expect(page.getByRole('button', { name: /Interrupt/ })).toBeEnabled()
@@ -589,4 +597,74 @@ test('captures Voice Live Studio docs screenshots in light and dark themes', asy
   await page.emulateMedia({ colorScheme: 'dark' })
   await docsScreenshot(page, testInfo, 'voice-live-dark.png')
   await page.emulateMedia({ colorScheme: 'light' })
+})
+
+test('keeps newly selected voice agent after opening from a non-default Try tile and formats mic errors plainly', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: async () => {
+          const err = new Error('Requested device not found')
+          err.name = 'NotFoundError'
+          throw err
+        },
+      },
+    })
+  })
+
+  await openVoiceStudio(page, {
+    hash: '#chat',
+    agents: [
+      guidedReview,
+      {
+        ...guidedReview,
+        id: 'field-ops-copilot',
+        agent: 'field-ops-copilot-agent',
+        label: 'Operations & Safety',
+      },
+    ],
+    voiceConfig: {
+      ...defaultVoiceConfig,
+      live_available: true,
+      reason: null,
+    },
+  })
+  await expect(page.locator('.welcome-data-boundary')).toContainText(
+    'Use fictional data. No connection to your systems.',
+  )
+  const opsCard = page
+    .locator('.showcase-tile')
+    .filter({ hasText: 'Operations & Safety' })
+  await opsCard.getByRole('button', { name: 'Voice Live' }).click()
+  await expect(page).toHaveURL(/#voice$/)
+  await expect(page.locator('.voice-header')).toContainText(
+    'Use fictional data. No connection to your systems.',
+  )
+  await expect(
+    page.getByRole('button', { name: /Operations & Safety/ }),
+  ).toHaveAttribute('aria-pressed', 'true')
+
+  // Switching to Customer Support must not snap back to Operations & Safety.
+  const supportBtn = page.getByRole('button', { name: /Customer Support/ })
+  await supportBtn.click()
+  await expect(supportBtn).toHaveAttribute('aria-pressed', 'true')
+  await expect(
+    page.getByRole('button', { name: /Operations & Safety/ }),
+  ).toHaveAttribute('aria-pressed', 'false')
+
+  // Mic failure renders plain-English guidance first, with technical code tucked inside details.
+  await page.getByRole('button', { name: 'Start live mic call' }).click()
+  const alert = page.locator('.voice-error-banner')
+  await expect(alert).toBeVisible()
+  await expect(alert).toContainText('Microphone isn’t available')
+  await expect(alert).toContainText('Play sample call')
+  await expect(alert.locator('details')).not.toHaveAttribute('open', '')
+  await alert.getByText('Technical details').click()
+  await expect(alert.locator('code')).toContainText('microphone_error')
+  await expect(alert.locator('details')).toContainText(
+    'Requested device not found',
+  )
 })

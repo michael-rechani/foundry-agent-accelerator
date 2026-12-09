@@ -229,8 +229,8 @@ export function ChatTopbar({
                       <div className="agent-info-scorecard-head">
                         <span className="agent-info-scorecard-pass">
                           <CheckCircle2 size={14} aria-hidden="true" />
-                          {scorecard.summary.runs_passed} of{' '}
-                          {scorecard.summary.runs} test checks passed
+                          Template test: {scorecard.summary.runs_passed} of{' '}
+                          {scorecard.summary.runs} sample checks passed
                         </span>
                         <span>
                           {scorecard.summary.runs > 0
@@ -243,6 +243,11 @@ export function ChatTopbar({
                         </span>
                       </div>
                       <p className="agent-info-scorecard-meta">
+                        {scorecard.summary.cases} sample cases &times;{' '}
+                        {scorecard.summary.runs_per_case} runs
+                        {' · '}
+                        {scorecard.signed_off ? 'signed off' : 'not signed off'}
+                        {' · '}
                         Typical reply{' '}
                         {formatSeconds(scorecard.summary.median_seconds)}
                         {' · '}
@@ -307,10 +312,7 @@ export function ChatTopbar({
                   <AgentRuntime agent={agent} foundryPortal={portal} />
                   {agentUrl && (
                     <div className="agent-info-links">
-                      <FoundryLink
-                        href={agentUrl}
-                        className="aside-link hood-only"
-                      >
+                      <FoundryLink href={agentUrl} className="aside-link">
                         See traces in Foundry
                       </FoundryLink>
                     </div>

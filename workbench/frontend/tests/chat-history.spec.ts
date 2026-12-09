@@ -50,9 +50,7 @@ test('sharing details describe enabled services without promising disabled histo
     },
   })
   const privacy = page.locator('.composer-privacy')
-  await expect(page.locator('#chat-privacy')).toHaveText(
-    'Private to your account',
-  )
+  await expect(page.locator('#chat-privacy')).toHaveText('Chat history is off')
   await privacy.getByText('Privacy & billing').click()
   await expect(privacy).toContainText('view or edit saved reviews')
   await expect(privacy).not.toContainText('saved chats')

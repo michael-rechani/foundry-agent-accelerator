@@ -52,7 +52,7 @@ for (const look of ['classic', 'aurora', 'console'] as const) {
     await expect(
       page.getByRole('heading', {
         level: 1,
-        name: 'Publish to Microsoft Foundry',
+        name: 'Create from a template',
       }),
     ).toBeVisible()
     await expect(buildNav(page)).toBeVisible()

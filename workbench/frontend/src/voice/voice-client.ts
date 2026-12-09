@@ -708,9 +708,9 @@ export function formatVoiceReason(reason: string | null): string {
       return 'Demo mode — running locally without Azure voice credentials.'
     case 'voice_disabled':
     case 'voice_live_not_configured':
-      return 'Live voice isn’t connected in this Lab — use Play demo call.'
+      return 'Live voice isn’t connected in this Lab — use Play sample call.'
     case 'missing_credentials':
-      return 'Live voice credentials aren’t configured here — use Play demo call.'
+      return 'Live voice credentials aren’t configured here — use Play sample call.'
     default:
       return reason.replace(/_/g, ' ')
   }

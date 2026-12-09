@@ -3,7 +3,7 @@
     "id": "customer-support-escalation",
     "label": "Customer Support",
     "category": "Chat & Voice",
-    "description": "Resolves customer issues, checks account and refund rules, tracks response times, and drafts calm replies.",
+    "description": "Triages customer issues, checks stored support plans and refund rules, calculates time open, and drafts calm replies.",
     "guidance": {
       "input": "Paste any customer message, complaint, or ticket — include a company name (like Northwind Logistics) or account ID to check a stored plan.",
       "output": "The bottom line, how long the issue has been open, who needs to approve any credit or refund, open questions for your team, and an unsent reply to the customer.",
@@ -33,7 +33,7 @@
     "id": "finance-contract-control",
     "label": "Finance & Billing",
     "category": "Invoices & Contracts",
-    "description": "Checks vendor bills and quotes against signed agreements, spots overcharges or changed terms, and flags who must approve.",
+    "description": "Checks vendor bills and quotes against sample signed agreements, spots overcharges or changed terms, and flags who must approve.",
     "guidance": {
       "input": "Paste any vendor bill, quote, or renewal terms — include a vendor name (like Meridian Cloud Advisory) or contract ID to check a stored agreement.",
       "output": "A clear billing review: exact math with nothing counted twice, changed terms, who needs to sign off, and an unsent note to the vendor.",
@@ -63,7 +63,7 @@
     "id": "document-intake",
     "label": "Document Assistant",
     "category": "Documents & Forms",
-    "description": "Pulls key facts out of forms, emails, bills, or notes into a clean table or JSON—flagging gaps and conflicts without guessing.",
+    "description": "Pulls key facts out of pasted forms, emails, bills, or notes into a clean table or JSON—flagging gaps and conflicts without guessing.",
     "guidance": {
       "input": "Paste any form, email, meeting note, or invoice along with the fields you want pulled out.",
       "output": "A clean table (or JSON when asked), exact source labels for every value, and plain follow-up questions for anything missing or conflicting.",
@@ -93,7 +93,7 @@
     "id": "field-ops-copilot",
     "label": "Operations & Safety",
     "category": "Chat & Voice",
-    "description": "Guides operations teams through safety checks, maintenance schedules, and supervisor updates—by chat or hands-free voice.",
+    "description": "Guides teams through sample equipment safety checks, maintenance schedules, and unsent supervisor updates—by chat or hands-free voice.",
     "guidance": {
       "input": "Speak or type any safety check, site issue, or equipment check-in — include an equipment name (like Chilled-Water Pump #4) to look up its specs and schedule.",
       "output": "Safety steps and protective gear first, readings checked against limits, maintenance timing, and an unsent note for the supervisor.",
@@ -115,7 +115,7 @@
       },
       {
         "label": "Check routine maintenance timing",
-        "text": "Can you check the safety steps and service schedule for Supply Fan #2 on 2027-05-14? Last service was 2027-04-01. Please draft a quick note for the supervisor."
+        "text": "Can you check the safety steps and service schedule for Backup Transfer Switch #2 on 2027-05-14? Last service was 2027-04-01. Please draft a quick note for the supervisor."
       }
     ]
   }
