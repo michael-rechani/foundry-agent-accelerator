@@ -216,7 +216,7 @@ test('spoken request shows a structured diff with simulated vs connected badges,
   await expect(diff).toContainText('Simulated (read-only)')
   await expect(diff).toContainText('Connected (not enabled in Lab)')
   await expect(diff).toContainText(
-    'Connected external systems are not enabled in the Lab. Requested connections are recorded as draft lookup notes only.',
+    'External systems aren’t connected in this Lab — recorded as lookup notes.',
   )
 
   // Before clicking Apply changes, the spec card and downloaded spec MUST be unchanged.
@@ -275,7 +275,7 @@ test('automatic external action request is flagged honestly as Connected + human
   await expect(diff).toBeVisible()
   await expect(diff).toContainText('Connected (not enabled in Lab)')
   await expect(diff).toContainText(
-    'Connected systems and automatic actions are not enabled in the Lab. Requested external actions were turned into human-reviewed draft rules only.',
+    'Live external actions aren’t connected in this Lab — added as human-reviewed rules instead.',
   )
   await expect(diff).toContainText(
     'Draft the email for a person to review (when documents are missing); do not send automatically.',

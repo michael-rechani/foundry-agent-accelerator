@@ -58,9 +58,11 @@ test('unexpected JSON error bodies keep the HTTP failure and correlation referen
   await message(page).fill('Original question')
   await page.getByRole('button', { name: 'Send message' }).click()
   const alert = page.getByRole('alert')
-  await expect(alert).toContainText('could not get a reply from its service')
-  await expect(alert).toContainText('sample-null-response')
-  await expect(alert).not.toContainText('Could not reach the Lab')
+  await expect(alert).toContainText('temporarily unavailable')
+  const techDetails = alert.locator('.chat-error-details')
+  await techDetails.locator('summary').click()
+  await expect(techDetails).toContainText('sample-null-response')
+  await expect(alert).not.toContainText('Couldn’t reach the Lab')
   await expect(message(page)).toHaveValue('Original question')
   expect(requests).toBe(1)
 })
@@ -147,12 +149,12 @@ test('the Check this answer reminder skips the Help me get started reply', async
   await send(page, help)
   await expect(page.locator('.assistant-message')).toHaveCount(1)
   await expect(
-    page.getByText('Check this answer before you use it.'),
+    page.getByText('Double-check key details before acting.'),
   ).toHaveCount(0)
   await send(page, 'Review synthetic APP-1')
   await expect(page.locator('.assistant-message')).toHaveCount(2)
   await expect(
-    page.getByText('Check this answer before you use it.'),
+    page.getByText('Double-check key details before acting.'),
   ).toHaveCount(1)
 })
 
@@ -203,8 +205,12 @@ test('an agent that passes work to specialists says so while you wait', async ({
   })
   await message(page).fill('Synthetic request')
   await page.getByRole('button', { name: 'Send message' }).click()
-  const waiting = page.getByRole('status').filter({ hasText: 'Asking' })
-  await expect(waiting).toContainText('hands it to a specialist agent')
+  const waiting = page
+    .getByRole('status')
+    .filter({ hasText: 'working on your request' })
+  await expect(waiting).toContainText(
+    'hands the detailed check to a specialist agent',
+  )
   await expect(waiting).toContainText('30 to 60 seconds')
 })
 
@@ -217,7 +223,9 @@ test('an agent that works alone does not claim to pass work on', async ({
   })
   await message(page).fill('Synthetic request')
   await page.getByRole('button', { name: 'Send message' }).click()
-  const waiting = page.getByRole('status').filter({ hasText: 'Asking' })
+  const waiting = page
+    .getByRole('status')
+    .filter({ hasText: 'working on your request' })
   await expect(waiting).toBeVisible()
   await expect(waiting).not.toContainText('specialist agent')
 })

@@ -5,7 +5,7 @@ import type { Agent, AutoRouteCapability, Config } from './workspace-config.ts'
 
 export const AUTO_AGENT_ID = 'auto'
 export const AUTO_ROUTE_DESCRIPTION =
-  'Automatically sends your request straight to the right specialist without an extra coordinator hop.'
+  'Picks the best specialist for your question automatically.'
 
 export function validAutoRoute(
   value: unknown,
@@ -180,14 +180,14 @@ export function parseRoutingInfo(value: unknown): RoutingInfo | undefined {
 }
 
 export function routingStatusLabel(status: RoutingStatus): string {
-  if (status.phase === 'routing') return 'Choosing the right specialist…'
+  if (status.phase === 'routing') return 'Finding the right specialist…'
   return status.fallback
-    ? `Handed off to ${status.agent_label}`
-    : `Routed directly to ${status.agent_label}`
+    ? `Handing off to ${status.agent_label}…`
+    : `Routing to ${status.agent_label}…`
 }
 
 export function routingPillText(routing: RoutingInfo): string {
   return routing.fallback
     ? `Handed off to ${routing.target_label}`
-    : `Routed directly to ${routing.target_label}`
+    : `Routed to ${routing.target_label}`
 }

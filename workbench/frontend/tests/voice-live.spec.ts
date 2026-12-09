@@ -73,10 +73,10 @@ test('opens Voice Live from the sidebar, switches agents, and fits desktop viewp
     page.getByRole('heading', { level: 1, name: 'Voice Live Studio' }),
   ).toBeVisible()
   await expect(page.getByTestId('voice-availability-badge')).toContainText(
-    'Simulated Voice Walkthrough (Local Preview)',
+    'Demo mode (local preview)',
   )
   await expect(
-    page.getByRole('button', { name: 'Start Live Call' }),
+    page.getByRole('button', { name: 'Start live call' }),
   ).toBeDisabled()
   await expect(
     page.getByRole('button', { name: /Support escalation triage/ }),
@@ -152,15 +152,15 @@ test('streams a simulated call over WebSocket with live tool receipts, meter, an
   })
 
   await openVoiceStudio(page)
-  await page.getByRole('button', { name: 'Run Simulated Call' }).click()
+  await page.getByRole('button', { name: 'Play demo call' }).click()
 
   await expect(page.getByLabel('Live transcript')).toContainText(
     'Case SUP-4821 has been waiting 18 hours',
   )
-  await expect(page.getByLabel('How I got this')).toContainText(
+  await expect(page.getByLabel('Live checks')).toContainText(
     'lookup_support_ticket',
   )
-  await expect(page.getByLabel('How I got this')).toContainText('Running')
+  await expect(page.getByLabel('Live checks')).toContainText('Checking')
   expect(seenUrl).toContain(
     '/api/voice/session?template_id=customer-support-escalation&mode=simulate',
   )
@@ -204,8 +204,8 @@ test('streams a simulated call over WebSocket with live tool receipts, meter, an
   wsRoute!.send(
     JSON.stringify({
       type: 'handoff.draft',
-      title: 'Tier-2 Escalation Note — SUP-4821',
-      text: 'UNSENT DRAFT — Human confirmation required\nTicket: SUP-4821\nAction: Escalate to Tier-2 billing on-call.',
+      title: 'UNSENT DRAFT — Field Safety Escalation (ASSET-DEMO-410)',
+      text: 'UNSENT DRAFT — Field Safety Escalation (ASSET-DEMO-410)\n\nTicket: SUP-4821\nAction: Escalate to Tier-2 billing on-call.',
     }),
   )
   wsRoute!.send(
@@ -218,13 +218,10 @@ test('streams a simulated call over WebSocket with live tool receipts, meter, an
     }),
   )
 
-  await expect(page.getByLabel('How I got this')).toContainText('Verified')
-  await expect(page.getByLabel('How I got this')).toContainText('88 ms')
-  await page
-    .getByLabel('How I got this')
-    .getByText('Arguments & output')
-    .click()
-  await expect(page.getByLabel('How I got this')).toContainText(
+  await expect(page.getByLabel('Live checks')).toContainText('Verified')
+  await expect(page.getByLabel('Live checks')).toContainText('88 ms')
+  await page.getByLabel('Live checks').getByText('Inputs & result').click()
+  await expect(page.getByLabel('Live checks')).toContainText(
     '"breach_hours": 6',
   )
 
@@ -233,14 +230,21 @@ test('streams a simulated call over WebSocket with live tool receipts, meter, an
     '6 hours past its 12-hour SLA',
   )
 
-  const draftPanel = page.getByLabel('Unsent draft')
-  await expect(draftPanel).toContainText(
-    'UNSENT DRAFT — Human confirmation required',
+  const draftPanel = page.getByLabel('Draft handoff note')
+  await expect(draftPanel).toContainText('Unsent draft — review before sending')
+  await expect(draftPanel.locator('.voice-draft-title')).toHaveText(
+    'UNSENT DRAFT — Field Safety Escalation (ASSET-DEMO-410)',
   )
-  await expect(draftPanel).toContainText('Tier-2 Escalation Note — SUP-4821')
+  // Bug #4b regression: leading duplicate heading is stripped from the draft body.
+  await expect(draftPanel.locator('.voice-draft-text')).not.toContainText(
+    'UNSENT DRAFT — Field Safety Escalation (ASSET-DEMO-410)',
+  )
+  await expect(draftPanel.locator('.voice-draft-text')).toContainText(
+    'Ticket: SUP-4821',
+  )
   await draftPanel.getByRole('button', { name: 'Copy draft' }).click()
   await expect(draftPanel).toContainText('Copied draft')
-  await expect(draftPanel).toContainText('Draft copied to clipboard.')
+  await expect(draftPanel).toContainText('Copied to clipboard.')
   const copied = await page.evaluate(
     () => (window as unknown as { __copiedText?: string[] }).__copiedText ?? [],
   )
@@ -253,7 +257,7 @@ test('streams a simulated call over WebSocket with live tool receipts, meter, an
   await expect(meter).toContainText('96 cached')
 })
 
-test('supports Interrupt (Barge-in), typed spoken turns, and End Call over WebSocket', async ({
+test('supports Interrupt, typed turns, and End call over WebSocket', async ({
   page,
 }) => {
   const received: { type: string; text?: string }[] = []
@@ -318,19 +322,19 @@ test('supports Interrupt (Barge-in), typed spoken turns, and End Call over WebSo
   })
 
   await openVoiceStudio(page)
-  await page.getByRole('button', { name: 'Run Simulated Call' }).click()
+  await page.getByRole('button', { name: 'Play demo call' }).click()
   await expect(page.locator('.voice-typing-cursor')).toBeVisible()
   await expect(page.locator('.voice-state-pill')).toContainText('Speaking')
 
-  await page.getByRole('button', { name: 'Interrupt (Barge-in)' }).click()
+  await page.getByRole('button', { name: /Interrupt/ }).click()
   await expect(page.locator('.voice-typing-cursor')).toBeHidden()
   await expect(page.locator('.voice-state-pill')).toContainText('Listening')
   expect(received).toContainEqual({ type: 'response.cancel' })
 
   await page
-    .getByLabel('Type a spoken turn')
+    .getByLabel("Type what you'd say")
     .fill('Skip to whether a workaround exists.')
-  await page.getByRole('button', { name: 'Send turn' }).click()
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(page.getByLabel('Live transcript')).toContainText(
     'Skip to whether a workaround exists.',
   )
@@ -342,8 +346,8 @@ test('supports Interrupt (Barge-in), typed spoken turns, and End Call over WebSo
     text: 'Skip to whether a workaround exists.',
   })
 
-  await page.getByRole('button', { name: 'End Call' }).click()
-  await expect(page.locator('.voice-state-pill')).toContainText('Idle')
+  await page.getByRole('button', { name: 'End call' }).click()
+  await expect(page.locator('.voice-state-pill')).toContainText('Ready')
   expect(received).toContainEqual({ type: 'session.close' })
 })
 
@@ -352,23 +356,23 @@ test('falls back cleanly when /api/voice/config returns 404 and runs local simul
 }) => {
   await openVoiceStudio(page, { voiceConfig: '404' })
   await expect(page.getByTestId('voice-availability-badge')).toContainText(
-    'Simulated Voice Walkthrough (Local Preview)',
+    'Demo mode (local preview)',
   )
-  await page.getByRole('button', { name: 'Run Simulated Call' }).click()
+  await page.getByRole('button', { name: 'Play demo call' }).click()
   await expect(page.getByLabel('Live transcript')).toContainText('SUP-4821', {
     timeout: 8000,
   })
-  await expect(page.getByLabel('How I got this')).toContainText(
+  await expect(page.getByLabel('Live checks')).toContainText(
     'lookup_support_ticket',
     { timeout: 8000 },
   )
-  await expect(page.getByLabel('Unsent draft')).toContainText(
-    'UNSENT DRAFT — Human confirmation required',
+  await expect(page.getByLabel('Draft handoff note')).toContainText(
+    'Unsent draft — review before sending',
     { timeout: 10000 },
   )
 })
 
-test('shows Live Foundry Voice badge and enables Start Live Call when live_available is true', async ({
+test('shows Live Foundry Voice badge and enables Start live call when live_available is true', async ({
   page,
 }) => {
   await openVoiceStudio(page, {
@@ -382,7 +386,7 @@ test('shows Live Foundry Voice badge and enables Start Live Call when live_avail
     'Live Foundry Voice',
   )
   await expect(
-    page.getByRole('button', { name: 'Start Live Call' }),
+    page.getByRole('button', { name: 'Start live call' }),
   ).toBeEnabled()
 })
 
@@ -424,7 +428,7 @@ test('disables live waveform and typing cursor animations under prefers-reduced-
   })
 
   await openVoiceStudio(page)
-  await page.getByRole('button', { name: 'Run Simulated Call' }).click()
+  await page.getByRole('button', { name: 'Play demo call' }).click()
   await expect(page.locator('.voice-typing-cursor')).toBeVisible()
 
   const animations = await page.evaluate(() => {
@@ -548,24 +552,22 @@ test('captures Voice Live Studio docs screenshots in light and dark themes', asy
       ],
     },
   })
-  await page.getByRole('button', { name: 'Run Simulated Call' }).click()
+  await page.getByRole('button', { name: 'Play demo call' }).click()
 
   await expect(page.locator('.voice-state-pill')).toContainText('Listening')
-  await expect(
-    page.getByRole('button', { name: 'Interrupt (Barge-in)' }),
-  ).toBeEnabled()
-  await expect(page.getByLabel('How I got this')).toContainText(
+  await expect(page.getByRole('button', { name: /Interrupt/ })).toBeEnabled()
+  await expect(page.getByLabel('Live checks')).toContainText(
     'lookup_support_account',
   )
-  await expect(page.getByLabel('How I got this')).toContainText(
+  await expect(page.getByLabel('Live checks')).toContainText(
     'calculate_sla_elapsed',
   )
-  await expect(page.getByLabel('Unsent draft')).toContainText(
-    'UNSENT DRAFT — Human confirmation required',
+  await expect(page.getByLabel('Draft handoff note')).toContainText(
+    'Unsent draft — review before sending',
   )
   await expect(page.getByLabel('Session meter')).toContainText('1,840 ms')
 
-  const draftBox = await page.getByLabel('Unsent draft').boundingBox()
+  const draftBox = await page.getByLabel('Draft handoff note').boundingBox()
   const meterBox = await page.getByLabel('Session meter').boundingBox()
   expect(draftBox).not.toBeNull()
   expect(meterBox).not.toBeNull()

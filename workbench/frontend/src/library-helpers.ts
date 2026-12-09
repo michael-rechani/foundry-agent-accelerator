@@ -7,21 +7,37 @@ export type LibraryViewMode = 'cards' | 'list'
 
 export type ReadyAgent = { agent: Agent; recordId: string }
 
-// One plain explanation of the "Not yet reviewed" label, used wherever it
-// appears.
+// Plain, honest label and explanation for the `sample` readiness level.
+export const sampleReadinessLabel = 'Sample data · Ready to try'
+
 export const inProgressNote =
-  "A person hasn't signed off on its test answers yet. Try it with sample data; answers may change."
+  'Runs on sample data so you can try it live in Chat — review replies before using them in production.'
+
+// Display helpers that keep backend catalog labels clear and approachable.
+export function readinessDisplayLabel(readiness: {
+  id: string
+  label: string
+}) {
+  return readiness.id === 'sample' ? sampleReadinessLabel : readiness.label
+}
+
+export function readinessDisplayDescription(readiness: {
+  id: string
+  description: string
+}) {
+  return readiness.id === 'sample' ? inProgressNote : readiness.description
+}
 
 // The one explanation of a library preview, used on the welcome screen, the
 // side column and the top bar menu.
 export const previewBlurb =
-  "This preview runs on the Lab's model with any listed local tools. Nothing is published, and preview chats aren't saved."
+  "Runs live in this Lab with sample tools. Nothing is published, and preview chats aren't saved."
 
 export const publishedBlurb =
-  'This agent already has a published setup. Your message gives it a task; it does not change its tools or permanent instructions.'
+  'Deployed in this Lab. Your messages give it tasks without changing its saved instructions or tools.'
 
 export const createFromPreviewNote =
-  "Preview chats can't be saved. Create this agent to save chats and take it to Foundry. Nothing is created until you confirm on the last step."
+  "Preview chats aren't saved. Create your own copy to save chats or deploy to Foundry — nothing is created until you confirm."
 
 // What kind of agent this is, in the words the My agents tab uses.
 export function agentKind(agent: Agent) {

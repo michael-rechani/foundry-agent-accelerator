@@ -12,33 +12,54 @@ export type ChatFailure = {
 }
 
 export const failureMessages: Record<string, string> = {
-  preview_only: 'Foundry is not connected. No agent was invoked.',
-  busy: 'The Lab is busy right now. Wait a minute, then try again.',
+  preview_only:
+    'Foundry isn’t connected in local preview, so no agent call was made.',
+  busy: 'The Lab is handling a lot of requests right now. Wait a moment and try again.',
   timeout:
-    'The request timed out. Remote work may still finish; check before retrying.',
+    'This reply timed out. The agent may still finish in the background — wait a moment before retrying.',
   backend_unavailable:
-    'Foundry could not complete this request. Check private connectivity and managed-identity access.',
-  incomplete_response: 'The agent did not return a completed response.',
+    'Could not reach Microsoft Foundry right now. Try again shortly, or check private connectivity and access.',
+  incomplete_response:
+    'The agent stopped before finishing its reply. Try sending your message again.',
   response_too_large:
-    'The response exceeded the display limit. Try asking for a shorter summary.',
+    'The reply was too long to display here. Try asking for a shorter summary.',
   content_filtered:
-    'This request was blocked by Foundry content safety policies. Revise the text and try again.',
+    'Foundry’s content safety filter blocked this message. Rephrase it and try again.',
   request_too_large:
-    'The conversation exceeds the request size limit. Start a new chat or shorten your message.',
+    'This conversation is too large to send. Shorten your message or start a new chat.',
   invalid_request:
-    'The conversation was not accepted. Check its length and selected agent.',
-  request_not_allowed: 'This browser origin is not permitted.',
+    'The Lab couldn’t accept that message. Check its length and selected agent, then try again.',
+  request_not_allowed: 'This browser origin isn’t allowed to call the Lab.',
   library_preview_disabled:
-    'Library previews are turned off in this Lab. Choose a ready agent, or create this one from the Library.',
+    'Library previews are turned off here. Pick a ready agent, or create your own copy from the Library.',
 }
 
 const busyWithCountdown =
-  'The Lab is busy right now. Retry unlocks when the countdown ends.'
+  'The Lab is busy right now. Retry unlocks as soon as the countdown finishes.'
 const gatewayMessage =
-  'The Lab could not get a reply from its service. Wait a moment, then try again.'
+  'The Lab service took too long to respond or is temporarily unavailable. Wait a moment and try again.'
 const notReachedMessage =
-  'Could not reach the Lab. Check your connection, then try again.'
+  'Couldn’t reach the Lab. Check your connection and try again.'
 const maxRetryAfterSeconds = 120
+
+function fallbackMessageForStatus(status?: number): string {
+  if (!status)
+    return 'Something went wrong sending that message. Try again, or copy the technical details if it keeps happening.'
+  if (status === 401)
+    return 'Your sign-in session expired or is missing. Refresh the page to sign in again, then retry.'
+  if (status === 403)
+    return 'This request was blocked by the Lab security filter or your sign-in session. Try refreshing the page, or simplify special characters or code snippets and send again.'
+  if (status === 404)
+    return 'That agent or endpoint could not be found. Try choosing another agent or refreshing the page.'
+  if (status === 413)
+    return 'This conversation is too large to send. Shorten your message or start a new chat.'
+  if (status === 429)
+    return 'Too many requests right now. Wait a moment and try again.'
+  if (status >= 502 && status <= 504) return gatewayMessage
+  if (status >= 500)
+    return 'Something went wrong on the Lab server. Wait a moment and try again.'
+  return 'We couldn’t complete that request. Try again, or copy the technical details if it keeps happening.'
+}
 
 // Retry-After can also be a date; only the seconds form drives a countdown.
 function parseRetryAfter(value: string | null) {
@@ -83,11 +104,7 @@ export function failureFromResponse(
       ? parseRetryAfter(response.headers.get('Retry-After'))
       : undefined
   let message = failureMessages[code]
-  if (!message)
-    message =
-      status >= 502 && status <= 504
-        ? gatewayMessage
-        : `Request failed (HTTP ${status}).`
+  if (!message) message = fallbackMessageForStatus(status)
   if (retryAfter) message = busyWithCountdown
   return makeFailure(message, { reference, status, retryAfter })
 }
@@ -125,13 +142,7 @@ export function failureFromStreamError(
       ? Math.min(rawRetry, maxRetryAfterSeconds)
       : undefined
   let message = failureMessages[code]
-  if (!message)
-    message =
-      status && status >= 502 && status <= 504
-        ? gatewayMessage
-        : status
-          ? `Request failed (HTTP ${status}).`
-          : 'Request failed.'
+  if (!message) message = fallbackMessageForStatus(status)
   if (retryAfter) message = busyWithCountdown
   return makeFailure(message, { reference, status, retryAfter })
 }

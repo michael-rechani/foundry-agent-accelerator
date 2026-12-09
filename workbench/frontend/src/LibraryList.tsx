@@ -1,12 +1,16 @@
 import { ArrowRight, BadgeCheck, CircleDashed } from 'lucide-react'
 import { agentIcons, fallbackAgentIcon } from './agent-icons'
 import type { LibraryTemplate } from './library-catalog'
+import {
+  readinessDisplayDescription,
+  readinessDisplayLabel,
+} from './library-helpers'
 import { AvailabilityBadge } from './LibraryBadges'
 
 const tones: Record<string, string> = {
   reviewed: 'good',
   'tested-live': 'good',
-  sample: 'caution',
+  sample: 'info',
   simulated: 'info',
   'connected-required': 'caution',
 }
@@ -16,10 +20,10 @@ function ReadinessBadge({ template }: { template: LibraryTemplate }) {
   return (
     <span
       className={`library-badge ${tones[template.readiness.id] || ''}`}
-      title={template.readiness.description}
+      title={readinessDisplayDescription(template.readiness)}
     >
       <Icon size={12} aria-hidden="true" />
-      {template.readiness.label}
+      {readinessDisplayLabel(template.readiness)}
     </span>
   )
 }

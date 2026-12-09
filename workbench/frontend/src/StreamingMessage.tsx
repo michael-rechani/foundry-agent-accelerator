@@ -37,8 +37,8 @@ export function StreamingMessage({
   const statusText = tool
     ? liveToolLabel(tool)
     : draftingSpec
-      ? 'Drafting blueprint…'
-      : 'Streaming'
+      ? 'Updating agent blueprint…'
+      : 'Writing reply…'
   const typing = Boolean(text) && !tool && !draftingSpec
 
   return (
@@ -82,7 +82,7 @@ export function StreamingMessage({
       {draftingSpec && (
         <p className="streaming-spec-note" role="status">
           <LoaderCircle size={14} className="spin" aria-hidden="true" />
-          Drafting agent blueprint…
+          Updating the agent blueprint…
         </p>
       )}
     </article>

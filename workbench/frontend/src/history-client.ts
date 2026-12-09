@@ -3,23 +3,35 @@ import { errorBody, requestJson } from './request.ts'
 
 const historyErrors: Record<string, string> = {
   request_timeout:
-    'The upload took too long. Your local messages are unchanged; check your connection before saving again.',
+    'Saving took too long. Your current chat is still here — check your connection and try again.',
   entra_signin_required:
-    'Sign in with Microsoft Entra ID to access your saved history. Your local messages are unchanged.',
+    'Sign in with Microsoft Entra ID to use saved history. Your current chat is still here.',
   conversation_changed:
-    'This shared conversation changed in another browser. Reopen it before saving; export your local messages first.',
+    'Someone else updated this shared chat in another tab. Reopen it before saving, or export your copy first.',
   conversation_too_large:
-    'This conversation is too large to save (512 KiB limit). Export it instead.',
+    'This chat is over the 512 KiB save limit. Use Export to keep a local copy instead.',
   conversation_not_found:
-    'This shared conversation was deleted or expired. Your local messages are unchanged.',
+    'This shared chat was deleted or expired. Your current chat is still here.',
 }
 
 const ownerHistoryErrors: Record<string, string> = {
   ...historyErrors,
   conversation_changed:
-    'This saved conversation changed in another session. Reopen it before saving; export your local messages first.',
+    'This saved chat was updated in another tab. Reopen it before saving, or export your copy first.',
   conversation_not_found:
-    'This saved conversation was not found, deleted, or expired. Your local messages are unchanged.',
+    'This saved chat was deleted or expired. Your current chat is still here.',
+}
+
+function historyFallbackMessage(status: number): string {
+  if (status === 401)
+    return 'Your sign-in session expired. Refresh to sign in and save — your current chat is still here.'
+  if (status === 403)
+    return 'The Lab security filter or your sign-in blocked saving this chat. Refresh to check your session, or simplify special characters and try again. Your current chat is still here.'
+  if (status === 429)
+    return 'Saved history is busy right now. Wait a moment and try again — your current chat is still here.'
+  if (status >= 500)
+    return 'Couldn’t reach saved history right now. Wait a moment and try again, or export a local copy — your current chat is still here.'
+  return 'Couldn’t update saved history right now. Your current chat is still here, and you can export a copy anytime.'
 }
 
 export function useHistoryClient(
@@ -52,7 +64,7 @@ export function useHistoryClient(
       if (!response.ok)
         throw new Error(
           errors[errorBody(data).error ?? ''] ||
-            'Saved history is unavailable. Your local messages are unchanged.',
+            historyFallbackMessage(response.status),
         )
       return data
     } catch (problem) {

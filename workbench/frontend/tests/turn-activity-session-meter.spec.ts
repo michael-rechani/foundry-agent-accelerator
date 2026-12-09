@@ -63,7 +63,9 @@ test('turn activity keeps continuous elapsed time across waiting and streaming t
     .toBe(true)
 
   const waiting = page.locator('.chat-waiting')
-  await expect(waiting).toContainText(`Asking ${agent.label}…`)
+  await expect(waiting).toContainText(
+    `${agent.label} is working on your request…`,
+  )
   await expect(waiting.locator('.turn-activity-elapsed')).toHaveText('0s')
 
   await page.evaluate(() => {
@@ -72,7 +74,7 @@ test('turn activity keeps continuous elapsed time across waiting and streaming t
         'event: status\ndata: {"stage":"tool","tool":"lookup_vendor_contract"}\n\n',
     )
   })
-  await expect(waiting).toContainText('Looking up the vendor contract…')
+  await expect(waiting).toContainText('Checking vendor contract…')
 
   await page.clock.runFor(3_000)
   await expect(waiting.locator('.turn-activity-elapsed')).toHaveText('3s')
@@ -87,7 +89,7 @@ test('turn activity keeps continuous elapsed time across waiting and streaming t
   await expect(live).toBeVisible()
   await expect(page.locator('.chat-waiting')).toHaveCount(0)
   await expect(live.locator('.turn-activity.is-working')).toContainText(
-    'Streaming',
+    'Writing reply…',
   )
   await expect(live.locator('.turn-activity-elapsed')).toHaveText('3s')
 
@@ -163,10 +165,10 @@ test('turn activity keeps continuous elapsed time across waiting and streaming t
   // Expanding reveals verified AnswerSteps.
   const steps = await openSteps(page)
   await expect(steps.locator('.answer-step-text')).toHaveText([
-    /^Looked up the vendor contract/,
-    /^Looked up the delivery record/,
-    /^Calculated the finance control math/,
-    /^Wrote the answer/,
+    /^Checked vendor contract/,
+    /^Checked delivery record/,
+    /^Calculated finance control math/,
+    /^Wrote the reply/,
   ])
   await expect(steps.locator('.answer-step-state')).toHaveText([
     'Confirmed',

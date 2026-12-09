@@ -558,9 +558,8 @@ export function SpecBuildPanel({
       {promptOnly ? (
         <>
           <p>
-            Review the exact task instructions. The Lab adds only its fixed
-            sample-data policy. This agent has no tools, lookups, or external
-            sources. Use fictional inputs only.
+            Review the name and instructions below. This prompt-only agent has
+            no external lookups — use sample data only.
           </p>
           <label className="spec-prompt-field">
             Agent name
@@ -620,44 +619,37 @@ export function SpecBuildPanel({
             />
           )}
           <p>
-            Publishing creates a real agent in the shared Foundry project. It is
-            not private to you.
-          </p>
-          <p>
-            This browser keeps one creation receipt across tabs and refreshes: a
-            request ID and a fingerprint of the setup, not the instructions or
-            operator key.
+            Publishes to this shared Foundry project (visible to everyone in the
+            Lab). This browser saves a request ID so you can recover if the page
+            reloads.
           </p>
           {receipt && !pending && (
             <p>
-              This browser has an earlier request. Check its status before
-              creating. If no record is found, enter the exact submitted name
-              and instructions to retry it.
+              An earlier request is still in progress. Check its status first,
+              or enter the same name and instructions to retry it.
             </p>
           )}
         </>
       ) : (
         <p>
-          This publishes a real agent in the shared Foundry project from the{' '}
-          <strong>{templateLabel}</strong> template, with your spec as its task.
-          Nothing is created until you confirm below.
+          Publishes a real agent in this shared Foundry project using the{' '}
+          <strong>{templateLabel}</strong> template. Nothing is created until
+          you confirm below.
         </p>
       )}
       <ul>
         <li>
-          Publishing takes up to {minutes} minute{minutes === 1 ? '' : 's'}. The
-          Lab allows up to {capability.max_agents} created agents.
+          Takes up to {minutes} minute{minutes === 1 ? '' : 's'} (Lab limit:{' '}
+          {capability.max_agents} created agents).
         </li>
         <li>
-          The hosted agent keeps costing money until an operator deletes it.
-          Closing this page does not stop it.
+          Hosted agents stay running — and accrue Azure charges — until an
+          operator deletes them.
         </li>
-        <li>Each chat message sent to it also uses the model.</li>
         {instructions && (
           <li>
-            It will use the task instructions you accepted while testing (
-            {[...instructions].length} characters), not the template&apos;s
-            prepared text.
+            Uses the revised instructions you accepted while testing (
+            {[...instructions].length} characters).
           </li>
         )}
       </ul>

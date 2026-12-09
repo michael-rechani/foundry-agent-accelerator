@@ -112,7 +112,7 @@ test('the privacy details disclose where dictated audio goes', async ({
 }) => {
   await fakeSpeech(page)
   await openWorkspace(page)
-  await page.locator('.composer-privacy').getByText('Privacy & sharing').click()
+  await page.locator('.composer-privacy').getByText('Privacy & billing').click()
   await expect(page.locator('.dictation-note')).toHaveText(
     "Dictation uses your browser's speech service, which may send audio to its provider. The Lab receives only the text you send.",
   )

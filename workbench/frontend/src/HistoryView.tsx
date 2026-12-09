@@ -39,8 +39,8 @@ export function HistoryView({
         <h1>Saved conversations</h1>
         <p>
           {ownerScoped
-            ? `Saved conversations belong to your signed-in account. Only you can list, open, update, and delete them. Expires ${retentionDays} days after the last update.`
-            : `Everyone with workspace access can read, modify and delete saved conversations. Expires ${retentionDays} days after the last update.`}
+            ? `Private to your signed-in account. Saved chats expire ${retentionDays} days after their last update.`
+            : `Shared with everyone in this Lab. Saved chats expire ${retentionDays} days after their last update.`}
         </p>
       </div>
       <div className="saved-list">

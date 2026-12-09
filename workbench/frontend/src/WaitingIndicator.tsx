@@ -42,7 +42,7 @@ export function WaitingIndicator({
         <div className="turn-activity is-working">
           <span className="turn-activity-pulse" aria-hidden="true" />
           <span className="turn-activity-text">
-            {activity ?? `Asking ${label ?? 'the agent'}…`}
+            {activity ?? `${label ?? 'Agent'} is working on your request…`}
           </span>
           <span className="turn-activity-elapsed" aria-hidden="true">
             {elapsed}s
@@ -50,8 +50,8 @@ export function WaitingIndicator({
         </div>
         {elapsed >= slowAfterSeconds && (
           <p className="turn-waiting-slow">
-            Still working. The first answer in a new chat is the slowest.
-            Follow-up questions usually take a few seconds.
+            Still working — the first reply in a new chat takes a little longer,
+            and follow-ups are much faster.
           </p>
         )}
         {(expects || delegates) && (
@@ -72,9 +72,8 @@ export function WaitingIndicator({
             {delegates && (
               <p className="chat-waiting-note">
                 <strong>What&apos;s happening:</strong> {label ?? 'This agent'}{' '}
-                reads your request, hands it to a specialist agent that does the
-                detailed check, then returns that answer to you. That usually
-                takes 30 to 60 seconds.
+                hands the detailed check to a specialist agent and brings back
+                the answer — usually 30 to 60 seconds.
               </p>
             )}
           </details>

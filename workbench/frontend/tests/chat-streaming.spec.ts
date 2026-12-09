@@ -81,7 +81,7 @@ test('streams tool activity, live markdown deltas, and finalizes cleanly', async
     )
   })
   await expect(page.locator('.chat-waiting')).toContainText(
-    'Looking up the support account…',
+    'Checking support account…',
   )
 
   // First token transitions smoothly into the live streaming assistant message.
@@ -92,7 +92,7 @@ test('streams tool activity, live markdown deltas, and finalizes cleanly', async
   })
   const live = page.locator('.assistant-message.is-streaming')
   await expect(live).toBeVisible()
-  await expect(live).toContainText('Streaming')
+  await expect(live).toContainText('Writing reply…')
   await expect(live.locator('.message-markdown strong')).toHaveText(
     'Budget missing.',
   )
@@ -191,7 +191,7 @@ test('hides agent-spec JSON while streaming in Agent Designer and shows the blue
 
   const live = page.locator('.assistant-message.is-streaming')
   await expect(live).toContainText('Here is a clean draft for your helper.')
-  await expect(live).toContainText('Drafting agent blueprint…')
+  await expect(live).toContainText('Updating agent blueprint…')
   await expect(live).not.toContainText('agent-spec')
   await expect(live).not.toContainText('"name"')
 

@@ -24,11 +24,7 @@ test('Operations Overview shows service health, when it was checked and re-check
   await expect(page.locator('.operations-actions .micro-label')).toHaveText(
     /^Status as of \d{1,2}:\d{2}/,
   )
-  await expect(
-    page.getByText(
-      'The Lab re-checks itself every minute, so this can be up to a minute behind.',
-    ),
-  ).toBeVisible()
+  await expect(page.getByText('Auto-refreshes every minute.')).toBeVisible()
   await screenshot(page, testInfo, 'operations-overview.png')
   expect(state.healthRequests).toBe(1)
 
@@ -180,10 +176,10 @@ test('replies show reported tokens and Performance estimates cost from user rate
   await cost.getByLabel('Output rate per 1M tokens').fill('8')
   await cost.getByRole('button', { name: 'Use rates' }).click()
   await expect(cost).toContainText(
-    'same input and output rates apply to all models',
+    'Uses your rates (in your currency) across all models',
   )
   await expect(cost).toContainText(
-    'Failed, stopped, or timed-out requests can still incur charges',
+    "failed, stopped, or timed-out calls aren't counted",
   )
   // 1,200 x 2 / 1M + 300 x 8 / 1M
   await expect(cost.locator('.metric-strip > div').nth(2)).toContainText(
@@ -272,9 +268,7 @@ test('replies without reported tokens say so instead of showing zero', async ({
     .getByRole('button', { name: 'Performance', exact: true })
     .click()
   const cost = page.getByRole('region', { name: 'Token usage and cost' })
-  await expect(cost).toContainText(
-    '1 did not report complete token counts and are not counted',
-  )
+  await expect(cost).toContainText('1 didn’t report complete token counts')
   await expect(cost.locator('.metric-strip > div').first()).toContainText(
     'Unavailable',
   )
@@ -314,9 +308,7 @@ test('partial token reports are excluded rather than estimated as free', async (
     .getByRole('button', { name: 'Performance', exact: true })
     .click()
   const cost = page.getByRole('region', { name: 'Token usage and cost' })
-  await expect(cost).toContainText(
-    '1 did not report complete token counts and are not counted',
-  )
+  await expect(cost).toContainText('1 didn’t report complete token counts')
   await expect(cost.locator('.metric-strip > div').first()).toContainText(
     'Unavailable',
   )

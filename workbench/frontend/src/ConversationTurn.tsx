@@ -54,9 +54,9 @@ const stepLabels: Record<ReceiptState, string> = {
 }
 
 const stepHints: Record<ReceiptState, string> = {
-  verified: 'The Lab confirmed this step ran.',
-  unverified: 'The Lab could not confirm this step ran.',
-  stored: 'Saved with the conversation; not checked again.',
+  verified: 'Recorded by the Lab during this reply.',
+  unverified: 'Could not confirm whether this step ran.',
+  stored: 'Loaded from saved history.',
 }
 
 const stepIcons = {
@@ -126,7 +126,7 @@ function AnswerSteps({
             <MessageSquare size={12} />
           </span>
           <span className="answer-step-text">
-            Wrote the answer
+            Wrote the reply
             <small className="hood-only">
               {(turn.result.elapsed_ms / 1000).toFixed(1)} s total
               {usage && ` \u00b7 ${usage}`}
@@ -144,13 +144,13 @@ function AnswerSteps({
         (receipt) => receiptState(turn, receipt) !== 'stored',
       ) && (
         <p className="answer-steps-note">
-          Confirmed means the Lab has a record that the step ran. It does not
-          mean the content is correct.
+          Confirmed means this step ran — still double-check the numbers and
+          conclusions.
         </p>
       )}
       {turn.result.receipts.length === 0 && (
         <p className="answer-steps-note">
-          Answered directly without running lookups or calling another agent.
+          Answered directly with no extra lookups.
         </p>
       )}
       {agentUrl && (
@@ -208,7 +208,7 @@ function EarlierAnswers({ answers }: { answers: Result[] }) {
             ? 'Earlier answer'
             : `${answers.length} earlier answers`}
         </strong>
-        <span>Kept so you can compare. Not saved to shared history.</span>
+        <span>Kept here to compare — only the current reply is saved.</span>
       </summary>
       {open &&
         answers.map((answer, index) => (
@@ -234,7 +234,7 @@ function ReceiptOutput({ output }: { output: string }) {
   const [open, setOpen] = useState(false)
   return (
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>What it returned</summary>
+      <summary>View output</summary>
       {open && <Markdown text={output} />}
     </details>
   )
@@ -258,10 +258,10 @@ function ModelObservationDetails({ turn }: { turn: Turn }) {
     ].join(' · ')}.`
   }
   return (
-    <section className="model-observation" aria-label="Direct model calls">
+    <section className="model-observation" aria-label="Model calls">
       {observation ? (
         <>
-          <h4>Direct model calls</h4>
+          <h4>Model calls</h4>
           <p>
             Requested deployment: <strong>{observation.deployment}</strong>
           </p>
@@ -617,8 +617,8 @@ export function ConversationTurn({
           )}
         {latest && showReviewNote && (
           <p className="review-note" role="note">
-            <UserCheck size={14} aria-hidden="true" /> Check this answer before
-            you use it. A person makes the final decision.
+            <UserCheck size={14} aria-hidden="true" /> Double-check key details
+            before acting.
           </p>
         )}
       </article>

@@ -152,7 +152,7 @@ describe('auto-route helpers', () => {
       phase: 'routing',
       detail: 'Choosing the best specialist...',
     })
-    assert.equal(routingStatusLabel(routing!), 'Choosing the right specialist…')
+    assert.equal(routingStatusLabel(routing!), 'Finding the right specialist…')
 
     const routed = parseRoutingStatus({
       phase: 'routed',
@@ -170,7 +170,7 @@ describe('auto-route helpers', () => {
     })
     assert.equal(
       routingStatusLabel(routed!),
-      'Routed directly to Finance & contract control',
+      'Routing to Finance & contract control…',
     )
 
     const fallback = parseRoutingStatus({
@@ -182,7 +182,7 @@ describe('auto-route helpers', () => {
     })
     assert.equal(
       routingStatusLabel(fallback!),
-      'Handed off to Support escalation triage',
+      'Handing off to Support escalation triage…',
     )
 
     assert.equal(
@@ -208,7 +208,7 @@ describe('auto-route helpers', () => {
     })
     assert.equal(
       routingPillText(direct!),
-      'Routed directly to Finance & contract control',
+      'Routed to Finance & contract control',
     )
 
     const fallback = parseRoutingInfo({

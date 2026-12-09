@@ -14,12 +14,29 @@ export function isHandoff(turn: Turn, receipt: Receipt) {
   return Boolean(receipt.agent) && receipt.agent !== turn.result.agent
 }
 
+const acronyms: Record<string, string> = {
+  sla: 'SLA',
+  pm: 'PM',
+  loto: 'LOTO',
+  ppe: 'PPE',
+  po: 'PO',
+  erp: 'ERP',
+  api: 'API',
+  id: 'ID',
+  csm: 'CSM',
+  sev: 'SEV',
+}
+
 function words(name: string) {
   return name
     .replace(/-[0-9a-f]{4,}$/i, '')
     .split(/[_\-\s]+/)
     .filter((word) => word && word.toLowerCase() !== 'demo')
     .map((word) => word.toLowerCase())
+}
+
+function formatWords(list: string[]) {
+  return list.map((word) => acronyms[word] ?? word).join(' ')
 }
 
 const lookupVerbs = new Set([
@@ -41,28 +58,27 @@ export function plainStep(
   if (isHandoff(turn, receipt)) {
     const agent = receipt.agent as string
     const name = agentLabels[agent]
-    if (name) return `Asked the ${name} for its part of the answer`
-    const text = words(agent).join(' ')
-    return `Asked the ${text.charAt(0).toUpperCase()}${text.slice(1)} for its part of the answer`
+    if (name) return `Asked ${name}`
+    const text = formatWords(words(agent))
+    return `Asked ${text.charAt(0).toUpperCase()}${text.slice(1)}`
   }
   const [verb, ...rest] = words(receipt.tool)
-  const object = rest.join(' ')
-  if (verb && object && lookupVerbs.has(verb)) return `Looked up the ${object}`
-  if (verb && object && checkVerbs.has(verb)) return `Checked the ${object}`
-  if (verb === 'calculate' && object) return `Calculated the ${object}`
-  return `Used ${[verb, ...rest].join(' ')}`
+  const object = formatWords(rest)
+  if (verb && object && lookupVerbs.has(verb)) return `Checked ${object}`
+  if (verb && object && checkVerbs.has(verb)) return `Reviewed ${object}`
+  if (verb === 'calculate' && object) return `Calculated ${object}`
+  return `Used ${formatWords([verb, ...rest].filter(Boolean))}`
 }
 
 // Live progress phrasing while a tool or specialist call is running mid-stream.
 export function liveToolLabel(tool: string) {
   const [verb, ...rest] = words(tool)
-  const object = rest.join(' ')
-  if (verb && object && lookupVerbs.has(verb))
-    return `Looking up the ${object}…`
-  if (verb && object && checkVerbs.has(verb)) return `Checking the ${object}…`
-  if (verb === 'calculate' && object) return `Calculating the ${object}…`
-  if (verb) return `Running ${[verb, ...rest].join(' ')}…`
-  return 'Running tool…'
+  const object = formatWords(rest)
+  if (verb && object && lookupVerbs.has(verb)) return `Checking ${object}…`
+  if (verb && object && checkVerbs.has(verb)) return `Reviewing ${object}…`
+  if (verb === 'calculate' && object) return `Running ${object}…`
+  if (verb) return `Running ${formatWords([verb, ...rest])}…`
+  return 'Running a lookup…'
 }
 
 // A short "Asked Intake, Reviewer" line for the answer heading, or '' when the

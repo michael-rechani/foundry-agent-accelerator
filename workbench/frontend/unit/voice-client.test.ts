@@ -15,6 +15,7 @@ import {
   buildVoiceWebSocketUrl,
   createLocalVoiceSimulator,
   formatCallDuration,
+  formatHandoffDraftBody,
   initialVoiceSessionState,
   loadVoiceConfig,
   parseVoiceConfig,
@@ -308,6 +309,37 @@ describe('voice session reducer', () => {
     assert.equal(formatCallDuration(0), '00:00')
     assert.equal(formatCallDuration(14), '00:14')
     assert.equal(formatCallDuration(125), '02:05')
+  })
+
+  it('deduplicates a leading handoff draft heading when it repeats the card title', () => {
+    assert.equal(
+      formatHandoffDraftBody(
+        'UNSENT DRAFT — Field Safety Escalation (ASSET-DEMO-410)',
+        'UNSENT DRAFT — Field Safety Escalation (ASSET-DEMO-410)\n\nSite / Asset: ASSET-DEMO-410\nAction: Stop work',
+      ),
+      'Site / Asset: ASSET-DEMO-410\nAction: Stop work',
+    )
+    assert.equal(
+      formatHandoffDraftBody(
+        'UNSENT DRAFT — Field Safety Escalation (ASSET-DEMO-410)',
+        '## **Field Safety Escalation (ASSET-DEMO-410)**:\n\nSite / Asset: ASSET-DEMO-410',
+      ),
+      'Site / Asset: ASSET-DEMO-410',
+    )
+    assert.equal(
+      formatHandoffDraftBody(
+        'Tier-2 Escalation Note — SUP-4821',
+        'Ticket: SUP-4821\nCustomer: Northwind',
+      ),
+      'Ticket: SUP-4821\nCustomer: Northwind',
+    )
+    assert.equal(
+      formatHandoffDraftBody(
+        'UNSENT DRAFT — Field Safety Escalation (ASSET-DEMO-410)',
+        'UNSENT DRAFT — Field Safety Escalation (ASSET-DEMO-410)',
+      ),
+      '',
+    )
   })
 })
 

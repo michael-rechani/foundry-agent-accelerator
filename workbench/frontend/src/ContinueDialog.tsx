@@ -54,8 +54,8 @@ export function ContinueDialog({
           onChange={(event) => setText(event.target.value)}
         />
         <p>
-          {unsaved ? 'Unsaved source messages will be discarded. ' : ''}Saved
-          history is unchanged. This draft has not been sent.
+          {unsaved ? 'Your unsaved chat will be cleared. ' : ''}Saved history
+          stays untouched, and nothing is sent until you press Send.
         </p>
         <footer>
           <button type="button" onClick={onClose}>

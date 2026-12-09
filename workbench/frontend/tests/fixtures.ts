@@ -29,7 +29,7 @@ export async function docsScreenshot(
   testInfo: TestInfo,
   filename: string,
 ) {
-  const hood = page.getByRole('switch', { name: /Under the hood/ })
+  const hood = page.getByRole('switch', { name: /Developer tools/ })
   const wasOn = await hood.isChecked()
   if (wasOn) await hood.uncheck()
   const look = await page.evaluate(() => {

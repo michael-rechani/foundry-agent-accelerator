@@ -31,16 +31,14 @@ test('How I got this lists the recorded steps in plain words', async ({
   await expect(page.locator('.receipt-details')).toBeHidden()
   const steps = await openSteps(page)
   await expect(steps.locator('.answer-step-text')).toHaveText([
-    /^Asked the Finance contract control agent for its part of the answer/,
-    /^Wrote the answer/,
+    /^Asked Finance contract control agent/,
+    /^Wrote the reply/,
   ])
   await expect(steps.locator('.answer-step-state')).toHaveText(['Confirmed'])
-  await expect(panel).toContainText(
-    'Confirmed means the Lab has a record that the step ran.',
-  )
+  await expect(panel).toContainText('Confirmed means this step ran')
   await expect(page.locator('.review-note')).toBeInViewport({ ratio: 1 })
   await expect(page.locator('.review-note')).toContainText(
-    'Check this answer before you use it.',
+    'Double-check key details before acting.',
   )
   await expect(
     page.getByRole('button', { name: 'Continue in a new chat' }),
@@ -91,7 +89,7 @@ test('How I got this marks unconfirmed steps', async ({ page }) => {
   const steps = await openSteps(page)
   await expect(steps.locator('.answer-step').first()).toHaveClass(/unverified/)
   await expect(steps.locator('.answer-step-text').first()).toHaveText(
-    /^Looked up the support account/,
+    /^Checked support account/,
   )
   await expect(steps.locator('.answer-step-state')).toHaveText([
     'Not confirmed',
@@ -127,7 +125,7 @@ test('self-targeted lookups on a created agent read as lookups, not a handoff', 
   )
   const steps = await openSteps(page)
   await expect(steps.locator('.answer-step-text').first()).toHaveText(
-    /^Looked up the support account/,
+    /^Checked support account/,
   )
   await expect(steps).not.toContainText('Asked')
 })
@@ -145,10 +143,10 @@ test('answers without receipts say no steps were recorded', async ({
   )
   const steps = await openSteps(page)
   await expect(page.locator('.answer-steps-note')).toContainText(
-    'Answered directly without running lookups or calling another agent.',
+    'Answered directly with no extra lookups.',
   )
   await expect(steps.locator('.answer-step-text')).toHaveText([
-    /^Wrote the answer/,
+    /^Wrote the reply/,
   ])
   await expect(page.locator('.receipt-details > summary')).toContainText(
     'Execution details',

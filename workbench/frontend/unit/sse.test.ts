@@ -90,6 +90,6 @@ describe('failureFromStreamError', () => {
       error: 'response_too_large',
       status: 502,
     })
-    assert.match(tooLarge.message, /display limit/i)
+    assert.match(tooLarge.message, /too long to display/i)
   })
 })

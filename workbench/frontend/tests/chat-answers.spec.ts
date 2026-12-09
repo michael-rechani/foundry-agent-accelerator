@@ -9,18 +9,19 @@ test('while waiting, Chat says what the agent returns and reassures after a long
   await page.getByRole('textbox', { name: 'Message' }).fill('Synthetic request')
   await page.getByRole('button', { name: 'Send message' }).click()
   await expect.poll(() => state.requests.length).toBe(1)
-  const waiting = page.getByRole('status').filter({ hasText: 'Asking' })
+  const waiting = page
+    .getByRole('status')
+    .filter({ hasText: 'working on your request' })
+  await waiting.getByText('What to expect').click()
   await expect(waiting).toContainText("You'll get:")
   await expect(waiting).toContainText(agent.guidance!.output)
   await expect(waiting).not.toContainText('Still working')
   await page.clock.runFor(20001)
   await expect(waiting).toContainText('Still working')
   await expect(waiting).toContainText(
-    'The first answer in a new chat is the slowest.',
+    'the first reply in a new chat takes a little longer',
   )
-  await expect(waiting).toContainText(
-    'Follow-up questions usually take a few seconds.',
-  )
+  await expect(waiting).toContainText('follow-ups are much faster')
   await expect(waiting).toContainText(agent.guidance!.output)
   await expect(
     waiting.locator('[aria-hidden="true"]').filter({ hasText: /^\d+s$/ }),
@@ -161,7 +162,10 @@ test('a busy model asks the visitor to wait instead of blaming the connection', 
   await page.getByRole('button', { name: 'Send message' }).click()
   const alert = page.getByRole('alert')
   await expect(alert).toContainText('The Lab is busy right now.')
-  await expect(alert).toContainText('Reference: request-busy')
+  const techDetails = alert.locator('.chat-error-details')
+  await expect(techDetails).not.toHaveAttribute('open', '')
+  await techDetails.locator('summary').click()
+  await expect(techDetails).toContainText('Reference: request-busy')
   await expect(alert).not.toContainText(/connectivity|managed-identity/i)
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(
     'Synthetic request',
@@ -188,7 +192,7 @@ test('a busy reply counts down its Retry-After, then unlocks Retry', async ({
   expect(state.requests).toHaveLength(1)
 })
 
-test('a blocked request shows its HTTP status and x-azure-ref, and Copy details copies them', async ({
+test('a blocked request explains the 403 plainly, tucks x-azure-ref in Technical details, and Copy details copies both', async ({
   page,
   context,
 }) => {
@@ -197,8 +201,12 @@ test('a blocked request shows its HTTP status and x-azure-ref, and Copy details 
   await page.getByRole('textbox', { name: 'Message' }).fill('Synthetic request')
   await page.getByRole('button', { name: 'Send message' }).click()
   const alert = page.getByRole('alert')
-  await expect(alert).toContainText('Request failed (HTTP 403).')
-  await expect(alert).toContainText('Reference: azure-ref-123')
+  await expect(alert).toContainText('security filter or your sign-in session')
+  await expect(alert).not.toContainText('Request failed (HTTP 403)')
+  const techDetails = alert.locator('.chat-error-details')
+  await expect(techDetails).not.toHaveAttribute('open', '')
+  await techDetails.locator('summary').click()
+  await expect(techDetails).toContainText('Reference: azure-ref-123')
   await alert.getByRole('button', { name: 'Copy details' }).click()
   const copied = await page.evaluate(() => navigator.clipboard.readText())
   expect(copied).toContain('HTTP 403')
@@ -236,7 +244,9 @@ test('non-JSON gateway errors say what happened without exposing parsing details
   await page.getByRole('textbox', { name: 'Message' }).fill('Synthetic request')
   await page.getByRole('button', { name: 'Send message' }).click()
   const alert = page.getByRole('alert')
-  await expect(alert).toContainText('could not get a reply from its service')
+  await expect(alert).toContainText(
+    'took too long to respond or is temporarily unavailable',
+  )
   await expect(alert).toContainText('try again')
   await expect(alert).not.toContainText(/JSON|token/i)
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(

@@ -47,6 +47,21 @@
 .agent-spec-secondary-actions {
   margin-top: 8px;
 }
+.spec-section {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.spec-section-title {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text);
+}
+.spec-section > .agent-spec-note {
+  margin-top: 0;
+}
 .spec-import-guide {
   margin-top: 12px;
   padding-top: 10px;

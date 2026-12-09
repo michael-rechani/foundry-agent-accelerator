@@ -31,8 +31,8 @@ function historyRequest(timeoutMs: number | undefined, ownerScoped = false) {
   return captured[0]
 }
 
-const unavailable =
-  'Saved history is unavailable. Your local messages are unchanged.'
+const serverUnavailable =
+  'Couldn’t reach saved history right now. Wait a moment and try again, or export a local copy — your current chat is still here.'
 
 describe('useHistoryClient', () => {
   it('returns the parsed body of a successful response', async () => {
@@ -44,7 +44,7 @@ describe('useHistoryClient', () => {
     respond('{"error":"conversation_not_found"}', 404)
     await assert.rejects(historyRequest(5000)('/abc'), {
       message:
-        'This shared conversation was deleted or expired. Your local messages are unchanged.',
+        'This shared chat was deleted or expired. Your current chat is still here.',
     })
   })
 
@@ -52,35 +52,48 @@ describe('useHistoryClient', () => {
     respond('{"error":"entra_signin_required"}', 403)
     await assert.rejects(historyRequest(5000, true)(''), {
       message:
-        'Sign in with Microsoft Entra ID to access your saved history. Your local messages are unchanged.',
+        'Sign in with Microsoft Entra ID to use saved history. Your current chat is still here.',
     })
     respond('{"error":"conversation_not_found"}', 404)
     await assert.rejects(historyRequest(5000, true)('/abc'), {
       message:
-        'This saved conversation was not found, deleted, or expired. Your local messages are unchanged.',
+        'This saved chat was deleted or expired. Your current chat is still here.',
     })
   })
 
-  it('uses the generic message for an unknown error code', async () => {
+  it('explains HTTP 403 security filter blocks cleanly without misleading offline wording', async () => {
+    respond('<html>Blocked by WAF</html>', 403)
+    await assert.rejects(historyRequest(5000, true)('/abc'), {
+      message: /security filter or your sign-in/,
+    })
+  })
+
+  it('uses the server-unavailable message for an unknown 5xx error code', async () => {
     respond('{"error":"something_new"}', 500)
-    await assert.rejects(historyRequest(5000)('/abc'), { message: unavailable })
+    await assert.rejects(historyRequest(5000)('/abc'), {
+      message: serverUnavailable,
+    })
   })
 
-  it('uses the generic message for a non-JSON error body', async () => {
+  it('uses the server-unavailable message for a non-JSON 502 error body', async () => {
     respond('<html><body>502 Bad Gateway</body></html>', 502)
-    await assert.rejects(historyRequest(5000)('/abc'), { message: unavailable })
+    await assert.rejects(historyRequest(5000)('/abc'), {
+      message: serverUnavailable,
+    })
   })
 
-  it('uses the generic message for an empty error body', async () => {
+  it('uses the server-unavailable message for an empty 504 error body', async () => {
     respond('', 504)
-    await assert.rejects(historyRequest(5000)('/abc'), { message: unavailable })
+    await assert.rejects(historyRequest(5000)('/abc'), {
+      message: serverUnavailable,
+    })
   })
 
-  it('uses the generic message for unexpected JSON error shapes', async () => {
+  it('uses the server-unavailable message for unexpected JSON error shapes', async () => {
     for (const value of [null, [], 'unavailable', 503, true, { error: [] }]) {
       respond(JSON.stringify(value), 503)
       await assert.rejects(historyRequest(5000)('/abc'), {
-        message: unavailable,
+        message: serverUnavailable,
       })
     }
   })

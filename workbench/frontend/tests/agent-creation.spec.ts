@@ -125,7 +125,7 @@ test('creation is the entry point with four flagship jobs and usable navigation'
       .locator('optgroup'),
   ).toHaveCount(1)
   await expect(page.locator('.creation-heading')).toContainText(
-    'Start from a prepared template',
+    'Pick a template',
   )
   await expect(page.locator('.creation-heading')).not.toContainText(
     'healthcare-administration',
@@ -221,9 +221,11 @@ test('the step indicator, search and cost notice guide the create flow', async (
   await expect(steps.nth(1)).toHaveAttribute('aria-current', 'step')
   await expect(steps.nth(0)).toHaveAttribute('data-done', 'true')
   const costs = page.locator('.creation-costs')
-  await expect(costs).toContainText('Before you create it')
+  await expect(costs).toContainText('Before you publish')
   await expect(costs).toContainText(/Publishing takes up to \d+ minutes?/)
-  await expect(costs).toContainText('keeps costing money until someone deletes')
+  await expect(costs).toContainText(
+    'accrue Azure charges — until someone deletes them',
+  )
 })
 
 test('ambiguous descriptions require a template and preparation creates no agent', async ({

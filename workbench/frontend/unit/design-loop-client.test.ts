@@ -546,7 +546,7 @@ describe('designRequest', () => {
       (problem) =>
         problem instanceof TestRequestError &&
         problem.failure.retryAfter === undefined &&
-        /Wait a minute, then try again/.test(problem.failure.message),
+        /Wait a moment and try again/.test(problem.failure.message),
     )
   })
 
@@ -590,7 +590,7 @@ describe('designRequest', () => {
       throw new TypeError('fetch failed')
     }
     await assert.rejects(designRequest('agent-test-runs', {}, 1000), {
-      message: /Could not reach the Lab/,
+      message: /Couldn’t reach the Lab/,
     })
   })
 })

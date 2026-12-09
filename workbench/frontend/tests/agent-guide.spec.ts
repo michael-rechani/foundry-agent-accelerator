@@ -117,7 +117,7 @@ test('agent guidance remains inspectable without reconfiguring the runtime', asy
   await summary.click()
   await expect(guide).toBeVisible()
   await expect(guide).toContainText(
-    'Your message gives it a task; it does not change its tools or permanent instructions',
+    'Your messages give it tasks without changing its saved instructions or tools.',
   )
   for (const field of ['input', 'output', 'limits', 'delegation'] as const)
     await expect(guide).toContainText(agent.guidance![field])

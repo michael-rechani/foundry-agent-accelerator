@@ -78,7 +78,7 @@ test('shows Auto-route in the agent picker with plain-language copy alongside ex
   const autoButton = dialog.getByRole('button', { name: /Auto-route/ })
   await expect(autoButton).toBeVisible()
   await expect(autoButton).toContainText(
-    'Automatically sends your request straight to the right specialist without an extra coordinator hop.',
+    'Picks the best specialist for your question automatically.',
   )
   // Explicit flagship agents stay available unchanged.
   await expect(
@@ -148,7 +148,7 @@ test('streams live routing status and displays a routing pill on completed Auto-
     )
   })
   await expect(page.locator('.chat-waiting')).toContainText(
-    'Choosing the right specialist…',
+    'Finding the right specialist…',
   )
 
   await page.evaluate(() => {
@@ -157,7 +157,7 @@ test('streams live routing status and displays a routing pill on completed Auto-
     )
   })
   await expect(page.locator('.chat-waiting')).toContainText(
-    'Routed directly to Finance & contract control',
+    'Routing to Finance & contract control…',
   )
 
   await page.evaluate(() => {
@@ -168,7 +168,7 @@ test('streams live routing status and displays a routing pill on completed Auto-
   const live = page.locator('.assistant-message.is-streaming')
   await expect(live).toBeVisible()
   await expect(live.locator('.routing-pill')).toHaveText(
-    'Routed directly to Finance & contract control',
+    'Routing to Finance & contract control…',
   )
 
   await page.evaluate(() => {
@@ -194,7 +194,7 @@ test('streams live routing status and displays a routing pill on completed Auto-
   await expect(live).toHaveCount(0)
   const finalized = page.locator('.assistant-message').last()
   await expect(finalized.locator('.routing-pill')).toHaveText(
-    'Routed directly to Finance & contract control',
+    'Routed to Finance & contract control',
   )
   await expect(finalized).toContainText(
     'Section 2 is missing the signed budget.',
@@ -363,7 +363,7 @@ test('captures Streamlined Auto-Route docs screenshots in light and dark themes'
   }, directAnswer)
 
   await expect(page.locator('.routing-pill').first()).toHaveText(
-    'Routed directly to Finance & contract control',
+    'Routed to Finance & contract control',
   )
 
   // Turn 2: Multi-specialist request falls back seamlessly to default triage mode.

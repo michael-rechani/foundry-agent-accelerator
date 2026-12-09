@@ -85,10 +85,10 @@ export function ScorecardPanel({
   if (!card)
     return (
       <section className="library-panel scorecard-empty">
-        <h2>No test results yet</h2>
+        <h2>No eval run uploaded yet</h2>
         <p>
-          This agent hasn&apos;t been through a recorded test run. Try it with
-          the example to see how it answers.
+          No eval run has been uploaded yet — you can still test this agent live
+          in Chat.
         </p>
       </section>
     )
@@ -102,10 +102,8 @@ export function ScorecardPanel({
         <h2 id="scorecard-title">How it did on its test cases</h2>
         <p className="library-muted">
           Tested on {formatDate(card.tested_on)} with sample data. Each case
-          sends the agent a sample request {formatTimes(summary.runs_per_case)}{' '}
-          and checks every answer for the facts, questions and limits it should
-          show. The same request can get a different answer each time, so a case
-          only passes when every answer passes.
+          runs {formatTimes(summary.runs_per_case)} and only passes when every
+          answer meets all required facts and guardrails.
         </p>
       </div>
       <dl className="library-facts scorecard-facts">
@@ -149,14 +147,14 @@ export function ScorecardPanel({
           </dt>
           <dd>
             <strong>
-              {card.signed_off ? 'Signed off' : 'Waiting for a person'}
+              {card.signed_off ? 'Signed off' : 'Pending sign-off'}
             </strong>
             <span>
               {card.signed_off && card.signed_off_by && card.signed_off_on
-                ? `Read by ${card.signed_off_by} on ${formatDate(card.signed_off_on)}.`
+                ? `Reviewed by ${card.signed_off_by} on ${formatDate(card.signed_off_on)}.`
                 : allPassed
-                  ? "The automatic answer checks all passed. A person still reads the recorded answer to every test case before it's marked ready."
-                  : "A person reads the recorded answer to every test case before it's marked ready."}
+                  ? 'All automated checks passed — awaiting final human sign-off.'
+                  : 'A reviewer checks each recorded answer before marking it ready.'}
             </span>
           </dd>
         </div>

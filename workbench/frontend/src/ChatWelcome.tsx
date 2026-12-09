@@ -2,7 +2,11 @@ import { useState } from 'react'
 import { Check, CircleDashed } from 'lucide-react'
 import { isDesignerId } from './agent-designer'
 import type { ImportedBlueprint } from './bundle-import'
-import { inProgressNote, previewBlurb } from './library-helpers'
+import {
+  inProgressNote,
+  previewBlurb,
+  sampleReadinessLabel,
+} from './library-helpers'
 import type { Agent, Config } from './workspace-config'
 
 // What is in the message box: nothing, an example the app put there, or the
@@ -46,8 +50,8 @@ export function ChatWelcome({
       <div className="chat-welcome simple">
         <h1>What do you want to build?</h1>
         <p className="welcome-subtitle">
-          Describe an idea, refine how it works, and export it ready for
-          Microsoft Foundry.
+          Describe an agent in plain English — we&apos;ll shape its instructions
+          together, test it here, and package it for Microsoft Foundry.
         </p>
       </div>
     )
@@ -64,7 +68,8 @@ export function ChatWelcome({
           )}
           {inProgress && (
             <span className="progress-pill" title={inProgressNote}>
-              <CircleDashed size={12} aria-hidden="true" /> Not yet reviewed
+              <CircleDashed size={12} aria-hidden="true" />{' '}
+              {sampleReadinessLabel}
             </span>
           )}
         </div>

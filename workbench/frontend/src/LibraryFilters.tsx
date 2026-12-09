@@ -10,6 +10,12 @@ import {
   type LiveFacet,
   type Selection,
 } from './library-catalog'
+import { sampleReadinessLabel } from './library-helpers'
+
+function facetLabel(key: FacetKey, item: Facet) {
+  if (key === 'readiness' && item.id === 'sample') return sampleReadinessLabel
+  return item.label
+}
 
 const labels: Partial<Record<FacetKey, string>> = {
   tasks: 'Task',
@@ -129,7 +135,7 @@ export function FacetGroups({
             {group.items.map((item) => (
               <FacetButton
                 key={item.id}
-                item={item}
+                item={{ ...item, label: facetLabel(group.key, item) }}
                 pressed={selection[group.key] === item.id}
                 onClick={() => onToggle(group.key, item.id)}
               />
@@ -212,10 +218,12 @@ export function FacetMenus({
       ? itemsOf('sectors').find((item) => item.id === selection.sectors)?.label
       : undefined
 
-  const selectedLabel = (key: Exclude<FacetKey, 'sectors' | 'industries'>) =>
-    selection[key]
-      ? itemsOf(key).find((item) => item.id === selection[key])?.label
+  const selectedLabel = (key: Exclude<FacetKey, 'sectors' | 'industries'>) => {
+    const match = selection[key]
+      ? itemsOf(key).find((item) => item.id === selection[key])
       : undefined
+    return match ? facetLabel(key, match) : undefined
+  }
   const menuFacets = facets.filter(
     (
       group,
@@ -283,7 +291,7 @@ export function FacetMenus({
             {group.items.map((item) => (
               <FacetButton
                 key={item.id}
-                item={item}
+                item={{ ...item, label: facetLabel(group.key, item) }}
                 pressed={selection[group.key] === item.id}
                 onClick={() => onToggle(group.key, item.id)}
               />

@@ -276,56 +276,53 @@ export function ChatComposer({
       {config?.mode === 'private' && (
         <div className="composer-privacy">
           <p id="chat-privacy">
-            Sample data only. AI use may cost money.
+            Sample data only
             {unsavedPreview
-              ? " Preview chats aren't saved."
+              ? " · Preview chats aren't saved"
               : config.history_enabled
                 ? config.history_scope === 'owner'
-                  ? ' Saved chats belong to your signed-in account.'
-                  : ' Saved chats are shared.'
+                  ? ' · Saved chats are private to your account'
+                  : ' · Saved chats are shared in this Lab'
                 : ''}
           </p>
           <details>
-            <summary>Privacy &amp; sharing</summary>
-            <p>No personal or confidential data.</p>
+            <summary>Privacy &amp; billing</summary>
+            <p>
+              Use sample data only — avoid personal or confidential information.
+              Live replies use Foundry models and may incur charges.
+            </p>
             {voice.supported && (
               <p className="dictation-note">{DICTATION_DISCLOSURE}</p>
             )}
             {!unsavedPreview && config.history_enabled && (
               <p>
-                Saved chats contain completed messages and expire{' '}
-                {config.retention_days} days after their last update.
+                Saved chats expire {config.retention_days} days after their last
+                update.
               </p>
             )}
             {(config.history_enabled || config.reviews_enabled) &&
               (config.history_scope === 'owner' ? (
                 <p>
-                  Only your signed-in Microsoft Entra account can{' '}
-                  {config.history_enabled &&
-                    'list, open, update, and delete your saved chats'}
-                  {config.history_enabled && config.reviews_enabled && ', and '}
-                  {config.reviews_enabled &&
-                    'list, open, and continue your saved reviews'}
-                  .
+                  Only your signed-in Microsoft Entra account can access{' '}
+                  {config.history_enabled && 'your saved chats'}
+                  {config.history_enabled && config.reviews_enabled && ' and '}
+                  {config.reviews_enabled && 'your saved reviews'}.
                 </p>
               ) : (
                 <p>
-                  Anyone with Lab access can{' '}
-                  {config.history_enabled &&
-                    'read, edit and delete saved chats'}
-                  {config.history_enabled && config.reviews_enabled && ', and '}
-                  {config.reviews_enabled &&
-                    'read reviews and add requested evidence'}
-                  .
+                  Anyone with access to this Lab can view or edit{' '}
+                  {config.history_enabled && 'saved chats'}
+                  {config.history_enabled && config.reviews_enabled && ' and '}
+                  {config.reviews_enabled && 'saved reviews'}.
                 </p>
               ))}
             {config.agent_creation && (
               <p>
                 {config.agent_creation.auth_mode === 'entra'
-                  ? 'Agent setups are shared across this Lab. Publishing or deleting an agent requires an allowed Microsoft Entra account.'
+                  ? 'Published agents are shared across this Lab and require an allowed Microsoft Entra account.'
                   : config.agent_creation.requires_operator_key
-                    ? 'Agent setups are shared. Publishing or deleting an agent requires an operator key, not a user account.'
-                    : 'Private presenter mode: anyone with Lab access can create or delete shared agents without a key. This is not a user account.'}
+                    ? 'Published agents are shared across this Lab and require an operator key.'
+                    : 'Private presenter mode: anyone with Lab access can create or delete shared agents.'}
               </p>
             )}
           </details>

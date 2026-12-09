@@ -224,9 +224,8 @@ python hosted-agents/bundle.py deploy ${template.id}.agent-bundle.zip --endpoint
           either option.
         </p>
         <p className="library-muted">
-          There is no one-click cross-environment deployment. Deploying creates
-          a billable hosted version in your project; your team runs it with its
-          own credentials.
+          Deploying creates a hosted agent in your own Foundry project using
+          your team&apos;s credentials and billing.
         </p>
       </section>
     </div>

@@ -150,6 +150,44 @@ test('New chat is available from any view and opens an empty chat', async ({
   await expect(editor(page)).toBeFocused()
 })
 
+test('New chat from Voice Live asks to start a new chat instead of switching to Agent designer', async ({
+  page,
+}) => {
+  await openWorkspace(page, {
+    config: {
+      ...twoAgents,
+      library_preview: {
+        enabled: true,
+        reason: null,
+        agent: 'lab-library-preview',
+      },
+    },
+    startup: true,
+  })
+  await openLibrary(page, { libraryPreview: true })
+  await openAgent(page, support.label)
+  await page.getByRole('button', { name: 'Try it in Chat' }).click()
+  await page.getByRole('button', { name: 'Send message' }).click()
+  await expect(page.locator('.assistant-message')).toHaveCount(1)
+
+  await workspaceNav(page)
+    .getByRole('button', { name: 'Voice Live', exact: true })
+    .click()
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Voice Live Studio' }),
+  ).toBeVisible()
+
+  await page.getByRole('button', { name: 'New chat', exact: true }).click()
+  const dialog = confirmation(page, 'Start a new chat?')
+  await expect(dialog).toBeVisible()
+  await expect(dialog).not.toContainText('Switch to Agent designer')
+  await expect(dialog).toContainText('Your unsaved conversation with')
+  await dialog.getByRole('button', { name: 'Start new chat' }).click()
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'What do you want to build?' }),
+  ).toBeVisible()
+})
+
 test('examples step aside once the box has typed text, and stay while it holds an example', async ({
   page,
 }) => {

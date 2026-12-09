@@ -52,8 +52,8 @@ test('the spec card builds a real agent from the chat only after the key and con
   const card = await askDesigner(page)
   await card.getByRole('button', { name: 'Create this agent here' }).click()
   const panel = card.getByRole('group', { name: 'Create this agent' })
-  await expect(panel).toContainText('real agent in the shared Foundry project')
-  await expect(panel).toContainText('keeps costing money')
+  await expect(panel).toContainText('real agent in this shared Foundry project')
+  await expect(panel).toContainText('accrue Azure charges')
   const create = panel.getByRole('button', { name: 'Create in Foundry' })
   await expect(create).toBeDisabled()
   await panel.getByRole('checkbox').check()
@@ -128,7 +128,7 @@ test('private presenter mode builds from chat without a key and keeps cost conse
   await expect(card.getByRole('status')).toContainText('is ready in Foundry')
   expect(state.keys).toEqual([undefined])
   expect(state.posts[0].confirm_cost).toBe(true)
-  await page.getByText('Privacy & sharing', { exact: true }).click()
+  await page.getByText('Privacy & billing', { exact: true }).click()
   await expect(page.locator('.composer-privacy')).toContainText(
     'anyone with Lab access can create or delete',
   )
