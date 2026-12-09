@@ -395,6 +395,83 @@ def timed_step(timings, stage):
         timings[f"{stage}_ms"] = round((time.monotonic() - started) * 1000)
 
 
+def _response_text(response, output):
+    """Return response.output_text, or assemble text parts from message output items when blank."""
+    text = getattr(response, "output_text", None) if response is not None else None
+    if isinstance(text, str) and text.strip():
+        return text
+    if isinstance(output, list):
+        parts = []
+        for item in output:
+            if not isinstance(item, dict) or item.get("type") != "message":
+                continue
+            for content in item.get("content") or ():
+                if (
+                    isinstance(content, dict)
+                    and content.get("type") in {"output_text", "text"}
+                    and isinstance(content.get("text"), str)
+                    and content["text"]
+                ):
+                    parts.append(content["text"])
+        if parts:
+            return "".join(parts)
+    return text if isinstance(text, str) else ""
+
+
+def _flatten_hosted_history(prompt):
+    """Collapse a multi-turn role list into a single string matching single-turn hosted input."""
+    if not isinstance(prompt, list) or not prompt:
+        return prompt
+    if len(prompt) == 1:
+        return str(prompt[0].get("content") or "")
+    lines = ["Conversation history (previous turns, oldest first):"]
+    for item in prompt[:-1]:
+        role = "Assistant" if item.get("role") == "assistant" else "User"
+        lines.append(f"\n{role}:\n{item.get('content') or ''}")
+    lines.append(f"\nCurrent user message:\n{prompt[-1].get('content') or ''}")
+    return "\n".join(lines)
+
+
+def _hosted_incomplete_log(
+    agent,
+    response,
+    output,
+    *,
+    had_history,
+    reuse,
+    stream_error_code=None,
+    retrying_flattened=False,
+):
+    """Build a strictly non-PII structured event payload for incomplete hosted responses."""
+    status = getattr(response, "status", None) if response is not None else "no_terminal_event"
+    incomplete_details = getattr(response, "incomplete_details", None) if response is not None else None
+    incomplete_reason = (
+        incomplete_details.get("reason")
+        if isinstance(incomplete_details, dict)
+        else getattr(incomplete_details, "reason", None)
+    )
+    error = getattr(response, "error", None) if response is not None else None
+    error_code = (
+        error.get("code") if isinstance(error, dict) else getattr(error, "code", None)
+    ) or stream_error_code
+    output_types = [
+        item["type"]
+        for item in (output or ())
+        if isinstance(item, dict) and isinstance(item.get("type"), str)
+    ][:32]
+    return {
+        "event": "workbench_hosted_incomplete",
+        "agent": agent.get("agent") if isinstance(agent, dict) else None,
+        "status": status,
+        "incomplete_reason": incomplete_reason,
+        "error_code": error_code,
+        "output_types": output_types,
+        "had_history": bool(had_history),
+        "reuse": reuse,
+        "retrying_flattened": bool(retrying_flattened),
+    }
+
+
 class FoundryGateway:
     def __init__(self, settings):
         self.settings = settings
@@ -443,23 +520,67 @@ class FoundryGateway:
             reuse = "expired"
         LOGGER.info(json.dumps({"event": "workbench_session", "reuse": reuse, "cached_sessions": len(self._sessions)}))
         started = time.monotonic()
+        had_history = isinstance(prompt, list)
         options = {"extra_body": {"agent_session_id": leased[0]}} if leased else {}
-        if on_event is not None:
-            stream = await client.responses.create(input=prompt, store=False, stream=True, **options)
-            response, _ = await consume_response_stream(stream, on_event=on_event)
+
+        async def _invoke(input_payload, call_options, diagnostics=None):
+            diagnostics = {} if diagnostics is None else diagnostics
+            saw_text = False
+            if on_event is not None:
+                stream = await client.responses.create(input=input_payload, store=False, stream=True, **call_options)
+                response, saw_text = await consume_response_stream(
+                    stream, on_event=on_event, diagnostics=diagnostics,
+                )
+            else:
+                response = await client.responses.create(input=input_payload, store=False, stream=False, **call_options)
+            output = response.model_dump().get("output", []) if response is not None else []
+            text = _response_text(response, output)
+            return response, output, text, saw_text, diagnostics.get("error_code")
+
+        first_diagnostics = {}
+        try:
+            response, output, text, saw_text, stream_error_code = await _invoke(prompt, options, first_diagnostics)
+        except RuntimeError as problem:
+            if str(problem) != "response_stream_error" or not had_history or first_diagnostics.get("saw_text"):
+                raise
+            response, output, text, saw_text = None, [], "", False
+            stream_error_code = first_diagnostics.get("error_code") or "response_stream_error"
+
+        if response is not None and response_content_filtered(response):
+            raise ContentFilterBlocked("content_filter")
+        if usage is not None and response is not None:
+            usage.append(usage_record(response, agent_name=agent.get("agent")))
+
+        incomplete = response is None or response.status != "completed" or not text.strip()
+        if incomplete and had_history and not saw_text:
+            LOGGER.warning(json.dumps(_hosted_incomplete_log(
+                agent, response, output,
+                had_history=had_history, reuse=reuse,
+                stream_error_code=stream_error_code, retrying_flattened=True,
+            )))
+            if on_event is not None:
+                await on_event({"type": "reset"})
+            leased = None
+            reuse = "retry_flattened"
+            response, output, text, _, stream_error_code = await _invoke(_flatten_hosted_history(prompt), {})
+            if response is not None and response_content_filtered(response):
+                raise ContentFilterBlocked("content_filter")
+            if usage is not None and response is not None:
+                usage.append(usage_record(response, agent_name=agent.get("agent")))
+            incomplete = response is None or response.status != "completed" or not text.strip()
+
+        if incomplete:
+            LOGGER.warning(json.dumps(_hosted_incomplete_log(
+                agent, response, output,
+                had_history=had_history, reuse=reuse,
+                stream_error_code=stream_error_code, retrying_flattened=False,
+            )))
             if response is None:
                 return "incomplete", "", []
-        else:
-            response = await client.responses.create(input=prompt, store=False, stream=False, **options)
-        if usage is not None:
-            usage.append(usage_record(response))
-        if response_content_filtered(response):
-            raise ContentFilterBlocked("content_filter")
-        if key and response.status == "completed":
+
+        if key and not incomplete:
             session_id = (getattr(response, "model_extra", None) or {}).get("agent_session_id") or (leased and leased[0])
             self._keep_session(key, session_id, leased[1] if leased and session_id == leased[0] else started)
-        output = response.model_dump().get("output", [])
-        text = response.output_text
         if isinstance(text, str):
             cleaned = collapse_duplicate_hosted_reply(text, output)
             if cleaned != text:

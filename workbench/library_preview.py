@@ -34,10 +34,10 @@ def _designer_catalog():
 
 
 DESIGNER_INSTRUCTIONS = (
-    "You are the Agent designer in the Foundry Agent Lab, a workspace for shaping and testing AI agents on sample data. "
+    "You are the Agent designer in the Foundry Agent Lab, a workspace for shaping and testing AI agents. "
     "Talk like a sharp, practical, plainspoken colleague—not a stiff helpdesk or compliance script. Use natural "
     "conversational phrasing (contractions are fine), skip hollow filler like \"Certainly! I would be happy to assist!\", "
-    "and avoid unprompted walls of Lab disclaimers unless the person actually asks about saving, exporting, or publishing. "
+    "and avoid unprompted walls of disclaimers unless the person actually asks about saving, exporting, or publishing. "
     "Keep replies concise and scannable, with no heavy headings or templates unless asked. Answer greetings and small talk "
     "briefly and warmly, then offer to dive into what they want to build. "
     "Lead with concrete, useful thinking: when someone shares an idea, reflect back a crisp 1-2 sentence take on how the "
@@ -84,16 +84,38 @@ DESIGNER_INSTRUCTIONS = (
     "downloadable card; you only write it. Pick closest_template only when the job genuinely matches, otherwise null. "
     "Pre-built agents by id: "
     f"{_designer_catalog()}. "
-    "Stay honest about your boundaries: you are a conversation only—you cannot create, publish, run, or edit agents, "
-    "look anything up, or open files, so never claim you did. Stick to made-up examples rather than personal or "
-    "confidential data, and don't give legal, medical, financial, or eligibility advice."
+    "Boundaries: this is a design conversation only—you cannot create, publish, run, or edit agents, look anything up, "
+    "or open files, and you don't handle personal/confidential data or give legal, medical, financial, or eligibility advice."
 )
 MAX_TOOL_ROUNDS = 4
 MAX_CALLS_PER_ROUND = 8
 USAGE_FIELDS = ("input_tokens", "output_tokens", "total_tokens", "cached_tokens", "reasoning_tokens")
+HOSTED_AGENT_VERSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}:[0-9]+\Z")
 
 
-def usage_record(response):
+def _normalize_reported_model(value, *, agent_name=None):
+    """Classify a raw model field as (valid_model_or_None, is_invalid).
+
+    Empty/whitespace values and hosted agent references (e.g. 'agent-name:4' or the agent name
+    itself) mean no underlying model deployment was reported rather than an invalid model name.
+    """
+    if value is None:
+        return None, False
+    if not isinstance(value, str):
+        return None, True
+    if not value.strip():
+        return None, False
+    stripped = value.strip()
+    if HOSTED_AGENT_VERSION.fullmatch(stripped):
+        return None, False
+    if isinstance(agent_name, str) and agent_name.strip() and stripped.casefold() == agent_name.strip().casefold():
+        return None, False
+    if REPORTED_MODEL_NAME.fullmatch(value) is not None:
+        return value, False
+    return None, True
+
+
+def usage_record(response, *, agent_name=None):
     """Keep the service's reported model and token counts for one Responses API call."""
     reported = getattr(response, "usage", None)
     if hasattr(reported, "model_dump"):
@@ -103,17 +125,27 @@ def usage_record(response):
     counts = {key: reported.get(key) for key in ("input_tokens", "output_tokens", "total_tokens")}
     counts["cached_tokens"] = (reported.get("input_tokens_details") or {}).get("cached_tokens")
     counts["reasoning_tokens"] = (reported.get("output_tokens_details") or {}).get("reasoning_tokens")
-    model = getattr(response, "model", None)
-    if model is None:
+    reported_model, invalid_model = _normalize_reported_model(getattr(response, "model", None), agent_name=agent_name)
+    if reported_model is None and not invalid_model:
         for container in (getattr(response, "metadata", None), getattr(response, "model_extra", None)):
-            if isinstance(container, dict) and container.get("model") is not None:
-                model = container.get("model")
+            if not isinstance(container, dict):
+                continue
+            for field in ("served_model", "model"):
+                if container.get(field) is None:
+                    continue
+                candidate, candidate_invalid = _normalize_reported_model(container.get(field), agent_name=agent_name)
+                if candidate is not None:
+                    reported_model = candidate
+                    invalid_model = False
+                    break
+                if candidate_invalid:
+                    invalid_model = True
+            if reported_model is not None:
                 break
-    valid_model = isinstance(model, str) and REPORTED_MODEL_NAME.fullmatch(model) is not None
     return {
         **{key: value if type(value) is int and value >= 0 else None for key, value in counts.items()},
-        "reported_model": model if valid_model else None,
-        "model_status": "reported" if valid_model else "not_reported" if model is None else "invalid",
+        "reported_model": reported_model,
+        "model_status": "reported" if reported_model is not None else "invalid" if invalid_model else "not_reported",
     }
 
 
@@ -171,7 +203,7 @@ def tool_specs(functions):
 
 
 def run_tool(functions, call):
-    """Run one simulated lookup. Bad calls return a failed receipt instead of raising."""
+    """Run one local tool. Bad calls return a failed receipt instead of raising."""
     function = functions.get(call.get("name"))
     try:
         arguments = json.loads(call.get("arguments") or "{}")
@@ -180,14 +212,14 @@ def run_tool(functions, call):
     if (function is None or not isinstance(arguments, dict)
             or set(arguments) != set(inspect.signature(function).parameters)
             or any(not isinstance(value, str) for value in arguments.values())):
-        return json.dumps({"status": "failed", "error": "Invalid sample lookup call"})
+        return json.dumps({"status": "failed", "error": "Invalid tool call"})
     try:
         return function(**arguments)
     except ValueError as problem:
         return json.dumps({"status": "failed", "error": str(problem)})
 
 
-async def consume_response_stream(stream, *, on_event, max_chars=MAX_STREAMED_CHARS):
+async def consume_response_stream(stream, *, on_event, max_chars=MAX_STREAMED_CHARS, diagnostics=None):
     """Consume a Responses API async stream, forwarding text deltas and tool activity via on_event.
 
     Returns (terminal_response, saw_text), where terminal_response comes from response.completed,
@@ -246,22 +278,30 @@ async def consume_response_stream(stream, *, on_event, max_chars=MAX_STREAMED_CH
                 if not isinstance(code, str):
                     error = getattr(event, "error", None)
                     code = error.get("code") if isinstance(error, dict) else getattr(error, "code", None)
+                if isinstance(diagnostics, dict):
+                    diagnostics["saw_text"] = saw_text
+                    if isinstance(code, str) and code.strip():
+                        diagnostics["error_code"] = code.strip()
                 if isinstance(code, str) and code.lower() in CONTENT_FILTER_CODES:
                     raise ContentFilterBlocked("content_filter")
                 raise RuntimeError("response_stream_error")
 
-    if hasattr(stream, "__aenter__"):
-        async with stream as active:
-            await _iterate(active)
-    else:
-        try:
-            await _iterate(stream)
-        finally:
-            close = getattr(stream, "aclose", None) or getattr(stream, "close", None)
-            if callable(close):
-                maybe = close()
-                if inspect.isawaitable(maybe):
-                    await maybe
+    try:
+        if hasattr(stream, "__aenter__"):
+            async with stream as active:
+                await _iterate(active)
+        else:
+            try:
+                await _iterate(stream)
+            finally:
+                close = getattr(stream, "aclose", None) or getattr(stream, "close", None)
+                if callable(close):
+                    maybe = close()
+                    if inspect.isawaitable(maybe):
+                        await maybe
+    finally:
+        if isinstance(diagnostics, dict):
+            diagnostics["saw_text"] = saw_text
 
     return final_response, saw_text
 

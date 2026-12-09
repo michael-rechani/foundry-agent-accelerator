@@ -274,9 +274,10 @@ class LibraryPreviewTests(unittest.TestCase):
 
     def test_model_observations_distinguish_missing_and_invalid_metadata(self):
         self.assertIsNone(model_observation("model-router", []))
-        for model, expected in ((None, "not_reported"), ("", "invalid"), (True, "invalid"),
-                                ("bad\nprivate", "invalid"), ("gpt-4.1\n", "invalid"), ("a" * 129, "invalid"),
-                                ("org/model:v1", "reported")):
+        for model, expected in ((None, "not_reported"), ("", "not_reported"), ("   ", "not_reported"),
+                                ("customer-support-escalation-agent:4", "not_reported"),
+                                (True, "invalid"), ("bad\nprivate", "invalid"), ("gpt-4.1\n", "invalid"),
+                                ("a" * 129, "invalid"), ("org/model:v1", "reported")):
             with self.subTest(model=model):
                 record = usage_record(Response([], model=model, usage={"input_tokens": 10, "output_tokens": False}))
                 observed = model_observation("fixed-model", [record])
@@ -290,6 +291,25 @@ class LibraryPreviewTests(unittest.TestCase):
                     self.assertNotIn(model, json.dumps(observed))
         missing = model_observation("model-router", [usage_record(Response([]))])["calls"][0]
         self.assertEqual(missing, {"reported_model": None, "model_status": "not_reported", "usage": None})
+
+        # Hosted agent bare name matches agent_name -> not_reported, and metadata/model_extra fallback works.
+        bare_agent = usage_record(
+            Response([], model="customer-support-escalation-agent"),
+            agent_name="customer-support-escalation-agent",
+        )
+        self.assertEqual((bare_agent["model_status"], bare_agent["reported_model"]), ("not_reported", None))
+
+        fallback_meta = usage_record(
+            SimpleNamespace(usage=None, model="", metadata={"served_model": "gpt-4.1-mini"}, model_extra={}),
+            agent_name="customer-support-escalation-agent",
+        )
+        self.assertEqual((fallback_meta["model_status"], fallback_meta["reported_model"]), ("reported", "gpt-4.1-mini"))
+
+        fallback_extra = usage_record(
+            SimpleNamespace(usage=None, model="customer-support-escalation-agent:4", metadata={}, model_extra={"model": "gpt-4.1"}),
+            agent_name="customer-support-escalation-agent",
+        )
+        self.assertEqual((fallback_extra["model_status"], fallback_extra["reported_model"]), ("reported", "gpt-4.1"))
 
     def test_each_preview_model_call_is_admitted_with_its_current_input_history(self):
         template_id = "customer-support-escalation"
