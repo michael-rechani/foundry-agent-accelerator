@@ -219,7 +219,7 @@ test('Guided demos offers the ready-made scenarios and opens an example without 
   for (const [index, scenario] of demoScenarios.entries()) {
     await expect(choices.nth(index)).toContainText(scenario.title)
   }
-  await page.getByRole('button', { name: 'Load sample input' }).click()
+  await page.getByRole('button', { name: 'Load example' }).click()
   await expect(
     page.getByRole('textbox', { name: 'Message', exact: true }),
   ).toBeVisible()
@@ -244,7 +244,7 @@ test('the Add-ons page under Workspace tools previews what an agent could connec
   ).toHaveAttribute('aria-current', 'page')
   await expect(page.getByRole('note')).toContainText('A preview only.')
   await expect(page.getByRole('note')).toContainText(
-    'Knowledge search, already runs as a small sample pilot',
+    'Knowledge search, already runs as a small pilot',
   )
 
   const cards = page.locator('.addon-card')
@@ -268,8 +268,8 @@ test('the Add-ons page under Workspace tools previews what an agent could connec
   await expect(cards.getByText('Not available yet')).toHaveCount(8)
   await expect(cards.getByText('Supports the agent')).toHaveCount(4)
   await expect(cards.getByText('Lets an agent do more')).toHaveCount(5)
-  await expect(cards.getByText('Sample pilot')).toHaveCount(1)
-  await expect(cards.first().getByText('Sample pilot')).toBeVisible()
+  await expect(cards.getByText('Pilot', { exact: true })).toHaveCount(1)
+  await expect(cards.first().getByText('Pilot', { exact: true })).toBeVisible()
   await expect(cards.getByText('In the Lab today')).toHaveCount(1)
   await expect(cards.first()).toContainText('ten approved sample passages')
   for (const heading of [
@@ -341,7 +341,7 @@ test('the Add-ons page shows every add-on manifest in the repository, in order',
   for (const [index, manifest] of addOnManifests.entries()) {
     const card = cards.nth(index)
     await expect(card).toContainText(manifest.card.summary)
-    await expect(card.getByText('Sample pilot')).toHaveCount(
+    await expect(card.getByText('Pilot', { exact: true })).toHaveCount(
       manifest.card.pilot ? 1 : 0,
     )
   }

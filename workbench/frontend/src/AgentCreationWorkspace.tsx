@@ -383,7 +383,7 @@ export function AgentCreationWorkspace({
           <h1>{view === 'create' ? 'Create an agent' : 'Made in this Lab'}</h1>
           <p>
             {view === 'create'
-              ? 'Pick a template, describe the job, and review the setup before publishing a real Foundry agent. Uses sample data only.'
+              ? 'Pick a template, describe the job, and review the setup before publishing a real Foundry agent.'
               : 'Agents published in this shared Lab. Anyone with access can inspect their setup and chat with ready agents.'}
           </p>
         </div>

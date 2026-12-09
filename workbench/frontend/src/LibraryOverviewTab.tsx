@@ -3,6 +3,8 @@ import type { LibraryTemplate } from './library-catalog'
 import {
   readinessDisplayDescription,
   readinessDisplayLabel,
+  toolModeDisplayDescription,
+  toolModeDisplayLabel,
 } from './library-helpers'
 import { demoForSample } from './demo-scenarios'
 import { DemoBrief } from './DemoBrief'
@@ -31,8 +33,8 @@ export function LibraryOverviewTab({
             <Wrench size={15} aria-hidden="true" /> Tools
           </dt>
           <dd>
-            <strong>{template.tool_mode.label}</strong>
-            <span>{template.tool_mode.description}</span>
+            <strong>{toolModeDisplayLabel(template.tool_mode)}</strong>
+            <span>{toolModeDisplayDescription(template.tool_mode)}</span>
           </dd>
         </div>
         <div className="hood-only">
@@ -74,13 +76,7 @@ export function LibraryOverviewTab({
           <p>{template.limits}</p>
           {template.tools.length > 0 && (
             <>
-              <h2>
-                {template.tools.some((tool) =>
-                  tool.name.startsWith('calculate_'),
-                )
-                  ? 'Sample lookups and calculator'
-                  : 'Sample data it looks up'}
-              </h2>
+              <h2>Built-in tools</h2>
               <ul className="library-tools">
                 {template.tools.map((tool) => (
                   <li key={tool.name}>

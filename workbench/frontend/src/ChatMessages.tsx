@@ -1,5 +1,4 @@
 import type { RefObject } from 'react'
-import { CircleDashed } from 'lucide-react'
 import type { ChatFailure } from './chat-failure'
 import { ChatError } from './ChatError'
 import { UserMessage } from './UserMessage'
@@ -9,13 +8,11 @@ import type { SpecBuild } from './SpecBuildPanel'
 import type { SpecTests } from './SpecTestPanel'
 import type { DemoScenario } from './demo-scenarios'
 import { DemoRunGuide } from './ExploreDemos'
-import { isHelpQuestion } from './help-prompt'
 import { followUpsFor } from './follow-ups'
 import { DESIGNER_ID } from './agent-designer'
 import { stripStreamingSpec } from './agent-spec'
 import { liveToolLabel } from './answer-steps'
 import { routingStatusLabel } from './auto-route'
-import { inProgressNote, sampleReadinessLabel } from './library-helpers'
 import { StreamingMessage } from './StreamingMessage'
 import type { StreamingState } from './use-conversation'
 import { WaitingIndicator } from './WaitingIndicator'
@@ -29,7 +26,6 @@ export function ChatMessages({
   agent,
   agentLabels,
   isPreview,
-  inProgress = false,
   presenting,
   busy,
   historyBusy,
@@ -117,13 +113,6 @@ export function ChatMessages({
 
   return (
     <div className="conversation-scroll" aria-label="Conversation">
-      {inProgress && !turns.length && (
-        <div className="welcome-tags">
-          <span className="progress-pill" title={inProgressNote}>
-            <CircleDashed size={12} aria-hidden="true" /> {sampleReadinessLabel}
-          </span>
-        </div>
-      )}
       {activeDemo && (
         <DemoRunGuide
           scenario={activeDemo}
@@ -156,9 +145,6 @@ export function ChatMessages({
               agentName={turn.result.routing ? turn.result.agent : agent?.agent}
               answerRef={index === turns.length - 1 ? latestAnswer : undefined}
               latest={index === turns.length - 1}
-              showReviewNote={
-                !plain && !isHelpQuestion(turn.question, agent?.prompts)
-              }
               plain={plain}
               templates={templates}
               onCreateFromTemplate={onCreateFromTemplate}

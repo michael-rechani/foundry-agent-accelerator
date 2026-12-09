@@ -19,7 +19,7 @@ const stages: Record<string, string> = {
   uploading: 'Publishing runtime code',
   provisioning: 'Waiting for Foundry',
   routing: 'Connecting the agent endpoint',
-  ready: 'Ready to try',
+  ready: 'Ready',
   failed: 'Needs operator attention',
   interrupted: 'Outcome needs checking',
   deleting: 'Deleting from Foundry',
@@ -27,7 +27,7 @@ const stages: Record<string, string> = {
 }
 const statuses: Record<CreatedAgent['status'], string> = {
   creating: 'Creating',
-  ready: 'Ready to try',
+  ready: 'Ready',
   failed: 'Needs attention',
   interrupted: 'Check outcome',
   deleting: 'Deleting',
@@ -177,9 +177,8 @@ export function CreatedAgentDetail({
       )}
       {record.status === 'ready' && (
         <p className="creation-help">
-          Foundry reported an active runtime and the route was checked. Send a
-          sample in Chat to test the answer; this is not a model-quality
-          certification.
+          Foundry reported an active runtime and the route was checked. Try it
+          in Chat to test its responses.
         </p>
       )}
       <dl className="creation-runtime">

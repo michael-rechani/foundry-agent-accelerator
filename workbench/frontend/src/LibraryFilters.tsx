@@ -10,10 +10,11 @@ import {
   type LiveFacet,
   type Selection,
 } from './library-catalog'
-import { sampleReadinessLabel } from './library-helpers'
+import { sampleReadinessLabel, toolModeDisplayLabel } from './library-helpers'
 
 function facetLabel(key: FacetKey, item: Facet) {
   if (key === 'readiness' && item.id === 'sample') return sampleReadinessLabel
+  if (key === 'tool_modes') return toolModeDisplayLabel(item)
   return item.label
 }
 

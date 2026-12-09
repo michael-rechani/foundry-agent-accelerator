@@ -1,6 +1,7 @@
 import asyncio
 import json
 import sys
+import time
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -1185,6 +1186,264 @@ class FoundryGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual((status, text), ("completed", single))
         self.assertEqual("".join(event["text"] for event in seen if event["type"] == "delta"), single)
+
+    async def test_gateway_review_retries_flattened_history_and_logs_structured_incomplete_on_turn2(self):
+        class EventStream:
+            def __init__(self, events):
+                self._events = list(events)
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return None
+
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self):
+                if not self._events:
+                    raise StopAsyncIteration
+                return self._events.pop(0)
+
+        failed_turn2 = SimpleNamespace(
+            status="failed",
+            output_text="",
+            model="",
+            error={"code": "server_error", "message": "sensitive upstream text"},
+            incomplete_details=None,
+            usage=None,
+            model_dump=lambda: {"output": [{"type": "reasoning"}]},
+            model_extra={},
+        )
+        recovered_turn2 = SimpleNamespace(
+            status="completed",
+            output_text="",
+            model="customer-support-escalation-agent:4",
+            usage={"input_tokens": 40, "output_tokens": 25, "total_tokens": 65},
+            model_dump=lambda: {
+                "output": [{
+                    "type": "message",
+                    "role": "assistant",
+                    "content": [{"type": "output_text", "text": "VP Customer Success must approve credits over $500."}],
+                }],
+            },
+            model_extra={"agent_session_id": "sess-turn2-recovered"},
+        )
+        turn2_history = [
+            {"role": "user", "content": "Check account ACCT-DEMO-4091 for Northwind Logistics."},
+            {"role": "assistant", "content": "Northwind Logistics is Enterprise Premier."},
+            {"role": "user", "content": "Can I approve a $750 credit today?"},
+        ]
+
+        openai_client = MagicMock()
+        openai_client.responses.create = AsyncMock(side_effect=[
+            EventStream([SimpleNamespace(type="response.failed", response=failed_turn2)]),
+            EventStream([
+                SimpleNamespace(type="response.output_text.delta", item_id="m2", content_index=0, delta="VP Customer Success must approve credits over $500."),
+                SimpleNamespace(type="response.completed", response=recovered_turn2),
+            ]),
+        ])
+        project = MagicMock()
+        project.get_openai_client.return_value = openai_client
+        settings = Settings("private", "https://example.services.ai.azure.com/api/projects/test",
+                            ("testserver",), ("https://testserver",))
+        gateway = FoundryGateway(settings)
+        thread_id = "0f8b6c1e-2a3d-4e5f-8a7b-1c2d3e4f5a6b"
+        gateway._keep_session((thread_id, "customer-support-escalation-agent"), "sess-turn1", time.monotonic())
+
+        seen_events = []
+        usage_records = []
+
+        async def on_event(payload):
+            seen_events.append(payload)
+
+        with patch.object(gateway, "_review_project", return_value=project), \
+                self.assertLogs("uvicorn.error", level="WARNING") as logs:
+            status, text, _ = await gateway.review(
+                {"agent": "customer-support-escalation-agent"},
+                turn2_history,
+                thread=thread_id,
+                usage=usage_records,
+                on_event=on_event,
+            )
+
+        self.assertEqual(status, "completed")
+        self.assertEqual(text, "VP Customer Success must approve credits over $500.")
+        self.assertEqual(seen_events[0], {"type": "reset"})
+        self.assertEqual(seen_events[1], {"type": "delta", "text": "VP Customer Success must approve credits over $500."})
+        calls = openai_client.responses.create.await_args_list
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0].kwargs["input"], turn2_history)
+        self.assertEqual(calls[0].kwargs.get("extra_body"), {"agent_session_id": "sess-turn1"})
+        self.assertIsInstance(calls[1].kwargs["input"], str)
+        self.assertIn("Conversation history", calls[1].kwargs["input"])
+        self.assertIn("Can I approve a $750 credit today?", calls[1].kwargs["input"])
+        self.assertNotIn("extra_body", calls[1].kwargs)
+        self.assertEqual(gateway._sessions[(thread_id, "customer-support-escalation-agent")][0], "sess-turn2-recovered")
+        self.assertTrue(all(rec["model_status"] == "not_reported" for rec in usage_records))
+
+        incomplete_events = [
+            json.loads(record.getMessage())
+            for record in logs.records
+            if record.getMessage().startswith("{")
+            and json.loads(record.getMessage()).get("event") == "workbench_hosted_incomplete"
+        ]
+        self.assertEqual(len(incomplete_events), 1)
+        self.assertEqual(incomplete_events[0], {
+            "event": "workbench_hosted_incomplete",
+            "agent": "customer-support-escalation-agent",
+            "status": "failed",
+            "incomplete_reason": None,
+            "error_code": "server_error",
+            "output_types": ["reasoning"],
+            "had_history": True,
+            "reuse": "hit",
+            "retrying_flattened": True,
+        })
+        self.assertNotIn("Northwind", json.dumps(incomplete_events))
+        self.assertNotIn("sensitive upstream text", json.dumps(incomplete_events))
+
+        # End-to-end stream_respond succeeds on Turn 2 through the same fallback path.
+        openai_client.responses.create = AsyncMock(side_effect=[
+            EventStream([SimpleNamespace(type="response.failed", response=failed_turn2)]),
+            EventStream([
+                SimpleNamespace(type="response.output_text.delta", item_id="m3", content_index=0, delta="Escalated to VP."),
+                SimpleNamespace(type="response.completed", response=SimpleNamespace(
+                    status="completed", output_text="Escalated to VP.", model="",
+                    usage={"input_tokens": 20, "output_tokens": 10, "total_tokens": 30},
+                    model_dump=lambda: {"output": []}, model_extra={},
+                )),
+            ]),
+        ])
+        from app import _SlotLease
+        gate = RateGate(20, 1)
+        reviews = ChatReviews(settings, {}, gateway, AsyncMock(), gate, MagicMock())
+        await gate.slots.acquire()
+        lease = _SlotLease(gate.slots)
+        fake_request = SimpleNamespace(state=SimpleNamespace(request_id="req-turn2"))
+        sse_events = []
+        with patch.object(gateway, "_review_project", return_value=project):
+            async for chunk in reviews.stream_respond(
+                fake_request,
+                {
+                    "id": "customer-support-escalation",
+                    "agent": "customer-support-escalation-agent",
+                    "model": "model-router",
+                    "tools": {},
+                },
+                turn2_history,
+                lease=lease,
+            ):
+                event_name = None
+                for line in chunk.splitlines():
+                    if line.startswith("event: "):
+                        event_name = line[7:]
+                    elif line.startswith("data: ") and event_name:
+                        sse_events.append((event_name, json.loads(line[6:])))
+        self.assertEqual(sse_events[-1][0], "done")
+        self.assertEqual(sse_events[-1][1]["text"], "Escalated to VP.")
+        self.assertEqual(sse_events[-1][1]["model_observation"]["calls"][-1]["model_status"], "not_reported")
+
+    async def test_gateway_review_stream_error_retry_and_no_retry_after_partial_text(self):
+        class EventStream:
+            def __init__(self, events):
+                self._events = list(events)
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return None
+
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self):
+                if not self._events:
+                    raise StopAsyncIteration
+                return self._events.pop(0)
+
+        turn2_history = [
+            {"role": "user", "content": "Check ACCT-DEMO-4091."},
+            {"role": "assistant", "content": "Enterprise Premier."},
+            {"role": "user", "content": "Approve $750?"},
+        ]
+        stream_err = SimpleNamespace(type="error", error={"code": "invalid_request_error", "message": "reasoning replay"})
+        ok_final = SimpleNamespace(
+            status="completed", output_text="Recovered after stream error.", model="",
+            usage=None, model_dump=lambda: {"output": []}, model_extra={},
+        )
+        openai_client = MagicMock()
+        openai_client.responses.create = AsyncMock(side_effect=[
+            EventStream([stream_err]),
+            EventStream([
+                SimpleNamespace(type="response.output_text.delta", item_id="m4", content_index=0, delta="Recovered after stream error."),
+                SimpleNamespace(type="response.completed", response=ok_final),
+            ]),
+        ])
+        project = MagicMock()
+        project.get_openai_client.return_value = openai_client
+        settings = Settings("private", "https://example.services.ai.azure.com/api/projects/test",
+                            ("testserver",), ("https://testserver",))
+        gateway = FoundryGateway(settings)
+
+        seen = []
+
+        async def on_event(payload):
+            seen.append(payload)
+
+        with patch.object(gateway, "_review_project", return_value=project), \
+                self.assertLogs("uvicorn.error", level="WARNING") as logs:
+            status, text, _ = await gateway.review(
+                {"agent": "customer-support-escalation-agent"}, turn2_history, on_event=on_event,
+            )
+        self.assertEqual((status, text), ("completed", "Recovered after stream error."))
+        self.assertEqual(seen[0], {"type": "reset"})
+        self.assertEqual(openai_client.responses.create.await_count, 2)
+        incomplete_logs = [
+            json.loads(r.getMessage()) for r in logs.records
+            if r.getMessage().startswith("{") and json.loads(r.getMessage()).get("event") == "workbench_hosted_incomplete"
+        ]
+        self.assertEqual(incomplete_logs[0]["error_code"], "invalid_request_error")
+        self.assertTrue(incomplete_logs[0]["retrying_flattened"])
+
+        # Mid-stream error AFTER text was already emitted must NOT retry.
+        openai_client.responses.create = AsyncMock(side_effect=[
+            EventStream([
+                SimpleNamespace(type="response.output_text.delta", item_id="m5", content_index=0, delta="Partial "),
+                stream_err,
+            ]),
+        ])
+        with patch.object(gateway, "_review_project", return_value=project):
+            with self.assertRaisesRegex(RuntimeError, "response_stream_error"):
+                await gateway.review(
+                    {"agent": "customer-support-escalation-agent"}, turn2_history, on_event=on_event,
+                )
+        self.assertEqual(openai_client.responses.create.await_count, 1)
+
+        # If flattened retry also returns incomplete with no text, stop after one retry and log retrying_flattened=False.
+        still_incomplete = SimpleNamespace(
+            status="incomplete", output_text="", model="",
+            incomplete_details={"reason": "max_output_tokens"}, error=None,
+            usage=None, model_dump=lambda: {"output": [{"type": "reasoning"}]}, model_extra={},
+        )
+        openai_client.responses.create = AsyncMock(side_effect=[still_incomplete, still_incomplete])
+        with patch.object(gateway, "_review_project", return_value=project), \
+                self.assertLogs("uvicorn.error", level="WARNING") as retry_logs:
+            status, text, _ = await gateway.review(
+                {"agent": "customer-support-escalation-agent"}, turn2_history,
+            )
+        self.assertEqual((status, text), ("incomplete", ""))
+        self.assertEqual(openai_client.responses.create.await_count, 2)
+        retry_events = [
+            json.loads(r.getMessage()) for r in retry_logs.records
+            if r.getMessage().startswith("{") and json.loads(r.getMessage()).get("event") == "workbench_hosted_incomplete"
+        ]
+        self.assertEqual(len(retry_events), 2)
+        self.assertEqual(retry_events[0]["retrying_flattened"], True)
+        self.assertEqual(retry_events[1]["retrying_flattened"], False)
+        self.assertEqual(retry_events[1]["incomplete_reason"], "max_output_tokens")
 
     async def test_reuse_has_absolute_lifetime_even_when_response_omits_session(self):
         gateway, client, modules = self.session_gateway(

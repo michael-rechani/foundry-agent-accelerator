@@ -134,8 +134,8 @@ export function CreationTaskForm({
                           : item.tools.some((tool) =>
                                 tool.name.startsWith('calculate_'),
                               )
-                            ? 'Sample lookups + calculator'
-                            : 'Sample read-only lookups'}
+                            ? 'Built-in tools + calculator'
+                            : 'Built-in lookups'}
                       </small>
                     </span>
                   </button>
@@ -169,10 +169,7 @@ export function CreationTaskForm({
             placeholder="For example: Create an agent that summarizes policy notices and identifies questions for staff."
           />
         </label>
-        <small>
-          {[...goal].length}/1200 characters; at least 10. Use sample details,
-          not customer or patient information.
-        </small>
+        <small>{[...goal].length}/1200 characters (at least 10).</small>
         <label>
           Prepared template
           <select

@@ -15,9 +15,9 @@ export const FALLBACK_VOICE_AGENTS: VoiceAgentProfile[] = [
     voice: 'en-US-Ava:DragonHDLatestNeural',
     role: 'Text + Foundry Voice Live',
     sample_utterances: [
-      'Case SUP-4821 has been waiting 18 hours since the billing API timeout — check the SLA tier and draft a Tier-2 escalation note.',
-      'Check whether Northwind Retail already has an active workaround logged on ticket SUP-4821.',
-      'Summarize the policy criteria we need confirmed before escalating SUP-4821 to engineering.',
+      "Hi, this is Priya Nair at Northwind Logistics — account ACCT-DEMO-4091, policy POL-DEMO-ESCALATION. Our nightly ERP export has been stuck since 2 a.m. UTC, and we're asking for a $750 credit today.",
+      'Check whether Northwind Logistics already has a workaround logged for account ACCT-DEMO-4091.',
+      'Summarize what needs sign-off under policy POL-DEMO-ESCALATION before we escalate.',
     ],
     simulated_script_available: true,
   },
@@ -27,9 +27,9 @@ export const FALLBACK_VOICE_AGENTS: VoiceAgentProfile[] = [
     voice: 'en-US-Andrew:DragonHDLatestNeural',
     role: 'Hands-Free Voice Live + Text',
     sample_utterances: [
-      "I'm at Substation B-14, breaker panel 3 — pull the lockout-tagout checklist and check recent fault history before I open the cabinet.",
-      'Confirm PPE requirements for 480-volt switchgear inspection and check permit PTW-209.',
-      'Draft a field safety closeout summary for Substation B-14 after confirming zero-energy verification.',
+      "I'm at Chilled-Water Pump #4, asset ASSET-DEMO-410, procedure PROC-DEMO-LOTO-04 — bearing temp is 182 F. Walk me through power shutoff and safety gear steps before I open the guard, and draft a supervisor note.",
+      'What safety gear do I need for 480-volt work on ASSET-DEMO-410 before checking the pump?',
+      'Draft a short closeout note for supervisor Marcus Vance after checking power is off on ASSET-DEMO-410.',
     ],
     simulated_script_available: true,
   },
@@ -712,49 +712,50 @@ const LOCAL_SCRIPTS: Record<string, SimulatedScript> = {
   'customer-support-escalation': {
     voice: 'en-US-Ava:DragonHDLatestNeural',
     callerText:
-      'Case SUP-4821 has been waiting 18 hours since the billing API timeout — check the SLA tier and draft a Tier-2 escalation note.',
+      "Hi, this is Priya Nair at Northwind Logistics — account ACCT-DEMO-4091, policy POL-DEMO-ESCALATION. Our nightly ERP export has been stuck since 2 a.m. UTC, and we're asking for a $750 credit today.",
     tools: [
       {
         call_id: 'sim-call-1',
-        name: 'lookup_support_ticket',
-        arguments: { ticket_id: 'SUP-4821' },
+        name: 'lookup_support_account',
+        arguments: { account_id: 'ACCT-DEMO-4091' },
         output: {
-          ticket_id: 'SUP-4821',
-          account: 'Northwind Retail (Fictional)',
-          sla_tier: 'Enterprise Priority — 4h response target',
-          elapsed_hours: 18,
-          workaround_logged: false,
-          recent_error: 'HTTP 504 on /v2/billing/invoices',
+          account_id: 'ACCT-DEMO-4091',
+          account: 'Northwind Logistics',
+          sla_tier: 'Enterprise Premier — 4h response target',
+          credit_cap_usd: 500,
+          renewal_window: 'Next quarter',
+          csm: 'Dana Brooks',
         },
         duration_ms: 148,
       },
       {
         call_id: 'sim-call-2',
-        name: 'check_escalation_policy',
-        arguments: { sla_tier: 'Enterprise Priority', elapsed_hours: 18 },
+        name: 'lookup_escalation_policy',
+        arguments: { policy_id: 'POL-DEMO-ESCALATION', credit_usd: 750 },
         output: {
-          qualifies_for_tier2: true,
-          required_owner: 'Billing Platform On-Call',
+          policy_id: 'POL-DEMO-ESCALATION',
+          exceeds_support_lead_cap: true,
+          credit_approver: 'VP Customer Success',
+          renewal_escalation: 'CSM Dana Brooks',
           human_signoff_required: true,
         },
         duration_ms: 94,
       },
     ],
     assistantChunks: [
-      'I checked case SUP-4821 for Northwind Retail. ',
-      'It is on the Enterprise Priority tier with a four-hour target, and it has waited eighteen hours with no logged workaround. ',
-      'Policy confirms it qualifies for Tier-2 Billing Platform escalation. ',
-      "I've prepared an unsent escalation handoff draft on the right for your confirmation before anyone pages on-call.",
+      'I checked Northwind Logistics under account ACCT-DEMO-4091 and policy POL-DEMO-ESCALATION. ',
+      'Their Enterprise Premier target is four hours, and with renewal next quarter this routes to CSM Dana Brooks. ',
+      'Because a $750 credit exceeds the $500 Support Lead cap, VP Customer Success has to approve it. ',
+      "I've put an unsent escalation draft on the right for your review before anything goes out.",
     ],
     draft: {
-      title: 'Tier-2 Escalation Handoff Draft — SUP-4821',
+      title: 'Escalation Handoff Draft — ACCT-DEMO-4091',
       text: [
-        'Ticket: SUP-4821 (Northwind Retail — Fictional)',
-        'Priority: Tier-2 Billing Platform Escalation',
-        'SLA status: 18h elapsed vs. 4h Enterprise Priority target (breached)',
-        'Observed fault: HTTP 504 timeouts on /v2/billing/invoices; no active workaround logged.',
-        'Requested action: Assign Billing Platform On-Call and confirm customer status update.',
-        'Approval note: Unsent draft — review and approve before routing to Tier-2 queue.',
+        'Account: Northwind Logistics (ACCT-DEMO-4091)',
+        'Policy: POL-DEMO-ESCALATION',
+        'Issue: Nightly ERP export stuck since 02:00 UTC (Enterprise Premier 4h target)',
+        'Routing: Renewal risk -> CSM Dana Brooks; $750 credit (> $500 cap) -> VP Customer Success',
+        'Approval note: Unsent draft — review and confirm before routing.',
       ].join('\n'),
     },
     tokens: { input: 612, output: 248, cached: 128, elapsed_ms: 1420 },
@@ -762,53 +763,56 @@ const LOCAL_SCRIPTS: Record<string, SimulatedScript> = {
   'field-ops-copilot': {
     voice: 'en-US-Andrew:DragonHDLatestNeural',
     callerText:
-      "I'm at Substation B-14, breaker panel 3 — pull the lockout-tagout checklist and check recent fault history before I open the cabinet.",
+      "I'm at Chilled-Water Pump #4, asset ASSET-DEMO-410, procedure PROC-DEMO-LOTO-04 — bearing temp is 182 F. Walk me through power shutoff and safety gear steps before I open the guard, and draft a supervisor note.",
     tools: [
       {
         call_id: 'sim-field-1',
-        name: 'lookup_loto_checklist',
-        arguments: { site_id: 'Substation-B14', asset: 'Breaker-Panel-3' },
+        name: 'lookup_field_asset',
+        arguments: { asset_id: 'ASSET-DEMO-410' },
         output: {
-          procedure_id: 'LOTO-480V-03',
-          ppe_required: ['Arc-rated face shield', 'Class 0 insulated gloves'],
-          permit_id: 'PTW-209',
-          permit_status: 'Active until 18:00 local',
-          isolation_steps: 5,
+          asset_id: 'ASSET-DEMO-410',
+          name: 'Chilled-Water Pump #4',
+          temp_limit_f: 165,
+          observed_temp_f: 182,
+          maintenance_days_since_service: 102,
+          maintenance_overdue_days: 12,
+          supervisor: 'Marcus Vance',
         },
         duration_ms: 132,
       },
       {
         call_id: 'sim-field-2',
-        name: 'lookup_asset_fault_history',
-        arguments: { site_id: 'Substation-B14', asset: 'Breaker-Panel-3' },
+        name: 'lookup_safety_procedure',
+        arguments: { procedure_id: 'PROC-DEMO-LOTO-04' },
         output: {
-          recent_events: [
-            {
-              date: '2026-11-29',
-              code: 'TRIP-OC2',
-              note: 'Intermittent overcurrent trip on feeder 3B (fictional)',
-            },
+          procedure_id: 'PROC-DEMO-LOTO-04',
+          breaker_id: 'LOTO-B4-480V',
+          safety_gear: [
+            'Insulated gloves',
+            'Arc-rated face shield',
+            'Safety glasses',
+            'Steel-toe boots',
           ],
-          open_advisory:
-            'Verify zero-energy test on secondary bus before entry',
+          zero_power_check_required: true,
+          stop_work_required: true,
         },
         duration_ms: 116,
       },
     ],
     assistantChunks: [
-      'Copy that at Substation B-14, breaker panel 3. ',
-      'Permit PTW-209 is active until 18:00 under procedure LOTO-480V-03. ',
-      'Wear your arc-rated face shield and Class 0 insulated gloves, and note a recent TRIP-OC2 overcurrent event on feeder 3B — verify zero-energy on the secondary bus before opening the cabinet. ',
-      "I've staged an unsent safety closeout draft on the right for supervisor sign-off once inspection is complete.",
+      'Hold off on opening the guard at Chilled-Water Pump #4 (ASSET-DEMO-410). ',
+      '182 F is above the 165 F operating limit, and scheduled maintenance is 12 days overdue at 102 days. ',
+      'Under PROC-DEMO-LOTO-04, shut off and lock breaker LOTO-B4-480V, confirm zero power, and wear your insulated gloves, arc-rated face shield, safety glasses, and steel-toe boots before anyone inspects the pump. ',
+      "I've staged an unsent note for supervisor Marcus Vance on the right for your review.",
     ],
     draft: {
-      title: 'Field Safety Closeout Draft — Substation B-14',
+      title: 'Supervisor Safety Note — ASSET-DEMO-410',
       text: [
-        'Site / Asset: Substation B-14 · Breaker Panel 3 (Fictional)',
-        'Procedure & Permit: LOTO-480V-03 · PTW-209 (Active until 18:00)',
-        'PPE confirmed: Arc-rated face shield, Class 0 insulated gloves',
-        'Fault context: Reviewed TRIP-OC2 overcurrent event on feeder 3B; secondary bus zero-energy check required.',
-        'Approval note: Unsent closeout draft — technician & supervisor confirmation required before logging.',
+        'Equipment: Chilled-Water Pump #4 (ASSET-DEMO-410)',
+        'Procedure & Breaker: PROC-DEMO-LOTO-04 · LOTO-B4-480V',
+        'Safety gear: Insulated gloves, arc-rated face shield, safety glasses, steel-toe boots',
+        'Condition: Bearing temp 182 F (17 F above 165 F limit); maintenance 12 days overdue (102 days).',
+        'Next step: Pause work, confirm power shutoff and zero-power check, and notify supervisor Marcus Vance.',
       ].join('\n'),
     },
     tokens: { input: 584, output: 264, cached: 128, elapsed_ms: 1380 },
@@ -980,7 +984,7 @@ export function createLocalVoiceSimulator(
     callbacks.onEvent({
       type: 'status',
       state: 'calling_tool',
-      detail: 'Checking simulated policy reference…',
+      detail: 'Checking reference…',
     })
 
     schedule(stepMs, () => {
@@ -1001,7 +1005,7 @@ export function createLocalVoiceSimulator(
         output: {
           simulated: true,
           human_confirmation_required: true,
-          guidance: 'Verified against fictional local preview dataset.',
+          guidance: 'Checked in local preview.',
         },
         status: 'ok',
         duration_ms: 82,
@@ -1009,11 +1013,11 @@ export function createLocalVoiceSimulator(
       callbacks.onEvent({
         type: 'status',
         state: 'speaking',
-        detail: 'Replying in simulated walkthrough',
+        detail: 'Replying in walkthrough',
       })
     })
 
-    const reply = `Confirmed in simulated preview for "${text}". No external systems were contacted; review and copy the unsent draft before taking action.`
+    const reply = `Checked "${text}" in local preview. No external systems were contacted; review and copy the unsent draft before taking action.`
     schedule(stepMs * 3, () => {
       callbacks.onEvent({
         type: 'transcript.assistant.delta',

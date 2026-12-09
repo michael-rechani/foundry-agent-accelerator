@@ -104,7 +104,7 @@ test('a created agent opens in Chat as a draft and its request is logged and mea
   await openAgent(page, support.label)
   await page.getByRole('tab', { name: 'Try it' }).click()
   await expect(page.getByRole('tabpanel')).toContainText(
-    'nothing sends until you click Send',
+    'with this example ready to send',
   )
   await page.getByRole('button', { name: 'Open your created agent' }).click()
   const editor = page.getByRole('textbox', { name: 'Message', exact: true })

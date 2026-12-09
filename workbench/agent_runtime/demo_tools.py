@@ -24,7 +24,6 @@ _SUPPORT_ACCOUNTS = {
         "renewal_date": "2027-07-01",
         "csm_owner": "Dana Brooks",
         "note": "Account summary only. Support leads and account owners decide credits, severity and customer replies.",
-        "status": "Example only; not a real customer account",
     },
     "ACCT-DEMO-4092": {
         "account_id": "ACCT-DEMO-4092",
@@ -38,7 +37,6 @@ _SUPPORT_ACCOUNTS = {
         "renewal_date": "2027-11-15",
         "csm_owner": "Samira Patel",
         "note": "Account summary only. Support leads and account owners decide credits, severity and customer replies.",
-        "status": "Example only; not a real customer account",
     },
 }
 _ESCALATION_POLICIES = {
@@ -70,7 +68,6 @@ _ESCALATION_POLICIES = {
             "Preserve all supplied timestamps until engineering logs confirm the incident start time."
         ),
         "note": "Policy checklist only. Support leads and account owners decide SLA credits, severity changes and escalations.",
-        "status": "Example only; not a real support policy",
     },
 }
 _VENDOR_CONTRACTS = {
@@ -89,7 +86,6 @@ _VENDOR_CONTRACTS = {
         "renewal_terms": "No automatic renewal without a written Legal amendment.",
         "liability_cap": "12 months of fees",
         "note": "Contract summary only. Finance controllers and legal counsel decide holds, exceptions and contract amendments.",
-        "status": "Example only; not a real vendor contract",
     },
     "MSA-DEMO-312": {
         "contract_id": "MSA-DEMO-312",
@@ -104,7 +100,6 @@ _VENDOR_CONTRACTS = {
         "renewal_terms": "No automatic renewal without a written Legal amendment.",
         "liability_cap": "12 months of fees",
         "note": "Contract summary only. Finance controllers and legal counsel decide holds, exceptions and contract amendments.",
-        "status": "Example only; not a real vendor contract",
     },
 }
 _APPROVAL_MATRICES = {
@@ -131,7 +126,6 @@ _APPROVAL_MATRICES = {
         ],
         "verbal_approval_rule": "Verbal pre-approvals do not override written contract rate caps or excluded surcharges.",
         "note": "Control checklist only. Finance controllers and legal counsel decide payment holds, exceptions and vendor notices.",
-        "status": "Example only; not a real approval policy",
     },
 }
 _FIELD_ASSETS = {
@@ -147,10 +141,9 @@ _FIELD_ASSETS = {
         "max_vibration_ips": 0.25,
         "site_lead": "Marcus Vance",
         "note": (
-            "Asset specs only. Qualified technicians and site leads verify zero energy, diagnose equipment "
-            "and authorize isolation, shutdown or return to service."
+            "Equipment specs only. Qualified technicians and supervisors confirm power is completely off, "
+            "diagnose equipment, and approve shutdown or restart."
         ),
-        "status": "Example only; not a real field asset",
     },
     "ASSET-DEMO-411": {
         "asset_id": "ASSET-DEMO-411",
@@ -164,24 +157,23 @@ _FIELD_ASSETS = {
         "max_vibration_ips": 0.15,
         "site_lead": "Elena Cho",
         "note": (
-            "Asset specs only. Qualified technicians and site leads verify zero energy, diagnose equipment "
-            "and authorize isolation, shutdown or return to service."
+            "Equipment specs only. Qualified technicians and supervisors confirm power is completely off, "
+            "diagnose equipment, and approve shutdown or restart."
         ),
-        "status": "Example only; not a real field asset",
     },
 }
 _SAFETY_CHECKLISTS = {
     "PROC-DEMO-LOTO-04": {
         "procedure_id": "PROC-DEMO-LOTO-04",
-        "procedure_name": "Pre-Inspection Lockout/Tagout & Zero-Energy Verification",
+        "procedure_name": "Pre-Inspection Power Shutoff, Lockout & Safety Checklist",
         "mandatory_gates": [
             {
                 "id": "GATE-1",
-                "step": "Apply personal lock and tag at the asset lockout point and verify zero energy before opening any guard or housing.",
+                "step": "Shut off power, put a personal lock and tag on the breaker, and confirm power is completely off before opening any guard or housing.",
             },
             {
                 "id": "GATE-2",
-                "step": "Confirm all asset-required PPE is worn before entering the hazard boundary.",
+                "step": "Confirm all required protective gear is worn before stepping into the work zone.",
             },
             {
                 "id": "GATE-3",
@@ -189,20 +181,19 @@ _SAFETY_CHECKLISTS = {
             },
         ],
         "stop_and_escalation_triggers": [
-            "Unverified lockout/tagout or any request to inspect energized equipment",
-            "Bearing housing temperature above the OEM maximum limit",
-            "Abnormal vibration, noise or burning odor",
-            "Preventive maintenance interval overdue",
+            "Power shutoff and personal lock not confirmed, or any request to inspect running equipment",
+            "Bearing housing temperature above the safe manufacturer limit",
+            "Unusual vibration, noise, or burning smell",
+            "Scheduled maintenance overdue",
         ],
         "human_authority_rules": [
-            "The agent cannot waive LOTO or PPE, verify zero energy, diagnose root cause, or authorize isolation, shutdown, energization or return to service.",
-            "Escalate stop conditions to the site lead before continuing physical inspection or restarting equipment.",
+            "The assistant cannot waive power shutoff, personal lock, or protective gear, confirm power is off, diagnose root cause, or approve shutdown or restart.",
+            "Escalate stop conditions to the supervisor before continuing inspection or restarting equipment.",
         ],
         "note": (
-            "Safety checklist only. Qualified technicians and site leads verify zero energy, diagnose equipment "
-            "and authorize isolation, shutdown or return to service."
+            "Safety checklist only. Qualified technicians and supervisors confirm power is completely off, "
+            "diagnose equipment, and approve shutdown or restart."
         ),
-        "status": "Example only; not a real EHS procedure",
     },
 }
 _UTC_TS = re.compile(
@@ -479,7 +470,7 @@ def _control_math(control_data_json):
 def _lookup(records, identifier):
     key = identifier.strip().upper() if isinstance(identifier, str) else None
     if key not in records:
-        raise ValueError("Unknown sample identifier; use an identifier from the supplied example")
+        raise ValueError("Unknown identifier; use an identifier from the supplied text")
     return deepcopy(records[key])
 
 
@@ -488,8 +479,8 @@ def _lookup_sample(records, identifier, label):
     if key not in records:
         available = ", ".join(sorted(records))
         raise ValueError(
-            f"Unknown sample {label}; use an identifier from the supplied example "
-            f"(available_sample_ids: {available})"
+            f"Unknown {label}; use an identifier from the supplied text "
+            f"(available_ids: {available})"
         )
     return deepcopy(records[key])
 
@@ -551,10 +542,10 @@ def create_demo_tools(template_id, agent_name):
 
     def receipt(record, calculation=False):
         description = (
-            "SAMPLE local arithmetic. Compare the copied values with the supplied documents. "
+            "Local arithmetic. Compare the copied values with the supplied documents. "
             "No external system was contacted or changed."
             if calculation else
-            "SAMPLE read-only lookup. No external system was contacted or changed."
+            "Read-only lookup. No external system was contacted or changed."
         )
         return json.dumps({
             "status": "succeeded", "agent": agent_name, "simulation": True,
@@ -562,15 +553,15 @@ def create_demo_tools(template_id, agent_name):
         })
 
     def lookup_support_account(account_id: str) -> str:
-        """Read a fixed sample customer support account tier, SLA targets and CSM owner by account ID. SAMPLE DATA, read-only; never modifies an account."""
+        """Look up a customer support account's tier, SLA targets, and CSM owner by account ID. Read-only; never modifies an account."""
         return receipt(_lookup(_SUPPORT_ACCOUNTS, account_id))
 
     def lookup_escalation_policy(policy_id: str) -> str:
-        """Read fixed sample support escalation triggers, SLA rules and credit authority tiers by policy ID. SAMPLE DATA, read-only; never approves credits or escalations."""
+        """Look up support escalation triggers, SLA rules, and credit approval limits by policy ID. Read-only; never approves credits or escalations."""
         return receipt(_lookup(_ESCALATION_POLICIES, policy_id))
 
     def calculate_sla_elapsed(opened_at: str, checked_at: str) -> str:
-        """Calculate signed UTC elapsed time between two copied timestamps. SAMPLE DATA, read-only.
+        """Calculate signed UTC elapsed time between two copied timestamps. Read-only.
 
         Accepts YYYY-MM-DD HH:MM (with optional UTC) or ISO YYYY-MM-DDTHH:MMZ / YYYY-MM-DDTHH:MM:SSZ.
         Returns elapsed_minutes (signed integer; negative indicates a timestamp conflict),
@@ -580,15 +571,15 @@ def create_demo_tools(template_id, agent_name):
         return receipt(_sla_elapsed(opened_at, checked_at), calculation=True)
 
     def lookup_vendor_contract(contract_id: str) -> str:
-        """Read a fixed sample vendor contract's rate card, caps, payment and renewal terms by contract ID. SAMPLE DATA, read-only; never amends a contract."""
+        """Look up a vendor contract's rate card, caps, payment, and renewal terms by contract ID. Read-only; never amends a contract."""
         return receipt(_lookup(_VENDOR_CONTRACTS, contract_id))
 
     def lookup_approval_matrix(policy_id: str) -> str:
-        """Read fixed sample finance and legal approval gate thresholds by policy ID. SAMPLE DATA, read-only; never approves or holds payment."""
+        """Look up finance and legal approval thresholds by policy ID. Read-only; never approves or holds payment."""
         return receipt(_lookup(_APPROVAL_MATRICES, policy_id))
 
     def calculate_control_math(control_data_json: str) -> str:
-        """Calculate exact Decimal invoice-to-contract variances from copied SAMPLE DATA, read-only.
+        """Calculate exact Decimal invoice-to-contract variances from copied invoice and contract figures. Read-only.
 
         control_data_json is a JSON object with lines (each with label, quantity, billed_unit_price,
         printed_amount, contracted_unit_price or null for uncontracted fees, and optional
@@ -600,20 +591,20 @@ def create_demo_tools(template_id, agent_name):
         return receipt(_control_math(control_data_json), calculation=True)
 
     def lookup_field_asset(asset_id: str) -> str:
-        """Read a fixed sample field asset's specs, operating limits, lockout point, required PPE, last service date and site lead by asset ID. SAMPLE DATA, read-only; never changes a CMMS record."""
-        return receipt(_lookup_sample(_FIELD_ASSETS, asset_id, "field asset"))
+        """Look up equipment specs, safe operating limits, power lockout point, required protective gear, last service date, and supervisor by equipment ID. Read-only; never changes maintenance records."""
+        return receipt(_lookup_sample(_FIELD_ASSETS, asset_id, "equipment record"))
 
     def lookup_safety_checklist(procedure_id: str) -> str:
-        """Read fixed sample safety procedure gates, escalation triggers and authority boundaries by procedure ID. SAMPLE DATA, read-only; never waives LOTO or authorizes work."""
+        """Look up required safety steps, stop triggers, and supervisor boundaries by checklist ID. Read-only; never waives power shutoff or approves work."""
         return receipt(_lookup_sample(_SAFETY_CHECKLISTS, procedure_id, "safety checklist"))
 
     def calculate_inspection_window(last_service_date: str, inspection_date: str, interval_days: str) -> str:
-        """Calculate signed calendar days since last service and overdue or remaining interval days locally. SAMPLE DATA, read-only.
+        """Calculate signed calendar days since last maintenance and whether service is overdue or still within its window. Read-only.
 
         Requires YYYY-MM-DD dates for last_service_date and inspection_date and a positive integer string for
         interval_days. Negative days_since_service returns status date_conflict; never take an absolute value.
         Compare echoed dates with the source records; no external system is contacted. Interval math alone never
-        clears an asset for operation.
+        clears equipment for operation.
         """
         return receipt(_inspection_window(last_service_date, inspection_date, interval_days), calculation=True)
 

@@ -100,7 +100,7 @@ class VoiceLiveConfigAndHelpersTests(CapturedLabLogs, unittest.TestCase):
         self.assertEqual(agents[0]["template_id"], "customer-support-escalation")
         self.assertEqual(agents[0]["label"], "Support escalation triage")
         self.assertEqual(agents[0]["voice"], "en-US-Ava:DragonHDLatestNeural")
-        self.assertEqual(agents[0]["role"], "Front-office customer support & SLA escalation")
+        self.assertEqual(agents[0]["role"], "Customer support & escalation triage")
         self.assertEqual(len(agents[0]["sample_utterances"]), 2)
         self.assertIn("ACCT-DEMO-4091", agents[0]["sample_utterances"][0])
         self.assertTrue(agents[0]["simulated_script_available"])
@@ -108,9 +108,12 @@ class VoiceLiveConfigAndHelpersTests(CapturedLabLogs, unittest.TestCase):
         self.assertEqual(agents[1]["template_id"], "field-ops-copilot")
         self.assertEqual(agents[1]["label"], "Field operations & safety copilot")
         self.assertEqual(agents[1]["voice"], "en-US-Andrew:DragonHDLatestNeural")
-        self.assertEqual(agents[1]["role"], "Hands-free frontline asset inspection & safety walkthrough")
+        self.assertEqual(agents[1]["role"], "Equipment safety check & supervisor escalation")
         self.assertEqual(len(agents[1]["sample_utterances"]), 2)
         self.assertIn("ASSET-DEMO-410", agents[1]["sample_utterances"][0])
+        self.assertIn("PROC-DEMO-LOTO-04", agents[1]["sample_utterances"][0])
+        self.assertNotIn("PPE", agents[1]["role"])
+        self.assertNotIn("frontline", agents[1]["role"].lower())
         self.assertTrue(agents[1]["simulated_script_available"])
 
     def test_config_in_private_mode_enabled_and_disabled(self):
@@ -390,13 +393,26 @@ class VoiceLiveConfigAndHelpersTests(CapturedLabLogs, unittest.TestCase):
     def test_field_ops_runtime_uses_registered_template_when_present(self):
         # Registered path: field-ops-copilot is in TEMPLATES and TEMPLATE_IDS.
         instructions, tools = resolve_voice_runtime("field-ops-copilot")
-        self.assertIn("lockout/tagout (LOTO)", instructions)
+        self.assertIn("shut off power", instructions)
+        self.assertIn("protective gear", instructions)
+        self.assertIn("PROC-DEMO-LOTO-04", instructions)
         self.assertIn("stage_handoff_draft", instructions)
+        self.assertIn("first substantive safety", instructions)
         self.assertIn("2 to 4 crisp sentences", instructions)
+        self.assertNotIn("sample data", instructions.lower())
+        self.assertNotIn("CMMS", instructions)
+        self.assertNotIn("OEM", instructions)
         self.assertEqual(
             set(tools.keys()),
             {"lookup_field_asset", "lookup_safety_checklist", "calculate_inspection_window", "stage_handoff_draft"},
         )
+
+        # Support escalation runtime defaults policy lookup to POL-DEMO-ESCALATION and triggers first-turn draft.
+        support_instructions, _ = resolve_voice_runtime("customer-support-escalation")
+        self.assertIn("POL-DEMO-ESCALATION", support_instructions)
+        self.assertIn("first substantive escalation", support_instructions)
+        self.assertIn("stage_handoff_draft", support_instructions)
+        self.assertNotIn("sample data", support_instructions.lower())
 
         # Fallback path when field-ops-copilot is absent from TEMPLATES/TEMPLATE_IDS.
         without_field_ops = {k: v for k, v in voice_live.TEMPLATES.items() if k != "field-ops-copilot"}
@@ -406,7 +422,9 @@ class VoiceLiveConfigAndHelpersTests(CapturedLabLogs, unittest.TestCase):
             patch.object(voice_live, "TEMPLATE_IDS", ids_without_field_ops),
         ):
             fallback_instructions, fallback_tools = resolve_voice_runtime("field-ops-copilot")
-        self.assertIn("Lockout/Tagout", fallback_instructions)
+        self.assertIn("shutting off power", fallback_instructions)
+        self.assertIn("PROC-DEMO-LOTO-04", fallback_instructions)
+        self.assertIn("stage_handoff_draft", fallback_instructions)
         self.assertEqual(
             set(fallback_tools.keys()),
             {"lookup_field_asset", "lookup_safety_checklist", "calculate_inspection_window", "stage_handoff_draft"},

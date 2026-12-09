@@ -1,12 +1,8 @@
 import { useState } from 'react'
-import { Check, CircleDashed } from 'lucide-react'
+import { Check } from 'lucide-react'
 import { isDesignerId } from './agent-designer'
 import type { ImportedBlueprint } from './bundle-import'
-import {
-  inProgressNote,
-  previewBlurb,
-  sampleReadinessLabel,
-} from './library-helpers'
+import { previewBlurb } from './library-helpers'
 import type { Agent, Config } from './workspace-config'
 
 // What is in the message box: nothing, an example the app put there, or the
@@ -22,7 +18,6 @@ const outcome = (text: string) => {
 export function ChatWelcome({
   agent,
   isPreview,
-  inProgress = false,
   importedBlueprint = null,
 }: {
   agent?: Agent
@@ -59,27 +54,15 @@ export function ChatWelcome({
 
   return (
     <div className="chat-welcome">
-      {agent && (isPreview || inProgress) && (
+      {agent && isPreview && (
         <div className="welcome-tags">
-          {isPreview && (
-            <span className="welcome-kind preview" title={previewBlurb}>
-              Library preview
-            </span>
-          )}
-          {inProgress && (
-            <span className="progress-pill" title={inProgressNote}>
-              <CircleDashed size={12} aria-hidden="true" />{' '}
-              {sampleReadinessLabel}
-            </span>
-          )}
+          <span className="welcome-kind preview" title={previewBlurb}>
+            Library preview
+          </span>
         </div>
       )}
       <h1>{agent?.label || 'Connecting to your workspace'}</h1>
       {agent && <p className="welcome-subtitle">{agent.description}</p>}
-      {agent && inProgress && (
-        <p className="welcome-preview-note">{inProgressNote}</p>
-      )}
-      {isPreview && <p className="welcome-preview-note">{previewBlurb}</p>}
     </div>
   )
 }

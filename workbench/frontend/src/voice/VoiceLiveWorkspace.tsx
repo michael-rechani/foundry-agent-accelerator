@@ -400,6 +400,13 @@ export function VoiceLiveWorkspace({
         session.handoffDraft.text,
       )
     : ''
+  const showDraftTitle =
+    !!session.handoffDraft &&
+    session.handoffDraft.title
+      .trim()
+      .toLowerCase()
+      .replace(/^unsent draft\s*[\u2013\u2014-]\s*/, '') !==
+      'draft handoff note'
 
   return (
     <main className="secondary-view voice-studio">
@@ -691,7 +698,7 @@ export function VoiceLiveWorkspace({
                 <div className="voice-empty-state">
                   <strong>Ready when you are</strong>
                   Start a live call, play a demo call, or type what you&apos;d
-                  say above. Uses sample data only.
+                  say above.
                 </div>
               ) : (
                 <ol className="voice-transcript-list">
@@ -817,9 +824,11 @@ export function VoiceLiveWorkspace({
                     <span>Unsent draft — review before sending</span>
                   </div>
                   <div className="voice-panel-body">
-                    <h3 className="voice-draft-title">
-                      {session.handoffDraft.title}
-                    </h3>
+                    {showDraftTitle && (
+                      <h3 className="voice-draft-title">
+                        {session.handoffDraft.title}
+                      </h3>
+                    )}
                     {draftBody && (
                       <pre className="voice-draft-text">{draftBody}</pre>
                     )}
@@ -863,7 +872,10 @@ export function VoiceLiveWorkspace({
           </div>
         </div>
 
-        <footer className="voice-meter-bar" aria-label="Session meter">
+        <footer
+          className="voice-meter-bar hood-only"
+          aria-label="Session meter"
+        >
           <div className="voice-meter-item">
             <span className="voice-meter-label">Model</span>
             <span className="voice-meter-value">{session.meter.model}</span>

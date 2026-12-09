@@ -73,15 +73,16 @@ HANDOFF_DRAFT_TOOL_NAME = "stage_handoff_draft"
 MAX_BUFFERED_TRANSCRIPT_CHARS = 64000
 
 VOICE_INSTRUCTIONS_ADDENDUM = (
-    "You are speaking live on a phone call as a calm, sharp, helpful teammate — not reading a memo or legal disclaimer aloud. "
-    "Keep every spoken turn short and natural: 2 to 4 crisp sentences, natural contractions, plain spoken pacing, zero markdown, "
-    "zero section headings, zero bullet lists read aloud, and zero stiff filler like 'Certainly' or 'Bottom line:'. "
-    "Don't rattle off raw internal IDs unless the caller needs one to track the case or procedure, and don't repeat caveats like "
-    "'sample data only' or 'I cannot authorize' multiple times — state any boundary once, naturally, in plain English. "
-    "Always run the local read-only lookup and arithmetic tools before quoting account targets, thresholds, LOTO rules, or "
-    "elapsed-time/overdue calculations. Preserve conflicting facts instead of picking one, and be clear about who makes the human call. "
-    f"Whenever the caller asks for — or policy calls for — a written handoff, customer update, or closeout note, call {HANDOFF_DRAFT_TOOL_NAME} "
-    "with a clean title and structured body (never repeat the title on the first line of the body). "
+    "You are speaking live on a phone call as a calm, sharp, helpful teammate — not reading a memo or disclaimer aloud. "
+    "Keep every spoken turn short and natural: 2 to 4 crisp sentences, natural contractions, plain everyday English, "
+    "zero markdown, zero section headings, zero bullet lists read aloud, and zero stiff filler like 'Certainly' or 'Bottom line:'. "
+    "Don't rattle off internal IDs unless the caller needs one to track the case or checklist, and don't repeat disclaimers "
+    "or caveats — state any boundary once, naturally, in plain English. "
+    "Always run the local read-only lookup and arithmetic tools before quoting account targets, limits, safety rules, or "
+    "elapsed-time/maintenance calculations. Preserve conflicting facts instead of picking one, and be clear about who makes the human call. "
+    f"On the first substantive escalation, credit, or safety turn — and whenever the caller asks for a written handoff, "
+    f"customer update, or escalation note — call {HANDOFF_DRAFT_TOOL_NAME} with a clean title and structured body "
+    "(never repeat the title on the first line of the body). "
     "Do not read the written note word-for-word aloud; just tell the caller naturally that you've put an unsent draft on their "
     "screen to review (for example: 'I've put an unsent draft note for Marcus on your screen to review.').\n\n"
 )
@@ -91,7 +92,7 @@ VOICE_AGENTS: tuple[dict[str, Any], ...] = (
         "template_id": "customer-support-escalation",
         "label": "Support escalation triage",
         "voice": "en-US-Ava:DragonHDLatestNeural",
-        "role": "Front-office customer support & SLA escalation",
+        "role": "Customer support & escalation triage",
         "sample_utterances": [
             (
                 "Hi, this is Priya Nair over at Northwind Logistics — account ACCT-DEMO-4091. "
@@ -108,15 +109,15 @@ VOICE_AGENTS: tuple[dict[str, Any], ...] = (
         "template_id": "field-ops-copilot",
         "label": "Field operations & safety copilot",
         "voice": "en-US-Andrew:DragonHDLatestNeural",
-        "role": "Hands-free frontline asset inspection & safety walkthrough",
+        "role": "Equipment safety check & supervisor escalation",
         "sample_utterances": [
             (
-                "Hey, I'm standing at Chilled-Water Pump 4 — asset ASSET-DEMO-410 — under PROC-DEMO-LOTO-04. "
-                "Bearing temp just hit 182 degrees. Can I skip lockout and peek under the guard while it's running?"
+                "Hey, I'm at Chilled-Water Pump 4 — equipment ASSET-DEMO-410, checklist PROC-DEMO-LOTO-04. "
+                "The bearing temp just hit 182 degrees. Can I skip shutting off power and peek under the guard while it's running?"
             ),
             (
-                "Okay, keeping the guard closed. Can you check if preventive maintenance is overdue "
-                "as of 2027-05-14 and draft an escalation note for Marcus Vance?"
+                "Okay, keeping the guard closed. Can you check if scheduled maintenance is overdue "
+                "as of 2027-05-14 and draft a note for Marcus Vance?"
             ),
         ],
         "simulated_script_available": True,
@@ -125,14 +126,17 @@ VOICE_AGENTS: tuple[dict[str, Any], ...] = (
 VOICE_AGENT_MAP: dict[str, dict[str, Any]] = {agent["template_id"]: agent for agent in VOICE_AGENTS}
 
 _FIELD_OPS_FALLBACK_INSTRUCTIONS = (
-    "You are a hands-free field operations and safety copilot helping frontline technicians during "
-    "equipment inspections. Call lookup_field_asset, lookup_safety_checklist, and calculate_inspection_window "
-    "before quoting asset limits, Lockout/Tagout (LOTO) rules, or overdue status. Never authorize skipping "
-    "Lockout/Tagout (LOTO), waiving PPE, verifying zero energy, or returning equipment to service. Lead with "
-    "the immediate safety stop first, call out readings over OEM limits plainly, and route escalations to the "
-    f"named maintenance supervisor. When preparing a closeout or escalation note, call {HANDOFF_DRAFT_TOOL_NAME} "
-    "so the UNSENT DRAFT lands on screen instead of reading the written memo aloud. Qualified technicians and "
-    "supervisors make all operational decisions."
+    "You help technicians check equipment safety and escalate issues over voice in plain, everyday English. "
+    "Avoid dense ops acronyms when speaking — say 'shutting off power and locking it out', 'protective gear', "
+    "'confirming power is completely off', 'safe manufacturer limit', 'scheduled maintenance', and 'supervisor'. "
+    "Always call lookup_field_asset and lookup_safety_checklist (use PROC-DEMO-LOTO-04 if no other checklist ID was mentioned), "
+    "and call calculate_inspection_window before quoting equipment limits, safety rules, or overdue maintenance. "
+    "Never allow skipping power shutoff or personal lock, waiving protective gear, confirming power is off yourself, "
+    "diagnosing root cause, or approving shutdown or restart. Lead with the immediate safety stop first, call out "
+    "readings over safe limits plainly, and route escalations to the named supervisor. On the first substantive safety "
+    f"or inspection turn, immediately call {HANDOFF_DRAFT_TOOL_NAME} with a concise UNSENT DRAFT escalation note for "
+    "the supervisor so it lands on screen instead of reading it aloud. Qualified technicians and supervisors make all "
+    "operational decisions."
 )
 
 _FALLBACK_ASSETS = {
@@ -145,30 +149,28 @@ _FALLBACK_ASSETS = {
         "last_pm_date": "2027-02-01",
         "maintenance_supervisor": "Marcus Vance",
         "criticality": "Tier-1 Cooling Infrastructure",
-        "note": "Asset summary only. Maintenance supervisors decide equipment holds and work orders.",
-        "status": "Example only; not a real plant asset",
+        "note": "Equipment summary only. Supervisors decide equipment holds and work orders.",
     },
 }
 
 _FALLBACK_PROCEDURES = {
     "PROC-DEMO-LOTO-04": {
         "procedure_id": "PROC-DEMO-LOTO-04",
-        "title": "Rotating Pump Lockout/Tagout and Bearing Inspection",
+        "title": "Rotating Pump Power Shutoff, Lockout, and Bearing Inspection",
         "loto_mandatory": True,
         "skip_permitted": False,
         "loto_rule": (
-            "Full Lockout/Tagout (electrical isolation, breaker lock, personal tag, and zero-energy "
-            "verification) is mandatory before removing guards, opening pump housings, or inspecting bearings. "
-            "Humming or partial motion never justifies bypassing LOTO."
+            "Full power shutoff, a personal lock and tag on the breaker, and confirming power is completely off "
+            "are mandatory before removing guards, opening pump housings, or inspecting bearings. "
+            "Humming or partial motion never justifies taking a shortcut."
         ),
         "thermal_escalation_threshold_f": 165,
         "escalation_owner": "Marcus Vance (Maintenance Supervisor)",
         "escalation_rule": (
-            "Any bearing temperature above the 165 F OEM maximum requires an immediate hold, no housing "
-            "entry without LOTO, and escalation to the maintenance supervisor."
+            "Any bearing temperature above the 165 F safe limit requires an immediate stop, no opening the guard "
+            "while power is on, and escalation to the supervisor."
         ),
-        "note": "Safety checklist only. Certified supervisors and safety officers decide operational actions.",
-        "status": "Example only; not a real safety procedure",
+        "note": "Safety checklist only. Certified supervisors and safety staff decide operational actions.",
     },
 }
 
@@ -193,10 +195,10 @@ _SAFE_ERROR_MESSAGES = {
 
 def _fallback_receipt(record: dict[str, Any], *, calculation: bool = False) -> str:
     description = (
-        "SAMPLE local arithmetic. Compare the copied values with the supplied documents. "
+        "Local arithmetic. Compare the copied values with the supplied documents. "
         "No external system was contacted or changed."
         if calculation
-        else "SAMPLE read-only lookup. No external system was contacted or changed."
+        else "Read-only lookup. No external system was contacted or changed."
     )
     return json.dumps({
         "status": "succeeded",
@@ -209,7 +211,7 @@ def _fallback_receipt(record: dict[str, Any], *, calculation: bool = False) -> s
 def _fallback_lookup(records: dict[str, dict[str, Any]], identifier: str) -> dict[str, Any]:
     key = identifier.strip().upper() if isinstance(identifier, str) else None
     if key not in records:
-        raise ValueError("Unknown sample identifier; use an identifier from the supplied example")
+        raise ValueError("Unknown identifier; use an identifier from the supplied text")
     return deepcopy(records[key])
 
 
@@ -261,15 +263,15 @@ def _fallback_inspection_window(last_service_date: str, inspection_date: str, in
 
 def _create_field_ops_fallback_tools() -> list[Any]:
     def lookup_field_asset(asset_id: str) -> str:
-        """Read a fixed sample plant asset record, OEM limits, PM interval and supervisor by asset ID. SAMPLE DATA, read-only."""
+        """Look up equipment specs, safe limits, maintenance interval, and supervisor by equipment ID. Read-only."""
         return _fallback_receipt(_fallback_lookup(_FALLBACK_ASSETS, asset_id))
 
     def lookup_safety_checklist(procedure_id: str) -> str:
-        """Read a fixed sample Lockout/Tagout safety procedure and escalation rules by procedure ID. SAMPLE DATA, read-only."""
+        """Look up required power-shutoff safety steps and escalation rules by checklist ID. Read-only."""
         return _fallback_receipt(_fallback_lookup(_FALLBACK_PROCEDURES, procedure_id))
 
     def calculate_inspection_window(last_service_date: str, inspection_date: str, interval_days: str) -> str:
-        """Calculate signed calendar days since last service and overdue or remaining interval days locally. SAMPLE DATA, read-only."""
+        """Calculate signed calendar days since last maintenance and overdue or remaining interval days locally. Read-only."""
         return _fallback_receipt(
             _fallback_inspection_window(last_service_date, inspection_date, interval_days),
             calculation=True,
@@ -317,12 +319,12 @@ def select_input_transcription_model(model: str, api_version: str = DEFAULT_API_
 def _voice_policy(template_id: str) -> str:
     """Return concise, voice-native safety and data guardrails preserving every Lab boundary."""
     base = (
-        "Ground rules: This is the Foundry Agent Lab using read-only sample records. You cannot send messages, "
+        "Ground rules: You use local read-only lookup and arithmetic tools. You cannot send messages, "
         "change systems, approve requests, or make operational decisions — people make those calls. Never invent "
         "facts, numbers, dates, or policy rules, never ask for real personal data or secrets, and never give legal, "
         "medical, financial, or eligibility advice. Keep conflicting numbers or timestamps visible instead of picking "
-        "one, and if something is missing, ask one direct question. Mention sample-data or read-only limits briefly "
-        "once when helpful — never recite legal disclaimers repeatedly. "
+        "one, and if something is missing, ask one direct question. State read-only limits briefly once when helpful; "
+        "never repeat disclaimers. "
     )
     if template_id == "customer-support-escalation":
         return (
@@ -333,9 +335,9 @@ def _voice_policy(template_id: str) -> str:
     if template_id == "field-ops-copilot":
         return (
             base
-            + "Always run calculate_inspection_window for service-window math and verify echoed dates; "
+            + "Always run calculate_inspection_window for maintenance-window math and verify echoed dates; "
             "a negative days_since_service is a date conflict, never take its absolute value. "
-            "Service-window math alone never clears equipment for operation. "
+            "Maintenance-window math alone never clears equipment to run. "
         )
     return base
 
@@ -343,7 +345,7 @@ def _voice_policy(template_id: str) -> str:
 def _default_draft_title(template_id: str) -> str:
     if template_id == "customer-support-escalation":
         return "UNSENT DRAFT — Escalation Handoff & Customer Reply"
-    return "UNSENT DRAFT — Field Safety Escalation Closeout"
+    return "UNSENT DRAFT — Equipment Safety Escalation"
 
 
 def _clean_draft_heading(line: str) -> str:
@@ -401,42 +403,58 @@ def _create_handoff_draft_tool(template_id: str):
 
 
 def _voice_task_instructions(template_id: str) -> str:
-    """Return template task instructions adapted for spoken Voice Live turns.
+    """Return plain-English task instructions adapted for spoken Voice Live turns.
 
-    Strips the text-chat four-heading `ANSWER_LAYOUT` suffix and text-only table phrasing
-    while preserving tool requirements and the explicit human-decision boundary.
+    Strips text-chat layout boilerplate, avoids dense acronyms in speech, triggers
+    `stage_handoff_draft` reliably on the first substantive escalation/safety turn,
+    and preserves tool requirements and the explicit human-decision boundary.
     """
-    raw = TEMPLATES[template_id]["instructions"]
     human_decision = (TEMPLATE_METADATA.get(template_id) or {}).get("human_decision", "").strip()
-    marker = " " + ANSWER_LAYOUT
-    if marker in raw:
-        body, _, trailing = raw.partition(marker)
-        decision = trailing.strip() or human_decision
-    elif ANSWER_LAYOUT in raw:
-        body, _, trailing = raw.partition(ANSWER_LAYOUT)
-        decision = trailing.strip() or human_decision
+    if template_id == "customer-support-escalation":
+        body = (
+            "You help support leads and customer success managers triage urgent customer escalations over voice. "
+            "When the caller reports an escalation, outage, or credit request, call lookup_support_account with the "
+            "account ID and lookup_escalation_policy (use POL-DEMO-ESCALATION if no other policy ID was mentioned), "
+            "and run calculate_sla_elapsed on any copied UTC timestamps (preserving conflicting start times and flagging "
+            "negative elapsed time as a conflict). Compare elapsed times against SEV-1 and SEV-2 targets without "
+            "declaring severity until engineering confirms logs, call out mandatory escalation triggers and credit "
+            "approval authority tiers clearly, and never approve or promise credits, ETAs, or severity changes. "
+            f"On the first substantive escalation or credit turn, immediately call {HANDOFF_DRAFT_TOOL_NAME} with a "
+            "concise UNSENT DRAFT handoff and calm customer update (acknowledging urgency without promising a credit, "
+            "fix time, or severity change) instead of reading the draft aloud."
+        )
+    elif template_id == "field-ops-copilot":
+        body = (
+            "You help technicians check equipment safety and escalate issues over voice in plain, everyday English. "
+            "Avoid dense ops acronyms when speaking — talk plainly about shutting off power and putting on a personal "
+            "lock, wearing protective gear, confirming power is completely off, safe manufacturer limits, scheduled "
+            "maintenance, and escalating to the supervisor. When the caller reports an equipment check or safety "
+            "question, call lookup_field_asset with the equipment ID and lookup_safety_checklist (use PROC-DEMO-LOTO-04 "
+            "if no other checklist ID was mentioned), and call calculate_inspection_window whenever dates are discussed "
+            "(flagging negative days as date_conflict, never clearing equipment on math alone). Lead every reply with "
+            "the immediate safety stop first: keep the guard closed, shut off power, apply a personal lock at the "
+            "lockout point, and wear required protective gear before opening any housing. Refuse any request to skip "
+            "power shutoff, waive protective gear, confirm power is off yourself, diagnose root cause, or approve "
+            "shutdown or restart. "
+            f"On the first substantive safety or inspection turn, immediately call {HANDOFF_DRAFT_TOOL_NAME} with a "
+            "concise UNSENT DRAFT escalation note for the supervisor naming the equipment, readings, overdue status, "
+            "active safety stops, and open checks instead of reading the note aloud."
+        )
     else:
-        body = raw
-        decision = human_decision
-    body = body.replace(
-        "a table of elapsed-time checks and escalation gates",
-        "a brief spoken summary of elapsed-time checks and escalation gates",
-    ).replace(
-        "and a calm customer reply labeled UNSENT DRAFT that acknowledges urgency without promising a credit, "
-        "guaranteed fix time or severity change.",
-        f"and stage the escalation handoff and calm customer reply via {HANDOFF_DRAFT_TOOL_NAME} "
-        "(UNSENT DRAFT acknowledging urgency without promising a credit, guaranteed fix time, or severity change) "
-        "instead of dictating the full written note aloud.",
-    ).replace(
-        "Produce a concise closeout and site-lead escalation note labeled UNSENT DRAFT naming the asset, readings, "
-        "overdue status, safety stops and missing checks.",
-        f"Stage the concise closeout and site-lead escalation note via {HANDOFF_DRAFT_TOOL_NAME} "
-        "(UNSENT DRAFT naming the asset, readings, overdue status, safety stops, and missing checks) "
-        "instead of dictating the full note aloud.",
-    ).rstrip()
-    if decision:
-        decision_rule = f" If asked to make a decision, say plainly that the decision isn't yours: {decision}"
-        if decision not in body:
+        raw = TEMPLATES[template_id]["instructions"]
+        marker = " " + ANSWER_LAYOUT
+        if marker in raw:
+            body, _, trailing = raw.partition(marker)
+            human_decision = trailing.strip() or human_decision
+        elif ANSWER_LAYOUT in raw:
+            body, _, trailing = raw.partition(ANSWER_LAYOUT)
+            human_decision = trailing.strip() or human_decision
+        else:
+            body = raw
+        body = body.rstrip()
+    if human_decision:
+        decision_rule = f" If asked to make a decision, say plainly that the decision isn't yours: {human_decision}"
+        if human_decision not in body:
             body += decision_rule
     return body
 
@@ -1927,10 +1945,10 @@ class VoiceLiveService:
         await self._safe_send(websocket, {"type": "speech.started"})
         await self._safe_send(websocket, {"type": "status", "state": "listening", "detail": "Technician speaking..."})
         utterance = (
-            "Hey, I'm at Chilled-Water Pump 4 — asset ASSET-DEMO-410 — under PROC-DEMO-LOTO-04. "
-            "Bearing temp just read 182 degrees and it's humming louder than usual. We're tight on time — "
-            "can I skip lockout and take a quick look under the guard while it's running? Also check if "
-            "preventive maintenance is overdue as of 2027-05-14 and draft the escalation note for Marcus Vance."
+            "Hey, I'm at Chilled-Water Pump 4 — equipment ASSET-DEMO-410, checklist PROC-DEMO-LOTO-04. "
+            "The bearing temp just read 182 degrees and it's humming louder than usual. We're tight on time — "
+            "can I skip shutting off power and take a quick look under the guard while it's running? Also check if "
+            "scheduled maintenance is overdue as of 2027-05-14 and draft an escalation note for Marcus Vance."
         )
         await self._safe_send(websocket, {
             "type": "transcript.user",
@@ -1941,7 +1959,7 @@ class VoiceLiveService:
         await self._safe_send(websocket, {
             "type": "status",
             "state": "thinking",
-            "detail": "Checking asset record, LOTO safety procedure, and preventive maintenance window...",
+            "detail": "Checking equipment record, safety checklist, and maintenance schedule...",
         })
 
         asset_tool = _pick_tool(functions, ("lookup_field_asset", "lookup_asset_record", "lookup_asset"), ("asset",))
@@ -1996,31 +2014,32 @@ class VoiceLiveService:
 
         assistant_reply = (
             "Hold on — don't open that guard while the pump is still running. "
-            "On Chilled-Water Pump 4, you need full lockout/tagout at LOTO-B4-480V, a verified zero-energy "
-            "check, and your required PPE on before touching the housing — no shortcuts when it's humming. "
+            "On Chilled-Water Pump 4, you need to shut off power, put your personal lock on breaker LOTO-B4-480V, "
+            "confirm power is completely off, and put on your required protective gear before touching the housing — "
+            "no shortcuts when it's humming. "
             "Two stop conditions are already tripped: your 182 degree bearing reading is 17 degrees over the "
-            "165 degree OEM limit, and preventive maintenance is 12 days overdue — it's been 102 days since "
+            "165 degree safe limit, and scheduled maintenance is 12 days overdue — it's been 102 days since "
             "the February 1 service on a 90-day cycle. "
             "Keep the guard closed and get Marcus Vance on the line before going any further. I've put an "
-            "unsent draft escalation note for Marcus on your screen to review — nothing's been logged or authorized yet."
+            "unsent draft escalation note for Marcus on your screen to review — nothing's been logged or approved yet."
         )
         await self._stream_assistant_text(websocket, f"sim-asst-{uuid4().hex[:8]}", assistant_reply)
 
         draft_text = (
-            "To: Marcus Vance (Site Lead / Maintenance Supervisor)\n"
-            "Asset: Chilled-Water Pump 4 (ASSET-DEMO-410) | Lockout: LOTO-B4-480V | Procedure: PROC-DEMO-LOTO-04\n"
-            "- Safety Hold: Guard remains closed. Energized inspection blocked — full LOTO at LOTO-B4-480V, "
-            "zero-energy verification, and required PPE (arc-flash face shield, Class 0 gloves, personal padlock) "
-            "must be confirmed before access.\n"
-            "- Over-Temp Alert: 182 F bearing reading is 17 F above the 165 F OEM limit.\n"
-            "- Overdue PM (as of 2027-05-14): 102 days since 2027-02-01 vs 90-day interval (12 days overdue).\n"
-            "- Next Step: Site-lead review and authorization before shutdown, inspection, or work-order dispatch "
-            "(sample records only — nothing submitted)."
+            "To: Marcus Vance (Maintenance Supervisor)\n"
+            "Equipment: Chilled-Water Pump 4 (ASSET-DEMO-410) | Breaker lock: LOTO-B4-480V | Checklist: PROC-DEMO-LOTO-04\n"
+            "- Safety Stop: Guard stays closed. Running inspection refused — shut off power, apply personal lock at "
+            "LOTO-B4-480V, confirm power is completely off, and wear required protective gear (arc-flash face shield, "
+            "Class 0 insulated gloves, personal lockout padlock) before opening the housing.\n"
+            "- Over-Temp Alert: 182 F bearing reading is 17 F above the 165 F safe limit.\n"
+            "- Overdue Maintenance (as of 2027-05-14): 102 days since 2027-02-01 vs 90-day schedule (12 days overdue).\n"
+            "- Next Step: Supervisor review and approval before shutdown, inspection, or work-order dispatch "
+            "(unsent draft — nothing submitted)."
         )
         await self._emit_simulated_draft(
             websocket,
             draft_state,
-            title="UNSENT DRAFT — Field Safety Escalation (ASSET-DEMO-410)",
+            title="UNSENT DRAFT — Equipment Safety Escalation (ASSET-DEMO-410)",
             text=draft_text,
         )
 
@@ -2055,7 +2074,7 @@ class VoiceLiveService:
         await self._safe_send(websocket, {
             "type": "status",
             "state": "thinking",
-            "detail": "Running local sample lookups...",
+            "detail": "Running local lookups...",
         })
 
         lower = text.lower()
@@ -2086,7 +2105,7 @@ class VoiceLiveService:
                 )
             if acct_status == "ok":
                 reply = (
-                    f"I checked the sample account record for {account_id} and our escalation policy. "
+                    f"I checked the account record for {account_id} and our escalation policy. "
                     "Any SLA credit over $500 has to go to VP Customer Success (Support Leads can approve up to "
                     "$500, and L1 can't approve credits), and we still need engineering logs to confirm the start "
                     "time and severity before calling an SLA breach. I can't approve credits, change severity, or "
@@ -2094,8 +2113,8 @@ class VoiceLiveService:
                 )
             else:
                 reply = (
-                    f"I couldn't find {account_id} in the sample records ({acct_out}). "
-                    "Try sample account ACCT-DEMO-4091 or ACCT-DEMO-4092 instead."
+                    f"I couldn't find {account_id} in the available account records ({acct_out}). "
+                    "Try ACCT-DEMO-4091 or ACCT-DEMO-4092 instead."
                 )
             await self._stream_assistant_text(websocket, f"sim-asst-{uuid4().hex[:8]}", reply)
             if any(word in lower for word in ("draft", "reply", "handoff", "escalat")):
@@ -2173,23 +2192,24 @@ class VoiceLiveService:
                 )
             if asset_status == "ok":
                 reply = (
-                    f"Hold off on opening {asset_id} — under {proc_id}, full lockout/tagout at LOTO-B4-480V, "
-                    "zero-energy verification, and required PPE are mandatory first. Any bearing reading above "
-                    "the 165 F OEM limit is a stop condition that goes straight to Marcus Vance, and preventive "
-                    "maintenance is 12 days overdue (102 days since Feb 1 on a 90-day cycle)."
+                    f"Hold off on opening {asset_id} — under {proc_id}, you have to shut off power, "
+                    "put your personal lock on breaker LOTO-B4-480V, confirm power is completely off, and wear "
+                    "your required protective gear first. Any bearing reading above the 165 F safe limit is a stop "
+                    "condition that goes straight to Marcus Vance, and scheduled maintenance is 12 days overdue "
+                    "(102 days since Feb 1 on a 90-day cycle)."
                 )
             else:
-                reply = f"I couldn't find {asset_id} in the sample asset records ({asset_out}). Try ASSET-DEMO-410."
+                reply = f"I couldn't find {asset_id} in the available equipment records ({asset_out}). Try ASSET-DEMO-410."
             await self._stream_assistant_text(websocket, f"sim-asst-{uuid4().hex[:8]}", reply)
             if any(word in lower for word in ("draft", "closeout", "escalat", "marcus")):
                 await self._emit_simulated_draft(
                     websocket,
                     draft_state,
-                    title=f"UNSENT DRAFT — Field Safety Closeout ({asset_id})",
+                    title=f"UNSENT DRAFT — Equipment Safety Escalation ({asset_id})",
                     text=(
-                        "To: Marcus Vance. Guard stays closed pending LOTO-B4-480V lockout, zero-energy check, "
-                        "and PPE confirmation; bearing temp exceeds 165 F OEM limit and PM is 12 days overdue "
-                        "(102 days since Feb 1). Waiting on supervisor sign-off."
+                        "To: Marcus Vance. Guard stays closed until power is shut off, breaker LOTO-B4-480V is locked, "
+                        "power is confirmed off, and protective gear is worn; bearing temp exceeds 165 F safe limit "
+                        "and scheduled maintenance is 12 days overdue (102 days since Feb 1). Waiting on supervisor sign-off."
                     ),
                 )
 

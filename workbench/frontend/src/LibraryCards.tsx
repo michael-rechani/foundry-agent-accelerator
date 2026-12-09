@@ -39,12 +39,8 @@ export function LibraryCard({
         {template.human_decision}
       </span>
       <span className="library-badges">
-        <span
-          className="library-badge library-badge-industry"
-          title={template.sector.label}
-        >
+        <span className="library-badge library-badge-industry">
           <span className="library-sector-dot" aria-hidden="true" />
-          <span className="visually-hidden">{template.sector.label} · </span>
           {template.industry.label}
         </span>
         <Badges template={template} />

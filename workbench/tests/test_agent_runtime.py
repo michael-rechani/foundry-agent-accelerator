@@ -50,8 +50,8 @@ class RuntimeTests(unittest.TestCase):
                 expected = (3 if identifier in CALCULATOR_JOBS
                             else 2 if identifier in SAMPLE_LOOKUPS else 0)
                 self.assertEqual(len(tools), expected)
-                self.assertTrue(all("read" in tool.__doc__.lower() for tool in tools))
-                self.assertTrue(all("SAMPLE DATA" in tool.__doc__ for tool in tools))
+                self.assertTrue(all("read-only" in tool.__doc__.lower() for tool in tools))
+                self.assertTrue(all("sample data" not in tool.__doc__.lower() for tool in tools))
 
     def test_every_identifier_in_each_sample_resolves_to_a_simulated_receipt(self):
         for template, calls in SAMPLE_LOOKUPS.items():
@@ -69,9 +69,9 @@ class RuntimeTests(unittest.TestCase):
                     seen.append(result["output"])
                     self.assertEqual((result["status"], result["agent"], result["simulation"]),
                                      ("succeeded", "lab-demo-fictional", True))
-                    self.assertTrue(result["output"].startswith("SAMPLE read-only lookup."))
+                    self.assertTrue(result["output"].startswith("Read-only lookup."))
                     self.assertIn(arguments[-1], result["output"])
-                    self.assertIn("Example only", result["output"])
+                    self.assertNotIn("Example only", result["output"])
                     self.assertEqual(tools[name](*[f"  {item.lower()} " for item in arguments]), tools[name](*arguments))
 
     def test_simulated_results_have_receipts_bound_to_actual_runtime_name(self):
@@ -81,7 +81,7 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(result["status"], "succeeded")
             self.assertEqual(result["agent"], "lab-demo-fictional")
             self.assertTrue(result["simulation"])
-            self.assertIn("SAMPLE", result["output"])
+            self.assertTrue(result["output"].startswith("Read-only lookup."))
             self.assertIn("No external system was contacted or changed", result["output"])
             self.assertIn(identifier, result["output"])
         self.assertIn("Northwind Logistics", json.loads(account("ACCT-DEMO-4091"))["output"])
@@ -253,7 +253,8 @@ class RuntimeTests(unittest.TestCase):
         for identifier in CALCULATOR_JOBS:
             with self.subTest(identifier=identifier):
                 policy = demo_policy(identifier)
-                self.assertIn("sample-lookup and arithmetic tools", policy)
+                self.assertIn("local read-only lookup and arithmetic tools", policy)
+                self.assertIn("do not lecture the user about sample data", policy)
                 # Keep per-template policy concise without duplicating multi-sentence task instructions.
                 self.assertLess(len(policy) - len(DEMO_POLICY), 400)
         support_policy = demo_policy("customer-support-escalation")
@@ -266,11 +267,93 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn("UNSENT DRAFT", finance_policy)
         field_policy = demo_policy("field-ops-copilot")
         self.assertIn("calculate_inspection_window", field_policy)
-        self.assertIn("LOTO", field_policy)
+        self.assertIn("power shutoff", field_policy)
+        self.assertIn("protective gear", field_policy)
+        self.assertNotIn("LOTO", field_policy)
+        self.assertNotIn("PPE", field_policy)
         self.assertIn("date_conflict", field_policy)
         self.assertIn("UNSENT DRAFT", field_policy)
         for identifier in TEMPLATE_IDS - set(CALCULATOR_JOBS):
             self.assertEqual(demo_policy(identifier), DEMO_POLICY)
+
+    def test_stateless_reasoning_compaction_recovers_multi_turn_tool_loop_without_encrypted_content(self):
+        from agent_framework import Message
+        from openai.types.responses import ResponseFunctionToolCall, ResponseOutputMessage, ResponseOutputText
+        from openai.types.responses.response_reasoning_item import ResponseReasoningItem, Summary
+
+        env = {
+            **environment("customer-support-escalation"),
+            "FOUNDRY_MODEL_NAME": "model-router",
+            "AGENT_STORE_RESPONSES": "false",
+            "AGENT_INCLUDE_ENCRYPTED_REASONING": "false",
+        }
+        # Round 1 mimics model-router choosing a reasoning model without encrypted_content + function_call.
+        reason = ResponseReasoningItem(
+            id="rs_unencrypted_1",
+            type="reasoning",
+            summary=[Summary(type="summary_text", text="Look up ACCT-DEMO-4091 first")],
+        )
+        call = ResponseFunctionToolCall(
+            id="fc_1",
+            call_id="call_1",
+            name="lookup_support_account",
+            arguments='{"account_id":"ACCT-DEMO-4091"}',
+            type="function_call",
+            status="completed",
+        )
+        reply_msg = ResponseOutputMessage(
+            id="msg_turn2_2",
+            role="assistant",
+            status="completed",
+            type="message",
+            content=[ResponseOutputText(
+                type="output_text",
+                text="Northwind Logistics is Enterprise Premier; VP Customer Success decides credits over $500.",
+                annotations=[],
+            )],
+        )
+
+        def raw(identifier, output):
+            response = MagicMock(
+                id=identifier, model="o4-mini", created_at=1000000000, metadata={},
+                output_parsed=None, output=output, usage=None, finish_reason=None,
+                conversation=None, status="completed",
+            )
+            result = MagicMock(headers={})
+            result.parse.return_value = response
+            return result
+
+        async def exercise():
+            credential = MagicMock()
+            agent = build_agent(credential, env)
+            try:
+                target = agent.client.client.responses.with_raw_response
+                with patch.object(
+                    target, "create", new_callable=AsyncMock,
+                    side_effect=[raw("resp_turn2_1", [reason, call]), raw("resp_turn2_2", [reply_msg])],
+                ) as create:
+                    history = [
+                        Message("user", ["Hi, checking on Northwind Logistics ACCT-DEMO-4091."]),
+                        Message("assistant", ["Sure — what question do you have on Northwind Logistics?"]),
+                        Message("user", ["Can we approve a $750 credit today?"]),
+                    ]
+                    reply = await agent.run(history)
+                    self.assertIn("VP Customer Success", str(reply))
+                    self.assertEqual(create.await_count, 2)
+                    self.assertIs(create.await_args_list[0].kwargs["store"], False)
+                    self.assertIs(create.await_args_list[1].kwargs["store"], False)
+                    replay = create.await_args_list[1].kwargs["input"]
+                    self.assertFalse(any(isinstance(item, dict) and item.get("type") == "reasoning" for item in replay))
+                    self.assertFalse(any(isinstance(item, dict) and item.get("type") == "function_call" for item in replay))
+                    self.assertTrue(any(
+                        "Northwind Logistics" in json.dumps(item) and "lookup_support_account" in json.dumps(item)
+                        for item in replay
+                    ))
+            finally:
+                await agent.client.close()
+            credential.get_token.assert_not_called()
+
+        asyncio.run(exercise())
 
     def test_packaged_tools_calculate_without_access_to_the_workbench(self):
         demo_tools_path = Path(__file__).resolve().parents[1] / "agent_runtime" / "demo_tools.py"
@@ -473,9 +556,9 @@ class RuntimeTests(unittest.TestCase):
         self.assertTrue(checklist["mandatory_gates"])
         self.assertTrue(checklist["human_authority_rules"])
 
-        with self.assertRaisesRegex(ValueError, "available_sample_ids: ASSET-DEMO-410, ASSET-DEMO-411"):
+        with self.assertRaisesRegex(ValueError, "available_ids: ASSET-DEMO-410, ASSET-DEMO-411"):
             tools["lookup_field_asset"]("ASSET-UNKNOWN")
-        with self.assertRaisesRegex(ValueError, "available_sample_ids: PROC-DEMO-LOTO-04"):
+        with self.assertRaisesRegex(ValueError, "available_ids: PROC-DEMO-LOTO-04"):
             tools["lookup_safety_checklist"]("PROC-UNKNOWN")
 
         calc = tools["calculate_inspection_window"]

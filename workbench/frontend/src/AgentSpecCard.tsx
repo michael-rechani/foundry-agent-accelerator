@@ -59,7 +59,7 @@ export function AgentSpecCard({
       : null
 
   const labGuidance = templateLabel
-    ? `Uses the ${templateLabel} template with built-in sample lookups.`
+    ? `Uses the ${templateLabel} template with built-in tools.`
     : build
       ? 'Prompt-only in this Lab — follows these instructions without external lookups.'
       : 'Not publishable in this Lab — download below to run in your own Foundry project.'

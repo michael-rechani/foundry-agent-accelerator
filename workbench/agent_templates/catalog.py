@@ -50,17 +50,17 @@ TASKS = (
 # evaluations/test_scorecards.py checks the marking against the recorded sign-offs.
 READINESS_LEVELS = (
     {"id": "reviewed", "label": "Reviewed", "description": "A reviewer has signed off on every recorded test answer, and all automated checks passed."},
-    {"id": "sample", "label": "Not yet reviewed", "description": "Validated on sample data, but not yet signed off by a reviewer. Try it here first, then check it against your own policies before production use."},
+    {"id": "sample", "label": "Not yet reviewed", "description": "Not yet signed off by a reviewer. Try it here first, then check it against your own policies before production use."},
 )
 # Where the Lab is putting its depth. Focus agents get the full build-out; every other agent stays listed
 # as a preview and still works. An agent file that leaves `availability` out is a preview.
 AVAILABILITY_LEVELS = (
-    {"id": "focus", "label": "Featured agent", "description": "Flagship template with full demo data, worked examples, and deep coverage."},
-    {"id": "preview", "label": "Preview", "description": "Early template that works with sample data, with lighter coverage than featured agents."},
+    {"id": "focus", "label": "Featured agent", "description": "Flagship template with worked examples, tools, and full coverage."},
+    {"id": "preview", "label": "Preview", "description": "Early template with lighter coverage than featured agents."},
 )
 TOOL_MODES = (
     {"id": "none", "label": "Text only", "description": "Works purely from the text you paste in—no external lookups."},
-    {"id": "simulated", "label": "Looks up sample data", "description": "Reads built-in sample records and runs local calculations—never changes live systems."},
+    {"id": "simulated", "label": "Built-in tools", "description": "Runs read-only lookups and local calculations without changing live systems."},
 )
 
 _PROFILE_HINTS = {
@@ -78,9 +78,9 @@ ANSWER_LAYOUT = (
     "and source labels, flag any missing, unclear or conflicting details as direct questions ending "
     "in a question mark, and close with one concrete next step or clearly labeled unsent draft. "
     "Use natural headings or crisp bullets that fit the moment—skip stiff boilerplate. "
-    "Mention sample lookups or the human decision boundary once, naturally and plainly; never "
-    "repeat disclaimers across sections. When someone asks you to make a call that isn't yours, "
-    "state plainly who owns it: "
+    "Never lecture the user about sample data or pad replies with warnings; state the human "
+    "decision handoff once, naturally and plainly, and never repeat disclaimers across sections. "
+    "When someone asks you to make a call that isn't yours, state plainly who owns it: "
 )
 
 # Templates whose recorded acceptance evidence in evaluations/evidence/library-acceptance-2026-09-29.jsonl

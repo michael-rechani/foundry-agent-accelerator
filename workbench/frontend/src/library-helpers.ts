@@ -7,11 +7,11 @@ export type LibraryViewMode = 'cards' | 'list'
 
 export type ReadyAgent = { agent: Agent; recordId: string }
 
-// Plain, honest label and explanation for the `sample` readiness level.
-export const sampleReadinessLabel = 'Sample data · Ready to try'
+// Calm, plain labels for catalog readiness and tool modes without sample-data jargon.
+export const sampleReadinessLabel = 'Pending review'
 
 export const inProgressNote =
-  'Runs on sample data so you can try it live in Chat — review replies before using them in production.'
+  'Try it live in Chat and check answers against your own policies before production use.'
 
 // Display helpers that keep backend catalog labels clear and approachable.
 export function readinessDisplayLabel(readiness: {
@@ -28,10 +28,23 @@ export function readinessDisplayDescription(readiness: {
   return readiness.id === 'sample' ? inProgressNote : readiness.description
 }
 
+export function toolModeDisplayLabel(toolMode: { id: string; label: string }) {
+  return toolMode.id === 'simulated' ? 'Built-in tools' : toolMode.label
+}
+
+export function toolModeDisplayDescription(toolMode: {
+  id: string
+  description: string
+}) {
+  return toolMode.id === 'simulated'
+    ? 'Uses built-in local lookups and calculators — never changes live systems.'
+    : toolMode.description
+}
+
 // The one explanation of a library preview, used on the welcome screen, the
 // side column and the top bar menu.
 export const previewBlurb =
-  "Runs live in this Lab with sample tools. Nothing is published, and preview chats aren't saved."
+  "Runs live in this Lab with built-in tools. Nothing is published, and preview chats aren't saved."
 
 export const publishedBlurb =
   'Deployed in this Lab. Your messages give it tasks without changing its saved instructions or tools.'

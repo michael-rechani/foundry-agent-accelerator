@@ -559,7 +559,7 @@ export function SpecBuildPanel({
         <>
           <p>
             Review the name and instructions below. This prompt-only agent has
-            no external lookups — use sample data only.
+            no external lookups.
           </p>
           <label className="spec-prompt-field">
             Agent name

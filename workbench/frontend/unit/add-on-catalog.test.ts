@@ -187,9 +187,9 @@ describe('add-ons catalogue', () => {
       )
   })
 
-  it('uses the Lab wording: sample data, no invented brands', () => {
+  it('uses clean Lab wording without jargon or invented brands', () => {
     const text = everyText()
     assert.doesNotMatch(text, /fictional|made-up|simulated|contoso/i)
-    assert.match(addOnRules.join(' '), /Sample data/)
+    assert.match(addOnRules.join(' '), /Safe test mode first/)
   })
 })

@@ -79,7 +79,7 @@ export const addOnRules: string[] = [
   'Private network only. No public address.',
   'Managed identity instead of keys or passwords.',
   'Cost shown before it is turned on.',
-  'Sample data first, so you can try it before using real data.',
+  'Safe test mode first, before connecting live data.',
   'No public resource is created without your explicit approval.',
 ]
 

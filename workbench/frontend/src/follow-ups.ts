@@ -33,16 +33,16 @@ const FOLLOW_UPS: Record<string, FollowUp[]> = {
   ],
   'library-field-ops-copilot': [
     {
-      label: 'Check mandatory safety gates',
-      text: 'Walk me through the lockout/tagout, zero-energy, and PPE checks I have to finish before opening the guard.',
+      label: 'Check power shutoff & gear steps',
+      text: 'Walk me through the power shutoff, zero-energy check, and safety gear steps before opening the guard.',
     },
     {
-      label: 'Show missing field checks',
-      text: 'What readings or safety confirmations are we still missing?',
+      label: 'Show missing checks',
+      text: 'What readings or safety checks are we still missing?',
     },
     {
-      label: 'Draft the site-lead note',
-      text: 'Draft a short UNSENT DRAFT escalation note I can send to the site lead.',
+      label: 'Draft supervisor note',
+      text: 'Draft a short UNSENT DRAFT note I can send to the site supervisor.',
     },
   ],
 }

@@ -138,11 +138,14 @@ test('document reviews use the Lab default and do not transfer Chat drafts', asy
   await expect(page.locator('.review-form-bar')).toContainText(
     "Uses the Lab's default agent, not your Chat selection",
   )
-  await page.getByRole('button', { name: 'Use sample text' }).click()
+  await page.getByRole('button', { name: 'Load example' }).click()
   expect(state.creations).toHaveLength(0)
   await expect(page.locator('#review-privacy')).toBeVisible()
   await expect(page.locator('#review-privacy')).toContainText(
-    'never personal or confidential information',
+    'for everyone who can open the Lab',
+  )
+  await expect(page.locator('#review-privacy')).not.toContainText(
+    /sample content/i,
   )
   await expect(page.locator('#review-privacy')).toContainText(
     'Reviews expire 30 days after the last update; backup retention is separate.',

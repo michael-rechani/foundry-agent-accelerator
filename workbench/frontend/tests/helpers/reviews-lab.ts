@@ -193,7 +193,7 @@ export async function openReviews(
 
 export async function create(page: Page) {
   await page.getByRole('button', { name: 'New review', exact: true }).click()
-  await page.getByRole('button', { name: 'Use sample text' }).click()
+  await page.getByRole('button', { name: 'Load example' }).click()
   await page.getByRole('button', { name: 'Create shared review' }).click()
   await expect(
     page.getByRole('button', { name: 'Run review', exact: true }),

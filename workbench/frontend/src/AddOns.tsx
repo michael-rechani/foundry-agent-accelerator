@@ -53,9 +53,9 @@ export function AddOns({ onNotice }: { onNotice: (text: string) => void }) {
         <p>
           <strong>A preview only. </strong>Nothing on this page turns anything
           on, sends data or costs money. One add-on, Knowledge search, already
-          runs as a small sample pilot in the Lab. The others are not available
-          yet. Add-ons are set up in Azure and Microsoft Foundry rather than in
-          the Lab, so an agent you take there can connect to them.
+          runs as a small pilot in the Lab. The others are not available yet.
+          Add-ons are set up in Azure and Microsoft Foundry rather than in the
+          Lab, so an agent you take there can connect to them.
         </p>
       </div>
       <section className="library-panel addon-rules" aria-labelledby="rules">
@@ -116,7 +116,7 @@ function AddOnCard({
         <Icon size={15} aria-hidden="true" />
         <span className="library-badges">
           <span className="library-badge">
-            {addOn.pilot ? 'Sample pilot' : 'Not available yet'}
+            {addOn.pilot ? 'Pilot' : 'Not available yet'}
           </span>
           <span className="library-badge">{addOnGroupLabels[addOn.group]}</span>
           {addOn.approval && (

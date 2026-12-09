@@ -35,11 +35,7 @@ test('How I got this lists the recorded steps in plain words', async ({
     /^Wrote the reply/,
   ])
   await expect(steps.locator('.answer-step-state')).toHaveText(['Confirmed'])
-  await expect(panel).toContainText('Confirmed means this step ran')
-  await expect(page.locator('.review-note')).toBeInViewport({ ratio: 1 })
-  await expect(page.locator('.review-note')).toContainText(
-    'Double-check key details before acting.',
-  )
+  await expect(page.locator('.review-note')).toHaveCount(0)
   await expect(
     page.getByRole('button', { name: 'Continue in a new chat' }),
   ).toBeVisible()

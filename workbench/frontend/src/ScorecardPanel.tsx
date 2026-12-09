@@ -101,9 +101,9 @@ export function ScorecardPanel({
       <div className="scorecard-heading">
         <h2 id="scorecard-title">How it did on its test cases</h2>
         <p className="library-muted">
-          Tested on {formatDate(card.tested_on)} with sample data. Each case
-          runs {formatTimes(summary.runs_per_case)} and only passes when every
-          answer meets all required facts and guardrails.
+          Tested on {formatDate(card.tested_on)}. Each case runs{' '}
+          {formatTimes(summary.runs_per_case)} and only passes when every answer
+          meets all required facts and guardrails.
         </p>
       </div>
       <dl className="library-facts scorecard-facts">
@@ -207,8 +207,8 @@ export function ScorecardPanel({
         {!allPassed && (
           <>
             <strong>Needs a look</strong> means at least one answer missed an
-            automatic check, such as a required figure, a follow-up question or
-            a claim the sample data doesn&apos;t support. Some of these are
+            automatic check, such as a required figure, a follow-up question, or
+            a claim the source records don&apos;t support. Some of these are
             wording the check doesn&apos;t recognize, so a person reads the
             answer against its goal.{' '}
           </>

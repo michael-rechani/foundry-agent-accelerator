@@ -39,7 +39,7 @@ async function saveBrief(page: Page) {
     .getByLabel('Deliverables and evidence notes')
     .fill('A reviewed draft and test report.')
   await page
-    .getByLabel('Sample demonstration prompt')
+    .getByLabel('Demo prompt')
     .fill('Sample notice: the office opens at 09:00.')
   await page.getByRole('button', { name: 'Save brief in this browser' }).click()
   await expect(

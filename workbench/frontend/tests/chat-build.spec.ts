@@ -245,7 +245,7 @@ test('a no-template spec tries and publishes the exact reviewed text, then chats
     .getByText('Try these instructions (optional)', { exact: true })
     .click()
   const sample = 'Fictional notice: a date is missing.'
-  await panel.getByLabel('Sample message').fill(sample)
+  await panel.getByLabel('Test message').fill(sample)
   const run = panel.getByRole('button', { name: 'Run one try' })
   await expect(run).toBeDisabled()
   await panel.getByLabel('I confirm this try can incur model charges.').check()

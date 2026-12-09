@@ -359,9 +359,29 @@ class TemplateTests(unittest.TestCase):
                 self.assertEqual(meta["availability"], "focus")
                 self.assertEqual(meta["readiness"], "sample")
                 self.assertIn("UNSENT DRAFT", template["instructions"])
-                self.assertIn("sample lookups", template["instructions"].lower())
+                self.assertNotIn("sample lookups", template["instructions"].lower())
+                self.assertNotIn("fictional", template["instructions"].lower())
+                self.assertIn("never lecture", template["instructions"].lower())
                 self.assertIn(prohibited, template["instructions"].lower())
                 self.assertIn(owner, meta["human_decision"].lower())
+
+    def test_user_facing_catalog_fields_stay_free_of_sample_and_field_ops_jargon(self):
+        sample_jargon = r"(?i)\bsample (data|lookup|lookups|account|policy|arithmetic|content)\b|built-in sample|fictional"
+        field_jargon = r"(?i)\b(ppe|loto|cmms|scada|ehs|oem)\b|overdue pm|site-lead|frontline|transfer switch|zero-energy"
+        for template in list_templates():
+            with self.subTest(identifier=template["id"]):
+                visible = " ".join(
+                    [template[key] for key in ("description", "input", "output", "limits", "delegation",
+                                               "example_request", "summary", "expected_behavior")]
+                    + [tool["description"] for tool in template["tools"]]
+                )
+                self.assertNotRegex(visible, sample_jargon)
+                if template["id"] == "field-ops-copilot":
+                    card_copy = " ".join(
+                        template[key] for key in ("description", "output", "limits", "delegation",
+                                                  "example_request", "summary", "expected_behavior")
+                    )
+                    self.assertNotRegex(card_copy, field_jargon)
 
     def test_document_intake_preserves_extraction_boundaries(self):
         template = TEMPLATES["document-intake"]

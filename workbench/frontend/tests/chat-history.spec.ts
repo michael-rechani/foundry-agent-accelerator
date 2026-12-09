@@ -12,7 +12,8 @@ test('sharing details sit in the composer and the top bar has no shared-lab badg
   const summary = page.getByText('Privacy & billing')
   const privacy = page.locator('.composer-privacy')
   const sharedAccess = privacy.getByText('Anyone with access to this Lab can')
-  await expect(privacy).toContainText('Sample data only')
+  await expect(privacy).toContainText('Saved chats are shared in this Lab')
+  await expect(privacy).not.toContainText(/sample data/i)
   await expect(sharedAccess).toBeHidden()
   await summary.click()
   await expect(sharedAccess).toBeVisible()
@@ -25,9 +26,7 @@ test('sharing details sit in the composer and the top bar has no shared-lab badg
   await expect(privacy).not.toContainText(
     'Private networking does not isolate users.',
   )
-  await expect(privacy).toContainText(
-    'Use sample data only — avoid personal or confidential information.',
-  )
+  await expect(privacy).not.toContainText(/sample data/i)
   await expect(privacy).toContainText(
     'Saved chats expire 30 days after their last update.',
   )
@@ -50,7 +49,9 @@ test('sharing details describe enabled services without promising disabled histo
     },
   })
   const privacy = page.locator('.composer-privacy')
-  await expect(page.locator('#chat-privacy')).toHaveText('Sample data only')
+  await expect(page.locator('#chat-privacy')).toHaveText(
+    'Private to your account',
+  )
   await privacy.getByText('Privacy & billing').click()
   await expect(privacy).toContainText('view or edit saved reviews')
   await expect(privacy).not.toContainText('saved chats')
@@ -83,7 +84,7 @@ test('sharing details omit saved records when both services are disabled', async
   const records = privacy.locator('details > p:not(.dictation-note)')
   await expect(records).toHaveCount(1)
   await expect(records).toHaveText(
-    'Use sample data only — avoid personal or confidential information. Live replies use Foundry models and may incur charges.',
+    'Live replies use Foundry models and may incur charges.',
   )
   await expect(privacy).not.toContainText('Anyone with access to this Lab can')
   await expect(privacy).not.toContainText('Saved chats expire')

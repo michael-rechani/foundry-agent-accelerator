@@ -4,7 +4,7 @@ import { catalog } from './helpers/catalog'
 import { labConfig } from './helpers/lab-config'
 import { expectFitsViewport } from './helpers/layout'
 import { mockApi } from './helpers/mock-api'
-import { waitForLab, workspaceNav } from './helpers/navigation'
+import { hoodSwitch, waitForLab, workspaceNav } from './helpers/navigation'
 import type { VoiceConfig } from '../src/voice/voice-types'
 
 const defaultVoiceConfig: VoiceConfig = {
@@ -87,9 +87,15 @@ test('opens Voice Live from the sidebar, switches agents, and fits desktop viewp
   })
   await fieldCard.click()
   await expect(fieldCard).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByLabel('Session meter')).toBeVisible()
   await expect(page.getByLabel('Session meter')).toContainText(
     'en-US-Andrew:DragonHDLatestNeural',
   )
+  await hoodSwitch(page).uncheck()
+  await expect(page.getByLabel('Session meter')).toBeHidden()
+  await expect(page.getByLabel('Call duration')).toBeVisible()
+  await hoodSwitch(page).check()
+  await expect(page.getByLabel('Session meter')).toBeVisible()
   await expectFitsViewport(page)
 })
 
@@ -359,11 +365,16 @@ test('falls back cleanly when /api/voice/config returns 404 and runs local simul
     'Demo mode (local preview)',
   )
   await page.getByRole('button', { name: 'Play demo call' }).click()
-  await expect(page.getByLabel('Live transcript')).toContainText('SUP-4821', {
-    timeout: 8000,
-  })
+  await expect(page.getByLabel('Live transcript')).toContainText(
+    'ACCT-DEMO-4091',
+    { timeout: 8000 },
+  )
+  await expect(page.getByLabel('Live transcript')).toContainText(
+    'POL-DEMO-ESCALATION',
+    { timeout: 8000 },
+  )
   await expect(page.getByLabel('Live checks')).toContainText(
-    'lookup_support_ticket',
+    'lookup_support_account',
     { timeout: 8000 },
   )
   await expect(page.getByLabel('Draft handoff note')).toContainText(
