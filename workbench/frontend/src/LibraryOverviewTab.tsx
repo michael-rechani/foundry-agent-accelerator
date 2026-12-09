@@ -1,5 +1,9 @@
 import { FlaskConical, PackageOpen, ShieldCheck, Wrench } from 'lucide-react'
 import type { LibraryTemplate } from './library-catalog'
+import {
+  readinessDisplayDescription,
+  readinessDisplayLabel,
+} from './library-helpers'
 import { demoForSample } from './demo-scenarios'
 import { DemoBrief } from './DemoBrief'
 
@@ -18,8 +22,8 @@ export function LibraryOverviewTab({
             <ShieldCheck size={15} aria-hidden="true" /> Readiness
           </dt>
           <dd>
-            <strong>{template.readiness.label}</strong>
-            <span>{template.readiness.description}</span>
+            <strong>{readinessDisplayLabel(template.readiness)}</strong>
+            <span>{readinessDisplayDescription(template.readiness)}</span>
           </dd>
         </div>
         <div>
@@ -62,14 +66,11 @@ export function LibraryOverviewTab({
           <p>{template.input}</p>
           <h2>What it returns</h2>
           <p>{template.output}</p>
-          <h2>What a good answer does</h2>
+          <h2>What a good answer looks like</h2>
           <p>{template.expected_behavior}</p>
-          <p className="library-muted">
-            Based on its acceptance tests, not a recorded answer.
-          </p>
         </section>
         <section className="library-panel">
-          <h2>What it won&apos;t do</h2>
+          <h2>Guardrails &amp; limits</h2>
           <p>{template.limits}</p>
           {template.tools.length > 0 && (
             <>

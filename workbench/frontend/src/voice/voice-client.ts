@@ -630,15 +630,53 @@ export function formatJsonValue(value: unknown): string {
   }
 }
 
+function normalizeHeadingLine(line: string): string {
+  return line
+    .trim()
+    .replace(/^#{1,6}\s*/, '')
+    .replace(/^[*_`\s]+|[*_`\s:]+$/g, '')
+    .replace(/[\u2013\u2014-]+/g, '-')
+    .replace(/\s+/g, ' ')
+    .toLowerCase()
+}
+
+function stripDraftPrefix(normalized: string): string {
+  return normalized.replace(/^unsent draft\s*-\s*/, '').trim()
+}
+
+// Removes a leading title/heading line from a handoff draft body when it
+// repeats the card title so the title is never rendered twice in a row.
+export function formatHandoffDraftBody(title: string, text: string): string {
+  const normalizedTitle = normalizeHeadingLine(title)
+  const trimmed = text.replace(/\r\n/g, '\n').trim()
+  if (!normalizedTitle || !trimmed) return trimmed
+
+  const lines = trimmed.split('\n')
+  const firstNormalized = normalizeHeadingLine(lines[0] ?? '')
+  const titleCore = stripDraftPrefix(normalizedTitle)
+  const firstCore = stripDraftPrefix(firstNormalized)
+
+  const matchesTitle =
+    firstNormalized === normalizedTitle ||
+    (titleCore.length > 0 && firstCore === titleCore)
+
+  if (!matchesTitle) return trimmed
+
+  let start = 1
+  while (start < lines.length && lines[start].trim() === '') start++
+  return lines.slice(start).join('\n').trim()
+}
+
 export function formatVoiceReason(reason: string | null): string {
   if (!reason) return 'Live Foundry Voice is ready.'
   switch (reason) {
     case 'local_preview':
-      return 'Local preview mode — running without Azure credentials.'
+      return 'Demo mode — running locally without Azure voice credentials.'
     case 'voice_disabled':
-      return 'Voice Live endpoint is not configured in this environment.'
+    case 'voice_live_not_configured':
+      return 'Live voice isn’t connected in this Lab — use Play demo call.'
     case 'missing_credentials':
-      return 'Foundry Voice Live credentials are not available here.'
+      return 'Live voice credentials aren’t configured here — use Play demo call.'
     default:
       return reason.replace(/_/g, ' ')
   }
@@ -832,7 +870,7 @@ export function createLocalVoiceSimulator(
       callbacks.onEvent({
         type: 'status',
         state: 'listening',
-        detail: 'Capturing simulated caller turn',
+        detail: 'Playing demo caller turn…',
       })
       callbacks.onEvent({
         type: 'transcript.user',
@@ -920,7 +958,7 @@ export function createLocalVoiceSimulator(
       callbacks.onEvent({
         type: 'status',
         state: 'idle',
-        detail: 'Simulated walkthrough complete — send a turn or end call',
+        detail: 'Demo call finished — type a follow-up or click End call.',
       })
     })
   }

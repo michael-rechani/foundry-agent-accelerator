@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   askedLine,
+  liveToolLabel,
   plainStep,
   receiptState,
   stepsSummary,
@@ -32,27 +33,36 @@ describe('answer steps', () => {
         current,
         receipt('lookup_vendor_contract', 'finance-control-1a2b'),
       ),
-      'Looked up the vendor contract',
+      'Checked vendor contract',
     )
     assert.equal(
       plainStep(current, receipt('lookup_demo_request', null)),
-      'Looked up the request',
+      'Checked request',
+    )
+    assert.equal(
+      plainStep(current, receipt('lookup_account_sla', null)),
+      'Checked account SLA',
     )
     assert.equal(
       plainStep(current, receipt('inspect_case', null)),
-      'Checked the case',
+      'Reviewed case',
     )
     assert.equal(
       plainStep(current, receipt('calculate_finance_control_math', null)),
-      'Calculated the finance control math',
+      'Calculated finance control math',
     )
     assert.equal(
       plainStep(current, receipt('calculate_date_difference', null)),
-      'Calculated the date difference',
+      'Calculated date difference',
     )
     assert.equal(
       plainStep(current, receipt('summarize', null)),
       'Used summarize',
+    )
+    assert.equal(liveToolLabel('lookup_account_sla'), 'Checking account SLA…')
+    assert.equal(
+      liveToolLabel('calculate_finance_control_math'),
+      'Running finance control math…',
     )
   })
 
@@ -63,12 +73,9 @@ describe('answer steps', () => {
       plainStep(current, handoff, {
         'finance-specialist-agent': 'Finance control specialist',
       }),
-      'Asked the Finance control specialist for its part of the answer',
+      'Asked Finance control specialist',
     )
-    assert.equal(
-      plainStep(current, handoff),
-      'Asked the Finance specialist agent for its part of the answer',
-    )
+    assert.equal(plainStep(current, handoff), 'Asked Finance specialist agent')
   })
 
   it('summarizes what was recorded without inventing steps', () => {

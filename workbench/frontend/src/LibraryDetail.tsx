@@ -125,7 +125,7 @@ export function LibraryDetail({
       <div className="library-decision" role="note">
         <UserCheck size={18} aria-hidden="true" />
         <p>
-          <strong>A person decides. </strong>
+          <strong>Human review: </strong>
           {template.human_decision}
         </p>
       </div>

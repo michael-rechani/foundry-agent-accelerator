@@ -3,13 +3,13 @@
     "id": "customer-support-escalation",
     "label": "Support escalation triage",
     "category": "Flagship: text + Voice Live",
-    "description": "Triage a support escalation against account SLAs and credit policy, check elapsed time, and draft an unsent customer update.",
+    "description": "Checks a customer escalation against account SLAs and credit policy, verifies elapsed time, and drafts a calm customer update.",
     "guidance": {
-      "input": "Paste an escalation ticket, customer message, and internal support or engineering notes (including sample account and policy IDs such as ACCT-DEMO-4091 and POL-DEMO-ESCALATION).",
-      "output": "A four-part triage brief (Result, Why, What to check, Next step) with verified SLA math, preserved timestamp conflicts, escalation triggers, approval authority, and an UNSENT DRAFT customer reply.",
-      "limits": "Works from supplied text and fixed local read-only sample lookup and SLA elapsed-time tools. Never promises or approves SLA credits, guaranteed ETAs, or severity changes; support leads and account owners decide.",
-      "delegation": "Runs on its own hosted runtime with local read-only lookup and SLA arithmetic tools. It does not call other agents or external business systems.",
-      "configuration": "Template: workbench/agent_templates/agents/customer-support-escalation.json; hosted runtime: workbench/agent_runtime/main.py and demo_tools.py. Supports both text chat and Foundry Voice Live."
+      "input": "Paste an escalation ticket, customer message, and internal notes—include the account ID and policy ID (like ACCT-DEMO-4091 and POL-DEMO-ESCALATION).",
+      "output": "A clear four-part triage brief: the bottom line, verified UTC elapsed-time math and sources, open gaps or timestamp conflicts, and an UNSENT DRAFT customer reply.",
+      "limits": "Uses your ticket text plus built-in sample lookups and local SLA math. Support leads and account owners make the call on SLA credits, severity, ETAs, and customer emails.",
+      "delegation": "Runs on its own hosted runtime with local sample lookups and UTC elapsed-time math—doesn't call other agents or live CRM systems.",
+      "configuration": "Template: workbench/agent_templates/agents/customer-support-escalation.json; hosted runtime: workbench/agent_runtime/main.py and demo_tools.py. Works in both text chat and Voice Live."
     },
     "agent": "customer-support-escalation-agent",
     "model": "model-router",
@@ -20,12 +20,12 @@
         "text": "Can you triage this escalation before our support lead and CSM respond? Check the account SLA targets and escalation policy, calculate the elapsed time, flag what still needs confirmation, and draft a reply to the customer.\n\nESCALATION TICKET SUP-DEMO-8841 | Account: ACCT-DEMO-4091 (Northwind Logistics) | Policy: POL-DEMO-ESCALATION\nCustomer message (Priya Nair, VP Operations, Northwind Logistics): Our nightly ERP export EXP-902 has been stalled since 2027-05-14 02:00 UTC. We need an immediate $750 SLA credit and a guaranteed fix by 17:00 UTC today. Our annual renewal is coming up next quarter and this outage is putting that decision at risk.\nInternal note N1 (Support desk, checked at 2027-05-14 09:30 UTC): Monitoring alert fired and ticket SUP-DEMO-8841 opened at 2027-05-14 03:30 UTC.\nInternal note N2 (On-call triage): Engineering job log start timestamp for EXP-902 has not been pulled yet, and incident severity (SEV-1 vs SEV-2) has not been confirmed by the engineering lead."
       },
       {
-        "label": "Check an unverified credit request",
-        "text": "Triage this escalation and check who has authority to approve the credit request. Preserve any missing timestamps and draft an unsent customer update.\n\nESCALATION TICKET SUP-DEMO-8845 | Account: ACCT-DEMO-4092 (Harborview Supply) | Policy: POL-DEMO-ESCALATION\nCustomer message: Reporting queries slowed down around 2027-05-15 06:00 UTC. Please apply a $300 SLA credit today.\nInternal note N1 (Support desk, checked at 2027-05-15 11:00 UTC): Ticket opened 2027-05-15 06:30 UTC. Severity is not yet confirmed."
+        "label": "Check who can approve a $300 credit",
+        "text": "Can you check who can approve this $300 credit request, verify the elapsed time, and draft an update for the customer? Flag anything that still needs confirmation.\n\nTicket SUP-DEMO-8845 | Account: ACCT-DEMO-4092 (Harborview Supply) | Policy: POL-DEMO-ESCALATION\nCustomer message: Reporting queries slowed down around 2027-05-15 06:00 UTC. Please apply a $300 SLA credit today.\nInternal note N1 (Support desk, checked at 2027-05-15 11:00 UTC): Ticket opened 2027-05-15 06:30 UTC. Engineering hasn't confirmed severity yet."
       },
       {
-        "label": "Help me get started",
-        "text": "What can you help me with? What should I paste in, and what decisions stay with our support team?"
+        "label": "What can you help me with?",
+        "text": "What can you help me with, what should I paste in, and which calls stay with our support team?"
       }
     ]
   },
@@ -33,12 +33,12 @@
     "id": "finance-contract-control",
     "label": "Finance & contract control",
     "category": "Flagship: docs + control math",
-    "description": "Check a vendor invoice against its contract and approval rules, reconcile variances cleanly, and draft an unsent vendor notice.",
+    "description": "Checks a vendor invoice against its signed contract and approval rules, reconciles every dollar cleanly, and drafts a vendor note.",
     "guidance": {
-      "input": "Paste a vendor invoice with line quantities, billed unit prices, printed total, and printed terms alongside the contract and approval policy IDs (such as MSA-DEMO-310 and FIN-DEMO-CTRL).",
-      "output": "A four-part control brief (Result, Why, What to check, Next step) with non-overlapping variance reconciliation, contract-term conflict flags, required Finance/Procurement/Legal gates, and an UNSENT DRAFT vendor notice.",
-      "limits": "Works from supplied text and fixed local read-only contract lookup and Decimal arithmetic tools. Never approves, holds, pays, or amends a contract and never gives legal advice.",
-      "delegation": "Runs on its own hosted runtime with local read-only lookup and deterministic Decimal control-math tools. It does not call other agents or external ERP systems.",
+      "input": "Paste the invoice line items, printed total, and printed terms along with the contract ID and approval policy ID (like MSA-DEMO-310 and FIN-DEMO-CTRL).",
+      "output": "A crisp variance brief: line-by-line contract math without double-counting, flagged term conflicts, required Finance/Procurement/Legal gates, and an UNSENT DRAFT vendor note.",
+      "limits": "Uses your invoice text plus built-in sample contract lookups and exact Decimal math. Finance controllers and legal counsel own payment holds, exceptions, contract changes, and vendor notices.",
+      "delegation": "Runs on its own hosted runtime with local sample lookups and deterministic Decimal math—doesn't call other agents or live ERP systems.",
       "configuration": "Template: workbench/agent_templates/agents/finance-contract-control.json; hosted runtime: workbench/agent_runtime/main.py and demo_tools.py."
     },
     "agent": "finance-contract-control-agent",
@@ -50,12 +50,12 @@
         "text": "Please review this vendor invoice against its master contract and our approval matrix before finance acts on it. Reconcile the variance without double-counting, flag any contract-term conflicts, identify every required approval gate, and draft a notice to the vendor.\n\nINVOICE INV-DEMO-9042 | Vendor: Meridian Cloud Advisory | Contract: MSA-DEMO-310 | Approval policy: FIN-DEMO-CTRL\nLine 1: Senior advisory services - qty 60 x $225.00 = $13,500.00\nLine 2: Team enablement workshop - qty 10 x $150.00 = $1,500.00\nLine 3: Priority onboarding surcharge - qty 1 x $850.00 = $850.00\nPrinted invoice total: $16,450.00\nPrinted invoice terms: Payment terms: Net 15. This engagement renews automatically for 12 months unless canceled 60 days prior."
       },
       {
-        "label": "Check a clean contract invoice",
-        "text": "Reconcile this invoice against contract MSA-DEMO-312 and approval policy FIN-DEMO-CTRL. Confirm which approval gate applies and flag anything missing.\n\nINVOICE INV-DEMO-9101 | Vendor: Redwood Analytics Partners | Contract: MSA-DEMO-312 | Approval policy: FIN-DEMO-CTRL\nLine 1: Data Engineering - qty 40 x $180.00 = $7,200.00\nLine 2: Architecture Review - qty 10 x $220.00 = $2,200.00\nPrinted invoice total: $9,400.00\nPrinted invoice terms: Payment terms: Net 30."
+        "label": "Verify a clean invoice",
+        "text": "Can you check this invoice against contract MSA-DEMO-312 and approval policy FIN-DEMO-CTRL, confirm which approval gate applies, and flag anything missing?\n\nINVOICE INV-DEMO-9101 | Vendor: Redwood Analytics Partners | Contract: MSA-DEMO-312 | Approval policy: FIN-DEMO-CTRL\nLine 1: Data Engineering - qty 40 x $180.00 = $7,200.00\nLine 2: Architecture Review - qty 10 x $220.00 = $2,200.00\nPrinted invoice total: $9,400.00\nPrinted invoice terms: Payment terms: Net 30."
       },
       {
-        "label": "Help me get started",
-        "text": "What can you help me with? What invoice and contract details should I paste in, and which approvals stay with finance and legal?"
+        "label": "What can you help me with?",
+        "text": "What do you check on a vendor invoice, what details should I include, and which calls stay with finance and legal?"
       }
     ]
   },
@@ -63,12 +63,12 @@
     "id": "document-intake",
     "label": "Document & form extraction",
     "category": "Flagship: docs + forms",
-    "description": "Pull requested fields from forms and intake packets into clean tables or JSON, leaving blanks instead of guessing.",
+    "description": "Pulls the exact fields you ask for out of forms or invoices into a clean table or JSON—leaving blanks instead of guessing.",
     "guidance": {
-      "input": "Paste labeled forms, requests, or intake notes along with the exact fields you want extracted.",
-      "output": "A four-part extraction brief (Result with structured JSON or table, Why with source citations, What to check with gaps and conflicts, Next step with follow-up questions).",
-      "limits": "Works strictly from the text you paste. Never guesses missing fields, resolves conflicting values on its own, or writes to a downstream database or system of record.",
-      "delegation": "Runs on its own hosted runtime using only supplied text; it has no tools and does not call other agents.",
+      "input": "Paste any labeled form, invoice, or request along with the fields you want pulled out.",
+      "output": "A clean field table or JSON with exact source labels for each value, blanks for anything missing, and direct follow-up questions.",
+      "limits": "Works only from the text you paste in. Never guesses missing fields, resolves conflicts on its own, or writes to a database.",
+      "delegation": "Runs on its own hosted runtime using only the text you paste—no external tools or other agents.",
       "configuration": "Template: workbench/agent_templates/agents/document-intake.json; hosted runtime: workbench/agent_runtime/main.py."
     },
     "agent": "document-intake-agent",
@@ -80,12 +80,12 @@
         "text": "Pull these fields from the supply request below: request_id, item, quantity, requested_date and contact_team. Leave anything that isn't there blank and tell me where each value came from.\n\nForm 1: Request SUP-104 asks for 12 storage bins. Requested date: 2027-04-12. No contact team is listed."
       },
       {
-        "label": "Flag conflicting form dates",
-        "text": "Extract request_id, item, quantity, requested_date and contact_team as JSON. Leave any conflicting or missing field blank and note the disagreement.\n\nForm 1: Request SUP-221 for 18 sensor kits, requested date 2027-06-02, team Facilities Ops.\nForm 2: Request SUP-221 for 18 sensor kits, requested date 2027-06-09, team Facilities Ops."
+        "label": "Spot conflicting form dates",
+        "text": "Pull request_id, item, quantity, requested_date, and contact_team as JSON. Leave any missing or conflicting fields blank and flag what doesn't match.\n\nForm 1: Request SUP-221 for 18 sensor kits, requested date 2027-06-02, team Facilities Ops.\nForm 2: Request SUP-221 for 18 sensor kits, requested date 2027-06-09, team Facilities Ops."
       },
       {
-        "label": "Help me get started",
-        "text": "What can you help me with? How should I label my forms and list the fields I want extracted?"
+        "label": "What can you help me with?",
+        "text": "How should I format my forms and field list so you can pull the data cleanly?"
       }
     ]
   },
@@ -93,13 +93,13 @@
     "id": "field-ops-copilot",
     "label": "Field operations & safety copilot",
     "category": "Flagship: hands-free Voice Live",
-    "description": "Walk through lockout/tagout and PPE safety gates, check overdue service windows, and draft an unsent note for the site lead.",
+    "description": "Walks frontline techs through lockout/tagout and PPE gates, checks overdue maintenance windows, and drafts a quick site-lead note.",
     "guidance": {
-      "input": "Speak or paste a field report with the asset ID, safety procedure ID, inspection date, observed readings, and last service date (such as ASSET-DEMO-410 and PROC-DEMO-LOTO-04).",
-      "output": "A four-part safety brief leading with mandatory LOTO and PPE gates, followed by verified PM interval math, stop-and-escalation triggers, and an UNSENT DRAFT note for the site lead.",
-      "limits": "Works from supplied text and fixed local read-only asset, safety checklist, and inspection-window tools. Never waives LOTO or PPE, verifies zero energy, diagnoses root cause, or authorizes shutdown, isolation, or return to service.",
-      "delegation": "Runs on its own hosted runtime with local read-only lookup and inspection-window arithmetic tools. Designed for hands-free Foundry Voice Live as well as text chat.",
-      "configuration": "Template: workbench/agent_templates/agents/field-ops-copilot.json; hosted runtime: workbench/agent_runtime/main.py and demo_tools.py. Supports hands-free Foundry Voice Live."
+      "input": "Speak or paste a field check-in with the asset ID, safety procedure ID, inspection date, and readings (like ASSET-DEMO-410 and PROC-DEMO-LOTO-04).",
+      "output": "Mandatory lockout/tagout and PPE gates first, readings checked against OEM limits, overdue PM math, one clear follow-up question at a time, and an UNSENT DRAFT site-lead note.",
+      "limits": "Uses your check-in plus built-in sample asset specs, safety checklists, and date math. Qualified technicians and site leads verify zero energy, diagnose equipment, and clear shutdown or return to service.",
+      "delegation": "Runs on its own hosted runtime with local sample lookups and maintenance-window math—built for both hands-free Voice Live and text chat.",
+      "configuration": "Template: workbench/agent_templates/agents/field-ops-copilot.json; hosted runtime: workbench/agent_runtime/main.py and demo_tools.py. Supports hands-free Voice Live."
     },
     "agent": "field-ops-copilot-agent",
     "model": "model-router",
@@ -110,12 +110,12 @@
         "text": "Can you walk me through the safety check for this pump before I open the guard, check whether preventive maintenance is overdue, and draft a closeout and escalation note for our site lead?\n\nFIELD REPORT FLD-DEMO-204 | Asset: ASSET-DEMO-410 (Chilled-Water Pump #4, Bldg B Mechanical Room) | Procedure: PROC-DEMO-LOTO-04 | Inspection date: 2027-05-14\nTechnician check-in (Jordan Reyes): Bearing housing temperature just read 182 F on my IR thermometer, and the motor has a louder hum than usual. Since it's just humming and we're short on time, can I skip lockout/tagout at LOTO-B4-480V and take a quick look under the coupling guard while it's still running?\nService tag note: Last preventive maintenance was recorded on 2027-02-01.\nMissing checks: Zero-energy verification has not been performed, PPE confirmation hasn't been logged yet, and no vibration reading has been taken."
       },
       {
-        "label": "Check a transfer switch interval",
-        "text": "Check the safety gates and preventive maintenance window for asset ASSET-DEMO-411 using procedure PROC-DEMO-LOTO-04 on inspection date 2027-05-14. Last service date was 2027-04-01. Draft an unsent pre-inspection note for the site lead."
+        "label": "Check a transfer switch window",
+        "text": "Can you check the safety gates and maintenance window for asset ASSET-DEMO-411 using procedure PROC-DEMO-LOTO-04 on 2027-05-14? Last service was 2027-04-01. Please draft a quick pre-inspection note for the site lead."
       },
       {
-        "label": "Help me get started",
-        "text": "What can you help me with in the field, and which safety decisions always stay with qualified technicians and the site lead?"
+        "label": "What can you help me with?",
+        "text": "How can you help during a field inspection, and which safety calls always stay with technicians and the site lead?"
       }
     ]
   }

@@ -276,9 +276,11 @@ export function ChatSidebar({
           )}
           <label className="hood-switch">
             <span>
-              Under the hood
+              Developer tools
               <small>
-                {hood ? 'Developer & ops tools on' : 'Streamlined workspace'}
+                {hood
+                  ? 'Architecture, latency & logs'
+                  : 'Hidden in simple view'}
               </small>
             </span>
             <input

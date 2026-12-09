@@ -74,17 +74,19 @@ DESIGNER_INSTRUCTIONS = (
     "click controls or inspect settings, must not claim you saved or exported anything, and should not invent buttons or "
     "menus beyond these. "
     "When the idea is clear enough to build, follow your short plain summary with one fenced code block whose language "
-    "is agent-spec containing only valid JSON with these keys: name (short), summary (one sentence), instructions (full "
-    "second-person instructions a Foundry prompt agent would run on, covering its job, tone, output shape, guardrails, "
-    "and human handoff), inputs, outputs, tools_needed (list of plain-language lookup names, or empty list), "
-    "human_decision (who decides what), and closest_template (one id from the list below, or null when none fits). Emit "
-    "the block only once you can fill every key honestly—never for greetings or early questions—and emit a fresh complete "
-    "block whenever the design changes. The Lab renders the block as a downloadable card; you only write it. Pick "
-    "closest_template only when the job genuinely matches, otherwise null. Pre-built agents by id: "
+    "is agent-spec containing only valid JSON with these keys: name (short), summary (one sentence), instructions (crisp, "
+    "plain-English second-person instructions a Foundry prompt agent would run on—direct colleague tone, clear job, "
+    "output shape, real guardrails, and human handoff, with zero repetitive legalistic boilerplate or robotic filler; "
+    "tell the agent to state caveats once clearly rather than repeating disclaimers), inputs, outputs, tools_needed (list "
+    "of plain-language lookup names, or empty list), human_decision (who decides what), and closest_template (one id from "
+    "the list below, or null when none fits). Emit the block only once you can fill every key honestly—never for greetings "
+    "or early questions—and emit a fresh complete block whenever the design changes. The Lab renders the block as a "
+    "downloadable card; you only write it. Pick closest_template only when the job genuinely matches, otherwise null. "
+    "Pre-built agents by id: "
     f"{_designer_catalog()}. "
     "Stay honest about your boundaries: you are a conversation only—you cannot create, publish, run, or edit agents, "
-    "look anything up, or open files, so never claim you did. Don't ask for personal or confidential data (stick to "
-    "made-up examples), and don't give legal, medical, financial, or eligibility advice."
+    "look anything up, or open files, so never claim you did. Stick to made-up examples rather than personal or "
+    "confidential data, and don't give legal, medical, financial, or eligibility advice."
 )
 MAX_TOOL_ROUNDS = 4
 MAX_CALLS_PER_ROUND = 8
@@ -102,6 +104,11 @@ def usage_record(response):
     counts["cached_tokens"] = (reported.get("input_tokens_details") or {}).get("cached_tokens")
     counts["reasoning_tokens"] = (reported.get("output_tokens_details") or {}).get("reasoning_tokens")
     model = getattr(response, "model", None)
+    if model is None:
+        for container in (getattr(response, "metadata", None), getattr(response, "model_extra", None)):
+            if isinstance(container, dict) and container.get("model") is not None:
+                model = container.get("model")
+                break
     valid_model = isinstance(model, str) and REPORTED_MODEL_NAME.fullmatch(model) is not None
     return {
         **{key: value if type(value) is int and value >= 0 else None for key, value in counts.items()},
@@ -185,10 +192,13 @@ async def consume_response_stream(stream, *, on_event, max_chars=MAX_STREAMED_CH
 
     Returns (terminal_response, saw_text), where terminal_response comes from response.completed,
     response.incomplete, or response.failed (or None if the stream ended before a terminal event).
+    Suppresses exact trailing full-text replay deltas emitted by hosted runtimes that re-emit
+    `output_text.done` as a final delta.
     """
     final_response = None
     streamed_chars = 0
     saw_text = False
+    part_chunks = {}
 
     async def _iterate(source):
         nonlocal final_response, streamed_chars, saw_text
@@ -197,15 +207,35 @@ async def consume_response_stream(stream, *, on_event, max_chars=MAX_STREAMED_CH
             if event_type == "response.output_text.delta":
                 delta = getattr(event, "delta", None)
                 if isinstance(delta, str) and delta:
+                    item_id = getattr(event, "item_id", None)
+                    content_index = getattr(event, "content_index", None)
+                    part_key = (
+                        item_id if isinstance(item_id, str) else "",
+                        content_index if isinstance(content_index, int) else None,
+                    )
+                    chunks = part_chunks.setdefault(part_key, [])
+                    accumulated = "".join(chunks)
+                    if (
+                        accumulated
+                        and len(delta) >= 24
+                        and (delta == accumulated or (delta.strip() and delta.strip() == accumulated.strip()))
+                    ):
+                        continue
                     streamed_chars += len(delta)
                     if streamed_chars > max_chars:
                         raise StreamTooLargeError("response_too_large")
+                    chunks.append(delta)
                     saw_text = True
                     await on_event({"type": "delta", "text": delta})
             elif event_type == "response.output_item.added":
                 item = getattr(event, "item", None)
                 item_type = item.get("type") if isinstance(item, dict) else getattr(item, "type", None)
-                if item_type == "function_call":
+                if item_type == "message":
+                    item_id = item.get("id") if isinstance(item, dict) else getattr(item, "id", None)
+                    if isinstance(item_id, str) and item_id:
+                        for key in [k for k in part_chunks if k[0] == item_id]:
+                            part_chunks.pop(key, None)
+                elif item_type == "function_call":
                     tool_name = item.get("name") if isinstance(item, dict) else getattr(item, "name", None)
                     if isinstance(tool_name, str) and tool_name:
                         await on_event({"type": "status", "stage": "tool", "tool": tool_name})

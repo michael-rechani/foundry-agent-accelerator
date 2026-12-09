@@ -15,7 +15,7 @@ import { DESIGNER_ID } from './agent-designer'
 import { stripStreamingSpec } from './agent-spec'
 import { liveToolLabel } from './answer-steps'
 import { routingStatusLabel } from './auto-route'
-import { inProgressNote } from './library-helpers'
+import { inProgressNote, sampleReadinessLabel } from './library-helpers'
 import { StreamingMessage } from './StreamingMessage'
 import type { StreamingState } from './use-conversation'
 import { WaitingIndicator } from './WaitingIndicator'
@@ -120,7 +120,7 @@ export function ChatMessages({
       {inProgress && !turns.length && (
         <div className="welcome-tags">
           <span className="progress-pill" title={inProgressNote}>
-            <CircleDashed size={12} aria-hidden="true" /> Not yet reviewed
+            <CircleDashed size={12} aria-hidden="true" /> {sampleReadinessLabel}
           </span>
         </div>
       )}

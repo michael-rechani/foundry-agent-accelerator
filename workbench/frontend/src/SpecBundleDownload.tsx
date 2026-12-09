@@ -48,7 +48,13 @@ export function SpecBundleDownload({ spec }: { spec: AgentSpec }) {
   }
 
   return (
-    <div className="spec-bundle">
+    <div className="spec-bundle spec-section">
+      <h5 className="spec-section-title">Download for Foundry</h5>
+      <p className="agent-spec-note">
+        {spec.tools_needed.length
+          ? 'Saves a portable bundle or prompt spec locally. Pick your model deployment and connect lookups in Foundry.'
+          : 'Saves a portable bundle or prompt spec locally — prompt-only, ready to connect to your model in Foundry.'}
+      </p>
       <div className="agent-spec-actions">
         <button
           type="button"
@@ -88,20 +94,12 @@ export function SpecBundleDownload({ spec }: { spec: AgentSpec }) {
           )}
         </p>
       )}
-      <p className="agent-spec-note">
-        Export a portable bundle (<code>{file}</code>) or a Foundry prompt
-        definition (<code>{specFile}</code>). The exported agent follows these
-        instructions with no built-in lookups or Lab safety rules. Check it over
-        before use. Nothing is sent to Foundry from here.
-      </p>
       <details className="spec-import-guide">
         <summary>How to import into Foundry</summary>
         <p className="agent-spec-note">
-          The bundle is self-contained: it includes <code>README.md</code>{' '}
-          (Foundry Portal, local run, and CLI steps), <code>manifest.json</code>
-          , and <code>agent.zip</code> (<code>main.py</code>,{' '}
-          <code>requirements.txt</code>, <code>instructions.md</code>). Unzip it
-          to follow the standalone steps, or inspect and deploy directly with:
+          Unzip <code>{file}</code> for Portal, local run, and CLI steps (
+          <code>README.md</code>, <code>manifest.json</code>, and{' '}
+          <code>agent.zip</code>), or deploy directly:
         </p>
         <div className="spec-command-block">
           <pre className="library-sample library-command">{commands}</pre>
@@ -122,9 +120,8 @@ export function SpecBundleDownload({ spec }: { spec: AgentSpec }) {
           </button>
         </div>
         <p className="agent-spec-note">
-          Draft only: this file uses a model placeholder and configures no
-          tools. For a prompt agent without Python hosting, import{' '}
-          <code>{specFile}</code> and bind your own model deployment and tools.
+          For a prompt-only agent without Python hosting, import{' '}
+          <code>{specFile}</code> and select your model deployment in Foundry.
         </p>
       </details>
     </div>

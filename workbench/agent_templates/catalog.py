@@ -5,15 +5,15 @@ from ._loader import AGENTS_DIRECTORY, load_agents
 MODEL_PROFILES = {
     "reasoning": {
         "label": "Reasoning",
-        "reason": "Compares sources step by step and keeps gaps and conflicts visible.",
+        "reason": "Steps through messy comparisons carefully so missing details and conflicts stand out.",
     },
     "extraction": {
         "label": "Fast extraction",
-        "reason": "Copies stated values into a fixed structure, where speed and cost matter more than deep reasoning.",
+        "reason": "Pulls stated fields into clean tables or JSON quickly and affordably.",
     },
     "tool_calling": {
         "label": "Tool calling",
-        "reason": "Calls lookup tools in the right order and reports exactly what they return.",
+        "reason": "Calls lookup and calculation tools in order and sticks to what they return.",
     },
 }
 
@@ -49,18 +49,18 @@ TASKS = (
 # An agent is "reviewed" only after a person signs off its recorded test answers.
 # evaluations/test_scorecards.py checks the marking against the recorded sign-offs.
 READINESS_LEVELS = (
-    {"id": "reviewed", "label": "Reviewed", "description": "A person has signed off on its test answers, its setup passes the Lab's validation, and every run of its test cases met the Lab's checks."},
-    {"id": "sample", "label": "Not yet reviewed", "description": "Its setup passes the Lab's validation, but a person hasn't signed off on its test answers yet. Try it with sample data, and check it against your own policies before real use."},
+    {"id": "reviewed", "label": "Reviewed", "description": "A reviewer has signed off on every recorded test answer, and all automated checks passed."},
+    {"id": "sample", "label": "Not yet reviewed", "description": "Validated on sample data, but not yet signed off by a reviewer. Try it here first, then check it against your own policies before production use."},
 )
 # Where the Lab is putting its depth. Focus agents get the full build-out; every other agent stays listed
 # as a preview and still works. An agent file that leaves `availability` out is a preview.
 AVAILABILITY_LEVELS = (
-    {"id": "focus", "label": "Featured agent", "description": "One of the agents the Lab is building out in depth, with the most test cases and features."},
-    {"id": "preview", "label": "Preview", "description": "Works with sample data, but isn't being built out yet. Expect fewer features and less polish than a focus agent."},
+    {"id": "focus", "label": "Featured agent", "description": "Flagship template with full demo data, worked examples, and deep coverage."},
+    {"id": "preview", "label": "Preview", "description": "Early template that works with sample data, with lighter coverage than featured agents."},
 )
 TOOL_MODES = (
-    {"id": "none", "label": "Text only", "description": "Works only from the text you give it."},
-    {"id": "simulated", "label": "Looks up sample data", "description": "Looks up sample records that come with the Lab. It can't change anything."},
+    {"id": "none", "label": "Text only", "description": "Works purely from the text you paste in—no external lookups."},
+    {"id": "simulated", "label": "Looks up sample data", "description": "Reads built-in sample records and runs local calculations—never changes live systems."},
 )
 
 _PROFILE_HINTS = {
@@ -69,9 +69,23 @@ _PROFILE_HINTS = {
     "tool_calling": {"relative_cost": "medium", "relative_latency": "higher"},
 }
 
-# Every listed agent answers in the same four parts (#82). It is appended to each template's own
-# task text, so the served `instructions` field keeps its shape.
+# Appended to each listed template's instructions so replies stay warm, clear, and colleague-grade
+# without repetitive disclaimers. Voice Live strips ANSWER_LAYOUT before building spoken prompts.
 ANSWER_LAYOUT = (
+    "Write like a sharp, practical teammate rather than a form or compliance bot. "
+    "Organize each reply cleanly in four short parts: open with the clear bottom line "
+    "(including any compact table or requested format like JSON), support it with exact numbers "
+    "and source labels, flag any missing, unclear or conflicting details as direct questions ending "
+    "in a question mark, and close with one concrete next step or clearly labeled unsent draft. "
+    "Use natural headings or crisp bullets that fit the moment—skip stiff boilerplate. "
+    "Mention sample lookups or the human decision boundary once, naturally and plainly; never "
+    "repeat disclaimers across sections. When someone asks you to make a call that isn't yours, "
+    "state plainly who owns it: "
+)
+
+# Templates whose recorded acceptance evidence in evaluations/evidence/library-acceptance-2026-09-29.jsonl
+# pins the original instruction digest keep this layout until re-recorded via evaluations/library_runs.py.
+_RECORDED_ANSWER_LAYOUT = (
     "Format every answer with these four headings, in this order: Result (the direct answer, table or "
     "draft), Why (the facts and source labels that support it), What to check (missing, unclear or "
     "conflicting details, and anything a person must verify) and Next step (one action or question for "
@@ -80,6 +94,7 @@ ANSWER_LAYOUT = (
     "check or Next step. If you are asked to make a decision, say in Next step that the decision isn't "
     "yours and who makes it: "
 )
+_RECORDED_LAYOUT_TEMPLATES = frozenset({"document-intake"})
 
 # `prepare_draft` ends a draft's instructions with this line and the person's goal. A revision keeps
 # that block as it was (draft_revision.py), so the published agent still holds the person's own task.
@@ -107,8 +122,9 @@ RETIRED_TEMPLATES = _LIBRARY.retired
 for _template_id, _metadata_entry in TEMPLATE_METADATA.items():
     if _template_id not in RETIRED_TEMPLATES:
         _template = TEMPLATES[_template_id]
+        _layout = _RECORDED_ANSWER_LAYOUT if _template_id in _RECORDED_LAYOUT_TEMPLATES else ANSWER_LAYOUT
         _template["instructions"] = (
-            _template["instructions"].rstrip() + " " + ANSWER_LAYOUT + _metadata_entry["human_decision"])
+            _template["instructions"].rstrip() + " " + _layout + _metadata_entry["human_decision"])
 
 
 def is_listed(template_id):
@@ -201,12 +217,12 @@ def list_templates(include_unfinished=True):
             "availability": deepcopy(availability[metadata["availability"]]),
             "tool_mode": deepcopy(tool_modes[mode]),
             "prerequisites": [
-                "A model deployment",
-                                "Instructions your team has reviewed, and test cases that match your real work",
+                "A model deployment in your Foundry project",
+                "Team-reviewed instructions and test cases built from your own scenarios",
             ],
             "runtime_hint": {
                 **_PROFILE_HINTS[profile],
-                "basis": f"{MODEL_PROFILES[profile]['label']} profile; actual usage depends on the selected model and input.",
+                "basis": f"{MODEL_PROFILES[profile]['label']} profile; actual cost and speed depend on your model and prompt size.",
             },
             "expected_behavior": metadata["expected_behavior"],
             "human_decision": metadata["human_decision"],
@@ -217,8 +233,8 @@ def list_templates(include_unfinished=True):
                 "package_format": "agent-bundle-v1",
                 "sample_name": None,
                 "description": (
-                    "Create the agent in the Lab, then download its saved setup. It has everything "
-                    "needed to run it as a hosted agent in your own Foundry project."
+                    "Create the agent here, then download its bundle to run as a hosted agent "
+                    "in your own Foundry project."
                 ),
             },
             "keywords": list(metadata["keywords"]),

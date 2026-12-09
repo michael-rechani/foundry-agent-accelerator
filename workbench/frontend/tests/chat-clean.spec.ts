@@ -97,7 +97,7 @@ test('a first message chats free-form with the Agent designer and stays clean', 
     answer: 'Good morning! What would you like to build?',
   })
   await expect(page.locator('#chat-privacy')).toHaveText(
-    'Sample data only. AI use may cost money. Saved chats are shared.',
+    'Sample data only · Saved chats are shared in this Lab',
   )
   await expect(page.locator('.composer-privacy details')).not.toHaveAttribute(
     'open',
@@ -148,21 +148,23 @@ test('designer privacy details stay collapsed but describe shared services', asy
   })
   const privacy = page.locator('.composer-privacy')
   const details = privacy.locator('details')
-  const summary = privacy.getByText('Privacy & sharing')
+  const summary = privacy.getByText('Privacy & billing')
   await expect(page.locator('#chat-privacy')).toHaveText(
-    'Sample data only. AI use may cost money. Saved chats are shared.',
+    'Sample data only · Saved chats are shared in this Lab',
   )
   await expect(details).not.toHaveAttribute('open', '')
   await summary.click()
-  await expect(privacy).toContainText('No personal or confidential data.')
   await expect(privacy).toContainText(
-    'Anyone with Lab access can read, edit and delete saved chats, and read reviews and add requested evidence.',
+    'Use sample data only — avoid personal or confidential information.',
   )
   await expect(privacy).toContainText(
-    'Agent setups are shared. Publishing or deleting an agent requires an operator key, not a user account.',
+    'Anyone with access to this Lab can view or edit saved chats and saved reviews.',
   )
   await expect(privacy).toContainText(
-    'Saved chats contain completed messages and expire 30 days after their last update.',
+    'Published agents are shared across this Lab and require an operator key.',
+  )
+  await expect(privacy).toContainText(
+    'Saved chats expire 30 days after their last update.',
   )
   await summary.press('Enter')
   await expect(details).not.toHaveAttribute('open', '')
@@ -193,7 +195,7 @@ test('the Agent designer can end with a downloadable agent spec', async ({
   await expect(card).toContainText('Renewal Checklist Helper')
   await expect(card).toContainText('A caseworker decides eligibility.')
   await expect(card).toContainText(
-    'Draft only: this file uses a model placeholder and configures no tools.',
+    'Saves a portable bundle or prompt spec locally — prompt-only, ready to connect to your model in Foundry.',
   )
   await expect(page.locator('.assistant-message')).not.toContainText(
     'agent-spec',
@@ -204,7 +206,9 @@ test('the Agent designer can end with a downloadable agent spec', async ({
   await expect(card.getByRole('button', { name: /Create agent/ })).toHaveCount(
     0,
   )
-  await expect(card).toContainText('No built-in template matches this idea')
+  await expect(card).toContainText(
+    'Not publishable in this Lab — download below to run in your own Foundry project.',
+  )
   const download = page.waitForEvent('download')
   await card.getByRole('button', { name: 'Download agent spec' }).click()
   const file = await download
@@ -253,7 +257,10 @@ test('the spec card downloads a ready-to-deploy agent built by the Lab', async (
       body: zip,
     })
   })
-  await expect(card).toContainText('Nothing is sent to Foundry from here.')
+  await expect(card).toContainText('Download for Foundry')
+  await expect(card).toContainText(
+    'Saves a portable bundle or prompt spec locally',
+  )
   const download = page.waitForEvent('download')
   await card
     .getByRole('button', { name: 'Download ready-to-deploy agent' })
@@ -382,7 +389,7 @@ test('designer conversation exports and survives saving, reopening, updating and
   const specCard = page.getByRole('region', { name: 'Agent spec' })
   await expect(specCard).toContainText('document retrieval / search')
   await expect(specCard).toContainText(
-    'does not configure the listed lookups or document sources',
+    'Pick your model deployment and connect lookups in Foundry.',
   )
   await page.screenshot({
     path: testInfo.outputPath('designer-save-export.png'),
@@ -474,7 +481,7 @@ test('designer export stays available when shared history is disabled', async ({
   ).toBeDisabled()
   await expect(
     page.getByRole('button', { name: 'Save to shared history' }),
-  ).toHaveAttribute('title', /Shared history is unavailable/)
+  ).toHaveAttribute('title', /Shared history isn’t enabled/)
   await expect(
     page.getByRole('button', { name: 'Export conversation' }),
   ).toBeEnabled()

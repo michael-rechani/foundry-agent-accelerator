@@ -9,15 +9,15 @@ test('sharing details sit in the composer and the top bar has no shared-lab badg
   await openWorkspace(page, { config: { reviews_enabled: true } })
   await expect(page.getByTitle('About this shared lab')).toHaveCount(0)
   await expect(page.locator('.environment-badge')).toHaveCount(0)
-  const summary = page.getByText('Privacy & sharing')
+  const summary = page.getByText('Privacy & billing')
   const privacy = page.locator('.composer-privacy')
-  const sharedAccess = privacy.getByText('Anyone with Lab access can')
+  const sharedAccess = privacy.getByText('Anyone with access to this Lab can')
   await expect(privacy).toContainText('Sample data only')
   await expect(sharedAccess).toBeHidden()
   await summary.click()
   await expect(sharedAccess).toBeVisible()
   await expect(privacy).toContainText(
-    'Anyone with Lab access can read, edit and delete saved chats, and read reviews and add requested evidence.',
+    'Anyone with access to this Lab can view or edit saved chats and saved reviews.',
   )
   await expect(privacy).not.toContainText(
     'No user sign-in or per-user access controls.',
@@ -25,9 +25,11 @@ test('sharing details sit in the composer and the top bar has no shared-lab badg
   await expect(privacy).not.toContainText(
     'Private networking does not isolate users.',
   )
-  await expect(privacy).toContainText('No personal or confidential data.')
   await expect(privacy).toContainText(
-    'Saved chats contain completed messages and expire 30 days after their last update.',
+    'Use sample data only — avoid personal or confidential information.',
+  )
+  await expect(privacy).toContainText(
+    'Saved chats expire 30 days after their last update.',
   )
   await page.evaluate(() => document.fonts.ready)
   await page.screenshot({
@@ -48,14 +50,12 @@ test('sharing details describe enabled services without promising disabled histo
     },
   })
   const privacy = page.locator('.composer-privacy')
-  await expect(page.locator('#chat-privacy')).toHaveText(
-    'Sample data only. AI use may cost money.',
-  )
-  await privacy.getByText('Privacy & sharing').click()
-  await expect(privacy).toContainText('read reviews and add requested evidence')
-  await expect(privacy).not.toContainText('delete saved chats')
+  await expect(page.locator('#chat-privacy')).toHaveText('Sample data only')
+  await privacy.getByText('Privacy & billing').click()
+  await expect(privacy).toContainText('view or edit saved reviews')
+  await expect(privacy).not.toContainText('saved chats')
   await expect(privacy).toContainText(
-    'Agent setups are shared. Publishing or deleting an agent requires an operator key, not a user account.',
+    'Published agents are shared across this Lab and require an operator key.',
   )
 })
 
@@ -64,11 +64,11 @@ test('sharing details mention saved chats without disabled reviews', async ({
 }) => {
   await openWorkspace(page, { config: { reviews_enabled: false } })
   const privacy = page.locator('.composer-privacy')
-  await privacy.getByText('Privacy & sharing').click()
+  await privacy.getByText('Privacy & billing').click()
   await expect(privacy).toContainText(
-    'Anyone with Lab access can read, edit and delete saved chats.',
+    'Anyone with access to this Lab can view or edit saved chats.',
   )
-  await expect(privacy).not.toContainText('read reviews')
+  await expect(privacy).not.toContainText('saved reviews')
 })
 
 test('sharing details omit saved records when both services are disabled', async ({
@@ -78,15 +78,15 @@ test('sharing details omit saved records when both services are disabled', async
     config: { history_enabled: false, reviews_enabled: false },
   })
   const privacy = page.locator('.composer-privacy')
-  await privacy.getByText('Privacy & sharing').click()
+  await privacy.getByText('Privacy & billing').click()
   // Dictation's note depends on the browser, so it is checked in voice-input.
   const records = privacy.locator('details > p:not(.dictation-note)')
   await expect(records).toHaveCount(1)
-  await expect(records).toHaveText('No personal or confidential data.')
-  await expect(privacy).not.toContainText('Anyone with Lab access can')
-  await expect(privacy).not.toContainText(
-    'Saved chats contain completed messages',
+  await expect(records).toHaveText(
+    'Use sample data only — avoid personal or confidential information. Live replies use Foundry models and may incur charges.',
   )
+  await expect(privacy).not.toContainText('Anyone with access to this Lab can')
+  await expect(privacy).not.toContainText('Saved chats expire')
 })
 
 test('disconnected preview does not claim connected shared storage', async ({
@@ -172,7 +172,7 @@ test('conflicting save preserves local replies and allows export', async ({
   expect(state.requests[1].thread).toBe(state.requests[0].thread)
   await page.getByRole('button', { name: 'Save to shared history' }).click()
   await expect(page.getByRole('status')).toContainText(
-    'changed in another browser',
+    'updated this shared chat in another tab',
   )
   await expect(
     page.getByText('Keep this local follow-up', { exact: true }),
@@ -233,11 +233,11 @@ test('Entra owner-scoped history uses account-private copy and surfaces sign-in 
     },
   })
   const privacy = page.locator('.composer-privacy')
-  await page.getByText('Privacy & sharing').click()
+  await page.getByText('Privacy & billing').click()
   await expect(privacy).toContainText(
-    'Only your signed-in Microsoft Entra account can list, open, update, and delete your saved chats, and list, open, and continue your saved reviews.',
+    'Only your signed-in Microsoft Entra account can access your saved chats and your saved reviews.',
   )
-  await expect(privacy).not.toContainText('Anyone with Lab access can')
+  await expect(privacy).not.toContainText('Anyone with access to this Lab can')
   const historyButton = page.getByRole('button', { name: /^Saved history/ })
   await expect(historyButton).toBeVisible()
   await historyButton.click()
@@ -245,7 +245,7 @@ test('Entra owner-scoped history uses account-private copy and surfaces sign-in 
     page.getByRole('heading', { name: 'Saved conversations' }),
   ).toBeVisible()
   await expect(
-    page.getByText('Saved conversations belong to your signed-in account.'),
+    page.getByText(/Private to your signed-in account\./),
   ).toBeVisible()
   await page.route('**/api/conversations', async (route) => {
     if (route.request().method() === 'GET') {
@@ -260,6 +260,6 @@ test('Entra owner-scoped history uses account-private copy and surfaces sign-in 
   })
   await historyButton.click()
   await expect(page.getByRole('status')).toContainText(
-    'Sign in with Microsoft Entra ID to access your saved history. Your local messages are unchanged.',
+    'Sign in with Microsoft Entra ID to use saved history. Your current chat is still here.',
   )
 })

@@ -44,11 +44,11 @@ export function AgentSpecCard({
   const unavailableId = useId()
 
   const details: [string, string][] = [
-    ['Takes in', currentSpec.inputs],
-    ['Returns', currentSpec.outputs],
-    ['Task instructions', currentSpec.instructions],
-    ['A person decides', currentSpec.human_decision],
-    ['Needs lookups', currentSpec.tools_needed.join(', ')],
+    ['Inputs', currentSpec.inputs],
+    ['Outputs', currentSpec.outputs],
+    ['Instructions', currentSpec.instructions],
+    ['Human review', currentSpec.human_decision],
+    ['Lookups needed', currentSpec.tools_needed.join(', ')],
   ]
 
   const proposal =
@@ -57,6 +57,12 @@ export function AgentSpecCard({
     proposal && typeof proposal.confidence === 'number'
       ? Math.max(0, Math.min(100, Math.round(proposal.confidence * 100)))
       : null
+
+  const labGuidance = templateLabel
+    ? `Uses the ${templateLabel} template with built-in sample lookups.`
+    : build
+      ? 'Prompt-only in this Lab — follows these instructions without external lookups.'
+      : 'Not publishable in this Lab — download below to run in your own Foundry project.'
 
   return (
     <section className="agent-spec" aria-label="Agent spec">
@@ -72,7 +78,6 @@ export function AgentSpecCard({
             </div>
           ))}
       </dl>
-      <SpecBundleDownload spec={currentSpec} />
       <div className="agent-spec-actions agent-spec-secondary-actions">
         <button
           type="button"
@@ -97,16 +102,6 @@ export function AgentSpecCard({
             </>
           )}
         </button>
-        {templateLabel && onCreateFromTemplate && (
-          <button
-            type="button"
-            className="library-secondary"
-            onClick={onCreateFromTemplate}
-          >
-            Start from {templateLabel} in Create agent{' '}
-            <ArrowRight size={16} aria-hidden="true" />
-          </button>
-        )}
       </div>
       {!voice.supported && (
         <p
@@ -154,8 +149,8 @@ export function AgentSpecCard({
           {proposal.hasConnectedRequest && (
             <p className="voice-author-warning" role="note">
               {proposal.requiresHumanApproval
-                ? 'Connected systems and automatic actions are not enabled in the Lab. Requested external actions were turned into human-reviewed draft rules only.'
-                : 'Connected external systems are not enabled in the Lab. Requested connections are recorded as draft lookup notes only.'}
+                ? 'Live external actions aren’t connected in this Lab — added as human-reviewed rules instead.'
+                : 'External systems aren’t connected in this Lab — recorded as lookup notes.'}
             </p>
           )}
           <ul
@@ -201,7 +196,7 @@ export function AgentSpecCard({
             </p>
           )}
           <p className="agent-spec-note">
-            Nothing in the agent spec changes until you click Apply changes.
+            Nothing updates until you click Apply changes.
           </p>
           <div className="agent-spec-actions">
             <button
@@ -221,37 +216,31 @@ export function AgentSpecCard({
           </div>
         </div>
       )}
-      {templateLabel && onCreateFromTemplate && carriesInstructions && (
-        <p className="agent-spec-note">
-          The task instructions you accepted while testing come with it. You can
-          switch back to the template&apos;s prepared text on the review step.
-        </p>
-      )}
-      {tests}
-      {build}
-      {!currentSpec.closest_template && (
-        <p className="agent-spec-note">
-          No built-in template matches this idea.{' '}
-          {build
-            ? 'The in-Lab option is prompt-only; it does not add any of the listed lookups or sources.'
-            : 'In-Lab creation is not available here. You can still download the draft or a ready-to-deploy agent for your own Foundry project.'}
-        </p>
-      )}
-      <p className="agent-spec-note">
-        {currentSpec.tools_needed.length ? (
-          <>
-            Draft only: this file uses a model placeholder and does not
-            configure the listed lookups or document sources. Set them up in
-            Foundry, then test the agent before relying on it.
-          </>
-        ) : (
-          <>
-            Draft only: this file uses a model placeholder and configures no
-            tools. Choose a model deployment in Foundry, then test the agent
-            before relying on it.
-          </>
+      <div className="spec-section">
+        <h5 className="spec-section-title">Try or create in this Lab</h5>
+        <p className="agent-spec-note">{labGuidance}</p>
+        {templateLabel && onCreateFromTemplate && (
+          <div className="agent-spec-actions">
+            <button
+              type="button"
+              className="library-secondary"
+              onClick={onCreateFromTemplate}
+            >
+              Start from {templateLabel} in Create agent{' '}
+              <ArrowRight size={16} aria-hidden="true" />
+            </button>
+          </div>
         )}
-      </p>
+        {templateLabel && onCreateFromTemplate && carriesInstructions && (
+          <p className="agent-spec-note">
+            Includes the instructions you accepted while testing (you can switch
+            back on the review step).
+          </p>
+        )}
+        {tests}
+        {build}
+      </div>
+      <SpecBundleDownload spec={currentSpec} />
     </section>
   )
 }

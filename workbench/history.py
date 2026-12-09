@@ -328,7 +328,6 @@ class ConversationHistory:
             allowed_runtime_agents = {item["agent"] for item in self.registry.values()}
             if any(
                 turn.result.agent not in allowed_runtime_agents
-                or turn.result.model_observation is not None
                 or (
                     turn.result.routing is not None
                     and (
@@ -342,7 +341,6 @@ class ConversationHistory:
         elif any(
             turn.result.agent != agent["agent"]
             or turn.result.routing is not None
-            or (turn.result.model_observation is not None and not agent.get("preview"))
             for turn in conversation.turns
         ):
             return history_error(request, 400, "invalid_conversation")

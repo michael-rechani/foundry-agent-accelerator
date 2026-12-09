@@ -12,7 +12,8 @@ from fastapi.testclient import TestClient
 
 from agent_creation import CreationSettings
 from agent_templates import TEMPLATE_METADATA
-from app import ChatReviews, FoundryGateway, RateGate, Settings, cache_policy, create_app, execution_receipts, load_agents
+from app import (ChatReviews, FoundryGateway, RateGate, Settings, cache_policy, collapse_duplicate_hosted_reply,
+                 create_app, effective_tool_bindings, execution_receipts, load_agents)
 from library_preview import StreamTooLargeError
 from log_capture import CapturedLabLogs
 from request_guard import ContentFilterBlocked
@@ -62,6 +63,7 @@ class WorkbenchTests(CapturedLabLogs, unittest.TestCase):
     def test_reply_reports_token_usage_or_null(self):
         response = self.client.post("/api/reviews", json=self.body, headers=self.headers)
         self.assertIsNone(response.json()["usage"])
+        self.assertNotIn("model_observation", response.json())
 
         async def review(agent, prompt, thread=None, usage=None):
             usage.append({"input_tokens": 40, "output_tokens": 10, "total_tokens": 50,
@@ -71,9 +73,130 @@ class WorkbenchTests(CapturedLabLogs, unittest.TestCase):
 
         self.gateway.review.side_effect = review
         response = self.client.post("/api/reviews", json=self.body, headers=self.headers)
-        self.assertEqual(response.json()["usage"], {"input_tokens": 40, "output_tokens": 10, "total_tokens": 50,
-                                                    "cached_tokens": None, "reasoning_tokens": 0})
-        self.assertNotIn("model_observation", response.json())
+        payload = response.json()
+        self.assertEqual(payload["usage"], {"input_tokens": 40, "output_tokens": 10, "total_tokens": 50,
+                                            "cached_tokens": None, "reasoning_tokens": 0})
+        self.assertEqual(payload["model_observation"], {
+            "deployment": "model-router",
+            "calls": [{
+                "reported_model": "gpt-4.1",
+                "model_status": "reported",
+                "usage": {"input_tokens": 40, "output_tokens": 10, "total_tokens": 50,
+                          "cached_tokens": None, "reasoning_tokens": 0},
+            }],
+        })
+
+    def test_hosted_agent_collapses_duplicated_reply_and_verifies_flagship_receipts(self):
+        single = (
+            "## Result\nRoute the $750 credit to VP Customer Success.\n\n"
+            "## Why\nAccount ACCT-DEMO-4091 is Enterprise Premier.\n\n"
+            "## What to check\nConfirm job logs with engineering.\n\n"
+            "## Next step\nEscalate to Support Lead and account owners."
+        )
+        doubled = single + single
+        tool_result = json.dumps({
+            "status": "succeeded",
+            "agent": "customer-support-escalation-agent",
+            "simulation": True,
+            "output": "SAMPLE read-only lookup.\n{\"account_id\": \"ACCT-DEMO-4091\"}",
+        })
+        output_items = [
+            {"type": "function_call", "call_id": "call-1", "name": "lookup_support_account",
+             "arguments": "{\"account_id\": \"ACCT-DEMO-4091\"}"},
+            {"type": "function_call_output", "call_id": "call-1", "output": tool_result},
+            {"type": "function_call", "call_id": "call-2", "name": "lookup_escalation_policy",
+             "arguments": "{\"policy_id\": \"POL-DEMO-ESCALATION\"}"},
+        ]
+
+        async def review(agent, prompt, thread=None, usage=None):
+            usage.append({"input_tokens": 120, "output_tokens": 80, "total_tokens": 200,
+                          "cached_tokens": 0, "reasoning_tokens": 0,
+                          "reported_model": None, "model_status": "not_reported"})
+            return "completed", doubled, output_items
+
+        self.gateway.review.side_effect = review
+        response = self.client.post("/api/reviews", json=self.body, headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["text"], single)
+        self.assertEqual(payload["text"].count("## Result"), 1)
+        self.assertEqual(payload["model_observation"]["deployment"], "model-router")
+        self.assertEqual(payload["model_observation"]["calls"][0]["model_status"], "not_reported")
+        self.assertEqual(len(payload["receipts"]), 2)
+        # First tool has a matching function_call_output bound via effective_tool_bindings -> verified.
+        self.assertEqual(payload["receipts"][0]["tool"], "lookup_support_account")
+        self.assertTrue(payload["receipts"][0]["verified"])
+        self.assertIn("ACCT-DEMO-4091", payload["receipts"][0]["output"])
+        # Second tool omitted function_call_output -> stays unverified without faking verification.
+        self.assertEqual(payload["receipts"][1]["tool"], "lookup_escalation_policy")
+        self.assertFalse(payload["receipts"][1]["verified"])
+        self.assertIsNone(payload["receipts"][1]["output"])
+
+    def test_hosted_stream_resets_when_split_chunks_produce_doubled_reply(self):
+        single = (
+            "## Result\nKeep Chilled-Water Pump 4 guard closed until full LOTO.\n\n"
+            "## Why\nBearing temp 182 F is 17 F above the 165 F OEM max."
+        )
+        doubled = single + single
+
+        async def review(agent, prompt, thread=None, usage=None, on_event=None):
+            if on_event is not None:
+                await on_event({"type": "delta", "text": single[:35]})
+                await on_event({"type": "delta", "text": single[35:] + single[:20]})
+                await on_event({"type": "delta", "text": single[20:]})
+            return "completed", doubled, []
+
+        self.gateway.review.side_effect = review
+        response = self.client.post(
+            "/api/reviews",
+            json=self.body,
+            headers={**self.headers, "Accept": "text/event-stream"},
+        )
+        self.assertEqual(response.status_code, 200)
+        events = []
+        current_event = None
+        for line in response.text.splitlines():
+            if line.startswith("event: "):
+                current_event = line.removeprefix("event: ").strip()
+            elif line.startswith("data: "):
+                events.append((current_event, json.loads(line.removeprefix("data: "))))
+        event_names = [name for name, _ in events]
+        self.assertIn("reset", event_names)
+        reset_idx = event_names.index("reset")
+        post_reset_deltas = "".join(data["text"] for name, data in events[reset_idx + 1:] if name == "delta")
+        done_payload = next(data for name, data in events if name == "done")
+        self.assertEqual(post_reset_deltas, single)
+        self.assertEqual(done_payload["text"], single)
+
+    def test_execution_receipts_supports_structured_outputs_and_custom_or_mcp_calls(self):
+        agents_path = Path(__file__).resolve().parents[1] / "agents.json"
+        flagship = next(item for item in load_agents(agents_path) if item["id"] == "customer-support-escalation")
+        bindings = effective_tool_bindings(flagship)
+        self.assertEqual(
+            set(bindings),
+            {"lookup_support_account", "lookup_escalation_policy", "calculate_sla_elapsed"},
+        )
+        # Double-encoded JSON output in custom_tool_call_output + structured text-part list output + inline mcp_call.
+        inner = json.dumps({
+            "status": "succeeded",
+            "agent": "customer-support-escalation-agent",
+            "output": "SAMPLE lookup ok",
+        })
+        receipts = execution_receipts(
+            [
+                {"type": "custom_tool_call", "call_id": "c1", "name": "lookup_support_account", "input": "{\"account_id\":\"ACCT-DEMO-4091\"}"},
+                {"type": "custom_tool_call_output", "call_id": "c1", "output": json.dumps(inner)},
+                {"type": "function_call", "call_id": "c2", "name": "lookup_escalation_policy", "arguments": "{\"policy_id\":\"POL-DEMO-ESCALATION\"}"},
+                {"type": "function_call_output", "call_id": "c2", "output": [{"type": "output_text", "text": inner}]},
+                {"type": "mcp_call", "id": "m1", "name": "calculate_sla_elapsed",
+                 "arguments": "{\"opened_at\":\"a\",\"checked_at\":\"b\"}", "output": inner},
+            ],
+            bindings,
+        )
+        self.assertEqual(len(receipts), 3)
+        self.assertTrue(all(r["verified"] for r in receipts))
+        self.assertTrue(all(r["output"] == "SAMPLE lookup ok" for r in receipts))
+        self.assertEqual(collapse_duplicate_hosted_reply("shortshort"), "shortshort")
 
     def test_large_responses_are_compressed_and_keep_their_headers(self):
         accept = {**self.headers, "Accept-Encoding": "gzip"}
@@ -992,6 +1115,76 @@ class FoundryGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         openai_client.responses.create.assert_awaited_once_with(input="Review", store=False, stream=True)
         self.assertEqual(gateway._sessions[("0f8b6c1e-2a3d-4e5f-8a7b-1c2d3e4f5a6b", "customer-support-escalation-agent")][0],
                          "sess-stream")
+
+    async def test_gateway_review_collapses_duplicate_hosted_output_streaming_and_non_streaming(self):
+        single = "## Result\nAccount ACCT-DEMO-4091 requires VP Customer Success approval for $750."
+        doubled = single + single
+        dup_output = [{
+            "type": "message",
+            "role": "assistant",
+            "content": [
+                {"type": "output_text", "text": single},
+                {"type": "output_text", "text": single},
+            ],
+        }]
+
+        # Non-streaming duplicate output items + text.
+        non_stream_final = SimpleNamespace(
+            status="completed", output_text=doubled, model="gpt-4.1-mini",
+            usage={"input_tokens": 30, "output_tokens": 20, "total_tokens": 50},
+            model_dump=lambda: {"output": dup_output}, model_extra={},
+        )
+        openai_client = MagicMock()
+        openai_client.responses.create = AsyncMock(return_value=non_stream_final)
+        project = MagicMock()
+        project.get_openai_client.return_value = openai_client
+        settings = Settings("private", "https://example.services.ai.azure.com/api/projects/test",
+                            ("testserver",), ("https://testserver",))
+        gateway = FoundryGateway(settings)
+        usage_records = []
+        with patch.object(gateway, "_review_project", return_value=project):
+            status, text, _ = await gateway.review(
+                {"agent": "customer-support-escalation-agent"}, "Review", usage=usage_records,
+            )
+        self.assertEqual((status, text), ("completed", single))
+        self.assertEqual(usage_records[0]["reported_model"], "gpt-4.1-mini")
+
+        # Streaming trailing full-text replay delta (unpatched hosted container shape).
+        class ReplayStream:
+            def __init__(self):
+                self._events = [
+                    SimpleNamespace(type="response.output_text.delta", item_id="msg_1", content_index=0, delta=single[:30]),
+                    SimpleNamespace(type="response.output_text.delta", item_id="msg_1", content_index=0, delta=single[30:]),
+                    SimpleNamespace(type="response.output_text.delta", item_id="msg_1", content_index=0, delta=single),
+                    SimpleNamespace(type="response.completed", response=non_stream_final),
+                ]
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return None
+
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self):
+                if not self._events:
+                    raise StopAsyncIteration
+                return self._events.pop(0)
+
+        openai_client.responses.create = AsyncMock(return_value=ReplayStream())
+        seen = []
+
+        async def on_event(payload):
+            seen.append(payload)
+
+        with patch.object(gateway, "_review_project", return_value=project):
+            status, text, _ = await gateway.review(
+                {"agent": "customer-support-escalation-agent"}, "Review", on_event=on_event,
+            )
+        self.assertEqual((status, text), ("completed", single))
+        self.assertEqual("".join(event["text"] for event in seen if event["type"] == "delta"), single)
 
     async def test_reuse_has_absolute_lifetime_even_when_response_omits_session(self):
         gateway, client, modules = self.session_gateway(

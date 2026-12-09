@@ -25,6 +25,7 @@ from agent_bundle import AgentBundles
 from agent_creation import CREATED_ID, AgentCreations, CreationSettings
 from agent_runtime.demo_tools import PROMPT_ONLY_ID
 from agent_scorecards import SCORECARDS
+from agent_templates import TEMPLATES
 from entra_auth import EntraAuthSettings
 from intent_router import (
     AUTO_AGENT_ID, TRIAGE_MAX_OUTPUT_TOKENS, TRIAGE_TIMEOUT_SECONDS, auto_route_config,
@@ -457,7 +458,17 @@ class FoundryGateway:
         if key and response.status == "completed":
             session_id = (getattr(response, "model_extra", None) or {}).get("agent_session_id") or (leased and leased[0])
             self._keep_session(key, session_id, leased[1] if leased and session_id == leased[0] else started)
-        return response.status, response.output_text, response.model_dump().get("output", [])
+        output = response.model_dump().get("output", [])
+        text = response.output_text
+        if isinstance(text, str):
+            cleaned = collapse_duplicate_hosted_reply(text, output)
+            if cleaned != text:
+                LOGGER.info(json.dumps({
+                    "event": "workbench_hosted_reply_duplicate_collapsed",
+                    "agent": agent.get("agent"),
+                }))
+                text = cleaned
+        return response.status, text, output
 
     async def preview(self, agent, prompt, thread=None, usage=None, admit_model_call=None, instructions=None,
                       model=None, on_event=None):
@@ -554,6 +565,51 @@ def collapse_duplicate_prompt_reply(text):
     if len({item.rstrip() for item in REPLY_BULLET.findall(half)}) < 3:
         return text
     return half
+
+
+def collapse_duplicate_hosted_reply(text, output=None):
+    """Collapse an exact doubled reply from a hosted agent (e.g. duplicated output_text.done replay)."""
+    if not isinstance(text, str):
+        return text
+    stripped = text.strip()
+    if len(stripped) < 80:
+        return text
+    if isinstance(output, list):
+        parts = []
+        for item in output:
+            if not isinstance(item, dict) or item.get("type") != "message":
+                continue
+            for content in item.get("content") or ():
+                if isinstance(content, dict) and content.get("type") == "output_text":
+                    part_text = content.get("text")
+                    if isinstance(part_text, str) and part_text.strip():
+                        parts.append(part_text.strip())
+        if len(parts) >= 2 and len(parts[0]) >= 40 and all(part == parts[0] for part in parts):
+            for sep in ("", "\n", "\n\n"):
+                if stripped == sep.join(parts):
+                    return parts[0]
+    midpoint, remainder = divmod(len(stripped), 2)
+    if remainder == 0 and midpoint >= 40 and stripped[:midpoint] == stripped[midpoint:]:
+        return stripped[:midpoint]
+    for sep in ("\r\n\r\n", "\n\n", "\r\n", "\n"):
+        remaining = len(stripped) - len(sep)
+        if remaining >= 160 and remaining % 2 == 0:
+            half_len = remaining // 2
+            if stripped[half_len:half_len + len(sep)] == sep and stripped[:half_len] == stripped[half_len + len(sep):]:
+                return stripped[:half_len]
+    return text
+
+
+def effective_tool_bindings(agent):
+    """Return explicit tool bindings, or derive fixed flagship template bindings when agents.json omits them."""
+    tools = agent.get("tools") or {}
+    if tools or agent.get("preview"):
+        return tools
+    template_id = agent.get("template_id") or agent.get("id")
+    template = TEMPLATES.get(template_id)
+    if template and template.get("tools") and agent.get("agent"):
+        return {tool["name"]: agent["agent"] for tool in template["tools"]}
+    return tools
 
 
 def wants_event_stream(request):
@@ -732,7 +788,7 @@ class ChatReviews:
             return None, "incomplete_response"
         if len(text) > 100000 or len(json.dumps(output).encode("utf-8")) > 524288:
             return None, "response_too_large"
-        receipts = execution_receipts(output, agent["tools"])
+        receipts = execution_receipts(output, effective_tool_bindings(agent))
         if len(receipts) > 32 or any(len(receipt["output"] or "") > 100000 for receipt in receipts):
             return None, "response_too_large"
         if agent.get("template_id") == PROMPT_ONLY_ID and CREATED_ID.fullmatch(agent["id"]):
@@ -740,12 +796,20 @@ class ChatReviews:
             if cleaned != text:
                 LOGGER.info(json.dumps({"event": "workbench_prompt_reply_duplicate_collapsed"}))
                 text = cleaned
+        elif not agent.get("preview") and not CREATED_ID.fullmatch(agent["id"]):
+            cleaned = collapse_duplicate_hosted_reply(text, output)
+            if cleaned != text:
+                LOGGER.info(json.dumps({
+                    "event": "workbench_hosted_reply_duplicate_collapsed",
+                    "agent": agent.get("agent"),
+                }))
+                text = cleaned
         result = {"request_id": request_id, "status": status, "agent": agent["agent"],
                   "text": text, "receipts": receipts, "elapsed_ms": round((time.monotonic() - started) * 1000),
                   "usage": summarize_usage(usage)}
         if routing is not None:
             result["routing"] = routing
-        if agent.get("preview") and usage:
+        if deployment and usage:
             result["model_observation"] = model_observation(deployment, usage)
         return result, None
 
@@ -815,10 +879,24 @@ class ChatReviews:
         outcome = "cancelled"
         chunks = 0
 
+        streamed_deltas = []
+        active_preview = bool(agent.get("preview")) if isinstance(agent, dict) else False
+
         async def on_event(payload):
+            event_type = payload.get("type") if isinstance(payload, dict) else None
+            if event_type == "reset":
+                streamed_deltas.clear()
+            elif event_type == "delta" and isinstance(payload.get("text"), str):
+                chunk = payload["text"]
+                if not active_preview and streamed_deltas and len(chunk) >= 24:
+                    accumulated = "".join(streamed_deltas)
+                    if chunk == accumulated or (chunk.strip() and chunk.strip() == accumulated.strip()):
+                        return
+                streamed_deltas.append(chunk)
             await queue.put(("event", payload))
 
         async def run_turn():
+            nonlocal active_preview
             try:
                 target = agent
                 routing = None
@@ -829,6 +907,7 @@ class ChatReviews:
                         gateway=self.gateway, budgets=self.budgets, request_id=request_id,
                     )
                     target = decision.target
+                    active_preview = bool(target.get("preview"))
                     routing = decision.public_payload()
                     await on_event({"type": "status", **decision.status_payload()})
                     deployment = self.deployment_for(target)
@@ -839,6 +918,7 @@ class ChatReviews:
                                                 "template_id": template_id, "retry_after": wait}))
                         raise ModelBudgetWait(wait)
                 else:
+                    active_preview = bool(target.get("preview"))
                     deployment = model if model is not None else self.deployment_for(target)
                 async with asyncio.timeout(self.settings.timeout):
                     call = self.gateway.preview if target.get("preview") else self.gateway.review
@@ -850,6 +930,14 @@ class ChatReviews:
                 if error_code is not None:
                     await queue.put(("error", {"error": error_code, "request_id": request_id, "status": 502}))
                 else:
+                    if not target.get("preview") and streamed_deltas:
+                        streamed_text = "".join(streamed_deltas)
+                        if (
+                            streamed_text.strip() != result["text"].strip()
+                            and collapse_duplicate_hosted_reply(streamed_text) == result["text"]
+                        ):
+                            await queue.put(("event", {"type": "reset"}))
+                            await queue.put(("event", {"type": "delta", "text": result["text"]}))
                     await queue.put(("done", result))
             except Exception as problem:
                 status_code, code, retry_after = self._classify_failure(request, problem)

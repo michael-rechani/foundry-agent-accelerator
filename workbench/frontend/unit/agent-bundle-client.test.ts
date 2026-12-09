@@ -106,14 +106,14 @@ describe('fetchBundle', () => {
   it('uses the shared message for other codes the chat already explains', async () => {
     respond('{"error":"request_not_allowed"}', 403)
     await assert.rejects(fetchBundle(spec), {
-      message: /browser origin is not permitted/,
+      message: /browser origin isn’t allowed/,
     })
   })
 
   it('does not treat an error page as a bundle', async () => {
     respond('<html>Bad gateway</html>', 502)
     await assert.rejects(fetchBundle(spec), {
-      message: /could not get a reply from its service/,
+      message: /temporarily unavailable/,
     })
   })
 
@@ -145,7 +145,7 @@ describe('fetchBundle', () => {
       throw new TypeError('fetch failed')
     }
     await assert.rejects(fetchBundle(spec), {
-      message: /Could not reach the Lab/,
+      message: /Couldn’t reach the Lab/,
     })
   })
 })

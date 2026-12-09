@@ -153,9 +153,8 @@ export function CreationSetupReview({
         </small>
       </details>
       <p className="creation-help">
-        The summary above already says what the agent does. Most people leave
-        the instructions as they are. The template fixes the tools, runtime
-        rules and model. A chat prompt can&apos;t change them.
+        Most people leave the instructions as prepared. The template fixes the
+        tools, guardrails, and model.
       </p>
       {template?.tools.length ? (
         <ul className="creation-tool-list">
@@ -181,21 +180,17 @@ export function CreationSetupReview({
       {!readOnly && (
         <>
           <div className="creation-costs">
-            <h3>Before you create it</h3>
+            <h3>Before you publish</h3>
             <ul>
               <li>
                 Publishing takes up to {publishMinutes} minute
                 {publishMinutes === 1 ? '' : 's'}.
               </li>
               <li>
-                The hosted agent keeps costing money until someone deletes it.
-                There is no automatic shutdown, and closing this page does not
-                stop it.
+                Hosted agents stay running — and accrue Azure charges — until
+                someone deletes them (closing this page doesn&apos;t stop them).
               </li>
-              <li>
-                Each chat message sent to it also uses the model. The Lab
-                doesn&apos;t show a price per agent yet.
-              </li>
+              <li>Each chat message also uses the configured model.</li>
             </ul>
           </div>
           <label className="creation-consent">

@@ -39,6 +39,11 @@ class RevisionPromptTests(unittest.TestCase):
     def test_the_reviser_is_told_to_leave_the_task_block_alone(self):
         self.assertIn(TASK_MARKER.strip(), REVISER_INSTRUCTIONS)
 
+    def test_the_reviser_guides_concise_human_instructions_without_disclaimer_spam(self):
+        lower = REVISER_INSTRUCTIONS.lower()
+        self.assertIn("repetitive disclaimers", lower)
+        self.assertIn("plain-english", lower)
+
 
 class ParseRevisionTests(unittest.TestCase):
     def test_a_valid_revision_is_returned_trimmed(self):

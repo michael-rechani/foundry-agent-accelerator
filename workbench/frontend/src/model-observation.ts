@@ -93,8 +93,8 @@ export function parseModelObservation(value: unknown): ModelObservation | null {
   return { deployment: value.deployment, calls }
 }
 
-export function readModelObservation(value: unknown, isDirectPreview: boolean) {
-  const observation = isDirectPreview ? parseModelObservation(value) : null
+export function readModelObservation(value: unknown) {
+  const observation = parseModelObservation(value)
   return {
     observation,
     invalid: value !== undefined && value !== null && observation === null,

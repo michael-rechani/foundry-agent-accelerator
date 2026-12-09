@@ -69,10 +69,7 @@ export function useConversation(defaultAgent: string | undefined) {
     setThread(newThread())
     setTurns(
       stored.map((turn) => {
-        const observed = readModelObservation(
-          turn.result.model_observation,
-          agentId.startsWith('library-'),
-        )
+        const observed = readModelObservation(turn.result.model_observation)
         const routing = parseRoutingInfo(turn.result.routing)
         return {
           ...turn,

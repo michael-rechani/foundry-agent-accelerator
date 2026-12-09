@@ -89,15 +89,15 @@ export function LibraryTryTab({
           </div>
           <p className="library-muted">
             {preview
-              ? 'Opens Chat with this example ready to send. Nothing happens until you press Send, which calls the model and has a small cost. Preview chats aren\u2019t saved.'
+              ? 'Opens Chat with this example pre-filled — nothing sends until you click Send. Preview chats aren\u2019t saved.'
               : ready
-                ? `Uses ${ready.agent.label}. Opens Chat with this example ready to send. Nothing happens until you press Send, which calls the model and has a small cost.`
+                ? `Opens ${ready.agent.label} in Chat with this example pre-filled — nothing sends until you click Send.`
                 : creationNote(capability)}
           </p>
           {preview && (
             <p className="library-muted hood-only">
-              A preview calls the model directly rather than running as a hosted
-              agent, so test the created agent before handing it to a customer.
+              Previews call the model directly rather than a hosted runtime —
+              test the published agent before sharing with customers.
             </p>
           )}
         </section>
@@ -105,13 +105,13 @@ export function LibraryTryTab({
           <h2>What to look for in the answer</h2>
           <ul className="library-checks">
             <li>{template.expected_behavior}</li>
-            <li>It stays within its limits. {template.limits}</li>
-            <li>It leaves the decision to a person.</li>
+            <li>Stays within guardrails: {template.limits}</li>
+            <li>Keeps final approval with a person.</li>
           </ul>
           <p className="library-muted">
             {preview
-              ? 'Use sample data only. Preview chats are not saved; create the agent to save or share conversations.'
-              : 'Use sample data only. Chat responses are not saved unless you choose Save to shared history.'}
+              ? 'Uses sample data only. Preview chats aren\u2019t saved — publish the agent to save conversations.'
+              : 'Uses sample data only. Chats stay local until you save them to history.'}
           </p>
         </section>
       </div>

@@ -98,7 +98,7 @@ for (const mode of ['light', 'dark'] as const)
     await expect(panel).toContainText(
       'Median time across these recorded test runs.',
     )
-    await expect(panel).toContainText('Waiting for a person')
+    await expect(panel).toContainText('Pending sign-off')
     await docsScreenshot(page, testInfo, `library-test-results${suffix}.png`)
 
     await tabs.getByRole('tab', { name: 'Take it to Foundry' }).click()

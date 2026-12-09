@@ -250,7 +250,7 @@ test('test results read plainly and keep case details under the hood', async ({
     }),
   )
   await expect(panel).toContainText(
-    `a sample request ${each} times and checks every answer`,
+    `Each case runs ${each} times and only passes when every answer meets all required facts and guardrails.`,
   )
   const total = card.cases.length
   await expect(panel).toContainText(
@@ -260,7 +260,7 @@ test('test results read plainly and keep case details under the hood', async ({
     new RegExp(`Answer checks\\s*${runsPassed} of ${runs} answers passed`),
     /Recorded test time\s*\d+\.\d s/,
     /Model cost per answer\s*(Under 1?|About \d+?)/,
-    /Sign-off\s*Waiting for a person/,
+    /Sign-off\s*Pending sign-off/,
   ])
   await expect(panel).toContainText(
     'Median time across these recorded test runs.',
@@ -341,5 +341,7 @@ test('agents without a recorded run say so on Test results', async ({
   await openCustomerView(page, {}, support.id)
   await page.locator('.library-card').filter({ hasText: support.label }).click()
   await page.getByRole('tab', { name: 'Test results' }).click()
-  await expect(page.getByRole('tabpanel')).toContainText('No test results yet')
+  await expect(page.getByRole('tabpanel')).toContainText(
+    'No eval run uploaded yet',
+  )
 })

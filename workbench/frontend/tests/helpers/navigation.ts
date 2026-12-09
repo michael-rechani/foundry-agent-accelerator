@@ -7,7 +7,7 @@ export const libraryNav = (page: Page) =>
   page.getByRole('navigation', { name: 'Agents' })
 
 export const hoodSwitch = (page: Page) =>
-  page.getByRole('switch', { name: /Under the hood/ })
+  page.getByRole('switch', { name: /Developer tools/ })
 
 export const waitForLab = (page: Page) =>
   expect(workspaceNav(page)).toBeVisible()

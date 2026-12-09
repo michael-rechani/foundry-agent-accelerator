@@ -469,6 +469,7 @@ run "entra_auth_with_front_door_allows_empty_waf_ip_list" {
       length(module.front_door[0].frontdoor_firewall_policies["lab"].custom_rule) == 1 &&
       tolist(module.front_door[0].frontdoor_firewall_policies["lab"].custom_rule)[0].name == "RateLimitEntraClients" &&
       tolist(module.front_door[0].frontdoor_firewall_policies["lab"].custom_rule)[0].type == "RateLimitRule" &&
+      tolist(module.front_door[0].frontdoor_firewall_policies["lab"].custom_rule)[0].action == "Block" &&
       length(module.front_door[0].frontdoor_firewall_policies["lab"].managed_rule) == 1 &&
       one([for m in module.front_door[0].frontdoor_firewall_policies["lab"].managed_rule : m.type]) == "Microsoft_DefaultRuleSet" &&
       one([for m in module.front_door[0].frontdoor_firewall_policies["lab"].managed_rule : m.version]) == "2.1" &&
@@ -479,6 +480,74 @@ run "entra_auth_with_front_door_allows_empty_waf_ip_list" {
       toset(["jumpbox-only=10.42.0.0/24", "front-door-1=100.64.0.0/10"])
     )
     error_message = "With Entra sign-in enabled, leaving front_door_allowed_cidrs empty should replace BlockUnlistedClients with RateLimitEntraClients while keeping Standard proxy headers, /healthz exclusion, and private Container App ingress."
+  }
+
+  assert {
+    condition = (
+      alltrue([
+        for e in one(module.front_door[0].frontdoor_firewall_policies["lab"].managed_rule).exclusion :
+        e.match_variable == "RequestBodyJsonArgNames" && e.operator == "Equals"
+      ]) &&
+      length(one(module.front_door[0].frontdoor_firewall_policies["lab"].managed_rule).exclusion) <= 100 &&
+      toset([
+        for e in one(module.front_door[0].frontdoor_firewall_policies["lab"].managed_rule).exclusion : e.selector
+        ]) == toset([
+        "input",
+        "history.content",
+        "turns.question",
+        "turns.result.text",
+        "turns.result.receipts.output",
+        "turns.rating.reason",
+        "turns.result.routing.target_label",
+        "goal",
+        "name",
+        "instructions",
+        "description",
+        "prompt",
+        "case.input",
+        "case.rubric",
+        "case.checks.must_include",
+        "case.checks.must_include_any",
+        "failed.text",
+        "failed.failures",
+        "failed.case.input",
+        "failed.case.rubric",
+        "failed.case.checks.must_include",
+        "failed.case.checks.must_include_any",
+        "title",
+        "criteria",
+        "evidence.text",
+        "text",
+      ])
+    )
+    error_message = "Microsoft_DefaultRuleSet 2.1 must exclude only the Lab's exact free-text JSON request fields using RequestBodyJsonArgNames + Equals within Azure Front Door's exclusion limit."
+  }
+
+  assert {
+    condition = (
+      length(one(module.front_door[0].frontdoor_firewall_policies["lab"].managed_rule).override) == 0 &&
+      length([
+        for c in module.front_door[0].frontdoor_firewall_policies["lab"].custom_rule : c
+        if c.action == "Allow"
+      ]) == 0 &&
+      length(setintersection(
+        toset([for e in one(module.front_door[0].frontdoor_firewall_policies["lab"].managed_rule).exclusion : e.selector]),
+        toset([
+          "agent_id",
+          "thread",
+          "model",
+          "history.role",
+          "idempotency_key",
+          "template_id",
+          "confirm_cost",
+          "turns.result.request_id",
+          "turns.result.agent",
+          "turns.result.receipts.tool",
+          "evidence.id",
+        ])
+      )) == 0
+    )
+    error_message = "WAF tuning must not add blanket Allow custom rules, disable DRS rule groups, or exclude structured identifier/control JSON fields."
   }
 }
 

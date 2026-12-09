@@ -313,10 +313,7 @@ export function useChatSubmit({
       }
 
       const usage = parseUsage(data.usage)
-      const observed = readModelObservation(
-        data.model_observation,
-        selected.startsWith('library-'),
-      )
+      const observed = readModelObservation(data.model_observation)
       const routing = parseRoutingInfo(data.routing)
       const result = {
         ...data,

@@ -138,14 +138,13 @@ export function TokenCost({
         </div>
       </div>
       <p className="table-note">
-        Totals cover {totals.measured} completed{' '}
+        Covers {totals.measured} completed{' '}
         {totals.measured === 1 ? 'reply' : 'replies'} in this tab
         {totals.missing
-          ? `; ${totals.missing} did not report complete token counts and are not counted`
+          ? ` (${totals.missing} didn\u2019t report complete token counts)`
           : ''}
-        . Output includes reasoning tokens. A coordinator&apos;s count may not
-        include the specialists it calls. Failed, stopped, or timed-out requests
-        can still incur charges and aren&apos;t included.
+        . Output includes reasoning tokens; failed, stopped, or timed-out calls
+        aren&apos;t counted.
       </p>
       <form
         className="rate-form"
@@ -194,12 +193,9 @@ export function TokenCost({
         )}
       </form>
       <p className="table-note">
-        Rates you enter stay in this browser and are never auto-applied. The
-        same input and output rates apply to all models, even when their prices
-        differ or Model Router selects different models. The estimate uses your
-        rates&apos; currency, prices cached input at your optional cached input
-        rate (or the full input rate if left blank), and isn&apos;t invoiced
-        spend.
+        Saved only in this browser and never auto-applied. Uses your rates (in
+        your currency) across all models, pricing cached input at the optional
+        cached rate or the input rate — for estimation only, not invoiced spend.
       </p>
       <details className="reference-prices">
         <summary>
@@ -318,12 +314,12 @@ export function TokenCost({
             ))}
           </ul>
           <p className="table-note">
-            Saved from the Azure Retail Prices API (
+            Snapshot from Azure Retail Prices API (
             {REFERENCE_PRICE_SNAPSHOT.currency},{' '}
             {REFERENCE_PRICE_SNAPSHOT.deploymentType},{' '}
             {REFERENCE_PRICE_SNAPSHOT.region},{' '}
-            {REFERENCE_PRICE_SNAPSHOT.retrievedOn}). List rates are reference
-            estimates only, not live billing quotes or enterprise discounts.
+            {REFERENCE_PRICE_SNAPSHOT.retrievedOn}). Reference estimates only —
+            not live billing quotes or enterprise discounts.
           </p>
         </div>
       </details>

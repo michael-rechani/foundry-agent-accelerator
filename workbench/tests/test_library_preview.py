@@ -431,6 +431,55 @@ class LibraryPreviewTests(unittest.TestCase):
         with self.assertRaises(ContentFilterBlocked):
             asyncio.run(consume_response_stream(filtered(), on_event=noop))
 
+    def test_consume_response_stream_suppresses_trailing_full_text_replay_delta(self):
+        full = "## Result\nAccount ACCT-DEMO-4091 checked; escalate $750 credit."
+
+        async def replay_stream():
+            yield SimpleNamespace(type="response.output_text.delta", item_id="m1", content_index=0, delta=full[:25])
+            yield SimpleNamespace(type="response.output_text.delta", item_id="m1", content_index=0, delta=full[25:])
+            # Exact trailing full-text replay emitted by unpatched hosted containers on .done
+            yield SimpleNamespace(type="response.output_text.delta", item_id="m1", content_index=0, delta=full)
+            yield SimpleNamespace(
+                type="response.completed",
+                response=Response([{"type": "message"}], text=full + full),
+            )
+
+        seen = []
+
+        async def collect(event):
+            seen.append(event)
+
+        asyncio.run(consume_response_stream(replay_stream(), on_event=collect))
+        self.assertEqual("".join(e["text"] for e in seen if e["type"] == "delta"), full)
+
+    def test_usage_record_falls_back_to_metadata_and_model_extra_model(self):
+        from_metadata = SimpleNamespace(
+            usage={"input_tokens": 10, "output_tokens": 5, "total_tokens": 15},
+            model=None,
+            metadata={"model": "gpt-4.1-mini"},
+            model_extra={},
+        )
+        rec = usage_record(from_metadata)
+        self.assertEqual((rec["reported_model"], rec["model_status"]), ("gpt-4.1-mini", "reported"))
+
+        from_extra = SimpleNamespace(
+            usage=None,
+            model=None,
+            metadata=None,
+            model_extra={"model": "gpt-5.4"},
+        )
+        rec_extra = usage_record(from_extra)
+        self.assertEqual((rec_extra["reported_model"], rec_extra["model_status"]), ("gpt-5.4", "reported"))
+
+        missing = SimpleNamespace(usage=None, model=None, metadata={}, model_extra={})
+        rec_missing = usage_record(missing)
+        self.assertEqual((rec_missing["reported_model"], rec_missing["model_status"]), (None, "not_reported"))
+
+    def test_agent_designer_guides_plain_english_instructions_without_boilerplate(self):
+        self.assertIn("plain-English", DESIGNER_INSTRUCTIONS)
+        self.assertIn("zero repetitive legalistic boilerplate", DESIGNER_INSTRUCTIONS)
+        self.assertIn("state caveats once clearly", DESIGNER_INSTRUCTIONS)
+
 
 if __name__ == "__main__":
     unittest.main()

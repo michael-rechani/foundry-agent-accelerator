@@ -55,10 +55,24 @@ describe('requestJson', () => {
           }),
           value,
         )
-        assert.match(failure.message, /could not get a reply from its service/)
+        assert.match(failure.message, /temporarily unavailable/)
         assert.equal(failure.reference, 'sample-reference')
         assert.match(failure.details, /HTTP 503/)
       }
+    })
+
+    it('turns HTTP 403 WAF or sign-in blocks into plain-English guidance', () => {
+      const failure = failureFromResponse(
+        new Response('<html>Blocked</html>', {
+          status: 403,
+          headers: { 'X-Correlation-ID': '20261209T012701Z-waf-ref' },
+        }),
+        {},
+      )
+      assert.match(failure.message, /security filter or your sign-in session/)
+      assert.doesNotMatch(failure.message, /Request failed \(HTTP 403\)/)
+      assert.equal(failure.reference, '20261209T012701Z-waf-ref')
+      assert.match(failure.details, /HTTP 403/)
     })
 
     it('surfaces Foundry content safety blocks clearly without retry delay', () => {
@@ -69,7 +83,7 @@ describe('requestJson', () => {
         }),
         { error: 'content_filtered', request_id: 'safety-ref' },
       )
-      assert.match(failure.message, /Foundry content safety policies/)
+      assert.match(failure.message, /content safety filter/i)
       assert.equal(failure.reference, 'safety-ref')
       assert.equal(failure.retryAfter, undefined)
       assert.match(failure.details, /HTTP 400/)

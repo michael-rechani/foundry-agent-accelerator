@@ -40,7 +40,7 @@ test('direct preview reports each model call without inferring routing', async (
     chatObservation: observed,
     chatUsage: null,
   })
-  await page.getByRole('switch', { name: /Under the hood/ }).check()
+  await page.getByRole('switch', { name: /Developer tools/ }).check()
   await openAgent(page, support.label)
   await page.getByRole('button', { name: 'Try it in Chat' }).click()
   await page.getByRole('button', { name: 'Send message' }).click()
@@ -48,7 +48,7 @@ test('direct preview reports each model call without inferring routing', async (
   expect(state.chat[0].agent_id).toBe(`library-${support.id}`)
   const details = await openDetails(page)
   await details.locator('.receipt-details > summary').click()
-  const model = details.getByRole('region', { name: 'Direct model calls' })
+  const model = details.getByRole('region', { name: 'Model calls' })
   await expect(details.locator('.usage-detail')).toContainText(
     'Complete token totals were not reported for this answer.',
   )
@@ -89,7 +89,7 @@ test('direct preview reports each model call without inferring routing', async (
     path: testInfo.outputPath('model-observation-desktop.png'),
     animations: 'disabled',
   })
-  await page.getByRole('switch', { name: /Under the hood/ }).uncheck()
+  await page.getByRole('switch', { name: /Developer tools/ }).uncheck()
   await expect(model).toBeHidden()
 })
 
@@ -113,7 +113,7 @@ test('designer details survive saving and are labeled unverified when reopened',
   expect(state.requests[0].agent_id).toBe('library-agent-designer')
   const modelDetails = page.locator('.receipt-details')
   await expect(modelDetails).toBeHidden()
-  await page.getByRole('switch', { name: /Under the hood/ }).check()
+  await page.getByRole('switch', { name: /Developer tools/ }).check()
   await modelDetails.locator('summary').click()
   await expect(modelDetails).toContainText('Requested deployment: model-router')
   await expect(modelDetails).not.toContainText('not reverified')
@@ -132,14 +132,59 @@ test('designer details survive saving and are labeled unverified when reopened',
   expect(state.requests).toHaveLength(1)
 })
 
-test('hosted answers cannot claim direct model attribution', async ({
+test('hosted answers record valid model observations in details, history, and Performance', async ({
+  page,
+}) => {
+  const hostedObserved = {
+    deployment: 'gpt-5.4-mini',
+    calls: [
+      {
+        reported_model: 'gpt-5.4-mini',
+        model_status: 'reported' as const,
+        usage,
+      },
+    ],
+  }
+  const state = await openWorkspace(page, {
+    startup: true,
+    usage,
+    modelObservation: hostedObserved,
+  })
+  await page.getByRole('switch', { name: /Developer tools/ }).check()
+  await send(page)
+  const details = await openDetails(page)
+  await details.locator('.receipt-details > summary').click()
+  const model = details.getByRole('region', { name: 'Model calls' })
+  await expect(model).toContainText('Requested deployment: gpt-5.4-mini')
+  await expect(model).toContainText('Reported model: gpt-5.4-mini')
+
+  await page.getByRole('button', { name: 'Save to shared history' }).click()
+  await expect.poll(() => state.saves.length).toBe(1)
+  expect(state.saves[0].turns[0].result.model_observation).toEqual(
+    hostedObserved,
+  )
+
+  await workspaceNav(page)
+    .getByRole('button', { name: 'Performance', exact: true })
+    .click()
+  const breakdown = page.getByRole('table', { name: 'Models & routing' })
+  await expect(breakdown.locator('tbody tr')).toHaveCount(1)
+  await expect(breakdown.locator('tbody tr').first()).toContainText(
+    'gpt-5.4-mini',
+  )
+  await expect(
+    page.getByRole('table', { name: 'Recent requests' }).locator('tbody tr'),
+  ).toContainText('gpt-5.4-mini')
+})
+
+test('malformed model observations are rejected without breaking chat or saving', async ({
   page,
 }) => {
   const state = await openWorkspace(page, {
     startup: true,
-    modelObservation: observed,
+    modelObservation: { bad: true } as unknown as typeof observed,
   })
-  await page.getByRole('switch', { name: /Under the hood/ }).check()
+  await page.getByRole('switch', { name: /Developer tools/ }).check()
   await send(page)
   const details = await openDetails(page)
   await details.locator('.receipt-details > summary').click()
@@ -249,7 +294,7 @@ test('benchmark model selector switches models and Performance breaks down routi
     },
   })
 
-  await page.getByRole('switch', { name: /Under the hood/ }).check()
+  await page.getByRole('switch', { name: /Developer tools/ }).check()
   await openAgent(page, support.label)
   await page.getByRole('button', { name: 'Try it in Chat' }).click()
 
@@ -355,14 +400,14 @@ test('hosted chat hides benchmark selector even when preview benchmark_models ex
   await send(page, 'Review synthetic APP-1')
   expect('model' in state.requests[0]).toBe(false)
 
-  await page.getByRole('switch', { name: /Under the hood/ }).check()
+  await page.getByRole('switch', { name: /Developer tools/ }).check()
   await workspaceNav(page)
     .getByRole('button', { name: 'Performance', exact: true })
     .click()
   await expect(
     page.getByRole('region', { name: 'Models & routing' }),
   ).toContainText(
-    'No completed requests reported a deployment or underlying model',
+    'Completed requests so far didn’t report a deployment or underlying model.',
   )
   await expect(
     page.getByRole('table', { name: 'Recent requests' }).locator('tbody tr'),
@@ -424,7 +469,7 @@ test('Performance reference prices estimate routed GA models, flag unpriced prev
     },
   })
 
-  await page.getByRole('switch', { name: /Under the hood/ }).check()
+  await page.getByRole('switch', { name: /Developer tools/ }).check()
   await openAgent(page, support.label)
   await page.getByRole('button', { name: 'Try it in Chat' }).click()
   await page.getByRole('button', { name: 'Send message' }).click()

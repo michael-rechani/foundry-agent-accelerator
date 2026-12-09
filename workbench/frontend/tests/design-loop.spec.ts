@@ -214,8 +214,8 @@ test('a draft is tested only after consent, without a creation key or creating a
   ).toHaveCount(0)
   await card.getByRole('button', { name: 'Test this draft first' }).click()
   const panel = card.getByRole('group', { name: 'Test this draft' })
-  await expect(panel).toContainText('Nothing is published')
-  await expect(panel).toContainText('person still has to read each answer')
+  await expect(panel).toContainText('nothing is published or saved')
+  await expect(panel).toContainText('focus on reviewing the results')
   const write = panel.getByRole('button', { name: 'Write test cases' })
   await expect(write).toBeDisabled()
   expect(tests.writes).toEqual([])
@@ -311,7 +311,9 @@ test('a busy Lab stops the run and it can continue without repeating finished ca
   await panel.getByRole('button', { name: 'Write test cases' }).click()
   await panel.getByRole('button', { name: 'Run 3 test calls' }).click()
 
-  await expect(panel.getByRole('alert')).toContainText('The Lab is busy')
+  await expect(panel.getByRole('alert')).toContainText(
+    'The Lab is handling a lot of requests right now.',
+  )
   await expect(panel.getByRole('alert')).not.toContainText('countdown')
   expect(tests.runs.map((run) => run.case.id)).toEqual([
     'grounded-hours',
@@ -352,7 +354,9 @@ test('Stop ends the run and says a sent call may still cost money', async ({
 
 test('a spec with no matching template cannot be tested', async ({ page }) => {
   const { card } = await openPanel(page, { spec: { closest_template: null } })
-  await expect(card).toContainText('No built-in template matches')
+  await expect(card).toContainText(
+    'Not publishable in this Lab — download below to run in your own Foundry project.',
+  )
   await expect(
     card.getByRole('button', { name: 'Test this draft first' }),
   ).toHaveCount(0)
@@ -527,7 +531,7 @@ test('an accepted revision is what Create publishes', async ({ page }) => {
 
   await card.getByRole('button', { name: 'Create this agent here' }).click()
   const build = card.getByRole('group', { name: 'Create this agent' })
-  await expect(build).toContainText('task instructions you accepted')
+  await expect(build).toContainText('revised instructions you accepted')
   await build.getByRole('checkbox').check()
   await build.getByLabel('Operator key', { exact: true }).fill(operatorKey)
   await build.getByRole('button', { name: 'Create in Foundry' }).click()
@@ -547,10 +551,10 @@ test('starting over with new cases drops an accepted revision', async ({
   await panel.getByRole('button', { name: 'Accept revision' }).click()
   await card.getByRole('button', { name: 'Create this agent here' }).click()
   const build = card.getByRole('group', { name: 'Create this agent' })
-  await expect(build).toContainText('task instructions you accepted')
+  await expect(build).toContainText('revised instructions you accepted')
 
   await panel.getByRole('button', { name: 'Start over with new cases' }).click()
-  await expect(build).not.toContainText('task instructions you accepted')
+  await expect(build).not.toContainText('revised instructions you accepted')
   await expect(
     panel.getByRole('group', { name: 'Proposed revision' }),
   ).toHaveCount(0)
@@ -587,7 +591,7 @@ test('accepted revised instructions carry into Create agent, and the person can 
   await panel.getByRole('button', { name: propose }).click()
   await panel.getByRole('button', { name: 'Accept revision' }).click()
   await expect(card).toContainText(
-    'The task instructions you accepted while testing come with it',
+    'Includes the instructions you accepted while testing',
   )
 
   const goal = await startFromTemplate(page, card)
@@ -694,7 +698,7 @@ test('test evidence and accepted instructions survive a trip out of Chat', async
 
   await card.getByRole('button', { name: 'Create this agent here' }).click()
   const build = card.getByRole('group', { name: 'Create this agent' })
-  await expect(build).toContainText('task instructions you accepted')
+  await expect(build).toContainText('revised instructions you accepted')
   await build.getByLabel('Operator key', { exact: true }).fill(operatorKey)
   await build.getByRole('checkbox').check()
   await build.getByRole('button', { name: 'Create in Foundry' }).click()

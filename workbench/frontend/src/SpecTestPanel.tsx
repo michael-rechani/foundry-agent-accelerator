@@ -291,31 +291,23 @@ export function SpecTestPanel({
       role="group"
       aria-label="Test this draft"
     >
-      <h5>Test {spec.name} before you publish it</h5>
+      <h5>Test {spec.name} before publishing</h5>
       <p>
-        A model writes sample test cases for this draft, then runs them against
-        the <strong>{templateLabel}</strong> setup this spec would publish.
-        Nothing is published or saved in the Lab.
+        Drafts sample test cases and runs them against the{' '}
+        <strong>{templateLabel}</strong> setup — nothing is published or saved.
       </p>
       <ul>
-        <li>Writing the cases is one call to the shared Foundry model.</li>
         <li>
-          Each test is one more call, sent one at a time. You choose how many
-          times to repeat them.
+          Drafting cases is 1 model call; each test run (and up to{' '}
+          {MAX_REVISIONS} optional instruction revisions) is 1 call more.
         </li>
         <li>
-          If tests fail, you can ask for a revised task text: one more call.
-          Nothing changes until you accept it, and you can do this{' '}
-          {MAX_REVISIONS} times at most.
+          Automated checks screen each answer, so you can focus on reviewing the
+          results.
         </li>
         <li>
-          Simple checks screen the answers. A person still has to read each
-          answer against its rubric.
-        </li>
-        <li>
-          Switching pages keeps these results and pauses further test calls. A
-          call already sent may still finish and incur charges. Returning to
-          Chat does not restart it automatically.
+          Leaving this page pauses remaining runs (any request already in flight
+          may still finish).
         </li>
       </ul>
       <label className="creation-consent">

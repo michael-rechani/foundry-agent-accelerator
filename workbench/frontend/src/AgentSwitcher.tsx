@@ -62,26 +62,25 @@ export function AgentSwitcher({
   const groups = [
     {
       title: 'General chat',
-      blurb: 'Talk an idea through before you pick an agent.',
+      blurb: 'Brainstorm an agent idea or ask where to start.',
       options: visible(general),
       note: '',
     },
     {
       title: 'Automatic routing',
-      blurb:
-        'Skip the extra coordinator hop and dispatch straight to a specialist.',
+      blurb: 'Picks the right specialist for each question automatically.',
       options: autoRoute ? visible([autoRoute]) : [],
       note: '',
     },
     {
       title: 'Ready agents',
-      blurb: 'Real agents you can chat with now.',
+      blurb: 'Live deployed agents in this Lab — ready to chat and save.',
       options: visible(ready),
       note: '',
     },
     {
       title: 'Library previews',
-      blurb: 'Try these on sample data. Nothing is published or saved.',
+      blurb: 'Quick previews on sample data — nothing is published or saved.',
       options: visible(previews),
       note: previewNote,
     },
@@ -164,7 +163,7 @@ export function AgentSwitcher({
             />
           </label>
           <p className="agent-switcher-note agent-switcher-rule">
-            Switching agents starts a new chat.
+            Picking another agent starts a fresh chat.
           </p>
           <div className="agent-switcher-groups">
             {groups.map(({ title, blurb, options, note }) =>

@@ -60,9 +60,8 @@ export function PerformanceView({
       <div className="section-heading">
         <h1>Performance</h1>
         <p>
-          Response times measured in this browser tab for live requests. They
-          include network and queueing time, reset when the page reloads, and
-          are not a load test or a quality score.
+          Live response times and token usage for this browser tab (resets on
+          reload).
         </p>
       </div>
       {foundryPortal && (
@@ -171,10 +170,10 @@ export function PerformanceView({
         ) : (
           <p className="table-note">
             {preview
-              ? 'Local preview makes no model calls, so no model or router data is recorded.'
+              ? 'Local preview runs without live model calls.'
               : completed.length
-                ? 'No completed requests reported a deployment or underlying model yet. Direct library previews report model and router details here.'
-                : 'No model or router data recorded yet. Send a message in a direct library preview to compare deployments and routed models.'}
+                ? 'Completed requests so far didn\u2019t report a deployment or underlying model.'
+                : 'Send a message in Chat to compare deployments and routed models here.'}
           </p>
         )}
       </section>
@@ -238,9 +237,8 @@ export function PerformanceView({
         </div>
       )}
       <p className="table-note">
-        To compare agents, open one in the Agent library and choose{' '}
-        <strong>Test results</strong>. It shows how the agent did on its
-        recorded test cases, with typical response time and model cost.
+        Want to compare agents? Open one in the Agent library and check{' '}
+        <strong>Test results</strong> for recorded accuracy, latency, and cost.
       </p>
     </main>
   )

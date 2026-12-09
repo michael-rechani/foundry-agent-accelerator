@@ -27,9 +27,9 @@ export function RequestLog({
       <div className="section-heading">
         <h1>Request log</h1>
         <p>
-          Every live agent request from this browser tab, newest first. Give an
-          operator the reference to find the matching server log entry. Message
-          text is not recorded here, and the log clears when the page reloads.
+          Live agent requests from this browser tab (newest first; clears on
+          reload). Copy a reference ID to share with an operator — message text
+          isn&apos;t stored here.
         </p>
       </div>
       {foundryPortal && (

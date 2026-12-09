@@ -46,14 +46,16 @@ test('a library preview says what the agent will return while the answer is on i
   await page.getByRole('button', { name: 'Send message' }).click()
   await expect.poll(() => state.chat.length).toBe(1)
   expect(state.chat[0].agent_id).toBe(`library-${support.id}`)
-  const waiting = page.getByRole('status').filter({ hasText: 'Asking' })
+  const waiting = page
+    .getByRole('status')
+    .filter({ hasText: 'working on your request' })
   await expect(waiting).toContainText(support.label)
   await expect(waiting).toContainText("You'll get:")
   await expect(waiting).toContainText(support.output)
   await expect(waiting).not.toContainText('Still working')
 })
 
-test('a preview nobody has signed off yet says "Not yet reviewed" in the library and in Chat', async ({
+test('a sample-data preview says "Sample data · Ready to try" in the library and in Chat', async ({
   page,
 }) => {
   await openLibrary(page, { libraryPreview: true })
@@ -62,21 +64,24 @@ test('a preview nobody has signed off yet says "Not yet reviewed" in the library
     '.library-badge, .library-progress, .progress-pill',
   )
   await expect(
-    page.locator('.library-badge', { hasText: 'Not yet reviewed' }),
+    page.locator('.library-badge', { hasText: 'Sample data · Ready to try' }),
   ).toHaveCount(1)
   // The badge carries the explanation; the page has no amber banner.
   await expect(
-    page.locator('.library-badge', { hasText: 'Not yet reviewed' }),
-  ).toHaveAttribute('title', /hasn't signed off on its test answers yet/)
+    page.locator('.library-badge', { hasText: 'Sample data · Ready to try' }),
+  ).toHaveAttribute(
+    'title',
+    /Runs on sample data so you can try it live in Chat/,
+  )
   await expect(page.locator('.library-progress')).toHaveCount(0)
   await expect(readiness.filter({ hasText: /in progress/i })).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Try it in Chat' }).click()
   const pill = page.locator('.progress-pill')
-  await expect(pill).toHaveText('Not yet reviewed')
+  await expect(pill).toHaveText('Sample data · Ready to try')
   await expect(pill).toHaveAttribute(
     'title',
-    /hasn't signed off on its test answers/,
+    /Runs on sample data so you can try it live in Chat/,
   )
   await expect(readiness.filter({ hasText: /in progress/i })).toHaveCount(0)
 })
@@ -136,9 +141,7 @@ test('on a wide screen the topbar and About this agent offer preview details and
   const infoPanel = page.getByRole('complementary', {
     name: 'Selected agent guide',
   })
-  await expect(infoPanel).toContainText(
-    'Nothing is created until you confirm on the last step.',
-  )
+  await expect(infoPanel).toContainText('nothing is created until you confirm')
   // A preview can't be saved, so Create takes the place of the Save button.
   await expect(
     page.getByRole('button', { name: 'Save to shared history' }),

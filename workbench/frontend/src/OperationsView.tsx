@@ -130,7 +130,7 @@ export function OperationsView({
       name: 'Lab',
       status: 'ready' as const,
       label: 'Ready',
-      detail: 'This page loaded, so the Lab is reachable.',
+      detail: 'Reachable — this page loaded normally.',
     },
     {
       name: 'Foundry connection',
@@ -144,7 +144,7 @@ export function OperationsView({
         : health?.error
           ? "Couldn't check"
           : serviceLabel(health?.data?.foundry ?? 'unknown'),
-      detail: 'Used to run agents and open the project in Foundry.',
+      detail: 'Runs live agents and links to your Foundry project.',
     },
     {
       name: 'History store',
@@ -158,7 +158,7 @@ export function OperationsView({
         : health?.error
           ? "Couldn't check"
           : serviceLabel(health?.data?.cosmos ?? 'unknown'),
-      detail: 'Used for saved shared chat history in this Lab.',
+      detail: 'Stores saved conversations for this Lab.',
     },
   ]
 
@@ -167,8 +167,8 @@ export function OperationsView({
       <div className="section-heading">
         <h1>Operations</h1>
         <p>
-          Is the Lab healthy, what has it done in this browser tab, and where to
-          find the full picture in Foundry.
+          Live health checks, activity in this browser tab, and quick links into
+          Microsoft Foundry.
         </p>
       </div>
 
@@ -254,10 +254,7 @@ export function OperationsView({
             </button>
           </div>
         </div>
-        <p className="table-note">
-          The Lab re-checks itself every minute, so this can be up to a minute
-          behind.
-        </p>
+        <p className="table-note">Auto-refreshes every minute.</p>
         <div className="request-table-wrap">
           <table className="request-table operations-services">
             <thead>

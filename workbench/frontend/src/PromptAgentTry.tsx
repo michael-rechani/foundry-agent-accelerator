@@ -68,8 +68,8 @@ export function PromptAgentTry({
     <details className="spec-prompt-try">
       <summary>Try these instructions (optional)</summary>
       <p>
-        One paid model call. No tools or sources are available, and no agent is
-        created.
+        Runs one quick test against the model — prompt-only, without creating an
+        agent.
       </p>
       <label className="spec-prompt-field">
         Sample message

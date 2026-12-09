@@ -26,7 +26,7 @@ const observation = {
   ],
 }
 
-describe('direct model observations', () => {
+describe('model observations', () => {
   it('keeps bounded, reported calls and nullable token counts', () => {
     assert.deepEqual(parseModelObservation(observation), observation)
     assert.deepEqual(
@@ -37,7 +37,7 @@ describe('direct model observations', () => {
       }),
       { deployment: 'model-router', calls: [call] },
     )
-    assert.deepEqual(readModelObservation(observation, true), {
+    assert.deepEqual(readModelObservation(observation), {
       observation,
       invalid: false,
     })
@@ -69,17 +69,13 @@ describe('direct model observations', () => {
       assert.equal(parseModelObservation(bad), null)
   })
 
-  it('does not attribute hosted or malformed replies and accepts legacy replies', () => {
-    assert.deepEqual(readModelObservation(observation, false), {
-      observation: null,
-      invalid: true,
-    })
-    assert.deepEqual(readModelObservation({ bad: true }, true), {
+  it('rejects malformed observations and accepts missing or legacy replies', () => {
+    assert.deepEqual(readModelObservation({ bad: true }), {
       observation: null,
       invalid: true,
     })
     for (const missing of [undefined, null])
-      assert.deepEqual(readModelObservation(missing, true), {
+      assert.deepEqual(readModelObservation(missing), {
         observation: null,
         invalid: false,
       })

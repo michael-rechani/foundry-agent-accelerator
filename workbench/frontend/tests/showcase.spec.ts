@@ -261,11 +261,13 @@ test('presenter controls keep sharing details accessible', async ({
   await expect(
     page.getByRole('button', { name: 'Start fresh with this example' }),
   ).toBeVisible()
-  await page.getByText('Privacy & sharing').click()
+  await page.getByText('Privacy & billing').click()
   await expect(
-    page.locator('.composer-privacy').getByText('Anyone with Lab access can'),
+    page
+      .locator('.composer-privacy')
+      .getByText('Anyone with access to this Lab can'),
   ).toBeVisible()
-  await page.getByText('Privacy & sharing').click()
+  await page.getByText('Privacy & billing').click()
   await screenshot(page, testInfo, 'presenter-view.png')
   // The example is untouched, so starting it again asks nothing.
   await page

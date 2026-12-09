@@ -222,8 +222,8 @@ export default function ChatWorkspace() {
       ? "Preview chats can't be saved."
       : !config?.history_enabled
         ? ownerScopedHistory
-          ? 'Saved history is unavailable in this Lab. Export conversation to keep a local copy.'
-          : 'Shared history is unavailable in this Lab. Export conversation to keep a local copy.'
+          ? 'Saved history isn\u2019t enabled in this Lab. Use Export conversation to keep a local copy.'
+          : 'Shared history isn\u2019t enabled in this Lab. Use Export conversation to keep a local copy.'
         : undefined
   const readOnlyEntra = isEntraReadOnly(config?.agent_creation)
   const canCreate = canPublishAgent(config?.agent_creation)
@@ -272,6 +272,7 @@ export default function ChatWorkspace() {
     confirmLabel: string,
     lead: string,
     run: () => void,
+    sourceAgent?: string,
   ) {
     const draftEdited = draft.trim() !== '' && draft !== seed
     if (!dirty && !draftEdited && !specWork) {
@@ -283,14 +284,20 @@ export default function ChatWorkspace() {
       : draftEdited
         ? 'conversation and draft'
         : 'conversation'
+    const clearedLine =
+      dirty || draftEdited
+        ? sourceAgent
+          ? `Your unsaved ${lost} with ${sourceAgent} will be cleared.`
+          : `Your unsaved ${lost} will be cleared.`
+        : ''
     setChanging({
       title,
       confirmLabel,
       message: [
         lead,
-        dirty || draftEdited ? `Your unsaved ${lost} will be cleared.` : '',
+        clearedLine,
         specWork
-          ? 'Spec-card tests, accepted instructions and publication recovery details will be cleared. Remote work may continue and incur charges.'
+          ? 'Spec-card tests, accepted instructions, and publication details will be cleared. Remote work may continue and incur charges.'
           : '',
         "Saved history isn't deleted.",
       ]
@@ -304,6 +311,7 @@ export default function ChatWorkspace() {
     agentId = selected,
     focusEditor = false,
     projectId: string | null = null,
+    fromNewChatButton = false,
   ) {
     if (busy || historyBusy) return
     const start = () => {
@@ -312,8 +320,16 @@ export default function ChatWorkspace() {
       // The sidebar button can be pressed from any view, so land in the box.
       if (focusEditor) setTimeout(() => editor.current?.focus(), 0)
     }
-    if (agentId === selected)
-      confirmClear('Start a new chat?', 'Start new chat', '', start)
+    if (fromNewChatButton || agentId === selected)
+      confirmClear(
+        'Start a new chat?',
+        'Start new chat',
+        '',
+        start,
+        fromNewChatButton && agentId !== selected
+          ? agentLabel(selected)
+          : undefined,
+      )
     else
       confirmClear(
         `Switch to ${agentLabel(agentId) || 'this agent'}?`,
@@ -525,7 +541,9 @@ export default function ChatWorkspace() {
         foundryPortal={config?.foundry_portal}
         mobileOpen={mobileNavOpen}
         onCloseMobile={() => setMobileNavOpen(false)}
-        onNewChat={() => newChat(designer ? designer.id : selected, true)}
+        onNewChat={() =>
+          newChat(designer ? designer.id : selected, true, null, true)
+        }
         onView={setView}
         onHistory={() => void listHistory()}
         onHood={(on) => {

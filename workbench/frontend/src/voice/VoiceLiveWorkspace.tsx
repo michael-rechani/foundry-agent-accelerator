@@ -30,6 +30,7 @@ import {
   FALLBACK_VOICE_CONFIG,
   connectVoiceSession,
   formatCallDuration,
+  formatHandoffDraftBody,
   formatJsonValue,
   formatTimestamp,
   formatVoiceReason,
@@ -50,13 +51,13 @@ import type {
 const BAR_WEIGHTS = [0.55, 0.85, 1, 0.8, 0.5]
 
 const STATE_LABELS: Record<VoiceCallState, string> = {
-  idle: 'Idle',
+  idle: 'Ready',
   connecting: 'Connecting…',
   listening: 'Listening',
   thinking: 'Thinking…',
-  calling_tool: 'Checking tools…',
+  calling_tool: 'Checking records…',
   speaking: 'Speaking',
-  error: 'Error',
+  error: 'Call error',
 }
 
 export function VoiceLiveWorkspace({
@@ -210,8 +211,8 @@ export function VoiceLiveWorkspace({
       callState: 'connecting',
       statusDetail:
         mode === 'live'
-          ? 'Connecting to Foundry Voice Live and microphone…'
-          : 'Starting simulated voice walkthrough…',
+          ? 'Connecting to live voice and microphone…'
+          : 'Starting demo call…',
       meter: {
         ...fresh.meter,
         mode,
@@ -389,6 +390,16 @@ export function VoiceLiveWorkspace({
     session.callState === 'speaking' ||
     session.callState === 'listening'
   const speechSupported = VoiceSpeechSynthesizer.isSupported()
+  const statusLabel =
+    callMode === 'live' && micMuted && session.callState === 'listening'
+      ? 'Mic muted'
+      : STATE_LABELS[session.callState]
+  const draftBody = session.handoffDraft
+    ? formatHandoffDraftBody(
+        session.handoffDraft.title,
+        session.handoffDraft.text,
+      )
+    : ''
 
   return (
     <main className="secondary-view voice-studio">
@@ -397,8 +408,8 @@ export function VoiceLiveWorkspace({
           <div className="voice-header-copy">
             <h1>Voice Live Studio</h1>
             <p>
-              Run real-time voice or zero-credential simulated walkthroughs with
-              live tool verification and human-reviewed handoff drafts.
+              Talk to an agent in real time, or play an instant demo call to see
+              live checks and handoff notes.
             </p>
           </div>
           <div
@@ -415,7 +426,7 @@ export function VoiceLiveWorkspace({
             ) : (
               <>
                 <AudioLines size={14} aria-hidden="true" />
-                <span>Simulated Voice Walkthrough (Local Preview)</span>
+                <span>Demo mode (local preview)</span>
               </>
             )}
           </div>
@@ -469,13 +480,13 @@ export function VoiceLiveWorkspace({
                 disabled={!canStartLive}
                 title={
                   config.live_available
-                    ? 'Start a live Foundry Voice Live microphone session'
-                    : 'Live Foundry Voice is unavailable in this environment; use Run Simulated Call.'
+                    ? 'Start a live voice call using your microphone'
+                    : 'Live voice isn’t connected here — click Play demo call to try a walkthrough.'
                 }
                 onClick={() => startSession('live')}
               >
                 <PhoneCall size={16} aria-hidden="true" />
-                <span>Start Live Call</span>
+                <span>Start live call</span>
               </button>
 
               <button
@@ -487,17 +498,19 @@ export function VoiceLiveWorkspace({
                 }
               >
                 <Play size={16} aria-hidden="true" />
-                <span>Run Simulated Call</span>
+                <span>Play demo call</span>
               </button>
 
               <button
                 type="button"
                 className="voice-btn voice-btn-barge"
                 disabled={!canInterrupt}
+                aria-label="Interrupt"
+                title="Stop the agent mid-sentence so you can jump in"
                 onClick={handleInterrupt}
               >
                 <Hand size={16} aria-hidden="true" />
-                <span>Interrupt (Barge-in)</span>
+                <span>Interrupt</span>
               </button>
 
               {callMode === 'live' && (
@@ -513,7 +526,7 @@ export function VoiceLiveWorkspace({
                   ) : (
                     <Mic size={16} aria-hidden="true" />
                   )}
-                  <span>{micMuted ? 'Unmute Mic' : 'Mute Mic'}</span>
+                  <span>{micMuted ? 'Unmute mic' : 'Mute mic'}</span>
                 </button>
               )}
 
@@ -524,7 +537,7 @@ export function VoiceLiveWorkspace({
                 onClick={handleEndCall}
               >
                 <PhoneOff size={16} aria-hidden="true" />
-                <span>End Call</span>
+                <span>End call</span>
               </button>
             </div>
 
@@ -538,7 +551,7 @@ export function VoiceLiveWorkspace({
                     setSpeechPlayback(event.currentTarget.checked)
                   }
                 />
-                <span>Browser speech playback</span>
+                <span>Read replies aloud</span>
               </label>
 
               <div
@@ -579,7 +592,7 @@ export function VoiceLiveWorkspace({
                     )
                   })}
                 </span>
-                <span>{STATE_LABELS[session.callState]}</span>
+                <span>{statusLabel}</span>
               </div>
 
               <span className="voice-timer" aria-label="Call duration">
@@ -590,14 +603,14 @@ export function VoiceLiveWorkspace({
 
           <form className="voice-turn-form" onSubmit={handleTurnSubmit}>
             <label htmlFor="voice-turn-input" className="visually-hidden">
-              Type a spoken turn
+              Type what you&apos;d say
             </label>
             <input
               id="voice-turn-input"
               ref={turnInputRef}
               type="text"
               className="voice-turn-input"
-              placeholder="Type a spoken turn to test without speaking aloud…"
+              placeholder="Type what you'd say to test without a microphone…"
               value={typedTurn}
               onChange={(event) => setTypedTurn(event.currentTarget.value)}
             />
@@ -607,15 +620,13 @@ export function VoiceLiveWorkspace({
               disabled={!typedTurn.trim()}
             >
               <SendHorizontal size={15} aria-hidden="true" />
-              <span>Send turn</span>
+              <span>Send</span>
             </button>
           </form>
 
           {profile.sample_utterances.length > 0 && (
-            <div className="voice-samples" aria-label="Sample spoken prompts">
-              <span className="voice-samples-label">
-                Sample spoken prompts:
-              </span>
+            <div className="voice-samples" aria-label="Try saying">
+              <span className="voice-samples-label">Try saying:</span>
               {profile.sample_utterances.map((utterance) => (
                 <button
                   key={utterance}
@@ -623,8 +634,8 @@ export function VoiceLiveWorkspace({
                   className="voice-sample-chip"
                   title={
                     session.active
-                      ? `Send spoken turn: ${utterance}`
-                      : `Load into spoken turn box: ${utterance}`
+                      ? `Send: ${utterance}`
+                      : `Fill message box: ${utterance}`
                   }
                   onClick={() => handleSampleClick(utterance)}
                 >
@@ -664,7 +675,7 @@ export function VoiceLiveWorkspace({
             <div className="voice-panel-header">
               <h2>
                 <AudioLines size={16} aria-hidden="true" />
-                <span>Live Transcript</span>
+                <span>Live transcript</span>
               </h2>
               <span className="voice-panel-count">
                 {session.transcript.length}{' '}
@@ -678,9 +689,9 @@ export function VoiceLiveWorkspace({
             >
               {session.transcript.length === 0 ? (
                 <div className="voice-empty-state">
-                  <strong>No spoken turns yet</strong>
-                  Start a live call, run a simulated walkthrough, or type a
-                  spoken turn above. Fictional sample data only.
+                  <strong>Ready when you are</strong>
+                  Start a live call, play a demo call, or type what you&apos;d
+                  say above. Uses sample data only.
                 </div>
               ) : (
                 <ol className="voice-transcript-list">
@@ -691,9 +702,7 @@ export function VoiceLiveWorkspace({
                     >
                       <div className="voice-utterance-meta">
                         <span className="voice-utterance-speaker">
-                          {entry.speaker === 'caller'
-                            ? 'Caller'
-                            : profile.label}
+                          {entry.speaker === 'caller' ? 'You' : profile.label}
                         </span>
                         <span className="voice-utterance-time">
                           {entry.timestamp}
@@ -717,23 +726,23 @@ export function VoiceLiveWorkspace({
           </section>
 
           <div className="voice-right-stack">
-            <section className="voice-panel" aria-label="How I got this">
+            <section className="voice-panel" aria-label="Live checks">
               <div className="voice-panel-header">
                 <h2>
                   <Wrench size={16} aria-hidden="true" />
-                  <span>How I got this</span>
+                  <span>Live checks</span>
                 </h2>
                 <span className="voice-panel-count">
                   {session.receipts.length}{' '}
-                  {session.receipts.length === 1 ? 'receipt' : 'receipts'}
+                  {session.receipts.length === 1 ? 'check' : 'checks'}
                 </span>
               </div>
               <div className="voice-panel-body">
                 {session.receipts.length === 0 ? (
                   <div className="voice-empty-state">
-                    <strong>Live tool receipts</strong>
-                    Every read-only lookup the voice agent runs appears here in
-                    real time with arguments, timing, and output.
+                    <strong>No checks yet</strong>
+                    Account, policy, and safety lookups show up here in real
+                    time as the agent runs them.
                   </div>
                 ) : (
                   <ol className="voice-receipt-list">
@@ -756,7 +765,7 @@ export function VoiceLiveWorkspace({
                                   className="spin"
                                   aria-hidden="true"
                                 />
-                                <span>Running</span>
+                                <span>Checking</span>
                               </>
                             ) : receipt.status === 'ok' ? (
                               <>
@@ -766,7 +775,7 @@ export function VoiceLiveWorkspace({
                             ) : (
                               <>
                                 <XCircle size={12} aria-hidden="true" />
-                                <span>Error</span>
+                                <span>Failed</span>
                               </>
                             )}
                           </span>
@@ -777,7 +786,7 @@ export function VoiceLiveWorkspace({
                           )}
                         </div>
                         <details className="voice-receipt-details">
-                          <summary>Arguments &amp; output</summary>
+                          <summary>Inputs &amp; result</summary>
                           <pre>
                             {formatJsonValue({
                               arguments: receipt.arguments,
@@ -794,26 +803,26 @@ export function VoiceLiveWorkspace({
               </div>
             </section>
 
-            <section className="voice-panel" aria-label="Unsent draft">
+            <section className="voice-panel" aria-label="Draft handoff note">
               <div className="voice-panel-header">
                 <h2>
                   <FileText size={16} aria-hidden="true" />
-                  <span>Handoff &amp; Closeout Draft</span>
+                  <span>Draft handoff note</span>
                 </h2>
               </div>
               {session.handoffDraft ? (
                 <>
                   <div className="voice-draft-banner">
                     <AlertTriangle size={14} aria-hidden="true" />
-                    <span>UNSENT DRAFT — Human confirmation required</span>
+                    <span>Unsent draft — review before sending</span>
                   </div>
                   <div className="voice-panel-body">
                     <h3 className="voice-draft-title">
                       {session.handoffDraft.title}
                     </h3>
-                    <pre className="voice-draft-text">
-                      {session.handoffDraft.text}
-                    </pre>
+                    {draftBody && (
+                      <pre className="voice-draft-text">{draftBody}</pre>
+                    )}
                     <div className="voice-draft-actions">
                       <button
                         type="button"
@@ -835,7 +844,7 @@ export function VoiceLiveWorkspace({
                           role="status"
                           aria-live="polite"
                         >
-                          Draft copied to clipboard.
+                          Copied to clipboard.
                         </span>
                       )}
                     </div>
@@ -844,9 +853,9 @@ export function VoiceLiveWorkspace({
               ) : (
                 <div className="voice-panel-body">
                   <div className="voice-empty-state">
-                    <strong>No handoff draft yet</strong>
-                    Escalation notes and safety closeout summaries appear here
-                    as unsent drafts for human review.
+                    <strong>No draft note yet</strong>
+                    Escalation or safety notes appear here for you to review
+                    before sending.
                   </div>
                 </div>
               )}

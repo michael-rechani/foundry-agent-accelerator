@@ -33,8 +33,15 @@ export function ChatError({
       <CircleAlert size={19} />
       <div className="chat-error-body">
         <p>{failure.message}</p>
-        <p className="chat-error-reference">
-          {failure.reference && <span>Reference: {failure.reference}</span>}
+        <div className="chat-error-meta">
+          {failure.reference && (
+            <details className="chat-error-details">
+              <summary>Technical details</summary>
+              <p className="chat-error-reference">
+                Reference: <code>{failure.reference}</code>
+              </p>
+            </details>
+          )}
           <button
             type="button"
             className="chat-error-copy"
@@ -42,7 +49,7 @@ export function ChatError({
           >
             <Copy size={12} aria-hidden="true" /> Copy details
           </button>
-        </p>
+        </div>
       </div>
       {onRetry && (
         <button

@@ -267,7 +267,7 @@ export function AgentCanvasPane({
         {draftingSpec && activeRevision && (
           <p className="canvas-live-banner" role="status">
             <LoaderCircle size={14} className="spin" aria-hidden="true" />
-            Updating blueprint from the live reply...
+            Updating blueprint…
           </p>
         )}
 
@@ -275,7 +275,7 @@ export function AgentCanvasPane({
           <div className="canvas-drafting-empty" role="status">
             <div className="canvas-drafting-status">
               <LoaderCircle size={16} className="spin" aria-hidden="true" />
-              <span>Drafting live blueprint from chat...</span>
+              <span>Building your live blueprint…</span>
             </div>
             <div className="canvas-skeleton" aria-hidden="true">
               <span className="canvas-skeleton-line wide" />
@@ -324,8 +324,8 @@ export function AgentCanvasPane({
 
                 {!diff.hasChanges ? (
                   <p className="canvas-diff-empty">
-                    No changes compared to {compareBaseline.label}. Ask Chat to
-                    adjust instructions, inputs, tools, or handoff rules.
+                    Same as {compareBaseline.label}. Ask in chat to tweak
+                    instructions, inputs, lookups, or review rules.
                   </p>
                 ) : (
                   <>

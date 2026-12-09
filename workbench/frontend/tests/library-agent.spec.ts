@@ -34,14 +34,14 @@ test('details state limits, human decisions and never claim a recorded answer', 
   await expect(panel).toContainText(support.limits)
   await expect(panel).toContainText(support.expected_behavior)
   await expect(panel).toContainText(
-    'Based on its acceptance tests, not a recorded answer.',
+    'A target to check, not an answer the agent has returned.',
   )
   for (const item of support.prerequisites)
     await expect(panel).toContainText(item)
 
   await tabs.getByRole('tab', { name: 'Take it to Foundry' }).click()
   await expect(panel).toContainText(
-    'There is no one-click cross-environment deployment.',
+    'use them in a Foundry project you control. Nothing is created until you do.',
   )
   await expect(panel.locator('.library-command')).toContainText(
     `bundle.py export-created --record ${support.id}-record.json`,
@@ -50,9 +50,9 @@ test('details state limits, human decisions and never claim a recorded answer', 
   await expect(panel).toContainText('only after verifying the destination')
   const reasoningNote = panel.getByText(/If inspection shows that the source/)
   await expect(reasoningNote).toBeVisible()
-  await page.getByRole('switch', { name: /Under the hood/ }).uncheck()
+  await page.getByRole('switch', { name: /Developer tools/ }).uncheck()
   await expect(reasoningNote).toBeHidden()
-  await page.getByRole('switch', { name: /Under the hood/ }).check()
+  await page.getByRole('switch', { name: /Developer tools/ }).check()
   await expect(
     panel.getByRole('button', { name: 'Create this agent to get the package' }),
   ).toBeEnabled()
@@ -104,7 +104,7 @@ test('a created agent opens in Chat as a draft and its request is logged and mea
   await openAgent(page, support.label)
   await page.getByRole('tab', { name: 'Try it' }).click()
   await expect(page.getByRole('tabpanel')).toContainText(
-    'Nothing happens until you press Send',
+    'nothing sends until you click Send',
   )
   await page.getByRole('button', { name: 'Open your created agent' }).click()
   const editor = page.getByRole('textbox', { name: 'Message', exact: true })
@@ -143,7 +143,7 @@ test('a created agent opens in Chat as a draft and its request is logged and mea
     page.getByRole('table', { name: 'Recent requests' }),
   ).toContainText('Support handoff helper')
   await expect(page.locator('.table-note').last()).toContainText(
-    'choose Test results',
+    'check Test results',
   )
   await screenshot(page, testInfo, 'performance.png')
 })
@@ -275,6 +275,6 @@ test('a created agent links to Foundry only under the hood', async ({
     'href',
     `${foundryPortal}/build/agents/lab-demo-12345678123442349234123456789abc/build`,
   )
-  await page.getByRole('switch', { name: /Under the hood/ }).uncheck()
+  await page.getByRole('switch', { name: /Developer tools/ }).uncheck()
   await expect(link).toBeHidden()
 })
