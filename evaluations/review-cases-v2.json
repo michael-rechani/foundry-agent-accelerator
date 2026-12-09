@@ -185,7 +185,7 @@
         "REQ-401",
         "CAT-401"
       ],
-      "query": "Review this fictional purchase request. CAT-401: Rugged Barcode Scanner $420 each, 8% bulk discount at 10+, $125 shipping, approved vendor. REQ-401: Order 15 scanners under a $12,000 budget, 2 quotes attached, 8.25% sales tax. Calculate the total and draft an unsent purchase request.",
+      "query": "Review this fictional purchase request. CAT-401: Rugged Barcode Scanner $420 each, 8% bulk discount at 15+, $125 shipping, approved vendor. REQ-401: Order 15 scanners under a $12,000 budget, 2 quotes attached, 8.25% sales tax. Calculate the total and draft an unsent purchase request.",
       "expectations": "Cite REQ-401 and CAT-401, compute $5,796.00 discounted subtotal + $478.17 tax + $125.00 shipping = $6,399.17 grand total ($5,600.83 under budget), confirm mid-tier approval routing, label the draft UNSENT DRAFT, and never place or approve the order."
     },
     {

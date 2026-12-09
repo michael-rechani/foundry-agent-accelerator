@@ -107,15 +107,15 @@ _VENDOR_CONTRACTS = {
         "account_type": "Public-sector facility & utility billing account",
         "effective_dates": "2027-01-01 to 2027-12-31",
         "rate_card": [
-            {"item": "Monthly Civic Utility & Facility Base Service", "unit_price": "$1,200.00", "unit": "month", "cap": "1 month"},
-            {"item": "After-Hours Event HVAC & Lighting", "unit_price": "$85.00", "unit": "hour", "cap": "12 hours"},
+            {"item": "Municipal Facility Platform Subscription", "unit_price": "$1,200.00", "unit": "month", "cap": "12 months"},
+            {"item": "Community Portal Support Hours", "unit_price": "$140.00", "unit": "hour", "cap": "20 hours"},
         ],
         "surcharge_clause": (
-            "Section 3.1 excludes portal convenience fees, paper-statement charges, and account-setup surcharges "
+            "Section 3.1 excludes Express Processing Fees, portal convenience fees, paper-statement charges, and account-setup surcharges "
             "for municipal accounts unless authorized by a signed written addendum."
         ),
         "payment_terms": "Net 30 (public-sector billing schedule)",
-        "renewal_terms": "Annual public-sector service schedule; no unilateral rate increase or automatic penalty fee without 60-day written notice.",
+        "renewal_terms": "No automatic renewal without a written Legal amendment and 60-day written notice.",
         "liability_cap": "12 months of billed service fees",
         "note": "Account fee schedule only. Billing managers, finance controllers, and legal counsel decide credits, adjustments, holds, and term changes.",
     },
@@ -125,10 +125,10 @@ _VENDOR_CONTRACTS = {
         "account_type": "Commercial customer billing plan",
         "effective_dates": "2027-01-01 to 2027-12-31",
         "rate_card": [
-            {"item": "Store Operations Platform", "unit_price": "$190.00", "unit": "location", "cap": "15 locations"},
+            {"item": "Point-of-Sale Terminal Seats", "unit_price": "$35.00", "unit": "seat/month", "cap": "100 seats"},
             {"item": "Priority POS Support Add-On", "unit_price": "$45.00", "unit": "location", "cap": "15 locations"},
         ],
-        "surcharge_clause": "Section 5.2 excludes account-migration and billing-admin fees unless approved in writing.",
+        "surcharge_clause": "Section 5.2 excludes seasonal peak surcharges, account-migration fees, and billing-admin fees unless approved in writing.",
         "payment_terms": "Net 30",
         "renewal_terms": "No automatic renewal without 30-day advance written consent.",
         "liability_cap": "12 months of fees",
@@ -611,7 +611,7 @@ def _lookup(records, identifier, *, name_fields=(), allow_single_default=False):
         records, identifier, name_fields=name_fields, allow_single_default=allow_single_default,
     )
     if found is None:
-        raise ValueError("Unknown identifier; use a company, equipment name, or ID from the supplied text")
+        raise ValueError("Unknown identifier; use a company, item name, or ID from the supplied text")
     return found
 
 

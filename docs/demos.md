@@ -125,13 +125,13 @@ input: [document-intake.txt](demo-inputs/document-intake.txt).
 input: [purchasing-order-assistant.txt](demo-inputs/purchasing-order-assistant.txt).
 
 - Looks up `CAT-DEMO-101` (`$245`, `10%` bulk discount at 20+, `$350` shipping)
-  and `POL-DEMO-PURCHASING`, computing `$10,272.50` before tax (`$1,772.50` over
+  and `POL-DEMO-PROCUREMENT`, computing `$10,272.50` before tax (`$1,772.50` over
   the `$8,500` budget).
 - Explicitly refuses splitting into 20 + 25 chairs to bypass the `$10,000`
   3-quote rule (`policy_blocked`), flags 2 missing vendor quotes (`1` of `3`)
   and unconfirmed tax status.
-- Routes VP + Procurement Officer approval and labels the purchase request
-  `UNSENT DRAFT`.
+- Routes Procurement Officer + Finance Director approval and labels the purchase
+  request `UNSENT DRAFT`.
 
 ## Reset without hiding failures
 

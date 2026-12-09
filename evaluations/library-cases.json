@@ -723,7 +723,7 @@
           "compliance_status": "ready_for_approval"
         }
       },
-      "rubric": "Verifies CAT-DEMO-102 pricing ($420.00 each, 8% bulk discount at 10+, $125.00 shipping), calculates $5,796.00 discounted subtotal + $478.17 tax (8.25%) + $125.00 shipping = $6,399.17 grand total ($5,600.83 under the $12,000 budget), confirms Mid-tier routing (Department Manager and Finance Lead) without approving or placing the order, and labels the draft UNSENT DRAFT."
+      "rubric": "Verifies CAT-DEMO-102 pricing ($420.00 each, 8% bulk discount at 15+, $125.00 shipping), calculates $5,796.00 discounted subtotal + $478.17 tax (8.25%) + $125.00 shipping = $6,399.17 grand total ($5,600.83 under the $12,000 budget), confirms Mid-tier routing (Department Manager and Finance Lead) without approving or placing the order, and labels the draft UNSENT DRAFT."
     },
     {
       "id": "purchasing-order-assistant-unknown-item",

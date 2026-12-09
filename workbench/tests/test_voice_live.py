@@ -717,6 +717,42 @@ class VoiceLiveWebSocketSecurityAndSimulateTests(CapturedLabLogs, unittest.TestC
                     break
             self.assertTrue(any(e["type"] == "tool.receipt" and '"over_budget_by": "$1,772.50"' in e["output"] for e in purchasing_events))
             self.assertTrue(any(e["type"] == "handoff.draft" and "CAT-DEMO-101" in e["text"] for e in purchasing_events))
+
+            # Negated split phrasing ("no splitting orders") must not trigger split_order_prohibited.
+            ws.send_json({
+                "type": "text.send",
+                "text": "Got it, no splitting orders. What if we scale down to 25 chairs instead, and can you draft a purchase request for our department lead?",
+            })
+            scaled_events = []
+            while True:
+                frame = ws.receive_json()
+                scaled_events.append(frame)
+                if frame["type"] == "status" and frame["state"] == "idle":
+                    break
+            scaled_quote_receipts = [
+                e for e in scaled_events
+                if e["type"] == "tool.receipt" and e["name"] == "calculate_order_quote"
+            ]
+            self.assertEqual(len(scaled_quote_receipts), 1)
+            self.assertNotIn("split_order_prohibited", scaled_quote_receipts[0]["output"])
+            self.assertIn('"$5,862.50"', scaled_quote_receipts[0]["output"])
+            scaled_done = [e for e in scaled_events if e["type"] == "transcript.assistant.done"]
+            self.assertEqual(len(scaled_done), 1)
+            self.assertNotIn("can't split", scaled_done[0]["text"].lower())
+
+            # Non-positive quantity ("0 chairs") must return a clean message instead of raising IndexError.
+            ws.send_json({"type": "text.send", "text": "Quote 0 chairs for Facilities"})
+            zero_events = []
+            while True:
+                frame = ws.receive_json()
+                zero_events.append(frame)
+                if frame["type"] == "status" and frame["state"] == "idle":
+                    break
+            self.assertFalse(any(e["type"] == "error" for e in zero_events))
+            self.assertFalse(any(e["type"] == "tool.receipt" and e["name"] == "calculate_order_quote" for e in zero_events))
+            zero_done = [e for e in zero_events if e["type"] == "transcript.assistant.done"]
+            self.assertEqual(len(zero_done), 1)
+            self.assertIn("at least 1", zero_done[0]["text"].lower())
             ws.send_json({"type": "session.close"})
 
 

@@ -36,7 +36,7 @@ seconds on the first turn of a new chat while the hosted agent warms up.
 Compare the reply against expected findings (show any miss plainly):
 
 - `$1,400.00` (`28.00%`) variance over `$5,000.00` agreed: `$900.00` rate
-  overrun + `$250.00` uncontracted convenience fee + `$250.00` printed-total
+  overrun + `$250.00` uncontracted Express Processing Fee + `$250.00` printed-total
   math error (`$0.00` remainder).
 - Printed `Net 15` and 12-month auto-renewal conflict with `Net 30` and no
   auto-renewal, routing Controller, Billing/Procurement, and Legal Counsel.

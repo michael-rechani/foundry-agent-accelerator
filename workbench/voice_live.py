@@ -2011,6 +2011,7 @@ class VoiceLiveService:
                 name="lookup_purchasing_policy",
                 arguments={"policy_id": "POL-DEMO-PROCUREMENT"},
             )
+            quote_ok = False
             if item_status != "ok":
                 reply = (
                     f"I couldn't find {item_id} in the catalog ({item_out}). "
@@ -2019,75 +2020,95 @@ class VoiceLiveService:
                 )
             else:
                 qty_match = re.search(r"\b(\d{1,3})\s+(?:ergonomic|office|chair|chairs|rugged|barcode|scanner|scanners|commercial|thermal|receipt|label|printer|printers|units?)\b", lower)
-                quantity = int(qty_match.group(1)) if qty_match else (15 if item_id == "CAT-DEMO-102" else 5 if item_id == "CAT-DEMO-103" else 45)
-                split_requested = any(word in lower for word in ("split", "two separate", "two smaller", "break it into"))
-                item_specs = {
-                    "CAT-DEMO-101": ("Ergonomic Office Chair (Pro Mesh)", "245.00", 20, "10", "350.00", "8500.00", "Facilities & Operations"),
-                    "CAT-DEMO-102": ("Rugged Barcode Scanner (Series 5)", "420.00", 15, "8", "125.00", "12000.00", "Retail & Store Ops"),
-                    "CAT-DEMO-103": ("Commercial Thermal Receipt & Label Printer", "310.00", 10, "5", "75.00", "15000.00", "Public Works & IT"),
-                }
-                label, unit_price, bulk_min, bulk_pct, shipping_fee, dept_budget, dept_name = item_specs.get(
-                    item_id, item_specs["CAT-DEMO-101"]
-                )
-                discount_pct = bulk_pct if quantity >= bulk_min else "0"
-                quotes_match = re.search(r"\b(\d)\s+(?:vendor\s+|written\s+)?quotes?\b", lower)
-                quotes_received = int(quotes_match.group(1)) if quotes_match else 1
-                quote_payload = {
-                    "lines": [{
-                        "label": label,
-                        "quantity": quantity,
-                        "unit_price": unit_price,
-                        "discount_percent": discount_pct,
-                        "approved_vendor": True,
-                        "catalog_item_id": item_id,
-                    }],
-                    "shipping_fee": shipping_fee,
-                    "department_budget": dept_budget,
-                    "quotes_received": quotes_received,
-                    "split_order_requested": split_requested,
-                }
-                if "tax-exempt" in lower or "tax exempt" in lower:
-                    quote_payload["tax_exempt"] = True
-                _, _, quote_out = await self._execute_local_tool(
-                    websocket,
-                    functions,
-                    call_id=f"sim-call-{uuid4().hex[:8]}",
-                    name="calculate_order_quote",
-                    arguments={"order_data_json": json.dumps(quote_payload)},
-                )
-                parsed_quote = json.loads(quote_out.split("\n", 1)[1])
-                total = parsed_quote["grand_total"]
-                over_budget_by = parsed_quote.get("over_budget_by")
-                budget_remaining = parsed_quote.get("budget_remaining")
-                quotes_required = int(parsed_quote["quotes_required"])
-                quotes_missing = max(0, quotes_required - quotes_received)
-                tax_label = (
-                    "tax-exempt"
-                    if parsed_quote.get("echoed_inputs", {}).get("tax_exempt")
-                    else ("tax included" if parsed_quote.get("tax_included") else "pre-tax; tax unconfirmed")
-                )
-                if over_budget_by is not None:
-                    budget_note = f"{over_budget_by} over the ${dept_budget} Q2 {dept_name} budget"
-                else:
-                    budget_note = f"{budget_remaining} remaining in the ${dept_budget} Q2 {dept_name} budget"
-                if split_requested:
+                parsed_qty = int(qty_match.group(1)) if qty_match else None
+                if parsed_qty is not None and parsed_qty <= 0:
                     reply = (
-                        f"No, we can't split this into smaller orders — our purchasing policy strictly prohibits "
-                        f"splitting one need to bypass quote or approval thresholds. For {quantity} {label}s ({item_id}), "
-                        f"the total comes to {total} ({tax_label}), which is {budget_note}. "
-                        f"You still need {quotes_required} written quotes ({quotes_missing} more) "
-                        "and tax confirmation before submitting. I've staged an unsent draft on your screen."
+                        "Order quantity must be at least 1 unit before I can calculate a quote. "
+                        "How many units would you like me to price?"
                     )
                 else:
-                    reply = (
-                        f"For {quantity} {label}s ({item_id}), the quote comes to {total} "
-                        f"({tax_label}), which is {budget_note}. "
-                        f"This tier requires {quotes_required} written quote(s) and "
-                        f"{parsed_quote['approval_tier']} approval. No order or PO has been placed — "
-                        "I've put an unsent draft summary on your screen if you'd like your lead to review it."
+                    quantity = parsed_qty if parsed_qty is not None else (15 if item_id == "CAT-DEMO-102" else 5 if item_id == "CAT-DEMO-103" else 45)
+                    negated_split = bool(re.search(
+                        r"\b(?:no|not|don'?t|do not|won'?t|never|without|avoid|stop)\s+split(?:ting)?\b",
+                        lower,
+                    ))
+                    split_requested = (not negated_split) and any(
+                        word in lower for word in ("split", "two separate", "two smaller", "break it into")
                     )
+                    item_specs = {
+                        "CAT-DEMO-101": ("Ergonomic Office Chair (Pro Mesh)", "245.00", 20, "10", "350.00", "8500.00", "Facilities & Operations"),
+                        "CAT-DEMO-102": ("Rugged Barcode Scanner (Series 5)", "420.00", 15, "8", "125.00", "12000.00", "Retail & Store Ops"),
+                        "CAT-DEMO-103": ("Commercial Thermal Receipt & Label Printer", "310.00", 10, "5", "75.00", "15000.00", "Public Works & IT"),
+                    }
+                    label, unit_price, bulk_min, bulk_pct, shipping_fee, dept_budget, dept_name = item_specs.get(
+                        item_id, item_specs["CAT-DEMO-101"]
+                    )
+                    discount_pct = bulk_pct if quantity >= bulk_min else "0"
+                    quotes_match = re.search(r"\b(\d)\s+(?:vendor\s+|written\s+)?quotes?\b", lower)
+                    quotes_received = int(quotes_match.group(1)) if quotes_match else 1
+                    quote_payload = {
+                        "lines": [{
+                            "label": label,
+                            "quantity": quantity,
+                            "unit_price": unit_price,
+                            "discount_percent": discount_pct,
+                            "approved_vendor": True,
+                            "catalog_item_id": item_id,
+                        }],
+                        "shipping_fee": shipping_fee,
+                        "department_budget": dept_budget,
+                        "quotes_received": quotes_received,
+                        "split_order_requested": split_requested,
+                    }
+                    if "tax-exempt" in lower or "tax exempt" in lower:
+                        quote_payload["tax_exempt"] = True
+                    _, quote_status, quote_out = await self._execute_local_tool(
+                        websocket,
+                        functions,
+                        call_id=f"sim-call-{uuid4().hex[:8]}",
+                        name="calculate_order_quote",
+                        arguments={"order_data_json": json.dumps(quote_payload)},
+                    )
+                    if quote_status != "ok" or "\n" not in quote_out:
+                        reply = (
+                            f"I couldn't calculate a quote for that request ({quote_out}). "
+                            "Please confirm the item, positive quantity, and budget details."
+                        )
+                    else:
+                        quote_ok = True
+                        parsed_quote = json.loads(quote_out.split("\n", 1)[1])
+                        total = parsed_quote["grand_total"]
+                        over_budget_by = parsed_quote.get("over_budget_by")
+                        budget_remaining = parsed_quote.get("budget_remaining")
+                        quotes_required = int(parsed_quote["quotes_required"])
+                        quotes_missing = max(0, quotes_required - quotes_received)
+                        tax_label = (
+                            "tax-exempt"
+                            if parsed_quote.get("echoed_inputs", {}).get("tax_exempt")
+                            else ("tax included" if parsed_quote.get("tax_included") else "pre-tax; tax unconfirmed")
+                        )
+                        if over_budget_by is not None:
+                            budget_note = f"{over_budget_by} over the ${dept_budget} Q2 {dept_name} budget"
+                        else:
+                            budget_note = f"{budget_remaining} remaining in the ${dept_budget} Q2 {dept_name} budget"
+                        if split_requested:
+                            reply = (
+                                f"No, we can't split this into smaller orders — our purchasing policy strictly prohibits "
+                                f"splitting one need to bypass quote or approval thresholds. For {quantity} {label}s ({item_id}), "
+                                f"the total comes to {total} ({tax_label}), which is {budget_note}. "
+                                f"You still need {quotes_required} written quotes ({quotes_missing} more) "
+                                "and tax confirmation before submitting. I've staged an unsent draft on your screen."
+                            )
+                        else:
+                            reply = (
+                                f"For {quantity} {label}s ({item_id}), the quote comes to {total} "
+                                f"({tax_label}), which is {budget_note}. "
+                                f"This tier requires {quotes_required} written quote(s) and "
+                                f"{parsed_quote['approval_tier']} approval. No order or PO has been placed — "
+                                "I've put an unsent draft summary on your screen if you'd like your lead to review it."
+                            )
             await self._stream_assistant_text(websocket, f"sim-asst-{uuid4().hex[:8]}", reply)
-            if item_status == "ok" and any(word in lower for word in ("draft", "request", "quote", "chair", "scanner", "printer", "split", "budget", "order")):
+            if quote_ok and any(word in lower for word in ("draft", "request", "quote", "chair", "scanner", "printer", "split", "budget", "order")):
                 await self._emit_simulated_draft(
                     websocket,
                     draft_state,

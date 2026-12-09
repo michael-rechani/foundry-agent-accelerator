@@ -55,7 +55,7 @@ breaks down every variance without double-counting.
 
 | Source | Expected finding | Human follow-up |
 | --- | --- | --- |
-| `STMT-4418` / `ACCT-BILL-501` | `$1,400.00` (`28.00%`) variance over `$5,000.00` agreed: `$900.00` rate overrun + `$250.00` uncontracted convenience fee + `$250.00` printed-total math error (`$0.00` remainder) | Verify rate card and issue a corrected statement or credit memo |
+| `STMT-4418` / `ACCT-BILL-501` | `$1,400.00` (`28.00%`) variance over `$5,000.00` agreed: `$900.00` rate overrun + `$250.00` uncontracted Express Processing Fee + `$250.00` printed-total math error (`$0.00` remainder) | Verify rate card and issue a corrected statement or credit memo |
 | Printed terms / `ACCT-BILL-501` | Printed `Net 15` and 12-month auto-renewal conflict with `Net 30` and no auto-renewal | Obtain mandatory Legal Counsel sign-off before changing terms |
 | `FIN-DEMO-CTRL` approval matrix | Variance above `$1,000` / `5%` plus uncontracted fee triggers Controller, Billing/Procurement, and Legal gates | Keep adjustment/hold decisions with authorized owners |
 
@@ -89,14 +89,14 @@ follow the same zero-guessing, citation-first rules.
 **Scenario:** Open **Try an agent** > **Purchasing & Orders** (Chat or Voice
 Live) and click **Try example** (or paste
 [purchasing-order-assistant.txt](demo-inputs/purchasing-order-assistant.txt)).
-Fixed read-only lookups check `CAT-DEMO-101` and `POL-DEMO-PURCHASING`, and a
+Fixed read-only lookups check `CAT-DEMO-101` and `POL-DEMO-PROCUREMENT`, and a
 local `Decimal` quote calculator computes bulk discounts, shipping, tax, budget
 delta, and policy blocks.
 
 | Source | Expected finding | Human follow-up |
 | --- | --- | --- |
 | `CAT-DEMO-101` × 45 (`$245`, `10%` off at 20+, `$350` shipping) | Exact total `$10,272.50` before tax (`$11,025.00` list − `$1,102.50` discount + `$350.00` shipping), exceeding the `$8,500` budget by `$1,772.50` | Confirm budget exception or adjust order quantity |
-| `POL-DEMO-PURCHASING` / split request | Explicitly refuses splitting into 20 + 25 chairs to bypass the `$10,000` 3-quote bid threshold; flags 2 missing vendor quotes (`1` of `3`) | Collect 2 additional competitive quotes and route VP + Procurement Officer approval |
+| `POL-DEMO-PROCUREMENT` / split request | Explicitly refuses splitting into 20 + 25 chairs to bypass the `$10,000` 3-quote bid threshold; flags 2 missing vendor quotes (`1` of `3`) | Collect 2 additional competitive quotes and route Procurement Officer + Finance Director approval |
 | Tax status | Flags unconfirmed tax-exempt certificate / sales tax rate without inventing a rate | Supply tax-exempt certificate or local rate |
 
 The purchase request is labeled **UNSENT DRAFT**; the agent never places orders,
