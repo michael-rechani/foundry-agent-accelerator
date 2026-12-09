@@ -226,7 +226,7 @@ test('malformed prepared setup cannot become a publishable draft', async ({
   const state = await openCreation(page)
   state.invalidDraft = true
   await page.locator('.creation-template').first().click()
-  await page.getByRole('button', { name: 'Prepare setup', exact: true }).click()
+  await page.getByRole('button', { name: 'Review setup', exact: true }).click()
   await expect(page.getByRole('alert')).toContainText(
     'prepared setup response is invalid',
   )
@@ -246,7 +246,10 @@ test('saved-review links still open document reviews instead of the new default 
     page.getByRole('heading', { name: 'Document reviews', exact: true }),
   ).toBeVisible()
   await expect(
-    page.getByRole('heading', { name: 'Create an agent', exact: true }),
+    page.getByRole('heading', {
+      name: 'Publish to Microsoft Foundry',
+      exact: true,
+    }),
   ).toBeHidden()
   expect(state.posts).toHaveLength(0)
   expect(state.chat).toHaveLength(0)

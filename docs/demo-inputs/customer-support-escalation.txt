@@ -1,6 +1,10 @@
-Can you check this urgent customer ticket before our support lead and account manager reply? Look up their support plan and credit rules, calculate how long the issue has been open, flag what still needs to be confirmed, and draft a calm reply.
+Northwind Logistics sent an urgent email about ticket #8841. Can you check their support plan and credit rules, calculate how long the issue has been open, flag what engineering still needs to confirm, and draft a calm reply?
 
-Ticket SUP-DEMO-8841 | Account: ACCT-DEMO-4091 (Northwind Logistics) | Policy: POL-DEMO-ESCALATION
-Customer message (Priya Nair, VP of Operations, Northwind Logistics): Our nightly order export EXP-902 has been stuck since 2027-05-14 02:00 UTC. We need an immediate $750 credit and a guaranteed fix by 17:00 UTC today. Our annual renewal is coming up next quarter and this outage is putting that at risk.
-Support desk note N1 (checked at 2027-05-14 09:30 UTC): Our alert fired and ticket SUP-DEMO-8841 opened at 2027-05-14 03:30 UTC.
-On-call note N2: Engineering hasn't checked the EXP-902 logs yet, and the engineering lead hasn't confirmed whether this is a critical (SEV-1) or major (SEV-2) outage.
+Customer email (Priya Nair, VP of Operations, Northwind Logistics):
+"Our nightly order export (EXP-902) has been stuck since 2027-05-14 02:00 UTC. We need an immediate $750 credit and a guaranteed fix by 17:00 UTC today. Our annual renewal is coming up next quarter and this outage puts that at risk."
+
+Support desk note (checked at 2027-05-14 09:30 UTC):
+Our monitoring alert fired and ticket #8841 opened at 2027-05-14 03:30 UTC.
+
+On-call note:
+Engineering hasn't checked the EXP-902 logs yet, and the engineering lead hasn't confirmed whether this is a critical (SEV-1) or major (SEV-2) outage.

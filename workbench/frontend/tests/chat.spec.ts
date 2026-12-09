@@ -37,7 +37,13 @@ test('shared privacy notice is visible before sending or saving', async ({
 })
 
 test('preview chat does not promise shared persistence', async ({ page }) => {
-  await openWorkspace(page, { preview: true })
+  await openWorkspace(page, { preview: true, startup: true })
+  await expect(
+    page.getByRole('heading', {
+      level: 1,
+      name: 'Try Microsoft Foundry agents',
+    }),
+  ).toBeVisible()
   await expect(page.locator('#chat-privacy')).toHaveCount(0)
 })
 
@@ -55,7 +61,13 @@ test('composer says that Enter sends and Shift+Enter adds a line', async ({
 })
 
 test('local preview does not claim that Enter sends', async ({ page }) => {
-  await openWorkspace(page, { preview: true })
+  await openWorkspace(page, { preview: true, startup: true })
+  await expect(
+    page.getByRole('heading', {
+      level: 1,
+      name: 'Try Microsoft Foundry agents',
+    }),
+  ).toBeVisible()
   await expect(page.locator('#composer-hint')).toHaveCount(0)
 })
 
@@ -64,7 +76,13 @@ test('local preview offers Copy prompt instead of a Send that cannot work', asyn
   context,
 }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
-  const state = await openWorkspace(page, { preview: true })
+  const state = await openWorkspace(page, { preview: true, startup: true })
+  await expect(
+    page.getByRole('heading', {
+      level: 1,
+      name: 'Try Microsoft Foundry agents',
+    }),
+  ).toBeVisible()
   const box = page.getByRole('textbox', { name: 'Message' })
   const copy = page.getByRole('button', { name: 'Copy prompt' })
   await expect(page.getByRole('button', { name: 'Send message' })).toHaveCount(
@@ -100,10 +118,13 @@ test('chat starts with focused controls and preserves drafts when choosing an ag
   const state = await openWorkspace(page)
   await expect(
     page.getByRole('heading', {
-      name: 'Support escalation triage',
-      exact: true,
+      level: 1,
+      name: 'Try Microsoft Foundry agents',
     }),
   ).toBeVisible()
+  await expect(page.locator('.agent-picker .agent-name')).toHaveText(
+    'Customer Support',
+  )
   await expect(
     page.getByText('Foundry Agent Lab', { exact: true }),
   ).toHaveCount(1)
@@ -132,7 +153,7 @@ test('chat starts with focused controls and preserves drafts when choosing an ag
   const switcher = page.getByRole('dialog', { name: 'Choose an agent' })
   await expect(switcher).toBeVisible()
   await expect(
-    switcher.getByRole('button', { name: /Support escalation triage/ }),
+    switcher.getByRole('button', { name: /Customer Support/ }),
   ).toHaveAttribute('aria-current', 'true')
   await page.keyboard.press('Escape')
   await expect(switcher).toHaveCount(0)
@@ -150,14 +171,14 @@ test('default helper explains its job and offers example tasks without auto-send
     config: { agents: [guidedReview] },
   })
   await expect(page.locator('.agent-picker .agent-name')).toHaveText(
-    'Support escalation triage',
+    'Customer Support',
   )
   await expect(page.locator('.chat-welcome')).not.toContainText(
     'You are using an existing agent, not creating one',
   )
-  await expect(page.locator('.chat-welcome')).toContainText(
-    guidedReview.description,
-  )
+  await expect(
+    page.getByRole('region', { name: 'Available agents' }),
+  ).toContainText(guidedReview.description)
   await page.locator('.agent-about > summary').click()
   const infoPanel = page.getByRole('complementary', {
     name: 'Selected agent guide',
@@ -175,15 +196,15 @@ test('default helper explains its job and offers example tasks without auto-send
   )
   await expect(starterButtons.nth(0)).toHaveAttribute(
     'title',
-    'Can you check this urgent customer ticket before our support lead and account manager reply?',
+    'Northwind Logistics sent an urgent email about ticket #8841.',
   )
   await expect(starterButtons.nth(1)).toHaveAttribute(
     'title',
-    'Can you check who can approve this $300 credit request, verify how long the issue has been open, and draft an update for the customer?',
+    'A customer emailed upset that their order is 3 days late and wants a $150 refund plus overnight shipping.',
   )
   await expect(starterButtons.nth(2)).toHaveAttribute(
     'title',
-    'What can you help me with, what should I paste in, and which calls stay with our support team?',
+    'Harborview Supply asked for a $300 credit on ticket #8845.',
   )
   await expect(page.locator('#chat-privacy')).toBeInViewport({ ratio: 1 })
   await expect(
@@ -212,7 +233,7 @@ test('default helper explains its job and offers example tasks without auto-send
   await expect(page.locator('.catalog-agent')).toHaveCount(1)
   await expect(
     page.getByRole('heading', {
-      name: 'Support escalation triage',
+      name: 'Customer Support',
       exact: true,
     }),
   ).toBeVisible()

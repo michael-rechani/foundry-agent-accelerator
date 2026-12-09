@@ -161,10 +161,14 @@ export function ExploreDemos({
               ? `Uses ${preview ? `the ${agent.label} library preview` : agent.label}. Loading only fills the composer; you choose when to Send.`
               : 'This story is available to read now. Using its template requires preparing and publishing an agent; nothing is created automatically.'}{' '}
             {config.mode === 'preview'
-              ? 'Local preview makes no model calls and saves no records.'
+              ? 'Local preview makes no model calls and saves no chats.'
               : preview
-                ? 'Sending calls the model and can incur costs. Preview chats are not saved.'
-                : 'Sending invokes Foundry and can incur costs. Saved records are shared.'}
+                ? 'Sending calls the model and uses tokens. Preview chats are not saved.'
+                : config.history_enabled
+                  ? config.history_scope === 'owner'
+                    ? 'Sending invokes Foundry and uses model tokens. Saved chats are private to your account.'
+                    : 'Sending invokes Foundry and uses model tokens. Saved chats are shared in this Lab.'
+                  : 'Sending invokes Foundry and uses model tokens. Chats stay private to your account.'}
           </p>
           <p className="demo-example-label">
             <FlaskConical size={16} aria-hidden="true" />

@@ -13,6 +13,7 @@ import { mockApi } from './helpers/mock-api'
 import {
   hoodSwitch,
   libraryNav,
+  openChat,
   waitForLab,
   workspaceNav,
 } from './helpers/navigation'
@@ -46,12 +47,13 @@ test('the customer view hides technical details until Under the hood is on', asy
   await expect(hoodSwitch(page)).not.toBeChecked()
   await expect(
     page.getByRole('navigation', { name: 'Breadcrumb' }),
-  ).toContainText(/Agents\s*Library/)
+  ).toContainText(/Try an agent\s*Agent library/)
   await expect(workspaceNav(page).locator('.nav-section-label')).toHaveCount(0)
   for (const name of [
     'Overview',
     'Architecture',
-    'Performance',
+    'Performance & pricing',
+    'Request log',
     'Projects',
     'Add-ons',
   ])
@@ -68,28 +70,37 @@ test('the customer view hides technical details until Under the hood is on', asy
   await hoodSwitch(page).check()
   await expect(page.getByText('Model profile')).toBeVisible()
   await expect(workspaceNav(page).locator('.nav-section-label')).toHaveText([
-    'Operations',
-    'Workspace tools',
+    'Diagnostics',
   ])
   await expect(
     workspaceNav(page)
-      .getByRole('group', { name: 'Operations' })
+      .getByRole('group', { name: 'Diagnostics' })
       .getByRole('button'),
-  ).toHaveText(['Overview', 'Architecture', 'Performance', /^Request log/])
+  ).toHaveText([
+    'Overview',
+    'Architecture',
+    'Performance & pricing',
+    /^Request log/,
+  ])
 
   await page.reload()
   await expect(hoodSwitch(page)).toBeChecked()
 
-  await workspaceNav(page).getByRole('button', { name: 'Performance' }).click()
+  await workspaceNav(page)
+    .getByRole('button', { name: 'Performance & pricing', exact: true })
+    .click()
   await expect(
     page.getByRole('navigation', { name: 'Breadcrumb' }),
-  ).toContainText(/Operations\s*Performance/)
+  ).toContainText(/Developer tools\s*Performance & pricing/)
   await hoodSwitch(page).uncheck()
   await expect(
-    workspaceNav(page).getByRole('button', { name: /^Agents/ }),
+    workspaceNav(page).getByRole('button', {
+      name: 'Try an agent',
+      exact: true,
+    }),
   ).toHaveAttribute('aria-current', 'page')
   await expect(
-    workspaceNav(page).getByRole('button', { name: 'Performance' }),
+    workspaceNav(page).getByRole('button', { name: 'Performance & pricing' }),
   ).toHaveCount(0)
   expect(
     await page.evaluate(() =>
@@ -134,7 +145,9 @@ test('Foundry links appear only under the hood', async ({ page }) => {
   await expect(projectLink).toHaveAttribute('target', '_blank')
   await expect(projectLink).toHaveAttribute('rel', 'noopener noreferrer')
 
-  await workspaceNav(page).getByRole('button', { name: 'Performance' }).click()
+  await workspaceNav(page)
+    .getByRole('button', { name: 'Performance & pricing', exact: true })
+    .click()
   await expect(page.locator('.foundry-note').getByRole('link')).toHaveAttribute(
     'href',
     foundryPortal,
@@ -147,7 +160,7 @@ test('Foundry links appear only under the hood', async ({ page }) => {
     foundryPortal,
   )
 
-  await workspaceNav(page).getByRole('button', { name: 'Chat' }).click()
+  await openChat(page)
   await page.locator('.agent-about > summary').click()
   const runtime = page.locator('.agent-info-panel .catalog-runtime')
   await runtime.getByText('Developer setup details').click()
@@ -167,9 +180,15 @@ test('breadcrumbs link back to the library from its tabs', async ({ page }) => {
   await openCustomerView(page)
   await libraryNav(page).getByRole('button', { name: 'Guided demos' }).click()
   const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' })
-  await expect(crumbs).toContainText(/Agents\s*Guided demos/)
-  await crumbs.getByRole('button', { name: 'Agents' }).click()
-  await expect(crumbs).toContainText(/Agents\s*Library/)
+  await expect(crumbs).toContainText(/Try an agent\s*Guided examples/)
+  await crumbs.getByRole('button', { name: 'Try an agent' }).click()
+  await expect(page).toHaveURL(/#chat$/)
+  await expect(
+    workspaceNav(page).getByRole('button', {
+      name: 'Try an agent',
+      exact: true,
+    }),
+  ).toHaveAttribute('aria-current', 'page')
 })
 
 test('an agent page leads with plain actions and keeps setup details under the hood', async ({

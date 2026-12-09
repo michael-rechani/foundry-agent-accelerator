@@ -3,7 +3,7 @@ import { addOnGroupLabels, addOns } from '../src/add-on-catalog'
 import { registry } from './fixtures'
 import { openWorkspace } from './helpers/chat-lab'
 import { openLibrary } from './helpers/library-lab'
-import { workspaceNav } from './helpers/navigation'
+import { followLink } from './helpers/navigation'
 
 const askWhich = 'Which agent should I use or build?'
 const askHow = 'How is an agent built, and what can I add?'
@@ -14,9 +14,7 @@ const guide = (page: Page) =>
 // The guide sits behind "What can I create?" in the Agent library header. It
 // opens on the agents answer, so close that to start from the two questions.
 async function showGuide(page: Page) {
-  await workspaceNav(page)
-    .getByRole('button', { name: /^Agents/ })
-    .click()
+  await followLink(page, '#library')
   await page
     .locator('.library-hero')
     .getByRole('button', { name: /What can I create\?/ })
@@ -109,9 +107,15 @@ test('choosing another agent from the answer starts a chat with it', async ({
   await ask.getByRole('button', { name: askWhich }).click()
   await ask.getByRole('button', { name: `Use ${registry[2].label}` }).click()
   await expect(
-    page.getByRole('heading', { level: 1, name: registry[2].label }),
+    page.getByRole('heading', {
+      level: 1,
+      name: 'Try Microsoft Foundry agents',
+    }),
   ).toBeVisible()
   await expect(page.locator('.agent-picker')).toContainText(registry[2].label)
+  await expect(
+    page.locator('.showcase-tile-main', { hasText: registry[2].label }),
+  ).toHaveAttribute('aria-pressed', 'true')
   expect(state.requests).toHaveLength(0)
   expect(state.saves).toHaveLength(0)
 })
@@ -185,7 +189,10 @@ test('when agent creation is on, the answer offers it and nothing is made', asyn
   await expect(ask).not.toContainText("Agent creation isn't turned on")
   await ask.getByRole('button', { name: 'Create an agent' }).click()
   await expect(
-    page.getByRole('heading', { name: 'Create an agent', exact: true }),
+    page.getByRole('heading', {
+      name: 'Publish to Microsoft Foundry',
+      exact: true,
+    }),
   ).toBeVisible()
   expect(state.chat).toHaveLength(0)
   expect(state.drafts).toBe(0)

@@ -2,6 +2,7 @@ import { deflateRawSync } from 'node:zlib'
 import { type Page, expect, test } from '@playwright/test'
 import { docsScreenshot, guidedReview, registry } from './fixtures'
 import { openWorkspace } from './helpers/chat-lab'
+import { followLink, openBuild } from './helpers/navigation'
 
 const financeHelper = registry.find(
   (item) => item.id === 'finance-contract-control',
@@ -19,6 +20,15 @@ test.use({ storageState: { cookies: [], origins: [] } })
 
 const editor = (page: Page) =>
   page.getByRole('textbox', { name: 'Message', exact: true })
+
+async function openDesigner(page: Page) {
+  await openWorkspace(page, { config: withDesigner, startup: true })
+  await expect(page.locator('.try-showcase')).toBeVisible()
+  await openBuild(page)
+  await expect(page.locator('.chat-welcome h1')).toHaveText(
+    'Build your own agent',
+  )
+}
 
 function crc32(bytes: Uint8Array): number {
   let crc = 0xffffffff
@@ -133,7 +143,7 @@ test('docks the Live Agent Canvas across multi-turn spec revisions with field an
     ),
   ]
   let callIndex = 0
-  await openWorkspace(page, { config: withDesigner, startup: true })
+  await openDesigner(page)
   await page.unroute('**/api/reviews')
   await page.route('**/api/reviews', async (route) => {
     const text = replies[Math.min(callIndex, replies.length - 1)]
@@ -224,7 +234,7 @@ test('imports a .agent-bundle.zip in Chat, grounds remix history, diffs vs Impor
     }),
   ]
 
-  await openWorkspace(page, { config: withDesigner, startup: true })
+  await openDesigner(page)
   await page.unroute('**/api/reviews')
   await page.route('**/api/reviews', async (route) => {
     const body = route.request().postDataJSON() as {
@@ -345,12 +355,10 @@ test('imports a .foundry-agent.json from Agents library and handles corrupt file
   page,
 }) => {
   await openWorkspace(page, { config: withDesigner, startup: true })
+  await expect(page.locator('.try-showcase')).toBeVisible()
 
-  // Navigate to Agents library and import a Foundry prompt-agent JSON file.
-  await page
-    .getByRole('navigation', { name: 'Workspace' })
-    .getByRole('button', { name: /^Agents/ })
-    .click()
+  // Navigate to legacy Agents library (#library) and import a Foundry prompt-agent JSON file.
+  await followLink(page, '#library')
   await page
     .locator('input[aria-label="Import agent bundle into Chat"]')
     .setInputFiles({
@@ -374,7 +382,7 @@ test('imports a .foundry-agent.json from Agents library and handles corrupt file
       ),
     })
 
-  // Switches back to Chat with the Foundry JSON blueprint docked in the canvas.
+  // Switches to Build your own with the Foundry JSON blueprint docked in the canvas.
   const canvas = page.getByRole('complementary', { name: 'Live agent canvas' })
   await expect(canvas).toBeVisible()
   await expect(canvas).toContainText('Foundry JSON')
@@ -382,11 +390,11 @@ test('imports a .foundry-agent.json from Agents library and handles corrupt file
     canvas.getByRole('region', { name: 'Agent spec' }),
   ).toContainText('Claims Intake Assistant')
 
-  // Clearing the pre-turn import restores clean empty Chat.
+  // Clearing the pre-turn import restores clean empty Agent Designer.
   await canvas.getByRole('button', { name: 'Clear' }).click()
   await expect(canvas).toHaveCount(0)
   await expect(page.locator('.chat-welcome h1')).toHaveText(
-    'What do you want to build?',
+    'Build your own agent',
   )
 
   // Uploading a corrupt file displays a dismissible alert without crashing.
@@ -407,7 +415,7 @@ test('imports a .foundry-agent.json from Agents library and handles corrupt file
 test('keeps Live Agent Canvas overflow-free on desktop and 375px mobile viewports', async ({
   page,
 }) => {
-  await openWorkspace(page, { config: withDesigner, startup: true })
+  await openDesigner(page)
   await page
     .locator('input[aria-label="Import agent blueprint file"]')
     .setInputFiles({
@@ -464,7 +472,7 @@ test('captures Split-Pane Live Agent Canvas docs screenshots in light and dark t
   ]
   let callIndex = 0
 
-  await openWorkspace(page, { config: withDesigner, startup: true })
+  await openDesigner(page)
   await page.unroute('**/api/reviews')
   await page.route('**/api/reviews', async (route) => {
     const text = remixReplies[Math.min(callIndex, remixReplies.length - 1)]

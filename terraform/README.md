@@ -691,15 +691,15 @@ management-plane readback alone does not verify inference behavior. Further
 guidance and live verification are tracked in the
 [follow-up issue](https://github.com/michael-rechani/foundry-agent-accelerator/issues/522).
 
-A deployment capacity of 10 (the default for `model_router_deployment`, or for
-an opt-in fixed `model_deployment` such as `gpt-4.1`) allows 10,000 tokens and
-10 requests per minute. That is enough for the agents, but too little to use
-the deployment as the [live evaluation](../evaluations/README.md) judge.
-Foundry grades rows in parallel, and throttled rows fail the run. To judge with
-it, raise `model_router_deployment.capacity` (or an opt-in
-`model_deployment.capacity`), for example to 50. Because `GlobalStandard` bills
-per token, more capacity adds no idle cost, but it uses more regional quota.
-Set the value in the environment's variables, or the next apply reverts a
+A deployment capacity of 250 (the default for `model_router_deployment`) allows
+250,000 tokens and 250 requests per minute, giving multi-turn tool-calling
+agents and [live evaluations](../evaluations/README.md) headroom without HTTP
+429 throttling. (An opt-in fixed `model_deployment` with capacity 10 allows
+only 10,000 tokens and 10 requests per minute; raise its `capacity` before
+running multi-turn tool loops or parallel evaluations.) Because `GlobalStandard`
+bills per token, higher capacity adds no idle cost, though it draws from
+regional quota. Set any override in the environment's variables, or the next
+apply reverts a
 capacity raised by hand.
 
 The Agent Service's AI Search service is the largest fixed cost. It runs one

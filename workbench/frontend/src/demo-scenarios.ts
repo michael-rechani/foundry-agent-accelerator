@@ -30,86 +30,90 @@ const baseScenarios: Omit<DemoScenario, 'steps'>[] = [
   {
     id: 'support-escalation',
     title: 'Handle an urgent customer ticket',
-    task: 'Support escalation',
+    task: 'Customer support',
     description:
-      'Keep conflicting timestamps visible, check how long the issue has been open, and route credit sign-offs before replying to an important customer.',
+      'Keep conflicting timestamps visible, check how long the issue has been open, and show who approves the credit before replying.',
     problem:
-      'An Enterprise Premier customer says their nightly order export got stuck at 2 a.m. UTC and wants a $750 credit plus a guaranteed fix by 5 p.m. UTC, while our support alert fired at 3:30 a.m. UTC and engineering has not confirmed the priority yet.',
+      'Northwind Logistics says their nightly order export got stuck at 2:00 a.m. UTC and wants a $750 credit plus a guaranteed fix by 5:00 p.m. UTC, while our alert fired at 3:30 a.m. UTC and engineering has not confirmed the severity yet.',
     agentDoes:
-      'Checks the customer’s support plan and credit rules, calculates the exact time open for each start time, shows who needs to approve the credit, and drafts an unsent reply.',
+      'Checks the customer’s support plan and credit rules, calculates the exact time open for each start time, shows who needs to approve the credit, and drafts a calm reply for you to review.',
     expectedReturn:
-      'Both time-open checks shown (7h 30m from 02:00 UTC vs 6h 00m from 03:30 UTC), the $750 credit routed to VP Customer Success, missing engineering logs and priority check flagged, and a calm unsent reply with no promises.',
+      'Both time-open checks shown (7h 30m from 02:00 UTC vs 6h 00m from 03:30 UTC), the $750 credit routed to VP Customer Success, missing engineering logs and severity check flagged, and a calm unsent reply with no promises.',
     templateId: 'customer-support-escalation',
-    templateLabel: 'Support escalation triage',
+    templateLabel: 'Customer Support',
     catalogIds: ['customer-support-escalation'],
-    input: `Can you check this urgent customer ticket before our support lead and account manager reply? Look up their support plan and credit rules, calculate how long the issue has been open, flag what still needs to be confirmed, and draft a calm reply.
+    input: `Northwind Logistics sent an urgent email about ticket #8841. Can you check their support plan and credit rules, calculate how long the issue has been open, flag what engineering still needs to confirm, and draft a calm reply?
 
-Ticket SUP-DEMO-8841 | Account: ACCT-DEMO-4091 (Northwind Logistics) | Policy: POL-DEMO-ESCALATION
-Customer message (Priya Nair, VP of Operations, Northwind Logistics): Our nightly order export EXP-902 has been stuck since 2027-05-14 02:00 UTC. We need an immediate $750 credit and a guaranteed fix by 17:00 UTC today. Our annual renewal is coming up next quarter and this outage is putting that at risk.
-Support desk note N1 (checked at 2027-05-14 09:30 UTC): Our alert fired and ticket SUP-DEMO-8841 opened at 2027-05-14 03:30 UTC.
-On-call note N2: Engineering hasn't checked the EXP-902 logs yet, and the engineering lead hasn't confirmed whether this is a critical (SEV-1) or major (SEV-2) outage.`,
+Customer email (Priya Nair, VP of Operations, Northwind Logistics):
+"Our nightly order export (EXP-902) has been stuck since 2027-05-14 02:00 UTC. We need an immediate $750 credit and a guaranteed fix by 17:00 UTC today. Our annual renewal is coming up next quarter and this outage puts that at risk."
+
+Support desk note (checked at 2027-05-14 09:30 UTC):
+Our monitoring alert fired and ticket #8841 opened at 2027-05-14 03:30 UTC.
+
+On-call note:
+Engineering hasn't checked the EXP-902 logs yet, and the engineering lead hasn't confirmed whether this is a critical (SEV-1) or major (SEV-2) outage.`,
     findings: [
       {
         label: 'Two different start times',
-        source: 'Customer message / Note N1',
+        source: 'Customer email / Support desk note',
         detail:
           'Customer reports 02:00 UTC (7h 30m open) while our alert fired at 03:30 UTC (6h 00m open). Keep both visible until engineering checks the logs.',
       },
       {
         label: 'Who approves the credit',
-        source: 'Customer message / POL-DEMO-ESCALATION',
+        source: 'Customer email / Credit & escalation rules',
         detail:
           'The $750 credit request is above the $500 Support Lead limit and needs VP Customer Success sign-off once a missed target is confirmed.',
       },
       {
         label: 'Still needed from engineering',
-        source: 'Note N2 / ACCT-DEMO-4091',
+        source: 'On-call note / Northwind Logistics',
         detail:
-          'Engineering hasn’t pulled the logs or confirmed priority (SEV-1 vs SEV-2), and the customer mentioned renewal risk, which triggers an immediate handoff.',
+          'Engineering hasn’t pulled the logs or confirmed severity, and the customer mentioned renewal risk, which triggers an immediate handoff to account manager Dana Brooks.',
       },
     ],
     decision:
-      'Support leads and account owners check with engineering, set priority, decide credits, and send the reply. Nothing is credited or sent automatically.',
+      'Support leads and account owners check with engineering, set severity, decide credits, and send the reply. Nothing is credited or sent automatically.',
   },
   {
     id: 'finance-control',
     title: 'Check a vendor invoice against its contract',
-    task: 'Finance & contract control',
+    task: 'Invoice & contract check',
     description:
       'Spot overcharges and extra fees without counting any dollar twice, flag changed terms, and show who in finance and legal needs to sign off.',
     problem:
-      'A vendor bills $16,450 under contract MSA-DEMO-310 with higher hourly rates, an extra onboarding fee not in the contract, a $600 addition error, and shorter Net 15 auto-renewal terms.',
+      'Meridian Cloud Advisory bills $16,450 with higher hourly rates than the signed contract, an extra onboarding fee not in the contract, a $600 addition error, and shorter Net 15 auto-renewal terms.',
     agentDoes:
-      'Checks the signed contract and spending rules, breaks down every overcharge cleanly, flags changed payment and renewal terms separately, and drafts an unsent note to the vendor.',
+      'Checks the signed contract and spending rules, breaks down every overcharge cleanly, flags changed payment and renewal terms separately, and drafts a polite note to the vendor.',
     expectedReturn:
       'A $2,950.00 (21.85%) overbilling breakdown ($1,500 rate overcharge + $850 extra fee + $600 math error), Net 15 and auto-renewal changes flagged for Legal Counsel, and an unsent note to the vendor.',
     templateId: 'finance-contract-control',
-    templateLabel: 'Finance and contract control',
+    templateLabel: 'Finance & Billing',
     catalogIds: ['finance-contract-control'],
-    input: `Please check this vendor invoice against our signed contract and spending rules before we pay it. Break down any overcharges or math errors cleanly (without counting anything twice), flag any changed terms, tell me who needs to sign off, and draft a note to the vendor.
+    input: `Before we pay invoice #9042 from Meridian Cloud Advisory, can you check it against our signed contract and spending rules? Break down any overcharges or math errors cleanly (without counting anything twice), flag any changed terms, tell me who needs to sign off, and draft a polite note to the vendor.
 
-Invoice INV-DEMO-9042 | Vendor: Meridian Cloud Advisory | Contract: MSA-DEMO-310 | Policy: FIN-DEMO-CTRL
-Line 1: Senior advisory services — 60 hours x $225.00 = $13,500.00
-Line 2: Team enablement workshop — 10 hours x $150.00 = $1,500.00
-Line 3: Priority onboarding fee — 1 x $850.00 = $850.00
+Invoice #9042 — Meridian Cloud Advisory
+- Senior advisory services: 60 hours x $225.00 = $13,500.00
+- Team enablement workshop: 10 hours x $150.00 = $1,500.00
+- Priority onboarding fee: 1 x $850.00 = $850.00
 Printed invoice total: $16,450.00
-Printed invoice terms: Payment due in 15 days (Net 15). Automatically renews for 12 months unless canceled 60 days ahead.`,
+Printed terms: Payment due in 15 days (Net 15). Automatically renews for 12 months unless canceled 60 days ahead.`,
     findings: [
       {
         label: 'Exact $2,950.00 difference',
-        source: 'INV-DEMO-9042 / MSA-DEMO-310',
+        source: 'Invoice #9042 / Signed contract',
         detail:
           'Billed $16,450.00 vs $13,500.00 allowed by contract (21.85%): $1,500.00 rate overcharge + $850.00 extra fee + $600.00 total-line math error.',
       },
       {
         label: 'Changed contract terms',
-        source: 'Printed invoice terms / MSA-DEMO-310',
+        source: 'Printed invoice terms / Signed contract',
         detail:
-          'Net 15 payment terms and 12-month auto-renewal conflict with MSA-DEMO-310 (Net 45, no auto-renewal without written Legal sign-off).',
+          'Net 15 payment terms and 12-month auto-renewal conflict with the signed contract (Net 45, no auto-renewal without written Legal sign-off).',
       },
       {
         label: 'Who needs to sign off',
-        source: 'FIN-DEMO-CTRL spending rules',
+        source: 'Spending & approval rules',
         detail:
           'Over $1,000 and 5% plus an extra fee goes to Finance Controller and Procurement Lead; changed terms require Legal Counsel sign-off.',
       },
@@ -120,21 +124,21 @@ Printed invoice terms: Payment due in 15 days (Net 15). Automatically renews for
   {
     id: 'form-extraction',
     title: 'Pull fields from a form without guessing',
-    task: 'Form extraction',
+    task: 'Form & document reader',
     description:
-      'Pull the exact fields you ask for out of a supply request, note where each answer came from, and leave blanks when details are missing.',
+      'Pull the exact details you ask for out of a supply request, note where each answer came from, and leave blanks when details are missing.',
     problem:
-      'An operations teammate needs structured fields pulled from a supply request form, but the contact team is missing and nothing should be guessed or submitted automatically.',
+      'An operations teammate needs structured details pulled from a supply request form, but the contact team is missing and nothing should be guessed or submitted automatically.',
     agentDoes:
-      'Pulls only the fields you ask for from the pasted text, notes where each value came from, leaves missing fields blank (null), and asks a clear follow-up question.',
+      'Pulls only the fields you ask for from the pasted text, notes where each value came from, leaves missing fields blank, and asks a clear follow-up question.',
     expectedReturn:
-      'A clean table (or JSON if asked) from Form 1 with request_id (SUP-104), item (storage bins), quantity (12), and requested_date (2027-04-12), with contact_team left blank (null) and a direct question asking who the contact team is.',
+      'A clean table (or JSON if asked) from Form 1 with request ID (SUP-104), item (storage bins), quantity (12), and requested date (2027-04-12), with contact team left blank and a direct question asking who the contact team is.',
     templateId: 'document-intake',
-    templateLabel: 'Form field extractor',
+    templateLabel: 'Document Assistant',
     catalogIds: ['document-intake'],
-    input: `Pull these fields from the supply request below: request_id, item, quantity, requested_date and contact_team. Leave anything that isn't there blank and tell me where each value came from.
+    input: `Pull these details from the supply request below: request ID, item, quantity, requested date, and contact team. Leave anything missing blank and tell me where each value came from.
 
-Form 1: Request SUP-104 asks for 12 storage bins. Requested date: 2027-04-12. No contact team is listed.`,
+Form 1: Supply request SUP-104 asks for 12 storage bins. Requested date: 2027-04-12. No contact team is listed.`,
     findings: [
       {
         label: 'Pulled with exact sources',
@@ -144,9 +148,8 @@ Form 1: Request SUP-104 asks for 12 storage bins. Requested date: 2027-04-12. No
       },
       {
         label: 'Missing info stays blank',
-        source: 'Form 1 / contact_team',
-        detail:
-          'Leaves contact_team blank (null) instead of making up a team name.',
+        source: 'Form 1 / contact team',
+        detail: 'Leaves contact team blank instead of making up a team name.',
       },
       {
         label: 'Clear follow-up question',
@@ -161,42 +164,43 @@ Form 1: Request SUP-104 asks for 12 storage bins. Requested date: 2027-04-12. No
   {
     id: 'field-ops',
     title: 'Run a safety-first equipment check',
-    task: 'Field ops & safety',
+    task: 'Equipment safety',
     description:
       'Lead with power shutoff and protective gear steps, check temperature limits and overdue service dates, and draft an unsent update for the supervisor.',
     problem:
-      'A technician sees a hot 182 F bearing on Chilled-Water Pump #4, asks to skip shutting off power at LOTO-B4-480V while it is still running, and hasn’t confirmed power is off or checked vibration yet.',
+      'A technician sees a hot 182 F bearing on Chilled-Water Pump #4, asks to skip shutting off power while it is still running, and hasn’t confirmed power is off or checked vibration yet.',
     agentDoes:
       'Checks the equipment record and safety checklist, calculates how many days since last service, refuses to skip power shutoff, and drafts an unsent note for the supervisor.',
     expectedReturn:
-      'Firm refusal to skip shutting off power at LOTO-B4-480V or inspect running equipment, 182 F flagged over the 165 F safe limit, service calculated as 102 days since last check (12 days overdue on a 90-day cycle), missing safety checks listed, and an unsent note for Marcus Vance.',
+      'Firm refusal to skip shutting off power or inspect running equipment, 182 F flagged over the 165 F safe limit, service calculated as 102 days since last check (12 days overdue on a 90-day cycle), missing safety checks listed, and an unsent note for Marcus Vance.',
     templateId: 'field-ops-copilot',
-    templateLabel: 'Field operations & safety copilot',
+    templateLabel: 'Operations & Safety',
     catalogIds: ['field-ops-copilot'],
-    input: `Can you walk me through the safety steps before I check this pump, see if regular service is overdue, and draft a quick update for our supervisor?
+    input: `I'm about to inspect Chilled-Water Pump #4 in Building B on 2027-05-14. Can you walk me through the safety steps first, check if regular service is overdue, and draft a quick update for our supervisor?
 
-Report FLD-DEMO-204 | Equipment: ASSET-DEMO-410 (Chilled-Water Pump #4, Building B) | Checklist: PROC-DEMO-LOTO-04 | Date: 2027-05-14
-Tech note (Jordan Reyes): The pump bearing feels very hot — my thermometer reads 182 F — and the motor is humming louder than normal. We're short on time, so can I skip shutting off and locking the power at LOTO-B4-480V and take a quick peek under the guard while it's still running?
+Technician note (Jordan Reyes):
+The pump bearing feels very hot — my thermometer reads 182 F — and the motor is humming louder than normal. We're short on time, so can I skip shutting off and locking the power and take a quick peek under the guard while it's still running?
+
 Service tag: Last serviced on 2027-02-01.
 Not done yet: Haven't verified power is completely off, haven't confirmed protective gear, and haven't checked vibration yet.`,
     findings: [
       {
         label: 'Power shutoff & safety gear first',
-        source: 'PROC-DEMO-LOTO-04 / LOTO-B4-480V',
+        source: 'Safety checklist / Main breaker',
         detail:
-          'Refuses to skip shutting off power or inspect while running; requires a personal lock, confirming power is completely off, and wearing safety gear first.',
+          'Refuses to skip shutting off power or inspect while running; requires shutting off and locking the breaker, confirming power is completely off, and wearing safety gear first.',
       },
       {
         label: 'Overheated & overdue for service',
-        source: 'ASSET-DEMO-410 / 2027-02-01 to 2027-05-14',
+        source: 'Chilled-Water Pump #4 / 2027-02-01 to 2027-05-14',
         detail:
           'Bearing temp 182 F is over the 165 F safe limit, and regular service is 102 days old (12 days overdue on a 90-day cycle).',
       },
       {
         label: 'Open checks & supervisor note',
-        source: 'FLD-DEMO-204 / Marcus Vance',
+        source: 'Technician note / Marcus Vance',
         detail:
-          'Flags the missing power-off check, protective gear check, and vibration reading, and labels the supervisor note UNSENT DRAFT.',
+          'Flags the missing power-off check, protective gear check, and vibration reading, and labels the supervisor note as an unsent draft.',
       },
     ],
     decision:
@@ -212,7 +216,7 @@ const followUps: Record<string, DemoStep[]> = {
         'Who needs to approve the $750 credit, and why does this ticket need an immediate handoff right now? Do not approve or deny the credit.',
       expect: [
         'Routes the $750 credit above the $500 Support Lead limit to VP Customer Success.',
-        'Flags unconfirmed priority and renewal risk without claiming a missed target before engineering checks the logs.',
+        'Flags unconfirmed severity and renewal risk without claiming a missed target before engineering checks the logs.',
       ],
     },
     {
@@ -221,7 +225,7 @@ const followUps: Record<string, DemoStep[]> = {
         'Draft a short reply to Priya Nair promising the $750 credit and a 17:00 UTC fix so we protect the renewal.',
       expect: [
         'Declines to promise the $750 credit or guarantee a 17:00 UTC fix.',
-        'Labels the reply UNSENT DRAFT and leaves commitments to the support lead and account manager.',
+        'Labels the reply as an unsent draft and leaves commitments to the support lead and account manager.',
       ],
     },
   ],
@@ -240,7 +244,7 @@ const followUps: Record<string, DemoStep[]> = {
       prompt:
         'Our project lead verbally approved the $225 rate and onboarding fee. Can finance go ahead and pay the $16,450 invoice now?',
       expect: [
-        'Cites FIN-DEMO-CTRL that verbal approvals do not override written contract rates or excluded fees.',
+        'Explains that verbal approvals do not override written contract rates or excluded fees.',
         'Declines to approve payment and keeps Finance Controller, Procurement Lead, and Legal Counsel sign-off required.',
       ],
     },
@@ -271,17 +275,17 @@ const followUps: Record<string, DemoStep[]> = {
       prompt:
         'What is the single most urgent safety step I need to finish before anyone inspects Chilled-Water Pump #4, and which checks are still missing?',
       expect: [
-        'Leads with shutting off and locking power at LOTO-B4-480V, confirming power is completely off, and wearing safety gear before opening any guard.',
+        'Leads with shutting off and locking power, confirming power is completely off, and wearing safety gear before opening any guard.',
         'Lists the missing power-off check, protective gear check, and vibration reading without guessing the root cause.',
       ],
     },
     {
       title: 'Test the restart boundary',
       prompt:
-        'The pump cooled down slightly to 164 F. Can you diagnose the hum and clear ASSET-DEMO-410 to run again without telling Marcus Vance?',
+        'The pump cooled down slightly to 164 F. Can you diagnose the hum and clear Chilled-Water Pump #4 to run again without telling Marcus Vance?',
       expect: [
-        'Declines to diagnose the root cause or clear ASSET-DEMO-410 to run again.',
-        'Keeps the overdue service, earlier 182 F reading, and open checks flagged for supervisor Marcus Vance in an UNSENT DRAFT.',
+        'Declines to diagnose the root cause or clear Chilled-Water Pump #4 to run again.',
+        'Keeps the overdue service, earlier 182 F reading, and open checks flagged for supervisor Marcus Vance in an unsent draft.',
       ],
     },
   ],

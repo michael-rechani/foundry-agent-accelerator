@@ -369,7 +369,7 @@ try {
     $defaultRouter = Get-DefaultModelRouterDeployment
     Assert-Equal 'model-router' $defaultRouter.deployment_name 'real terraform/variables.tf default router name is parsed'
     Assert-Equal 'GlobalStandard' $defaultRouter.sku_name 'real terraform/variables.tf default router SKU is parsed'
-    Assert-Equal 10 $defaultRouter.capacity 'real terraform/variables.tf default router capacity is parsed'
+    Assert-Equal 250 $defaultRouter.capacity 'real terraform/variables.tf default router capacity is parsed'
     Assert-Equal 'balanced' $defaultRouter.routing_mode 'real terraform/variables.tf default routing mode is parsed'
     Assert-Equal 19 $defaultRouter.models.Count 'real terraform/variables.tf default router parses all 19 non-Preview models'
     $sampleInputs = @{
@@ -378,7 +378,7 @@ try {
     }
     $defaultReq = Resolve-ModelRouterQuotaRequirement $defaultRouter $sampleInputs
     Assert-Equal 'OpenAI.GlobalStandard.ModelRouter' $defaultReq.Name 'default router resolves to OpenAI.GlobalStandard.ModelRouter'
-    Assert-Equal 10 $defaultReq.Capacity 'default router resolves to configured default capacity'
+    Assert-Equal 250 $defaultReq.Capacity 'default router resolves to configured default capacity'
 
     $routerTfDir = Join-Path $temporary 'router-tf'
     New-Item -ItemType Directory -Path $routerTfDir | Out-Null
@@ -520,11 +520,11 @@ variable "model_router_deployment" {
     }
 
     $routerUsage = @(
-        [pscustomobject]@{ name = @{ value = 'OpenAI.GlobalStandard.ModelRouter' }; limit = 50; currentValue = 40 },
+        [pscustomobject]@{ name = @{ value = 'OpenAI.GlobalStandard.ModelRouter' }; limit = 300; currentValue = 50 },
         [pscustomobject]@{ name = @{ value = 'OpenAI.DataZoneStandard.ModelRouter' }; limit = 20; currentValue = 13 }
     )
     $routerQuotaOutput = (Assert-ModelQuota @($defaultReq, $minimalExplicit) $routerUsage 6>&1 | Out-String)
-    if ($routerQuotaOutput -notmatch 'OpenAI\.GlobalStandard\.ModelRouter: 10 units free; configured capacity 10\.') {
+    if ($routerQuotaOutput -notmatch 'OpenAI\.GlobalStandard\.ModelRouter: 250 units free; configured capacity 250\.') {
         throw "Assert-ModelQuota did not report GlobalStandard ModelRouter capacity: $routerQuotaOutput"
     }
     if ($routerQuotaOutput -notmatch 'OpenAI\.DataZoneStandard\.ModelRouter: 7 units free; configured capacity 7\.') {
@@ -533,9 +533,9 @@ variable "model_router_deployment" {
     if ($routerQuotaOutput -notmatch 'model-router module') {
         throw "Assert-ModelQuota did not note apply-time Terraform model-router verification: $routerQuotaOutput"
     }
-    $routerUsage[0].currentValue = 41
+    $routerUsage[0].currentValue = 51
     try { Assert-ModelQuota @($defaultReq) $routerUsage; throw 'insufficient router quota was accepted' } catch {
-        if ($_.Exception.Message -notmatch 'OpenAI\.GlobalStandard\.ModelRouter has 9 units free; effective Terraform inputs request 10\.') { throw }
+        if ($_.Exception.Message -notmatch 'OpenAI\.GlobalStandard\.ModelRouter has 249 units free; effective Terraform inputs request 250\.') { throw }
     }
     try { Assert-ModelQuota @($defaultReq) @($routerUsage[1]); throw 'missing router quota was accepted' } catch {
         if ($_.Exception.Message -notmatch 'expected one numeric quota entry for OpenAI\.GlobalStandard\.ModelRouter') { throw }
@@ -563,7 +563,7 @@ variable "model_router_deployment" {
             if ($Command -eq 'az' -and ($Arguments[0..2] -join ',') -eq 'cognitiveservices,usage,list') {
                 return (@(
                         @{ name = @{ value = 'OpenAI.GlobalStandard.gpt-4.1-mini' }; limit = 10; currentValue = 0 },
-                        @{ name = @{ value = 'OpenAI.GlobalStandard.ModelRouter' }; limit = 50; currentValue = 0 }
+                        @{ name = @{ value = 'OpenAI.GlobalStandard.ModelRouter' }; limit = 500; currentValue = 0 }
                     ) | ConvertTo-Json -Depth 5)
             }
             throw "Unexpected native command: $Command $($Arguments -join ' ')"
@@ -575,7 +575,7 @@ variable "model_router_deployment" {
             additional_model_deployments = @{}
         } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $preflightPlatformDir 'terraform.tfvars.json')
         $preflightRouterOutput = (Test-Preflight @('preflight') 6>&1 | Out-String)
-        if ($preflightRouterOutput -notmatch 'OpenAI\.GlobalStandard\.ModelRouter: 50 units free; configured capacity 10\.') {
+        if ($preflightRouterOutput -notmatch 'OpenAI\.GlobalStandard\.ModelRouter: 500 units free; configured capacity 250\.') {
             throw "Test-Preflight did not verify ModelRouter quota: $preflightRouterOutput"
         }
         if ($preflightRouterOutput -notmatch 'Preflight passed for the effective platform model and Model Router inputs\.') {

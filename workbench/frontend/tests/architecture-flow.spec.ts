@@ -1,7 +1,7 @@
 import { type Page, expect, test } from '@playwright/test'
 import { docsScreenshot, registry } from './fixtures'
 import { openOverview, openWorkspace } from './helpers/chat-lab'
-import { hoodSwitch, workspaceNav } from './helpers/navigation'
+import { followLink, hoodSwitch, workspaceNav } from './helpers/navigation'
 
 // Exact CSP served by workbench/app.py so browser tests catch any inline style,
 // inline script, or external asset regression before it reaches Container Apps.
@@ -92,7 +92,7 @@ test('Architecture explorer opens via #architecture, Operations sidebar, and Ope
   await expect(page).toHaveURL(/#architecture$/)
   await expect(
     page.getByRole('navigation', { name: 'Breadcrumb' }),
-  ).toContainText(/Operations\s*Architecture/)
+  ).toContainText(/Developer tools\s*Architecture/)
   await expect(
     workspaceNav(page).getByRole('button', {
       name: 'Architecture',
@@ -107,8 +107,10 @@ test('Architecture explorer opens via #architecture, Operations sidebar, and Ope
   ).toBeVisible()
   await expect(page.getByText('Auto-Route active in this Lab')).toBeVisible()
 
-  // 2) Toggling Under the hood off keeps #architecture reachable (no redirect)
+  // 2) Toggling Developer tools off returns to #chat while #architecture stays directly reachable via URL hash
   await hoodSwitch(page).uncheck()
+  await expect(page).toHaveURL(/#chat$/)
+  await followLink(page, '#architecture')
   await expect(page).toHaveURL(/#architecture$/)
   await expect(
     page.getByRole('heading', {
@@ -394,6 +396,7 @@ test('captures deterministic 1440x1000 Architecture Explorer docs screenshots in
 }, testInfo) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await openWorkspace(page, { config: autoConfig })
+  await hoodSwitch(page).uncheck()
   await page.goto('/#architecture')
 
   await expect(

@@ -77,17 +77,20 @@ test('creating from the library preselects the template without preparing or pub
     .getByRole('button', { name: 'Create this agent to test it' })
     .click()
   await expect(
-    page.getByRole('heading', { name: 'Create an agent', exact: true }),
+    page.getByRole('heading', {
+      name: 'Publish to Microsoft Foundry',
+      exact: true,
+    }),
   ).toBeVisible()
   await expect(
     page.locator('.creation-template[aria-pressed="true"]'),
   ).toContainText(support.label)
   await expect(
-    page.getByRole('textbox', { name: 'What should the agent help with?' }),
+    page.getByRole('textbox', { name: 'What should your agent help with?' }),
   ).toHaveValue(support.example_request)
-  await expect(
-    page.getByRole('combobox', { name: 'Prepared template' }),
-  ).toHaveValue(support.id)
+  await expect(page.locator('.creation-picked')).toContainText(
+    `Starting from ${support.label}.`,
+  )
   expect(state.drafts).toBe(0)
   expect(state.creations).toBe(0)
 })
@@ -136,7 +139,7 @@ test('a created agent opens in Chat as a draft and its request is logged and mea
   await screenshot(page, testInfo, 'request-log.png')
 
   await workspaceNav(page)
-    .getByRole('button', { name: 'Performance', exact: true })
+    .getByRole('button', { name: 'Performance & pricing', exact: true })
     .click()
   await expect(page.locator('.metric-strip-4 > div')).toHaveCount(4)
   await expect(

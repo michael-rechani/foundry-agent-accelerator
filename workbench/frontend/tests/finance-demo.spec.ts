@@ -149,8 +149,9 @@ test('editing the sample does not attach the original story to a different reque
 test('choosing the canonical starter in a fresh chat also restores the demo story', async ({
   page,
 }) => {
+  const record = readyRecord(finance)
   const state = await openLibrary(page, {
-    record: readyRecord(finance),
+    record,
     chatAnswer: answer,
   })
   await openAgent(page, finance.label)
@@ -158,6 +159,10 @@ test('choosing the canonical starter in a fresh chat also restores the demo stor
     .getByRole('button', { name: 'Try it in Chat', exact: true })
     .click()
   await page.getByRole('button', { name: 'New chat', exact: true }).click()
+  await page
+    .getByRole('region', { name: 'Available agents' })
+    .getByRole('button', { name: record.name, exact: true })
+    .click()
   await page
     .getByRole('button', { name: 'Try the sample', exact: true })
     .click()
@@ -194,7 +199,7 @@ test('the finance guided demo can load the same sample without creating or sendi
   })
   await page
     .getByRole('navigation', { name: 'Demo scenarios' })
-    .getByRole('button', { name: /Finance & contract control/ })
+    .getByRole('button', { name: new RegExp(scenario.task) })
     .click()
   await expect(page.getByRole('region', { name: 'Demo story' })).toContainText(
     scenario.problem,

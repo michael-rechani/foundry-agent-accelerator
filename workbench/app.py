@@ -432,6 +432,19 @@ def _flatten_hosted_history(prompt):
     return "\n".join(lines)
 
 
+def _is_rate_limited_response(response, stream_error_code=None, stream_rate_limited=False):
+    if stream_rate_limited:
+        return True
+    error = getattr(response, "error", None) if response is not None else None
+    error_code = error.get("code") if isinstance(error, dict) else getattr(error, "code", None)
+    error_message = error.get("message") if isinstance(error, dict) else getattr(error, "message", None)
+    combined = f"{stream_error_code or ''} {error_code or ''} {error_message or ''}".lower()
+    return any(
+        marker in combined
+        for marker in ("rate_limit", "rate limit", "too many requests", "429", "tokens per minute")
+    )
+
+
 def _hosted_incomplete_log(
     agent,
     response,
@@ -440,6 +453,7 @@ def _hosted_incomplete_log(
     had_history,
     reuse,
     stream_error_code=None,
+    rate_limited=False,
     retrying_flattened=False,
 ):
     """Build a strictly non-PII structured event payload for incomplete hosted responses."""
@@ -465,6 +479,7 @@ def _hosted_incomplete_log(
         "status": status,
         "incomplete_reason": incomplete_reason,
         "error_code": error_code,
+        "rate_limited": bool(rate_limited),
         "output_types": output_types,
         "had_history": bool(had_history),
         "reuse": reuse,
@@ -552,28 +567,52 @@ class FoundryGateway:
             usage.append(usage_record(response, agent_name=agent.get("agent")))
 
         incomplete = response is None or response.status != "completed" or not text.strip()
+        rate_limited = _is_rate_limited_response(
+            response, stream_error_code, bool(first_diagnostics.get("rate_limited")),
+        )
+        if incomplete and rate_limited:
+            LOGGER.warning(json.dumps(_hosted_incomplete_log(
+                agent, response, output,
+                had_history=had_history, reuse=reuse,
+                stream_error_code=stream_error_code, rate_limited=True, retrying_flattened=False,
+            )))
+            raise ModelBudgetWait(15)
+
         if incomplete and had_history and not saw_text:
             LOGGER.warning(json.dumps(_hosted_incomplete_log(
                 agent, response, output,
                 had_history=had_history, reuse=reuse,
-                stream_error_code=stream_error_code, retrying_flattened=True,
+                stream_error_code=stream_error_code, rate_limited=False, retrying_flattened=True,
             )))
             if on_event is not None:
                 await on_event({"type": "reset"})
             leased = None
             reuse = "retry_flattened"
-            response, output, text, _, stream_error_code = await _invoke(_flatten_hosted_history(prompt), {})
+            retry_diagnostics = {}
+            response, output, text, _, stream_error_code = await _invoke(
+                _flatten_hosted_history(prompt), {}, retry_diagnostics,
+            )
             if response is not None and response_content_filtered(response):
                 raise ContentFilterBlocked("content_filter")
             if usage is not None and response is not None:
                 usage.append(usage_record(response, agent_name=agent.get("agent")))
             incomplete = response is None or response.status != "completed" or not text.strip()
+            rate_limited = _is_rate_limited_response(
+                response, stream_error_code, bool(retry_diagnostics.get("rate_limited")),
+            )
+            if incomplete and rate_limited:
+                LOGGER.warning(json.dumps(_hosted_incomplete_log(
+                    agent, response, output,
+                    had_history=had_history, reuse=reuse,
+                    stream_error_code=stream_error_code, rate_limited=True, retrying_flattened=False,
+                )))
+                raise ModelBudgetWait(15)
 
         if incomplete:
             LOGGER.warning(json.dumps(_hosted_incomplete_log(
                 agent, response, output,
                 had_history=had_history, reuse=reuse,
-                stream_error_code=stream_error_code, retrying_flattened=False,
+                stream_error_code=stream_error_code, rate_limited=rate_limited, retrying_flattened=False,
             )))
             if response is None:
                 return "incomplete", "", []

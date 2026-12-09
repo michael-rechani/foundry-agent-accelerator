@@ -467,22 +467,64 @@ def _control_math(control_data_json):
     }
 
 
-def _lookup(records, identifier):
-    key = identifier.strip().upper() if isinstance(identifier, str) else None
-    if key not in records:
-        raise ValueError("Unknown identifier; use an identifier from the supplied text")
-    return deepcopy(records[key])
+_DEFAULT_POLICY_ALIASES = frozenset({
+    "default", "standard", "policy", "general", "escalation", "support",
+    "credit", "approval", "finance", "control", "safety", "checklist", "procedure",
+    "lockout", "loto", "pre-inspection", "approval matrix", "escalation policy",
+    "safety checklist",
+})
 
 
-def _lookup_sample(records, identifier, label):
-    key = identifier.strip().upper() if isinstance(identifier, str) else None
-    if key not in records:
+def _normalize_lookup(value):
+    return re.sub(r"[^a-z0-9]+", " ", value.lower()).strip()
+
+
+def _resolve_record(records, identifier, *, name_fields=(), allow_single_default=False):
+    if not isinstance(identifier, str):
+        return None
+    raw = identifier.strip()
+    key = raw.upper()
+    if key in records:
+        return deepcopy(records[key])
+    norm = _normalize_lookup(raw)
+    if allow_single_default and len(records) == 1 and norm in _DEFAULT_POLICY_ALIASES:
+        return deepcopy(next(iter(records.values())))
+    if norm and name_fields:
+        matches = []
+        for record in records.values():
+            for field in name_fields:
+                candidate = record.get(field)
+                if not isinstance(candidate, str):
+                    continue
+                cand_norm = _normalize_lookup(candidate)
+                if cand_norm and (norm == cand_norm or (len(norm) >= 4 and (norm in cand_norm or cand_norm in norm))):
+                    matches.append(record)
+                    break
+        if len(matches) == 1:
+            return deepcopy(matches[0])
+    return None
+
+
+def _lookup(records, identifier, *, name_fields=(), allow_single_default=False):
+    found = _resolve_record(
+        records, identifier, name_fields=name_fields, allow_single_default=allow_single_default,
+    )
+    if found is None:
+        raise ValueError("Unknown identifier; use a company, equipment name, or ID from the supplied text")
+    return found
+
+
+def _lookup_sample(records, identifier, label, *, name_fields=(), allow_single_default=False):
+    found = _resolve_record(
+        records, identifier, name_fields=name_fields, allow_single_default=allow_single_default,
+    )
+    if found is None:
         available = ", ".join(sorted(records))
         raise ValueError(
-            f"Unknown {label}; use an identifier from the supplied text "
+            f"Unknown {label}; use a name or identifier from the supplied text "
             f"(available_ids: {available})"
         )
-    return deepcopy(records[key])
+    return found
 
 
 def _inspection_window(last_service_date, inspection_date, interval_days):
@@ -553,12 +595,12 @@ def create_demo_tools(template_id, agent_name):
         })
 
     def lookup_support_account(account_id: str) -> str:
-        """Look up a customer support account's tier, SLA targets, and CSM owner by account ID. Read-only; never modifies an account."""
-        return receipt(_lookup(_SUPPORT_ACCOUNTS, account_id))
+        """Look up a customer's support plan, response targets, and account owner by company name or account ID. Read-only; never modifies an account."""
+        return receipt(_lookup(_SUPPORT_ACCOUNTS, account_id, name_fields=("account_name",)))
 
     def lookup_escalation_policy(policy_id: str) -> str:
-        """Look up support escalation triggers, SLA rules, and credit approval limits by policy ID. Read-only; never approves credits or escalations."""
-        return receipt(_lookup(_ESCALATION_POLICIES, policy_id))
+        """Look up escalation triggers, response targets, and credit approval limits (pass 'default' or a policy ID). Read-only; never approves credits or escalations."""
+        return receipt(_lookup(_ESCALATION_POLICIES, policy_id, name_fields=("policy_name",), allow_single_default=True))
 
     def calculate_sla_elapsed(opened_at: str, checked_at: str) -> str:
         """Calculate signed UTC elapsed time between two copied timestamps. Read-only.
@@ -571,12 +613,12 @@ def create_demo_tools(template_id, agent_name):
         return receipt(_sla_elapsed(opened_at, checked_at), calculation=True)
 
     def lookup_vendor_contract(contract_id: str) -> str:
-        """Look up a vendor contract's rate card, caps, payment, and renewal terms by contract ID. Read-only; never amends a contract."""
-        return receipt(_lookup(_VENDOR_CONTRACTS, contract_id))
+        """Look up a vendor contract's rates, hour caps, payment, and renewal terms by vendor name or contract ID. Read-only; never amends a contract."""
+        return receipt(_lookup(_VENDOR_CONTRACTS, contract_id, name_fields=("vendor",)))
 
     def lookup_approval_matrix(policy_id: str) -> str:
-        """Look up finance and legal approval thresholds by policy ID. Read-only; never approves or holds payment."""
-        return receipt(_lookup(_APPROVAL_MATRICES, policy_id))
+        """Look up finance and legal approval thresholds (pass 'default' or a policy ID). Read-only; never approves or holds payment."""
+        return receipt(_lookup(_APPROVAL_MATRICES, policy_id, name_fields=("policy_name",), allow_single_default=True))
 
     def calculate_control_math(control_data_json: str) -> str:
         """Calculate exact Decimal invoice-to-contract variances from copied invoice and contract figures. Read-only.
@@ -591,12 +633,12 @@ def create_demo_tools(template_id, agent_name):
         return receipt(_control_math(control_data_json), calculation=True)
 
     def lookup_field_asset(asset_id: str) -> str:
-        """Look up equipment specs, safe operating limits, power lockout point, required protective gear, last service date, and supervisor by equipment ID. Read-only; never changes maintenance records."""
-        return receipt(_lookup_sample(_FIELD_ASSETS, asset_id, "equipment record"))
+        """Look up equipment specs, safe operating limits, breaker lock point, required protective gear, last service date, and supervisor by equipment name or ID. Read-only; never changes maintenance records."""
+        return receipt(_lookup_sample(_FIELD_ASSETS, asset_id, "equipment record", name_fields=("asset_name",)))
 
     def lookup_safety_checklist(procedure_id: str) -> str:
-        """Look up required safety steps, stop triggers, and supervisor boundaries by checklist ID. Read-only; never waives power shutoff or approves work."""
-        return receipt(_lookup_sample(_SAFETY_CHECKLISTS, procedure_id, "safety checklist"))
+        """Look up required safety steps, stop triggers, and supervisor boundaries (pass 'default' or a checklist ID). Read-only; never waives power shutoff or approves work."""
+        return receipt(_lookup_sample(_SAFETY_CHECKLISTS, procedure_id, "safety checklist", name_fields=("procedure_name",), allow_single_default=True))
 
     def calculate_inspection_window(last_service_date: str, inspection_date: str, interval_days: str) -> str:
         """Calculate signed calendar days since last maintenance and whether service is overdue or still within its window. Read-only.

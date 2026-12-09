@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
-import { Check, ChevronsUpDown, LibraryBig, Search } from 'lucide-react'
+import { Check, ChevronsUpDown, Search, Wand2 } from 'lucide-react'
 import type { Agent } from './workspace-config'
 
 // `detail` is only searched; the list shows each agent's description.
@@ -210,7 +210,7 @@ export function AgentSwitcher({
               onBrowse()
             }}
           >
-            <LibraryBig size={15} aria-hidden="true" /> Browse the full library
+            <Wand2 size={15} aria-hidden="true" /> Build your own agent
           </button>
         </div>
       )}

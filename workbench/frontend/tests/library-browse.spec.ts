@@ -3,7 +3,7 @@ import { screenshot } from './fixtures'
 import { catalog, finance, support, templates } from './helpers/catalog'
 import { expectFitsViewport } from './helpers/layout'
 import { openLibrary } from './helpers/library-lab'
-import { workspaceNav } from './helpers/navigation'
+import { followLink } from './helpers/navigation'
 
 test('browse, filter and search the catalog with live counts', async ({
   page,
@@ -155,9 +155,7 @@ test('the library switches between cards and a list and remembers the choice', a
   // An unsent draft would make the reload below ask before leaving.
   await editor.fill('')
 
-  await workspaceNav(page)
-    .getByRole('button', { name: /^Agents/ })
-    .click()
+  await followLink(page, '#library')
   await page.reload()
   await expect(listButton).toHaveAttribute('aria-pressed', 'true')
   await expect(rows).toHaveCount(templates.length)

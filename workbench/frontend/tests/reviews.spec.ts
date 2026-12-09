@@ -36,20 +36,21 @@ test('navigation is labelled and conversation actions stay in Chat', async ({
   await screenshot(page, testInfo, 'reviews-navigation.png')
   const navigation = workspaceNav(page)
   for (const label of [
-    'Chat',
-    'Agents',
-    'Shared history',
+    'Try an agent',
+    'Build your own',
     'Document reviews',
-    'Performance',
+    'Overview',
+    'Architecture',
+    'Performance & pricing',
   ]) {
     await expect(
       navigation.locator('span').filter({ hasText: new RegExp(`^${label}$`) }),
     ).toBeVisible()
   }
-  for (const label of ['Chat', 'Agents', 'Performance']) {
+  for (const label of ['Try an agent', 'Overview', 'Performance & pricing']) {
     await navigation.getByRole('button', { name: label, exact: true }).click()
     await expect(page.getByText('Local preview', { exact: true })).toBeVisible()
-    if (label === 'Chat') {
+    if (label === 'Try an agent') {
       await expect(
         page.getByRole('button', { name: 'Export conversation' }),
       ).toHaveCount(0)
@@ -66,7 +67,7 @@ test('navigation is labelled and conversation actions stay in Chat', async ({
     }
     await page.screenshot({
       path: testInfo.outputPath(
-        `${label.toLowerCase().replaceAll(' ', '-')}.png`,
+        `${label.toLowerCase().replaceAll(/[^a-z0-9]+/g, '-')}.png`,
       ),
     })
   }
@@ -111,7 +112,7 @@ test('document reviews use the Lab default and do not transfer Chat drafts', asy
   )!
   const state = await openReviews(page, false, [guidedReview, caseAgent])
   const navigation = workspaceNav(page)
-  await navigation.getByRole('button', { name: /^Agents/ }).click()
+  await followLink(page, '#library')
   await libraryNav(page)
     .getByRole('button', { name: /^Ready to chat/ })
     .click()
@@ -133,7 +134,7 @@ test('document reviews use the Lab default and do not transfer Chat drafts', asy
   await expect(page.getByLabel('Checklist, one item per line')).toHaveValue('')
   await expect(page.getByLabel('Document 1', { exact: true })).toHaveValue('')
   await expect(page.locator('.review-form-bar')).toContainText(
-    'Agent doing this check: Support escalation triage',
+    'Agent doing this check: Customer Support',
   )
   await expect(page.locator('.review-form-bar')).toContainText(
     "Uses the Lab's default agent, not your Chat selection",
@@ -179,7 +180,9 @@ test('document reviews use the Lab default and do not transfer Chat drafts', asy
   expect(JSON.stringify(state.creations[0])).not.toContain('only for Chat')
   expect(state.executions).toBe(0)
   expect(state.chatRequests).toBe(0)
-  await navigation.getByRole('button', { name: 'Chat', exact: true }).click()
+  await navigation
+    .getByRole('button', { name: 'Try an agent', exact: true })
+    .click()
   await expect(page.locator('.agent-picker .agent-name')).toHaveText(
     caseAgent.label,
   )
@@ -195,7 +198,10 @@ test('invalid review links fall back to Chat without opening a review', async ({
   await page.goto('/#review-not-a-valid-id')
   await page.reload()
   await expect(
-    workspaceNav(page).getByRole('button', { name: 'Chat' }),
+    workspaceNav(page).getByRole('button', {
+      name: 'Try an agent',
+      exact: true,
+    }),
   ).toHaveAttribute('aria-current', 'page')
   await expect(
     page.getByRole('heading', { name: 'Document reviews', exact: true }),
@@ -218,7 +224,9 @@ test('a review link followed after the Lab has loaded opens the review', async (
   await expectReviewOpen(page)
 
   await page.getByRole('button', { name: 'Back to reviews' }).click()
-  await navigation.getByRole('button', { name: 'Chat', exact: true }).click()
+  await navigation
+    .getByRole('button', { name: 'Try an agent', exact: true })
+    .click()
   await expect(
     page.getByRole('textbox', { name: 'Message', exact: true }),
   ).toBeVisible()
@@ -238,7 +246,10 @@ test('back and forward move between a review link and Chat', async ({
   const state = await openReviews(page)
   await create(page)
   const navigation = workspaceNav(page)
-  const chat = navigation.getByRole('button', { name: 'Chat', exact: true })
+  const chat = navigation.getByRole('button', {
+    name: 'Try an agent',
+    exact: true,
+  })
   const reviews = navigation.getByRole('button', {
     name: 'Document reviews',
     exact: true,
@@ -303,7 +314,10 @@ test('a review link followed from another page asks before discarding a review t
   await create(page)
   const link = '#' + state.document!.id
   const navigation = workspaceNav(page)
-  const chat = navigation.getByRole('button', { name: 'Chat', exact: true })
+  const chat = navigation.getByRole('button', {
+    name: 'Try an agent',
+    exact: true,
+  })
   await page.getByRole('button', { name: 'Back to reviews' }).click()
   await page.getByRole('button', { name: 'New review', exact: true }).click()
   await page.getByLabel('Review title').fill('Half-written fictional review')

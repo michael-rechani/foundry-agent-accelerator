@@ -98,20 +98,21 @@ class VoiceLiveConfigAndHelpersTests(CapturedLabLogs, unittest.TestCase):
         agents = body["agents"]
         self.assertEqual(len(agents), 2)
         self.assertEqual(agents[0]["template_id"], "customer-support-escalation")
-        self.assertEqual(agents[0]["label"], "Support escalation triage")
+        self.assertEqual(agents[0]["label"], "Customer Support")
         self.assertEqual(agents[0]["voice"], "en-US-Ava:DragonHDLatestNeural")
-        self.assertEqual(agents[0]["role"], "Customer support & urgent escalations")
+        self.assertEqual(agents[0]["role"], "Customer issues, refunds & urgent escalations")
         self.assertEqual(len(agents[0]["sample_utterances"]), 2)
-        self.assertIn("ACCT-DEMO-4091", agents[0]["sample_utterances"][0])
+        self.assertIn("Northwind Logistics", agents[0]["sample_utterances"][0])
+        self.assertNotIn("DEMO", agents[0]["sample_utterances"][0])
         self.assertTrue(agents[0]["simulated_script_available"])
 
         self.assertEqual(agents[1]["template_id"], "field-ops-copilot")
-        self.assertEqual(agents[1]["label"], "Field operations & safety copilot")
+        self.assertEqual(agents[1]["label"], "Operations & Safety")
         self.assertEqual(agents[1]["voice"], "en-US-Andrew:DragonHDLatestNeural")
-        self.assertEqual(agents[1]["role"], "Equipment safety check & supervisor updates")
+        self.assertEqual(agents[1]["role"], "Safety checks, maintenance & supervisor updates")
         self.assertEqual(len(agents[1]["sample_utterances"]), 2)
-        self.assertIn("ASSET-DEMO-410", agents[1]["sample_utterances"][0])
-        self.assertIn("PROC-DEMO-LOTO-04", agents[1]["sample_utterances"][0])
+        self.assertIn("Chilled-Water Pump #4", agents[1]["sample_utterances"][0])
+        self.assertNotIn("DEMO", agents[1]["sample_utterances"][0])
         self.assertNotIn("PPE", agents[1]["role"])
         self.assertNotIn("frontline", agents[1]["role"].lower())
         self.assertTrue(agents[1]["simulated_script_available"])
@@ -395,7 +396,7 @@ class VoiceLiveConfigAndHelpersTests(CapturedLabLogs, unittest.TestCase):
         instructions, tools = resolve_voice_runtime("field-ops-copilot")
         self.assertIn("shut off power", instructions)
         self.assertIn("protective gear", instructions)
-        self.assertIn("PROC-DEMO-LOTO-04", instructions)
+        self.assertIn("lookup_safety_checklist", instructions)
         self.assertIn("stage_handoff_draft", instructions)
         self.assertIn("first substantive safety", instructions)
         self.assertIn("2 to 4 crisp sentences", instructions)
@@ -407,9 +408,9 @@ class VoiceLiveConfigAndHelpersTests(CapturedLabLogs, unittest.TestCase):
             {"lookup_field_asset", "lookup_safety_checklist", "calculate_inspection_window", "stage_handoff_draft"},
         )
 
-        # Support escalation runtime defaults policy lookup to POL-DEMO-ESCALATION and triggers first-turn draft.
+        # Support escalation runtime supports natural names & 'default' policy lookup and triggers first-turn draft.
         support_instructions, _ = resolve_voice_runtime("customer-support-escalation")
-        self.assertIn("POL-DEMO-ESCALATION", support_instructions)
+        self.assertIn("lookup_escalation_policy", support_instructions)
         self.assertIn("first substantive escalation", support_instructions)
         self.assertIn("stage_handoff_draft", support_instructions)
         self.assertNotIn("sample data", support_instructions.lower())
@@ -624,6 +625,28 @@ class VoiceLiveWebSocketSecurityAndSimulateTests(CapturedLabLogs, unittest.TestC
         self.assertEqual(len(meters), 1)
         self.assertGreater(meters[0]["input_tokens"], 0)
         self.assertGreater(meters[0]["output_tokens"], 0)
+
+    def test_simulated_text_turn_responds_contextually_to_natural_company_names(self):
+        client, _ = self._build_client()
+        events: list[dict] = []
+        with client.websocket_connect(
+            f"{self.WS_URL}?template_id=customer-support-escalation&mode=simulate",
+            headers={"Origin": self.ORIGIN},
+        ) as ws:
+            self.assertEqual(ws.receive_json()["type"], "session.ready")
+            self.assertEqual(ws.receive_json()["state"], "idle")
+            ws.send_json({"type": "text.send", "text": "Can I approve a $750 credit for Harborview Supply?"})
+            while True:
+                frame = ws.receive_json()
+                events.append(frame)
+                if frame["type"] == "status" and frame["state"] == "idle":
+                    break
+            ws.send_json({"type": "session.close"})
+
+        done = [e for e in events if e["type"] == "transcript.assistant.done"]
+        self.assertEqual(len(done), 1)
+        self.assertIn("Harborview Supply", done[0]["text"])
+        self.assertIn("VP Customer Success", done[0]["text"])
 
     def test_simulated_field_ops_executes_safety_and_overdue_checks(self):
         client, _ = self._build_client()

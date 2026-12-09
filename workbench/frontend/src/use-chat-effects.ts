@@ -30,7 +30,7 @@ export function useConversationScroll(
   const lastScroll = useRef({ busy: false, turns: 0, streamed: false })
 
   useEffect(() => {
-    if (view !== 'chat') return
+    if (view !== 'chat' && view !== 'build') return
     const before = lastScroll.current
     const streamedNow = busy && streamingText.length > 0
     const hadStreamed = before.streamed || streamedNow

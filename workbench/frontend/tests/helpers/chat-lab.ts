@@ -210,14 +210,15 @@ export async function openWorkspace(
   })
   await page.goto('/#chat')
   if (options.startup) await expect.poll(() => state.configRequests).toBe(1)
-  else if (options.preview || config.library_preview?.enabled) {
+  else if (options.preview) {
     await expect(
       page.getByRole('heading', {
         level: 1,
-        name: 'What do you want to build?',
+        name: 'Try Microsoft Foundry agents',
       }),
     ).toBeVisible()
-    await expect(page.locator('.agent-picker')).toHaveCount(0)
+  } else if (config.auto_route?.enabled) {
+    await expect(page.locator('.agent-picker')).toContainText('Auto-route')
   } else
     await expect(page.locator('.agent-picker')).toContainText(
       config.agents.find((item) => item.id === config.default_agent)!.label,

@@ -14,7 +14,7 @@ function financeRecord(status: CreatedAgent['status']): CreatedAgent {
   const id = 'created-12345678-1234-4234-9234-123456789abc'
   return {
     id,
-    name: 'Finance and contract control',
+    name: 'Finance & Billing',
     template_id: finance.templateId,
     instructions: 'Check fictional invoices using the fixed simulated tools.',
     runtime_name: 'lab-demo-12345678123442349234123456789abc',
@@ -31,7 +31,7 @@ function financeRecord(status: CreatedAgent['status']): CreatedAgent {
         ? {
             ...guidedReview,
             id,
-            label: 'Finance and contract control',
+            label: 'Finance & Billing',
             agent: 'lab-demo-12345678123442349234123456789abc',
             prompts: [{ label: 'Try the sample', text: finance.input }],
           }
@@ -285,7 +285,7 @@ test('preview and hidden agents never become a simulated live connection', async
   const state = await openShowcase(page, { preview: true, hidden: true })
   await expect(page.getByText('Local preview', { exact: true })).toBeVisible()
   await expect(
-    page.getByText('Local preview makes no model calls and saves no records.'),
+    page.getByText('Local preview makes no model calls and saves no chats.'),
   ).toBeVisible()
   await expect(page.getByRole('button', { name: 'Load example' })).toHaveCount(
     0,
@@ -303,12 +303,12 @@ for (const status of ['ready', 'failed'] as const) {
     const state = await openShowcase(page, { record: financeRecord(status) })
     await page
       .getByRole('navigation', { name: 'Demo scenarios' })
-      .getByRole('button', { name: /Finance & contract control/ })
+      .getByRole('button', { name: new RegExp(finance.task) })
       .click()
     if (status === 'ready') {
       await page.getByRole('button', { name: 'Load example' }).click()
       await expect(page.locator('.agent-picker .agent-name')).toHaveText(
-        'Finance and contract control',
+        'Finance & Billing',
       )
       await expect(
         page.getByRole('textbox', { name: 'Message', exact: true }),
@@ -319,7 +319,7 @@ for (const status of ['ready', 'failed'] as const) {
       ).toHaveCount(0)
       await expect(
         page.getByRole('button', {
-          name: 'Choose Finance and contract control',
+          name: 'Choose Finance & Billing',
         }),
       ).toBeVisible()
     }

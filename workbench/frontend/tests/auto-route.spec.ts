@@ -69,10 +69,17 @@ async function openAgentPicker(page: Page) {
   return page.getByRole('dialog', { name: 'Choose an agent' })
 }
 
+async function openAutoRouteWorkspace(page: Page) {
+  await openWorkspace(page, { config: autoConfig, startup: true })
+  await expect(page.locator('.agent-picker .agent-name')).toHaveText(
+    'Auto-route',
+  )
+}
+
 test('shows Auto-route in the agent picker with plain-language copy alongside explicit specialists', async ({
   page,
 }) => {
-  await openWorkspace(page, { config: autoConfig })
+  await openAutoRouteWorkspace(page)
 
   const dialog = await openAgentPicker(page)
   const autoButton = dialog.getByRole('button', { name: /Auto-route/ })
@@ -83,14 +90,14 @@ test('shows Auto-route in the agent picker with plain-language copy alongside ex
   // Explicit flagship agents stay available unchanged.
   await expect(
     dialog.getByRole('button', {
-      name: /^Support escalation triage\s+Checks an urgent customer ticket/,
+      name: /^Customer Support\s+Resolves customer issues/,
     }),
   ).toBeVisible()
   await expect(
-    dialog.getByRole('button', { name: /Finance & contract control/ }),
+    dialog.getByRole('button', { name: /Finance & Billing/ }),
   ).toBeVisible()
   await expect(
-    dialog.getByRole('button', { name: /Document & form extraction/ }),
+    dialog.getByRole('button', { name: /Document Assistant/ }),
   ).toBeVisible()
 
   await autoButton.click()
@@ -98,7 +105,10 @@ test('shows Auto-route in the agent picker with plain-language copy alongside ex
     'Auto-route',
   )
   await expect(
-    page.getByRole('heading', { name: 'Auto-route', exact: true }),
+    page.getByRole('heading', {
+      level: 1,
+      name: 'Try Microsoft Foundry agents',
+    }),
   ).toBeVisible()
 })
 
@@ -127,10 +137,7 @@ test('streams live routing status and displays a routing pill on completed Auto-
   page,
 }) => {
   await installControlledAutoSse(page)
-  await openWorkspace(page, { config: autoConfig })
-
-  const dialog = await openAgentPicker(page)
-  await dialog.getByRole('button', { name: /Auto-route/ }).click()
+  await openAutoRouteWorkspace(page)
 
   await page
     .getByRole('textbox', { name: 'Message' })
@@ -155,11 +162,11 @@ test('streams live routing status and displays a routing pill on completed Auto-
 
   await page.evaluate(() => {
     window.__autoSse!.push(
-      'event: status\ndata: {"phase":"routed","agent_id":"finance-contract-control","agent_label":"Finance & contract control","fallback":false,"elapsed_ms":37}\n\n',
+      'event: status\ndata: {"phase":"routed","agent_id":"finance-contract-control","agent_label":"Finance & Billing","fallback":false,"elapsed_ms":37}\n\n',
     )
   })
   await expect(page.locator('.chat-waiting')).toContainText(
-    'Routing to Finance & contract control…',
+    'Routing to Finance & Billing…',
   )
 
   await page.evaluate(() => {
@@ -170,7 +177,7 @@ test('streams live routing status and displays a routing pill on completed Auto-
   const live = page.locator('.assistant-message.is-streaming')
   await expect(live).toBeVisible()
   await expect(live.locator('.routing-pill')).toHaveText(
-    'Routing to Finance & contract control…',
+    'Routing to Finance & Billing…',
   )
 
   await page.evaluate(() => {
@@ -184,7 +191,7 @@ test('streams live routing status and displays a routing pill on completed Auto-
       routing: {
         mode: 'auto',
         target_agent_id: 'finance-contract-control',
-        target_label: 'Finance & contract control',
+        target_label: 'Finance & Billing',
         fallback: false,
         triage_ms: 37,
       },
@@ -196,7 +203,7 @@ test('streams live routing status and displays a routing pill on completed Auto-
   await expect(live).toHaveCount(0)
   const finalized = page.locator('.assistant-message').last()
   await expect(finalized.locator('.routing-pill')).toHaveText(
-    'Routed to Finance & contract control',
+    'Routed to Finance & Billing',
   )
   await expect(finalized).toContainText(
     'Section 2 is missing the signed budget.',
@@ -208,11 +215,9 @@ test('shows fallback handoff pill and keeps explicit specialist turns free of ro
   page,
 }) => {
   await installControlledAutoSse(page)
-  await openWorkspace(page, { config: autoConfig })
+  await openAutoRouteWorkspace(page)
 
   // 1) Fallback Auto-route turn
-  let dialog = await openAgentPicker(page)
-  await dialog.getByRole('button', { name: /Auto-route/ }).click()
   await page
     .getByRole('textbox', { name: 'Message' })
     .fill('Check the application and summarize the case notes together.')
@@ -232,14 +237,14 @@ test('shows fallback handoff pill and keeps explicit specialist turns free of ro
       routing: {
         mode: 'auto',
         target_agent_id: 'customer-support-escalation',
-        target_label: 'Support escalation triage',
+        target_label: 'Customer Support',
         fallback: true,
         triage_ms: 64,
       },
     }
     window.__autoSse!.push(
       'event: start\ndata: {"request_id":"auto-req-2"}\n\n' +
-        'event: status\ndata: {"phase":"routed","agent_id":"customer-support-escalation","agent_label":"Support escalation triage","fallback":true,"elapsed_ms":64}\n\n' +
+        'event: status\ndata: {"phase":"routed","agent_id":"customer-support-escalation","agent_label":"Customer Support","fallback":true,"elapsed_ms":64}\n\n' +
         `event: done\ndata: ${JSON.stringify(done)}\n\n`,
     )
     window.__autoSse!.close()
@@ -248,18 +253,14 @@ test('shows fallback handoff pill and keeps explicit specialist turns free of ro
     .locator('.assistant-message')
     .last()
     .locator('.routing-pill')
-  await expect(fallbackPill).toHaveText(
-    'Handed off to Support escalation triage',
-  )
+  await expect(fallbackPill).toHaveText('Handed off to Customer Support')
   await expect(fallbackPill).toHaveClass(/is-fallback/)
 
   // 2) Switch to explicit specialist: sends explicit agent_id and renders no routing pill.
-  dialog = await openAgentPicker(page)
-  await dialog
-    .getByRole('button', { name: /Finance & contract control/ })
-    .click()
+  const dialog = await openAgentPicker(page)
+  await dialog.getByRole('button', { name: /Finance & Billing/ }).click()
   await page
-    .getByRole('dialog', { name: 'Switch to Finance & contract control?' })
+    .getByRole('dialog', { name: 'Switch to Finance & Billing?' })
     .getByRole('button', { name: 'Switch agent' })
     .click()
 
@@ -294,13 +295,7 @@ test('captures Streamlined Auto-Route docs screenshots in light and dark themes'
   page,
 }, testInfo) => {
   await installControlledAutoSse(page)
-  await openWorkspace(page, { config: autoConfig })
-
-  const dialog = await openAgentPicker(page)
-  await dialog.getByRole('button', { name: /Auto-route/ }).click()
-  await expect(page.locator('.agent-picker .agent-name')).toHaveText(
-    'Auto-route',
-  )
+  await openAutoRouteWorkspace(page)
 
   // Turn 1: Fast direct specialist dispatch (skips coordinator hop).
   await page
@@ -351,21 +346,21 @@ test('captures Streamlined Auto-Route docs screenshots in light and dark themes'
       routing: {
         mode: 'auto',
         target_agent_id: 'finance-contract-control',
-        target_label: 'Finance & contract control',
+        target_label: 'Finance & Billing',
         fallback: false,
         triage_ms: 42,
       },
     }
     window.__autoSse!.push(
       'event: start\ndata: {"request_id":"docs-auto-1"}\n\n' +
-        'event: status\ndata: {"phase":"routed","agent_id":"finance-contract-control","agent_label":"Finance & contract control","fallback":false,"elapsed_ms":42}\n\n' +
+        'event: status\ndata: {"phase":"routed","agent_id":"finance-contract-control","agent_label":"Finance & Billing","fallback":false,"elapsed_ms":42}\n\n' +
         `event: done\ndata: ${JSON.stringify(done)}\n\n`,
     )
     window.__autoSse!.close()
   }, directAnswer)
 
   await expect(page.locator('.routing-pill').first()).toHaveText(
-    'Routed to Finance & contract control',
+    'Routed to Finance & Billing',
   )
 
   // Turn 2: Multi-specialist request falls back seamlessly to default triage mode.
@@ -417,14 +412,14 @@ test('captures Streamlined Auto-Route docs screenshots in light and dark themes'
       routing: {
         mode: 'auto',
         target_agent_id: 'customer-support-escalation',
-        target_label: 'Support escalation triage',
+        target_label: 'Customer Support',
         fallback: true,
         triage_ms: 58,
       },
     }
     window.__autoSse!.push(
       'event: start\ndata: {"request_id":"docs-auto-2"}\n\n' +
-        'event: status\ndata: {"phase":"routed","agent_id":"customer-support-escalation","agent_label":"Support escalation triage","fallback":true,"elapsed_ms":58}\n\n' +
+        'event: status\ndata: {"phase":"routed","agent_id":"customer-support-escalation","agent_label":"Customer Support","fallback":true,"elapsed_ms":58}\n\n' +
         `event: done\ndata: ${JSON.stringify(done)}\n\n`,
     )
     window.__autoSse!.close()
@@ -432,9 +427,7 @@ test('captures Streamlined Auto-Route docs screenshots in light and dark themes'
 
   const pills = page.locator('.routing-pill')
   await expect(pills).toHaveCount(2)
-  await expect(pills.nth(1)).toHaveText(
-    'Handed off to Support escalation triage',
-  )
+  await expect(pills.nth(1)).toHaveText('Handed off to Customer Support')
   await expect(page.locator('.user-message').first()).toBeInViewport({
     ratio: 1,
   })

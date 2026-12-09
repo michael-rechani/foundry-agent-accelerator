@@ -16,6 +16,8 @@ import {
   createLocalVoiceSimulator,
   formatCallDuration,
   formatHandoffDraftBody,
+  humanToolName,
+  humanVoiceName,
   initialVoiceSessionState,
   loadVoiceConfig,
   parseVoiceConfig,
@@ -309,6 +311,26 @@ describe('voice session reducer', () => {
     assert.equal(formatCallDuration(0), '00:00')
     assert.equal(formatCallDuration(14), '00:14')
     assert.equal(formatCallDuration(125), '02:05')
+  })
+
+  it('turns voice and tool identifiers into plain English labels', () => {
+    assert.equal(
+      humanVoiceName('en-US-Ava:DragonHDLatestNeural'),
+      'Ava (US English)',
+    )
+    assert.equal(
+      humanVoiceName('en-US-Andrew:DragonHDLatestNeural'),
+      'Andrew (US English)',
+    )
+    assert.equal(
+      humanToolName('lookup_support_account'),
+      'Checked customer plan',
+    )
+    assert.equal(
+      humanToolName('lookup_safety_checklist'),
+      'Checked safety checklist',
+    )
+    assert.equal(humanToolName('stage_handoff_draft'), 'Drafted handoff note')
   })
 
   it('deduplicates a leading handoff draft heading when it repeats the card title', () => {

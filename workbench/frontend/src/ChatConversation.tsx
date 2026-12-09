@@ -12,6 +12,7 @@ import { ChatComposer } from './ChatComposer'
 import { ChatError } from './ChatError'
 import { ChatMessages } from './ChatMessages'
 import { ChatStarters, ChatWelcome } from './ChatWelcome'
+import { TryShowcase } from './TryShowcase'
 import type { SpecBuild } from './SpecBuildPanel'
 import type { SpecTests } from './SpecTestPanel'
 import type { chatLimits } from './chat-helpers'
@@ -75,6 +76,11 @@ export function ChatConversation({
   onOpenRates,
   templates,
   onCreateFromTemplate,
+  showcaseAgents = [],
+  autoRouteId,
+  onSelectAgent,
+  onTryExample,
+  onOpenVoice,
   build,
   tests,
 }: {
@@ -117,6 +123,11 @@ export function ChatConversation({
     goal?: string,
     instructions?: string,
   ) => void
+  showcaseAgents?: Agent[]
+  autoRouteId?: string
+  onSelectAgent?: (agentId: string) => void
+  onTryExample?: (agent: Agent, scenario?: DemoScenario) => void
+  onOpenVoice?: (templateId: string) => void
   build?: SpecBuild
   tests?: SpecTests
 }) {
@@ -400,13 +411,31 @@ export function ChatConversation({
           </div>
         )}
         {isEmpty ? (
-          <div className="empty-chat-stage">
+          <div
+            className={`empty-chat-stage${!plain && showcaseAgents.length ? ' has-showcase' : ''}`}
+          >
             <ChatWelcome
               agent={agent}
               isPreview={isPreview}
               inProgress={welcomeInProgress}
+              showShowcase={!plain && showcaseAgents.length > 0}
               importedBlueprint={importedBlueprint}
             />
+            {!plain &&
+              showcaseAgents.length > 0 &&
+              onSelectAgent &&
+              onTryExample &&
+              onOpenVoice && (
+                <TryShowcase
+                  agents={showcaseAgents}
+                  selectedId={conversation.selected}
+                  autoRouteId={autoRouteId}
+                  disabled={busy || historyBusy}
+                  onSelect={onSelectAgent}
+                  onTryExample={onTryExample}
+                  onOpenVoice={onOpenVoice}
+                />
+              )}
             {composer}
             {importedBlueprint && !busy && !historyBusy && (
               <div
@@ -433,6 +462,7 @@ export function ChatConversation({
               agent={agent}
               config={config}
               draftMode={draftMode}
+              imported={!!importedBlueprint}
               onPrompt={(text) => {
                 onPrompt(text)
                 editor.current?.focus()

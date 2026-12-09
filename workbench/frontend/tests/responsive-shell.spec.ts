@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { seedAppearance } from './helpers/appearance'
 import { openLibrary } from './helpers/library-lab'
 import { expectFitsViewport } from './helpers/layout'
-import { libraryNav, workspaceNav } from './helpers/navigation'
+import { buildNav, workspaceNav } from './helpers/navigation'
 
 for (const look of ['classic', 'aurora', 'console'] as const) {
   test(`mobile drawer and narrow layout stay uncluttered in ${look} look`, async ({
@@ -40,19 +40,22 @@ for (const look of ['classic', 'aurora', 'console'] as const) {
     await page.keyboard.press('Escape')
     await expect(menuButton).toHaveAttribute('aria-expanded', 'false')
 
-    // Open again, navigate to Agents, and confirm drawer auto-closes.
+    // Open again, navigate to Build your own, and confirm drawer auto-closes.
     await menuButton.click()
     await expect
       .poll(async () => (await sidebar.boundingBox())?.x ?? -999)
       .toBeGreaterThanOrEqual(-1)
     await workspaceNav(page)
-      .getByRole('button', { name: /^Agents/ })
+      .getByRole('button', { name: /^Build your own/ })
       .click()
     await expect(menuButton).toHaveAttribute('aria-expanded', 'false')
     await expect(
-      page.getByRole('heading', { level: 1, name: 'Agent library' }),
+      page.getByRole('heading', {
+        level: 1,
+        name: 'Publish to Microsoft Foundry',
+      }),
     ).toBeVisible()
-    await expect(libraryNav(page)).toBeVisible()
+    await expect(buildNav(page)).toBeVisible()
     await expectFitsViewport(page)
 
     // Open drawer and dismiss via backdrop click.

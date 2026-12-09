@@ -1,38 +1,40 @@
 import { expect, test } from '@playwright/test'
 import { openCreation } from './helpers/creation-lab'
 import { openLibrary } from './helpers/library-lab'
-import { libraryNav, openChat, workspaceNav } from './helpers/navigation'
+import {
+  buildNav,
+  followLink,
+  openBuild,
+  openChat,
+  workspaceNav,
+} from './helpers/navigation'
 
 test('workspace pages update their links and support reload and Back/Forward', async ({
   page,
 }) => {
   await openLibrary(page, { hash: '#chat' })
-  await workspaceNav(page)
-    .getByRole('button', { name: /^Agents/ })
+  await openBuild(page)
+  await expect(page).toHaveURL(/#create$/)
+  await buildNav(page)
+    .getByRole('button', { name: /^Published/ })
     .click()
-  await expect(page).toHaveURL(/#library$/)
-  await libraryNav(page)
-    .getByRole('button', { name: /^Ready to chat/ })
-    .click()
-  await expect(page).toHaveURL(/#agents$/)
+  await expect(page).toHaveURL(/#created$/)
   await openChat(page)
   await expect(page).toHaveURL(/#chat$/)
   await page.goBack()
-  await expect(page).toHaveURL(/#agents$/)
+  await expect(page).toHaveURL(/#created$/)
   await expect(
-    libraryNav(page).getByRole('button', { name: /^Ready to chat/ }),
+    buildNav(page).getByRole('button', { name: /^Published/ }),
   ).toHaveAttribute('aria-current', 'page')
   await page.goForward()
   await expect(
     page.getByRole('textbox', { name: 'Message', exact: true }),
   ).toBeVisible()
-  await workspaceNav(page)
-    .getByRole('button', { name: /^Agents/ })
-    .click()
+  await openBuild(page)
   await page.reload()
-  await expect(page).toHaveURL(/#library$/)
+  await expect(page).toHaveURL(/#create$/)
   await expect(
-    workspaceNav(page).getByRole('button', { name: /^Agents/ }),
+    workspaceNav(page).getByRole('button', { name: /^Build your own/ }),
   ).toHaveAttribute('aria-current', 'page')
   await page.evaluate(() => {
     window.location.hash = ''
@@ -50,9 +52,7 @@ test('creation and browsing share one catalog load, including after a retry', as
     designerAnswer: 'Tell me the job you want the agent to do.',
     templateFailure: true,
   })
-  await workspaceNav(page)
-    .getByRole('button', { name: /^Agents/ })
-    .click()
+  await followLink(page, '#library')
   await expect(page.getByRole('alert')).toContainText(
     'Created-agent storage is unavailable',
   )
@@ -69,7 +69,7 @@ test('creation and browsing share one catalog load, including after a retry', as
     window.location.hash = '#create'
   })
   await expect(
-    page.getByRole('button', { name: 'Prepare setup', exact: true }),
+    page.getByRole('button', { name: 'Review setup', exact: true }),
   ).toBeVisible()
   expect(state.templateLoads).toBe(2)
   await openChat(page)
@@ -77,7 +77,7 @@ test('creation and browsing share one catalog load, including after a retry', as
     window.location.hash = '#create'
   })
   await expect(
-    page.getByRole('button', { name: 'Prepare setup', exact: true }),
+    page.getByRole('button', { name: 'Review setup', exact: true }),
   ).toBeVisible()
   expect(state.templateLoads).toBe(2)
 })
@@ -86,9 +86,12 @@ test('a Lab without creation replaces an unavailable creation link', async ({
   page,
 }) => {
   await openLibrary(page, { hash: '#create', withoutCreation: true })
-  await expect(page).toHaveURL(/#library$/)
+  await expect(page).toHaveURL(/#chat$/)
   await expect(
-    workspaceNav(page).getByRole('button', { name: /^Agents/ }),
+    workspaceNav(page).getByRole('button', {
+      name: 'Try an agent',
+      exact: true,
+    }),
   ).toHaveAttribute('aria-current', 'page')
 })
 

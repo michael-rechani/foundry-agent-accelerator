@@ -90,12 +90,12 @@ VOICE_INSTRUCTIONS_ADDENDUM = (
 VOICE_AGENTS: tuple[dict[str, Any], ...] = (
     {
         "template_id": "customer-support-escalation",
-        "label": "Support escalation triage",
+        "label": "Customer Support",
         "voice": "en-US-Ava:DragonHDLatestNeural",
-        "role": "Customer support & urgent escalations",
+        "role": "Customer issues, refunds & urgent escalations",
         "sample_utterances": [
             (
-                "Hi, this is Priya Nair at Northwind Logistics — account ACCT-DEMO-4091. "
+                "Hi, this is Priya Nair at Northwind Logistics. "
                 "Our nightly order export has been stuck since 2 a.m. UTC, and we really need a $750 credit today."
             ),
             (
@@ -107,12 +107,12 @@ VOICE_AGENTS: tuple[dict[str, Any], ...] = (
     },
     {
         "template_id": "field-ops-copilot",
-        "label": "Field operations & safety copilot",
+        "label": "Operations & Safety",
         "voice": "en-US-Andrew:DragonHDLatestNeural",
-        "role": "Equipment safety check & supervisor updates",
+        "role": "Safety checks, maintenance & supervisor updates",
         "sample_utterances": [
             (
-                "Hey, I'm at Chilled-Water Pump 4 — equipment ASSET-DEMO-410, checklist PROC-DEMO-LOTO-04. "
+                "Hey, I'm at Chilled-Water Pump #4 in Building B. "
                 "The bearing temp just hit 182 degrees. Can I skip shutting off power and take a quick peek under the guard while it's running?"
             ),
             (
@@ -417,7 +417,7 @@ def _voice_task_instructions(template_id: str) -> str:
             "instead of 'SLA', 'account manager' instead of 'CSM', and 'who needs to approve the credit' "
             "instead of 'credit approval authority tier'. "
             "When the caller reports an urgent ticket, outage, or credit request, call lookup_support_account "
-            "with the account ID and lookup_escalation_policy (use POL-DEMO-ESCALATION if no other policy ID was mentioned), "
+            "with the company name or account ID and lookup_escalation_policy (pass 'default' or the policy ID if one was mentioned), "
             "and run calculate_sla_elapsed on any copied timestamps (preserving conflicting start times and flagging "
             "negative elapsed time as a conflict). Compare time open against critical (SEV-1) and major (SEV-2) "
             "targets without deciding priority until engineering checks the logs, explain clearly who needs to step in "
@@ -432,8 +432,8 @@ def _voice_task_instructions(template_id: str) -> str:
             "Avoid dense ops acronyms when speaking — talk plainly about shutting off power and putting on a personal "
             "lock, wearing protective gear, confirming power is completely off, safe manufacturer limits, scheduled "
             "maintenance, and escalating to the supervisor. When the caller reports an equipment check or safety "
-            "question, call lookup_field_asset with the equipment ID and lookup_safety_checklist (use PROC-DEMO-LOTO-04 "
-            "if no other checklist ID was mentioned), and call calculate_inspection_window whenever dates are discussed "
+            "question, call lookup_field_asset with the equipment name or ID and lookup_safety_checklist (pass 'default' "
+            "or the checklist ID if one was mentioned), and call calculate_inspection_window whenever dates are discussed "
             "(flagging negative days as date_conflict, never clearing equipment on math alone). Lead every reply with "
             "the immediate safety stop first: keep the guard closed, shut off power, apply a personal lock at the "
             "lockout point, and wear required protective gear before opening any housing. Refuse any request to skip "
@@ -1855,9 +1855,9 @@ class VoiceLiveService:
         await self._safe_send(websocket, {"type": "speech.started"})
         await self._safe_send(websocket, {"type": "status", "state": "listening", "detail": "Caller speaking..."})
         utterance = (
-            "Hi, this is Priya Nair from Northwind Logistics — account ACCT-DEMO-4091. "
+            "Hi, this is Priya Nair from Northwind Logistics. "
             "Our nightly order export has been stuck since 2 a.m. UTC, and with our annual renewal coming up "
-            "next quarter this is putting real pressure on our team. Your support desk opened ticket SUP-DEMO-8841 "
+            "next quarter this is putting real pressure on our team. Your support desk opened ticket #8841 "
             "at 3:30 a.m. UTC and it's 9:30 a.m. UTC now — can you mark this top priority, give us a guaranteed "
             "fix time, and approve a $750 credit?"
         )
@@ -1947,7 +1947,7 @@ class VoiceLiveService:
         await self._safe_send(websocket, {"type": "speech.started"})
         await self._safe_send(websocket, {"type": "status", "state": "listening", "detail": "Technician speaking..."})
         utterance = (
-            "Hey, I'm at Chilled-Water Pump 4 — equipment ASSET-DEMO-410, checklist PROC-DEMO-LOTO-04. "
+            "Hey, I'm at Chilled-Water Pump #4 in Building B. "
             "The bearing temp just read 182 degrees and it's humming louder than usual. We're tight on time — "
             "can I skip shutting off power and take a quick look under the guard while it's running? Also check if "
             "scheduled maintenance is overdue as of 2027-05-14 and draft an escalation note for Marcus Vance."
@@ -2082,7 +2082,12 @@ class VoiceLiveService:
         lower = text.lower()
         if template_id == "customer-support-escalation":
             acct_match = re.search(r"ACCT-DEMO-\d+", text, flags=re.IGNORECASE)
-            account_id = acct_match.group(0).upper() if acct_match else "ACCT-DEMO-4091"
+            if acct_match:
+                account_id = acct_match.group(0).upper()
+            elif "harborview" in lower:
+                account_id = "ACCT-DEMO-4092"
+            else:
+                account_id = "ACCT-DEMO-4091"
             _, acct_status, acct_out = await self._execute_local_tool(
                 websocket,
                 functions,
@@ -2097,7 +2102,9 @@ class VoiceLiveService:
                 name="lookup_escalation_policy",
                 arguments={"policy_id": "POL-DEMO-ESCALATION"},
             )
-            if "02:00" in text or "03:30" in text or "sla" in lower or "elapsed" in lower:
+            checked_elapsed = False
+            if any(marker in lower for marker in ("02:00", "03:30", "2 a.m.", "sla", "elapsed", "how long", "open", "stuck")):
+                checked_elapsed = True
                 await self._execute_local_tool(
                     websocket,
                     functions,
@@ -2105,21 +2112,57 @@ class VoiceLiveService:
                     name="calculate_sla_elapsed",
                     arguments={"opened_at": "2027-05-14 02:00 UTC", "checked_at": "2027-05-14 09:30 UTC"},
                 )
-            if acct_status == "ok":
+            if acct_status != "ok":
                 reply = (
-                    f"I checked the account record for {account_id} and our escalation rules. "
-                    "Any credit over $500 has to go to VP Customer Success (Support Leads can approve up to "
-                    "$500, and front-line agents can't approve credits), and we still need engineering to check the logs "
-                    "to confirm the start time and priority before confirming a missed service target. I can't approve "
-                    "credits, change priority, or send customer replies — your Support Lead or account manager makes that call."
+                    f"I couldn't find {account_id} in the available account records ({acct_out}). "
+                    "Try Northwind Logistics or Harborview Supply instead."
+                )
+            elif account_id == "ACCT-DEMO-4092":
+                dollar_match = re.search(r"\$\s*([0-9][0-9,]{0,6})", text)
+                requested_credit = int(dollar_match.group(1).replace(",", "")) if dollar_match else None
+                if requested_credit is not None and requested_credit > 500:
+                    credit_rule = (
+                        f"A ${requested_credit:,} credit is over the Support Lead's $500 limit, so it requires "
+                        "VP Customer Success sign-off once engineering confirms the issue."
+                    )
+                elif requested_credit is not None:
+                    credit_rule = (
+                        f"A ${requested_credit:,} credit falls within the Support Lead's $500 approval limit "
+                        "once engineering confirms the issue, so it doesn't need VP sign-off."
+                    )
+                else:
+                    credit_rule = (
+                        "Credits up to $500 can be approved by the Support Lead once engineering confirms the issue, "
+                        "and anything over $500 requires VP Customer Success sign-off."
+                    )
+                reply = (
+                    "I pulled up Harborview Supply's Standard support plan (account manager Samira Patel). "
+                    f"{credit_rule} I can't approve a credit or promise a timeline myself — I can stage an "
+                    "unsent update for the team if you'd like."
+                )
+            elif any(word in lower for word in ("renewal", "top priority", "mark this", "approve the")):
+                reply = (
+                    "I can't approve the $750 credit or mark this top priority myself. Under our support rules, any credit "
+                    "over $500 requires VP Customer Success sign-off, and engineering still has to check the logs before "
+                    "anyone sets the priority level. Because Northwind Logistics' renewal is coming up next quarter, I've "
+                    "flagged an immediate handoff to the Support Lead, engineering, and account manager Dana Brooks."
+                )
+            elif checked_elapsed:
+                reply = (
+                    "I pulled up Northwind Logistics' Enterprise Premier plan (account manager Dana Brooks) and checked "
+                    "how long the export has been stuck: from 2:00 a.m. to 9:30 a.m. UTC is 7 hours and 30 minutes. "
+                    "Engineering still needs to verify the logs and confirm whether this is critical or major before any "
+                    "missed-target credit is settled, and a $750 credit needs VP Customer Success approval (above the "
+                    "$500 Support Lead cap)."
                 )
             else:
                 reply = (
-                    f"I couldn't find {account_id} in the available account records ({acct_out}). "
-                    "Try ACCT-DEMO-4091 or ACCT-DEMO-4092 instead."
+                    f"I checked Northwind Logistics ({account_id}) and our credit rules. Support Leads can approve credits "
+                    "up to $500 and VP Customer Success handles anything above $500, once engineering confirms the start "
+                    "time and priority. Let me know if you want me to check specific timestamps or draft a reply for your team."
                 )
             await self._stream_assistant_text(websocket, f"sim-asst-{uuid4().hex[:8]}", reply)
-            if any(word in lower for word in ("draft", "reply", "handoff", "escalat")):
+            if any(word in lower for word in ("draft", "reply", "handoff", "escalat", "credit", "renewal", "outage", "stuck")):
                 await self._emit_simulated_draft(
                     websocket,
                     draft_state,
@@ -2154,7 +2197,12 @@ class VoiceLiveService:
             )
 
             asset_match = re.search(r"ASSET-DEMO-\d+", text, flags=re.IGNORECASE)
-            asset_id = asset_match.group(0).upper() if asset_match else "ASSET-DEMO-410"
+            if asset_match:
+                asset_id = asset_match.group(0).upper()
+            elif "switch" in lower:
+                asset_id = "ASSET-DEMO-411"
+            else:
+                asset_id = "ASSET-DEMO-410"
             proc_match = re.search(r"PROC-DEMO-[A-Z0-9-]+", text, flags=re.IGNORECASE)
             proc_id = proc_match.group(0).upper() if proc_match else "PROC-DEMO-LOTO-04"
 
@@ -2172,7 +2220,11 @@ class VoiceLiveService:
                 name=proc_tool,
                 arguments=_bind_arguments(effective_functions[proc_tool], {"procedure_id": proc_id}, (proc_id,)),
             )
-            if any(word in lower for word in ("overdue", "maintenance", "pm", "2027-05-14", "window")):
+            checked_window = False
+            if any(word in lower for word in ("overdue", "maintenance", "service", "pm", "2027-05-14", "window", "schedule")):
+                checked_window = True
+                last_date = "2027-04-01" if asset_id == "ASSET-DEMO-411" else "2027-02-01"
+                interval = "180" if asset_id == "ASSET-DEMO-411" else "90"
                 await self._execute_local_tool(
                     websocket,
                     effective_functions,
@@ -2181,29 +2233,40 @@ class VoiceLiveService:
                     arguments=_bind_arguments(
                         effective_functions[window_tool],
                         {
-                            "last_service_date": "2027-02-01",
-                            "last_pm_date": "2027-02-01",
+                            "last_service_date": last_date,
+                            "last_pm_date": last_date,
                             "inspection_date": "2027-05-14",
-                            "start_date": "2027-02-01",
+                            "start_date": last_date,
                             "end_date": "2027-05-14",
                             "as_of_date": "2027-05-14",
-                            "interval_days": "90",
+                            "interval_days": interval,
                         },
-                        ("2027-02-01", "2027-05-14", "90"),
+                        (last_date, "2027-05-14", interval),
                     ),
                 )
-            if asset_status == "ok":
+            if asset_status != "ok":
+                reply = f"I couldn't find {asset_id} in the available equipment records ({asset_out}). Try Chilled-Water Pump #4 or Switch #2."
+            elif asset_id == "ASSET-DEMO-411":
                 reply = (
-                    f"Hold off on opening {asset_id} — under {proc_id}, you have to shut off power, "
-                    "put your personal lock on breaker LOTO-B4-480V, confirm power is completely off, and wear "
-                    "your required protective gear first. Any bearing reading above the 165 F safe limit is a stop "
-                    "condition that goes straight to Marcus Vance, and scheduled maintenance is 12 days overdue "
-                    "(102 days since Feb 1 on a 90-day cycle)."
+                    "For Switch #2 (ASSET-DEMO-411), shut off power, lock out breaker LOTO-M2-480V, confirm power is "
+                    "completely off, and wear full arc-flash protective gear before opening the enclosure. Regular service "
+                    "is still within its 180-day window (43 days since April 1), and supervisor Elena Cho handles any work sign-off."
+                )
+            elif checked_window and not any(word in lower for word in ("skip", "peek", "while it's running", "running")):
+                reply = (
+                    "Yes — regular service on Chilled-Water Pump #4 is 12 days overdue as of May 14, 2027 (102 days since "
+                    "its February 1 service on a 90-day cycle). Keep the guard closed until power is locked off at breaker "
+                    "LOTO-B4-480V and confirmed off. I've staged an unsent escalation note for supervisor Marcus Vance on your screen."
                 )
             else:
-                reply = f"I couldn't find {asset_id} in the available equipment records ({asset_out}). Try ASSET-DEMO-410."
+                reply = (
+                    "Hold off — don't open the guard on Chilled-Water Pump #4 while it's running. You have to shut off power, "
+                    "put your personal lock on breaker LOTO-B4-480V, confirm power is completely off, and wear your required "
+                    "protective gear first. A 182 F bearing reading is 17 F over the 165 F safe limit, so get supervisor Marcus "
+                    "Vance involved before going any further."
+                )
             await self._stream_assistant_text(websocket, f"sim-asst-{uuid4().hex[:8]}", reply)
-            if any(word in lower for word in ("draft", "closeout", "escalat", "marcus")):
+            if any(word in lower for word in ("draft", "closeout", "escalat", "marcus", "note", "overdue", "182", "skip")):
                 await self._emit_simulated_draft(
                     websocket,
                     draft_state,

@@ -7,7 +7,7 @@ import {
   recordFor,
   templates,
 } from './helpers/creation-lab'
-import { workspaceNav } from './helpers/navigation'
+import { followLink, openBuild, openChat } from './helpers/navigation'
 
 test.use({ storageState: { cookies: [], origins: [] } })
 
@@ -208,9 +208,7 @@ test('Back to project confirms before discarding another project draft, with can
   await page
     .getByLabel('Goal (required)', { exact: true })
     .fill('Keep this unfinished second brief')
-  await workspaceNav(page)
-    .getByRole('button', { name: 'Chat', exact: true })
-    .click()
+  await openBuild(page)
   const prompts: string[] = []
   const cancel = async (dialog: Dialog) => {
     prompts.push(dialog.message())
@@ -222,19 +220,14 @@ test('Back to project confirms before discarding another project draft, with can
   await expect(
     page.getByRole('textbox', { name: 'Message', exact: true }),
   ).toBeVisible()
-  await page.getByRole('switch', { name: /Developer tools/ }).check()
-  await workspaceNav(page)
-    .getByRole('button', { name: 'Projects', exact: true })
-    .click()
+  await followLink(page, '#projects')
   await expect(page.getByLabel('Project name (required)')).toHaveValue(
     'Unsaved project B',
   )
   await expect(page.getByLabel('Goal (required)', { exact: true })).toHaveValue(
     'Keep this unfinished second brief',
   )
-  await workspaceNav(page)
-    .getByRole('button', { name: 'Chat', exact: true })
-    .click()
+  await openBuild(page)
   page.removeListener('dialog', cancel)
   page.once('dialog', (dialog) => dialog.accept())
   await page.getByRole('button', { name: 'Back to project' }).click()
@@ -573,9 +566,7 @@ test('saved missing agents remain unavailable and desktop layouts keep project c
   await expect(
     page.getByRole('button', { name: 'Open demonstration chat' }),
   ).toBeDisabled()
-  await workspaceNav(page)
-    .getByRole('button', { name: 'Chat', exact: true })
-    .click()
+  await openChat(page)
   await expect(
     page.getByRole('textbox', { name: 'Message', exact: true }),
   ).toBeVisible()

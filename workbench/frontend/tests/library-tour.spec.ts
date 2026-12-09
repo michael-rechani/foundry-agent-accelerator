@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test'
 import { docsScreenshot, screenshot } from './fixtures'
 import { seedAppearance } from './helpers/appearance'
-import { support, templateById, templates } from './helpers/catalog'
+import { finance, support, templateById, templates } from './helpers/catalog'
 import { expectFitsViewport } from './helpers/layout'
 import { openAgent, openLibrary } from './helpers/library-lab'
-import { openJobFinder, workspaceNav } from './helpers/navigation'
+import { followLink, hoodSwitch, openJobFinder } from './helpers/navigation'
 
 for (const mode of ['light', 'dark'] as const)
   test(`library detail is readable in ${mode} mode`, async ({
@@ -66,7 +66,7 @@ for (const mode of ['light', 'dark'] as const)
     await expect(
       ask.getByRole('heading', { level: 3, name: /^Best matches for/ }),
     ).toBeFocused()
-    await expect(ask).toContainText('Finance and contract control')
+    await expect(ask).toContainText(finance.label)
     await expect(ask).toContainText('does not use an AI model')
     await docsScreenshot(
       page,
@@ -119,7 +119,9 @@ for (const mode of ['light', 'dark'] as const)
     await seedAppearance(page, { mode, accent: 'foundry' })
     const state = await openLibrary(page)
     await expect(page.locator('html')).toHaveAttribute('data-theme', mode)
-    await workspaceNav(page).getByRole('button', { name: 'Add-ons' }).click()
+    // Turn off Developer tools before opening #addons so docsScreenshot does not redirect away.
+    await hoodSwitch(page).uncheck()
+    await followLink(page, '#addons')
     await expect(
       page.getByRole('heading', {
         level: 1,
@@ -149,7 +151,7 @@ for (const mode of ['light', 'dark'] as const)
     const cards = page.locator('.creation-template')
     await expect(cards).toHaveCount(templates.length)
     await expect(page.locator('.creation-template-group h2')).toHaveText([
-      'Works in any sector',
+      'Pick a starting point (optional)',
     ])
     if (mode === 'dark') {
       await cards.nth(1).click()

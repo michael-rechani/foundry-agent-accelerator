@@ -30,7 +30,7 @@ variable "model_router_deployment" {
   type = object({
     deployment_name = optional(string, "model-router")
     sku_name        = optional(string, "GlobalStandard")
-    capacity        = optional(number, 10)
+    capacity        = optional(number, 250)
     routing_mode    = optional(string, "balanced")
     models = list(object({
       format  = string

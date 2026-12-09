@@ -65,7 +65,7 @@ run "enabled_request" {
       length(azapi_resource.model_router) == 1 &&
       azapi_resource.model_router[0].name == "model-router" &&
       azapi_resource.model_router[0].body.sku.name == "GlobalStandard" &&
-      azapi_resource.model_router[0].body.sku.capacity == 10 &&
+      azapi_resource.model_router[0].body.sku.capacity == 250 &&
       azapi_resource.model_router[0].body.properties.model.name == "model-router" &&
       azapi_resource.model_router[0].body.properties.model.format == "OpenAI" &&
       azapi_resource.model_router[0].body.properties.model.version == "2025-11-18" &&

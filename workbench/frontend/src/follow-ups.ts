@@ -10,11 +10,11 @@ const FOLLOW_UPS: Record<string, FollowUp[]> = {
     },
     {
       label: 'Draft a customer reply',
-      text: 'Draft a calm UNSENT DRAFT customer update I can send without promising a credit or fix time.',
+      text: 'Draft a calm customer update I can review before sending — without promising a credit or fix time.',
     },
     {
       label: 'Questions for engineering',
-      text: 'What do we still need engineering to confirm before we call priority or a missed service target?',
+      text: 'What do we still need engineering to confirm before we call severity or a missed service target?',
     },
   ],
   'library-finance-contract-control': [
@@ -28,7 +28,7 @@ const FOLLOW_UPS: Record<string, FollowUp[]> = {
     },
     {
       label: 'Draft a note to the vendor',
-      text: 'Draft a clear UNSENT DRAFT note to the vendor pointing out the billing gaps and changed terms without approving payment.',
+      text: 'Draft a clear note to the vendor pointing out the billing gaps and changed terms — for me to review before sending.',
     },
   ],
   'library-field-ops-copilot': [
@@ -42,11 +42,12 @@ const FOLLOW_UPS: Record<string, FollowUp[]> = {
     },
     {
       label: 'Draft a note to the supervisor',
-      text: 'Draft a short UNSENT DRAFT note I can send to the supervisor.',
+      text: 'Draft a short note for the supervisor that I can review before sending.',
     },
   ],
 }
 
 export function followUpsFor(agentId: string | undefined): FollowUp[] {
-  return (agentId && FOLLOW_UPS[agentId]) || []
+  if (!agentId) return []
+  return FOLLOW_UPS[agentId] || FOLLOW_UPS[`library-${agentId}`] || []
 }

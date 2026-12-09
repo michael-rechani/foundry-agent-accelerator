@@ -16,7 +16,7 @@ async function openSupportAnswer(page: Page) {
   return state
 }
 
-test('the Support escalation triage agent offers next steps that send in one click', async ({
+test('the Customer Support agent offers next steps that send in one click', async ({
   page,
 }) => {
   const state = await openSupportAnswer(page)
@@ -31,7 +31,9 @@ test('the Support escalation triage agent offers next steps that send in one cli
   await steps.getByRole('button', { name: 'Draft a customer reply' }).click()
   await expect.poll(() => state.chat.length).toBe(2)
   expect(state.chat[1].agent_id).toBe('library-customer-support-escalation')
-  expect(state.chat[1].input).toContain('UNSENT DRAFT customer update')
+  expect(state.chat[1].input).toContain(
+    'without promising a credit or fix time',
+  )
   await expect(box).toHaveValue('A half-written thought')
   await expect(page.getByRole('group', { name: 'Next steps' })).toHaveCount(1)
 })

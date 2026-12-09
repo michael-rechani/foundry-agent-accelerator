@@ -37,16 +37,17 @@ Design, test, package, and deploy hosted agents on **Microsoft Foundry** in a pr
 > [!NOTE]
 > **Sample accelerator, not an official Microsoft product.** Local preview makes no model calls. Fresh Azure installs still require approved agent publication, verified routing, synthetic acceptance, and separate authoring approval ([readiness gates](docs/lab-deployment.md#fresh-install-approval-and-acceptance-gates) · [low-cost profile](docs/lab-deployment.md#fresh-install-low-cost-profile)).
 
-## What makes this accelerator different
+## Why Microsoft Foundry
 
-| Pillar | What ships today |
+The web app in this repo (**Foundry Agent Lab**) is a thin interactive showcase — **Microsoft Foundry** is the production platform doing the real work behind it.
+
+| Why customers build on Microsoft Foundry | How this accelerator proves it |
 | --- | --- |
-| **Agent Factory Studio & Split-Pane Live Canvas** | Live SSE chat docks a versioned blueprint canvas with revision diffs, draft tests, and `.agent-bundle.zip` remix ([guide](docs/agent-creation.md#split-pane-live-agent-canvas-and-bundle-remix)). |
-| **Foundry Voice Live Studio** | Bidirectional 24 kHz PCM16 voice or zero-credential simulated calls with barge-in, tool receipts, and `UNSENT DRAFT` handoffs ([Lab guide](docs/lab-pages-and-access.md#pages)). |
-| **Streamlined Auto-Route + Model Router** | Fast ~100-token triage dispatches straight to one specialist over SSE with Coordinator fallback and default Foundry `model-router` ([architecture](docs/architecture.md#agent-collaboration)). |
-| **Private-by-Default Azure Landing Zone** | Single-subscription private VNet with Private Endpoints, managed identities, opt-in Front Door Premium + WAF, and Entra ID sign-in ([ingress](docs/ingress-access.md)). |
-| **Bastion-Free Private CI/CD** | A private OIDC runner in the management VNet deploys Terraform, ACR images, and hosted agents; Bastion stays optional ([runner](terraform/runner/README.md)). |
-| **Built-In Governance & Guardrails** | OWASP Agentic risk map, Terraform `lab-baseline` RAI policy (`HTTP 400 content_filtered`), offline/live evals, Gitleaks, CodeQL, and Scorecard ([governance](docs/governance.md)). |
+| **Smart routing & lower cost** | **Model Router** (`model-router`) automatically matches each request to the right model tier for quality and cost, paired with lightweight Auto-Route triage so simple questions don't pay heavyweight reasoning costs. |
+| **Verified quality & safety guardrails** | Every agent ships with Terraform-managed content safety (`lab-baseline` RAI policy), deterministic math/policy checks, `UNSENT DRAFT` human-in-the-loop boundaries, and automated scorecards you can verify before going live. |
+| **Chat, voice & tools on one runtime** | Run text specialists (**Customer Support**, **Finance & Billing**, **Document Assistant**, **Operations & Safety**) and live 24 kHz bidirectional **Voice Live** on the same governed Foundry Agent Service project. |
+| **Private-by-default enterprise security** | Deploy into your own Azure subscription with zero API keys (Entra ID + Managed Identity everywhere), Private Endpoints for Foundry, Cosmos DB, Storage, and AI Search, and opt-in Front Door Premium + WAF. |
+| **From plain-English idea to real deployment** | Design and test an agent in plain English with live revision diffs and `.agent-bundle.zip` export, then publish straight to Microsoft Foundry with explicit cost and operator approval gates — backed by reusable Terraform and private OIDC CI/CD. |
 
 <a id="take-a-tour"></a>
 
@@ -57,12 +58,12 @@ Design, test, package, and deploy hosted agents on **Microsoft Foundry** in a pr
 
 ### Foundry Voice Live Studio
 
-Open **Voice Live** (`/#voice`) for bidirectional 24 kHz PCM16 speech-to-speech over `WS /api/voice/session`—or zero-credential simulated calls—with **Support escalation triage** and **Field operations & safety copilot**, live barge-in, verified tool receipts, and copyable `UNSENT DRAFT — Human confirmation required` handoff cards.
+Open **Try an agent** > **Voice Live** (`/#voice`) for bidirectional 24 kHz PCM16 speech-to-speech over `WS /api/voice/session`—or zero-credential simulated calls—with **Customer Support** and **Operations & Safety**, live barge-in, verified tool receipts, and copyable `UNSENT DRAFT — Human confirmation required` handoff cards.
 
 <a href="docs/images/screenshots/lab-voice-live-dark.png">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/lab-voice-live-dark.png">
-    <img alt="Foundry Voice Live Studio showing an active Support escalation triage call with Interrupt (Barge-in) controls, live caller and assistant transcript turns, verified tool receipts, a copyable UNSENT DRAFT — Human confirmation required handoff card, and the 24 kHz PCM16 session meter." src="docs/images/screenshots/lab-voice-live.png">
+    <img alt="Foundry Voice Live Studio showing an active Customer Support call with Interrupt (Barge-in) controls, live caller and assistant transcript turns, verified tool receipts, a copyable UNSENT DRAFT — Human confirmation required handoff card, and the 24 kHz PCM16 session meter." src="docs/images/screenshots/lab-voice-live.png">
   </picture>
 </a>
 
@@ -71,11 +72,11 @@ Open **Voice Live** (`/#voice`) for bidirectional 24 kHz PCM16 speech-to-speech 
 
 <a href="docs/images/lab-tour-dark.svg"><img alt="Eight-step tour of the Foundry Agent Lab: Split-Pane Live Agent Canvas, Auto-Route Chat, Voice Live Studio, Library, five-by-five scorecards, draft testing, portable Foundry bundles, and Interactive Architecture Explorer." src="docs/images/lab-tour-dark.svg"></a>
 
-[Open full 8-step tour](docs/images/lab-tour-dark.svg) · [Create agent](docs/images/screenshots/lab-create-agent-dark.png) · [All screenshots](docs/images/README.md#lab-screenshots)
+[Open full 8-step tour](docs/images/lab-tour-dark.svg) · [Publish to Foundry](docs/images/screenshots/lab-create-agent-dark.png) · [All screenshots](docs/images/README.md#lab-screenshots)
 
 </details>
 
-Sidebar navigation stays flat (**Chat**, **Agents**, **Voice Live**, **Shared/Saved history**); toggle **Under the hood** for **Operations** (**Overview**, **Architecture**, **Performance**, **Request log**) and **Workspace tools** (**Projects**, **Add-ons**). See the [Lab guide](docs/lab-pages-and-access.md#pages) for every page.
+The showcase keeps navigation to two clear destinations: **Try an agent** (Chat &amp; Voice Live across all four business agents, plus Auto-route) and **Build your own** (Design in plain English, Publish to Foundry, and Published agents), with **Recent chats** when history is enabled. Toggle **Developer tools** at the bottom of the sidebar for live **Diagnostics** (**Overview**, **Architecture**, **Performance &amp; pricing**, **Request log**). See the [Lab guide](docs/lab-pages-and-access.md#pages) for details.
 
 **On this page:** [Get started](#get-started) · [How it works](#how-it-works) · [Four flagship stories](#explore-four-flagship-stories) · [Deploy to Azure](#deploy-to-azure) · [Scope and limitations](#scope-and-limitations) · [What's included](#whats-included) · [Documentation](#documentation) · [Automated checks](#automated-checks)
 
@@ -143,21 +144,22 @@ The core platform deploys into one Azure subscription on private networks with *
 
 ---
 
+<a id="explore-four-flagship-stories"></a>
 <a id="find-the-missing-evidence"></a>
 <a id="find-whats-missing"></a>
 <a id="catch-what-does-not-add-up"></a>
 <a id="turn-scattered-notes-into-a-brief"></a>
 
-## Explore four flagship stories
+## Try four everyday business agents
 
-Open **Agents** > **Guided demos** (or **Voice Live** for spoken scenarios) to test four cross-industry flagship stories using fictional evidence and human-in-the-loop review.
+Open **Try an agent** (`/#chat` or `/#voice`) to ask any everyday question or click **Try example** on any of the four agents to run a guided walkthrough with human-in-the-loop checks.
 
-| Story | What to spot | People decide |
+| Agent | Everyday work &amp; guided example | People decide |
 | --- | --- | --- |
-| [Triage an SLA escalation safely](docs/showcase.md#triage-an-sla-escalation-safely) | Conflicting UTC timestamps preserved with local elapsed-time math, plus $750 credit authority routing to VP Customer Success. | Confirm incident severity, approve credits, and send the `UNSENT DRAFT` reply. |
-| [Gate an invoice against its contract](docs/showcase.md#gate-an-invoice-against-its-contract) | Exact non-overlapping variance math ($2,950.00 / 21.85%) kept separate from Net 15 and auto-renewal conflicts. | Finance controllers, procurement, and legal counsel decide holds and vendor notices. |
-| [Extract fields without guessing](docs/showcase.md#extract-fields-without-guessing) | Requested supply fields cited verbatim from `Form 1`, with missing `contact_team` left blank (`null`). | Validate extracted fields and decide whether to update downstream records. |
-| [Run a safety-first field check](docs/showcase.md#run-a-safety-first-field-check) | Mandatory LOTO refusal (`LOTO-B4-480V`), `182 F` over the `165 F` limit, and 12-day overdue PM math. | Qualified technicians verify zero energy and site leads authorize shutdown or restart. |
+| **Customer Support** ([walkthrough](docs/showcase.md#triage-an-sla-escalation-safely)) | Drafts calm replies, checks account/refund rules, tracks response times, and catches conflicting timestamps (Chat &amp; Voice Live). | Confirm incident severity, approve credits, and send the `UNSENT DRAFT` reply. |
+| **Finance &amp; Billing** ([walkthrough](docs/showcase.md#gate-an-invoice-against-its-contract)) | Checks vendor bills and software quotes against signed agreements, calculates exact overcharges, and flags changed payment or renewal terms. | Finance controllers, procurement, and legal counsel decide holds and vendor notices. |
+| **Document Assistant** ([walkthrough](docs/showcase.md#extract-fields-without-guessing)) | Turns forms, emails, bills, or meeting notes into structured tables or JSON — citing exact wording and leaving missing fields blank without guessing. | Validate extracted fields and decide whether to update downstream records. |
+| **Operations &amp; Safety** ([walkthrough](docs/showcase.md#run-a-safety-first-field-check)) | Guides operations teams through safety checks, equipment inspections, maintenance schedules, and supervisor handoffs (Chat &amp; Voice Live). | Qualified technicians verify energy isolation and site leads authorize shutdown or restart. |
 
 Every flagship runs on read-only local fixtures and deterministic calculators with zero live external integrations — see the [flagship agent lineup](docs/flagship-agent-lineup.md) and [4-scenario tour](docs/images/scenario-tour-dark.svg).
 

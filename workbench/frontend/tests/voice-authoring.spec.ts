@@ -126,9 +126,12 @@ async function fakeSpeech(page: Page, supported = true) {
 async function openSpecCard(page: Page, supported = true) {
   await fakeSpeech(page, supported)
   const state = await openCreation(page, {
-    hash: '#chat',
+    hash: '#build',
     designerAnswer,
   })
+  await expect(page.locator('.chat-welcome h1')).toHaveText(
+    'Build your own agent',
+  )
   await page
     .getByRole('textbox', { name: 'Message', exact: true })
     .fill('Help people renew benefits')
@@ -289,14 +292,17 @@ test('automatic external action request is flagged honestly as Connected + human
   // Downstream Create agent action carries the confirmed instruction edit.
   await card
     .getByRole('button', {
-      name: /Start from Form field extractor in Create agent/,
+      name: /Start from Document Assistant in Create agent/,
     })
     .click()
   await expect(
-    page.getByRole('heading', { name: 'Create an agent', level: 1 }),
+    page.getByRole('heading', {
+      name: 'Publish to Microsoft Foundry',
+      level: 1,
+    }),
   ).toBeVisible()
   await expect(
-    page.getByRole('textbox', { name: 'What should the agent help with?' }),
+    page.getByRole('textbox', { name: 'What should your agent help with?' }),
   ).toHaveValue(
     /Draft the email for a person to review \(when documents are missing\); do not send automatically\./,
   )

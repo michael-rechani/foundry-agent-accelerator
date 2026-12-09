@@ -1,11 +1,13 @@
 import { type Page, expect, test } from '@playwright/test'
+import { templateById } from './helpers/catalog'
 import { openCreation, operatorKey, templates } from './helpers/creation-lab'
-import { openChat, workspaceNav } from './helpers/navigation'
+import { buildNav } from './helpers/navigation'
 
 // Start without stored choices, as a first-time visitor would.
 test.use({ storageState: { cookies: [], origins: [] } })
 
 const template = templates[0]
+const templateLabel = templateById(template.id).label
 const spec = {
   name: 'Renewal Checklist Helper',
   summary: 'Turns a renewal notice into a short checklist.',
@@ -19,6 +21,9 @@ const spec = {
 const designerAnswer = `Here is the idea.\n\n\`\`\`agent-spec\n${JSON.stringify(spec)}\n\`\`\`\n`
 
 async function askDesigner(page: Page) {
+  await expect(page.locator('.chat-welcome h1')).toHaveText(
+    'Build your own agent',
+  )
   await page
     .getByRole('textbox', { name: 'Message', exact: true })
     .fill('Help people renew benefits')
@@ -31,16 +36,19 @@ async function askDesigner(page: Page) {
 test('the spec card can start Create agent on the template it points to', async ({
   page,
 }) => {
-  const state = await openCreation(page, { hash: '#chat', designerAnswer })
+  const state = await openCreation(page, { hash: '#build', designerAnswer })
   const card = await askDesigner(page)
   await card
-    .getByRole('button', { name: new RegExp(`Start from ${template.label}`) })
+    .getByRole('button', { name: new RegExp(`Start from ${templateLabel}`) })
     .click()
   await expect(
-    page.getByRole('heading', { name: 'Create an agent', level: 1 }),
+    page.getByRole('heading', {
+      name: 'Publish to Microsoft Foundry',
+      level: 1,
+    }),
   ).toBeVisible()
   await expect(
-    page.getByRole('textbox', { name: 'What should the agent help with?' }),
+    page.getByRole('textbox', { name: 'What should your agent help with?' }),
   ).toHaveValue(/Turns a renewal notice into a short checklist/)
   expect(state.posts).toEqual([])
 })
@@ -48,7 +56,7 @@ test('the spec card can start Create agent on the template it points to', async 
 test('the spec card builds a real agent from the chat only after the key and consent', async ({
   page,
 }) => {
-  const state = await openCreation(page, { hash: '#chat', designerAnswer })
+  const state = await openCreation(page, { hash: '#build', designerAnswer })
   const card = await askDesigner(page)
   await card.getByRole('button', { name: 'Create this agent here' }).click()
   const panel = card.getByRole('group', { name: 'Create this agent' })
@@ -93,7 +101,7 @@ test('the spec card builds a real agent from the chat only after the key and con
 })
 
 test('a rejected key does not leave a stuck request', async ({ page }) => {
-  const state = await openCreation(page, { hash: '#chat', designerAnswer })
+  const state = await openCreation(page, { hash: '#build', designerAnswer })
   const card = await askDesigner(page)
   await card.getByRole('button', { name: 'Create this agent here' }).click()
   const panel = card.getByRole('group', { name: 'Create this agent' })
@@ -111,7 +119,7 @@ test('private presenter mode builds from chat without a key and keeps cost conse
   page,
 }) => {
   const state = await openCreation(page, {
-    hash: '#chat',
+    hash: '#build',
     designerAnswer,
     presenter: true,
   })
@@ -137,7 +145,7 @@ test('private presenter mode builds from chat without a key and keeps cost conse
 test('without creation the spec card offers only downloads', async ({
   page,
 }) => {
-  await openCreation(page, { hash: '#chat', designerAnswer, disabled: true })
+  await openCreation(page, { hash: '#build', designerAnswer, disabled: true })
   const card = await askDesigner(page)
   await expect(
     card.getByRole('button', { name: 'Create this agent here' }),
@@ -153,7 +161,7 @@ test('without creation the spec card offers only downloads', async ({
 test('an uncertain publication keeps the same request after navigation', async ({
   page,
 }) => {
-  const state = await openCreation(page, { hash: '#chat', designerAnswer })
+  const state = await openCreation(page, { hash: '#build', designerAnswer })
   const card = await askDesigner(page)
   await card.getByRole('button', { name: 'Create this agent here' }).click()
   const panel = card.getByRole('group', { name: 'Create this agent' })
@@ -165,10 +173,18 @@ test('an uncertain publication keeps the same request after navigation', async (
   const request = state.posts[0]
   await expect(panel).toContainText(request.idempotency_key)
 
-  await workspaceNav(page)
-    .getByRole('button', { name: /^Agents/ })
+  await buildNav(page)
+    .getByRole('button', { name: 'Publish to Foundry' })
     .click()
-  await openChat(page)
+  await expect(
+    page.getByRole('heading', {
+      name: 'Publish to Microsoft Foundry',
+      level: 1,
+    }),
+  ).toBeVisible()
+  await buildNav(page)
+    .getByRole('button', { name: 'Design in plain English' })
+    .click()
   await expect(panel).toContainText(request.idempotency_key)
   await panel
     .getByRole('button', { name: 'Retry same creation request' })
@@ -188,7 +204,7 @@ test('an uncertain publication keeps the same request after navigation', async (
 test('publication state survives a follow-up chat message', async ({
   page,
 }) => {
-  const state = await openCreation(page, { hash: '#chat', designerAnswer })
+  const state = await openCreation(page, { hash: '#build', designerAnswer })
   const card = await askDesigner(page)
   await card.getByRole('button', { name: 'Create this agent here' }).click()
   const panel = card.getByRole('group', { name: 'Create this agent' })
@@ -216,7 +232,7 @@ test('a no-template spec tries and publishes the exact reviewed text, then chats
 }) => {
   const promptSpec = { ...spec, closest_template: null, tools_needed: ['CRM'] }
   const state = await openCreation(page, {
-    hash: '#chat',
+    hash: '#build',
     designerAnswer: designerAnswer.replace(
       JSON.stringify(spec),
       JSON.stringify(promptSpec),
@@ -304,12 +320,15 @@ test('invalid prompt-only input cannot reserve a creation receipt', async ({
   page,
 }) => {
   const state = await openCreation(page, {
-    hash: '#chat',
+    hash: '#build',
     designerAnswer: noTemplateAnswer.replace(
       spec.name,
       'Renewal\\u0007 Checklist Helper',
     ),
   })
+  await expect(page.locator('.chat-welcome h1')).toHaveText(
+    'Build your own agent',
+  )
   await page
     .getByRole('textbox', { name: 'Message', exact: true })
     .fill('Help people renew benefits')
@@ -347,7 +366,7 @@ for (const persisted of [true, false]) {
     page,
   }) => {
     const state = await openCreation(page, {
-      hash: '#chat',
+      hash: '#build',
       designerAnswer: noTemplateAnswer,
     })
     let panel = await openPromptReview(page)
@@ -444,7 +463,7 @@ for (const method of ['getItem', 'setItem'] as const) {
       })
     }, method)
     const state = await openCreation(page, {
-      hash: '#chat',
+      hash: '#build',
       designerAnswer: noTemplateAnswer,
     })
     const panel = await openPromptReview(page)
@@ -465,12 +484,12 @@ test('an acknowledged publication survives reload and blocks a stale spec in ano
   context,
 }) => {
   const state = await openCreation(page, {
-    hash: '#chat',
+    hash: '#build',
     designerAnswer: noTemplateAnswer,
   })
   const other = await context.newPage()
   const otherState = await openCreation(other, {
-    hash: '#chat',
+    hash: '#build',
     designerAnswer: noTemplateAnswer.replace(
       spec.instructions,
       'Use only dates from the example notice.',

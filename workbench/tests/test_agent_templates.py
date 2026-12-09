@@ -262,7 +262,7 @@ class TemplateTests(unittest.TestCase):
     def test_ambiguous_and_unmatched_input_ask_instead_of_guessing(self):
         expected = {
             "Help me with this general review.": [],
-            "Check contract variance on this invoice.": [
+            "Extract contract variance fields from this invoice.": [
                 "finance-contract-control",
                 "document-intake",
             ],
@@ -279,6 +279,7 @@ class TemplateTests(unittest.TestCase):
         expected = {
             "Triage this SLA breach and escalation for an enterprise support account.": "customer-support-escalation",
             "Check contract variance and approval gates on this vendor MSA.": "finance-contract-control",
+            "Check vendor invoices against contract prices and flag billing surprises.": "finance-contract-control",
             "Extract fields from this intake form into structured rows.": "document-intake",
             "Walk me through a lockout tagout safety check on this pump.": "field-ops-copilot",
         }
