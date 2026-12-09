@@ -160,7 +160,7 @@ class HistoryTests(CapturedLabLogs, unittest.TestCase):
         reopened = client.get(f"/api/conversations/{saved['id']}", headers=self.headers)
         self.assertEqual(reopened.json()["turns"][0]["result"]["model_observation"], observation)
 
-    def test_model_observations_are_bounded_and_only_accepted_for_direct_previews(self):
+    def test_model_observations_are_bounded_and_round_trip_for_hosted_and_auto_agents(self):
         settings = replace(self.settings, creation=CreationSettings(False, "model-router"))
         client = TestClient(create_app(settings, AsyncMock(), self.store))
         body = deepcopy(self.body)
@@ -189,10 +189,42 @@ class HistoryTests(CapturedLabLogs, unittest.TestCase):
                 result["model_observation"] = observation
                 response = client.post("/api/conversations", json=body, headers=self.headers)
                 self.assertEqual(response.status_code, 400, response.text)
-        hosted = deepcopy(self.body)
-        hosted["turns"][0]["result"]["model_observation"] = valid
-        self.assertEqual(client.post("/api/conversations", json=hosted, headers=self.headers).status_code, 400)
+        # Malformed model_observation on a hosted agent is also rejected.
+        bad_hosted = deepcopy(self.body)
+        bad_hosted["turns"][0]["result"]["model_observation"] = {**valid, "calls": []}
+        self.assertEqual(client.post("/api/conversations", json=bad_hosted, headers=self.headers).status_code, 400)
         self.store.create.assert_not_called()
+
+        # Hosted flagship conversations persist and reopen valid model_observation cleanly.
+        hosted_obs = {
+            "deployment": "model-router",
+            "calls": [{"reported_model": None, "model_status": "not_reported", "usage": None}],
+        }
+        hosted = deepcopy(self.body)
+        hosted["turns"][0]["result"]["model_observation"] = hosted_obs
+        saved_hosted = client.post("/api/conversations", json=hosted, headers=self.headers)
+        self.assertEqual(saved_hosted.status_code, 200, saved_hosted.text)
+        stored_hosted = self.store.create.call_args.args[0]
+        self.assertEqual(stored_hosted["turns"][0]["result"]["model_observation"], hosted_obs)
+        self.store.get.return_value = {**stored_hosted, "_etag": saved_hosted.json()["_etag"]}
+        reopened_hosted = client.get(f"/api/conversations/{stored_hosted['id']}", headers=self.headers)
+        self.assertEqual(reopened_hosted.json()["turns"][0]["result"]["model_observation"], hosted_obs)
+
+        # Auto-routed hosted conversations also persist valid model_observation alongside routing metadata.
+        auto_body = deepcopy(self.body)
+        auto_body["agent_id"] = "auto"
+        auto_body["turns"][0]["result"]["model_observation"] = valid
+        auto_body["turns"][0]["result"]["routing"] = {
+            "mode": "auto",
+            "target_agent_id": "customer-support-escalation",
+            "target_label": "Customer Support Escalation",
+            "fallback": False,
+            "triage_ms": 42,
+        }
+        saved_auto = client.post("/api/conversations", json=auto_body, headers=self.headers)
+        self.assertEqual(saved_auto.status_code, 200, saved_auto.text)
+        stored_auto = self.store.create.call_args.args[0]
+        self.assertEqual(stored_auto["turns"][0]["result"]["model_observation"], valid)
 
     def test_legacy_replies_do_not_gain_an_empty_model_observation_when_saved(self):
         self.assertEqual(self.client.post("/api/conversations", json=self.body, headers=self.headers).status_code, 200)
