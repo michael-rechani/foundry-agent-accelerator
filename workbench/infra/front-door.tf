@@ -112,6 +112,51 @@ locals {
   front_door_ingress_rules = var.enable_front_door ? {
     for index, cidr in var.front_door_ingress_allow_cidrs : "front-door-${index + 1}" => cidr
   } : {}
+
+  # Free-text JSON request fields that legitimately carry natural language, markdown tables
+  # (`|`, `--`), quotes, code snippets, shell/SQL words, agent instructions, review evidence,
+  # and design-loop rubrics. Azure Front Door DRS 2.1 matches JSON values with case-sensitive
+  # dot-notation paths omitting array indices (for example, `history.content` matches
+  # `history[].content`). Excluding only these named fields avoids DRS 2.1 false-positive 403s
+  # while keeping Prevention mode, RateLimitEntraClients, URI/header/cookie/query inspection,
+  # JSON property-name inspection, JSON body parsing checks, and structured field inspection active.
+  front_door_waf_excluded_json_fields = {
+    # POST /api/reviews (chat prompts and multi-turn history)
+    reviews_input           = "input"
+    reviews_history_content = "history.content"
+
+    # POST/PUT /api/conversations (saved chat turns, tool outputs, ratings, auto-route label)
+    conversations_question      = "turns.question"
+    conversations_result_text   = "turns.result.text"
+    conversations_receipt_out   = "turns.result.receipts.output"
+    conversations_rating_reason = "turns.rating.reason"
+    conversations_routing_label = "turns.result.routing.target_label"
+
+    # POST /api/agent-drafts, /api/agents, /api/agent-bundles (agent authoring)
+    agents_goal         = "goal"
+    agents_name         = "name"
+    agents_instructions = "instructions"
+    bundles_description = "description"
+
+    # POST /api/prompt-agent-tries, /api/agent-test-runs, /api/agent-test-revisions (design loop)
+    design_prompt                  = "prompt"
+    design_case_input              = "case.input"
+    design_case_rubric             = "case.rubric"
+    design_case_must_include       = "case.checks.must_include"
+    design_case_must_include_any   = "case.checks.must_include_any"
+    design_failed_text             = "failed.text"
+    design_failed_failures         = "failed.failures"
+    design_failed_case_input       = "failed.case.input"
+    design_failed_case_rubric      = "failed.case.rubric"
+    design_failed_must_include     = "failed.case.checks.must_include"
+    design_failed_must_include_any = "failed.case.checks.must_include_any"
+
+    # POST /api/review-runs and /api/review-runs/{id}/evidence (document review and evidence)
+    review_runs_title         = "title"
+    review_runs_criteria      = "criteria"
+    review_runs_evidence_text = "evidence.text"
+    review_runs_clarify_text  = "text"
+  }
 }
 
 module "front_door" {
@@ -236,6 +281,13 @@ module "front_door" {
           type    = "Microsoft_DefaultRuleSet"
           version = "2.1"
           action  = "Block"
+          exclusions = {
+            for key, selector in local.front_door_waf_excluded_json_fields : key => {
+              match_variable = "RequestBodyJsonArgNames"
+              operator       = "Equals"
+              selector       = selector
+            }
+          }
         }
       } : {}
       tags = local.tags
