@@ -18,11 +18,14 @@ limits, and configuration loading behave.
 
 ## Conversations
 
-The Lab opens on **Chat**. Bookmark `/#chat` for that page, `/#start` for **Agents** > **Library** (the old **Find an agent** link), `/#library` for **Agents** > **Library**, `/#agents` for **Ready to chat**, `/#voice` for **Voice Live Studio**, `/#reviews` for **Document reviews**,
-`/#demos` for **Guided demos** (opened from the **Agents** header), `/#addons` for **Add-ons** (also under **Operations** when **Under the hood** is on), `/#performance`,
-`/#logs`, or `/#create` for the creator when its capability is advertised. A
-valid saved-review URL still opens its review directly, including after a
-reload. Entering a view never publishes anything or invokes a model.
+The Lab opens on **Try an agent** (`/#chat`). Bookmark `/#chat` for Chat,
+`/#voice` for **Voice Live**, `/#library` for **Build your own** > **Start from
+a template** (legacy `/#start` redirects there), `/#create` for **Published
+agents**, `/#demos` for **Guided demos**, `/#history` for **Recent chats**,
+`/#reviews` for **Document reviews**, `/#architecture` for **Diagnostics** >
+**Architecture**, and `/#addons`, `/#performance`, or `/#logs` when **Developer
+tools** is on. Valid saved-review URLs still open their review directly.
+Entering a view never publishes anything or invokes a model.
 
 The optional [Document reviews](review-workflow.md) workflow has its own
 data contract and deployment checks. You don't need it to use **Chat**.
@@ -33,7 +36,7 @@ data contract and deployment checks. You don't need it to use **Chat**.
 | --- | --- | --- |
 | **Library** | Lists every agent definition from `GET /api/agent-templates` with server-derived filters and live counts. | Readiness and tool mode come from the catalog, and nothing claims a connected customer system. **Expected behavior** is an acceptance description, not a recorded model response. Export downloads a ready saved record for `bundle.py export-created`. There is no one-click cross-environment deployment. **Take it to Foundry** also offers two downloads built in the browser, with nothing created in the Lab: an agent definition (the body of Foundry's create-agent-version call for a prompt agent, with a placeholder for your own model deployment) and, for agents with test results, a JSONL file of their test requests for a Foundry evaluation. **Test results** shows recorded acceptance results from `GET /api/agent-scorecards`: answer checks passed (each case is asked several times and passes only if every answer does), median response time, model cost per answer at list prices, and whether a person has signed off. Case IDs, token counts and check notes appear under the hood. |
 | **Guided demos** | Opens from the **Agents** header strip. Shows sample stories and loads a sample into an enabled matching agent, or into its library preview when the Lab has previews on. | Expected findings are examples, not live model results. You can't select hidden, failed, or unavailable agents, and the Lab never sends a sample automatically. |
-| **Add-ons** | Lists nine planned add-ons from the add-on manifests in the repository's `addons` folder (see the [add-on package format](addon-package-format.md)). Shown under **Operations** when **Under the hood** is on. The cards sit under four job headings (**Find answers**, **Work with documents**, **Remember and reuse** and **Do the work and tell people**). Each card says whether it **Lets an agent do more** (knowledge search, document extraction, notifications, code interpreter and web search) or **Supports the agent** (conversation memory, document storage, a response cache and a job queue). | Preview only. The page makes no API call, saves nothing and turns nothing on. Knowledge search carries a **Sample pilot** badge documenting the ten-passage Azure AI Search pilot (see the [knowledge retrieval design](knowledge-retrieval.md)). The other eight show **Not available yet**. Every add-on is off by default, private, keyless and needs its cost shown first. Web search also needs separate data-handling approval. The response cache and the job queue would keep what people asked, so they need the same retention and deletion rules as conversation memory. Service names, billing meters and the roadmap issue appear under the hood. |
+| **Add-ons** | Lists nine planned add-ons from the add-on manifests in the repository's `addons` folder (see the [add-on package format](addon-package-format.md)). Shown inside **Build your own** / **Developer tools**. The cards sit under four job headings (**Find answers**, **Work with documents**, **Remember and reuse** and **Do the work and tell people**). Each card says whether it **Lets an agent do more** (knowledge search, document extraction, notifications, code interpreter and web search) or **Supports the agent** (conversation memory, document storage, a response cache and a job queue). | Preview only. The page makes no API call, saves nothing and turns nothing on. Knowledge search carries a **Sample pilot** badge documenting the ten-passage Azure AI Search pilot (see the [knowledge retrieval design](knowledge-retrieval.md)). The other eight show **Not available yet**. Every add-on is off by default, private, keyless and needs its cost shown first. Web search also needs separate data-handling approval. The response cache and the job queue would keep what people asked, so they need the same retention and deletion rules as conversation memory. Service names, billing meters and the roadmap issue appear with **Developer tools** on. |
 | **New chat** | Starts a new Chat draft for the selected agent. It's available from every page, takes you to Chat and puts the cursor in the message box. | It doesn't create an agent or submit a starter prompt. When you have unsaved messages or a draft you typed, the Lab asks before clearing them. An example you haven't edited is replaced without asking. Saved history isn't deleted. |
 | **Create agent** | Opened from **Create agent** in the **Agents** header, the spec card, or a template. Prepares a setup from a built-in template and, when enabled, lets an operator publish it. | Preparation is deterministic template assembly, not a model-designed agent. |
 | **Made in this Lab** | Lists agents published from the Lab's creation flow as a top-level tab under **Agents** when creation is on. | Ready agents can be selected in **Chat**. |
@@ -52,11 +55,11 @@ data contract and deployment checks. You don't need it to use **Chat**.
 
 | Agent or entry | Availability | Behavior |
 | --- | --- | --- |
-| **Support escalation triage** (`customer-support-escalation`) | Default visible flagship agent. | Text + Foundry Voice Live escalation triage with severity tagging, missing-fact checks, and unsent draft reply. |
-| **Finance & contract control** (`finance-contract-control`) | Visible flagship agent. | Three-way invoice, contract, PO, and delivery variance control with deterministic local control math. |
-| **Document & form extraction** (`document-intake`) | Visible flagship agent. | Grounded structured field extraction from forms and documents with exact citations and missing-field flags. |
-| **Field operations & safety copilot** (`field-ops-copilot`) | Visible flagship agent. | Hands-free Voice Live + text field inspection assistant with safety-first lockout/SOP checks. |
-| Ready created agents | Listed under **Agents** > **Ready to chat** and managed under **Agents** > **Made in this Lab**. | They can be selected in **Chat** after publication is ready. |
+| **Customer Support** (`customer-support-escalation`) | Default visible flagship agent. | Chat + **Voice Live** escalation triage with local UTC elapsed-time math, credit-cap routing, and `UNSENT DRAFT` replies. |
+| **Finance & Billing** (`finance-contract-control`) | Visible flagship agent. | Customer billing disputes (`ACCT-BILL-501`) and vendor invoice checks (`MSA-DEMO-310`) with deterministic `Decimal` variance math and term-conflict separation. |
+| **Document Assistant** (`document-intake`) | Visible flagship agent. | Grounded policy/document Q&A and verbatim field extraction with exact citations, explicit blank (`null`) missing values, and zero external tools. |
+| **Purchasing & Orders** (`purchasing-order-assistant`) | Visible flagship agent. | Chat + **Voice Live** purchasing & order checks with local catalog/quote/budget math, anti-split-order blocks, 3-quote bid checks, and `UNSENT DRAFT` purchase requests. |
+| Ready created agents | Listed under **Build your own** > **Published agents** and selectable in **Chat**. | Available in **Chat** once publication reaches `ready`. |
 
 Each catalog card is marked **Prebuilt agent** or **Made in this Lab**. Its
 **Developer setup details** name its role: **Coordinator: hands off to
@@ -72,8 +75,8 @@ enabled entries.
 tool bindings, and configuration sources. These describe configured
 capabilities, not observed execution. Each answer has a collapsed **How I got
 this** panel inside the folded turn activity drawer. Its steps come only from
-the answer's receipts, in plain words such as **Asked Support escalation
-triage** or **Looked up the vendor contract**, followed by **Wrote the answer**. Each step is **Confirmed**, **Not confirmed**,
+the answer's receipts, in plain words such as **Asked Customer Support**
+or **Looked up the contract or billing agreement**, followed by **Wrote the answer**. Each step is **Confirmed**, **Not confirmed**,
 or **Saved earlier** (reopened from shared history and not checked again). A
 step asks another agent only when the receipt targets a different agent. A
 created agent's lookups against its own runtime name read as lookups. Answers
@@ -110,7 +113,7 @@ noncompliance. Case replies keep source references beside the claims they
 support. Both ask questions only when needed and leave the decision to a person. Structured document-review schemas are unchanged.
 
 Coordinator replies display each configured specialist's catalog label (for
-example **Support escalation triage** or **Finance & contract control**).
+example **Customer Support** or **Finance & Billing**).
 Runtime names, tool bindings, and receipt verification
 remain unchanged and inspectable under **How I got this** and **Execution details**.
 Agent instruction and output-integrity changes take effect only after you publish

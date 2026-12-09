@@ -15,14 +15,15 @@ This sample index is designed for opt-in, read-only policy and SOP retrieval on
 hosted agents from the
 [flagship agent lineup](../../docs/flagship-agent-lineup.md#the-four-core-flagship-agents):
 
-- **`customer-support-escalation`** and **`field-ops-copilot`** are the primary
-  opt-in candidates for cited policy, escalation-cap, and safety SOP lookups.
-- **`finance-contract-control`** may attach an approved procurement or control
+- **`customer-support-escalation`** and **`purchasing-order-assistant`** are
+  the primary opt-in candidates for cited policy, escalation-cap, and
+  purchasing/bidding rule lookups.
+- **`finance-contract-control`** may attach an approved billing or control
   policy index when explicitly scoped, while keeping `calculate_control_math`
-  and payment/exception decisions unchanged.
-- **`document-intake`** stays retrieval-off by default so structured extraction
-  remains strictly grounded in caller-supplied text with explicit blank (`null`)
-  missing fields.
+  and payment/credit/exception decisions unchanged.
+- **`document-intake`** stays retrieval-off by default so grounded Document &
+  Policy Q&A and structured extraction remain strictly anchored in
+  caller-supplied text with explicit blank (`null`) missing fields.
 
 ## Before you start
 

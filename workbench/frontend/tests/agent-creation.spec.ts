@@ -254,7 +254,7 @@ test('ambiguous descriptions require a template and preparation creates no agent
   await page
     .locator('.creation-template')
     .filter({
-      has: page.getByText('Field operations & safety copilot', { exact: true }),
+      has: page.getByText('Purchasing & Orders', { exact: true }),
     })
     .click()
   await page.getByRole('button', { name: 'Review setup', exact: true }).click()
@@ -262,7 +262,7 @@ test('ambiguous descriptions require a template and preparation creates no agent
     page.getByRole('heading', { name: 'Review your agent setup' }),
   ).toBeVisible()
   await expect(page.getByLabel('Agent name', { exact: true })).toHaveValue(
-    'Field operations & safety copilot',
+    'Purchasing & Orders',
   )
   await expect(page.getByLabel('Task instructions')).toHaveValue(
     /Help our fictional team/,
@@ -512,7 +512,7 @@ for (const rejection of [400, 413]) {
       .click()
     await expect(page.getByRole('alert')).toBeVisible()
     await expect(page.getByLabel('Agent name', { exact: true })).toHaveValue(
-      'Support escalation triage',
+      'Customer Support',
     )
     await expect(page.getByLabel('Task instructions')).toBeEnabled()
     await expect(

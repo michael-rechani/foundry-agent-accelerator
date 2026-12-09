@@ -20,29 +20,29 @@ const FOLLOW_UPS: Record<string, FollowUp[]> = {
   'library-finance-contract-control': [
     {
       label: 'Break down the overcharges',
-      text: 'Show how each overcharge adds up without counting any dollar twice, and keep the changed contract terms separate.',
+      text: 'Show how each overcharge adds up without counting any dollar twice, and keep the changed agreement terms separate.',
     },
     {
       label: 'Who needs to sign off?',
-      text: 'Who across Finance, Procurement, and Legal needs to sign off before we pay or hold this invoice?',
+      text: 'Who across Billing, Finance, Procurement, and Legal needs to sign off before we adjust, credit, or pay this statement?',
     },
     {
-      label: 'Draft a note to the vendor',
-      text: 'Draft a clear note to the vendor pointing out the billing gaps and changed terms — for me to review before sending.',
+      label: 'Draft a calm reply',
+      text: 'Draft a clear reply pointing out the billing gaps and changed terms — for me to review before sending.',
     },
   ],
-  'library-field-ops-copilot': [
+  'library-purchasing-order-assistant': [
     {
-      label: 'Power-off & safety gear steps',
-      text: 'Walk me through shutting off power, confirming it is completely off, and wearing safety gear before opening the guard.',
+      label: 'What if sales tax is 8%?',
+      text: 'Recalculate the 45-chair quote with 8% sales tax vs. tax-exempt status — does tax push us into the 3-quote bid tier?',
     },
     {
-      label: 'What checks are missing?',
-      text: 'What readings or safety checks are we still missing?',
+      label: 'Who needs to approve this?',
+      text: 'Who needs to approve an over-budget purchase request, and what quotes or documents are still missing?',
     },
     {
-      label: 'Draft a note to the supervisor',
-      text: 'Draft a short note for the supervisor that I can review before sending.',
+      label: 'Draft a purchase request',
+      text: 'Draft a concise purchase request summary for our department lead and procurement to review — without placing any order.',
     },
   ],
 }

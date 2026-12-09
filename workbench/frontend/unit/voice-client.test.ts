@@ -73,7 +73,7 @@ describe('voice config parsing and fallback', () => {
       assert.equal(from404.config.model, 'gpt-realtime-2.1')
       assert.deepEqual(
         from404.config.agents.map((a) => a.template_id),
-        ['customer-support-escalation', 'field-ops-copilot'],
+        ['customer-support-escalation', 'purchasing-order-assistant'],
       )
 
       globalThis.fetch = (async () => {
@@ -98,11 +98,11 @@ describe('voice WebSocket protocol helpers', () => {
       'ws://127.0.0.1:4173/api/voice/session?template_id=customer-support-escalation&mode=simulate',
     )
     assert.equal(
-      buildVoiceWebSocketUrl('field-ops-copilot', 'live', {
+      buildVoiceWebSocketUrl('purchasing-order-assistant', 'live', {
         protocol: 'https:',
         host: 'lab.example.com',
       }),
-      'wss://lab.example.com/api/voice/session?template_id=field-ops-copilot&mode=live',
+      'wss://lab.example.com/api/voice/session?template_id=purchasing-order-assistant&mode=live',
     )
   })
 
@@ -326,9 +326,10 @@ describe('voice session reducer', () => {
       humanToolName('lookup_support_account'),
       'Checked customer plan',
     )
+    assert.equal(humanToolName('lookup_catalog_item'), 'Checked catalog item')
     assert.equal(
-      humanToolName('lookup_safety_checklist'),
-      'Checked safety checklist',
+      humanToolName('calculate_order_quote'),
+      'Calculated order quote',
     )
     assert.equal(humanToolName('stage_handoff_draft'), 'Drafted handoff note')
   })
@@ -336,17 +337,17 @@ describe('voice session reducer', () => {
   it('deduplicates a leading handoff draft heading when it repeats the card title', () => {
     assert.equal(
       formatHandoffDraftBody(
-        'UNSENT DRAFT — Field Safety Escalation (ASSET-DEMO-410)',
-        'UNSENT DRAFT — Field Safety Escalation (ASSET-DEMO-410)\n\nSite / Asset: ASSET-DEMO-410\nAction: Stop work',
+        'UNSENT DRAFT — Purchase Request Summary (CAT-DEMO-101)',
+        'UNSENT DRAFT — Purchase Request Summary (CAT-DEMO-101)\n\nItem: CAT-DEMO-101\nAction: Hold for 3 quotes',
       ),
-      'Site / Asset: ASSET-DEMO-410\nAction: Stop work',
+      'Item: CAT-DEMO-101\nAction: Hold for 3 quotes',
     )
     assert.equal(
       formatHandoffDraftBody(
-        'UNSENT DRAFT — Field Safety Escalation (ASSET-DEMO-410)',
-        '## **Field Safety Escalation (ASSET-DEMO-410)**:\n\nSite / Asset: ASSET-DEMO-410',
+        'UNSENT DRAFT — Purchase Request Summary (CAT-DEMO-101)',
+        '## **Purchase Request Summary (CAT-DEMO-101)**:\n\nItem: CAT-DEMO-101',
       ),
-      'Site / Asset: ASSET-DEMO-410',
+      'Item: CAT-DEMO-101',
     )
     assert.equal(
       formatHandoffDraftBody(
@@ -357,8 +358,8 @@ describe('voice session reducer', () => {
     )
     assert.equal(
       formatHandoffDraftBody(
-        'UNSENT DRAFT — Field Safety Escalation (ASSET-DEMO-410)',
-        'UNSENT DRAFT — Field Safety Escalation (ASSET-DEMO-410)',
+        'UNSENT DRAFT — Purchase Request Summary (CAT-DEMO-101)',
+        'UNSENT DRAFT — Purchase Request Summary (CAT-DEMO-101)',
       ),
       '',
     )
@@ -407,7 +408,7 @@ describe('local voice simulator fallback', () => {
     const events: string[] = []
     let closed = false
     const sim = createLocalVoiceSimulator(
-      'field-ops-copilot',
+      'purchasing-order-assistant',
       {
         onEvent: (event) => events.push(event.type),
         onClose: () => {

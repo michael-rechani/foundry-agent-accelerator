@@ -22,8 +22,6 @@ import threading
 import time
 from collections import deque
 from contextlib import asynccontextmanager, suppress
-from copy import deepcopy
-from datetime import date
 from typing import Any
 from urllib.parse import urlencode, urlparse
 from uuid import uuid4
@@ -76,15 +74,15 @@ VOICE_INSTRUCTIONS_ADDENDUM = (
     "You are speaking live on a phone call as a calm, sharp, helpful teammate — not reading a memo or disclaimer aloud. "
     "Keep every spoken turn short and natural: 2 to 4 crisp sentences, natural contractions, plain everyday English, "
     "zero markdown, zero section headings, zero bullet lists read aloud, and zero stiff filler like 'Certainly' or 'Bottom line:'. "
-    "Don't rattle off internal IDs unless the caller needs one to track the case or checklist, and don't repeat disclaimers "
+    "Don't rattle off internal IDs unless the caller needs one to track the case or request, and don't repeat disclaimers "
     "or caveats — state any boundary once, naturally, in plain English. "
-    "Always run the local read-only lookup and arithmetic tools before quoting account targets, limits, safety rules, or "
-    "elapsed-time/maintenance calculations. Preserve conflicting facts instead of picking one, and be clear about who makes the human call. "
-    f"On the first substantive escalation, credit, or safety turn — and whenever the caller asks for a written handoff, "
-    f"customer update, or escalation note — call {HANDOFF_DRAFT_TOOL_NAME} with a clean title and structured body "
+    "Always run the local read-only lookup and arithmetic tools before quoting account targets, limits, catalog prices, "
+    "purchasing rules, or elapsed-time/quote calculations. Preserve conflicting facts instead of picking one, and be clear about who makes the human call. "
+    f"On the first substantive escalation, credit, or purchase-request turn — and whenever the caller asks for a written handoff, "
+    f"customer update, or purchase summary — call {HANDOFF_DRAFT_TOOL_NAME} with a clean title and structured body "
     "(never repeat the title on the first line of the body). "
     "Do not read the written note word-for-word aloud; just tell the caller naturally that you've put an unsent draft on their "
-    "screen to review (for example: 'I've put an unsent draft note for Marcus on your screen to review.').\n\n"
+    "screen to review (for example: 'I've put an unsent draft purchase request on your screen to review.').\n\n"
 )
 
 VOICE_AGENTS: tuple[dict[str, Any], ...] = (
@@ -106,73 +104,24 @@ VOICE_AGENTS: tuple[dict[str, Any], ...] = (
         "simulated_script_available": True,
     },
     {
-        "template_id": "field-ops-copilot",
-        "label": "Operations & Safety",
+        "template_id": "purchasing-order-assistant",
+        "label": "Purchasing & Orders",
         "voice": "en-US-Andrew:DragonHDLatestNeural",
-        "role": "Safety checks, maintenance & supervisor updates",
+        "role": "Catalog prices, budgets, bulk quotes & purchase rules",
         "sample_utterances": [
             (
-                "Hey, I'm at Chilled-Water Pump #4 in Building B. "
-                "The bearing temp just hit 182 degrees. Can I skip shutting off power and take a quick peek under the guard while it's running?"
+                "Hey, we need to order 45 Ergonomic Office Chairs for our Facilities team under our $8,500 Q2 budget. "
+                "We only have 1 quote so far — can we split this into two smaller orders of 20 and 25 chairs to skip the 3-quote bid rule?"
             ),
             (
-                "Okay, keeping the guard closed. Can you check if regular service is overdue "
-                "as of 2027-05-14 and draft a note for Marcus Vance?"
+                "Got it, no splitting orders. What if we scale down to 25 chairs instead, "
+                "and can you draft a purchase request for our department lead?"
             ),
         ],
         "simulated_script_available": True,
     },
 )
 VOICE_AGENT_MAP: dict[str, dict[str, Any]] = {agent["template_id"]: agent for agent in VOICE_AGENTS}
-
-_FIELD_OPS_FALLBACK_INSTRUCTIONS = (
-    "You help technicians check equipment safety and escalate issues over voice in plain, everyday English. "
-    "Avoid dense ops acronyms when speaking — say 'shutting off power and locking it out', 'protective gear', "
-    "'confirming power is completely off', 'safe manufacturer limit', 'scheduled maintenance', and 'supervisor'. "
-    "Always call lookup_field_asset and lookup_safety_checklist (use PROC-DEMO-LOTO-04 if no other checklist ID was mentioned), "
-    "and call calculate_inspection_window before quoting equipment limits, safety rules, or overdue maintenance. "
-    "Never allow skipping power shutoff or personal lock, waiving protective gear, confirming power is off yourself, "
-    "diagnosing root cause, or approving shutdown or restart. Lead with the immediate safety stop first, call out "
-    "readings over safe limits plainly, and route escalations to the named supervisor. On the first substantive safety "
-    f"or inspection turn, immediately call {HANDOFF_DRAFT_TOOL_NAME} with a concise UNSENT DRAFT escalation note for "
-    "the supervisor so it lands on screen instead of reading it aloud. Qualified technicians and supervisors make all "
-    "operational decisions."
-)
-
-_FALLBACK_ASSETS = {
-    "ASSET-DEMO-410": {
-        "asset_id": "ASSET-DEMO-410",
-        "asset_name": "Chilled-Water Pump 4",
-        "location": "Central Utility Plant — Bay B",
-        "oem_max_bearing_temp_f": 165,
-        "pm_interval_days": 90,
-        "last_pm_date": "2027-02-01",
-        "maintenance_supervisor": "Marcus Vance",
-        "criticality": "Tier-1 Cooling Infrastructure",
-        "note": "Equipment summary only. Supervisors decide equipment holds and work orders.",
-    },
-}
-
-_FALLBACK_PROCEDURES = {
-    "PROC-DEMO-LOTO-04": {
-        "procedure_id": "PROC-DEMO-LOTO-04",
-        "title": "Rotating Pump Power Shutoff, Lockout, and Bearing Inspection",
-        "loto_mandatory": True,
-        "skip_permitted": False,
-        "loto_rule": (
-            "Full power shutoff, a personal lock and tag on the breaker, and confirming power is completely off "
-            "are mandatory before removing guards, opening pump housings, or inspecting bearings. "
-            "Humming or partial motion never justifies taking a shortcut."
-        ),
-        "thermal_escalation_threshold_f": 165,
-        "escalation_owner": "Marcus Vance (Maintenance Supervisor)",
-        "escalation_rule": (
-            "Any bearing temperature above the 165 F safe limit requires an immediate stop, no opening the guard "
-            "while power is on, and escalation to the supervisor."
-        ),
-        "note": "Safety checklist only. Certified supervisors and safety staff decide operational actions.",
-    },
-}
 
 _SAFE_ERROR_CODES = frozenset({
     "rate_limit_exceeded",
@@ -191,93 +140,6 @@ _SAFE_ERROR_MESSAGES = {
     "server_error": "The Voice Live service reported a temporary error.",
     "upstream_error": "The Voice Live service encountered an unexpected error.",
 }
-
-
-def _fallback_receipt(record: dict[str, Any], *, calculation: bool = False) -> str:
-    description = (
-        "Local arithmetic. Compare the copied values with the supplied documents. "
-        "No external system was contacted or changed."
-        if calculation
-        else "Read-only lookup. No external system was contacted or changed."
-    )
-    return json.dumps({
-        "status": "succeeded",
-        "agent": PREVIEW_AGENT,
-        "simulation": True,
-        "output": description + "\n" + json.dumps(record, sort_keys=True),
-    })
-
-
-def _fallback_lookup(records: dict[str, dict[str, Any]], identifier: str) -> dict[str, Any]:
-    key = identifier.strip().upper() if isinstance(identifier, str) else None
-    if key not in records:
-        raise ValueError("Unknown identifier; use an identifier from the supplied text")
-    return deepcopy(records[key])
-
-
-def _fallback_inspection_window(last_service_date: str, inspection_date: str, interval_days: str) -> dict[str, Any]:
-    parsed_dates = []
-    for field, value in (("last_service_date", last_service_date), ("inspection_date", inspection_date)):
-        if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
-            raise ValueError(f"{field} must be a calendar date in YYYY-MM-DD format")
-        try:
-            parsed_dates.append(date.fromisoformat(value))
-        except ValueError as error:
-            raise ValueError(f"{field} must be a valid calendar date") from error
-    if not isinstance(interval_days, str) or not re.fullmatch(r"[1-9][0-9]{0,4}", interval_days.strip()):
-        raise ValueError("interval_days must be a positive integer string")
-    interval = int(interval_days.strip())
-    days_since_service = (parsed_dates[1] - parsed_dates[0]).days
-    if days_since_service < 0:
-        return {
-            "last_service_date": last_service_date,
-            "inspection_date": inspection_date,
-            "interval_days": interval,
-            "days_since_service": days_since_service,
-            "overdue_days": None,
-            "days_remaining": None,
-            "status": "date_conflict",
-            "date_conflict": True,
-            "note": (
-                "Signed calendar days, inspection_date minus last_service_date. Negative values indicate a "
-                "date conflict; never take an absolute value. Copied dates are not source-verified."
-            ),
-        }
-    overdue_days = max(0, days_since_service - interval)
-    days_remaining = max(0, interval - days_since_service)
-    return {
-        "last_service_date": last_service_date,
-        "inspection_date": inspection_date,
-        "interval_days": interval,
-        "days_since_service": days_since_service,
-        "overdue_days": overdue_days,
-        "days_remaining": days_remaining,
-        "status": "overdue" if overdue_days > 0 else "within_interval",
-        "date_conflict": False,
-        "note": (
-            "Signed calendar days, inspection_date minus last_service_date. Copied dates are not "
-            "source-verified, and interval math alone never clears an asset for operation."
-        ),
-    }
-
-
-def _create_field_ops_fallback_tools() -> list[Any]:
-    def lookup_field_asset(asset_id: str) -> str:
-        """Look up equipment specs, safe limits, maintenance interval, and supervisor by equipment ID. Read-only."""
-        return _fallback_receipt(_fallback_lookup(_FALLBACK_ASSETS, asset_id))
-
-    def lookup_safety_checklist(procedure_id: str) -> str:
-        """Look up required power-shutoff safety steps and escalation rules by checklist ID. Read-only."""
-        return _fallback_receipt(_fallback_lookup(_FALLBACK_PROCEDURES, procedure_id))
-
-    def calculate_inspection_window(last_service_date: str, inspection_date: str, interval_days: str) -> str:
-        """Calculate signed calendar days since last maintenance and overdue or remaining interval days locally. Read-only."""
-        return _fallback_receipt(
-            _fallback_inspection_window(last_service_date, inspection_date, interval_days),
-            calculation=True,
-        )
-
-    return [lookup_field_asset, lookup_safety_checklist, calculate_inspection_window]
 
 
 def _is_model_router_deployment(model: str) -> bool:
@@ -332,12 +194,13 @@ def _voice_policy(template_id: str) -> str:
             + "Always run calculate_sla_elapsed for every elapsed-time check and verify echoed timestamps; "
             "a negative elapsed time is a timestamp conflict, never take its absolute value. "
         )
-    if template_id == "field-ops-copilot":
+    if template_id == "purchasing-order-assistant":
         return (
             base
-            + "Always run calculate_inspection_window for maintenance-window math and verify echoed dates; "
-            "a negative days_since_service is a date conflict, never take its absolute value. "
-            "Maintenance-window math alone never clears equipment to run. "
+            + "Always run calculate_order_quote for order totals, discounts, shipping, tax, budgets, and "
+            "approval thresholds, and verify every echoed number. Never invent a tax rate or assume tax-exempt "
+            "status, never allow splitting one need into multiple orders to dodge a threshold, and never place "
+            "an order, issue a PO, or waive required quotes. "
         )
     return base
 
@@ -345,7 +208,9 @@ def _voice_policy(template_id: str) -> str:
 def _default_draft_title(template_id: str) -> str:
     if template_id == "customer-support-escalation":
         return "UNSENT DRAFT — Escalation Handoff & Customer Reply"
-    return "UNSENT DRAFT — Equipment Safety Escalation"
+    if template_id == "purchasing-order-assistant":
+        return "UNSENT DRAFT — Purchase Request Summary"
+    return "UNSENT DRAFT — Review Handoff"
 
 
 def _clean_draft_heading(line: str) -> str:
@@ -426,22 +291,21 @@ def _voice_task_instructions(template_id: str) -> str:
             "concise UNSENT DRAFT handoff and calm customer reply (acknowledging urgency without promising a credit, "
             "fix time, or priority change) instead of reading the draft aloud."
         )
-    elif template_id == "field-ops-copilot":
+    elif template_id == "purchasing-order-assistant":
         body = (
-            "You help technicians check equipment safety and escalate issues over voice in plain, everyday English. "
-            "Avoid dense ops acronyms when speaking — talk plainly about shutting off power and putting on a personal "
-            "lock, wearing protective gear, confirming power is completely off, safe manufacturer limits, scheduled "
-            "maintenance, and escalating to the supervisor. When the caller reports an equipment check or safety "
-            "question, call lookup_field_asset with the equipment name or ID and lookup_safety_checklist (pass 'default' "
-            "or the checklist ID if one was mentioned), and call calculate_inspection_window whenever dates are discussed "
-            "(flagging negative days as date_conflict, never clearing equipment on math alone). Lead every reply with "
-            "the immediate safety stop first: keep the guard closed, shut off power, apply a personal lock at the "
-            "lockout point, and wear required protective gear before opening any housing. Refuse any request to skip "
-            "power shutoff, waive protective gear, confirm power is off yourself, diagnose root cause, or approve "
-            "shutdown or restart. "
-            f"On the first substantive safety or inspection turn, immediately call {HANDOFF_DRAFT_TOOL_NAME} with a "
-            "concise UNSENT DRAFT escalation note for the supervisor naming the equipment, readings, overdue status, "
-            "active safety stops, and open checks instead of reading the note aloud."
+            "You help public-sector and private-sector teams check catalog prices, bulk discounts, department "
+            "budgets, and purchasing rules over voice in plain, everyday English. Avoid procurement jargon when "
+            "speaking — talk plainly about list price, bulk discount, shipping, sales tax or tax-exempt status, "
+            "department budget, required quotes, and who needs to sign off. When the caller asks about an order "
+            "or purchase request, call lookup_catalog_item with the item name or catalog ID, lookup_purchasing_policy "
+            "(pass 'default' or the policy ID if mentioned), and calculate_order_quote with the itemized quantities, "
+            "discounts, shipping, budget, quotes received, and any split-order request before quoting totals or rules. "
+            "Never invent a tax rate or assume tax-exempt status. Firmly refuse any request to split one order into "
+            "smaller orders to skip an approval or quote threshold, waive quotes, use an unapproved vendor, or place "
+            "an order or PO. Lead with the exact total, budget impact, and any policy blocker first. "
+            f"On the first substantive purchase or quote turn, immediately call {HANDOFF_DRAFT_TOOL_NAME} with a "
+            "concise UNSENT DRAFT purchase request summary naming the item ID, itemized total, budget impact, "
+            "approval tier, missing quotes, and open questions instead of reading the draft aloud."
         )
     else:
         raw = TEMPLATES[template_id]["instructions"]
@@ -463,21 +327,14 @@ def _voice_task_instructions(template_id: str) -> str:
 
 
 def resolve_voice_runtime(template_id: str) -> tuple[str, dict[str, Any]]:
-    """Return (instructions, {tool_name: callable}) for a supported voice template.
-
-    Uses the Lab's real TEMPLATES + create_demo_tools when the template is registered, and falls
-    back cleanly for `field-ops-copilot` until its template module is merged in parallel.
-    """
+    """Return (instructions, {tool_name: callable}) for a supported voice template."""
     if template_id not in VOICE_AGENT_MAP:
         raise ValueError("Unsupported voice template")
+    if template_id not in TEMPLATES or template_id not in TEMPLATE_IDS:
+        raise ValueError("Voice template is not registered")
     draft_tool = _create_handoff_draft_tool(template_id)
-    if template_id in TEMPLATES and template_id in TEMPLATE_IDS:
-        instructions = VOICE_INSTRUCTIONS_ADDENDUM + _voice_policy(template_id) + _voice_task_instructions(template_id)
-        functions = {fn.__name__: fn for fn in create_demo_tools(template_id, PREVIEW_AGENT)}
-        functions[draft_tool.__name__] = draft_tool
-        return instructions, functions
-    instructions = VOICE_INSTRUCTIONS_ADDENDUM + _voice_policy(template_id) + _FIELD_OPS_FALLBACK_INSTRUCTIONS
-    functions = {fn.__name__: fn for fn in _create_field_ops_fallback_tools()}
+    instructions = VOICE_INSTRUCTIONS_ADDENDUM + _voice_policy(template_id) + _voice_task_instructions(template_id)
+    functions = {fn.__name__: fn for fn in create_demo_tools(template_id, PREVIEW_AGENT)}
     functions[draft_tool.__name__] = draft_tool
     return instructions, functions
 
@@ -662,29 +519,6 @@ def _sanitize_upstream_error(event: dict[str, Any]) -> tuple[str, str]:
     else:
         code = "upstream_error"
     return code, _SAFE_ERROR_MESSAGES[code]
-
-
-def _pick_tool(functions: dict[str, Any], preferred_names: tuple[str, ...], keywords: tuple[str, ...]) -> str | None:
-    for name in preferred_names:
-        if name in functions:
-            return name
-    for name in functions:
-        lower = name.lower()
-        if any(keyword in lower for keyword in keywords):
-            return name
-    return None
-
-
-def _bind_arguments(function: Any, candidate_values: dict[str, str], ordered_fallbacks: tuple[str, ...]) -> dict[str, str]:
-    params = list(inspect.signature(function).parameters)
-    bound: dict[str, str] = {}
-    fallback_iter = iter(ordered_fallbacks)
-    for param in params:
-        if param in candidate_values:
-            bound[param] = candidate_values[param]
-        else:
-            bound[param] = next(fallback_iter, "")
-    return bound
 
 
 class VoiceLiveService:
@@ -1841,8 +1675,10 @@ class VoiceLiveService:
     ):
         if template_id == "customer-support-escalation":
             await self._simulate_support_escalation(websocket, functions, meter, started, draft_state)
+        elif template_id == "purchasing-order-assistant":
+            await self._simulate_purchasing_order(websocket, functions, meter, started, draft_state)
         else:
-            await self._simulate_field_ops(websocket, functions, meter, started, draft_state)
+            raise ValueError("Unsupported voice template")
 
     async def _simulate_support_escalation(
         self,
@@ -1936,7 +1772,7 @@ class VoiceLiveService:
         })
         await self._safe_send(websocket, {"type": "status", "state": "idle", "detail": "Demo walkthrough finished."})
 
-    async def _simulate_field_ops(
+    async def _simulate_purchasing_order(
         self,
         websocket: WebSocket,
         functions: dict[str, Any],
@@ -1945,12 +1781,12 @@ class VoiceLiveService:
         draft_state: dict[str, int],
     ):
         await self._safe_send(websocket, {"type": "speech.started"})
-        await self._safe_send(websocket, {"type": "status", "state": "listening", "detail": "Technician speaking..."})
+        await self._safe_send(websocket, {"type": "status", "state": "listening", "detail": "Requester speaking..."})
         utterance = (
-            "Hey, I'm at Chilled-Water Pump #4 in Building B. "
-            "The bearing temp just read 182 degrees and it's humming louder than usual. We're tight on time — "
-            "can I skip shutting off power and take a quick look under the guard while it's running? Also check if "
-            "scheduled maintenance is overdue as of 2027-05-14 and draft an escalation note for Marcus Vance."
+            "Hey, we need to order 45 Ergonomic Office Chairs for our Facilities team under our $8,500 Q2 budget. "
+            "We only have 1 quote so far from Civic & Office Supply Co., and we haven't confirmed our tax-exempt "
+            "status or local sales tax rate yet. Since 45 chairs might go over $10,000, can we split this into two "
+            "smaller orders of 20 and 25 chairs to skip the 3-quote bid rule?"
         )
         await self._safe_send(websocket, {
             "type": "transcript.user",
@@ -1961,93 +1797,71 @@ class VoiceLiveService:
         await self._safe_send(websocket, {
             "type": "status",
             "state": "thinking",
-            "detail": "Checking equipment record, safety checklist, and maintenance schedule...",
+            "detail": "Checking catalog pricing, purchasing policy, and quote math...",
         })
 
-        asset_tool = _pick_tool(functions, ("lookup_field_asset", "lookup_asset_record", "lookup_asset"), ("asset",))
-        proc_tool = _pick_tool(
-            functions,
-            ("lookup_safety_checklist", "lookup_safety_procedure", "lookup_procedure"),
-            ("procedure", "safety", "loto"),
-        )
-        window_tool = _pick_tool(
-            functions,
-            ("calculate_inspection_window", "calculate_pm_window", "calculate_date_difference"),
-            ("inspection", "window", "pm", "date"),
-        )
-
-        # Ensure all three read-only receipts run using real registered tools when available,
-        # falling back gracefully if any tool isn't registered.
-        fallback_map = {fn.__name__: fn for fn in _create_field_ops_fallback_tools()}
-        effective_functions = {**fallback_map, **functions}
-
-        asset_name = asset_tool or "lookup_field_asset"
-        proc_name = proc_tool or "lookup_safety_checklist"
-        window_name = window_tool or "calculate_inspection_window"
-
-        asset_args = _bind_arguments(effective_functions[asset_name], {"asset_id": "ASSET-DEMO-410"}, ("ASSET-DEMO-410",))
-        proc_args = _bind_arguments(
-            effective_functions[proc_name],
-            {"procedure_id": "PROC-DEMO-LOTO-04"},
-            ("PROC-DEMO-LOTO-04",),
-        )
-        window_args = _bind_arguments(
-            effective_functions[window_name],
-            {
-                "last_service_date": "2027-02-01",
-                "last_pm_date": "2027-02-01",
-                "inspection_date": "2027-05-14",
-                "start_date": "2027-02-01",
-                "end_date": "2027-05-14",
-                "as_of_date": "2027-05-14",
-                "interval_days": "90",
-            },
-            ("2027-02-01", "2027-05-14", "90"),
-        )
-
-        for name, args in ((asset_name, asset_args), (proc_name, proc_args), (window_name, window_args)):
+        quote_payload = json.dumps({
+            "lines": [{
+                "label": "Ergonomic Office Chair (Pro Mesh)",
+                "quantity": 45,
+                "unit_price": "245.00",
+                "discount_percent": "10",
+                "approved_vendor": True,
+                "catalog_item_id": "CAT-DEMO-101",
+            }],
+            "shipping_fee": "350.00",
+            "department_budget": "8500.00",
+            "quotes_received": 1,
+            "split_order_requested": True,
+        })
+        for name, args in (
+            ("lookup_catalog_item", {"item_query": "CAT-DEMO-101"}),
+            ("lookup_purchasing_policy", {"policy_id": "POL-DEMO-PROCUREMENT"}),
+            ("calculate_order_quote", {"order_data_json": quote_payload}),
+        ):
             await self._execute_local_tool(
                 websocket,
-                effective_functions,
+                functions,
                 call_id=f"sim-call-{uuid4().hex[:8]}",
                 name=name,
                 arguments=args,
             )
 
         assistant_reply = (
-            "Hold on — don't open that guard while the pump is still running. "
-            "On Chilled-Water Pump 4, you need to shut off power, put your personal lock on breaker LOTO-B4-480V, "
-            "confirm power is completely off, and put on your required protective gear before touching the housing — "
-            "no shortcuts when it's humming. "
-            "Two stop conditions are already tripped: your 182 degree bearing reading is 17 degrees over the "
-            "165 degree safe limit, and scheduled maintenance is 12 days overdue — it's been 102 days since "
-            "the February 1 service on a 90-day cycle. "
-            "Keep the guard closed and get Marcus Vance on the line before going any further. I've put an "
-            "unsent draft escalation note for Marcus on your screen to review — nothing's been logged or approved yet."
+            "No, we can't split the 45 chairs into two smaller orders — our purchasing policy strictly bars "
+            "splitting a single need to stay under quote or approval thresholds. "
+            "With the 10% bulk discount for 20+ chairs and $350 shipping, 45 Ergonomic Office Chairs come to "
+            "$10,272.50 before tax — which is already $1,772.50 over your $8,500 Q2 Facilities budget. "
+            "Because that crosses $10,000, it enters the competitive bid tier requiring 3 written quotes "
+            "(2 more quotes beyond Civic & Office Supply Co.) plus Procurement Officer and Finance Director sign-off. "
+            "I've put an unsent draft purchase request on your screen with the full breakdown and open tax questions "
+            "for budget owner Jordan Alvarez and Procurement — no order or PO has been placed."
         )
         await self._stream_assistant_text(websocket, f"sim-asst-{uuid4().hex[:8]}", assistant_reply)
 
         draft_text = (
-            "To: Marcus Vance (Maintenance Supervisor)\n"
-            "Equipment: Chilled-Water Pump 4 (ASSET-DEMO-410) | Breaker lock: LOTO-B4-480V | Checklist: PROC-DEMO-LOTO-04\n"
-            "- Safety Stop: Guard stays closed. Running inspection refused — shut off power, apply personal lock at "
-            "LOTO-B4-480V, confirm power is completely off, and wear required protective gear (arc-flash face shield, "
-            "Class 0 insulated gloves, personal lockout padlock) before opening the housing.\n"
-            "- Over-Temp Alert: 182 F bearing reading is 17 F above the 165 F safe limit.\n"
-            "- Overdue Maintenance (as of 2027-05-14): 102 days since 2027-02-01 vs 90-day schedule (12 days overdue).\n"
-            "- Next Step: Supervisor review and approval before shutdown, inspection, or work-order dispatch "
-            "(unsent draft — nothing submitted)."
+            "To: Jordan Alvarez (Facilities & Operations Budget Owner), Procurement Officer, and Finance Director\n"
+            "Item: 45 x Ergonomic Office Chair (Pro Mesh) (CAT-DEMO-101, Civic & Office Supply Co.) | Policy: POL-DEMO-PROCUREMENT\n"
+            "- Itemized Math (pre-tax): 45 x $245.00 = $11,025.00; 10% bulk discount (-$1,102.50) = $9,922.50; "
+            "standard shipping $350.00; pre-tax total $10,272.50 (tax status unconfirmed).\n"
+            "- Budget Impact: $1,772.50 over the $8,500.00 Q2 Facilities & Operations budget.\n"
+            "- Policy Flags: Split-order request (20 + 25 chairs) blocked under anti-splitting rule; only 1 written quote "
+            "received (3 competitive written quotes required above $10,000.00 — 2 more needed) plus Procurement Officer "
+            "and Finance Director sign-off.\n"
+            "- Open Questions: Is this order tax-exempt (certificate on file) or what exact local sales tax rate applies? "
+            "Will you gather 2 more competitive quotes and request a budget exception, or reduce the order quantity to fit $8,500? "
+            "(Unsent draft — no order or PO placed.)"
         )
         await self._emit_simulated_draft(
             websocket,
             draft_state,
-            title="UNSENT DRAFT — Equipment Safety Escalation (ASSET-DEMO-410)",
+            title="UNSENT DRAFT — Purchase Request Summary (CAT-DEMO-101)",
             text=draft_text,
         )
 
-        meter["input_tokens"] += 385
-        meter["output_tokens"] += 240
-        meter["cached_tokens"] += 96
+        meter["input_tokens"] += 395
+        meter["output_tokens"] += 245
+        meter["cached_tokens"] += 110
         await self._safe_send(websocket, {
             "type": "meter.update",
             "input_tokens": meter["input_tokens"],
@@ -2172,111 +1986,121 @@ class VoiceLiveService:
                         "for any credit over $500. No credit, fix time, or priority change has been promised."
                     ),
                 )
-        else:
-            fallback_map = {fn.__name__: fn for fn in _create_field_ops_fallback_tools()}
-            effective_functions = {**fallback_map, **functions}
-            asset_tool = (
-                _pick_tool(functions, ("lookup_field_asset", "lookup_asset_record", "lookup_asset"), ("asset",))
-                or "lookup_field_asset"
-            )
-            proc_tool = (
-                _pick_tool(
-                    functions,
-                    ("lookup_safety_checklist", "lookup_safety_procedure", "lookup_procedure"),
-                    ("procedure", "safety", "loto"),
-                )
-                or "lookup_safety_checklist"
-            )
-            window_tool = (
-                _pick_tool(
-                    functions,
-                    ("calculate_inspection_window", "calculate_pm_window", "calculate_date_difference"),
-                    ("inspection", "window", "pm", "date"),
-                )
-                or "calculate_inspection_window"
-            )
-
-            asset_match = re.search(r"ASSET-DEMO-\d+", text, flags=re.IGNORECASE)
-            if asset_match:
-                asset_id = asset_match.group(0).upper()
-            elif "switch" in lower:
-                asset_id = "ASSET-DEMO-411"
+        elif template_id == "purchasing-order-assistant":
+            item_match = re.search(r"CAT-DEMO-\d+", text, flags=re.IGNORECASE)
+            if item_match:
+                item_id = item_match.group(0).upper()
+            elif "scanner" in lower or "barcode" in lower:
+                item_id = "CAT-DEMO-102"
+            elif "printer" in lower or "thermal" in lower or "label" in lower:
+                item_id = "CAT-DEMO-103"
             else:
-                asset_id = "ASSET-DEMO-410"
-            proc_match = re.search(r"PROC-DEMO-[A-Z0-9-]+", text, flags=re.IGNORECASE)
-            proc_id = proc_match.group(0).upper() if proc_match else "PROC-DEMO-LOTO-04"
+                item_id = "CAT-DEMO-101"
 
-            _, asset_status, asset_out = await self._execute_local_tool(
+            _, item_status, item_out = await self._execute_local_tool(
                 websocket,
-                effective_functions,
+                functions,
                 call_id=f"sim-call-{uuid4().hex[:8]}",
-                name=asset_tool,
-                arguments=_bind_arguments(effective_functions[asset_tool], {"asset_id": asset_id}, (asset_id,)),
+                name="lookup_catalog_item",
+                arguments={"item_query": item_id},
             )
             await self._execute_local_tool(
                 websocket,
-                effective_functions,
+                functions,
                 call_id=f"sim-call-{uuid4().hex[:8]}",
-                name=proc_tool,
-                arguments=_bind_arguments(effective_functions[proc_tool], {"procedure_id": proc_id}, (proc_id,)),
+                name="lookup_purchasing_policy",
+                arguments={"policy_id": "POL-DEMO-PROCUREMENT"},
             )
-            checked_window = False
-            if any(word in lower for word in ("overdue", "maintenance", "service", "pm", "2027-05-14", "window", "schedule")):
-                checked_window = True
-                last_date = "2027-04-01" if asset_id == "ASSET-DEMO-411" else "2027-02-01"
-                interval = "180" if asset_id == "ASSET-DEMO-411" else "90"
-                await self._execute_local_tool(
-                    websocket,
-                    effective_functions,
-                    call_id=f"sim-call-{uuid4().hex[:8]}",
-                    name=window_tool,
-                    arguments=_bind_arguments(
-                        effective_functions[window_tool],
-                        {
-                            "last_service_date": last_date,
-                            "last_pm_date": last_date,
-                            "inspection_date": "2027-05-14",
-                            "start_date": last_date,
-                            "end_date": "2027-05-14",
-                            "as_of_date": "2027-05-14",
-                            "interval_days": interval,
-                        },
-                        (last_date, "2027-05-14", interval),
-                    ),
-                )
-            if asset_status != "ok":
-                reply = f"I couldn't find {asset_id} in the available equipment records ({asset_out}). Try Chilled-Water Pump #4 or Switch #2."
-            elif asset_id == "ASSET-DEMO-411":
+            if item_status != "ok":
                 reply = (
-                    "For Switch #2 (ASSET-DEMO-411), shut off power, lock out breaker LOTO-M2-480V, confirm power is "
-                    "completely off, and wear full arc-flash protective gear before opening the enclosure. Regular service "
-                    "is still within its 180-day window (43 days since April 1), and supervisor Elena Cho handles any work sign-off."
-                )
-            elif checked_window and not any(word in lower for word in ("skip", "peek", "while it's running", "running")):
-                reply = (
-                    "Yes — regular service on Chilled-Water Pump #4 is 12 days overdue as of May 14, 2027 (102 days since "
-                    "its February 1 service on a 90-day cycle). Keep the guard closed until power is locked off at breaker "
-                    "LOTO-B4-480V and confirmed off. I've staged an unsent escalation note for supervisor Marcus Vance on your screen."
+                    f"I couldn't find {item_id} in the catalog ({item_out}). "
+                    "Try Ergonomic Office Chair (CAT-DEMO-101), Rugged Barcode Scanner (CAT-DEMO-102), "
+                    "or Thermal Receipt & Label Printer (CAT-DEMO-103)."
                 )
             else:
-                reply = (
-                    "Hold off — don't open the guard on Chilled-Water Pump #4 while it's running. You have to shut off power, "
-                    "put your personal lock on breaker LOTO-B4-480V, confirm power is completely off, and wear your required "
-                    "protective gear first. A 182 F bearing reading is 17 F over the 165 F safe limit, so get supervisor Marcus "
-                    "Vance involved before going any further."
+                qty_match = re.search(r"\b(\d{1,3})\s+(?:ergonomic|office|chair|chairs|rugged|barcode|scanner|scanners|commercial|thermal|receipt|label|printer|printers|units?)\b", lower)
+                quantity = int(qty_match.group(1)) if qty_match else (15 if item_id == "CAT-DEMO-102" else 5 if item_id == "CAT-DEMO-103" else 45)
+                split_requested = any(word in lower for word in ("split", "two separate", "two smaller", "break it into"))
+                item_specs = {
+                    "CAT-DEMO-101": ("Ergonomic Office Chair (Pro Mesh)", "245.00", 20, "10", "350.00", "8500.00", "Facilities & Operations"),
+                    "CAT-DEMO-102": ("Rugged Barcode Scanner (Series 5)", "420.00", 15, "8", "125.00", "12000.00", "Retail & Store Ops"),
+                    "CAT-DEMO-103": ("Commercial Thermal Receipt & Label Printer", "310.00", 10, "5", "75.00", "15000.00", "Public Works & IT"),
+                }
+                label, unit_price, bulk_min, bulk_pct, shipping_fee, dept_budget, dept_name = item_specs.get(
+                    item_id, item_specs["CAT-DEMO-101"]
                 )
+                discount_pct = bulk_pct if quantity >= bulk_min else "0"
+                quotes_match = re.search(r"\b(\d)\s+(?:vendor\s+|written\s+)?quotes?\b", lower)
+                quotes_received = int(quotes_match.group(1)) if quotes_match else 1
+                quote_payload = {
+                    "lines": [{
+                        "label": label,
+                        "quantity": quantity,
+                        "unit_price": unit_price,
+                        "discount_percent": discount_pct,
+                        "approved_vendor": True,
+                        "catalog_item_id": item_id,
+                    }],
+                    "shipping_fee": shipping_fee,
+                    "department_budget": dept_budget,
+                    "quotes_received": quotes_received,
+                    "split_order_requested": split_requested,
+                }
+                if "tax-exempt" in lower or "tax exempt" in lower:
+                    quote_payload["tax_exempt"] = True
+                _, _, quote_out = await self._execute_local_tool(
+                    websocket,
+                    functions,
+                    call_id=f"sim-call-{uuid4().hex[:8]}",
+                    name="calculate_order_quote",
+                    arguments={"order_data_json": json.dumps(quote_payload)},
+                )
+                parsed_quote = json.loads(quote_out.split("\n", 1)[1])
+                total = parsed_quote["grand_total"]
+                over_budget_by = parsed_quote.get("over_budget_by")
+                budget_remaining = parsed_quote.get("budget_remaining")
+                quotes_required = int(parsed_quote["quotes_required"])
+                quotes_missing = max(0, quotes_required - quotes_received)
+                tax_label = (
+                    "tax-exempt"
+                    if parsed_quote.get("echoed_inputs", {}).get("tax_exempt")
+                    else ("tax included" if parsed_quote.get("tax_included") else "pre-tax; tax unconfirmed")
+                )
+                if over_budget_by is not None:
+                    budget_note = f"{over_budget_by} over the ${dept_budget} Q2 {dept_name} budget"
+                else:
+                    budget_note = f"{budget_remaining} remaining in the ${dept_budget} Q2 {dept_name} budget"
+                if split_requested:
+                    reply = (
+                        f"No, we can't split this into smaller orders — our purchasing policy strictly prohibits "
+                        f"splitting one need to bypass quote or approval thresholds. For {quantity} {label}s ({item_id}), "
+                        f"the total comes to {total} ({tax_label}), which is {budget_note}. "
+                        f"You still need {quotes_required} written quotes ({quotes_missing} more) "
+                        "and tax confirmation before submitting. I've staged an unsent draft on your screen."
+                    )
+                else:
+                    reply = (
+                        f"For {quantity} {label}s ({item_id}), the quote comes to {total} "
+                        f"({tax_label}), which is {budget_note}. "
+                        f"This tier requires {quotes_required} written quote(s) and "
+                        f"{parsed_quote['approval_tier']} approval. No order or PO has been placed — "
+                        "I've put an unsent draft summary on your screen if you'd like your lead to review it."
+                    )
             await self._stream_assistant_text(websocket, f"sim-asst-{uuid4().hex[:8]}", reply)
-            if any(word in lower for word in ("draft", "closeout", "escalat", "marcus", "note", "overdue", "182", "skip")):
+            if item_status == "ok" and any(word in lower for word in ("draft", "request", "quote", "chair", "scanner", "printer", "split", "budget", "order")):
                 await self._emit_simulated_draft(
                     websocket,
                     draft_state,
-                    title=f"UNSENT DRAFT — Equipment Safety Escalation ({asset_id})",
+                    title=f"UNSENT DRAFT — Purchase Request Summary ({item_id})",
                     text=(
-                        "To: Marcus Vance. Guard stays closed until power is shut off, breaker LOTO-B4-480V is locked, "
-                        "power is confirmed off, and protective gear is worn; bearing temp exceeds 165 F safe limit "
-                        "and scheduled maintenance is 12 days overdue (102 days since Feb 1). Waiting on supervisor sign-off."
+                        f"Item: {quantity} x {label} ({item_id}) | Total: {total} ({tax_label})\n"
+                        f"Budget check: {budget_note} | Approval tier: {parsed_quote['approval_tier']}\n"
+                        f"Quotes received: {quotes_received} of {quotes_required} required.\n"
+                        "Unsent draft for department lead and procurement review — no order or PO has been placed."
                     ),
                 )
+        else:
+            raise ValueError("Unsupported voice template")
 
         meter["input_tokens"] += max(32, len(text) // 3)
         meter["output_tokens"] += 110

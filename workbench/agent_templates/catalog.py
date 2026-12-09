@@ -75,9 +75,8 @@ ANSWER_LAYOUT = (
     "Write like a helpful, plain-spoken teammate rather than a form, lawyer, or compliance bot. "
     "Use clear, everyday English that anyone can read in 15 seconds, and avoid corporate jargon or "
     "acronym soup (spell things out naturally—like 'service target' instead of 'SLA', 'account manager' "
-    "instead of 'CSM', 'overcharge' or 'billing difference' instead of 'variance', 'power shutoff and lock' "
-    "instead of 'LOTO', and 'protective gear' instead of 'PPE'—unless you are quoting an exact ID or code "
-    "from the record). "
+    "instead of 'CSM', 'overcharge' or 'billing difference' instead of 'variance', and 'three-quote bid rule' "
+    "instead of 'formal RFP threshold'—unless you are quoting an exact ID or code from the record). "
     "Organize each reply cleanly in four short parts: open with the clear bottom line "
     "(including any compact table or requested format like JSON), support it with exact numbers "
     "and source labels, flag any missing, unclear or conflicting details as direct questions ending "
@@ -87,19 +86,6 @@ ANSWER_LAYOUT = (
     "decision handoff once, naturally and plainly, and never repeat disclaimers across sections. "
     "When someone asks you to make a call that isn't yours, state plainly who owns it: "
 )
-
-# Templates whose recorded acceptance evidence in evaluations/evidence/library-acceptance-2026-09-29.jsonl
-# pins the original instruction digest keep this layout until re-recorded via evaluations/library_runs.py.
-_RECORDED_ANSWER_LAYOUT = (
-    "Format every answer with these four headings, in this order: Result (the direct answer, table or "
-    "draft), Why (the facts and source labels that support it), What to check (missing, unclear or "
-    "conflicting details, and anything a person must verify) and Next step (one action or question for "
-    "a person). Keep each part short. If the user asks for a specific format such as JSON, put it under "
-    "Result. Ask for anything missing as a direct question ending in a question mark, under What to "
-    "check or Next step. If you are asked to make a decision, say in Next step that the decision isn't "
-    "yours and who makes it: "
-)
-_RECORDED_LAYOUT_TEMPLATES = frozenset({"document-intake"})
 
 # `prepare_draft` ends a draft's instructions with this line and the person's goal. A revision keeps
 # that block as it was (draft_revision.py), so the published agent still holds the person's own task.
@@ -127,9 +113,8 @@ RETIRED_TEMPLATES = _LIBRARY.retired
 for _template_id, _metadata_entry in TEMPLATE_METADATA.items():
     if _template_id not in RETIRED_TEMPLATES:
         _template = TEMPLATES[_template_id]
-        _layout = _RECORDED_ANSWER_LAYOUT if _template_id in _RECORDED_LAYOUT_TEMPLATES else ANSWER_LAYOUT
         _template["instructions"] = (
-            _template["instructions"].rstrip() + " " + _layout + _metadata_entry["human_decision"])
+            _template["instructions"].rstrip() + " " + ANSWER_LAYOUT + _metadata_entry["human_decision"])
 
 
 def is_listed(template_id):

@@ -41,47 +41,47 @@ const profiles: Record<string, AgentTemplate['model_profile']> = {
 const templateProfiles: Record<string, string> = {
   'customer-support-escalation': 'tool_calling',
   'finance-contract-control': 'reasoning',
-  'field-ops-copilot': 'tool_calling',
+  'purchasing-order-assistant': 'tool_calling',
   'document-intake': 'extraction',
 }
 const localTools: Record<string, string[]> = {
   'customer-support-escalation': [
     'lookup_support_account',
     'lookup_escalation_policy',
-    'calculate_date_difference',
+    'calculate_sla_elapsed',
   ],
   'finance-contract-control': [
     'lookup_vendor_contract',
     'lookup_approval_matrix',
     'calculate_control_math',
   ],
-  'field-ops-copilot': [
-    'lookup_field_asset',
-    'lookup_safety_procedure',
-    'calculate_date_difference',
+  'purchasing-order-assistant': [
+    'lookup_catalog_item',
+    'lookup_purchasing_policy',
+    'calculate_order_quote',
   ],
 }
 export const categories = ['Works in any sector']
 export const templates: AgentTemplate[] = [
   [
     'customer-support-escalation',
-    'Support escalation triage',
-    'Triage a priority support escalation using sample account, SLA policy, and UTC duration checks.',
+    'Customer Support',
+    'Triages customer issues, checks stored support plans and refund rules, calculates time open, and drafts calm replies.',
   ],
   [
     'finance-contract-control',
-    'Finance and contract control',
-    'Reconcile a vendor invoice against sample contract rates, delivery receipts, and local control math.',
+    'Finance & Billing',
+    'Reviews customer billing questions and vendor invoices against signed agreements—spotting overcharges, changed terms, and required approvals.',
   ],
   [
-    'field-ops-copilot',
-    'Field operations & safety copilot',
-    'Guide hands-free safety lockout checks and draft an escalation note for a field asset.',
+    'purchasing-order-assistant',
+    'Purchasing & Orders',
+    'Checks catalog prices, bulk discounts, budgets, and purchasing rules for public and private teams—flagging approvals and missing quotes.',
   ],
   [
     'document-intake',
-    'Form field extractor',
-    'Extract stated fields from sample administrative forms or invoices.',
+    'Document Assistant',
+    'Answers questions from pasted policies, handbooks, or memos and pulls key facts into a clean table or JSON—citing exact sources without guessing.',
   ],
 ].map(([id, label, description]) => ({
   id,
@@ -512,7 +512,7 @@ export async function navigate(page: Page, name: string) {
   await workspaceNav(page).getByRole('button', { name, exact: true }).click()
 }
 
-export async function prepare(page: Page, label = 'Support escalation triage') {
+export async function prepare(page: Page, label = 'Customer Support') {
   await page
     .locator('.creation-template')
     .filter({ has: page.getByText(label, { exact: true }) })

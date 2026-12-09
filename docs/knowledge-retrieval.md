@@ -100,7 +100,7 @@ pinned version.
 
 The add-on targets hosted agents that need read-only policy, SOP, or guidance
 passages from an approved Azure AI Search index and cite each passage by
-`source_id` (such as a retrieval-enabled variant of `field-ops-copilot` or
+`source_id` (such as a retrieval-enabled variant of `purchasing-order-assistant` or
 `customer-support-escalation`). Agents that must compare strictly against
 caller-supplied text keep retrieval off by default.
 
@@ -195,7 +195,7 @@ default profile, and bundle validation rejects the overlay files and
   ```json
   {
     "status": "succeeded",
-    "agent": "field-ops-copilot",
+    "agent": "purchasing-order-assistant",
     "retrieval": true,
     "source_ids": ["POL-EVID-001"],
     "output": "<header>\n{\"passages\": [{\"source_id\": \"POL-EVID-001\", \"title\": \"...\", \"section\": \"...\", \"content\": \"...\"}]}"

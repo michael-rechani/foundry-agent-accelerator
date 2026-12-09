@@ -2,8 +2,8 @@ import {
   Bot,
   Landmark,
   LifeBuoy,
-  Radio,
   ScanText,
+  ShoppingCart,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -12,7 +12,7 @@ import {
 export const agentIcons: Record<string, LucideIcon> = {
   'customer-support-escalation': LifeBuoy,
   'finance-contract-control': Landmark,
-  'field-ops-copilot': Radio,
+  'purchasing-order-assistant': ShoppingCart,
   'document-intake': ScanText,
 }
 

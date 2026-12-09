@@ -17,7 +17,6 @@ from agent_templates import ANSWER_LAYOUT, TEMPLATE_METADATA, TEMPLATES
 from app import Settings, create_app
 from log_capture import CapturedLabLogs
 from model_budget import ModelBudgets
-import voice_live
 from voice_live import (
     DEFAULT_API_VERSION,
     DEFAULT_VOICE_MODEL,
@@ -106,15 +105,14 @@ class VoiceLiveConfigAndHelpersTests(CapturedLabLogs, unittest.TestCase):
         self.assertNotIn("DEMO", agents[0]["sample_utterances"][0])
         self.assertTrue(agents[0]["simulated_script_available"])
 
-        self.assertEqual(agents[1]["template_id"], "field-ops-copilot")
-        self.assertEqual(agents[1]["label"], "Operations & Safety")
+        self.assertEqual(agents[1]["template_id"], "purchasing-order-assistant")
+        self.assertEqual(agents[1]["label"], "Purchasing & Orders")
         self.assertEqual(agents[1]["voice"], "en-US-Andrew:DragonHDLatestNeural")
-        self.assertEqual(agents[1]["role"], "Safety checks, maintenance & supervisor updates")
+        self.assertEqual(agents[1]["role"], "Catalog prices, budgets, bulk quotes & purchase rules")
         self.assertEqual(len(agents[1]["sample_utterances"]), 2)
-        self.assertIn("Chilled-Water Pump #4", agents[1]["sample_utterances"][0])
+        self.assertIn("Ergonomic Office Chairs", agents[1]["sample_utterances"][0])
         self.assertNotIn("DEMO", agents[1]["sample_utterances"][0])
-        self.assertNotIn("PPE", agents[1]["role"])
-        self.assertNotIn("frontline", agents[1]["role"].lower())
+        self.assertNotIn("RFP", agents[1]["role"])
         self.assertTrue(agents[1]["simulated_script_available"])
 
     def test_config_in_private_mode_enabled_and_disabled(self):
@@ -181,7 +179,7 @@ class VoiceLiveConfigAndHelpersTests(CapturedLabLogs, unittest.TestCase):
     def test_voice_runtime_strips_text_answer_layout_and_keeps_human_decision_and_tools(self):
         for template_id, expected_tools in (
             ("customer-support-escalation", ("lookup_support_account", "lookup_escalation_policy", "calculate_sla_elapsed")),
-            ("field-ops-copilot", ("lookup_field_asset", "lookup_safety_checklist", "calculate_inspection_window")),
+            ("purchasing-order-assistant", ("lookup_catalog_item", "lookup_purchasing_policy", "calculate_order_quote")),
         ):
             with self.subTest(template_id=template_id):
                 # Text-chat template instructions keep ANSWER_LAYOUT intact.
@@ -377,35 +375,33 @@ class VoiceLiveConfigAndHelpersTests(CapturedLabLogs, unittest.TestCase):
 
         # Inline single-line live transcript form extracts cleanly without preceding spoken lead-in.
         inline_draft = extract_handoff_draft(
-            "Keep the guard closed. UNSENT DRAFT Site lead closeout note: To Marcus Vance — Pump 4 bearing temp is 182 F.",
-            "field-ops-copilot",
+            "Do not split the order. UNSENT DRAFT Purchase Request Summary: To Procurement — 45 Ergonomic Office Chairs total $9,900.00 pre-tax.",
+            "purchasing-order-assistant",
         )
         self.assertIsNotNone(inline_draft)
-        self.assertEqual(inline_draft["title"], "UNSENT DRAFT — Site lead closeout note")
-        self.assertEqual(inline_draft["text"], "To Marcus Vance — Pump 4 bearing temp is 182 F.")
-        self.assertNotIn("Keep the guard closed", inline_draft["text"])
+        self.assertEqual(inline_draft["title"], "UNSENT DRAFT — Purchase Request Summary")
+        self.assertEqual(inline_draft["text"], "To Procurement — 45 Ergonomic Office Chairs total $9,900.00 pre-tax.")
+        self.assertNotIn("Do not split the order", inline_draft["text"])
 
         # Casual spoken mention of putting an unsent draft on screen does not trigger a false draft.
         self.assertIsNone(
-            extract_handoff_draft("I've put an unsent draft note for Marcus on your screen to review.", "field-ops-copilot")
+            extract_handoff_draft("I've put an unsent draft purchase request on your screen to review.", "purchasing-order-assistant")
         )
         self.assertIsNone(extract_handoff_draft("Just a normal spoken answer.", "customer-support-escalation"))
 
-    def test_field_ops_runtime_uses_registered_template_when_present(self):
-        # Registered path: field-ops-copilot is in TEMPLATES and TEMPLATE_IDS.
-        instructions, tools = resolve_voice_runtime("field-ops-copilot")
-        self.assertIn("shut off power", instructions)
-        self.assertIn("protective gear", instructions)
-        self.assertIn("lookup_safety_checklist", instructions)
+    def test_purchasing_runtime_uses_registered_template_and_local_tools(self):
+        instructions, tools = resolve_voice_runtime("purchasing-order-assistant")
+        self.assertIn("split-order", instructions.lower())
+        self.assertIn("lookup_catalog_item", instructions)
+        self.assertIn("lookup_purchasing_policy", instructions)
+        self.assertIn("calculate_order_quote", instructions)
         self.assertIn("stage_handoff_draft", instructions)
-        self.assertIn("first substantive safety", instructions)
+        self.assertIn("first substantive purchase", instructions)
         self.assertIn("2 to 4 crisp sentences", instructions)
         self.assertNotIn("sample data", instructions.lower())
-        self.assertNotIn("CMMS", instructions)
-        self.assertNotIn("OEM", instructions)
         self.assertEqual(
             set(tools.keys()),
-            {"lookup_field_asset", "lookup_safety_checklist", "calculate_inspection_window", "stage_handoff_draft"},
+            {"lookup_catalog_item", "lookup_purchasing_policy", "calculate_order_quote", "stage_handoff_draft"},
         )
 
         # Support escalation runtime supports natural names & 'default' policy lookup and triggers first-turn draft.
@@ -414,27 +410,6 @@ class VoiceLiveConfigAndHelpersTests(CapturedLabLogs, unittest.TestCase):
         self.assertIn("first substantive escalation", support_instructions)
         self.assertIn("stage_handoff_draft", support_instructions)
         self.assertNotIn("sample data", support_instructions.lower())
-
-        # Fallback path when field-ops-copilot is absent from TEMPLATES/TEMPLATE_IDS.
-        without_field_ops = {k: v for k, v in voice_live.TEMPLATES.items() if k != "field-ops-copilot"}
-        ids_without_field_ops = frozenset(i for i in voice_live.TEMPLATE_IDS if i != "field-ops-copilot")
-        with (
-            patch.object(voice_live, "TEMPLATES", without_field_ops),
-            patch.object(voice_live, "TEMPLATE_IDS", ids_without_field_ops),
-        ):
-            fallback_instructions, fallback_tools = resolve_voice_runtime("field-ops-copilot")
-        self.assertIn("shutting off power", fallback_instructions)
-        self.assertIn("PROC-DEMO-LOTO-04", fallback_instructions)
-        self.assertIn("stage_handoff_draft", fallback_instructions)
-        self.assertEqual(
-            set(fallback_tools.keys()),
-            {"lookup_field_asset", "lookup_safety_checklist", "calculate_inspection_window", "stage_handoff_draft"},
-        )
-        fallback_window = json.loads(
-            fallback_tools["calculate_inspection_window"]("2027-02-01", "2027-05-14", "90")
-        )
-        self.assertIn('"days_since_service": 102', fallback_window["output"])
-        self.assertIn('"overdue_days": 12', fallback_window["output"])
 
 
 class VoiceLiveWebSocketSecurityAndSimulateTests(CapturedLabLogs, unittest.TestCase):
@@ -648,11 +623,11 @@ class VoiceLiveWebSocketSecurityAndSimulateTests(CapturedLabLogs, unittest.TestC
         self.assertIn("Harborview Supply", done[0]["text"])
         self.assertIn("VP Customer Success", done[0]["text"])
 
-    def test_simulated_field_ops_executes_safety_and_overdue_checks(self):
+    def test_simulated_purchasing_executes_catalog_policy_and_quote_checks(self):
         client, _ = self._build_client()
         events: list[dict] = []
         with client.websocket_connect(
-            f"{self.WS_URL}?template_id=field-ops-copilot&mode=simulate",
+            f"{self.WS_URL}?template_id=purchasing-order-assistant&mode=simulate",
             headers={"Origin": self.ORIGIN},
         ) as ws:
             ready = ws.receive_json()
@@ -669,26 +644,26 @@ class VoiceLiveWebSocketSecurityAndSimulateTests(CapturedLabLogs, unittest.TestC
         receipts = [e for e in events if e["type"] == "tool.receipt"]
         self.assertEqual(
             [r["name"] for r in receipts],
-            ["lookup_field_asset", "lookup_safety_checklist", "calculate_inspection_window"],
+            ["lookup_catalog_item", "lookup_purchasing_policy", "calculate_order_quote"],
         )
         self.assertTrue(all(r["status"] == "ok" for r in receipts))
         combined_receipts = "\n".join(r["output"] for r in receipts)
-        self.assertIn("ASSET-DEMO-410", combined_receipts)
-        self.assertIn("PROC-DEMO-LOTO-04", combined_receipts)
-        self.assertIn('"days_since_service": 102', combined_receipts)
-        self.assertIn('"overdue_days": 12', combined_receipts)
+        self.assertIn("CAT-DEMO-101", combined_receipts)
+        self.assertIn("POL-DEMO-PROCUREMENT", combined_receipts)
+        self.assertIn('"grand_total": "$10,272.50"', combined_receipts)
+        self.assertIn('"over_budget_by": "$1,772.50"', combined_receipts)
 
         done = [e for e in events if e["type"] == "transcript.assistant.done"]
         self.assertEqual(len(done), 1)
-        self.assertIn("182", done[0]["text"])
-        self.assertIn("165", done[0]["text"])
-        self.assertIn("Marcus Vance", done[0]["text"])
+        self.assertIn("$10,272.50", done[0]["text"])
+        self.assertIn("$1,772.50", done[0]["text"])
+        self.assertIn("split", done[0]["text"].lower())
 
         drafts = [e for e in events if e["type"] == "handoff.draft"]
         self.assertEqual(len(drafts), 1)
         self.assertIn("UNSENT DRAFT", drafts[0]["title"])
         self.assertFalse(drafts[0]["text"].startswith(drafts[0]["title"]))
-        self.assertIn("Marcus Vance", drafts[0]["text"])
+        self.assertIn("CAT-DEMO-101", drafts[0]["text"])
 
     def test_simulated_text_turn_and_input_validation(self):
         client, _ = self._build_client()
@@ -728,20 +703,20 @@ class VoiceLiveWebSocketSecurityAndSimulateTests(CapturedLabLogs, unittest.TestC
             ws.send_json({"type": "session.close"})
 
         with client.websocket_connect(
-            f"{self.WS_URL}?template_id=field-ops-copilot&mode=simulate",
+            f"{self.WS_URL}?template_id=purchasing-order-assistant&mode=simulate",
             headers={"Origin": self.ORIGIN},
         ) as ws:
             self.assertEqual(ws.receive_json()["type"], "session.ready")
             self.assertEqual(ws.receive_json()["state"], "idle")
-            ws.send_json({"type": "text.send", "text": "Is ASSET-DEMO-410 preventive maintenance overdue as of 2027-05-14? Draft closeout for Marcus."})
-            field_events = []
+            ws.send_json({"type": "text.send", "text": "Quote 45 Ergonomic Office Chairs (CAT-DEMO-101) under our $8,500 budget and can we split into two orders?"})
+            purchasing_events = []
             while True:
                 frame = ws.receive_json()
-                field_events.append(frame)
+                purchasing_events.append(frame)
                 if frame["type"] == "status" and frame["state"] == "idle":
                     break
-            self.assertTrue(any(e["type"] == "tool.receipt" and '"overdue_days": 12' in e["output"] for e in field_events))
-            self.assertTrue(any(e["type"] == "handoff.draft" and "Marcus Vance" in e["text"] for e in field_events))
+            self.assertTrue(any(e["type"] == "tool.receipt" and '"over_budget_by": "$1,772.50"' in e["output"] for e in purchasing_events))
+            self.assertTrue(any(e["type"] == "handoff.draft" and "CAT-DEMO-101" in e["text"] for e in purchasing_events))
             ws.send_json({"type": "session.close"})
 
 
@@ -1689,10 +1664,10 @@ class VoiceLiveRealtimeBridgeTests(CapturedLabLogs, unittest.TestCase):
                         "call_id": "call-draft-1",
                         "name": "stage_handoff_draft",
                         "arguments": json.dumps({
-                            "title": "Field Safety Escalation (ASSET-DEMO-410)",
+                            "title": "Purchase Request Summary (CAT-DEMO-101)",
                             "body": (
-                                "UNSENT DRAFT — Field Safety Escalation (ASSET-DEMO-410)\n\n"
-                                "To: Marcus Vance\nBearing temp 182 F exceeds 165 F OEM limit; PM 12 days overdue."
+                                "UNSENT DRAFT — Purchase Request Summary (CAT-DEMO-101)\n\n"
+                                "To: Department Budget Owner & Procurement\n45 Ergonomic Office Chairs total $9,900.00 pre-tax ($1,400.00 over $8,500 budget)."
                             ),
                         }),
                     })
@@ -1701,7 +1676,7 @@ class VoiceLiveRealtimeBridgeTests(CapturedLabLogs, unittest.TestCase):
                     await upstream.push({
                         "type": "response.audio_transcript.done",
                         "item_id": "asst-spoken-1",
-                        "transcript": "Hold off on opening the guard. I've put an UNSENT DRAFT note for Marcus on your screen.",
+                        "transcript": "We cannot split the order. I've put an UNSENT DRAFT purchase request on your screen.",
                     })
                     await upstream.push({"type": "response.done", "response": {"output": []}})
 
@@ -1730,12 +1705,12 @@ class VoiceLiveRealtimeBridgeTests(CapturedLabLogs, unittest.TestCase):
         client = TestClient(create_app(settings, AsyncMock(), voice_live=service))
         frames: list[dict] = []
         with client.websocket_connect(
-            "/api/voice/session?template_id=field-ops-copilot&mode=live",
+            "/api/voice/session?template_id=purchasing-order-assistant&mode=live",
             headers={"Origin": "https://testserver"},
         ) as ws:
             self.assertEqual(ws.receive_json()["type"], "session.ready")
             self.assertEqual(ws.receive_json()["state"], "idle")
-            ws.send_json({"type": "text.send", "text": "Draft an escalation note for Marcus Vance."})
+            ws.send_json({"type": "text.send", "text": "Draft a purchase request summary for 45 Ergonomic Office Chairs."})
             while True:
                 frame = ws.receive_json()
                 frames.append(frame)
@@ -1745,10 +1720,10 @@ class VoiceLiveRealtimeBridgeTests(CapturedLabLogs, unittest.TestCase):
 
         drafts = [f for f in frames if f["type"] == "handoff.draft"]
         self.assertEqual(len(drafts), 1)
-        self.assertEqual(drafts[0]["title"], "UNSENT DRAFT — Field Safety Escalation (ASSET-DEMO-410)")
+        self.assertEqual(drafts[0]["title"], "UNSENT DRAFT — Purchase Request Summary (CAT-DEMO-101)")
         self.assertEqual(
             drafts[0]["text"],
-            "To: Marcus Vance\nBearing temp 182 F exceeds 165 F OEM limit; PM 12 days overdue.",
+            "To: Department Budget Owner & Procurement\n45 Ergonomic Office Chairs total $9,900.00 pre-tax ($1,400.00 over $8,500 budget).",
         )
         self.assertFalse(drafts[0]["text"].startswith(drafts[0]["title"]))
 
@@ -1758,12 +1733,12 @@ class VoiceLiveRealtimeBridgeTests(CapturedLabLogs, unittest.TestCase):
                 await upstream.push({
                     "type": "response.output_audio_transcript.delta",
                     "item_id": "asst-delta-only",
-                    "delta": "Guard stays closed. UNSENT DRAFT Site lead escalation note: ",
+                    "delta": "Order cannot be split. UNSENT DRAFT Purchase Request Summary: ",
                 })
                 await upstream.push({
                     "type": "response.output_audio_transcript.delta",
                     "item_id": "asst-delta-only",
-                    "delta": "To Marcus Vance — Pump 4 bearing temp 182 F, PM 12 days overdue.",
+                    "delta": "To Procurement — 45 Ergonomic Office Chairs (CAT-DEMO-101), $9,900.00 pre-tax.",
                 })
                 await upstream.push({
                     "type": "response.output_audio_transcript.done",
@@ -1789,12 +1764,12 @@ class VoiceLiveRealtimeBridgeTests(CapturedLabLogs, unittest.TestCase):
         fallback_client = TestClient(create_app(settings, AsyncMock(), voice_live=fallback_service))
         fallback_frames: list[dict] = []
         with fallback_client.websocket_connect(
-            "/api/voice/session?template_id=field-ops-copilot&mode=live",
+            "/api/voice/session?template_id=purchasing-order-assistant&mode=live",
             headers={"Origin": "https://testserver"},
         ) as ws:
             self.assertEqual(ws.receive_json()["type"], "session.ready")
             self.assertEqual(ws.receive_json()["state"], "idle")
-            ws.send_json({"type": "text.send", "text": "Draft escalation note"})
+            ws.send_json({"type": "text.send", "text": "Draft purchase request"})
             while True:
                 frame = ws.receive_json()
                 fallback_frames.append(frame)
@@ -1804,10 +1779,10 @@ class VoiceLiveRealtimeBridgeTests(CapturedLabLogs, unittest.TestCase):
 
         fallback_drafts = [f for f in fallback_frames if f["type"] == "handoff.draft"]
         self.assertEqual(len(fallback_drafts), 1)
-        self.assertEqual(fallback_drafts[0]["title"], "UNSENT DRAFT — Site lead escalation note")
+        self.assertEqual(fallback_drafts[0]["title"], "UNSENT DRAFT — Purchase Request Summary")
         self.assertEqual(
             fallback_drafts[0]["text"],
-            "To Marcus Vance — Pump 4 bearing temp 182 F, PM 12 days overdue.",
+            "To Procurement — 45 Ergonomic Office Chairs (CAT-DEMO-101), $9,900.00 pre-tax.",
         )
 
 

@@ -77,9 +77,10 @@ class HistoryTests(CapturedLabLogs, unittest.TestCase):
                 "customer-support-escalation",
                 "finance-contract-control",
                 "document-intake",
-                "field-ops-copilot",
+                "purchasing-order-assistant",
                 "auto",
                 DESIGNER_ID,
+                "field-ops-copilot",
             ],
         )
         path = f"/api/conversations/{saved['id']}"
@@ -282,13 +283,67 @@ class HistoryTests(CapturedLabLogs, unittest.TestCase):
         self.assertEqual(response.json()["cursor"], "next")
         self.assertEqual(
             list(self.store.list.call_args.args[0]),
-            ["customer-support-escalation", "finance-contract-control", "document-intake", "field-ops-copilot", "auto"],
+            [
+                "customer-support-escalation",
+                "finance-contract-control",
+                "document-intake",
+                "purchasing-order-assistant",
+                "auto",
+                "field-ops-copilot",
+            ],
         )
         restricted = TestClient(
             create_app(replace(self.settings, visible_agents=("customer-support-escalation",)), AsyncMock(), self.store)
         )
         restricted.get("/api/conversations?cursor=second", headers=self.headers)
         self.assertEqual(list(self.store.list.call_args.args[0]), ["customer-support-escalation"])
+
+    def test_retired_agent_history_stays_readable_and_deletable_but_blocks_new_saves(self):
+        retired_id = "22222222-2222-4222-8222-222222222222"
+        retired_doc = {
+            **deepcopy(self.body),
+            "id": retired_id,
+            "workspace": "shared",
+            "title": "Pump #4 safety check",
+            "agent_id": "field-ops-copilot",
+            "updated_at": "2026-10-01T00:00:00Z",
+            "_etag": '"legacy-1"',
+        }
+        retired_doc["turns"][0]["result"]["agent"] = "field-ops-copilot-agent"
+        retired_doc["turns"][0]["result"]["receipts"] = [
+            {"tool": "lookup_equipment_record", "call_id": "call-1", "verified": True, "agent": "field-ops-copilot-agent", "output": "ok"}
+        ]
+        self.store.get.return_value = retired_doc
+
+        path = f"/api/conversations/{retired_id}"
+        reopened = self.client.get(path, headers=self.headers)
+        self.assertEqual(reopened.status_code, 200, reopened.text)
+        self.assertEqual(reopened.json()["agent_id"], "field-ops-copilot")
+        self.assertFalse(reopened.json()["turns"][0]["result"]["receipts"][0]["verified"])
+
+        # New saves and updates against retired agent IDs are rejected.
+        create_retired = self.client.post(
+            "/api/conversations",
+            json={"agent_id": "field-ops-copilot", "turns": retired_doc["turns"]},
+            headers=self.headers,
+        )
+        self.assertEqual((create_retired.status_code, create_retired.json()["error"]), (400, "invalid_conversation"))
+        update_retired = self.client.put(
+            path,
+            json={"agent_id": "field-ops-copilot", "turns": retired_doc["turns"]},
+            headers={**self.headers, "If-Match": '"legacy-1"'},
+        )
+        self.assertEqual((update_retired.status_code, update_retired.json()["error"]), (404, "conversation_not_found"))
+
+        # Existing retired conversation can still be deleted with a valid ETag.
+        deleted = self.client.delete(path, headers={**self.headers, "If-Match": '"legacy-1"'})
+        self.assertEqual(deleted.status_code, 200, deleted.text)
+
+        # Restricted visible_agents scope without purchasing-order-assistant hides retired field-ops-copilot records.
+        restricted = TestClient(
+            create_app(replace(self.settings, visible_agents=("customer-support-escalation",)), AsyncMock(), self.store)
+        )
+        self.assertEqual(restricted.get(path, headers=self.headers).status_code, 404)
 
     def test_cross_origin_invalid_and_oversize_are_rejected(self):
         self.assertEqual(self.client.post("/api/conversations", json=self.body).status_code, 403)

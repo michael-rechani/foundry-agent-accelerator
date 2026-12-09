@@ -131,10 +131,10 @@ with ManagedIdentityCredential() as credential, AIProjectClient(
     allow_preview=True,
 ) as project:
     for name in (
-        'customer-support-escalation',
-        'finance-contract-control',
-        'document-intake',
-        'field-ops-copilot',
+        'customer-support-escalation-agent',
+        'finance-contract-control-agent',
+        'document-intake-agent',
+        'purchasing-order-assistant-agent',
         'basic-responses-agent',
     ):
         try:

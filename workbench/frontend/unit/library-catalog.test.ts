@@ -195,7 +195,7 @@ describe('sector and industry as one filter', () => {
       'cross-sector',
     )
     assert.equal(
-      openSector(catalog, { industries: 'field-operations' }),
+      openSector(catalog, { industries: 'procurement' }),
       'cross-sector',
     )
     assert.equal(

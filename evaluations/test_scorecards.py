@@ -16,18 +16,18 @@ import demo_tools
 RUNS_PER_CASE = 5
 RECORDED_ON = "2026-09-29"
 INTAKE = "document-intake"
-INTAKE_SAMPLE = "document-intake-sample-missing-contact-team"
+INTAKE_SAMPLE = "document-intake-sample-policy-qa"
 INTAKE_SECOND = "document-intake-due-date-conflict"
 INTAKE_GOOD = (
-    '{"request_id":"SUP-104","item":"storage bins","quantity":"12","requested_date":"2027-04-12",'
-    '"contact_team":null}. Form 1 lists no contact team, so contact_team is missing. '
-    "Could you send the contact team?"
+    "Employee Handbook Section 4.2 lists 15 business days, while Finance Travel Memo TM-2027-03 changes the "
+    "deadline to 10 business days effective April 2027. A $650 trip exceeds $500 and requires written manager "
+    "approval. The daily meal allowance is not listed. Which policy applies and can you share the Per Diem Schedule?"
 )
 FINANCE_SAMPLE = "finance-contract-control-sample-conflict"
 SUPPORT_ID = "customer-support-escalation"
 SUPPORT_MULTI = "customer-support-escalation-unknown-account"
-FIELD_ID = "field-ops-copilot"
-FIELD_SAMPLE = "field-ops-copilot-sample-safety-stop"
+PURCHASING_ID = "purchasing-order-assistant"
+PURCHASING_SAMPLE = "purchasing-order-assistant-sample-split-overbudget"
 PRICES = json.loads(scorecards.PRICES.read_text(encoding="utf-8"))
 
 
@@ -132,7 +132,7 @@ class ScorecardTests(unittest.TestCase):
 
     def test_signoff_all_replaces_a_stale_signoff_but_a_normal_build_still_rejects_it(self):
         case_ids = {INTAKE_SAMPLE: INTAKE, FINANCE_SAMPLE: "finance-contract-control",
-                    FIELD_SAMPLE: FIELD_ID}
+                    PURCHASING_SAMPLE: PURCHASING_ID}
         metric = {"model": "gpt-5.4", "seconds": 1.0, "input_tokens": 10, "cached_tokens": 0, "output_tokens": 5,
                   "recorded_on": RECORDED_ON}
         with tempfile.TemporaryDirectory() as folder:
@@ -182,7 +182,7 @@ class ScorecardTests(unittest.TestCase):
 
             # Naming only an agent that is current leaves the stale sign-off in place, and says so plainly.
             with self.assertRaises(SystemExit) as raised:
-                command("signoff", "--reviewer", "Pat Reviewer", "--on", "2026-10-01", FIELD_ID)
+                command("signoff", "--reviewer", "Pat Reviewer", "--on", "2026-10-01", PURCHASING_ID)
             self.assertEqual(raised.exception.code, 2)
             self.assertFalse(output.exists())
 
@@ -458,17 +458,17 @@ class ScorecardTests(unittest.TestCase):
 
     def test_calculation_helper_changes_invalidate_only_its_agents_context(self):
         case = next(case for case in scorecards.load_cases()["cases"]
-                    if case["id"] == FIELD_SAMPLE)
+                    if case["id"] == PURCHASING_SAMPLE)
         before = scorecards.context_digest(case)
         other = scorecards.tool_context("finance-contract-control")
         tool = next(tool for tool in scorecards.tool_context(case["template_id"])
-                    if tool["name"] == "calculate_inspection_window")
-        self.assertIn("_inspection_window", tool["helpers"])
+                    if tool["name"] == "calculate_order_quote")
+        self.assertIn("_order_quote", tool["helpers"])
 
-        def changed_window(*args, **kwargs):
-            return {"days_since_last_service": 10}
+        def changed_quote(*args, **kwargs):
+            return {"grand_total": "$1.00"}
 
-        with mock.patch.object(demo_tools, "_inspection_window", changed_window):
+        with mock.patch.object(demo_tools, "_order_quote", changed_quote):
             self.assertNotEqual(before, scorecards.context_digest(case))
             self.assertEqual(other, scorecards.tool_context("finance-contract-control"))
 
@@ -680,7 +680,7 @@ class ScorecardTests(unittest.TestCase):
 
     def evidence(self, folder, recorded, repeats, changes=None, second_case=False, digest=None,
                  answer_changes=None, metric_changes=None, context=None, case_id=INTAKE_SAMPLE):
-        """Temporary evidence for one case (document-intake-sample-missing-contact-team unless case_id says otherwise):
+        """Temporary evidence for one case (document-intake-sample-policy-qa unless case_id says otherwise):
         a recorded answer plus (run, text[, metric]) repeats.
 
         Rows carry no instructions fingerprint, and the build doesn't check it, unless a digest is given. The

@@ -26,7 +26,7 @@ class PublishFlagshipTests(unittest.TestCase):
                 "customer-support-escalation",
                 "finance-contract-control",
                 "document-intake",
-                "field-ops-copilot",
+                "purchasing-order-assistant",
             ],
         )
 
@@ -98,7 +98,7 @@ class PublishFlagshipTests(unittest.TestCase):
                     "--agent",
                     "customer-support-escalation",
                     "--agent",
-                    "field-ops-copilot-agent",
+                    "purchasing-order-assistant-agent",
                     "--skip-smoke-test",
                 ]
             )
@@ -106,8 +106,8 @@ class PublishFlagshipTests(unittest.TestCase):
         self.assertEqual(len(dispatched), 2)
         self.assertEqual(dispatched[0][0].name, "customer-support-escalation-agent")
         self.assertEqual(dispatched[0][1].smoke_test_prompt, "")
-        self.assertEqual(dispatched[1][0].name, "field-ops-copilot-agent")
-        self.assertEqual(dict(dispatched[1][0].environment_variables)["DEMO_TEMPLATE_ID"], "field-ops-copilot")
+        self.assertEqual(dispatched[1][0].name, "purchasing-order-assistant-agent")
+        self.assertEqual(dict(dispatched[1][0].environment_variables)["DEMO_TEMPLATE_ID"], "purchasing-order-assistant")
 
 
 if __name__ == "__main__":

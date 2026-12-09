@@ -301,7 +301,7 @@ test('captures Streamlined Auto-Route docs screenshots in light and dark themes'
   await page
     .getByRole('textbox', { name: 'Message' })
     .fill(
-      "Can you check Meridian's INV-DEMO-9042 ($16,450) against MSA-DEMO-310 first?",
+      'Can you check Riverside Community Center statement #STMT-4418 ($6,400) against ACCT-BILL-501 first?',
     )
   await page.getByRole('button', { name: 'Send message' }).click()
   await expect
@@ -309,8 +309,8 @@ test('captures Streamlined Auto-Route docs screenshots in light and dark themes'
     .toBe('auto')
 
   const directAnswer = [
-    '- **Hold payment — $2,950 over:** $225 vs $200/hr (+$1,500), $850 fee, $600 gap.',
-    '- **Term traps:** Net 15 & auto-renewal need Controller, Procurement & Legal.',
+    '- **Hold adjustment — $1,400 over:** $1,500 vs $1,200/mo (+$900), $250 fee, $250 math gap.',
+    '- **Term traps:** Net 15 & auto-renewal need Controller, Billing/Procurement & Legal.',
   ].join('\n')
 
   await page.evaluate((text) => {

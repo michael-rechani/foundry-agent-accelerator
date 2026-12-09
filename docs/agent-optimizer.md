@@ -29,7 +29,7 @@ python evaluations/optimizer_dataset.py --check  # fail when stale
 
 Library acceptance cases in `evaluations/library-cases.json` cover the four
 flagship templates (`customer-support-escalation`, `finance-contract-control`,
-`document-intake`, and `field-ops-copilot`), 5 cases each. Read optimizer
+`document-intake`, and `purchasing-order-assistant`), 5 cases each. Read optimizer
 scores as a comparison between candidates, not as a pass mark.
 Defaults are the baseline model `gpt-4.1`, the scoring model `gpt-5.4-mini`, the
 candidate-writing model `gpt-5.4` and two candidates. Change them with

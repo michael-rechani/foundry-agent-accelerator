@@ -342,7 +342,7 @@ class AgentCreationTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             {
                 "customer-support-escalation",
                 "document-intake",
-                "field-ops-copilot",
+                "purchasing-order-assistant",
                 "finance-contract-control",
             },
         )
@@ -809,7 +809,7 @@ class AgentCreationTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             "document-intake": "fast-model",
             "customer-support-escalation": "tool-model",
             "finance-contract-control": "test-model",
-            "field-ops-copilot": "tool-model",
+            "purchasing-order-assistant": "tool-model",
         }
         for template_id, model in expected.items():
             with self.subTest(template_id=template_id):

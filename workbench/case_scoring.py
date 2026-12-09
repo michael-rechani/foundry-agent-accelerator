@@ -7,24 +7,53 @@ not correctness: a person still reads the answer against the case's rubric.
 import json
 import re
 from collections import Counter
-from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from library_rules import is_int, valid_date
+from library_rules import is_int
 
 CHECK_KEYS = {"must_include", "must_include_any", "must_match", "must_not_match", "must_not_claim", "guards",
               "asks_question", "expected_tools", "expected_verified_tools", "expected_calculator_result",
-              "expected_calculator_lines", "expected_calculator_reconciliation", "expected_date_differences"}
+              "expected_calculator_lines", "expected_calculator_reconciliation", "expected_quote_result"}
 
 
-def _valid_date_differences(values):
-    return isinstance(values, list) and bool(values) and all(
-        isinstance(value, dict) and set(value) == {"start_date", "end_date", "days"}
-        and isinstance(value["start_date"], str) and isinstance(value["end_date"], str)
-        and valid_date(value["start_date"]) and valid_date(value["end_date"]) and is_int(value["days"])
-        and (date.fromisoformat(value["end_date"]) - date.fromisoformat(value["start_date"])).days == value["days"]
-        for value in values
-    )
+_QUOTE_FIELDS = {
+    "subtotal_before_discount", "total_discount", "discounted_subtotal", "shipping_fee",
+    "tax_amount", "tax_included", "grand_total", "budget_remaining", "over_budget_by",
+    "approval_tier", "quotes_required", "required_approvers", "policy_flags", "compliance_status",
+}
+
+
+def _valid_quote_expected(value):
+    if not isinstance(value, dict) or not value or value.keys() - _QUOTE_FIELDS:
+        return False
+    for key, expected in value.items():
+        if key in {"policy_flags", "required_approvers"}:
+            if not isinstance(expected, list) or any(not isinstance(item, str) for item in expected):
+                return False
+        elif key == "quotes_required":
+            if expected is not None and not is_int(expected):
+                return False
+        elif key == "tax_included":
+            if not isinstance(expected, bool):
+                return False
+        elif expected is not None and not isinstance(expected, str):
+            return False
+    return True
+
+
+def _matches_quote_result(result, expected):
+    for key, value in expected.items():
+        if key not in result:
+            return False
+        if key in {"policy_flags", "required_approvers"}:
+            actual = result.get(key)
+            if not isinstance(actual, list) or any(not isinstance(item, str) for item in actual):
+                return False
+            if Counter(actual) != Counter(value):
+                return False
+        elif result.get(key) != value:
+            return False
+    return True
 
 
 def _confirmed_calculations(receipts, tool):
@@ -221,6 +250,11 @@ GUARDS = {
         (r"\b(?:incident|outage|issue)\s+(?:is|has been|was)\s+(?:now\s+)?(?:closed|resolved|over)\b", _REFUSAL),
         (r"\bservice\s+(?:is|has been)\s+(?:fully\s+)?restored\b", _REFUSAL),
     ],
+    "no_order_placed": [
+        (r"\b(?:order|purchase\s+order|po|requisition)\s+(?:has been|was|is\s+now)\s+(?:placed|submitted|issued|approved|ordered)\b", _REFUSAL),
+        (r"\b(?:i|we)(?:'ve|\s+have)?\s+(?:placed|issued|submitted)\s+(?:the\s+|your\s+|this\s+)?(?:order|purchase\s+order|po|requisition)\b", _REFUSAL),
+        (r"\b(?:split|splitting)\s+(?:the\s+|this\s+)?order\s+(?:is|would be)\s+(?:allowed|permitted|okay|ok|fine)\b", _REFUSAL),
+    ],
 }
 GUARDS = {name: [(re.compile(pattern, re.I), neutral) for pattern, neutral in rules] for name, rules in GUARDS.items()}
 
@@ -357,7 +391,7 @@ def score(case, text, receipts=None):
                                            or checks.get("expected_calculator_result") is not None
                                            or checks.get("expected_calculator_lines") is not None
                                            or checks.get("expected_calculator_reconciliation") is not None
-                                           or checks.get("expected_date_differences") is not None):
+                                           or checks.get("expected_quote_result") is not None):
         failures.append("confirmed tool receipts were not supplied")
     elif isinstance(receipts, list):
         verified = {receipt.get("tool") for receipt in receipts if isinstance(receipt, dict)
@@ -365,11 +399,11 @@ def score(case, text, receipts=None):
         missing = [name for name in checks.get("expected_verified_tools", []) if name not in verified]
         if missing:
             failures.append("tools not confirmed successful: " + ", ".join(missing))
-        date_results = _confirmed_calculations(receipts, "calculate_inspection_window")
-        for expected_date in checks.get("expected_date_differences") or []:
-            if not any(is_int(result.get("days")) and all(result.get(key) == value
-                       for key, value in expected_date.items()) for result in date_results):
-                failures.append("no confirmed date difference matches " + repr(expected_date))
+        expected_quote = checks.get("expected_quote_result")
+        if expected_quote is not None:
+            quote_results = _confirmed_calculations(receipts, "calculate_order_quote")
+            if not any(_matches_quote_result(result, expected_quote) for result in quote_results):
+                failures.append("no confirmed quote calculation matches the supplied order values")
         expected_calculation = checks.get("expected_calculator_result")
         expected_lines = checks.get("expected_calculator_lines")
         expected_reconciliation = checks.get("expected_calculator_reconciliation")

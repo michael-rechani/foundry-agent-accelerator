@@ -128,7 +128,7 @@ test('leaving creation removes the password without losing the prepared task', a
   await expect(page.locator('input[type="password"]')).toHaveCount(0)
   await navigate(page, 'Create agent')
   await expect(page.getByLabel('Agent name', { exact: true })).toHaveValue(
-    'Support escalation triage',
+    'Customer Support',
   )
   await expect(page.getByLabel('Operator key', { exact: true })).toHaveValue('')
   expect(

@@ -241,10 +241,10 @@ see what each one does.
 
 | Template | You give it | You get back |
 | --- | --- | --- |
-| **Support escalation triage** | Customer escalation message, ticket ID, account ID, policy ID, and internal triage notes with UTC timestamps | A verified timeline preserving conflicting timestamps, local SLA elapsed-time math, credit-authority routing, open engineering questions, and an unsent customer draft |
-| **Finance and contract control** | Vendor invoice lines, printed total, printed payment/term notices, contract ID, and approval policy ID | A line-by-line contract comparison, non-overlapping local variance math, contract-term conflict flags, required approval gates, and an unsent vendor draft |
-| **Form field extractor** | A fictional form or invoice and the fields to pull out | A field table with exact source citations and unknown values left explicitly blank (`null`) |
-| **Field operations & safety copilot** | Field report or voice transcript with asset ID, safety procedure ID, inspection date, technician readings, and any lockout or site-lead questions | A safety-first lockout/tagout and PPE gate check, asset-limit comparison, local inspection-window math, focused follow-up questions, and an unsent closeout or escalation draft |
+| **Customer Support** | Customer escalation message, ticket ID, account ID, policy ID, and internal triage notes with UTC timestamps | A verified timeline preserving conflicting timestamps, local SLA elapsed-time math, credit-authority routing, open engineering questions, and an unsent customer draft |
+| **Finance & Billing** | Customer billing statement or vendor invoice lines, printed total, printed payment/term notices, account or contract ID, and approval policy ID | A line-by-line agreement comparison, non-overlapping local variance math, term-conflict flags, required approval gates, and an unsent reply draft |
+| **Document Assistant** | Pasted policies, handbooks, memos, or forms plus questions or fields to extract | Grounded policy Q&A with exact section citations or a structured field table/JSON leaving unknown values explicitly blank (`null`) |
+| **Purchasing & Orders** | Purchase request or voice transcript with SKU/catalog ID, quantity, policy ID, budget cap, and vendor quotes | Catalog pricing and bulk-discount quote math, budget variance checks, split-order/3-quote policy gates, tax-confirmation flags, and an unsent purchase request draft |
 
 Each template card shows the [model profile](#how-the-lab-picks-a-model) the
 job uses and whether it has sample lookups.
@@ -256,7 +256,7 @@ job uses and whether it has sample lookups.
 | Stage | What happens | What doesn't happen |
 | --- | --- | --- |
 | Prepare a draft | The Lab uses deterministic templates and the supplied description. | It doesn't ask a model to design an agent, save a resource, or spend model tokens. An ambiguous description asks for a template instead of guessing. |
-| Review setup | You can edit the display name and task instructions before creation. | The selected template fixes the tools and runtime policy, and a prompt can't add any. **Form field extractor** (`document-intake`) has no tools, and no template uses specialist delegation. |
+| Review setup | You can edit the display name and task instructions before creation. | The selected template fixes the tools and runtime policy, and a prompt can't add any. **Document Assistant** (`document-intake`) has no tools, and no template uses specialist delegation. |
 | Create in Foundry | Confirming creation publishes a new generated `lab-demo-...` named agent using the Foundry software development kit (SDK). Progress follows the actual application stages. | Progress isn't driven by a timer. |
 | Try the agent | Ready means the hosted version is active and its Responses route was checked. Send the fictional sample in **Chat** to see its first actual answer and check quality yourself. | No hidden billable model smoke test runs. |
 
@@ -265,9 +265,9 @@ deterministic local calculators:
 
 | Template | Local tools |
 | --- | --- |
-| **Support escalation triage** | `lookup_support_account`, `lookup_escalation_policy`, `calculate_sla_elapsed` |
-| **Finance and contract control** | `lookup_vendor_contract`, `lookup_approval_matrix`, `calculate_control_math` |
-| **Field operations & safety copilot** | `lookup_field_asset`, `lookup_safety_checklist`, `calculate_inspection_window` |
+| **Customer Support** | `lookup_support_account`, `lookup_escalation_policy`, `calculate_sla_elapsed` |
+| **Finance & Billing** | `lookup_vendor_contract`, `lookup_approval_matrix`, `calculate_control_math` |
+| **Purchasing & Orders** | `lookup_catalog_item`, `lookup_purchasing_policy`, `calculate_order_quote` |
 
 They can propose next steps and draft letters or notes, but can't open a ticket,
 approve a request or payment, decide eligibility, send a message, or connect to
@@ -294,9 +294,9 @@ prompt can't change it.
 
 | Kind of work | Templates | What the model needs to do |
 | --- | --- | --- |
-| **Reasoning** | Finance and contract control | Compare sources step by step and keep gaps and conflicts visible |
-| **Fast extraction** | Form field extractor | Copy stated values into a fixed structure, where speed and cost matter more than deep reasoning |
-| **Tool calling** | Support escalation triage, Field operations & safety copilot | Call lookup and calculation tools in the right order and report exactly what they return |
+| **Reasoning** | Finance & Billing | Compare sources step by step and keep gaps and conflicts visible |
+| **Fast extraction** | Document Assistant | Answer strictly from supplied text or copy stated values into a fixed structure without guessing |
+| **Tool calling** | Customer Support, Purchasing & Orders | Call lookup and calculation tools in the right order and report exactly what they return |
 
 The review step shows the chosen deployment and the reason for it. Any kind of
 work without its own deployment uses the default one, so a Lab with a single
@@ -325,7 +325,7 @@ default subset should be verified privately after any deployment or routing chan
 deployment or routing change, verify routing and allow it to
 take effect before running approved private inference and tool-call checks.
 Do not assume the map proves that a route or model is currently serving.
-With **Under the hood** enabled, direct library preview chats, including the
+With **Developer tools** enabled, direct library preview chats, including the
 preview-backed Agent designer, show their requested deployment and each call's
 reported model name and token counts. A reported name
 may be an alias, not proof of the model that served the call; missing or invalid
@@ -747,10 +747,9 @@ know. The message names the file.
 depth, shown as **Featured agent**; leaving it out makes the agent a **Preview**, which still works but isn't
 being developed further. The library shows the tag on cards and in the list, and
 people can filter by it. Today all four flagship agents carry `"focus"`:
-**Support escalation triage** (`customer-support-escalation`), **Finance and
-contract control** (`finance-contract-control`), **Form field extractor**
-(`document-intake`), and **Field operations & safety copilot**
-(`field-ops-copilot`). It is separate from
+**Customer Support** (`customer-support-escalation`), **Finance & Billing**
+(`finance-contract-control`), **Document Assistant** (`document-intake`), and
+**Purchasing & Orders** (`purchasing-order-assistant`). It is separate from
 `readiness`, which only records whether a person signed off the test answers.
 
 1. Copy a similar file in `agents/`, rename it to the new id and edit it. Give it an
@@ -780,7 +779,7 @@ For a source/configuration export, see
 The saved-agent API exposes its `runtime_hash` so the exporter can require the
 exact matching runtime source. In the Lab, a library entry's **Take it to
 Foundry** tab downloads a ready agent's saved record (`GET /api/agents/{id}`).
-With **Under the hood** on, it also shows the `bundle.py export-created`,
+With **Developer tools** on, it also shows the `bundle.py export-created`,
 `inspect`, and `deploy` commands; building and deploying the bundle remain CLI
 steps in your own environment. An archived three-file runtime from before the
 calculator was added can still be exported when its hash matches the saved record.

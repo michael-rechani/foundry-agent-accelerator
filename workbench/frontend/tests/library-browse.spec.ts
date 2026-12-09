@@ -220,7 +220,7 @@ test('sector and industry are one list that opens a sector to show its industrie
     (item) => item.industry.id === 'finance',
   )!.industry
   const second = inSector('cross-sector').find(
-    (item) => item.industry.id === 'field-operations',
+    (item) => item.industry.id === 'procurement',
   )!.industry
 
   await expect(strip.locator('.library-filter-menu')).toHaveCount(5)

@@ -15,7 +15,7 @@ import type { Agent } from './workspace-config'
 
 const VOICE_TEMPLATE_IDS = new Set([
   'customer-support-escalation',
-  'field-ops-copilot',
+  'purchasing-order-assistant',
 ])
 
 export function TryModeBar({

@@ -48,20 +48,25 @@ setup there rather than copying it into a spec.
 
 ## App structure
 
-`src/ChatWorkspace.tsx` owns conversation and view state for the library's
-**Browse**, **My agents** and **Add-ons** tabs,
-**Create agent** (reached from links and cards, with no sidebar entry), **Chat**, **Document reviews**, **Performance**, **Request
-log**, and **Shared history**. `ChatSidebar.tsx` groups them into three
-sections: **Start here**, **Agent library**, and **Operations**. `AddOns.tsx` renders the preview-only **Add-ons** tab from `add-on-catalog.json`, which `python addons/build_catalog.py --write` generates from the manifests in `addons/`. It makes no API calls. An entry with a `pilot` description shows a **Sample pilot** badge instead of **Not available yet**.
-**Operations** appears only with **Under the hood** on
-(`under-the-hood.ts`); elements marked `hood-only` are hidden otherwise.
-`ChatTopbar.tsx` shows the breadcrumb from `navigation.ts`. The
-library is one sidebar entry, **Agents**; `LibraryTabs.tsx` switches between its tabs. Reply rendering,
+`src/ChatWorkspace.tsx` owns conversation and view state for **Try an agent**
+(Chat & Voice Live), **Build your own** (**Design in plain English**, **Start
+from a template**, **Published agents**, plus **Add-ons**), **Recent chats**,
+**Document reviews**, and **Diagnostics** (**Overview**, **Performance**,
+**Request log**). `ChatSidebar.tsx` renders the two primary destinations
+(**Try an agent**, **Build your own**), a **Recent chats** list, and a
+**Developer tools** switch (`under-the-hood.ts`) that reveals **Diagnostics**
+and `hood-only` technical metadata. `AddOns.tsx` renders the preview-only
+**Add-ons** catalog from `add-on-catalog.json`, which
+`python addons/build_catalog.py --write` generates from the manifests in
+`addons/`. It makes no API calls. An entry with a `pilot` description shows a
+**Sample pilot** badge instead of **Not available yet**.
+`ChatTopbar.tsx` shows the breadcrumb from `navigation.ts`. Reply rendering,
 including the **How I got this** steps and collapsed execution details, lives in
 `ConversationTurn.tsx`; plain step wording comes from `answer-steps.ts`. Foundry
 portal links (`foundry-links.ts`, `FoundryLink.tsx`) are built from the
-`foundry_portal` config value and shown only under the hood. `WaitingIndicator.tsx` owns the elapsed timer so it
-doesn't rerender the transcript.
+`foundry_portal` config value and shown only with **Developer tools** on.
+`WaitingIndicator.tsx` owns the elapsed timer so it doesn't rerender the
+transcript.
 
 After the first Agent designer reply, the plain Chat header exposes explicit
 save and export actions without showing the agent-details column. Designer
@@ -248,7 +253,7 @@ The visible **Local preview** state means no model calls or persistence.
 `tests/fixtures.ts` reads the real catalog rather than duplicating it. The
 documentation screenshots come from API-mocked browser tests with sample data
 and carry no watermark. Their
-`docsScreenshot` helper turns **Under the hood** off for the capture, so the
+`docsScreenshot` helper turns **Developer tools** off for the capture, so the
 pictures show the plain view a customer sees, and puts it back afterwards; the
 test setup turns it on by default. The library tour, **Create agent**, chat,
 review, and guided-demo tests also write `-dark` screenshots for the animated

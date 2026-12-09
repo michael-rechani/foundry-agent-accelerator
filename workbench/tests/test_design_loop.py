@@ -79,7 +79,7 @@ class DesignLoopTests(CapturedLabLogs, unittest.TestCase):
         self.assertEqual((agent["template_id"], agent["tools"]), ("agent-designer", {}))
         self.assertEqual(self.gateway.preview.call_args.kwargs["instructions"], CASE_WRITER_INSTRUCTIONS)
         self.assertIn(INSTRUCTIONS, prompt)
-        self.assertIn("SUP-104", prompt)
+        self.assertIn("TM-2027-03", prompt)
 
     def test_tool_names_come_from_the_template(self):
         tool_case = {**CASE, "id": "tool-one", "input": "Sample request: look up support account ACCT-DEMO-4091.",
@@ -119,7 +119,7 @@ class DesignLoopTests(CapturedLabLogs, unittest.TestCase):
 
     def test_arithmetic_drafts_use_the_same_template_policy_as_the_runtime(self):
         self.gateway.preview.return_value = ("completed", "8:00", [])
-        for template in ("finance-contract-control", "field-ops-copilot"):
+        for template in ("finance-contract-control", "purchasing-order-assistant"):
             with self.subTest(template=template):
                 response = self.run_case(template_id=template)
                 self.assertEqual(response.status_code, 200)

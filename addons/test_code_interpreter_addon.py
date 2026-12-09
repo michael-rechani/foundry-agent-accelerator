@@ -16,7 +16,7 @@ FLAGSHIP_AGENTS = (
     "customer-support-escalation",
     "finance-contract-control",
     "document-intake",
-    "field-ops-copilot",
+    "purchasing-order-assistant",
 )
 DISALLOWED_CARD_WORDS = re.compile(r"\b(?:fictional|made-up|simulated|contoso)\b", re.IGNORECASE)
 
@@ -96,10 +96,10 @@ class CodeInterpreterPackageFilesTests(unittest.TestCase):
             "CODE_INTERPRETER_ENABLED",
             "calculate_control_math",
             "calculate_sla_elapsed",
-            "calculate_inspection_window",
+            "calculate_order_quote",
             "decimal.Decimal",
             "UNSENT DRAFT",
-            "LOTO",
+            "split-order",
             "null",
             "ASI05",
             "DefaultAzureCredential",

@@ -313,11 +313,11 @@ try {
     $script:publishedFlagships.Clear()
     $Agent = @('flagship')
     Invoke-AgentsStage
-    Assert-Equal 'customer-support-escalation@custom-router,finance-contract-control@custom-router,document-intake@custom-router,field-ops-copilot@custom-router' ($script:publishedFlagships -join ',') 'flagship target expands and publishes all four Lab flagships'
+    Assert-Equal 'customer-support-escalation@custom-router,finance-contract-control@custom-router,document-intake@custom-router,purchasing-order-assistant@custom-router' ($script:publishedFlagships -join ',') 'flagship target expands and publishes all four Lab flagships'
     $script:publishedFlagships.Clear()
-    $Agent = @('field-ops-copilot-agent')
+    $Agent = @('purchasing-order-assistant-agent')
     Invoke-AgentsStage
-    Assert-Equal 'field-ops-copilot@custom-router' ($script:publishedFlagships -join ',') 'flagship agent name resolves to its catalog ID'
+    Assert-Equal 'purchasing-order-assistant@custom-router' ($script:publishedFlagships -join ',') 'flagship agent name resolves to its catalog ID'
 
     $Agent = @('basic-responses-agent')
     $AgentModel = 'explicit-fixed'

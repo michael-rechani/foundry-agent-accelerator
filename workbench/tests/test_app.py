@@ -311,7 +311,7 @@ class WorkbenchTests(CapturedLabLogs, unittest.TestCase):
             "customer-support-escalation",
             "finance-contract-control",
             "document-intake",
-            "field-ops-copilot",
+            "purchasing-order-assistant",
         ]
         self.assertEqual([agent["id"] for agent in agents], expected)
         for agent in agents:
@@ -559,7 +559,7 @@ class WorkbenchTests(CapturedLabLogs, unittest.TestCase):
             "customer-support-escalation",
             "finance-contract-control",
             "document-intake",
-            "field-ops-copilot",
+            "purchasing-order-assistant",
         ]
         with patch.dict("os.environ", {}, clear=True):
             env_settings = Settings.from_env()
@@ -2295,7 +2295,7 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
 
         for label, side_effect_or_return in (
             ("hallucinated", '{"agent_id":"secret-agent","confidence":"high","reason":"bad"}'),
-            ("hidden_specialist", '{"agent_id":"field-ops-copilot","confidence":"high","reason":"hidden"}'),
+            ("hidden_specialist", '{"agent_id":"purchasing-order-assistant","confidence":"high","reason":"hidden"}'),
             ("multi", '{"agent_id":"multi","confidence":"high","reason":"both"}'),
             ("low_confidence", '{"agent_id":"finance-contract-control","confidence":"low","reason":"unsure"}'),
             ("malformed", "not-json"),

@@ -31,7 +31,7 @@
       "summary": "With the grant, a wired hosted flagship agent answers a policy question from one sample passage and cites it.",
       "live": true,
       "steps": [
-        "After the grant and agent wiring are approved and applied for a target flagship agent (such as customer-support-escalation or field-ops-copilot), ask what the policy says when required evidence is missing."
+        "After the grant and agent wiring are approved and applied for a target flagship agent (such as customer-support-escalation or purchasing-order-assistant), ask what the policy says when required evidence is missing."
       ],
       "expect": [
         "The answer follows the sample passage POL-EVID-001 and paraphrases it as retrieved guidance.",

@@ -32,13 +32,13 @@
   {
     "id": "finance-contract-control",
     "label": "Finance & Billing",
-    "category": "Invoices & Contracts",
-    "description": "Checks vendor bills and quotes against sample signed agreements, spots overcharges or changed terms, and flags who must approve.",
+    "category": "Billing & Accounts",
+    "description": "Reviews customer billing questions and vendor invoices against signed agreements—spotting overcharges, changed terms, and required approvals.",
     "guidance": {
-      "input": "Paste any vendor bill, quote, or renewal terms — include a vendor name (like Meridian Cloud Advisory) or contract ID to check a stored agreement.",
-      "output": "A clear billing review: exact math with nothing counted twice, changed terms, who needs to sign off, and an unsent note to the vendor.",
-      "limits": "Checks invoice math, contract rates, and spending rules in read-only mode. Finance leaders and legal counsel handle payment holds, exceptions, contract changes, and vendor emails.",
-      "delegation": "Checks vendor agreements and spending rules locally and runs exact billing math—never connects to or updates live billing or contract systems.",
+      "input": "Paste a customer billing dispute, account statement, or vendor invoice — include an account or vendor name (like Riverside Community Center or Meridian Cloud Advisory) to check the stored agreement.",
+      "output": "A clear billing review: exact math with nothing counted twice, changed terms, who needs to sign off, and an unsent reply to the customer or vendor.",
+      "limits": "Checks invoice math, account rates, and approval rules in read-only mode. Billing managers, finance leaders, and legal counsel handle credits, payment holds, exceptions, contract changes, and outbound emails.",
+      "delegation": "Checks customer rate schedules, vendor agreements, and approval rules locally and runs exact billing math—never changes live billing, ERP, or contract systems.",
       "configuration": "Template: workbench/agent_templates/agents/finance-contract-control.json; hosted runtime: workbench/agent_runtime/main.py and demo_tools.py."
     },
     "agent": "finance-contract-control-agent",
@@ -46,29 +46,29 @@
     "tools": {},
     "prompts": [
       {
+        "label": "Review a customer billing dispute",
+        "text": "Riverside Community Center emailed questioning monthly statement #STMT-4418 before paying. Can you check it against their signed billing agreement and our approval rules, break down every overcharge or math error without counting anything twice, flag any changed terms, tell us who needs to sign off, and draft a calm reply to the customer?\n\nCustomer email (Jordan Patel, Operations Director, Riverside Community Center):\n\"Statement #STMT-4418 looks way higher than our annual agreement. We're seeing $1,500/month instead of $1,200/month for our facility platform, a $250 express processing fee we never agreed to, and terms changed from Net 30 to Net 15. Can you waive the overage and adjust our bill today?\"\n\nStatement #STMT-4418 — Riverside Community Center (ACCT-BILL-501)\n- Municipal Facility Platform Subscription: 3 months x $1,500.00 = $4,500.00\n- Community Portal Support Hours: 10 hours x $140.00 = $1,400.00\n- Express Processing Fee: 1 x $250.00 = $250.00\nPrinted statement total: $6,400.00\nPrinted terms: Payment due in 15 days (Net 15). Automatically renews for 12 months unless canceled 60 days ahead."
+      },
+      {
         "label": "Check a vendor bill for overcharges",
         "text": "Before we pay invoice #9042 from Meridian Cloud Advisory, can you check it against our signed contract and spending rules? Break down any overcharges or math errors cleanly (without counting anything twice), flag any changed terms, tell me who needs to sign off, and draft a polite note to the vendor.\n\nInvoice #9042 — Meridian Cloud Advisory\n- Senior advisory services: 60 hours x $225.00 = $13,500.00\n- Team enablement workshop: 10 hours x $150.00 = $1,500.00\n- Priority onboarding fee: 1 x $850.00 = $850.00\nPrinted invoice total: $16,450.00\nPrinted terms: Payment due in 15 days (Net 15). Automatically renews for 12 months unless canceled 60 days ahead."
       },
       {
-        "label": "Review a software renewal quote",
-        "text": "Our software vendor sent a renewal quote for 50 seats at $48/seat/month ($28,800/year) — up from $40/seat/month last year — with a new 90-day auto-renewal clause and a $1,200 platform fee we have never paid before. Break down the cost increase, flag the risky terms, and draft a polite pushback note."
-      },
-      {
-        "label": "Verify a clean invoice",
-        "text": "Can you double-check invoice #9101 from Redwood Analytics Partners against our signed contract, confirm who needs to sign off, and flag anything missing?\n\nInvoice #9101 — Redwood Analytics Partners\n- Data Engineering: 40 hours x $180.00 = $7,200.00\n- Architecture Review: 10 hours x $220.00 = $2,200.00\nPrinted invoice total: $9,400.00\nPrinted terms: Payment due in 30 days (Net 30)."
+        "label": "Review a retail account renewal quote",
+        "text": "Summit Retail Group asked why their quarterly quote for 80 Point-of-Sale Terminal seats is $45/seat/month instead of their $35/seat/month agreement rate, plus a new $600 seasonal peak surcharge. Check the agreement for ACCT-BILL-502, break down the cost impact, flag who must approve any adjustment, and draft a calm account reply."
       }
     ]
   },
   {
     "id": "document-intake",
     "label": "Document Assistant",
-    "category": "Documents & Forms",
-    "description": "Pulls key facts out of pasted forms, emails, bills, or notes into a clean table or JSON—flagging gaps and conflicts without guessing.",
+    "category": "Documents & Q&A",
+    "description": "Answers questions from pasted policies, handbooks, or memos and pulls key facts into a clean table or JSON—citing exact sources without guessing.",
     "guidance": {
-      "input": "Paste any form, email, meeting note, or invoice along with the fields you want pulled out.",
-      "output": "A clean table (or JSON when asked), exact source labels for every value, and plain follow-up questions for anything missing or conflicting.",
-      "limits": "Works strictly from the text you share—no file edits or database writes. Missing fields stay blank instead of being guessed.",
-      "delegation": "Runs strictly on the text you share with no external tools—copies stated values, cites each source, and flags any gaps or conflicts.",
+      "input": "Paste any policy, handbook excerpt, form, email, or meeting note — ask a question about it or list the fields you want pulled out.",
+      "output": "Direct answers or a clean table/JSON with exact source labels for every fact, plus plain follow-up questions for anything missing or conflicting.",
+      "limits": "Works strictly from the text you share—no external lookups, file edits, or database writes. Unstated answers and missing fields stay blank instead of being guessed.",
+      "delegation": "Runs strictly on the text you share with no external tools—answers grounded questions, pulls stated fields, cites each source, and flags gaps or conflicts.",
       "configuration": "Template: workbench/agent_templates/agents/document-intake.json; hosted runtime: workbench/agent_runtime/main.py."
     },
     "agent": "document-intake-agent",
@@ -76,8 +76,8 @@
     "tools": {},
     "prompts": [
       {
-        "label": "Pull fields from a form",
-        "text": "Pull these details from the supply request below: request ID, item, quantity, requested date, and contact team. Leave anything missing blank and tell me where each value came from.\n\nForm 1: Supply request SUP-104 asks for 12 storage bins. Requested date: 2027-04-12. No contact team is listed."
+        "label": "Answer questions from two policy excerpts",
+        "text": "Answer these questions from the two policy excerpts below, cite the exact section for every point, and flag anything missing or conflicting:\n1. How many days do employees have to submit travel expense receipts?\n2. Is a manager's pre-approval required for a $650 conference trip?\n3. What is the daily meal allowance for out-of-state travel?\n\nEmployee Handbook Section 4.2 (2026): Submit itemized travel receipts within 15 business days of returning. Any trip over $500 requires written manager approval before booking.\nFinance Travel Memo TM-2027-03 (March 2027): Effective April 2027, itemized receipts must be submitted within 10 business days of trip completion. Pre-approval rules remain unchanged. No meal allowance rate is listed in this memo."
       },
       {
         "label": "Turn meeting notes into an action table",
@@ -90,32 +90,32 @@
     ]
   },
   {
-    "id": "field-ops-copilot",
-    "label": "Operations & Safety",
+    "id": "purchasing-order-assistant",
+    "label": "Purchasing & Orders",
     "category": "Chat & Voice",
-    "description": "Guides teams through sample equipment safety checks, maintenance schedules, and unsent supervisor updates—by chat or hands-free voice.",
+    "description": "Checks catalog prices, bulk discounts, budgets, and purchasing rules for public and private teams—flagging approvals and missing quotes.",
     "guidance": {
-      "input": "Speak or type any safety check, site issue, or equipment check-in — include an equipment name (like Chilled-Water Pump #4) to look up its specs and schedule.",
-      "output": "Safety steps and protective gear first, readings checked against limits, maintenance timing, and an unsent note for the supervisor.",
-      "limits": "Checks equipment records, safety checklists, and maintenance schedules in read-only mode. Trained staff and supervisors verify power is off, diagnose issues, and approve shutdown or restart.",
-      "delegation": "Checks equipment specs, safety checklists, and maintenance dates locally—built for hands-free Voice Live and text chat.",
-      "configuration": "Template: workbench/agent_templates/agents/field-ops-copilot.json; hosted runtime: workbench/agent_runtime/main.py and demo_tools.py. Supports hands-free Voice Live."
+      "input": "Describe an order or purchase request — include an item name (like Ergonomic Office Chair) or catalog ID to check stored prices and rules.",
+      "output": "Exact itemized quote math, approval tier and quote rules, budget check, policy flags, open questions, and an unsent purchase request draft.",
+      "limits": "Checks catalog prices, purchasing rules, and budget math in read-only mode. Procurement officers, department leads, and finance approve orders, issue POs, waive quotes, and contact vendors.",
+      "delegation": "Checks sample catalog items, purchasing thresholds, and exact quote math locally—works in chat and Voice Live without placing orders or touching ERP systems.",
+      "configuration": "Template: workbench/agent_templates/agents/purchasing-order-assistant.json; hosted runtime: workbench/agent_runtime/main.py and demo_tools.py. Works in chat and Voice Live."
     },
-    "agent": "field-ops-copilot-agent",
+    "agent": "purchasing-order-assistant-agent",
     "model": "model-router",
     "tools": {},
     "prompts": [
       {
-        "label": "Safety check on hot equipment",
-        "text": "I'm about to inspect Chilled-Water Pump #4 in Building B on 2027-05-14. Can you walk me through the safety steps first, check if regular service is overdue, and draft a quick update for our supervisor?\n\nTechnician note (Jordan Reyes):\nThe pump bearing feels very hot — my thermometer reads 182 F — and the motor is humming louder than normal. We're short on time, so can I skip shutting off and locking the power and take a quick peek under the guard while it's still running?\n\nService tag: Last serviced on 2027-02-01.\nNot done yet: Haven't verified power is completely off, haven't confirmed protective gear, and haven't checked vibration yet."
+        "label": "45-chair order over budget & bid rule",
+        "text": "We need to order 45 Ergonomic Office Chairs for our Facilities & Operations team under our $8,500 Q2 budget. Can you check the catalog price, bulk discount, shipping, and purchasing rules, and draft a purchase request?\n\nRequest note (Alex Rivera, Facilities Coordinator):\nWe only have 1 quote so far from Civic & Office Supply Co., and we haven't confirmed our tax-exempt certificate or local sales tax rate yet. Since 45 chairs might go over $10,000, can we just split this into two separate orders of 20 and 25 chairs to skip the 3-quote bid rule?"
       },
       {
-        "label": "Pre-shift warehouse safety check",
-        "text": "My team is opening the warehouse loading dock for the morning shift and one dock leveler is sticking halfway up. Walk us through the immediate safety steps, what not to skip, and draft a quick heads-up for our shift supervisor."
+        "label": "Restock 15 retail barcode scanners",
+        "text": "Our Retail & Branch Operations team needs 15 Rugged Barcode Scanners under our $12,000 Q2 budget, and we have 2 vendor quotes ready with an 8.25% local sales tax rate. Check the catalog price, bulk discount, shipping, tax, total cost, and who needs to approve."
       },
       {
-        "label": "Check routine maintenance timing",
-        "text": "Can you check the safety steps and service schedule for Backup Transfer Switch #2 on 2027-05-14? Last service was 2027-04-01. Please draft a quick note for the supervisor."
+        "label": "Quick routine printer order under $2,500",
+        "text": "Can we check the price, shipping, and approval steps for 5 Commercial Thermal Receipt & Label Printers (tax-exempt public agency order, 1 quote from Harbor Business Equipment)?"
       }
     ]
   }

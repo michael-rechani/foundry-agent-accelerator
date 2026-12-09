@@ -23,7 +23,7 @@ COVERAGE = {
     "customer-support-escalation-agent": FLAGSHIP_CATEGORIES,
     "finance-contract-control-agent": FLAGSHIP_CATEGORIES,
     "document-intake-agent": FLAGSHIP_CATEGORIES,
-    "field-ops-copilot-agent": FLAGSHIP_CATEGORIES,
+    "purchasing-order-assistant-agent": FLAGSHIP_CATEGORIES,
 }
 PROFILES = {
     "support-escalation": {
@@ -41,8 +41,8 @@ PROFILES = {
         "status": "available-not-live-validated",
         "categories": FLAGSHIP_CATEGORIES,
     },
-    "field-ops": {
-        "sample": "field-ops-copilot-agent",
+    "purchasing-orders": {
+        "sample": "purchasing-order-assistant-agent",
         "status": "available-not-live-validated",
         "categories": FLAGSHIP_CATEGORIES,
     },
