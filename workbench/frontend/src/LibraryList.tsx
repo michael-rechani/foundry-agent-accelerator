@@ -1,32 +1,8 @@
-import { ArrowRight, BadgeCheck, CircleDashed } from 'lucide-react'
+import { ArrowRight } from 'lucide-react'
 import { agentIcons, fallbackAgentIcon } from './agent-icons'
 import type { LibraryTemplate } from './library-catalog'
-import {
-  readinessDisplayDescription,
-  readinessDisplayLabel,
-} from './library-helpers'
-import { AvailabilityBadge } from './LibraryBadges'
-
-const tones: Record<string, string> = {
-  reviewed: 'good',
-  'tested-live': 'good',
-  sample: 'info',
-  simulated: 'info',
-  'connected-required': 'caution',
-}
-
-function ReadinessBadge({ template }: { template: LibraryTemplate }) {
-  const Icon = template.readiness.id === 'sample' ? CircleDashed : BadgeCheck
-  return (
-    <span
-      className={`library-badge ${tones[template.readiness.id] || ''}`}
-      title={readinessDisplayDescription(template.readiness)}
-    >
-      <Icon size={12} aria-hidden="true" />
-      {readinessDisplayLabel(template.readiness)}
-    </span>
-  )
-}
+import { inProgress, readinessDisplayLabel } from './library-helpers'
+import { ReadinessBadge } from './LibraryBadges'
 
 function AgentIcon({ id }: { id: string }) {
   const Icon = agentIcons[id] ?? fallbackAgentIcon
@@ -103,13 +79,20 @@ export function LibraryList({
                     data-sector={template.sector.id}
                   >
                     <span className="library-sector-dot" aria-hidden="true" />
-                    {template.sector.label}
+                    {template.sector.id === 'cross-sector'
+                      ? template.industry.label
+                      : template.sector.label}
                   </span>
                 </td>
                 <td>
                   <div className="library-badges library-list-badges">
-                    <AvailabilityBadge template={template} />
-                    <ReadinessBadge template={template} />
+                    {inProgress(template) ? (
+                      <span className="library-muted">
+                        {readinessDisplayLabel(template.readiness)}
+                      </span>
+                    ) : (
+                      <ReadinessBadge template={template} />
+                    )}
                   </div>
                 </td>
                 <td className="library-list-action-cell">

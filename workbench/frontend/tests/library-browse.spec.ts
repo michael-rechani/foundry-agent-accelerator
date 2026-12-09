@@ -39,8 +39,10 @@ test('browse, filter and search the catalog with live counts', async ({
   )
   await expect(results).toHaveText(`${crossSectorCount} agents`)
   await expect(cards).toHaveCount(crossSectorCount)
-  for (const card of await cards.all())
-    await expect(card).toContainText('Works in any sector')
+  for (const card of await cards.all()) {
+    await expect(card).not.toContainText('Works in any sector')
+    await expect(card).not.toContainText(/sample data/i)
+  }
   await page.keyboard.press('Escape')
   await screenshot(page, testInfo, 'library-filtered.png')
 
@@ -96,7 +98,7 @@ test('the library switches between cards and a list and remembers the choice', a
   expect(await stored()).toBe('list')
   // The one agent that is ready offers Chat; the rest open their page.
   const row = rows.filter({ hasText: support.label })
-  await expect(row).toContainText(support.sector.label)
+  await expect(row).toContainText(support.industry.label)
   await expect(row.getByRole('button', { name: 'Try in Chat' })).toBeVisible()
   await expect(
     table.getByRole('button', { name: 'Open', exact: true }),

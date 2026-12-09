@@ -97,8 +97,9 @@ test('a first message chats free-form with the Agent designer and stays clean', 
     answer: 'Good morning! What would you like to build?',
   })
   await expect(page.locator('#chat-privacy')).toHaveText(
-    'Sample data only · Saved chats are shared in this Lab',
+    'Saved chats are shared in this Lab',
   )
+  await expect(page.locator('#chat-privacy')).not.toContainText(/sample data/i)
   await expect(page.locator('.composer-privacy details')).not.toHaveAttribute(
     'open',
     '',
@@ -150,13 +151,11 @@ test('designer privacy details stay collapsed but describe shared services', asy
   const details = privacy.locator('details')
   const summary = privacy.getByText('Privacy & billing')
   await expect(page.locator('#chat-privacy')).toHaveText(
-    'Sample data only · Saved chats are shared in this Lab',
+    'Saved chats are shared in this Lab',
   )
   await expect(details).not.toHaveAttribute('open', '')
   await summary.click()
-  await expect(privacy).toContainText(
-    'Use sample data only — avoid personal or confidential information.',
-  )
+  await expect(privacy).not.toContainText(/sample data/i)
   await expect(privacy).toContainText(
     'Anyone with access to this Lab can view or edit saved chats and saved reviews.',
   )

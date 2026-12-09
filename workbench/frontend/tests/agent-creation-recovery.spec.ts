@@ -34,7 +34,7 @@ test('uncertain response retains the same UUID and body for explicit retry only'
   await page
     .getByRole('button', { name: 'Retry same creation request' })
     .click()
-  await expect(page.locator('.creation-status')).toHaveText('Ready to try')
+  await expect(page.locator('.creation-status')).toHaveText('Ready')
   expect(state.posts).toHaveLength(2)
   expect(state.posts[1]).toEqual(state.posts[0])
 })
@@ -54,7 +54,7 @@ test('lost response with a saved operation recovers using GET, never another pub
     page.getByRole('button', { name: 'Check creation status' }),
   ).toBeVisible()
   await page.getByRole('button', { name: 'Check creation status' }).click()
-  await expect(page.locator('.creation-status')).toHaveText('Ready to try')
+  await expect(page.locator('.creation-status')).toHaveText('Ready')
   expect(state.posts).toHaveLength(1)
 })
 
@@ -77,7 +77,7 @@ test('poll failure pauses checks until explicit refresh without posting again', 
   expect(state.polls).toBe(reads)
   expect(state.posts).toHaveLength(1)
   await page.getByRole('button', { name: 'Refresh status' }).click()
-  await expect(page.locator('.creation-status')).toHaveText('Ready to try')
+  await expect(page.locator('.creation-status')).toHaveText('Ready')
   expect(state.posts).toHaveLength(1)
 })
 
@@ -114,7 +114,7 @@ test('ready agents persist across reload and new-chat confirmation preserves uns
   )
   await page.reload()
   await openSaved(page)
-  await expect(page.locator('.creation-status')).toHaveText('Ready to try')
+  await expect(page.locator('.creation-status')).toHaveText('Ready')
   expect(state.posts).toHaveLength(0)
 })
 
@@ -178,7 +178,7 @@ test('interrupted setup resumes an existing operation, but interrupted deletion 
   await openSaved(page)
   await page.getByLabel('Operator key', { exact: true }).fill(operatorKey)
   await page.getByRole('button', { name: 'Resume setup' }).click()
-  await expect(page.locator('.creation-status')).toHaveText('Ready to try')
+  await expect(page.locator('.creation-status')).toHaveText('Ready')
   expect(state.resumes).toBe(1)
   expect(state.posts).toHaveLength(0)
   state.deletionFailure = true

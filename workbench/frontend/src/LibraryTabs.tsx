@@ -30,7 +30,7 @@ export function LibraryTabs({
       view: 'library',
       label: 'Library',
       count: libraryCount,
-      hint: 'Browse templates, test with sample data, or create your own copy.',
+      hint: 'Browse templates, try them in Chat, or create your own copy.',
       covers: ['library'],
     },
     {

@@ -68,8 +68,8 @@ export function ReviewGuide({
       </p>
       <p>
         {ownerScoped
-          ? `Saved reviews belong to your signed-in Microsoft Entra account. Other users cannot list, open, or update your reviews. Use sample content only. Reviews expire ${retentionDays} days after their last update; backup retention is separate. You cannot delete a review or edit its saved checklist here.`
-          : `Anyone who can open this Lab can read saved reviews and add requested information. Records are not private to you; there are no individual user accounts. Use sample content only. Reviews expire ${retentionDays} days after their last update; backup retention is separate. You cannot delete a review or edit its saved checklist here.`}
+          ? `Saved reviews belong to your signed-in Microsoft Entra account. Other users cannot list, open, or update your reviews. Reviews expire ${retentionDays} days after their last update; backup retention is separate. You cannot delete a review or edit its saved checklist here.`
+          : `Anyone who can open this Lab can read saved reviews and add requested information. Records are not private to you; there are no individual user accounts. Reviews expire ${retentionDays} days after their last update; backup retention is separate. You cannot delete a review or edit its saved checklist here.`}
       </p>
       <p>
         You can run each review up to four times. Saving more information does

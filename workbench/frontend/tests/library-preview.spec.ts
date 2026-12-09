@@ -55,7 +55,7 @@ test('a library preview says what the agent will return while the answer is on i
   await expect(waiting).not.toContainText('Still working')
 })
 
-test('a sample-data preview says "Sample data · Ready to try" in the library and in Chat', async ({
+test('a library preview stays free of sample-data and in-progress pills in the library and in Chat', async ({
   page,
 }) => {
   await openLibrary(page, { libraryPreview: true })
@@ -64,25 +64,13 @@ test('a sample-data preview says "Sample data · Ready to try" in the library an
     '.library-badge, .library-progress, .progress-pill',
   )
   await expect(
-    page.locator('.library-badge', { hasText: 'Sample data · Ready to try' }),
-  ).toHaveCount(1)
-  // The badge carries the explanation; the page has no amber banner.
-  await expect(
-    page.locator('.library-badge', { hasText: 'Sample data · Ready to try' }),
-  ).toHaveAttribute(
-    'title',
-    /Runs on sample data so you can try it live in Chat/,
-  )
+    page.locator('.library-badge', { hasText: /sample data/i }),
+  ).toHaveCount(0)
   await expect(page.locator('.library-progress')).toHaveCount(0)
   await expect(readiness.filter({ hasText: /in progress/i })).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Try it in Chat' }).click()
-  const pill = page.locator('.progress-pill')
-  await expect(pill).toHaveText('Sample data · Ready to try')
-  await expect(pill).toHaveAttribute(
-    'title',
-    /Runs on sample data so you can try it live in Chat/,
-  )
+  await expect(page.locator('.progress-pill')).toHaveCount(0)
   await expect(readiness.filter({ hasText: /in progress/i })).toHaveCount(0)
 })
 
@@ -234,7 +222,7 @@ test('with library previews on, the finance guided demo runs as a library previe
   await expect(
     page.getByRole('button', { name: `Choose ${finance.templateLabel}` }),
   ).toHaveCount(0)
-  await page.getByRole('button', { name: 'Load sample input' }).click()
+  await page.getByRole('button', { name: 'Load example' }).click()
   await expect(
     page.getByRole('textbox', { name: 'Message', exact: true }),
   ).toHaveValue(finance.input)

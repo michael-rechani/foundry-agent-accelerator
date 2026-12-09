@@ -48,9 +48,7 @@ export function useLibraryPreviews(config: Config | null, view: View) {
     )
     return {
       agent: item,
-      detail: template
-        ? `Preview · ${template.sector.label} · ${template.industry.label}`
-        : 'Preview',
+      detail: template ? `Preview · ${template.industry.label}` : 'Preview',
       inProgress: template?.readiness.id === 'sample',
     }
   })

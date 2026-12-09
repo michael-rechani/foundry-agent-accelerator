@@ -7,7 +7,7 @@ export const projectFields = {
   context: { label: 'Context and boundaries', limit: 2000 },
   decisions: { label: 'Decisions and open questions', limit: 2000 },
   deliverables: { label: 'Deliverables and evidence notes', limit: 2000 },
-  demoPrompt: { label: 'Sample demonstration prompt', limit: 2000 },
+  demoPrompt: { label: 'Demo prompt', limit: 2000 },
 } as const
 
 export type ProjectText = { [K in keyof typeof projectFields]: string }
@@ -90,7 +90,7 @@ export function projectDesignerPrompt(project: ProjectBrief) {
     project.decisions && `Decisions and open questions:\n${project.decisions}`,
     project.deliverables &&
       `Desired deliverables and evidence:\n${project.deliverables}`,
-    'Propose a practical agent spec, identify what can use an existing Lab template, and state unsupported tools or integrations explicitly. Use fictional data only.',
+    'Propose a practical agent spec, identify what can use an existing Lab template, and state unsupported tools or integrations explicitly.',
   ]
     .filter(Boolean)
     .join('\n\n')

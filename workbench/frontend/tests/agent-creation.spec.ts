@@ -36,7 +36,7 @@ test('private presenter mode creates and deletes without a key but still asks fo
   expect(state.posts).toHaveLength(0)
   await page.getByRole('checkbox').check()
   await create.click()
-  await expect(page.locator('.creation-status')).toHaveText('Ready to try')
+  await expect(page.locator('.creation-status')).toHaveText('Ready')
   expect(state.keys).toEqual([undefined])
   expect(state.posts[0].confirm_cost).toBe(true)
   await expect(page.getByLabel('Operator key', { exact: true })).toHaveCount(0)
@@ -56,7 +56,7 @@ test('private presenter mode resumes without a key', async ({ page }) => {
   })
   await openSaved(page)
   await page.getByRole('button', { name: 'Resume setup' }).click()
-  await expect(page.locator('.creation-status')).toHaveText('Ready to try')
+  await expect(page.locator('.creation-status')).toHaveText('Ready')
   expect(state.resumes).toBe(1)
 })
 
@@ -114,9 +114,9 @@ test('creation is the entry point with four flagship jobs and usable navigation'
       .getByRole('region', { name: 'Works in any sector' })
       .locator('.creation-template small'),
   ).toHaveText([
-    'Sample lookups + calculator',
-    'Sample lookups + calculator',
-    'Sample lookups + calculator',
+    'Built-in tools + calculator',
+    'Built-in tools + calculator',
+    'Built-in tools + calculator',
     'Supplied text; no tools',
   ])
   await expect(
@@ -288,7 +288,7 @@ test('publishes reviewed setup, uses its real ID in chat, saves and restores his
   await page
     .getByRole('button', { name: 'Create in Foundry', exact: true })
     .click()
-  await expect(page.locator('.creation-status')).toHaveText('Ready to try')
+  await expect(page.locator('.creation-status')).toHaveText('Ready')
   await expect(page.getByLabel('Operator key', { exact: true })).toHaveValue('')
   expect(state.posts).toHaveLength(1)
   expect(state.posts[0].name).toBe('Policy notice helper')
@@ -379,15 +379,18 @@ test('local preview prepares all four flagship templates but cannot publish or l
       await expect(page.locator('.creation-tool-list li')).toHaveCount(
         template.tools.length,
       )
-      await expect(page.locator('.creation-tool-list')).toContainText(
+      await expect(page.locator('.creation-tool-list')).not.toContainText(
         '(sample data)',
+      )
+      await expect(page.locator('.creation-tool-list')).toContainText(
+        template.tools[0].name,
       )
       if (template.id === 'finance-contract-control') {
         await expect(page.locator('.creation-tool-list')).toContainText(
           'calculate_control_math',
         )
         await expect(page.locator('.creation-tool-list')).toContainText(
-          '(local calculation)',
+          '(calculation)',
         )
         await screenshot(page, testInfo, 'creation-preview-tools.png')
       }
@@ -428,7 +431,7 @@ test('incorrect operator key preserves editable setup and does not claim success
   await page
     .getByRole('button', { name: 'Create in Foundry', exact: true })
     .click()
-  await expect(page.locator('.creation-status')).toHaveText('Ready to try')
+  await expect(page.locator('.creation-status')).toHaveText('Ready')
   expect(state.posts).toHaveLength(2)
 })
 
@@ -524,7 +527,7 @@ test('signed-in Entra creator creates and deletes without an operator key and sh
     .getByRole('button', { name: 'Create in Foundry', exact: true })
     .click()
 
-  await expect(page.locator('.creation-status')).toHaveText('Ready to try')
+  await expect(page.locator('.creation-status')).toHaveText('Ready')
   expect(state.keys).toEqual([undefined])
   await expect(page.locator('.creation-runtime')).toContainText('Created by')
   await expect(page.locator('.creation-runtime')).toContainText(

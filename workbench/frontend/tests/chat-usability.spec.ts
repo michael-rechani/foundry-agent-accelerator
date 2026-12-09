@@ -128,7 +128,7 @@ test('a table wider than the reply scrolls instead of squeezing', async ({
   await expect(region).toBeFocused()
 })
 
-test('the Check this answer reminder skips the Help me get started reply', async ({
+test('assistant replies stay uncluttered without review-note boilerplate', async ({
   page,
 }) => {
   const help = 'What can you help me with?'
@@ -148,17 +148,13 @@ test('the Check this answer reminder skips the Help me get started reply', async
   })
   await send(page, help)
   await expect(page.locator('.assistant-message')).toHaveCount(1)
-  await expect(
-    page.getByText('Double-check key details before acting.'),
-  ).toHaveCount(0)
+  await expect(page.locator('.review-note')).toHaveCount(0)
   await send(page, 'Review synthetic APP-1')
   await expect(page.locator('.assistant-message')).toHaveCount(2)
-  await expect(
-    page.getByText('Double-check key details before acting.'),
-  ).toHaveCount(1)
+  await expect(page.locator('.review-note')).toHaveCount(0)
 })
 
-test('only the latest answer carries the reminder and visible tools', async ({
+test('only the latest answer keeps response tools visible by default', async ({
   page,
 }) => {
   await openWorkspace(page, { answers: ['First answer', 'Second answer'] })
@@ -166,8 +162,7 @@ test('only the latest answer carries the reminder and visible tools', async ({
   await send(page, 'Second question')
   const turns = page.locator('.turn')
   await expect(turns).toHaveCount(2)
-  await expect(page.locator('.review-note')).toHaveCount(1)
-  await expect(turns.nth(1).locator('.review-note')).toBeVisible()
+  await expect(page.locator('.review-note')).toHaveCount(0)
   await expect(turns.nth(0).locator('.response-tools')).toHaveCSS(
     'opacity',
     '0',
@@ -235,5 +230,5 @@ test('the carry-over button says what it does', async ({ page }) => {
   await send(page)
   const button = page.getByRole('button', { name: 'Continue in a new chat' })
   await expect(button).toBeVisible()
-  await expect(button).toHaveAttribute('title', /Nothing is sent/)
+  await expect(button).toHaveAttribute('title', /draft in a new chat/)
 })

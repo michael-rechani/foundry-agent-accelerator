@@ -150,7 +150,7 @@ export function ChatComposer({
               <button
                 type="button"
                 className="composer-continue"
-                title="Carries the latest answer into a draft in a new chat, so you can build on it. Nothing is sent."
+                title="Carries the latest answer into a draft in a new chat, so you can build on it."
                 aria-label="Continue in a new chat"
                 disabled={busy || historyBusy}
                 onClick={onContinue}
@@ -276,21 +276,17 @@ export function ChatComposer({
       {config?.mode === 'private' && (
         <div className="composer-privacy">
           <p id="chat-privacy">
-            Sample data only
             {unsavedPreview
-              ? " · Preview chats aren't saved"
+              ? "Preview chats aren't saved"
               : config.history_enabled
                 ? config.history_scope === 'owner'
-                  ? ' · Saved chats are private to your account'
-                  : ' · Saved chats are shared in this Lab'
-                : ''}
+                  ? 'Saved chats are private to your account'
+                  : 'Saved chats are shared in this Lab'
+                : 'Private to your account'}
           </p>
           <details>
             <summary>Privacy &amp; billing</summary>
-            <p>
-              Use sample data only — avoid personal or confidential information.
-              Live replies use Foundry models and may incur charges.
-            </p>
+            <p>Live replies use Foundry models and may incur charges.</p>
             {voice.supported && (
               <p className="dictation-note">{DICTATION_DISCLOSURE}</p>
             )}

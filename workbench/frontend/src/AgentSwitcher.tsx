@@ -80,7 +80,7 @@ export function AgentSwitcher({
     },
     {
       title: 'Library previews',
-      blurb: 'Quick previews on sample data — nothing is published or saved.',
+      blurb: 'Try templates live — nothing is published or saved.',
       options: visible(previews),
       note: previewNote,
     },

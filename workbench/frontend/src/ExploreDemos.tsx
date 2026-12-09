@@ -69,10 +69,10 @@ export function ExploreDemos({
   async function copyInput() {
     try {
       await navigator.clipboard.writeText(selected.input)
-      setCopyStatus('Sample input copied. Nothing was sent.')
+      setCopyStatus('Example input copied.')
     } catch {
       setCopyStatus(
-        'Clipboard unavailable. Open Sample input and select the text to copy it.',
+        'Clipboard unavailable. Open Example input and select the text to copy it.',
       )
     }
   }
@@ -136,7 +136,7 @@ export function ExploreDemos({
                 disabled={busy}
                 onClick={() => onLoad(selected)}
               >
-                Load sample input <ArrowRight size={17} />
+                Load example <ArrowRight size={17} />
               </button>
             ) : config.agent_creation ? (
               <button
@@ -186,7 +186,7 @@ export function ExploreDemos({
             </ol>
           </div>
           <details className="demo-input" key={selected.id}>
-            <summary>Sample input</summary>
+            <summary>Example input</summary>
             <pre>{selected.input}</pre>
           </details>
           <details className="demo-test-path" key={`${selected.id}-steps`}>
@@ -220,9 +220,8 @@ export function ExploreDemos({
         <div>
           <h2>Want a version of your own?</h2>
           <p>
-            Try any agent in the library with sample data first. Then make your
-            own copy and change its instructions. Publishing a copy needs
-            operator approval.
+            Try any agent in the library first. Then make your own copy and
+            change its instructions. Publishing a copy needs operator approval.
           </p>
         </div>
         {config.agent_creation && (

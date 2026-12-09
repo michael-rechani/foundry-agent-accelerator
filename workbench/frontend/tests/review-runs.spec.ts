@@ -246,7 +246,7 @@ test('preview accepts a synthetic draft but never executes', async ({
 }, testInfo) => {
   await openReviews(page, true)
   await page.getByRole('button', { name: 'New review', exact: true }).click()
-  await page.getByRole('button', { name: 'Use sample text' }).click()
+  await page.getByRole('button', { name: 'Load example' }).click()
   await expect(
     page.getByRole('button', { name: 'Create shared review' }),
   ).toBeDisabled()

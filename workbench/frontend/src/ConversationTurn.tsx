@@ -10,7 +10,6 @@ import {
   MessageSquare,
   RotateCcw,
   Route,
-  UserCheck,
 } from 'lucide-react'
 import { useEffect, useState, type RefObject } from 'react'
 import {
@@ -140,14 +139,6 @@ function AnswerSteps({
           </small>
         </li>
       </ol>
-      {turn.result.receipts.some(
-        (receipt) => receiptState(turn, receipt) !== 'stored',
-      ) && (
-        <p className="answer-steps-note">
-          Confirmed means this step ran — still double-check the numbers and
-          conclusions.
-        </p>
-      )}
       {turn.result.receipts.length === 0 && (
         <p className="answer-steps-note">
           Answered directly with no extra lookups.
@@ -271,8 +262,8 @@ function ModelObservationDetails({ turn }: { turn: Turn }) {
                 {call.model_status === 'reported'
                   ? `Reported model: ${call.reported_model}`
                   : call.model_status === 'invalid'
-                    ? 'The reported model name was invalid.'
-                    : 'Model name not reported.'}
+                    ? 'Reported model name could not be read.'
+                    : 'Underlying model not reported by service.'}
                 <br />
                 {tokens(call.usage)}
               </li>
@@ -302,7 +293,6 @@ export function ConversationTurn({
   agentName,
   answerRef,
   latest = false,
-  showReviewNote = true,
   plain = false,
   busy = false,
   templates,
@@ -491,8 +481,7 @@ export function ConversationTurn({
             <DemoBrief scenario={demo} inAnswer />
             <h3 className="demo-returned-title">What the agent returned</h3>
             <p className="demo-returned-note">
-              Actual response for this request, not the expected sample result.
-              Check its claims against the documents.
+              Live response for this request.
             </p>
           </>
         )}
@@ -615,12 +604,6 @@ export function ConversationTurn({
               <ModelObservationDetails turn={turn} />
             </details>
           )}
-        {latest && showReviewNote && (
-          <p className="review-note" role="note">
-            <UserCheck size={14} aria-hidden="true" /> Double-check key details
-            before acting.
-          </p>
-        )}
       </article>
     </div>
   )

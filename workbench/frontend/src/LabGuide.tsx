@@ -18,7 +18,7 @@ const topics: { id: Topic; question: string }[] = [
 const groups: AddOnGroup[] = ['abilities', 'support']
 
 const addOnStatus = (item: AddOn) =>
-  item.pilot ? 'Sample pilot' : 'Not available yet'
+  item.pilot ? 'Pilot' : 'Not available yet'
 
 function AgentsAnswer({
   agents,

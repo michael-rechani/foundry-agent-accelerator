@@ -65,10 +65,12 @@ test('direct preview reports each model call without inferring routing', async (
   await expect(calls.nth(0)).toContainText('0 cached input')
   await expect(calls.nth(0)).toContainText('reasoning not reported')
   await expect(calls.nth(1)).toContainText('Reported model: gpt-4.1-mini')
-  await expect(calls.nth(2)).toContainText('Model name not reported.')
+  await expect(calls.nth(2)).toContainText(
+    'Underlying model not reported by service.',
+  )
   await expect(calls.nth(2)).toContainText('Token usage not reported.')
   await expect(calls.nth(3)).toContainText(
-    'The reported model name was invalid.',
+    'Reported model name could not be read.',
   )
   await expect(model).toContainText(
     'does not by itself prove which model served',

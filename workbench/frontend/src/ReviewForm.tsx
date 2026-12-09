@@ -57,14 +57,13 @@ export function ReviewForm({
           disabled={busy}
         >
           <FileText size={16} />
-          Use sample text
+          Load example
         </button>
       </div>
       <p className="review-hint" id="review-input-guide">
-        Paste sample text directly; file uploads and fetching links are not
-        available. Add up to 12 checklist items (1,000 characters each) and 12
-        documents (12,000 characters each), within 30,000 content characters in
-        total.
+        Paste text directly; file uploads and fetching links are not available.
+        Add up to 12 checklist items (1,000 characters each) and 12 documents
+        (12,000 characters each), within 30,000 content characters in total.
       </p>
       <label>
         Review title
@@ -128,7 +127,6 @@ export function ReviewForm({
         </div>
       ))}
       <p className="review-hint" id="review-privacy">
-        Use sample data only, never personal or confidential information.{' '}
         {enabled
           ? ownerScoped
             ? `Create review saves this checklist and text under your signed-in account. Reviews expire ${retentionDays} days after the last update; backup retention is separate. It does not run the agent; choose Run review next.`

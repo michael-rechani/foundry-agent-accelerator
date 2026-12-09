@@ -366,8 +366,8 @@ export function previewAgent(
 ): Agent {
   const tools = template.tools.length
     ? template.tools.every((tool) => tool.name.startsWith('lookup_'))
-      ? `${template.tools.length} sample ${template.tools.length === 1 ? 'lookup' : 'lookups'}`
-      : `${template.tools.length} local sample-data tools`
+      ? `${template.tools.length} built-in ${template.tools.length === 1 ? 'lookup' : 'lookups'}`
+      : `${template.tools.length} built-in tools`
     : 'no tools'
   return {
     id: `${previewPrefix}${template.id}`,

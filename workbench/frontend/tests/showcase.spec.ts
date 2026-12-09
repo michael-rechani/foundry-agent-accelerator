@@ -162,7 +162,7 @@ test('loading a demo preserves unsaved work until confirmed and never auto-sends
   const confirm = page.getByRole('dialog', {
     name: 'Open this example in a new chat?',
   })
-  await page.getByRole('button', { name: 'Load sample input' }).click()
+  await page.getByRole('button', { name: 'Load example' }).click()
   await expect(confirm).toContainText('Your unsaved draft will be cleared.')
   await confirm.getByRole('button', { name: 'Cancel' }).click()
   await expect(confirm).toHaveCount(0)
@@ -171,7 +171,7 @@ test('loading a demo preserves unsaved work until confirmed and never auto-sends
     page.getByRole('textbox', { name: 'Message', exact: true }),
   ).toHaveValue('Keep my existing draft')
   await openGuidedDemos(page)
-  await page.getByRole('button', { name: 'Load sample input' }).click()
+  await page.getByRole('button', { name: 'Load example' }).click()
   await confirm.getByRole('button', { name: 'Open example' }).click()
   await expect(
     page.getByRole('textbox', { name: 'Message', exact: true }),
@@ -203,7 +203,7 @@ test('demo test path loads prompts without sending and keeps pass marks in the t
   const test_path = page.locator('.demo-test-path')
   await test_path.locator('summary').click()
   await expect(test_path).toContainText(scenario.steps[1].title)
-  await page.getByRole('button', { name: 'Load sample input' }).click()
+  await page.getByRole('button', { name: 'Load example' }).click()
   const guide = page.locator('.demo-run-guide')
   await guide.locator('summary').click()
   const total = scenario.steps.reduce(
@@ -256,7 +256,7 @@ test('presenter controls keep sharing details accessible', async ({
   await presenter.click()
   await expect(presenter).toHaveAttribute('aria-pressed', 'true')
   await expect(page.locator('.chat-app')).toHaveClass(/presenter-view/)
-  await page.getByRole('button', { name: 'Load sample input' }).click()
+  await page.getByRole('button', { name: 'Load example' }).click()
   await expect(page.locator('.demo-run-guide')).toHaveAttribute('open', '')
   await expect(
     page.getByRole('button', { name: 'Start fresh with this example' }),
@@ -287,9 +287,9 @@ test('preview and hidden agents never become a simulated live connection', async
   await expect(
     page.getByText('Local preview makes no model calls and saves no records.'),
   ).toBeVisible()
-  await expect(
-    page.getByRole('button', { name: 'Load sample input' }),
-  ).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Load example' })).toHaveCount(
+    0,
+  )
   await expect(
     page.getByText('No matching agent is configured.', { exact: false }),
   ).toBeVisible()
@@ -306,7 +306,7 @@ for (const status of ['ready', 'failed'] as const) {
       .getByRole('button', { name: /Finance & contract control/ })
       .click()
     if (status === 'ready') {
-      await page.getByRole('button', { name: 'Load sample input' }).click()
+      await page.getByRole('button', { name: 'Load example' }).click()
       await expect(page.locator('.agent-picker .agent-name')).toHaveText(
         'Finance and contract control',
       )
@@ -315,7 +315,7 @@ for (const status of ['ready', 'failed'] as const) {
       ).toHaveValue(finance.input)
     } else {
       await expect(
-        page.getByRole('button', { name: 'Load sample input' }),
+        page.getByRole('button', { name: 'Load example' }),
       ).toHaveCount(0)
       await expect(
         page.getByRole('button', {

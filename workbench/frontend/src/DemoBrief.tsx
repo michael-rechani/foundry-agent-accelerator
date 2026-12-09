@@ -26,7 +26,7 @@ export function DemoBrief({
         </div>
         {showExpected && (
           <div className="demo-expected">
-            <dt>Expected sample result</dt>
+            <dt>Expected result</dt>
             <dd>
               <p>{scenario.expectedReturn}</p>
               <p className="demo-brief-note">

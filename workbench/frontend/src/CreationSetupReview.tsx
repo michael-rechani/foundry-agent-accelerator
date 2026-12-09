@@ -161,10 +161,8 @@ export function CreationSetupReview({
           {template.tools.map((tool) => (
             <li key={tool.name}>
               <code>{tool.name}</code> - {tool.description}
-              {tool.simulated
-                ? tool.name.startsWith('calculate_')
-                  ? ' (local calculation)'
-                  : ' (sample data)'
+              {tool.simulated && tool.name.startsWith('calculate_')
+                ? ' (calculation)'
                 : ''}
             </li>
           ))}
@@ -173,7 +171,7 @@ export function CreationSetupReview({
         <p className="creation-help">No tools or external integrations.</p>
       )}
       <details className="creation-instructions">
-        <summary>Sample input</summary>
+        <summary>Example input</summary>
         <pre>{draft.sample_input}</pre>
       </details>
       {operatorKey}

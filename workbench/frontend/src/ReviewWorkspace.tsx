@@ -387,7 +387,7 @@ export function ReviewWorkspace({
         <div className="review-notice">
           <CircleAlert size={17} />
           Review execution and saving are unavailable in this environment. You
-          can try a sample draft without calling a model.
+          can try an example draft without calling a model.
         </div>
       )}
       {creating ? (

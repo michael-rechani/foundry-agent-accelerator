@@ -47,10 +47,8 @@ export function ProjectWorkspace({
       </header>
       <p className="project-boundary">
         <strong>Briefs are saved only in this browser.</strong> Not synced,
-        backed up or isolated by sign-in. Anyone using this browser profile can
-        read them; clearing browser data removes them. Use fictional data, never
-        secrets or customer records. Chats, draft tests and agents are not saved
-        in the project.
+        backed up or isolated by sign-in; clearing browser data removes them.
+        Chats, draft tests and agents are not saved in the project.
       </p>
       {state.error && (
         <p className="creation-error" role="alert">
@@ -360,10 +358,10 @@ function ProjectEditor({
             <li>
               <h3>Prompt and demonstrate</h3>
               <p>
-                Choose an available agent and save a fictional sample prompt in
-                the brief. Open it in Chat, send it when ready, then use
-                Chat&apos;s presentation control. Selecting an agent does not
-                configure it from this brief.
+                Choose an available agent and save a prompt in the brief. Open
+                it in Chat, send it when ready, then use Chat&apos;s
+                presentation control. Selecting an agent does not configure it
+                from this brief.
               </p>
               <button
                 className="creation-secondary"
@@ -389,7 +387,7 @@ function ProjectEditor({
           <div className="project-capabilities">
             <h3>Reuse what exists</h3>
             <p>
-              Find a template, try its sample, or inspect optional capabilities
+              Find a template, try it live, or inspect optional capabilities
               before adding scope.
             </p>
             <div className="project-actions">

@@ -13,32 +13,34 @@ test('the library hero uses plain language and keeps the layout uncluttered', as
   await expect(page.locator('.library-path')).toHaveCount(0)
 })
 
-test('an agent page has no amber review banner and explains its labels on hover', async ({
+test('an agent page has no amber review banner and keeps badges uncluttered', async ({
   page,
 }) => {
   await openLibrary(page)
   await openAgent(page, support.label)
   await expect(page.locator('.library-progress')).toHaveCount(0)
-  const badges = page.locator('.library-badges .library-badge[title]')
-  expect(await badges.count()).toBeGreaterThanOrEqual(3)
+  const badges = page.locator('.library-badges')
+  await expect(badges).not.toContainText('Featured agent')
+  await expect(badges).not.toContainText('Looks up sample data')
+  await expect(badges).not.toContainText(/sample data/i)
   await expect(
     page.getByRole('tab', { name: 'Take it to Foundry' }),
   ).toHaveAttribute('title', /your own Microsoft Foundry project/)
 })
 
-test('the catalog uses plain labels instead of Lab jargon', async ({
-  page,
-}) => {
+test('the catalog omits sample-data and Lab jargon pills', async ({ page }) => {
   await openLibrary(page)
   const main = page.getByRole('main')
   await expect(main).not.toContainText('Focus agent')
   await expect(main).not.toContainText('Sample lookups')
+  await expect(main).not.toContainText('Looks up sample data')
+  await expect(main).not.toContainText('Sample data · Ready to try')
   await expect(
-    page.locator('.library-badge', { hasText: 'Featured agent' }).first(),
-  ).toBeVisible()
+    page.locator('.library-card', { hasText: 'Featured agent' }),
+  ).toHaveCount(0)
   await expect(
-    page.locator('.library-badge', { hasText: 'Looks up sample data' }).first(),
-  ).toBeVisible()
+    page.locator('.library-badge', { hasText: 'Featured agent' }),
+  ).toHaveCount(0)
 })
 
 test('an open agent page labels its own tabs apart from the Agents tabs', async ({

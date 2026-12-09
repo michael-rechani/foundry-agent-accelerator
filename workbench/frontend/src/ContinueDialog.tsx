@@ -55,7 +55,7 @@ export function ContinueDialog({
         />
         <p>
           {unsaved ? 'Your unsaved chat will be cleared. ' : ''}Saved history
-          stays untouched, and nothing is sent until you press Send.
+          stays untouched.
         </p>
         <footer>
           <button type="button" onClick={onClose}>

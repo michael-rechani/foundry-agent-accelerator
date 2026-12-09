@@ -45,22 +45,8 @@ test('catalog uses customer names while retaining runtime targets and scenario s
     'Flagship: docs + forms',
     'Flagship: hands-free Voice Live',
   ])
-  await expect(page.locator('.catalog-paths strong')).toHaveText([
-    'Use an agent',
-    'Create your own',
-    'Repository drafts',
-  ])
-  await page.locator('.catalog-status > summary').click()
-  await expect(page.locator('.catalog-status')).toContainText(
-    "Automated tests don't call the live model, so check live answers yourself.",
-  )
-  await expect(page.locator('.catalog-status')).toContainText(
-    'Comparing proposals with requirements is in preview',
-  )
-  await expect(page.locator('.catalog-status')).not.toContainText('PLANNED')
-  await expect(page.locator('.catalog-status')).toContainText(
-    "They aren't an official Microsoft product.",
-  )
+  await expect(page.locator('.catalog-paths')).toHaveCount(0)
+  await expect(page.locator('.catalog-status')).toHaveCount(0)
   for (const item of registry) {
     const card = page.locator('.catalog-agent').filter({
       has: page.getByRole('heading', { name: item.label, exact: true }),

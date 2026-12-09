@@ -89,9 +89,9 @@ export function LibraryTryTab({
           </div>
           <p className="library-muted">
             {preview
-              ? 'Opens Chat with this example pre-filled — nothing sends until you click Send. Preview chats aren\u2019t saved.'
+              ? 'Opens Chat with this example ready to send. Preview chats aren\u2019t saved.'
               : ready
-                ? `Opens ${ready.agent.label} in Chat with this example pre-filled — nothing sends until you click Send.`
+                ? `Opens ${ready.agent.label} in Chat with this example ready to send.`
                 : creationNote(capability)}
           </p>
           {preview && (
@@ -110,8 +110,8 @@ export function LibraryTryTab({
           </ul>
           <p className="library-muted">
             {preview
-              ? 'Uses sample data only. Preview chats aren\u2019t saved — publish the agent to save conversations.'
-              : 'Uses sample data only. Chats stay local until you save them to history.'}
+              ? 'Preview chats aren\u2019t saved — publish the agent to save conversations.'
+              : 'Chats stay local until you save them to history.'}
           </p>
         </section>
       </div>

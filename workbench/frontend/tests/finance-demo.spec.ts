@@ -20,10 +20,10 @@ test('the library explains the problem, agent job and expected result before any
   await expect(story).toContainText(scenario.problem)
   await expect(story).toContainText('What the agent does')
   await expect(story).toContainText(scenario.agentDoes)
-  await expect(story).toContainText('Expected sample result')
+  await expect(story).toContainText('Expected result')
   await expect(story).toContainText('not an answer the agent has returned')
   await expect(
-    page.getByRole('heading', { name: 'Sample lookups and calculator' }),
+    page.getByRole('heading', { name: 'Built-in tools' }),
   ).toBeVisible()
   await expect(page.locator('.library-tools')).toContainText(
     'no external call or update',
@@ -84,7 +84,7 @@ test('presenter view keeps the problem and job beside the actual response withou
     viewport!.y + viewport!.height,
   )
   await expect(response).not.toContainText(scenario.expectedReturn)
-  await expect(response).not.toContainText('Expected sample result')
+  await expect(response).not.toContainText('Expected result')
   expect(state.chat).toEqual([
     {
       agent_id: `library-${finance.id}`,
@@ -199,9 +199,7 @@ test('the finance guided demo can load the same sample without creating or sendi
   await expect(page.getByRole('region', { name: 'Demo story' })).toContainText(
     scenario.problem,
   )
-  await page
-    .getByRole('button', { name: 'Load sample input', exact: true })
-    .click()
+  await page.getByRole('button', { name: 'Load example', exact: true }).click()
   await expect(
     page.getByRole('textbox', { name: 'Message', exact: true }),
   ).toHaveValue(finance.sample_input)

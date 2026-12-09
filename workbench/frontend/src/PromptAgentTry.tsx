@@ -72,7 +72,7 @@ export function PromptAgentTry({
         agent.
       </p>
       <label className="spec-prompt-field">
-        Sample message
+        Test message
         <textarea
           rows={3}
           maxLength={2000}

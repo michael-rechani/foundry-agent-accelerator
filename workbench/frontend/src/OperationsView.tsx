@@ -188,8 +188,8 @@ export function OperationsView({
           <span>Agents</span>
           <strong>
             {sampleCount === undefined
-              ? 'Samples loading...'
-              : `${sampleCount} samples`}
+              ? 'Templates loading...'
+              : `${sampleCount} templates`}
           </strong>
           <small>
             {readyCount} ready to chat, {createdCount} made here

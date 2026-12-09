@@ -10,14 +10,13 @@ test('shared privacy notice is visible before sending or saving', async ({
   const notice = page.locator('#chat-privacy')
   await expect(notice).toBeVisible()
   await expect(notice).toBeInViewport({ ratio: 1 })
-  await expect(notice).toHaveText(
-    'Sample data only · Saved chats are shared in this Lab',
-  )
+  await expect(notice).toHaveText('Saved chats are shared in this Lab')
   const editor = page.getByRole('textbox', { name: 'Message' })
   await expect(editor).toHaveAttribute('aria-describedby', /chat-privacy/)
   await expect(editor).toHaveAccessibleDescription(
-    /Sample data only · Saved chats are shared in this Lab/,
+    /Saved chats are shared in this Lab/,
   )
+  await expect(notice).not.toContainText(/sample data/i)
   await expect(editor).not.toHaveAccessibleDescription(/Anyone with Lab access/)
   await expect(page.locator('.composer-privacy details')).not.toHaveAttribute(
     'open',

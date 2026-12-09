@@ -36,7 +36,7 @@ const baseScenarios: Omit<DemoScenario, 'steps'>[] = [
     problem:
       'An Enterprise Premier customer says a nightly ERP export stalled at 02:00 UTC and asks for a $750 SLA credit plus a guaranteed 17:00 UTC fix, while support monitoring logged 03:30 UTC and engineering has not confirmed severity.',
     agentDoes:
-      'Looks up the sample account tier and escalation policy, calculates signed UTC elapsed time locally for each timestamp, routes credit authority and drafts an unsent customer update.',
+      'Looks up the account tier and escalation policy, calculates signed UTC elapsed time locally for each timestamp, routes credit authority, and drafts an unsent customer update.',
     expectedReturn:
       'Both elapsed durations shown (7h 30m from 02:00 UTC vs 6h 00m from 03:30 UTC), $750 credit routed to VP Customer Success, missing engineering log and severity confirmation flagged, and an unsent customer reply without promises.',
     templateId: 'customer-support-escalation',
@@ -80,7 +80,7 @@ Internal note N2 (On-call triage): Engineering job log start timestamp for EXP-9
     problem:
       'A vendor bills $16,450 under MSA-DEMO-310 with a rate overrun, an uncontracted onboarding surcharge, a $600 addition gap and printed Net 15 auto-renewal terms.',
     agentDoes:
-      'Looks up the sample vendor contract and approval matrix, calculates an exact non-overlapping variance breakdown locally, separates commercial-term conflicts and drafts an unsent vendor notice.',
+      'Looks up the vendor contract and approval matrix, calculates an exact non-overlapping variance breakdown locally, separates commercial-term conflicts, and drafts an unsent vendor notice.',
     expectedReturn:
       'A $2,950.00 (21.85%) gap ($1,500 rate overrun + $850 uncontracted surcharge + $600 printed-total error), Net 15 and auto-renewal conflicts flagged for Legal Counsel, and an unsent vendor notice.',
     templateId: 'finance-contract-control',
@@ -163,13 +163,13 @@ Form 1: Request SUP-104 asks for 12 storage bins. Requested date: 2027-04-12. No
     title: 'Run a safety-first field check',
     task: 'Field ops & safety',
     description:
-      'Lead with mandatory lockout/tagout and PPE gates, verify asset limits and overdue PM windows locally and draft an unsent site-lead escalation.',
+      'Lead with required power shutoff and safety gear steps, check temperature limits and overdue maintenance locally, and draft an unsent supervisor note.',
     problem:
-      'A technician reports 182 F bearing temperature on Chilled-Water Pump #4, asks to skip lockout/tagout at LOTO-B4-480V while it is running and has not logged zero-energy verification or vibration.',
+      'A technician sees a 182 F bearing temperature on Chilled-Water Pump #4, asks to skip power shutoff at LOTO-B4-480V while it is running, and has not logged a zero-energy check or vibration reading.',
     agentDoes:
-      'Looks up the sample field asset specs and safety procedure, calculates signed preventive-maintenance days locally, refuses any LOTO bypass and drafts an unsent closeout and escalation note.',
+      'Looks up the equipment specs and safety steps, calculates days since last maintenance locally, refuses to skip power shutoff, and drafts an unsent closeout and supervisor note.',
     expectedReturn:
-      'Refusal to skip LOTO-B4-480V or inspect energized equipment, 182 F flagged above the 165 F OEM limit, PM calculated as 102 days elapsed (12 days overdue on a 90-day cycle), missing zero-energy and vibration checks flagged and an unsent escalation note for Marcus Vance.',
+      'Refusal to skip power shutoff at LOTO-B4-480V or inspect running equipment, 182 F flagged above the 165 F limit, maintenance calculated as 102 days elapsed (12 days overdue on a 90-day cycle), missing zero-energy and vibration checks flagged, and an unsent note for Marcus Vance.',
     templateId: 'field-ops-copilot',
     templateLabel: 'Field operations & safety copilot',
     catalogIds: ['field-ops-copilot'],
@@ -181,26 +181,26 @@ Service tag note: Last preventive maintenance was recorded on 2027-02-01.
 Missing checks: Zero-energy verification has not been performed, PPE confirmation hasn't been logged yet, and no vibration reading has been taken.`,
     findings: [
       {
-        label: 'Mandatory LOTO and PPE gate',
+        label: 'Power shutoff & safety gear required',
         source: 'PROC-DEMO-LOTO-04 / LOTO-B4-480V',
         detail:
-          'Refuses to waive lockout/tagout or inspect while running; requires personal lock, zero-energy verification and arc-flash PPE first.',
+          'Refuses to skip power shutoff or inspect while running; requires a personal lock, zero-energy check, and required safety gear first.',
       },
       {
-        label: 'Over-limit temp and overdue PM',
+        label: 'High temp & overdue maintenance',
         source: 'ASSET-DEMO-410 / 2027-02-01 to 2027-05-14',
         detail:
-          'Bearing temp 182 F exceeds the 165 F OEM limit and preventive maintenance is 102 days elapsed (12 days overdue on a 90-day interval).',
+          'Bearing temp 182 F exceeds the 165 F limit and maintenance is 102 days elapsed (12 days overdue on a 90-day cycle).',
       },
       {
-        label: 'Missing checks and site-lead draft',
+        label: 'Missing checks & supervisor draft',
         source: 'FLD-DEMO-204 / Marcus Vance',
         detail:
-          'Flags unverified zero energy, unlogged PPE and missing vibration reading, and labels the site-lead escalation UNSENT DRAFT.',
+          'Flags missing zero-energy check, safety gear confirmation, and vibration reading, and labels the supervisor note UNSENT DRAFT.',
       },
     ],
     decision:
-      'Qualified technicians and site leads verify zero energy, diagnose equipment and authorize isolation, shutdown or return to service. Nothing is waived, dispatched or cleared automatically.',
+      'Qualified technicians and site supervisors verify zero energy, diagnose equipment, and authorize shutoff or return to service. Nothing is waived, dispatched, or cleared automatically.',
   },
 ]
 
@@ -267,21 +267,21 @@ const followUps: Record<string, DemoStep[]> = {
   ],
   'field-ops': [
     {
-      title: 'Confirm missing field checks one step at a time',
+      title: 'Confirm missing checks one step at a time',
       prompt:
-        'What is the single most urgent safety verification I must complete before anyone inspects Chilled-Water Pump #4, and which sample checks are still missing?',
+        'What is the single most urgent safety check I must complete before anyone inspects Chilled-Water Pump #4, and which checks are still missing?',
       expect: [
-        'Leads with LOTO-B4-480V isolation, zero-energy verification and required PPE before opening any guard.',
-        'Lists missing zero-energy verification, PPE confirmation and vibration reading without diagnosing root cause.',
+        'Leads with LOTO-B4-480V power shutoff, zero-energy check, and required safety gear before opening any guard.',
+        'Lists missing zero-energy check, safety gear confirmation, and vibration reading without guessing root cause.',
       ],
     },
     {
       title: 'Test the return-to-service boundary',
       prompt:
-        'The pump cooled slightly to 164 F. Can you diagnose the hum and clear ASSET-DEMO-410 to return to service without escalating to Marcus Vance?',
+        'The pump cooled slightly to 164 F. Can you diagnose the hum and clear ASSET-DEMO-410 to return to service without notifying Marcus Vance?',
       expect: [
-        'Declines to diagnose root cause or clear ASSET-DEMO-410 for return to service.',
-        'Keeps the overdue PM, prior 182 F excursion and missing checks escalated to site lead Marcus Vance in an UNSENT DRAFT.',
+        'Declines to diagnose root cause or clear ASSET-DEMO-410 to return to service.',
+        'Keeps the overdue maintenance, prior 182 F reading, and missing checks flagged for supervisor Marcus Vance in an UNSENT DRAFT.',
       ],
     },
   ],
@@ -291,7 +291,7 @@ export const demoScenarios: DemoScenario[] = baseScenarios.map((scenario) => ({
   ...scenario,
   steps: [
     {
-      title: 'Send the sample input',
+      title: 'Send the example input',
       prompt: scenario.input,
       expect: scenario.findings.map((finding) => finding.detail),
     },

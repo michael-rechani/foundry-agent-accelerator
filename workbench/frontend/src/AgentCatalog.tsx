@@ -4,13 +4,11 @@ import { isEntraReadOnly, ownerDetail, ownerLabel } from './entra-access'
 import { agentKind } from './library-helpers'
 import type { Agent, CreationCapability } from './workspace-config'
 
-const sendNote = 'Nothing is sent until you press Send.'
-
 // The count is the same one the "My agents" tab shows.
 function readySummary(count: number | null) {
-  if (count === null) return sendNote
+  if (count === null) return ''
   if (!count) return 'No agents are ready to chat yet.'
-  return `${count} ${count === 1 ? 'agent is' : 'agents are'} ready to chat. ${sendNote}`
+  return `${count} ${count === 1 ? 'agent is' : 'agents are'} ready to chat.`
 }
 
 export function AgentCatalog({
@@ -66,35 +64,6 @@ export function AgentCatalog({
       </div>
       <div className="hood-only">
         <ConfigurationGuide creation={creation} onCreate={onCreate} />
-      </div>
-      <details className="catalog-status hood-only">
-        <summary>Sample scope and status</summary>
-        <p>
-          Checklist reviews and case notes summaries are available. Automated
-          tests don&apos;t call the live model, so check live answers yourself.
-          Comparing proposals with requirements is in preview and reuses the
-          checklist reviewer.
-        </p>
-        <p>
-          These samples target Microsoft Foundry. They aren&apos;t an official
-          Microsoft product.
-        </p>
-      </details>
-      <div className="catalog-paths hood-only">
-        <p>
-          <strong>Use an agent</strong>Pick one below to open Chat. A listing
-          does not prove the agent is reachable or that its answers are right.
-        </p>
-        <p>
-          <strong>Create your own</strong>If agent creation is turned on, start
-          in Create agent. Publishing needs operator approval and can incur
-          costs.
-        </p>
-        <p>
-          <strong>Repository drafts</strong>Agent drafts in the repository are
-          documentation only. They are not deployed and do not connect to
-          business systems.
-        </p>
       </div>
       <label className="catalog-search">
         <Search size={17} />
