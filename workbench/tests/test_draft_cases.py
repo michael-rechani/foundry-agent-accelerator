@@ -34,9 +34,15 @@ class CaseValidationTests(unittest.TestCase):
             problems = case_problems(case(checks={"must_include": ["8:00"], key: ["(a+)+$"]}), TOOLS)
             self.assertTrue(any(key in problem for problem in problems), problems)
 
-    def test_input_must_say_it_is_sample_data(self):
-        self.assertIn("input must say it is sample data",
-                      case_problems(case(input="Hours change to 8:00 on Monday for everyone."), TOOLS))
+    def test_natural_inputs_do_not_require_sample_data_wording(self):
+        self.assertEqual(
+            case_problems(case(input="Hours change to 8:00 on Monday for everyone."), TOOLS),
+            [],
+        )
+        lower = CASE_WRITER_INSTRUCTIONS.lower()
+        self.assertNotIn("sample data", lower)
+        self.assertNotIn("sample-data", lower)
+        self.assertNotIn("fictional", lower)
 
     def test_ids_categories_and_sizes_are_limited(self):
         self.assertTrue(case_problems(case(id="Bad Id"), TOOLS))

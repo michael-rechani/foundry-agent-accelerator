@@ -43,6 +43,8 @@ class RevisionPromptTests(unittest.TestCase):
         lower = REVISER_INSTRUCTIONS.lower()
         self.assertIn("repetitive disclaimers", lower)
         self.assertIn("plain-english", lower)
+        self.assertNotIn("failed sample-data", lower)
+        self.assertNotIn("fictional", lower)
 
 
 class ParseRevisionTests(unittest.TestCase):
