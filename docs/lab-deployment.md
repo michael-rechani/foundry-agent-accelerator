@@ -227,7 +227,20 @@ successful image smoke is packaging evidence, not live deployment acceptance.
 The agents stage uses the platform's Model Router output by default, or its fixed
 primary output when Router is disabled or absent from older state. Pass
 `-AgentModel '<existing-deployment-name>'` to choose a fixed deployment
-explicitly. Publishing changes the hosted version; afterward, verify its active
+explicitly. On a fresh installation, publish the four Lab flagship agents
+before running `verify` so `/api/health/dependencies` reports `foundry: ready`:
+
+```powershell
+./deploy.ps1 -Subscription '<subscription-id>' -StateAccount '<state-account>' -StateContainer '<state-container>' -Stage agents -Agent flagship
+```
+
+For zero-jumpbox fresh installs where `terraform/runner` is provisioned before
+`lab-foundation` creates the Lab ACR, apply `lab-foundation` first to obtain
+the ACR private endpoint IPs (`registry` + `data`), add them to
+`registry_private_endpoint_ips` in `terraform/runner/dev.tfvars`, and re-apply
+`runner` before running `deploy.ps1 -Stage image`.
+
+Publishing changes the hosted version; afterward, verify its active
 model before updating the Lab's per-agent budget declaration.
 
 Run these steps from the repository root in one PowerShell session. Stop

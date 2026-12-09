@@ -364,7 +364,7 @@ permissions itself. The **Documented in** column is the source for each row.
 | Identity running Lab Terraform | `Microsoft.App/containerApps/listSecrets/action` | The specific Container App | [Terraform access](credentials.md#terraform-access) | AzureRM provider refresh of the Container App. |
 | Identity running Lab Terraform | Resource, role-assignment, and state-container access. No role is named. | Confirmed from source: the platform resource group in `resource_group_name`, where every Lab resource goes. The three role assignments target the Lab's registry, the Foundry project, and the platform Cosmos DB account's `workbench/conversations` container, all in that group ([`workbench/infra/main.tf`](../workbench/infra/main.tf), [`workbench/infra/history.tf`](../workbench/infra/history.tf)). When `agent_creation_key_secret_resource_id` is set, the identity also needs to create a role assignment at that Key Vault secret, which can be in another group. When `enable_front_door = true` and `enable_telemetry = true` (the default), `avm-res-cdn-profile` `0.3.0` also creates a subscription-scope `Microsoft.Resources/deployments@2025-04-01` telemetry deployment (`azapi_resource.telemetry`), requiring subscription-scope `Microsoft.Resources/deployments/read`, `write`, and `delete`; set `enable_telemetry = false` in [`workbench/infra/front-door.tf`](../workbench/infra/front-door.tf) inputs to keep Lab Terraform strictly resource-group-scoped. | [Lab prerequisites](lab-deployment.md#1-confirm-prerequisites-and-state-ownership) | Creating the Lab resources and its three role assignments, plus the optional operator-key verifier assignment and optional Front Door AVM telemetry deployment. |
 | Platform deployer, when `jumpbox_admin_secret` is set | Key Vault Secrets User, per Microsoft Learn | That Key Vault secret. Per Microsoft Learn, this role can be assigned at secret scope ([secret scope role assignment](https://learn.microsoft.com/azure/key-vault/general/rbac-guide#secret-scope-role-assignment)). | [VM credentials](credentials.md#optional-virtual-machine-credentials) | Confirmed from source: the identity running platform Terraform reads the password with `ephemeral.azurerm_key_vault_secret.jumpbox_admin` in [`terraform/jumpbox-credentials.tf`](../terraform/jumpbox-credentials.tf). Per Microsoft Learn, Key Vault Secrets User can read secret contents on a vault that uses Azure RBAC ([Key Vault built-in roles](https://learn.microsoft.com/azure/key-vault/general/rbac-guide#azure-built-in-roles-for-key-vault-data-plane-operations)). |
-| Identity that publishes hosted agents, such as your Azure CLI user or a private runner | Foundry Project Manager | The Foundry project | [Hosted-agent prerequisites](../hosted-agents/README.md#1-confirm-prerequisites), [private deployment runbook](private-deployment.md#1-confirm-prerequisites), [Deploy a hosted agent](https://learn.microsoft.com/azure/foundry/agents/how-to/deploy-hosted-agent#required-permissions) | Creating versions and updating endpoint routing. Terraform grants this only to the jumpbox identity, and only when `enable_jumpbox = true`. See [Foundry User and Foundry Project Manager](#foundry-user-and-foundry-project-manager). |
+| Identity that publishes hosted agents, such as your Azure CLI user or a private runner | Foundry User (live-verified 2026-12-08 under #393; Microsoft Learn also mentions Foundry Project Manager when creating role assignments) | The Foundry project | [Hosted-agent prerequisites](../hosted-agents/README.md#1-confirm-prerequisites), [private deployment runbook](private-deployment.md#1-confirm-prerequisites), [Deploy a hosted agent](https://learn.microsoft.com/azure/foundry/agents/how-to/deploy-hosted-agent#required-permissions) | Creating versions and updating endpoint routing. Terraform grants Foundry Project Manager only to the optional jumpbox identity (`enable_jumpbox = true`), while Foundry User alone is live-confirmed for both the Lab and standalone CLI deployment (`hosted-agents/deployment.py`). See [Foundry User and Foundry Project Manager](#foundry-user-and-foundry-project-manager). |
 | Lab image build runner | Registry-scoped push and pull | The Lab's container registry | [Build the Lab image](lab-deployment.md#4-build-and-select-an-immutable-image) | Pushing the image and verifying the pull by digest. |
 | Lab user-assigned identity, when `agent_creation_key_secret_id` is set and `agent_creation_key_secret_resource_id` isn't | Key Vault Secrets User, per Microsoft Learn | The Key Vault secret in `agent_creation_key_secret_id` | [Enable publication](agent-creation.md#enable-publication), the `agent_creation_key_secret_id` variable in [`workbench/infra/main.tf`](../workbench/infra/main.tf), [Container Apps Key Vault references](https://learn.microsoft.com/azure/container-apps/manage-secrets#reference-secret-from-key-vault) | Confirmed from source: the `agent-creation-key-verifier` secret in `azurerm_container_app.this` reads the secret with the Lab identity. Per Microsoft Learn, a Container App's managed identity needs Key Vault Secrets User to use a Key Vault reference. Set `agent_creation_key_secret_resource_id` to have Lab Terraform assign it instead; see [Assigned by this repository](#assigned-by-this-repository). |
 | Hosted agent runtime identity | Model invocation and session storage | The Foundry project | [Scope and safety boundaries](../hosted-agents/README.md#scope-and-safety-boundaries), [agent access beyond defaults](https://learn.microsoft.com/azure/foundry/agents/concepts/hosted-agent-permissions#agent-access-beyond-defaults) | Foundry provides these by default. Grant specific least-privilege roles for any other Azure service an agent needs. |
@@ -385,15 +385,22 @@ Project Manager assignment from 2026-09-23; that manual grant is no longer
 present in the clean `westus3` dev Lab (`rg-aifnd-dev-lammb`), see
 [Grants made by hand in the dev Lab](#grants-made-by-hand-in-the-dev-lab).
 
-**Status: Confirmed on 2026-12-08 (#128, #390).** In the clean `westus3` dev
-Lab (`rg-aifnd-dev-lammb`), with `id-foundry-workbench` holding **only**
-Foundry User at Foundry project scope (no Foundry Project Manager assignment),
-live end-to-end Lab agent creation (`POST /api/agent-drafts` ->
-`POST /api/agents` -> provisioned `ready` -> live `POST /api/reviews` `200`
-`completed` -> `DELETE /api/agents/{id}` -> `deleted`, with `0` created agents
-remaining in the Lab and in Foundry) succeeded cleanly. Lab Terraform's
-existing Foundry User grant is sufficient for Lab agent authoring without
-adding Foundry Project Manager.
+**Status: Confirmed on 2026-12-08 (#128, #390, #393).** Both publishing paths
+in this repository have been verified live with **Foundry User** alone at
+Foundry project scope (no Foundry Project Manager assignment):
+
+- **Lab authoring (`workbench/agent_publisher.py`, #128/#390):** In the clean
+  `westus3` dev Lab (`rg-aifnd-dev-lammb`), `id-foundry-workbench` holding only
+  Foundry User completed live end-to-end creation (`POST /api/agent-drafts` ->
+  `POST /api/agents` -> `ready` -> live `POST /api/reviews` `200` `completed`
+  -> `DELETE /api/agents/{id}` -> `deleted`, `0` remaining).
+- **Standalone CLI (`hosted-agents/deployment.py` / `hosted-agents/publish_flagship.py`, #393):**
+  In the clean ephemeral `westus3` end-to-end walkthrough, an isolated private
+  runner managed identity (`vm-runner-aifnd-test`) holding **only** Foundry
+  User at Foundry project scope created, provisioned, and promoted all four
+  flagship hosted agents (`customer-support-escalation-agent`,
+  `finance-contract-control-agent`, `document-intake-agent`,
+  `field-ops-copilot-agent`) to `active` with `100%` version routing.
 
 - **Same data actions.** Per Microsoft Learn, both roles have the
   `Microsoft.CognitiveServices/*` data actions. Foundry Project Manager adds
@@ -423,13 +430,13 @@ adding Foundry Project Manager.
   delete versions or agents, and call agent responses. Neither creates role
   assignments or pushes images.
 
-For the Lab (`workbench/agent_publisher.py`), live verification on 2026-12-08
-confirmed that Foundry User at project scope is sufficient without Foundry
-Project Manager. For standalone CLI deployments with
-[`hosted-agents/deployment.py`](../hosted-agents/deployment.py), runs so far
-have still used broader operator or deployer roles, and Microsoft Learn's
-hosted-agent publishing docs continue to mention Foundry Project Manager; see
-[unconfirmed items](#unconfirmed-items).
+Both the Lab (`workbench/agent_publisher.py`) and standalone CLI deployment
+([`hosted-agents/deployment.py`](../hosted-agents/deployment.py)) were verified
+live on 2026-12-08 (#128, #390, #393) to succeed with **Foundry User** alone at
+project scope without **Foundry Project Manager**. Microsoft Learn's
+hosted-agent publishing docs continue to mention Foundry Project Manager for
+cases that also create role assignments for the generated agent identity,
+which this repository's publishers never do.
 
 ### Test whether the Lab needs Foundry Project Manager
 
@@ -508,17 +515,6 @@ This follows the [credentials guide](credentials.md) and the deployment guides.
 These couldn't be confirmed from the repository or Microsoft Learn. Check them
 before relying on the tables.
 
-- **Whether `hosted-agents/deployment.py` works with Foundry User alone.**
-  Lab agent creation (`workbench/agent_publisher.py`) was confirmed live on
-  2026-12-08 (#128, #390) to succeed with **Foundry User** alone at project
-  scope (no Foundry Project Manager); see
-  [Test whether the Lab needs Foundry Project Manager](#test-whether-the-lab-needs-foundry-project-manager).
-  However, standalone CLI deployments via
-  [`hosted-agents/deployment.py`](../hosted-agents/deployment.py) have still
-  been run with broader operator or deployer roles, and Microsoft Learn's
-  hosted-agent publishing pages and
-  [Foundry RBAC table](https://learn.microsoft.com/azure/foundry/concepts/rbac-foundry#permissions-for-each-built-in-role)
-  continue to mention Foundry Project Manager.
 - **Whether the coordinator needs its grant, and whether the grant applies.**
   Per Microsoft Learn, an agent's default access covers model inference and
   session storage. Learn doesn't say whether that covers calling another agent

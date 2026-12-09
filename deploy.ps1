@@ -270,13 +270,33 @@ function New-StateObject([string]$Account, [string]$Key) {
 "@
 }
 
+function Get-PythonCommand {
+    foreach ($candidate in @('python', 'python3')) {
+        if (Get-Command $candidate -ErrorAction SilentlyContinue) { return $candidate }
+    }
+    $null
+}
+
+function Get-FlagshipAgentCatalog {
+    $catalogPath = Join-Path $PSScriptRoot 'workbench/agents.json'
+    if (-not (Test-Path -LiteralPath $catalogPath -PathType Leaf)) { return @() }
+    $entries = Get-Content -LiteralPath $catalogPath -Raw | ConvertFrom-Json
+    @($entries)
+}
+
 function Get-RunnerSshPublicKey {
-    $candidates = if ($RunnerSshPublicKeyPath) { @($RunnerSshPublicKeyPath) } else {
+    $candidates = if ($RunnerSshPublicKeyPath) {
+        @($RunnerSshPublicKeyPath)
+    } elseif (-not [string]::IsNullOrWhiteSpace($HOME)) {
         @('id_ed25519.pub', 'id_rsa.pub') | ForEach-Object { Join-Path (Join-Path $HOME '.ssh') $_ }
+    } else {
+        @()
     }
     $path = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
     if (-not $path) { throw 'The runner needs an SSH public key. Pass -RunnerSshPublicKeyPath. Only the public key is used; the VM has no inbound path.' }
-    $key = (Get-Content -LiteralPath $path -Raw).Trim()
+    $raw = Get-Content -LiteralPath $path -Raw
+    if ([string]::IsNullOrWhiteSpace($raw)) { throw "$path is not an SSH public key." }
+    $key = $raw.Trim()
     if ($key -notmatch '^ssh-(ed25519|rsa) ' -or $key -match 'PRIVATE KEY') { throw "$path is not an SSH public key." }
     $key
 }
@@ -917,7 +937,7 @@ function Test-Preflight([string[]]$Selected) {
     $version = (& $TerraformCommand version -json | ConvertFrom-Json).terraform_version
     if ($version -notmatch '^1\.16\.(\d+)$' -or [int]$Matches[1] -lt 4) { $problems.Add("Terraform $version found; the roots need ~> 1.16.4 (1.16.4 or a later 1.16 patch).") }
     if (@($Selected) -contains 'image' -and -not (Get-Command docker -ErrorAction SilentlyContinue)) { $problems.Add('docker is needed to build the image.') }
-    if (@($Selected) -match '^(verify|agents)$' -and -not (Get-Command python -ErrorAction SilentlyContinue)) { $problems.Add('python is needed to verify and publish agents.') }
+    if (@($Selected) -match '^(verify|agents)$' -and -not (Get-PythonCommand)) { $problems.Add('python or python3 is needed to verify and publish agents.') }
     if (@($Selected) -contains 'runner') { Assert-RunnerInputs }
     if (@($Selected) -contains 'identity' -and -not $env:GITHUB_TOKEN -and -not (Get-Command gh -ErrorAction SilentlyContinue)) {
         $problems.Add('The identity stage needs GITHUB_TOKEN or the gh CLI signed in with repo admin rights.')
@@ -1006,7 +1026,9 @@ function Invoke-RunnerStage {
     $group = Get-Native $TerraformCommand @("-chdir=$platformDir", 'output', '-raw', 'resource_group_name')
     $network = Get-Native $TerraformCommand @("-chdir=$platformDir", 'output', '-raw', 'management_virtual_network_name')
     Assert-ExistingRunnerNat $group
-    Write-NewFile (Join-Path $runnerDir 'dev.tfvars') @"
+    $runnerVarsPath = Join-Path $runnerDir 'dev.tfvars'
+    if (-not (Test-Path -LiteralPath $runnerVarsPath)) {
+        Write-NewFile $runnerVarsPath @"
 subscription_id      = "$Subscription"
 resource_group_name  = "$group"
 virtual_network_name = "$network"
@@ -1018,6 +1040,7 @@ registry_private_endpoint_ips = $(@($RegistryPrivateEndpointIps) | ConvertTo-Jso
 foundry_private_endpoint_ips = $(@($FoundryPrivateEndpointIps) | ConvertTo-Json -Compress -AsArray)
 state_backend_private_endpoint_ips = $(@($StateBackendPrivateEndpointIps) | ConvertTo-Json -Compress -AsArray)
 "@
+    }
     Initialize-Backend $runnerDir "ai-foundry/runner-$Environment.tfstate"
     Invoke-ReviewedApply $runnerDir 'runner' @('-var-file=dev.tfvars', '-var=approve_shared_egress=true')
 }
@@ -1185,7 +1208,9 @@ function Invoke-VerifyStage {
 }
 
 function Invoke-AgentsStage {
-    if (-not $Agent) { throw 'Name the hosted agents under hosted-agents/ to publish with -Agent (for example basic-responses-agent; if publishing a custom coordinator profile, publish its specialists first). Publishing is billable and changes routing.' }
+    if (-not $Agent) { throw 'Name the hosted agents to publish with -Agent (for example flagship for all four Lab flagship agents, an individual flagship ID such as customer-support-escalation, or basic-responses-agent; if publishing a custom coordinator profile, publish its specialists first). Publishing is billable and changes routing.' }
+    $hostPython = Get-PythonCommand
+    if (-not $hostPython) { throw 'python or python3 is needed to publish agents.' }
     Initialize-PlatformRoot
     $endpoint = Get-Native $TerraformCommand @("-chdir=$platformDir", 'output', '-raw', 'foundry_project_endpoint')
     if ($AgentModel) {
@@ -1202,19 +1227,58 @@ function Invoke-AgentsStage {
             Write-Host 'No Model Router output is present; using the platform fixed-model output for agent publication.'
         }
     }
+    $flagshipCatalog = @(Get-FlagshipAgentCatalog)
+    $flagshipByKey = @{}
+    foreach ($entry in $flagshipCatalog) {
+        $flagshipByKey[$entry.id] = $entry.id
+        $flagshipByKey[$entry.agent] = $entry.id
+    }
+    $expanded = [Collections.Generic.List[string]]::new()
     foreach ($name in $Agent) {
-        $sample = Join-Path $PSScriptRoot "hosted-agents/$name"
-        if ($name -notmatch '^[a-z0-9-]+$' -or -not (Test-Path -LiteralPath (Join-Path $sample 'deploy.py'))) { throw "No deployable agent named $name under hosted-agents." }
-        $venv = Join-Path $sample '.venv'
-        Invoke-Native 'python' @('-m', 'venv', $venv)
-        $python = Join-Path $venv $(if ($IsWindows) { 'Scripts/python.exe' } else { 'bin/python' })
-        Invoke-Native $python @('-m', 'pip', 'install', '--quiet', '-r', (Join-Path $sample 'requirements-deploy.txt'))
-        if (-not (Confirm-Apply "publishing $name (creates a billable version and changes routing)")) { throw "Publishing $name was not approved." }
-        $env:FOUNDRY_PROJECT_ENDPOINT = $endpoint
-        $env:FOUNDRY_MODEL_NAME = $model
-        try { Invoke-Native $python @((Join-Path $sample 'deploy.py')) } finally {
-            Remove-Item Env:FOUNDRY_PROJECT_ENDPOINT, Env:FOUNDRY_MODEL_NAME -ErrorAction SilentlyContinue
+        if ($name -eq 'flagship') {
+            if (-not $flagshipCatalog.Count) { throw 'No flagship agents found in workbench/agents.json.' }
+            foreach ($entry in $flagshipCatalog) { $expanded.Add($entry.id) }
+        } else {
+            $expanded.Add($name)
         }
+    }
+    $flagshipVenvReady = $false
+    foreach ($name in $expanded) {
+        if ($name -notmatch '^[a-z0-9-]+$') { throw "No deployable agent named $name under hosted-agents." }
+        $sample = Join-Path $PSScriptRoot "hosted-agents/$name"
+        if (Test-Path -LiteralPath (Join-Path $sample 'deploy.py')) {
+            $venv = Join-Path $sample '.venv'
+            Invoke-Native $hostPython @('-m', 'venv', $venv)
+            $python = Join-Path $venv $(if ($IsWindows) { 'Scripts/python.exe' } else { 'bin/python' })
+            Invoke-Native $python @('-m', 'pip', 'install', '--quiet', '-r', (Join-Path $sample 'requirements-deploy.txt'))
+            if (-not (Confirm-Apply "publishing $name (creates a billable version and changes routing)")) { throw "Publishing $name was not approved." }
+            $env:FOUNDRY_PROJECT_ENDPOINT = $endpoint
+            $env:FOUNDRY_MODEL_NAME = $model
+            try { Invoke-Native $python @((Join-Path $sample 'deploy.py')) } finally {
+                Remove-Item Env:FOUNDRY_PROJECT_ENDPOINT, Env:FOUNDRY_MODEL_NAME -ErrorAction SilentlyContinue
+            }
+            continue
+        }
+        if ($flagshipByKey.ContainsKey($name)) {
+            $flagshipId = $flagshipByKey[$name]
+            $publisherScript = Join-Path $PSScriptRoot 'hosted-agents/publish_flagship.py'
+            $requirements = Join-Path $PSScriptRoot 'hosted-agents/basic-responses-agent/requirements-deploy.txt'
+            $venv = Join-Path $PSScriptRoot 'hosted-agents/.venv-flagship'
+            $python = Join-Path $venv $(if ($IsWindows) { 'Scripts/python.exe' } else { 'bin/python' })
+            if (-not $flagshipVenvReady) {
+                Invoke-Native $hostPython @('-m', 'venv', $venv)
+                Invoke-Native $python @('-m', 'pip', 'install', '--quiet', '-r', $requirements)
+                $flagshipVenvReady = $true
+            }
+            if (-not (Confirm-Apply "publishing flagship agent $flagshipId (creates a billable version and changes routing)")) { throw "Publishing $flagshipId was not approved." }
+            $env:FOUNDRY_PROJECT_ENDPOINT = $endpoint
+            $env:FOUNDRY_MODEL_NAME = $model
+            try { Invoke-Native $python @($publisherScript, '--agent', $flagshipId) } finally {
+                Remove-Item Env:FOUNDRY_PROJECT_ENDPOINT, Env:FOUNDRY_MODEL_NAME -ErrorAction SilentlyContinue
+            }
+            continue
+        }
+        throw "No deployable agent named $name under hosted-agents."
     }
 }
 
