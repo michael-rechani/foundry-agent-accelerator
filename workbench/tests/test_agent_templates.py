@@ -3,6 +3,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from agent_templates import (
+    ANSWER_LAYOUT,
     AVAILABILITY_LEVELS,
     INDUSTRIES,
     MODEL_PROFILES,
@@ -318,14 +319,17 @@ class TemplateTests(unittest.TestCase):
         self.assertEqual(len(result["goal"]), 1200)
         self.assertLessEqual(len(result["instructions"]), 6000)
 
-    def test_every_listed_agent_answers_in_the_same_four_parts_and_names_who_decides(self):
-        headings = ["Result", "Why", "What to check", "Next step"]
+    def test_every_listed_agent_answers_in_four_parts_without_disclaimer_spam_and_names_who_decides(self):
+        legacy_headings = ["Result (", "Why (", "What to check (", "Next step ("]
         for template in list_templates():
             with self.subTest(identifier=template["id"]):
                 text = template["instructions"]
-                positions = [text.index(heading + " (") if heading != "Next step" else text.index("Next step (")
-                             for heading in headings]
-                self.assertEqual(positions, sorted(positions))
+                if template["id"] == "document-intake":
+                    positions = [text.index(heading) for heading in legacy_headings]
+                    self.assertEqual(positions, sorted(positions))
+                else:
+                    self.assertIn(ANSWER_LAYOUT, text)
+                    self.assertIn("never repeat disclaimers", text.lower())
                 self.assertTrue(text.endswith(template["human_decision"]))
 
     def test_only_tool_jobs_have_local_sample_tools(self):
