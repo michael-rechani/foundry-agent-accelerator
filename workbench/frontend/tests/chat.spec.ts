@@ -180,11 +180,11 @@ test('default helper explains its job and offers example tasks without auto-send
   )
   await expect(starterButtons.nth(1)).toHaveAttribute(
     'title',
-    'Triage this escalation and check who has authority to approve the credit request.',
+    'Can you check who can approve this $300 credit request, verify the elapsed time, and draft an update for the customer?',
   )
   await expect(starterButtons.nth(2)).toHaveAttribute(
     'title',
-    'What can you help me with?',
+    'What can you help me with, what should I paste in, and which calls stay with our support team?',
   )
   await expect(page.locator('#chat-privacy')).toBeInViewport({ ratio: 1 })
   await expect(

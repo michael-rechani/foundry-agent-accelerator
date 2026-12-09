@@ -363,11 +363,7 @@
         "sample_name": null,
         "description": "Create the agent here, then download its bundle to run as a hosted agent in your own Foundry project."
       },
-      "keywords": [
-        "forms",
-        "invoice",
-        "fields"
-      ]
+      "keywords": ["forms", "invoice", "fields"]
     }
   ],
   "facets": {
