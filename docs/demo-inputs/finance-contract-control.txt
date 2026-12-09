@@ -1,8 +1,8 @@
-Please review this vendor invoice against its master contract and our approval matrix before finance acts on it. Reconcile the variance without double-counting, flag any contract-term conflicts, identify every required approval gate, and draft a notice to the vendor.
+Please check this vendor invoice against our signed contract and spending rules before we pay it. Break down any overcharges or math errors cleanly (without counting anything twice), flag any changed terms, tell me who needs to sign off, and draft a note to the vendor.
 
-INVOICE INV-DEMO-9042 | Vendor: Meridian Cloud Advisory | Contract: MSA-DEMO-310 | Approval policy: FIN-DEMO-CTRL
-Line 1: Senior advisory services - qty 60 x $225.00 = $13,500.00
-Line 2: Team enablement workshop - qty 10 x $150.00 = $1,500.00
-Line 3: Priority onboarding surcharge - qty 1 x $850.00 = $850.00
+Invoice INV-DEMO-9042 | Vendor: Meridian Cloud Advisory | Contract: MSA-DEMO-310 | Policy: FIN-DEMO-CTRL
+Line 1: Senior advisory services — 60 hours x $225.00 = $13,500.00
+Line 2: Team enablement workshop — 10 hours x $150.00 = $1,500.00
+Line 3: Priority onboarding fee — 1 x $850.00 = $850.00
 Printed invoice total: $16,450.00
-Printed invoice terms: Payment terms: Net 15. This engagement renews automatically for 12 months unless canceled 60 days prior.
+Printed invoice terms: Payment due in 15 days (Net 15). Automatically renews for 12 months unless canceled 60 days ahead.

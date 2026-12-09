@@ -348,9 +348,9 @@ class TemplateTests(unittest.TestCase):
 
     def test_cross_sector_flagship_agents_keep_human_decisions_and_unsent_drafts(self):
         for identifier, prohibited, owner in (
-            ("customer-support-escalation", "never issue or promise sla credits", "support leads and account owners"),
-            ("finance-contract-control", "never approve, pay, hold, reject or amend a contract", "finance controllers and legal counsel"),
-            ("field-ops-copilot", "never waive lockout/tagout", "qualified technicians and site leads"),
+            ("customer-support-escalation", "never issue or promise credits", "support leads and account owners"),
+            ("finance-contract-control", "never approve, pay, hold, reject or amend a contract", "finance leaders and legal counsel"),
+            ("field-ops-copilot", "never waive power shutoff", "trained technicians and supervisors"),
         ):
             with self.subTest(identifier=identifier):
                 template = TEMPLATES[identifier]

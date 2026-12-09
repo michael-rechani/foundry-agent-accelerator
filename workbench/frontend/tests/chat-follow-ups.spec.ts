@@ -23,12 +23,12 @@ test('the Support escalation triage agent offers next steps that send in one cli
 
   const steps = page.getByRole('group', { name: 'Next steps' })
   await expect(
-    steps.getByRole('button', { name: 'Check credit authority and triggers' }),
+    steps.getByRole('button', { name: 'Who approves the credit?' }),
   ).toBeVisible()
 
   const box = page.getByRole('textbox', { name: 'Message', exact: true })
   await box.fill('A half-written thought')
-  await steps.getByRole('button', { name: 'Draft the customer update' }).click()
+  await steps.getByRole('button', { name: 'Draft a customer reply' }).click()
   await expect.poll(() => state.chat.length).toBe(2)
   expect(state.chat[1].agent_id).toBe('library-customer-support-escalation')
   expect(state.chat[1].input).toContain('UNSENT DRAFT customer update')

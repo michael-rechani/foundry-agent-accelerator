@@ -33,8 +33,7 @@ export function ChatWelcome({
         <h1>Remix {importedBlueprint.spec.name}</h1>
         <p className="welcome-subtitle">
           Loaded from <code>{importedBlueprint.sourceFileName}</code>. Ask for
-          changes below — the Live Agent Canvas tracks every revision and diff
-          side by side.
+          changes below — every revision shows up live side by side.
         </p>
       </div>
     )

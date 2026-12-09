@@ -5,44 +5,44 @@ export type FollowUp = { label: string; text: string }
 const FOLLOW_UPS: Record<string, FollowUp[]> = {
   'library-customer-support-escalation': [
     {
-      label: 'Check credit authority and triggers',
-      text: "Who needs to approve the credit, and what triggers an escalation right now? Don't approve or deny any credit.",
+      label: 'Who approves the credit?',
+      text: "Who needs to approve the credit, and why does this ticket need an immediate handoff right now? Don't approve or deny any credit.",
     },
     {
-      label: 'Draft the customer update',
-      text: 'Draft a calm UNSENT DRAFT customer update I can send without promising a credit or ETA.',
+      label: 'Draft a customer reply',
+      text: 'Draft a calm UNSENT DRAFT customer update I can send without promising a credit or fix time.',
     },
     {
       label: 'Questions for engineering',
-      text: 'What do we still need engineering to confirm before we call severity or an SLA breach?',
+      text: 'What do we still need engineering to confirm before we call priority or a missed service target?',
     },
   ],
   'library-finance-contract-control': [
     {
-      label: 'Show the variance breakdown',
-      text: 'Break down how each dollar of the variance adds up without double-counting, and keep contract-term conflicts separate.',
+      label: 'Break down the overcharges',
+      text: 'Show how each overcharge adds up without counting any dollar twice, and keep the changed contract terms separate.',
     },
     {
-      label: 'List approval gates',
+      label: 'Who needs to sign off?',
       text: 'Who across Finance, Procurement, and Legal needs to sign off before we pay or hold this invoice?',
     },
     {
-      label: 'Draft the vendor notice',
-      text: 'Draft a clear UNSENT DRAFT note to the vendor flagging the billing gaps and term conflicts without approving payment.',
+      label: 'Draft a note to the vendor',
+      text: 'Draft a clear UNSENT DRAFT note to the vendor pointing out the billing gaps and changed terms without approving payment.',
     },
   ],
   'library-field-ops-copilot': [
     {
-      label: 'Check power shutoff & gear steps',
-      text: 'Walk me through the power shutoff, zero-energy check, and safety gear steps before opening the guard.',
+      label: 'Power-off & safety gear steps',
+      text: 'Walk me through shutting off power, confirming it is completely off, and wearing safety gear before opening the guard.',
     },
     {
-      label: 'Show missing checks',
+      label: 'What checks are missing?',
       text: 'What readings or safety checks are we still missing?',
     },
     {
-      label: 'Draft supervisor note',
-      text: 'Draft a short UNSENT DRAFT note I can send to the site supervisor.',
+      label: 'Draft a note to the supervisor',
+      text: 'Draft a short UNSENT DRAFT note I can send to the supervisor.',
     },
   ],
 }

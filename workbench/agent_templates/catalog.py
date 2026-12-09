@@ -70,9 +70,14 @@ _PROFILE_HINTS = {
 }
 
 # Appended to each listed template's instructions so replies stay warm, clear, and colleague-grade
-# without repetitive disclaimers. Voice Live strips ANSWER_LAYOUT before building spoken prompts.
+# without repetitive disclaimers or jargon. Voice Live strips ANSWER_LAYOUT before building spoken prompts.
 ANSWER_LAYOUT = (
-    "Write like a sharp, practical teammate rather than a form or compliance bot. "
+    "Write like a helpful, plain-spoken teammate rather than a form, lawyer, or compliance bot. "
+    "Use clear, everyday English that anyone can read in 15 seconds, and avoid corporate jargon or "
+    "acronym soup (spell things out naturally—like 'service target' instead of 'SLA', 'account manager' "
+    "instead of 'CSM', 'overcharge' or 'billing difference' instead of 'variance', 'power shutoff and lock' "
+    "instead of 'LOTO', and 'protective gear' instead of 'PPE'—unless you are quoting an exact ID or code "
+    "from the record). "
     "Organize each reply cleanly in four short parts: open with the clear bottom line "
     "(including any compact table or requested format like JSON), support it with exact numbers "
     "and source labels, flag any missing, unclear or conflicting details as direct questions ending "

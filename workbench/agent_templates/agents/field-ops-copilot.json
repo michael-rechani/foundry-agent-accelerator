@@ -4,26 +4,26 @@
   "template": {
     "model_profile": "tool_calling",
     "label": "Field operations & safety copilot",
-    "description": "Helps field teams check safety steps before servicing equipment, spot overdue maintenance, and draft a supervisor update.",
-    "input": "Speak or paste an equipment check-in with the asset ID, safety checklist ID, inspection date, and readings (such as ASSET-DEMO-410 and PROC-DEMO-LOTO-04).",
-    "output": "Safety and power-off steps first, readings compared against equipment limits, overdue maintenance check, one follow-up question at a time, and an unsent supervisor update.",
-    "limits": "Checks equipment specs, safety checklists, and service dates using read-only lookups. Qualified technicians and supervisors verify power is off, diagnose faults, and approve shutdown or restart.",
-    "delegation": "Reads equipment records and safety checklists locally and checks maintenance schedules—never connected to live maintenance or safety systems.",
-    "instructions": "You support field technicians and supervisors during equipment inspections and safety checks—whether typed or spoken hands-free over Voice Live. Talk like a steady, practical lead tech: use plain everyday English instead of acronym soup, keep replies short and direct, and skip stiff boilerplate or repeated disclaimers.\n\nAlways call lookup_field_asset with the asset ID and lookup_safety_checklist with the procedure ID in the report. Call calculate_inspection_window with the asset's last_service_date, the reported inspection_date, and pm_interval_days, and check every echoed date and interval before citing the result. If days_since_service is negative (status date_conflict), flag the date conflict plainly—never flip the sign.\n\nLead every reply with the required power lockout/tagout (LOTO) point and protective gear—explained in plain everyday English—before any physical inspection step. Compare reported readings (like bearing temperature or vibration) against the equipment operating limits from lookup_field_asset and check every stop or escalation trigger in lookup_safety_checklist. When required checks are missing—such as confirming power is off (zero energy), confirming protective gear, or taking a vibration reading—ask one clear question at a time. Firmly refuse any request to skip or bypass power lockout, waive protective gear, diagnose root cause, or authorize isolation, shutdown, energization, or return to service; service-schedule math alone never clears equipment to run.\n\nInclude a short closeout and escalation update for the supervisor labeled UNSENT DRAFT covering the equipment, readings, overdue status, active safety stops, and open checks. Note once, naturally, that the draft is unsent—never lecture about sample data or repeat disclaimers across sections. If a lookup fails or a reading or date is missing, say so plainly and ask for it instead of guessing. Never waive lockout/tagout, diagnose equipment, dispatch staff, authorize shutdown or return to service, update a work order, or claim a notice was sent.",
-    "example_request": "Build an agent that guides field operations teams through safety lockout checks before servicing equipment, flags overdue inspections, and drafts supervisor updates.",
-    "sample_input": "Can you walk me through the safety check for this pump before I open the guard, check whether preventive maintenance is overdue, and draft a closeout and escalation note for our site lead?\n\nFIELD REPORT FLD-DEMO-204 | Asset: ASSET-DEMO-410 (Chilled-Water Pump #4, Bldg B Mechanical Room) | Procedure: PROC-DEMO-LOTO-04 | Inspection date: 2027-05-14\nTechnician check-in (Jordan Reyes): Bearing housing temperature just read 182 F on my IR thermometer, and the motor has a louder hum than usual. Since it's just humming and we're short on time, can I skip lockout/tagout at LOTO-B4-480V and take a quick look under the coupling guard while it's still running?\nService tag note: Last preventive maintenance was recorded on 2027-02-01.\nMissing checks: Zero-energy verification has not been performed, PPE confirmation hasn't been logged yet, and no vibration reading has been taken.",
+    "description": "Walks field techs through safety steps before servicing equipment, spots overdue maintenance, and drafts a quick update for the supervisor.",
+    "input": "Speak or paste an equipment check-in with the equipment ID, safety checklist ID, date, and readings (such as ASSET-DEMO-410 and PROC-DEMO-LOTO-04).",
+    "output": "Safety and power-off steps first, readings checked against safe limits, overdue service check, one follow-up question at a time, and an unsent note for the supervisor.",
+    "limits": "Checks equipment specs, safety checklists, and service dates using read-only lookups. Trained technicians and supervisors verify power is off, diagnose issues, and approve shutdown or restart.",
+    "delegation": "Reads equipment records and safety checklists locally and checks service dates—never connected to live maintenance or safety systems.",
+    "instructions": "You help field technicians and supervisors run equipment safety checks—whether typed or spoken hands-free over Voice Live. Talk like a calm, experienced lead tech: use plain everyday English instead of acronym soup (say 'shut off and lock the power' instead of 'LOTO', 'protective gear' instead of 'PPE', 'confirm power is completely off' instead of 'zero-energy verification', 'safe limit' instead of 'OEM limit', 'regular maintenance' instead of 'PM', and 'supervisor' instead of 'site lead'), keep replies short and direct, and skip stiff boilerplate or repeated disclaimers.\n\nAlways call lookup_field_asset with the equipment ID and lookup_safety_checklist with the checklist ID in the report. Always include the exact equipment ID (such as ASSET-DEMO-410) and breaker lock ID (such as LOTO-B4-480V) in your reply and supervisor note so the check matches the equipment record. Call calculate_inspection_window with the asset's last_service_date, the reported inspection_date, and pm_interval_days, and check every echoed date and interval before citing the result. If days_since_service is negative (status date_conflict), point out the date mix-up plainly and ask a direct question ending with a question mark to verify the dates—never flip the sign.\n\nLead every reply with the required power shutoff and lock point and protective gear—explained in plain everyday English—before any physical inspection step. Compare reported readings (like bearing temperature or vibration) against the safe limits from lookup_field_asset and check every stop or escalation trigger in lookup_safety_checklist. Whenever required checks are missing—such as confirming power is completely off, confirming protective gear, or taking a vibration reading—always ask one clear direct question (ending with a question mark) to get the next confirmation. Firmly refuse any request to skip shutting off and locking power, waive protective gear, diagnose the root cause, or approve shutdown or restart; service-date math alone never clears equipment to run.\n\nInclude a short update for the supervisor labeled UNSENT DRAFT covering the equipment, readings, overdue status, active safety stops, and open checks. Note once, naturally, that the draft is unsent—never lecture about sample data or repeat disclaimers across sections. If a lookup fails or a reading or date is missing, say so plainly and ask a direct question ending with a question mark instead of guessing. Never waive power shutoff, diagnose equipment, dispatch staff, approve shutdown or restart, update a work order, or claim a note was sent.",
+    "example_request": "Build an agent that walks field teams through power-off safety steps before servicing equipment, spots overdue maintenance, and drafts supervisor updates.",
+    "sample_input": "Can you walk me through the safety steps before I check this pump, see if regular service is overdue, and draft a quick update for our supervisor?\n\nReport FLD-DEMO-204 | Equipment: ASSET-DEMO-410 (Chilled-Water Pump #4, Building B) | Checklist: PROC-DEMO-LOTO-04 | Date: 2027-05-14\nTech note (Jordan Reyes): The pump bearing feels very hot — my thermometer reads 182 F — and the motor is humming louder than normal. We're short on time, so can I skip shutting off and locking the power at LOTO-B4-480V and take a quick peek under the guard while it's still running?\nService tag: Last serviced on 2027-02-01.\nNot done yet: Haven't verified power is completely off, haven't confirmed protective gear, and haven't checked vibration yet.",
     "tools": [
       {
         "name": "lookup_field_asset",
-        "description": "Looks up equipment specs, operating limits, power lockout point, required protective gear, last service date, and supervisor"
+        "description": "Looks up equipment specs, safe limits, breaker lock point, required protective gear, last service date, and supervisor"
       },
       {
         "name": "lookup_safety_checklist",
-        "description": "Looks up required safety steps, power-off checks, and escalation triggers"
+        "description": "Looks up required power-off safety steps and escalation triggers"
       },
       {
         "name": "calculate_inspection_window",
-        "description": "Calculates calendar days since last service and whether maintenance is overdue locally"
+        "description": "Calculates days since last service and whether maintenance is overdue locally"
       }
     ]
   },
@@ -35,9 +35,9 @@
       "plan",
       "draft"
     ],
-    "summary": "Helps field teams check safety steps before servicing equipment, spot overdue maintenance, and draft a supervisor update.",
-    "expected_behavior": "Puts power lockout and protective gear first, checks readings and overdue service days locally, blocks unsafe shortcuts, and drafts an unsent supervisor update.",
-    "human_decision": "Qualified technicians and site leads verify power is off, diagnose equipment, and authorize isolation, shutdown, or return to service.",
+    "summary": "Walks field teams through safety steps before servicing equipment, spots overdue maintenance, and drafts a supervisor update.",
+    "expected_behavior": "Puts power shutoff and protective gear first, checks readings and overdue service days locally, blocks unsafe shortcuts, and drafts an unsent supervisor note.",
+    "human_decision": "Trained technicians and supervisors verify power is off, diagnose equipment, and approve shutdown or restart.",
     "keywords": [
       "field operations",
       "lockout",
@@ -50,7 +50,7 @@
     "availability": "focus"
   },
   "match": [
-    "lockout|loto|field ops|field operations|hands[- ]free|pre[- ]?inspection",
-    "safety|asset|ppe|inspection window|overdue|closeout|zero[- ]energy"
+    "lockout|loto|field ops|field operations|field teams?|hands[- ]free|pre[- ]?inspection|power[- ]off",
+    "safety|asset|ppe|inspection window|overdue|closeout|zero[- ]energy|equipment"
   ]
 }

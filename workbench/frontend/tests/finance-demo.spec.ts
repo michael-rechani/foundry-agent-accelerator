@@ -16,12 +16,12 @@ test('the library explains the problem, agent job and expected result before any
   const state = await openLibrary(page, { libraryPreview: true })
   await openAgent(page, finance.label)
   const story = page.getByRole('region', { name: 'Demo story' })
-  await expect(story).toContainText('Problem statement')
+  await expect(story).toContainText('The situation')
   await expect(story).toContainText(scenario.problem)
   await expect(story).toContainText('What the agent does')
   await expect(story).toContainText(scenario.agentDoes)
   await expect(story).toContainText('Expected result')
-  await expect(story).toContainText('not an answer the agent has returned')
+  await expect(story).toContainText('not a live answer yet')
   await expect(
     page.getByRole('heading', { name: 'Built-in tools' }),
   ).toBeVisible()
@@ -66,7 +66,7 @@ test('presenter view keeps the problem and job beside the actual response withou
   await page.getByRole('button', { name: 'Presenter view' }).click()
   await page.getByRole('button', { name: 'Send message', exact: true }).click()
   const response = page.locator('.assistant-message')
-  await expect(response).toContainText('Problem statement')
+  await expect(response).toContainText('The situation')
   await expect(response).toContainText(scenario.problem)
   await expect(response).toContainText('What the agent does')
   await expect(

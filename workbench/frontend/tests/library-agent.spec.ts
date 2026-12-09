@@ -34,7 +34,7 @@ test('details state limits, human decisions and never claim a recorded answer', 
   await expect(panel).toContainText(support.limits)
   await expect(panel).toContainText(support.expected_behavior)
   await expect(panel).toContainText(
-    'A target to check, not an answer the agent has returned.',
+    'What a good reply should cover — not a live answer yet.',
   )
   for (const item of support.prerequisites)
     await expect(panel).toContainText(item)

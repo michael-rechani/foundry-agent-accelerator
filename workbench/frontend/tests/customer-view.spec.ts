@@ -341,7 +341,5 @@ test('agents without a recorded run say so on Test results', async ({
   await openCustomerView(page, {}, support.id)
   await page.locator('.library-card').filter({ hasText: support.label }).click()
   await page.getByRole('tab', { name: 'Test results' }).click()
-  await expect(page.getByRole('tabpanel')).toContainText(
-    'No eval run uploaded yet',
-  )
+  await expect(page.getByRole('tabpanel')).toContainText('No test results yet')
 })

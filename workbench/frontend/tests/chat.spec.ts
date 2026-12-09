@@ -175,11 +175,11 @@ test('default helper explains its job and offers example tasks without auto-send
   )
   await expect(starterButtons.nth(0)).toHaveAttribute(
     'title',
-    'Can you triage this escalation before our support lead and CSM respond?',
+    'Can you check this urgent customer ticket before our support lead and account manager reply?',
   )
   await expect(starterButtons.nth(1)).toHaveAttribute(
     'title',
-    'Can you check who can approve this $300 credit request, verify the elapsed time, and draft an update for the customer?',
+    'Can you check who can approve this $300 credit request, verify how long the issue has been open, and draft an update for the customer?',
   )
   await expect(starterButtons.nth(2)).toHaveAttribute(
     'title',

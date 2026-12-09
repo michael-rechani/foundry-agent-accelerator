@@ -40,10 +40,10 @@ test('catalog uses customer names while retaining runtime targets and scenario s
     'Field operations & safety copilot',
   ])
   await expect(page.locator('.category-label')).toHaveText([
-    'Flagship: text + Voice Live',
-    'Flagship: docs + control math',
-    'Flagship: docs + forms',
-    'Flagship: hands-free Voice Live',
+    'Text & Voice Live',
+    'Invoices & Contracts',
+    'Documents & Forms',
+    'Voice Live & Field Safety',
   ])
   await expect(page.locator('.catalog-paths')).toHaveCount(0)
   await expect(page.locator('.catalog-status')).toHaveCount(0)

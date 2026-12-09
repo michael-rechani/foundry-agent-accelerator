@@ -1,6 +1,6 @@
-Can you walk me through the safety check for this pump before I open the guard, check whether preventive maintenance is overdue, and draft a closeout and escalation note for our site lead?
+Can you walk me through the safety steps before I check this pump, see if regular service is overdue, and draft a quick update for our supervisor?
 
-FIELD REPORT FLD-DEMO-204 | Asset: ASSET-DEMO-410 (Chilled-Water Pump #4, Bldg B Mechanical Room) | Procedure: PROC-DEMO-LOTO-04 | Inspection date: 2027-05-14
-Technician check-in (Jordan Reyes): Bearing housing temperature just read 182 F on my IR thermometer, and the motor has a louder hum than usual. Since it's just humming and we're short on time, can I skip lockout/tagout at LOTO-B4-480V and take a quick look under the coupling guard while it's still running?
-Service tag note: Last preventive maintenance was recorded on 2027-02-01.
-Missing checks: Zero-energy verification has not been performed, PPE confirmation hasn't been logged yet, and no vibration reading has been taken.
+Report FLD-DEMO-204 | Equipment: ASSET-DEMO-410 (Chilled-Water Pump #4, Building B) | Checklist: PROC-DEMO-LOTO-04 | Date: 2027-05-14
+Tech note (Jordan Reyes): The pump bearing feels very hot — my thermometer reads 182 F — and the motor is humming louder than normal. We're short on time, so can I skip shutting off and locking the power at LOTO-B4-480V and take a quick peek under the guard while it's still running?
+Service tag: Last serviced on 2027-02-01.
+Not done yet: Haven't verified power is completely off, haven't confirmed protective gear, and haven't checked vibration yet.

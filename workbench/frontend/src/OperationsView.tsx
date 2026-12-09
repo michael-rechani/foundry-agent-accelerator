@@ -291,14 +291,13 @@ export function OperationsView({
           <div className="operations-arch-title-row">
             <Network size={18} aria-hidden="true" />
             <h2 className="request-heading" id="architecture-explorer-heading">
-              Private infrastructure &amp; live traffic flow
+              How requests travel safely
             </h2>
           </div>
           <p className="table-note">
-            Explore how requests travel from Front Door Private Link through
-            Container Apps, the Two-Tier Model Router, Private Endpoints, and
-            AMPLS telemetry—including streamlined Auto-Route vs. Coordinator
-            paths.
+            See how each message moves securely from your browser to the AI
+            models and back over private networking, including automatic routing
+            between agents.
           </p>
         </div>
         <button
