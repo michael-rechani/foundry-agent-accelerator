@@ -163,7 +163,7 @@ test('deletion stays available with creation disabled and requires confirmation 
   expect(state.record!.instructions).toBe('')
   expect(state.deletes).toBe(1)
   expect(state.posts).toHaveLength(0)
-  await page.getByRole('button', { name: 'Back to Made in this Lab' }).click()
+  await page.getByRole('button', { name: 'Back to Published agents' }).click()
   await expect(page.locator('.created-agent-list')).toHaveCount(0)
 })
 
@@ -247,7 +247,7 @@ test('saved-review links still open document reviews instead of the new default 
   ).toBeVisible()
   await expect(
     page.getByRole('heading', {
-      name: 'Publish to Microsoft Foundry',
+      name: 'Create from a template',
       exact: true,
     }),
   ).toBeHidden()

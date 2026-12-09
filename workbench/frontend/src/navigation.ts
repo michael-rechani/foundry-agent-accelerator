@@ -44,7 +44,7 @@ export const crumbs: Record<View, [string, string]> = {
   reviews: ['Try an agent', 'Document reviews'],
   history: ['Try an agent', 'Recent chats'],
   build: ['Build your own', 'Design in plain English'],
-  create: ['Build your own', 'Publish to Foundry'],
+  create: ['Build your own', 'Start from a template'],
   created: ['Build your own', 'Published agents'],
   library: ['Try an agent', 'Agent library'],
   catalog: ['Try an agent', 'Ready agents'],

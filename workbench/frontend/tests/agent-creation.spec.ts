@@ -101,7 +101,7 @@ test('creation is the entry point with four flagship jobs and usable navigation'
   const state = await openCreation(page)
   await expect(
     page.getByRole('heading', {
-      name: 'Publish to Microsoft Foundry',
+      name: 'Create from a template',
       exact: true,
     }),
   ).toBeVisible()
@@ -124,13 +124,13 @@ test('creation is the entry point with four flagship jobs and usable navigation'
   await expect(page.getByRole('combobox')).toHaveCount(0)
   await expect(page.getByRole('searchbox')).toHaveCount(0)
   await expect(page.locator('.creation-heading')).toContainText(
-    'Start from a working example',
+    'Pick a ready template or describe your job',
   )
   await expect(page.locator('.creation-heading')).not.toContainText(
     'healthcare-administration',
   )
   await expect(page.locator('.creation-steps li')).toHaveText([
-    'Describe the job',
+    'Pick a template and job',
     'Review name, instructions and tools',
     'Create in Foundry and try it',
   ])
@@ -155,7 +155,7 @@ test('creation is the entry point with four flagship jobs and usable navigation'
   ).toHaveAttribute('aria-current', 'page')
   await expect(
     buildNav(page).getByRole('button', {
-      name: 'Publish to Foundry',
+      name: 'Start from a template',
       exact: true,
     }),
   ).toHaveAttribute('aria-current', 'page')
@@ -549,7 +549,7 @@ test('signed-in Entra creator creates and deletes without an operator key and sh
     'Ada Lovelace (ada@contoso.com)',
   )
 
-  await page.getByRole('button', { name: 'Back to Made in this Lab' }).click()
+  await page.getByRole('button', { name: 'Back to Published agents' }).click()
   await expect(page.locator('.created-agent-row').first()).toContainText(
     'Created by Ada Lovelace',
   )

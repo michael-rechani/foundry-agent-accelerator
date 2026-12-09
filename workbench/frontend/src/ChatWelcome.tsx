@@ -75,8 +75,11 @@ export function ChatWelcome({
       <div className="chat-welcome">
         <h1>Try Microsoft Foundry agents</h1>
         <p className="welcome-subtitle">
-          Pick a workflow below to chat or talk live — or ask anything and let
-          Foundry route it automatically.
+          Pick a workflow below to chat or talk live. Not sure which agent? Let
+          the Lab choose.
+        </p>
+        <p className="welcome-data-boundary">
+          Use fictional data. No connection to your systems.
         </p>
       </div>
     )
@@ -93,6 +96,11 @@ export function ChatWelcome({
       )}
       <h1>{agent?.label || 'Connecting to your workspace'}</h1>
       {agent && <p className="welcome-subtitle">{agent.description}</p>}
+      {agent && (
+        <p className="welcome-data-boundary">
+          Use fictional data. No connection to your systems.
+        </p>
+      )}
     </div>
   )
 }

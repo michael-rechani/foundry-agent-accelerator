@@ -135,7 +135,7 @@ export function CreatedAgentDetail({
   return (
     <section className="creation-detail" aria-label="Created agent details">
       <button className="inline-link" onClick={onBack}>
-        Back to Made in this Lab
+        Back to Published agents
       </button>
       <h2>{record.name}</h2>
       <div className="creation-actions">

@@ -4,7 +4,7 @@
   "template": {
     "model_profile": "reasoning",
     "label": "Finance & Billing",
-    "description": "Checks vendor bills and quotes against signed agreements, spots overcharges or changed terms, and flags who must approve.",
+    "description": "Checks vendor bills and quotes against sample signed agreements, spots overcharges or changed terms, and flags who must approve.",
     "input": "Paste any vendor bill, quote, or renewal terms — include a vendor name (like Meridian Cloud Advisory) or contract ID to check a stored agreement.",
     "output": "A clear billing review: exact math with nothing counted twice, changed terms, who needs to sign off, and an unsent note to the vendor.",
     "limits": "Checks invoice math, contract rates, and spending rules in read-only mode. Finance leaders and legal counsel handle payment holds, exceptions, contract changes, and vendor emails.",
@@ -34,7 +34,7 @@
       "review",
       "draft"
     ],
-    "summary": "Checks vendor bills and quotes against signed agreements, spots overcharges or changed terms, and flags who must approve.",
+    "summary": "Checks vendor bills and quotes against sample signed agreements, spots overcharges or changed terms, and flags who must approve.",
     "expected_behavior": "Breaks down rate overcharges, extra fees, and total-line math errors without double-counting, separates changed terms from math, and drafts an unsent vendor note.",
     "human_decision": "Finance leaders and legal counsel make the call on payment holds, exceptions, contract changes, and vendor notices.",
     "keywords": [

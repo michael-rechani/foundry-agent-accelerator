@@ -133,7 +133,9 @@ test('add-on technical details stay hidden until Under the hood is on', async ({
   ).toBeVisible()
 })
 
-test('Foundry links appear only under the hood', async ({ page }) => {
+test('Foundry setup links appear under the hood while agent trace links stay visible', async ({
+  page,
+}) => {
   await openCustomerView(page, { foundry_portal: foundryPortal })
   const projectLink = page.getByRole('link', {
     name: /Open project in Foundry/,
@@ -173,7 +175,13 @@ test('Foundry links appear only under the hood', async ({ page }) => {
   )
 
   await hoodSwitch(page).uncheck()
-  await expect(page.getByRole('link', { name: /Foundry/ })).toHaveCount(0)
+  await expect(projectLink).toHaveCount(0)
+  await expect(runtime).toBeHidden()
+  await expect(
+    page.locator('.agent-info-panel').getByRole('link', {
+      name: /See traces in Foundry/,
+    }),
+  ).toBeVisible()
 })
 
 test('breadcrumbs link back to the library from its tabs', async ({ page }) => {

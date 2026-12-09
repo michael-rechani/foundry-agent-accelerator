@@ -57,7 +57,7 @@ test('the workspace navigation has two primary destinations and groups diagnosti
   await tabs.getByRole('button', { name: /^Library/ }).click()
   for (const [name, heading] of [
     ['Try an agent', null],
-    ['Build your own', 'Publish to Microsoft Foundry'],
+    ['Build your own', 'Create from a template'],
     [/^Request log/, 'Request log'],
     ['Performance & pricing', 'Performance'],
     ['Overview', 'Operations'],
@@ -154,7 +154,7 @@ test('the Ready to chat and Made in this Lab tabs explain their counts at 1 and 
   await expect(
     page.getByRole('heading', {
       level: 1,
-      name: 'Publish to Microsoft Foundry',
+      name: 'Create from a template',
     }),
   ).toBeVisible()
 })

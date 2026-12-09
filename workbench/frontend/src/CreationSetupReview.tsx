@@ -109,27 +109,46 @@ export function CreationSetupReview({
         />
       </label>
       {acceptedInstructions !== undefined &&
-        acceptedInstructions !== draft.instructions &&
-        (instructions === acceptedInstructions ||
-          instructions === draft.instructions) && (
-          <p className="creation-help" role="status">
-            {instructions === acceptedInstructions
-              ? 'These are the task instructions you accepted while testing, not the template\u2019s prepared text. '
-              : 'These are the template\u2019s prepared instructions, not the ones you accepted while testing. '}
+        instructions !== acceptedInstructions && (
+          <p className="creation-notice" role="status">
+            {instructions === draft.instructions
+              ? 'These are the template\u2019s prepared instructions, not the ones you tested. '
+              : 'You edited these instructions after testing. Review your changes carefully or test the updated wording before creating in Foundry. '}
             <button
               className="inline-link"
               disabled={busy || !!pending}
-              onClick={() =>
-                onInstructions(
-                  instructions === acceptedInstructions
-                    ? draft.instructions
-                    : acceptedInstructions,
-                )
-              }
+              onClick={() => onInstructions(acceptedInstructions)}
             >
-              {instructions === acceptedInstructions
-                ? 'Use the prepared text instead'
-                : 'Use the accepted text'}
+              Use the tested text
+            </button>
+          </p>
+        )}
+      {acceptedInstructions !== undefined &&
+        acceptedInstructions !== draft.instructions &&
+        instructions === acceptedInstructions && (
+          <p className="creation-help" role="status">
+            These are the task instructions you accepted while testing, not the
+            template&apos;s prepared text.{' '}
+            <button
+              className="inline-link"
+              disabled={busy || !!pending}
+              onClick={() => onInstructions(draft.instructions)}
+            >
+              Use the prepared text instead
+            </button>
+          </p>
+        )}
+      {acceptedInstructions === undefined &&
+        instructions !== draft.instructions && (
+          <p className="creation-notice" role="status">
+            You edited the prepared instructions. Review your changes before
+            creating in Foundry.{' '}
+            <button
+              className="inline-link"
+              disabled={busy || !!pending}
+              onClick={() => onInstructions(draft.instructions)}
+            >
+              Reset to prepared text
             </button>
           </p>
         )}

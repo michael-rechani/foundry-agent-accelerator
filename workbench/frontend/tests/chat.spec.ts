@@ -1,7 +1,10 @@
 import { expect, test } from '@playwright/test'
 import { docsScreenshot, guidedReview } from './fixtures'
+import { catalog, scorecards } from './helpers/catalog'
+import { foundryPortal, labConfig } from './helpers/lab-config'
+import { mockApi } from './helpers/mock-api'
 import { openDetails, openWorkspace, send } from './helpers/chat-lab'
-import { openLibraryTab } from './helpers/navigation'
+import { hoodSwitch, openLibraryTab, waitForLab } from './helpers/navigation'
 
 test('shared privacy notice is visible before sending or saving', async ({
   page,
@@ -332,4 +335,124 @@ test('composer grows within viewport bounds and shrinks again', async ({
   await page.screenshot({ path: testInfo.outputPath('expanded-composer.png') })
   await editor.fill('Short draft')
   expect((await editor.boundingBox())!.height).toBeLessThan(grown.height)
+})
+
+test('Try example confirms before replacing a typed draft on the already-selected agent', async ({
+  page,
+}) => {
+  await openWorkspace(page)
+  const editor = page.getByRole('textbox', { name: 'Message', exact: true })
+  await editor.fill('My unsent custom question')
+  await page
+    .locator('.showcase-tile')
+    .first()
+    .getByRole('button', { name: 'Try example' })
+    .click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(editor).toHaveValue('My unsent custom question')
+})
+
+test('shows honest template scorecard, Foundry proof without Developer tools, and hides template scorecards on custom agents', async ({
+  page,
+}) => {
+  const customAgent = {
+    ...guidedReview,
+    id: 'created-custom-1',
+    agent: 'custom-support-agent',
+    label: 'Custom Support Bot',
+    summary: 'User-created custom agent derived from Customer Support.',
+  }
+  const config = labConfig({
+    agents: [
+      {
+        ...guidedReview,
+        id: 'customer-support-escalation',
+        agent: 'customer-support-escalation-agent',
+        label: 'Customer Support',
+      },
+      customAgent,
+    ],
+    default_agent: 'customer-support-escalation',
+    foundry_portal: foundryPortal,
+    history_enabled: false,
+  })
+  const createdRecord = {
+    id: customAgent.id,
+    name: customAgent.label,
+    foundry_name: customAgent.agent,
+    foundry_version: '1',
+    template_id: 'customer-support-escalation',
+    template_label: 'Customer Support',
+    model: 'gpt-5.4-mini',
+    instructions: 'Custom instructions.',
+    created_at: '2026-11-06T00:00:00Z',
+    agent: customAgent,
+  }
+  await mockApi(page, ({ path, respond }) => {
+    if (path === '/api/config') return respond(config)
+    if (path === '/api/agent-templates') return respond(catalog)
+    if (path === '/api/agent-scorecards') return respond(scorecards)
+    if (path === '/api/agents') return respond({ items: [createdRecord] })
+    if (path === '/api/reviews')
+      return respond({
+        request_id: 'req-proof-1',
+        status: 'completed',
+        agent: 'customer-support-escalation-agent',
+        text: 'Reviewed the fictional support escalation.',
+        elapsed_ms: 1400,
+        receipts: [
+          {
+            tool: 'lookup_support_account',
+            call_id: 'call-proof-1',
+            verified: true,
+            agent: 'customer-support-escalation-agent',
+            output: 'Enterprise Premier',
+          },
+        ],
+      })
+    return respond({ error: 'not_found' }, 404)
+  })
+  await page.goto('/#chat')
+  await waitForLab(page)
+  await hoodSwitch(page).uncheck()
+
+  // Built-in agent shows honest template test attribution & Foundry traces without Developer tools.
+  await page.locator('.agent-about > summary').click()
+  const about = page.locator('.agent-info-panel')
+  await expect(about).toContainText('Template test:')
+  await expect(about).toContainText('sample checks passed')
+  await expect(
+    about.getByRole('link', { name: /See traces in Foundry/ }),
+  ).toBeVisible()
+  await page.locator('.agent-about > summary').click()
+
+  // Sending a turn displays Microsoft Foundry runtime proof & trace link without Developer tools.
+  await page
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .fill('Test fictional account escalation')
+  await page.getByRole('button', { name: 'Send message' }).click()
+  await expect(page.locator('.assistant-message')).toContainText(
+    'Reviewed the fictional support escalation.',
+  )
+  await page.locator('.answer-details > summary').click()
+  const proof = page.locator('.answer-foundry-proof')
+  await expect(proof).toBeVisible()
+  await expect(proof).toContainText('Ran on Microsoft Foundry')
+  await expect(proof).toContainText('customer-support-escalation-agent')
+  await expect(
+    proof.getByRole('link', { name: /See this agent's traces in Foundry/ }),
+  ).toBeVisible()
+
+  // Switching to a custom created agent must NOT display the base template's scorecard.
+  await page.locator('.agent-picker').click()
+  await page
+    .getByRole('dialog', { name: 'Choose an agent' })
+    .getByRole('button', { name: /Custom Support Bot/ })
+    .click()
+  await page.getByRole('button', { name: 'Switch agent' }).click()
+  await page.locator('.agent-about > summary').click()
+  await expect(about).not.toContainText('Template test:')
 })

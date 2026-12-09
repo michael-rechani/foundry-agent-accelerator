@@ -130,6 +130,7 @@ export function SpecBuildPanel({
     nonPrintableName.test(spec.name) ? '' : spec.name,
   )
   const [task, setTask] = useState(spec.instructions)
+  const [testedTask, setTestedTask] = useState<string | null>(null)
   const [trying, setTrying] = useState(false)
   const lastSpec = useRef({ name: spec.name, instructions: spec.instructions })
   const submitting = useRef(false)
@@ -488,7 +489,7 @@ export function SpecBuildPanel({
             className="library-secondary"
             onClick={build.onOpenMade}
           >
-            See it in Made in this Lab
+            See it in Published agents
           </button>
           {!ready && (!running || (promptOnly && pollPaused)) && (
             <button
@@ -514,7 +515,7 @@ export function SpecBuildPanel({
         {promptOnly &&
           (record.status === 'interrupted' || record.status === 'failed') && (
             <p>
-              To reconcile the existing request, open Made in this Lab and
+              To reconcile the existing request, open Published agents and
               resume this saved agent. Do not create another one.
             </p>
           )}
@@ -608,6 +609,12 @@ export function SpecBuildPanel({
               hidden control characters.
             </p>
           )}
+          {testedTask !== null && task !== testedTask && (
+            <p className="agent-spec-note" role="status">
+              You edited these instructions after testing. Run another try below
+              to verify your changes before creating in Foundry.
+            </p>
+          )}
           {promptTry && !pending && (
             <PromptAgentTry
               key={task}
@@ -616,6 +623,7 @@ export function SpecBuildPanel({
               active={promptTry.active}
               disabled={!validTask || busy || disabled}
               onRunning={setTrying}
+              onTested={setTestedTask}
             />
           )}
           <p>

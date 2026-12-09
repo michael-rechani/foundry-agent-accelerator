@@ -201,7 +201,7 @@ test('the test panel, a proposed revision and the accepted text in Create agent,
     .click()
   await expect(
     page.getByRole('heading', {
-      name: 'Publish to Microsoft Foundry',
+      name: 'Create from a template',
       level: 1,
     }),
   ).toBeVisible()

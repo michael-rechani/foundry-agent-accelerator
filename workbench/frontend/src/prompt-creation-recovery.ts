@@ -7,7 +7,7 @@ export type PromptReceipt = {
 }
 
 export const recoveryUnavailable =
-  'This browser cannot safely read or save its creation receipt. No new request was sent. Restore browser storage or check Made in this Lab before creating again.'
+  'This browser cannot safely read or save its creation receipt. No new request was sent. Restore browser storage or check Published agents before creating again.'
 
 export function withPromptReceiptLock<T>(callback: () => T): Promise<T> {
   if (!navigator.locks) return Promise.reject(new Error(recoveryUnavailable))

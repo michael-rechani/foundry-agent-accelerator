@@ -104,7 +104,7 @@ test('a job nothing matches says so and offers a way forward', async ({
   await ask.getByRole('button', { name: 'Create an agent' }).click()
   await expect(
     page.getByRole('heading', {
-      name: 'Publish to Microsoft Foundry',
+      name: 'Create from a template',
       exact: true,
     }),
   ).toBeVisible()

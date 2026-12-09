@@ -297,7 +297,7 @@ test('automatic external action request is flagged honestly as Connected + human
     .click()
   await expect(
     page.getByRole('heading', {
-      name: 'Publish to Microsoft Foundry',
+      name: 'Create from a template',
       level: 1,
     }),
   ).toBeVisible()

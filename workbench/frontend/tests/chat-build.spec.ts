@@ -43,7 +43,7 @@ test('the spec card can start Create agent on the template it points to', async 
     .click()
   await expect(
     page.getByRole('heading', {
-      name: 'Publish to Microsoft Foundry',
+      name: 'Create from a template',
       level: 1,
     }),
   ).toBeVisible()
@@ -174,11 +174,11 @@ test('an uncertain publication keeps the same request after navigation', async (
   await expect(panel).toContainText(request.idempotency_key)
 
   await buildNav(page)
-    .getByRole('button', { name: 'Publish to Foundry' })
+    .getByRole('button', { name: 'Start from a template' })
     .click()
   await expect(
     page.getByRole('heading', {
-      name: 'Publish to Microsoft Foundry',
+      name: 'Create from a template',
       level: 1,
     }),
   ).toBeVisible()

@@ -444,7 +444,11 @@ export default function ChatWorkspace() {
       }
       setTimeout(() => editor.current?.focus(), 0)
     }
-    if (target.id === selected && !turns.length) {
+    if (
+      target.id === selected &&
+      !turns.length &&
+      (!draft.trim() || draft === input)
+    ) {
       run()
       return
     }
@@ -698,7 +702,12 @@ export default function ChatWorkspace() {
           }
           config={config}
           agent={agent}
-          templateId={agent ? templateIdFor(agent.id) : undefined}
+          templateId={
+            agent &&
+            !createdAgents.records.some((record) => record.id === agent.id)
+              ? templateIdFor(agent.id)
+              : undefined
+          }
           scorecards={scorecardsState.scorecards}
           selected={selected}
           autoRouteOption={autoRouteOption}
@@ -947,6 +956,7 @@ export default function ChatWorkspace() {
         ) : view === 'voice' ? (
           <VoiceLiveWorkspace
             initialTemplateId={voiceTemplateId}
+            onTemplateChange={setVoiceTemplateId}
             onNotice={setNotice}
           />
         ) : view === 'log' ? (

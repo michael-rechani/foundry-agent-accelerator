@@ -381,13 +381,11 @@ export function AgentCreationWorkspace({
       <div className="creation-heading">
         <div>
           <h1>
-            {view === 'create'
-              ? 'Publish to Microsoft Foundry'
-              : 'Published agents'}
+            {view === 'create' ? 'Create from a template' : 'Published agents'}
           </h1>
           <p>
             {view === 'create'
-              ? 'Start from a working example or describe your own workflow. You’ll review the name, instructions, and cost before anything is created.'
+              ? 'Pick a ready template or describe your job. You’ll review the name, instructions, and cost before creating in Foundry.'
               : 'Real Microsoft Foundry agents published in this Lab. Open any ready agent in chat or inspect its setup.'}
           </p>
         </div>
@@ -431,7 +429,7 @@ export function AgentCreationWorkspace({
         <>
           <ol className="creation-steps">
             {[
-              'Describe the job',
+              'Pick a template and job',
               'Review name, instructions and tools',
               'Create in Foundry and try it',
             ].map((label, index) => (
@@ -509,8 +507,14 @@ export function AgentCreationWorkspace({
                 setError('')
                 setConsent(false)
               }}
-              onName={setName}
-              onInstructions={setInstructions}
+              onName={(value) => {
+                setName(value)
+                setConsent(false)
+              }}
+              onInstructions={(value) => {
+                setInstructions(value)
+                setConsent(false)
+              }}
               onConsent={setConsent}
               onPublish={() => void publish()}
               onCheck={() => void checkSubmission()}

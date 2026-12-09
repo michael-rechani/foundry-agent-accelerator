@@ -78,7 +78,7 @@ test('creating from the library preselects the template without preparing or pub
     .click()
   await expect(
     page.getByRole('heading', {
-      name: 'Publish to Microsoft Foundry',
+      name: 'Create from a template',
       exact: true,
     }),
   ).toBeVisible()
