@@ -48,19 +48,22 @@ def demo_policy(template_id):
             return policy + (
                 "SLA policy: use calculate_sla_elapsed on copied UTC timestamps (flag negative results as "
                 "conflicts, never absolute values); elapsed time alone never proves a breach or credit. "
-                "Never approve/promise credits, ETAs, or severity changes; label replies UNSENT DRAFT.\n\n"
+                "Never approve/promise credits, ETAs, or severity changes; label replies UNSENT DRAFT. "
+                "State caveats once clearly; avoid repetitive disclaimers.\n\n"
             )
         if template_id == "finance-contract-control":
             return policy + (
                 "Contract-control policy: use calculate_control_math on copied invoice and contract figures, "
                 "verify echoed inputs, and keep contract-term conflicts separate from variance math. "
-                "Never approve, pay, hold, reject, amend, or give legal advice; label notices UNSENT DRAFT.\n\n"
+                "Never approve, pay, hold, reject, amend, or give legal advice; label notices UNSENT DRAFT. "
+                "State caveats once clearly; avoid repetitive disclaimers.\n\n"
             )
         return policy + (
             "Field safety policy: lead with mandatory LOTO/PPE gates; use lookup_field_asset, "
             "lookup_safety_checklist, and calculate_inspection_window (flag negative days as date_conflict, "
             "never clear an asset on math alone). Never waive LOTO/PPE, verify zero energy, diagnose, "
-            "dispatch, or authorize isolation/shutdown/return to service; label notes UNSENT DRAFT.\n\n"
+            "dispatch, or authorize isolation/shutdown/return to service; label notes UNSENT DRAFT. "
+            "State caveats once clearly.\n\n"
         )
     return DEMO_POLICY
 
@@ -92,6 +95,53 @@ def read_configuration(environment=None):
             "AGENT_INCLUDE_ENCRYPTED_REASONING": encrypted_reasoning == "true"}
 
 
+def _dedupe_stream_replace_middleware():
+    """Drop redundant merge_mode='replace' text/reasoning updates after streamed append deltas.
+
+    agent-framework-openai yields incremental 'append' deltas followed by a full-text
+    'replace' chunk on *.done events, while agent-framework-foundry-hosting ignores
+    merge_mode and concatenates both into the hosted Responses output.
+    """
+    from agent_framework import ChatMiddleware
+
+    class DedupeStreamReplaceMiddleware(ChatMiddleware):
+        async def process(self, context, call_next):
+            await call_next()
+            result = getattr(context, "result", None)
+            if not getattr(context, "stream", False) or result is None or not hasattr(result, "with_update_transform"):
+                return
+            seen_append = set()
+
+            def filter_update(update):
+                contents = getattr(update, "contents", None)
+                if not contents:
+                    return update
+                message_id = getattr(update, "message_id", None)
+                kept = []
+                dropped = False
+                for content in contents:
+                    ctype = getattr(content, "type", None)
+                    if ctype in ("text", "text_reasoning") and getattr(content, "text", None) is not None:
+                        props = getattr(content, "additional_properties", None) or {}
+                        kind = "refusal" if props.get("model_output_kind") == "refusal" else ctype
+                        key = (message_id, kind, getattr(content, "id", None))
+                        if getattr(content, "merge_mode", None) == "replace":
+                            if key in seen_append:
+                                dropped = True
+                                continue
+                            seen_append.add(key)
+                        elif content.text:
+                            seen_append.add(key)
+                    kept.append(content)
+                if dropped:
+                    update.contents = kept
+                return update
+
+            result.with_update_transform(filter_update)
+
+    return DedupeStreamReplaceMiddleware()
+
+
 def build_agent(credential, environment=None):
     from agent_framework import Agent
     from agent_framework.foundry import FoundryChatClient
@@ -110,6 +160,7 @@ def build_agent(credential, environment=None):
         instructions=demo_policy(config["DEMO_TEMPLATE_ID"]) + config["AGENT_INSTRUCTIONS"],
         tools=tools,
         default_options=options,
+        middleware=[_dedupe_stream_replace_middleware()],
     )
 
 

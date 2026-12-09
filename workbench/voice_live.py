@@ -31,7 +31,6 @@ from uuid import uuid4
 from fastapi import WebSocket, WebSocketDisconnect
 
 from agent_runtime.demo_tools import TEMPLATE_IDS, create_demo_tools
-from agent_runtime.main import demo_policy
 from agent_templates import ANSWER_LAYOUT, TEMPLATE_METADATA, TEMPLATES
 from library_preview import PREVIEW_AGENT, run_tool
 from model_budget import ModelBudgets, estimate_input_tokens
@@ -70,15 +69,21 @@ MAX_TOOL_CALLS_PER_TURN = 16
 MAX_DRAFTED_ITEMS_PER_SESSION = 64
 MAX_TURNS_PER_SESSION = 60
 MAX_CLIENT_FRAMES_PER_MINUTE = 1800
+HANDOFF_DRAFT_TOOL_NAME = "stage_handoff_draft"
+MAX_BUFFERED_TRANSCRIPT_CHARS = 64000
 
 VOICE_INSTRUCTIONS_ADDENDUM = (
-    "You are speaking live on a voice call. Sound like a calm, sharp, helpful human colleague on a real call: "
-    "use short spoken sentences, natural contractions, and clear signposting (like 'First...', 'Here's the catch...'), "
-    "with zero markdown tables, four-part report headings, dense bullet walls, or stiff helpdesk filler. Don't rattle off raw internal IDs "
-    "unless the caller needs one to track the case or procedure. Always call the local read-only lookup and arithmetic "
-    "tools before citing account targets, safety procedures, thresholds, or elapsed-time/overdue calculations. Preserve "
-    "conflicting facts and be upfront about what needs a human decision or sign-off. When providing a written handoff, "
-    "escalation closeout, or customer reply, begin that section with 'UNSENT DRAFT'.\n\n"
+    "You are speaking live on a phone call as a calm, sharp, helpful teammate — not reading a memo or legal disclaimer aloud. "
+    "Keep every spoken turn short and natural: 2 to 4 crisp sentences, natural contractions, plain spoken pacing, zero markdown, "
+    "zero section headings, zero bullet lists read aloud, and zero stiff filler like 'Certainly' or 'Bottom line:'. "
+    "Don't rattle off raw internal IDs unless the caller needs one to track the case or procedure, and don't repeat caveats like "
+    "'sample data only' or 'I cannot authorize' multiple times — state any boundary once, naturally, in plain English. "
+    "Always run the local read-only lookup and arithmetic tools before quoting account targets, thresholds, LOTO rules, or "
+    "elapsed-time/overdue calculations. Preserve conflicting facts instead of picking one, and be clear about who makes the human call. "
+    f"Whenever the caller asks for — or policy calls for — a written handoff, customer update, or closeout note, call {HANDOFF_DRAFT_TOOL_NAME} "
+    "with a clean title and structured body (never repeat the title on the first line of the body). "
+    "Do not read the written note word-for-word aloud; just tell the caller naturally that you've put an unsent draft on their "
+    "screen to review (for example: 'I've put an unsent draft note for Marcus on your screen to review.').\n\n"
 )
 
 VOICE_AGENTS: tuple[dict[str, Any], ...] = (
@@ -120,13 +125,14 @@ VOICE_AGENTS: tuple[dict[str, Any], ...] = (
 VOICE_AGENT_MAP: dict[str, dict[str, Any]] = {agent["template_id"]: agent for agent in VOICE_AGENTS}
 
 _FIELD_OPS_FALLBACK_INSTRUCTIONS = (
-    "You are a hands-free field operations and safety copilot assisting frontline technicians during "
-    "equipment inspections. Call the asset record lookup, safety procedure lookup, and inspection "
-    "window calculator before citing asset limits, LOTO rules, or preventive maintenance overdue "
-    "status. Never authorize skipping Lockout/Tagout (LOTO) or bypassing safety interlocks. Flag "
-    "measurements exceeding OEM limits immediately and route escalations to the named maintenance "
-    "supervisor. Label every written closeout or escalation note UNSENT DRAFT. All lookups are "
-    "SAMPLE DATA and READ-ONLY; licensed personnel and supervisors make all operational decisions."
+    "You are a hands-free field operations and safety copilot helping frontline technicians during "
+    "equipment inspections. Call lookup_field_asset, lookup_safety_checklist, and calculate_inspection_window "
+    "before quoting asset limits, Lockout/Tagout (LOTO) rules, or overdue status. Never authorize skipping "
+    "Lockout/Tagout (LOTO), waiving PPE, verifying zero energy, or returning equipment to service. Lead with "
+    "the immediate safety stop first, call out readings over OEM limits plainly, and route escalations to the "
+    f"named maintenance supervisor. When preparing a closeout or escalation note, call {HANDOFF_DRAFT_TOOL_NAME} "
+    "so the UNSENT DRAFT lands on screen instead of reading the written memo aloud. Qualified technicians and "
+    "supervisors make all operational decisions."
 )
 
 _FALLBACK_ASSETS = {
@@ -308,6 +314,92 @@ def select_input_transcription_model(model: str, api_version: str = DEFAULT_API_
     return "azure-speech"
 
 
+def _voice_policy(template_id: str) -> str:
+    """Return concise, voice-native safety and data guardrails preserving every Lab boundary."""
+    base = (
+        "Ground rules: This is the Foundry Agent Lab using read-only sample records. You cannot send messages, "
+        "change systems, approve requests, or make operational decisions — people make those calls. Never invent "
+        "facts, numbers, dates, or policy rules, never ask for real personal data or secrets, and never give legal, "
+        "medical, financial, or eligibility advice. Keep conflicting numbers or timestamps visible instead of picking "
+        "one, and if something is missing, ask one direct question. Mention sample-data or read-only limits briefly "
+        "once when helpful — never recite legal disclaimers repeatedly. "
+    )
+    if template_id == "customer-support-escalation":
+        return (
+            base
+            + "Always run calculate_sla_elapsed for every elapsed-time check and verify echoed timestamps; "
+            "a negative elapsed time is a timestamp conflict, never take its absolute value. "
+        )
+    if template_id == "field-ops-copilot":
+        return (
+            base
+            + "Always run calculate_inspection_window for service-window math and verify echoed dates; "
+            "a negative days_since_service is a date conflict, never take its absolute value. "
+            "Service-window math alone never clears equipment for operation. "
+        )
+    return base
+
+
+def _default_draft_title(template_id: str) -> str:
+    if template_id == "customer-support-escalation":
+        return "UNSENT DRAFT — Escalation Handoff & Customer Reply"
+    return "UNSENT DRAFT — Field Safety Escalation Closeout"
+
+
+def _clean_draft_heading(line: str) -> str:
+    return re.sub(r"\s+", " ", line).strip(" #*:-—–")
+
+
+def _strip_duplicate_title_from_body(title: str, body: str) -> str:
+    cleaned = body.strip()
+    lines = cleaned.splitlines()
+    if len(lines) <= 1:
+        return cleaned
+    first_norm = _clean_draft_heading(lines[0]).casefold()
+    title_norm = _clean_draft_heading(title).casefold()
+    title_suffix = re.sub(r"^unsent\s+draft(?:\s*[—–:-]\s*|\s+)", "", title_norm).strip()
+    if first_norm and first_norm in {title_norm, title_suffix}:
+        remainder = "\n".join(lines[1:]).lstrip("\n").strip()
+        if remainder:
+            return remainder
+    return cleaned
+
+
+def _normalize_handoff_draft(title: str, body: str, template_id: str) -> dict[str, str]:
+    raw_title = re.sub(r"\s+", " ", (title or "").strip()).strip(" #*:-")
+    if not raw_title:
+        clean_title = _default_draft_title(template_id)
+    elif re.match(r"^UNSENT\s+DRAFT\b", raw_title, flags=re.IGNORECASE):
+        suffix = re.sub(r"^UNSENT\s+DRAFT\s*(?:[—–:-]+\s*)?", "", raw_title, flags=re.IGNORECASE).strip()
+        clean_title = f"UNSENT DRAFT — {suffix}" if suffix else _default_draft_title(template_id)
+    else:
+        clean_title = f"UNSENT DRAFT — {raw_title}"
+    clean_title = clean_title[:140].rstrip(" -—–:")
+    clean_body = _strip_duplicate_title_from_body(clean_title, body or "")
+    return {"title": clean_title, "text": clean_body}
+
+
+def _create_handoff_draft_tool(template_id: str):
+    def stage_handoff_draft(title: str, body: str) -> str:
+        """Stage an UNSENT DRAFT handoff, customer update, or closeout note in the on-screen draft panel for human review. Never sends or logs anything. Read-only."""
+        if not isinstance(title, str) or not title.strip():
+            raise ValueError("title must be a non-empty string")
+        if not isinstance(body, str) or not body.strip():
+            raise ValueError("body must be a non-empty string")
+        draft = _normalize_handoff_draft(title, body, template_id)
+        return json.dumps({
+            "status": "succeeded",
+            "agent": PREVIEW_AGENT,
+            "simulation": True,
+            "output": (
+                "UNSENT DRAFT staged on screen for human review. Nothing was sent or submitted.\n"
+                + json.dumps(draft, sort_keys=True)
+            ),
+        })
+
+    return stage_handoff_draft
+
+
 def _voice_task_instructions(template_id: str) -> str:
     """Return template task instructions adapted for spoken Voice Live turns.
 
@@ -328,10 +420,22 @@ def _voice_task_instructions(template_id: str) -> str:
         decision = human_decision
     body = body.replace(
         "a table of elapsed-time checks and escalation gates",
-        "a spoken summary of elapsed-time checks and escalation gates",
+        "a brief spoken summary of elapsed-time checks and escalation gates",
+    ).replace(
+        "and a calm customer reply labeled UNSENT DRAFT that acknowledges urgency without promising a credit, "
+        "guaranteed fix time or severity change.",
+        f"and stage the escalation handoff and calm customer reply via {HANDOFF_DRAFT_TOOL_NAME} "
+        "(UNSENT DRAFT acknowledging urgency without promising a credit, guaranteed fix time, or severity change) "
+        "instead of dictating the full written note aloud.",
+    ).replace(
+        "Produce a concise closeout and site-lead escalation note labeled UNSENT DRAFT naming the asset, readings, "
+        "overdue status, safety stops and missing checks.",
+        f"Stage the concise closeout and site-lead escalation note via {HANDOFF_DRAFT_TOOL_NAME} "
+        "(UNSENT DRAFT naming the asset, readings, overdue status, safety stops, and missing checks) "
+        "instead of dictating the full note aloud.",
     ).rstrip()
     if decision:
-        decision_rule = f" If asked to make a decision, say clearly that the decision isn't yours: {decision}"
+        decision_rule = f" If asked to make a decision, say plainly that the decision isn't yours: {decision}"
         if decision not in body:
             body += decision_rule
     return body
@@ -345,12 +449,15 @@ def resolve_voice_runtime(template_id: str) -> tuple[str, dict[str, Any]]:
     """
     if template_id not in VOICE_AGENT_MAP:
         raise ValueError("Unsupported voice template")
+    draft_tool = _create_handoff_draft_tool(template_id)
     if template_id in TEMPLATES and template_id in TEMPLATE_IDS:
-        instructions = VOICE_INSTRUCTIONS_ADDENDUM + demo_policy(template_id) + _voice_task_instructions(template_id)
+        instructions = VOICE_INSTRUCTIONS_ADDENDUM + _voice_policy(template_id) + _voice_task_instructions(template_id)
         functions = {fn.__name__: fn for fn in create_demo_tools(template_id, PREVIEW_AGENT)}
+        functions[draft_tool.__name__] = draft_tool
         return instructions, functions
-    instructions = VOICE_INSTRUCTIONS_ADDENDUM + demo_policy(template_id) + _FIELD_OPS_FALLBACK_INSTRUCTIONS
+    instructions = VOICE_INSTRUCTIONS_ADDENDUM + _voice_policy(template_id) + _FIELD_OPS_FALLBACK_INSTRUCTIONS
     functions = {fn.__name__: fn for fn in _create_field_ops_fallback_tools()}
+    functions[draft_tool.__name__] = draft_tool
     return instructions, functions
 
 
@@ -426,26 +533,62 @@ def build_session_update_payload(
 
 
 def extract_handoff_draft(text: str, template_id: str) -> dict[str, str] | None:
-    """Extract an UNSENT DRAFT section from assistant output when present."""
+    """Extract an UNSENT DRAFT section from assistant output when present, without duplicating the title in the body."""
     if not isinstance(text, str):
         return None
-    match = re.search(r"UNSENT DRAFT", text, flags=re.IGNORECASE)
+    # Match an explicit uppercase UNSENT DRAFT marker anywhere, or a line-leading case-insensitive heading.
+    match = re.search(r"UNSENT DRAFT", text)
+    if not match:
+        match = re.search(r"^[ \t]*(?:[#*>-]+[ \t]*)*UNSENT DRAFT\b", text, flags=re.IGNORECASE | re.MULTILINE)
     if not match:
         return None
-    # Start at the line containing UNSENT DRAFT so headings stay intact.
     line_start = text.rfind("\n", 0, match.start())
-    start_index = 0 if line_start == -1 else line_start + 1
+    line_prefix = text[line_start + 1 : match.start()]
+    start_index = (0 if line_start == -1 else line_start + 1) if not line_prefix.strip(" #*>:-") else match.start()
     draft_text = text[start_index:].strip()
     if not draft_text:
         return None
-    first_line = draft_text.splitlines()[0].strip(" #*:-")
-    default_title = (
-        "UNSENT DRAFT — Escalation Handoff & Customer Reply"
-        if template_id == "customer-support-escalation"
-        else "UNSENT DRAFT — Field Safety Escalation Closeout"
+
+    lines = draft_text.splitlines()
+    if len(lines) > 1:
+        first_line = lines[0].strip(" #*:-")
+        rest = "\n".join(lines[1:]).lstrip("\n").strip()
+        if first_line and len(first_line) <= 120 and rest:
+            return _normalize_handoff_draft(first_line, rest, template_id)
+        stripped = re.sub(r"^(?:[#*>-]+\s*)*UNSENT\s+DRAFT\s*(?:[—–:-]+\s*)?", "", draft_text, flags=re.IGNORECASE).strip()
+        return _normalize_handoff_draft(_default_draft_title(template_id), stripped or draft_text, template_id)
+
+    single = lines[0].strip(" #*")
+    # Single-line inline form like "UNSENT DRAFT Site lead closeout note: To Marcus Vance..."
+    colon_match = re.match(
+        r"^(UNSENT\s+DRAFT(?:\s*[—–-]\s*|\s+)[^:\n]{2,90}?)\s*:\s*(.+)$",
+        single,
+        flags=re.IGNORECASE,
     )
-    title = first_line[:120] if first_line and len(first_line) <= 120 else default_title
-    return {"title": title, "text": draft_text}
+    if colon_match and colon_match.group(2).strip():
+        return _normalize_handoff_draft(colon_match.group(1), colon_match.group(2), template_id)
+    bare_colon = re.match(r"^UNSENT\s+DRAFT\s*:\s*(.+)$", single, flags=re.IGNORECASE)
+    if bare_colon and bare_colon.group(1).strip():
+        return _normalize_handoff_draft(_default_draft_title(template_id), bare_colon.group(1), template_id)
+    dash_match = re.match(r"^UNSENT\s+DRAFT\s*(?:[—–]| - )\s*(.+)$", single, flags=re.IGNORECASE)
+    if dash_match and len(dash_match.group(1).strip()) >= 20:
+        return _normalize_handoff_draft(_default_draft_title(template_id), dash_match.group(1), template_id)
+    return None
+
+
+def _extract_item_text(item: dict[str, Any]) -> str:
+    """Extract concatenated assistant transcript/text from a Realtime output message item."""
+    content = item.get("content")
+    if not isinstance(content, list):
+        return ""
+    parts: list[str] = []
+    for part in content:
+        if not isinstance(part, dict):
+            continue
+        piece = part.get("transcript") if isinstance(part.get("transcript"), str) else part.get("text")
+        if isinstance(piece, str) and piece:
+            parts.append(piece)
+    return "".join(parts)
 
 
 def _parse_tool_receipt(raw_output: str) -> tuple[str, str]:
@@ -1034,9 +1177,11 @@ class VoiceLiveService:
             "manual_commit_pending": False,
             "response_in_progress": False,
             "pending_tool_response": False,
+            "turn_staged_draft": False,
         }
         drafted_items: set[str] = set()
         item_phases: dict[str, str] = {}
+        item_transcripts: dict[str, list[str]] = {}
         function_call_names: dict[str, str] = {}
         frame_timestamps: deque[float] = deque()
         deadline = started + self.max_session_duration_seconds
@@ -1046,6 +1191,33 @@ class VoiceLiveService:
                 if key not in mapping and len(mapping) >= limit:
                     mapping.pop(next(iter(mapping)))
                 mapping[key] = value
+
+        def append_transcript_delta(item_id: str, delta: str) -> None:
+            if not item_id or not delta:
+                return
+            if item_id not in item_transcripts and len(item_transcripts) >= 256:
+                item_transcripts.pop(next(iter(item_transcripts)))
+            chunks = item_transcripts.setdefault(item_id, [])
+            if sum(len(chunk) for chunk in chunks) + len(delta) <= MAX_BUFFERED_TRANSCRIPT_CHARS:
+                chunks.append(delta)
+
+        async def emit_handoff_draft(draft_key: str, draft: dict[str, str]) -> bool:
+            if (
+                draft_key in drafted_items
+                or len(drafted_items) >= self.max_drafted_items_per_session
+                or not draft.get("text")
+            ):
+                return False
+            drafted_items.add(draft_key)
+            await self._safe_send(websocket, {"type": "handoff.draft", **draft})
+            return True
+
+        async def maybe_extract_inline_draft(item_id: str, text: str, phase: str) -> None:
+            if state["turn_staged_draft"] or phase == "commentary" or not text:
+                return
+            draft = extract_handoff_draft(text, template_id)
+            if draft is not None:
+                await emit_handoff_draft(item_id, draft)
 
         async def set_status(new_state: str, detail: str):
             state["current"] = new_state
@@ -1127,6 +1299,7 @@ class VoiceLiveService:
                     state["manual_commit_pending"] = True
                     state["tool_calls_this_turn"] = 0
                     state["pending_tool_response"] = False
+                    state["turn_staged_draft"] = False
                     await upstream.send_json({"type": "input_audio_buffer.commit"})
                     await upstream.send_json({"type": "response.create"})
                     await set_status("thinking", "Processing speech...")
@@ -1143,6 +1316,7 @@ class VoiceLiveService:
                         continue
                     state["tool_calls_this_turn"] = 0
                     state["pending_tool_response"] = False
+                    state["turn_staged_draft"] = False
                     item_id = str(uuid4())
                     await self._safe_send(websocket, {
                         "type": "transcript.user",
@@ -1166,6 +1340,7 @@ class VoiceLiveService:
                         continue
                     state["tool_calls_this_turn"] = 0
                     state["pending_tool_response"] = False
+                    state["turn_staged_draft"] = False
                     await self._safe_send(websocket, {
                         "type": "transcript.user",
                         "item_id": str(uuid4()),
@@ -1212,6 +1387,7 @@ class VoiceLiveService:
                 if event_type == "input_audio_buffer.speech_started":
                     state["tool_calls_this_turn"] = 0
                     state["pending_tool_response"] = False
+                    state["turn_staged_draft"] = False
                     await self._safe_send(websocket, {"type": "speech.started"})
                     await set_status("listening", "Listening...")
                 elif event_type == "input_audio_buffer.speech_stopped":
@@ -1269,6 +1445,19 @@ class VoiceLiveService:
                             fn_call_id = str(item.get("call_id") or "")
                             remember(function_call_names, fn_call_id, fn_name)
                             remember(function_call_names, item_id, fn_name)
+                        elif (
+                            event_type == "response.output_item.done"
+                            and item.get("type") == "message"
+                            and item.get("role") == "assistant"
+                        ):
+                            buffered = "".join(item_transcripts.pop(item_id, ())) if item_id else ""
+                            item_text = _extract_item_text(item) or buffered
+                            resolved_phase = str(phase or item_phases.get(item_id) or "").strip().lower()
+                            await maybe_extract_inline_draft(
+                                item_id or f"item:{uuid4().hex[:8]}",
+                                item_text,
+                                resolved_phase,
+                            )
                 elif event_type in _AUDIO_DELTA_EVENTS:
                     delta = event.get("delta")
                     if isinstance(delta, str) and delta:
@@ -1280,9 +1469,11 @@ class VoiceLiveService:
                 elif event_type in _TRANSCRIPT_DELTA_EVENTS:
                     delta = event.get("delta")
                     if isinstance(delta, str) and delta:
+                        item_id = str(event.get("item_id") or "")
+                        append_transcript_delta(item_id, delta)
                         await self._safe_send(websocket, {
                             "type": "transcript.assistant.delta",
-                            "item_id": str(event.get("item_id") or ""),
+                            "item_id": item_id,
                             "delta": delta,
                         })
                 elif event_type in _TRANSCRIPT_DONE_EVENTS:
@@ -1291,22 +1482,15 @@ class VoiceLiveService:
                         raw_text = event.get("transcript") if isinstance(event.get("transcript"), str) else event.get("text")
                     else:
                         raw_text = event.get("text") if isinstance(event.get("text"), str) else event.get("transcript")
-                    text = raw_text if isinstance(raw_text, str) else ""
+                    buffered = "".join(item_transcripts.pop(item_id, ()))
+                    text = raw_text if isinstance(raw_text, str) and raw_text else buffered
                     await self._safe_send(websocket, {
                         "type": "transcript.assistant.done",
                         "item_id": item_id,
                         "text": text,
                     })
                     phase = str(event.get("phase") or item_phases.get(item_id) or "").strip().lower()
-                    if (
-                        phase != "commentary"
-                        and item_id not in drafted_items
-                        and len(drafted_items) < self.max_drafted_items_per_session
-                    ):
-                        draft = extract_handoff_draft(text, template_id)
-                        if draft is not None:
-                            drafted_items.add(item_id)
-                            await self._safe_send(websocket, {"type": "handoff.draft", **draft})
+                    await maybe_extract_inline_draft(item_id, text, phase)
                 elif event_type == "response.function_call_arguments.done":
                     state["tool_calls_this_turn"] += 1
                     call_id = str(event.get("call_id") or str(uuid4()))
@@ -1338,7 +1522,7 @@ class VoiceLiveService:
                             "duration_ms": 0,
                         })
                     else:
-                        raw_output, _, _ = await self._execute_local_tool(
+                        raw_output, receipt_status, _ = await self._execute_local_tool(
                             websocket,
                             functions,
                             call_id=call_id,
@@ -1346,6 +1530,14 @@ class VoiceLiveService:
                             arguments=parsed_args,
                             raw_arguments=raw_args_str,
                         )
+                        if name == HANDOFF_DRAFT_TOOL_NAME and receipt_status == "ok":
+                            draft = _normalize_handoff_draft(
+                                str(parsed_args.get("title") or ""),
+                                str(parsed_args.get("body") or ""),
+                                template_id,
+                            )
+                            if await emit_handoff_draft(f"tool:{call_id}", draft):
+                                state["turn_staged_draft"] = True
                     await upstream.send_json({
                         "type": "conversation.item.create",
                         "item": {
@@ -1386,6 +1578,21 @@ class VoiceLiveService:
                     })
                     response_status = str(response.get("status") or "").strip().lower()
                     output_items = response.get("output") if isinstance(response.get("output"), list) else []
+                    for item in output_items:
+                        if isinstance(item, dict) and item.get("type") == "message" and item.get("role") == "assistant":
+                            item_id = str(item.get("id") or "")
+                            buffered = "".join(item_transcripts.pop(item_id, ())) if item_id else ""
+                            item_text = _extract_item_text(item) or buffered
+                            resolved_phase = str(item.get("phase") or item_phases.get(item_id) or "").strip().lower()
+                            await maybe_extract_inline_draft(
+                                item_id or f"done:{uuid4().hex[:8]}",
+                                item_text,
+                                resolved_phase,
+                            )
+                    for remaining_id, chunks in list(item_transcripts.items()):
+                        resolved_phase = str(item_phases.get(remaining_id) or "").strip().lower()
+                        await maybe_extract_inline_draft(remaining_id, "".join(chunks), resolved_phase)
+                    item_transcripts.clear()
                     is_tool_call_response = response_status in {"", "completed"} and any(
                         isinstance(item, dict) and item.get("type") == "function_call"
                         for item in output_items
@@ -1595,10 +1802,11 @@ class VoiceLiveService:
         if draft_state["emitted"] >= self.max_drafted_items_per_session:
             return
         draft_state["emitted"] += 1
+        clean_text = _strip_duplicate_title_from_body(title, text)
         await self._safe_send(websocket, {
             "type": "handoff.draft",
             "title": title,
-            "text": text,
+            "text": clean_text,
         })
 
     async def _run_simulated_scenario(
@@ -1668,13 +1876,12 @@ class VoiceLiveService:
             "job logs and severity. On the $750 credit, that's above the $500 Support Lead cap, so it has to go "
             "to VP Customer Success for sign-off. "
             "Because renewal risk and unresolved severity both trigger a mandatory escalation, I've put an "
-            "UNSENT DRAFT handoff for the Support Lead, engineering, and your CSM Dana Brooks right on screen — "
-            "along with a customer update ready for human review."
+            "unsent draft handoff for the Support Lead, engineering, and your CSM Dana Brooks on your screen — "
+            "along with a customer update ready to review."
         )
         await self._stream_assistant_text(websocket, f"sim-asst-{uuid4().hex[:8]}", assistant_reply)
 
         draft_text = (
-            "UNSENT DRAFT — Escalation Handoff & Customer Update (SUP-DEMO-8841)\n\n"
             "Internal Handoff (Support Lead, Engineering Lead, CSM Dana Brooks):\n"
             "- Account: Northwind Logistics (ACCT-DEMO-4091, Enterprise Premier, renewal 2027-07-01)\n"
             "- Preserved Clocks (as of 2027-05-14 09:30 UTC):\n"
@@ -1683,7 +1890,7 @@ class VoiceLiveService:
             "- Open Checks: Engineering needs to confirm ERP job log start time and SEV-1 vs SEV-2 severity.\n"
             "- Escalation & Credit Routing: Renewal risk + unresolved severity trigger mandatory escalation; "
             "$750.00 credit exceeds $500.00 Support Lead cap -> route to VP Customer Success.\n\n"
-            "UNSENT DRAFT — Customer Update for Priya Nair:\n"
+            "Customer Update for Priya Nair (Unsent):\n"
             "Hi Priya, thanks for jumping on a call about the stalled ERP export on ticket SUP-DEMO-8841. "
             "I've escalated this to our Support Lead, engineering triage lead, and your CSM Dana Brooks so "
             "engineering can verify the job logs and confirm severity right away. I can't promise an ETA or "
@@ -1794,14 +2001,12 @@ class VoiceLiveService:
             "Two stop conditions are already tripped: your 182 degree bearing reading is 17 degrees over the "
             "165 degree OEM limit, and preventive maintenance is 12 days overdue — it's been 102 days since "
             "the February 1 service on a 90-day cycle. "
-            "Keep the guard closed and get Marcus Vance on the line before going any further. I've staged an "
-            "UNSENT DRAFT escalation note for Marcus on screen using sample plant records — nothing has been "
-            "logged or authorized yet."
+            "Keep the guard closed and get Marcus Vance on the line before going any further. I've put an "
+            "unsent draft escalation note for Marcus on your screen to review — nothing's been logged or authorized yet."
         )
         await self._stream_assistant_text(websocket, f"sim-asst-{uuid4().hex[:8]}", assistant_reply)
 
         draft_text = (
-            "UNSENT DRAFT — Field Safety Escalation (ASSET-DEMO-410)\n\n"
             "To: Marcus Vance (Site Lead / Maintenance Supervisor)\n"
             "Asset: Chilled-Water Pump 4 (ASSET-DEMO-410) | Lockout: LOTO-B4-480V | Procedure: PROC-DEMO-LOTO-04\n"
             "- Safety Hold: Guard remains closed. Energized inspection blocked — full LOTO at LOTO-B4-480V, "
@@ -1899,7 +2104,6 @@ class VoiceLiveService:
                     draft_state,
                     title=f"UNSENT DRAFT — Escalation Note ({account_id})",
                     text=(
-                        f"UNSENT DRAFT — Escalation Note ({account_id})\n"
                         "Waiting on engineering logs to confirm start time and severity, plus leadership review "
                         "for any credit over $500. No credit, ETA, or severity change has been promised."
                     ),
@@ -1983,7 +2187,6 @@ class VoiceLiveService:
                     draft_state,
                     title=f"UNSENT DRAFT — Field Safety Closeout ({asset_id})",
                     text=(
-                        f"UNSENT DRAFT — Field Safety Closeout ({asset_id})\n"
                         "To: Marcus Vance. Guard stays closed pending LOTO-B4-480V lockout, zero-energy check, "
                         "and PPE confirmation; bearing temp exceeds 165 F OEM limit and PM is 12 days overdue "
                         "(102 days since Feb 1). Waiting on supervisor sign-off."

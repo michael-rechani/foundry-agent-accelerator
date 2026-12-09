@@ -509,6 +509,89 @@ class RuntimeTests(unittest.TestCase):
             with self.subTest(interval=bad_interval), self.assertRaisesRegex(ValueError, "interval_days"):
                 calc("2027-02-01", "2027-05-14", bad_interval)
 
+    def test_stream_replace_middleware_prevents_doubled_hosted_output(self):
+        from agent_framework import ChatResponseUpdate, Content, ResponseStream
+        from agent_framework_foundry_hosting._responses import ResponseEventStream, _OutputItemTracker
+        from agent_runtime.main import _dedupe_stream_replace_middleware
+
+        async def collect_text(stream_iter, response_id):
+            event_stream = ResponseEventStream(response_id=response_id)
+            event_stream.emit_created()
+            event_stream.emit_in_progress()
+            tracker = _OutputItemTracker(event_stream)
+            emitted_deltas = []
+            async for update in stream_iter:
+                for content in update.contents:
+                    async for event in tracker.handle(content, update.message_id):
+                        if event.get("type") == "response.output_text.delta":
+                            emitted_deltas.append(event["delta"])
+            for _ in tracker.close():
+                pass
+            completed = event_stream.emit_completed()
+            output_texts = [
+                part["text"]
+                for item in completed["response"]["output"]
+                if item.get("type") == "message"
+                for part in item.get("content", [])
+                if part.get("type") == "output_text"
+            ]
+            return "".join(emitted_deltas), "".join(output_texts)
+
+        async def exercise():
+            middleware = _dedupe_stream_replace_middleware()
+            full_text = "## Result\nAccount ACCT-DEMO-4091 needs VP Customer Success sign-off."
+
+            def raw_stream():
+                async def _gen():
+                    yield ChatResponseUpdate(
+                        contents=[Content.from_text(full_text[:28], merge_mode="append")],
+                        role="assistant",
+                        message_id="msg_1",
+                    )
+                    yield ChatResponseUpdate(
+                        contents=[Content.from_text(full_text[28:], merge_mode="append")],
+                        role="assistant",
+                        message_id="msg_1",
+                    )
+                    # Mirrors RawOpenAIChatClient._parse_chunk_from_openai on response.output_text.done
+                    yield ChatResponseUpdate(
+                        contents=[Content.from_text(full_text, merge_mode="replace")],
+                        role="assistant",
+                        message_id="msg_1",
+                    )
+
+                return ResponseStream(_gen())
+
+            # Reproduce the upstream bug without middleware: _OutputItemTracker doubles the reply.
+            bug_deltas, bug_output = await collect_text(raw_stream(), "resp_bug")
+            self.assertEqual(bug_deltas, full_text + full_text)
+            self.assertEqual(bug_output, full_text + full_text)
+
+            async def call_next():
+                return None
+
+            context = MagicMock(stream=True, result=raw_stream())
+            await middleware.process(context, call_next)
+            fixed_deltas, fixed_output = await collect_text(context.result, "resp_1")
+            self.assertEqual(fixed_deltas, full_text)
+            self.assertEqual(fixed_output, full_text)
+
+            # A standalone merge_mode="replace" chunk with no preceding append deltas is preserved.
+            async def replace_only_stream():
+                yield ChatResponseUpdate(
+                    contents=[Content.from_text("Single non-streamed text.", merge_mode="replace")],
+                    role="assistant",
+                    message_id="msg_2",
+                )
+
+            context2 = MagicMock(stream=True, result=ResponseStream(replace_only_stream()))
+            await middleware.process(context2, call_next)
+            only_deltas, only_output = await collect_text(context2.result, "resp_2")
+            self.assertEqual(only_deltas, "Single non-streamed text.")
+            self.assertEqual(only_output, "Single non-streamed text.")
+
+        asyncio.run(exercise())
+
 
 if __name__ == "__main__":
     unittest.main()

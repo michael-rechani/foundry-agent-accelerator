@@ -319,7 +319,10 @@ class VoiceLiveConfigAndHelpersTests(CapturedLabLogs, unittest.TestCase):
         self.assertEqual(session["turn_detection"]["type"], "azure_semantic_vad")
         self.assertEqual(session["tool_choice"], "auto")
         tool_names = {tool["name"] for tool in session["tools"]}
-        self.assertEqual(tool_names, {"lookup_support_account", "lookup_escalation_policy", "calculate_sla_elapsed"})
+        self.assertEqual(
+            tool_names,
+            {"lookup_support_account", "lookup_escalation_policy", "calculate_sla_elapsed", "stage_handoff_draft"},
+        )
 
         # Model- and API-version-aware transcription overrides.
         legacy_realtime_payload = build_session_update_payload(
@@ -364,17 +367,35 @@ class VoiceLiveConfigAndHelpersTests(CapturedLabLogs, unittest.TestCase):
             "customer-support-escalation",
         )
         self.assertIsNotNone(draft)
-        self.assertIn("UNSENT DRAFT", draft["title"])
-        self.assertIn("SUP-DEMO-8841", draft["text"])
+        self.assertEqual(draft["title"], "UNSENT DRAFT — Customer Update")
+        self.assertEqual(draft["text"], "Hi Priya, our Support Lead is reviewing ticket SUP-DEMO-8841.")
+        self.assertFalse(draft["text"].startswith(draft["title"]))
+
+        # Inline single-line live transcript form extracts cleanly without preceding spoken lead-in.
+        inline_draft = extract_handoff_draft(
+            "Keep the guard closed. UNSENT DRAFT Site lead closeout note: To Marcus Vance — Pump 4 bearing temp is 182 F.",
+            "field-ops-copilot",
+        )
+        self.assertIsNotNone(inline_draft)
+        self.assertEqual(inline_draft["title"], "UNSENT DRAFT — Site lead closeout note")
+        self.assertEqual(inline_draft["text"], "To Marcus Vance — Pump 4 bearing temp is 182 F.")
+        self.assertNotIn("Keep the guard closed", inline_draft["text"])
+
+        # Casual spoken mention of putting an unsent draft on screen does not trigger a false draft.
+        self.assertIsNone(
+            extract_handoff_draft("I've put an unsent draft note for Marcus on your screen to review.", "field-ops-copilot")
+        )
         self.assertIsNone(extract_handoff_draft("Just a normal spoken answer.", "customer-support-escalation"))
 
     def test_field_ops_runtime_uses_registered_template_when_present(self):
         # Registered path: field-ops-copilot is in TEMPLATES and TEMPLATE_IDS.
         instructions, tools = resolve_voice_runtime("field-ops-copilot")
         self.assertIn("lockout/tagout (LOTO)", instructions)
+        self.assertIn("stage_handoff_draft", instructions)
+        self.assertIn("2 to 4 crisp sentences", instructions)
         self.assertEqual(
             set(tools.keys()),
-            {"lookup_field_asset", "lookup_safety_checklist", "calculate_inspection_window"},
+            {"lookup_field_asset", "lookup_safety_checklist", "calculate_inspection_window", "stage_handoff_draft"},
         )
 
         # Fallback path when field-ops-copilot is absent from TEMPLATES/TEMPLATE_IDS.
@@ -388,7 +409,7 @@ class VoiceLiveConfigAndHelpersTests(CapturedLabLogs, unittest.TestCase):
         self.assertIn("Lockout/Tagout", fallback_instructions)
         self.assertEqual(
             set(fallback_tools.keys()),
-            {"lookup_field_asset", "lookup_safety_checklist", "calculate_inspection_window"},
+            {"lookup_field_asset", "lookup_safety_checklist", "calculate_inspection_window", "stage_handoff_draft"},
         )
         fallback_window = json.loads(
             fallback_tools["calculate_inspection_window"]("2027-02-01", "2027-05-14", "90")
@@ -577,7 +598,8 @@ class VoiceLiveWebSocketSecurityAndSimulateTests(CapturedLabLogs, unittest.TestC
 
         drafts = [e for e in events if e["type"] == "handoff.draft"]
         self.assertEqual(len(drafts), 1)
-        self.assertIn("UNSENT DRAFT", drafts[0]["text"])
+        self.assertIn("UNSENT DRAFT", drafts[0]["title"])
+        self.assertFalse(drafts[0]["text"].startswith(drafts[0]["title"]))
         self.assertIn("SUP-DEMO-8841", drafts[0]["text"])
 
         meters = [e for e in events if e["type"] == "meter.update"]
@@ -623,7 +645,8 @@ class VoiceLiveWebSocketSecurityAndSimulateTests(CapturedLabLogs, unittest.TestC
 
         drafts = [e for e in events if e["type"] == "handoff.draft"]
         self.assertEqual(len(drafts), 1)
-        self.assertIn("UNSENT DRAFT", drafts[0]["text"])
+        self.assertIn("UNSENT DRAFT", drafts[0]["title"])
+        self.assertFalse(drafts[0]["text"].startswith(drafts[0]["title"]))
         self.assertIn("Marcus Vance", drafts[0]["text"])
 
     def test_simulated_text_turn_and_input_validation(self):
@@ -835,7 +858,15 @@ class VoiceLiveRealtimeBridgeTests(CapturedLabLogs, unittest.TestCase):
         self.assertTrue(any(e["type"] == "audio.done" for e in received))
         self.assertTrue(any(e["type"] == "transcript.assistant.delta" for e in received))
         self.assertTrue(any(e["type"] == "transcript.assistant.done" for e in received))
-        self.assertTrue(any(e["type"] == "handoff.draft" and "UNSENT DRAFT" in e["text"] for e in received))
+        self.assertTrue(
+            any(
+                e["type"] == "handoff.draft"
+                and "UNSENT DRAFT" in e["title"]
+                and not e["text"].startswith(e["title"])
+                and "VP Customer Success" in e["text"]
+                for e in received
+            )
+        )
 
         meters = [e for e in received if e["type"] == "meter.update"]
         self.assertEqual(len(meters), 1)
@@ -1601,6 +1632,142 @@ class VoiceLiveRealtimeBridgeTests(CapturedLabLogs, unittest.TestCase):
         # Default create_app wiring attaches model_budgets to VoiceLiveService automatically.
         default_app = create_app(settings, AsyncMock())
         self.assertIsNotNone(default_app)
+
+    def test_live_stage_handoff_draft_tool_and_delta_only_fallback(self):
+        # 1. Calling stage_handoff_draft populates handoff.draft cleanly and resists overwrite by spoken closeout.
+        async def on_send_stage_tool(upstream: FakeUpstreamWebSocket, payload: dict):
+            if payload.get("type") == "response.create":
+                has_tool_output = any(
+                    msg.get("type") == "conversation.item.create"
+                    and msg.get("item", {}).get("type") == "function_call_output"
+                    for msg in upstream.sent
+                )
+                if not has_tool_output:
+                    await upstream.push({
+                        "type": "response.function_call_arguments.done",
+                        "call_id": "call-draft-1",
+                        "name": "stage_handoff_draft",
+                        "arguments": json.dumps({
+                            "title": "Field Safety Escalation (ASSET-DEMO-410)",
+                            "body": (
+                                "UNSENT DRAFT — Field Safety Escalation (ASSET-DEMO-410)\n\n"
+                                "To: Marcus Vance\nBearing temp 182 F exceeds 165 F OEM limit; PM 12 days overdue."
+                            ),
+                        }),
+                    })
+                    await upstream.push({"type": "response.done", "response": {"output": [{"type": "function_call"}]}})
+                else:
+                    await upstream.push({
+                        "type": "response.audio_transcript.done",
+                        "item_id": "asst-spoken-1",
+                        "transcript": "Hold off on opening the guard. I've put an UNSENT DRAFT note for Marcus on your screen.",
+                    })
+                    await upstream.push({"type": "response.done", "response": {"output": []}})
+
+        @asynccontextmanager
+        async def stage_connector(url: str, token: str):
+            upstream = FakeUpstreamWebSocket(on_send=on_send_stage_tool)
+            try:
+                yield upstream
+            finally:
+                await upstream.close_stream()
+
+        settings = Settings(
+            mode="private",
+            endpoint="https://example.services.ai.azure.com/api/projects/demo",
+            hosts=("testserver",),
+            origins=("https://testserver",),
+            voice_live_enabled=True,
+            voice_studio_enabled=True,
+        )
+        service = VoiceLiveService(
+            settings,
+            token_provider=lambda: "tok",
+            upstream_connector=stage_connector,
+            simulate_step_delay=0.0,
+        )
+        client = TestClient(create_app(settings, AsyncMock(), voice_live=service))
+        frames: list[dict] = []
+        with client.websocket_connect(
+            "/api/voice/session?template_id=field-ops-copilot&mode=live",
+            headers={"Origin": "https://testserver"},
+        ) as ws:
+            self.assertEqual(ws.receive_json()["type"], "session.ready")
+            self.assertEqual(ws.receive_json()["state"], "idle")
+            ws.send_json({"type": "text.send", "text": "Draft an escalation note for Marcus Vance."})
+            while True:
+                frame = ws.receive_json()
+                frames.append(frame)
+                if frame["type"] == "status" and frame["state"] == "idle":
+                    break
+            ws.send_json({"type": "session.close"})
+
+        drafts = [f for f in frames if f["type"] == "handoff.draft"]
+        self.assertEqual(len(drafts), 1)
+        self.assertEqual(drafts[0]["title"], "UNSENT DRAFT — Field Safety Escalation (ASSET-DEMO-410)")
+        self.assertEqual(
+            drafts[0]["text"],
+            "To: Marcus Vance\nBearing temp 182 F exceeds 165 F OEM limit; PM 12 days overdue.",
+        )
+        self.assertFalse(drafts[0]["text"].startswith(drafts[0]["title"]))
+
+        # 2. Fallback when upstream emits deltas + response.done with empty .done transcript.
+        async def on_send_delta_fallback(upstream: FakeUpstreamWebSocket, payload: dict):
+            if payload.get("type") == "response.create":
+                await upstream.push({
+                    "type": "response.output_audio_transcript.delta",
+                    "item_id": "asst-delta-only",
+                    "delta": "Guard stays closed. UNSENT DRAFT Site lead escalation note: ",
+                })
+                await upstream.push({
+                    "type": "response.output_audio_transcript.delta",
+                    "item_id": "asst-delta-only",
+                    "delta": "To Marcus Vance — Pump 4 bearing temp 182 F, PM 12 days overdue.",
+                })
+                await upstream.push({
+                    "type": "response.output_audio_transcript.done",
+                    "item_id": "asst-delta-only",
+                    "transcript": "",
+                })
+                await upstream.push({"type": "response.done", "response": {"output": []}})
+
+        @asynccontextmanager
+        async def delta_connector(url: str, token: str):
+            upstream = FakeUpstreamWebSocket(on_send=on_send_delta_fallback)
+            try:
+                yield upstream
+            finally:
+                await upstream.close_stream()
+
+        fallback_service = VoiceLiveService(
+            settings,
+            token_provider=lambda: "tok",
+            upstream_connector=delta_connector,
+            simulate_step_delay=0.0,
+        )
+        fallback_client = TestClient(create_app(settings, AsyncMock(), voice_live=fallback_service))
+        fallback_frames: list[dict] = []
+        with fallback_client.websocket_connect(
+            "/api/voice/session?template_id=field-ops-copilot&mode=live",
+            headers={"Origin": "https://testserver"},
+        ) as ws:
+            self.assertEqual(ws.receive_json()["type"], "session.ready")
+            self.assertEqual(ws.receive_json()["state"], "idle")
+            ws.send_json({"type": "text.send", "text": "Draft escalation note"})
+            while True:
+                frame = ws.receive_json()
+                fallback_frames.append(frame)
+                if frame["type"] == "status" and frame["state"] == "idle":
+                    break
+            ws.send_json({"type": "session.close"})
+
+        fallback_drafts = [f for f in fallback_frames if f["type"] == "handoff.draft"]
+        self.assertEqual(len(fallback_drafts), 1)
+        self.assertEqual(fallback_drafts[0]["title"], "UNSENT DRAFT — Site lead escalation note")
+        self.assertEqual(
+            fallback_drafts[0]["text"],
+            "To Marcus Vance — Pump 4 bearing temp 182 F, PM 12 days overdue.",
+        )
 
 
 if __name__ == "__main__":
