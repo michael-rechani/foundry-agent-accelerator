@@ -337,7 +337,15 @@ class AgentCreationTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         body = response.json()
         self.assertEqual(body["schema_version"], 1)
         cards = {card["template_id"]: card for card in body["scorecards"]}
-        self.assertEqual(set(cards), {"document-intake"})
+        self.assertEqual(
+            set(cards),
+            {
+                "customer-support-escalation",
+                "document-intake",
+                "field-ops-copilot",
+                "finance-contract-control",
+            },
+        )
         for card in cards.values():
             self.assertEqual(card["summary"]["cases"], len(card["cases"]))
             self.assertEqual(card["signed_off"], card["signed_off_by"] is not None)

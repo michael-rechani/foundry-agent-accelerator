@@ -10,7 +10,7 @@
     "group": "abilities",
     "job": "work",
     "summary": "Lets an agent run small calculations on the data you give it, instead of doing the arithmetic in its head.",
-    "example": "The agent verifies invoice line-item variances or reshapes an extracted table and shows its working.",
+    "example": "The agent checks invoice line-item differences or reshapes a table and shows its work.",
     "cost": [
       "Billed for each sandboxed session the agent opens.",
       "Code execution outputs also add model tokens on turns that invoke the tool, with no extra idle charge when off."

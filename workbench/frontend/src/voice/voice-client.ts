@@ -13,11 +13,11 @@ export const FALLBACK_VOICE_AGENTS: VoiceAgentProfile[] = [
     template_id: 'customer-support-escalation',
     label: 'Support escalation triage',
     voice: 'en-US-Ava:DragonHDLatestNeural',
-    role: 'Text + Foundry Voice Live',
+    role: 'Customer support & urgent escalations',
     sample_utterances: [
-      "Hi, this is Priya Nair at Northwind Logistics — account ACCT-DEMO-4091, policy POL-DEMO-ESCALATION. Our nightly ERP export has been stuck since 2 a.m. UTC, and we're asking for a $750 credit today.",
+      "Hi, this is Priya Nair at Northwind Logistics — account ACCT-DEMO-4091, policy POL-DEMO-ESCALATION. Our nightly order export has been stuck since 2 a.m. UTC, and we're asking for a $750 credit today.",
       'Check whether Northwind Logistics already has a workaround logged for account ACCT-DEMO-4091.',
-      'Summarize what needs sign-off under policy POL-DEMO-ESCALATION before we escalate.',
+      'Summarize who needs to sign off under policy POL-DEMO-ESCALATION before we escalate.',
     ],
     simulated_script_available: true,
   },
@@ -25,11 +25,11 @@ export const FALLBACK_VOICE_AGENTS: VoiceAgentProfile[] = [
     template_id: 'field-ops-copilot',
     label: 'Field operations & safety copilot',
     voice: 'en-US-Andrew:DragonHDLatestNeural',
-    role: 'Hands-Free Voice Live + Text',
+    role: 'Equipment safety check & supervisor updates',
     sample_utterances: [
-      "I'm at Chilled-Water Pump #4, asset ASSET-DEMO-410, procedure PROC-DEMO-LOTO-04 — bearing temp is 182 F. Walk me through power shutoff and safety gear steps before I open the guard, and draft a supervisor note.",
+      "I'm at Chilled-Water Pump #4, equipment ASSET-DEMO-410, checklist PROC-DEMO-LOTO-04 — bearing temp is 182 F. Walk me through power shutoff and safety gear steps before I open the guard, and draft a note for the supervisor.",
       'What safety gear do I need for 480-volt work on ASSET-DEMO-410 before checking the pump?',
-      'Draft a short closeout note for supervisor Marcus Vance after checking power is off on ASSET-DEMO-410.',
+      'Draft a short update for supervisor Marcus Vance after confirming power is off on ASSET-DEMO-410.',
     ],
     simulated_script_available: true,
   },
@@ -712,7 +712,7 @@ const LOCAL_SCRIPTS: Record<string, SimulatedScript> = {
   'customer-support-escalation': {
     voice: 'en-US-Ava:DragonHDLatestNeural',
     callerText:
-      "Hi, this is Priya Nair at Northwind Logistics — account ACCT-DEMO-4091, policy POL-DEMO-ESCALATION. Our nightly ERP export has been stuck since 2 a.m. UTC, and we're asking for a $750 credit today.",
+      "Hi, this is Priya Nair at Northwind Logistics — account ACCT-DEMO-4091, policy POL-DEMO-ESCALATION. Our nightly order export has been stuck since 2 a.m. UTC, and we're asking for a $750 credit today.",
     tools: [
       {
         call_id: 'sim-call-1',
@@ -721,10 +721,10 @@ const LOCAL_SCRIPTS: Record<string, SimulatedScript> = {
         output: {
           account_id: 'ACCT-DEMO-4091',
           account: 'Northwind Logistics',
-          sla_tier: 'Enterprise Premier — 4h response target',
+          support_plan: 'Enterprise Premier — 4-hour response target',
           credit_cap_usd: 500,
           renewal_window: 'Next quarter',
-          csm: 'Dana Brooks',
+          account_manager: 'Dana Brooks',
         },
         duration_ms: 148,
       },
@@ -736,7 +736,7 @@ const LOCAL_SCRIPTS: Record<string, SimulatedScript> = {
           policy_id: 'POL-DEMO-ESCALATION',
           exceeds_support_lead_cap: true,
           credit_approver: 'VP Customer Success',
-          renewal_escalation: 'CSM Dana Brooks',
+          renewal_escalation: 'Account Manager Dana Brooks',
           human_signoff_required: true,
         },
         duration_ms: 94,
@@ -744,18 +744,18 @@ const LOCAL_SCRIPTS: Record<string, SimulatedScript> = {
     ],
     assistantChunks: [
       'I checked Northwind Logistics under account ACCT-DEMO-4091 and policy POL-DEMO-ESCALATION. ',
-      'Their Enterprise Premier target is four hours, and with renewal next quarter this routes to CSM Dana Brooks. ',
-      'Because a $750 credit exceeds the $500 Support Lead cap, VP Customer Success has to approve it. ',
-      "I've put an unsent escalation draft on the right for your review before anything goes out.",
+      'Their Enterprise Premier response target is four hours, and with renewal coming up next quarter this goes straight to account manager Dana Brooks. ',
+      'Because a $750 credit is over the $500 Support Lead limit, VP Customer Success needs to approve it. ',
+      "I've put an unsent draft handoff on the right for your review before anything goes out.",
     ],
     draft: {
-      title: 'Escalation Handoff Draft — ACCT-DEMO-4091',
+      title: 'Team Handoff Draft — ACCT-DEMO-4091',
       text: [
         'Account: Northwind Logistics (ACCT-DEMO-4091)',
         'Policy: POL-DEMO-ESCALATION',
-        'Issue: Nightly ERP export stuck since 02:00 UTC (Enterprise Premier 4h target)',
-        'Routing: Renewal risk -> CSM Dana Brooks; $750 credit (> $500 cap) -> VP Customer Success',
-        'Approval note: Unsent draft — review and confirm before routing.',
+        'Issue: Nightly order export stuck since 02:00 UTC (Enterprise Premier 4-hour target)',
+        'Who needs to step in: Renewal risk -> Account Manager Dana Brooks; $750 credit (over $500 limit) -> VP Customer Success',
+        'Next step: Unsent draft — review and confirm before sending.',
       ].join('\n'),
     },
     tokens: { input: 612, output: 248, cached: 128, elapsed_ms: 1420 },
@@ -763,7 +763,7 @@ const LOCAL_SCRIPTS: Record<string, SimulatedScript> = {
   'field-ops-copilot': {
     voice: 'en-US-Andrew:DragonHDLatestNeural',
     callerText:
-      "I'm at Chilled-Water Pump #4, asset ASSET-DEMO-410, procedure PROC-DEMO-LOTO-04 — bearing temp is 182 F. Walk me through power shutoff and safety gear steps before I open the guard, and draft a supervisor note.",
+      "I'm at Chilled-Water Pump #4, equipment ASSET-DEMO-410, checklist PROC-DEMO-LOTO-04 — bearing temp is 182 F. Walk me through power shutoff and safety gear steps before I open the guard, and draft a note for the supervisor.",
     tools: [
       {
         call_id: 'sim-field-1',
@@ -801,18 +801,18 @@ const LOCAL_SCRIPTS: Record<string, SimulatedScript> = {
     ],
     assistantChunks: [
       'Hold off on opening the guard at Chilled-Water Pump #4 (ASSET-DEMO-410). ',
-      '182 F is above the 165 F operating limit, and scheduled maintenance is 12 days overdue at 102 days. ',
-      'Under PROC-DEMO-LOTO-04, shut off and lock breaker LOTO-B4-480V, confirm zero power, and wear your insulated gloves, arc-rated face shield, safety glasses, and steel-toe boots before anyone inspects the pump. ',
-      "I've staged an unsent note for supervisor Marcus Vance on the right for your review.",
+      '182 F is over the 165 F safe limit, and regular maintenance is 12 days overdue at 102 days. ',
+      'Under PROC-DEMO-LOTO-04, shut off and lock breaker LOTO-B4-480V, confirm power is completely off, and put on your insulated gloves, face shield, safety glasses, and steel-toe boots before anyone inspects the pump. ',
+      "I've put an unsent note for supervisor Marcus Vance on the right for your review.",
     ],
     draft: {
       title: 'Supervisor Safety Note — ASSET-DEMO-410',
       text: [
         'Equipment: Chilled-Water Pump #4 (ASSET-DEMO-410)',
-        'Procedure & Breaker: PROC-DEMO-LOTO-04 · LOTO-B4-480V',
+        'Checklist & Breaker: PROC-DEMO-LOTO-04 · LOTO-B4-480V',
         'Safety gear: Insulated gloves, arc-rated face shield, safety glasses, steel-toe boots',
-        'Condition: Bearing temp 182 F (17 F above 165 F limit); maintenance 12 days overdue (102 days).',
-        'Next step: Pause work, confirm power shutoff and zero-power check, and notify supervisor Marcus Vance.',
+        'What we found: Bearing temp 182 F (17 F over the 165 F safe limit); regular service 12 days overdue (102 days).',
+        'Next step: Pause work, confirm power is off, and notify supervisor Marcus Vance.',
       ].join('\n'),
     },
     tokens: { input: 584, output: 264, cached: 128, elapsed_ms: 1380 },

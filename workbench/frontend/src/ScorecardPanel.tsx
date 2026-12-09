@@ -85,10 +85,10 @@ export function ScorecardPanel({
   if (!card)
     return (
       <section className="library-panel scorecard-empty">
-        <h2>No eval run uploaded yet</h2>
+        <h2>No test results yet</h2>
         <p>
-          No eval run has been uploaded yet — you can still test this agent live
-          in Chat.
+          No automated test results are saved yet — you can still try this agent
+          live in Chat.
         </p>
       </section>
     )

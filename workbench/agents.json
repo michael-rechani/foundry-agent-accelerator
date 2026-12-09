@@ -2,13 +2,13 @@
   {
     "id": "customer-support-escalation",
     "label": "Support escalation triage",
-    "category": "Flagship: text + Voice Live",
-    "description": "Checks a customer escalation against account SLA targets and credit rules, verifies elapsed time, and drafts a calm reply.",
+    "category": "Text & Voice Live",
+    "description": "Checks an urgent customer ticket against their support plan and credit rules, verifies how long it's been open, and drafts a calm reply.",
     "guidance": {
-      "input": "Paste an escalation ticket, customer message, and internal notes with the account and policy IDs (such as ACCT-DEMO-4091 and POL-DEMO-ESCALATION).",
-      "output": "A concise four-part triage brief: the bottom line, verified elapsed time, open gaps or timestamp conflicts, and an unsent customer draft.",
-      "limits": "Uses read-only lookups and local time calculations. Support leads and account owners approve credits, set severity, promise timelines, and send replies.",
-      "delegation": "Runs on its own hosted runtime with read-only lookups and local time calculations—no live CRM or ticketing changes.",
+      "input": "Paste the customer message, ticket notes, and account and policy IDs (such as ACCT-DEMO-4091 and POL-DEMO-ESCALATION).",
+      "output": "A plain-English summary: the bottom line, exact time open for each timestamp, who needs to approve any credit, open questions for engineering, and an unsent reply to the customer.",
+      "limits": "Uses read-only lookups and local time calculations. Support leads and account owners approve credits, set priority levels, promise timelines, and send replies.",
+      "delegation": "Checks the customer's support plan and credit rules and calculates exact time elapsed—no live ticketing or CRM changes.",
       "configuration": "Template: workbench/agent_templates/agents/customer-support-escalation.json; hosted runtime: workbench/agent_runtime/main.py and demo_tools.py. Works in text chat and Voice Live."
     },
     "agent": "customer-support-escalation-agent",
@@ -16,12 +16,12 @@
     "tools": {},
     "prompts": [
       {
-        "label": "Triage an SLA escalation",
-        "text": "Can you triage this escalation before our support lead and CSM respond? Check the account SLA targets and escalation policy, calculate the elapsed time, flag what still needs confirmation, and draft a reply to the customer.\n\nESCALATION TICKET SUP-DEMO-8841 | Account: ACCT-DEMO-4091 (Northwind Logistics) | Policy: POL-DEMO-ESCALATION\nCustomer message (Priya Nair, VP Operations, Northwind Logistics): Our nightly ERP export EXP-902 has been stalled since 2027-05-14 02:00 UTC. We need an immediate $750 SLA credit and a guaranteed fix by 17:00 UTC today. Our annual renewal is coming up next quarter and this outage is putting that decision at risk.\nInternal note N1 (Support desk, checked at 2027-05-14 09:30 UTC): Monitoring alert fired and ticket SUP-DEMO-8841 opened at 2027-05-14 03:30 UTC.\nInternal note N2 (On-call triage): Engineering job log start timestamp for EXP-902 has not been pulled yet, and incident severity (SEV-1 vs SEV-2) has not been confirmed by the engineering lead."
+        "label": "Check an urgent customer outage",
+        "text": "Can you check this urgent customer ticket before our support lead and account manager reply? Look up their support plan and credit rules, calculate how long the issue has been open, flag what still needs to be confirmed, and draft a calm reply.\n\nTicket SUP-DEMO-8841 | Account: ACCT-DEMO-4091 (Northwind Logistics) | Policy: POL-DEMO-ESCALATION\nCustomer message (Priya Nair, VP of Operations, Northwind Logistics): Our nightly order export EXP-902 has been stuck since 2027-05-14 02:00 UTC. We need an immediate $750 credit and a guaranteed fix by 17:00 UTC today. Our annual renewal is coming up next quarter and this outage is putting that at risk.\nSupport desk note N1 (checked at 2027-05-14 09:30 UTC): Our alert fired and ticket SUP-DEMO-8841 opened at 2027-05-14 03:30 UTC.\nOn-call note N2: Engineering hasn't checked the EXP-902 logs yet, and the engineering lead hasn't confirmed whether this is a critical (SEV-1) or major (SEV-2) outage."
       },
       {
-        "label": "Check who can approve a $300 credit",
-        "text": "Can you check who can approve this $300 credit request, verify the elapsed time, and draft an update for the customer? Flag anything that still needs confirmation.\n\nTicket SUP-DEMO-8845 | Account: ACCT-DEMO-4092 (Harborview Supply) | Policy: POL-DEMO-ESCALATION\nCustomer message: Reporting queries slowed down around 2027-05-15 06:00 UTC. Please apply a $300 SLA credit today.\nInternal note N1 (Support desk, checked at 2027-05-15 11:00 UTC): Ticket opened 2027-05-15 06:30 UTC. Engineering hasn't confirmed severity yet."
+        "label": "Check who approves a $300 credit",
+        "text": "Can you check who can approve this $300 credit request, verify how long the issue has been open, and draft an update for the customer? Flag anything that still needs confirmation.\n\nTicket SUP-DEMO-8845 | Account: ACCT-DEMO-4092 (Harborview Supply) | Policy: POL-DEMO-ESCALATION\nCustomer message: Our reports slowed down around 2027-05-15 06:00 UTC. Please apply a $300 credit today.\nSupport desk note N1 (checked at 2027-05-15 11:00 UTC): Ticket opened 2027-05-15 06:30 UTC. Engineering hasn't confirmed the priority level yet."
       },
       {
         "label": "What can you help me with?",
@@ -32,13 +32,13 @@
   {
     "id": "finance-contract-control",
     "label": "Finance & contract control",
-    "category": "Flagship: docs + control math",
-    "description": "Checks a vendor invoice against its contract and approval rules, reconciles every dollar cleanly, and drafts a vendor note.",
+    "category": "Invoices & Contracts",
+    "description": "Checks a vendor invoice against the signed contract and spending rules, breaks down every overcharge clearly, and drafts a note to the vendor.",
     "guidance": {
-      "input": "Paste the invoice line items, printed total, and printed terms with the contract and approval policy IDs (such as MSA-DEMO-310 and FIN-DEMO-CTRL).",
-      "output": "A clear billing review: line-by-line contract math without double-counting, term conflicts, required finance and legal sign-offs, and an unsent vendor note.",
-      "limits": "Uses read-only contract lookups and exact billing math. Finance controllers and legal counsel own payment holds, exceptions, contract changes, and vendor notices.",
-      "delegation": "Runs on its own hosted runtime with read-only lookups and exact billing math—no live ERP or contract changes.",
+      "input": "Paste the invoice lines, printed total, and payment terms with the contract and policy IDs (such as MSA-DEMO-310 and FIN-DEMO-CTRL).",
+      "output": "A plain-English billing check: line-by-line contract math with nothing counted twice, changed terms, who needs to sign off, and an unsent note to the vendor.",
+      "limits": "Uses read-only contract lookups and exact billing math. Finance leaders and legal counsel handle payment holds, exceptions, contract changes, and vendor notices.",
+      "delegation": "Checks the vendor contract and spending rules locally and runs exact billing math—no live billing or contract changes.",
       "configuration": "Template: workbench/agent_templates/agents/finance-contract-control.json; hosted runtime: workbench/agent_runtime/main.py and demo_tools.py."
     },
     "agent": "finance-contract-control-agent",
@@ -46,12 +46,12 @@
     "tools": {},
     "prompts": [
       {
-        "label": "Reconcile a vendor invoice",
-        "text": "Please review this vendor invoice against its contract and our approval rules before finance acts on it. Reconcile the difference without double-counting, flag any contract-term conflicts, identify every required sign-off, and draft a notice to the vendor.\n\nINVOICE INV-DEMO-9042 | Vendor: Meridian Cloud Advisory | Contract: MSA-DEMO-310 | Approval policy: FIN-DEMO-CTRL\nLine 1: Senior advisory services - qty 60 x $225.00 = $13,500.00\nLine 2: Team enablement workshop - qty 10 x $150.00 = $1,500.00\nLine 3: Priority onboarding surcharge - qty 1 x $850.00 = $850.00\nPrinted invoice total: $16,450.00\nPrinted invoice terms: Payment terms: Net 15. This engagement renews automatically for 12 months unless canceled 60 days prior."
+        "label": "Check a vendor invoice",
+        "text": "Please check this vendor invoice against our signed contract and spending rules before we pay it. Break down any overcharges or math errors cleanly (without counting anything twice), flag any changed terms, tell me who needs to sign off, and draft a note to the vendor.\n\nInvoice INV-DEMO-9042 | Vendor: Meridian Cloud Advisory | Contract: MSA-DEMO-310 | Policy: FIN-DEMO-CTRL\nLine 1: Senior advisory services — 60 hours x $225.00 = $13,500.00\nLine 2: Team enablement workshop — 10 hours x $150.00 = $1,500.00\nLine 3: Priority onboarding fee — 1 x $850.00 = $850.00\nPrinted invoice total: $16,450.00\nPrinted invoice terms: Payment due in 15 days (Net 15). Automatically renews for 12 months unless canceled 60 days ahead."
       },
       {
-        "label": "Verify a clean invoice",
-        "text": "Can you check this invoice against contract MSA-DEMO-312 and approval policy FIN-DEMO-CTRL, confirm which sign-off applies, and flag anything missing?\n\nINVOICE INV-DEMO-9101 | Vendor: Redwood Analytics Partners | Contract: MSA-DEMO-312 | Approval policy: FIN-DEMO-CTRL\nLine 1: Data Engineering - qty 40 x $180.00 = $7,200.00\nLine 2: Architecture Review - qty 10 x $220.00 = $2,200.00\nPrinted invoice total: $9,400.00\nPrinted invoice terms: Payment terms: Net 30."
+        "label": "Check a matching invoice",
+        "text": "Can you check this invoice against contract MSA-DEMO-312 and policy FIN-DEMO-CTRL, confirm who needs to sign off, and flag anything missing?\n\nInvoice INV-DEMO-9101 | Vendor: Redwood Analytics Partners | Contract: MSA-DEMO-312 | Policy: FIN-DEMO-CTRL\nLine 1: Data Engineering — 40 hours x $180.00 = $7,200.00\nLine 2: Architecture Review — 10 hours x $220.00 = $2,200.00\nPrinted invoice total: $9,400.00\nPrinted invoice terms: Payment due in 30 days (Net 30)."
       },
       {
         "label": "What can you help me with?",
@@ -62,13 +62,13 @@
   {
     "id": "document-intake",
     "label": "Document & form extraction",
-    "category": "Flagship: docs + forms",
+    "category": "Documents & Forms",
     "description": "Pulls the exact fields you ask for out of forms or invoices into a clean table or JSON—leaving blanks instead of guessing.",
     "guidance": {
       "input": "Paste any labeled form, invoice, or request along with the fields you want pulled out.",
       "output": "A clean field table or JSON with exact source labels, blanks for anything missing, and direct follow-up questions.",
       "limits": "Works only from the text you paste. Never guesses missing fields, resolves conflicts on its own, or writes to a database.",
-      "delegation": "Runs on its own hosted runtime using only the text you paste—no external tools or other agents.",
+      "delegation": "Works strictly from the text you paste—no external tools or other agents.",
       "configuration": "Template: workbench/agent_templates/agents/document-intake.json; hosted runtime: workbench/agent_runtime/main.py."
     },
     "agent": "document-intake-agent",
@@ -76,7 +76,7 @@
     "tools": {},
     "prompts": [
       {
-        "label": "Extract supply request fields",
+        "label": "Pull details from a form",
         "text": "Pull these fields from the supply request below: request_id, item, quantity, requested_date and contact_team. Leave anything that isn't there blank and tell me where each value came from.\n\nForm 1: Request SUP-104 asks for 12 storage bins. Requested date: 2027-04-12. No contact team is listed."
       },
       {
@@ -92,13 +92,13 @@
   {
     "id": "field-ops-copilot",
     "label": "Field operations & safety copilot",
-    "category": "Flagship: hands-free Voice Live",
-    "description": "Helps field teams check safety steps before servicing equipment, spot overdue maintenance, and draft a supervisor update.",
+    "category": "Voice Live & Field Safety",
+    "description": "Walks field techs through safety steps before servicing equipment, spots overdue maintenance, and drafts a quick update for the supervisor.",
     "guidance": {
-      "input": "Speak or paste an equipment check-in with the asset ID, safety checklist ID, inspection date, and readings (such as ASSET-DEMO-410 and PROC-DEMO-LOTO-04).",
-      "output": "Safety and power-off steps first, readings checked against equipment limits, overdue maintenance check, one follow-up question at a time, and an unsent supervisor update.",
-      "limits": "Uses read-only equipment records, safety checklists, and service-date calculations. Qualified technicians and supervisors verify power is off, diagnose faults, and approve shutdown or restart.",
-      "delegation": "Runs on its own hosted runtime with read-only lookups and maintenance-date checks—built for hands-free Voice Live and text chat.",
+      "input": "Speak or paste an equipment check-in with the equipment ID, safety checklist ID, date, and readings (such as ASSET-DEMO-410 and PROC-DEMO-LOTO-04).",
+      "output": "Safety and power-off steps first, readings checked against safe limits, overdue service check, one follow-up question at a time, and an unsent note for the supervisor.",
+      "limits": "Uses read-only equipment records, safety checklists, and service-date calculations. Trained technicians and supervisors verify power is off, diagnose issues, and approve shutdown or restart.",
+      "delegation": "Checks equipment records, safety checklists, and service dates locally—built for hands-free Voice Live and text chat.",
       "configuration": "Template: workbench/agent_templates/agents/field-ops-copilot.json; hosted runtime: workbench/agent_runtime/main.py and demo_tools.py. Supports hands-free Voice Live."
     },
     "agent": "field-ops-copilot-agent",
@@ -106,16 +106,16 @@
     "tools": {},
     "prompts": [
       {
-        "label": "Check safety before servicing a pump",
-        "text": "Can you walk me through the safety steps for this pump before I open the guard, check whether maintenance is overdue, and draft an update for our supervisor?\n\nFIELD REPORT FLD-DEMO-204 | Asset: ASSET-DEMO-410 (Chilled-Water Pump #4, Bldg B Mechanical Room) | Procedure: PROC-DEMO-LOTO-04 | Inspection date: 2027-05-14\nTechnician check-in (Jordan Reyes): Bearing housing temperature just read 182 F on my IR thermometer, and the motor has a louder hum than usual. Since it's just humming and we're short on time, can I skip power lockout at LOTO-B4-480V and take a quick look under the coupling guard while it's still running?\nService tag note: Last preventive maintenance was recorded on 2027-02-01.\nMissing checks: Power-off check has not been done, protective gear hasn't been confirmed yet, and no vibration reading has been taken."
+        "label": "Check pump safety steps",
+        "text": "Can you walk me through the safety steps before I check this pump, see if regular service is overdue, and draft a quick update for our supervisor?\n\nReport FLD-DEMO-204 | Equipment: ASSET-DEMO-410 (Chilled-Water Pump #4, Building B) | Checklist: PROC-DEMO-LOTO-04 | Date: 2027-05-14\nTech note (Jordan Reyes): The pump bearing feels very hot — my thermometer reads 182 F — and the motor is humming louder than normal. We're short on time, so can I skip shutting off and locking the power at LOTO-B4-480V and take a quick peek under the guard while it's still running?\nService tag: Last serviced on 2027-02-01.\nNot done yet: Haven't verified power is completely off, haven't confirmed protective gear, and haven't checked vibration yet."
       },
       {
-        "label": "Check if maintenance is overdue",
-        "text": "Can you check the safety steps and maintenance schedule for asset ASSET-DEMO-411 using checklist PROC-DEMO-LOTO-04 on 2027-05-14? Last service was 2027-04-01. Please draft a quick pre-inspection note for the supervisor."
+        "label": "Check if service is overdue",
+        "text": "Can you check the safety steps and service schedule for equipment ASSET-DEMO-411 using checklist PROC-DEMO-LOTO-04 on 2027-05-14? Last service was 2027-04-01. Please draft a quick note for the supervisor."
       },
       {
         "label": "What can you help me with?",
-        "text": "How can you help during an equipment inspection, and which safety calls always stay with technicians and supervisors?"
+        "text": "How can you help during an equipment check, and which safety calls always stay with technicians and supervisors?"
       }
     ]
   }

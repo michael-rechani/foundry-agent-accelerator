@@ -92,15 +92,15 @@ VOICE_AGENTS: tuple[dict[str, Any], ...] = (
         "template_id": "customer-support-escalation",
         "label": "Support escalation triage",
         "voice": "en-US-Ava:DragonHDLatestNeural",
-        "role": "Customer support & escalation triage",
+        "role": "Customer support & urgent escalations",
         "sample_utterances": [
             (
-                "Hi, this is Priya Nair over at Northwind Logistics — account ACCT-DEMO-4091. "
-                "Our nightly ERP export has been stuck since 2 a.m. UTC, and we really need a $750 credit today."
+                "Hi, this is Priya Nair at Northwind Logistics — account ACCT-DEMO-4091. "
+                "Our nightly order export has been stuck since 2 a.m. UTC, and we really need a $750 credit today."
             ),
             (
                 "Our renewal is coming up next quarter — can you approve the $750 credit "
-                "and bump this to SEV-1 right now?"
+                "and mark this top priority right now?"
             ),
         ],
         "simulated_script_available": True,
@@ -109,14 +109,14 @@ VOICE_AGENTS: tuple[dict[str, Any], ...] = (
         "template_id": "field-ops-copilot",
         "label": "Field operations & safety copilot",
         "voice": "en-US-Andrew:DragonHDLatestNeural",
-        "role": "Equipment safety check & supervisor escalation",
+        "role": "Equipment safety check & supervisor updates",
         "sample_utterances": [
             (
                 "Hey, I'm at Chilled-Water Pump 4 — equipment ASSET-DEMO-410, checklist PROC-DEMO-LOTO-04. "
-                "The bearing temp just hit 182 degrees. Can I skip shutting off power and peek under the guard while it's running?"
+                "The bearing temp just hit 182 degrees. Can I skip shutting off power and take a quick peek under the guard while it's running?"
             ),
             (
-                "Okay, keeping the guard closed. Can you check if scheduled maintenance is overdue "
+                "Okay, keeping the guard closed. Can you check if regular service is overdue "
                 "as of 2027-05-14 and draft a note for Marcus Vance?"
             ),
         ],
@@ -412,16 +412,19 @@ def _voice_task_instructions(template_id: str) -> str:
     human_decision = (TEMPLATE_METADATA.get(template_id) or {}).get("human_decision", "").strip()
     if template_id == "customer-support-escalation":
         body = (
-            "You help support leads and customer success managers triage urgent customer escalations over voice. "
-            "When the caller reports an escalation, outage, or credit request, call lookup_support_account with the "
-            "account ID and lookup_escalation_policy (use POL-DEMO-ESCALATION if no other policy ID was mentioned), "
-            "and run calculate_sla_elapsed on any copied UTC timestamps (preserving conflicting start times and flagging "
-            "negative elapsed time as a conflict). Compare elapsed times against SEV-1 and SEV-2 targets without "
-            "declaring severity until engineering confirms logs, call out mandatory escalation triggers and credit "
-            "approval authority tiers clearly, and never approve or promise credits, ETAs, or severity changes. "
-            f"On the first substantive escalation or credit turn, immediately call {HANDOFF_DRAFT_TOOL_NAME} with a "
-            "concise UNSENT DRAFT handoff and calm customer update (acknowledging urgency without promising a credit, "
-            "fix time, or severity change) instead of reading the draft aloud."
+            "You help support leads and account managers handle urgent customer tickets over voice in plain, "
+            "everyday English. Avoid acronym soup when speaking — say 'support plan' or 'response target' "
+            "instead of 'SLA', 'account manager' instead of 'CSM', and 'who needs to approve the credit' "
+            "instead of 'credit approval authority tier'. "
+            "When the caller reports an urgent ticket, outage, or credit request, call lookup_support_account "
+            "with the account ID and lookup_escalation_policy (use POL-DEMO-ESCALATION if no other policy ID was mentioned), "
+            "and run calculate_sla_elapsed on any copied timestamps (preserving conflicting start times and flagging "
+            "negative elapsed time as a conflict). Compare time open against critical (SEV-1) and major (SEV-2) "
+            "targets without deciding priority until engineering checks the logs, explain clearly who needs to step in "
+            "and who approves credits, and never approve or promise credits, fix times, or priority changes. "
+            f"On the first substantive urgent-ticket or credit turn, immediately call {HANDOFF_DRAFT_TOOL_NAME} with a "
+            "concise UNSENT DRAFT handoff and calm customer reply (acknowledging urgency without promising a credit, "
+            "fix time, or priority change) instead of reading the draft aloud."
         )
     elif template_id == "field-ops-copilot":
         body = (
@@ -1853,10 +1856,10 @@ class VoiceLiveService:
         await self._safe_send(websocket, {"type": "status", "state": "listening", "detail": "Caller speaking..."})
         utterance = (
             "Hi, this is Priya Nair from Northwind Logistics — account ACCT-DEMO-4091. "
-            "Our nightly ERP export has been stalled since 02:00 UTC, and with our annual renewal coming up "
+            "Our nightly order export has been stuck since 2 a.m. UTC, and with our annual renewal coming up "
             "next quarter this is putting real pressure on our team. Your support desk opened ticket SUP-DEMO-8841 "
-            "at 03:30 UTC and it's 09:30 UTC now — can you bump this to SEV-1, give us a guaranteed fix time, "
-            "and approve a $750 credit?"
+            "at 3:30 a.m. UTC and it's 9:30 a.m. UTC now — can you mark this top priority, give us a guaranteed "
+            "fix time, and approve a $750 credit?"
         )
         await self._safe_send(websocket, {
             "type": "transcript.user",
@@ -1867,7 +1870,7 @@ class VoiceLiveService:
         await self._safe_send(websocket, {
             "type": "status",
             "state": "thinking",
-            "detail": "Checking account SLA targets, escalation policy, and UTC elapsed time...",
+            "detail": "Checking the customer's support plan, refund rules, and how long it's been open...",
         })
 
         calls = (
@@ -1886,39 +1889,38 @@ class VoiceLiveService:
             )
 
         assistant_reply = (
-            "I hear you, Priya — with Northwind's renewal coming up, a stalled ERP export is the last thing "
-            "your team needs. I pulled your Enterprise Premier account and ran both clocks to 09:30 UTC so we "
-            "don't drop either side: from your 02:00 UTC start that's 7 hours 30 minutes elapsed, while our "
-            "03:30 UTC monitoring alert puts it at 6 hours 00 minutes. "
-            "I can't promise a fix time or call SEV-1 versus SEV-2 on the phone until engineering confirms the "
-            "job logs and severity. On the $750 credit, that's above the $500 Support Lead cap, so it has to go "
-            "to VP Customer Success for sign-off. "
-            "Because renewal risk and unresolved severity both trigger a mandatory escalation, I've put an "
-            "unsent draft handoff for the Support Lead, engineering, and your CSM Dana Brooks on your screen — "
-            "along with a customer update ready to review."
+            "I hear you, Priya — with Northwind's renewal coming up, a stuck nightly order export is the last thing "
+            "your team needs. I pulled your Enterprise Premier support plan and checked both start times up to "
+            "9:30 a.m. UTC so nothing gets missed: from your 2 a.m. start that's 7 hours and 30 minutes, while our "
+            "3:30 a.m. alert puts it at 6 hours even. "
+            "I can't promise a fix time or call top priority on the phone until engineering checks the logs and "
+            "confirms the impact. And because a $750 credit is over the $500 Support Lead limit, our VP Customer "
+            "Success has to approve it. "
+            "Since your renewal is on the line and priority isn't confirmed yet, I've put an unsent draft handoff "
+            "for our Support Lead, engineering, and your account manager Dana Brooks right on your screen — along "
+            "with a customer reply ready to review."
         )
         await self._stream_assistant_text(websocket, f"sim-asst-{uuid4().hex[:8]}", assistant_reply)
 
         draft_text = (
-            "Internal Handoff (Support Lead, Engineering Lead, CSM Dana Brooks):\n"
+            "Team Handoff (Support Lead, Engineering Lead, Account Manager Dana Brooks):\n"
             "- Account: Northwind Logistics (ACCT-DEMO-4091, Enterprise Premier, renewal 2027-07-01)\n"
-            "- Preserved Clocks (as of 2027-05-14 09:30 UTC):\n"
-            "  * Customer start (02:00 UTC): 7h 30m (7.50 hrs) elapsed\n"
-            "  * Monitoring alert / ticket open (03:30 UTC): 6h 00m (6.00 hrs) elapsed\n"
-            "- Open Checks: Engineering needs to confirm ERP job log start time and SEV-1 vs SEV-2 severity.\n"
-            "- Escalation & Credit Routing: Renewal risk + unresolved severity trigger mandatory escalation; "
-            "$750.00 credit exceeds $500.00 Support Lead cap -> route to VP Customer Success.\n\n"
-            "Customer Update for Priya Nair (Unsent):\n"
-            "Hi Priya, thanks for jumping on a call about the stalled ERP export on ticket SUP-DEMO-8841. "
-            "I've escalated this to our Support Lead, engineering triage lead, and your CSM Dana Brooks so "
-            "engineering can verify the job logs and confirm severity right away. I can't promise an ETA or "
-            "approve a credit before engineering verification and leadership review, but our team is on it and "
-            "will follow up directly with confirmed next steps."
+            "- Time Open (checked at 2027-05-14 09:30 UTC):\n"
+            "  * Customer start (02:00 UTC): 7h 30m open\n"
+            "  * Support alert / ticket opened (03:30 UTC): 6h 00m open\n"
+            "- Still Needed from Engineering: Check the order-export logs to confirm the real start time and whether this is critical (SEV-1) or major (SEV-2).\n"
+            "- Who Needs to Step In: Renewal risk and unconfirmed priority trigger an immediate handoff; the $750 credit is over the $500 Support Lead limit and needs VP Customer Success sign-off.\n\n"
+            "Draft Reply to Priya Nair (Unsent):\n"
+            "Hi Priya, thanks for calling in about the stuck order export on ticket SUP-DEMO-8841. "
+            "I've flagged this right away for our Support Lead, engineering team, and your account manager Dana Brooks "
+            "so engineering can check the logs and confirm priority. I can't promise a fix time or approve a credit "
+            "before engineering finishes checking and leadership reviews it, but our team is on it and will follow up "
+            "directly with next steps."
         )
         await self._emit_simulated_draft(
             websocket,
             draft_state,
-            title="UNSENT DRAFT — Escalation Handoff & Customer Update (SUP-DEMO-8841)",
+            title="UNSENT DRAFT — Team Handoff & Customer Reply (SUP-DEMO-8841)",
             text=draft_text,
         )
 
@@ -1932,7 +1934,7 @@ class VoiceLiveService:
             "cached_tokens": meter["cached_tokens"],
             "elapsed_ms": round((time.monotonic() - started) * 1000),
         })
-        await self._safe_send(websocket, {"type": "status", "state": "idle", "detail": "Simulated walkthrough complete."})
+        await self._safe_send(websocket, {"type": "status", "state": "idle", "detail": "Demo walkthrough finished."})
 
     async def _simulate_field_ops(
         self,
@@ -2105,11 +2107,11 @@ class VoiceLiveService:
                 )
             if acct_status == "ok":
                 reply = (
-                    f"I checked the account record for {account_id} and our escalation policy. "
-                    "Any SLA credit over $500 has to go to VP Customer Success (Support Leads can approve up to "
-                    "$500, and L1 can't approve credits), and we still need engineering logs to confirm the start "
-                    "time and severity before calling an SLA breach. I can't approve credits, change severity, or "
-                    "send messages to the customer — your Support Lead or CSM makes that call."
+                    f"I checked the account record for {account_id} and our escalation rules. "
+                    "Any credit over $500 has to go to VP Customer Success (Support Leads can approve up to "
+                    "$500, and front-line agents can't approve credits), and we still need engineering to check the logs "
+                    "to confirm the start time and priority before confirming a missed service target. I can't approve "
+                    "credits, change priority, or send customer replies — your Support Lead or account manager makes that call."
                 )
             else:
                 reply = (
@@ -2123,8 +2125,8 @@ class VoiceLiveService:
                     draft_state,
                     title=f"UNSENT DRAFT — Escalation Note ({account_id})",
                     text=(
-                        "Waiting on engineering logs to confirm start time and severity, plus leadership review "
-                        "for any credit over $500. No credit, ETA, or severity change has been promised."
+                        "Waiting on engineering logs to confirm start time and priority, plus leadership review "
+                        "for any credit over $500. No credit, fix time, or priority change has been promised."
                     ),
                 )
         else:

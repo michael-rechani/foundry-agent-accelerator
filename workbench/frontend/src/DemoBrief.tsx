@@ -17,7 +17,7 @@ export function DemoBrief({
     >
       <dl>
         <div>
-          <dt>Problem statement</dt>
+          <dt>The situation</dt>
           <dd>{scenario.problem}</dd>
         </div>
         <div>
@@ -30,7 +30,7 @@ export function DemoBrief({
             <dd>
               <p>{scenario.expectedReturn}</p>
               <p className="demo-brief-note">
-                A target to check, not an answer the agent has returned.
+                What a good reply should cover — not a live answer yet.
               </p>
             </dd>
           </div>
