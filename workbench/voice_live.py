@@ -539,7 +539,7 @@ def extract_handoff_draft(text: str, template_id: str) -> dict[str, str] | None:
     # Match an explicit uppercase UNSENT DRAFT marker anywhere, or a line-leading case-insensitive heading.
     match = re.search(r"UNSENT DRAFT", text)
     if not match:
-        match = re.search(r"^[ \t]*(?:[#*>-]+[ \t]*)*UNSENT DRAFT\b", text, flags=re.IGNORECASE | re.MULTILINE)
+        match = re.search(r"^[ \t#*>-]*UNSENT DRAFT\b", text, flags=re.IGNORECASE | re.MULTILINE)
     if not match:
         return None
     line_start = text.rfind("\n", 0, match.start())
@@ -555,7 +555,7 @@ def extract_handoff_draft(text: str, template_id: str) -> dict[str, str] | None:
         rest = "\n".join(lines[1:]).lstrip("\n").strip()
         if first_line and len(first_line) <= 120 and rest:
             return _normalize_handoff_draft(first_line, rest, template_id)
-        stripped = re.sub(r"^(?:[#*>-]+\s*)*UNSENT\s+DRAFT\s*(?:[—–:-]+\s*)?", "", draft_text, flags=re.IGNORECASE).strip()
+        stripped = re.sub(r"^[#*>\-\s]*UNSENT\s+DRAFT[\s—–:-]*", "", draft_text, flags=re.IGNORECASE).strip()
         return _normalize_handoff_draft(_default_draft_title(template_id), stripped or draft_text, template_id)
 
     single = lines[0].strip(" #*")
