@@ -4,6 +4,8 @@ import { errorBody } from './request.ts'
 // and what to do, with the technical reference kept apart from the sentence.
 export type ChatFailure = {
   message: string
+  code?: string
+  status?: number
   reference?: string
   // Seconds the server asked the visitor to wait before trying again.
   retryAfter?: number
@@ -70,7 +72,12 @@ function parseRetryAfter(value: string | null) {
 
 export function makeFailure(
   message: string,
-  extra: { reference?: string; status?: number; retryAfter?: number } = {},
+  extra: {
+    reference?: string
+    status?: number
+    code?: string
+    retryAfter?: number
+  } = {},
 ): ChatFailure {
   const lines = [message]
   if (extra.status) lines.push(`HTTP ${extra.status}`)
@@ -78,6 +85,8 @@ export function makeFailure(
   lines.push(`Time: ${new Date().toISOString()}`)
   return {
     message,
+    code: extra.code || undefined,
+    status: extra.status,
     reference: extra.reference,
     retryAfter: extra.retryAfter,
     details: lines.join('\n'),
@@ -106,7 +115,12 @@ export function failureFromResponse(
   let message = failureMessages[code]
   if (!message) message = fallbackMessageForStatus(status)
   if (retryAfter) message = busyWithCountdown
-  return makeFailure(message, { reference, status, retryAfter })
+  return makeFailure(message, {
+    reference,
+    status,
+    code: code || undefined,
+    retryAfter,
+  })
 }
 
 export type StreamErrorPayload = {
@@ -144,11 +158,17 @@ export function failureFromStreamError(
   let message = failureMessages[code]
   if (!message) message = fallbackMessageForStatus(status)
   if (retryAfter) message = busyWithCountdown
-  return makeFailure(message, { reference, status, retryAfter })
+  return makeFailure(message, {
+    reference,
+    status,
+    code: code || undefined,
+    retryAfter,
+  })
 }
 
 export function failureFromProblem(problem: unknown): ChatFailure {
-  if (problem instanceof TypeError) return makeFailure(notReachedMessage)
+  if (problem instanceof TypeError)
+    return makeFailure(notReachedMessage, { code: 'network_unreachable' })
   return makeFailure(
     problem instanceof Error ? problem.message : 'Request failed.',
   )

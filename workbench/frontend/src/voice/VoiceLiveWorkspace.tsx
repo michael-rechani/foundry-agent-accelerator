@@ -844,7 +844,7 @@ export function VoiceLiveWorkspace({
                 {session.receipts.length === 0 ? (
                   <div className="voice-empty-state">
                     <strong>No checks yet</strong>
-                    Account, policy, and safety lookups show up here in real
+                    Account, catalog, and policy checks show up here in real
                     time as the agent runs them.
                   </div>
                 ) : (
@@ -964,8 +964,8 @@ export function VoiceLiveWorkspace({
                 <div className="voice-panel-body">
                   <div className="voice-empty-state">
                     <strong>No draft note yet</strong>
-                    Escalation or safety notes appear here for you to review
-                    before sending.
+                    Escalation or purchase summary notes appear here for you to
+                    review before sending.
                   </div>
                 </div>
               )}

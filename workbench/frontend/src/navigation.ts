@@ -23,6 +23,7 @@ export const viewHashes: Record<View, string> = {
 export function viewForHash(hash: string): View {
   if (reviewIdFromHash(hash)) return 'reviews'
   if (hash === '#start') return 'chat'
+  if (hash === '#troubleshoot') return 'architecture'
   return (
     (Object.keys(viewHashes) as View[]).find(
       (view) => viewHashes[view] === hash,
@@ -42,7 +43,7 @@ export const crumbs: Record<View, [string, string]> = {
   chat: ['Try an agent', 'Chat'],
   voice: ['Try an agent', 'Voice Live'],
   reviews: ['Try an agent', 'Document reviews'],
-  history: ['Try an agent', 'Recent chats'],
+  history: ['Developer tools', 'Recent chats'],
   build: ['Build your own', 'Design in plain English'],
   create: ['Build your own', 'Start from a template'],
   created: ['Build your own', 'Published agents'],
@@ -52,7 +53,7 @@ export const crumbs: Record<View, [string, string]> = {
   projects: ['Developer tools', 'Projects'],
   addons: ['Developer tools', 'Add-ons'],
   operations: ['Developer tools', 'Overview'],
-  architecture: ['Developer tools', 'Architecture'],
+  architecture: ['Developer tools', 'Troubleshoot'],
   performance: ['Developer tools', 'Performance & pricing'],
   log: ['Developer tools', 'Request log'],
 }

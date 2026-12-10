@@ -3,7 +3,12 @@ import { readFile } from 'node:fs/promises'
 import { guidedReview, registry } from './fixtures'
 import { openWorkspace, send } from './helpers/chat-lab'
 import { creationCapability } from './helpers/lab-config'
-import { followLink, openBuild, openChat } from './helpers/navigation'
+import {
+  followLink,
+  hoodSwitch,
+  openBuild,
+  openChat,
+} from './helpers/navigation'
 
 const caseHelper = registry.find(
   (item) => item.id === 'finance-contract-control',
@@ -439,6 +444,7 @@ test('designer conversation exports and survives saving, reopening, updating and
     fullPage: true,
     animations: 'disabled',
   })
+  await hoodSwitch(page).check()
   await page.getByRole('button', { name: /^Shared history/ }).click()
   await expect(page.getByText('No saved conversations')).toBeVisible()
   await expect(

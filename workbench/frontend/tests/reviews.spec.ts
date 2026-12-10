@@ -40,7 +40,7 @@ test('navigation is labelled and conversation actions stay in Chat', async ({
     'Build your own',
     'Document reviews',
     'Overview',
-    'Architecture',
+    'Troubleshoot',
     'Performance & pricing',
   ]) {
     await expect(

@@ -72,6 +72,12 @@
   --arch-c-ops: light-dark(#be123c, #fb7185);
   --arch-c-dns: light-dark(#1d4ed8, #60a5fa);
 
+  --arch-h-healthy: light-dark(#059669, #34d399);
+  --arch-h-warning: light-dark(#b45309, #fbbf24);
+  --arch-h-error: light-dark(#dc2626, #f87171);
+  --arch-h-checking: light-dark(#0284c7, #38bdf8);
+  --arch-h-off: light-dark(#64748b, #64748b);
+
   --arch-zone-mgmt-fill: light-dark(
     rgba(217, 119, 6, 0.05),
     rgba(251, 191, 36, 0.045)
@@ -1130,9 +1136,314 @@
   color: var(--arch-text-muted);
 }
 
+/* ---------- Live Troubleshooting Bar, Badges & Request Traces ---------- */
+.arch-explorer [data-health='healthy'] {
+  --arch-health: var(--arch-h-healthy);
+}
+.arch-explorer [data-health='warning'] {
+  --arch-health: var(--arch-h-warning);
+}
+.arch-explorer [data-health='error'] {
+  --arch-health: var(--arch-h-error);
+}
+.arch-explorer [data-health='checking'] {
+  --arch-health: var(--arch-h-checking);
+}
+.arch-explorer [data-health='off'],
+.arch-explorer [data-health='idle'] {
+  --arch-health: var(--arch-h-off);
+}
+
+.arch-live-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  background: var(--arch-surface);
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--arch-health, var(--arch-h-healthy)) 32%,
+      var(--arch-border)
+    );
+  border-radius: 10px;
+  box-shadow: var(--arch-shadow-card);
+}
+
+.arch-live-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.arch-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--arch-health);
+  background: color-mix(in srgb, var(--arch-health) 13%, var(--arch-surface));
+  border: 1px solid
+    color-mix(in srgb, var(--arch-health) 38%, var(--arch-border));
+}
+
+.arch-live-services {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.arch-service-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--arch-border);
+  background: var(--arch-surface-2);
+  color: var(--arch-text);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+
+.arch-service-chip:hover,
+.arch-service-chip.is-selected {
+  border-color: var(--arch-health, var(--arch-border-strong));
+  background: color-mix(
+    in srgb,
+    var(--arch-health, var(--arch-c-edge)) 10%,
+    var(--arch-surface-2)
+  );
+}
+
+.arch-service-chip small {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--arch-text-muted);
+}
+
+.arch-service-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--arch-health, var(--arch-h-off));
+}
+
+.arch-live-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.arch-live-time {
+  font-size: 11px;
+  color: var(--arch-text-muted);
+}
+
+.arch-hud.is-live-trace {
+  border-color: color-mix(
+    in srgb,
+    var(--arch-health, var(--arch-h-healthy)) 42%,
+    var(--arch-border)
+  );
+  background: color-mix(
+    in srgb,
+    var(--arch-health, var(--arch-surface)) 5%,
+    var(--arch-surface)
+  );
+}
+
+.arch-hop-badge.is-live {
+  background: color-mix(in srgb, var(--arch-health) 16%, var(--arch-surface));
+  color: var(--arch-health);
+  border-color: color-mix(in srgb, var(--arch-health) 45%, var(--arch-border));
+}
+
+.arch-trace-hud-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.arch-health-dot {
+  fill: var(--arch-health, var(--arch-h-off));
+  stroke: var(--arch-surface);
+  stroke-width: 1.5;
+}
+
+.arch-health-dot[data-health='error'],
+.arch-health-dot[data-health='checking'] {
+  animation: arch-health-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes arch-health-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.arch-node-g[data-health='error'] .arch-node-box,
+.arch-node-g.is-fault[data-health='error'] .arch-node-box {
+  stroke: var(--arch-h-error);
+  stroke-width: 2.3;
+  fill: color-mix(in srgb, var(--arch-h-error) 10%, var(--arch-node-fill));
+}
+
+.arch-node-g[data-health='warning'] .arch-node-box,
+.arch-node-g.is-fault[data-health='warning'] .arch-node-box {
+  stroke: var(--arch-h-warning);
+  stroke-width: 2.1;
+}
+
+.arch-stat-num[data-health='error'] {
+  color: var(--arch-h-error);
+}
+
+.arch-stat-num[data-health='healthy'] {
+  color: var(--arch-h-healthy);
+}
+
+.arch-trace-empty {
+  margin: 8px 0 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--arch-text-muted);
+}
+
+.arch-trace-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  max-height: 170px;
+  overflow-y: auto;
+}
+
+.arch-trace-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--arch-border);
+  background: var(--arch-surface-2);
+  color: var(--arch-text);
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+
+.arch-trace-item:hover,
+.arch-trace-item.is-selected {
+  border-color: var(--arch-health, var(--arch-border-strong));
+  background: color-mix(
+    in srgb,
+    var(--arch-health, var(--arch-c-edge)) 11%,
+    var(--arch-surface-2)
+  );
+}
+
+.arch-trace-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+
+.arch-trace-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.arch-trace-title small {
+  font-family: var(--arch-mono);
+  font-size: 10px;
+  color: var(--arch-text-muted);
+  flex-shrink: 0;
+}
+
+.arch-trace-sub {
+  font-family: var(--arch-mono);
+  font-size: 9.5px;
+  color: var(--arch-health, var(--arch-text-muted));
+  font-weight: 700;
+}
+
+.arch-diag-box {
+  margin: 6px 0 8px;
+  padding: 8px 9px;
+  border-radius: 8px;
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--arch-health, var(--arch-border)) 38%,
+      var(--arch-border)
+    );
+  background: color-mix(
+    in srgb,
+    var(--arch-health, var(--arch-surface-2)) 8%,
+    var(--arch-surface-2)
+  );
+}
+
+.arch-diag-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--arch-health, var(--arch-text));
+  margin-bottom: 4px;
+}
+
+.arch-diag-summary {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--arch-text);
+}
+
+.arch-diag-checks {
+  margin: 6px 0 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--arch-text-muted);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .arch-conduit-active,
-  .arch-posture-dot {
+  .arch-posture-dot,
+  .arch-health-dot {
     animation: none;
   }
   .arch-progress-fill {

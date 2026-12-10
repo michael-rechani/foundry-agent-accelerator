@@ -23,7 +23,15 @@ import {
   type ArchMode,
   type Box,
 } from '../src/architecture/topology.ts'
+import {
+  buildLiveHealthOverview,
+  diagnoseMeasurement,
+  getNodeDiagnostic,
+  isIssueMeasurement,
+} from '../src/architecture/troubleshooting.ts'
+import type { DependencyHealthSnapshot } from '../src/dependency-health.ts'
 import { crumbs, viewForHash, viewHashes } from '../src/navigation.ts'
+import type { Measurement } from '../src/performance-stats.ts'
 
 const MODES: ArchMode[] = ['streamlined', 'current']
 const REPO_ROOT = path.resolve(
@@ -362,7 +370,7 @@ describe('architecture flow topology', () => {
   it('registers #architecture in workspace navigation under Developer tools', () => {
     assert.equal(viewHashes.architecture, '#architecture')
     assert.equal(viewForHash('#architecture'), 'architecture')
-    assert.deepEqual(crumbs.architecture, ['Developer tools', 'Architecture'])
+    assert.deepEqual(crumbs.architecture, ['Developer tools', 'Troubleshoot'])
   })
 
   it('defines valid causal waves matching step.edges on every multi-hop step', () => {
@@ -554,5 +562,209 @@ describe('architecture flow topology', () => {
         `BASE_NODES.github.specs.Workflows cites missing workflow: .github/workflows/${wf}`,
       )
     }
+  })
+})
+
+describe('live troubleshooting diagnostics', () => {
+  const readyHealth: DependencyHealthSnapshot = {
+    checkedAt: 1_700_000_000_000,
+    loading: false,
+    error: false,
+    data: { status: 'ready', foundry: 'ready', cosmos: 'ready' },
+  }
+
+  function makeMeasurement(overrides: Partial<Measurement>): Measurement {
+    return {
+      id: 'm-1',
+      at: 1_700_000_001_000,
+      agent: 'Purchasing & Orders',
+      duration: 2100,
+      outcome: 'completed',
+      ...overrides,
+    }
+  }
+
+  it('reports healthy live checks when Foundry and Cosmos are ready with no failing requests', () => {
+    const overview = buildLiveHealthOverview(readyHealth, [], 'streamlined')
+    assert.equal(overview.status, 'healthy')
+    assert.equal(overview.issueCount, 0)
+    assert.equal(overview.nodeStatus.frontdoor, 'healthy')
+    assert.equal(overview.nodeStatus.aca, 'healthy')
+    assert.equal(overview.nodeStatus.pebus, 'healthy')
+    assert.equal(overview.nodeStatus.workers, 'healthy')
+    assert.equal(overview.nodeStatus.cosmos, 'healthy')
+  })
+
+  it('flags degraded Foundry probes on Private Endpoint and worker nodes', () => {
+    const degraded: DependencyHealthSnapshot = {
+      ...readyHealth,
+      data: { status: 'degraded', foundry: 'degraded', cosmos: 'ready' },
+    }
+    const overview = buildLiveHealthOverview(degraded, [], 'streamlined')
+    assert.equal(overview.status, 'error')
+    assert.equal(overview.issueCount, 1)
+    assert.equal(overview.nodeStatus.workers, 'error')
+    assert.equal(overview.nodeStatus.pebus, 'warning')
+    assert.equal(overview.nodeStatus.cosmos, 'healthy')
+  })
+
+  it('pinpoints edge WAF 403, Private Link 503, content filter, and unverified tool calls on valid topology edges', () => {
+    const wafDiag = diagnoseMeasurement(
+      makeMeasurement({
+        outcome: 'failed',
+        httpStatus: 403,
+        errorCode: 'request_not_allowed',
+        reference: 'azure-ref-403',
+        message: 'Blocked at edge',
+      }),
+      'streamlined',
+    )
+    assert.equal(wafDiag.faultNodeId, 'frontdoor')
+    assert.equal(wafDiag.status, 'error')
+    assert.deepEqual(wafDiag.activeEdges, ['e-client-afd'])
+
+    const peDiag = diagnoseMeasurement(
+      makeMeasurement({
+        outcome: 'failed',
+        httpStatus: 503,
+        errorCode: 'backend_unavailable',
+        message: 'Could not reach Foundry',
+      }),
+      'streamlined',
+    )
+    assert.equal(peDiag.faultNodeId, 'pebus')
+    assert.ok(peDiag.activeEdges.includes('e-aca-pe'))
+    assert.ok(peDiag.activeEdges.includes('e-pe-work'))
+
+    const filterDiag = diagnoseMeasurement(
+      makeMeasurement({
+        outcome: 'failed',
+        errorCode: 'content_filtered',
+      }),
+      'current',
+    )
+    assert.equal(filterDiag.faultNodeId, 'router')
+    assert.equal(filterDiag.status, 'warning')
+
+    const toolWarn = makeMeasurement({
+      outcome: 'completed',
+      toolCount: 2,
+      failedTools: ['calculate_bulk_quote'],
+    })
+    assert.equal(isIssueMeasurement(toolWarn), true)
+    const toolDiag = diagnoseMeasurement(toolWarn, 'streamlined')
+    assert.equal(toolDiag.status, 'warning')
+    assert.equal(toolDiag.faultNodeId, 'workers')
+    assert.match(toolDiag.detail, /calculate_bulk_quote/)
+
+    // Every diagnosed active edge and wave must exist in the selected mode's topology
+    for (const mode of MODES) {
+      const validEdges = new Set(getArchConfig(mode).edges.map((e) => e.id))
+      for (const sample of [
+        makeMeasurement({ routedViaAuto: true, routedTarget: 'Purchasing' }),
+        makeMeasurement({
+          outcome: 'failed',
+          errorCode: 'backend_unavailable',
+        }),
+        makeMeasurement({
+          outcome: 'failed',
+          httpStatus: 429,
+          errorCode: 'busy',
+        }),
+        makeMeasurement({ outcome: 'timed-out', errorCode: 'timeout' }),
+      ]) {
+        const diag = diagnoseMeasurement(sample, mode)
+        for (const eid of diag.activeEdges) {
+          assert.ok(
+            validEdges.has(eid),
+            `${mode} diagnosis referenced unknown edge ${eid}`,
+          )
+        }
+        for (const wave of diag.waves) {
+          for (const eid of wave) {
+            assert.ok(
+              validEdges.has(eid),
+              `${mode} diagnosis wave referenced unknown edge ${eid}`,
+            )
+          }
+        }
+      }
+    }
+
+    const overview = buildLiveHealthOverview(
+      readyHealth,
+      [toolWarn],
+      'streamlined',
+    )
+    const nodeDiag = getNodeDiagnostic('workers', overview, toolDiag)
+    assert.equal(nodeDiag.status, 'warning')
+    assert.match(nodeDiag.summary, /tool check failed/i)
+    assert.ok(nodeDiag.checks.length >= 2)
+  })
+
+  it('classifies server 504 timeout and 502 incomplete_response on hosted agents with exact outbound edges, and marks preview mode off', () => {
+    const serverTimeout = diagnoseMeasurement(
+      makeMeasurement({
+        outcome: 'timed-out',
+        httpStatus: 504,
+        errorCode: 'timeout',
+        routedViaAuto: false,
+      }),
+      'streamlined',
+    )
+    assert.equal(serverTimeout.faultNodeId, 'workers')
+    assert.equal(serverTimeout.badge, 'TIMEOUT')
+    assert.equal(
+      serverTimeout.activeEdges[serverTimeout.activeEdges.length - 1],
+      'e-work-rtr',
+    )
+    assert.ok(!serverTimeout.activeEdges.includes('e-rtr-work'))
+
+    const incomplete = diagnoseMeasurement(
+      makeMeasurement({
+        outcome: 'failed',
+        httpStatus: 502,
+        errorCode: 'incomplete_response',
+        routedViaAuto: true,
+      }),
+      'streamlined',
+    )
+    assert.equal(incomplete.faultNodeId, 'workers')
+    assert.equal(incomplete.badge, 'AGENT ERROR')
+    assert.equal(
+      incomplete.activeEdges[incomplete.activeEdges.length - 1],
+      'e-work-rtr',
+    )
+
+    const stoppedAuto = diagnoseMeasurement(
+      makeMeasurement({ outcome: 'stopped', routedViaAuto: true }),
+      'streamlined',
+    )
+    assert.equal(
+      stoppedAuto.activeEdges[stoppedAuto.activeEdges.length - 1],
+      'e-pe-work',
+    )
+
+    const stoppedCurrent = diagnoseMeasurement(
+      makeMeasurement({ outcome: 'stopped' }),
+      'current',
+    )
+    assert.equal(
+      stoppedCurrent.activeEdges[stoppedCurrent.activeEdges.length - 1],
+      'e-coord-work',
+    )
+
+    const previewOverview = buildLiveHealthOverview(
+      {
+        ...readyHealth,
+        data: { status: 'disabled', foundry: 'disabled', cosmos: 'disabled' },
+      },
+      [],
+      'streamlined',
+    )
+    assert.equal(previewOverview.status, 'off')
+    assert.equal(previewOverview.label, 'Preview only')
+    assert.equal(previewOverview.nodeStatus.pebus, 'off')
+    assert.equal(previewOverview.nodeStatus.dnsmi, 'off')
   })
 })

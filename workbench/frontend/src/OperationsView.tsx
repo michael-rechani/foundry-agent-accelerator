@@ -305,7 +305,7 @@ export function OperationsView({
           className="operations-arch-btn"
           onClick={onArchitecture}
         >
-          <span>Open interactive architecture &amp; traffic flow</span>
+          <span>Open live troubleshooting map</span>
           <ArrowRight size={14} aria-hidden="true" />
         </button>
       </section>

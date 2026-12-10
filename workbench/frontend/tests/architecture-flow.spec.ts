@@ -1,6 +1,6 @@
 import { type Page, expect, test } from '@playwright/test'
 import { docsScreenshot, registry } from './fixtures'
-import { openOverview, openWorkspace } from './helpers/chat-lab'
+import { healthy, openOverview, openWorkspace } from './helpers/chat-lab'
 import { followLink, hoodSwitch, workspaceNav } from './helpers/navigation'
 
 // Exact CSP served by workbench/app.py so browser tests catch any inline style,
@@ -61,15 +61,18 @@ async function attachStrictCspAndMonitors(page: Page) {
   })
 
   return {
-    async expectClean() {
+    async expectClean(options: { allowExpectedHttp?: RegExp } = {}) {
       const recorded = await page.evaluate(
         () =>
           (window as unknown as { __cspViolations?: string[] })
             .__cspViolations ?? [],
       )
       cspViolations.push(...recorded)
+      const unexpectedConsole = options.allowExpectedHttp
+        ? consoleErrors.filter((line) => !options.allowExpectedHttp!.test(line))
+        : consoleErrors
       expect(cspViolations, 'CSP violations').toEqual([])
-      expect(consoleErrors, 'Console errors').toEqual([])
+      expect(unexpectedConsole, 'Console errors').toEqual([])
       expect(pageErrors, 'Page errors').toEqual([])
     },
   }
@@ -84,7 +87,7 @@ test('Architecture explorer opens via #architecture, Operations sidebar, and Ope
   // 1) Navigate from Operations Overview jump card -> #architecture
   await openOverview(page)
   const archJump = page.getByRole('button', {
-    name: /Open interactive architecture & traffic flow/,
+    name: /Open live troubleshooting map/,
   })
   await expect(archJump).toBeVisible()
   await archJump.click()
@@ -92,17 +95,17 @@ test('Architecture explorer opens via #architecture, Operations sidebar, and Ope
   await expect(page).toHaveURL(/#architecture$/)
   await expect(
     page.getByRole('navigation', { name: 'Breadcrumb' }),
-  ).toContainText(/Developer tools\s*Architecture/)
+  ).toContainText(/Developer tools\s*Troubleshoot/)
   await expect(
     workspaceNav(page).getByRole('button', {
-      name: 'Architecture',
+      name: 'Troubleshoot',
       exact: true,
     }),
   ).toHaveAttribute('aria-current', 'page')
   await expect(
     page.getByRole('heading', {
       level: 1,
-      name: 'Azure Infrastructure & Traffic Flow',
+      name: 'Live Troubleshooting Map',
     }),
   ).toBeVisible()
   await expect(page.getByText('Auto-Route active in this Lab')).toBeVisible()
@@ -115,7 +118,7 @@ test('Architecture explorer opens via #architecture, Operations sidebar, and Ope
   await expect(
     page.getByRole('heading', {
       level: 1,
-      name: 'Azure Infrastructure & Traffic Flow',
+      name: 'Live Troubleshooting Map',
     }),
   ).toBeVisible()
 
@@ -402,7 +405,7 @@ test('captures deterministic 1440x1000 Architecture Explorer docs screenshots in
   await expect(
     page.getByRole('heading', {
       level: 1,
-      name: 'Azure Infrastructure & Traffic Flow',
+      name: 'Live Troubleshooting Map',
     }),
   ).toBeVisible()
 
@@ -425,4 +428,77 @@ test('captures deterministic 1440x1000 Architecture Explorer docs screenshots in
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
   await docsScreenshot(page, testInfo, 'architecture-flow-dark.png')
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
+})
+
+test('Live Troubleshooting Map surfaces degraded dependency checks, recovers on Run live check, and traces a failed request under strict CSP', async ({
+  page,
+}) => {
+  const monitor = await attachStrictCspAndMonitors(page)
+  const state = await openWorkspace(page, {
+    config: autoConfig,
+    blockedReview: true,
+    health: [
+      {
+        status: 503,
+        body: { status: 'degraded', foundry: 'unavailable', cosmos: 'ready' },
+      },
+      healthy,
+    ],
+  })
+
+  // Trigger a real blocked chat request (HTTP 403 + x-azure-ref) so it lands in session measurements
+  await page
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .fill('Trigger an edge block for troubleshooting trace')
+  await page.getByRole('button', { name: 'Send message' }).click()
+  await expect(page.locator('.chat-error')).toBeVisible()
+
+  // Navigate to Troubleshoot via Developer tools sidebar
+  await workspaceNav(page)
+    .getByRole('button', { name: 'Troubleshoot', exact: true })
+    .click()
+  await expect(page).toHaveURL(/#architecture$/)
+  await expect.poll(() => state.healthRequests).toBe(1)
+
+  // Degraded Foundry probe + failed edge request both show in the live health bar
+  const liveBar = page.locator('.arch-live-bar')
+  await expect(liveBar).toHaveAttribute('data-health', 'error')
+  await expect(liveBar).toContainText(/Foundry & Models/)
+  await expect(liveBar).toContainText(/Front Door/)
+
+  // Click the failed request in Recent Requests (This Tab) to trace the exact fault hop
+  const traceList = page.locator('.arch-trace-list')
+  await expect(traceList.locator('.arch-trace-item')).toHaveCount(1)
+  await traceList.locator('.arch-trace-item').first().click()
+  await expect(page.locator('.arch-hud')).toHaveClass(/is-live-trace/)
+  await expect(page.locator('.arch-hop-badge')).toContainText('EDGE HTTP 403')
+  await expect(page.locator('.arch-inspector-name')).toHaveText(
+    'Azure Front Door',
+  )
+  await expect(page.locator('.arch-diag-box')).toContainText(/Front Door WAF/)
+  await expect(
+    page.getByRole('button', { name: 'Copy ref', exact: true }),
+  ).toHaveAttribute('title', /azure-ref-123/)
+
+  // Exit trace returns to scenario mode; Run live check recovers Foundry to healthy
+  await page.getByRole('button', { name: 'Exit trace', exact: true }).click()
+  await expect(page.locator('.arch-hud')).not.toHaveClass(/is-live-trace/)
+
+  await page
+    .getByRole('button', { name: 'Run live check', exact: true })
+    .click()
+  await expect.poll(() => state.healthRequests).toBe(2)
+  await expect(
+    liveBar.getByRole('button', { name: /Foundry & Models/ }),
+  ).toHaveAttribute('data-health', 'healthy')
+
+  // Strict CSP: still zero inline styles anywhere in the live troubleshooting view
+  const inlineStyleCount = await page.evaluate(
+    () => document.querySelectorAll('.arch-explorer [style]').length,
+  )
+  expect(inlineStyleCount).toBe(0)
+  await monitor.expectClean({
+    allowExpectedHttp:
+      /^Failed to load resource: the server responded with a status of (403|503)\b/,
+  })
 })

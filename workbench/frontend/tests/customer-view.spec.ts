@@ -51,7 +51,7 @@ test('the customer view hides technical details until Under the hood is on', asy
   await expect(workspaceNav(page).locator('.nav-section-label')).toHaveCount(0)
   for (const name of [
     'Overview',
-    'Architecture',
+    'Troubleshoot',
     'Performance & pricing',
     'Request log',
     'Projects',
@@ -78,7 +78,7 @@ test('the customer view hides technical details until Under the hood is on', asy
       .getByRole('button'),
   ).toHaveText([
     'Overview',
-    'Architecture',
+    'Troubleshoot',
     'Performance & pricing',
     /^Request log/,
   ])

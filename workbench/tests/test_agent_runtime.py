@@ -564,13 +564,30 @@ class RuntimeTests(unittest.TestCase):
         self.assertIsNone(res_missing["variance_percent_of_contract"])
         self.assertIn("printed_invoice_total was not provided", res_missing["warnings"])
 
-        # Reject duplicate keys, NaN/Infinity, oversized inputs, non-string money, bad quantities.
+        # Numeric JSON money values are parsed directly via Decimal for exact arithmetic.
+        numeric_ctrl = json.loads(json.loads(calc(json.dumps({
+            "lines": [{
+                "label": "Line 1",
+                "quantity": 2,
+                "billed_unit_price": 225,
+                "printed_amount": 450.0,
+                "contracted_unit_price": 200.5,
+                "contracted_quantity": 2,
+            }],
+            "printed_invoice_total": 450,
+        })))["output"].split("\n", 1)[1])
+        self.assertEqual(numeric_ctrl["contract_supported_total"], "$401.00")
+        self.assertEqual(numeric_ctrl["total_variance_vs_printed"], "$49.00")
+
+        # Reject duplicate keys, NaN/Infinity, oversized inputs, bool/invalid money, bad quantities.
         bad_payloads = [
             '{"lines": [], "lines": []}',
             '{"lines": [{"label": "A", "quantity": "1", "billed_unit_price": "$10", "printed_amount": "$10"}], "printed_invoice_total": NaN}',
             '{"lines": [{"label": "A", "quantity": "1", "billed_unit_price": "$10", "printed_amount": "$10"}], "printed_invoice_total": Infinity}',
             "{" + " " * 20_005 + "}",
-            json.dumps({"lines": [{"label": "A", "quantity": "1", "billed_unit_price": 10.0, "printed_amount": "$10.00"}], "printed_invoice_total": "$10.00"}),
+            json.dumps({"lines": [{"label": "A", "quantity": "1", "billed_unit_price": True, "printed_amount": "$10.00"}], "printed_invoice_total": "$10.00"}),
+            json.dumps({"lines": [{"label": "A", "quantity": "1", "billed_unit_price": 10.125, "printed_amount": "$10.00"}], "printed_invoice_total": "$10.00"}),
+            '{"lines": [{"label": "A", "quantity": "1", "billed_unit_price": 1e1000, "printed_amount": "$10.00"}], "printed_invoice_total": "$10.00"}',
             json.dumps({"lines": [{"label": "A", "quantity": "sixty", "billed_unit_price": "$10.00", "printed_amount": "$10.00"}], "printed_invoice_total": "$10.00"}),
             json.dumps({"lines": [{"label": "A", "quantity": True, "billed_unit_price": "$10.00", "printed_amount": "$10.00"}], "printed_invoice_total": "$10.00"}),
             json.dumps({"lines": [{"label": "A", "quantity": "-1", "billed_unit_price": "$10.00", "printed_amount": "$10.00"}], "printed_invoice_total": "$10.00"}),
@@ -591,8 +608,17 @@ class RuntimeTests(unittest.TestCase):
             record = json.loads(receipt["output"].split("\n", 1)[1])
             self.assertEqual(record["item_name"], expected_name)
             self.assertEqual(record["vendor"], expected_vendor)
-        chair = json.loads(json.loads(tools["lookup_catalog_item"]("office chair"))["output"].split("\n", 1)[1])
-        self.assertEqual(chair["item_id"], "CAT-DEMO-101")
+        for query, expected_id in (
+            ("office chair", "CAT-DEMO-101"),
+            ("Ergonomic Office Chairs", "CAT-DEMO-101"),
+            ("Pro Mesh Chairs", "CAT-DEMO-101"),
+            ("rugged barcode scanners", "CAT-DEMO-102"),
+            ("receipt printers", "CAT-DEMO-103"),
+        ):
+            with self.subTest(query=query):
+                item = json.loads(json.loads(tools["lookup_catalog_item"](query))["output"].split("\n", 1)[1])
+                self.assertEqual(item["item_id"], expected_id)
+        chair = json.loads(json.loads(tools["lookup_catalog_item"]("Ergonomic Office Chairs"))["output"].split("\n", 1)[1])
         self.assertEqual(chair["unit_price"], "$245.00")
 
         policy = json.loads(
@@ -639,6 +665,33 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn("exceeds_department_budget", res["policy_flags"])
         self.assertIn("competitive_quotes_missing", res["policy_flags"])
         self.assertIn("tax_status_unconfirmed", res["policy_flags"])
+
+        # Numeric JSON money/quantity/discount fields (as emitted by model-router) match string inputs exactly.
+        numeric_flagship = json.loads(json.loads(calc(json.dumps({
+            "lines": [{
+                "label": "Ergonomic Office Chairs",
+                "quantity": 45,
+                "unit_price": 245,
+                "discount_percent": 10,
+                "approved_vendor": True,
+                "catalog_item_id": "CAT-DEMO-101",
+            }],
+            "shipping_fee": 350,
+            "department_budget": 8500,
+            "quotes_received": 1,
+            "split_order_requested": True,
+            "approved_catalog_contract": True,
+        })))["output"].split("\n", 1)[1])
+        self.assertEqual(numeric_flagship["grand_total"], "$10,272.50")
+        self.assertEqual(numeric_flagship["over_budget_by"], "$1,772.50")
+        self.assertEqual(numeric_flagship["compliance_status"], "policy_blocked")
+        # Sub-cent fractional digits beyond Decimal's 28-digit default precision must not silently round to valid cents.
+        for bad_amount in (
+            "10.1200000000000000000000000001",
+            "10.1199999999999999999999999999",
+        ):
+            with self.assertRaisesRegex(ValueError, "valid money amount"):
+                calc(f'{{"lines":[{{"label":"Test","quantity":1,"unit_price":{bad_amount}}}]}}')
 
         # Exact threshold boundary checks: $2,500.00 micro, $2,500.01 mid-tier, $10,000.00 mid-tier, $10,000.01 competitive.
         for total, expected_tier, expected_quotes, expected_status in (
