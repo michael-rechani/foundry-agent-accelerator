@@ -174,11 +174,11 @@ test('an uncertain publication keeps the same request after navigation', async (
   await expect(panel).toContainText(request.idempotency_key)
 
   await buildNav(page)
-    .getByRole('button', { name: 'Start from a template' })
+    .getByRole('button', { name: /^Published/ })
     .click()
   await expect(
     page.getByRole('heading', {
-      name: 'Create from a template',
+      name: 'Published agents',
       level: 1,
     }),
   ).toBeVisible()

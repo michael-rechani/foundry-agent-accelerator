@@ -67,7 +67,7 @@ export function useDependencyHealth(view: View) {
   )
 
   useEffect(() => {
-    if (view !== 'operations') return
+    if (view !== 'operations' && view !== 'architecture') return
     const timer = window.setTimeout(() => {
       void loadDependencyHealth()
     }, 0)

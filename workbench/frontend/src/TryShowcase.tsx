@@ -77,7 +77,7 @@ export function BuildModeBar({
             <span>Design in plain English</span>
           </button>
         )}
-        {canCreate && (
+        {canCreate && (!hasDesigner || view === 'create') && (
           <button
             type="button"
             aria-current={view === 'create' ? 'page' : undefined}

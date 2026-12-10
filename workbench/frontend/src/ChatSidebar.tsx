@@ -55,7 +55,7 @@ const sectionOf: Record<View, Section> = {
   catalog: 'primary',
   explore: 'primary',
   reviews: 'primary',
-  history: 'primary',
+  history: 'diagnostics',
   operations: 'diagnostics',
   architecture: 'diagnostics',
   performance: 'diagnostics',
@@ -148,6 +148,22 @@ export function ChatSidebar({
               },
             ]
           : []),
+      ],
+    },
+    {
+      id: 'diagnostics',
+      label: 'Diagnostics',
+      hood: true,
+      items: [
+        { view: 'operations', label: 'Overview', icon: Activity },
+        { view: 'architecture', label: 'Troubleshoot', icon: Network },
+        { view: 'performance', label: 'Performance & pricing', icon: Activity },
+        {
+          view: 'log',
+          label: 'Request log',
+          icon: ScrollText,
+          count: requestCount,
+        },
         ...(historyEnabled
           ? [
               {
@@ -160,22 +176,6 @@ export function ChatSidebar({
               },
             ]
           : []),
-      ],
-    },
-    {
-      id: 'diagnostics',
-      label: 'Diagnostics',
-      hood: true,
-      items: [
-        { view: 'operations', label: 'Overview', icon: Activity },
-        { view: 'architecture', label: 'Architecture', icon: Network },
-        { view: 'performance', label: 'Performance & pricing', icon: Activity },
-        {
-          view: 'log',
-          label: 'Request log',
-          icon: ScrollText,
-          count: requestCount,
-        },
       ],
     },
   ]

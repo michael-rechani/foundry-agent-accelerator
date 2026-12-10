@@ -36,7 +36,7 @@ test('the workspace navigation has two primary destinations and groups diagnosti
     'Try an agent',
     'Build your own',
     'Overview',
-    'Architecture',
+    'Troubleshoot',
     'Performance & pricing',
     /^Request log/,
   ])
@@ -109,7 +109,7 @@ test('the workspace navigation has two primary destinations and groups diagnosti
     ['#create', 'Build your own'],
     ['#created', 'Build your own'],
     ['#operations', 'Overview'],
-    ['#architecture', 'Architecture'],
+    ['#architecture', 'Troubleshoot'],
     ['#performance', 'Performance & pricing'],
     ['#logs', /^Request log/],
   ] as const) {

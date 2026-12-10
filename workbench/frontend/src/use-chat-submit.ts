@@ -348,7 +348,17 @@ export function useChatSubmit({
       })
       setDirty(true)
       setPending('')
-      if (config?.mode === 'private')
+      if (config?.mode === 'private') {
+        const receipts = Array.isArray(result.receipts) ? result.receipts : []
+        const failedTools = receipts
+          .filter(
+            (item: unknown): item is { verified: boolean; tool: string } =>
+              !!item &&
+              typeof item === 'object' &&
+              (item as { verified?: unknown }).verified === false &&
+              typeof (item as { tool?: unknown }).tool === 'string',
+          )
+          .map((item: { verified: boolean; tool: string }) => item.tool)
         onMeasure({
           id: measurementId,
           agent: agent.label,
@@ -357,6 +367,10 @@ export function useChatSubmit({
           duration: performance.now() - started,
           at: Date.now(),
           reference,
+          routedViaAuto: Boolean(routing),
+          routedTarget: routing?.target_label,
+          toolCount: receipts.length,
+          ...(failedTools.length ? { failedTools } : {}),
           usage,
           ...(observed.observation
             ? {
@@ -368,6 +382,7 @@ export function useChatSubmit({
               }
             : {}),
         })
+      }
     } catch (problem) {
       const timedOut =
         serverTimedOut || abort.signal.reason?.name === 'TimeoutError'
@@ -396,6 +411,8 @@ export function useChatSubmit({
           at: Date.now(),
           reference: reference ?? failure?.reference,
           message: shown.message,
+          httpStatus: shown.status,
+          errorCode: timedOut ? 'timeout' : shown.code,
         })
     } finally {
       cancelFlush()

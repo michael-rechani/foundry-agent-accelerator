@@ -43,6 +43,7 @@ export function AgentCreationWorkspace({
   state,
   view,
   active,
+  hasDesigner,
   chatBusy,
   requestedTemplate,
   onView,
@@ -54,6 +55,7 @@ export function AgentCreationWorkspace({
   state: CreatedAgentState
   view: 'create' | 'created'
   active: boolean
+  hasDesigner: boolean
   chatBusy: boolean
   requestedTemplate?: {
     id: string
@@ -61,7 +63,7 @@ export function AgentCreationWorkspace({
     goal?: string
     instructions?: string
   } | null
-  onView: (view: 'create' | 'created') => void
+  onView: (view: 'build' | 'create' | 'created') => void
   onUse: (agent: Agent) => void
 }) {
   const templates = library.catalog?.templates ?? []
@@ -108,6 +110,7 @@ export function AgentCreationWorkspace({
   const entraAuth = isEntraAuth(capability)
   const carriedApplies =
     !!carried && carried.templateId === templateId && carried.goal === goal
+  const createView: 'build' | 'create' = hasDesigner ? 'build' : 'create'
 
   useEffect(() => {
     if (!goal && !draft && !pending) return
@@ -409,7 +412,7 @@ export function AgentCreationWorkspace({
                 onClick={() => {
                   setSelected(null)
                   setError('')
-                  onView('create')
+                  onView(createView)
                 }}
               >
                 <Plus size={16} />
@@ -566,7 +569,7 @@ export function AgentCreationWorkspace({
                 setError('')
                 setPollPaused(false)
               }}
-              onCreate={() => onView('create')}
+              onCreate={() => onView(createView)}
             />
           )}
         </>

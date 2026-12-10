@@ -683,6 +683,7 @@ export default function ChatWorkspace() {
             ((hoodViews as readonly View[]).includes(view) ||
               view === 'operations' ||
               view === 'architecture' ||
+              view === 'history' ||
               view === 'projects' ||
               view === 'addons')
           )
@@ -899,10 +900,15 @@ export default function ChatWorkspace() {
             user={config.user}
             state={createdAgents}
             active={view === 'create' || view === 'created'}
+            hasDesigner={!!designer}
             view={view === 'create' ? 'create' : 'created'}
             requestedTemplate={requestedTemplate}
             chatBusy={busy || historyBusy}
-            onView={setView}
+            onView={(next) =>
+              next === 'build' || next === 'create'
+                ? openBuild(next)
+                : setView(next)
+            }
             onUse={(item) => newChat(item.id, false, chatProjectId)}
           />
         )}
@@ -951,6 +957,12 @@ export default function ChatWorkspace() {
             <ArchitectureFlowView
               variant="lab"
               autoRouteEnabled={config?.auto_route?.enabled}
+              health={dependencyHealth}
+              measurements={measurements}
+              onRefreshHealth={() => void loadDependencyHealth(true)}
+              onCopy={(text, done) => {
+                void copy(text, done)
+              }}
             />
           </main>
         ) : view === 'voice' ? (

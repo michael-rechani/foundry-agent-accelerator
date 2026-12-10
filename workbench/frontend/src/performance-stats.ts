@@ -15,6 +15,12 @@ export type Measurement = {
   at: number
   reference?: string
   message?: string
+  httpStatus?: number
+  errorCode?: string
+  routedViaAuto?: boolean
+  routedTarget?: string
+  toolCount?: number
+  failedTools?: string[]
   usage?: Usage | null
   deployment?: string | null
   reportedModels?: string[]

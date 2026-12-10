@@ -165,7 +165,7 @@ _PURCHASING_CATALOG = {
     "CAT-DEMO-101": {
         "item_id": "CAT-DEMO-101",
         "item_name": "Ergonomic Office Chair (Pro Mesh)",
-        "aliases_text": "office chair ergonomic chairs seating furniture",
+        "aliases_text": "office chair office chairs ergonomic office chairs ergonomic chairs seating furniture",
         "category": "Facilities & Furniture",
         "vendor": "Civic & Office Supply Co.",
         "approved_vendor": True,
@@ -353,9 +353,22 @@ def _reject_ctrl_constant(value):
 
 
 def _parse_ctrl_money(value, field, *, allow_negative=False):
-    if not isinstance(value, str):
-        raise ValueError(f"{field} must be a string money amount")
-    text = value.strip()
+    if isinstance(value, bool) or not isinstance(value, (str, Decimal)):
+        raise ValueError(f"{field} must be a string or numeric money amount")
+    if isinstance(value, Decimal):
+        if not value.is_finite():
+            raise ValueError(f"{field} is not a valid money amount")
+        if value == 0:
+            text = "0"
+        elif value.adjusted() > 12 or value.adjusted() < -12:
+            raise ValueError(f"{field} is out of range")
+        else:
+            normalized = value.normalize()
+            if normalized != value:
+                raise ValueError(f"{field} is not a valid money amount")
+            text = format(normalized, "f")
+    else:
+        text = value.strip()
     if len(text) > 24 or not _CTRL_MONEY.fullmatch(text):
         raise ValueError(f"{field} is not a valid money amount")
     digits = text.lstrip("-$").split(".")[0].replace(",", "")
@@ -580,6 +593,16 @@ def _normalize_lookup(value):
     return re.sub(r"[^a-z0-9]+", " ", value.lower()).strip()
 
 
+def _lookup_tokens(value):
+    tokens = set()
+    for token in _normalize_lookup(value).split():
+        if len(token) > 3 and token.endswith("s") and not token.endswith("ss"):
+            tokens.add(token[:-1])
+        else:
+            tokens.add(token)
+    return tokens
+
+
 def _resolve_record(records, identifier, *, name_fields=(), allow_single_default=False):
     if not isinstance(identifier, str):
         return None
@@ -603,6 +626,20 @@ def _resolve_record(records, identifier, *, name_fields=(), allow_single_default
                     break
         if len(matches) == 1:
             return deepcopy(matches[0])
+        if not matches and len(norm) >= 4:
+            query_tokens = _lookup_tokens(norm)
+            if query_tokens and max(len(t) for t in query_tokens) >= 4:
+                token_matches = []
+                for record in records.values():
+                    record_tokens = set()
+                    for field in name_fields:
+                        candidate = record.get(field)
+                        if isinstance(candidate, str):
+                            record_tokens.update(_lookup_tokens(candidate))
+                    if query_tokens <= record_tokens:
+                        token_matches.append(record)
+                if len(token_matches) == 1:
+                    return deepcopy(token_matches[0])
     return None
 
 
