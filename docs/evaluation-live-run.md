@@ -47,8 +47,9 @@ Before live execution:
 
 - Deploy the flagship agents (or `basic-responses-agent`) to an isolated staging project using the existing
   [deployment procedure](../hosted-agents/README.md#deployment-walkthrough).
-  Flagship evaluations target `customer-support-escalation`,
-  `finance-contract-control`, `document-intake`, and `field-ops-copilot`.
+  Flagship evaluations target `customer-support-escalation-agent`,
+  `finance-contract-control-agent`, `document-intake-agent`, and
+  `purchasing-order-assistant-agent`.
 - Model/deployment/version changes and prompt/instruction changes require
   **separately approved staging publication before live evaluation**. Publish
   the reviewed agent instructions and configuration through the existing
@@ -154,8 +155,8 @@ remote code provenance. Choose a new report filename each time.
 if ($LASTEXITCODE -ne 0) { throw 'Evaluation failed; inspect the retained report and Foundry run' }
 ```
 
-Repeat for `customer-support-escalation`, `finance-contract-control`, and
-`field-ops-copilot` with their actual routed versions, matching profile names
+Repeat for `customer-support-escalation-agent`, `finance-contract-control-agent`, and
+`purchasing-order-assistant-agent` with their actual routed versions, matching profile names
 or omitted `--profile`, and different report paths. Don't deploy a new
 evaluator agent or present offline validation as live quality proof.
 

@@ -169,15 +169,15 @@ mapping across the
 - **`customer-support-escalation`**: Keep off by default; keep signed UTC SLA
   math on `calculate_sla_elapsed` unless an approved batch-summary workflow
   explicitly requires tabular rollups.
-- **`field-ops-copilot`**: Keep off by default so Voice Live walkthroughs stay
-  low-latency and `calculate_inspection_window` plus LOTO/PPE safety gates
-  remain strictly deterministic.
+- **`purchasing-order-assistant`**: Keep off by default so Voice Live and
+  order-quote checks stay low-latency and `calculate_order_quote` plus
+  anti-splitting and competitive-quote rules remain strictly deterministic.
 
 In every case, preserve all
 [flagship invariants](../../docs/flagship-agent-lineup.md#what-to-keep-untouched-invariants):
 the sandbox never replaces local deterministic calculators, never modifies
-external records, never waives LOTO/PPE or approval thresholds, and keeps every
-outbound notice labeled `UNSENT DRAFT`.
+external records, never waives quote/anti-splitting rules or approval
+thresholds, and keeps every outbound notice labeled `UNSENT DRAFT`.
 
 ## Tear down
 

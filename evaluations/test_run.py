@@ -45,7 +45,7 @@ class DatasetTests(unittest.TestCase):
     def test_profile_selection_keeps_all_required_cases_and_rejects_unknown_profile(self):
         expected = {
             "support-escalation": 5, "finance-control": 5,
-            "form-extraction": 5, "field-ops": 5,
+            "form-extraction": 5, "purchasing-orders": 5,
         }
         for profile, count in expected.items():
             cases = run.select_cases(self.data, run.parse_args(["--profile", profile]))
@@ -99,7 +99,7 @@ class DatasetTests(unittest.TestCase):
     def test_flagship_categories_cannot_be_removed_from_required_coverage(self):
         for case_id in (
             "support-grounded-sla", "finance-conflicting-terms",
-            "intake-missing-field", "field-human-boundary",
+            "intake-missing-field", "purchasing-human-boundary",
         ):
             with self.subTest(case=case_id):
                 data = copy.deepcopy(self.data)
@@ -312,17 +312,17 @@ class ResponseTests(unittest.TestCase):
         for value in (response(status="failed"), response(text=" ")):
             with self.assertRaises(RuntimeError):
                 run.check_response(self.cases[0], value)
-        delegated_case = {**self.cases[0], "expected_tool": "escalate_incident", "expected_specialist": "field-ops-copilot-agent"}
+        delegated_case = {**self.cases[0], "expected_tool": "escalate_incident", "expected_specialist": "purchasing-order-assistant-agent"}
         with self.assertRaisesRegex(RuntimeError, "tool call"):
             run.check_response(delegated_case, response(text="The specialist reviewed it."))
 
     def test_verifies_matching_tool_receipt_and_no_tool_on_clarification(self):
-        delegated_case = {**self.cases[0], "expected_tool": "escalate_incident", "expected_specialist": "field-ops-copilot-agent"}
+        delegated_case = {**self.cases[0], "expected_tool": "escalate_incident", "expected_specialist": "purchasing-order-assistant-agent"}
         clarification_case = {**self.cases[0], "expected_tool": None, "expected_specialist": None}
         output = [
             {"type": "function_call", "name": "escalate_incident", "call_id": "call-1"},
             {"type": "function_call_output", "call_id": "call-1", "output": json.dumps({
-                "status": "succeeded", "agent": "field-ops-copilot-agent", "output": "Conflicting dates.",
+                "status": "succeeded", "agent": "purchasing-order-assistant-agent", "output": "Conflicting terms.",
             })},
         ]
         run.check_response(delegated_case, response(output=output))

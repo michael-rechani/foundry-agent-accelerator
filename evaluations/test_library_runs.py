@@ -32,7 +32,7 @@ ENDPOINT = "https://lab.services.ai.azure.com/api/projects/lab"
 ENV = {lr.ENV_ENDPOINT: ENDPOINT}
 DOC, FLOW = "document-intake", "customer-support-escalation"
 CASE_IDS = {
-    DOC: ["document-intake-supply-request-complete", "document-intake-sample-missing-contact-team"],
+    DOC: ["document-intake-supply-request-complete", "document-intake-sample-policy-qa"],
     FLOW: ["customer-support-escalation-sample-conflict", "customer-support-escalation-grounded-standard"],
 }
 MODELS = {DOC: "gpt-5.4", FLOW: "gpt-4.1"}
@@ -504,14 +504,14 @@ class PacedClientTests(unittest.TestCase):
 
 
 class ReceiptRecordingTests(unittest.TestCase):
-    def test_date_results_are_preserved_only_when_bound_to_the_actual_preview_agent(self):
-        item = lr.Item("field-ops-copilot", "tool_calling", [], "digest", "model", "test")
-        case = next(case for case in lr.load_cases()["cases"] if case["id"] == "field-ops-copilot-sample-safety-stop")
-        call = {"type": "function_call", "name": "calculate_inspection_window", "call_id": "dates"}
-        result = 'SAMPLE local arithmetic.\n{"days_since_last_service":102,"days_until_due":-12,"status":"overdue"}'
+    def test_quote_results_are_preserved_only_when_bound_to_the_actual_preview_agent(self):
+        item = lr.Item("purchasing-order-assistant", "tool_calling", [], "digest", "model", "test")
+        case = next(case for case in lr.load_cases()["cases"] if case["id"] == "purchasing-order-assistant-sample-split-overbudget")
+        call = {"type": "function_call", "name": "calculate_order_quote", "call_id": "quote"}
+        result = 'SAMPLE local arithmetic.\n{"grand_total":"$10,272.50","over_budget_by":"$1,772.50","compliance_status":"policy_blocked"}'
         usage = [lr.usage_record(SimpleNamespace(usage=USAGE))]
         for agent, verified in ((lr.PREVIEW_AGENT, True), ("other-agent", False)):
-            output = {"type": "function_call_output", "call_id": "dates", "output": json.dumps({
+            output = {"type": "function_call_output", "call_id": "quote", "output": json.dumps({
                 "status": "succeeded", "agent": agent, "output": result})}
             receipts = lr.finish_run(item, case, 1, ("completed", "Answer", [call, output]),
                                      usage, 1.0, TODAY)["receipts"]

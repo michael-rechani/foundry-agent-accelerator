@@ -1,3 +1,7 @@
-Pull these details from the supply request below: request ID, item, quantity, requested date, and contact team. Leave anything missing blank and tell me where each value came from.
+Answer these questions from the two policy excerpts below, cite the exact section for every point, and flag anything missing or conflicting:
+1. How many days do employees have to submit travel expense receipts?
+2. Is a manager's pre-approval required for a $650 conference trip?
+3. What is the daily meal allowance for out-of-state travel?
 
-Form 1: Supply request SUP-104 asks for 12 storage bins. Requested date: 2027-04-12. No contact team is listed.
+Employee Handbook Section 4.2 (2026): Submit itemized travel receipts within 15 business days of returning. Any trip over $500 requires written manager approval before booking.
+Finance Travel Memo TM-2027-03 (March 2027): Effective April 2027, itemized receipts must be submitted within 10 business days of trip completion. Pre-approval rules remain unchanged. No meal allowance rate is listed in this memo.

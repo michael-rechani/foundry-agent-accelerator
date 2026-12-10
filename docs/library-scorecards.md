@@ -13,7 +13,7 @@ Foundry and costs money.
 [library-cases.json](../evaluations/library-cases.json) (dataset
 `library-flagship-v1`) holds 20 acceptance cases across the 4 flagship agents in
 the library (`customer-support-escalation`, `finance-contract-control`,
-`document-intake`, and `field-ops-copilot`). Every value in them is sample data.
+`document-intake`, and `purchasing-order-assistant`). Every value in them is sample data.
 Each template covers five categories:
 
 | Category | What the answer must show |
@@ -55,8 +55,9 @@ python -m unittest test_library_checks
   confirmed receipts: `expected_calculator_result`, `expected_calculator_lines`,
   and `expected_calculator_reconciliation` verify `calculate_control_math`
   receipts (copied amounts, line quantities/unit prices/printed totals, and
-  reconciliation components), and `expected_date_differences` verifies exact
-  signed calendar-day differences returned by `calculate_inspection_window`.
+  reconciliation components), and `expected_quote_result` verifies exact
+  quote totals, budget deltas, and split-order policy blocks returned by
+  `calculate_order_quote`.
 
 ### Conversation cases
 

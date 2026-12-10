@@ -192,28 +192,44 @@ class LibraryPreviewTests(unittest.TestCase):
         self.assertEqual(result["printed_total_error"], "$600.00")
         self.assertEqual(result["total_variance_vs_printed"], "$2,950.00")
 
-    def test_field_ops_preview_executes_exact_dates_and_reports_invalid_dates_explicitly(self):
-        for last_service, succeeded in (("2027-02-01", True), ("2027-02-29", False)):
-            with self.subTest(last_service=last_service):
-                call = {"type": "function_call", "call_id": "dates", "name": "calculate_inspection_window",
-                        "arguments": json.dumps({"last_service_date": last_service, "inspection_date": "2027-05-14",
-                                                 "interval_days": "90"})}
+    def test_purchasing_preview_executes_exact_quote_and_reports_invalid_input_explicitly(self):
+        good_payload = {
+            "lines": [
+                {
+                    "label": "Ergonomic Office Chair (Pro Mesh)",
+                    "quantity": "45",
+                    "unit_price": "245.00",
+                    "discount_percent": "10",
+                    "approved_vendor": True,
+                }
+            ],
+            "shipping_fee": "350.00",
+            "department_budget": "8500.00",
+            "quotes_received": 1,
+            "split_order_requested": True,
+        }
+        bad_payload = {"lines": []}
+        for payload, succeeded in ((good_payload, True), (bad_payload, False)):
+            with self.subTest(succeeded=succeeded):
+                call = {"type": "function_call", "call_id": "quote", "name": "calculate_order_quote",
+                        "arguments": json.dumps({"order_data_json": json.dumps(payload)})}
                 client = FakeClient([Response([call]), Response([{"type": "message"}], text="Answer")])
                 status, _, transcript = asyncio.run(run_preview(
-                    client, template_id="field-ops-copilot", model="gpt-test", prompt="Check sample dates"))
+                    client, template_id="purchasing-order-assistant", model="gpt-test", prompt="Check sample quote"))
                 self.assertEqual(status, "completed")
-                spec = next(tool for tool in client.calls[0]["tools"] if tool["name"] == "calculate_inspection_window")
-                self.assertEqual(spec["parameters"]["required"], ["last_service_date", "inspection_date", "interval_days"])
-                receipts = execution_receipts(transcript, preview_agent("library-field-ops-copilot")["tools"])
+                spec = next(tool for tool in client.calls[0]["tools"] if tool["name"] == "calculate_order_quote")
+                self.assertEqual(spec["parameters"]["required"], ["order_data_json"])
+                receipts = execution_receipts(transcript, preview_agent("library-purchasing-order-assistant")["tools"])
                 self.assertEqual(receipts[0]["verified"], succeeded)
                 if succeeded:
                     result = json.loads(receipts[0]["output"].split("\n", 1)[1])
-                    self.assertEqual(result["days_since_service"], 102)
-                    self.assertEqual(result["overdue_days"], 12)
+                    self.assertEqual(result["grand_total"], "$10,272.50")
+                    self.assertEqual(result["over_budget_by"], "$1,772.50")
+                    self.assertIn("split_order_prohibited", result["policy_flags"])
                 else:
                     failed = next(item for item in transcript if item["type"] == "function_call_output")
                     self.assertEqual(json.loads(failed["output"])["status"], "failed")
-                    self.assertIn("valid calendar date", json.loads(failed["output"])["error"])
+                    self.assertIn("lines", json.loads(failed["output"])["error"])
                     self.assertIsNone(receipts[0]["output"])
 
     def test_finance_invalid_control_input_fails_explicitly_and_can_be_corrected_in_the_next_round(self):

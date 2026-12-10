@@ -16,7 +16,7 @@ import {
   Play,
   Radio,
   SendHorizontal,
-  ShieldAlert,
+  ShoppingCart,
   Wrench,
   XCircle,
 } from 'lucide-react'
@@ -104,6 +104,9 @@ export function VoiceLiveWorkspace({
   const [selectedTemplateId, setSelectedTemplateId] = useState(
     initialAgent.template_id,
   )
+  const [syncedInitialTemplateId, setSyncedInitialTemplateId] = useState<
+    string | undefined
+  >(initialTemplateId)
   const [session, setSession] = useState<VoiceSessionState>(() =>
     initialVoiceSessionState(FALLBACK_VOICE_CONFIG, initialAgent),
   )
@@ -125,9 +128,26 @@ export function VoiceLiveWorkspace({
   const turnInputRef = useRef<HTMLInputElement | null>(null)
   const transcriptEndRef = useRef<HTMLDivElement | null>(null)
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const appliedInitialTemplateRef = useRef<string | undefined>(
-    initialTemplateId,
-  )
+  const selectedTemplateIdRef = useRef(initialAgent.template_id)
+
+  if (initialTemplateId !== syncedInitialTemplateId) {
+    const nextProfile = initialTemplateId
+      ? config.agents.find((item) => item.template_id === initialTemplateId)
+      : undefined
+    if (!initialTemplateId || nextProfile) {
+      setSyncedInitialTemplateId(initialTemplateId)
+      if (nextProfile && nextProfile.template_id !== selectedTemplateId) {
+        setSelectedTemplateId(nextProfile.template_id)
+        setSession((prev) =>
+          prev.active ? prev : initialVoiceSessionState(config, nextProfile),
+        )
+      }
+    }
+  }
+
+  useEffect(() => {
+    selectedTemplateIdRef.current = selectedTemplateId
+  }, [selectedTemplateId])
 
   useEffect(() => {
     speechPlaybackRef.current = speechPlayback
@@ -139,26 +159,6 @@ export function VoiceLiveWorkspace({
   }, [callMode])
 
   useEffect(() => {
-    if (!initialTemplateId) {
-      appliedInitialTemplateRef.current = undefined
-      return
-    }
-    if (appliedInitialTemplateRef.current === initialTemplateId) return
-    const nextProfile = config.agents.find(
-      (item) => item.template_id === initialTemplateId,
-    )
-    if (!nextProfile) return
-    appliedInitialTemplateRef.current = initialTemplateId
-    setSession((prev) => {
-      if (prev.active) return prev
-      return initialVoiceSessionState(config, nextProfile)
-    })
-    setSelectedTemplateId((prev) =>
-      prev === nextProfile.template_id ? prev : nextProfile.template_id,
-    )
-  }, [initialTemplateId, config])
-
-  useEffect(() => {
     const controller = new AbortController()
     void loadVoiceConfig(controller.signal)
       .then(({ config: loaded, fallback }) => {
@@ -168,8 +168,9 @@ export function VoiceLiveWorkspace({
         setConfigLoading(false)
         const nextProfile =
           loaded.agents.find(
-            (item) => item.template_id === selectedTemplateId,
+            (item) => item.template_id === selectedTemplateIdRef.current,
           ) ?? loaded.agents[0]
+        selectedTemplateIdRef.current = nextProfile.template_id
         setSelectedTemplateId(nextProfile.template_id)
         setSession((prev) =>
           prev.active ? prev : initialVoiceSessionState(loaded, nextProfile),
@@ -179,7 +180,6 @@ export function VoiceLiveWorkspace({
         if (!controller.signal.aborted) setConfigLoading(false)
       })
     return () => controller.abort()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Load voice config once on mount.
   }, [])
 
   useEffect(() => {
@@ -293,11 +293,13 @@ export function VoiceLiveWorkspace({
       mode,
       useLocalSimulator: mode === 'simulate' && configFallback,
       callbacks: {
-        onEvent: handleServerEvent,
+        onEvent: (event) => {
+          if (connectionRef.current !== connection) return
+          handleServerEvent(event)
+        },
         onClose: (reason) => {
-          if (connectionRef.current === connection) {
-            connectionRef.current = null
-          }
+          if (connectionRef.current !== connection) return
+          connectionRef.current = null
           stopMedia()
           setCallMode(null)
           setSession((prev) => ({
@@ -335,14 +337,13 @@ export function VoiceLiveWorkspace({
           onLevel: setAudioLevel,
         })
         .catch((caught) => {
+          if (connectionRef.current !== connection) return
           const message =
             caught instanceof Error
               ? caught.message
               : 'Could not access microphone.'
-          if (connectionRef.current === connection) {
-            connectionRef.current = null
-            connection.close()
-          }
+          connectionRef.current = null
+          connection.close()
           stopMedia()
           setCallMode(null)
           setSession((prev) => ({
@@ -397,7 +398,7 @@ export function VoiceLiveWorkspace({
     setCallMode(null)
     setCallSeconds(0)
     setDraftCopied(false)
-    appliedInitialTemplateRef.current = nextProfile.template_id
+    selectedTemplateIdRef.current = nextProfile.template_id
     setSelectedTemplateId(nextProfile.template_id)
     onTemplateChange?.(nextProfile.template_id)
     setSession(initialVoiceSessionState(config, nextProfile))
@@ -520,7 +521,8 @@ export function VoiceLiveWorkspace({
         >
           {config.agents.map((item) => {
             const selected = item.template_id === profile.template_id
-            const isField = item.template_id === 'field-ops-copilot'
+            const isPurchasing =
+              item.template_id === 'purchasing-order-assistant'
             return (
               <button
                 key={item.template_id}
@@ -533,8 +535,8 @@ export function VoiceLiveWorkspace({
                 <span className="voice-agent-card-top">
                   <span className="voice-agent-card-title">
                     <span className="voice-agent-card-icon" aria-hidden="true">
-                      {isField ? (
-                        <ShieldAlert size={16} />
+                      {isPurchasing ? (
+                        <ShoppingCart size={16} />
                       ) : (
                         <Headphones size={16} />
                       )}

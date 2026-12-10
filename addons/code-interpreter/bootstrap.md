@@ -19,10 +19,10 @@ should opt into Code interpreter:
 
 | Flagship agent (template ID) | Default posture | Approved opt-in use case | Invariants that must never change |
 | --- | --- | --- | --- |
-| **Finance and contract control** (`finance-contract-control`) | Off | Cross-checking multi-line invoice/contract variance tables, reconciling rate-card schedules, and formatting itemized totals from synthetic packets. | `calculate_control_math` (`Decimal` non-overlapping variance math) stays authoritative; conflicting contract terms stay explicit; humans decide payment holds, exceptions, amendments, and vendor notices (`UNSENT DRAFT`). |
-| **Form field extractor** (`document-intake`) | Off | Reshaping extracted packet fields into structured CSV/Markdown tables, checking column completeness, and verifying row/column totals on synthetic multi-row forms. | Missing or unconfirmed fields stay explicit `null`/blank (never coerced to `0` or guessed); exact source citations remain tied to supplied text; never submits or updates downstream records. |
-| **Support escalation triage** (`customer-support-escalation`) | Off | Off unless explicitly scoped for batch escalation rollups. | `calculate_sla_elapsed` stays authoritative for signed UTC elapsed time (preserves timestamp conflicts without `abs()`); humans confirm severity, approve credits above policy caps, and send replies (`UNSENT DRAFT`). |
-| **Field operations & safety copilot** (`field-ops-copilot`) | Off | Keep off for Voice Live and field walkthroughs to avoid sandbox latency. | `calculate_inspection_window` stays authoritative (no `abs()` on conflicting dates); mandatory LOTO and PPE checks cannot be waived; never diagnoses root cause or clears return to service; closeout notes stay `UNSENT DRAFT`. |
+| **Finance & Billing** (`finance-contract-control`) | Off | Cross-checking multi-line customer billing statements and vendor invoice variance tables, reconciling rate-card schedules, and formatting itemized totals from synthetic packets. | `calculate_control_math` (`Decimal` non-overlapping variance math) stays authoritative; conflicting contract terms stay explicit; humans decide payment holds, credits, exceptions, amendments, and notices (`UNSENT DRAFT`). |
+| **Document Assistant** (`document-intake`) | Off | Reshaping extracted packet fields into structured CSV/Markdown tables, checking column completeness, and verifying row/column totals on synthetic multi-row forms. | Missing or unconfirmed fields stay explicit `null`/blank (never coerced to `0` or guessed); exact source citations remain tied to supplied text; never submits or updates downstream records. |
+| **Customer Support** (`customer-support-escalation`) | Off | Off unless explicitly scoped for batch escalation rollups. | `calculate_sla_elapsed` stays authoritative for signed UTC elapsed time (preserves timestamp conflicts without `abs()`); humans confirm severity, approve credits above policy caps, and send replies (`UNSENT DRAFT`). |
+| **Purchasing & Orders** (`purchasing-order-assistant`) | Off | Keep off for Voice Live and live order quotes to avoid sandbox latency; opt in only for multi-vendor bid-table comparisons. | `calculate_order_quote` stays authoritative for bulk discounts, tax, and budget math; anti-splitting and competitive-quote rules cannot be waived; never places an order or issues a PO; purchase requests stay `UNSENT DRAFT`. |
 
 ## Before you start
 
@@ -30,7 +30,7 @@ should opt into Code interpreter:
   [Agent governance](../../docs/governance.md#risk-map) and verify the target
   use case genuinely needs sandboxed Python beyond the existing deterministic
   local calculators (`calculate_control_math`, `calculate_sla_elapsed`,
-  `calculate_inspection_window`).
+  `calculate_order_quote`).
 - Confirm the environment stays **private-only and keyless**: Foundry calls run
   over the private endpoint using `DefaultAzureCredential`, with
   `public_network_access` disabled, `local_auth` disabled, `public_ip` none,
@@ -76,8 +76,8 @@ should opt into Code interpreter:
      package downloads, or write actions; treat sandbox outputs strictly as
      advisory review material.
    - **Human-in-the-loop boundary:** Never approve payments, credits, waivers,
-     or LOTO bypasses; label every outbound email, notice, or dispatch note
-     `UNSENT DRAFT`.
+     split-order bypasses, or purchase orders; label every outbound email,
+     notice, or request `UNSENT DRAFT`.
 
 4. **Run offline validation before asking for approval.**
    From the repository root, run the offline add-on checks and tests (no Azure

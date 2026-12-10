@@ -14,7 +14,7 @@ For anyone using the Lab with fictional data. You don't need Azure permissions.
 
 | Guide | Use it to |
 | --- | --- |
-| [Flagship agent lineup](flagship-agent-lineup.md) | Review the four cross-industry flagship agents, multi-industry adaptation matrix, 1-day customization playbook, and Voice Live roadmap. |
+| [Flagship agent lineup](flagship-agent-lineup.md) | Review the four cross-sector flagship agents, multi-industry adaptation matrix, and 1-day customization playbook. |
 | [Showcase and presenter guide](showcase.md) | Explore fictional customer stories, inspect expected findings, and present without hiding safety boundaries. |
 | [Demo script](demo-script.md) | Run a ten-minute demo with exact clicks and sample prompts, after a pre-demo check. |
 | [Demo guide](demos.md) | Pick a scenario, copy its fictional input, and compare the answer with the expected findings. |
@@ -82,9 +82,9 @@ For developers who change agents, evaluate quality, or extend the architecture.
 | **Hosted agent** | Agent code that Foundry Agent Service packages and runs. Each publish creates an immutable **version**. The agent's **endpoint route** decides which version receives traffic. |
 | **The Lab** | The browser app in [`workbench/`](../workbench/). Its title bar reads **Foundry Agent Lab**. |
 | **Prebuilt agents** | The agents a developer publishes from [`hosted-agents/`](../hosted-agents/). See [agent names](#agent-names). |
-| **Created agents** | Agents published from the Lab's **Create agent** page. They appear under **Agents** > **Made in this Lab**. |
+| **Created agents** | Agents published from **Build your own** (`/#create`). They appear under **Build your own** > **Published agents**. |
 | **Coordinator** | An agent that receives your request, asks one specialist to do the work, and returns the findings. |
-| **Specialist** | An agent that Auto-Route or the coordinator calls directly or as a tool, such as Support escalation triage or Finance & contract control. |
+| **Specialist** | An agent that Auto-Route or the coordinator calls directly or as a tool, such as **Customer Support** or **Finance & Billing**. |
 | **Platform infrastructure** | The Azure resources in the [`terraform/`](../terraform/) root. The Lab, Bastion, and monitoring each have their own Terraform root and state. |
 | **Operator** | The person who deploys and administers Azure resources and the Lab, and who confirms agent publication. |
 | **Developer** | The person who changes agent code or instructions and publishes new prebuilt agent versions. |
@@ -100,10 +100,10 @@ when you look for the agent or its traces in the Foundry portal.
 
 | Lab display name | Lab catalog ID | Foundry agent name | Source |
 | --- | --- | --- | --- |
-| **Support escalation triage** (default) | `customer-support-escalation` | `customer-support-escalation-agent` | [`customer-support-escalation.json`](../workbench/agent_templates/agents/customer-support-escalation.json) |
-| **Finance & contract control** | `finance-contract-control` | `finance-contract-control-agent` | [`finance-contract-control.json`](../workbench/agent_templates/agents/finance-contract-control.json) |
-| **Document & form extraction** | `document-intake` | `document-intake-agent` | [`document-intake.json`](../workbench/agent_templates/agents/document-intake.json) |
-| **Field operations & safety copilot** | `field-ops-copilot` | `field-ops-copilot-agent` | [`field-ops-copilot.json`](../workbench/agent_templates/agents/field-ops-copilot.json) |
+| **Customer Support** (default) | `customer-support-escalation` | `customer-support-escalation-agent` | [`customer-support-escalation.json`](../workbench/agent_templates/agents/customer-support-escalation.json) |
+| **Finance & Billing** | `finance-contract-control` | `finance-contract-control-agent` | [`finance-contract-control.json`](../workbench/agent_templates/agents/finance-contract-control.json) |
+| **Document Assistant** | `document-intake` | `document-intake-agent` | [`document-intake.json`](../workbench/agent_templates/agents/document-intake.json) |
+| **Purchasing & Orders** | `purchasing-order-assistant` | `purchasing-order-assistant-agent` | [`purchasing-order-assistant.json`](../workbench/agent_templates/agents/purchasing-order-assistant.json) |
 | Not listed in the Lab | Not applicable | `basic-responses-agent` (default name) | [`basic-responses-agent/`](../hosted-agents/basic-responses-agent/) |
 
 The Lab shows all four flagship agents by default. Operators can narrow the

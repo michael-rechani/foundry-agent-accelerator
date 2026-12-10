@@ -11,10 +11,10 @@ $ErrorActionPreference = 'Stop'
 # at 20px semibold; textLength keeps every label inside its pill whichever
 # system font renders it.
 $steps = if ($Tour -eq 'scenarios') { @(
-    [ordered]@{ Label = 'Support escalation triage'; Width = 238; Dark = 'lab-demo-support-escalation-dark.png' }
-    [ordered]@{ Label = 'Finance and contract control'; Width = 264; Dark = 'lab-demo-finance-control-dark.png' }
-    [ordered]@{ Label = 'Form field extraction'; Width = 198; Dark = 'lab-demo-form-extraction-dark.png' }
-    [ordered]@{ Label = 'Field operations safety'; Width = 220; Dark = 'lab-demo-field-ops-dark.png' }
+    [ordered]@{ Label = 'Customer Support'; Width = 172; Dark = 'lab-demo-support-escalation-dark.png' }
+    [ordered]@{ Label = 'Finance & Billing'; Width = 166; Dark = 'lab-demo-finance-control-dark.png' }
+    [ordered]@{ Label = 'Document Assistant'; Width = 190; Dark = 'lab-demo-form-extraction-dark.png' }
+    [ordered]@{ Label = 'Purchasing & Orders'; Width = 198; Dark = 'lab-demo-purchasing-orders-dark.png' }
 ) } else { @(
     [ordered]@{ Label = 'Live agent canvas'; Width = 166; Dark = 'lab-live-canvas-dark.png' }
     [ordered]@{ Label = 'Auto-route chat'; Width = 147; Dark = 'lab-auto-route-dark.png' }
@@ -43,7 +43,7 @@ $title = if ($Tour -eq 'scenarios') {
     'Foundry Agent Lab: tour of the Agent Factory studio'
 }
 $description = if ($Tour -eq 'scenarios') {
-    'Four cross-industry flagship walkthroughs: support escalation triage, finance and contract control, form field extraction, and field operations safety.'
+    'Four cross-sector flagship walkthroughs: Customer Support, Finance & Billing, Document Assistant, and Purchasing & Orders.'
 } else {
     'Eight screenshots: the Split-Pane Live Agent Canvas with versioned revisions and .agent-bundle.zip remix, Streamlined Auto-Route chat with folded turn activity and session meter, Foundry Voice Live Studio with live tool receipts and unsent handoff drafts, browsing the agent library, one agent''s recorded test results, the Create agent review step carrying accepted draft-test instructions, the Take it to Foundry export steps, and the Interactive Architecture Explorer.'
 }
@@ -183,10 +183,12 @@ function New-Tour([string]$Name, [Collections.IDictionary]$Theme, [string[]]$Fra
     )
 
     $windowRect = "x=`"$windowX`" y=`"$windowY`" width=`"$imageWidth`" height=`"$windowHeight`" rx=`"$radius`""
+    $safeTitle = [Security.SecurityElement]::Escape($title)
+    $safeDescription = [Security.SecurityElement]::Escape($description)
     $lines = @(
         "<svg xmlns=`"http://www.w3.org/2000/svg`" width=`"$canvasWidth`" height=`"$canvasHeight`" viewBox=`"0 0 $canvasWidth $canvasHeight`" role=`"img`" aria-labelledby=`"title desc`">"
-        "<title id=`"title`">$title</title>"
-        "<desc id=`"desc`">$description</desc>"
+        "<title id=`"title`">$safeTitle</title>"
+        "<desc id=`"desc`">$safeDescription</desc>"
         '<defs>'
         "  <clipPath id=`"window`"><rect $windowRect/></clipPath>"
         '  <filter id="shadow" x="-5%" y="-5%" width="110%" height="112%" color-interpolation-filters="sRGB">'
@@ -219,13 +221,14 @@ function New-Tour([string]$Name, [Collections.IDictionary]$Theme, [string[]]$Fra
     $lines += "<text x=`"$($windowX + $imageWidth / 2)`" y=`"$(Format-Number ($barCenter + 5))`" font-size=`"15`" fill=`"$($Theme.Muted)`" text-anchor=`"middle`">Foundry Agent Lab</text>"
     for ($i = 0; $i -lt $steps.Count; $i++) {
         $step = $steps[$i]
+        $safeLabel = [Security.SecurityElement]::Escape($step.Label)
         $pillWidth = ($textX - $pillX) + $step.Width + 18
         $lines += @(
             "<g class=`"label label$($i + 1)`">"
             "  <rect x=`"$pillX`" y=`"$pillY`" width=`"$pillWidth`" height=`"$pillHeight`" rx=`"$($pillHeight / 2)`" fill=`"$($Theme.Pill)`" stroke=`"$($Theme.Border)`"/>"
             "  <circle cx=`"$badgeX`" cy=`"$barCenter`" r=`"13`" fill=`"$($Theme.Accent)`"/>"
             "  <text x=`"$badgeX`" y=`"$(Format-Number ($barCenter + 5.5))`" font-size=`"15`" font-weight=`"700`" fill=`"$($Theme.AccentText)`" text-anchor=`"middle`">$($i + 1)</text>"
-            "  <text x=`"$textX`" y=`"$(Format-Number ($barCenter + 7))`" font-size=`"20`" font-weight=`"600`" fill=`"$($Theme.PillText)`" textLength=`"$($step.Width)`" lengthAdjust=`"spacing`">$($step.Label)</text>"
+            "  <text x=`"$textX`" y=`"$(Format-Number ($barCenter + 7))`" font-size=`"20`" font-weight=`"600`" fill=`"$($Theme.PillText)`" textLength=`"$($step.Width)`" lengthAdjust=`"spacing`">$safeLabel</text>"
             '</g>'
         )
     }

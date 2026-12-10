@@ -293,7 +293,7 @@ The screenshots in `screenshots/` come from the Lab's browser tests. The tests
 replace the backend with mocked API responses that return sample data. The
 pictures carry no watermark.
 
-The tests take them in the customer view, with **Under the hood** off, which is
+The tests take them in the customer view, with **Developer tools** off, which is
 the plain view a customer sees. The `docsScreenshot` helper in
 `workbench/frontend/tests/fixtures.ts` turns that switch off for the capture and
 puts it back afterwards, so every test still runs with it on.
@@ -311,17 +311,17 @@ light and dark mode. To capture another look, change the `data-look` value in
 | [lab-auto-route-dark.png](screenshots/lab-auto-route-dark.png) | Streamlined **Auto-Route** in **Chat** with folded turn activity and the monochrome session meter: direct specialist dispatch on Turn 1 and automatic Coordinator handoff with specialist receipts on Turn 2 | `auto-route-dark.png` | [README tour](#readme-tour), [README](../../README.md#take-a-tour) |
 | [lab-voice-live.png](screenshots/lab-voice-live.png) / [dark](screenshots/lab-voice-live-dark.png) | **Foundry Voice Live Studio** (`/#voice`): live speech transcript, verified tool-call receipt, audio/barge-in controls, copyable `UNSENT DRAFT — Human confirmation required` handoff card, and session meter | `voice-live.png` / `voice-live-dark.png` | [README tour](#readme-tour), [README](../../README.md#foundry-voice-live-studio) |
 | [lab-library-dark.png](screenshots/lab-library-dark.png) | **Agents** > **Library**: the filter bar, **Match by job description** / **What can I create?** actions, and the first agent cards | `library-browse-dark.png` | [README tour](#readme-tour) |
-| [lab-test-results-dark.png](screenshots/lab-test-results-dark.png) | The **Test results** tab of the Document & form extraction agent: answers passed, recorded test time, model cost per answer, and **Waiting for a person** | `library-test-results-dark.png` | [README tour](#readme-tour) |
+| [lab-test-results-dark.png](screenshots/lab-test-results-dark.png) | The **Test results** tab of **Document Assistant**: answers passed, recorded test time, model cost per answer, and **Waiting for a person** | `library-test-results-dark.png` | [README tour](#readme-tour) |
 | [lab-chat-start-dark.png](screenshots/lab-chat-start-dark.png) | An empty **Chat** with a selected agent's guide and example prompts in dark mode | `demo-starters-dark.png` | [demo guide](../demos.md#a-short-demonstration) |
 | [lab-take-to-foundry-dark.png](screenshots/lab-take-to-foundry-dark.png) | The **Take it to Foundry** tab: the agent-definition and test-request downloads, and the steps for setting it up in your own project | `library-take-to-foundry-dark.png` | [README tour](#readme-tour) |
 | [lab-addons-dark.png](screenshots/lab-addons-dark.png) | The **Add-ons** tab: the preview-only notice, the rules every add-on follows, and cards grouped by job (such as **Find answers**), each marked **Lets an agent do more** or **Supports the agent** | `library-addons-dark.png` | [Add-on package format](../addon-package-format.md) |
 | [lab-create-agent-dark.png](screenshots/lab-create-agent-dark.png) | The **Create agent** page in the **Dark** theme with one template selected | `library-create-agent-dark.png` | [README](../../README.md#take-a-tour), [agent creation](../agent-creation.md#what-a-participant-can-do) |
 | [lab-document-review-dark.png](screenshots/lab-document-review-dark.png) | A **Document reviews** record with a gap, a supported item, and its quoted source in dark mode | `review-findings-dark.png` | [Review workflow](../review-workflow.md#workflow) |
 | [lab-review-privacy-dark.png](screenshots/lab-review-privacy-dark.png) | The new-review form with sample text, scrolled to its shared-data and retention notice before **Create shared review** | `review-privacy-dark.png` | [Review workflow](../review-workflow.md#workflow) |
-| [lab-demo-support-escalation-dark.png](screenshots/lab-demo-support-escalation-dark.png) | Support escalation triage story in **Guided demos** | `demo-support-escalation-dark.png` | Scenario tour, [showcase](../showcase.md) |
-| [lab-demo-finance-control-dark.png](screenshots/lab-demo-finance-control-dark.png) | Finance & contract control story with verified exception findings | `demo-finance-control-dark.png` | Scenario tour, [showcase](../showcase.md) |
-| [lab-demo-form-extraction-dark.png](screenshots/lab-demo-form-extraction-dark.png) | Form field extraction story mapping PDFs/scans into structured fields | `demo-form-extraction-dark.png` | Scenario tour, [showcase](../showcase.md) |
-| [lab-demo-field-ops-dark.png](screenshots/lab-demo-field-ops-dark.png) | Field operations & safety copilot story preserving safety gates and human decisions | `demo-field-ops-dark.png` | Scenario tour, [showcase](../showcase.md) |
+| [lab-demo-support-escalation-dark.png](screenshots/lab-demo-support-escalation-dark.png) | **Customer Support** story in **Guided demos** | `demo-support-escalation-dark.png` | Scenario tour, [showcase](../showcase.md) |
+| [lab-demo-finance-control-dark.png](screenshots/lab-demo-finance-control-dark.png) | **Finance & Billing** story with verified exception findings | `demo-finance-control-dark.png` | Scenario tour, [showcase](../showcase.md) |
+| [lab-demo-form-extraction-dark.png](screenshots/lab-demo-form-extraction-dark.png) | **Document Assistant** story covering grounded policy Q&A and structured extraction | `demo-form-extraction-dark.png` | Scenario tour, [showcase](../showcase.md) |
+| [lab-demo-purchasing-orders-dark.png](screenshots/lab-demo-purchasing-orders-dark.png) | **Purchasing & Orders** story preserving quote math, split-order blocks, and human decisions | `demo-purchasing-orders-dark.png` | Scenario tour, [showcase](../showcase.md) |
 | [lab-design-loop-test-dark.png](screenshots/lab-design-loop-test-dark.png) | The **Test this draft** panel after a run: one case that did not pass, with its answer open, one that did, and **Propose a revision (1 call)** | `design-loop-test-dark.png` | [Agent creation](../agent-creation.md#test-a-draft-before-you-create-it) |
 | [lab-design-loop-revision-dark.png](screenshots/lab-design-loop-revision-dark.png) | A proposed revision: its reason, the line diff of the task instructions, and **Accept revision** and **Discard** | `design-loop-revision-dark.png` | [Agent creation](../agent-creation.md#test-a-draft-before-you-create-it) |
 | [lab-design-loop-review-dark.png](screenshots/lab-design-loop-review-dark.png) | The **Create agent** review step after **Start from**: the task instructions accepted while testing, with the note that says so and **Use the prepared text instead** | `design-loop-review-dark.png` | [README tour](#readme-tour), [Agent creation](../agent-creation.md#test-a-draft-before-you-create-it) |
@@ -404,7 +404,7 @@ text.
 
 For readers who turn on reduced motion in their operating system, the SVGs'
 `prefers-reduced-motion: reduce` rules stop every animation and show only the
-first frame, **Live agent canvas** (or the **Support escalation triage** story
+first frame, **Live agent canvas** (or the **Customer Support** story
 in the scenario tour), with its step label. The README alt text describes the
 full sequence.
 

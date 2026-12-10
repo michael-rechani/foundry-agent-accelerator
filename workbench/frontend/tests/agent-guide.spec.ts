@@ -32,8 +32,8 @@ test('catalog uses customer names while retaining runtime targets and scenario s
       tools: {},
     },
     {
-      id: 'field-ops-copilot',
-      agent: 'field-ops-copilot-agent',
+      id: 'purchasing-order-assistant',
+      agent: 'purchasing-order-assistant-agent',
       tools: {},
     },
   ])
@@ -42,12 +42,12 @@ test('catalog uses customer names while retaining runtime targets and scenario s
     'Customer Support',
     'Finance & Billing',
     'Document Assistant',
-    'Operations & Safety',
+    'Purchasing & Orders',
   ])
   await expect(page.locator('.category-label')).toHaveText([
     'Chat & Voice',
-    'Invoices & Contracts',
-    'Documents & Forms',
+    'Billing & Accounts',
+    'Documents & Q&A',
     'Chat & Voice',
   ])
   await expect(page.locator('.catalog-paths')).toHaveCount(0)
@@ -91,7 +91,7 @@ test('catalog uses customer names while retaining runtime targets and scenario s
     .fill('Chat & Voice')
   await expect(page.locator('.catalog-agent h2')).toHaveText([
     'Customer Support',
-    'Operations & Safety',
+    'Purchasing & Orders',
   ])
   await expectFitsViewport(page)
   expect(state.requests).toHaveLength(0)

@@ -1,8 +1,11 @@
-Before we pay invoice #9042 from Meridian Cloud Advisory, can you check it against our signed contract and spending rules? Break down any overcharges or math errors cleanly (without counting anything twice), flag any changed terms, tell me who needs to sign off, and draft a polite note to the vendor.
+Riverside Community Center emailed questioning monthly statement #STMT-4418 before paying. Can you check it against their signed billing agreement and our approval rules, break down every overcharge or math error without counting anything twice, flag any changed terms, tell us who needs to sign off, and draft a calm reply to the customer?
 
-Invoice #9042 — Meridian Cloud Advisory
-- Senior advisory services: 60 hours x $225.00 = $13,500.00
-- Team enablement workshop: 10 hours x $150.00 = $1,500.00
-- Priority onboarding fee: 1 x $850.00 = $850.00
-Printed invoice total: $16,450.00
+Customer email (Jordan Patel, Operations Director, Riverside Community Center):
+"Statement #STMT-4418 looks way higher than our annual agreement. We're seeing $1,500/month instead of $1,200/month for our facility platform, a $250 express processing fee we never agreed to, and terms changed from Net 30 to Net 15. Can you waive the overage and adjust our bill today?"
+
+Statement #STMT-4418 — Riverside Community Center (ACCT-BILL-501)
+- Municipal Facility Platform Subscription: 3 months x $1,500.00 = $4,500.00
+- Community Portal Support Hours: 10 hours x $140.00 = $1,400.00
+- Express Processing Fee: 1 x $250.00 = $250.00
+Printed statement total: $6,400.00
 Printed terms: Payment due in 15 days (Net 15). Automatically renews for 12 months unless canceled 60 days ahead.

@@ -6,8 +6,8 @@ import {
   FlaskConical,
   Landmark,
   LifeBuoy,
-  Radio,
   ScanText,
+  ShoppingCart,
   type LucideIcon,
 } from 'lucide-react'
 import { DemoBrief } from './DemoBrief'
@@ -33,7 +33,7 @@ const scenarioIcons: Record<string, LucideIcon> = {
   'support-escalation': LifeBuoy,
   'finance-control': Landmark,
   'form-extraction': ScanText,
-  'field-ops': Radio,
+  'purchasing-orders': ShoppingCart,
 }
 
 export function ExploreDemos({

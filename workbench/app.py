@@ -95,7 +95,7 @@ DEFAULT_VISIBLE_AGENTS = (
     "customer-support-escalation",
     "finance-contract-control",
     "document-intake",
-    "field-ops-copilot",
+    "purchasing-order-assistant",
 )
 
 

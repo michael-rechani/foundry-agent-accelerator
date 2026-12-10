@@ -245,7 +245,7 @@ Within a heading, cards follow order. The summary says what the add-on does in o
 sentence.
 
 Each card also has a **Copy request for your coding agent** button, shown with
-Under the hood on. It copies a request built from the manifest. The request asks
+**Developer tools** on. It copies a request built from the manifest. The request asks
 the agent to draft this add-on's package under `addons/<id>/` in a pull request,
 keep it private and keyless, and run the check and tests. It also says to never
 run `terraform apply`, deploy, make a billable call or create anything public,

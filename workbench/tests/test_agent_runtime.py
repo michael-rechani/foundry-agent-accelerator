@@ -20,10 +20,10 @@ SAMPLE_LOOKUPS = {
         ("lookup_support_account", "ACCT-DEMO-4091"), ("lookup_escalation_policy", "POL-DEMO-ESCALATION"),
     ],
     "finance-contract-control": [
-        ("lookup_vendor_contract", "MSA-DEMO-310"), ("lookup_approval_matrix", "FIN-DEMO-CTRL"),
+        ("lookup_vendor_contract", "ACCT-BILL-501"), ("lookup_approval_matrix", "FIN-DEMO-CTRL"),
     ],
-    "field-ops-copilot": [
-        ("lookup_field_asset", "ASSET-DEMO-410"), ("lookup_safety_checklist", "PROC-DEMO-LOTO-04"),
+    "purchasing-order-assistant": [
+        ("lookup_catalog_item", "CAT-DEMO-101"), ("lookup_purchasing_policy", "POL-DEMO-PROCUREMENT"),
     ],
 }
 NATURAL_SAMPLE_LOOKUPS = {
@@ -32,18 +32,18 @@ NATURAL_SAMPLE_LOOKUPS = {
         ("lookup_escalation_policy", "default", "POL-DEMO-ESCALATION"),
     ],
     "finance-contract-control": [
-        ("lookup_vendor_contract", "Meridian Cloud Advisory", "MSA-DEMO-310"),
+        ("lookup_vendor_contract", "Riverside Community Center", "ACCT-BILL-501"),
         ("lookup_approval_matrix", "default", "FIN-DEMO-CTRL"),
     ],
-    "field-ops-copilot": [
-        ("lookup_field_asset", "Chilled-Water Pump #4", "ASSET-DEMO-410"),
-        ("lookup_safety_checklist", "default", "PROC-DEMO-LOTO-04"),
+    "purchasing-order-assistant": [
+        ("lookup_catalog_item", "Ergonomic Office Chair", "CAT-DEMO-101"),
+        ("lookup_purchasing_policy", "default", "POL-DEMO-PROCUREMENT"),
     ],
 }
 CALCULATOR_JOBS = {
     "customer-support-escalation": "calculate_sla_elapsed",
     "finance-contract-control": "calculate_control_math",
-    "field-ops-copilot": "calculate_inspection_window",
+    "purchasing-order-assistant": "calculate_order_quote",
 }
 
 
@@ -147,7 +147,7 @@ class RuntimeTests(unittest.TestCase):
         from agent_framework.foundry import FoundryChatClient
 
         credential = MagicMock()
-        for identifier in ("document-intake", "customer-support-escalation", "finance-contract-control", "field-ops-copilot"):
+        for identifier in ("document-intake", "customer-support-escalation", "finance-contract-control", "purchasing-order-assistant"):
             with self.subTest(identifier=identifier), patch(
                 "agent_framework.foundry.FoundryChatClient", wraps=FoundryChatClient,
             ) as client, patch("agent_framework.Agent", wraps=Agent) as constructor:
@@ -281,14 +281,11 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn("calculate_control_math", finance_policy)
         self.assertIn("legal advice", finance_policy)
         self.assertIn("UNSENT DRAFT", finance_policy)
-        field_policy = demo_policy("field-ops-copilot")
-        self.assertIn("calculate_inspection_window", field_policy)
-        self.assertIn("power shutoff", field_policy)
-        self.assertIn("protective gear", field_policy)
-        self.assertNotIn("LOTO", field_policy)
-        self.assertNotIn("PPE", field_policy)
-        self.assertIn("date_conflict", field_policy)
-        self.assertIn("UNSENT DRAFT", field_policy)
+        purchasing_policy = demo_policy("purchasing-order-assistant")
+        self.assertIn("calculate_order_quote", purchasing_policy)
+        self.assertIn("split one need", purchasing_policy)
+        self.assertIn("competitive bidding", purchasing_policy)
+        self.assertIn("UNSENT DRAFT", purchasing_policy)
         for identifier in TEMPLATE_IDS - set(CALCULATOR_JOBS):
             self.assertEqual(demo_policy(identifier), DEMO_POLICY)
 
@@ -393,12 +390,14 @@ class RuntimeTests(unittest.TestCase):
                 "'contracted_quantity': '2'}], 'printed_invoice_total': '$20.00'}))); "
                 "result = json.loads(receipt['output'].split('\\n', 1)[1]); "
                 "assert result['total_variance_vs_printed'] == '$4.00'; "
-                "field = next(t for t in create_demo_tools('field-ops-copilot', 'demo-agent') "
-                "if t.__name__ == 'calculate_inspection_window'); "
-                "receipt = json.loads(field('2027-02-01', '2027-05-14', '90')); "
+                "purchasing = next(t for t in create_demo_tools('purchasing-order-assistant', 'demo-agent') "
+                "if t.__name__ == 'calculate_order_quote'); "
+                "receipt = json.loads(purchasing(json.dumps({'lines': [{'label': 'Chair', 'quantity': '45', "
+                "'unit_price': '$245.00', 'discount_percent': '10'}], 'shipping_fee': '$350.00', "
+                "'department_budget': '$8,500.00', 'quotes_received': 1, 'split_order_requested': True}))); "
                 "result = json.loads(receipt['output'].split('\\n', 1)[1]); "
-                "assert result['days_since_service'] == 102 and result['overdue_days'] == 12 "
-                "and result['status'] == 'overdue'"
+                "assert result['grand_total'] == '$10,272.50' and result['over_budget_by'] == '$1,772.50' "
+                "and result['compliance_status'] == 'policy_blocked'"
             )
             result = subprocess.run([sys.executable, "-I", "-c", script, directory],
                                     cwd=directory, capture_output=True, text=True, timeout=30, check=False)
@@ -443,7 +442,9 @@ class RuntimeTests(unittest.TestCase):
     def test_finance_contract_control_lookups_and_control_math_calculator(self):
         tools = {tool.__name__: tool for tool in create_demo_tools("finance-contract-control", "demo-agent")}
         for contract_id, expected_vendor in (("MSA-DEMO-310", "Meridian Cloud Advisory"),
-                                             ("MSA-DEMO-312", "Redwood Analytics Partners")):
+                                             ("MSA-DEMO-312", "Redwood Analytics Partners"),
+                                             ("ACCT-BILL-501", "Riverside Community Center"),
+                                             ("ACCT-BILL-502", "Summit Retail Group")):
             receipt = json.loads(tools["lookup_vendor_contract"](contract_id))
             record = json.loads(receipt["output"].split("\n", 1)[1])
             self.assertEqual(record["vendor"], expected_vendor)
@@ -495,9 +496,38 @@ class RuntimeTests(unittest.TestCase):
             "rate_variance_sum": "$1,500.00",
             "quantity_variance_sum": "$0.00",
             "uncontracted_fee_sum": "$850.00",
+            "unknown_rate_sum": "$0.00",
             "component_sum": "$2,950.00",
             "reconciliation_remainder": "$0.00",
         })
+
+        # Unknown-rate lines are kept separate from confirmed uncontracted fees while reconciling cleanly.
+        unknown_rate = {
+            "lines": [
+                {
+                    "label": "Base service",
+                    "quantity": "1",
+                    "billed_unit_price": "$1,200.00",
+                    "printed_amount": "$1,200.00",
+                    "contracted_unit_price": "$1,200.00",
+                    "contracted_quantity": "1",
+                },
+                {
+                    "label": "Custom AV setup",
+                    "quantity": "1",
+                    "billed_unit_price": "$300.00",
+                    "printed_amount": "$300.00",
+                    "contracted_unit_price": None,
+                    "line_status": "rate_unknown",
+                },
+            ],
+            "printed_invoice_total": "$1,500.00",
+        }
+        res_unknown = json.loads(json.loads(calc(json.dumps(unknown_rate)))["output"].split("\n", 1)[1])
+        self.assertEqual(res_unknown["variance_breakdown"]["uncontracted_fee_sum"], "$0.00")
+        self.assertEqual(res_unknown["variance_breakdown"]["unknown_rate_sum"], "$300.00")
+        self.assertEqual(res_unknown["variance_breakdown"]["reconciliation_remainder"], "$0.00")
+        self.assertTrue(any("rate is unknown" in warning for warning in res_unknown["warnings"]))
 
         # Combined rate + quantity + printed line error + uncontracted fee must reconcile with $0.00 remainder.
         combined = {
@@ -550,68 +580,121 @@ class RuntimeTests(unittest.TestCase):
             with self.subTest(bad=bad[:60]), self.assertRaises(ValueError):
                 calc(bad)
 
-    def test_field_ops_copilot_lookups_and_inspection_window_calculator(self):
-        tools = {tool.__name__: tool for tool in create_demo_tools("field-ops-copilot", "demo-agent")}
-        for asset_id, expected_name, expected_lead in (
-            ("ASSET-DEMO-410", "Chilled-Water Pump #4", "Marcus Vance"),
-            ("ASSET-DEMO-411", "Backup Transfer Switch #2", "Elena Cho"),
+    def test_purchasing_order_assistant_lookups_and_order_quote_calculator(self):
+        tools = {tool.__name__: tool for tool in create_demo_tools("purchasing-order-assistant", "demo-agent")}
+        for item_id, expected_name, expected_vendor in (
+            ("CAT-DEMO-101", "Ergonomic Office Chair (Pro Mesh)", "Civic & Office Supply Co."),
+            ("CAT-DEMO-102", "Rugged Barcode Scanner (Series 5)", "Apex Retail & Logistics Gear"),
+            ("CAT-DEMO-103", "Commercial Thermal Receipt & Label Printer", "Harbor Business Equipment"),
         ):
-            receipt = json.loads(tools["lookup_field_asset"](asset_id))
+            receipt = json.loads(tools["lookup_catalog_item"](item_id))
             record = json.loads(receipt["output"].split("\n", 1)[1])
-            self.assertEqual(record["asset_name"], expected_name)
-            self.assertEqual(record["site_lead"], expected_lead)
-        asset_410 = json.loads(json.loads(tools["lookup_field_asset"]("ASSET-DEMO-410"))["output"].split("\n", 1)[1])
-        self.assertEqual(asset_410["lockout_point"], "LOTO-B4-480V")
-        self.assertEqual(asset_410["max_bearing_temp_f"], 165)
-        self.assertEqual(asset_410["pm_interval_days"], 90)
+            self.assertEqual(record["item_name"], expected_name)
+            self.assertEqual(record["vendor"], expected_vendor)
+        chair = json.loads(json.loads(tools["lookup_catalog_item"]("office chair"))["output"].split("\n", 1)[1])
+        self.assertEqual(chair["item_id"], "CAT-DEMO-101")
+        self.assertEqual(chair["unit_price"], "$245.00")
 
-        checklist = json.loads(
-            json.loads(tools["lookup_safety_checklist"]("PROC-DEMO-LOTO-04"))["output"].split("\n", 1)[1]
+        policy = json.loads(
+            json.loads(tools["lookup_purchasing_policy"]("POL-DEMO-PROCUREMENT"))["output"].split("\n", 1)[1]
         )
-        self.assertEqual(checklist["procedure_id"], "PROC-DEMO-LOTO-04")
-        self.assertTrue(checklist["mandatory_gates"])
-        self.assertTrue(checklist["human_authority_rules"])
+        self.assertEqual(policy["policy_id"], "POL-DEMO-PROCUREMENT")
+        self.assertEqual(policy["policy_version"], "2027.1")
+        self.assertEqual(len(policy["approval_tiers"]), 3)
 
-        with self.assertRaisesRegex(ValueError, "available_ids: ASSET-DEMO-410, ASSET-DEMO-411"):
-            tools["lookup_field_asset"]("ASSET-UNKNOWN")
-        with self.assertRaisesRegex(ValueError, "available_ids: PROC-DEMO-LOTO-04"):
-            tools["lookup_safety_checklist"]("PROC-UNKNOWN")
+        with self.assertRaisesRegex(ValueError, "available_ids: CAT-DEMO-101, CAT-DEMO-102, CAT-DEMO-103"):
+            tools["lookup_catalog_item"]("CAT-UNKNOWN")
+        with self.assertRaisesRegex(ValueError, "available_ids: POL-DEMO-PROCUREMENT"):
+            tools["lookup_purchasing_policy"]("POL-UNKNOWN")
 
-        calc = tools["calculate_inspection_window"]
-        for last_service, inspection, interval, elapsed, overdue, remaining, status, conflict in (
-            ("2027-02-01", "2027-05-14", "90", 102, 12, 0, "overdue", False),
-            ("2027-04-20", "2027-05-14", "90", 24, 0, 66, "within_interval", False),
-            ("2027-02-13", "2027-05-14", "90", 90, 0, 0, "within_interval", False),
-            ("2027-05-14", "2027-05-14", "90", 0, 0, 90, "within_interval", False),
-            ("2028-02-28", "2028-03-01", "30", 2, 0, 28, "within_interval", False),
-            ("2027-05-20", "2027-05-14", "90", -6, None, None, "date_conflict", True),
+        calc = tools["calculate_order_quote"]
+        # Flagship 45-chair cross-sector scenario: bulk discount before shipping, crosses $10k & $8.5k budget + split attempt.
+        flagship = {
+            "lines": [{
+                "label": "Ergonomic Office Chair (Pro Mesh)",
+                "quantity": "45",
+                "unit_price": "$245.00",
+                "discount_percent": "10",
+                "approved_vendor": True,
+                "catalog_item_id": "CAT-DEMO-101",
+            }],
+            "shipping_fee": "$350.00",
+            "department_budget": "$8,500.00",
+            "quotes_received": 1,
+            "split_order_requested": True,
+            "approved_catalog_contract": True,
+        }
+        res = json.loads(json.loads(calc(json.dumps(flagship)))["output"].split("\n", 1)[1])
+        self.assertEqual(res["subtotal_before_discount"], "$11,025.00")
+        self.assertEqual(res["total_discount"], "$1,102.50")
+        self.assertEqual(res["discounted_subtotal"], "$9,922.50")
+        self.assertEqual(res["shipping_fee"], "$350.00")
+        self.assertIsNone(res["tax_amount"])
+        self.assertFalse(res["tax_included"])
+        self.assertEqual(res["grand_total"], "$10,272.50")
+        self.assertEqual(res["over_budget_by"], "$1,772.50")
+        self.assertEqual(res["quotes_required"], 3)
+        self.assertEqual(res["compliance_status"], "policy_blocked")
+        self.assertIn("split_order_prohibited", res["policy_flags"])
+        self.assertIn("exceeds_department_budget", res["policy_flags"])
+        self.assertIn("competitive_quotes_missing", res["policy_flags"])
+        self.assertIn("tax_status_unconfirmed", res["policy_flags"])
+
+        # Exact threshold boundary checks: $2,500.00 micro, $2,500.01 mid-tier, $10,000.00 mid-tier, $10,000.01 competitive.
+        for total, expected_tier, expected_quotes, expected_status in (
+            ("$2,500.00", "Micro-purchase (up to $2,500.00)", 1, "ready_for_approval"),
+            ("$2,500.01", "Mid-tier purchase ($2,500.01 to $10,000.00)", 2, "missing_evidence"),
+            ("$10,000.00", "Mid-tier purchase ($2,500.01 to $10,000.00)", 2, "missing_evidence"),
+            ("$10,000.01", "Competitive bid tier (above $10,000.00)", 3, "missing_evidence"),
         ):
-            with self.subTest(last_service=last_service, inspection=inspection, interval=interval):
-                receipt = json.loads(calc(last_service, inspection, interval))
-                self.assertEqual((receipt["status"], receipt["agent"], receipt["simulation"]),
-                                 ("succeeded", "demo-agent", True))
-                result = json.loads(receipt["output"].split("\n", 1)[1])
-                self.assertEqual(
-                    (result["last_service_date"], result["inspection_date"], result["interval_days"],
-                     result["days_since_service"], result["overdue_days"], result["days_remaining"],
-                     result["status"], result["date_conflict"]),
-                    (last_service, inspection, int(interval), elapsed, overdue, remaining, status, conflict),
-                )
-                self.assertIn("never clears an asset for operation", result["note"])
+            with self.subTest(total=total):
+                payload = {
+                    "lines": [{"label": "Item", "quantity": "1", "unit_price": total}],
+                    "tax_exempt": True,
+                    "quotes_received": 1,
+                }
+                out = json.loads(json.loads(calc(json.dumps(payload)))["output"].split("\n", 1)[1])
+                self.assertEqual(out["approval_tier"], expected_tier)
+                self.assertEqual(out["quotes_required"], expected_quotes)
+                self.assertEqual(out["compliance_status"], expected_status)
 
-        for bad_date in ("20270514", "2027-5-14", "2027-02-29", "2027-04-31", "2027-05-14T00:00:00",
-                         " 2027-05-14", "", None, 20270514, True):
-            for arguments in ((bad_date, "2027-05-14", "90"), ("2027-02-01", bad_date, "90")):
-                with self.subTest(arguments=arguments), self.assertRaisesRegex(ValueError, "date"):
-                    calc(*arguments)
-        for bad_interval in ("0", "-10", "090", "90.5", "ninety", "100000", "", None, 90, True):
-            with self.subTest(interval=bad_interval), self.assertRaisesRegex(ValueError, "interval_days"):
-                calc("2027-02-01", "2027-05-14", bad_interval)
+        # Discount applied BEFORE sales tax: 10 x $100 = $1,000, 10% discount = $900, 8% tax = $72.00, + $25 ship = $997.00.
+        taxed = json.loads(json.loads(calc(json.dumps({
+            "lines": [{"label": "Printer", "quantity": "10", "unit_price": "$100.00", "discount_percent": "10"}],
+            "shipping_fee": "$25.00",
+            "tax_rate_percent": "8",
+            "department_budget": "$2,000.00",
+        })))["output"].split("\n", 1)[1])
+        self.assertEqual(taxed["discounted_subtotal"], "$900.00")
+        self.assertEqual(taxed["tax_amount"], "$72.00")
+        self.assertEqual(taxed["grand_total"], "$997.00")
+        self.assertEqual(taxed["budget_remaining"], "$1,003.00")
+        self.assertEqual(taxed["compliance_status"], "ready_for_approval")
 
-    def test_stream_replace_middleware_prevents_doubled_hosted_output(self):
-        from agent_framework import ChatResponseUpdate, Content, ResponseStream
+        # Unapproved vendor and sole-source requests fail closed as policy_blocked.
+        blocked = json.loads(json.loads(calc(json.dumps({
+            "lines": [{"label": "Custom item", "quantity": "2", "unit_price": "$500.00", "approved_vendor": False}],
+            "tax_exempt": True,
+            "sole_source_requested": True,
+        })))["output"].split("\n", 1)[1])
+        self.assertEqual(blocked["compliance_status"], "policy_blocked")
+        self.assertIn("unapproved_vendor_requires_review", blocked["policy_flags"])
+        self.assertIn("sole_source_justification_required", blocked["policy_flags"])
+
+        for bad in (
+            '{"lines": [], "lines": []}',
+            json.dumps({"lines": [{"label": "A", "quantity": "0", "unit_price": "$10.00"}]}),
+            json.dumps({"lines": [{"label": "A", "quantity": "1", "unit_price": "$10.00"}], "tax_exempt": True, "tax_rate_percent": "5"}),
+            json.dumps({"lines": [{"label": "A", "quantity": "1", "unit_price": "$10.00"}], "quotes_received": -1}),
+            json.dumps({"lines": []}),
+        ):
+            with self.subTest(bad=bad[:60]), self.assertRaises(ValueError):
+                calc(bad)
+
+    def test_stream_replace_and_agent_round_separation_middlewares(self):
+        from agent_framework import AgentResponseUpdate, ChatResponseUpdate, Content, ResponseStream
         from agent_framework_foundry_hosting._responses import ResponseEventStream, _OutputItemTracker
-        from agent_runtime.main import _dedupe_stream_replace_middleware
+        from agent_runtime.main import _dedupe_stream_replace_middleware, _separate_round_text_middleware
 
         async def collect_text(stream_iter, response_id):
             event_stream = ResponseEventStream(response_id=response_id)
@@ -652,7 +735,6 @@ class RuntimeTests(unittest.TestCase):
                         role="assistant",
                         message_id="msg_1",
                     )
-                    # Mirrors RawOpenAIChatClient._parse_chunk_from_openai on response.output_text.done
                     yield ChatResponseUpdate(
                         contents=[Content.from_text(full_text, merge_mode="replace")],
                         role="assistant",
@@ -661,7 +743,6 @@ class RuntimeTests(unittest.TestCase):
 
                 return ResponseStream(_gen())
 
-            # Reproduce the upstream bug without middleware: _OutputItemTracker doubles the reply.
             bug_deltas, bug_output = await collect_text(raw_stream(), "resp_bug")
             self.assertEqual(bug_deltas, full_text + full_text)
             self.assertEqual(bug_output, full_text + full_text)
@@ -675,62 +756,122 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(fixed_deltas, full_text)
             self.assertEqual(fixed_output, full_text)
 
-            # A standalone merge_mode="replace" chunk with no preceding append deltas is preserved.
-            async def replace_only_stream():
+            # Metadata-bearing matching replace preserves metadata without repeating text.
+            async def annotated_stream():
                 yield ChatResponseUpdate(
-                    contents=[Content.from_text("Single non-streamed text.", merge_mode="replace")],
+                    contents=[Content.from_text("Quoted policy.", merge_mode="append")],
                     role="assistant",
-                    message_id="msg_2",
+                    message_id="msg_meta",
+                )
+                meta_chunk = Content.from_text("Quoted policy.", merge_mode="replace")
+                meta_chunk.annotations = [{"type": "citation", "title": "Policy 1"}]
+                yield ChatResponseUpdate(contents=[meta_chunk], role="assistant", message_id="msg_meta")
+
+            ctx_meta = MagicMock(stream=True, result=ResponseStream(annotated_stream()))
+            await middleware.process(ctx_meta, call_next)
+            seen_meta = [item async for item in ctx_meta.result]
+            self.assertEqual("".join(c.text for u in seen_meta for c in u.contents if c.text), "Quoted policy.")
+            self.assertTrue(any(getattr(c, "annotations", None) for u in seen_meta for c in u.contents))
+
+            # Genuine corrected replacement (different text from append buffer) is preserved.
+            async def corrected_stream():
+                yield ChatResponseUpdate(
+                    contents=[Content.from_text("Draft", merge_mode="append")],
+                    role="assistant",
+                    message_id="msg_corr",
+                )
+                yield ChatResponseUpdate(
+                    contents=[Content.from_text("Corrected final answer.", merge_mode="replace")],
+                    role="assistant",
+                    message_id="msg_corr",
                 )
 
-            context2 = MagicMock(stream=True, result=ResponseStream(replace_only_stream()))
-            await middleware.process(context2, call_next)
-            only_deltas, only_output = await collect_text(context2.result, "resp_2")
-            self.assertEqual(only_deltas, "Single non-streamed text.")
-            self.assertEqual(only_output, "Single non-streamed text.")
+            ctx_corr = MagicMock(stream=True, result=ResponseStream(corrected_stream()))
+            await middleware.process(ctx_corr, call_next)
+            seen_corr = [item async for item in ctx_corr.result]
+            self.assertTrue(any(c.text == "Corrected final answer." for u in seen_corr for c in u.contents))
 
-            # Separate consecutive assistant message_ids (multi-round tool calls) with a blank line.
-            async def multi_round_stream():
-                yield ChatResponseUpdate(
-                    contents=[Content.from_text("Checking Northwind Logistics right now.", merge_mode="append")],
+            # SeparateRoundTextMiddleware (AgentMiddleware) inserts paragraph spacing across tool rounds.
+            sep = _separate_round_text_middleware()
+
+            async def two_round_agent_stream():
+                yield AgentResponseUpdate(
+                    contents=[Content.from_text("I'll check CAT-DEMO-101.", merge_mode="append")],
                     role="assistant",
-                    message_id="msg_round_1",
+                    response_id="resp_r1",
+                    message_id="msg_r1",
                 )
-                yield ChatResponseUpdate(
-                    contents=[Content.from_text("Here is what I found.", merge_mode="append")],
+                yield AgentResponseUpdate(
+                    contents=[Content.from_function_call(call_id="c1", name="lookup_catalog_item", arguments={"item_query": "CAT-DEMO-101"})],
                     role="assistant",
-                    message_id="msg_round_2",
+                    response_id="resp_r1",
+                    message_id="msg_r1",
+                )
+                yield AgentResponseUpdate(
+                    contents=[Content.from_function_result(call_id="c1", result='{"status":"succeeded"}')],
+                    role="tool",
+                )
+                yield AgentResponseUpdate(
+                    contents=[Content.from_text("Grand total is $10,272.50.", merge_mode="append")],
+                    role="assistant",
+                    response_id="resp_r2",
+                    message_id="msg_r2",
                 )
 
-            context3 = MagicMock(stream=True, result=ResponseStream(multi_round_stream()))
-            await middleware.process(context3, call_next)
-            multi_deltas, multi_output = await collect_text(context3.result, "resp_3")
-            self.assertEqual(multi_deltas, "Checking Northwind Logistics right now.\n\nHere is what I found.")
-            self.assertEqual(multi_output, "Checking Northwind Logistics right now.\n\nHere is what I found.")
+            ctx_sep = MagicMock(stream=True, result=ResponseStream(two_round_agent_stream()))
+            await sep.process(ctx_sep, call_next)
+            sep_deltas, sep_output = await collect_text(ctx_sep.result, "resp_sep")
+            self.assertEqual(sep_deltas, "I'll check CAT-DEMO-101.\n\nGrand total is $10,272.50.")
+            self.assertEqual(sep_output, "I'll check CAT-DEMO-101.\n\nGrand total is $10,272.50.")
 
         asyncio.run(exercise())
 
-    def test_stateless_reasoning_compaction_keeps_active_group_and_items_fallback(self):
+    def test_stateless_compaction_correlates_across_intervening_messages_and_normalizes_preamble_order(self):
         from types import SimpleNamespace
         from agent_framework import Content, Message
-        from agent_runtime.main import _compact_unreplayable_stateless_reasoning
+        from agent_runtime.main import _compact_unreplayable_stateless_reasoning, _normalize_tool_call_message_order
 
+        # Case 1: intervening assistant message between unreplayable reasoning+call and tool result.
         reasoning = Content(type="text_reasoning", text="thinking", protected_data=None)
-        reasoning.additional_properties = {"_openai_reasoning_group_id": "grp-1"}
-        call = Content.from_function_call(call_id="c1", name="lookup_support_account", arguments={"account_id": "Northwind Logistics"})
-        call.additional_properties = {"_openai_reasoning_group_id": "grp-1"}
-        tool_result = Content(type="function_result", call_id="c1", result=None, items=[SimpleNamespace(text='{"tier":"Enterprise Premier"}')])
+        call = Content.from_function_call(call_id="c1", name="lookup_catalog_item", arguments={"item_query": "CAT-DEMO-101"})
+        intervening = Message("assistant", ["Checking catalog now."])
+        tool_result = Content(type="function_result", call_id="c1", result=None, items=[SimpleNamespace(text='{"unit_price":"$245.00"}')])
 
         messages = [
-            Message("user", ["Check Northwind Logistics"]),
+            Message("user", ["Price 45 office chairs"]),
             Message("assistant", [reasoning, call]),
+            intervening,
             Message("tool", [tool_result]),
         ]
         compacted = _compact_unreplayable_stateless_reasoning(messages)
-        self.assertEqual(len(compacted), 2)
-        self.assertEqual(compacted[1].role, "user")
-        self.assertIn("lookup_support_account", compacted[1].text)
-        self.assertIn("Enterprise Premier", compacted[1].text)
+        self.assertIsNotNone(compacted)
+        self.assertFalse(any(m.role == "tool" for m in compacted), "no orphaned tool output may survive")
+        summary = compacted[-1]
+        self.assertEqual(summary.role, "user")
+        self.assertIn("lookup_catalog_item", summary.text)
+        self.assertIn("$245.00", summary.text)
+
+        # Case 2: missing tool result is explicitly annotated instead of empty payload.
+        orphan_call = Content.from_function_call(call_id="c_missing", name="lookup_catalog_item", arguments='{"item_query":"CAT-DEMO-101"}')
+        compacted_missing = _compact_unreplayable_stateless_reasoning([
+            Message("user", ["Check catalog"]),
+            Message("assistant", [Content(type="text_reasoning", text="hmm", protected_data=None), orphan_call]),
+        ])
+        self.assertIn("[tool result unavailable]", compacted_missing[-1].text)
+
+        # Case 3: assistant message mixing preamble text + function_call is split so preamble precedes call.
+        mixed = [
+            Message("user", ["Price 45 office chairs"]),
+            Message("assistant", [Content.from_text("Let me look that up."), call]),
+            Message("tool", [Content.from_function_result(call_id="c1", result='{"unit_price":"$245.00"}')]),
+        ]
+        normalized = _normalize_tool_call_message_order(mixed)
+        self.assertIsNotNone(normalized)
+        self.assertEqual(len(normalized), 4)
+        self.assertEqual([m.role for m in normalized], ["user", "assistant", "assistant", "tool"])
+        self.assertEqual(normalized[1].text, "Let me look that up.")
+        self.assertEqual([c.type for c in normalized[2].contents], ["function_call"])
+        self.assertEqual([c.type for c in normalized[3].contents], ["function_result"])
 
 
 if __name__ == "__main__":

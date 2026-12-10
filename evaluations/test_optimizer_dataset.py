@@ -31,7 +31,7 @@ class OptimizerDatasetTests(unittest.TestCase):
 
     def test_sample_input_cases_use_the_catalog_sample(self):
         rows = {row["name"]: row for row in od.tasks(("document-intake",))}
-        self.assertIn("SUP-104", rows["document-intake-sample-missing-contact-team"]["query"])
+        self.assertIn("TM-2027-03", rows["document-intake-sample-policy-qa"]["query"])
 
     def test_unknown_templates_are_an_error(self):
         with self.assertRaises(ValueError):

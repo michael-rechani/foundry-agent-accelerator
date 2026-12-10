@@ -30,17 +30,17 @@ Design, test, package, and deploy hosted agents on **Microsoft Foundry** in a pr
 
 ### See real Foundry proof in 2 minutes (Finance & Billing)
 
-Open **Try an agent** → **Finance & Billing** → **Try example** (or paste your own fictional vendor bill):
+Open **Try an agent** → **Finance & Billing** → **Try example** (or paste your own fictional billing statement or vendor invoice):
 
-1. **Grounded contract & policy lookups:** The hosted Foundry agent (`finance-contract-control-agent`) checks sample vendor contract rates and the finance/legal approval matrix in read-only mode.
-2. **Deterministic math with zero double-counting:** A local calculator breaks down printed-total math errors, rate overcharges, and uncontracted fees down to a `$0.00` remainder while separating changed terms (`Net 15` vs. `Net 45`, auto-renewal).
-3. **Human-in-the-loop boundary & direct Foundry traces:** Every reply ends with a clearly labeled `UNSENT DRAFT` vendor note and shows **How I got this** with the exact hosted Foundry agent and a direct **See this agent's traces in Foundry** link—no Developer tools required.
+1. **Grounded agreement & policy lookups:** The hosted Foundry agent (`finance-contract-control-agent`) checks sample customer billing agreements (`ACCT-BILL-501`) or vendor contracts (`MSA-DEMO-310`) and the finance/legal approval matrix in read-only mode.
+2. **Deterministic math with zero double-counting:** A local calculator breaks down rate overcharges, uncontracted fees, and printed-total math errors down to a `$0.00` remainder while separating changed terms (`Net 15` vs. `Net 30`, auto-renewal).
+3. **Human-in-the-loop boundary & direct Foundry traces:** Every reply ends with a clearly labeled `UNSENT DRAFT` reply and shows **How I got this** with the exact hosted Foundry agent and a direct **See this agent's traces in Foundry** link—no Developer tools required.
 
 | Why customers build on Microsoft Foundry | How this accelerator proves it |
 | --- | --- |
 | **Smart routing & lower cost** | **Model Router** (`model-router`) automatically matches each request to the right model tier for quality and cost, paired with lightweight Auto-Route triage so simple questions don't pay heavyweight reasoning costs. |
 | **Verified quality & safety guardrails** | Every agent ships with Terraform-managed content safety (`lab-baseline` RAI policy), deterministic math/policy checks, `UNSENT DRAFT` human-in-the-loop boundaries, and template test scorecards (`5 sample cases × 5 runs`) you can inspect before going live. |
-| **Chat & Voice Live in one governed project** | Run **four text specialists** (**Customer Support**, **Finance & Billing**, **Document Assistant**, **Operations & Safety**) on Foundry Agent Service alongside **two live 24 kHz Voice Live scenarios** (**Customer Support** and **Operations & Safety**) over a dedicated realtime voice session path in the same governed Foundry project. |
+| **Chat & Voice Live in one governed project** | Run **four cross-sector specialists** (**Customer Support**, **Finance & Billing**, **Document Assistant**, **Purchasing & Orders**) on Foundry Agent Service alongside **two live 24 kHz Voice Live scenarios** (**Customer Support** and **Purchasing & Orders**) over a dedicated realtime voice session path in the same governed Foundry project. |
 | **Private-by-default enterprise security** | Deploy into your own Azure subscription with zero API keys (Entra ID + Managed Identity everywhere), Private Endpoints for Foundry, Cosmos DB, Storage, and AI Search, and opt-in Front Door Premium + WAF. |
 | **From plain-English idea to real deployment** | Design and test an agent in plain English with live revision diffs and `.agent-bundle.zip` export—or start from a ready template—then create it in Microsoft Foundry with explicit cost and operator approval gates backed by Terraform and private OIDC CI/CD. |
 
@@ -66,7 +66,7 @@ Open **Try an agent** → **Finance & Billing** → **Try example** (or paste yo
 
 ### Foundry Voice Live Studio
 
-Open **Try an agent** > **Voice Live** (`/#voice`) for bidirectional 24 kHz PCM16 speech-to-speech over `WS /api/voice/session`—or zero-credential simulated calls—with **Customer Support** and **Operations & Safety**, live barge-in, verified tool receipts, and copyable `UNSENT DRAFT — Human confirmation required` handoff cards.
+Open **Try an agent** > **Voice Live** (`/#voice`) for bidirectional 24 kHz PCM16 speech-to-speech over `WS /api/voice/session`—or zero-credential simulated calls—with **Customer Support** and **Purchasing & Orders**, live barge-in, verified tool receipts, and copyable `UNSENT DRAFT — Human confirmation required` handoff cards.
 
 <a href="docs/images/screenshots/lab-voice-live-dark.png">
   <picture>
@@ -84,7 +84,7 @@ Open **Try an agent** > **Voice Live** (`/#voice`) for bidirectional 24 kHz PCM1
 
 </details>
 
-The showcase keeps navigation to two clear destinations: **Try an agent** (Chat across four business specialists + Auto-route, and Voice Live for **Customer Support** and **Operations & Safety**) and **Build your own** (Design in plain English, Start from a template, and Published agents), with **Recent chats** when history is enabled. Toggle **Developer tools** at the bottom of the sidebar for live **Diagnostics** (**Overview**, **Architecture**, **Performance &amp; pricing**, **Request log**). See the [Lab guide](docs/lab-pages-and-access.md#pages) for details.
+The showcase keeps navigation to two clear destinations: **Try an agent** (Chat across four cross-sector business specialists + Auto-route, and Voice Live for **Customer Support** and **Purchasing & Orders**) and **Build your own** (Design in plain English, Start from a template, and Published agents), with **Recent chats** when history is enabled. Toggle **Developer tools** at the bottom of the sidebar for live **Diagnostics** (**Overview**, **Architecture**, **Performance &amp; pricing**, **Request log**). See the [Lab guide](docs/lab-pages-and-access.md#pages) for details.
 
 **On this page:** [Get started](#get-started) · [How it works](#how-it-works) · [Four flagship stories](#explore-four-flagship-stories) · [Deploy to Azure](#deploy-to-azure) · [Scope and limitations](#scope-and-limitations) · [What's included](#whats-included) · [Documentation](#documentation) · [Automated checks](#automated-checks)
 
@@ -165,9 +165,9 @@ Open **Try an agent** (`/#chat` or `/#voice`) to ask any everyday question or cl
 | Agent | Everyday work &amp; guided example | People decide |
 | --- | --- | --- |
 | **Customer Support** ([walkthrough](docs/showcase.md#triage-an-sla-escalation-safely)) | Drafts calm replies, checks account/refund rules, tracks response times, and catches conflicting timestamps (Chat &amp; Voice Live). | Confirm incident severity, approve credits, and send the `UNSENT DRAFT` reply. |
-| **Finance &amp; Billing** ([walkthrough](docs/showcase.md#gate-an-invoice-against-its-contract)) | Checks vendor bills and software quotes against signed agreements, calculates exact overcharges, and flags changed payment or renewal terms. | Finance controllers, procurement, and legal counsel decide holds and vendor notices. |
-| **Document Assistant** ([walkthrough](docs/showcase.md#extract-fields-without-guessing)) | Turns forms, emails, bills, or meeting notes into structured tables or JSON — citing exact wording and leaving missing fields blank without guessing. | Validate extracted fields and decide whether to update downstream records. |
-| **Operations &amp; Safety** ([walkthrough](docs/showcase.md#run-a-safety-first-field-check)) | Guides operations teams through safety checks, equipment inspections, maintenance schedules, and supervisor handoffs (Chat &amp; Voice Live). | Qualified technicians verify energy isolation and site leads authorize shutdown or restart. |
+| **Finance &amp; Billing** ([walkthrough](docs/showcase.md#gate-an-invoice-against-its-contract)) | Reviews customer billing disputes (`ACCT-BILL-501`) and vendor invoices (`MSA-DEMO-310`) against signed agreements, calculates exact variances, and flags changed terms. | Billing managers, finance controllers, and legal counsel decide credits, holds, and notices. |
+| **Document Assistant** ([walkthrough](docs/showcase.md#extract-fields-without-guessing)) | Answers grounded questions from pasted policies, handbooks, or memos and pulls structured fields into clean tables or JSON—citing exact sections without guessing. | Confirm which policy applies, supply missing details, and decide downstream record updates. |
+| **Purchasing &amp; Orders** ([walkthrough](docs/showcase.md#check-an-order-against-catalog-and-policy)) | Checks catalog pricing, bulk discounts, budgets, quote rules, and split-order blocks for public and private teams (Chat &amp; Voice Live). | Procurement officers, department leads, and finance approve orders, issue POs, and waive quotes. |
 
 Every flagship runs on read-only local fixtures and deterministic calculators with zero live external integrations — see the [flagship agent lineup](docs/flagship-agent-lineup.md) and [4-scenario tour](docs/images/scenario-tour-dark.svg).
 

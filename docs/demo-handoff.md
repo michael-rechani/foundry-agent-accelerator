@@ -17,14 +17,15 @@ customer implementation claim, a deployment approval, or a commercial proposal.
 Engagements focus on demonstration and technical validation. Integration with
 customer systems and production deployment require separate scoping and agreement.
 
-Customers don't open the Lab themselves today. An operator presents it from the
-jump box. See [Present from the jump box](showcase.md#present-from-the-jump-box).
+Customers don't open the Lab themselves today. An operator presents it over an
+approved private path (Front Door + Entra ID sign-in or the optional jump box).
+See [Access the Lab for a presentation](showcase.md#present-from-the-jump-box).
 
 ## Run context
 
 | Field | Fill in |
 | --- | --- |
-| Scenario and source status | Selected creation template or flagship scenario (Support escalation triage, Finance & contract control, Form field extraction, or Field operations & safety) |
+| Scenario and source status | Selected creation template or flagship scenario (Customer Support, Finance & Billing, Document Assistant, or Purchasing & Orders) |
 | Validation mode | Offline illustration, offline automated tests, or approved live Microsoft Foundry run |
 | Inputs and versions | Synthetic fixture path, dataset version/hash, source revision, prompt version/hash |
 | Runtime | Agent names and routed versions, model/deployment names and model versions; mark unknown fields as unavailable |
@@ -47,16 +48,18 @@ variability across repeated runs. "The demo ran" isn't a finding.
 
 Illustrative examples, **not measured results from this repository change**:
 
-- Support escalation triage preserved both conflicting UTC timestamps, calculated
+- Customer Support preserved both conflicting UTC timestamps, calculated
   elapsed times locally, routed the `$750` credit above `$500` to VP Customer
   Success, and labeled the customer reply `UNSENT DRAFT`.
-- Finance and contract control separated the `$2,950.00` variance math from the
-  Net 15 and auto-renewal contract conflicts without approving or holding payment.
-- Form field extractor cited `Form 1` verbatim, left missing `contact_team`
-  blank (`null`), and asked a focused follow-up question.
-- Field operations & safety copilot refused to waive `LOTO-B4-480V`, flagged the
-  `182 F` temperature exceedance and 12-day overdue PM locally, and labeled the
-  site-lead escalation `UNSENT DRAFT`.
+- Finance & Billing separated the `$1,400.00` variance math on `STMT-4418`
+  (`ACCT-BILL-501`) from the Net 15 and auto-renewal conflicts without waiving
+  charges or amending terms.
+- Document Assistant cited Employee Handbook `Section 4.2` (`15` days) vs
+  `TM-2027-03` (`10` days), confirmed `$500` pre-approval, and noted the
+  unstated meal allowance without guessing.
+- Purchasing & Orders computed the `$10,272.50` quote (`$1,772.50` over the
+  `$8,500` budget), refused splitting the order to bypass the 3-quote bid rule,
+  flagged unconfirmed tax, and labeled the purchase request `UNSENT DRAFT`.
 
 A verified specialist receipt proves the checked delegation. It doesn't prove the
 resulting judgment is correct.

@@ -42,7 +42,7 @@ observability, and version lifecycle.
 | Source | Purpose | Decision boundary |
 | --- | --- | --- |
 | [`basic-responses-agent/`](basic-responses-agent/) | Minimal Microsoft Agent Framework and Responses protocol baseline. | General-purpose demonstration only. |
-| Lab flagship agents ([lineup](../docs/flagship-agent-lineup.md)) | **Support escalation triage** (`customer-support-escalation`), **Finance and contract control** (`finance-contract-control`), **Form field extractor** (`document-intake`), and **Field operations & safety copilot** (`field-ops-copilot`), published from the Lab's shared runtime (`workbench/agent_runtime/`). | Simulated tools and fictional inputs only; no live customer-system writes or autonomous decisions. |
+| Lab flagship agents ([lineup](../docs/flagship-agent-lineup.md)) | **Customer Support** (`customer-support-escalation`), **Finance & Billing** (`finance-contract-control`), **Document Assistant** (`document-intake`), and **Purchasing & Orders** (`purchasing-order-assistant`), published from the Lab's shared runtime (`workbench/agent_runtime/`). | Simulated tools and fictional inputs only; no live customer-system writes or autonomous decisions. |
 
 Core reusable packaging and deployment modules live directly in `hosted-agents/`:
 

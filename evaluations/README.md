@@ -39,7 +39,7 @@ python evaluations\run.py
 python evaluations\run.py --sample customer-support-escalation-agent
 python evaluations\run.py --sample finance-contract-control-agent
 python evaluations\run.py --sample document-intake-agent
-python evaluations\run.py --sample field-ops-copilot-agent
+python evaluations\run.py --sample purchasing-order-assistant-agent
 python evaluations\run.py --profile support-escalation
 python -m unittest discover -s evaluations -p 'test_*.py' -v
 ```

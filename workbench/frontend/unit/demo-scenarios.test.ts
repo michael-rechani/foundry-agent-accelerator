@@ -74,7 +74,7 @@ describe('guided demo agent choice', () => {
       'support-escalation',
       'finance-control',
       'form-extraction',
-      'field-ops',
+      'purchasing-orders',
     ]) {
       const scenario = demoScenarios.find((item) => item.id === demoId)!
       const template = catalog.templates.find(

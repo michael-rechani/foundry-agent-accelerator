@@ -209,6 +209,11 @@ def history_error(request, status, code):
     return api_error(request, status, code)
 
 
+# Retired prebuilt agent IDs mapped to their visible replacement so existing Cosmos records stay
+# readable/deletable when the replacement is in the visible catalog without leaking across restricted scopes.
+RETIRED_AGENT_REPLACEMENTS = {"field-ops-copilot": "purchasing-order-assistant"}
+
+
 class ConversationHistory:
     """Explicitly saved chat conversations under /api/conversations (owner-scoped when Entra sign-in is enabled)."""
 
@@ -223,13 +228,22 @@ class ConversationHistory:
     def entra_enabled(self):
         return self.settings.mode == "private" and self.settings.entra_auth.enabled
 
-    async def resolve(self, identifier):
+    def _visible_retired_ids(self):
+        return [
+            retired_id
+            for retired_id, replacement_id in sorted(RETIRED_AGENT_REPLACEMENTS.items())
+            if replacement_id in self.registry
+        ]
+
+    async def resolve(self, identifier, *, allow_retired=False):
         if identifier in self.registry:
             return self.registry[identifier]
         if identifier == AUTO_AGENT_ID and auto_route_enabled(self.registry):
             return {"id": AUTO_AGENT_ID, "auto": True}
         if identifier == DESIGNER_ID and self.settings.library_preview_enabled:
             return preview_agent(identifier)
+        if allow_retired and identifier in RETIRED_AGENT_REPLACEMENTS and RETIRED_AGENT_REPLACEMENTS[identifier] in self.registry:
+            return {"id": identifier, "retired": True}
         return await self.created_agents.resolve_agent(identifier) if self.created_agents is not None else None
 
     async def conversations(self, request: Request, identifier: str | None = None):
@@ -281,7 +295,7 @@ class ConversationHistory:
                 or existing.get("kind") is not None
                 or (principal is not None and not document_owned_by(existing, principal.principal_id))
                 or (principal is None and existing.get("workspace", SHARED_WORKSPACE) != SHARED_WORKSPACE)
-                or not await self.resolve(existing["agent_id"])
+                or not await self.resolve(existing["agent_id"], allow_retired=request.method in {"GET", "DELETE"})
             ):
                 return history_error(request, 404, "conversation_not_found")
         else:
@@ -311,6 +325,9 @@ class ConversationHistory:
             identifiers.append(DESIGNER_ID)
         if self.created_agents is not None:
             identifiers.extend(await self.created_agents.ready_ids())
+        for retired_id in self._visible_retired_ids():
+            if retired_id not in identifiers:
+                identifiers.append(retired_id)
         if principal is not None:
             return await self.store.list(identifiers, cursor, owner_id=principal.principal_id)
         return await self.store.list(identifiers, cursor)

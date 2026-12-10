@@ -27,12 +27,12 @@ const defaultVoiceConfig: VoiceConfig = {
       simulated_script_available: true,
     },
     {
-      template_id: 'field-ops-copilot',
-      label: 'Operations & Safety',
+      template_id: 'purchasing-order-assistant',
+      label: 'Purchasing & Orders',
       voice: 'en-US-Andrew:DragonHDLatestNeural',
-      role: 'Safety checks, maintenance & supervisor updates',
+      role: 'Catalog prices, budgets, bulk quotes & purchase rules',
       sample_utterances: [
-        'Pull the lockout-tagout checklist for Substation B-14 breaker panel 3.',
+        'Quote 45 Ergonomic Office Chairs (CAT-DEMO-101) under our $8,500 Q2 budget and check if we can split the order.',
       ],
       simulated_script_available: true,
     },
@@ -88,11 +88,11 @@ test('opens Voice Live from Try an agent, switches agents, and fits desktop view
     page.getByRole('button', { name: /Customer Support/ }),
   ).toHaveAttribute('aria-pressed', 'true')
 
-  const fieldCard = page.getByRole('button', {
-    name: /Operations & Safety/,
+  const purchasingCard = page.getByRole('button', {
+    name: /Purchasing & Orders/,
   })
-  await fieldCard.click()
-  await expect(fieldCard).toHaveAttribute('aria-pressed', 'true')
+  await purchasingCard.click()
+  await expect(purchasingCard).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByLabel('Session meter')).toBeVisible()
   await expect(page.getByLabel('Session meter')).toContainText(
     'en-US-Andrew:DragonHDLatestNeural',
@@ -216,8 +216,8 @@ test('streams a simulated call over WebSocket with live tool receipts, meter, an
   wsRoute!.send(
     JSON.stringify({
       type: 'handoff.draft',
-      title: 'UNSENT DRAFT — Field Safety Escalation (ASSET-DEMO-410)',
-      text: 'UNSENT DRAFT — Field Safety Escalation (ASSET-DEMO-410)\n\nTicket: SUP-4821\nAction: Escalate to Tier-2 billing on-call.',
+      title: 'UNSENT DRAFT — Purchase Request Summary (CAT-DEMO-101)',
+      text: 'UNSENT DRAFT — Purchase Request Summary (CAT-DEMO-101)\n\nTicket: SUP-4821\nAction: Escalate to Tier-2 billing on-call.',
     }),
   )
   wsRoute!.send(
@@ -247,11 +247,11 @@ test('streams a simulated call over WebSocket with live tool receipts, meter, an
   const draftPanel = page.getByLabel('Draft handoff note')
   await expect(draftPanel).toContainText('Unsent draft — review before sending')
   await expect(draftPanel.locator('.voice-draft-title')).toHaveText(
-    'UNSENT DRAFT — Field Safety Escalation (ASSET-DEMO-410)',
+    'UNSENT DRAFT — Purchase Request Summary (CAT-DEMO-101)',
   )
   // Bug #4b regression: leading duplicate heading is stripped from the draft body.
   await expect(draftPanel.locator('.voice-draft-text')).not.toContainText(
-    'UNSENT DRAFT — Field Safety Escalation (ASSET-DEMO-410)',
+    'UNSENT DRAFT — Purchase Request Summary (CAT-DEMO-101)',
   )
   await expect(draftPanel.locator('.voice-draft-text')).toContainText(
     'Ticket: SUP-4821',
@@ -621,9 +621,9 @@ test('keeps newly selected voice agent after opening from a non-default Try tile
       guidedReview,
       {
         ...guidedReview,
-        id: 'field-ops-copilot',
-        agent: 'field-ops-copilot-agent',
-        label: 'Operations & Safety',
+        id: 'purchasing-order-assistant',
+        agent: 'purchasing-order-assistant-agent',
+        label: 'Purchasing & Orders',
       },
     ],
     voiceConfig: {
@@ -635,24 +635,24 @@ test('keeps newly selected voice agent after opening from a non-default Try tile
   await expect(page.locator('.welcome-data-boundary')).toContainText(
     'Use fictional data. No connection to your systems.',
   )
-  const opsCard = page
+  const purchasingCard = page
     .locator('.showcase-tile')
-    .filter({ hasText: 'Operations & Safety' })
-  await opsCard.getByRole('button', { name: 'Voice Live' }).click()
+    .filter({ hasText: 'Purchasing & Orders' })
+  await purchasingCard.getByRole('button', { name: 'Voice Live' }).click()
   await expect(page).toHaveURL(/#voice$/)
   await expect(page.locator('.voice-header')).toContainText(
     'Use fictional data. No connection to your systems.',
   )
   await expect(
-    page.getByRole('button', { name: /Operations & Safety/ }),
+    page.getByRole('button', { name: /Purchasing & Orders/ }),
   ).toHaveAttribute('aria-pressed', 'true')
 
-  // Switching to Customer Support must not snap back to Operations & Safety.
+  // Switching to Customer Support must not snap back to Purchasing & Orders.
   const supportBtn = page.getByRole('button', { name: /Customer Support/ })
   await supportBtn.click()
   await expect(supportBtn).toHaveAttribute('aria-pressed', 'true')
   await expect(
-    page.getByRole('button', { name: /Operations & Safety/ }),
+    page.getByRole('button', { name: /Purchasing & Orders/ }),
   ).toHaveAttribute('aria-pressed', 'false')
 
   // Mic failure renders plain-English guidance first, with technical code tucked inside details.
@@ -666,5 +666,94 @@ test('keeps newly selected voice agent after opening from a non-default Try tile
   await expect(alert.locator('code')).toContainText('microphone_error')
   await expect(alert.locator('details')).toContainText(
     'Requested device not found',
+  )
+})
+
+test('preserves agent selection when /api/voice/config resolves late or an earlier WebSocket closes', async ({
+  page,
+}) => {
+  let releaseVoiceConfig!: () => void
+  const voiceConfigReady = new Promise<void>((resolve) => {
+    releaseVoiceConfig = resolve
+  })
+  let firstWs!: WebSocketRoute
+
+  await page.routeWebSocket(/\/api\/voice\/session/, (ws) => {
+    if (!firstWs) firstWs = ws
+    ws.onMessage((raw) => {
+      const msg = JSON.parse(String(raw)) as { type: string }
+      if (msg.type === 'simulate.scenario') {
+        ws.send(
+          JSON.stringify({
+            type: 'session.ready',
+            session_id: 'vs-race-1',
+            mode: 'simulate',
+            template_id: 'purchasing-order-assistant',
+            voice: 'en-US-Andrew:DragonHDLatestNeural',
+            model: 'gpt-realtime-2.1',
+            sample_rate_hz: 24000,
+          }),
+        )
+        ws.send(
+          JSON.stringify({
+            type: 'status',
+            state: 'speaking',
+            detail: 'Speaking',
+          }),
+        )
+      }
+    })
+  })
+
+  await mockApi(page, async ({ path, respond }) => {
+    if (path === '/api/config')
+      return respond(labConfig({ reviews_enabled: false }))
+    if (path === '/api/agent-templates') return respond(catalog)
+    if (path === '/api/voice/config') {
+      await voiceConfigReady
+      return respond(defaultVoiceConfig)
+    }
+    return respond({ error: 'not_found' }, 404)
+  })
+
+  await page.goto('/#voice')
+  await waitForLab(page)
+
+  // Switch agent BEFORE /api/voice/config resolves.
+  const purchasingBtn = page.getByRole('button', {
+    name: /Purchasing & Orders/,
+  })
+  const supportBtn = page.getByRole('button', { name: /Customer Support/ })
+  await purchasingBtn.click()
+  await expect(purchasingBtn).toHaveAttribute('aria-pressed', 'true')
+
+  // Late /api/voice/config response must keep Purchasing & Orders selected.
+  releaseVoiceConfig()
+  await expect(page.locator('.voice-agent-strip')).toHaveAttribute(
+    'aria-busy',
+    'false',
+  )
+  await expect(purchasingBtn).toHaveAttribute('aria-pressed', 'true')
+  await expect(supportBtn).toHaveAttribute('aria-pressed', 'false')
+
+  // Start a call on Purchasing, switch to Customer Support mid-call, and fire stale events/close on the old socket.
+  await page.getByRole('button', { name: 'Play sample call' }).click()
+  await expect(page.locator('.voice-state-pill')).toContainText('Speaking')
+  await supportBtn.click()
+  await expect(supportBtn).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.voice-state-pill')).toContainText('Ready')
+
+  // Stale events from the replaced WebSocket must be ignored and must not corrupt the new agent's session.
+  firstWs.send(
+    JSON.stringify({
+      type: 'transcript.assistant.done',
+      item_id: 'stale-a1',
+      text: 'STALE_PURCHASING_TEXT_MUST_NOT_LEAK',
+    }),
+  )
+  await firstWs.close()
+  await expect(supportBtn).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByLabel('Live transcript')).not.toContainText(
+    'STALE_PURCHASING_TEXT_MUST_NOT_LEAK',
   )
 })

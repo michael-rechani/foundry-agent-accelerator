@@ -22,7 +22,7 @@ extend or operate the sample.
 | Component | What it does | Important boundary |
 | --- | --- | --- |
 | Foundry project | Holds the model deployments, connections, and prebuilt agent endpoints in `hosted-agents-dev`. Terraform defines the `lab-baseline` Foundry Responsible AI policy ([`guardrails.tf`](../terraform/guardrails.tf)) bound to managed deployments. | A Foundry project isn't an agent. The endpoint route decides which hosted-agent version receives traffic. Live dev verification confirmed `model-router` -> `lab-baseline` direct jailbreak blocking (`content_filtered`, HTTP 400) and benign medical phrasing (`HTTP 200`), while indirect prompt injection on the hosted coordinator remains instruction-resisted rather than filter-blocked ([governance](governance.md)). |
-| Flagship & prebuilt agents | Supports streamlined **Auto-Route** (Container Apps sends a ~100-token prompt excerpt to a triage model and dispatches directly to the matching flagship specialist over live SSE) plus direct calls to any configured flagship agent (`customer-support-escalation`, `finance-contract-control`, `document-intake`, `field-ops-copilot`) or an optional coordinator endpoint when synthesis or clarification is needed. | Specialists receive complete text requests. They don't call each other or write to business systems. |
+| Flagship & prebuilt agents | Supports streamlined **Auto-Route** (Container Apps sends a ~100-token prompt excerpt to a triage model and dispatches directly to the matching flagship specialist over live SSE) plus direct calls to any configured flagship agent (`customer-support-escalation`, `finance-contract-control`, `document-intake`, `purchasing-order-assistant`) or an optional coordinator endpoint when synthesis or clarification is needed. | Specialists receive complete text requests. They don't call each other or write to business systems. |
 | The Lab | Provides the browser chat (with live SSE streaming, Split-Pane Live Agent Canvas, round-trip `.agent-bundle.zip` import/remix, and Auto-Route triage), Document reviews workflow, and optional **Create agent** page from `workbench/`. | The Lab accepts only the configured catalog and uses no browser Azure credentials. Records are shared by default (`entra_auth_enabled = false`); opt-in [Microsoft Entra sign-in](agent-creation.md#microsoft-entra-sign-in-opt-in) adds per-user sign-in, creator allowlists, and owner-scoped saved history while keeping created-agent setups shared. |
 | Azure Cosmos DB | Stores Lab-owned conversations, review drafts, review results, and created-agent metadata in a dedicated `workbench` database and `conversations` container. | Foundry-owned data is separate. Saved Lab records expire through a 30-day time to live (TTL). |
 | Private network | Uses workload and management virtual networks, private endpoints, private DNS, and an approved source subnet. | Managed services are reached through private endpoints. Diagram boxes don't place those services inside a virtual network. |
@@ -163,9 +163,9 @@ health notifications are separate from agent behavior.
 In the bottom band, steps 2 and 3 are the request and response stages of the
 **same Coordinator agent**. The blue service boundary is logical hosting, not a
 virtual network. The specialist boxes represent custom code for the four
-cross-industry flagship specialists (**Support escalation triage**, **Finance &
-contract control**, **Form field extractor**, and **Field operations & safety
-copilot**). Profiles can change tool names and targets, so read the
+cross-sector flagship specialists (**Customer Support**, **Finance & Billing**,
+**Document Assistant**, and **Purchasing & Orders**). Profiles can change tool
+names and targets, so read the
 [profile contract](agent-profiles.md#specialist-contract) before changing them.
 
 This design keeps roles and handoffs clear, but it isn't production-ready.
@@ -230,7 +230,7 @@ native capabilities before adding a custom orchestration layer.
 
 ## Component interactions
 
-<img alt="Lab components and connections: the browser runs the React web app over same-origin HTTPS and Voice Live WebSockets (with opt-in Entra sign-in) to the Lab's internal Container App, where the FastAPI request boundary validates requests, application routes handle chat, Voice Live (/api/voice/config and WS /api/voice/session), history, reviews, agent creation, and portable bundles, and FoundryGateway and the Voice bridge call Microsoft Foundry with a managed identity. Auto-Route and the Coordinator dispatch to the four flagship agents (Support escalation, Finance and contract, Form field extractor, and Field ops and safety), all using the configured model deployment (model-router by default plus Voice Live). The routes read and write application records in Azure Cosmos DB (shared by default, or per-user when Entra sign-in is enabled). Foundry's platform dependencies are Storage, Cosmos DB, Azure AI Search, and Key Vault." src="images/lab-components-dark.svg">
+<img alt="Lab components and connections: the browser runs the React web app over same-origin HTTPS and Voice Live WebSockets (with opt-in Entra sign-in) to the Lab's internal Container App, where the FastAPI request boundary validates requests, application routes handle chat, Voice Live (/api/voice/config and WS /api/voice/session), history, reviews, agent creation, and portable bundles, and FoundryGateway and the Voice bridge call Microsoft Foundry with a managed identity. Auto-Route and the Coordinator dispatch to the four flagship agents (Customer Support, Finance & Billing, Document Assistant, and Purchasing & Orders), all using the configured model deployment (model-router by default plus Voice Live). The routes read and write application records in Azure Cosmos DB (shared by default, or per-user when Entra sign-in is enabled). Foundry's platform dependencies are Storage, Cosmos DB, Azure AI Search, and Key Vault." src="images/lab-components-dark.svg">
 
 [View full size](images/lab-components-dark.svg) · [Edit the SVG template](images/lab-components.template.svg)
 

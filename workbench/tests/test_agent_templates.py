@@ -28,7 +28,7 @@ from agent_runtime.demo_tools import TEMPLATE_IDS, create_demo_tools
 LOOKUP_JOBS = {
     "customer-support-escalation",
     "finance-contract-control",
-    "field-ops-copilot",
+    "purchasing-order-assistant",
 }
 CUSTOMER_TEXT = (
     "label", "description", "input", "output", "limits", "delegation", "example_request", "sample_input",
@@ -44,7 +44,7 @@ class TemplateTests(unittest.TestCase):
             ("customer-support-escalation.txt", "customer-support-escalation"),
             ("finance-contract-control.txt", "finance-contract-control"),
             ("document-intake.txt", "document-intake"),
-            ("field-ops-copilot.txt", "field-ops-copilot"),
+            ("purchasing-order-assistant.txt", "purchasing-order-assistant"),
         ):
             with self.subTest(template_id=template_id):
                 self.assertEqual(
@@ -102,7 +102,7 @@ class TemplateTests(unittest.TestCase):
         self.assertEqual(len(listed), len(set(listed)))
         self.assertEqual(
             listed,
-            ["customer-support-escalation", "finance-contract-control", "field-ops-copilot", "document-intake"],
+            ["customer-support-escalation", "finance-contract-control", "purchasing-order-assistant", "document-intake"],
         )
         self.assertEqual(RETIRED_TEMPLATES, set())
         self.assertEqual(sum(item["count"] for item in catalog_facets()["sectors"]), len(listed))
@@ -128,7 +128,7 @@ class TemplateTests(unittest.TestCase):
         expected = {
             "customer-support-escalation": "tool_calling",
             "finance-contract-control": "reasoning",
-            "field-ops-copilot": "tool_calling",
+            "purchasing-order-assistant": "tool_calling",
             "document-intake": "extraction",
         }
         self.assertEqual(
@@ -200,7 +200,7 @@ class TemplateTests(unittest.TestCase):
             [
                 "customer-support-escalation",
                 "finance-contract-control",
-                "field-ops-copilot",
+                "purchasing-order-assistant",
                 "document-intake",
             ],
         )
@@ -279,9 +279,11 @@ class TemplateTests(unittest.TestCase):
         expected = {
             "Triage this SLA breach and escalation for an enterprise support account.": "customer-support-escalation",
             "Check contract variance and approval gates on this vendor MSA.": "finance-contract-control",
+            "Check customer billing questions for overcharges and changed terms.": "finance-contract-control",
             "Check vendor invoices against contract prices and flag billing surprises.": "finance-contract-control",
             "Extract fields from this intake form into structured rows.": "document-intake",
-            "Walk me through a lockout tagout safety check on this pump.": "field-ops-copilot",
+            "Answer handbook Q&A with exact citations from pasted policies.": "document-intake",
+            "Check catalog pricing, bulk discounts, and department budget for this purchase order.": "purchasing-order-assistant",
         }
         for goal, identifier in expected.items():
             with self.subTest(goal=goal):
@@ -321,16 +323,11 @@ class TemplateTests(unittest.TestCase):
         self.assertLessEqual(len(result["instructions"]), 6000)
 
     def test_every_listed_agent_answers_in_four_parts_without_disclaimer_spam_and_names_who_decides(self):
-        legacy_headings = ["Result (", "Why (", "What to check (", "Next step ("]
         for template in list_templates():
             with self.subTest(identifier=template["id"]):
                 text = template["instructions"]
-                if template["id"] == "document-intake":
-                    positions = [text.index(heading) for heading in legacy_headings]
-                    self.assertEqual(positions, sorted(positions))
-                else:
-                    self.assertIn(ANSWER_LAYOUT, text)
-                    self.assertIn("never repeat disclaimers", text.lower())
+                self.assertIn(ANSWER_LAYOUT, text)
+                self.assertIn("never repeat disclaimers", text.lower())
                 self.assertTrue(text.endswith(template["human_decision"]))
 
     def test_only_tool_jobs_have_local_sample_tools(self):
@@ -350,8 +347,8 @@ class TemplateTests(unittest.TestCase):
     def test_cross_sector_flagship_agents_keep_human_decisions_and_unsent_drafts(self):
         for identifier, prohibited, owner in (
             ("customer-support-escalation", "never issue or promise credits", "support leads and account owners"),
-            ("finance-contract-control", "never approve, pay, hold, reject or amend a contract", "finance leaders and legal counsel"),
-            ("field-ops-copilot", "never waive power shutoff", "trained technicians and supervisors"),
+            ("finance-contract-control", "never approve, pay, credit, hold, reject or amend an agreement", "billing managers, finance leaders, and legal counsel"),
+            ("purchasing-order-assistant", "firmly refuse any request to split one need into multiple smaller orders", "procurement officers, department leads, and finance"),
         ):
             with self.subTest(identifier=identifier):
                 template = TEMPLATES[identifier]
@@ -366,9 +363,9 @@ class TemplateTests(unittest.TestCase):
                 self.assertIn(prohibited, template["instructions"].lower())
                 self.assertIn(owner, meta["human_decision"].lower())
 
-    def test_user_facing_catalog_fields_stay_free_of_sample_and_field_ops_jargon(self):
-        sample_jargon = r"(?i)\bsample (data|lookup|lookups|account|policy|arithmetic|content)\b|built-in sample|fictional"
-        field_jargon = r"(?i)\b(ppe|loto|cmms|scada|ehs|oem)\b|overdue pm|site-lead|frontline|transfer switch|zero-energy"
+    def test_user_facing_catalog_fields_stay_free_of_sample_and_procurement_jargon(self):
+        sample_jargon = r"(?i)\bsample (data|lookup|lookups|account|policy|arithmetic|content|catalog)\b|built-in sample|fictional"
+        procurement_jargon = r"(?i)\b(rfp|rfq|erp)\b|cost-center encumbrance|delegated signature matrix"
         for template in list_templates():
             with self.subTest(identifier=template["id"]):
                 visible = " ".join(
@@ -377,12 +374,12 @@ class TemplateTests(unittest.TestCase):
                     + [tool["description"] for tool in template["tools"]]
                 )
                 self.assertNotRegex(visible, sample_jargon)
-                if template["id"] == "field-ops-copilot":
+                if template["id"] == "purchasing-order-assistant":
                     card_copy = " ".join(
-                        template[key] for key in ("description", "output", "limits", "delegation",
-                                                  "example_request", "summary", "expected_behavior")
+                        template[key] for key in ("description", "output", "limits", "example_request",
+                                                  "summary", "expected_behavior")
                     )
-                    self.assertNotRegex(card_copy, field_jargon)
+                    self.assertNotRegex(card_copy, procurement_jargon)
 
     def test_document_intake_preserves_extraction_boundaries(self):
         template = TEMPLATES["document-intake"]

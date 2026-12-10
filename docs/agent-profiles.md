@@ -47,10 +47,10 @@ New creation doesn't expose hidden catalog entries.
 
 | Display name | Catalog ID | Runtime configuration source |
 | --- | --- | --- |
-| **Support escalation triage** | `customer-support-escalation` | Flagship template [`customer-support-escalation.json`](../workbench/agent_templates/agents/customer-support-escalation.json) and `workbench/agents.json`. |
-| **Finance & contract control** | `finance-contract-control` | Flagship template [`finance-contract-control.json`](../workbench/agent_templates/agents/finance-contract-control.json) and `workbench/agents.json`. |
-| **Document & form extraction** | `document-intake` | Flagship template [`document-intake.json`](../workbench/agent_templates/agents/document-intake.json) and `workbench/agents.json`. |
-| **Field operations & safety copilot** | `field-ops-copilot` | Flagship template [`field-ops-copilot.json`](../workbench/agent_templates/agents/field-ops-copilot.json) and `workbench/agents.json`. |
+| **Customer Support** | `customer-support-escalation` | Flagship template [`customer-support-escalation.json`](../workbench/agent_templates/agents/customer-support-escalation.json) and `workbench/agents.json`. |
+| **Finance & Billing** | `finance-contract-control` | Flagship template [`finance-contract-control.json`](../workbench/agent_templates/agents/finance-contract-control.json) and `workbench/agents.json`. |
+| **Document Assistant** | `document-intake` | Flagship template [`document-intake.json`](../workbench/agent_templates/agents/document-intake.json) and `workbench/agents.json`. |
+| **Purchasing & Orders** | `purchasing-order-assistant` | Flagship template [`purchasing-order-assistant.json`](../workbench/agent_templates/agents/purchasing-order-assistant.json) and `workbench/agents.json`. |
 
 The four flagship catalog entries cover the active cross-industry lineup in
 `workbench/agents.json`. When an operator introduces a custom coordinator
@@ -71,11 +71,12 @@ separately own the visible entries, default agent, and title. Neither selection
 nor prompt editing is an administrative control.
 
 The four flagship templates don't modify coordinator profiles or specialist
-bindings. Support escalation triage and Form field extractor are single-agent
-jobs that work on text you supply and use no tools. Finance and contract control
-and Field operations and safety copilot use fixed local fictional-data lookups
-(and deterministic local control math for finance). None of them uses
-specialist delegation or live integration.
+bindings. **Document Assistant** (`document-intake`) works strictly on text you
+supply with zero external tools. **Customer Support** (`customer-support-escalation`),
+**Finance & Billing** (`finance-contract-control`), and **Purchasing & Orders**
+(`purchasing-order-assistant`) each pair two fixed local read-only lookups with
+a deterministic local calculator. None uses specialist delegation or live
+external integrations.
 
 The saved creation setup owns a template's task instructions.
 [`agent_runtime`](../workbench/agent_runtime) owns the immutable policy and tool

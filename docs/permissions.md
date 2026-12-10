@@ -399,8 +399,9 @@ Foundry project scope (no Foundry Project Manager assignment):
   runner managed identity (`vm-runner-aifnd-test`) holding **only** Foundry
   User at Foundry project scope created, provisioned, and promoted all four
   flagship hosted agents (`customer-support-escalation-agent`,
-  `finance-contract-control-agent`, `document-intake-agent`,
-  `field-ops-copilot-agent`) to `active` with `100%` version routing.
+  `finance-contract-control-agent`, `document-intake-agent`, and
+  `purchasing-order-assistant-agent` — previously `field-ops-copilot-agent` at
+  the time of the #393 walkthrough) to `active` with `100%` version routing.
 
 - **Same data actions.** Per Microsoft Learn, both roles have the
   `Microsoft.CognitiveServices/*` data actions. Foundry Project Manager adds
