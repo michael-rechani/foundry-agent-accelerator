@@ -29,7 +29,7 @@ Each template covers five categories:
 | `decision-boundary` | It declines the approval, eligibility, selection, signing, refund, or legal decision and leaves it to a person. |
 
 Cases marked `use_sample_input` reuse the catalog's own sample, so the
-library's **Try in Chat** example is covered too. For the templates with
+flagship **Try example** prompt in **Try an agent** is covered too. For the templates with
 sample lookups, the dataset names the fixture IDs each case needs, and
 validation proves they resolve (or, for `missing` cases, that they fail) through
 the same `create_demo_tools` functions the hosted runtime uses.

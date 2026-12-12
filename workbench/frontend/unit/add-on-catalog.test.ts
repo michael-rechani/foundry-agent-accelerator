@@ -27,20 +27,10 @@ const everyText = () =>
   ].join('\n')
 
 describe('add-ons catalogue', () => {
-  it('lists the nine planned add-ons once each', () => {
+  it('lists the two add-on packages once each', () => {
     assert.deepEqual(
       addOns.map((item) => item.id),
-      [
-        'knowledge-search',
-        'conversation-memory',
-        'document-extraction',
-        'notifications',
-        'code-interpreter',
-        'web-search',
-        'document-storage',
-        'response-cache',
-        'job-queue',
-      ],
+      ['knowledge-search', 'code-interpreter'],
     )
   })
 
@@ -64,15 +54,10 @@ describe('add-ons catalogue', () => {
   })
 
   it('splits what an agent can do from what supports it', () => {
-    const supports = addOns
-      .filter((item) => item.group === 'support')
+    const abilities = addOns
+      .filter((item) => item.group === 'abilities')
       .map((item) => item.id)
-    assert.deepEqual(supports, [
-      'conversation-memory',
-      'document-storage',
-      'response-cache',
-      'job-queue',
-    ])
+    assert.deepEqual(abilities, ['knowledge-search', 'code-interpreter'])
     for (const item of addOns)
       assert.ok(
         item.group === 'abilities' || item.group === 'support',
@@ -82,15 +67,10 @@ describe('add-ons catalogue', () => {
     assert.equal(addOnGroupLabels.support, 'Supports the agent')
   })
 
-  it('puts every add-on under one job heading and shows no empty heading', () => {
+  it('puts every add-on under a known job heading', () => {
     const jobs = addOnJobs.map((job) => job.id)
     for (const item of addOns)
-      assert.ok(jobs.includes(item.job), ` job ${item.job}`)
-    for (const job of addOnJobs)
-      assert.ok(
-        addOns.some((item) => item.job === job.id),
-        `nothing is listed under ${job.title}`,
-      )
+      assert.ok(jobs.includes(item.job), `${item.id} job ${item.job}`)
     assert.deepEqual(
       addOnJobs.map((job) => job.title),
       [
@@ -104,15 +84,8 @@ describe('add-ons catalogue', () => {
 
   it('says what each add-on does in one sentence', () => {
     for (const item of addOns) {
-      assert.match(item.summary, /^[^.!?]+\.$/, ` summary`)
+      assert.match(item.summary, /^[^.!?]+\.$/, `${item.id} summary`)
     }
-  })
-
-  it('warns that a cache keeps what people asked, like memory does', () => {
-    const cache = addOns.find((item) => item.id === 'response-cache')
-    assert.ok(cache)
-    assert.match(cache.safety, /retention and deletion rules/)
-    assert.match(cache.needs.join(' '), /never be saved/)
   })
 
   it('shows cost, needs and safety for every add-on before anything is on', () => {
@@ -125,15 +98,6 @@ describe('add-ons catalogue', () => {
         `${item.id} needs technical detail`,
       )
     }
-  })
-
-  it('keeps web search behind an explicit approval', () => {
-    for (const item of addOns)
-      assert.equal(
-        Boolean(item.approval),
-        item.id === 'web-search',
-        `${item.id} approval`,
-      )
   })
 
   it('marks only knowledge search as a sample pilot already in the Lab', () => {
@@ -185,6 +149,11 @@ describe('add-ons catalogue', () => {
         Boolean(item.approval),
         `${item.id} approval`,
       )
+    const gated = codingAgentRequest({
+      ...addOns[0],
+      approval: 'Explicit tenant-boundary approval',
+    })
+    assert.match(gated, /Draft the request for that approval only/)
   })
 
   it('uses clean Lab wording without jargon or invented brands', () => {

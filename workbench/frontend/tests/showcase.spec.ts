@@ -1,211 +1,65 @@
-import { type Page, expect, test } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
-import { docsScreenshot, guidedReview, registry, screenshot } from './fixtures'
+import { guidedReview, registry, screenshot } from './fixtures'
 import { catalog } from './helpers/catalog'
 import { openWorkspace } from './helpers/chat-lab'
-import { creationCapability, labConfig, modeFor } from './helpers/lab-config'
+import { creationCapability, labConfig } from './helpers/lab-config'
 import { expectFitsViewport } from './helpers/layout'
 import { mockApi } from './helpers/mock-api'
-import { libraryNav, openGuidedDemos } from './helpers/navigation'
-import { type CreatedAgent } from '../src/agent-creation-client'
 import { demoScenarios } from '../src/demo-scenarios'
-
-const finance = demoScenarios.find((item) => item.id === 'finance-control')!
-
-function financeRecord(status: CreatedAgent['status']): CreatedAgent {
-  const id = 'created-12345678-1234-4234-9234-123456789abc'
-  return {
-    id,
-    name: 'Finance & Billing',
-    template_id: finance.templateId,
-    instructions: 'Check fictional invoices using the fixed simulated tools.',
-    runtime_name: 'lab-demo-12345678123442349234123456789abc',
-    version: '1',
-    status,
-    stage: status,
-    created_at: '2027-04-12T10:00:00Z',
-    updated_at: '2027-04-12T10:00:00Z',
-    _etag: '"v1"',
-    error: null,
-    events: [{ name: status, at: '2027-04-12T10:00:00Z' }],
-    agent:
-      status === 'ready'
-        ? {
-            ...guidedReview,
-            id,
-            label: 'Finance & Billing',
-            agent: 'lab-demo-12345678123442349234123456789abc',
-            prompts: [{ label: 'Try the sample', text: finance.input }],
-          }
-        : null,
-  }
-}
-
-async function openShowcase(
-  page: Page,
-  options: {
-    preview?: boolean
-    hidden?: boolean
-    record?: CreatedAgent
-    failedList?: boolean
-  } = {},
-) {
-  const config = labConfig({
-    mode: modeFor(options.preview),
-    agents: [
-      options.hidden
-        ? { ...guidedReview, id: 'custom-unrelated-agent' }
-        : guidedReview,
-    ],
-    default_agent: options.hidden ? 'custom-unrelated-agent' : guidedReview.id,
-    history_enabled: !options.preview,
-    reviews_enabled: !options.preview,
-    ...(options.record || options.failedList
-      ? {
-          agent_creation: {
-            enabled: false,
-            storage_enabled: true,
-            management_enabled: false,
-            reason: 'not_enabled',
-            requires_operator_key: true as const,
-            max_agents: 5,
-            publication_timeout_seconds: 600,
-          },
-        }
-      : {}),
-  })
-  const state = {
-    writes: [] as {
-      path: string
-      body: {
-        agent_id: string
-        input: string
-        history: unknown[]
-        thread: string
-      }
-    }[],
-  }
-  await mockApi(page, ({ request, path, method, respond }) => {
-    if (method !== 'GET')
-      state.writes.push({ path, body: request.postDataJSON() })
-    if (path === '/api/config') return respond(config)
-    if (path === '/api/agents')
-      return options.failedList
-        ? respond({ error: 'agents_unavailable' }, 503)
-        : respond({
-            items: options.record ? [options.record] : [],
-            cursor: null,
-          })
-    if (path === '/api/agent-templates')
-      return respond({ draft_mode: 'template', templates: [] })
-    if (path === '/api/review-runs') return respond({ items: [], cursor: null })
-    if (path === '/api/reviews')
-      return respond({
-        request_id: 'fictional-showcase-response',
-        status: 'completed',
-        agent: guidedReview.agent,
-        text: 'Illustrative test reply: Checklist item 1 has no supplied budget.',
-        elapsed_ms: 100,
-        receipts: [],
-      })
-    return respond({ error: 'unexpected_test_request' }, 404)
-  })
-  await page.goto('/#demos')
-  await expect(
-    page.getByRole('heading', { name: 'From paperwork to a clear next step.' }),
-  ).toBeVisible()
-  return state
-}
-
-test('exploration is read-only and every scenario has an honest customer story', async ({
-  page,
-}, testInfo) => {
-  // A ready finance agent keeps the finance screenshot on its working state
-  // instead of the "no matching agent" notice.
-  const state = await openShowcase(page, { record: financeRecord('ready') })
-  await expect(
-    libraryNav(page).getByRole('button', { name: 'Guided demos' }),
-  ).toHaveAttribute('aria-current', 'page')
-  for (const scenario of demoScenarios) {
-    await page
-      .getByRole('navigation', { name: 'Demo scenarios' })
-      .getByRole('button', { name: new RegExp(scenario.task) })
-      .click()
-    await expect(page.locator('.demo-story h2')).toHaveText(scenario.title)
-    await expect(page.locator('.demo-story')).toContainText(scenario.decision)
-    await expect(
-      page.getByText('Example walkthrough, not a live model result'),
-    ).toBeVisible()
-    await page.locator('.demo-input summary').click()
-    await expect(page.locator('.demo-input pre')).toHaveText(scenario.input)
-    await page.locator('.demo-input summary').click()
-    await page
-      .locator('.demo-explorer')
-      .evaluate((element) => element.scrollTo({ top: 0 }))
-    await page.emulateMedia({ colorScheme: 'light' })
-    await docsScreenshot(page, testInfo, `demo-${scenario.id}.png`)
-    await page.emulateMedia({ colorScheme: 'dark' })
-    await docsScreenshot(page, testInfo, `demo-${scenario.id}-dark.png`)
-    expect(state.writes).toEqual([])
-  }
-  await expect(page.locator('body')).not.toContainText('EXPERIMENTAL')
-  await expectFitsViewport(page)
-})
 
 test('loading a demo preserves unsaved work until confirmed and never auto-sends', async ({
   page,
 }) => {
-  const state = await openShowcase(page)
-  await page.getByRole('button', { name: 'Go straight to Chat' }).click()
-  await page
-    .getByRole('textbox', { name: 'Message', exact: true })
-    .fill('Keep my existing draft')
-  await openGuidedDemos(page)
+  const state = await openWorkspace(page)
+  const editor = page.getByRole('textbox', { name: 'Message', exact: true })
+  await editor.fill('Keep my existing draft')
   const confirm = page.getByRole('dialog', {
     name: 'Open this example in a new chat?',
   })
-  await page.getByRole('button', { name: 'Load example' }).click()
+  await page
+    .locator('.showcase-tile')
+    .first()
+    .getByRole('button', { name: 'Try example' })
+    .click()
   await expect(confirm).toContainText('Your unsaved draft will be cleared.')
   await confirm.getByRole('button', { name: 'Cancel' }).click()
   await expect(confirm).toHaveCount(0)
-  await page.getByRole('button', { name: 'Go straight to Chat' }).click()
-  await expect(
-    page.getByRole('textbox', { name: 'Message', exact: true }),
-  ).toHaveValue('Keep my existing draft')
-  await openGuidedDemos(page)
-  await page.getByRole('button', { name: 'Load example' }).click()
+  await expect(editor).toHaveValue('Keep my existing draft')
+
+  await page
+    .locator('.showcase-tile')
+    .first()
+    .getByRole('button', { name: 'Try example' })
+    .click()
   await confirm.getByRole('button', { name: 'Open example' }).click()
-  await expect(
-    page.getByRole('textbox', { name: 'Message', exact: true }),
-  ).toHaveValue(demoScenarios[0].input)
+  await expect(editor).toHaveValue(demoScenarios[0].input)
   await expect(page.locator('.demo-run-guide')).toContainText(
     'Expected findings, not a live result',
   )
-  expect(state.writes).toEqual([])
+  expect(state.requests).toEqual([])
   await page.getByRole('button', { name: 'Send message' }).click()
-  await expect.poll(() => state.writes.length).toBe(1)
-  expect(state.writes[0]).toEqual({
-    path: '/api/reviews',
-    body: {
-      agent_id: guidedReview.id,
-      input: demoScenarios[0].input,
-      history: [],
-      thread: expect.stringMatching(
-        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
-      ),
-    },
+  await expect.poll(() => state.requests.length).toBe(1)
+  expect(state.requests[0]).toEqual({
+    agent_id: guidedReview.id,
+    input: demoScenarios[0].input,
+    history: [],
+    thread: expect.stringMatching(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    ),
   })
 })
 
 test('demo test path loads prompts without sending and keeps pass marks in the tab', async ({
   page,
 }) => {
-  const state = await openShowcase(page)
+  const state = await openWorkspace(page)
   const scenario = demoScenarios[0]
-  const test_path = page.locator('.demo-test-path')
-  await test_path.locator('summary').click()
-  await expect(test_path).toContainText(scenario.steps[1].title)
-  await page.getByRole('button', { name: 'Load example' }).click()
+  await page
+    .locator('.showcase-tile')
+    .first()
+    .getByRole('button', { name: 'Try example' })
+    .click()
   const guide = page.locator('.demo-run-guide')
   await guide.locator('summary').click()
   const total = scenario.steps.reduce(
@@ -220,7 +74,7 @@ test('demo test path loads prompts without sending and keeps pass marks in the t
   await guide.getByRole('button', { name: /Load step 2:/ }).click()
   await expect(box).toHaveValue(scenario.steps[1].prompt)
   await expect(guide).toBeVisible()
-  expect(state.writes).toEqual([])
+  expect(state.requests).toEqual([])
 
   await guide
     .getByRole('checkbox', { name: scenario.steps[0].expect[0] })
@@ -247,18 +101,22 @@ test('demo test path loads prompts without sending and keeps pass marks in the t
     await confirm.getByRole('button', { name: 'Open example' }).click()
   }
   await expect(summary).toHaveText(`0 of ${total} checks passed`)
-  expect(state.writes).toEqual([])
+  expect(state.requests).toEqual([])
 })
 
 test('presenter controls keep sharing details accessible', async ({
   page,
 }, testInfo) => {
-  const state = await openShowcase(page)
+  const state = await openWorkspace(page)
+  await page
+    .locator('.showcase-tile')
+    .first()
+    .getByRole('button', { name: 'Try example' })
+    .click()
   const presenter = page.getByRole('button', { name: 'Presenter view' })
   await presenter.click()
   await expect(presenter).toHaveAttribute('aria-pressed', 'true')
   await expect(page.locator('.chat-app')).toHaveClass(/presenter-view/)
-  await page.getByRole('button', { name: 'Load example' }).click()
   await expect(page.locator('.demo-run-guide')).toHaveAttribute('open', '')
   await expect(
     page.getByRole('button', { name: 'Start fresh with this example' }),
@@ -276,69 +134,9 @@ test('presenter controls keep sharing details accessible', async ({
     .getByRole('button', { name: 'Start fresh with this example' })
     .click()
   await expect(page.locator('dialog.confirm-dialog')).toHaveCount(0)
-  expect(state.writes).toEqual([])
+  expect(state.requests).toEqual([])
   await presenter.click()
   await expect(presenter).toHaveAttribute('aria-pressed', 'false')
-})
-
-test('preview and hidden agents never become a simulated live connection', async ({
-  page,
-}) => {
-  const state = await openShowcase(page, { preview: true, hidden: true })
-  await expect(page.getByText('Local preview', { exact: true })).toBeVisible()
-  await expect(
-    page.getByText('Local preview makes no model calls and saves no chats.'),
-  ).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Load example' })).toHaveCount(
-    0,
-  )
-  await expect(
-    page.getByText('No matching agent is configured.', { exact: false }),
-  ).toBeVisible()
-  expect(state.writes).toEqual([])
-})
-
-for (const status of ['ready', 'failed'] as const) {
-  test(`finance story only uses an explicitly ready created agent (${status})`, async ({
-    page,
-  }) => {
-    const state = await openShowcase(page, { record: financeRecord(status) })
-    await page
-      .getByRole('navigation', { name: 'Demo scenarios' })
-      .getByRole('button', { name: new RegExp(finance.task) })
-      .click()
-    if (status === 'ready') {
-      await page.getByRole('button', { name: 'Load example' }).click()
-      await expect(page.locator('.agent-picker .agent-name')).toHaveText(
-        'Finance & Billing',
-      )
-      await expect(
-        page.getByRole('textbox', { name: 'Message', exact: true }),
-      ).toHaveValue(finance.input)
-    } else {
-      await expect(
-        page.getByRole('button', { name: 'Load example' }),
-      ).toHaveCount(0)
-      await expect(
-        page.getByRole('button', {
-          name: 'Choose Finance & Billing',
-        }),
-      ).toBeVisible()
-    }
-    expect(state.writes).toEqual([])
-  })
-}
-
-test('agent storage failures remain explicit while the walkthrough is usable', async ({
-  page,
-}) => {
-  await openShowcase(page, { failedList: true })
-  await expect(page.locator('.demo-error')).toContainText(
-    'storage is unavailable',
-  )
-  await expect(page.locator('.demo-story h2')).toHaveText(
-    demoScenarios[0].title,
-  )
 })
 
 test('bundled fictional inputs stay aligned with the downloadable demo sources', async () => {

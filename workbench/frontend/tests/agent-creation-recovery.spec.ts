@@ -236,14 +236,17 @@ test('malformed prepared setup cannot become a publishable draft', async ({
   expect(state.posts).toHaveLength(0)
 })
 
-test('saved-review links still open document reviews instead of the new default entry', async ({
+test('retired saved-review links gracefully fall back to Try an agent instead of creation', async ({
   page,
 }) => {
   const state = await openCreation(page, {
     hash: '#review-12345678-1234-1234-1234-123456789abc',
   })
   await expect(
-    page.getByRole('heading', { name: 'Document reviews', exact: true }),
+    page.getByRole('heading', {
+      name: 'Try Microsoft Foundry agents',
+      exact: true,
+    }),
   ).toBeVisible()
   await expect(
     page.getByRole('heading', {

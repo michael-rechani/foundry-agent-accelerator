@@ -3,12 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { guidedReview, registry } from './fixtures'
 import { openWorkspace, send } from './helpers/chat-lab'
 import { creationCapability } from './helpers/lab-config'
-import {
-  followLink,
-  hoodSwitch,
-  openBuild,
-  openChat,
-} from './helpers/navigation'
+import { hoodSwitch, openBuild, openChat } from './helpers/navigation'
 
 const caseHelper = registry.find(
   (item) => item.id === 'finance-contract-control',
@@ -117,17 +112,15 @@ test('landing opens the Try an agent showcase cleanly and Build your own opens t
   expect(state.requests).toEqual([])
 })
 
-test('opening a specific agent from the Agents library switches out of Agent Designer, New chat resets Try an agent, and Build your own returns to the designer', async ({
+test('picking a specific agent in Try an agent switches out of Agent Designer, New chat resets Try an agent, and Build your own returns to the designer', async ({
   page,
 }) => {
   await openDesigner(page)
   await expect(page.locator('.agent-picker')).toHaveCount(0)
-  await followLink(page, '#library')
+  await openChat(page)
   await page
-    .locator('.library-hero')
-    .getByRole('button', { name: /What can I create\?/ })
+    .locator('.showcase-tile-main', { hasText: caseHelper.label })
     .click()
-  await page.getByRole('button', { name: `Use ${caseHelper.label}` }).click()
   await expect(page.locator('.chat-welcome h1')).toHaveText(
     'Try Microsoft Foundry agents',
   )
@@ -355,28 +348,6 @@ test('the spec card shows Foundry import instructions and copies commands withou
     .toContain(
       'python hosted-agents/bundle.py inspect renewal-checklist-helper.agent-bundle.zip',
     )
-})
-
-test('opening Customize in Chat from a library blueprint loads an unsent designer prompt', async ({
-  page,
-}) => {
-  const state = await openWorkspace(page, {
-    config: withDesigner,
-    startup: true,
-  })
-  await expect(page.locator('.try-showcase')).toBeVisible()
-  await followLink(page, '#library')
-  await expect(
-    page.getByRole('heading', { level: 1, name: 'Agent library' }),
-  ).toBeVisible()
-  await page.locator('.library-card').first().click()
-  await page.getByRole('button', { name: 'Customize in Chat' }).click()
-  await expect(page.locator('.chat-welcome h1')).toHaveText(
-    'Build your own agent',
-  )
-  await expect(editor(page)).toHaveValue(/Customize|customize/i)
-  await expect(editor(page)).toHaveValue(/Foundry export/i)
-  expect(state.requests).toEqual([])
 })
 
 test('a spec the Lab will not bundle shows why and keeps the button usable', async ({

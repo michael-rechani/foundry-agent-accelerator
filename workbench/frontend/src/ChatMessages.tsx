@@ -7,7 +7,7 @@ import { ConversationTurn } from './ConversationTurn'
 import type { SpecBuild } from './SpecBuildPanel'
 import type { SpecTests } from './SpecTestPanel'
 import type { DemoScenario } from './demo-scenarios'
-import { DemoRunGuide } from './ExploreDemos'
+import { DemoBrief, DemoRunGuide } from './DemoBrief'
 import { clarifyFollowUps, followUpsFor } from './follow-ups'
 import { DESIGNER_ID } from './agent-designer'
 import { stripStreamingSpec } from './agent-spec'
@@ -17,7 +17,6 @@ import { StreamingMessage } from './StreamingMessage'
 import type { StreamingState } from './use-conversation'
 import { WaitingIndicator } from './WaitingIndicator'
 import type { Agent, Config } from './workspace-config'
-import { DemoBrief } from './DemoBrief'
 
 // The scrolling part of an active chat: the guide for a demo, the messages,
 // the live streaming reply or wait indicator, and any error.

@@ -42,7 +42,7 @@ Specs share their setup through `tests/helpers/`. `mock-api.ts` answers every
 `/api/` request locally, `lab-config.ts` holds the baseline Lab configuration,
 `catalog.ts` the catalog and scorecard fixtures, and `navigation.ts`,
 `layout.ts` and `appearance.ts` the common page actions and checks. Each area
-adds one `*-lab.ts` module (`chat-lab.ts`, `library-lab.ts`, `reviews-lab.ts`,
+adds one `*-lab.ts` module (`chat-lab.ts`, `library-lab.ts`,
 `creation-lab.ts`) that opens the Lab with the mocks that area needs. Add shared
 setup there rather than copying it into a spec.
 
@@ -50,16 +50,15 @@ setup there rather than copying it into a spec.
 
 `src/ChatWorkspace.tsx` owns conversation and view state for **Try an agent**
 (Chat & Voice Live), **Build your own** (**Design in plain English**, **Start
-from a template**, **Published agents**, plus **Add-ons**), **Recent chats**,
-**Document reviews**, and **Diagnostics** (**Overview**, **Performance**,
-**Request log**). `ChatSidebar.tsx` renders the two primary destinations
+from a template**, **Published agents**), and **Diagnostics** (**Overview**,
+**Troubleshoot**, **Performance**, **Request log**, and **Recent chats** /
+**Shared history**). `ChatSidebar.tsx` renders the two primary destinations
 (**Try an agent**, **Build your own**), a **Recent chats** list, and a
 **Developer tools** switch (`under-the-hood.ts`) that reveals **Diagnostics**
-and `hood-only` technical metadata. `AddOns.tsx` renders the preview-only
-**Add-ons** catalog from `add-on-catalog.json`, which
+and `hood-only` technical metadata. `LabGuide.tsx` surfaces real add-on
+packages from `add-on-catalog.json`, which
 `python addons/build_catalog.py --write` generates from the manifests in
-`addons/`. It makes no API calls. An entry with a `pilot` description shows a
-**Sample pilot** badge instead of **Not available yet**.
+`addons/` without making any API calls.
 `ChatTopbar.tsx` shows the breadcrumb from `navigation.ts`. Reply rendering,
 including the **How I got this** steps and collapsed execution details, lives in
 `ConversationTurn.tsx`; plain step wording comes from `answer-steps.ts`. Foundry
@@ -75,39 +74,36 @@ enabled. Other library-template previews remain unsaveable. Export downloads
 the whole completed dialogue and unsent draft, while the spec card downloads
 only an agent definition. Neither action invokes a model or publishes an agent.
 
-The three workspace components (`ChatWorkspace.tsx`,
-`AgentCreationWorkspace.tsx`, and `ReviewWorkspace.tsx`) compose the feature
-hooks and route callbacks between views. Chat's state, effects, and request
-handlers live in `use-conversation.ts`, `use-chat-history.ts`,
-`use-chat-submit.ts`, `use-chat-effects.ts`, `use-chat-view.ts`, and
-`use-dependency-health.ts`. The view components split out of the workspaces are
-presentational and receive values and callbacks as props. `AgentLibrary.tsx`
-chooses between `LibraryBrowse.tsx` and `LibraryDetail.tsx`. `ExploreDemos.tsx`
-also owns its local story selection and clipboard feedback. It never invokes an
-agent or writes records.
+The two workspace components (`ChatWorkspace.tsx` and
+`AgentCreationWorkspace.tsx`) compose the feature hooks and route callbacks
+between views. Chat's state, effects, and request handlers live in
+`use-conversation.ts`, `use-chat-history.ts`, `use-chat-submit.ts`,
+`use-chat-effects.ts`, `use-chat-view.ts`, and `use-dependency-health.ts`. The
+view components split out of the workspaces are presentational and receive
+values and callbacks as props.
 
-| File                                                          | Role                                                                                                                                                                                                                                                                |
-| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ChatSidebar.tsx`, `ChatTopbar.tsx`                           | Render the view navigation and the Chat header, agent picker, and save/export actions.                                                                                                                                                                              |
-| `ChatWelcome.tsx`, `ChatComposer.tsx`                         | Render the new-chat welcome (the clean free-form Agent designer welcome by default, or the selected agent's summary and example prompts), and the message composer with its conversation limits and **Dictate message** microphone.                                 |
-| `use-voice-input.ts`, `voice-input.ts`                        | Dictation. The hook wraps the browser's speech recognition and fills the draft without sending it. Typing, sending, or loading an example ends a session. `voice-input.ts` holds the testable helpers and wording and is hidden when the browser lacks recognition. |
-| `agent-designer.ts`                                           | Describes the tool-free **Agent designer** chat that free-form Chat opens when library previews are on. The server owns its instructions (`library_preview.py`).                                                                                                    |
-| `HistoryView.tsx`, `AgentCatalog.tsx`, `PerformanceView.tsx`  | Render the **Shared history**, **My agents**, and **Performance** views.                                                                                                                                                                                            |
-| `AgentLibrary.tsx`, `library-catalog.ts`, `library.css`       | Render **Browse**. `library-catalog.ts` strictly validates `/api/agent-templates` (`schema_version` 1) and filters with live facet counts.                                                                                                                          |
-| `ScorecardPanel.tsx`, `scorecards.ts`, `scorecards-client.ts` | Render an agent's **Test results** tab. `scorecards.ts` strictly validates `/api/agent-scorecards` (`schema_version` 1) and formats times and costs in plain language.                                                                                              |
-| `foundry-handoff.ts`                                          | Builds the **Take it to Foundry** downloads: a prompt-agent definition and a Foundry evaluation JSONL file, from data the Lab already serves.                                                                                                                       |
-| `RequestLog.tsx`, `performance-stats.ts`                      | Render the **Request log**, compute 90th-percentile latency, and group completed replies by deployment and underlying model for **Performance**.                                                                                                                    |
-| `benchmark-models.ts`                                         | Validates optional direct-preview `default_model` and `benchmark_models` capabilities, resolves selector state, and omits `model` on default selections.                                                                                                            |
-| `TokenCost.tsx`, `token-usage.ts`                             | Render **Token usage and cost** in Performance. Parse reported token counts, total them without treating missing counts as zero, and estimate cost from rates the user enters.                                                                                      |
-| `history-client.ts`                                           | Handles bounded history requests.                                                                                                                                                                                                                                   |
-| `request.ts`                                                  | Handles transport-independent cancellation.                                                                                                                                                                                                                         |
-| `workspace-config.ts`                                         | Validates public configuration and handles bootstrap timeouts and retry.                                                                                                                                                                                            |
-| `ContinueDialog.tsx`                                          | Previews carry-over context before resetting the conversation. It returns focus on close and never invokes an agent.                                                                                                                                                |
-| `ConfirmDialog.tsx`                                           | Asks before switching agents, starting a new chat or opening an example would discard unsent work. It names the target, returns focus on cancel, and never invokes an agent.                                                                                        |
-| `use-modal-dialog.ts`                                         | Shows a dialog as a modal and hands focus back to what opened it, or to a fallback when that has gone.                                                                                                                                                              |
-| `AgentGuide.tsx`                                              | Uses optional `guidance` from the configured agent registry for the Chat **About this agent** panel and the **My agents** cards.                                                                                                                                    |
-| `theme.ts`, `ThemePicker.tsx`                                 | Load, validate, save, and apply the **Appearance** choice (theme, accent, and look), and render its header menu.                                                                                                                                                    |
-| `ExploreDemos.tsx`, `demo-scenarios.ts`, `showcase.css`       | Render three fictional stories, readiness-aware sample loading, and the presenter guide. The workspace owns guarded conversation replacement.                                                                                                                       |
+| File                                                     | Role                                                                                                                                                                                                                                                                |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ChatSidebar.tsx`, `ChatTopbar.tsx`                      | Render the view navigation and the Chat header, agent picker, and save/export actions.                                                                                                                                                                              |
+| `ChatWelcome.tsx`, `TryShowcase.tsx`, `ChatComposer.tsx` | Render the **Try an agent** showcase tiles (with **Try example**, **Customize**, and **Voice Live**), the clean **Design in plain English** welcome, and the message composer with its conversation limits and **Dictate message** microphone.                      |
+| `use-voice-input.ts`, `voice-input.ts`                   | Dictation. The hook wraps the browser's speech recognition and fills the draft without sending it. Typing, sending, or loading an example ends a session. `voice-input.ts` holds the testable helpers and wording and is hidden when the browser lacks recognition. |
+| `agent-designer.ts`                                      | Describes the tool-free **Agent designer** chat that **Build your own** (`#build`) opens when library previews are on. The server owns its instructions (`library_preview.py`).                                                                                     |
+| `HistoryView.tsx`, `PerformanceView.tsx`                 | Render the **Recent chats / Shared history** and **Performance** views.                                                                                                                                                                                             |
+| `library-catalog.ts`, `use-library-previews.ts`          | Strictly validate `/api/agent-templates` (`schema_version` 1) and supply template metadata for **Start from a template**, **Design in plain English** draft testing, and **Library previews** in the Chat agent switcher.                                           |
+| `scorecards.ts`, `scorecards-client.ts`                  | Strictly validate `/api/agent-scorecards` (`schema_version` 1) and format recorded test times and costs in plain language for the Chat **About this agent** panel.                                                                                                  |
+| `foundry-handoff.ts`                                     | Builds the Foundry download files (prompt-agent definition and evaluation JSONL) from data the Lab already serves.                                                                                                                                                  |
+| `RequestLog.tsx`, `performance-stats.ts`                 | Render the **Request log**, compute 90th-percentile latency, and group completed replies by deployment and underlying model for **Performance**.                                                                                                                    |
+| `benchmark-models.ts`                                    | Validates optional direct-preview `default_model` and `benchmark_models` capabilities, resolves selector state, and omits `model` on default selections.                                                                                                            |
+| `TokenCost.tsx`, `token-usage.ts`                        | Render **Token usage and cost** in Performance. Parse reported token counts, total them without treating missing counts as zero, and estimate cost from rates the user enters.                                                                                      |
+| `history-client.ts`                                      | Handles bounded history requests.                                                                                                                                                                                                                                   |
+| `request.ts`                                             | Handles transport-independent cancellation.                                                                                                                                                                                                                         |
+| `workspace-config.ts`                                    | Validates public configuration and handles bootstrap timeouts and retry.                                                                                                                                                                                            |
+| `ContinueDialog.tsx`                                     | Previews carry-over context before resetting the conversation. It returns focus on close and never invokes an agent.                                                                                                                                                |
+| `ConfirmDialog.tsx`                                      | Asks before switching agents, starting a new chat or opening an example would discard unsent work. It names the target, returns focus on cancel, and never invokes an agent.                                                                                        |
+| `use-modal-dialog.ts`                                    | Shows a dialog as a modal and hands focus back to what opened it, or to a fallback when that has gone.                                                                                                                                                              |
+| `AgentGuide.tsx`                                         | Uses optional `guidance` from the configured agent registry for the Chat **About this agent** panel.                                                                                                                                                                |
+| `theme.ts`, `ThemePicker.tsx`                            | Load, validate, save, and apply the **Appearance** choice (theme, accent, and look), and render its header menu.                                                                                                                                                    |
+| `DemoBrief.tsx`, `demo-scenarios.ts`, `showcase.css`     | Render the flagship scenario briefs, readiness-aware sample loading, and the presenter **Demo guide** in **Try an agent**. The workspace owns guarded conversation replacement.                                                                                     |
 
 Keep purpose, input, output, how-it-works, and limits in the registry, not
 hard-coded by agent ID in React. **Developer setup details** distinguishes the
@@ -170,12 +166,12 @@ Publication uses an idempotency UUID retained across uncertain retries. GET
 polling never submits another creation. Setup, publication, ready routing, and
 live answer quality remain distinct.
 
-The Lab opens on **Start here** > **Chat** (`/#chat`). These other entry links are
-supported: `/#start` (opens the library, where the job finder now lives), `/#library`, `/#agents`, `/#demos`, `/#reviews`, `/#addons`, `/#operations`,
-`/#performance`, `/#logs`, and `/#create`. A library **Create** action opens the
-creator with that template preselected unless setup work is already in
-progress. Creation still requires its advertised capability. Valid saved-review
-links keep priority.
+The Lab opens on **Try an agent** (`/#chat`). Active entry links are `/#chat`,
+`/#voice`, `/#build`, `/#create`, `/#created`, `/#operations`, `/#architecture`
+(or `/#troubleshoot`), `/#performance`, `/#logs`, and `/#history`. Retired
+hashes (`/#start`, `/#library`, `/#agents`, `/#demos`, `/#reviews`,
+`/#projects`, `/#addons`, and `/#review-...`) fall back gracefully to `/#chat`.
+Creation still requires its advertised capability.
 
 The model and tools aren't editable here. Operator keys are password fields
 kept only in memory, cleared when leaving the creator views, and never included
@@ -197,7 +193,7 @@ production assets first.
 
 ## Library, performance, and log coverage
 
-The `tests/library*.spec.ts` specs route `/api/agent-templates` (through
+Active preview and catalog specs route `/api/agent-templates` (through
 `tests/helpers/library-lab.ts`) to `tests/agent-templates.fixture.json`, which
 `workbench/tests/test_frontend_catalog_fixture.py` keeps identical to the served
 catalog. After a catalog change, regenerate it from `workbench` and format it:
@@ -207,45 +203,40 @@ python -c "import json; from pathlib import Path; from agent_templates import ca
 npm --prefix frontend run format
 ```
 
-The Add-ons tab reads `src/add-on-catalog.json`, which is generated from the add-on manifests in the repository's `addons` folder (see [Add-on package format](../../docs/addon-package-format.md)). After you change a manifest, run `python addons/build_catalog.py --write` from the repository root. CI fails if the file is out of date, and `tests/library.spec.ts` checks that the page lists every manifest in order.
+`src/add-on-catalog.json` is generated from the add-on manifests in the
+repository's `addons` folder (see [Add-on package format](../../docs/addon-package-format.md)).
+After you change a manifest, run `python addons/build_catalog.py --write` from
+the repository root. CI fails if the file is out of date, and
+`unit/add-on-catalog.test.ts` checks the generated catalog structure.
 
-The specs cover the four-section navigation and hash links, filters with
-live counts, search and the empty state, detail tabs and plain labels, template
-preselection without preparing or publishing, opening a ready agent in Chat as
-an unsent draft, the request log reference, recent requests on Performance,
-record download for export, preview and retry states, and light and dark contrast.
-It also takes the pictures for the README tour: browsing the library, an agent's
-**Test results**, **Take it to Foundry**, and the **Create agent** page with all
-the library's templates.
+The Playwright suite covers workspace navigation and retired-hash fallback,
+flagship showcase tiles and **Customize** handoff to `#build`, template
+preselection and creation, opening a ready or preview agent in Chat as an unsent
+draft, model observation and routing badges, the request log reference, recent
+requests on Performance, record download for export, retry states, and light and
+dark contrast.
 `tests/customer-view.spec.ts` routes `/api/agent-scorecards` to the served
-`workbench/agent_scorecards.json` and covers the **Test results** tab.
-`unit/library-catalog.test.ts`, `unit/scorecards.test.ts` and
-`unit/performance-stats.test.ts` cover the pure catalog, scorecard and timing
+`workbench/agent_scorecards.json` and verifies scorecard presentation in Chat.
+`unit/library-catalog.test.ts`, `unit/scorecards.test.ts`, and
+`unit/performance-stats.test.ts` cover the pure catalog, scorecard, and timing
 logic.
 
 ## Showcase and presenter coverage
 
-`tests/showcase.spec.ts` covers the read-only opening experience, source-input
-parity with the downloadable examples, matching only visible or ready agents,
-confirmation before replacing a draft, Send, presenter controls,
-storage failures, and desktop screenshots. The catalog keeps input,
-output, and human limits prominent; execution details stay in its developer
-disclosure. The existing appearance storage key is unchanged by the rebrand.
+`tests/showcase.spec.ts` covers flagship showcase loading, source-input parity
+with the downloadable examples, confirmation before replacing a draft, Send,
+presenter controls, **Customize** remix preloading in `#build`, and desktop
+screenshots. The **About this agent** panel keeps input, output, and human
+limits prominent; execution details stay in its developer disclosure. The
+existing appearance storage key is unchanged by the rebrand.
 
-## Document reviews UI
+## Retired standalone views
 
-`ReviewWorkspace.tsx` labels the structured workflow **Document reviews**.
-Checklist items map to API `criteria`; document text and added information map
-to `evidence`. UI labels don't change the data contract. A review's agent is
-the configured Lab default at creation, not the current **Chat** choice.
-Creating or adding information saves a record. **Run review** and
-**Review again** call the agent separately. Tests cover that separation and the
-absence of automatic Chat transfer.
-
-`review-client.ts` holds the review types and request helper.
-`ReviewInbox.tsx`, `ReviewForm.tsx`, `ReviewDetail.tsx`, `ReviewResults.tsx`,
-and `ReviewGuide.tsx` render the inbox, new-review form, review detail,
-findings, and guidance. Polling and resume stay in `ReviewWorkspace.tsx`.
+The standalone `/#library`, `/#demos`, `/#agents`, `/#reviews`, `/#projects`,
+and `/#addons` browser views and their components have been pruned from
+`workbench/frontend/src/`. Unrecognized or retired hash links gracefully land on
+`/#chat`. The backend structured-review API (`/api/review-runs`) remains
+documented in [Document reviews](../../docs/review-workflow.md).
 
 ## Boundaries and fixtures
 

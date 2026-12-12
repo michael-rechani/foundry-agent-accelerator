@@ -3,15 +3,11 @@
 [Home](../README.md) / [Docs](README.md) / Add-on package format
 
 An add-on is an optional tool or skill an agent could use, such as knowledge
-search. Each one is described by a manifest in
-[`addons/<id>/addon.json`](../addons/). The manifest holds the card the Lab's
-**Add-ons** tab shows and, once someone has built the add-on, a deployment
-package: a runbook, an acceptance case, a Terraform module, and the roles that
-module may grant.
-
-<img alt="The Lab's Add-ons tab: a preview-only notice, the rules every add-on follows, and add-on cards grouped by job, starting with Find answers and Knowledge search as the sample pilot" src="images/screenshots/lab-addons-dark.png">
-
-[View full size](images/screenshots/lab-addons-dark.png)
+search or code interpreter. Each one is described by a manifest in
+[`addons/<id>/addon.json`](../addons/). The manifest holds the catalog entry
+shown in the Lab's **What can I build?** guide and, once someone has built the
+add-on, a deployment package: a runbook, an acceptance case, a Terraform module
+(when infrastructure is required), and the roles that module may grant.
 
 > [!IMPORTANT]
 > **Nothing in `addons/` deploys anything, and no check contacts Azure.** The
@@ -37,7 +33,7 @@ For how an add-on fits with the rest of the platform, see
 - [What the check enforces](#what-the-check-enforces)
 - [Check a saved plan](#check-a-saved-plan)
 - [The knowledge search pilot](#the-knowledge-search-pilot)
-- [How the Add-ons tab uses the manifests](#how-the-add-ons-tab-uses-the-manifests)
+- [How the Lab uses the manifests](#how-the-lab-uses-the-manifests)
 - [Add or change an add-on](#add-or-change-an-add-on)
 - [Not done yet](#not-done-yet)
 
@@ -47,7 +43,7 @@ For how an add-on fits with the rest of the platform, see
 addons/
   addon_manifest.py        Reads and checks the manifests
   check_addons.py          The check CI runs
-  build_catalog.py         Writes the Add-ons tab's data from the manifests
+  build_catalog.py         Writes the frontend add-on catalog from the manifests
   plan_check.py            Checks a saved Terraform plan against a manifest
   test_addon_manifest.py   Offline tests for the manifests
   test_plan_check.py       Offline tests for the plan check
@@ -72,7 +68,7 @@ otherwise, and an unknown field is an error.
 | `schema_version` | `1`. |
 | `id` | Lowercase words joined by hyphens. Must match the folder name. |
 | `name` | The card's title. |
-| `order` | Position on the **Add-ons** tab, from 1. No two add-ons share one. |
+| `order` | Display order in the generated add-on catalog, from 1. No two add-ons share one. |
 | `kind` | `built-in-tool` (a Foundry tool, nothing to deploy), `existing-service` (uses a service the platform already has), or `new-service` (needs a service the platform doesn't have yet). |
 | `tracking` | The issue numbers that follow the add-on. |
 | `card` | What the tab shows: `icon`, `group`, `job`, `summary`, `example`, `cost` (a list), `needs` (a list), `safety`, `service`, `billing`, and optionally `pilot`, `approval`, and `note`. An add-on with a `pilot` description shows a **Sample pilot** badge instead of **Not available yet**. |
@@ -130,8 +126,8 @@ with the file it's in. It checks that:
 - Role IDs are role definition GUIDs, resource types are valid, and the
   guardrails and plan approval are the fixed values.
 - Every folder under `addons/` has a manifest.
-- The Add-ons tab's data is up to date (see
-  [How the Add-ons tab uses the manifests](#how-the-add-ons-tab-uses-the-manifests)).
+- The generated frontend add-on catalog is up to date (see
+  [How the Lab uses the manifests](#how-the-lab-uses-the-manifests)).
 
 CI runs the check, and its offline tests, in the **python** job of
 [`validate.yml`](../.github/workflows/validate.yml). Its **terraform** job
@@ -221,37 +217,29 @@ isn't wired into the root, so adopting the grant into the module is a later
 change with its own reviewed plan. Nothing in the package has been planned or
 applied against Azure.
 
-## How the Add-ons tab uses the manifests
+## How the Lab uses the manifests
 
-The tab imports
+The Lab imports
 [`workbench/frontend/src/add-on-catalog.json`](../workbench/frontend/src/add-on-catalog.json),
 which `python addons/build_catalog.py --write` generates from the manifests.
 Keeping the generated file inside `workbench/frontend` means the Lab's image
-builds without the `addons` folder, and the page still makes no API call. The
+builds without the `addons` folder, and the UI still makes no API call. The
 check fails when the file is out of date, the way the
 [catalog snapshot](../workbench/frontend/README.md#library-performance-and-log-coverage)
-test does for the agent library.
+test does for the agent catalog.
 
-Each card's `group` decides which heading it sits under and its badge:
-`abilities` (**Lets an agent do more**) for something the agent can do, and
-`support` (**Supports the agent**) for something it runs on, such as memory,
-storage or a cache. The **What can I create?** drawer in **Agents** > **Library** reads the same file, so a new
-add-on appears there with no other change.
+Each card's `group` classifies it as `abilities` (**Lets an agent do more**)
+for something the agent can do, or `support` (**Supports the agent**) for
+something it runs on, such as memory, storage, or a cache. The **What can I
+build?** guide (`LabGuide.tsx`) reads the same file, so a newly built add-on
+package appears there with no other change. (The retired standalone `/#addons`
+tab now falls back gracefully to `/#chat`, and the seven unbuilt manifest-only
+stubs were pruned so `addons/` holds only real packages: `knowledge-search` and
+`code-interpreter`.)
 
-Each card's job decides which heading the Add-ons tab lists it under: `answers`
-(**Find answers**), `documents` (**Work with documents**), `memory` (**Remember
-and reuse**) or `work` (**Do the work and tell people**).
-Within a heading, cards follow order. The summary says what the add-on does in one
-sentence.
-
-Each card also has a **Copy request for your coding agent** button, shown with
-**Developer tools** on. It copies a request built from the manifest. The request asks
-the agent to draft this add-on's package under `addons/<id>/` in a pull request,
-keep it private and keyless, and run the check and tests. It also says to never
-run `terraform apply`, deploy, make a billable call or create anything public,
-and to leave the saved plan for a person to approve. An add-on marked as needing
-approval gets a request for that approval only. The button copies text and calls
-nothing. The wording lives in `codingAgentRequest` in
+Each card's `job` classifies its category (`answers`, `documents`, `memory`, or
+`work`), and entries are sorted by `order`. The summary says what the add-on
+does in one sentence. Helper formatting such as `codingAgentRequest` lives in
 [`add-on-catalog.ts`](../workbench/frontend/src/add-on-catalog.ts).
 
 ## Add or change an add-on
@@ -265,9 +253,10 @@ A new add-on needs no edit to a list in the frontend or in CI.
 
 ## Not done yet
 
-- Only knowledge search has a package, and it's a draft. Deploying the pilot,
-  running its live acceptance cases, and testing teardown need approval and
-  haven't happened.
+- `addons/` currently contains two real add-on packages (`knowledge-search`
+  with its draft Terraform module, and `code-interpreter` as a built-in tool
+  runbook/acceptance package). Deploying the pilot, running its live acceptance
+  cases, and testing teardown need approval and haven't happened.
 - The platform's own grant isn't moved into the module yet.
 - The plan check doesn't see Azure defaults for azapi resources, and it can't
   tell what an unlisted provider setting does. A person still reads the plan.

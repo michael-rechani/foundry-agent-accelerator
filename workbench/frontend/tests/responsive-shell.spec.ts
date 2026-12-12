@@ -105,10 +105,10 @@ test('375px and 768px viewports have no horizontal overflow or topbar overlap', 
     expect(leftBox.x + leftBox.width).toBeLessThanOrEqual(rightBox.x + 2)
 
     await page.evaluate(() => {
-      window.location.hash = '#library'
+      window.location.hash = '#create'
     })
     await expect(
-      page.getByRole('heading', { level: 1, name: 'Agent library' }),
+      page.getByRole('heading', { level: 1, name: 'Create from a template' }),
     ).toBeVisible()
     await expectFitsViewport(page)
   }

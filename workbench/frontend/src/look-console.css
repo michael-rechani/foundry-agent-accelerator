@@ -136,18 +136,16 @@
   color: var(--muted);
   font: 600 11px var(--mono);
 }
-:root[data-look='console']
-  :is(.chat-sidebar nav small, .library-switch small)::before {
+:root[data-look='console'] .chat-sidebar nav small::before {
   content: '[';
   content: '[' / '';
 }
-:root[data-look='console']
-  :is(.chat-sidebar nav small, .library-switch small)::after {
+:root[data-look='console'] .chat-sidebar nav small::after {
   content: ']';
   content: ']' / '';
 }
 
-/* ---------- Top bar and tabs ---------- */
+/* ---------- Top bar ---------- */
 :root[data-look='console'] .chat-topbar {
   background: var(--bg);
   border-bottom-color: var(--line);
@@ -169,73 +167,21 @@
   background: var(--surface-hover);
   color: var(--accent);
 }
-:root[data-look='console'] .library-switch {
-  background: var(--bg);
-  border-bottom-color: var(--line);
-}
-:root[data-look='console'] .library-switch-tabs button {
-  font: 600 12px/1.4 var(--mono);
-}
-:root[data-look='console'] .library-switch-tabs button[aria-current] {
-  border-color: var(--accent);
-  color: var(--text);
-}
-:root[data-look='console'] .library-switch small {
-  padding: 0;
-  background: transparent;
-  color: var(--muted);
-  font: 600 11px var(--mono);
-}
 
-/* ---------- Library: headline, search, filters ---------- */
-:root[data-look='console'] .library-eyebrow {
-  color: var(--accent);
-  font: 600 11px/1.6 var(--mono);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-:root[data-look='console'] .library-eyebrow::before {
-  content: '// ';
-  content: '// ' / '';
-  opacity: 0.6;
-}
+/* ---------- Headings and secondary buttons ---------- */
 :root[data-look='console']
-  :is(
-    .library-hero h1,
-    .section-heading h1,
-    .creation-heading h1,
-    .review-heading h1,
-    .demo-introduction h1,
-    .library-detail h1,
-    .chat-welcome h1
-  ) {
+  :is(.section-heading h1, .creation-heading h1, .chat-welcome h1) {
   font: 600 26px/1.25 var(--mono);
   letter-spacing: -0.03em;
 }
 :root[data-look='console']
-  :is(
-    .library-hero h1,
-    .section-heading h1,
-    .creation-heading h1,
-    .review-heading h1,
-    .demo-introduction h1,
-    .library-detail h1,
-    .chat-welcome h1
-  )::before {
+  :is(.section-heading h1, .creation-heading h1, .chat-welcome h1)::before {
   content: '> ';
   content: '> ' / '';
   color: var(--accent);
 }
 :root[data-look='console']
-  :is(
-    .library-hero h1,
-    .section-heading h1,
-    .creation-heading h1,
-    .review-heading h1,
-    .demo-introduction h1,
-    .library-detail h1,
-    .chat-welcome h1
-  )::after {
+  :is(.section-heading h1, .creation-heading h1, .chat-welcome h1)::after {
   content: '';
   display: inline-block;
   width: 0.5em;
@@ -256,93 +202,25 @@
   content: '## ' / '';
   color: var(--accent);
 }
-:root[data-look='console'] .library-search,
-:root[data-look='console'] .library-filter-menu summary {
-  background: var(--surface-sunken);
-  border-color: var(--field-line);
-}
-:root[data-look='console'] .library-search:focus-within,
-:root[data-look='console'] .library-filter-menu[open] summary {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
-}
-:root[data-look='console'] .library-search input {
-  font-family: var(--mono);
-  font-size: 12.5px;
-}
-:root[data-look='console'] .library-facet[aria-pressed='true'] {
-  background: var(--surface-subtle);
-  box-shadow: inset 2px 0 0 var(--accent);
-}
-:root[data-look='console'] .library-facet small,
-:root[data-look='console'] .library-filter-menu summary strong {
-  font-family: var(--mono);
-}
-:root[data-look='console'] .library-filter-panel {
-  border-color: var(--line-strong);
-  box-shadow: 0 12px 28px -8px var(--shadow);
-}
-:root[data-look='console']
-  :is(
-    .library-clear,
-    .library-secondary,
-    .library-empty button,
-    .library-error button
-  ) {
+:root[data-look='console'] .library-secondary {
   font: 600 12px/1.4 var(--mono);
 }
 
-/* ---------- Cards (library, Chat examples) ---------- */
-:root[data-look='console'] :is(.library-card, .prompt-options button) {
+/* ---------- Cards (Chat examples) ---------- */
+:root[data-look='console'] .prompt-options button {
   border-color: var(--line);
   background: var(--surface);
   box-shadow: none;
   transition: none;
 }
-:root[data-look='console'] :is(.library-card, .prompt-options button):hover {
+:root[data-look='console'] .prompt-options button:hover {
   border-color: var(--accent);
   background: var(--surface-subtle);
   box-shadow: inset 2px 0 0 var(--accent);
 }
-:root[data-look='console'] .library-card-icon {
-  border: 1px solid var(--accent-line);
-  background: transparent;
-}
-:root[data-look='console'] .library-kicker {
-  font: 10px/1.5 var(--mono);
-}
-:root[data-look='console'] .library-badge {
-  padding: 1px 6px;
-  border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
-  background: transparent;
-  font: 600 10px/1.5 var(--mono);
-}
-:root[data-look='console'] .library-badge.caution {
-  color: light-dark(#a3400a, var(--warning-fg));
-}
-:root[data-look='console'] .library-decides {
-  border-top-style: dashed;
-}
-:root[data-look='console'] .library-results-toolbar h2 {
-  font: 600 14px/1.4 var(--mono);
-}
-:root[data-look='console'] .library-view-switch {
-  border-color: var(--field-line);
-  background: var(--surface-sunken);
-}
-:root[data-look='console'] .library-view-switch button {
-  font: 600 11.5px/1.4 var(--mono);
-}
-:root[data-look='console'] .library-view-switch button[aria-pressed='true'] {
-  background: var(--accent-fill);
-  color: var(--on-accent);
-}
 
-/* ---------- List view ---------- */
-:root[data-look='console'] .library-list-wrap {
-  border-color: var(--line-strong);
-}
-:root[data-look='console'] :is(.library-list-table, .request-table) thead th {
+/* ---------- Request table ---------- */
+:root[data-look='console'] .request-table thead th {
   font: 600 10px/1.6 var(--mono);
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -407,15 +285,13 @@
 :root[data-look='console'] .aside-rows dd {
   font-family: var(--mono);
 }
-:root[data-look='console']
-  :is(.review-primary, .creation-primary, .demo-primary) {
+:root[data-look='console'] .creation-primary {
   border-color: var(--accent-fill);
   background: var(--accent-fill);
   color: var(--on-accent);
   box-shadow: none;
 }
-:root[data-look='console']
-  :is(.review-primary, .creation-primary, .demo-primary):hover:not(:disabled) {
+:root[data-look='console'] .creation-primary:hover:not(:disabled) {
   border-color: var(--accent-fill-hover);
   background: var(--accent-fill-hover);
 }
@@ -483,15 +359,7 @@
 @media (forced-colors: active) {
   :root[data-look='console'] body::before,
   :root[data-look='console']
-    :is(
-      .library-hero h1,
-      .section-heading h1,
-      .creation-heading h1,
-      .review-heading h1,
-      .demo-introduction h1,
-      .library-detail h1,
-      .chat-welcome h1
-    )::after {
+    :is(.section-heading h1, .creation-heading h1, .chat-welcome h1)::after {
     display: none;
   }
 }

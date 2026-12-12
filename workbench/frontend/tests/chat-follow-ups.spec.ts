@@ -1,15 +1,10 @@
 import { expect, test, type Page } from '@playwright/test'
-import { openAgent, openLibrary } from './helpers/library-lab'
+import { openLibrary, openPreviewInChat } from './helpers/library-lab'
 import { support, templateById } from './helpers/catalog'
 
 async function openSupportAnswer(page: Page) {
   const state = await openLibrary(page, { libraryPreview: true })
-  await openAgent(page, support.label)
-  await page.getByRole('tab', { name: 'Try it' }).click()
-  await page
-    .getByRole('tabpanel')
-    .getByRole('button', { name: 'Try it in Chat' })
-    .click()
+  await openPreviewInChat(page, support.label)
   await page.getByRole('button', { name: 'Send message' }).click()
   await expect.poll(() => state.chat.length).toBe(1)
   await expect(page.getByRole('group', { name: 'Next steps' })).toBeVisible()
@@ -82,12 +77,7 @@ test('agents without a guided conversation show no next steps', async ({
 }) => {
   const extractor = templateById('document-intake')
   const state = await openLibrary(page, { libraryPreview: true })
-  await openAgent(page, extractor.label)
-  await page.getByRole('tab', { name: 'Try it' }).click()
-  await page
-    .getByRole('tabpanel')
-    .getByRole('button', { name: 'Try it in Chat' })
-    .click()
+  await openPreviewInChat(page, extractor.label)
   await page.getByRole('button', { name: 'Send message' }).click()
   await expect.poll(() => state.chat.length).toBe(1)
   await expect(page.locator('.assistant-message')).toBeVisible()

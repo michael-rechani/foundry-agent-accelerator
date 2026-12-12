@@ -4,9 +4,16 @@
 
 **Document reviews** checks pasted document text against your own checklist. It
 saves a result for each item, lets you add missing information, and checks
-again. This guide is for reviewers and operators validating the workflow in the
-Lab. The UI calls this **Document reviews**; earlier drafts called it Evidence
-reviews.
+again. This guide is for operators validating the structured-review backend API
+(`/api/review-runs`) and verification script (`workbench/test-review-private.ps1`).
+Earlier drafts called this Evidence reviews.
+
+> [!NOTE]
+> The standalone browser **Document reviews** page (`/#reviews`, `/#review-...`)
+> was retired from the Lab frontend; legacy review bookmarks now fall back
+> gracefully to **Try an agent** (`/#chat`). The backend review API contract,
+> Cosmos persistence, and private verification script documented below remain
+> active.
 
 ## In this guide
 
@@ -58,9 +65,11 @@ for everyone with Lab access and that backup retention is separate:
 
 <img alt="A Document review form with its shared-data and retention notice beside Create shared review, before anything is saved" src="images/screenshots/lab-review-privacy-dark.png">
 
-1. Open the Lab's address with `#reviews` added (`/#reviews`), or follow a
-   saved-review link. **Document reviews** has no sidebar link until you're on
-   the page.
+1. The standalone `/#reviews` browser page has been retired (legacy `#reviews`
+   and `#review-...` bookmarks redirect to `/#chat`). Drive the workflow via the
+   `/api/review-runs` routes or `workbench/test-review-private.ps1` (see
+   [Delivery checks](#delivery-checks)). The historical screenshots below show
+   the archived browser flow for reference.
 1. Choose **New review**.
 1. Enter a title and **Checklist, one item per line**.
 1. Paste text into **Documents to check**. **Use sample text** fills a
@@ -171,9 +180,9 @@ The final write uses the execution's ETag, so the application never
 overwrites a document that has changed. A failed status poll pauses browser updates, not
 the server task. Refresh restarts polling without submitting another model call.
 
-Implementation: [review API and task lifecycle](../workbench/review_runs.py),
-[result validation](../workbench/reviews.py),
-[browser polling and resume](../workbench/frontend/src/ReviewWorkspace.tsx).
+Implementation: [review API and task lifecycle](../workbench/review_runs.py)
+and [result validation](../workbench/reviews.py) (the standalone browser view
+was retired from the Lab frontend).
 
 ## Recover an interrupted review
 

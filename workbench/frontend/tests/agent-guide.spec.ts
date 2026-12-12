@@ -1,101 +1,8 @@
 import { expect, test } from '@playwright/test'
-import { registry, screenshot } from './fixtures'
+import { screenshot } from './fixtures'
 import { agent, openWorkspace, send } from './helpers/chat-lab'
-import { expectFitsViewport, useNarrowLayout } from './helpers/layout'
-import {
-  hoodSwitch,
-  openChat,
-  openLibraryTab,
-  workspaceNav,
-} from './helpers/navigation'
-
-test('catalog uses customer names while retaining runtime targets and scenario status', async ({
-  page,
-}) => {
-  const state = await openWorkspace(page, { config: { agents: registry } })
-  expect(
-    registry.map(({ id, agent, tools }) => ({ id, agent, tools })),
-  ).toEqual([
-    {
-      id: 'customer-support-escalation',
-      agent: 'customer-support-escalation-agent',
-      tools: {},
-    },
-    {
-      id: 'finance-contract-control',
-      agent: 'finance-contract-control-agent',
-      tools: {},
-    },
-    {
-      id: 'document-intake',
-      agent: 'document-intake-prompt-agent',
-      tools: {},
-    },
-    {
-      id: 'purchasing-order-assistant',
-      agent: 'purchasing-order-assistant-agent',
-      tools: {},
-    },
-  ])
-  await openLibraryTab(page, /^Ready to chat/)
-  await expect(page.locator('.catalog-agent h2')).toHaveText([
-    'Customer Support',
-    'Finance & Billing',
-    'Document Assistant',
-    'Purchasing & Orders',
-  ])
-  await expect(page.locator('.category-label')).toHaveText([
-    'Chat & Voice',
-    'Billing & Accounts',
-    'Documents & Q&A',
-    'Chat & Voice',
-  ])
-  await expect(page.locator('.catalog-paths')).toHaveCount(0)
-  await expect(page.locator('.catalog-status')).toHaveCount(0)
-  for (const item of registry) {
-    const card = page.locator('.catalog-agent').filter({
-      has: page.getByRole('heading', { name: item.label, exact: true }),
-    })
-    await card.locator('.catalog-guidance > summary').click()
-    for (const field of ['input', 'output'] as const)
-      await expect(card.locator('.agent-guide')).toContainText(
-        item.guidance![field],
-      )
-    await expect(card.locator('.catalog-human-decision')).toContainText(
-      item.guidance!.limits,
-    )
-    const details = card.locator('.catalog-runtime')
-    await expect(details.locator('dl')).toBeHidden()
-    await details.locator('summary').click()
-    await expect(details).toContainText(item.guidance!.delegation)
-    await expect(details.locator('dd')).toHaveText([item.id, item.agent])
-    await expect(details).toContainText(
-      `${Object.keys(item.tools).length} tool bindings`,
-    )
-    for (const [tool, target] of Object.entries(item.tools)) {
-      await expect(details.locator('li').filter({ hasText: tool })).toHaveText(
-        `${tool} to ${target}`,
-      )
-    }
-    await expect(details).toContainText(
-      'Configured targets, not execution proof.',
-    )
-    await expect(details).toContainText('stored receipts are not reverified.')
-    await expect(details).toContainText(item.guidance!.configuration)
-    await expect(details).toContainText(
-      "Editing it does not change a deployed agent's instructions or tools.",
-    )
-  }
-  await page
-    .getByRole('textbox', { name: 'Search agents' })
-    .fill('Chat & Voice')
-  await expect(page.locator('.catalog-agent h2')).toHaveText([
-    'Customer Support',
-    'Purchasing & Orders',
-  ])
-  await expectFitsViewport(page)
-  expect(state.requests).toHaveLength(0)
-})
+import { useNarrowLayout } from './helpers/layout'
+import { hoodSwitch, openChat, workspaceNav } from './helpers/navigation'
 
 test('agent guidance remains inspectable without reconfiguring the runtime', async ({
   page,
@@ -202,43 +109,6 @@ test('on a wide screen Chat stays focused and keeps agent details in About this 
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.getByRole('button', { name: 'New chat', exact: true }).click()
   await expect(aboutSummary).toBeVisible()
-})
-
-test('configuration guidance separates UI settings from deployed agent behavior', async ({
-  page,
-}, testInfo) => {
-  const state = await openWorkspace(page)
-  await openLibraryTab(page, /^Ready to chat/)
-  const guide = page.locator('.configuration-guide')
-  await guide.locator(':scope > summary').click()
-  await expect(guide).toContainText(
-    "Agent creation isn't turned on in this Lab",
-  )
-  await expect(guide).toContainText('Examples only fill the message box')
-  await expect(guide.locator('.configuration-sources dl')).toBeHidden()
-  await guide.locator('.configuration-sources > summary').click()
-  await expect(guide).toContainText('workbench\\agents.json')
-  await expect(guide).toContainText('rebuild and redeploy the Lab')
-  await expect(guide).toContainText('publish and test a new agent version')
-  await expect(guide).toContainText('they do not register runtime tools')
-  for (const setting of [
-    'visible_agents',
-    'default_agent',
-    'workspace_title',
-    'WORKBENCH_VISIBLE_AGENTS',
-    'WORKBENCH_DEFAULT_AGENT',
-    'WORKBENCH_TITLE',
-  ])
-    await expect(
-      guide.locator('code').filter({ hasText: new RegExp(`^${setting}$`) }),
-    ).toBeVisible()
-  await expect(page.getByRole('textbox')).toHaveCount(1)
-  await expect(page.locator('.catalog-agent')).toHaveCount(1)
-  expect(
-    (await page.locator('.catalog-agent').boundingBox())!.width,
-  ).toBeGreaterThanOrEqual(500)
-  await screenshot(page, testInfo, 'configuration-guide.png')
-  expect(state.requests).toHaveLength(0)
 })
 
 test('legacy catalogs without guidance remain usable without invented capabilities', async ({
