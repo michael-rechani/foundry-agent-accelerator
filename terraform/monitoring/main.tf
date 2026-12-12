@@ -1,8 +1,10 @@
 locals {
-  resource_group_id = "/subscriptions/${var.subscription_id}/resourceGroups/${var.resource_group_name}"
-  project_id        = "${local.resource_group_id}/providers/Microsoft.CognitiveServices/accounts/${var.foundry_account_name}/projects/${var.project_name}"
-  publisher_role_id = "/subscriptions/${var.subscription_id}/providers/Microsoft.Authorization/roleDefinitions/3913510d-42f4-4e42-8a64-420c390055eb"
-  publishers        = merge(var.agent_principal_ids, { project = data.azapi_resource.project.output.identity.principalId })
+  resource_group_id     = "/subscriptions/${var.subscription_id}/resourceGroups/${var.resource_group_name}"
+  foundry_account_id    = "${local.resource_group_id}/providers/Microsoft.CognitiveServices/accounts/${var.foundry_account_name}"
+  project_id            = "${local.foundry_account_id}/projects/${var.project_name}"
+  private_link_scope_id = "${local.resource_group_id}/providers/Microsoft.Insights/privateLinkScopes/${var.private_link_scope_name}"
+  publisher_role_id     = "/subscriptions/${var.subscription_id}/providers/Microsoft.Authorization/roleDefinitions/3913510d-42f4-4e42-8a64-420c390055eb"
+  publishers            = merge(var.agent_principal_ids, { project = data.azapi_resource.project.output.identity.principalId })
 }
 
 data "azapi_resource" "project" {
@@ -44,7 +46,7 @@ resource "azapi_resource" "insights" {
 resource "azapi_resource" "private_link" {
   type      = "Microsoft.Insights/privateLinkScopes/scopedResources@2021-07-01-preview"
   name      = var.application_insights_name
-  parent_id = "${local.resource_group_id}/providers/Microsoft.Insights/privateLinkScopes/${var.private_link_scope_name}"
+  parent_id = local.private_link_scope_id
   body = {
     properties = { linkedResourceId = lower(azapi_resource.insights.id) }
   }
@@ -102,4 +104,36 @@ output "application_insights_id" {
 output "project_monitoring_connected" {
   description = "Whether the project telemetry connection is managed and enabled."
   value       = var.enable_project_connection
+}
+
+output "workspace_resource_id" {
+  description = "ARM resource ID of the existing private Log Analytics workspace backing Application Insights."
+  value       = data.azapi_resource.workspace.id
+}
+
+output "private_link_scope_id" {
+  description = "ARM resource ID of the existing Azure Monitor Private Link Scope (AMPLS) linked to Application Insights."
+  value       = local.private_link_scope_id
+}
+
+output "foundry_account_id" {
+  description = "ARM resource ID of the existing Microsoft Foundry account."
+  value       = local.foundry_account_id
+}
+
+output "application_insights_connection_string" {
+  description = "Sensitive Application Insights connection string used as routing metadata for Entra-only ingestion."
+  sensitive   = true
+  value       = azapi_resource.insights.output.properties.ConnectionString
+}
+
+output "observability_inputs" {
+  description = "Non-sensitive variable bundle mapping directly to michael-rechani/azure-ai-observability terraform/azure inputs."
+  value = {
+    create_monitoring_workspace      = false
+    existing_monitoring_workspace_id = data.azapi_resource.workspace.id
+    monitor_private_link_scope_id    = local.private_link_scope_id
+    foundry_account_id               = local.foundry_account_id
+    application_insights_id          = azapi_resource.insights.id
+  }
 }

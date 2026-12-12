@@ -67,3 +67,11 @@ default_agent        = "customer-support-escalation"
 # azure-ai-observability) that enables the "Open Observatory" deep-link in the Lab's Troubleshoot view
 # (WORKBENCH_OBSERVABILITY_URL). Leave unset or empty to keep the link hidden with zero extra resources.
 # observability_url = "https://grafana-example.eus.grafana.azure.com/d/foundry-agents"
+
+# Optional: ARM resource ID of the private, Entra-only Application Insights component provisioned by
+# terraform/monitoring. When set, Terraform grants the Lab managed identity Monitoring Metrics Publisher
+# on that component, stores its connection string as a Container App secret, and injects metadata-only
+# Entra OpenTelemetry environment variables. Set telemetry_skip_hosted_agent_spans = true when hosted
+# agents also emit their own server-side invoke_agent spans via terraform/monitoring agent_principal_ids.
+# application_insights_id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/existing-resource-group/providers/Microsoft.Insights/components/appi-example"
+# telemetry_skip_hosted_agent_spans = false

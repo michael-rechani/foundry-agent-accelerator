@@ -45,6 +45,7 @@ For operators who deploy Azure resources and keep the environment running.
 | [Bastion](../terraform/bastion/README.md) | Manage the Standard Azure Bastion host used to reach the jumpbox. |
 | [CI runner](../terraform/runner/README.md) | Manage the private self-hosted CI runner used by approved `main`-only deployment and recording workflows (including the live dev runner). Pull request validation runs on GitHub-hosted runners. |
 | [Agent monitoring](../terraform/monitoring/README.md) | Connect metadata-only agent traces to a private Application Insights resource. |
+| [Observability integration](observability-integration.md) | Connect Foundry and Lab GenAI telemetry privately to Azure AI Observatory (Azure Managed Grafana) with zero duplicate storage. |
 | [Application ingress options](ingress-access.md) | Plan Application Gateway or Front Door access to the Lab. These gateways aren't deployed by default. |
 | [Governed review API](apim-review-api.md) | Publish the optional coordinator API through Azure API Management (APIM). |
 

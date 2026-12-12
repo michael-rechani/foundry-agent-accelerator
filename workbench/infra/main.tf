@@ -307,6 +307,21 @@ variable "observability_url" {
     error_message = "Set observability_url to null, an empty string, or a valid https:// URL up to 2048 characters with a host and no userinfo, whitespace, control characters, or backslashes."
   }
 }
+variable "application_insights_id" {
+  type        = string
+  default     = null
+  description = "Optional ARM resource ID of the private, Entra-only Application Insights component provisioned by terraform/monitoring. When set, Terraform grants the Lab managed identity Monitoring Metrics Publisher scoped strictly to that component, reads its connection string into a Container App secret, and injects metadata-only Entra OpenTelemetry environment variables. Null omits all telemetry resources and environment variables (zero drift)."
+  validation {
+    condition     = var.application_insights_id == null ? true : can(regex("^/subscriptions/[0-9a-fA-F-]{36}/resourceGroups/[A-Za-z0-9._()-]+/providers/Microsoft\\.Insights/components/[A-Za-z0-9._()-]+$", var.application_insights_id))
+    error_message = "Set application_insights_id to the ARM resource ID of an existing Microsoft.Insights/components resource, or null."
+  }
+}
+variable "telemetry_skip_hosted_agent_spans" {
+  type        = bool
+  default     = false
+  nullable    = false
+  description = "When application_insights_id is set and hosted agents also emit their own server-side invoke_agent spans directly (via terraform/monitoring's agent_principal_ids), set true to set WORKBENCH_TELEMETRY_SKIP_HOSTED_AGENT_SPANS=true so the Lab skips duplicate hosted-agent invoke_agent spans while still emitting Prompt Agent, Auto-Route triage, Preview, and MCP execute_tool spans."
+}
 data "azurerm_virtual_network" "workload" {
   name                = local.workload_vnet_name
   resource_group_name = local.resource_group_name
@@ -319,6 +334,12 @@ data "azurerm_subnet" "management" {
   name                 = "snet-jumpbox"
   virtual_network_name = local.management_vnet_name
   resource_group_name  = local.resource_group_name
+}
+data "azapi_resource" "application_insights" {
+  count                  = var.application_insights_id == null ? 0 : 1
+  type                   = "Microsoft.Insights/components@2020-02-02"
+  resource_id            = var.application_insights_id
+  response_export_values = ["properties.ConnectionString"]
 }
 
 locals {
@@ -443,6 +464,15 @@ resource "azurerm_role_assignment" "mcp_token_verifier" {
     }
   }
 }
+# Monitoring Metrics Publisher: lets the Lab's opt-in metadata-only OTel exporter
+# send GenAI spans keylessly over private link, scoped strictly to this component.
+resource "azurerm_role_assignment" "application_insights_publisher" {
+  count              = var.application_insights_id == null ? 0 : 1
+  scope              = var.application_insights_id
+  role_definition_id = "/subscriptions/${var.subscription_id}/providers/Microsoft.Authorization/roleDefinitions/3913510d-42f4-4e42-8a64-420c390055eb"
+  principal_id       = azurerm_user_assigned_identity.this.principal_id
+  description        = "Foundry Lab metadata-only OpenTelemetry publisher"
+}
 
 resource "azurerm_container_app_environment" "this" {
   name                           = "cae-${var.name}"
@@ -557,6 +587,10 @@ resource "azurerm_container_app" "this" {
       condition     = var.knowledge_search_index == null || (local.knowledge_search_endpoint != null && can(regex("^https://[a-z0-9][a-z0-9-]{1,58}[a-z0-9]\\.search\\.windows\\.net$", local.knowledge_search_endpoint)))
       error_message = "knowledge_search_index requires knowledge_search_endpoint or a valid platform_state ai_search_endpoint output."
     }
+    precondition {
+      condition     = !var.telemetry_skip_hosted_agent_spans || var.application_insights_id != null
+      error_message = "telemetry_skip_hosted_agent_spans requires application_insights_id to be set."
+    }
   }
   identity {
     type         = "UserAssigned"
@@ -588,6 +622,13 @@ resource "azurerm_container_app" "this" {
       name                = "mcp-token-verifier"
       identity            = azurerm_user_assigned_identity.this.id
       key_vault_secret_id = secret.value
+    }
+  }
+  dynamic "secret" {
+    for_each = var.application_insights_id != null ? [true] : []
+    content {
+      name  = "appinsights-connection-string"
+      value = sensitive(data.azapi_resource.application_insights[0].output.properties.ConnectionString)
     }
   }
   ingress {
@@ -696,6 +737,18 @@ resource "azurerm_container_app" "this" {
           var.observability_url == null ? {} : trimspace(var.observability_url) == "" ? {} : {
             WORKBENCH_OBSERVABILITY_URL = trimspace(var.observability_url)
           },
+          var.application_insights_id == null ? {} : merge(
+            {
+              APPLICATIONINSIGHTS_AUTH_MODE                      = "entra"
+              APPLICATIONINSIGHTS_STATSBEAT_DISABLED_ALL         = "true"
+              OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT = "false"
+              AZURE_TRACING_GEN_AI_CONTENT_RECORDING_ENABLED     = "false"
+              ENABLE_SENSITIVE_DATA                              = "false"
+            },
+            var.telemetry_skip_hosted_agent_spans ? {
+              WORKBENCH_TELEMETRY_SKIP_HOSTED_AGENT_SPANS = "true"
+            } : {},
+          ),
         )
         content {
           name  = env.key
@@ -714,6 +767,13 @@ resource "azurerm_container_app" "this" {
         content {
           name        = "WORKBENCH_MCP_TOKEN_SHA256"
           secret_name = "mcp-token-verifier"
+        }
+      }
+      dynamic "env" {
+        for_each = var.application_insights_id != null ? [true] : []
+        content {
+          name        = "APPLICATIONINSIGHTS_CONNECTION_STRING"
+          secret_name = "appinsights-connection-string"
         }
       }
       readiness_probe {
@@ -736,12 +796,13 @@ resource "azurerm_container_app" "this" {
       }
     }
   }
-  depends_on = [azurerm_role_assignment.pull, azurerm_role_assignment.foundry, azurerm_role_assignment.foundry_voice_live, azurerm_role_assignment.creation_key_verifier, azurerm_role_assignment.entra_auth_client_secret, azurerm_role_assignment.knowledge_search_reader, azurerm_role_assignment.mcp_token_verifier, azurerm_cosmosdb_sql_role_assignment.history]
+  depends_on = [azurerm_role_assignment.pull, azurerm_role_assignment.foundry, azurerm_role_assignment.foundry_voice_live, azurerm_role_assignment.creation_key_verifier, azurerm_role_assignment.entra_auth_client_secret, azurerm_role_assignment.knowledge_search_reader, azurerm_role_assignment.mcp_token_verifier, azurerm_role_assignment.application_insights_publisher, azurerm_cosmosdb_sql_role_assignment.history]
 }
 
 output "registry_name" { value = azurerm_container_registry.this.name }
 output "resource_group_name" { value = local.resource_group_name }
 output "container_app_name" { value = var.name }
 output "managed_identity_name" { value = azurerm_user_assigned_identity.this.name }
+output "managed_identity_principal_id" { value = azurerm_user_assigned_identity.this.principal_id }
 output "private_url" { value = var.bootstrap_only ? null : "https://${local.hostname}" }
 output "internal_ip" { value = azurerm_container_app_environment.this.static_ip_address }
