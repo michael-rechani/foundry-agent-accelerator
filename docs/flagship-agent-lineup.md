@@ -20,16 +20,26 @@ featured template (`availability: "focus"`), backed by a synced sample input in
 `docs/demo-inputs/`, and governed by explicit human-decision boundaries so
 nothing is approved, waived, paid, ordered, or sent automatically.
 
-| # | Flagship agent (`template_id`) | Sample input | Channels | Read-only local tools & calculators | Human-decision boundary |
-| --- | --- | --- | --- | --- | --- |
-| 1 | **Customer Support** (`customer-support-escalation`) | [customer-support-escalation.txt](demo-inputs/customer-support-escalation.txt) | **Chat + Voice Live** | `lookup_support_account`, `lookup_escalation_policy`, `calculate_sla_elapsed` (signed UTC elapsed time; preserves timestamp conflicts) | Support leads, engineering, and CSMs confirm severity, approve credits above caps, and send `UNSENT DRAFT` replies. |
-| 2 | **Finance & Billing** (`finance-contract-control`) | [finance-contract-control.txt](demo-inputs/finance-contract-control.txt) | **Chat / Docs** | `lookup_vendor_contract` (customer billing accounts + vendor contracts), `lookup_approval_matrix`, `calculate_control_math` (exact `Decimal` non-overlapping variance math) | Billing managers, finance controllers, procurement, and legal counsel decide credits, holds, amendments, and `UNSENT DRAFT` notices. |
-| 3 | **Document Assistant** (`document-intake`) | [document-intake.txt](demo-inputs/document-intake.txt) | **Chat / Docs** | Zero external tools — grounded policy/document Q&A and structured extraction with exact citations and explicit blank (`null`) missing fields | Reviewers confirm superseding policies, supply missing values, and decide downstream updates; never guesses or submits. |
-| 4 | **Purchasing & Orders** (`purchasing-order-assistant`) | [purchasing-order-assistant.txt](demo-inputs/purchasing-order-assistant.txt) | **Chat + Voice Live** | `lookup_catalog_item`, `lookup_purchasing_policy`, `calculate_order_quote` (exact `Decimal` discount, tax-before-shipping, budget, and split-order check) | Procurement officers, department leads, and finance approve orders, issue POs, and waive quotes; refuses split-order circumvention and labels requests `UNSENT DRAFT`. |
+| # | Flagship agent (`template_id`) | Runtime &amp; Foundry agent | Sample input | Channels | Read-only local tools &amp; calculators | Human-decision boundary |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | **Customer Support** (`customer-support-escalation`) | Hosted Agent (`customer-support-escalation-agent`) | [customer-support-escalation.txt](demo-inputs/customer-support-escalation.txt) | **Chat + Voice Live** | `lookup_support_account`, `lookup_escalation_policy`, `calculate_sla_elapsed` (signed UTC elapsed time; preserves timestamp conflicts) | Support leads, engineering, and CSMs confirm severity, approve credits above caps, and send `UNSENT DRAFT` replies. |
+| 2 | **Finance & Billing** (`finance-contract-control`) | Hosted Agent (`finance-contract-control-agent`) | [finance-contract-control.txt](demo-inputs/finance-contract-control.txt) | **Chat / Docs** | `lookup_vendor_contract` (customer billing accounts + vendor contracts), `lookup_approval_matrix`, `calculate_control_math` (exact `Decimal` non-overlapping variance math) | Billing managers, finance controllers, procurement, and legal counsel decide credits, holds, amendments, and `UNSENT DRAFT` notices. |
+| 3 | **Document Assistant** (`document-intake`) | Native Foundry Prompt Agent (`document-intake-prompt-agent`, `PromptAgentDefinition`, no container) | [document-intake.txt](demo-inputs/document-intake.txt) | **Chat / Docs** | Zero external tools — grounded policy/document Q&A and structured extraction with exact citations and explicit blank (`null`) missing fields | Reviewers confirm superseding policies, supply missing values, and decide downstream updates; never guesses or submits. |
+| 4 | **Purchasing & Orders** (`purchasing-order-assistant`) | Hosted Agent, MCP-backed (`purchasing-order-assistant-agent`) | [purchasing-order-assistant.txt](demo-inputs/purchasing-order-assistant.txt) | **Chat + Voice Live** | `lookup_catalog_item`, `lookup_purchasing_policy`, `calculate_order_quote` (exact `Decimal` discount, tax-before-shipping, budget, and split-order check) via private MCP / packaged runtime | Procurement officers, department leads, and finance approve orders, issue POs, and waive quotes; refuses split-order circumvention and labels requests `UNSENT DRAFT`. |
+
+In **Try an agent**, the four flagship specialists are paired with **Let the
+Lab choose** (**Auto-Route**), which replaced the retired hosted Coordinator
+agent. Auto-Route dispatches `direct` to the matching specialist, fans out in
+parallel with domain-scoped `multi` directives across 2–3 specialists when a
+prompt spans domains, or replies with a conversational `clarify` turn and
+one-tap specialist chips when a prompt is broad or ambiguous.
 
 All tool-calling flagships run fixed lookup fixtures and deterministic
 calculators inside the packaged hosted runtime (`workbench/agent_runtime/demo_tools.py`)
-with zero external network calls or mutations.
+and private MCP tool plane (`POST /api/mcp`) with zero external customer-system
+calls or mutations; **Document Assistant** runs as a zero-container native
+Foundry Prompt Agent (`PromptAgentDefinition`) directly on the configured model
+deployment.
 
 ## Multi-industry adaptation matrix
 

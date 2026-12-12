@@ -21,9 +21,9 @@ extend or operate the sample.
 
 | Component | What it does | Important boundary |
 | --- | --- | --- |
-| Foundry project | Holds the model deployments, connections, and prebuilt agent endpoints in `hosted-agents-dev`. Terraform defines the `lab-baseline` Foundry Responsible AI policy ([`guardrails.tf`](../terraform/guardrails.tf)) bound to managed deployments. | A Foundry project isn't an agent. The endpoint route decides which hosted-agent version receives traffic. Live dev verification confirmed `model-router` -> `lab-baseline` direct jailbreak blocking (`content_filtered`, HTTP 400) and benign medical phrasing (`HTTP 200`), while indirect prompt injection on the hosted coordinator remains instruction-resisted rather than filter-blocked ([governance](governance.md)). |
-| Flagship & prebuilt agents | Supports streamlined **Auto-Route** (Container Apps sends a ~100-token prompt excerpt to a triage model and selects `direct` single-specialist dispatch, bounded parallel `multi` 2–3 specialist synthesis with merged verified receipts, or an explicit `clarify` question on ambiguous requests) plus direct calls to any configured flagship agent — **Hosted Agents** for tool-using specialists (`customer-support-escalation-agent`, `finance-contract-control-agent`, `purchasing-order-assistant-agent`) and a zero-container **native Foundry Prompt Agent** (`document-intake-prompt-agent`, `PromptAgentDefinition`) for prompt-only extraction — or an optional coordinator endpoint. | Specialists receive complete text requests. They don't call each other or write to business systems. |
-| The Lab | Provides the browser chat (with live SSE streaming, Split-Pane Live Agent Canvas, round-trip `.agent-bundle.zip` import/remix, and Auto-Route triage), the **private JSON-RPC 2.0 MCP tool plane** (`POST /api/mcp`, `GET /api/mcp/tools`, keyless `search_policy_guidance`), Document reviews workflow, and optional **Create agent** page from `workbench/`. | The Lab accepts only the configured catalog and uses no browser Azure credentials. Records are shared by default (`entra_auth_enabled = false`); opt-in [Microsoft Entra sign-in](agent-creation.md#microsoft-entra-sign-in-opt-in) adds per-user sign-in, creator allowlists, and owner-scoped saved history while keeping created-agent setups shared. |
+| Foundry project | Holds the model deployments, connections, and prebuilt agent endpoints in `hosted-agents-dev`. Terraform defines the `lab-baseline` Foundry Responsible AI policy ([`guardrails.tf`](../terraform/guardrails.tf)) bound to managed deployments. | A Foundry project isn't an agent. The endpoint route decides which hosted-agent version receives traffic. Live dev verification confirmed `model-router` -> `lab-baseline` direct jailbreak blocking (`content_filtered`, HTTP 400) and benign medical phrasing (`HTTP 200`), while indirect prompt injection in hosted-agent checks remains instruction-resisted rather than filter-blocked ([governance](governance.md)). |
+| Flagship & prebuilt agents | The live Lab retired the hosted Coordinator agent in favor of streamlined **Auto-Route** (Container Apps sends a bounded excerpt `<= 400` chars to a triage model and selects `direct` single-specialist dispatch, parallel domain-scoped `multi` coordination across 2–3 specialists with merged verified receipts, or a conversational `clarify` turn with one-tap specialist chips) plus explicit direct calls to the four flagship specialists — three **Hosted Agents** (`customer-support-escalation-agent`, `finance-contract-control-agent`, and MCP-backed `purchasing-order-assistant-agent`) and one zero-container **native Foundry Prompt Agent** (`document-intake-prompt-agent`, `PromptAgentDefinition`). Optional coordinator profiles remain documented as a reusable pattern ([coordinator profiles](agent-profiles.md)). | Specialists receive complete text requests. They don't call each other or write to business systems. |
+| The Lab | Provides the browser chat (with live SSE streaming, Auto-Route triage, Voice Live, and **Build your own** Split-Pane Live Agent Canvas + round-trip `.agent-bundle.zip` import/remix), the **private JSON-RPC 2.0 MCP tool plane** (`POST /api/mcp`, `GET /api/mcp/tools`, keyless `search_policy_guidance`), live dependency health probes (`GET /api/health/dependencies?refresh=1` across Foundry per-agent endpoints, Cosmos DB, and MCP), Document reviews workflow, and opt-in publication from `workbench/`. | The Lab accepts only the configured catalog and uses no browser Azure credentials. Records are shared by default (`entra_auth_enabled = false`); opt-in [Microsoft Entra sign-in](agent-creation.md#microsoft-entra-sign-in-opt-in) adds per-user sign-in, creator allowlists, and owner-scoped saved history while keeping created-agent setups shared. |
 | Azure Cosmos DB | Stores Lab-owned conversations, review drafts, review results, and created-agent metadata in a dedicated `workbench` database and `conversations` container. | Foundry-owned data is separate. Saved Lab records expire through a 30-day time to live (TTL). |
 | Private network | Uses workload and management virtual networks, private endpoints, private DNS, and an approved source subnet. | Managed services are reached through private endpoints. Diagram boxes don't place those services inside a virtual network. |
 | Private CI runner | Primary operations and CI deployment path: a private-IP self-hosted GitHub Actions runner VM in the peered management VNet authenticates with OIDC and runs Terraform, private ACR image builds/pushes, and hosted-agent deploys across private endpoints without Bastion. | Runs privately inside the management VNet with no public IP. See the [runner setup](../terraform/runner/README.md). |
@@ -39,11 +39,14 @@ interactive walkthrough of that full topology—including animated traffic flows
 clickable/keyboard component inspection (SKUs, Private Endpoints, Private DNS
 zones, Entra RBAC, and Terraform files), the peered Management VNet (**GitHub
 Actions → Private CI Runner** plus an interactive **Bastion: Off / On**
-admin/presenter fallback toggle), and side-by-side **Streamlined Auto-Route**
-vs **Coordinator** comparison across all 7 scenarios—launch the
+admin/presenter fallback toggle), and **Streamlined Auto-Route** vs reference
+**Coordinator** comparison across all 7 scenarios—launch the
 [Interactive Architecture & Traffic Flow Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/)
-on GitHub Pages—or open `/#architecture` (**Operations** > **Architecture**)
-inside the Lab. Both render from the same React + TypeScript source module
+on GitHub Pages—or open `/#architecture` (**Developer tools** > **Diagnostics**
+> **Troubleshoot**) inside the Lab, which pairs the map with live on-demand
+Foundry, Cosmos DB, and MCP health probes
+(`GET /api/health/dependencies?refresh=1`) and current-tab fault tracing. Both
+render from the same React + TypeScript source module
 (`workbench/frontend/src/architecture/`). For how presenters, employees, and
 customers can reach the Lab, including the optional Front Door and Application
 Gateway paths, see
@@ -91,12 +94,12 @@ question:
 
 | View | Use it to understand | Scope |
 | --- | --- | --- |
-| [Interactive Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/) (`/#architecture` in Lab) | Animated private traffic flows, Streamlined Auto-Route vs Coordinator hops, SKUs, Private Endpoints, DNS zones, and Terraform paths. | Interactive single-source explorer (GitHub Pages + Lab **Operations** > **Architecture**). |
+| [Interactive Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/) (`/#architecture` in Lab) | Animated private traffic flows, Streamlined Auto-Route vs reference Coordinator hops, live dependency probes, SKUs, Private Endpoints, DNS zones, and Terraform paths. | Interactive single-source explorer (GitHub Pages + Lab **Developer tools** > **Diagnostics** > **Troubleshoot**). |
 | [Agent creation](agent-creation.md) | How a prepared task setup becomes a named, usable Foundry agent. | Opt-in publication, shared registry, and recovery. No cloud creation in local preview. |
-| [Agent collaboration](#agent-collaboration) | Who asks whom, what information is passed, and who checks the result. | Default coordinator and review specialists. |
-| [Orchestration pattern](#orchestration-pattern) | Which of Microsoft's agent orchestration patterns the coordinator resembles, and how it differs. | Default coordinator. |
+| [Agent collaboration](#agent-collaboration) | How Auto-Route routes across the four flagship specialists (and how the optional coordinator pattern differs), what information is passed, and who checks the result. | Live 4-specialist Auto-Route + optional coordinator reference pattern. |
+| [Orchestration pattern](#orchestration-pattern) | Which of Microsoft's agent orchestration patterns Auto-Route and optional coordinator profiles resemble, and how they differ. | Live Auto-Route + optional coordinator pattern. |
 | [Component interactions](#component-interactions) | What runs where and which component owns each interaction. | Platform and application components. |
-| [Chat and delegation](#chat-and-delegation) | How a browser request reaches a specialist and when chat is saved. | Existing Lab chat path. |
+| [Chat and delegation](#chat-and-delegation) | How a browser request reaches one or more specialists over SSE and when chat is saved. | Existing Lab chat path. |
 | [Review persistence and recovery](review-workflow.md#execution-and-persistence) | What is saved before execution and how clarification and interruptions behave. | Optional Document reviews workflow. |
 | [Operations](#operations) | How builds, monitoring, private access, and state are separated. | Platform configuration. |
 | [Terraform deployment](architecture-assessment.md#terraform-first-deployment) | What each stack owns and which Microsoft patterns fit. | Infrastructure and release ownership. |
@@ -106,67 +109,79 @@ question:
 
 | Flow | Path | What crosses the boundary |
 | --- | --- | --- |
-| Chat request (live SSE) | Browser → The Lab → Foundry specialist (explicit or Auto-Route) or Coordinator. | `POST /api/reviews` negotiates live SSE (`Accept: text/event-stream`, with JSON fallback) using the selected catalog ID (or `auto` intent triage on a ~100-token prompt excerpt), the new message, and bounded prior turns. The backend sends the request with managed identity and `store=false`, streaming `start`, `status`, `delta`, and `done` events with `X-Accel-Buffering: no`. |
-| Specialist delegation | Coordinator → selected specialist → coordinator (when Coordinator mode is used). | A complete text task, supplied evidence, source identifiers, and a tool result with `status`, `agent`, `output`, and the matching `call_id`. Bypassed on single-specialist explicit or Auto-Route direct dispatch. |
+| Chat request (live SSE) | Browser → The Lab → Foundry specialist(s) via explicit selection or **Auto-Route** (`direct`, parallel domain-scoped `multi`, or `clarify`). | `POST /api/reviews` negotiates live SSE (`Accept: text/event-stream`, with JSON fallback) using the selected catalog ID (or `auto` intent triage on a bounded excerpt `<= 400` chars), the new message, and bounded prior turns. The backend sends the request with managed identity and `store=false`, streaming `start`, `status`, `delta`, and `done` events with `X-Accel-Buffering: no`. |
+| Parallel multi-specialist coordination | The Lab (**Auto-Route** `multi`) → 2–3 Foundry specialists in parallel → merged response with verified receipts. | Each selected specialist receives the bounded conversation plus a domain-scoped directive telling it to answer only its own domain in parallel; the Lab merges receipts and streams attributed `### <Specialist>` sections without a hosted Coordinator hop. |
+| Optional coordinator delegation (reference pattern) | Optional Coordinator → selected specialist → Coordinator (only when an operator configures a custom [coordinator profile](agent-profiles.md) or the optional APIM review API). | A complete text task, supplied evidence, source identifiers, and a tool result with `status`, `agent`, `output`, and the matching `call_id`. Retired in the live Lab in favor of **Auto-Route**. |
 | Explicit chat save | Browser → The Lab → Cosmos DB. | Saved transcript data that the client submits. Reopened receipts are marked unverified because the client can submit transcript data. |
 | Structured review | Browser → The Lab → Cosmos DB → Foundry. | Server-owned review records, execution snapshots, specialist receipts, JSON results, coverage checks, and citation checks. |
-| Operations | Container Apps and Foundry diagnostics → Log Analytics. | Request metadata, dependency status, timings, and platform diagnostics. Prompts and transcripts aren't logged, by design. |
-| Optional governed API | Authorized client → APIM → Foundry coordinator. | Entra bearer token claims, the bounded review request, gateway policy checks, managed-identity backend call, and correlation IDs. |
+| Operations & live health probes | Container Apps → Foundry (per-agent), Cosmos DB, and MCP (`GET /api/health/dependencies?refresh=1`); diagnostics → Log Analytics. | Live/cached dependency readiness, timings, request metadata, and platform diagnostics. Prompts and transcripts aren't logged, by design. |
+| Optional governed API | Authorized client → APIM → Foundry agent/coordinator. | Entra bearer token claims, the bounded review request, gateway policy checks, managed-identity backend call, and correlation IDs. |
 
 ## Agent collaboration
 
-The diagrams in this section describe how the Lab routes requests across the
-prebuilt review specialists. Created agents published from the Lab use the
-[built-in template runtime](agent-creation.md#configuration-ownership):
-template jobs have no tools or only fixed simulated read-only lookups, and they
-don't silently delegate to these review specialists.
+The live Lab retired the hosted Coordinator agent and routes directly across
+its four flagship specialists (**Customer Support**, **Finance & Billing**,
+**Document Assistant**, and **Purchasing & Orders**) using **Streamlined
+Auto-Route** (or explicit specialist selection). Created agents published from
+the Lab use the [built-in template runtime](agent-creation.md#configuration-ownership)
+(or native `PromptAgentDefinition` for prompt-only agents): they have no tools
+or only fixed simulated read-only lookups, and never silently delegate to
+prebuilt specialists.
 
-The Lab supports two routing modes—neither is a network of agents freely
-messaging each other:
+- **Streamlined Auto-Route (active in the live Lab):** When **Let the Lab
+  choose** (`agent_id: "auto"`) is active, Container Apps sends only a bounded
+  leading excerpt (`<= 400` chars) to the configured triage model
+  (`WORKBENCH_TRIAGE_MODEL`, opt-in `cost`-mode `model-router-triage`) and
+  validates a strict allowlisted JSON decision:
+  - **`direct`:** Dispatches the full prompt and evidence directly to one
+    matching specialist over Foundry Private Endpoint via live SSE — zero
+    Coordinator hops and 1× evidence tokens.
+  - **`multi`:** Runs 2–3 matching specialists concurrently with domain-scoped
+    directives (instructing each specialist to answer only its own domain in
+    parallel), merges verified tool receipts, and returns attributed
+    `### <Specialist>` sections.
+  - **`clarify`:** Returns a warm, concise conversational reply without invoking
+    a specialist, paired with one-tap specialist chips in the UI so the user can
+    jump straight into the right specialist.
+  - **`fallback`:** Deterministically falls back to the first visible specialist
+    on triage timeout, budget refusal, or invalid triage JSON (never silently
+    fabricating a response).
+- **Optional Coordinator pattern (retired in the live Lab; reference pattern):**
+  In the legacy/optional coordinator architecture documented in
+  [coordinator profiles](agent-profiles.md) (and available for comparison in the
+  Troubleshooting Map and optional APIM review API), a hosted coordinator owns
+  the conversation and calls specialists as tools.
 
-- **Streamlined Direct Specialist / Auto-Route (single-specialist fast path):**
-  The **Triage Router** inside Container Apps sends a small ~100-token prompt
-  excerpt to a triage model to select the right specialist (skipping triage
-  when a user picks an explicit specialist), then dispatches the full prompt
-  and attachments directly to that specialist via the Foundry Responses API
-  over live SSE. Bypassing the coordinator hop eliminates one full LLM
-  round-trip and avoids re-sending large evidence payloads twice.
-- **Coordinator mode (multi-specialist synthesis or explicit handoff):** The
-  coordinator owns the conversation and calls one or more specialists as tools.
-  Specialists receive a complete request and return their findings to that same
-  coordinator, which remains available for multi-specialist synthesis,
-  clarification, fallback, and strict Document reviews.
-
-<img alt="Two routing modes for Lab agents in Microsoft Foundry Agent Service: top band shows streamlined Auto-Route where Container Apps Triage Router classifies a ~100-token excerpt and dispatches full evidence directly to the selected specialist over live SSE, saving one LLM round-trip; bottom band shows Coordinator mode in four numbered steps where a person asks in the Lab (1), the Coordinator calls focused flagship specialists as tools such as support_escalation or finance_control (2), returns findings with a tool record (3), and a person verifies the evidence (4)." src="images/agent-collaboration-dark.svg">
+<img alt="Routing comparison in Microsoft Foundry Agent Service: top band shows the live Lab's streamlined Auto-Route where Container Apps Triage Router classifies a bounded excerpt and dispatches directly to the selected specialist(s) over live SSE; bottom band shows the optional legacy Coordinator reference pattern where a Coordinator calls focused flagship specialists as tools (1–4) for human verification." src="images/agent-collaboration-dark.svg">
 
 [View full size](images/agent-collaboration-dark.svg) · [Edit the SVG template](images/agent-collaboration.template.svg) · [Request and result example](agent-profiles.md#example-handoff)
 
-In **Coordinator mode**, the four numbered steps work as follows:
+In the optional **Coordinator reference pattern** (bottom band of the diagram),
+the four numbered steps work as follows:
 
 | Step | Responsibility | What crosses the boundary |
 | --- | --- | --- |
-| Ask | A person supplies the question and evidence in the Lab. The backend calls the configured named agent by using managed identity. | The new message and bounded conversation context. |
-| Delegate | The coordinator selects a configured specialist tool (for example `support_escalation` or `finance_control`). Its instructions allow calling multiple specialists only when the user directly asks for multi-specialist synthesis. | A text request containing the full task, supplied evidence, and source identifiers. |
+| Ask | A person supplies the question and evidence in the Lab or governed API. The backend calls the configured named coordinator by using managed identity. | The new message and bounded conversation context. |
+| Delegate | The coordinator selects a configured specialist tool (for example `support_escalation` or `finance_control`). | A text request containing the full task, supplied evidence, and source identifiers. |
 | Return | The specialist responds to the coordinator's tool call. The tool wrapper accepts only a completed, nonempty response. | A tool result containing `status`, `agent`, and `output`. The Responses protocol carries the matching `call_id`. |
 | Review | The Lab checks the tool record and displays the answer. A person verifies sources and decides what to do next. | Findings, source references, questions, and verification flags. These aren't an approval or a guarantee of truth. |
 
-The model picks the route from the configured tools (or, in Auto-Route, the
-triage model picks a specialist from the prompt excerpt and falls back to the
-coordinator when a turn needs multi-specialist synthesis or is ambiguous). This
-isn't a deterministic workflow engine. An unclear request should produce one
-clarifying question before any specialist call. A failed or timed-out call must
-be reported as incomplete, never replaced with an invented review. The sample
-has no direct specialist-to-specialist calls, scheduled audit agents,
+In the active **Auto-Route** architecture, the triage model picks one
+specialist (`direct`), 2–3 specialists in parallel (`multi`), or a
+conversational clarification (`clarify`) against the live visible catalog — it
+isn't a deterministic workflow engine. A failed or timed-out specialist call is
+reported as incomplete, never replaced with an invented review. The sample has
+no direct specialist-to-specialist calls, scheduled audit agents,
 agent-triggered email, or external business writes. Optional infrastructure
 health notifications are separate from agent behavior.
 
-In the bottom band, steps 2 and 3 are the request and response stages of the
-**same Coordinator agent**. The blue service boundary is logical hosting, not a
-virtual network. The specialist boxes represent custom code for the four
-cross-sector flagship specialists (**Customer Support**, **Finance & Billing**,
-**Document Assistant**, and **Purchasing & Orders**). Profiles can change tool
-names and targets, so read the
-[profile contract](agent-profiles.md#specialist-contract) before changing them.
+In the diagram, the blue service boundary is logical hosting, not a virtual
+network. The specialist boxes represent the four cross-sector flagship
+specialists: three Hosted Agents (**Customer Support**, **Finance & Billing**,
+and MCP-backed **Purchasing & Orders**) plus one native Foundry Prompt Agent
+(**Document Assistant**). If an operator deploys a custom coordinator profile,
+read the [profile contract](agent-profiles.md#specialist-contract) before
+changing tool names or targets.
 
 This design keeps roles and handoffs clear, but it isn't production-ready.
 Tool verification tells you which configured call returned a result. It can't
@@ -177,29 +192,34 @@ Ordinary chat can also return clarification without a specialist receipt.
 ### Orchestration pattern
 
 Microsoft's [AI agent orchestration patterns](https://learn.microsoft.com/azure/architecture/ai-ml/guide/ai-agent-design-patterns)
-guide names five multi-agent patterns. Both of the Lab's routing modes adapt
-**handoff** (which the guide also calls routing), with clear trade-offs:
+guide names five multi-agent patterns. The live Lab's **Auto-Route** combines
+lightweight **handoff (routing)** for single-domain prompts (`direct`) with
+bounded **concurrent** fan-out for cross-domain prompts (`multi`):
 
-- **Coordinator mode:** Unlike textbook handoff where control transfers from
-  agent to agent, specialists are called as coordinator tools, every result
-  returns to the coordinator, and control stays with it. Use this when a single
-  turn needs multi-specialist synthesis, clarification, or explicit handoff.
-- **Auto-Route (direct specialist):** Container Apps runs a lightweight triage
-  router on a ~100-token prompt excerpt and dispatches the full evidence
-  directly to the chosen specialist—eliminating one full LLM round-trip and
-  avoiding re-sending large attachments through a coordinator on
-  single-specialist turns.
+- **Auto-Route (active in the live Lab):** Container Apps runs a lightweight
+  triage router on a bounded excerpt (`<= 400` chars) and dispatches the full
+  evidence directly to one specialist (`direct`) or concurrently to 2–3
+  specialists with domain-scoped directives (`multi`), or responds with a
+  conversational `clarify` turn and one-tap specialist chips — eliminating the
+  extra Coordinator LLM round-trip and avoiding re-sending large evidence
+  payloads twice.
+- **Coordinator pattern (optional reference pattern):** Unlike textbook handoff
+  where control transfers from agent to agent, specialists are called as
+  coordinator tools so every result returns to the coordinator. Retired in the
+  live Lab; kept as an optional pattern for custom
+  [coordinator profiles](agent-profiles.md) and the optional APIM review API.
 
-<img alt="The Lab's routing modes compared with Microsoft's five orchestration patterns: sequential, group chat, and magentic are not used, concurrent is not the default, and handoff (routing) is the closest match. Three cards compare Handoff in the guide (control transfers agent to agent), Lab Coordinator mode (specialists run as coordinator tools so control stays with the coordinator for multi-specialist synthesis or explicit handoff), and Lab Auto-Route direct specialist (Container Apps Triage Router classifies a ~100-token excerpt and dispatches full evidence directly to the chosen specialist, saving one LLM round-trip). People stay in charge and check each answer." src="images/orchestration-pattern-dark.svg">
+<img alt="The Lab's routing architecture compared with Microsoft's five orchestration patterns: sequential, group chat, and magentic are not used; handoff (routing) and bounded concurrent fan-out are the closest matches. Three cards compare textbook Handoff, the optional Coordinator reference pattern, and the live Lab's Auto-Route direct/parallel specialist dispatch. People stay in charge and check each answer." src="images/orchestration-pattern-dark.svg">
 
 [View full size](images/orchestration-pattern-dark.svg) · [Edit the SVG template](images/orchestration-pattern.template.svg)
 
 The Lab doesn't use sequential, group chat, or magentic orchestration. When a
-user directly asks for both review types, the coordinator can call both
-specialists on the same request, which is the nearest the Lab gets to
-concurrent orchestration. People stay outside the agent loop: they answer
-clarifying questions and check each answer, and no agent approves, denies, or
-acts on the result.
+user's prompt spans multiple domains under **Auto-Route**, the Lab fans out
+concurrently (`multi`) to 2–3 matching specialists with domain-scoped
+directives and merges their attributed replies and receipts. People stay
+outside the agent loop: they answer clarifying questions (or tap a specialist
+chip) and check each answer, and no agent approves, denies, or acts on the
+result.
 
 *Pattern names and descriptions are adapted from the Azure Architecture Center
 guide, which Microsoft licenses under
@@ -230,7 +250,7 @@ native capabilities before adding a custom orchestration layer.
 
 ## Component interactions
 
-<img alt="Lab components and connections: the browser runs the React web app over same-origin HTTPS and Voice Live WebSockets (with opt-in Entra sign-in) to the Lab's internal Container App, where the FastAPI request boundary validates requests, application routes handle chat, Voice Live (/api/voice/config and WS /api/voice/session), history, reviews, agent creation, and portable bundles, and FoundryGateway and the Voice bridge call Microsoft Foundry with a managed identity. Auto-Route and the Coordinator dispatch to the four flagship agents (Customer Support, Finance & Billing, Document Assistant, and Purchasing & Orders), all using the configured model deployment (model-router by default plus Voice Live). The routes read and write application records in Azure Cosmos DB (shared by default, or per-user when Entra sign-in is enabled). Foundry's platform dependencies are Storage, Cosmos DB, Azure AI Search, and Key Vault." src="images/lab-components-dark.svg">
+<img alt="Lab components and connections: the browser runs the React web app over same-origin HTTPS and Voice Live WebSockets (with opt-in Entra sign-in) to the Lab's internal Container App, where the FastAPI request boundary validates requests, application routes handle chat, Voice Live (/api/voice/config and WS /api/voice/session), history, reviews, agent creation, MCP tools, live dependency probes, and portable bundles, and FoundryGateway and the Voice bridge call Microsoft Foundry with a managed identity. Auto-Route dispatches directly or in parallel to the four flagship agents (Customer Support, Finance & Billing, Document Assistant as a native Prompt Agent, and MCP-backed Purchasing & Orders), all using the configured model deployment (model-router by default plus Voice Live). The routes read and write application records in Azure Cosmos DB (shared by default, or per-user when Entra sign-in is enabled). Foundry's platform dependencies are Storage, Cosmos DB, Azure AI Search, and Key Vault." src="images/lab-components-dark.svg">
 
 [View full size](images/lab-components-dark.svg) · [Edit the SVG template](images/lab-components.template.svg)
 
@@ -273,7 +293,7 @@ as a small sample pilot.
 
 ## Chat and delegation
 
-<img alt="How a chat request flows with live Server-Sent Events (SSE) streaming and Auto-Route intent triage, in eight numbered steps: the browser posts to /api/reviews with Accept: text/event-stream or JSON fallback (1); after pre-flight admission checks, Path A runs an explicit agent or Auto-Route (~100-token prompt excerpt sent to a triage model to pick a specialist) and dispatches directly to that specialist with full evidence and store=false (2), streaming deltas back (3); Path B runs Coordinator mode for multi-specialist synthesis, clarification, or fallback by calling the coordinator (4), which optionally delegates to a specialist and returns streamed answer plus tool outputs (5); Container Apps applies X-Accel-Buffering: no, bounds response size, sends 15-second keepalives, and streams SSE start, status, delta, and done events (or JSON fallback) to the browser without saving (6). Later, only if the user saves, the browser posts to /api/conversations (7) and the Lab creates or conditionally updates Cosmos DB history with managed identity (8), shared by default or per-user with opt-in Entra sign-in." src="images/lab-request-flow-dark.svg">
+<img alt="How a chat request flows with live Server-Sent Events (SSE) streaming and Auto-Route intent triage, in eight numbered steps: the browser posts to /api/reviews with Accept: text/event-stream or JSON fallback (1); after pre-flight admission checks, the live Lab runs an explicit agent or Auto-Route (bounded prompt excerpt sent to a triage model to pick direct specialist dispatch, parallel domain-scoped multi-specialist coordination, or a conversational clarify turn with one-tap specialist chips) with store=false (2–3), while the lower band shows the optional legacy Coordinator reference path (4–5); Container Apps applies X-Accel-Buffering: no, bounds response size, sends 15-second keepalives, and streams SSE start, status, delta, and done events (or JSON fallback) to the browser without saving (6). Later, only if the user saves, the browser posts to /api/conversations (7) and the Lab creates or conditionally updates Cosmos DB history with managed identity (8), shared by default or per-user with opt-in Entra sign-in." src="images/lab-request-flow-dark.svg">
 
 [View full size](images/lab-request-flow-dark.svg) · [Edit the SVG template](images/lab-request-flow.template.svg)
 
@@ -286,24 +306,34 @@ non-streaming JSON when `text/event-stream` isn't requested or is declined with
 checks before streaming begins, returning standard JSON HTTP errors on any
 pre-flight rejection.
 
-Two execution paths follow, both using managed identity with a named agent
-Responses client, `store=false`, and no automatic model retry:
+In the live Lab, requests call Foundry over its Private Endpoint using managed
+identity, `store=false`, and no automatic model retry:
 
-- **Path A — Explicit agent or Auto-Route intent triage (Steps 2–3):** When
-  `auto` routing is active, Container Apps sends a small ~100-token prompt
-  excerpt to a triage model to choose the matching specialist (skipping triage
-  when an explicit agent is selected), then dispatches the full prompt and
-  evidence directly to that specialist—bypassing the coordinator hop and
-  streaming deltas back immediately.
-- **Path B — Coordinator mode (Steps 4–5):** When a turn needs multi-specialist
-  synthesis, clarification, or fallback, the Lab calls the coordinator, which
-  may select one or more configured specialists as tools (each call separately
-  bounded and returning a named success result only after a completed, nonempty
-  response) or ask for clarification without invoking one.
+- **Active live Lab path — Explicit specialist or Streamlined Auto-Route:**
+  When `auto` routing (**Let the Lab choose**) is active, Container Apps sends
+  only a bounded leading excerpt (`<= 400` chars) to the configured triage
+  model (skipping triage when an explicit specialist is selected) and executes
+  one of four strict outcomes:
+  - **`direct`:** Dispatches the full prompt and evidence directly to the
+    matching specialist over live SSE (zero Coordinator hop, 1× evidence
+    tokens).
+  - **`multi`:** Runs 2–3 matching specialists concurrently with domain-scoped
+    directives, merges verified receipts, and returns attributed
+    `### <Specialist>` sections.
+  - **`clarify`:** Returns a concise conversational reply without invoking a
+    specialist, paired with one-tap specialist chips in Chat.
+  - **`fallback`:** Deterministically routes to the first visible specialist if
+    triage times out or errors.
+- **Optional reference path — Custom Coordinator profile:** The lower band of
+  the diagram illustrates the retired/optional Coordinator pattern
+  ([coordinator profiles](agent-profiles.md)), where a hosted coordinator owns
+  the conversation and delegates to specialists as bounded tools. It is not
+  deployed in the live 4-specialist Lab.
 
 Follow-ups in the same chat reuse that chat's Foundry agent session for up to
-10 minutes (and the coordinator likewise reuses each specialist's session), so
-later turns skip sandbox cold starts. In Step 6, Container Apps sets
+10 minutes, so later turns on Hosted Agents skip sandbox cold starts (and
+**Document Assistant**, a native Foundry Prompt Agent, needs no hosted
+container warm-up). In Step 6, Container Apps sets
 `Cache-Control: no-cache, no-store, no-transform` and `X-Accel-Buffering: no`,
 enforces `MAX_STREAMED_CHARS`, sends `: keepalive` heartbeats every 15 seconds,
 and streams `start`, `status`, `delta`, `reset`, `done`, and `error` events
@@ -362,8 +392,12 @@ private per user, and isn't an audit trail. See the
 
 The limits and deadlines in
 [Failure and capacity boundaries](#failure-and-capacity-boundaries) are
-process-local and require one worker and one replica. Dependency probes are
-cached, bounded, and separate from process liveness. Delivered notifications
+process-local and require one worker and one replica. Dependency probes
+(`GET /api/health/dependencies`, plus live on-demand probing via `?refresh=1`
+from **Developer tools** > **Diagnostics** > **Overview** and **Troubleshoot**)
+concurrently check Foundry per-agent endpoints over Private Endpoint, Cosmos
+DB, and the private MCP tool plane, and stay bounded and separate from process
+liveness (`/healthz`). Delivered notifications
 need action groups. The Lab can reuse existing groups or
 [create an opt-in email group with Terraform](lab-diagnostics.md#terraform-managed-alert-delivery).
 No recipients are configured by default.

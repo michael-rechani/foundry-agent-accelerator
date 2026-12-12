@@ -104,8 +104,9 @@ issues POs, waives quotes, or authorizes spend.
 
 ## Present without hiding the boundaries
 
-1. Open **Try an agent** (`/#chat` or `/#voice`), select one of the four agents,
-   and click **Try example** (or open `/#demos` for guided walkthrough cards).
+1. Open **Try an agent** (`/#chat` or `/#voice`), select one of the four
+   flagship agents (or leave **Let the Lab choose** selected for Auto-Route),
+   and click **Try example**.
    Expected findings are examples to verify, never a substitute for the real
    reply.
 2. Turn on **Presenter view** in the header for larger text; environment and
@@ -114,14 +115,17 @@ issues POs, waives quotes, or authorizes spend.
    receipts and Foundry trace link) alongside **Demo guide** checks. Nothing is
    sent, saved, or published automatically.
 4. Plan for ~30 seconds on the first turn of a new chat while a hosted agent
-   warms up; follow-ups in the same chat typically respond in seconds.
+   warms up; follow-ups in the same chat typically respond in seconds (and
+   **Document Assistant**, a native Foundry Prompt Agent, needs no hosted
+   container warm-up).
 5. Click **Start fresh** to clear local screen state without deleting saved
    history or hiding failures.
 
 Key bookmarks: `/#chat` (**Try an agent**), `/#voice` (**Voice Live**),
-`/#library` (**Start from a template**), `/#create` (**Published agents**),
-`/#demos` (**Guided demos**), and `/#architecture` (**Interactive Architecture
-Explorer**, also standalone on
+`/#build` (**Build your own** > **Design in plain English**), `/#created`
+(**Build your own** > **Published**), and `/#architecture` (**Developer tools**
+> **Diagnostics** > **Troubleshoot** — live Foundry/Cosmos/MCP health probes and
+the Interactive Architecture Explorer, also standalone on
 [GitHub Pages](https://michael-rechani.github.io/foundry-agent-accelerator/)).
 
 <a id="present-from-the-jump-box"></a>
@@ -133,14 +137,14 @@ Use the approved private access path for your environment:
 - **Azure Front Door Premium + Microsoft Entra ID sign-in (opt-in):** Open the
   Lab over HTTPS through Front Door's Private Link origin and sign in with
   Microsoft Entra ID. Saved chats and reviews stay scoped to your account under
-  **Recent chats** / **Saved history**.
+  **Developer tools** > **Diagnostics** > **Recent chats**.
 - **Private jump box (optional fallback):** When `enable_jumpbox = true`,
   connect over optional Standard Azure Bastion (`terraform/bastion/`) and share
   your screen.
 
 Before presenting, run [`.\workbench\demo-check.ps1`](../workbench/demo-check.ps1)
 (see the [ten-minute demo script](demo-script.md#before-you-start)) and verify
-**Privacy & sharing** under the message box. After presenting, delete any saved
+**Privacy & billing** under the message box. After presenting, delete any saved
 demo chats you no longer need; saved records expire after 30 days by TTL.
 
 ## One foundation, repeatable agent releases

@@ -86,7 +86,7 @@ changing configuration or credentials.
 | A chat, library preview, draft test, or review fails with `content_filtered` (HTTP 400). | Foundry content safety policy (`lab-baseline` or deployment RAI filter), with no automatic retry or fallback | [Foundry safety guardrails](../terraform/README.md#foundry-safety-guardrails), [Known limitations](governance.md#known-limitations) |
 | Requests return HTTP 429. | Process-local admission limits, or the model deployment at its own limit | [Storage and cost](lab-configuration-and-cost.md#storage-and-cost) |
 | A follow-up starts cold after a restart, delay, or overlapping request. | Process-local session lease/cache | [Agent session reuse](lab-diagnostics.md#agent-session-reuse) |
-| `/api/health/dependencies` returns 503. | Foundry or Cosmos access | [Diagnostics and caching](lab-diagnostics.md#diagnostics-and-caching) |
+| `/api/health/dependencies` returns 503. | Foundry per-agent endpoints, Cosmos DB, or MCP tool plane access — click **Run live check** (`?refresh=1`) in **Developer tools** > **Diagnostics** > **Overview** or **Troubleshoot** (`/#architecture`) | [Diagnostics and caching](lab-diagnostics.md#diagnostics-and-caching) |
 | A review stays **running** or shows **Interrupted**. | Review recovery window | [Recover an interrupted review](review-workflow.md#recover-an-interrupted-review) |
 | A review state or next action is unclear. | Review lifecycle | [Review states](review-workflow.md#review-states) |
 
@@ -118,7 +118,7 @@ changing configuration or credentials.
 | Created-agent publication fails with `operator_permissions_required`. | Lab identity's Foundry role | [Foundry User and Foundry Project Manager](permissions.md#foundry-user-and-foundry-project-manager), [agent creation troubleshooting](agent-creation.md#troubleshooting) |
 | Publishing a hosted agent fails with an authorization error. | Publisher's Foundry role | [Foundry User and Foundry Project Manager](permissions.md#foundry-user-and-foundry-project-manager), [Not assigned by this repository](permissions.md#not-assigned-by-this-repository) |
 | Terraform can't create role assignments, read state, or refresh the Container App. | Operator prerequisites | [Not assigned by this repository](permissions.md#not-assigned-by-this-repository) |
-| The review coordinator gets 401 or 403 when it calls a specialist. | Foundry Agent Consumer from `coordinator_agent_access` | [Coordinator agent access](permissions.md#coordinator-agent-access) |
+| An optional custom review coordinator gets 401 or 403 when it calls a specialist. | Foundry Agent Consumer from `coordinator_agent_access` | [Coordinator agent access](permissions.md#coordinator-agent-access) |
 | A portal user sees agent metrics but not traces. | Monitoring Reader on the Application Insights component | [Not assigned by this repository](permissions.md#not-assigned-by-this-repository) |
 | An Agent Service backing resource denies the project identity. | Assignments made inside the AVM module | [Assigned by the pinned AVM module](permissions.md#assigned-by-the-pinned-avm-module) |
 | You need to know why a role exists, and the reference doesn't say. | Gaps in the source | [Unconfirmed items](permissions.md#unconfirmed-items) |

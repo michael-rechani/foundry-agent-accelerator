@@ -54,7 +54,7 @@ For developers who change agents, evaluate quality, or extend the architecture.
 
 | Guide | Use it to |
 | --- | --- |
-| [Interactive Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/) | Explore the unified private Azure topology (Workload VNet + peered Management VNet with Private CI Runner and optional Bastion/Jumpbox toggle), compare Streamlined Auto-Route vs Coordinator traffic flows across 7 scenarios, and inspect Private Endpoints, DNS, RBAC, and Terraform paths (also at `/#architecture` in the Lab). |
+| [Interactive Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/) | Explore the unified private Azure topology (Workload VNet + peered Management VNet with Private CI Runner and optional Bastion/Jumpbox toggle), inspect Streamlined Auto-Route vs reference Coordinator traffic flows across 7 scenarios, and inspect Private Endpoints, DNS, RBAC, and Terraform paths (also built into the Lab at **Developer tools** > **Diagnostics** > **Troubleshoot**, `/#architecture`, with live Foundry, Cosmos DB, and MCP probes). |
 | [Architecture](architecture.md) | Understand the components, data flows, and trust boundaries. |
 | [Agent governance and risk map](governance.md) | Map the sample's controls (including the `lab-baseline` Foundry RAI policy and `content_filtered` handling) and gaps to the OWASP Top 10 for Agentic Applications, and see the known limitations in one place. |
 | [Extension guide](architecture-assessment.md) | Add new agent examples without rebuilding the platform. |
@@ -64,7 +64,7 @@ For developers who change agents, evaluate quality, or extend the architecture.
 | [Evaluation test cases and acceptance](evaluation-test-cases.md) | Read the evaluation profiles, the cases in each, and what every case expects. |
 | [Run an approved live evaluation](evaluation-live-run.md) | Prepare staging, run the evaluation, and understand costs, retention, and interrupted runs. |
 | [Evaluation SDK contract, comparison, and tracing](evaluation-sdk-comparison-tracing.md) | See what the offline SDK tests establish, compare candidates, and set up tracing. |
-| [Agent library scorecards](library-scorecards.md) | Read the library's acceptance cases, the Lab's **Test results** tab, and the sign-off workflow. |
+| [Agent library scorecards](library-scorecards.md) | Read the offline acceptance cases, 5×5 scorecard evidence (`GET /api/agent-scorecards`), and the human sign-off workflow. |
 | [Agent Optimizer](agent-optimizer.md) | Improve a hosted review agent's instructions and model with the Foundry Agent Optimizer, behind a review gate. |
 | [Cost comparison](../cost-comparison/README.md) | Compare Azure GPU VM costs with Foundry hosted-agent costs. |
 | [Optional integrations](optional-integrations.md) | Review integration paths that sit outside the core demo. |
@@ -82,9 +82,10 @@ For developers who change agents, evaluate quality, or extend the architecture.
 | **Hosted agent** | Agent code that Foundry Agent Service packages and runs. Each publish creates an immutable **version**. The agent's **endpoint route** decides which version receives traffic. |
 | **The Lab** | The browser app in [`workbench/`](../workbench/). Its title bar reads **Foundry Agent Lab**. |
 | **Prebuilt agents** | The agents a developer publishes from [`hosted-agents/`](../hosted-agents/). See [agent names](#agent-names). |
-| **Created agents** | Agents published from **Build your own** (`/#create`). They appear under **Build your own** > **Published agents**. |
-| **Coordinator** | An agent that receives your request, asks one specialist to do the work, and returns the findings. |
-| **Specialist** | An agent that Auto-Route or the coordinator calls directly or as a tool, such as **Customer Support** or **Finance & Billing**. |
+| **Created agents** | Agents published from **Build your own** (`/#build`). They appear under **Build your own** > **Published** (`/#created`). |
+| **Auto-Route** | The Lab's default routing path (**Let the Lab choose**), replacing the retired hosted Coordinator agent. Routes `direct` to one specialist, coordinates 2–3 specialists in parallel with domain-scoped `multi` directives, or asks a conversational `clarify` question with one-tap specialist chips. |
+| **Coordinator** | Optional multi-agent orchestration pattern where a hosted coordinator agent calls specialists as tools ([coordinator profiles](agent-profiles.md)). Retired in the live Lab in favor of **Auto-Route**; still documented as a reference pattern and optional APIM review API backend. |
+| **Specialist** | One of the four flagship agents that **Auto-Route** dispatches directly (or that an optional coordinator profile calls as a tool), such as **Customer Support** or **Finance & Billing**. |
 | **Platform infrastructure** | The Azure resources in the [`terraform/`](../terraform/) root. The Lab, Bastion, and monitoring each have their own Terraform root and state. |
 | **Operator** | The person who deploys and administers Azure resources and the Lab, and who confirms agent publication. |
 | **Developer** | The person who changes agent code or instructions and publishes new prebuilt agent versions. |
@@ -98,16 +99,18 @@ Each flagship agent has a display name in the Lab, a catalog ID in
 `workbench/agents.json`, and an agent name in Foundry. Use the Foundry name
 when you look for the agent or its traces in the Foundry portal.
 
-| Lab display name | Lab catalog ID | Foundry agent name | Source |
-| --- | --- | --- | --- |
-| **Customer Support** (default) | `customer-support-escalation` | `customer-support-escalation-agent` | [`customer-support-escalation.json`](../workbench/agent_templates/agents/customer-support-escalation.json) |
-| **Finance & Billing** | `finance-contract-control` | `finance-contract-control-agent` | [`finance-contract-control.json`](../workbench/agent_templates/agents/finance-contract-control.json) |
-| **Document Assistant** | `document-intake` | `document-intake-agent` | [`document-intake.json`](../workbench/agent_templates/agents/document-intake.json) |
-| **Purchasing & Orders** | `purchasing-order-assistant` | `purchasing-order-assistant-agent` | [`purchasing-order-assistant.json`](../workbench/agent_templates/agents/purchasing-order-assistant.json) |
-| Not listed in the Lab | Not applicable | `basic-responses-agent` (default name) | [`basic-responses-agent/`](../hosted-agents/basic-responses-agent/) |
+| Lab display name | Lab catalog ID | Foundry agent name | Runtime | Source |
+| --- | --- | --- | --- | --- |
+| **Customer Support** | `customer-support-escalation` | `customer-support-escalation-agent` | Hosted Agent | [`customer-support-escalation.json`](../workbench/agent_templates/agents/customer-support-escalation.json) |
+| **Finance & Billing** | `finance-contract-control` | `finance-contract-control-agent` | Hosted Agent | [`finance-contract-control.json`](../workbench/agent_templates/agents/finance-contract-control.json) |
+| **Document Assistant** | `document-intake` | `document-intake-prompt-agent` | Native Foundry Prompt Agent (`PromptAgentDefinition`, no container) | [`document-intake.json`](../workbench/agent_templates/agents/document-intake.json) |
+| **Purchasing & Orders** | `purchasing-order-assistant` | `purchasing-order-assistant-agent` | Hosted Agent (MCP-backed) | [`purchasing-order-assistant.json`](../workbench/agent_templates/agents/purchasing-order-assistant.json) |
+| Not listed in the Lab | Not applicable | `basic-responses-agent` (default name) | Hosted Agent baseline | [`basic-responses-agent/`](../hosted-agents/basic-responses-agent/) |
 
-The Lab shows all four flagship agents by default. Operators can narrow the
-visible catalog with the `visible_agents` setting described in the
+The Lab shows all four flagship agents by default under **Try an agent**, with
+**Let the Lab choose** (**Auto-Route**) selected initially when at least two
+standalone specialists are visible. Operators can narrow the visible catalog
+with the `visible_agents` setting described in the
 [Lab guide](../workbench/README.md).
 
 ## Related content

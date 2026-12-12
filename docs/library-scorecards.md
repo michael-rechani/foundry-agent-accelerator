@@ -2,8 +2,12 @@
 
 [Home](../README.md) / [Docs](README.md) / [Evaluations](../evaluations/README.md) / Library scorecards
 
-Acceptance cases, the **Test results** tab in the Lab, and the workflows for
-recording an agent's test answers again and signing them off all live here.
+Acceptance cases, the generated scorecard file (`workbench/agent_scorecards.json`,
+served by `GET /api/agent-scorecards`), and the workflows for recording a
+template's test answers again and signing them off all live here. (The
+standalone **Agent library** / **Test results** tab was retired from the Lab UI
+when the four flagship agents moved directly under **Try an agent**, while the
+offline scorecard pipeline and API remain active.)
 This page is part of the [evaluation guide](../evaluations/README.md).
 Everything on it runs offline except `library_runs.py record --yes`, which calls
 Foundry and costs money.
@@ -217,7 +221,8 @@ rules as these cases. See [Agent creation](agent-creation.md#test-a-draft-before
 
 ### Test results in the Lab
 
-Each library agent's **Test results** tab comes from
+Each flagship template's offline scorecard (`workbench/agent_scorecards.json`,
+served at `GET /api/agent-scorecards`) comes from
 [scorecards.py](../evaluations/scorecards.py). It's offline, like `library_checks.py`:
 
 ```powershell
@@ -231,7 +236,7 @@ times and token counts from
 [the run's metrics](../evaluations/evidence/library-acceptance-2026-09-29-metrics.jsonl), and
 adds the other four runs of each case from
 [the repeat file](../evaluations/evidence/library-repeat-2026-09-29.jsonl). A case passes only
-when all five of its runs pass, and the tab shows how many of an agent's runs
+when all five of its runs pass, and the scorecard records how many of an agent's runs
 passed. The answer a person reads is run 1. The repeats are screened but not
 read. An agent's median time and average cost cover all 25 of its runs. It prices
 the tokens with
@@ -242,8 +247,8 @@ API (replacing the earlier 2026-09-28 North Central US snapshot, which remains i
 `gpt-5.4-mini` list rates are unchanged, and the 2026-12 snapshot adds all 19
 default Model Router models, the `$0.14 / 1M` routing fee, standalone GA models,
 and Voice Live rates). Costs cover model tokens only, not hosting, storage or monitoring. The
-times come from a direct run on a local machine, and the tab identifies them
-as recorded test times rather than typical live-Lab latency. Every
+times come from a direct run on a local machine and are labeled as recorded
+test times rather than typical live-Lab latency. Every
 scorecard shows **Waiting for a person** until someone reads the answers.
 `scorecards.py` also fails if the shared runtime policy or an agent's template
 instructions changed after its answers were recorded.
@@ -251,7 +256,7 @@ instructions changed after its answers were recorded.
 them again. For any template with recorded answers, it also fails if one of that
 template's cases has no recorded answer, so a new case can't drop out of an
 existing scorecard unnoticed (templates without any recorded run yet show no
-results in the Lab until their first recording). `test_scorecards.py` fails if the
+results until their first recording). `test_scorecards.py` fails if the
 Lab's copy drifts from the
 evidence, or if an agent's **Reviewed** label doesn't match it. An agent is
 marked **Reviewed** exactly when a person has signed off its answers and every
@@ -265,7 +270,7 @@ python scorecards.py signoff --reviewer "Their Name" --all          # or name ag
 
 That writes `evidence/signoffs.json` with the reviewer,
 the date and a fingerprint of the answers they read, then regenerates the Lab's
-copy. The tab then shows **Signed off** with their name and the date. If an
+copy. The scorecard then records **Signed off** with their name and the date. If an
 answer changes later, `scorecards.py` fails until someone reads that agent's
 answers again. Don't run `signoff` on someone else's behalf.
 
@@ -274,15 +279,15 @@ sign-off of one of them is stale, and replaces that sign-off with the new one.
 Read the changed answers first. The new sign-off certifies exactly what the
 reviewer read. A normal `write` or `check` still fails on a stale sign-off.
 
-The library's **Reviewed** label comes from `workbench/agent_templates/`, not
+A template's **Reviewed** label comes from `workbench/agent_templates/`, not
 from the sign-off file, so every agent shows **Not yet reviewed** until you also set
 `"readiness": "reviewed"` in its file's `metadata` in
 `workbench/agent_templates/agents/` and regenerate
 [the frontend's catalog fixture](../workbench/frontend/README.md#library-performance-and-log-coverage).
 `test_scorecards.py` names any agent whose label and sign-off disagree.
 
-Each scorecard case also carries the request it sent (`input`). The **Take it to
-Foundry** tab turns those into a JSONL file for a Foundry evaluation: one row per
+Each scorecard case also carries the request it sent (`input`), which can be
+turned into a JSONL file for a Foundry evaluation: one row per
 case, with the request in `query` and the case ID, category and rubric as extra
 columns. The rows follow Foundry's [evaluation dataset
 schema](https://learn.microsoft.com/azure/foundry/observability/how-to/evaluation-dataset-schema)

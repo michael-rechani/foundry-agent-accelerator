@@ -2,10 +2,18 @@
 
 [Home](../README.md) / [Docs](README.md) / Coordinator profiles
 
-A coordinator profile points the review coordinator at a reviewed set of
+A coordinator profile points an optional review coordinator at a reviewed set of
 instructions, specialist bindings, and smoke checks. With one, an operator can
 swap a bounded use case without changing Terraform or editing coordinator
 Python. Profiles configure hosted agents in Microsoft Foundry.
+
+> [!NOTE]
+> The live Lab retired the hosted Coordinator agent in favor of streamlined
+> **Auto-Route** (`direct` specialist dispatch, parallel domain-scoped `multi`
+> coordination across 2–3 specialists, and conversational `clarify` turns with
+> one-tap specialist chips; see [architecture](architecture.md#agent-collaboration)).
+> Coordinator profiles remain supported as an optional reference pattern for
+> custom coordinator deployments and the optional APIM governed review API.
 
 ## In this guide
 
@@ -47,10 +55,10 @@ New creation doesn't expose hidden catalog entries.
 
 | Display name | Catalog ID | Runtime configuration source |
 | --- | --- | --- |
-| **Customer Support** | `customer-support-escalation` | Flagship template [`customer-support-escalation.json`](../workbench/agent_templates/agents/customer-support-escalation.json) and `workbench/agents.json`. |
-| **Finance & Billing** | `finance-contract-control` | Flagship template [`finance-contract-control.json`](../workbench/agent_templates/agents/finance-contract-control.json) and `workbench/agents.json`. |
-| **Document Assistant** | `document-intake` | Flagship template [`document-intake.json`](../workbench/agent_templates/agents/document-intake.json) and `workbench/agents.json`. |
-| **Purchasing & Orders** | `purchasing-order-assistant` | Flagship template [`purchasing-order-assistant.json`](../workbench/agent_templates/agents/purchasing-order-assistant.json) and `workbench/agents.json`. |
+| **Customer Support** | `customer-support-escalation` | Hosted Agent (`customer-support-escalation-agent`); flagship template [`customer-support-escalation.json`](../workbench/agent_templates/agents/customer-support-escalation.json) and `workbench/agents.json`. |
+| **Finance & Billing** | `finance-contract-control` | Hosted Agent (`finance-contract-control-agent`); flagship template [`finance-contract-control.json`](../workbench/agent_templates/agents/finance-contract-control.json) and `workbench/agents.json`. |
+| **Document Assistant** | `document-intake` | Native Foundry Prompt Agent (`document-intake-prompt-agent`, `PromptAgentDefinition`); flagship template [`document-intake.json`](../workbench/agent_templates/agents/document-intake.json) and `workbench/agents.json`. |
+| **Purchasing & Orders** | `purchasing-order-assistant` | Hosted Agent, MCP-backed (`purchasing-order-assistant-agent`); flagship template [`purchasing-order-assistant.json`](../workbench/agent_templates/agents/purchasing-order-assistant.json) and `workbench/agents.json`. |
 
 The four flagship catalog entries cover the active cross-industry lineup in
 `workbench/agents.json`. When an operator introduces a custom coordinator

@@ -182,18 +182,35 @@ identity, not workspace shared keys. The cap can delay stopping ingestion and
 isn't a hard billing limit. Retained logs and scheduled-query alerts incur Azure
 charges.
 
-Every minute the backend checks configured Foundry agents without generating
-responses and performs an empty-result Cosmos query. It caches the results at
-`/api/health/dependencies`. Failures return 503 without exception details.
-Failed probes emit `workbench_dependency_failed` with the dependency,
-exception class, and probe duration (`elapsed_ms`). A failed Foundry probe also
-says which step it was in (`stage`: `token` for the managed-identity sign-in,
-`read` for reading the agents) and how long each step ran (`token_ms`,
+At startup, every minute in the background, and on demand via
+`GET /api/health/dependencies?refresh=1` (subject to a 5-second live-probe
+cooldown, invoked by **Run live check** in **Developer tools** >
+**Diagnostics** > **Overview** and **Troubleshoot**), the backend concurrently
+probes three dependencies without generating model responses:
+
+- **Foundry** (over Private Endpoint): acquires a managed-identity token and
+  probes each configured agent endpoint, returning overall `foundry` readiness
+  plus `foundry_detail` (`elapsed_ms`, `token_ms`, `read_ms`, `error_type`, and
+  per-agent `agents` status, latency, and `error_type`).
+- **Cosmos DB** (over Private Endpoint): executes an empty-result query,
+  returning `cosmos` readiness plus `cosmos_detail` (`elapsed_ms`,
+  `error_type`).
+- **MCP tool plane**: checks the private `/api/mcp` tool catalog and configured
+  knowledge mode (`curated` or `azure_ai_search`), returning `mcp` readiness
+  plus `mcp_detail` (`elapsed_ms`, `tool_count`, `knowledge_mode`,
+  `search_status`, `search_ms`, `error_type`).
+
+The response caches results for `GET /api/health/dependencies` (returning
+`probed_live: true` when `?refresh=1` ran a fresh probe) and returns HTTP 503
+when Foundry or Cosmos is unavailable without exposing raw exception messages or
+stack traces. Failed probes emit `workbench_dependency_failed` with the
+dependency, exception class, and probe duration (`elapsed_ms`). A failed Foundry
+probe also says which step it was in (`stage`: `token` for the managed-identity
+sign-in, `read` for reading the agents) and how long each step ran (`token_ms`,
 `read_ms`), so a stall can be placed before or after sign-in. Each successful
 `workbench_dependencies` heartbeat logs the same timings as `foundry_ms`,
 `foundry_token_ms`, `foundry_read_ms`, and `cosmos_ms`, so slow-but-passing
-checks are visible too. These fields aren't in the
-`/api/health/dependencies` response. Probes have no request ID because they run
+checks are visible too. Probes have no request ID because they run
 outside a browser request. Every error body from the chat, history, agent, and
 review APIs carries the same `request_id` as the `X-Correlation-ID` header. Use it to find a
 failed API request's `workbench_request` event, and never collect submitted text

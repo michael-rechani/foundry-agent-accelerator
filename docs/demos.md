@@ -11,11 +11,16 @@ tips, see [Showcase](showcase.md); for a timed 10-minute run-of-show, see
 
 | Scenario | Status | Where to open in the Lab | What you'll verify |
 | --- | --- | --- | --- |
-| [Create and try a baseline agent](#create-and-try-a-baseline-agent) | **Available** | **Build your own** > **Start from a template** (`/#library`) or **Published agents** (`/#create`) | Turn a prepared flagship template into a deployed Foundry agent after cost/operator confirmation. |
-| [Customer Support](#support-escalation-triage) | **Available** | **Try an agent** > **Customer Support** (Chat & **Voice Live**) | Preserves conflicting UTC timestamps (`02:00` vs `03:30 UTC`), routes `$750` credit to VP Customer Success, drafts `UNSENT DRAFT` reply. |
-| [Finance & Billing](#finance-and-contract-control) | **Available** | **Try an agent** > **Finance & Billing** | Reconciles `STMT-4418` (`$1,400.00` / `28.00%` variance over `$5,000.00` agreed) cleanly with `$0.00` remainder, separates `Net 15`/auto-renewal conflicts, routes approvals. |
-| [Document Assistant](#form-field-extraction) | **Available** | **Try an agent** > **Document Assistant** | Answers policy Q&A citing Handbook `4.2` (`15` days) vs `TM-2027-03` (`10` days), confirms `$500` pre-approval, leaves unstated meal allowance blank. |
-| [Purchasing & Orders](#purchasing-and-orders) | **Available** | **Try an agent** > **Purchasing & Orders** (Chat & **Voice Live**) | Computes exact `$10,272.50` quote (`$1,772.50` over `$8,500` budget), blocks order splitting to bypass 3 quotes, flags unconfirmed tax, drafts `UNSENT DRAFT` PO request. |
+| [Create and try a baseline agent](#create-and-try-a-baseline-agent) | **Available** | **Build your own** > **Design in plain English** (`/#build`) and **Published** (`/#created`) | Design a custom or template-matched agent in plain English and publish it to Foundry after cost/operator confirmation. |
+| [Customer Support](#support-escalation-triage) | **Available** | **Try an agent** > **Customer Support** (Hosted, Chat & **Voice Live**) | Preserves conflicting UTC timestamps (`02:00` vs `03:30 UTC`), routes `$750` credit to VP Customer Success, drafts `UNSENT DRAFT` reply. |
+| [Finance & Billing](#finance-and-contract-control) | **Available** | **Try an agent** > **Finance & Billing** (Hosted) | Reconciles `STMT-4418` (`$1,400.00` / `28.00%` variance over `$5,000.00` agreed) cleanly with `$0.00` remainder, separates `Net 15`/auto-renewal conflicts, routes approvals. |
+| [Document Assistant](#form-field-extraction) | **Available** | **Try an agent** > **Document Assistant** (Native Foundry Prompt Agent) | Answers policy Q&A citing Handbook `4.2` (`15` days) vs `TM-2027-03` (`10` days), confirms `$500` pre-approval, leaves unstated meal allowance blank. |
+| [Purchasing & Orders](#purchasing-and-orders) | **Available** | **Try an agent** > **Purchasing & Orders** (Hosted, MCP-backed, Chat & **Voice Live**) | Computes exact `$10,272.50` quote (`$1,772.50` over `$8,500` budget), blocks order splitting to bypass 3 quotes, flags unconfirmed tax, drafts `UNSENT DRAFT` PO request. |
+
+You can also stay on **Let the Lab choose** (Auto-Route, the default in **Try an
+agent**) to let the Lab dispatch `direct` to the right specialist, coordinate
+2–3 specialists in parallel for cross-domain questions, or ask a conversational
+clarifying question with one-tap specialist chips.
 
 ## Prepare once, demonstrate separately
 
@@ -40,15 +45,18 @@ Before inviting participants:
 
 Requires operator-enabled creation ([setup](agent-creation.md#enable-publication)).
 
-1. Open **Build your own** > **Start from a template** (`/#library`) or
-   **Design in plain English** (`/#chat`).
-2. Pick a template (or draft a blueprint in Chat), review its fixed tools and
-   limits, and edit its name or task instructions if needed.
+1. Open **Build your own** > **Design in plain English** (`/#build`).
+2. Describe the job (or import a `.agent-bundle.zip`), review the generated
+   blueprint in the **Split-Pane Live Agent Canvas** (including any matched
+   template's fixed tools and limits), and edit its name or task instructions if
+   needed.
 3. Confirm costs and shared visibility (and operator key unless Entra sign-in or
-   private presenter mode applies) to publish a new `lab-demo-...` Foundry agent.
-4. Track live upload, provisioning, and routing under **Published agents**
-   (`/#create`), then try the sample input in **Chat** and inspect **How I got
-   this** receipts.
+   private presenter mode applies) to publish a new `lab-demo-...` Foundry agent
+   (Hosted Agent for tool-using templates, or zero-container native Foundry
+   Prompt Agent for prompt-only setups).
+4. Track live upload, provisioning, and routing under **Build your own** >
+   **Published** (`/#created`), then try the sample input in **Try an agent**
+   (`/#chat`) and inspect **How I got this** receipts.
 
 In local preview mode, steps 1–2 run offline without model calls or publication.
 
