@@ -63,10 +63,10 @@ removes the receipt and allows another creation. There is only one receipt and
 it does not expire while an outcome could still be uncertain. It survives tab
 and browser restarts until cleared, but does not coordinate separate browser
 profiles or devices. If you clear browser data while the result is unknown,
-check **Made in this Lab** before starting another request.
+check **Build your own** > **Published** (`/#created`) before starting another request.
 
 If publication has a saved record
-but did not finish, open **Made in this Lab** and resume that record rather
+but did not finish, open **Build your own** > **Published** (`/#created`) and resume that record rather
 than starting another. **Chat with it** is available only for the same verified
 ready agent. Use fictional inputs only; this is a supervised demo path.
 
@@ -102,8 +102,9 @@ collapsed or reopened from the Chat header):
   Per-revision draft test results and publication state stay intact as you
   iterate in the same browser tab.
 - **Round-trip `.agent-bundle.zip` import and remix:** Drop a previously
-  exported `.agent-bundle.zip` or `.foundry-agent.json` directly onto **Chat**,
-  choose **Import** in the Chat composer, or use **Agents** > **Import bundle**.
+  exported `.agent-bundle.zip` or `.foundry-agent.json` directly onto
+  **Build your own** > **Design in plain English** (`/#build`) or **Chat**, or
+  choose **Import** in the composer.
   The browser-side bounded ZIP/JSON importer parses stored or deflate entries
   locally (no model call and no server upload on import), opens the spec as the
   `Imported` revision in the canvas, and grounds your first remix turn so
@@ -178,7 +179,7 @@ test cases, so a good case still has to be reviewed and added by a person. The
 panel needs no operator key and works when agent creation is off, but every call
 uses the shared model and may incur cost. A revision call that the Lab rejects
 is still a model call, so the message says so. Accepted text is used by
-**Create in Foundry** in that card and by **Start from** on the same card. **Start from** opens the Create agent page with the goal and the accepted text. On the
+**Create in Foundry** in that card and when opening the review step from the same card. On the
 review step the text appears with a note that you accepted it while testing, and
 **Use the prepared text instead** switches to the template's own text and back.
 
@@ -188,9 +189,9 @@ review step the text appears with a note that you accepted it while testing, and
 
 The accepted text applies only while the template and the goal stay as they were
 when you accepted it. If you change either, the page says so and the prepared
-text is used. If a setup is already under review on that page, **Start from**
-leaves it as it is. **Start over with new cases** and publishing both drop the
-accepted text. Opening Create agent from a library template or `/#create` never
+text is used. If a setup is already under review on that page, launching a new
+setup from the card leaves it as it is. **Start over with new cases** and publishing both drop the
+accepted text. Opening **Build your own** (`/#build`, or the compatibility hash `/#create`) directly never
 carries accepted text.
 
 Switching to another Lab page and returning to **Chat** keeps the spec card's
@@ -236,13 +237,15 @@ uses the same instructions and simulated read-only lookups as a library preview.
 The Lab scores the answer with `workbench/case_scoring.py`, the same screen the
 offline library checks use.
 
-The Create page lists the Lab's four cross-industry flagship templates in the
-**Cross-sector** group, matching the **Agent library**. Every template is
-marked **Not yet reviewed** until a person has read its recorded test answers
-and signed off (see **Test results** in the **Agent library**). They pass
-offline contract and acceptance tests but aren't yet validated live. Open the
-**Agent library** (or the [flagship agent lineup](flagship-agent-lineup.md)) to
-see what each one does.
+The Lab ships four cross-industry flagship templates under
+`workbench/agent_templates/agents/` (surfaced live under **Try an agent**, and
+available for drafting/remixing under **Build your own** > **Design in plain
+English**, `/#build`). Every template is marked **Not yet reviewed** until a
+person has read its recorded test answers and signed off (see
+[library scorecards](library-scorecards.md) and `GET /api/agent-scorecards`).
+They pass offline contract and acceptance tests but aren't yet validated live.
+See the [flagship agent lineup](flagship-agent-lineup.md) for what each one
+does and which Foundry runtime it uses.
 
 | Template | You give it | You get back |
 | --- | --- | --- |
@@ -500,7 +503,7 @@ For non-Terraform operators, the equivalent server configuration is:
 | `WORKBENCH_MAX_CREATED_AGENTS` | Defaults to 5. Allowed range 1-20. Failed or unconfirmed attempts still count |
 | `WORKBENCH_PUBLICATION_TIMEOUT_SECONDS` | Defaults to 600. Allowed range 30-900 |
 | `WORKBENCH_LIBRARY_PREVIEW_ENABLED` | `true` (default) or `false`. When `true` in private mode with a creation model configured, **Chat** can run library definitions as unsaved previews on that model without publishing an agent. Previews use only simulated read-only lookups, and each message may incur model cost. The same setting turns on **Test this draft first**, whose test and revision calls also use the model. Other values fail startup. |
-| `WORKBENCH_UNFINISHED_AGENTS_ENABLED` | `true` or `false` (default). When `false`, the Lab offers, previews, drafts and creates only **featured** library agents: those marked Focus or signed off as Reviewed. Everything else stays in the code but is hidden from the Library, Chat, Create and the job finder, and the API refuses it. Agents you already created keep working. Set by `unfinished_agents_enabled` in Terraform. Other values fail startup. Guided demos use agents that are not featured yet, so they show their "no matching agent" state until you turn this on. |
+| `WORKBENCH_UNFINISHED_AGENTS_ENABLED` | `true` or `false` (default). When `false`, the Lab offers, previews, drafts and creates only **featured** templates: those marked Focus or signed off as Reviewed. Everything else stays in the code but is hidden from **Try an agent** and **Build your own**, and the API refuses it. Agents you already created keep working. Set by `unfinished_agents_enabled` in Terraform. Other values fail startup. |
 
 The existing `WORKBENCH_MODE=private`, Foundry endpoint, managed identity,
 trusted hosts/origins, and Cosmos configuration still apply. Invalid opt-in
@@ -598,8 +601,9 @@ change until an operator explicitly enables and approves it.
   are never exposed by `/api/config` or stored in Cosmos.
 - **Owner attribution (`created_by`):** Every newly created agent stores
   `created_by` (`display_name`, `principal_name`, and `principal_id`) in its
-  Cosmos record and displays it in **Made in this Lab** and **Ready to chat**.
-  Pre-existing agents without `created_by` continue to render cleanly.
+  Cosmos record and displays it in **Build your own** > **Published**
+  (`/#created`). Pre-existing agents without `created_by` continue to render
+  cleanly.
 - **Owner-scoped saved history:** Saved conversations (`/api/conversations`)
   and saved document reviews (`/api/review-runs`) require a valid authenticated
   Entra principal (`403` `entra_signin_required` when EasyAuth headers are
@@ -720,8 +724,8 @@ answer also carries a fingerprint of the instructions its agent had when it ran,
 and another of the test it ran against (input, fixtures, model profile and tools).
 The build fails when either changes afterwards, so the results can't describe
 instructions or a test the Lab no longer uses. Each case includes the
-request that was sent, which the library's **Take it to Foundry** tab turns into
-a downloadable evaluation file.
+request that was sent (`input`) so operators can turn scorecard cases into a
+Foundry evaluation dataset alongside the saved agent record.
 
 Only `main.py`, `demo_tools.py`, and `requirements.txt` enter the
 deterministic ZIP package. Prompts can't upload source, install dependencies, select
@@ -781,16 +785,16 @@ tests name any step that's missed.
 
 For a source/configuration export, see
 [portable agent bundles](../hosted-agents/README.md#portable-agent-bundles).
-The saved-agent API exposes its `runtime_hash` so the exporter can require the
-exact matching runtime source. In the Lab, a library entry's **Take it to
-Foundry** tab downloads a ready agent's saved record (`GET /api/agents/{id}`).
-With **Developer tools** on, it also shows the `bundle.py export-created`,
-`inspect`, and `deploy` commands; building and deploying the bundle remain CLI
-steps in your own environment. An archived three-file runtime from before the
+The saved-agent API (`GET /api/agents/{id}`) exposes a ready agent's record and
+`runtime_hash` so the exporter can require the exact matching runtime source.
+From **Build your own** > **Design in plain English** (`/#build`), **Download
+ready-to-deploy agent** exports a `.agent-bundle.zip` directly from the
+designer blueprint (`POST /api/agent-bundles`), while published Lab agents can
+be exported from their saved record with `bundle.py export-created`,
+`inspect`, and `deploy` in your own environment. An archived three-file runtime from before the
 calculator was added can still be exported when its hash matches the saved record.
-Library templates are marked exportable only through the `after_creation`
+Template metadata marks templates exportable through the `after_creation`
 path: first create and publish a saved Lab agent, then export its ready record.
-Browsing a template alone doesn't produce a bundle.
 Redeployed bundles are independent agents. They don't copy this Lab's records,
 ownership, chat history, or automatic lifecycle management.
 

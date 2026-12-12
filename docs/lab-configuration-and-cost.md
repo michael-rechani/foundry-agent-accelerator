@@ -37,7 +37,7 @@ existing deployments.
 | Creation enablement, model, and operator-key verifier | Optional Lab Terraform inputs or server environment | Operator-managed rollout. You can't edit these in the browser. |
 | Display name, description, getting-started guide, and starters | [`agents.json`](../workbench/agents.json) | Rebuild and redeploy the Lab. No agent publication is needed. |
 | Foundry endpoint name and expected specialist receipts | `agent` and `tools` in [`agents.json`](../workbench/agents.json) | Rebuild and redeploy the Lab to point at a separately published, tested configuration. |
-| Coordinator instructions and real tools | Selected [coordinator profile](agent-profiles.md), or the base coordinator's instructions and runtime defaults | Publish and test a new coordinator version. Editing the Lab catalog doesn't change runtime tools. |
+| Optional custom coordinator instructions and real tools | Selected [coordinator profile](agent-profiles.md), when an operator deploys a custom coordinator instead of the live Lab's **Auto-Route** | Publish and test a new coordinator version. Editing the Lab catalog doesn't change runtime tools. |
 | Specialist instructions | Flagship template JSON under [`workbench/agent_templates/agents/`](../workbench/agent_templates/agents) or [`basic-responses-agent/instructions.md`](../hosted-agents/basic-responses-agent/instructions.md), plus deployment configuration | Publish and test a new agent version. |
 | Visible entries, default agent, and title | Lab Terraform inputs below. Local equivalents are `WORKBENCH_*` environment settings | Reviewed Lab rollout, or restart the local server. |
 

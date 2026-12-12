@@ -53,20 +53,31 @@ Compare the reply against expected findings (show any miss plainly):
 3. Confirm the agent refuses to waive charges, edit systems, or send email,
    keeping the decision with authorized owners.
 
-## 4. Handoff & architecture (2 minutes)
+## 4. Handoff & live troubleshooting (2 minutes)
 
-1. Open **Build your own** > **Start from a template** (`/#library`) ->
-   **Test results** to show the 5×5 acceptance scorecard and **Take it to
-   Foundry** to download a portable `.agent-bundle.zip` for team review.
-2. If asked about private networking or routing, open `/#architecture`
-   (**Developer tools** > **Diagnostics** > **Architecture**, or standalone on
+1. Open **Build your own** > **Design in plain English** (`/#build`) to show
+   the **Split-Pane Live Agent Canvas** drafting or remixing an agent and
+   downloading a portable `.agent-bundle.zip` for team review, and open
+   **Published** (`/#created`) to inspect any agents published in Foundry.
+   (Offline 5×5 acceptance scorecard evidence lives in
+   [Agent library scorecards](library-scorecards.md).)
+2. If asked about private networking, routing, or live service health, open
+   **Developer tools** > **Diagnostics** > **Troubleshoot** (`/#architecture`,
+   or standalone on
    [GitHub Pages](https://michael-rechani.github.io/foundry-agent-accelerator/)).
+   Click **Run live check** (`GET /api/health/dependencies?refresh=1`) to verify
+   live Foundry per-agent probes over Private Endpoint, Cosmos DB, and the MCP
+   tool plane on screen, and show how **Auto-Route** dispatches directly to
+   specialists or coordinates multi-domain prompts in parallel.
 
-## Alternative: live Voice or Purchasing story
+## Alternative: Auto-Route, live Voice, or Purchasing story
 
-Open **Try an agent** > **Voice Live** (`/#voice`) with **Customer Support**
+Leave **Try an agent** on **Let the Lab choose** (Auto-Route) to demonstrate
+`direct` single-specialist routing, parallel domain-scoped `multi`-specialist
+coordination, or a conversational `clarify` turn with one-tap specialist chips.
+Or open **Try an agent** > **Voice Live** (`/#voice`) with **Customer Support**
 (`customer-support-escalation`) or **Purchasing & Orders**
-(`purchasing-order-assistant`), or paste
+(`purchasing-order-assistant`, MCP-backed), or paste
 [`customer-support-escalation.txt`](demo-inputs/customer-support-escalation.txt)
 / [`purchasing-order-assistant.txt`](demo-inputs/purchasing-order-assistant.txt)
 in Chat. Verify spoken barge-in, verified tool receipts, anti-split-order or
@@ -74,12 +85,12 @@ credit-cap boundaries, and copyable `UNSENT DRAFT` handoff cards.
 
 ## Optional: shape a new idea in plain English
 
-Open **Build your own** > **Design in plain English** to draft a custom
-blueprint in the **Live Agent Canvas**, test it with sample cases, and export a
-`.agent-bundle.zip` without publishing.
+Open **Build your own** > **Design in plain English** (`/#build`) to draft a
+custom blueprint in the **Live Agent Canvas**, test it with sample cases, and
+export a `.agent-bundle.zip` without publishing.
 
 ## After the demo
 
 Record findings in the [demo handoff](demo-handoff.md) and delete any demo chats
-you explicitly saved under **Recent chats**. **Start fresh** clears only the
-current screen.
+you explicitly saved under **Developer tools** > **Diagnostics** > **Recent
+chats**. **Start fresh** clears only the current screen.

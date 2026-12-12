@@ -133,7 +133,7 @@ with ManagedIdentityCredential() as credential, AIProjectClient(
     for name in (
         'customer-support-escalation-agent',
         'finance-contract-control-agent',
-        'document-intake-agent',
+        'document-intake-prompt-agent',
         'purchasing-order-assistant-agent',
         'basic-responses-agent',
     ):

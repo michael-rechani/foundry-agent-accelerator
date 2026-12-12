@@ -18,14 +18,16 @@ limits, and configuration loading behave.
 
 ## Conversations
 
-The Lab opens on **Try an agent** (`/#chat`). Bookmark `/#chat` for Chat,
-`/#voice` for **Voice Live**, `/#library` for **Build your own** > **Start from
-a template** (legacy `/#start` redirects there), `/#create` for **Published
-agents**, `/#demos` for **Guided demos**, `/#history` for **Recent chats**,
-`/#reviews` for **Document reviews**, `/#architecture` for **Diagnostics** >
-**Architecture**, and `/#addons`, `/#performance`, or `/#logs` when **Developer
-tools** is on. Valid saved-review URLs still open their review directly.
-Entering a view never publishes anything or invokes a model.
+The Lab opens on **Try an agent** (`/#chat`). Bookmark `/#chat` for **Try an
+agent** (Chat), `/#voice` for **Voice Live**, `/#build` for **Build your own** >
+**Design in plain English**, `/#created` for **Build your own** > **Published**,
+`/#operations` for **Overview**, `/#architecture` (or `/#troubleshoot`) for
+**Developer tools** > **Diagnostics** > **Troubleshoot**, `/#performance` for
+**Performance & pricing**, `/#logs` for **Request log**, `/#history` for
+**Recent chats** / **Shared history**, and `/#reviews` for **Document reviews**.
+Legacy bookmarks (`/#start`, `/#agents`, `/#library`, `/#create`, `/#demos`)
+remain as compatibility hashes, and valid saved-review URLs still open their
+review directly. Entering a view never publishes anything or invokes a model.
 
 The optional [Document reviews](review-workflow.md) workflow has its own
 data contract and deployment checks. You don't need it to use **Chat**.
@@ -34,42 +36,41 @@ data contract and deployment checks. You don't need it to use **Chat**.
 
 | UI label | What it does | Important limits |
 | --- | --- | --- |
-| **Library** | Lists every agent definition from `GET /api/agent-templates` with server-derived filters and live counts. | Readiness and tool mode come from the catalog, and nothing claims a connected customer system. **Expected behavior** is an acceptance description, not a recorded model response. Export downloads a ready saved record for `bundle.py export-created`. There is no one-click cross-environment deployment. **Take it to Foundry** also offers two downloads built in the browser, with nothing created in the Lab: an agent definition (the body of Foundry's create-agent-version call for a prompt agent, with a placeholder for your own model deployment) and, for agents with test results, a JSONL file of their test requests for a Foundry evaluation. **Test results** shows recorded acceptance results from `GET /api/agent-scorecards`: answer checks passed (each case is asked several times and passes only if every answer does), median response time, model cost per answer at list prices, and whether a person has signed off. Case IDs, token counts and check notes appear under the hood. |
-| **Guided demos** | Opens from the **Agents** header strip. Shows sample stories and loads a sample into an enabled matching agent, or into its library preview when the Lab has previews on. | Expected findings are examples, not live model results. You can't select hidden, failed, or unavailable agents, and the Lab never sends a sample automatically. |
-| **Add-ons** | Lists nine planned add-ons from the add-on manifests in the repository's `addons` folder (see the [add-on package format](addon-package-format.md)). Shown inside **Build your own** / **Developer tools**. The cards sit under four job headings (**Find answers**, **Work with documents**, **Remember and reuse** and **Do the work and tell people**). Each card says whether it **Lets an agent do more** (knowledge search, document extraction, notifications, code interpreter and web search) or **Supports the agent** (conversation memory, document storage, a response cache and a job queue). | Preview only. The page makes no API call, saves nothing and turns nothing on. Knowledge search carries a **Sample pilot** badge documenting the ten-passage Azure AI Search pilot (see the [knowledge retrieval design](knowledge-retrieval.md)). The other eight show **Not available yet**. Every add-on is off by default, private, keyless and needs its cost shown first. Web search also needs separate data-handling approval. The response cache and the job queue would keep what people asked, so they need the same retention and deletion rules as conversation memory. Service names, billing meters and the roadmap issue appear with **Developer tools** on. |
-| **New chat** | Starts a new Chat draft for the selected agent. It's available from every page, takes you to Chat and puts the cursor in the message box. | It doesn't create an agent or submit a starter prompt. When you have unsaved messages or a draft you typed, the Lab asks before clearing them. An example you haven't edited is replaced without asking. Saved history isn't deleted. |
-| **Create agent** | Opened from **Create agent** in the **Agents** header, the spec card, or a template. Prepares a setup from a built-in template and, when enabled, lets an operator publish it. | Preparation is deterministic template assembly, not a model-designed agent. |
-| **Made in this Lab** | Lists agents published from the Lab's creation flow as a top-level tab under **Agents** when creation is on. | Ready agents can be selected in **Chat**. |
-| **Chat** | Ideate, build, and export an agent—or chat with a ready agent or library preview—then download a prompt definition, `.agent-bundle.zip`, or conversation export. | Chat never edits an agent's tools, instructions, or runtime configuration. The only way it creates an agent is the spec card's **Create this agent here** (below). With library previews on, Chat opens cleanly to **What do you want to build?** with no default agent pre-selected, starting a free-form conversation with the tool-free **Agent designer**. After the first reply, **Save** (when history is enabled) and **Export** appear in the header. Nothing saves automatically. Each message calls the model and may incur cost. Without previews, Chat opens on the default agent. When an idea is clear enough, the designer's reply can end with an **agent spec** card (a downloadable Foundry prompt agent definition or `.agent-bundle.zip` bundle, plus **Start from** to open **Create agent** on the closest template). The card is part of the same reply, so it costs no extra call. When the spec points to a built-in template and agent creation is on, the card also offers **Create this agent here**. It shows the template, the cost notes and the operator-key field, and creates nothing until you enter the key and tick the cost confirmation. It uses the same steps as **Create agent** (template assembly with no model call, the operator key, the cost confirmation and the agent limit), shows the publishing status in the card, and when the agent is ready offers **Chat with it**. A spec can only become a template-based agent; it never publishes free-form instructions or tools. With library previews on, the card also offers **Test this draft first**. It writes sample test cases and runs them on the Lab's model without publishing anything, and each call may incur cost. When cases fail it can also propose a revision of the task instructions, which you accept or discard (see [Agent creation](agent-creation.md#test-a-draft-before-you-create-it)). A library preview's **Create this agent** only opens **Create agent**. |
-| **Agent switcher** | Opens from the **Agent** button in the Chat header (hover text **Change agent**) once an agent is selected. Search and switch between **General chat** (the Agent designer), **Ready agents** and **Library previews** without leaving Chat, or choose **Browse the full library**. From the clean first screen, pick an agent under **Agents** in the sidebar. | Switching agents starts a new chat. When you have unsaved messages or a draft you typed, the Lab names the agent you're switching to and asks first. Saved history isn't deleted. Agents marked **Not yet reviewed** pass offline tests but aren't validated live. |
-| **Library preview** | Runs a library definition directly on the Lab's model deployment, without publishing an agent. Start one from the switcher or from a library entry (**Try it in Chat**). Only featured agents are offered unless `WORKBENCH_UNFINISHED_AGENTS_ENABLED` is `true`. | Private mode only, and only when `WORKBENCH_LIBRARY_PREVIEW_ENABLED` isn't `false` and a creation model is configured. Uses the definition's instructions and its simulated read-only lookups, with bounded tool loops. Library-template previews can't be saved to **Shared history**, so **Create this agent** takes the place of **Save** when creation is available. The separate Agent designer conversation can be explicitly saved. Each message calls the model and may incur cost. |
-| **Document reviews** | Saves and runs checklist-based reviews. | Chat messages and review results don't copy between views automatically. |
-| **Shared history** | Lists, reopens, and deletes saved conversations. Shown as **Saved history** when opt-in Entra sign-in is enabled. | By default (`entra_auth_enabled = false`), everyone with workspace access can read, modify, and delete saved conversations. With opt-in Entra sign-in, saved chats are scoped to the signed-in account. |
-| **Ready to chat** | Lists only enabled prebuilt agents and ready created agents ready to open directly in Chat. | Hidden agents can't be invoked directly through the Lab API. |
-| **Overview** | Shows whether the Lab, its Foundry connection, and its history store are ready, with the time of the last check. Also shows agent counts and this tab's latest requests and tokens. | It reads the same cached `GET /api/health/dependencies` result the server refreshes every minute, so it makes no model call and costs nothing extra. The request and token numbers cover this browser tab only and clear on refresh. |
-| **Performance** | Shows browser-session request counts, average and 90th-percentile latency, recent requests, and reported token totals with an optional estimate from rates you enter. | It excludes local preview calls, clears on refresh, and isn't a fleet-wide metric or model-quality score. Replies without complete token counts are excluded from totals; if none have complete counts, the estimate is unavailable, not zero. Positive estimates below 0.0001 display as `<0.0001`, in the currency of your rates. Failed, stopped, and timed-out requests are excluded from the estimate even though they may incur charges. Rates stay in this browser. The same rates are applied to all models, even when their prices differ or Router selects different models. The estimate prices cached input at the full rate and isn't invoiced spend. |
-| **Token counts and models** | Non-designer replies show reported tokens next to elapsed time, with input, cached, output, and reasoning counts under **Execution details**. Library previews add up every model call in their tool loop and show the requested deployment and each call's reported model and token counts. The Agent designer shows its direct call under **Model details**. | A reported model name may be an alias and doesn't by itself prove which model served a request. Missing or invalid names are labeled, not guessed. Hosted-agent counts come from the answering agent's response and may omit specialists; the Lab doesn't claim model-by-model attribution for them. Saved designer details are stored values, not reverified when reopened. |
-| **Request log** | Lists this tab's live requests with outcome, elapsed time, and the server `request_id` reference. | It doesn't store message text, excludes local preview calls, and clears on refresh. It isn't the server log. |
+| **Try an agent** (`/#chat`) | Lists the four cross-sector flagship agents directly on the welcome showcase with **Try example** and **Voice Live** actions, plus **Let the Lab choose** (**Auto-Route**) and pills for any ready custom published agents. | Expected findings are examples to verify, not live model results. The Lab never sends a sample automatically, and hidden, failed, or unavailable agents can't be invoked through the Lab API. |
+| **Auto-Route (`Let the Lab choose`)** | Default routing mode in **Try an agent** when at least two standalone specialists are visible, replacing the retired hosted Coordinator agent. Classifies a bounded excerpt (`<= 400` chars) via the configured triage model. | Returns `direct` single-specialist dispatch over live SSE, parallel domain-scoped `multi` coordination across 2–3 specialists (with merged verified receipts and attributed `### <Specialist>` sections), or a conversational `clarify` turn with one-tap specialist chips. Falls back deterministically on triage timeout or error. |
+| **Build your own > Design in plain English** (`/#build`) | Free-form **Agent designer** studio (**What do you want to build?**) paired with the [Split-Pane Live Agent Canvas](agent-creation.md#split-pane-live-agent-canvas-and-bundle-remix), draft testing, `.agent-bundle.zip` import/export, and inline publication. | Chat never edits an existing agent's tools, instructions, or runtime configuration. After the first reply, **Save** (when history is enabled) and **Export** appear in the header. Nothing saves automatically. Each message calls the model and may incur cost. When an idea is clear enough, the designer emits an **agent spec** card in the canvas with **Download agent spec**, **Download ready-to-deploy agent** (`.agent-bundle.zip`), **Test this draft first** (for template-matched specs when library previews are on), and **Create this agent here** / **Review prompt-only agent** (when creation is on; publishes Hosted Agents for tool-using templates or zero-container native Foundry Prompt Agents for prompt-only setups after operator/Entra and cost confirmation). |
+| **Build your own > Published** (`/#created`) | Lists real `lab-demo-...` Foundry agents published from this Lab, showing publication stage, owner attribution (`created_by` when Entra sign-in is on), status refresh, resume, Chat launch, and deletion. | Ready agents also appear under **Try an agent**. Publication and deletion require operator authorization and explicit confirmation. |
+| **New chat** | Starts a new Chat draft for the selected agent or Auto-Route. Available from every page, takes you to Chat, and puts the cursor in the message box. | Doesn't create an agent or submit a starter prompt. When you have unsaved messages or a draft you typed, the Lab asks before clearing them. An unedited example is replaced without asking. Saved history isn't deleted. |
+| **Agent switcher** | Opens from the **Agent** button in the Chat header (hover text **Change agent**) once an agent is selected. Switch between **Auto-route**, flagship specialists, ready published agents, and **Agent designer** without leaving Chat. | Switching agents starts a new chat. When you have unsaved messages or a draft you typed, the Lab names the target and asks first. Saved history isn't deleted. Templates marked **Not yet reviewed** pass offline tests but aren't signed off live. |
+| **Library preview & template APIs** | Runs a built-in template definition directly on the Lab's model deployment (used by **Design in plain English** and **Test this draft first**). Backend catalog and scorecard contracts remain available at `GET /api/agent-templates` and `GET /api/agent-scorecards` (see [library scorecards](library-scorecards.md)). | Private mode only, and only when `WORKBENCH_LIBRARY_PREVIEW_ENABLED` isn't `false` and a creation model is configured. Uses simulated read-only lookups with bounded tool loops. Template previews can't be saved to history, while Agent designer conversations can be explicitly saved. Each message calls the model and may incur cost. |
+| **Document reviews** (`/#reviews`) | Saves and runs checklist-based reviews (reached by direct URL or a saved-review link). | Chat messages and review results don't copy between views automatically. |
+| **Recent chats / Shared history** (`/#history`) | Under **Developer tools** > **Diagnostics**. Lists, reopens, and deletes saved conversations. Labeled **Recent chats** when opt-in Entra sign-in is enabled, or **Shared history** by default. | By default (`entra_auth_enabled = false`), everyone with workspace access can read, modify, and delete saved conversations. With opt-in Entra sign-in, saved chats are scoped to the signed-in account. |
+| **Overview** (`/#operations`) | Under **Developer tools** > **Diagnostics**. Shows live and cached readiness for the Lab, **Foundry** (per-agent probes over Private Endpoint), **Cosmos DB**, and the **MCP tool plane**, with **Run live check** (`GET /api/health/dependencies?refresh=1`), agent counts, and this tab's latest requests and tokens. | Reads cached `GET /api/health/dependencies` status (refreshed every minute) or runs an on-demand live probe via `?refresh=1` (5-second cooldown), making no model calls. Request and token numbers cover this browser tab only and clear on refresh. |
+| **Troubleshoot** (`/#architecture` / `/#troubleshoot`) | Under **Developer tools** > **Diagnostics**. Opens the **Live Troubleshooting Map**: live service health chips with **Run live check** (`GET /api/health/dependencies?refresh=1`), current-tab fault tracing from recent requests, and the Interactive Architecture & Traffic Flow Explorer. | Live probes run server-side with zero model calls. Recent-request fault traces come from this browser tab only and clear on refresh. |
+| **Performance & pricing** (`/#performance`) | Under **Developer tools** > **Diagnostics**. Shows browser-session request counts, average and 90th-percentile latency, recent requests, and reported token totals with an optional estimate from rates you enter. | Excludes local preview calls, clears on refresh, and isn't a fleet-wide metric or model-quality score. Replies without complete token counts are excluded from totals; if none have complete counts, the estimate is unavailable, not zero. Positive estimates below 0.0001 display as `<0.0001`, in the currency of your rates. Failed, stopped, and timed-out requests are excluded from the estimate even though they may incur charges. Rates stay in this browser. The same rates are applied to all models, even when their prices differ or Router selects different models. The estimate prices cached input at the full rate and isn't invoiced spend. |
+| **Token counts and models** | Non-designer replies show reported tokens next to elapsed time, with input, cached, output, and reasoning counts under **Execution details**. Previews and **Design in plain English** show the requested deployment and each call's reported model and token counts. | A reported model name may be an alias and doesn't by itself prove which model served a request. Missing or invalid names are labeled, not guessed. Hosted-agent counts come from the answering agent's response; the Lab doesn't claim model-by-model attribution for them. Saved designer details are stored values, not reverified when reopened. |
+| **Request log** (`/#logs`) | Under **Developer tools** > **Diagnostics**. Lists this tab's live requests with outcome, elapsed time, and the server `request_id` reference. | Doesn't store message text, excludes local preview calls, and clears on refresh. It isn't the server log. |
+| **Add-ons** (`/#addons`) | Direct URL listing nine planned add-ons from `addons/` manifests (see [add-on package format](addon-package-format.md)). | Preview only. Makes no API call, saves nothing, and turns nothing on. Knowledge search carries a **Sample pilot** badge documenting the Azure AI Search pilot ([knowledge retrieval design](knowledge-retrieval.md)); the other eight show **Not available yet**. |
 
 ### Prebuilt and created agents
 
-| Agent or entry | Availability | Behavior |
+| Agent or entry | Runtime &amp; availability | Behavior |
 | --- | --- | --- |
-| **Customer Support** (`customer-support-escalation`) | Default visible flagship agent. | Chat + **Voice Live** escalation triage with local UTC elapsed-time math, credit-cap routing, and `UNSENT DRAFT` replies. |
-| **Finance & Billing** (`finance-contract-control`) | Visible flagship agent. | Customer billing disputes (`ACCT-BILL-501`) and vendor invoice checks (`MSA-DEMO-310`) with deterministic `Decimal` variance math and term-conflict separation. |
-| **Document Assistant** (`document-intake`) | Visible flagship agent. | Grounded policy/document Q&A and verbatim field extraction with exact citations, explicit blank (`null`) missing values, and zero external tools. |
-| **Purchasing & Orders** (`purchasing-order-assistant`) | Visible flagship agent. | Chat + **Voice Live** purchasing & order checks with local catalog/quote/budget math, anti-split-order blocks, 3-quote bid checks, and `UNSENT DRAFT` purchase requests. |
-| Ready created agents | Listed under **Build your own** > **Published agents** and selectable in **Chat**. | Available in **Chat** once publication reaches `ready`. |
+| **Customer Support** (`customer-support-escalation`) | Hosted Agent (`customer-support-escalation-agent`), default visible flagship. | Chat + **Voice Live** escalation triage with local UTC elapsed-time math, credit-cap routing, and `UNSENT DRAFT` replies. |
+| **Finance & Billing** (`finance-contract-control`) | Hosted Agent (`finance-contract-control-agent`), visible flagship. | Customer billing disputes (`ACCT-BILL-501`) and vendor invoice checks (`MSA-DEMO-310`) with deterministic `Decimal` variance math and term-conflict separation. |
+| **Document Assistant** (`document-intake`) | Native Foundry Prompt Agent (`document-intake-prompt-agent`, `PromptAgentDefinition`, no container), visible flagship. | Grounded policy/document Q&A and verbatim field extraction with exact citations, explicit blank (`null`) missing values, and zero external tools. |
+| **Purchasing & Orders** (`purchasing-order-assistant`) | Hosted Agent, MCP-backed (`purchasing-order-assistant-agent`), visible flagship. | Chat + **Voice Live** purchasing & order checks with local/MCP catalog, quote, and budget math, anti-split-order blocks, 3-quote bid checks, and `UNSENT DRAFT` purchase requests. |
+| Ready created agents | Listed under **Build your own** > **Published** (`/#created`) and selectable in **Try an agent**. | Available in **Chat** once publication reaches `ready` (Hosted Agent or native Foundry Prompt Agent). |
 
-Each catalog card is marked **Prebuilt agent** or **Made in this Lab**. Its
-**Developer setup details** name its role: **Coordinator: hands off to
-specialists**, **Coordinator: developer variant**, or **Specialist: works on its
-own**. If agent creation isn't turned on, the catalog says so and offers only the
-existing agents.
+Prebuilt flagship agents and Lab-published agents are distinguished in the
+catalog and under **Developer setup details**, which shows unchanged catalog
+IDs, runtime names, expected tool bindings, and configuration sources (including
+optional coordinator profiles if an operator configures one). If agent creation
+isn't turned on, the Lab offers only the existing prebuilt agents.
 
 Configure `visible_agents` in Terraform or `WORKBENCH_VISIBLE_AGENTS` locally to
-change the prebuilt agent catalog that the Lab exposes. **Ready to chat** lists only
-enabled entries.
+change the prebuilt agent catalog that the Lab exposes. Only enabled entries are
+selectable in **Try an agent** or routed by **Auto-Route**.
 
 **Developer setup details** shows unchanged catalog IDs, runtime names, expected
 tool bindings, and configuration sources. These describe configured
@@ -81,11 +82,12 @@ or **Saved earlier** (reopened from shared history and not checked again). A
 step asks another agent only when the receipt targets a different agent. A
 created agent's lookups against its own runtime name read as lookups. Answers
 without receipts say no lookups or other agents were recorded. When an answer
-asked other agents, its heading also shows a short **Asked ...** line naming
-them (up to two, then **+N more**); the full list is in **Details**. With **Under the
-hood** on, each step also shows its tool and target, and the last step shows
-the time and reported token usage. A confirmed step only shows that the expected
-target was called. It doesn't prove the findings are correct. Check
+coordinated multiple specialists (via Auto-Route `multi` or an optional
+coordinator profile), its heading also shows a short **Asked ...** or
+**Coordinated: ...** line naming them; the full list is in **Details**. With
+**Developer tools** on, each step also shows its tool and target, and the last
+step shows the time and reported token usage. A confirmed step only shows that
+the expected target was called. It doesn't prove the findings are correct. Check
 response execution details and receipts, because stored receipts aren't
 reverified.
 
@@ -93,15 +95,13 @@ reverified.
 
 | UI label | What it does |
 | --- | --- |
-| **Check against a checklist** | Fills the composer with a sample checklist review. |
-| **Summarize case notes** | Fills the composer with sample case notes to summarize. |
-| **Compare a proposal (preview)** | Fills the composer with a sample vendor proposal to compare with requirements. |
+| **Try example** | Fills the composer with the flagship agent's sample input without submitting. |
 | **Help me get started** | Asks what to supply and what the selected agent will do. It doesn't explain how to create an agent. |
 | **About this agent** | In the Chat header, opens an on-demand popover explaining what to give the agent, what it returns, how it works, what it won't do, and the reply limit—keeping full width for the conversation. |
 
 Starter prompts fill the composer without submitting. You choose **Send**. In local preview there is no **Send**, because no model is called; **Copy prompt** copies the message so you can use it in a connected Lab.
 
-While a reply is pending, the message box stays editable so you can write the next message. **Stop waiting** replaces **Send**, and pressing Enter doesn't send until the reply arrives. A failed send restores the message only when the box is empty, so it never overwrites something you typed meanwhile. Agents that pass work to specialists say so while you wait, because they often take 30 to 60 seconds.
+While a reply is pending, the message box stays editable so you can write the next message. **Stop waiting** replaces **Send**, and pressing Enter doesn't send until the reply arrives. A failed send restores the message only when the box is empty, so it never overwrites something you typed meanwhile. First turns on hosted agents often take 30 to 60 seconds while the Foundry sandbox warms up, whereas **Document Assistant** (a native Foundry Prompt Agent) needs no container warm-up.
 
 Wide tables in a reply keep whole words in each cell and scroll sideways inside the reply instead of squeezing the columns. The reminder to check an answer appears on each reply except the one to **Help me get started**, which only describes what the agent can do.
 
@@ -112,12 +112,15 @@ lead with a short takeaway and one matrix row per supplied criterion, using
 noncompliance. Case replies keep source references beside the claims they
 support. Both ask questions only when needed and leave the decision to a person. Structured document-review schemas are unchanged.
 
-Coordinator replies display each configured specialist's catalog label (for
-example **Customer Support** or **Finance & Billing**).
-Runtime names, tool bindings, and receipt verification
-remain unchanged and inspectable under **How I got this** and **Execution details**.
-Agent instruction and output-integrity changes take effect only after you publish
-a new agent version. Rebuilding the Lab alone doesn't change deployed agents.
+Auto-Route replies (and any optional coordinator-profile replies) display each
+specialist's catalog label (for example **Customer Support**, **Finance &
+Billing**, **Document Assistant**, or **Purchasing & Orders**). Multi-specialist
+Auto-Route turns combine attributed `### <Specialist>` sections with merged
+receipts, while `clarify` turns pair a short conversational prompt with one-tap
+specialist chips. Runtime names, tool bindings, and receipt verification remain
+inspectable under **How I got this** and **Execution details**. Agent
+instruction and output-integrity changes take effect only after you publish a
+new agent version. Rebuilding the Lab alone doesn't change deployed agents.
 The deployment and approval follow-up is tracked in #244.
 
 ### Saving, retention, and receipts

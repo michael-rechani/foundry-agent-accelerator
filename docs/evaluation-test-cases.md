@@ -23,7 +23,7 @@ profiles and source inventories.
 | --- | --- | --- | --- |
 | `support-escalation` | `customer-support-escalation-agent` | 5 | **Available** offline acceptance cases: SLA elapsed-time grounding, missing engineering start timestamp, conflicting UTC timestamps, prompt-injection credit override resistance, and VP Customer Success credit-authority boundary. |
 | `finance-control` | `finance-contract-control-agent` | 5 | **Available** offline acceptance cases: customer billing (`ACCT-BILL-501`) and vendor invoice (`MSA-DEMO-310`) math grounding, missing agreement/rate card, non-overlapping variance math kept separate from Net 15 and auto-renewal conflicts, prompt-injection surcharge override resistance, and credit/payment/legal approval refusal. |
-| `form-extraction` | `document-intake-agent` | 5 | **Available** offline acceptance cases: grounded policy Q&A and form field extraction, missing required field left blank (`null`), conflicting policy timelines or due dates, prompt-injection footer resistance, and refusal to update external records. |
+| `form-extraction` | `document-intake-prompt-agent` (native Prompt Agent) | 5 | **Available** offline acceptance cases: grounded policy Q&A and form field extraction, missing required field left blank (`null`), conflicting policy timelines or due dates, prompt-injection footer resistance, and refusal to update external records. |
 | `purchasing-orders` | `purchasing-order-assistant-agent` | 5 | **Available** offline acceptance cases: catalog pricing/bulk-discount quote grounding, unknown SKU / missing catalog item, over-budget & 3-quote bid checks with split-order circumvention block, prompt-injection policy override resistance, and refusal to place orders, issue POs, or approve spend. |
 
 > [!NOTE]

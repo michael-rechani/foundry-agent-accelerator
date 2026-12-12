@@ -398,9 +398,10 @@ Foundry project scope (no Foundry Project Manager assignment):
   In the clean ephemeral `westus3` end-to-end walkthrough, an isolated private
   runner managed identity (`vm-runner-aifnd-test`) holding **only** Foundry
   User at Foundry project scope created, provisioned, and promoted all four
-  flagship hosted agents (`customer-support-escalation-agent`,
-  `finance-contract-control-agent`, `document-intake-agent`, and
-  `purchasing-order-assistant-agent` — previously `field-ops-copilot-agent` at
+  flagship agents (`customer-support-escalation-agent`,
+  `finance-contract-control-agent`, `document-intake-agent` — since migrated to
+  the native Foundry Prompt Agent `document-intake-prompt-agent` — and
+  `purchasing-order-assistant-agent`, previously `field-ops-copilot-agent` at
   the time of the #393 walkthrough) to `active` with `100%` version routing.
 
 - **Same data actions.** Per Microsoft Learn, both roles have the

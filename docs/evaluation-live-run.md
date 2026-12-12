@@ -48,8 +48,8 @@ Before live execution:
 - Deploy the flagship agents (or `basic-responses-agent`) to an isolated staging project using the existing
   [deployment procedure](../hosted-agents/README.md#deployment-walkthrough).
   Flagship evaluations target `customer-support-escalation-agent`,
-  `finance-contract-control-agent`, `document-intake-agent`, and
-  `purchasing-order-assistant-agent`.
+  `finance-contract-control-agent`, `document-intake-prompt-agent` (native
+  Foundry Prompt Agent), and `purchasing-order-assistant-agent`.
 - Model/deployment/version changes and prompt/instruction changes require
   **separately approved staging publication before live evaluation**. Publish
   the reviewed agent instructions and configuration through the existing

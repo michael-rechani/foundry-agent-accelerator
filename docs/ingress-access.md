@@ -34,7 +34,7 @@ browser doesn't receive Azure keys or need Foundry project permissions.
 > Private Link** or **6. Private CI Deploy** (with the **Bastion: Off / On**
 > toggle) in the
 > [Interactive Architecture & Traffic Flow Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/)
-> (also built into the Lab at `/#architecture`) and select **Azure Front Door**,
+> (also built into the Lab under **Developer tools** > **Diagnostics** > **Troubleshoot** at `/#architecture`) and select **Azure Front Door**,
 > **Container Apps**, **Private CI Runner**, or **Azure Bastion** in the
 > Component Inspector.
 
@@ -167,7 +167,7 @@ access. That differs from signing users in to the application.
 | Opt-in Microsoft Entra sign-in (`entra_auth_enabled = true`) | Container Apps EasyAuth with Microsoft Entra (secretless OIDC or Key Vault client secret), creator allowlists, `created_by` attribution, and per-owner (`owner:<oid>`) saved chats and document reviews. Verified live in the `westus3` dev Lab ([#278](https://github.com/michael-rechani/foundry-agent-accelerator/issues/278)); created-agent setups remain shared across Lab users, and confidential or customer-production use still needs full multi-user and audit hardening. |
 | Confidential multi-user production application | Adds per-agent least-privilege identities, tamper-evident auditing, and customer-data governance beyond the sample Lab. |
 
-The **Privacy & sharing** note under the Chat message box opens the shared-demo details on desktop.
+The **Privacy & billing** note under the Chat message box opens the shared-demo details on desktop.
 It doesn't enforce that inputs are fictional. Don't substitute
 a shared password or a WAF policy for user identity and record ownership. Keep
 the public Application Gateway and Front Door patterns as design references until
@@ -517,7 +517,7 @@ don't describe the result as ready for public or confidential multi-user access.
 | --- | --- |
 | DNS and TLS | Browser reaches the intended listener. The gateway resolves and reaches its private origin. Certificates validate on both hops. |
 | Origin isolation | Direct origin access from the public internet fails while the authorized edge path succeeds. Any retained private administrator bypass is documented, not presented as edge-only enforcement. |
-| Private-demo boundary | Only approved private sources can reach the app, public ingress remains closed, the **Privacy & sharing** note in Chat exposes the shared-data details on desktop, and test inputs are fictional. This doesn't establish individual user identity or record isolation. |
+| Private-demo boundary | Only approved private sources can reach the app, public ingress remains closed, the **Privacy & billing** note in Chat exposes the shared-data details on desktop, and test inputs are fictional. This doesn't establish individual user identity or record isolation. |
 | Authentication for broader access | Anonymous access to protected application and API routes is denied; sign-in and sign-out use the correct public or private frontend domain without redirect loops. |
 | Authorization for broader access | A user can't access another user's records or invoke an unauthorized agent. This is an implementation gate, not current Lab behavior. |
 | Host and origin checks | Approved browser requests succeed. Unapproved `Host` and `Origin` values remain rejected. Don't weaken these controls to pass a probe. |
