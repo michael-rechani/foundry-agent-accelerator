@@ -306,16 +306,16 @@ light and dark mode. To capture another look, change the `data-look` value in
 
 | Screenshot | Shows | Test output | Used in |
 | --- | --- | --- | --- |
-| [lab-architecture-flow-dark.png](screenshots/lab-architecture-flow-dark.png) | The unified interactive **Azure Infrastructure & Traffic Flow** explorer (`/#architecture`) in **Operations**: dual flow mode switcher (Streamlined Auto-Route vs. Coordinator), 7 clickable traffic scenarios (including **6. Private CI Deploy**), peered Management VNet with interactive **Bastion: Off / On** toggle, Component Inspector, and Live Wire stream (also paired with diagram-first animated `architecture-explorer-preview.webp` / `architecture-explorer-preview-dark.webp` hero previews at the top of `README.md`) | `architecture-flow-dark.png` | [README tour](#readme-tour), [architecture guide](../architecture.md) |
-| [lab-live-canvas-dark.png](screenshots/lab-live-canvas-dark.png) | The **Split-Pane Live Agent Canvas** docked beside live SSE **Chat**: imported `.agent-bundle.zip`, `Imported` / `v1` / `v2` revision history, and the **Changes** field/line diff tab | `live-canvas-dark.png` | [README tour](#readme-tour), [README](../../README.md#take-a-tour) |
-| [lab-auto-route-dark.png](screenshots/lab-auto-route-dark.png) | Streamlined **Auto-Route** in **Chat** with folded turn activity and the monochrome session meter: direct specialist dispatch on Turn 1 and automatic Coordinator handoff with specialist receipts on Turn 2 | `auto-route-dark.png` | [README tour](#readme-tour), [README](../../README.md#take-a-tour) |
-| [lab-voice-live.png](screenshots/lab-voice-live.png) / [dark](screenshots/lab-voice-live-dark.png) | **Foundry Voice Live Studio** (`/#voice`): live speech transcript, verified tool-call receipt, audio/barge-in controls, copyable `UNSENT DRAFT — Human confirmation required` handoff card, and session meter | `voice-live.png` / `voice-live-dark.png` | [README tour](#readme-tour), [README](../../README.md#foundry-voice-live-studio) |
-| [lab-library-dark.png](screenshots/lab-library-dark.png) | **Agents** > **Library**: the filter bar, **Match by job description** / **What can I create?** actions, and the first agent cards | `library-browse-dark.png` | [README tour](#readme-tour) |
-| [lab-test-results-dark.png](screenshots/lab-test-results-dark.png) | The **Test results** tab of **Document Assistant**: answers passed, recorded test time, model cost per answer, and **Waiting for a person** | `library-test-results-dark.png` | [README tour](#readme-tour) |
-| [lab-chat-start-dark.png](screenshots/lab-chat-start-dark.png) | An empty **Chat** with a selected agent's guide and example prompts in dark mode | `demo-starters-dark.png` | [demo guide](../demos.md#a-short-demonstration) |
+| [lab-architecture-flow-dark.png](screenshots/lab-architecture-flow-dark.png) | The focused 9-node **Live Troubleshooting Map** (`/#architecture`) in **Developer tools** > **Diagnostics** > **Troubleshoot**: live backend health probe bar (`Front Door`, `Lab Container`, `MCP Tool Plane`, `Foundry & Models`, `History (Cosmos)`) with **Run live check**, 4-zone live runtime path (`Edge`, `Lab App & MCP`, `Microsoft Foundry`, `Private Data & Knowledge`), **Recent requests (this tab)** live trace summary, and **Component inspector** (the standalone GitHub Pages reference explorer retains the full 19-node topology, Management VNet/Bastion toggle, and 7 scripted scenarios) | `architecture-flow-dark.png` | [README tour](#readme-tour), [architecture guide](../architecture.md) |
+| [lab-live-canvas-dark.png](screenshots/lab-live-canvas-dark.png) | The **Split-Pane Live Agent Canvas** docked beside **Build your own** > **Design in plain English**: imported `.agent-bundle.zip`, `Imported` / `v1` / `v2` revision history, **Blueprint** / **Changes** field/line diff tabs, and **Download for Foundry** export actions | `live-canvas-dark.png` | [README tour](#readme-tour), [README](../../README.md#take-a-tour) |
+| [lab-auto-route-dark.png](screenshots/lab-auto-route-dark.png) | Streamlined **Auto-Route** in **Try an agent** > **Chat** with folded turn activity and the monochrome session meter: direct specialist dispatch on Turn 1 and automatic handoff with follow-up chips on Turn 2 | `auto-route-dark.png` | [README tour](#readme-tour), [README](../../README.md#take-a-tour) |
+| [lab-voice-live.png](screenshots/lab-voice-live.png) / [dark](screenshots/lab-voice-live-dark.png) | **Foundry Voice Live Studio** (`/#voice`) in **Try an agent** > **Voice Live**: agent switcher, live speech transcript, **Live checks** verified tool-call receipts, audio/barge-in controls, and copyable `UNSENT DRAFT — Human confirmation required` handoff card | `voice-live.png` / `voice-live-dark.png` | [README tour](#readme-tour), [README](../../README.md#foundry-voice-live-studio) |
+| [lab-library-dark.png](screenshots/lab-library-dark.png) | **Try an agent** > **Agent library**: the filter bar, **What can I create?** / **Match by job description** actions, and the four flagship agent cards | `library-browse-dark.png` | [README tour](#readme-tour) |
+| [lab-test-results-dark.png](screenshots/lab-test-results-dark.png) | The **Test results** tab of **Document Assistant**: answers passed, recorded test time, model cost per answer, and **Pending sign-off** | `library-test-results-dark.png` | [README tour](#readme-tour) |
+| [lab-chat-start-dark.png](screenshots/lab-chat-start-dark.png) | The **Try Microsoft Foundry agents** welcome view in **Try an agent** > **Chat** with a selected agent card, composer, and example prompt chips in dark mode | `demo-starters-dark.png` | [demo guide](../demos.md#a-short-demonstration) |
 | [lab-take-to-foundry-dark.png](screenshots/lab-take-to-foundry-dark.png) | The **Take it to Foundry** tab: the agent-definition and test-request downloads, and the steps for setting it up in your own project | `library-take-to-foundry-dark.png` | [README tour](#readme-tour) |
 | [lab-addons-dark.png](screenshots/lab-addons-dark.png) | The **Add-ons** tab: the preview-only notice, the rules every add-on follows, and cards grouped by job (such as **Find answers**), each marked **Lets an agent do more** or **Supports the agent** | `library-addons-dark.png` | [Add-on package format](../addon-package-format.md) |
-| [lab-create-agent-dark.png](screenshots/lab-create-agent-dark.png) | The **Create agent** page in the **Dark** theme with one template selected | `library-create-agent-dark.png` | [README](../../README.md#take-a-tour), [agent creation](../agent-creation.md#what-a-participant-can-do) |
+| [lab-create-agent-dark.png](screenshots/lab-create-agent-dark.png) | **Build your own** > **Start from a template** (**Create from a template**) in dark mode with one flagship template selected | `library-create-agent-dark.png` | [README](../../README.md#take-a-tour), [agent creation](../agent-creation.md#what-a-participant-can-do) |
 | [lab-document-review-dark.png](screenshots/lab-document-review-dark.png) | A **Document reviews** record with a gap, a supported item, and its quoted source in dark mode | `review-findings-dark.png` | [Review workflow](../review-workflow.md#workflow) |
 | [lab-review-privacy-dark.png](screenshots/lab-review-privacy-dark.png) | The new-review form with sample text, scrolled to its shared-data and retention notice before **Create shared review** | `review-privacy-dark.png` | [Review workflow](../review-workflow.md#workflow) |
 | [lab-demo-support-escalation-dark.png](screenshots/lab-demo-support-escalation-dark.png) | **Customer Support** story in **Guided demos** | `demo-support-escalation-dark.png` | Scenario tour, [showcase](../showcase.md) |
@@ -324,7 +324,7 @@ light and dark mode. To capture another look, change the `data-look` value in
 | [lab-demo-purchasing-orders-dark.png](screenshots/lab-demo-purchasing-orders-dark.png) | **Purchasing & Orders** story preserving quote math, split-order blocks, and human decisions | `demo-purchasing-orders-dark.png` | Scenario tour, [showcase](../showcase.md) |
 | [lab-design-loop-test-dark.png](screenshots/lab-design-loop-test-dark.png) | The **Test this draft** panel after a run: one case that did not pass, with its answer open, one that did, and **Propose a revision (1 call)** | `design-loop-test-dark.png` | [Agent creation](../agent-creation.md#test-a-draft-before-you-create-it) |
 | [lab-design-loop-revision-dark.png](screenshots/lab-design-loop-revision-dark.png) | A proposed revision: its reason, the line diff of the task instructions, and **Accept revision** and **Discard** | `design-loop-revision-dark.png` | [Agent creation](../agent-creation.md#test-a-draft-before-you-create-it) |
-| [lab-design-loop-review-dark.png](screenshots/lab-design-loop-review-dark.png) | The **Create agent** review step after **Start from**: the task instructions accepted while testing, with the note that says so and **Use the prepared text instead** | `design-loop-review-dark.png` | [README tour](#readme-tour), [Agent creation](../agent-creation.md#test-a-draft-before-you-create-it) |
+| [lab-design-loop-review-dark.png](screenshots/lab-design-loop-review-dark.png) | The **Build your own** > **Start from a template** review step after **Start from**: the task instructions accepted while testing, with the note that says so and **Use the prepared text instead** | `design-loop-review-dark.png` | [README tour](#readme-tour), [Agent creation](../agent-creation.md#test-a-draft-before-you-create-it) |
 
 The three test-loop pictures come from `design-loop-docs.spec.ts`, which uses
 fictional text and mocked routes, so no model is called. The behavior itself is
@@ -376,9 +376,9 @@ and loops:
 | 8 · Architecture explorer | `lab-architecture-flow-dark.png` |
 
 [scenario-tour-dark.svg](scenario-tour-dark.svg)
-uses the four cross-industry flagship demo screenshots (support escalation
-triage, finance and contract control, form field extraction, and field
-operations safety) as separate customer stories. The root README links to it
+uses the four cross-industry flagship demo screenshots (Customer Support,
+Finance & Billing, Document Assistant, and Purchasing & Orders) as separate
+customer stories. The root README links to it
 from its story table rather than embedding it, so its opening screen stays a
 single tour. Both tours share the same accessible frame and reduced-motion
 behavior.
@@ -398,9 +398,9 @@ The build embeds each PNG unchanged as base64 data and animates with CSS only.
 The SVGs have no scripts or external references, because GitHub shows README
 SVGs as images. The build fails if a screenshot is missing or isn't 1440 x 1000
 desktop test output, and reruns give byte-identical files. Keep each SVG compact
-(currently about 0.9 MB for the 8-frame tour and 0.4 MB for the 4-scenario tour
-after PNG optimization), and don't recompress the frames as JPEG, which blurs UI
-text.
+(currently about 2.5 MB for the 8-frame tour and 1.2 MB for the 4-scenario tour
+with lossless 1440 x 1000 PNGs, or smaller after indexed PNG optimization), and
+don't recompress the frames as JPEG, which blurs UI text.
 
 For readers who turn on reduced motion in their operating system, the SVGs'
 `prefers-reduced-motion: reduce` rules stop every animation and show only the
