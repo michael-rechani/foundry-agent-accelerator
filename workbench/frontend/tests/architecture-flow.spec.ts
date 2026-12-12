@@ -1,6 +1,6 @@
 import { type Page, expect, test } from '@playwright/test'
 import { docsScreenshot, registry } from './fixtures'
-import { healthy, openOverview, openWorkspace } from './helpers/chat-lab'
+import { openOverview, openWorkspace } from './helpers/chat-lab'
 import { followLink, hoodSwitch, workspaceNav } from './helpers/navigation'
 
 // Exact CSP served by workbench/app.py so browser tests catch any inline style,
@@ -440,9 +440,84 @@ test('Live Troubleshooting Map surfaces degraded dependency checks, recovers on 
     health: [
       {
         status: 503,
-        body: { status: 'degraded', foundry: 'unavailable', cosmos: 'ready' },
+        body: {
+          status: 'degraded',
+          foundry: 'unavailable',
+          cosmos: 'ready',
+          mcp: 'ready',
+          checked_at: '2026-04-20T12:00:00Z',
+          probed_live: true,
+          foundry_detail: {
+            elapsed_ms: 412,
+            token_ms: 45,
+            read_ms: 367,
+            error_type: 'HttpResponseError',
+            agents: [
+              {
+                id: 'customer-support-escalation',
+                agent: 'customer-support-escalation-agent',
+                kind: 'hosted',
+                status: 'ready',
+                elapsed_ms: 120,
+              },
+              {
+                id: 'finance-contract-control',
+                agent: 'finance-contract-control-agent',
+                kind: 'hosted',
+                status: 'unavailable',
+                elapsed_ms: 247,
+                error_type: 'HttpResponseError',
+              },
+            ],
+          },
+          cosmos_detail: { elapsed_ms: 31 },
+          mcp_detail: {
+            elapsed_ms: 14,
+            tool_count: 10,
+            knowledge_mode: 'bundled',
+            search_status: 'disabled',
+          },
+        },
       },
-      healthy,
+      {
+        status: 200,
+        body: {
+          status: 'ready',
+          foundry: 'ready',
+          cosmos: 'ready',
+          mcp: 'ready',
+          checked_at: '2026-04-20T12:00:10Z',
+          probed_live: true,
+          foundry_detail: {
+            elapsed_ms: 185,
+            token_ms: 30,
+            read_ms: 155,
+            agents: [
+              {
+                id: 'customer-support-escalation',
+                agent: 'customer-support-escalation-agent',
+                kind: 'hosted',
+                status: 'ready',
+                elapsed_ms: 82,
+              },
+              {
+                id: 'finance-contract-control',
+                agent: 'finance-contract-control-agent',
+                kind: 'hosted',
+                status: 'ready',
+                elapsed_ms: 73,
+              },
+            ],
+          },
+          cosmos_detail: { elapsed_ms: 28 },
+          mcp_detail: {
+            elapsed_ms: 11,
+            tool_count: 10,
+            knowledge_mode: 'bundled',
+            search_status: 'disabled',
+          },
+        },
+      },
     ],
   })
 
@@ -459,18 +534,49 @@ test('Live Troubleshooting Map surfaces degraded dependency checks, recovers on 
     .click()
   await expect(page).toHaveURL(/#architecture$/)
   await expect.poll(() => state.healthRequests).toBe(1)
+  expect(state.healthUrls[0]).not.toContain('refresh=1')
 
-  // Degraded Foundry probe + failed edge request both show in the live health bar
+  // Scenario walkthrough stream panel uses honest illustrative labeling
+  await expect(
+    page.getByRole('heading', { name: 'Simulated Flow Steps', exact: true }),
+  ).toBeVisible()
+  await expect(page.locator('.arch-orient-tag')).toContainText(['Illustrative'])
+
+  // Degraded Foundry probe + MCP Tool Plane chip + failed edge request show in the live health bar
   const liveBar = page.locator('.arch-live-bar')
   await expect(liveBar).toHaveAttribute('data-health', 'error')
   await expect(liveBar).toContainText(/Foundry & Models/)
+  await expect(liveBar).toContainText(/MCP Tool Plane/)
   await expect(liveBar).toContainText(/Front Door/)
+
+  // Inspecting Foundry surfaces per-agent breakdown with safe error_type
+  await liveBar.getByRole('button', { name: /Foundry & Models/ }).click()
+  await expect(page.locator('.arch-diag-box')).toContainText(
+    'Live backend probe',
+  )
+  await expect(page.locator('.arch-diag-box')).toContainText(
+    'finance-contract-control-agent',
+  )
+  await expect(page.locator('.arch-diag-box')).toContainText(
+    'HttpResponseError',
+  )
+
+  // Inspecting MCP Tool Plane surfaces live tool count and knowledge mode
+  await liveBar.getByRole('button', { name: /MCP Tool Plane/ }).click()
+  await expect(page.locator('.arch-diag-box')).toContainText('10 tools')
+  await expect(page.locator('.arch-diag-box')).toContainText('bundled')
 
   // Click the failed request in Recent Requests (This Tab) to trace the exact fault hop
   const traceList = page.locator('.arch-trace-list')
   await expect(traceList.locator('.arch-trace-item')).toHaveCount(1)
   await traceList.locator('.arch-trace-item').first().click()
   await expect(page.locator('.arch-hud')).toHaveClass(/is-live-trace/)
+  await expect(
+    page.getByRole('heading', { name: 'Traced Request Hops', exact: true }),
+  ).toBeVisible()
+  await expect(page.locator('.arch-orient-tag')).toContainText([
+    'Inferred path',
+  ])
   await expect(page.locator('.arch-hop-badge')).toContainText('EDGE HTTP 403')
   await expect(page.locator('.arch-inspector-name')).toHaveText(
     'Azure Front Door',
@@ -480,7 +586,7 @@ test('Live Troubleshooting Map surfaces degraded dependency checks, recovers on 
     page.getByRole('button', { name: 'Copy ref', exact: true }),
   ).toHaveAttribute('title', /azure-ref-123/)
 
-  // Exit trace returns to scenario mode; Run live check recovers Foundry to healthy
+  // Exit trace returns to scenario mode; Run live check hits ?refresh=1 and recovers Foundry
   await page.getByRole('button', { name: 'Exit trace', exact: true }).click()
   await expect(page.locator('.arch-hud')).not.toHaveClass(/is-live-trace/)
 
@@ -488,9 +594,14 @@ test('Live Troubleshooting Map surfaces degraded dependency checks, recovers on 
     .getByRole('button', { name: 'Run live check', exact: true })
     .click()
   await expect.poll(() => state.healthRequests).toBe(2)
+  expect(state.healthUrls[1]).toContain('refresh=1')
   await expect(
     liveBar.getByRole('button', { name: /Foundry & Models/ }),
   ).toHaveAttribute('data-health', 'healthy')
+  // Latest request was still a 403 Front Door block, so Front Door stays error
+  await expect(
+    liveBar.getByRole('button', { name: /Front Door/ }),
+  ).toHaveAttribute('data-health', 'error')
 
   // Strict CSP: still zero inline styles anywhere in the live troubleshooting view
   const inlineStyleCount = await page.evaluate(
@@ -501,4 +612,51 @@ test('Live Troubleshooting Map surfaces degraded dependency checks, recovers on 
     allowExpectedHttp:
       /^Failed to load resource: the server responded with a status of (403|503)\b/,
   })
+})
+
+test('Live Troubleshooting Map reconciles healthy probes with earlier tab issues as warning instead of hiding them', async ({
+  page,
+}) => {
+  await openWorkspace(page, {
+    config: autoConfig,
+    busyOnce: true,
+    health: {
+      status: 200,
+      body: {
+        status: 'ready',
+        foundry: 'ready',
+        cosmos: 'ready',
+        mcp: 'ready',
+        checked_at: '2026-04-20T12:00:00Z',
+        probed_live: true,
+        foundry_detail: { elapsed_ms: 120, token_ms: 20, read_ms: 100 },
+        cosmos_detail: { elapsed_ms: 25 },
+        mcp_detail: {
+          elapsed_ms: 10,
+          tool_count: 10,
+          knowledge_mode: 'bundled',
+          search_status: 'disabled',
+        },
+      },
+    },
+  })
+
+  // First request fails with 429; retry succeeds so latest request is healthy while 1 issue remains in tab
+  await page
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .fill('First turn hits rate limit')
+  await page.getByRole('button', { name: 'Send message' }).click()
+  await expect(page.locator('.chat-error')).toBeVisible()
+  await page.getByRole('button', { name: 'Retry', exact: true }).click()
+  await expect(page.locator('.assistant-message')).toBeVisible()
+
+  await workspaceNav(page)
+    .getByRole('button', { name: 'Troubleshoot', exact: true })
+    .click()
+  const liveBar = page.locator('.arch-live-bar')
+  await expect(liveBar).toHaveAttribute('data-health', 'warning')
+  await expect(liveBar).toContainText('Live probes healthy · 1 issue in tab')
+  await expect(
+    liveBar.getByRole('button', { name: /Foundry & Models/ }),
+  ).toHaveAttribute('data-health', 'healthy')
 })

@@ -60,7 +60,8 @@
   line-height: 1.65;
 }
 .composer-area.centered .composer textarea {
-  min-height: 62px;
+  min-height: 54px;
+  padding: 12px 18px 4px;
 }
 .composer textarea::placeholder {
   color: var(--muted);

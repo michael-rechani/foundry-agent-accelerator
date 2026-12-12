@@ -2,8 +2,12 @@
 // Uses erasable TypeScript only so `node --test` can import it directly.
 
 import type {
+  CosmosProbeDetail,
   DependencyHealthSnapshot,
   DependencyStatus,
+  FoundryAgentProbe,
+  FoundryProbeDetail,
+  McpProbeDetail,
 } from '../dependency-health.ts'
 import {
   formatMeasurementModel,
@@ -14,12 +18,15 @@ import type { ArchMode } from './topology.ts'
 export type NodeHealthStatus =
   'healthy' | 'warning' | 'error' | 'checking' | 'off' | 'idle'
 
+export type ProbeKind = 'probed' | 'inferred' | 'unprobed'
+
 export type ServiceCheckChip = {
-  id: 'edge' | 'lab' | 'foundry' | 'cosmos'
+  id: 'edge' | 'lab' | 'mcp' | 'foundry' | 'cosmos'
   nodeId: string
   name: string
   status: NodeHealthStatus
   statusLabel: string
+  probeKind: ProbeKind
 }
 
 export type RequestDiagnosis = {
@@ -41,20 +48,64 @@ export type RequestDiagnosis = {
   at: number
 }
 
+export type LiveProbeDetails = {
+  checkedAt?: string
+  probedLive?: boolean
+  foundry?: FoundryProbeDetail
+  cosmos?: CosmosProbeDetail
+  mcp?: McpProbeDetail
+}
+
 export type LiveHealthOverview = {
   status: NodeHealthStatus
   label: string
   summary: string
   issueCount: number
+  tabIssueCount: number
   services: ServiceCheckChip[]
   nodeStatus: Record<string, NodeHealthStatus>
+  probeDetails?: LiveProbeDetails
 }
 
 export type NodeDiagnostic = {
   status: NodeHealthStatus
   statusLabel: string
+  probeKind: ProbeKind
+  probeLabel: string
   summary: string
+  probeMeta?: string
+  agentProbes?: FoundryAgentProbe[]
   checks: string[]
+}
+
+function formatMs(value: number): string {
+  return `${Math.round(value)}ms`
+}
+
+function formatKnowledgeMode(mode: string | undefined): string {
+  if (mode === 'azure_ai_search') return 'Azure AI Search'
+  if (mode === 'curated') return 'curated corpus'
+  return mode ?? 'curated corpus'
+}
+
+function chipStatusLabel(
+  status: NodeHealthStatus,
+  probeKind: ProbeKind,
+  elapsedMs?: number,
+): string {
+  const base = statusLabelFor(status)
+  if (probeKind === 'inferred') {
+    return status === 'healthy' ? `${base} · session` : base
+  }
+  if (
+    elapsedMs !== undefined &&
+    status !== 'checking' &&
+    status !== 'off' &&
+    status !== 'idle'
+  ) {
+    return `${base} · ${formatMs(elapsedMs)}`
+  }
+  return base
 }
 
 function mapDependencyStatus(
@@ -508,9 +559,26 @@ export function buildLiveHealthOverview(
     checkError,
   )
 
+  const mcpDetail = health?.data?.mcpDetail
+  const foundryDetail = health?.data?.foundryDetail
+  const cosmosDetail = health?.data?.cosmosDetail
+
+  const mcpStatus: NodeHealthStatus = checkError
+    ? 'error'
+    : health?.data?.mcp !== undefined
+      ? mapDependencyStatus(health.data.mcp, loading, checkError)
+      : loading
+        ? 'checking'
+        : health?.data?.status === 'disabled'
+          ? 'off'
+          : health?.data?.status === 'starting'
+            ? 'checking'
+            : 'idle'
+
   const latest =
     measurements.length > 0 ? measurements[measurements.length - 1] : null
   const latestDiag = latest ? diagnoseMeasurement(latest, archMode) : null
+  const tabIssueCount = measurements.filter(isIssueMeasurement).length
 
   let edgeStatus: NodeHealthStatus = 'healthy'
   if (latestDiag?.faultNodeId === 'frontdoor') {
@@ -520,6 +588,23 @@ export function buildLiveHealthOverview(
   let labStatus: NodeHealthStatus = checkError ? 'error' : 'healthy'
   if (latestDiag?.faultNodeId === 'aca') {
     labStatus = latestDiag.status
+  }
+
+  const isPreview =
+    !loading &&
+    !checkError &&
+    (health?.data?.status === 'disabled' ||
+      (foundryStatus === 'off' && cosmosStatus === 'off'))
+
+  const searchNodeStatus: NodeHealthStatus = isPreview
+    ? 'off'
+    : mcpDetail?.searchStatus !== undefined
+      ? mapDependencyStatus(mcpDetail.searchStatus, loading, checkError)
+      : 'idle'
+
+  let acaNodeStatus: NodeHealthStatus = labStatus
+  if (acaNodeStatus === 'healthy' && mcpStatus === 'error') {
+    acaNodeStatus = searchNodeStatus === 'error' ? 'warning' : 'error'
   }
 
   let effectiveFoundryStatus: NodeHealthStatus = foundryStatus
@@ -533,29 +618,28 @@ export function buildLiveHealthOverview(
     effectiveFoundryStatus = latestDiag.status
   }
 
-  const isPreview =
-    !loading &&
-    !checkError &&
-    (health?.data?.status === 'disabled' ||
-      (foundryStatus === 'off' && cosmosStatus === 'off'))
-
   let peStatus: NodeHealthStatus = isPreview ? 'off' : 'healthy'
   if (checkError || (foundryStatus === 'error' && cosmosStatus === 'error')) {
     peStatus = 'error'
   } else if (
     foundryStatus === 'error' ||
     cosmosStatus === 'error' ||
+    searchNodeStatus === 'error' ||
     latestDiag?.faultNodeId === 'pebus'
   ) {
     peStatus = latestDiag?.faultNodeId === 'pebus' ? 'error' : 'warning'
-  } else if (foundryStatus === 'checking' || cosmosStatus === 'checking') {
+  } else if (
+    foundryStatus === 'checking' ||
+    cosmosStatus === 'checking' ||
+    mcpStatus === 'checking'
+  ) {
     peStatus = 'checking'
   }
 
   const nodeStatus: Record<string, NodeHealthStatus> = {
     client: edgeStatus === 'error' ? 'warning' : 'healthy',
     frontdoor: edgeStatus,
-    aca: labStatus,
+    aca: acaNodeStatus,
     dnsmi: peStatus,
     pebus: peStatus,
     triage: foundryStatus,
@@ -569,6 +653,9 @@ export function buildLiveHealthOverview(
       latestDiag?.faultNodeId === 'router' ? latestDiag.status : foundryStatus,
     cosmos: cosmosStatus,
   }
+  if (searchNodeStatus !== 'idle') {
+    nodeStatus.search = searchNodeStatus
+  }
 
   const services: ServiceCheckChip[] = [
     {
@@ -576,32 +663,52 @@ export function buildLiveHealthOverview(
       nodeId: 'frontdoor',
       name: 'Front Door',
       status: edgeStatus,
-      statusLabel: statusLabelFor(edgeStatus),
+      statusLabel: chipStatusLabel(edgeStatus, 'inferred'),
+      probeKind: 'inferred',
     },
     {
       id: 'lab',
       nodeId: 'aca',
       name: 'Lab Container',
       status: labStatus,
-      statusLabel: statusLabelFor(labStatus),
+      statusLabel: chipStatusLabel(labStatus, 'inferred'),
+      probeKind: 'inferred',
+    },
+    {
+      id: 'mcp',
+      nodeId: 'aca',
+      name: 'MCP Tool Plane',
+      status: mcpStatus,
+      statusLabel: chipStatusLabel(mcpStatus, 'probed', mcpDetail?.elapsedMs),
+      probeKind: 'probed',
     },
     {
       id: 'foundry',
       nodeId: archMode === 'current' ? 'coordinator' : 'workers',
       name: 'Foundry & Models',
       status: effectiveFoundryStatus,
-      statusLabel: statusLabelFor(effectiveFoundryStatus),
+      statusLabel: chipStatusLabel(
+        effectiveFoundryStatus,
+        'probed',
+        foundryDetail?.elapsedMs,
+      ),
+      probeKind: 'probed',
     },
     {
       id: 'cosmos',
       nodeId: 'cosmos',
       name: 'History (Cosmos)',
       status: cosmosStatus,
-      statusLabel: statusLabelFor(cosmosStatus),
+      statusLabel: chipStatusLabel(
+        cosmosStatus,
+        'probed',
+        cosmosDetail?.elapsedMs,
+      ),
+      probeKind: 'probed',
     },
   ]
 
-  const issueCount = services.filter(
+  const serviceIssueCount = services.filter(
     (s) => s.status === 'error' || s.status === 'warning',
   ).length
   const anyError = services.some((s) => s.status === 'error')
@@ -611,37 +718,59 @@ export function buildLiveHealthOverview(
   let status: NodeHealthStatus = 'healthy'
   let label = 'All live checks healthy'
   let summary =
-    'Front Door, Container Apps, Microsoft Foundry, and Cosmos DB private connectivity look healthy.'
+    'Foundry, Cosmos DB, and MCP tool plane live probes passed; Front Door and Lab Container reachability is inferred from this browser session.'
+  let issueCount = serviceIssueCount
 
   if (anyError) {
     status = 'error'
+    issueCount = Math.max(serviceIssueCount, tabIssueCount)
     label = `${issueCount} ${issueCount === 1 ? 'issue' : 'issues'} detected`
     summary =
       'Click a red or amber component on the map (or select a recent request) to inspect what failed and what to check next.'
   } else if (anyWarning) {
     status = 'warning'
+    issueCount = Math.max(serviceIssueCount, tabIssueCount)
     label = `${issueCount} ${issueCount === 1 ? 'warning' : 'warnings'} to review`
     summary =
       'Live services are up, with a recent warning or unverified tool check to inspect below.'
   } else if (anyChecking) {
     status = 'checking'
+    issueCount = tabIssueCount
     label = 'Checking live services...'
     summary =
-      'Querying /api/health/dependencies across Foundry and Cosmos DB private endpoints.'
+      'Querying /api/health/dependencies across Foundry, Cosmos DB, and MCP tool plane.'
   } else if (isPreview) {
     status = 'off'
+    issueCount = tabIssueCount
     label = 'Preview only'
     summary =
       'Local preview mode has no live Microsoft Foundry or Cosmos DB private connections.'
+  } else if (tabIssueCount > 0) {
+    status = 'warning'
+    issueCount = tabIssueCount
+    label = `Live probes healthy · ${tabIssueCount} ${tabIssueCount === 1 ? 'issue' : 'issues'} in tab`
+    summary = `Live backend probes are healthy now, but ${tabIssueCount} earlier ${tabIssueCount === 1 ? 'request' : 'requests'} in this browser tab failed or had an unverified tool check. Select a request to inspect its path.`
   }
+
+  const probeDetails: LiveProbeDetails | undefined = health?.data
+    ? {
+        checkedAt: health.data.checkedAt,
+        probedLive: health.data.probedLive,
+        foundry: foundryDetail,
+        cosmos: cosmosDetail,
+        mcp: mcpDetail,
+      }
+    : undefined
 
   return {
     status,
     label,
     summary,
     issueCount,
+    tabIssueCount,
     services,
     nodeStatus,
+    probeDetails,
   }
 }
 
@@ -692,41 +821,256 @@ const DEFAULT_NODE_CHECKS: Record<string, string[]> = {
   ],
 }
 
+const FOUNDRY_NODE_IDS = new Set(['workers', 'coordinator', 'triage', 'router'])
+
+function formatProbeTime(iso: string | undefined): string | null {
+  if (!iso) return null
+  const ms = Date.parse(iso)
+  if (Number.isNaN(ms)) return null
+  return new Date(ms).toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  })
+}
+
+function buildProbeMeta(
+  nodeId: string,
+  details: LiveProbeDetails | undefined,
+): { meta?: string; agentProbes?: FoundryAgentProbe[] } {
+  if (!details) return {}
+  const time = formatProbeTime(details.checkedAt)
+
+  if (FOUNDRY_NODE_IDS.has(nodeId) && details.foundry) {
+    const f = details.foundry
+    const parts: string[] = []
+    if (f.elapsedMs !== undefined) parts.push(`${formatMs(f.elapsedMs)} total`)
+    if (f.tokenMs !== undefined) parts.push(`token ${formatMs(f.tokenMs)}`)
+    if (f.readMs !== undefined) parts.push(`read ${formatMs(f.readMs)}`)
+    if (f.errorType) parts.push(`error: ${f.errorType}`)
+    if (time) parts.push(`probed ${time}`)
+    return {
+      meta: parts.length ? parts.join(' · ') : undefined,
+      agentProbes: f.agents?.length ? f.agents : undefined,
+    }
+  }
+
+  if (nodeId === 'cosmos' && details.cosmos) {
+    const c = details.cosmos
+    const parts: string[] = []
+    if (c.elapsedMs !== undefined) parts.push(`${formatMs(c.elapsedMs)} probe`)
+    if (c.errorType) parts.push(`error: ${c.errorType}`)
+    if (time) parts.push(`probed ${time}`)
+    return { meta: parts.length ? parts.join(' · ') : undefined }
+  }
+
+  if (nodeId === 'aca' && details.mcp) {
+    const m = details.mcp
+    const parts: string[] = []
+    if (m.toolCount !== undefined) {
+      parts.push(`${m.toolCount} MCP ${m.toolCount === 1 ? 'tool' : 'tools'}`)
+    }
+    if (m.knowledgeMode) parts.push(formatKnowledgeMode(m.knowledgeMode))
+    if (m.elapsedMs !== undefined) parts.push(`${formatMs(m.elapsedMs)} probe`)
+    if (m.searchStatus && m.searchStatus !== 'disabled') {
+      const searchPart =
+        m.searchMs !== undefined
+          ? `AI Search ${m.searchStatus} (${formatMs(m.searchMs)})`
+          : `AI Search ${m.searchStatus}`
+      parts.push(searchPart)
+    }
+    if (m.errorType) parts.push(`error: ${m.errorType}`)
+    if (time) parts.push(`probed ${time}`)
+    return { meta: parts.length ? parts.join(' · ') : undefined }
+  }
+
+  if (nodeId === 'search' && details.mcp) {
+    const m = details.mcp
+    const parts: string[] = []
+    if (m.knowledgeMode) parts.push(formatKnowledgeMode(m.knowledgeMode))
+    if (m.searchMs !== undefined) parts.push(`${formatMs(m.searchMs)} probe`)
+    if (m.errorType) parts.push(`error: ${m.errorType}`)
+    if (time) parts.push(`probed ${time}`)
+    return { meta: parts.length ? parts.join(' · ') : undefined }
+  }
+
+  return {}
+}
+
+function classifyNodeProbe(
+  nodeId: string,
+  details: LiveProbeDetails | undefined,
+): { probeKind: ProbeKind; probeLabel: string } {
+  if (FOUNDRY_NODE_IDS.has(nodeId) || nodeId === 'cosmos') {
+    return { probeKind: 'probed', probeLabel: 'Live backend probe' }
+  }
+  if (nodeId === 'search') {
+    if (details?.mcp?.searchStatus !== undefined) {
+      return {
+        probeKind: 'probed',
+        probeLabel:
+          details.mcp.searchStatus === 'disabled'
+            ? 'Live MCP probe (search unconfigured)'
+            : 'Live backend probe',
+      }
+    }
+    return { probeKind: 'unprobed', probeLabel: 'No live probe' }
+  }
+  if (nodeId === 'aca') {
+    return {
+      probeKind: 'inferred',
+      probeLabel: details?.mcp
+        ? 'Inferred (browser session) · Live MCP probe'
+        : 'Inferred from this browser session',
+    }
+  }
+  if (nodeId === 'frontdoor' || nodeId === 'client') {
+    return {
+      probeKind: 'inferred',
+      probeLabel: 'Inferred from this browser session',
+    }
+  }
+  if (nodeId === 'pebus' || nodeId === 'dnsmi') {
+    return {
+      probeKind: 'inferred',
+      probeLabel: 'Inferred from private dependency probes',
+    }
+  }
+  return { probeKind: 'unprobed', probeLabel: 'No live probe' }
+}
+
 export function getNodeDiagnostic(
   nodeId: string,
   overview: LiveHealthOverview,
   selectedDiagnosis: RequestDiagnosis | null,
 ): NodeDiagnostic {
   const status = overview.nodeStatus[nodeId] ?? 'idle'
+  const details = overview.probeDetails
+  const { probeKind, probeLabel } = classifyNodeProbe(nodeId, details)
+  const { meta: probeMeta, agentProbes } = buildProbeMeta(nodeId, details)
+
   if (selectedDiagnosis && selectedDiagnosis.faultNodeId === nodeId) {
     return {
       status: selectedDiagnosis.status,
       statusLabel: statusLabelFor(selectedDiagnosis.status),
+      probeKind,
+      probeLabel,
       summary: `${selectedDiagnosis.headline}. ${selectedDiagnosis.detail}`,
+      probeMeta,
+      agentProbes,
       checks: selectedDiagnosis.checks,
     }
   }
 
   let summary =
-    'This infrastructure component does not have an active browser probe; inspect its specs and Terraform module below.'
-  if (status === 'healthy') {
-    summary = 'Live check passed — this hop is responding normally.'
+    'No live probe — /api/health/dependencies does not query this infrastructure component directly; inspect its specs and Terraform module below.'
+
+  if (nodeId === 'frontdoor' || nodeId === 'client') {
+    summary =
+      status === 'healthy'
+        ? 'Inferred from this browser session — this page loaded normally through Front Door, with no external synthetic probe.'
+        : status === 'error' || status === 'warning'
+          ? 'A recent request in this browser tab failed or warned at the edge hop.'
+          : summary
+  } else if (nodeId === 'aca') {
+    const mcp = details?.mcp
+    if (status === 'healthy') {
+      summary = mcp
+        ? `Lab Container reachability is inferred from this browser session (not externally probed). Its hosted MCP tool plane passed a live probe (${mcp.toolCount ?? 0} tools, ${formatKnowledgeMode(mcp.knowledgeMode)}).`
+        : 'Lab Container reachability is inferred from this browser session — this page and API calls succeeded without an external synthetic probe.'
+    } else if (status === 'error' || status === 'warning') {
+      summary = mcp?.errorType
+        ? `Hosted MCP tool plane probe failed (${mcp.errorType}) or a recent request hit an error in the Lab Container.`
+        : 'A live check or recent request reported an error in the Lab Container.'
+    } else if (status === 'checking') {
+      summary = 'Running live MCP tool plane probe inside the Lab Container...'
+    } else if (status === 'off') {
+      summary = 'Preview mode — live private dependency probes are disabled.'
+    }
+  } else if (nodeId === 'search') {
+    const mcp = details?.mcp
+    if (mcp?.searchStatus === 'disabled') {
+      summary =
+        'Azure AI Search is not configured for this Lab — MCP knowledge search is running in curated-corpus mode.'
+    } else if (status === 'healthy') {
+      summary =
+        'Live read-only Azure AI Search probe over Private Endpoint succeeded.'
+    } else if (status === 'error') {
+      summary = mcp?.errorType
+        ? `Live Azure AI Search probe over Private Endpoint failed (${mcp.errorType}).`
+        : 'Live Azure AI Search probe over Private Endpoint failed.'
+    } else if (status === 'off') {
+      summary = 'Azure AI Search is disabled in this Lab configuration.'
+    }
+  } else if (FOUNDRY_NODE_IDS.has(nodeId)) {
+    const f = details?.foundry
+    const failingAgents = (f?.agents ?? []).filter(
+      (agent) => agent.status !== 'ready',
+    )
+    if (status === 'healthy') {
+      summary =
+        f?.agents && f.agents.length > 0
+          ? `Live backend probe verified ${f.agents.length} visible Foundry ${f.agents.length === 1 ? 'agent' : 'agents'} over Private Endpoint.`
+          : 'Live backend probe against Microsoft Foundry succeeded.'
+    } else if (status === 'checking') {
+      summary =
+        'Running live Managed Identity token + per-agent probe against Microsoft Foundry...'
+    } else if (status === 'off') {
+      summary = 'Preview mode — live Microsoft Foundry probes are disabled.'
+    } else if (status === 'warning') {
+      summary =
+        'Foundry probe succeeded, but a recent request in this tab reported a warning or unverified tool check.'
+    } else if (status === 'error') {
+      summary =
+        failingAgents.length > 0
+          ? `Live Foundry probe failed on ${failingAgents.map((a) => a.agent).join(', ')}. Inspect per-agent timings below.`
+          : f?.errorType
+            ? `Live Foundry probe failed (${f.errorType}).`
+            : 'Live Foundry dependency check failed or a recent request stopped at this hop.'
+    }
+  } else if (nodeId === 'cosmos') {
+    const c = details?.cosmos
+    if (status === 'healthy') {
+      summary =
+        'Live backend probe verified Cosmos DB private connectivity and RBAC.'
+    } else if (status === 'checking') {
+      summary = 'Running live Cosmos DB probe over Private Endpoint...'
+    } else if (status === 'off') {
+      summary = 'Cosmos DB history store is disabled in this Lab configuration.'
+    } else if (status === 'error') {
+      summary = c?.errorType
+        ? `Live Cosmos DB probe failed (${c.errorType}).`
+        : 'Live Cosmos DB dependency check failed.'
+    }
+  } else if (nodeId === 'pebus' || nodeId === 'dnsmi') {
+    if (status === 'healthy') {
+      summary =
+        'Inferred healthy from live private probes to Foundry, Cosmos DB, and MCP dependencies.'
+    } else if (status === 'checking') {
+      summary = 'Waiting for private endpoint dependency probes to complete...'
+    } else if (status === 'off') {
+      summary = 'Preview mode — private endpoint probes are disabled.'
+    } else if (status === 'warning') {
+      summary =
+        'At least one downstream private dependency probe failed — check Foundry, Cosmos DB, or Azure AI Search.'
+    } else if (status === 'error') {
+      summary =
+        'Private dependency probes failed or a recent request could not reach Private Endpoints.'
+    }
   } else if (status === 'checking') {
     summary = 'Running live dependency probe against this component...'
   } else if (status === 'off') {
     summary = 'This optional dependency is disabled in this Lab configuration.'
-  } else if (status === 'warning') {
-    summary =
-      'Connected, but a recent request or downstream link raised a warning.'
-  } else if (status === 'error') {
-    summary =
-      'Live dependency check failed or a recent request stopped at this hop.'
   }
 
   return {
     status,
     statusLabel: statusLabelFor(status),
+    probeKind,
+    probeLabel,
     summary,
+    probeMeta,
+    agentProbes,
     checks: DEFAULT_NODE_CHECKS[nodeId] ?? [
       'Check Azure Monitor logs and resource health in the Azure Portal for this component.',
     ],

@@ -1416,10 +1416,64 @@
 .arch-diag-head {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   font-size: 11px;
   color: var(--arch-health, var(--arch-text));
   margin-bottom: 4px;
+}
+
+.arch-diag-probe-tag {
+  margin-left: auto;
+  font-family: var(--arch-mono);
+  font-size: 9.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--arch-border);
+  color: var(--arch-text-muted);
+  background: var(--arch-surface);
+}
+
+.arch-diag-meta {
+  font-family: var(--arch-mono);
+  font-size: 10px;
+  color: var(--arch-text-muted);
+  margin-bottom: 5px;
+}
+
+.arch-probe-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 6px 0 0;
+  border-top: 1px solid var(--arch-border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.arch-probe-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  line-height: 1.3;
+}
+
+.arch-probe-name {
+  font-family: var(--arch-mono);
+  color: var(--arch-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.arch-probe-detail {
+  font-family: var(--arch-mono);
+  font-size: 10px;
+  color: var(--arch-health, var(--arch-text-muted));
+  flex-shrink: 0;
 }
 
 .arch-diag-summary {

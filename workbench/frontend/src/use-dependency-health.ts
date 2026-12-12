@@ -6,33 +6,46 @@ import {
 import type { View } from './ChatSidebar'
 import { requestJson } from './request'
 
-// The dependency report behind the Operations page. It is fetched when that
-// page opens, and a result under a minute old is reused.
+const AUTO_REFRESH_MS = 60_000
+
+// The dependency report behind Operations and Live Troubleshooting. It fetches
+// when either view opens (reusing a result under a minute old), runs a live
+// server-side probe when manually refreshed (?refresh=1), and auto-refreshes
+// every 60 seconds while the tab is visible.
 export function useDependencyHealth(view: View) {
   const [dependencyHealth, setDependencyHealth] =
     useState<DependencyHealthSnapshot | null>(null)
+  const latestHealth = useRef<DependencyHealthSnapshot | null>(null)
   const dependencyCheck = useRef<Promise<void> | null>(null)
 
-  const loadDependencyHealth = useCallback(
-    async (force = false) => {
-      const cached = dependencyHealth
+  const fetchDependencyHealth = useCallback(
+    async (liveRefresh: boolean, bypassCache: boolean) => {
+      const cached = latestHealth.current
       if (dependencyCheck.current) return dependencyCheck.current
       if (
-        !force &&
+        !liveRefresh &&
+        !bypassCache &&
         cached &&
-        Date.now() - cached.checkedAt < 60_000 &&
+        Date.now() - cached.checkedAt < AUTO_REFRESH_MS &&
         (cached.data || cached.error)
       )
         return
-      setDependencyHealth((current) => ({
-        checkedAt: current?.checkedAt ?? 0,
-        data: current?.data ?? null,
-        error: false,
-        loading: true,
-      }))
+      setDependencyHealth((current) => {
+        const next: DependencyHealthSnapshot = {
+          checkedAt: current?.checkedAt ?? 0,
+          data: current?.data ?? null,
+          error: false,
+          loading: true,
+        }
+        latestHealth.current = next
+        return next
+      })
       const abort = new AbortController()
+      const endpoint = liveRefresh
+        ? '/api/health/dependencies?refresh=1'
+        : '/api/health/dependencies'
       dependencyCheck.current = requestJson(
-        '/api/health/dependencies',
+        endpoint,
         {
           method: 'GET',
           headers: { 'X-Workbench-Request': '1' },
@@ -43,36 +56,53 @@ export function useDependencyHealth(view: View) {
           const parsed = parseDependencyHealth(data)
           // A gateway error page or an unreadable body isn't a health report.
           if (parsed.status === 'unknown') throw new Error('Unreadable report')
-          setDependencyHealth({
+          const next: DependencyHealthSnapshot = {
             checkedAt: Date.now(),
             data: parsed,
             error: false,
             loading: false,
-          })
+          }
+          latestHealth.current = next
+          setDependencyHealth(next)
         })
         .catch(() => {
-          setDependencyHealth({
+          const next: DependencyHealthSnapshot = {
             checkedAt: Date.now(),
             data: null,
             error: true,
             loading: false,
-          })
+          }
+          latestHealth.current = next
+          setDependencyHealth(next)
         })
         .finally(() => {
           dependencyCheck.current = null
         })
       return dependencyCheck.current
     },
-    [dependencyHealth],
+    [],
+  )
+
+  const loadDependencyHealth = useCallback(
+    (force = false) => fetchDependencyHealth(force, force),
+    [fetchDependencyHealth],
   )
 
   useEffect(() => {
     if (view !== 'operations' && view !== 'architecture') return
     const timer = window.setTimeout(() => {
-      void loadDependencyHealth()
+      void fetchDependencyHealth(false, false)
     }, 0)
-    return () => window.clearTimeout(timer)
-  }, [loadDependencyHealth, view])
+    const interval = window.setInterval(() => {
+      if (typeof document === 'undefined' || !document.hidden) {
+        void fetchDependencyHealth(false, true)
+      }
+    }, AUTO_REFRESH_MS)
+    return () => {
+      window.clearTimeout(timer)
+      window.clearInterval(interval)
+    }
+  }, [fetchDependencyHealth, view])
 
   return { dependencyHealth, loadDependencyHealth }
 }

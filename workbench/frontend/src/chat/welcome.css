@@ -9,9 +9,9 @@
   text-align: center;
 }
 .chat-welcome h1 {
-  max-width: 22ch;
+  max-width: 28ch;
   margin-bottom: 8px;
-  font-size: clamp(26px, 3vw, 32px);
+  font-size: clamp(24px, 2.8vw, 30px);
   font-weight: 650;
   line-height: 1.18;
   letter-spacing: -0.025em;
@@ -19,11 +19,11 @@
   color: var(--text);
 }
 .welcome-subtitle {
-  max-width: 48ch;
+  max-width: 54ch;
   margin: 0;
   color: var(--text-secondary);
-  font-size: 14.5px;
-  line-height: 1.55;
+  font-size: 14px;
+  line-height: 1.5;
 }
 .prompt-options {
   display: flex;

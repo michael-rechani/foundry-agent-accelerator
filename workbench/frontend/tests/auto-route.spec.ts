@@ -291,6 +291,194 @@ test('shows fallback handoff pill and keeps explicit specialist turns free of ro
   await expect(explicitTurn.locator('.routing-pill')).toHaveCount(0)
 })
 
+test('landing hero headline is never clipped on 1432x776 or 1280x720 laptop viewports', async ({
+  page,
+}) => {
+  await openAutoRouteWorkspace(page)
+
+  for (const viewport of [
+    { width: 1432, height: 776 },
+    { width: 1280, height: 720 },
+  ]) {
+    await page.setViewportSize(viewport)
+
+    const heading = page.getByRole('heading', {
+      level: 1,
+      name: 'Try Microsoft Foundry agents',
+    })
+    const conversationView = page.locator('.conversation-view.is-empty')
+    const topbar = page.locator('.chat-topbar')
+    const composer = page.getByRole('textbox', { name: 'Message' })
+
+    await expect(heading).toBeVisible()
+    await expect(composer).toBeVisible()
+    await expect(composer).toHaveAttribute('placeholder', /purchasing question/)
+    await expect(page.locator('.showcase-tile')).toHaveCount(4)
+
+    const [headingBox, viewBox, topbarBox, composerBox] = await Promise.all([
+      heading.boundingBox(),
+      conversationView.boundingBox(),
+      topbar.boundingBox(),
+      composer.boundingBox(),
+    ])
+    expect(headingBox).not.toBeNull()
+    expect(viewBox).not.toBeNull()
+    expect(topbarBox).not.toBeNull()
+    expect(composerBox).not.toBeNull()
+
+    // Full hero heading sits cleanly below the top bar and inside the conversation viewport
+    expect(headingBox!.y).toBeGreaterThanOrEqual(
+      topbarBox!.y + topbarBox!.height,
+    )
+    expect(headingBox!.y).toBeGreaterThanOrEqual(viewBox!.y)
+    expect(composerBox!.y + composerBox!.height).toBeLessThanOrEqual(
+      viewport.height,
+    )
+  }
+})
+
+test('clarify turns offer clickable specialist chips and multi turns format coordinated tool receipts cleanly', async ({
+  page,
+}) => {
+  await installControlledAutoSse(page)
+  await openWorkspace(page, {
+    config: {
+      agents: registry,
+      auto_route: {
+        enabled: true,
+        id: 'auto',
+        label: 'Auto-route',
+        targets: registry.map((item) => item.id),
+      },
+    },
+    startup: true,
+  })
+  await expect(page.locator('.agent-picker .agent-name')).toHaveText(
+    'Auto-route',
+  )
+
+  // 1) Clarify turn yields clickable specialist follow-up chips
+  await page
+    .getByRole('textbox', { name: 'Message' })
+    .fill('Can we just chat first?')
+  await page.getByRole('button', { name: 'Send message' }).click()
+
+  await expect
+    .poll(() => page.evaluate(() => window.__autoSse?.body.agent_id ?? null))
+    .toBe('auto')
+  await page.evaluate(() => {
+    const done = {
+      request_id: 'auto-clarify-1',
+      status: 'completed',
+      agent: 'auto',
+      text: 'Of course — happy to help you get oriented! Pick whichever specialist fits what you have in mind.',
+      receipts: [],
+      elapsed_ms: 140,
+      usage: { input_tokens: 180, output_tokens: 45, total_tokens: 225 },
+      model_observation: {
+        model: 'model-router',
+        status: 'reported',
+        input_tokens: 180,
+        output_tokens: 45,
+        total_tokens: 225,
+      },
+      routing: {
+        mode: 'auto',
+        action: 'clarify',
+        target_agent_id: 'auto',
+        target_label: 'Clarification needed',
+        fallback: false,
+        triage_ms: 140,
+      },
+    }
+    window.__autoSse!.push(
+      'event: start\ndata: {"request_id":"auto-clarify-1"}\n\n' +
+        `event: done\ndata: ${JSON.stringify(done)}\n\n`,
+    )
+    window.__autoSse!.close()
+  })
+
+  const clarifyTurn = page.locator('.assistant-message').last()
+  await expect(clarifyTurn).toContainText('happy to help you get oriented')
+  const followUps = clarifyTurn.locator('.follow-up')
+  await expect(followUps).toHaveCount(4)
+  await expect(followUps.nth(0)).toHaveText('Customer Support')
+  await expect(followUps.nth(1)).toHaveText('Finance & Billing')
+
+  // Clicking a specialist chip sends its starter prompt in one tap
+  await followUps.nth(1).click()
+  const financeStarter = registry.find(
+    (item) => item.id === 'finance-contract-control',
+  )!.prompts[0].text
+  await expect
+    .poll(() => page.evaluate(() => window.__autoSse?.body.input ?? null))
+    .toBe(financeStarter)
+
+  // Complete that one-tap turn as a coordinated multi-specialist reply to verify multi trace labels
+  await page.evaluate(() => {
+    const done = {
+      request_id: 'auto-multi-1',
+      status: 'completed',
+      agent: 'multi',
+      text: '### Customer Support\n\nEscalate within 2 hours.\n\n### Finance & Billing\n\nInvoice is $250 over.',
+      receipts: [
+        {
+          tool: 'lookup_escalation_policy',
+          agent: 'customer-support-escalation-agent',
+          call_id: 'c1',
+        },
+        {
+          tool: 'check_invoice_math',
+          agent: 'finance-contract-control-agent',
+          call_id: 'c2',
+        },
+      ],
+      elapsed_ms: 820,
+      routing: {
+        mode: 'auto',
+        action: 'multi',
+        target_agent_id: 'customer-support-escalation',
+        target_label: 'Customer Support + Finance & Billing',
+        target_agent_ids: [
+          'customer-support-escalation',
+          'finance-contract-control',
+        ],
+        target_labels: ['Customer Support', 'Finance & Billing'],
+        fallback: false,
+        triage_ms: 95,
+      },
+    }
+    window.__autoSse!.push(
+      'event: start\ndata: {"request_id":"auto-multi-1"}\n\n' +
+        `event: done\ndata: ${JSON.stringify(done)}\n\n`,
+    )
+    window.__autoSse!.close()
+  })
+
+  const multiTurn = page.locator('.assistant-message').last()
+  await expect(multiTurn.locator('.routing-pill')).toHaveText(
+    'Coordinated: Customer Support + Finance & Billing',
+  )
+  await expect(multiTurn.locator('.asked-chip')).toHaveCount(0)
+
+  const stepsToggle = multiTurn.locator('details.answer-details > summary')
+  await expect(stepsToggle).toContainText(
+    'Coordinated 2 specialists and used 2 lookups',
+  )
+  await stepsToggle.click()
+  const steps = multiTurn.locator('ol[aria-label="How I got this"] li')
+  await expect(steps).toHaveCount(3)
+  await expect(steps.nth(0)).toContainText(
+    'Customer Support · Checked escalation policy',
+  )
+  await expect(steps.nth(1)).toContainText(
+    'Finance & Billing · Reviewed invoice math',
+  )
+  await expect(multiTurn.locator('.answer-steps')).not.toContainText(
+    'Asked Customer Support',
+  )
+})
+
 test('captures Streamlined Auto-Route docs screenshots in light and dark themes', async ({
   page,
 }, testInfo) => {

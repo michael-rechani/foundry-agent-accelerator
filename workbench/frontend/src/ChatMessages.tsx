@@ -8,7 +8,7 @@ import type { SpecBuild } from './SpecBuildPanel'
 import type { SpecTests } from './SpecTestPanel'
 import type { DemoScenario } from './demo-scenarios'
 import { DemoRunGuide } from './ExploreDemos'
-import { followUpsFor } from './follow-ups'
+import { clarifyFollowUps, followUpsFor } from './follow-ups'
 import { DESIGNER_ID } from './agent-designer'
 import { stripStreamingSpec } from './agent-spec'
 import { liveToolLabel } from './answer-steps'
@@ -168,11 +168,18 @@ export function ChatMessages({
                 index === turns.length - 1 && !pending ? onTryAgain : undefined
               }
               busy={busy || historyBusy}
-              followUps={followUpsFor(
-                turn.result.routing
-                  ? turn.result.routing.target_agent_id
-                  : agent?.id,
-              )}
+              followUps={
+                turn.result.routing?.action === 'clarify'
+                  ? clarifyFollowUps(
+                      config?.agents ?? [],
+                      config?.auto_route?.targets,
+                    )
+                  : followUpsFor(
+                      turn.result.routing
+                        ? turn.result.routing.target_agent_id
+                        : agent?.id,
+                    )
+              }
               onFollowUp={onFollowUp}
             />
           ))}

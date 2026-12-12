@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { parseDependencyHealth } from '../src/dependency-health.ts'
+import {
+  effectiveCheckedAtMs,
+  parseDependencyHealth,
+} from '../src/dependency-health.ts'
 
 describe('dependency health', () => {
   it('reads a healthy report', () => {
@@ -60,6 +63,77 @@ describe('dependency health', () => {
     assert.deepEqual(
       parseDependencyHealth({ status: 'ready', foundry: 7, cosmos: [] }),
       { status: 'ready', foundry: 'unknown', cosmos: 'unknown' },
+    )
+  })
+
+  it('parses live probe details, per-agent Foundry timings, MCP plane, checked_at, and probed_live', () => {
+    const parsed = parseDependencyHealth({
+      status: 'degraded',
+      foundry: 'unavailable',
+      cosmos: 'ready',
+      mcp: 'ready',
+      checked_at: '2026-04-17T14:32:00Z',
+      probed_live: true,
+      foundry_detail: {
+        elapsed_ms: 142,
+        token_ms: 38,
+        read_ms: 104,
+        error_type: 'RuntimeError',
+        agents: [
+          {
+            id: 'finance-contract-control',
+            agent: 'finance-contract-control-agent',
+            kind: 'hosted',
+            status: 'ready',
+            elapsed_ms: 48,
+          },
+          {
+            id: 'document-intake',
+            agent: 'document-intake-agent',
+            kind: 'hosted',
+            status: 'unavailable',
+            elapsed_ms: 56,
+            error_type: 'TimeoutError',
+          },
+        ],
+      },
+      cosmos_detail: { elapsed_ms: 21 },
+      mcp_detail: {
+        elapsed_ms: 9,
+        tool_count: 10,
+        knowledge_mode: 'azure_ai_search',
+        search_status: 'ready',
+        search_ms: 7,
+      },
+    })
+
+    assert.equal(parsed.status, 'degraded')
+    assert.equal(parsed.foundry, 'degraded')
+    assert.equal(parsed.cosmos, 'ready')
+    assert.equal(parsed.mcp, 'ready')
+    assert.equal(parsed.checkedAt, '2026-04-17T14:32:00Z')
+    assert.equal(parsed.probedLive, true)
+    assert.equal(parsed.foundryDetail?.elapsedMs, 142)
+    assert.equal(parsed.foundryDetail?.tokenMs, 38)
+    assert.equal(parsed.foundryDetail?.readMs, 104)
+    assert.equal(parsed.foundryDetail?.errorType, 'RuntimeError')
+    assert.equal(parsed.foundryDetail?.agents?.length, 2)
+    assert.equal(parsed.foundryDetail?.agents?.[1].status, 'degraded')
+    assert.equal(parsed.foundryDetail?.agents?.[1].errorType, 'TimeoutError')
+    assert.equal(parsed.cosmosDetail?.elapsedMs, 21)
+    assert.equal(parsed.mcpDetail?.toolCount, 10)
+    assert.equal(parsed.mcpDetail?.knowledgeMode, 'azure_ai_search')
+    assert.equal(parsed.mcpDetail?.searchStatus, 'ready')
+    assert.equal(parsed.mcpDetail?.searchMs, 7)
+
+    assert.equal(
+      effectiveCheckedAtMs({
+        checkedAt: 1_700_000_000_000,
+        data: parsed,
+        error: false,
+        loading: false,
+      }),
+      Date.parse('2026-04-17T14:32:00Z'),
     )
   })
 })

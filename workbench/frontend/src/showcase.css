@@ -66,8 +66,40 @@
   font-size: 14px;
 }
 .demo-brief-in-answer {
-  margin: 16px 0;
+  margin: 10px 0 12px;
   line-height: 1.5;
+}
+.demo-brief-details {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-sunken);
+  padding: 6px 12px;
+}
+.demo-brief-details > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.demo-brief-details > summary::-webkit-details-marker {
+  display: none;
+}
+.demo-brief-details > summary:hover {
+  color: var(--text);
+}
+.demo-brief-chevron {
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+}
+.demo-brief-details[open] .demo-brief-chevron {
+  transform: rotate(90deg);
+}
+.demo-brief-in-answer dl {
+  margin-top: 8px;
 }
 .demo-brief-in-answer dl > div {
   padding: 10px 0;

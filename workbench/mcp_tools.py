@@ -20,7 +20,9 @@ import inspect
 import json
 import os
 import re
+import time
 from typing import Any
+from urllib import request as urllib_request
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
@@ -28,6 +30,9 @@ from fastapi.responses import JSONResponse
 from agent_runtime.demo_tools import PROMPT_ONLY_ID, TEMPLATE_IDS, create_demo_tools, create_knowledge_tools
 from agent_runtime.mcp_client import (
     MCP_PROTOCOL_VERSION,
+    SEARCH_API_VERSION,
+    SEARCH_SCOPE,
+    _acquire_bearer_token,
     validate_search_endpoint,
     validate_search_index,
 )
@@ -179,6 +184,56 @@ class MCPToolPlane:
                 else:
                     by_name[fn.__name__][1].append(tid)
         return [_mcp_tool_descriptor(fn, tuple(tids)) for fn, tids in by_name.values()]
+
+    def probe_sync(self, timings: dict[str, Any] | None = None, *, timeout: float = 5.0) -> dict[str, Any]:
+        """Verify tool-descriptor registration and, when configured, Azure AI Search reachability."""
+        timings = {} if timings is None else timings
+        descriptors = self.list_tools()
+        tool_count = len(descriptors)
+        timings["tool_count"] = tool_count
+        timings["knowledge_mode"] = self.knowledge_search_mode
+        if tool_count == 0:
+            raise RuntimeError("MCP tool registry is empty")
+        if not self.search_endpoint:
+            timings["search_status"] = "disabled"
+            return timings
+
+        search_started = time.monotonic()
+        try:
+            base_url = validate_search_endpoint(self.search_endpoint)
+            safe_index = validate_search_index(self.search_index)
+            url = f"{base_url}/indexes('{safe_index}')/docs/search?api-version={SEARCH_API_VERSION}"
+            token = _acquire_bearer_token(SEARCH_SCOPE, credential=self._resolve_credential())
+            payload = json.dumps({"search": "*", "top": 0, "count": False}).encode("utf-8")
+            # URL scheme and host are restricted to https://*.search.windows.net by validate_search_endpoint.
+            req = urllib_request.Request(  # noqa: S310
+                url,
+                data=payload,
+                method="POST",
+                headers={
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                    "Authorization": f"Bearer {token}",
+                },
+            )
+            open_fn = self._search_opener or urllib_request.urlopen
+            with open_fn(req, timeout=timeout) as response:
+                raw = response.read(16_384).decode("utf-8", errors="replace")
+            body = json.loads(raw)
+            if not isinstance(body, dict) or not isinstance(body.get("value"), list):
+                raise ValueError("Azure AI Search probe returned an invalid response")
+        except Exception as problem:
+            timings["search_ms"] = round((time.monotonic() - search_started) * 1000)
+            timings["search_status"] = "unavailable"
+            timings["error_type"] = type(problem).__name__
+            raise
+        timings["search_ms"] = round((time.monotonic() - search_started) * 1000)
+        timings["search_status"] = "ready"
+        return timings
+
+    async def check(self, timings: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Run the read-only MCP tool plane probe off the event loop."""
+        return await asyncio.to_thread(self.probe_sync, timings)
 
     def call_tool(
         self,

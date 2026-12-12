@@ -8,6 +8,7 @@ import re
 import time
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 from uuid import UUID, uuid4
@@ -523,7 +524,7 @@ class FoundryGateway:
         self._sessions = {}
 
     async def check(self, agents, timings=None):
-        """Sign in, then read each agent. `timings` gets the step in progress and each step's duration (ms)."""
+        """Sign in, then read each agent. `timings` gets the step in progress, durations (ms), and per-agent results."""
         from azure.ai.projects.aio import AIProjectClient
         from azure.identity.aio import ManagedIdentityCredential
 
@@ -532,12 +533,34 @@ class FoundryGateway:
             endpoint=self.settings.endpoint, credential=credential, allow_preview=True,
             connection_timeout=5, read_timeout=5, retry_total=0,
         ) as project:
-            # The client asks for the same scope, so the read below reuses this token and is timed on its own.
+            # The client asks for the same scope, so the reads below reuse this token and are timed on its own.
             with timed_step(timings, "token"):
                 await credential.get_token(FOUNDRY_SCOPE)
+            agent_results = []
+            first_error = None
             with timed_step(timings, "read"):
                 for agent in agents:
-                    await project.agents.get(agent["agent"])
+                    agent_started = time.monotonic()
+                    entry = {
+                        "id": agent.get("id") or agent["agent"],
+                        "agent": agent["agent"],
+                        "kind": agent.get("agent_kind", "hosted"),
+                    }
+                    try:
+                        await project.agents.get(agent["agent"])
+                    except Exception as problem:
+                        entry["status"] = "unavailable"
+                        entry["elapsed_ms"] = round((time.monotonic() - agent_started) * 1000)
+                        entry["error_type"] = type(problem).__name__
+                        if first_error is None:
+                            first_error = problem
+                    else:
+                        entry["status"] = "ready"
+                        entry["elapsed_ms"] = round((time.monotonic() - agent_started) * 1000)
+                    agent_results.append(entry)
+                timings["agents"] = agent_results
+            if first_error is not None:
+                raise first_error
 
     def _review_project(self):
         if self._project is None:
@@ -691,6 +714,7 @@ class FoundryGateway:
         *,
         timeout_seconds=TRIAGE_TIMEOUT_SECONDS,
         max_output_tokens=TRIAGE_MAX_OUTPUT_TOKENS,
+        usage=None,
     ):
         client = self._review_project().get_openai_client(
             timeout=timeout_seconds, max_retries=0, http_client=self._http_client,
@@ -705,6 +729,8 @@ class FoundryGateway:
         )
         if response_content_filtered(response):
             raise ContentFilterBlocked("content_filter")
+        if usage is not None and response is not None:
+            usage.append(usage_record(response))
         return getattr(response, "output_text", "") or ""
 
     def _keep_session(self, key, session_id, created):
@@ -1025,16 +1051,20 @@ class ChatReviews:
 
     @staticmethod
     def _clarify_result(request_id, started, decision):
-        return {
+        triage_usage = list(decision.usage)
+        result = {
             "request_id": request_id,
             "status": "completed",
             "agent": AUTO_AGENT_ID,
             "text": decision.clarify_text,
             "receipts": [],
             "elapsed_ms": round((time.monotonic() - started) * 1000),
-            "usage": None,
+            "usage": summarize_usage(triage_usage),
             "routing": decision.public_payload(),
         }
+        if decision.triage_model and triage_usage:
+            result["model_observation"] = model_observation(decision.triage_model, triage_usage)
+        return result
 
     @staticmethod
     def _join_labels(labels):
@@ -1044,6 +1074,40 @@ class ChatReviews:
             return f"**{labels[0]}** and **{labels[1]}**"
         head = ", ".join(f"**{label}**" for label in labels[:-1])
         return f"{head}, and **{labels[-1]}**"
+
+    @staticmethod
+    def _join_plain_labels(labels):
+        if len(labels) <= 1:
+            return labels[0] if labels else ""
+        if len(labels) == 2:
+            return f"{labels[0]} and {labels[1]}"
+        return f"{', '.join(labels[:-1])}, and {labels[-1]}"
+
+    @classmethod
+    def _scope_multi_prompt(cls, prompt, target, targets):
+        others = [item["label"] for item in targets if item["id"] != target["id"]]
+        if not others:
+            return prompt
+        other_labels = cls._join_plain_labels(others)
+        verb = "is" if len(others) == 1 else "are"
+        directive = (
+            f"[Parallel specialist coordination: You are {target['label']}. "
+            f"{other_labels} {verb} handling the other domain(s) of this request in parallel. "
+            f"Answer ONLY the parts within {target['label']}'s scope; do not triage issues or draft a full reply for "
+            f"the other specialist's domain(s).]"
+        )
+        if isinstance(prompt, str):
+            return f"{directive}\n\n{prompt}"
+        if isinstance(prompt, list):
+            scoped = [dict(item) if isinstance(item, dict) else item for item in prompt]
+            for index in range(len(scoped) - 1, -1, -1):
+                entry = scoped[index]
+                if isinstance(entry, dict) and entry.get("role") == "user" and isinstance(entry.get("content"), str):
+                    scoped[index] = {**entry, "content": f"{directive}\n\n{entry['content']}"}
+                    return scoped
+            scoped.append({"role": "user", "content": directive})
+            return scoped
+        return prompt
 
     def _admit_multi_targets(self, targets, prompt):
         estimated_tokens = estimate_input_tokens(prompt)
@@ -1068,7 +1132,8 @@ class ChatReviews:
             deployment = self.deployment_for(target)
             call = self.gateway.preview if target.get("preview") else self.gateway.review
             options = self._call_options(target, deployment, thread, branch_usage)
-            status, text, output = await call(target, prompt, **options)
+            scoped_prompt = self._scope_multi_prompt(prompt, target, targets)
+            status, text, output = await call(target, scoped_prompt, **options)
             return target, deployment, branch_usage, status, text, output
 
         async with asyncio.timeout(self.settings.timeout):
@@ -1335,10 +1400,14 @@ class ChatReviews:
 
 
 class DependencyMonitor:
-    """Probe Foundry and Cosmos DB at startup and every minute for /api/health/dependencies."""
+    """Probe Foundry, Cosmos DB, and the MCP tool plane at startup, on demand, and every minute."""
 
-    def __init__(self, settings, gateway, agents, history_store):
-        self.gateway, self.agents, self.history_store = gateway, agents, history_store
+    def __init__(self, settings, gateway, agents, history_store, mcp_plane=None, *, cooldown_seconds=5.0):
+        self.settings = settings
+        self.gateway, self.agents, self.history_store, self.mcp_plane = gateway, agents, history_store, mcp_plane
+        self.cooldown_seconds = cooldown_seconds
+        self._lock = asyncio.Lock()
+        self._last_probe_monotonic = None
         self.status = {"status": "disabled" if settings.mode == "preview" else "starting"}
 
     @staticmethod
@@ -1350,24 +1419,94 @@ class DependencyMonitor:
                 await operation()
         except Exception as problem:
             timings["elapsed_ms"] = round((time.monotonic() - started) * 1000)
-            LOGGER.warning(json.dumps({"event": "workbench_dependency_failed", "dependency": dependency,
-                                       "error_type": type(problem).__name__, **timings}))
+            error_type = type(problem).__name__
+            timings.setdefault("error_type", error_type)
+            LOGGER.warning(json.dumps({**timings, "event": "workbench_dependency_failed", "dependency": dependency,
+                                       "error_type": error_type}))
             return "unavailable"
         timings["elapsed_ms"] = round((time.monotonic() - started) * 1000)
         return "ready"
 
-    async def probe(self):
-        foundry_timings, cosmos_timings = {}, {}
-        foundry, cosmos = await asyncio.gather(
-            self.check(lambda: self.gateway.check(self.agents, foundry_timings), "foundry", foundry_timings),
-            self.check(self.history_store.check, "cosmos", cosmos_timings) if self.history_store is not None else asyncio.sleep(0, result="disabled"),
-        )
-        self.status.update(status="ready" if foundry == "ready" and cosmos in {"ready", "disabled"} else "degraded",
-                           foundry=foundry, cosmos=cosmos)
-        durations = {"foundry_ms": foundry_timings.get("elapsed_ms"), "foundry_token_ms": foundry_timings.get("token_ms"),
-                     "foundry_read_ms": foundry_timings.get("read_ms"), "cosmos_ms": cosmos_timings.get("elapsed_ms")}
-        LOGGER.info(json.dumps({"event": "workbench_dependencies", **self.status,
-                                **{name: value for name, value in durations.items() if value is not None}}))
+    async def probe(self, *, respect_cooldown=False):
+        async with self._lock:
+            if (
+                respect_cooldown
+                and self._last_probe_monotonic is not None
+                and (time.monotonic() - self._last_probe_monotonic) < self.cooldown_seconds
+            ):
+                return False
+            foundry_timings, cosmos_timings, mcp_timings = {}, {}, {}
+            foundry, cosmos, mcp = await asyncio.gather(
+                self.check(lambda: self.gateway.check(self.agents, foundry_timings), "foundry", foundry_timings),
+                self.check(self.history_store.check, "cosmos", cosmos_timings)
+                if self.history_store is not None
+                else asyncio.sleep(0, result="disabled"),
+                self.check(lambda: self.mcp_plane.check(mcp_timings), "mcp", mcp_timings)
+                if self.mcp_plane is not None
+                else asyncio.sleep(0, result="disabled"),
+            )
+            checked_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            foundry_detail = {"elapsed_ms": foundry_timings.get("elapsed_ms"), "agents": list(foundry_timings.get("agents") or [])}
+            if "token_ms" in foundry_timings:
+                foundry_detail["token_ms"] = foundry_timings["token_ms"]
+            if "read_ms" in foundry_timings:
+                foundry_detail["read_ms"] = foundry_timings["read_ms"]
+            if "error_type" in foundry_timings:
+                foundry_detail["error_type"] = foundry_timings["error_type"]
+
+            cosmos_detail = None
+            if self.history_store is not None:
+                cosmos_detail = {"elapsed_ms": cosmos_timings.get("elapsed_ms")}
+                if "error_type" in cosmos_timings:
+                    cosmos_detail["error_type"] = cosmos_timings["error_type"]
+
+            mcp_detail = None
+            if self.mcp_plane is not None:
+                mcp_detail = {
+                    "elapsed_ms": mcp_timings.get("elapsed_ms"),
+                    "tool_count": mcp_timings.get("tool_count", 0),
+                    "knowledge_mode": mcp_timings.get("knowledge_mode", self.mcp_plane.knowledge_search_mode),
+                    "search_status": mcp_timings.get("search_status", "disabled"),
+                }
+                if "search_ms" in mcp_timings:
+                    mcp_detail["search_ms"] = mcp_timings["search_ms"]
+                if "error_type" in mcp_timings:
+                    mcp_detail["error_type"] = mcp_timings["error_type"]
+
+            overall = (
+                "ready"
+                if foundry == "ready" and cosmos in {"ready", "disabled"} and mcp in {"ready", "disabled"}
+                else "degraded"
+            )
+            self.status = {
+                "status": overall,
+                "foundry": foundry,
+                "cosmos": cosmos,
+                "mcp": mcp,
+                "checked_at": checked_at,
+                "foundry_detail": foundry_detail,
+                "cosmos_detail": cosmos_detail,
+                "mcp_detail": mcp_detail,
+            }
+            self._last_probe_monotonic = time.monotonic()
+            durations = {
+                "foundry_ms": foundry_timings.get("elapsed_ms"),
+                "foundry_token_ms": foundry_timings.get("token_ms"),
+                "foundry_read_ms": foundry_timings.get("read_ms"),
+                "cosmos_ms": cosmos_timings.get("elapsed_ms"),
+                "mcp_ms": mcp_timings.get("elapsed_ms"),
+                "mcp_search_ms": mcp_timings.get("search_ms"),
+            }
+            LOGGER.info(json.dumps({
+                "event": "workbench_dependencies",
+                "status": overall,
+                "foundry": foundry,
+                "cosmos": cosmos,
+                "mcp": mcp,
+                "checked_at": checked_at,
+                **{name: value for name, value in durations.items() if value is not None},
+            }))
+            return True
 
     async def monitor(self, stopped):
         while not stopped.is_set():
@@ -1406,7 +1545,7 @@ def create_app(settings=None, gateway=None, history_store=None, publisher=None, 
     chat = ChatReviews(settings, registry, gateway, created_agents, model_gate, model_budgets)
     design_loop = DesignLoop(settings, gateway, execution_receipts, retry_after_seconds, model_gate, model_budgets)
     voice_live = voice_live or VoiceLiveService(settings, budgets=model_budgets, mcp_plane=mcp_plane)
-    dependencies = DependencyMonitor(settings, gateway, agents, history_store)
+    dependencies = DependencyMonitor(settings, gateway, agents, history_store, mcp_plane)
 
     @asynccontextmanager
     async def lifespan(application):
@@ -1473,8 +1612,14 @@ def create_app(settings=None, gateway=None, history_store=None, publisher=None, 
         return {"status": "ready", "mode": settings.mode}
 
     @application.get("/api/health/dependencies")
-    async def dependency_health():
-        return JSONResponse(dependencies.status, status_code=200 if dependencies.status["status"] == "ready" else 503)
+    async def dependency_health(refresh: bool = False):
+        if settings.mode != "private":
+            return JSONResponse(dependencies.status, status_code=503)
+        probed_live = False
+        if refresh:
+            probed_live = await dependencies.probe(respect_cooldown=True)
+        payload = {**dependencies.status, "probed_live": probed_live}
+        return JSONResponse(payload, status_code=200 if payload["status"] == "ready" else 503)
 
     @application.get("/api/config")
     async def configuration(request: Request):

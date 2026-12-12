@@ -3,7 +3,7 @@
 import hashlib
 import json
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi.testclient import TestClient
 
@@ -313,6 +313,78 @@ class MCPServerAndClientTests(unittest.TestCase):
             build_agent(credential, raw_env)
             self.assertEqual(len(constructor.call_args.kwargs["tools"]), 4)
         credential.get_token.assert_not_called()
+
+    def test_mcp_probe_reports_curated_mode_and_live_azure_ai_search_health(self):
+        # 1) Curated policy corpus mode (no search_endpoint configured).
+        curated_timings = {}
+        self.plane.probe_sync(curated_timings)
+        self.assertGreaterEqual(curated_timings["tool_count"], 1)
+        self.assertEqual(curated_timings["knowledge_mode"], "curated_policy_corpus")
+        self.assertEqual(curated_timings["search_status"], "disabled")
+        self.assertNotIn("search_ms", curated_timings)
+
+        # 2) Configured Azure AI Search endpoint: lightweight top=0 read-only probe succeeds.
+        captured = {}
+
+        def ok_opener(request, timeout=5.0):
+            captured["url"] = request.full_url
+            captured["auth"] = request.get_header("Authorization")
+            captured["body"] = json.loads(request.data.decode("utf-8"))
+            return _FakeHttpResponse({"value": []})
+
+        credential = MagicMock()
+        credential.get_token.return_value = MagicMock(token="search-probe-token")
+        search_plane = MCPToolPlane(
+            search_endpoint="https://srch-demo-eastus2.search.windows.net",
+            search_index="policy-guidance",
+            credential=credential,
+            search_opener=ok_opener,
+        )
+        search_timings = {}
+        search_plane.probe_sync(search_timings)
+        self.assertEqual(search_timings["knowledge_mode"], "azure_ai_search")
+        self.assertEqual(search_timings["search_status"], "ready")
+        self.assertGreaterEqual(search_timings["search_ms"], 0)
+        self.assertEqual(captured["auth"], "Bearer search-probe-token")
+        self.assertEqual(captured["body"], {"search": "*", "top": 0, "count": False})
+
+        # 3) Failing Azure AI Search endpoint surfaces safe error_type without leaking exception message.
+        def failing_opener(request, timeout=5.0):
+            raise TimeoutError("secret private-dns internal details")
+
+        broken_plane = MCPToolPlane(
+            search_endpoint="https://srch-demo-eastus2.search.windows.net",
+            search_index="policy-guidance",
+            credential=credential,
+            search_opener=failing_opener,
+        )
+        fail_timings = {}
+        with self.assertRaises(TimeoutError):
+            broken_plane.probe_sync(fail_timings)
+        self.assertEqual(fail_timings["search_status"], "unavailable")
+        self.assertEqual(fail_timings["error_type"], "TimeoutError")
+        self.assertNotIn("secret", json.dumps(fail_timings))
+
+        # 4) /api/health/dependencies degrades cleanly when the MCP probe fails.
+        private_settings = Settings(
+            mode="private",
+            endpoint="https://example.services.ai.azure.com/api/projects/test",
+            hosts=("testserver",),
+            origins=("https://testserver",),
+        )
+        gateway = MagicMock()
+        gateway.check = AsyncMock()
+        gateway.close = AsyncMock()
+        with TestClient(create_app(private_settings, gateway=gateway, mcp_plane=broken_plane)) as client:
+            health = client.get("/api/health/dependencies")
+            self.assertEqual(health.status_code, 503)
+            body = health.json()
+            self.assertEqual(body["status"], "degraded")
+            self.assertEqual(body["foundry"], "ready")
+            self.assertEqual(body["mcp"], "unavailable")
+            self.assertEqual(body["mcp_detail"]["search_status"], "unavailable")
+            self.assertEqual(body["mcp_detail"]["error_type"], "TimeoutError")
+            self.assertNotIn("secret", health.text)
 
 
 if __name__ == "__main__":
