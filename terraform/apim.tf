@@ -54,7 +54,7 @@ module "api_management" {
   publisher_email     = var.api_management_publisher_email
   publisher_name      = var.api_management_publisher_name
   resource_group_name = azurerm_resource_group.this.name
-  sku_name            = "StandardV2_1"
+  sku_name            = var.api_management_sku_name
 
   diagnostic_settings = {
     log_analytics = {

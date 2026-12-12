@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import sys
 import time
 import unittest
@@ -3091,6 +3092,183 @@ class IntentGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
 
         openai_client.close.assert_not_called()
         await gateway.close()
+
+    async def test_ai_gateway_routes_direct_model_calls_while_review_stays_on_foundry_project(self):
+        import httpx2
+        from openai import DefaultAsyncHttpxClient
+
+        seen_requests = []
+
+        def mock_handler(request: httpx2.Request) -> httpx2.Response:
+            seen_requests.append({
+                "method": request.method,
+                "url": str(request.url),
+                "authorization": request.headers.get("authorization"),
+                "body": json.loads(request.content.decode("utf-8")),
+            })
+            return httpx2.Response(
+                200,
+                json={
+                    "id": "resp_gw_1",
+                    "object": "response",
+                    "created_at": 1700000000,
+                    "status": "completed",
+                    "model": "gpt-4.1-mini-2025-04-14",
+                    "usage": {
+                        "input_tokens": 50,
+                        "output_tokens": 12,
+                        "total_tokens": 62,
+                        "input_tokens_details": {"cached_tokens": 0},
+                        "output_tokens_details": {"reasoning_tokens": 0},
+                    },
+                    "output": [{
+                        "id": "msg_1",
+                        "type": "message",
+                        "role": "assistant",
+                        "status": "completed",
+                        "content": [{
+                            "type": "output_text",
+                            "text": '{"agent_id":"document-intake","confidence":"high","reason":"intake"}',
+                            "annotations": [],
+                        }],
+                    }],
+                },
+            )
+
+        settings = Settings(
+            "private",
+            "https://example.services.ai.azure.com/api/projects/test",
+            ("testserver",),
+            ("https://testserver",),
+            creation=CreationSettings(model="model-router"),
+            triage_model="model-router-triage",
+            ai_gateway_openai_base_url="https://apim-demo.azure-api.net/ai-gateway/openai/v1/",
+            ai_gateway_token_scope="api://00000000-0000-0000-0000-000000000001/.default",
+        )
+        settings.validate()
+        gateway = FoundryGateway(settings)
+        credential = MagicMock()
+        credential.get_token = AsyncMock(return_value=SimpleNamespace(token="entra-gw-token"))
+        credential.close = AsyncMock()
+        gateway._credential = credential
+        gateway._http_client = DefaultAsyncHttpxClient(transport=httpx2.MockTransport(mock_handler))
+
+        triage_usage = []
+        with patch.object(gateway, "_review_project", side_effect=AssertionError("direct model call must not touch AIProjectClient")):
+            triage_text = await gateway.classify_intent(
+                "model-router-triage",
+                "Classify",
+                "Summarize case notes",
+                timeout_seconds=8.0,
+                max_output_tokens=120,
+                usage=triage_usage,
+            )
+            preview_usage = []
+            preview_status, preview_text, _ = await gateway.preview(
+                {"template_id": "document-intake", "model_profile": "fast", "agent": "preview"},
+                "Summarize these notes.",
+                usage=preview_usage,
+                model="model-router",
+            )
+
+        self.assertIn("document-intake", triage_text)
+        self.assertEqual(triage_usage[0]["reported_model"], "gpt-4.1-mini-2025-04-14")
+        self.assertEqual(preview_status, "completed")
+        self.assertIn("document-intake", preview_text)
+        self.assertEqual(preview_usage[0]["reported_model"], "gpt-4.1-mini-2025-04-14")
+        self.assertEqual(len(seen_requests), 2)
+        for req in seen_requests:
+            self.assertEqual(req["method"], "POST")
+            self.assertEqual(req["url"], "https://apim-demo.azure-api.net/ai-gateway/openai/v1/responses")
+            self.assertEqual(req["authorization"], "Bearer entra-gw-token")
+            self.assertIs(req["body"]["store"], False)
+        self.assertEqual(credential.get_token.await_count, 2)
+        for call in credential.get_token.await_args_list:
+            self.assertEqual(call.args, ("api://00000000-0000-0000-0000-000000000001/.default",))
+
+        # review() MUST still call Foundry Agent Service directly via AIProjectClient.
+        review_response = SimpleNamespace(
+            status="completed",
+            model="gpt-5.4-mini",
+            usage=None,
+            output_text="Hosted agent reply.",
+            model_extra={"agent_session_id": "sess-1"},
+            model_dump=lambda: {"output": []},
+        )
+        review_openai = MagicMock()
+        review_openai.responses.create = AsyncMock(return_value=review_response)
+        project = MagicMock()
+        project.get_openai_client.return_value = review_openai
+        with patch.object(gateway, "_review_project", return_value=project):
+            status, text, _ = await gateway.review(
+                {"agent": "customer-support-escalation-agent", "agent_kind": "hosted"},
+                "Review this escalation.",
+            )
+        self.assertEqual((status, text), ("completed", "Hosted agent reply."))
+        project.get_openai_client.assert_called_once()
+        self.assertEqual(
+            project.get_openai_client.call_args.kwargs["agent_name"],
+            "customer-support-escalation-agent",
+        )
+
+        await gateway.close()
+        credential.close.assert_awaited_once()
+        self.assertIsNone(gateway._http_client)
+        self.assertIsNone(gateway._credential)
+
+    def test_settings_and_config_expose_non_secret_ai_gateway_enabled_flag(self):
+        base_kwargs = {
+            "mode": "private",
+            "endpoint": "https://example.services.ai.azure.com/api/projects/test",
+            "hosts": ("testserver",),
+            "origins": ("https://testserver",),
+            "creation": CreationSettings(model="model-router"),
+        }
+        disabled_app = TestClient(create_app(Settings(**base_kwargs), MagicMock()))
+        disabled_config = disabled_app.get("/api/config").json()
+        self.assertIs(disabled_config["ai_gateway_enabled"], False)
+
+        gateway_url = "https://apim-demo.azure-api.net/ai-gateway/openai/v1"
+        gateway_scope = "api://00000000-0000-0000-0000-000000000001/.default"
+        enabled_settings = Settings(
+            **base_kwargs,
+            ai_gateway_openai_base_url=gateway_url,
+            ai_gateway_token_scope=gateway_scope,
+        )
+        enabled_settings.validate()
+        enabled_app = TestClient(create_app(enabled_settings, MagicMock()))
+        enabled_config = enabled_app.get("/api/config").json()
+        self.assertIs(enabled_config["ai_gateway_enabled"], True)
+        self.assertNotIn(gateway_url, json.dumps(enabled_config))
+        self.assertNotIn(gateway_scope, json.dumps(enabled_config))
+
+        for bad_kwargs in (
+            {"ai_gateway_openai_base_url": "http://apim.azure-api.net/ai-gateway/openai/v1"},
+            {"ai_gateway_openai_base_url": "https://apim.azure-api.net/ai-gateway/openai/v1/responses"},
+            {"ai_gateway_openai_base_url": "   "},
+            {"ai_gateway_token_scope": gateway_scope},
+            {"ai_gateway_openai_base_url": gateway_url, "ai_gateway_token_scope": "https://cognitiveservices.azure.com"},
+        ):
+            with self.subTest(bad_kwargs=bad_kwargs), self.assertRaises(ValueError):
+                Settings(**base_kwargs, **bad_kwargs).validate()
+
+        with patch.dict(
+            os.environ,
+            {
+                "WORKBENCH_MODE": "private",
+                "FOUNDRY_PROJECT_ENDPOINT": "https://example.services.ai.azure.com/api/projects/test",
+                "WORKBENCH_ALLOWED_HOSTS": "testserver",
+                "WORKBENCH_ORIGINS": "https://testserver",
+                "WORKBENCH_CREATE_MODEL": "model-router",
+                "AI_GATEWAY_OPENAI_BASE_URL": f"  {gateway_url}/  ",
+                "AI_GATEWAY_TOKEN_SCOPE": f"  {gateway_scope}  ",
+            },
+            clear=True,
+        ):
+            loaded = Settings.from_env()
+            loaded.validate()
+            self.assertEqual(loaded.ai_gateway_openai_base_url, f"{gateway_url}/")
+            self.assertEqual(loaded.ai_gateway_token_scope, gateway_scope)
 
 
 if __name__ == "__main__":

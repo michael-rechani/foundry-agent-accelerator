@@ -25,6 +25,12 @@ from design_loop import DesignLoop
 from agent_bundle import AgentBundles
 from agent_creation import CREATED_ID, AgentCreations, CreationSettings
 from agent_runtime.demo_tools import PROMPT_ONLY_ID
+from agent_runtime.mcp_client import (
+    AI_GATEWAY_DEFAULT_SCOPE,
+    build_async_bearer_token_provider,
+    validate_ai_gateway_openai_base_url,
+    validate_token_scope,
+)
 from agent_scorecards import SCORECARDS
 from agent_templates import TEMPLATES
 from entra_auth import EntraAuthSettings
@@ -167,6 +173,8 @@ class Settings:
     knowledge_search_endpoint: str = ""
     knowledge_search_index: str = "policy-guidance"
     mcp_token_sha256: str = ""
+    ai_gateway_openai_base_url: str = ""
+    ai_gateway_token_scope: str = ""
     observability_url: str | None = None
 
     @classmethod
@@ -205,6 +213,8 @@ class Settings:
         knowledge_search_endpoint = os.getenv("KNOWLEDGE_SEARCH_ENDPOINT", "").strip()
         knowledge_search_index = os.getenv("KNOWLEDGE_SEARCH_INDEX", "policy-guidance").strip() or "policy-guidance"
         mcp_token_sha256 = os.getenv("WORKBENCH_MCP_TOKEN_SHA256", "").strip().lower()
+        ai_gateway_openai_base_url = os.getenv("AI_GATEWAY_OPENAI_BASE_URL", "").strip()
+        ai_gateway_token_scope = os.getenv("AI_GATEWAY_TOKEN_SCOPE", "").strip()
         observability_url = parse_observability_url(os.getenv("WORKBENCH_OBSERVABILITY_URL", ""))
         return cls(mode, endpoint, hosts, origins, Path(os.getenv("WORKBENCH_AGENTS_FILE", ROOT / "agents.json")),
                visible_agents=visible_agents, default_agent=os.getenv("WORKBENCH_DEFAULT_AGENT") or None,
@@ -224,6 +234,8 @@ class Settings:
                knowledge_search_endpoint=knowledge_search_endpoint,
                knowledge_search_index=knowledge_search_index,
                mcp_token_sha256=mcp_token_sha256,
+               ai_gateway_openai_base_url=ai_gateway_openai_base_url,
+               ai_gateway_token_scope=ai_gateway_token_scope,
                observability_url=observability_url)
 
     def validate(self):
@@ -287,6 +299,16 @@ class Settings:
         if not isinstance(self.mcp_token_sha256, str) or (
                 self.mcp_token_sha256 and not re.fullmatch(r"[0-9a-f]{64}", self.mcp_token_sha256)):
             raise ValueError("WORKBENCH_MCP_TOKEN_SHA256 must be a 64-character lowercase SHA-256 hex digest")
+        if not isinstance(self.ai_gateway_openai_base_url, str):
+            raise ValueError("AI_GATEWAY_OPENAI_BASE_URL must be a string")
+        if self.ai_gateway_openai_base_url:
+            validate_ai_gateway_openai_base_url(self.ai_gateway_openai_base_url)
+        if not isinstance(self.ai_gateway_token_scope, str):
+            raise ValueError("AI_GATEWAY_TOKEN_SCOPE must be a string")
+        if self.ai_gateway_token_scope:
+            if not self.ai_gateway_openai_base_url:
+                raise ValueError("AI_GATEWAY_TOKEN_SCOPE requires AI_GATEWAY_OPENAI_BASE_URL")
+            validate_token_scope(self.ai_gateway_token_scope, setting_name="AI_GATEWAY_TOKEN_SCOPE")
         if self.observability_url is not None and not is_valid_observability_url(self.observability_url):
             raise ValueError("WORKBENCH_OBSERVABILITY_URL must be an https:// URL with a host")
         if not isinstance(self.foundry_project_id, str):
@@ -580,10 +602,29 @@ class FoundryGateway:
         *,
         mcp_plane: MCPToolPlane | None = None,
         telemetry: LabTelemetry | None = None,
+        ai_gateway_openai_base_url: str | None = None,
+        ai_gateway_token_scope: str | None = None,
     ):
         self.settings = settings
         self.mcp_plane = mcp_plane
         self._telemetry = telemetry if telemetry is not None else LabTelemetry.disabled()
+        raw_gateway_url = (
+            getattr(settings, "ai_gateway_openai_base_url", "")
+            if ai_gateway_openai_base_url is None else ai_gateway_openai_base_url
+        )
+        raw_gateway_scope = (
+            getattr(settings, "ai_gateway_token_scope", "")
+            if ai_gateway_token_scope is None else ai_gateway_token_scope
+        )
+        self._ai_gateway_openai_base_url = (
+            validate_ai_gateway_openai_base_url(raw_gateway_url) if raw_gateway_url else ""
+        )
+        self._ai_gateway_token_scope = (
+            validate_token_scope(raw_gateway_scope, setting_name="AI_GATEWAY_TOKEN_SCOPE")
+            if raw_gateway_scope else ""
+        )
+        if self._ai_gateway_token_scope and not self._ai_gateway_openai_base_url:
+            raise ValueError("AI_GATEWAY_TOKEN_SCOPE requires AI_GATEWAY_OPENAI_BASE_URL")
         self._credential = self._project = self._http_client = None
         self._sessions = {}
 
@@ -626,16 +667,48 @@ class FoundryGateway:
             if first_error is not None:
                 raise first_error
 
+    def _ensure_transport(self):
+        if self._credential is None:
+            from azure.identity.aio import ManagedIdentityCredential
+
+            self._credential = ManagedIdentityCredential(client_id=os.getenv("AZURE_CLIENT_ID"))
+        if self._http_client is None:
+            from openai import DefaultAsyncHttpxClient
+
+            self._http_client = DefaultAsyncHttpxClient()
+
     def _review_project(self):
         if self._project is None:
             from azure.ai.projects.aio import AIProjectClient
-            from azure.identity.aio import ManagedIdentityCredential
-            from openai import DefaultAsyncHttpxClient
 
-            self._credential = ManagedIdentityCredential(client_id=os.getenv("AZURE_CLIENT_ID"))
+            self._ensure_transport()
             self._project = AIProjectClient(endpoint=self.settings.endpoint, credential=self._credential, allow_preview=True)
-            self._http_client = DefaultAsyncHttpxClient()
         return self._project
+
+    def _direct_model_client(self, *, timeout):
+        """Return the Responses client for direct model calls (library preview and auto-route triage).
+
+        When ``AI_GATEWAY_OPENAI_BASE_URL`` is configured, direct model calls route through
+        the APIM AI Gateway with Entra bearer authentication while ``review()`` continues
+        calling Foundry Agent Service directly for managed sessions and agent orchestration.
+        """
+        if not self._ai_gateway_openai_base_url:
+            return self._review_project().get_openai_client(
+                timeout=timeout, max_retries=0, http_client=self._http_client,
+            )
+        from openai import AsyncOpenAI
+
+        self._ensure_transport()
+        return AsyncOpenAI(
+            base_url=self._ai_gateway_openai_base_url,
+            api_key=build_async_bearer_token_provider(
+                self._credential,
+                self._ai_gateway_token_scope or AI_GATEWAY_DEFAULT_SCOPE,
+            ),
+            timeout=timeout,
+            max_retries=0,
+            http_client=self._http_client,
+        )
 
     async def review(self, agent, prompt, thread=None, usage=None, on_event=None, *, routing_mode=None):
         with self._telemetry.trace_agent_invocation(
@@ -775,9 +848,7 @@ class FoundryGateway:
         ) as trace_recorder:
             try:
                 deployment = model or self.settings.creation.model_for(agent["model_profile"])
-                client = self._review_project().get_openai_client(
-                    timeout=self.settings.timeout, max_retries=0, http_client=self._http_client,
-                )
+                client = self._direct_model_client(timeout=self.settings.timeout)
                 preview_options = {
                     "template_id": agent["template_id"], "model": deployment, "prompt": prompt,
                     "reasoning": self.settings.creation.preview_includes_encrypted_reasoning(
@@ -816,9 +887,7 @@ class FoundryGateway:
             agent_kind="triage",
         ) as trace_recorder:
             try:
-                client = self._review_project().get_openai_client(
-                    timeout=timeout_seconds, max_retries=0, http_client=self._http_client,
-                )
+                client = self._direct_model_client(timeout=timeout_seconds)
                 response = await client.responses.create(
                     model=model,
                     instructions=instructions,
@@ -1778,7 +1847,13 @@ def create_app(
         bearer_token_sha256=settings.mcp_token_sha256,
         telemetry=telemetry,
     )
-    gateway = gateway or FoundryGateway(settings, mcp_plane=mcp_plane, telemetry=telemetry)
+    gateway = gateway or FoundryGateway(
+        settings,
+        mcp_plane=mcp_plane,
+        telemetry=telemetry,
+        ai_gateway_openai_base_url=settings.ai_gateway_openai_base_url,
+        ai_gateway_token_scope=settings.ai_gateway_token_scope,
+    )
     model_gate = RateGate(20, 4)
     model_budgets = ModelBudgets(settings.model_limits, measured_answer_tokens(SCORECARDS))
     cosmos_endpoint = os.getenv("WORKBENCH_COSMOS_ENDPOINT")
@@ -1888,6 +1963,7 @@ def create_app(
             "budget_alerts": settings.mode == "private" and settings.budget_alerts,
             "foundry_portal": settings.foundry_portal,
             "observability_url": settings.observability_url,
+            "ai_gateway_enabled": bool(settings.ai_gateway_openai_base_url),
             "mcp": mcp_plane.summary()}
 
     @application.get("/api/voice/config")

@@ -47,6 +47,7 @@ For operators who deploy Azure resources and keep the environment running.
 | [Agent monitoring](../terraform/monitoring/README.md) | Connect metadata-only agent traces to a private Application Insights resource. |
 | [Observability integration](observability-integration.md) | Connect Foundry and Lab GenAI telemetry privately to Azure AI Observatory (Azure Managed Grafana) with zero duplicate storage. |
 | [Application ingress options](ingress-access.md) | Plan Application Gateway or Front Door access to the Lab. These gateways aren't deployed by default. |
+| [APIM AI Gateway inference and MCP routing](ai-gateway.md) | Route opt-in hosted-agent and Lab direct model inference plus MCP tool calls through Azure API Management (Standard v2 / Premium v2) while keeping Foundry Agent Service orchestration direct. |
 | [Governed review API](apim-review-api.md) | Publish the optional coordinator API through Azure API Management (APIM). |
 
 ### Build and customize

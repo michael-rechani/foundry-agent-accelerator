@@ -18,6 +18,13 @@ for import_path in (str(HOSTED_AGENTS_DIR), str(WORKBENCH_DIR)):
 
 from agent_package import runtime_package  # noqa: E402
 from agent_runtime.main import demo_policy  # noqa: E402
+from agent_runtime.mcp_client import (  # noqa: E402
+    validate_ai_gateway_openai_base_url,
+    validate_mcp_server_url,
+    validate_search_endpoint,
+    validate_search_index,
+    validate_token_scope,
+)
 from deployment import (  # noqa: E402
     AgentProfile,
     _env_nonempty,
@@ -25,6 +32,8 @@ from deployment import (  # noqa: E402
     positive_number,
     validate_deploy_args,
 )
+
+DEFAULT_KNOWLEDGE_SEARCH_INDEX = "policy-guidance"
 
 
 def load_flagship_catalog(
@@ -87,12 +96,88 @@ def resolve_flagship_entries(
     return resolved
 
 
+def build_runtime_integration_env(
+    *,
+    knowledge_search_endpoint: str | None = None,
+    knowledge_search_index: str | None = None,
+    mcp_server_url: str | None = None,
+    mcp_token_scope: str | None = None,
+    ai_gateway_openai_url: str | None = None,
+    ai_gateway_token_scope: str | None = None,
+) -> tuple[tuple[str, str], ...]:
+    """Validate optional Search, MCP, and APIM AI Gateway env vars for hosted flagship runtimes."""
+    env_vars: list[tuple[str, str]] = []
+
+    raw_search_endpoint = (knowledge_search_endpoint or "").strip()
+    raw_search_index = (knowledge_search_index or "").strip()
+    if raw_search_endpoint:
+        validated_endpoint = validate_search_endpoint(raw_search_endpoint)
+        validated_index = validate_search_index(raw_search_index or DEFAULT_KNOWLEDGE_SEARCH_INDEX)
+        env_vars.append(("KNOWLEDGE_SEARCH_ENDPOINT", validated_endpoint))
+        env_vars.append(("KNOWLEDGE_SEARCH_INDEX", validated_index))
+    elif raw_search_index:
+        raise ValueError(
+            "--knowledge-search-index (KNOWLEDGE_SEARCH_INDEX) requires "
+            "--knowledge-search-endpoint (KNOWLEDGE_SEARCH_ENDPOINT)"
+        )
+
+    raw_mcp_url = (mcp_server_url or "").strip()
+    raw_mcp_scope = (mcp_token_scope or "").strip()
+    if raw_mcp_url:
+        validated_mcp_url = validate_mcp_server_url(raw_mcp_url)
+        env_vars.append(("WORKBENCH_MCP_SERVER_URL", validated_mcp_url))
+        if raw_mcp_scope:
+            validated_mcp_scope = validate_token_scope(
+                raw_mcp_scope,
+                setting_name="WORKBENCH_MCP_TOKEN_SCOPE",
+            )
+            env_vars.append(("WORKBENCH_MCP_TOKEN_SCOPE", validated_mcp_scope))
+    elif raw_mcp_scope:
+        raise ValueError(
+            "--mcp-token-scope (WORKBENCH_MCP_TOKEN_SCOPE) requires "
+            "--mcp-server-url (WORKBENCH_MCP_SERVER_URL)"
+        )
+
+    raw_gateway_url = (ai_gateway_openai_url or "").strip()
+    raw_gateway_scope = (ai_gateway_token_scope or "").strip()
+    if raw_gateway_url:
+        validated_gateway_url = validate_ai_gateway_openai_base_url(raw_gateway_url)
+        env_vars.append(("AI_GATEWAY_OPENAI_BASE_URL", validated_gateway_url))
+        if raw_gateway_scope:
+            validated_gateway_scope = validate_token_scope(
+                raw_gateway_scope,
+                setting_name="AI_GATEWAY_TOKEN_SCOPE",
+            )
+            env_vars.append(("AI_GATEWAY_TOKEN_SCOPE", validated_gateway_scope))
+    elif raw_gateway_scope:
+        raise ValueError(
+            "--ai-gateway-token-scope (AI_GATEWAY_TOKEN_SCOPE) requires "
+            "--ai-gateway-openai-url (AI_GATEWAY_OPENAI_BASE_URL)"
+        )
+
+    return tuple(env_vars)
+
+
 def build_flagship_profile(
     entry: dict[str, str],
     *,
     runtime_dir: Path = RUNTIME_DIR,
     include_encrypted_reasoning: bool = False,
+    knowledge_search_endpoint: str | None = None,
+    knowledge_search_index: str | None = None,
+    mcp_server_url: str | None = None,
+    mcp_token_scope: str | None = None,
+    ai_gateway_openai_url: str | None = None,
+    ai_gateway_token_scope: str | None = None,
 ) -> AgentProfile:
+    integration_env = build_runtime_integration_env(
+        knowledge_search_endpoint=knowledge_search_endpoint,
+        knowledge_search_index=knowledge_search_index,
+        mcp_server_url=mcp_server_url,
+        mcp_token_scope=mcp_token_scope,
+        ai_gateway_openai_url=ai_gateway_openai_url,
+        ai_gateway_token_scope=ai_gateway_token_scope,
+    )
     agent_kind = entry.get("agent_kind", "hosted")
     if agent_kind == "prompt":
         return AgentProfile(
@@ -113,6 +198,7 @@ def build_flagship_profile(
         environment_variables=(
             ("DEMO_TEMPLATE_ID", entry["id"]),
             ("AGENT_INCLUDE_ENCRYPTED_REASONING", str(include_encrypted_reasoning).lower()),
+            *integration_env,
         ),
         code_archive=package_bytes,
         agent_kind="hosted",
@@ -122,6 +208,12 @@ def build_flagship_profile(
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     default_endpoint = _env_nonempty("FOUNDRY_PROJECT_ENDPOINT")
     default_model = _env_nonempty("FOUNDRY_MODEL_NAME")
+    default_search_endpoint = _env_nonempty("KNOWLEDGE_SEARCH_ENDPOINT")
+    default_search_index = _env_nonempty("KNOWLEDGE_SEARCH_INDEX")
+    default_mcp_server_url = _env_nonempty("WORKBENCH_MCP_SERVER_URL")
+    default_mcp_token_scope = _env_nonempty("WORKBENCH_MCP_TOKEN_SCOPE")
+    default_ai_gateway_url = _env_nonempty("AI_GATEWAY_OPENAI_BASE_URL")
+    default_ai_gateway_scope = _env_nonempty("AI_GATEWAY_TOKEN_SCOPE")
 
     parser = argparse.ArgumentParser(
         description=(
@@ -166,6 +258,55 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Enable encrypted reasoning retention on tool-calling flagship runtimes.",
     )
+    parser.add_argument(
+        "--knowledge-search-endpoint",
+        default=default_search_endpoint,
+        help=(
+            "Optional Azure AI Search base URL (https://<service>.search.windows.net; "
+            "or KNOWLEDGE_SEARCH_ENDPOINT) injected into hosted flagship runtimes."
+        ),
+    )
+    parser.add_argument(
+        "--knowledge-search-index",
+        default=default_search_index,
+        help=(
+            "Optional Azure AI Search index name (or KNOWLEDGE_SEARCH_INDEX; defaults to "
+            "'policy-guidance' when --knowledge-search-endpoint is set)."
+        ),
+    )
+    parser.add_argument(
+        "--mcp-server-url",
+        default=default_mcp_server_url,
+        help=(
+            "Optional private MCP Streamable-HTTP URL (or WORKBENCH_MCP_SERVER_URL) "
+            "injected into hosted flagship runtimes."
+        ),
+    )
+    parser.add_argument(
+        "--mcp-token-scope",
+        default=default_mcp_token_scope,
+        help=(
+            "Optional Entra v2 .default token scope for MCP bearer auth "
+            "(or WORKBENCH_MCP_TOKEN_SCOPE; requires --mcp-server-url)."
+        ),
+    )
+    parser.add_argument(
+        "--ai-gateway-openai-url",
+        default=default_ai_gateway_url,
+        help=(
+            "Optional APIM AI Gateway OpenAI v1 base URL "
+            "(https://<apim>.azure-api.net/ai-gateway/openai/v1; or AI_GATEWAY_OPENAI_BASE_URL) "
+            "injected into hosted flagship runtimes."
+        ),
+    )
+    parser.add_argument(
+        "--ai-gateway-token-scope",
+        default=default_ai_gateway_scope,
+        help=(
+            "Optional Entra v2 .default token scope for APIM AI Gateway bearer auth "
+            "(or AI_GATEWAY_TOKEN_SCOPE; requires --ai-gateway-openai-url)."
+        ),
+    )
     parser.add_argument("--poll-seconds", type=int, default=10)
     parser.add_argument("--max-polls", type=int, default=60)
 
@@ -177,6 +318,25 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         args.agent = ["all"]
     if not args.agent:
         parser.error("specify --all or at least one --agent flagship ID")
+    try:
+        validated = dict(
+            build_runtime_integration_env(
+                knowledge_search_endpoint=args.knowledge_search_endpoint,
+                knowledge_search_index=args.knowledge_search_index,
+                mcp_server_url=args.mcp_server_url,
+                mcp_token_scope=args.mcp_token_scope,
+                ai_gateway_openai_url=args.ai_gateway_openai_url,
+                ai_gateway_token_scope=args.ai_gateway_token_scope,
+            )
+        )
+    except ValueError as error:
+        parser.error(str(error))
+    args.knowledge_search_endpoint = validated.get("KNOWLEDGE_SEARCH_ENDPOINT")
+    args.knowledge_search_index = validated.get("KNOWLEDGE_SEARCH_INDEX")
+    args.mcp_server_url = validated.get("WORKBENCH_MCP_SERVER_URL")
+    args.mcp_token_scope = validated.get("WORKBENCH_MCP_TOKEN_SCOPE")
+    args.ai_gateway_openai_url = validated.get("AI_GATEWAY_OPENAI_BASE_URL")
+    args.ai_gateway_token_scope = validated.get("AI_GATEWAY_TOKEN_SCOPE")
     return args
 
 
@@ -202,15 +362,24 @@ def main(argv: list[str] | None = None) -> None:
     catalog = load_flagship_catalog()
     try:
         targets = resolve_flagship_entries(args.agent, catalog)
+        planned = []
+        for entry in targets:
+            profile = build_flagship_profile(
+                entry,
+                include_encrypted_reasoning=args.include_encrypted_reasoning,
+                knowledge_search_endpoint=args.knowledge_search_endpoint,
+                knowledge_search_index=args.knowledge_search_index,
+                mcp_server_url=args.mcp_server_url,
+                mcp_token_scope=args.mcp_token_scope,
+                ai_gateway_openai_url=args.ai_gateway_openai_url,
+                ai_gateway_token_scope=args.ai_gateway_token_scope,
+            )
+            deploy_args = build_deploy_namespace(args, profile)
+            planned.append((entry, profile, deploy_args))
     except ValueError as error:
         raise SystemExit(str(error)) from error
 
-    for entry in targets:
-        profile = build_flagship_profile(
-            entry,
-            include_encrypted_reasoning=args.include_encrypted_reasoning,
-        )
-        deploy_args = build_deploy_namespace(args, profile)
+    for entry, profile, deploy_args in planned:
         print(f"Publishing flagship agent {entry['id']} -> {profile.name} (model: {deploy_args.model})")
         deploy(profile, deploy_args)
 

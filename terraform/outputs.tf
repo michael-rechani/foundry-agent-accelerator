@@ -156,6 +156,11 @@ output "review_api_url" {
   value       = var.review_api == null ? null : "${module.api_management[0].apim_gateway_url}/reviews/responses"
 }
 
+output "ai_gateway_openai_base_url" {
+  description = "Governed AI Gateway OpenAI v1 base URL (for AI_GATEWAY_OPENAI_BASE_URL), or null when ai_gateway is not configured."
+  value       = var.ai_gateway == null ? null : "${module.api_management[0].apim_gateway_url}/ai-gateway/openai/v1"
+}
+
 output "ai_gateway_models_url" {
   description = "Governed AI Gateway Responses endpoint, or null when ai_gateway is not configured."
   value       = var.ai_gateway == null ? null : "${module.api_management[0].apim_gateway_url}/ai-gateway/openai/v1/responses"

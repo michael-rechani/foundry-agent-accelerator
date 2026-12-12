@@ -57,6 +57,7 @@ map aligned with the deployed profile. It isn't a second runtime tool registry.
 | `workspace_title` | Defaults to `Foundry Agent Lab`, with one to 80 printable characters. Locally, use `WORKBENCH_TITLE`. It updates the visible name and browser title without renaming Azure resources. |
 | Optional `observability_url` (`WORKBENCH_OBSERVABILITY_URL`) | Optional `https://`-only dashboard URL (for example an Azure Managed Grafana dashboard from `azure-ai-observability`) that surfaces an **Open Observatory** link in the Lab's **Troubleshoot** view. Must include a valid host and no embedded credentials (`@` in the authority), whitespace, control characters, or backslashes. Leaving it unset (`null` or `""`) omits `WORKBENCH_OBSERVABILITY_URL`, keeps the link hidden, and creates zero extra Azure resources. See [Observability integration](observability-integration.md). |
 | Optional `application_insights_id` and `telemetry_skip_hosted_agent_spans` | Optional ARM ID of the private, Entra-only Application Insights component from `terraform/monitoring`. When set, Terraform grants **Monitoring Metrics Publisher** on that component, mounts its connection string via a Container App secret (`APPLICATIONINSIGHTS_CONNECTION_STRING`), and sets metadata-only Entra OpenTelemetry environment variables. Set `telemetry_skip_hosted_agent_spans = true` when hosted agents also publish server-side `invoke_agent` spans directly via `agent_principal_ids`. Leaving `application_insights_id = null` omits all telemetry resources and variables with zero drift. See [Observability integration](observability-integration.md). |
+| Optional `ai_gateway_openai_base_url` and `ai_gateway_token_scope` | Optional HTTPS APIM AI Gateway OpenAI v1 base URL (`https://<apim>.azure-api.net/ai-gateway/openai/v1`, injected as `AI_GATEWAY_OPENAI_BASE_URL`) and optional Entra v2 `.default` scope (`AI_GATEWAY_TOKEN_SCOPE`). When set, Lab direct model calls (`preview()` and Auto-Route `classify_intent()`) route through APIM using the Lab managed identity while `review()` stays directly on Microsoft Foundry Agent Service. `GET /api/config` exposes only `"ai_gateway_enabled": true\|false`. Leaving `ai_gateway_openai_base_url = null` omits both env vars with zero drift. See [APIM AI Gateway inference and MCP routing](ai-gateway.md). |
 
 Rebuild the image after registry changes. Terraform title, default, and
 visibility changes update the container environment settings through the
@@ -318,6 +319,7 @@ stop an existing hosted runtime. To stop one, retire it.
 - [Deploy the Lab](lab-deployment.md)
 - [Lab diagnostics, alerts, and caching](lab-diagnostics.md)
 - [Observability integration (Azure AI Observatory)](observability-integration.md)
+- [APIM AI Gateway inference and MCP routing](ai-gateway.md)
 - [Coordinator profiles](agent-profiles.md)
 - [Cost comparison](../cost-comparison/README.md)
 - [Reference-environment budget and rates](../cost-comparison/platform-rates.md)

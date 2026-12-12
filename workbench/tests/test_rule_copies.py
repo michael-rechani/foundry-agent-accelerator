@@ -7,19 +7,38 @@ test here fails until the others match. Run in the workbench job, which installs
 """
 import importlib.util
 import sys
+import types
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 import app
 from agent_runtime import main as runtime
+from agent_runtime import mcp_client
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def load(name, path, *search):
+def _sdk_stubs():
+    """Lightweight SDK module stubs so rule-copy imports don't load/evict pydantic submodules."""
+    af = types.ModuleType("agent_framework")
+    af.Agent = object
+    foundry = types.ModuleType("agent_framework.foundry")
+    foundry.FoundryChatClient = object
+    hosting = types.ModuleType("agent_framework_foundry_hosting")
+    hosting.ResponsesHostServer = object
+    return {
+        "agent_framework": af,
+        "agent_framework.foundry": foundry,
+        "agent_framework_foundry_hosting": hosting,
+    }
+
+
+def load(name, path, *search, stubs=None):
     """Import a module that lives outside workbench/, without leaving its imports behind."""
-    with patch.dict(sys.modules), patch.object(sys, "path", [*(str(ROOT / folder) for folder in search), *sys.path]):
+    with patch.dict(sys.modules, stubs or {}), patch.object(
+        sys, "path", [*(str(ROOT / folder) for folder in search), *sys.path]
+    ):
         spec = importlib.util.spec_from_file_location(name, ROOT / path)
         module = importlib.util.module_from_spec(spec)
         sys.modules[name] = module
@@ -28,6 +47,9 @@ def load(name, path, *search):
 
 
 bundle = load("rule_copies_bundle", "hosted-agents/bundle.py", "hosted-agents")
+hosted_runtime = load(
+    "rule_copies_hosted_runtime", "hosted-agents/hosted_runtime.py", "hosted-agents", stubs=_sdk_stubs()
+)
 library_runs = load("rule_copies_library_runs", "evaluations/library_runs.py", "evaluations")
 run = load("rule_copies_run", "evaluations/run.py", "evaluations")
 
@@ -142,6 +164,77 @@ class AgentNamePatternTests(unittest.TestCase):
 
     def test_all_copies_are_checked(self):
         self.assertEqual(len(name_copies()), 2)
+
+
+GOOD_AI_GATEWAY_URLS = (
+    "https://apim-demo.azure-api.net/ai-gateway/openai/v1",
+    "https://apim-demo.azure-api.net/ai-gateway/openai/v1/",
+    "https://apim-demo.azure-api.net:8443/ai-gateway/openai/v1",
+)
+BAD_AI_GATEWAY_URLS = {
+    "empty": "",
+    "http": "http://apim-demo.azure-api.net/ai-gateway/openai/v1",
+    "missing path": "https://apim-demo.azure-api.net",
+    "root path only": "https://apim-demo.azure-api.net/",
+    "trailing responses": "https://apim-demo.azure-api.net/ai-gateway/openai/v1/responses",
+    "credentials": "https://user:pass@apim-demo.azure-api.net/ai-gateway/openai/v1",
+    "query": "https://apim-demo.azure-api.net/ai-gateway/openai/v1?api-version=1",
+    "fragment": "https://apim-demo.azure-api.net/ai-gateway/openai/v1#top",
+    "params": "https://apim-demo.azure-api.net/ai-gateway/openai/v1;x=1",
+    "backslash": "https://apim-demo.azure-api.net/ai-gateway\\openai/v1",
+    "dot segment": "https://apim-demo.azure-api.net/ai-gateway/../openai/v1",
+    "whitespace": "https://apim-demo.azure-api.net/ai-gateway/openai/v1 ",
+    "port out of range": "https://apim-demo.azure-api.net:70000/ai-gateway/openai/v1",
+}
+GOOD_TOKEN_SCOPES = (
+    "https://cognitiveservices.azure.com/.default",
+    "api://00000000-0000-0000-0000-000000000001/.default",
+    "https://apim-demo.azure-api.net:443/ai-gateway/.default",
+)
+BAD_TOKEN_SCOPES = {
+    "empty": "",
+    "http": "http://cognitiveservices.azure.com/.default",
+    "missing .default": "https://cognitiveservices.azure.com/user_impersonation",
+    "no host": "api:///.default",
+    "query": "https://cognitiveservices.azure.com/.default?x=1",
+    "whitespace": "https://cognitiveservices.azure.com/.default\n",
+    "credentials": "https://user@cognitiveservices.azure.com/.default",
+}
+
+
+class AiGatewayRuleCopiesTests(unittest.TestCase):
+    def _accepted(self, fn):
+        def check(value):
+            try:
+                fn(value)
+            except ValueError:
+                return False
+            return True
+        return check
+
+    def test_ai_gateway_url_copies_agree(self):
+        copies = {
+            "workbench/agent_runtime/mcp_client.py": self._accepted(mcp_client.validate_ai_gateway_openai_base_url),
+            "hosted-agents/hosted_runtime.py": self._accepted(hosted_runtime.validate_ai_gateway_openai_base_url),
+        }
+        for url in GOOD_AI_GATEWAY_URLS:
+            with self.subTest(url=url):
+                self.assertEqual({name for name, check in copies.items() if not check(url)}, set())
+        for label, url in BAD_AI_GATEWAY_URLS.items():
+            with self.subTest(case=label):
+                self.assertEqual({name for name, check in copies.items() if check(url)}, set())
+
+    def test_token_scope_copies_agree(self):
+        copies = {
+            "workbench/agent_runtime/mcp_client.py": self._accepted(mcp_client.validate_token_scope),
+            "hosted-agents/hosted_runtime.py": self._accepted(hosted_runtime.validate_token_scope),
+        }
+        for scope in GOOD_TOKEN_SCOPES:
+            with self.subTest(scope=scope):
+                self.assertEqual({name for name, check in copies.items() if not check(scope)}, set())
+        for label, scope in BAD_TOKEN_SCOPES.items():
+            with self.subTest(case=label):
+                self.assertEqual({name for name, check in copies.items() if check(scope)}, set())
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@ lockfiles stay minimal while supporting:
 
 from __future__ import annotations
 
+import asyncio
 import functools
 import inspect
 import json
@@ -24,11 +25,19 @@ from urllib import request as urllib_request
 MCP_PROTOCOL_VERSION = "2025-03-26"
 SEARCH_API_VERSION = "2024-07-01"
 SEARCH_SCOPE = "https://search.azure.com/.default"
+AI_GATEWAY_DEFAULT_SCOPE = "https://cognitiveservices.azure.com/.default"
+AI_GATEWAY_MAX_URL_LENGTH = 2048
+TOKEN_SCOPE_MAX_LENGTH = 512
 SEARCH_SELECT_FIELDS = "id,title,content,source_url,category"
 SEARCH_MAX_TOP = 5
 SEARCH_MAX_EXCERPT_CHARS = 600
 SEARCH_INDEX_PATTERN = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,126}[a-z0-9])?\Z")
 SEARCH_HOST_PATTERN = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?\.search\.windows\.net\Z")
+HOSTNAME_PATTERN = re.compile(
+    r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\Z"
+)
+SAFE_URI_PATH_PATTERN = re.compile(r"/[A-Za-z0-9._~/%-]*\Z")
+SAFE_SCOPE_PATH_PATTERN = re.compile(r"/[A-Za-z0-9._~/-]*\Z")
 PRIVATE_MCP_HOST_PATTERN = re.compile(
     r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+"
     r"(?:azurecontainerapps\.io|azure-api\.net|azurefd\.net|internal\.local)\Z"
@@ -186,6 +195,151 @@ def validate_mcp_server_url(server_url: str, *, allow_localhost: bool = False) -
             "WORKBENCH_MCP_SERVER_URL must use HTTPS on a private Azure Container Apps, APIM, or Front Door host"
         )
     return cleaned
+
+
+def validate_ai_gateway_openai_base_url(
+    url: str,
+    *,
+    setting_name: str = "AI_GATEWAY_OPENAI_BASE_URL",
+) -> str:
+    """Validate and normalize an HTTPS APIM AI Gateway OpenAI v1 base URL.
+
+    Expected format: ``https://<apim>.azure-api.net/ai-gateway/openai/v1`` (without a
+    trailing ``/responses`` suffix so ``AsyncOpenAI(base_url=...)`` sends requests to
+    ``{base_url}/responses``).
+    """
+    if not isinstance(url, str) or not url or len(url) > AI_GATEWAY_MAX_URL_LENGTH:
+        raise ValueError(f"{setting_name} must be a non-empty HTTPS URL (at most {AI_GATEWAY_MAX_URL_LENGTH} characters)")
+    if (
+        any(ord(ch) < 32 or ord(ch) == 127 or ch.isspace() for ch in url)
+        or "\\" in url
+        or "?" in url
+        or "#" in url
+        or ";" in url
+    ):
+        raise ValueError(
+            f"{setting_name} must be a clean HTTPS base URL without whitespace, control characters, backslashes, queries, or fragments"
+        )
+    if not url.startswith("https://"):
+        raise ValueError(f"{setting_name} must use the https:// scheme")
+    parsed = urllib_parse.urlparse(url)
+    try:
+        port = parsed.port
+    except ValueError as problem:
+        raise ValueError(f"{setting_name} must contain a valid port between 1 and 65535") from problem
+    hostname = (parsed.hostname or "").lower()
+    if (
+        parsed.scheme != "https"
+        or not hostname
+        or len(hostname) > 253
+        or not HOSTNAME_PATTERN.fullmatch(hostname)
+        or parsed.username
+        or parsed.password
+        or "@" in parsed.netloc
+        or (":" in parsed.netloc and port is None)
+        or (port is not None and not 1 <= port <= 65535)
+        or parsed.params
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError(f"{setting_name} must be an HTTPS URL with a valid hostname and no embedded credentials")
+    path = parsed.path.rstrip("/")
+    if (
+        not path
+        or "//" in path
+        or not SAFE_URI_PATH_PATTERN.fullmatch(path)
+        or any(segment in (".", "..") for segment in path.split("/"))
+    ):
+        raise ValueError(
+            f"{setting_name} must include a non-empty OpenAI v1 base path (for example https://<apim>.azure-api.net/ai-gateway/openai/v1)"
+        )
+    if path.lower().endswith("/responses"):
+        raise ValueError(
+            f"{setting_name} must be the OpenAI v1 base URL without a trailing /responses path "
+            "(for example https://<apim>.azure-api.net/ai-gateway/openai/v1)"
+        )
+    authority = f"{hostname}:{port}" if port is not None else hostname
+    return f"https://{authority}{path}"
+
+
+def validate_token_scope(
+    scope: str,
+    *,
+    setting_name: str = "AI_GATEWAY_TOKEN_SCOPE",
+) -> str:
+    """Validate a single-line Microsoft Entra v2 `.default` token scope."""
+    if not isinstance(scope, str) or not scope or len(scope) > TOKEN_SCOPE_MAX_LENGTH:
+        raise ValueError(f"{setting_name} must be a non-empty Entra .default token scope")
+    if (
+        any(ord(ch) < 32 or ord(ch) == 127 or ch.isspace() for ch in scope)
+        or "\\" in scope
+        or "?" in scope
+        or "#" in scope
+        or ";" in scope
+        or "@" in scope
+    ):
+        raise ValueError(f"{setting_name} must be a single-line Entra .default scope without whitespace or query characters")
+    if not scope.startswith(("https://", "api://")):
+        raise ValueError(f"{setting_name} must start with https:// or api:// and end with /.default")
+    parsed = urllib_parse.urlparse(scope)
+    try:
+        port = parsed.port
+    except ValueError as problem:
+        raise ValueError(f"{setting_name} must contain a valid port") from problem
+    hostname = (parsed.hostname or "").lower()
+    if (
+        parsed.scheme not in ("https", "api")
+        or not hostname
+        or len(hostname) > 253
+        or not HOSTNAME_PATTERN.fullmatch(hostname)
+        or parsed.username
+        or parsed.password
+        or (":" in parsed.netloc and port is None)
+        or (parsed.scheme == "api" and port is not None)
+        or (port is not None and not 1 <= port <= 65535)
+        or parsed.params
+        or parsed.query
+        or parsed.fragment
+        or not parsed.path.endswith("/.default")
+        or "//" in parsed.path
+        or not SAFE_SCOPE_PATH_PATTERN.fullmatch(parsed.path)
+        or any(segment in (".", "..") for segment in parsed.path.split("/")[:-1])
+    ):
+        raise ValueError(f"{setting_name} must be a valid Entra v2 .default scope (for example api://<app-id>/.default or https://<host>/.default)")
+    return scope
+
+
+def build_async_bearer_token_provider(
+    credential,
+    scope: str = AI_GATEWAY_DEFAULT_SCOPE,
+    *,
+    setting_name: str = "AI_GATEWAY_TOKEN_SCOPE",
+):
+    """Build an async bearer token provider compatible with ``AsyncOpenAI(api_key=...)``.
+
+    Supports both synchronous ``azure.identity`` credentials (offloaded via
+    ``asyncio.to_thread``) and asynchronous ``azure.identity.aio`` credentials.
+    """
+    validated_scope = validate_token_scope(scope or AI_GATEWAY_DEFAULT_SCOPE, setting_name=setting_name)
+    if credential is None:
+        raise ValueError("An Azure credential is required for APIM AI Gateway authentication")
+
+    async def _get_bearer_token() -> str:
+        get_token = getattr(credential, "get_token", None)
+        if not callable(get_token):
+            raise ValueError("Azure credential must expose get_token(scope)")
+        if inspect.iscoroutinefunction(get_token):
+            token = await get_token(validated_scope)
+        else:
+            token = await asyncio.to_thread(get_token, validated_scope)
+            if inspect.isawaitable(token):
+                token = await token
+        value = getattr(token, "token", None)
+        if not isinstance(value, str) or not value:
+            raise ValueError("Unable to acquire Entra bearer token for APIM AI Gateway")
+        return value
+
+    return _get_bearer_token
 
 
 def _query_tokens(text: str) -> set[str]:

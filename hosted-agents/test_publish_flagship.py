@@ -120,6 +120,129 @@ class PublishFlagshipTests(unittest.TestCase):
         self.assertEqual(dispatched[1][0].name, "purchasing-order-assistant-agent")
         self.assertEqual(dict(dispatched[1][0].environment_variables)["DEMO_TEMPLATE_ID"], "purchasing-order-assistant")
 
+    def test_integration_flags_inject_into_hosted_profiles_only_and_leave_prompt_agent_untouched(self) -> None:
+        dispatched = []
+
+        def fake_deploy(profile, deploy_args) -> None:
+            dispatched.append((profile, deploy_args))
+
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            patch.object(publish_flagship, "deploy", side_effect=fake_deploy),
+            redirect_stdout(io.StringIO()),
+        ):
+            publish_flagship.main(
+                [
+                    "--endpoint",
+                    self.ENDPOINT,
+                    "--model",
+                    "model-router",
+                    "--all",
+                    "--skip-smoke-test",
+                    "--knowledge-search-endpoint",
+                    "https://demo-search.search.windows.net/",
+                    "--mcp-server-url",
+                    "https://apim-demo.azure-api.net/ai-gateway/mcp",
+                    "--mcp-token-scope",
+                    "api://00000000-0000-0000-0000-000000000001/.default",
+                    "--ai-gateway-openai-url",
+                    "https://apim-demo.azure-api.net/ai-gateway/openai/v1/",
+                    "--ai-gateway-token-scope",
+                    "api://00000000-0000-0000-0000-000000000002/.default",
+                ]
+            )
+
+        self.assertEqual(len(dispatched), 4)
+        for profile, _ in dispatched:
+            if profile.agent_kind == "prompt":
+                self.assertEqual(profile.name, "document-intake-prompt-agent")
+                self.assertEqual(profile.environment_variables, ())
+                continue
+            env_map = dict(profile.environment_variables)
+            self.assertEqual(env_map["KNOWLEDGE_SEARCH_ENDPOINT"], "https://demo-search.search.windows.net")
+            self.assertEqual(env_map["KNOWLEDGE_SEARCH_INDEX"], "policy-guidance")
+            self.assertEqual(env_map["WORKBENCH_MCP_SERVER_URL"], "https://apim-demo.azure-api.net/ai-gateway/mcp")
+            self.assertEqual(
+                env_map["WORKBENCH_MCP_TOKEN_SCOPE"],
+                "api://00000000-0000-0000-0000-000000000001/.default",
+            )
+            self.assertEqual(
+                env_map["AI_GATEWAY_OPENAI_BASE_URL"],
+                "https://apim-demo.azure-api.net/ai-gateway/openai/v1",
+            )
+            self.assertEqual(
+                env_map["AI_GATEWAY_TOKEN_SCOPE"],
+                "api://00000000-0000-0000-0000-000000000002/.default",
+            )
+            config = read_configuration(
+                {
+                    **env_map,
+                    "FOUNDRY_PROJECT_ENDPOINT": self.ENDPOINT,
+                    "FOUNDRY_MODEL_NAME": "model-router",
+                    "AGENT_NAME": profile.name,
+                    "AGENT_INSTRUCTIONS": profile.instructions,
+                    "AGENT_STORE_RESPONSES": "false",
+                }
+            )
+            self.assertEqual(config["AI_GATEWAY_OPENAI_BASE_URL"], "https://apim-demo.azure-api.net/ai-gateway/openai/v1")
+            self.assertEqual(config["KNOWLEDGE_SEARCH_INDEX"], "policy-guidance")
+
+    def test_integration_env_var_fallbacks_and_custom_search_index(self) -> None:
+        env = {
+            "FOUNDRY_PROJECT_ENDPOINT": self.ENDPOINT,
+            "FOUNDRY_MODEL_NAME": "model-router",
+            "KNOWLEDGE_SEARCH_ENDPOINT": "https://corp-kb.search.windows.net",
+            "KNOWLEDGE_SEARCH_INDEX": "custom-policies-v2",
+            "WORKBENCH_MCP_SERVER_URL": "https://lab-app.internal.blue.eastus2.azurecontainerapps.io/api/mcp",
+            "AI_GATEWAY_OPENAI_BASE_URL": "https://apim-demo.azure-api.net/ai-gateway/openai/v1",
+        }
+        with patch.dict(os.environ, env, clear=True):
+            args = publish_flagship.parse_args(["--agent", "customer-support-escalation", "--skip-smoke-test"])
+        self.assertEqual(args.knowledge_search_endpoint, "https://corp-kb.search.windows.net")
+        self.assertEqual(args.knowledge_search_index, "custom-policies-v2")
+        self.assertEqual(
+            args.mcp_server_url,
+            "https://lab-app.internal.blue.eastus2.azurecontainerapps.io/api/mcp",
+        )
+        self.assertIsNone(args.mcp_token_scope)
+        self.assertEqual(args.ai_gateway_openai_url, "https://apim-demo.azure-api.net/ai-gateway/openai/v1")
+        self.assertIsNone(args.ai_gateway_token_scope)
+
+    def test_invalid_integration_flags_fail_before_deploy(self) -> None:
+        base = [
+            "--endpoint",
+            self.ENDPOINT,
+            "--model",
+            "model-router",
+            "--agent",
+            "customer-support-escalation",
+            "--skip-smoke-test",
+        ]
+        bad_flag_sets = (
+            ["--knowledge-search-endpoint", "https://example.com"],
+            ["--knowledge-search-index", "policy-guidance"],
+            ["--knowledge-search-endpoint", "https://demo.search.windows.net", "--knowledge-search-index", "UPPER_BAD"],
+            ["--mcp-server-url", "http://apim-demo.azure-api.net/ai-gateway/mcp"],
+            ["--mcp-token-scope", "api://00000000-0000-0000-0000-000000000001/.default"],
+            ["--ai-gateway-openai-url", "https://apim-demo.azure-api.net/ai-gateway/openai/v1/responses"],
+            ["--ai-gateway-token-scope", "https://cognitiveservices.azure.com/.default"],
+            [
+                "--ai-gateway-openai-url",
+                "https://apim-demo.azure-api.net/ai-gateway/openai/v1",
+                "--ai-gateway-token-scope",
+                "https://cognitiveservices.azure.com",
+            ],
+        )
+        for extra in bad_flag_sets:
+            with self.subTest(extra=extra):
+                with (
+                    patch.dict(os.environ, {}, clear=True),
+                    patch.object(publish_flagship, "deploy", side_effect=AssertionError("deploy must not run")),
+                    redirect_stderr(io.StringIO()),
+                    self.assertRaises(SystemExit),
+                ):
+                    publish_flagship.main([*base, *extra])
+
 
 if __name__ == "__main__":
     unittest.main()
