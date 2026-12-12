@@ -159,7 +159,7 @@ class RuntimeTests(unittest.TestCase):
                 self.assertTrue(options["instructions"].startswith(demo_policy(identifier)))
                 self.assertIn(environment()["AGENT_INSTRUCTIONS"], options["instructions"])
                 self.assertEqual(options["default_options"], {"store": False})
-                self.assertEqual(len(options["tools"]), 0 if identifier == "document-intake" else 3)
+                self.assertEqual(len(options["tools"]), 0 if identifier == "document-intake" else 4)
         credential.get_token.assert_not_called()
 
     def test_encrypted_reasoning_is_only_added_to_tool_enabled_agents(self):

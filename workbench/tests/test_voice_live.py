@@ -323,7 +323,7 @@ class VoiceLiveConfigAndHelpersTests(CapturedLabLogs, unittest.TestCase):
         tool_names = {tool["name"] for tool in session["tools"]}
         self.assertEqual(
             tool_names,
-            {"lookup_support_account", "lookup_escalation_policy", "calculate_sla_elapsed", "stage_handoff_draft"},
+            {"lookup_support_account", "lookup_escalation_policy", "calculate_sla_elapsed", "search_policy_guidance", "stage_handoff_draft"},
         )
 
         # Model- and API-version-aware transcription overrides.
@@ -401,7 +401,7 @@ class VoiceLiveConfigAndHelpersTests(CapturedLabLogs, unittest.TestCase):
         self.assertNotIn("sample data", instructions.lower())
         self.assertEqual(
             set(tools.keys()),
-            {"lookup_catalog_item", "lookup_purchasing_policy", "calculate_order_quote", "stage_handoff_draft"},
+            {"lookup_catalog_item", "lookup_purchasing_policy", "calculate_order_quote", "search_policy_guidance", "stage_handoff_draft"},
         )
 
         # Support escalation runtime supports natural names & 'default' policy lookup and triggers first-turn draft.

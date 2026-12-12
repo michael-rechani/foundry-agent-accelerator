@@ -101,3 +101,51 @@ class ModelBudgets:
             recent.append((now, tokens))
             return 0
         return max(1, math.ceil(recent[waited - 1][0] + self.window_seconds - now))
+
+    def try_admit_many(self, requests, now=None):
+        """Atomically admit multiple `(deployment, template_id, input_tokens)` calls or count none."""
+        validated = []
+        for deployment, template_id, input_tokens in requests:
+            if not is_int(input_tokens) or input_tokens < 0:
+                raise ValueError("input_tokens must be a nonnegative whole number")
+            validated.append((deployment, template_id, input_tokens))
+        if not validated:
+            return 0
+        now = time.monotonic() if now is None else now
+        by_deployment = {}
+        for deployment, template_id, input_tokens in validated:
+            if deployment not in self.limits:
+                continue
+            tokens = self.estimate(template_id) + input_tokens
+            by_deployment.setdefault(deployment, []).append(tokens)
+        max_wait = 0
+        for deployment, pending_tokens in by_deployment.items():
+            limit = self.limits[deployment]
+            recent = self.recent[deployment]
+            while recent and recent[0][0] <= now - self.window_seconds:
+                recent.popleft()
+            need_requests = len(pending_tokens)
+            need_tokens = sum(pending_tokens)
+            existing_requests = len(recent)
+            existing_tokens = sum(spent for _, spent in recent)
+            waited = 0
+            while waited < existing_requests and (
+                (existing_requests - waited) + need_requests > limit["requests_per_minute"]
+                or ((existing_tokens > 0) and existing_tokens + need_tokens > limit["tokens_per_minute"])
+            ):
+                existing_tokens -= recent[waited][1]
+                waited += 1
+            if waited > 0:
+                wait = max(1, math.ceil(recent[waited - 1][0] + self.window_seconds - now))
+                max_wait = max(max_wait, wait)
+            elif need_requests > limit["requests_per_minute"] and existing_requests > 0:
+                wait = max(1, math.ceil(recent[-1][0] + self.window_seconds - now))
+                max_wait = max(max_wait, wait)
+        if max_wait:
+            return max_wait
+        for deployment, pending_tokens in by_deployment.items():
+            recent = self.recent[deployment]
+            for tokens in pending_tokens:
+                recent.append((now, tokens))
+        return 0
+

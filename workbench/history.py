@@ -72,8 +72,11 @@ class ModelObservation(StrictModel):
 
 class Routing(StrictModel):
     mode: Literal["auto"] = "auto"
+    action: Literal["direct", "multi", "clarify", "fallback"] | None = None
     target_agent_id: str = Field(min_length=1, max_length=64)
-    target_label: str = Field(min_length=1, max_length=128)
+    target_label: str = Field(min_length=1, max_length=256)
+    target_agent_ids: list[str] | None = Field(default=None, min_length=2, max_length=3)
+    target_labels: list[str] | None = Field(default=None, min_length=2, max_length=3)
     fallback: bool
     triage_ms: int = Field(ge=0)
 
@@ -110,7 +113,7 @@ class Conversation(StrictModel):
 CREATED_AGENTS_QUERY = (
     "SELECT c.id, c.kind, c.project, c.name, c.template_id, c.instructions, c.runtime_name, c.version, c.status, "
     "c.stage, c.created_at, c.updated_at, c._etag, c.error, c.events, c.operation, c.model, c.runtime_hash, "
-    "c.model_profile, c.include_encrypted_reasoning, c.created_by, c.template FROM c "
+    "c.model_profile, c.include_encrypted_reasoning, c.agent_kind, c.created_by, c.template FROM c "
     "WHERE c.kind = 'created-agent' AND c.project = @project ORDER BY c.updated_at DESC"
 )
 
@@ -332,6 +335,28 @@ class ConversationHistory:
             return await self.store.list(identifiers, cursor, owner_id=principal.principal_id)
         return await self.store.list(identifiers, cursor)
 
+    def _valid_auto_turn(self, turn, allowed_runtime_agents):
+        routing = turn.result.routing
+        if routing is not None and routing.action == "clarify":
+            return turn.result.agent == AUTO_AGENT_ID and routing.target_agent_id == AUTO_AGENT_ID
+        if routing is not None and routing.action == "multi":
+            ids = routing.target_agent_ids or []
+            return (
+                turn.result.agent == AUTO_AGENT_ID
+                and len(ids) >= 2
+                and len(set(ids)) == len(ids)
+                and all(agent_id in self.registry for agent_id in ids)
+                and routing.target_agent_id == ids[0]
+            )
+        if turn.result.agent not in allowed_runtime_agents:
+            return False
+        if routing is not None:
+            return (
+                routing.target_agent_id in self.registry
+                and self.registry[routing.target_agent_id]["agent"] == turn.result.agent
+            )
+        return True
+
     async def save_conversation(self, request, identifier, existing, principal):
         try:
             body = await read_json_body(request, MAX_CONVERSATION_BYTES, too_large="conversation_too_large")
@@ -344,14 +369,7 @@ class ConversationHistory:
         if agent.get("auto"):
             allowed_runtime_agents = {item["agent"] for item in self.registry.values()}
             if any(
-                turn.result.agent not in allowed_runtime_agents
-                or (
-                    turn.result.routing is not None
-                    and (
-                        turn.result.routing.target_agent_id not in self.registry
-                        or self.registry[turn.result.routing.target_agent_id]["agent"] != turn.result.agent
-                    )
-                )
+                not self._valid_auto_turn(turn, allowed_runtime_agents)
                 for turn in conversation.turns
             ):
                 return history_error(request, 400, "invalid_conversation")

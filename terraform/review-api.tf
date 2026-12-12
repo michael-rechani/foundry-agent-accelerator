@@ -25,9 +25,14 @@ resource "azurerm_api_management_api_schema" "review" {
         type                 = "object"
         required             = ["input"]
         additionalProperties = false
-        properties = {
-          input = { type = "string", minLength = 1, maxLength = 60000, pattern = "\\S" }
-        }
+        properties = merge(
+          {
+            input = { type = "string", minLength = 1, maxLength = 60000, pattern = "\\S" }
+          },
+          var.review_api.enable_streaming ? {
+            stream = { type = "boolean" }
+          } : {},
+        )
       }
     }
   })
@@ -45,6 +50,9 @@ resource "azurerm_api_management_api_policy" "review" {
     allowed_client_app_ids = sort(tolist(var.review_api.allowed_client_app_ids))
     caller_values          = join("", [for id in sort(tolist(var.review_api.allowed_caller_object_ids)) : "<value>${id}</value>"])
     backend_url            = "https://${module.ai_foundry.ai_foundry_name}.services.ai.azure.com/api/projects/${module.ai_foundry.ai_foundry_project_name["primary"]}/agents/${var.review_api.agent_name}/endpoint/protocols/openai"
+    tokens_per_minute      = var.review_api.tokens_per_minute
+    emit_token_metrics     = var.review_api.emit_token_metrics
+    enable_streaming       = var.review_api.enable_streaming
   })
 
   depends_on = [azurerm_role_assignment.api_management_foundry_user]

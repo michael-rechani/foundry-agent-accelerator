@@ -28,7 +28,7 @@ test('catalog uses customer names while retaining runtime targets and scenario s
     },
     {
       id: 'document-intake',
-      agent: 'document-intake-agent',
+      agent: 'document-intake-prompt-agent',
       tools: {},
     },
     {

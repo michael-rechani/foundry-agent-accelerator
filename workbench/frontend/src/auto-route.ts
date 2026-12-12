@@ -33,10 +33,15 @@ export function validAutoRoute(
   return !enabled || new Set(targets).size >= 2
 }
 
+export type RoutingAction = 'direct' | 'multi' | 'clarify' | 'fallback'
+
 export type RoutingInfo = {
   mode: 'auto'
+  action?: RoutingAction
   target_agent_id: string
   target_label: string
+  target_agent_ids?: string[]
+  target_labels?: string[]
   fallback: boolean
   triage_ms: number
 }
@@ -48,11 +53,32 @@ export type RoutingStatus =
     }
   | {
       phase: 'routed'
+      action?: RoutingAction
       agent_id: string
       agent_label: string
+      agent_ids?: string[]
+      agent_labels?: string[]
       fallback: boolean
       elapsed_ms: number
     }
+
+function parseRoutingAction(value: unknown): RoutingAction | undefined {
+  return value === 'direct' ||
+    value === 'multi' ||
+    value === 'clarify' ||
+    value === 'fallback'
+    ? value
+    : undefined
+}
+
+function parseNonEmptyStringList(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const items = value
+    .filter((item): item is string => typeof item === 'string')
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0)
+  return items.length >= 2 ? items : undefined
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
@@ -100,9 +126,9 @@ export function buildAutoRouteAgent(config: Config | null): Agent | undefined {
       input:
         'Describe your task and paste your document, checklist, or case notes.',
       output:
-        'A direct answer from the best matching specialist, or a coordinated handoff when a request spans multiple specialists.',
+        'A direct answer from the best matching specialist, a coordinated multi-specialist review when a request spans domains, or a clarifying question when the intent is ambiguous.',
       limits:
-        'Only routes to visible standalone specialists in this Lab. Ambiguous or multi-specialist requests fall back safely without losing your turn.',
+        'Only routes to visible standalone specialists in this Lab. Ambiguous requests ask a clarifying question instead of guessing; triage outages fall back safely without losing your turn.',
       delegation: `Inspects a short leading excerpt of your message to dispatch straight to ${specialistNames} without an extra coordinator hop.`,
       configuration:
         'Controlled by the visible standalone specialists in the Lab catalog and the Container Apps intent router.',
@@ -139,10 +165,16 @@ export function parseRoutingStatus(parsed: unknown): RoutingStatus | null {
       rawElapsed >= 0
         ? Math.round(rawElapsed)
         : 0
+    const action = parseRoutingAction(own(parsed, 'action'))
+    const agentIds = parseNonEmptyStringList(own(parsed, 'agent_ids'))
+    const agentLabels = parseNonEmptyStringList(own(parsed, 'agent_labels'))
     return {
       phase: 'routed',
+      ...(action ? { action } : {}),
       agent_id: agentId.trim(),
       agent_label: agentLabel.trim(),
+      ...(agentIds ? { agent_ids: agentIds } : {}),
+      ...(agentLabels ? { agent_labels: agentLabels } : {}),
       fallback,
       elapsed_ms: elapsed,
     }
@@ -170,10 +202,16 @@ export function parseRoutingInfo(value: unknown): RoutingInfo | undefined {
   ) {
     return undefined
   }
+  const action = parseRoutingAction(own(value, 'action'))
+  const targetAgentIds = parseNonEmptyStringList(own(value, 'target_agent_ids'))
+  const targetLabels = parseNonEmptyStringList(own(value, 'target_labels'))
   return {
     mode: 'auto',
+    ...(action ? { action } : {}),
     target_agent_id: targetAgentId.trim(),
     target_label: targetLabel.trim(),
+    ...(targetAgentIds ? { target_agent_ids: targetAgentIds } : {}),
+    ...(targetLabels ? { target_labels: targetLabels } : {}),
     fallback,
     triage_ms: Math.round(triageMs),
   }
@@ -181,12 +219,16 @@ export function parseRoutingInfo(value: unknown): RoutingInfo | undefined {
 
 export function routingStatusLabel(status: RoutingStatus): string {
   if (status.phase === 'routing') return 'Finding the right specialist…'
+  if (status.action === 'clarify') return 'Asking a clarifying question…'
+  if (status.action === 'multi') return `Consulting ${status.agent_label}…`
   return status.fallback
     ? `Handing off to ${status.agent_label}…`
     : `Routing to ${status.agent_label}…`
 }
 
 export function routingPillText(routing: RoutingInfo): string {
+  if (routing.action === 'clarify') return 'Asked for clarification'
+  if (routing.action === 'multi') return `Coordinated: ${routing.target_label}`
   return routing.fallback
     ? `Handed off to ${routing.target_label}`
     : `Routed to ${routing.target_label}`

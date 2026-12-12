@@ -234,6 +234,60 @@ variable "voice_live_model" {
     error_message = "Set voice_live_model to an existing model deployment name."
   }
 }
+variable "knowledge_search_index" {
+  type        = string
+  default     = null
+  description = "Optional Azure AI Search index name queried keylessly by the Lab's unified MCP tool plane (search_policy_guidance) and Voice/Preview flows. Requires knowledge_search_endpoint or platform_state ai_search_endpoint."
+  validation {
+    condition     = var.knowledge_search_index == null ? true : can(regex("^[a-z0-9][a-z0-9-]{0,127}$", var.knowledge_search_index))
+    error_message = "Set knowledge_search_index to a lowercase Azure AI Search index name."
+  }
+}
+variable "knowledge_search_endpoint" {
+  type        = string
+  default     = null
+  description = "Optional private Azure AI Search HTTPS endpoint (https://<service>.search.windows.net). When omitted and knowledge_search_index is set, inherited from platform_state ai_search_endpoint if present."
+  validation {
+    condition     = var.knowledge_search_endpoint == null ? true : can(regex("^https://[a-z0-9][a-z0-9-]{1,58}[a-z0-9]\\.search\\.windows\\.net$", var.knowledge_search_endpoint))
+    error_message = "Set knowledge_search_endpoint to an https://<service>.search.windows.net URL without a trailing slash or path."
+  }
+}
+variable "knowledge_search_service_id" {
+  type        = string
+  default     = null
+  description = "Optional Azure AI Search service resource ID. When set (or inherited from platform_state ai_search_id) alongside knowledge_search_index, Terraform grants the Lab managed identity Search Index Data Reader scoped strictly to that single index."
+  validation {
+    condition     = var.knowledge_search_service_id == null ? true : can(regex("^/subscriptions/[0-9a-fA-F-]{36}/resourceGroups/[A-Za-z0-9._()-]+/providers/Microsoft\\.Search/searchServices/[a-z0-9][a-z0-9-]{1,58}[a-z0-9]$", var.knowledge_search_service_id))
+    error_message = "Set knowledge_search_service_id to the Azure resource ID of an existing Search service."
+  }
+}
+variable "mcp_token_secret_id" {
+  type        = string
+  default     = null
+  description = "Optional Key Vault secret URI holding the lowercase SHA-256 bearer verifier for the private MCP tool plane (/api/mcp). Leave null to keep /api/mcp gated on normal Lab auth."
+  validation {
+    condition     = var.mcp_token_secret_id == null ? true : can(regex("^https://[A-Za-z0-9-]+\\.vault\\.azure\\.net/secrets/[A-Za-z0-9-]+(/[A-Za-z0-9]+)?$", var.mcp_token_secret_id))
+    error_message = "Use an existing Key Vault secret URI."
+  }
+}
+variable "mcp_token_secret_resource_id" {
+  type        = string
+  default     = null
+  description = "Optional Azure resource ID of the Key Vault secret that mcp_token_secret_id points to. When set, Terraform gives the Lab identity Key Vault Secrets User on only that secret."
+  validation {
+    condition     = var.mcp_token_secret_resource_id == null ? true : can(regex("^/subscriptions/[0-9a-fA-F-]{36}/resourceGroups/[A-Za-z0-9._()-]+/providers/Microsoft\\.KeyVault/vaults/[A-Za-z0-9-]+/secrets/[A-Za-z0-9-]+$", var.mcp_token_secret_resource_id))
+    error_message = "Use the Azure resource ID of an existing Key Vault secret."
+  }
+}
+variable "mcp_gateway_subnet_prefix" {
+  type        = string
+  default     = null
+  description = "Optional private CIDR prefix (for example the API Management VNet integration subnet) permitted to reach the Lab Container App ingress alongside snet-jumpbox for governed AI Gateway MCP forwarding."
+  validation {
+    condition     = var.mcp_gateway_subnet_prefix == null ? true : can(cidrhost(var.mcp_gateway_subnet_prefix, 0))
+    error_message = "Set mcp_gateway_subnet_prefix to a valid CIDR block (for example 10.43.1.0/24)."
+  }
+}
 data "azurerm_virtual_network" "workload" {
   name                = local.workload_vnet_name
   resource_group_name = local.resource_group_name
@@ -266,6 +320,9 @@ locals {
     },
     var.preview_encrypted_reasoning,
   )
+  knowledge_search_endpoint   = var.knowledge_search_endpoint != null ? var.knowledge_search_endpoint : (var.knowledge_search_index == null ? null : try(local.platform_outputs.ai_search_endpoint, null))
+  knowledge_search_service_id = var.knowledge_search_service_id != null ? var.knowledge_search_service_id : (var.knowledge_search_index == null ? null : try(local.platform_outputs.ai_search_id, null))
+  knowledge_search_enabled    = var.knowledge_search_index != null && local.knowledge_search_endpoint != null && local.knowledge_search_endpoint != ""
 }
 
 resource "azurerm_subnet" "this" {
@@ -336,6 +393,34 @@ resource "azurerm_role_assignment" "creation_key_verifier" {
         false,
       )
       error_message = "Set agent_creation_key_secret_id, and make agent_creation_key_secret_resource_id the resource ID of that same vault and secret."
+    }
+  }
+}
+# Search Index Data Reader on one index: lets the Lab's unified MCP tool plane
+# (search_policy_guidance) query curated guidance keylessly without write or key access.
+resource "azurerm_role_assignment" "knowledge_search_reader" {
+  count              = var.knowledge_search_index != null && local.knowledge_search_service_id != null && local.knowledge_search_service_id != "" ? 1 : 0
+  scope              = "${local.knowledge_search_service_id}/indexes/${var.knowledge_search_index}"
+  role_definition_id = "/subscriptions/${var.subscription_id}/providers/Microsoft.Authorization/roleDefinitions/1407120a-92aa-4202-b7e9-c0e197c71c8f"
+  principal_id       = azurerm_user_assigned_identity.this.principal_id
+  description        = "Foundry Lab MCP knowledge search reader"
+}
+# Key Vault Secrets User: lets the Container App resolve its Key Vault reference
+# to the private MCP bearer verifier secret only.
+resource "azurerm_role_assignment" "mcp_token_verifier" {
+  count              = var.mcp_token_secret_resource_id == null ? 0 : 1
+  scope              = var.mcp_token_secret_resource_id
+  role_definition_id = "/subscriptions/${var.subscription_id}/providers/Microsoft.Authorization/roleDefinitions/4633458b-17de-408a-b874-0445c86b69e6"
+  principal_id       = azurerm_user_assigned_identity.this.principal_id
+  description        = "Foundry Lab private MCP token verifier"
+  lifecycle {
+    precondition {
+      condition = try(
+        [for part in regex("^https://([A-Za-z0-9-]+)\\.vault\\.azure\\.net/secrets/([A-Za-z0-9-]+)", var.mcp_token_secret_id) : lower(part)] ==
+        [for part in regex("/vaults/([A-Za-z0-9-]+)/secrets/([A-Za-z0-9-]+)$", var.mcp_token_secret_resource_id) : lower(part)],
+        false,
+      )
+      error_message = "Set mcp_token_secret_id, and make mcp_token_secret_resource_id the resource ID of that same vault and secret."
     }
   }
 }
@@ -449,6 +534,10 @@ resource "azurerm_container_app" "this" {
       condition     = !var.enable_creation_key_break_glass || (var.entra_auth_enabled && var.agent_creation_key_secret_id != null)
       error_message = "enable_creation_key_break_glass requires entra_auth_enabled = true and agent_creation_key_secret_id."
     }
+    precondition {
+      condition     = var.knowledge_search_index == null || (local.knowledge_search_endpoint != null && can(regex("^https://[a-z0-9][a-z0-9-]{1,58}[a-z0-9]\\.search\\.windows\\.net$", local.knowledge_search_endpoint)))
+      error_message = "knowledge_search_index requires knowledge_search_endpoint or a valid platform_state ai_search_endpoint output."
+    }
   }
   identity {
     type         = "UserAssigned"
@@ -474,6 +563,14 @@ resource "azurerm_container_app" "this" {
       key_vault_secret_id = secret.value
     }
   }
+  dynamic "secret" {
+    for_each = var.mcp_token_secret_id != null ? [var.mcp_token_secret_id] : []
+    content {
+      name                = "mcp-token-verifier"
+      identity            = azurerm_user_assigned_identity.this.id
+      key_vault_secret_id = secret.value
+    }
+  }
   ingress {
     external_enabled           = true
     allow_insecure_connections = false
@@ -483,6 +580,14 @@ resource "azurerm_container_app" "this" {
       name             = "jumpbox-only"
       action           = "Allow"
       ip_address_range = data.azurerm_subnet.management.address_prefixes[0]
+    }
+    dynamic "ip_security_restriction" {
+      for_each = var.mcp_gateway_subnet_prefix != null ? [var.mcp_gateway_subnet_prefix] : []
+      content {
+        name             = "ai-gateway-mcp"
+        action           = "Allow"
+        ip_address_range = ip_security_restriction.value
+      }
     }
     # Only while Front Door is enabled, and only private ranges (see front-door.tf).
     dynamic "ip_security_restriction" {
@@ -565,6 +670,10 @@ resource "azurerm_container_app" "this" {
               WORKBENCH_VOICE_LIVE_MODEL = var.voice_live_model
             },
           ),
+          !local.knowledge_search_enabled ? {} : {
+            KNOWLEDGE_SEARCH_ENDPOINT = local.knowledge_search_endpoint
+            KNOWLEDGE_SEARCH_INDEX    = var.knowledge_search_index
+          },
         )
         content {
           name  = env.key
@@ -576,6 +685,13 @@ resource "azurerm_container_app" "this" {
         content {
           name        = "WORKBENCH_CREATION_KEY_SHA256"
           secret_name = "agent-creation-key-verifier"
+        }
+      }
+      dynamic "env" {
+        for_each = var.mcp_token_secret_id != null ? [true] : []
+        content {
+          name        = "WORKBENCH_MCP_TOKEN_SHA256"
+          secret_name = "mcp-token-verifier"
         }
       }
       readiness_probe {
@@ -598,7 +714,7 @@ resource "azurerm_container_app" "this" {
       }
     }
   }
-  depends_on = [azurerm_role_assignment.pull, azurerm_role_assignment.foundry, azurerm_role_assignment.foundry_voice_live, azurerm_role_assignment.creation_key_verifier, azurerm_role_assignment.entra_auth_client_secret, azurerm_cosmosdb_sql_role_assignment.history]
+  depends_on = [azurerm_role_assignment.pull, azurerm_role_assignment.foundry, azurerm_role_assignment.foundry_voice_live, azurerm_role_assignment.creation_key_verifier, azurerm_role_assignment.entra_auth_client_secret, azurerm_role_assignment.knowledge_search_reader, azurerm_role_assignment.mcp_token_verifier, azurerm_cosmosdb_sql_role_assignment.history]
 }
 
 output "registry_name" { value = azurerm_container_registry.this.name }

@@ -15,7 +15,7 @@ from azure.ai.projects.models import (
 from azure.core.exceptions import ResourceNotFoundError
 
 from agent_publisher import FoundryPublisher, PublicationError, ownership, runtime_package, service_error_code
-from agent_runtime.main import build_agent
+from agent_runtime.main import build_agent, demo_policy
 from log_capture import CapturedLabLogs
 
 
@@ -50,6 +50,11 @@ class FakeAgents:
     async def create_version_from_code(self, **kwargs):
         self.exists = True
         self.created.append({**kwargs, "zip": kwargs["code"].read(), "zip_name": kwargs["code"].name})
+        return self.version
+
+    async def create_version(self, **kwargs):
+        self.exists = True
+        self.created.append({**kwargs, "zip": None, "zip_name": None})
         return self.version
 
     async def list_versions(self, **kwargs):
@@ -144,7 +149,7 @@ class PublisherTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(submitted["zip_name"], "agent.zip")
         self.assertEqual(hashlib.sha256(submitted["zip"]).hexdigest(), submitted["code_zip_sha256"])
         with ZipFile(io.BytesIO(submitted["zip"])) as archive:
-            self.assertEqual(set(archive.namelist()), {"main.py", "demo_tools.py", "requirements.txt"})
+            self.assertEqual(set(archive.namelist()), {"main.py", "demo_tools.py", "mcp_client.py", "requirements.txt"})
         self.assertEqual(submitted["metadata"], ownership(self.document))
         self.assertTrue(self.document["publication_started"])
         self.assertEqual(self.events[0][0], "uploading")
@@ -368,6 +373,31 @@ class PublisherTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         await self.assert_code("resource_changed", self.publisher.resume)
         await self.assert_code("resource_changed", self.publisher.delete)
         self.assertEqual(self.agents.promotions, [])
+
+    async def test_prompt_agent_kind_uses_prompt_definition_without_zip_upload(self):
+        self.document.update(
+            template_id="prompt-only",
+            agent_kind="prompt",
+            runtime_hash="ignored-for-prompt-agents",
+        )
+        self.agents.version.metadata = ownership(self.document)
+        await self.publisher.create(self.document, self.progress)
+        self.assertEqual(len(self.agents.created), 1)
+        submitted = self.agents.created[0]
+        self.assertIsNone(submitted["zip"])
+        serialized = submitted["definition"].as_dict()
+        self.assertEqual(serialized["kind"], "prompt")
+        self.assertEqual(serialized["model"], "configured-model")
+        self.assertEqual(serialized["instructions"], demo_policy("prompt-only") + self.document["instructions"])
+        self.assertEqual(submitted["metadata"]["workbench_agent_kind"], "prompt")
+        self.assertEqual(self.events[0][0], "publishing")
+        self.assertEqual(self.document["status"], "ready")
+        self.assertTrue(self.publisher.route_matches(self.agents.endpoint, "1"))
+
+    async def test_invalid_agent_kind_fails_closed(self):
+        self.document["agent_kind"] = "voice"
+        await self.assert_code("invalid_runtime_settings", self.publisher.create)
+        self.assertEqual(self.agents.created, [])
         self.assertEqual(self.agents.deleted, [])
 
     async def test_changed_endpoint_is_not_overwritten(self):

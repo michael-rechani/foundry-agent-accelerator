@@ -16,6 +16,7 @@ import {
 
 const stages: Record<string, string> = {
   queued: 'Setup saved',
+  publishing: 'Publishing prompt agent',
   uploading: 'Publishing runtime code',
   provisioning: 'Waiting for Foundry',
   routing: 'Connecting the agent endpoint',

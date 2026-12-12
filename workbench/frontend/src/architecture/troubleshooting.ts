@@ -656,11 +656,11 @@ const DEFAULT_NODE_CHECKS: Record<string, string[]> = {
   ],
   aca: [
     'Check active revision status and stdout/stderr logs in ContainerAppConsoleLogs.',
-    'Verify managed identity environment variables and concurrency limits.',
+    'Verify managed identity environment variables, concurrency limits, and private /api/mcp tool plane health.',
   ],
   dnsmi: [
     'Verify all 12 Private DNS Zones are linked to the spoke VNet.',
-    'Confirm User-Assigned Managed Identity RBAC assignments on Foundry, Cosmos DB, and Key Vault.',
+    'Confirm User-Assigned Managed Identity RBAC assignments on Foundry, Cosmos DB, AI Search, and Key Vault.',
   ],
   pebus: [
     'Confirm all Private Endpoint connections are in Approved state with valid private DNS A records.',
@@ -668,23 +668,27 @@ const DEFAULT_NODE_CHECKS: Record<string, string[]> = {
   ],
   triage: [
     'Check Auto-route model deployment health and latency in Microsoft Foundry.',
-    'Verify the triage prompt routes to active specialist agent IDs.',
+    'Verify Auto-Route returns direct specialist IDs, bounded multi targets (2-3), or a clarifying question on ambiguous input.',
   ],
   coordinator: [
     'Confirm the hosted Coordinator agent is running and has RBAC to invoke specialist agents.',
     'Inspect Coordinator traces in Foundry Portal using the request Reference ID.',
   ],
   workers: [
-    'Confirm the hosted specialist agent version is published and started in Microsoft Foundry.',
-    'Expand tool checks on the chat turn to verify every local lookup and calculator receipt passed.',
+    'Confirm the Hosted Agent container is started (or the native Prompt Agent version exists) in Microsoft Foundry.',
+    'Expand tool checks on the chat turn to verify every local lookup, MCP knowledge search, and calculator receipt passed.',
   ],
   router: [
-    'Check model-router TPM quota, deployment state, and content safety thresholds in Foundry.',
+    'Check model-router TPM quota, deployment state, and content safety thresholds in Foundry (plus APIM AI Gateway token limits if enabled).',
     'Review per-call model attribution on the Performance & pricing page.',
   ],
   cosmos: [
     'Verify Cosmos DB Private Endpoint DNS (privatelink.documents.azure.com) and local-auth-disabled RBAC.',
     'Check Cosmos DB Data Contributor role assignment for the Lab Managed Identity.',
+  ],
+  search: [
+    'Verify AI Search Private Endpoint DNS (privatelink.search.windows.net) and local_authentication_enabled = false.',
+    'Confirm index-scoped Search Index Data Reader RBAC and KNOWLEDGE_SEARCH_ENDPOINT / KNOWLEDGE_SEARCH_INDEX settings.',
   ],
 }
 

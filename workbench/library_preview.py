@@ -3,6 +3,7 @@
 A preview applies the same fixed policy, template instructions and simulated tools a created agent
 uses, on the model deployment that creation would pick. Nothing is published or stored in Foundry.
 """
+import asyncio
 import inspect
 import json
 import re
@@ -182,10 +183,13 @@ def preview_agent(identifier, include_unfinished=True):
     if not is_available(template_id, include_unfinished) or template_id not in TEMPLATE_IDS:
         return None
     template = TEMPLATES[template_id]
+    tools = {tool["name"]: PREVIEW_AGENT for tool in template["tools"]}
+    if tools:
+        tools["search_policy_guidance"] = PREVIEW_AGENT
     return {
         "id": identifier, "label": template["label"], "agent": PREVIEW_AGENT, "template_id": template_id,
         "model_profile": template["model_profile"], "preview": True,
-        "tools": {tool["name"]: PREVIEW_AGENT for tool in template["tools"]},
+        "tools": tools,
     }
 
 
@@ -316,8 +320,8 @@ async def consume_response_stream(stream, *, on_event, max_chars=MAX_STREAMED_CH
 
 
 async def run_preview(client, *, template_id, model, prompt, reasoning=False, usage=None, admit_model_call=None,
-                      instructions=None, on_event=None):
-    """Return (status, text, output items) after a bounded simulated-tool loop.
+                      instructions=None, on_event=None, mcp_plane=None):
+    """Return (status, text, output items) after a bounded unified-MCP tool loop.
 
     Output items include each function_call_output so the caller can verify receipts the same way it
     does for hosted agents. With store=False, reasoning models need their encrypted reasoning passed back.
@@ -325,8 +329,12 @@ async def run_preview(client, *, template_id, model, prompt, reasoning=False, us
     the fixed policy into it. When `on_event` is supplied, tokens stream live via `stream=True`.
     """
     designer = template_id == DESIGNER_TEMPLATE
-    functions = {} if designer else {
-        function.__name__: function for function in create_demo_tools(template_id, PREVIEW_AGENT)}
+    if designer:
+        functions = {}
+    elif mcp_plane is not None:
+        functions = mcp_plane.functions_for_template(template_id, PREVIEW_AGENT)
+    else:
+        functions = {function.__name__: function for function in create_demo_tools(template_id, PREVIEW_AGENT)}
     if instructions is None:
         instructions = DESIGNER_INSTRUCTIONS if designer else demo_policy(template_id) + TEMPLATES[template_id]["instructions"]
     streaming = on_event is not None
@@ -368,7 +376,17 @@ async def run_preview(client, *, template_id, model, prompt, reasoning=False, us
         for call in calls:
             if streaming and isinstance(call.get("name"), str) and call["name"]:
                 await on_event({"type": "status", "stage": "tool", "tool": call["name"]})
-            result = {"type": "function_call_output", "call_id": call.get("call_id"), "output": run_tool(functions, call)}
+            tool_output = (
+                await asyncio.to_thread(
+                    mcp_plane.run_responses_tool_call,
+                    call,
+                    agent_name=PREVIEW_AGENT,
+                    template_id=template_id,
+                )
+                if mcp_plane is not None
+                else await asyncio.to_thread(run_tool, functions, call)
+            )
+            result = {"type": "function_call_output", "call_id": call.get("call_id"), "output": tool_output}
             items.append(result)
             transcript.append(result)
     return "incomplete", "", transcript

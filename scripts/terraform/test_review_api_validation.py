@@ -15,6 +15,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 TERRAFORM_DIR = REPO_ROOT / "terraform"
 TERRAFORM_VARIABLES = TERRAFORM_DIR / "variables.tf"
 REVIEW_POLICY_TEMPLATE = TERRAFORM_DIR / "policies" / "review.xml.tftpl"
+AI_GATEWAY_MODELS_POLICY_TEMPLATE = TERRAFORM_DIR / "policies" / "ai-gateway-models.xml.tftpl"
+AI_GATEWAY_MCP_POLICY_TEMPLATE = TERRAFORM_DIR / "policies" / "ai-gateway-mcp.xml.tftpl"
 
 GUID = "11111111-1111-1111-1111-111111111111"
 SECOND_CLIENT_GUID = "22222222-2222-2222-2222-222222222222"
@@ -183,6 +185,182 @@ run "arbitrary_backend_rejected" {{
 
   expect_failures = [var.review_api]
 }}
+
+run "review_api_token_limit_valid" {{
+  command = plan
+
+  variables {{
+    enable_api_management = true
+    review_api = {{
+      audience                  = "api://{GUID}"
+      allowed_caller_object_ids = ["{GUID}"]
+      allowed_client_app_ids    = ["{GUID}"]
+      tokens_per_minute         = 25000
+      enable_streaming          = true
+    }}
+  }}
+}}
+
+run "review_api_token_limit_too_small_rejected" {{
+  command = plan
+
+  variables {{
+    enable_api_management = true
+    review_api = {{
+      audience                  = "api://{GUID}"
+      allowed_caller_object_ids = ["{GUID}"]
+      allowed_client_app_ids    = ["{GUID}"]
+      tokens_per_minute         = 50
+    }}
+  }}
+
+  expect_failures = [var.review_api]
+}}
+
+run "ai_gateway_unpublished_by_default" {{
+  command = plan
+
+  variables {{
+    enable_api_management = false
+    ai_gateway            = null
+  }}
+}}
+
+run "ai_gateway_requires_apim" {{
+  command = plan
+
+  variables {{
+    enable_api_management = false
+    ai_gateway = {{
+      audience                  = "api://{GUID}"
+      allowed_caller_object_ids = ["{GUID}"]
+      allowed_client_app_ids    = ["{GUID}"]
+    }}
+  }}
+
+  expect_failures = [var.ai_gateway]
+}}
+
+run "ai_gateway_valid_full_config" {{
+  command = plan
+
+  variables {{
+    enable_api_management = true
+    ai_gateway = {{
+      audience                      = "api://{GUID}"
+      allowed_caller_object_ids     = ["{GUID}"]
+      allowed_client_app_ids        = ["{GUID}", "{SECOND_CLIENT_GUID}"]
+      tokens_per_minute             = 90000
+      requests_per_minute           = 45
+      mcp_calls_per_minute          = 120
+      secondary_openai_endpoints    = ["https://backup-foundry.services.ai.azure.com/openai"]
+      content_safety_endpoint       = "https://contoso-safety.cognitiveservices.azure.com"
+      content_safety_resource_id    = "/subscriptions/{GUID}/resourceGroups/rg-safety/providers/Microsoft.CognitiveServices/accounts/contoso-safety"
+      content_safety_threshold      = 4
+      mcp_backend_url               = "https://foundry-workbench.internal.eastus.azurecontainerapps.io/api/mcp"
+      mcp_backend_token_secret_id   = "https://kv-foundry-lab.vault.azure.net/secrets/mcp-backend-token"
+      enable_streaming              = true
+      circuit_breaker_failure_count = 5
+      circuit_breaker_trip_duration = "PT2M"
+    }}
+  }}
+}}
+
+run "ai_gateway_content_safety_missing_resource_id_rejected" {{
+  command = plan
+
+  variables {{
+    enable_api_management = true
+    ai_gateway = {{
+      audience                  = "api://{GUID}"
+      allowed_caller_object_ids = ["{GUID}"]
+      allowed_client_app_ids    = ["{GUID}"]
+      content_safety_endpoint   = "https://contoso-safety.cognitiveservices.azure.com"
+    }}
+  }}
+
+  expect_failures = [var.ai_gateway]
+}}
+
+run "ai_gateway_mcp_token_without_backend_rejected" {{
+  command = plan
+
+  variables {{
+    enable_api_management = true
+    ai_gateway = {{
+      audience                    = "api://{GUID}"
+      allowed_caller_object_ids   = ["{GUID}"]
+      allowed_client_app_ids      = ["{GUID}"]
+      mcp_backend_token_secret_id = "https://kv-foundry-lab.vault.azure.net/secrets/mcp-backend-token"
+    }}
+  }}
+
+  expect_failures = [var.ai_gateway]
+}}
+
+run "ai_gateway_bad_secondary_endpoint_rejected" {{
+  command = plan
+
+  variables {{
+    enable_api_management = true
+    ai_gateway = {{
+      audience                   = "api://{GUID}"
+      allowed_caller_object_ids  = ["{GUID}"]
+      allowed_client_app_ids     = ["{GUID}"]
+      secondary_openai_endpoints = ["https://evil.example.com/openai"]
+    }}
+  }}
+
+  expect_failures = [var.ai_gateway]
+}}
+
+run "ai_gateway_bad_content_safety_endpoint_rejected" {{
+  command = plan
+
+  variables {{
+    enable_api_management = true
+    ai_gateway = {{
+      audience                  = "api://{GUID}"
+      allowed_caller_object_ids = ["{GUID}"]
+      allowed_client_app_ids    = ["{GUID}"]
+      content_safety_endpoint   = "https://evil.example.com"
+    }}
+  }}
+
+  expect_failures = [var.ai_gateway]
+}}
+
+run "ai_gateway_bad_mcp_backend_rejected" {{
+  command = plan
+
+  variables {{
+    enable_api_management = true
+    ai_gateway = {{
+      audience                  = "api://{GUID}"
+      allowed_caller_object_ids = ["{GUID}"]
+      allowed_client_app_ids    = ["{GUID}"]
+      mcp_backend_url           = "https://workbench.internal/other?a=1"
+    }}
+  }}
+
+  expect_failures = [var.ai_gateway]
+}}
+
+run "ai_gateway_bad_trip_duration_rejected" {{
+  command = plan
+
+  variables {{
+    enable_api_management = true
+    ai_gateway = {{
+      audience                      = "api://{GUID}"
+      allowed_caller_object_ids     = ["{GUID}"]
+      allowed_client_app_ids        = ["{GUID}"]
+      circuit_breaker_trip_duration = "PT99H"
+    }}
+  }}
+
+  expect_failures = [var.ai_gateway]
+}}
 """
 
 EXPECTED_RUNS = (
@@ -197,6 +375,17 @@ EXPECTED_RUNS = (
     "invalid_client_id",
     "swapped_coordinator",
     "arbitrary_backend_rejected",
+    "review_api_token_limit_valid",
+    "review_api_token_limit_too_small_rejected",
+    "ai_gateway_unpublished_by_default",
+    "ai_gateway_requires_apim",
+    "ai_gateway_valid_full_config",
+    "ai_gateway_content_safety_missing_resource_id_rejected",
+    "ai_gateway_mcp_token_without_backend_rejected",
+    "ai_gateway_bad_secondary_endpoint_rejected",
+    "ai_gateway_bad_content_safety_endpoint_rejected",
+    "ai_gateway_bad_mcp_backend_rejected",
+    "ai_gateway_bad_trip_duration_rejected",
 )
 
 INVALID_MESSAGE_CASES = (
@@ -429,6 +618,9 @@ class ReviewApiValidationTests(unittest.TestCase):
                     "allowed_client_app_ids": [GUID, SECOND_CLIENT_GUID],
                     "caller_values": f"<value>{GUID}</value>",
                     "backend_url": "https://example.services.ai.azure.com/api/projects/test/agents/customer-support-escalation-agent/endpoint/protocols/openai",
+                    "tokens_per_minute": 30000,
+                    "emit_token_metrics": True,
+                    "enable_streaming": False,
                 }
             )
             expression = f"jsonencode(templatefile({template_path}, {bindings}))\n"
@@ -502,6 +694,16 @@ class ReviewApiValidationTests(unittest.TestCase):
             assert rate_limit is not None
             self.assertEqual(rate_limit.attrib.get("calls"), "10")
 
+            token_limit = inbound.find("azure-openai-token-limit")
+            self.assertIsNotNone(token_limit)
+            assert token_limit is not None
+            self.assertEqual(token_limit.attrib.get("tokens-per-minute"), "30000")
+
+            token_metric = inbound.find("azure-openai-emit-token-metric")
+            self.assertIsNotNone(token_metric)
+            assert token_metric is not None
+            self.assertEqual(token_metric.attrib.get("namespace"), "foundry-reviews")
+
             forward_request = backend.find("forward-request")
             self.assertIsNotNone(forward_request)
             assert forward_request is not None
@@ -516,6 +718,141 @@ class ReviewApiValidationTests(unittest.TestCase):
                 error_set_body,
                 r"LastError\.(Message|Details)",
                 "Error handler must not leak backend exception messages or details.",
+            )
+
+    def test_rendered_ai_gateway_policies_and_security_controls(self) -> None:
+        env = _isolated_env()
+        with tempfile.TemporaryDirectory(
+            prefix="tf-ai-gateway-policy-",
+            ignore_cleanup_errors=True,
+        ) as temp_dir:
+            work_dir = Path(temp_dir)
+            shutil.copy2(TERRAFORM_VARIABLES, work_dir / "variables.tf")
+
+            init_result = _run_terraform(
+                ["init", "-backend=false", "-input=false", "-no-color"],
+                cwd=work_dir,
+                env=env,
+            )
+            self.assertEqual(init_result.returncode, 0, init_result.stderr)
+
+            models_template = json.dumps(AI_GATEWAY_MODELS_POLICY_TEMPLATE.as_posix())
+            models_bindings = json.dumps(
+                {
+                    "tenant_id": GUID,
+                    "audience": f"api://{GUID}",
+                    "allowed_client_app_ids": [GUID, SECOND_CLIENT_GUID],
+                    "caller_values": f"<value>{GUID}</value>",
+                    "requests_per_minute": 40,
+                    "tokens_per_minute": 80000,
+                    "content_safety_backend_id": "foundry-content-safety",
+                    "content_safety_threshold": 4,
+                    "backend_id": "foundry-openai-pool",
+                    "enable_streaming": True,
+                }
+            )
+            models_rendered = _run_terraform(
+                [
+                    "console",
+                    "-no-color",
+                    "-var=subscription_id=00000000-0000-0000-0000-000000000000",
+                ],
+                cwd=work_dir,
+                env=env,
+                stdin_text=f"jsonencode(templatefile({models_template}, {models_bindings}))\n",
+            )
+            self.assertEqual(models_rendered.returncode, 0, models_rendered.stderr)
+
+            models_policy = ET.fromstring(json.loads(json.loads(models_rendered.stdout.strip())))
+            inbound = models_policy.find("inbound")
+            backend = models_policy.find("backend")
+            on_error = models_policy.find("on-error")
+            assert inbound is not None and backend is not None and on_error is not None
+
+            self.assertEqual(inbound.find("validate-azure-ad-token").attrib.get("tenant-id"), GUID)
+            self.assertEqual(inbound.find("rate-limit-by-key").attrib.get("calls"), "40")
+            self.assertEqual(
+                inbound.find("azure-openai-token-limit").attrib.get("tokens-per-minute"),
+                "80000",
+            )
+            models_validate = inbound.find("validate-content")
+            self.assertIsNotNone(models_validate)
+            assert models_validate is not None
+            self.assertEqual(models_validate.attrib.get("max-size"), "65536")
+            models_set_body = inbound.findtext("set-body") or ""
+            self.assertIn('body["store"] = false;', models_set_body)
+            safety = inbound.find("llm-content-safety")
+            self.assertIsNotNone(safety)
+            assert safety is not None
+            self.assertEqual(safety.attrib.get("backend-id"), "foundry-content-safety")
+            self.assertEqual(safety.attrib.get("shield-prompt"), "true")
+            self.assertEqual(
+                inbound.find("azure-openai-emit-token-metric").attrib.get("namespace"),
+                "foundry-ai-gateway",
+            )
+            self.assertEqual(
+                inbound.find("authentication-managed-identity").attrib.get("resource"),
+                "https://cognitiveservices.azure.com",
+            )
+            self.assertEqual(
+                inbound.find("set-backend-service").attrib.get("backend-id"),
+                "foundry-openai-pool",
+            )
+            self.assertEqual(
+                backend.find("forward-request").attrib.get("buffer-response"),
+                "false",
+            )
+            self.assertNotRegex(
+                on_error.findtext("return-response/set-body") or "",
+                r"LastError\.(Message|Details)",
+            )
+
+            mcp_template = json.dumps(AI_GATEWAY_MCP_POLICY_TEMPLATE.as_posix())
+            mcp_bindings = json.dumps(
+                {
+                    "tenant_id": GUID,
+                    "audience": f"api://{GUID}",
+                    "allowed_client_app_ids": [GUID],
+                    "caller_values": f"<value>{GUID}</value>",
+                    "mcp_calls_per_minute": 90,
+                    "backend_id": "workbench-mcp",
+                    "mcp_backend_token_named_value": "ai-gateway-mcp-backend-token",
+                }
+            )
+            mcp_rendered = _run_terraform(
+                [
+                    "console",
+                    "-no-color",
+                    "-var=subscription_id=00000000-0000-0000-0000-000000000000",
+                ],
+                cwd=work_dir,
+                env=env,
+                stdin_text=f"jsonencode(templatefile({mcp_template}, {mcp_bindings}))\n",
+            )
+            self.assertEqual(mcp_rendered.returncode, 0, mcp_rendered.stderr)
+
+            mcp_policy = ET.fromstring(json.loads(json.loads(mcp_rendered.stdout.strip())))
+            mcp_inbound = mcp_policy.find("inbound")
+            mcp_on_error = mcp_policy.find("on-error")
+            assert mcp_inbound is not None and mcp_on_error is not None
+            self.assertEqual(mcp_inbound.find("validate-azure-ad-token").attrib.get("tenant-id"), GUID)
+            self.assertEqual(mcp_inbound.find("rate-limit-by-key").attrib.get("calls"), "90")
+            mcp_rewrite = mcp_inbound.find("choose/when/rewrite-uri")
+            self.assertIsNotNone(mcp_rewrite)
+            assert mcp_rewrite is not None
+            self.assertEqual(mcp_rewrite.attrib.get("template"), "")
+            self.assertEqual(mcp_rewrite.attrib.get("copy-unmatched-params"), "false")
+            mcp_headers = [(el.attrib.get("name"), el.attrib.get("exists-action"), el.findtext("value")) for el in mcp_inbound.findall("set-header")]
+            self.assertIn(("Authorization", "delete", None), mcp_headers)
+            self.assertIn(("X-Workbench-Request", "override", "1"), mcp_headers)
+            self.assertIn(("Authorization", "override", "Bearer {{ai-gateway-mcp-backend-token}}"), mcp_headers)
+            self.assertEqual(
+                mcp_inbound.find("set-backend-service").attrib.get("backend-id"),
+                "workbench-mcp",
+            )
+            self.assertNotRegex(
+                mcp_on_error.findtext("return-response/set-body") or "",
+                r"LastError\.(Message|Details)",
             )
 
 

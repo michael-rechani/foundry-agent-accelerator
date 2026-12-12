@@ -358,9 +358,9 @@ export const BASE_NODES: Record<string, NodeDef> = {
     specs: {
       'Network Posture': 'public_network_access_enabled = false',
       'Private DNS': 'privatelink.search.windows.net -> Private Endpoint',
-      Auth: 'local_authentication_enabled = false (Entra RBAC only)',
+      Auth: 'local_authentication_enabled = false (index-scoped Search Index Data Reader RBAC)',
       Usage:
-        'Serves private vector and semantic grounding queries from hosted agents',
+        'Keyless search_policy_guidance shared across Hosted Agents, Voice Live, live Preview, and private /api/mcp',
     },
   },
   keyvault: {
@@ -437,18 +437,18 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
       aca: {
         id: 'aca',
         name: 'Container Apps',
-        sub: 'Lab · Entra + Router',
+        sub: 'Lab · Entra + Router + MCP',
         cidr: 'Internal VNet',
         icon: 'container-apps',
         tone: 'edge',
         specs: {
-          Role: 'Internal Container Apps Lab with opt-in Entra OIDC sign-in, Auto-Route classifier, Agent Factory, live SSE chat, and Foundry Voice Live proxy (WSS /api/voice/session)',
+          Role: 'Internal Container Apps Lab with opt-in Entra OIDC sign-in, Auto-Route classifier, unified private MCP tool plane (/api/mcp), Prompt + Hosted Agent Factory, live SSE chat, and Voice Live proxy',
           'Step 1 (Triage)':
             'Sends ONLY the ~100-token leading prompt excerpt (NOT full attachments) to opt-in cost-mode Triage Router',
-          'Step 2 (Direct)':
-            'Receives {"agent":"..."} in ~250ms, then invokes the chosen Specialist (or Foundry Voice Live /voice-live/realtime) over Foundry Private Endpoint',
-          Fallback:
-            'Multi-specialist or ambiguous prompts hand off cleanly to the Coordinator without dropping the turn',
+          'Step 2 (Dispatch)':
+            'Dispatches direct (1 specialist), bounded parallel multi (2-3 specialists with attributed synthesis), or clarify (asks 1 clarifying question without guessing)',
+          'MCP & Gateway':
+            'Exposes private JSON-RPC 2.0 /api/mcp for Hosted Agents, Voice Live, and optional APIM AI Gateway governance',
         },
       },
       triage: {
@@ -466,25 +466,25 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
           Payload:
             'Receives ONLY a short leading prompt excerpt (~100 tokens) — never full evidence bundles',
           Output:
-            'Returns strict JSON {"agent": "<specialist-id>"} in ~200–400ms back to Container Apps',
+            'Returns strict JSON for direct specialist, multi (2-3 allowlisted agent_ids), or clarify (ambiguous prompt)',
         },
       },
       workers: {
         id: 'workers',
         name: 'Specialists',
-        sub: 'Invoked Directly',
-        cidr: 'VM Sandboxes · SSE',
+        sub: 'Hosted + Prompt Agents',
+        cidr: 'Foundry Agents · SSE',
         icon: 'foundry',
         tone: 'ai',
         specs: {
           Execution:
-            'VM-isolated hosted agent sandboxes inside Microsoft Foundry (public access OFF)',
+            'Hosted Agent VM sandboxes for tool-using specialists + native Foundry Prompt Agents (PromptAgentDefinition) for zero-container prompt-only agents (public access OFF)',
           Invocation:
-            'Called directly by Container Apps over Foundry Private Endpoint — Coordinator hop bypassed',
+            'Called directly by Container Apps over Foundry Private Endpoint — Coordinator hop bypassed for direct and parallel multi turns',
           Evidence:
-            'Full prompt and attachments sent ONCE (eliminates duplicate input-token billing and lowers TTFT)',
+            'Full prompt and attachments sent ONCE per selected specialist (eliminates duplicate coordinator billing and lowers TTFT)',
           Streaming:
-            'Streams SSE tokens straight back to Container Apps while preserving per-specialist RBAC',
+            'Streams SSE tokens and verified tool receipts straight back to Container Apps while preserving per-agent RBAC',
         },
       },
       router: {

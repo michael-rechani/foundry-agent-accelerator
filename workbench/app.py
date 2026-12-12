@@ -37,6 +37,7 @@ from library_preview import (
     preview_agent, run_preview, summarize_usage, usage_record,
 )
 from model_budget import ModelBudgetWait, ModelBudgets, estimate_input_tokens, measured_answer_tokens, validate_model_limits
+from mcp_tools import MCPToolPlane, default_mcp_tool_plane, mcp_router
 from request_guard import (
     ContentFilterBlocked, MAX_REQUEST_BYTES, RateGate, RequestRejected, api_error, is_content_filter_error,
     read_json_body, record_request_failure, request_allowed, response_content_filtered,
@@ -125,6 +126,9 @@ class Settings:
     voice_studio_enabled: bool = True
     voice_live_model: str = ""
     voice_live_api_version: str = DEFAULT_API_VERSION
+    knowledge_search_endpoint: str = ""
+    knowledge_search_index: str = "policy-guidance"
+    mcp_token_sha256: str = ""
 
     @classmethod
     def from_env(cls):
@@ -159,6 +163,9 @@ class Settings:
             raise ValueError("WORKBENCH_VOICE_LIVE_ENABLED must be true or false")
         voice_live_model = os.getenv("WORKBENCH_VOICE_LIVE_MODEL", "").strip()
         voice_live_api_version = os.getenv("WORKBENCH_VOICE_LIVE_API_VERSION", DEFAULT_API_VERSION).strip()
+        knowledge_search_endpoint = os.getenv("KNOWLEDGE_SEARCH_ENDPOINT", "").strip()
+        knowledge_search_index = os.getenv("KNOWLEDGE_SEARCH_INDEX", "policy-guidance").strip() or "policy-guidance"
+        mcp_token_sha256 = os.getenv("WORKBENCH_MCP_TOKEN_SHA256", "").strip().lower()
         return cls(mode, endpoint, hosts, origins, Path(os.getenv("WORKBENCH_AGENTS_FILE", ROOT / "agents.json")),
                visible_agents=visible_agents, default_agent=os.getenv("WORKBENCH_DEFAULT_AGENT") or None,
                title=os.getenv("WORKBENCH_TITLE", "Foundry Agent Lab"), creation=CreationSettings.from_env(),
@@ -173,7 +180,10 @@ class Settings:
                voice_live_enabled=voice_live_raw == "true",
                voice_studio_enabled=voice_live_raw != "false",
                voice_live_model=voice_live_model,
-               voice_live_api_version=voice_live_api_version)
+               voice_live_api_version=voice_live_api_version,
+               knowledge_search_endpoint=knowledge_search_endpoint,
+               knowledge_search_index=knowledge_search_index,
+               mcp_token_sha256=mcp_token_sha256)
 
     def validate(self):
         if not isinstance(self.title, str) or not self.title.strip() or len(self.title) > 80 or any(ord(char) < 32 for char in self.title):
@@ -220,6 +230,22 @@ class Settings:
         if not isinstance(self.voice_live_api_version, str) or not re.fullmatch(
                 r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:-[A-Za-z0-9-]+)?", self.voice_live_api_version):
             raise ValueError("WORKBENCH_VOICE_LIVE_API_VERSION must be a valid API version")
+        if not isinstance(self.knowledge_search_endpoint, str):
+            raise ValueError("KNOWLEDGE_SEARCH_ENDPOINT must be a string")
+        if self.knowledge_search_endpoint:
+            parsed_search = urlparse(self.knowledge_search_endpoint)
+            if (parsed_search.scheme != "https"
+                    or not (parsed_search.hostname or "").endswith(".search.windows.net")
+                    or parsed_search.port not in (None, 443)
+                    or parsed_search.username or parsed_search.password
+                    or parsed_search.query or parsed_search.fragment):
+                raise ValueError("KNOWLEDGE_SEARCH_ENDPOINT must be an https://*.search.windows.net URL")
+        if not isinstance(self.knowledge_search_index, str) or not re.fullmatch(
+                r"[a-z0-9][a-z0-9-]{0,127}", self.knowledge_search_index):
+            raise ValueError("KNOWLEDGE_SEARCH_INDEX must be a valid Azure AI Search index name")
+        if not isinstance(self.mcp_token_sha256, str) or (
+                self.mcp_token_sha256 and not re.fullmatch(r"[0-9a-f]{64}", self.mcp_token_sha256)):
+            raise ValueError("WORKBENCH_MCP_TOKEN_SHA256 must be a 64-character lowercase SHA-256 hex digest")
         if not isinstance(self.foundry_project_id, str):
             raise ValueError("Foundry project ID must be a string")
         if self.foundry_project_id:
@@ -304,8 +330,10 @@ class Settings:
 
 def validate_agent(agent):
     required = {"id", "label", "category", "description", "agent", "tools"}
-    if not isinstance(agent, dict) or not required <= set(agent) or set(agent) - required - {"prompts", "guidance", "model"}:
+    if not isinstance(agent, dict) or not required <= set(agent) or set(agent) - required - {"prompts", "guidance", "model", "agent_kind"}:
         raise ValueError("Invalid agent configuration")
+    if "agent_kind" in agent and agent["agent_kind"] not in {"hosted", "prompt"}:
+        raise ValueError("Invalid agent kind")
     if "model" in agent and (not isinstance(agent["model"], str) or not DEPLOYMENT_NAME.fullmatch(agent["model"])):
         raise ValueError("Invalid agent model deployment")
     for key in ("id", "agent"):
@@ -488,8 +516,9 @@ def _hosted_incomplete_log(
 
 
 class FoundryGateway:
-    def __init__(self, settings):
+    def __init__(self, settings, *, mcp_plane: MCPToolPlane | None = None):
         self.settings = settings
+        self.mcp_plane = mcp_plane
         self._credential = self._project = self._http_client = None
         self._sessions = {}
 
@@ -526,8 +555,9 @@ class FoundryGateway:
         client = self._review_project().get_openai_client(
             agent_name=agent["agent"], timeout=self.settings.timeout, max_retries=0, http_client=self._http_client,
         )
-        # A chat thread reuses its Foundry session to skip a sandbox cold start. The session ID never leaves the server.
-        key = (thread, agent["agent"]) if thread and self.settings.session_reuse_seconds > 0 else None
+        # A chat thread reuses its Foundry session to skip a hosted sandbox cold start. Prompt agents have no sandbox container.
+        is_prompt = agent.get("agent_kind") == "prompt"
+        key = (thread, agent["agent"]) if (not is_prompt and thread and self.settings.session_reuse_seconds > 0) else None
         leased = self._sessions.pop(key, None) if key else None
         reuse = "hit" if leased else "miss" if key else "disabled"
         if leased and time.monotonic() - leased[1] >= self.settings.session_reuse_seconds:
@@ -643,6 +673,7 @@ class FoundryGateway:
                 agent["model_profile"], deployment=deployment,
             ),
             "usage": usage, "admit_model_call": admit_model_call, "instructions": instructions,
+            "mcp_plane": self.mcp_plane,
         }
         if on_event is not None:
             preview_options["on_event"] = on_event
@@ -768,7 +799,10 @@ def effective_tool_bindings(agent):
     template_id = agent.get("template_id") or agent.get("id")
     template = TEMPLATES.get(template_id)
     if template and template.get("tools") and agent.get("agent"):
-        return {tool["name"]: agent["agent"] for tool in template["tools"]}
+        bindings = {tool["name"]: agent["agent"] for tool in template["tools"]}
+        if agent.get("agent_kind", "hosted") != "prompt":
+            bindings["search_policy_guidance"] = agent["agent"]
+        return bindings
     return tools
 
 
@@ -989,6 +1023,120 @@ class ChatReviews:
             return 429, "busy", retry_after_seconds(problem)
         return 502, "backend_unavailable", None
 
+    @staticmethod
+    def _clarify_result(request_id, started, decision):
+        return {
+            "request_id": request_id,
+            "status": "completed",
+            "agent": AUTO_AGENT_ID,
+            "text": decision.clarify_text,
+            "receipts": [],
+            "elapsed_ms": round((time.monotonic() - started) * 1000),
+            "usage": None,
+            "routing": decision.public_payload(),
+        }
+
+    @staticmethod
+    def _join_labels(labels):
+        if len(labels) <= 1:
+            return labels[0] if labels else ""
+        if len(labels) == 2:
+            return f"**{labels[0]}** and **{labels[1]}**"
+        head = ", ".join(f"**{label}**" for label in labels[:-1])
+        return f"{head}, and **{labels[-1]}**"
+
+    def _admit_multi_targets(self, targets, prompt):
+        estimated_tokens = estimate_input_tokens(prompt)
+        requests = [
+            (self.deployment_for(target), target.get("template_id"), estimated_tokens)
+            for target in targets
+        ]
+        wait = self.budgets.try_admit_many(requests)
+        if wait:
+            deployments = sorted({dep for dep, _, _ in requests if dep})
+            LOGGER.info(json.dumps({"event": "workbench_model_busy", "deployments": deployments,
+                                    "template_ids": [target.get("template_id") for target in targets],
+                                    "retry_after": wait}))
+            return wait
+        return 0
+
+    async def _run_multi_specialists(self, request_id, started, decision, prompt, thread=None):
+        targets = decision.targets or (decision.target,)
+
+        async def run_branch(target):
+            branch_usage = []
+            deployment = self.deployment_for(target)
+            call = self.gateway.preview if target.get("preview") else self.gateway.review
+            options = self._call_options(target, deployment, thread, branch_usage)
+            status, text, output = await call(target, prompt, **options)
+            return target, deployment, branch_usage, status, text, output
+
+        async with asyncio.timeout(self.settings.timeout):
+            outcomes = await asyncio.gather(*(run_branch(target) for target in targets), return_exceptions=True)
+
+        sections = []
+        merged_receipts = []
+        merged_usage = []
+        deployments = set()
+        succeeded = 0
+        first_error = None
+        for target, outcome in zip(targets, outcomes, strict=True):
+            if isinstance(outcome, Exception):
+                if first_error is None:
+                    first_error = outcome
+                sections.append(
+                    f"### {target['label']}\n\n_Unavailable during this turn; ask this specialist directly if needed._"
+                )
+                continue
+            _, deployment, branch_usage, status, text, output = outcome
+            if deployment:
+                deployments.add(deployment)
+            merged_usage.extend(branch_usage)
+            if status != "completed" or not isinstance(text, str) or not text.strip():
+                sections.append(
+                    f"### {target['label']}\n\n_Did not return a complete answer during this turn._"
+                )
+                continue
+            if len(json.dumps(output).encode("utf-8")) > 524288:
+                return None, "response_too_large"
+            branch_receipts = execution_receipts(output, effective_tool_bindings(target))
+            merged_receipts.extend(branch_receipts)
+            if not target.get("preview") and not CREATED_ID.fullmatch(target["id"]):
+                cleaned = collapse_duplicate_hosted_reply(text, output)
+                if cleaned != text:
+                    text = cleaned
+            sections.append(f"### {target['label']}\n\n{text.strip()}")
+            succeeded += 1
+
+        if succeeded == 0:
+            if first_error is not None:
+                raise first_error
+            return None, "incomplete_response"
+
+        labels = [target["label"] for target in targets]
+        header = f"**Multi-specialist review** — coordinated across {self._join_labels(labels)}."
+        combined_text = header + "\n\n" + "\n\n---\n\n".join(sections)
+        if (
+            len(combined_text) > 100000
+            or len(merged_receipts) > 32
+            or any(len(receipt["output"] or "") > 100000 for receipt in merged_receipts)
+        ):
+            return None, "response_too_large"
+
+        result = {
+            "request_id": request_id,
+            "status": "completed",
+            "agent": AUTO_AGENT_ID,
+            "text": combined_text,
+            "receipts": merged_receipts,
+            "elapsed_ms": round((time.monotonic() - started) * 1000),
+            "usage": summarize_usage(merged_usage),
+            "routing": decision.public_payload(),
+        }
+        if len(deployments) == 1 and merged_usage:
+            result["model_observation"] = model_observation(next(iter(deployments)), merged_usage)
+        return result, None
+
     async def respond_auto(self, request, prompt, thread=None):
         request_id = request.state.request_id
         started = time.monotonic()
@@ -996,6 +1144,25 @@ class ChatReviews:
             prompt, registry=self.registry, settings=self.settings,
             gateway=self.gateway, budgets=self.budgets, request_id=request_id,
         )
+        if decision.action == "clarify":
+            return JSONResponse(
+                self._clarify_result(request_id, started, decision),
+                headers={"X-Correlation-ID": request_id},
+            )
+        if decision.action == "multi":
+            wait = self._admit_multi_targets(decision.targets, prompt)
+            if wait:
+                return self.busy(request, wait)
+            try:
+                result, error_code = await self._run_multi_specialists(request_id, started, decision, prompt, thread)
+                if error_code is not None:
+                    return self.error(request, 502, error_code)
+                return JSONResponse(result, headers={"X-Correlation-ID": request_id})
+            except Exception as problem:
+                status_code, code, retry_after = self._classify_failure(request, problem)
+                if retry_after is not None:
+                    return self.busy(request, retry_after)
+                return self.error(request, status_code, code)
         target = decision.target
         deployment, template_id = self.deployment_for(target), target.get("template_id")
         wait = self.budgets.try_admit(deployment, template_id, input_tokens=estimate_input_tokens(prompt))
@@ -1066,10 +1233,28 @@ class ChatReviews:
                         prompt, registry=self.registry, settings=self.settings,
                         gateway=self.gateway, budgets=self.budgets, request_id=request_id,
                     )
-                    target = decision.target
-                    active_preview = bool(target.get("preview"))
                     routing = decision.public_payload()
                     await on_event({"type": "status", **decision.status_payload()})
+                    if decision.action == "clarify":
+                        clarify_result = self._clarify_result(request_id, started, decision)
+                        await on_event({"type": "delta", "text": clarify_result["text"]})
+                        await queue.put(("done", clarify_result))
+                        return
+                    if decision.action == "multi":
+                        wait = self._admit_multi_targets(decision.targets, prompt)
+                        if wait:
+                            raise ModelBudgetWait(wait)
+                        multi_result, error_code = await self._run_multi_specialists(
+                            request_id, started, decision, prompt, thread,
+                        )
+                        if error_code is not None:
+                            await queue.put(("error", {"error": error_code, "request_id": request_id, "status": 502}))
+                        else:
+                            await on_event({"type": "delta", "text": multi_result["text"]})
+                            await queue.put(("done", multi_result))
+                        return
+                    target = decision.target
+                    active_preview = bool(target.get("preview"))
                     deployment = self.deployment_for(target)
                     template_id = target.get("template_id")
                     wait = self.budgets.try_admit(deployment, template_id, input_tokens=estimate_input_tokens(prompt))
@@ -1192,7 +1377,7 @@ class DependencyMonitor:
                 await self.probe()
 
 
-def create_app(settings=None, gateway=None, history_store=None, publisher=None, voice_live=None):
+def create_app(settings=None, gateway=None, history_store=None, publisher=None, voice_live=None, mcp_plane=None):
     settings = settings or Settings.from_env()
     settings.validate()
     agents = load_agents(settings.agents_path, settings.prebuilt_agent_models)
@@ -1204,7 +1389,12 @@ def create_app(settings=None, gateway=None, history_store=None, publisher=None, 
     default_agent = settings.default_agent or settings.visible_agents[0]
     if default_agent not in registry:
         raise ValueError("WORKBENCH_DEFAULT_AGENT must name a visible agent")
-    gateway = gateway or FoundryGateway(settings)
+    mcp_plane = mcp_plane or default_mcp_tool_plane(
+        search_endpoint=settings.knowledge_search_endpoint,
+        search_index=settings.knowledge_search_index,
+        bearer_token_sha256=settings.mcp_token_sha256,
+    )
+    gateway = gateway or FoundryGateway(settings, mcp_plane=mcp_plane)
     model_gate = RateGate(20, 4)
     model_budgets = ModelBudgets(settings.model_limits, measured_answer_tokens(SCORECARDS))
     cosmos_endpoint = os.getenv("WORKBENCH_COSMOS_ENDPOINT")
@@ -1215,7 +1405,7 @@ def create_app(settings=None, gateway=None, history_store=None, publisher=None, 
     created_agents = AgentCreations(settings, history_store, publisher)
     chat = ChatReviews(settings, registry, gateway, created_agents, model_gate, model_budgets)
     design_loop = DesignLoop(settings, gateway, execution_receipts, retry_after_seconds, model_gate, model_budgets)
-    voice_live = voice_live or VoiceLiveService(settings, budgets=model_budgets)
+    voice_live = voice_live or VoiceLiveService(settings, budgets=model_budgets, mcp_plane=mcp_plane)
     dependencies = DependencyMonitor(settings, gateway, agents, history_store)
 
     @asynccontextmanager
@@ -1238,6 +1428,7 @@ def create_app(settings=None, gateway=None, history_store=None, publisher=None, 
             await gateway.close()
             if history_store is not None:
                 await history_store.close()
+            mcp_plane.close()
 
     application = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     application.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.hosts))
@@ -1303,7 +1494,8 @@ def create_app(settings=None, gateway=None, history_store=None, publisher=None, 
             "user": created_agents.signed_in_user(request),
             "library_preview": settings.library_preview_capability(),
             "budget_alerts": settings.mode == "private" and settings.budget_alerts,
-            "foundry_portal": settings.foundry_portal}
+            "foundry_portal": settings.foundry_portal,
+            "mcp": mcp_plane.summary()}
 
     @application.get("/api/voice/config")
     async def voice_config():
@@ -1318,6 +1510,7 @@ def create_app(settings=None, gateway=None, history_store=None, publisher=None, 
     application.include_router(review_runs.router)
     application.include_router(created_agents.router)
     application.include_router(design_loop.router)
+    application.include_router(mcp_router(settings, mcp_plane))
     application.include_router(AgentBundles(settings).router)
     application.mount("/", StaticFiles(directory=ROOT / "static", html=True, check_dir=False), name="static")
     return application

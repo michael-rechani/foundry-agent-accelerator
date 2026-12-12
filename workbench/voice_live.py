@@ -28,7 +28,7 @@ from uuid import uuid4
 
 from fastapi import WebSocket, WebSocketDisconnect
 
-from agent_runtime.demo_tools import TEMPLATE_IDS, create_demo_tools
+from agent_runtime.demo_tools import TEMPLATE_IDS, create_demo_tools, create_knowledge_tools
 from agent_templates import ANSWER_LAYOUT, TEMPLATE_METADATA, TEMPLATES
 from library_preview import PREVIEW_AGENT, run_tool
 from model_budget import ModelBudgets, estimate_input_tokens
@@ -326,16 +326,24 @@ def _voice_task_instructions(template_id: str) -> str:
     return body
 
 
-def resolve_voice_runtime(template_id: str) -> tuple[str, dict[str, Any]]:
-    """Return (instructions, {tool_name: callable}) for a supported voice template."""
+def resolve_voice_runtime(template_id: str, *, mcp_plane=None) -> tuple[str, dict[str, Any]]:
+    """Return (instructions, {tool_name: callable}) for a supported voice template via the unified MCP tool plane."""
     if template_id not in VOICE_AGENT_MAP:
         raise ValueError("Unsupported voice template")
     if template_id not in TEMPLATES or template_id not in TEMPLATE_IDS:
         raise ValueError("Voice template is not registered")
     draft_tool = _create_handoff_draft_tool(template_id)
     instructions = VOICE_INSTRUCTIONS_ADDENDUM + _voice_policy(template_id) + _voice_task_instructions(template_id)
-    functions = {fn.__name__: fn for fn in create_demo_tools(template_id, PREVIEW_AGENT)}
-    functions[draft_tool.__name__] = draft_tool
+    if mcp_plane is not None:
+        functions = mcp_plane.functions_for_template(
+            template_id, PREVIEW_AGENT, extra_functions={draft_tool.__name__: draft_tool},
+        )
+    else:
+        functions = {
+            fn.__name__: fn
+            for fn in [*create_demo_tools(template_id, PREVIEW_AGENT), *create_knowledge_tools(template_id, PREVIEW_AGENT)]
+        }
+        functions[draft_tool.__name__] = draft_tool
     return instructions, functions
 
 
@@ -529,6 +537,7 @@ class VoiceLiveService:
         settings,
         *,
         budgets: ModelBudgets | None = None,
+        mcp_plane=None,
         token_provider=None,
         upstream_connector=None,
         max_concurrent_sessions: int = MAX_CONCURRENT_SESSIONS,
@@ -543,6 +552,7 @@ class VoiceLiveService:
     ):
         self.settings = settings
         self.budgets = budgets
+        self.mcp_plane = mcp_plane
         self._token_provider = token_provider
         self._upstream_connector = upstream_connector
         self._credential = None
@@ -930,7 +940,7 @@ class VoiceLiveService:
         })
         started = time.monotonic()
         serialized_args = raw_arguments if raw_arguments is not None else json.dumps(arguments)
-        raw_output = run_tool(functions, {"name": name, "arguments": serialized_args})
+        raw_output = await asyncio.to_thread(run_tool, functions, {"name": name, "arguments": serialized_args})
         duration_ms = round((time.monotonic() - started) * 1000)
         receipt_status, receipt_output = _parse_tool_receipt(raw_output)
         await self._safe_send(websocket, {
@@ -953,7 +963,7 @@ class VoiceLiveService:
         model: str,
         started: float,
     ) -> str:
-        instructions, functions = resolve_voice_runtime(template_id)
+        instructions, functions = resolve_voice_runtime(template_id, mcp_plane=self.mcp_plane)
         api_version = self.effective_api_version()
         try:
             url = build_voice_live_ws_url(
@@ -1547,7 +1557,7 @@ class VoiceLiveService:
         template_id: str,
         started: float,
     ) -> str:
-        _, functions = resolve_voice_runtime(template_id)
+        _, functions = resolve_voice_runtime(template_id, mcp_plane=self.mcp_plane)
         meter = {"input_tokens": 0, "output_tokens": 0, "cached_tokens": 0}
         uncommitted_audio_bytes = 0
         turns_used = 0

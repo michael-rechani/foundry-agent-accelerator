@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "workbench"))
 
 import publish_flagship  # noqa: E402
-from agent_runtime.main import read_configuration  # noqa: E402
+from agent_runtime.main import demo_policy, read_configuration  # noqa: E402
 
 
 class PublishFlagshipTests(unittest.TestCase):
@@ -33,9 +33,20 @@ class PublishFlagshipTests(unittest.TestCase):
         for entry in catalog:
             profile = publish_flagship.build_flagship_profile(entry)
             self.assertEqual(profile.name, entry["agent"])
+            if entry["id"] == "document-intake":
+                self.assertEqual(entry["agent"], "document-intake-prompt-agent")
+                self.assertEqual(entry["agent_kind"], "prompt")
+                self.assertEqual(profile.agent_kind, "prompt")
+                self.assertEqual(profile.instructions, demo_policy(entry["id"]) + entry["instructions"])
+                self.assertIsNone(profile.code_archive)
+                self.assertEqual(profile.environment_variables, ())
+                continue
+
+            self.assertEqual(entry["agent_kind"], "hosted")
+            self.assertEqual(profile.agent_kind, "hosted")
             self.assertIsNotNone(profile.code_archive)
             with ZipFile(io.BytesIO(profile.code_archive)) as archive:
-                self.assertEqual(set(archive.namelist()), {"main.py", "demo_tools.py", "requirements.txt"})
+                self.assertEqual(set(archive.namelist()), {"main.py", "demo_tools.py", "mcp_client.py", "requirements.txt"})
 
             env = {
                 **dict(profile.environment_variables),
