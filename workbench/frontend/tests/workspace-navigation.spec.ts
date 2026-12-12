@@ -44,7 +44,7 @@ test('workspace pages update their links and support reload and Back/Forward', a
   ).toBeVisible()
 })
 
-test('creation and browsing share one catalog load, including after a retry', async ({
+test('creation keeps one shared catalog load, including after a retry', async ({
   page,
 }) => {
   const state = await openCreation(page, {
@@ -52,34 +52,51 @@ test('creation and browsing share one catalog load, including after a retry', as
     designerAnswer: 'Tell me the job you want the agent to do.',
     templateFailure: true,
   })
-  await followLink(page, '#library')
+  await followLink(page, '#create')
   await expect(page.getByRole('alert')).toContainText(
     'Created-agent storage is unavailable',
   )
   expect(state.templateLoads).toBe(1)
   state.templateFailure = false
-  await page.getByRole('button', { name: 'Retry', exact: true }).click()
-  await expect(
-    page.getByRole('heading', {
-      name: 'Agent library',
-      exact: true,
-    }),
-  ).toBeVisible()
-  await page.evaluate(() => {
-    window.location.hash = '#create'
-  })
+  await page
+    .getByRole('button', { name: 'Retry templates', exact: true })
+    .click()
   await expect(
     page.getByRole('button', { name: 'Review setup', exact: true }),
   ).toBeVisible()
   expect(state.templateLoads).toBe(2)
   await openChat(page)
-  await page.evaluate(() => {
-    window.location.hash = '#create'
-  })
+  await followLink(page, '#create')
   await expect(
     page.getByRole('button', { name: 'Review setup', exact: true }),
   ).toBeVisible()
   expect(state.templateLoads).toBe(2)
+})
+
+test('retired hashes gracefully fall back to Try an agent', async ({
+  page,
+}) => {
+  await openLibrary(page, { hash: '#chat' })
+  for (const retired of [
+    '#library',
+    '#demos',
+    '#agents',
+    '#reviews',
+    '#projects',
+    '#addons',
+    '#review-12345678-1234-1234-1234-123456789abc',
+  ]) {
+    await followLink(page, retired)
+    await expect(
+      workspaceNav(page).getByRole('button', {
+        name: 'Try an agent',
+        exact: true,
+      }),
+    ).toHaveAttribute('aria-current', 'page')
+    await expect(
+      page.getByRole('textbox', { name: 'Message', exact: true }),
+    ).toBeVisible()
+  }
 })
 
 test('a Lab without creation replaces an unavailable creation link', async ({

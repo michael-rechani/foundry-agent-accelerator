@@ -1,4 +1,4 @@
-/* App grid, sidebar navigation, and the library switch. */
+/* App grid and sidebar navigation. */
 .chat-app {
   height: 100dvh;
   display: grid;
@@ -133,93 +133,4 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-}
-.library-switch {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 0 32px;
-  border-bottom: 1px solid var(--line);
-  background: var(--surface);
-  overflow-x: auto;
-  overflow-y: hidden;
-  flex-shrink: 0;
-}
-.library-switch-tabs,
-.library-switch-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-}
-.library-switch-actions {
-  gap: 8px;
-  padding: 6px 0;
-}
-.library-switch-tabs button {
-  display: inline-flex;
-  gap: 7px;
-  align-items: center;
-  padding: 12px 13px 11px;
-  margin-bottom: -1px;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: none;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.library-switch-tabs button:hover {
-  color: var(--text);
-}
-.library-switch-tabs button[aria-current] {
-  border-color: var(--accent);
-  color: var(--text);
-  font-weight: 700;
-}
-.library-switch small {
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--surface-hover);
-  font: 10px/1.6 var(--mono);
-  font-variant-numeric: tabular-nums;
-}
-.library-switch-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.library-switch-link:hover,
-.library-switch-link[aria-current] {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-.library-switch-create {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 12px;
-  border: 1px solid var(--accent-fill);
-  border-radius: 6px;
-  background: var(--accent-fill);
-  color: var(--on-accent);
-  font-size: 12px;
-  font-weight: 650;
-  white-space: nowrap;
-}
-.library-switch-create:hover {
-  border-color: var(--accent-fill-hover);
-  background: var(--accent-fill-hover);
 }

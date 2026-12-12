@@ -292,13 +292,11 @@ class CheckAddOnsTests(TemporaryAddOns):
 class RepositoryManifestTests(unittest.TestCase):
     def test_the_repository_s_add_ons_are_valid_and_listed_in_tab_order(self):
         add_ons = load_add_ons(ADDONS_DIRECTORY)
-        self.assertEqual([item.id for item in add_ons], ["knowledge-search", "conversation-memory",
-                                                         "document-extraction", "notifications",
-                                                         "code-interpreter", "web-search",
-                                                         "document-storage", "response-cache", "job-queue"])
-        self.assertEqual([item.order for item in add_ons], list(range(1, 10)))
-        self.assertEqual([item.id for item in add_ons if item.card["group"] == "support"],
-                         ["conversation-memory", "document-storage", "response-cache", "job-queue"])
+        self.assertEqual([item.id for item in add_ons], ["knowledge-search", "code-interpreter"])
+        self.assertEqual([item.order for item in add_ons], [1, 5])
+        self.assertEqual([item.id for item in add_ons if item.card["group"] == "abilities"],
+                         ["knowledge-search", "code-interpreter"])
+        self.assertEqual([item.id for item in add_ons if item.card["group"] == "support"], [])
 
     def test_the_frontend_catalog_matches_the_manifests(self):
         self.assertTrue(build_catalog.is_current(load_add_ons(ADDONS_DIRECTORY), build_catalog.CATALOG_PATH),

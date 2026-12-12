@@ -183,14 +183,19 @@ export async function openLibrary(
     }
     return respond({ error: 'not_found' }, 404)
   })
-  await page.goto('/' + (options.hash ?? '#library'))
+  await page.goto('/' + (options.hash ?? '#chat'))
   await waitForLab(page)
   return state
 }
 
-export async function openAgent(page: Page, label: string) {
-  await page.locator('.library-card').filter({ hasText: label }).click()
-  await expect(
-    page.getByRole('heading', { level: 1, name: label, exact: true }),
-  ).toBeVisible()
+export async function openPreviewInChat(page: Page, label: string) {
+  await page.locator('.agent-picker').click()
+  const dialog = page.getByRole('dialog', { name: 'Choose an agent' })
+  await dialog
+    .getByRole('region', { name: 'Library previews' })
+    .getByRole('button', { name: new RegExp(label) })
+    .click()
+  await page
+    .getByRole('button', { name: 'Try the example', exact: true })
+    .click()
 }

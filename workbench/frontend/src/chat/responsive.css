@@ -10,9 +10,6 @@
   .chat-topbar {
     padding: 8px 18px;
   }
-  .library-switch {
-    padding: 0 18px;
-  }
   .chat-welcome h1 {
     font-size: 24px;
   }
@@ -58,9 +55,6 @@
     left: 14px;
     max-width: calc(100% - 28px);
   }
-  .library-switch {
-    padding: 0 14px;
-  }
   .secondary-view {
     padding: 20px 16px;
   }
@@ -79,26 +73,6 @@
 }
 
 @media (max-width: 760px) {
-  .library-switch {
-    flex-wrap: wrap;
-    overflow-x: visible;
-    overflow-y: visible;
-    row-gap: 0;
-  }
-  .library-switch-tabs {
-    flex: 1 1 100%;
-    overflow-x: auto;
-    overflow-y: hidden;
-  }
-  .library-switch-tabs button {
-    margin-bottom: 0;
-  }
-  .library-switch-actions {
-    width: 100%;
-    justify-content: space-between;
-    padding: 8px 0;
-    border-top: 1px solid var(--line);
-  }
   .topbar-button {
     padding: 0 8px;
   }

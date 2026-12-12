@@ -2,8 +2,8 @@ import { type Page, expect, test } from '@playwright/test'
 import { guidedReview, registry } from './fixtures'
 import { support } from './helpers/catalog'
 import { openWorkspace, send } from './helpers/chat-lab'
-import { openAgent, openLibrary } from './helpers/library-lab'
-import { followLink, libraryNav, openChat, tryNav } from './helpers/navigation'
+import { openLibrary, openPreviewInChat } from './helpers/library-lab'
+import { tryNav } from './helpers/navigation'
 
 const caseHelper = registry.find(
   (item) => item.id === 'finance-contract-control',
@@ -143,7 +143,9 @@ test('New chat is available from any view and opens an empty chat', async ({
 }) => {
   await openWorkspace(page, { config: twoAgents })
   await editor(page).fill('Fictional draft')
-  await followLink(page, '#library')
+  await tryNav(page)
+    .getByRole('button', { name: 'Voice Live', exact: true })
+    .click()
   const newChat = page.getByRole('button', { name: 'New chat', exact: true })
   await expect(newChat).toBeVisible()
   await newChat.click()
@@ -157,20 +159,8 @@ test('New chat is available from any view and opens an empty chat', async ({
 test('New chat from Voice Live asks to start a new chat instead of switching to Agent designer', async ({
   page,
 }) => {
-  await openWorkspace(page, {
-    config: {
-      ...twoAgents,
-      library_preview: {
-        enabled: true,
-        reason: null,
-        agent: 'lab-library-preview',
-      },
-    },
-    startup: true,
-  })
   await openLibrary(page, { libraryPreview: true })
-  await openAgent(page, support.label)
-  await page.getByRole('button', { name: 'Try it in Chat' }).click()
+  await openPreviewInChat(page, support.label)
   await page.getByRole('button', { name: 'Send message' }).click()
   await expect(page.locator('.assistant-message')).toHaveCount(1)
 
@@ -223,29 +213,4 @@ test('examples step aside once the box has typed text, and stay while it holds a
 
   await editor(page).fill(guidedReview.prompts[0].text + ' Edited.')
   await expect(examples(page)).toHaveCount(0)
-})
-test('Agents opens the full list, but library tabs keep the agent you were reading', async ({
-  page,
-}) => {
-  await openLibrary(page)
-  const tabs = libraryNav(page)
-  const agentPage = page.getByRole('heading', {
-    level: 1,
-    name: support.label,
-    exact: true,
-  })
-  const list = page.getByRole('heading', {
-    level: 1,
-    name: 'Agent library',
-  })
-  await openAgent(page, support.label)
-
-  await tabs.getByRole('button', { name: /^Ready to chat/ }).click()
-  await tabs.getByRole('button', { name: /^Library/ }).click()
-  await expect(agentPage).toBeVisible()
-
-  await openChat(page)
-  await followLink(page, '#library')
-  await expect(list).toBeVisible()
-  await expect(agentPage).toHaveCount(0)
 })

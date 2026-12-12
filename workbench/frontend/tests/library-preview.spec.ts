@@ -1,25 +1,23 @@
 import { expect, test } from '@playwright/test'
 import { support, templates } from './helpers/catalog'
-import { openAgent, openLibrary } from './helpers/library-lab'
+import { openLibrary, openPreviewInChat } from './helpers/library-lab'
 import { followLink, openChat, workspaceNav } from './helpers/navigation'
-import { demoScenarios } from '../src/demo-scenarios'
 
 test('preview explains that nothing is published and catalog failures can be retried', async ({
   page,
 }) => {
-  const state = await openLibrary(page, { preview: true, catalogFailure: true })
+  const state = await openLibrary(page, {
+    preview: true,
+    catalogFailure: true,
+    hash: '#create',
+  })
   await expect(page.getByRole('alert')).toBeVisible()
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Agent library' }),
+    page.getByRole('heading', { level: 1, name: 'Create from a template' }),
   ).toBeVisible()
   state.failCatalog = false
   await page.getByRole('button', { name: 'Retry' }).click()
-  await expect(page.locator('.library-card')).toHaveCount(templates.length)
-  await openAgent(page, support.label)
-  await page.getByRole('tab', { name: 'Try it' }).click()
-  await expect(page.getByRole('tabpanel')).toContainText(
-    'Local preview: you can prepare and review a setup, but nothing is published.',
-  )
+  await expect(page.locator('.creation-template')).toHaveCount(templates.length)
   await workspaceNav(page)
     .getByRole('button', { name: /^Request log/ })
     .click()
@@ -34,12 +32,7 @@ test('a library preview says what the agent will return while the answer is on i
     libraryPreview: true,
     stallChat: true,
   })
-  await openAgent(page, support.label)
-  await page.getByRole('tab', { name: 'Try it' }).click()
-  await page
-    .getByRole('tabpanel')
-    .getByRole('button', { name: 'Try it in Chat' })
-    .click()
+  await openPreviewInChat(page, support.label)
   await expect(
     page.getByRole('textbox', { name: 'Message', exact: true }),
   ).toHaveValue(support.sample_input)
@@ -55,31 +48,20 @@ test('a library preview says what the agent will return while the answer is on i
   await expect(waiting).not.toContainText('Still working')
 })
 
-test('a library preview stays free of sample-data and in-progress pills in the library and in Chat', async ({
+test('a library preview stays free of sample-data and in-progress pills in Chat', async ({
   page,
 }) => {
   await openLibrary(page, { libraryPreview: true })
-  await openAgent(page, support.label)
-  const readiness = page.locator(
-    '.library-badge, .library-progress, .progress-pill',
-  )
-  await expect(
-    page.locator('.library-badge', { hasText: /sample data/i }),
-  ).toHaveCount(0)
-  await expect(page.locator('.library-progress')).toHaveCount(0)
-  await expect(readiness.filter({ hasText: /in progress/i })).toHaveCount(0)
-
-  await page.getByRole('button', { name: 'Try it in Chat' }).click()
-  await expect(page.locator('.progress-pill')).toHaveCount(0)
-  await expect(readiness.filter({ hasText: /in progress/i })).toHaveCount(0)
+  await openPreviewInChat(page, support.label)
+  const readiness = page.locator('.progress-pill')
+  await expect(readiness).toHaveCount(0)
 })
 
 test('a library preview offers to create that agent and opens Create with it chosen', async ({
   page,
 }) => {
   const state = await openLibrary(page, { libraryPreview: true })
-  await openAgent(page, support.label)
-  await page.getByRole('button', { name: 'Try it in Chat' }).click()
+  await openPreviewInChat(page, support.label)
   await expect(
     page.getByRole('textbox', { name: 'Message', exact: true }),
   ).toHaveValue(support.sample_input)
@@ -118,8 +100,7 @@ test('on a wide screen the topbar and About this agent offer preview details and
   page,
 }) => {
   const state = await openLibrary(page, { libraryPreview: true })
-  await openAgent(page, support.label)
-  await page.getByRole('button', { name: 'Try it in Chat' }).click()
+  await openPreviewInChat(page, support.label)
   await expect(page.locator('.agent-preview-badge')).toHaveText(
     'Library preview',
   )
@@ -194,9 +175,7 @@ test('without agent creation, Chat shows no Create pointer or button', async ({
       .locator('.chat-welcome')
       .getByRole('button', { name: 'Create an agent' }),
   ).toHaveCount(0)
-  await followLink(page, '#library')
-  await openAgent(page, support.label)
-  await page.getByRole('button', { name: 'Try it in Chat' }).click()
+  await openPreviewInChat(page, support.label)
   await expect(
     page.getByRole('textbox', { name: 'Message', exact: true }),
   ).toHaveValue(support.sample_input)
@@ -207,58 +186,4 @@ test('without agent creation, Chat shows no Create pointer or button', async ({
   const save = page.getByRole('button', { name: 'Save to shared history' })
   await expect(save).toBeDisabled()
   await expect(save).toHaveAttribute('title', "Preview chats can't be saved.")
-})
-
-test('with library previews on, the finance guided demo runs as a library preview', async ({
-  page,
-}) => {
-  const finance = demoScenarios.find((item) => item.id === 'finance-control')!
-  const state = await openLibrary(page, {
-    libraryPreview: true,
-    hash: '#demos',
-  })
-  await page
-    .getByRole('navigation', { name: 'Demo scenarios' })
-    .getByRole('button', { name: new RegExp(finance.title) })
-    .click()
-  const note = page.locator('.demo-execution-note')
-  await expect(note).toContainText(
-    `Uses the ${finance.templateLabel} library preview.`,
-  )
-  await expect(note).toContainText('Preview chats are not saved.')
-  await expect(
-    page.getByRole('button', { name: `Choose ${finance.templateLabel}` }),
-  ).toHaveCount(0)
-  await page.getByRole('button', { name: 'Load example' }).click()
-  await expect(
-    page.getByRole('textbox', { name: 'Message', exact: true }),
-  ).toHaveValue(finance.input)
-  await expect(page.locator('.agent-picker')).toContainText(
-    finance.templateLabel,
-  )
-  expect(state.chat).toEqual([])
-  await page.getByRole('button', { name: 'Send message' }).click()
-  await expect.poll(() => state.chat.length).toBe(1)
-  expect(state.chat[0]).toMatchObject({
-    agent_id: 'library-finance-contract-control',
-    input: finance.input,
-  })
-})
-
-test('without library previews, the finance guided demo still offers to create the agent', async ({
-  page,
-}) => {
-  const finance = demoScenarios.find((item) => item.id === 'finance-control')!
-  const state = await openLibrary(page, { hash: '#demos' })
-  await page
-    .getByRole('navigation', { name: 'Demo scenarios' })
-    .getByRole('button', { name: new RegExp(finance.title) })
-    .click()
-  await expect(
-    page.getByRole('button', { name: `Choose ${finance.templateLabel}` }),
-  ).toBeVisible()
-  await expect(
-    page.getByRole('button', { name: 'Load sample input' }),
-  ).toHaveCount(0)
-  expect(state.chat).toEqual([])
 })

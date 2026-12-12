@@ -9,12 +9,10 @@ import { useWorkspaceConfig, type Agent } from './workspace-config'
 import { canPublishAgent, isEntraReadOnly } from './entra-access'
 import { ConfirmDialog } from './ConfirmDialog'
 import { ContinueDialog } from './ContinueDialog'
-import { ReviewWorkspace } from './ReviewWorkspace'
 import { AgentCreationWorkspace } from './AgentCreationWorkspace'
 import { useCreatedAgents } from './agent-creation-client'
 import { ChatSidebar, type View } from './ChatSidebar'
-import { buildViews, libraryViews } from './navigation'
-import { LibraryTabs } from './LibraryTabs'
+import { buildViews } from './navigation'
 import { BuildModeBar, TryModeBar } from './TryShowcase'
 import { ChatTopbar } from './ChatTopbar'
 import { useScorecards } from './scorecards-client'
@@ -23,23 +21,13 @@ import { buildAutoRouteAgent } from './auto-route'
 import { ChatConversation } from './ChatConversation'
 import { ChatToast } from './ChatToast'
 import { HistoryView, type SavedChat } from './HistoryView'
-import { AgentCatalog } from './AgentCatalog'
 import { PerformanceView } from './PerformanceView'
 import type { Measurement } from './performance-stats'
 import { RequestLog } from './RequestLog'
 import { OperationsView } from './OperationsView'
 import { ArchitectureFlowView } from './architecture/ArchitectureFlowView'
 import { VoiceLiveWorkspace } from './voice/VoiceLiveWorkspace'
-import { AgentLibrary, type ReadyAgent } from './AgentLibrary'
-import { ExploreDemos } from './ExploreDemos'
-import { AddOns } from './AddOns'
-import { JobFinder } from './JobFinder'
-import { LabGuide } from './LabGuide'
-import {
-  isPreviewId,
-  previewTemplateId,
-  type LibraryTemplate,
-} from './library-catalog'
+import { isPreviewId, previewTemplateId } from './library-catalog'
 import { isDesignerId } from './agent-designer'
 import { parseAgentSpec } from './agent-spec'
 import { blueprintFromFlagshipAgent, parseBlueprintFile } from './bundle-import'
@@ -62,9 +50,6 @@ import {
 import { useConversation } from './use-conversation'
 import { useDependencyHealth } from './use-dependency-health'
 import { useLibraryPreviews } from './use-library-previews'
-import { ProjectWorkspace } from './ProjectWorkspace'
-import { useProjectBriefs } from './use-project-briefs'
-import { projectDesignerPrompt, type ProjectBrief } from './project-brief'
 
 // A change that would clear the chat on screen, held until the person agrees.
 type PendingChange = {
@@ -87,7 +72,6 @@ export default function ChatWorkspace() {
     previewList,
     designer,
     previewFor,
-    previewsLoading,
     previewNote,
     previewOptions,
   } = useLibraryPreviews(config, view)
@@ -101,9 +85,7 @@ export default function ChatWorkspace() {
   )
   const { selected, draft, seed, turns, busy, dirty, activeDemo } = conversation
   const [scorecardsRequested, setScorecardsRequested] = useState(false)
-  const scorecardsState = useScorecards(
-    Boolean(config && (scorecardsRequested || view === 'library')),
-  )
+  const scorecardsState = useScorecards(Boolean(config && scorecardsRequested))
   const [voiceTemplateId, setVoiceTemplateId] = useState<string | undefined>(
     undefined,
   )
@@ -116,7 +98,6 @@ export default function ChatWorkspace() {
   ]
   const [notice, setNotice] = useState('')
   const [importError, setImportError] = useState('')
-  const [query, setQuery] = useState('')
   const [measurements, setMeasurements] = useState<Measurement[]>([])
   const [modelChoice, setModelChoice] = useState<{
     key: string
@@ -125,14 +106,8 @@ export default function ChatWorkspace() {
   const [continuing, setContinuing] = useState(false)
   const [changing, setChanging] = useState<PendingChange | null>(null)
   const [presenting, setPresenting] = useState(false)
-  const projects = useProjectBriefs()
-  const [chatProjectId, setChatProjectId] = useState<string | null>(null)
-  const chatProject = projects.projects.find(
-    (item) => item.id === chatProjectId,
-  )
   const [hood, setHood] = useState(loadUnderTheHood)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
-  const [libraryDetail, setLibraryDetail] = useState('')
   const [requestedTemplate, setRequestedTemplate] = useState<{
     id: string
     key: number
@@ -337,13 +312,11 @@ export default function ChatWorkspace() {
   function newChat(
     agentId = selected,
     focusEditor = false,
-    projectId: string | null = null,
     fromNewChatButton = false,
   ) {
     if (busy || historyBusy) return
     const start = () => {
       resetConversation(agentId)
-      setChatProjectId(projectId)
       // The sidebar button can be pressed from any view, so land in the box.
       if (focusEditor) setTimeout(() => editor.current?.focus(), 0)
     }
@@ -371,7 +344,6 @@ export default function ChatWorkspace() {
     initialDraft = '',
     targetView: 'chat' | 'build' = isDesignerId(agentId) ? 'build' : 'chat',
   ) {
-    setChatProjectId(null)
     conversation.reset(agentId, initialDraft)
     setNotice('')
     setImportError('')
@@ -574,75 +546,11 @@ export default function ChatWorkspace() {
     )
   }
 
-  function readyAgentFor(templateId: string): ReadyAgent | undefined {
-    const record = createdAgents.records.find(
-      (item) =>
-        item.template_id === templateId &&
-        item.status === 'ready' &&
-        item.agent !== null,
-    )
-    return record?.agent
-      ? { agent: record.agent, recordId: record.id }
-      : undefined
-  }
-
-  function testFromLibrary(target: Agent, input: string) {
-    if (busy || historyBusy) return
-    confirmClear(
-      'Open this example in a new chat?',
-      'Open example',
-      `The new chat uses ${target.label}.`,
-      () => {
-        resetConversation(target.id, input)
-        const demo = demoForSample(templateIdFor(target.id), input)
-        if (demo) {
-          clearDemoChecks(demo.id)
-          conversation.setActiveDemo(demo)
-        }
-      },
-    )
-  }
-
-  function customizeFromLibrary(template: LibraryTemplate) {
-    if (busy || historyBusy || !designer) return
-    const prompt = `Help me customize an agent based on the "${template.label}" blueprint. ${template.summary} Let's adapt its instructions, inputs, guardrails, and output for my workflow, then prepare it for Foundry export.`
-    confirmClear(
-      `Customize ${template.label} in Chat?`,
-      'Customize in Chat',
-      'A starter prompt will be loaded into the Agent designer as an unsent message.',
-      () => {
-        resetConversation(designer.id, prompt)
-        setTimeout(() => editor.current?.focus(), 0)
-      },
-    )
-  }
-
   function openSaved(item: SavedChat) {
     if (busy || historyBusy) return
     confirmClear('Open this conversation?', 'Open conversation', '', () => {
-      setChatProjectId(null)
       void openChat(item)
     })
-  }
-
-  function openProjectChat(project: ProjectBrief, designing: boolean) {
-    if (busy || historyBusy) return
-    const target = designing
-      ? designer
-      : availableAgents.find((item) => item.id === project.agentId)
-    if (!target) return
-    confirmClear(
-      'Open a new project conversation?',
-      'Open project conversation',
-      'The project text will be loaded as an unsent message. Review it before sending.',
-      () => {
-        resetConversation(
-          target.id,
-          designing ? projectDesignerPrompt(project) : project.demoPrompt,
-        )
-        setChatProjectId(project.id)
-      },
-    )
   }
 
   function createFromTemplate(
@@ -694,7 +602,6 @@ export default function ChatWorkspace() {
               ? designer.id
               : defaultTryAgent || selected,
             true,
-            null,
             true,
           )
         }
@@ -710,9 +617,7 @@ export default function ChatWorkspace() {
             ((hoodViews as readonly View[]).includes(view) ||
               view === 'operations' ||
               view === 'architecture' ||
-              view === 'history' ||
-              view === 'projects' ||
-              view === 'addons')
+              view === 'history')
           )
             setView('chat')
         }}
@@ -722,11 +627,7 @@ export default function ChatWorkspace() {
         <ChatTopbar
           view={view}
           detail={
-            view === 'library'
-              ? libraryDetail
-              : view === 'history' && ownerScopedHistory
-                ? 'Recent chats'
-                : ''
+            view === 'history' && ownerScopedHistory ? 'Recent chats' : ''
           }
           config={config}
           agent={agent}
@@ -754,7 +655,7 @@ export default function ChatWorkspace() {
           exportDisabled={!turns.length && !draft}
           presenting={presenting}
           clean={clean}
-          started={turns.length > 0 || !!activeDemo || !!chatProject}
+          started={turns.length > 0 || !!activeDemo}
           mobileNavOpen={mobileNavOpen}
           onToggleMobileNav={() => setMobileNavOpen((value) => !value)}
           onPresent={() => setPresenting((value) => !value)}
@@ -795,131 +696,6 @@ export default function ChatWorkspace() {
           <ChatConfigStatus error={configError} onRetry={retryConfig} />
         )}
 
-        {config && (
-          <ProjectWorkspace
-            state={projects}
-            active={view === 'projects'}
-            agents={availableAgents}
-            busy={busy || historyBusy}
-            designerAvailable={!!previewCapability?.enabled}
-            ownerScoped={ownerScopedHistory}
-            currentWork={
-              chatProjectId === projects.selectedId
-                ? {
-                    turns: turns.length,
-                    specName: designing
-                      ? turns
-                          .flatMap((turn) => {
-                            const spec = parseAgentSpec(turn.result.text).spec
-                            return spec ? [spec.name] : []
-                          })
-                          .at(-1)
-                      : undefined,
-                  }
-                : undefined
-            }
-            onDesign={(project) => openProjectChat(project, true)}
-            onDemonstrate={(project) => openProjectChat(project, false)}
-            onChat={() => setView(designing ? 'build' : 'chat')}
-            onLibrary={() => setView('library')}
-            onAddOns={() => setView('addons')}
-          />
-        )}
-        {(view === 'chat' || view === 'build') &&
-          chatProject &&
-          !presenting && (
-            <div className="project-chat-link">
-              <span>
-                Project: <strong>{chatProject.name}</strong> · brief saved in
-                this browser only
-              </span>
-              <button
-                disabled={projects.writing}
-                onClick={() => {
-                  if (projects.select(chatProject.id)) setView('projects')
-                }}
-              >
-                Back to project
-              </button>
-            </div>
-          )}
-        {config && libraryViews.includes(view) && (
-          <LibraryTabs
-            view={view}
-            libraryCount={libraryCount}
-            readyCount={availableAgents.length}
-            madeCount={
-              config.agent_creation ? createdAgents.records.length : undefined
-            }
-            canCreate={!!config.agent_creation && !readOnlyEntra}
-            onView={setView}
-            onOpenMade={() => {
-              setView('created')
-              void createdAgents.refresh()
-            }}
-          />
-        )}
-        {config && (
-          <ReviewWorkspace config={config} active={view === 'reviews'} />
-        )}
-        {config && (
-          <AgentLibrary
-            active={view === 'library'}
-            inLibrary={libraryViews.includes(view)}
-            library={library}
-            capability={config.agent_creation}
-            readyAgentFor={readyAgentFor}
-            previewFor={previewFor}
-            foundryPortal={isPreview ? null : config?.foundry_portal}
-            busy={busy || historyBusy}
-            onOpen={setLibraryDetail}
-            onCreate={createFromTemplate}
-            onTest={testFromLibrary}
-            onCustomize={designer ? customizeFromLibrary : undefined}
-            onImportFile={
-              designer ? (file) => void importBlueprintFile(file) : undefined
-            }
-            onOpenCreate={
-              config.agent_creation && !readOnlyEntra
-                ? () => setView('create')
-                : undefined
-            }
-            onDemos={() => setView('explore')}
-            guide={
-              <LabGuide
-                title="What can I create?"
-                initialTopic="agents"
-                agents={availableAgents}
-                current={agent}
-                onChooseAgent={newChat}
-                onAddOns={() => setView('addons')}
-                onCreateAgent={
-                  config.agent_creation && !readOnlyEntra
-                    ? () => setView('create')
-                    : undefined
-                }
-              />
-            }
-            finder={
-              <JobFinder
-                agents={availableAgents}
-                templates={library.catalog?.templates ?? []}
-                onChooseAgent={newChat}
-                onUseTemplate={
-                  config.agent_creation && !readOnlyEntra
-                    ? createFromTemplate
-                    : undefined
-                }
-                onBrowse={() => setView('library')}
-                onCreateAgent={
-                  config.agent_creation && !readOnlyEntra
-                    ? () => setView('create')
-                    : undefined
-                }
-              />
-            }
-          />
-        )}
         {config?.agent_creation && (
           <AgentCreationWorkspace
             library={library}
@@ -936,38 +712,11 @@ export default function ChatWorkspace() {
                 ? openBuild(next)
                 : setView(next)
             }
-            onUse={(item) => newChat(item.id, false, chatProjectId)}
+            onUse={(item) => newChat(item.id, false)}
           />
         )}
-        {view === 'addons' && <AddOns onNotice={setNotice} />}
-        {view === 'explore' ? (
-          config && (
-            <ExploreDemos
-              config={config}
-              agents={availableAgents}
-              created={createdAgents.records}
-              previewFor={previewFor}
-              loadingAgents={createdAgents.loading || previewsLoading}
-              agentError={createdAgents.error}
-              busy={busy || historyBusy}
-              onBack={() => setView('library')}
-              onLoad={loadDemo}
-              onCreate={(label) => {
-                setView('create')
-                if (label)
-                  setNotice(
-                    `Choose the ${label} template, then review its setup. Publication still requires operator approval.`,
-                  )
-              }}
-              onChat={() => setView('chat')}
-            />
-          )
-        ) : view === 'reviews' ||
-          view === 'projects' ||
-          view === 'addons' ||
-          view === 'library' ||
-          view === 'create' ||
-          view === 'created' ? null : view === 'operations' ? (
+        {view === 'create' || view === 'created' ? null : view ===
+          'operations' ? (
           <OperationsView
             measurements={measurements}
             sampleCount={libraryCount}
@@ -1035,28 +784,7 @@ export default function ChatWorkspace() {
             }
             onMore={() => void listHistory(true)}
           />
-        ) : view === 'chat' || view === 'build' ? null : view === 'catalog' ? (
-          <AgentCatalog
-            agents={availableAgents}
-            selected={selected}
-            query={query}
-            loaded={!!config}
-            creation={config?.agent_creation}
-            previewsOn={!!config?.library_preview?.enabled}
-            foundryPortal={config?.foundry_portal}
-            disabled={busy || historyBusy}
-            onQuery={setQuery}
-            onCreate={() => setView('create')}
-            madeCount={
-              config?.agent_creation ? createdAgents.records.length : undefined
-            }
-            onManage={() => {
-              setView('created')
-              void createdAgents.refresh()
-            }}
-            onChoose={(id) => (id === selected ? setView('chat') : newChat(id))}
-          />
-        ) : (
+        ) : view === 'chat' || view === 'build' ? null : (
           <PerformanceView
             measurements={measurements}
             preview={config?.mode !== 'private'}
@@ -1141,7 +869,7 @@ export default function ChatWorkspace() {
                   capability: config.agent_creation,
                   user: config.user,
                   onCreated: createdAgents.update,
-                  onChat: (item) => newChat(item.id, false, chatProjectId),
+                  onChat: (item) => newChat(item.id, false),
                   onOpenMade: () => setView('created'),
                 }
               : undefined

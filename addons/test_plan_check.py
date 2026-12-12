@@ -402,7 +402,7 @@ class CommandLine(unittest.TestCase):
         self.assertIn("knowledge-search", errors)
 
     def test_an_add_on_without_a_package_exits_two(self):
-        status, _, errors = self.run_main(["web-search", str(PLANS / "knowledge-search-passes.json")])
+        status, _, errors = self.run_main(["code-interpreter", str(PLANS / "knowledge-search-passes.json")])
         self.assertEqual(2, status)
         self.assertIn("no deployment package", errors)
 

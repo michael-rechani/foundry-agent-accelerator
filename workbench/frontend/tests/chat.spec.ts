@@ -4,7 +4,7 @@ import { catalog, scorecards } from './helpers/catalog'
 import { foundryPortal, labConfig } from './helpers/lab-config'
 import { mockApi } from './helpers/mock-api'
 import { openDetails, openWorkspace, send } from './helpers/chat-lab'
-import { hoodSwitch, openLibraryTab, waitForLab } from './helpers/navigation'
+import { hoodSwitch, waitForLab } from './helpers/navigation'
 
 test('shared privacy notice is visible before sending or saving', async ({
   page,
@@ -232,17 +232,6 @@ test('default helper explains its job and offers example tasks without auto-send
       page.getByRole('button', { name: prompt.label, exact: true }),
     ).toHaveAttribute('aria-pressed', 'true')
   }
-  await openLibraryTab(page, /^Ready to chat/)
-  await expect(page.locator('.catalog-agent')).toHaveCount(1)
-  await expect(
-    page.getByRole('heading', {
-      name: 'Customer Support',
-      exact: true,
-    }),
-  ).toBeVisible()
-  await page
-    .getByRole('button', { name: 'Return to chat', exact: true })
-    .click()
   const proposal = guidedReview.prompts[2]
   await page.getByRole('button', { name: proposal.label, exact: true }).click()
   await page.getByRole('button', { name: 'Send message' }).click()

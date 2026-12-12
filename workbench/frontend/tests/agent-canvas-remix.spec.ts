@@ -2,7 +2,7 @@ import { deflateRawSync } from 'node:zlib'
 import { type Page, expect, test } from '@playwright/test'
 import { docsScreenshot, guidedReview, registry } from './fixtures'
 import { openWorkspace } from './helpers/chat-lab'
-import { followLink, openBuild } from './helpers/navigation'
+import { openBuild } from './helpers/navigation'
 
 const financeHelper = registry.find(
   (item) => item.id === 'finance-contract-control',
@@ -351,16 +351,14 @@ test('imports a .agent-bundle.zip in Chat, grounds remix history, diffs vs Impor
   )
 })
 
-test('imports a .foundry-agent.json from Agents library and handles corrupt files safely', async ({
+test('imports a .foundry-agent.json in Build your own and handles corrupt files safely', async ({
   page,
 }) => {
-  await openWorkspace(page, { config: withDesigner, startup: true })
-  await expect(page.locator('.try-showcase')).toBeVisible()
+  await openDesigner(page)
 
-  // Navigate to legacy Agents library (#library) and import a Foundry prompt-agent JSON file.
-  await followLink(page, '#library')
+  // Import a Foundry prompt-agent JSON file directly in Build your own.
   await page
-    .locator('input[aria-label="Import agent bundle into Chat"]')
+    .locator('input[aria-label="Import agent blueprint file"]')
     .setInputFiles({
       name: 'claims-intake.foundry-agent.json',
       mimeType: 'application/json',

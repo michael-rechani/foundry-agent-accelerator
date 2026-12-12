@@ -1,7 +1,6 @@
 import { useEffect } from 'react'
 import {
   Activity,
-  FileCheck2,
   History,
   Layers3,
   MessageSquare,
@@ -13,25 +12,19 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { FoundryLink } from './FoundryLink'
-import { buildViews, libraryViews, tryViews } from './navigation'
+import { buildViews, tryViews } from './navigation'
 
 export type View =
-  | 'projects'
-  | 'library'
-  | 'explore'
-  | 'addons'
   | 'chat'
   | 'voice'
   | 'build'
-  | 'catalog'
+  | 'create'
+  | 'created'
   | 'operations'
   | 'architecture'
   | 'performance'
   | 'log'
   | 'history'
-  | 'reviews'
-  | 'create'
-  | 'created'
 
 export type Section = 'primary' | 'diagnostics'
 
@@ -51,17 +44,11 @@ const sectionOf: Record<View, Section> = {
   build: 'primary',
   create: 'primary',
   created: 'primary',
-  library: 'primary',
-  catalog: 'primary',
-  explore: 'primary',
-  reviews: 'primary',
   history: 'diagnostics',
   operations: 'diagnostics',
   architecture: 'diagnostics',
   performance: 'diagnostics',
   log: 'diagnostics',
-  projects: 'diagnostics',
-  addons: 'diagnostics',
 }
 
 export function ChatSidebar({
@@ -127,7 +114,7 @@ export function ChatSidebar({
           view: 'chat',
           label: 'Try an agent',
           icon: MessageSquare,
-          current: tryViews.includes(view) || libraryViews.includes(view),
+          current: tryViews.includes(view),
           onSelect: onTry,
         },
         {
@@ -138,16 +125,6 @@ export function ChatSidebar({
           current: buildViews.includes(view),
           onSelect: onBuild,
         },
-        // Reviews are reached only from /#reviews or a saved-review link.
-        ...(view === 'reviews'
-          ? [
-              {
-                view: 'reviews' as const,
-                label: 'Document reviews',
-                icon: FileCheck2,
-              },
-            ]
-          : []),
       ],
     },
     {

@@ -286,8 +286,9 @@ review.
 doesn't edit either setup, and there's no in-place editor for deployed
 instructions.
 
-**Document reviews** works independently. Its saved checklist/results workflow
-uses the existing Lab default agent, not whichever created agent is in **Chat**.
+The backend [Document reviews](review-workflow.md) API works independently. Its
+saved checklist/results workflow uses the existing Lab default agent, not
+whichever created agent is in **Chat**, and has no standalone browser page.
 Nothing transfers automatically between the two.
 
 The local disconnected preview supports draft preparation only. It can't

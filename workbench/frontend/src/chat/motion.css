@@ -11,15 +11,6 @@
 .chat-welcome .prompt-options {
   animation-delay: 0.14s;
 }
-.catalog-agent {
-  transition:
-    border-color 0.15s,
-    box-shadow 0.15s;
-}
-.catalog-agent:hover {
-  border-color: var(--accent-line);
-  box-shadow: 0 4px 12px var(--shadow-soft);
-}
 @keyframes arrive {
   from {
     opacity: 0;

@@ -16,10 +16,7 @@ export function useLibraryPreviews(config: Config | null, view: View) {
   const previewCapability = config?.library_preview
   const library = useLibraryCatalog(
     !!config &&
-      (view === 'library' ||
-        view === 'build' ||
-        view === 'create' ||
-        !!previewCapability?.enabled),
+      (view === 'build' || view === 'create' || !!previewCapability?.enabled),
   )
   const previewList = previewCapability?.enabled
     ? previewAgents(library.catalog, previewCapability.agent)
@@ -41,7 +38,7 @@ export function useLibraryPreviews(config: Config | null, view: View) {
       ? previewReasons[previewCapability.reason || ''] ||
         'Library previews are unavailable.'
       : library.error
-        ? 'The library did not load. Open the Library to retry.'
+        ? 'Library previews did not load. Reload the page to retry.'
         : !library.catalog
           ? 'Loading library previews...'
           : ''

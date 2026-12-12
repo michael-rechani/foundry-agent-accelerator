@@ -1,3 +1,54 @@
+/* Shared action buttons and code samples inside agent spec cards and build panels. */
+.library-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 6px;
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  font-size: 13px;
+  font-weight: 700;
+}
+.library-primary:hover:not(:disabled) {
+  background: var(--accent-fill-hover);
+}
+.library-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.library-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  width: fit-content;
+  padding: 8px 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 650;
+}
+.library-secondary:hover {
+  border-color: var(--accent);
+}
+.library-sample {
+  margin: 0;
+  padding: 13px;
+  max-height: 340px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--surface-sunken);
+  color: var(--text);
+  font: 12px/1.6 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.library-command {
+  margin-top: 8px;
+}
+
 /* The agent spec card under an Agent designer reply. */
 .agent-spec {
   margin-top: 12px;

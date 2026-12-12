@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { openDetails, openWorkspace, send } from './helpers/chat-lab'
 import { support } from './helpers/catalog'
-import { openAgent, openLibrary } from './helpers/library-lab'
+import { openLibrary, openPreviewInChat } from './helpers/library-lab'
 import { openBuild, openChat, workspaceNav } from './helpers/navigation'
 
 test.use({ storageState: { cookies: [], origins: [] } })
@@ -41,8 +41,7 @@ test('direct preview reports each model call without inferring routing', async (
     chatUsage: null,
   })
   await page.getByRole('switch', { name: /Developer tools/ }).check()
-  await openAgent(page, support.label)
-  await page.getByRole('button', { name: 'Try it in Chat' }).click()
+  await openPreviewInChat(page, support.label)
   await page.getByRole('button', { name: 'Send message' }).click()
   await expect(page.locator('.assistant-message')).toHaveCount(1)
   expect(state.chat[0].agent_id).toBe(`library-${support.id}`)
@@ -215,8 +214,7 @@ test('benchmark model selector stays hidden when fewer than two models are adver
     },
     chatUsage: usage,
   })
-  await openAgent(page, support.label)
-  await page.getByRole('button', { name: 'Try it in Chat' }).click()
+  await openPreviewInChat(page, support.label)
   await expect(page.getByRole('combobox', { name: 'Model' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Send message' }).click()
   await expect(page.locator('.assistant-message')).toHaveCount(1)
@@ -299,8 +297,7 @@ test('benchmark model selector switches models and Performance breaks down routi
   })
 
   await page.getByRole('switch', { name: /Developer tools/ }).check()
-  await openAgent(page, support.label)
-  await page.getByRole('button', { name: 'Try it in Chat' }).click()
+  await openPreviewInChat(page, support.label)
 
   const selector = page.getByRole('combobox', { name: 'Model' })
   await expect(selector).toBeVisible()
@@ -465,8 +462,7 @@ test('Performance reference prices estimate routed GA models, flag unpriced prev
   })
 
   await page.getByRole('switch', { name: /Developer tools/ }).check()
-  await openAgent(page, support.label)
-  await page.getByRole('button', { name: 'Try it in Chat' }).click()
+  await openPreviewInChat(page, support.label)
   await page.getByRole('button', { name: 'Send message' }).click()
   await expect(page.locator('.assistant-message')).toHaveCount(1)
 
@@ -547,8 +543,7 @@ test('shows a default-visible model routing badge with Developer tools off and s
     page.getByRole('switch', { name: /Developer tools/ }),
   ).not.toBeChecked()
 
-  await openAgent(page, support.label)
-  await page.getByRole('button', { name: 'Try it in Chat' }).click()
+  await openPreviewInChat(page, support.label)
 
   // Turn 1: single routed model shows `model-router → gpt-5-mini` while under-the-hood details stay hidden.
   await page.getByRole('button', { name: 'Send message' }).click()

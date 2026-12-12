@@ -14,7 +14,7 @@ import {
   templates,
 } from './helpers/creation-lab'
 import { expectFitsViewport } from './helpers/layout'
-import { buildNav, openLibraryTab, workspaceNav } from './helpers/navigation'
+import { buildNav, workspaceNav } from './helpers/navigation'
 import { creationCapability, labConfig } from './helpers/lab-config'
 import { mockApi } from './helpers/mock-api'
 
@@ -553,11 +553,6 @@ test('signed-in Entra creator creates and deletes without an operator key and sh
   await expect(page.locator('.created-agent-row').first()).toContainText(
     'Created by Ada Lovelace',
   )
-
-  await openLibraryTab(page, /^Ready to chat/)
-  await expect(
-    page.locator('.catalog-agent').filter({ hasText: 'Entra Policy Helper' }),
-  ).toContainText('Created by Ada Lovelace')
 
   await openSaved(page, 'Entra Policy Helper')
   await expect(page.getByLabel('Operator key', { exact: true })).toHaveCount(0)

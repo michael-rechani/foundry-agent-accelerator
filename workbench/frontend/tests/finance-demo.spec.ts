@@ -1,7 +1,11 @@
 import { expect, test } from '@playwright/test'
 import { demoScenarios } from '../src/demo-scenarios'
 import { templates } from './helpers/catalog'
-import { openAgent, openLibrary, readyRecord } from './helpers/library-lab'
+import {
+  openLibrary,
+  openPreviewInChat,
+  readyRecord,
+} from './helpers/library-lab'
 import { expectFitsViewport } from './helpers/layout'
 import { screenshot } from './fixtures'
 
@@ -10,45 +14,24 @@ const finance = templates.find((item) => item.id === scenario.templateId)!
 const answer =
   'ILLUSTRATIVE TEST RESPONSE: Variance reconciled against MSA-DEMO-310; awaiting Finance and Legal sign-off.'
 
-test('the library explains the problem, agent job and expected result before anything runs', async ({
+test('loading the finance example explains the problem and job before anything runs', async ({
   page,
-}, testInfo) => {
+}) => {
   const state = await openLibrary(page, { libraryPreview: true })
-  await openAgent(page, finance.label)
+  await openPreviewInChat(page, finance.label)
   const story = page.getByRole('region', { name: 'Demo story' })
+  await expect(
+    page.getByRole('textbox', { name: 'Message', exact: true }),
+  ).toHaveValue(finance.sample_input)
   await expect(story).toContainText('The situation')
   await expect(story).toContainText(scenario.problem)
   await expect(story).toContainText('What the agent does')
   await expect(story).toContainText(scenario.agentDoes)
-  await expect(story).toContainText('Expected result')
-  await expect(story).toContainText('not a live answer yet')
-  await expect(
-    page.getByRole('heading', { name: 'Built-in tools' }),
-  ).toBeVisible()
-  await expect(page.locator('.library-tools')).toContainText(
-    'no external call or update',
-  )
-  await expect(page.locator('.library-tools')).toContainText(
-    'calculate_control_math',
-  )
   await expect(
     page.getByRole('heading', { name: 'What the agent returned', exact: true }),
   ).toHaveCount(0)
   expect(state.chat).toHaveLength(0)
   expect(state.creations).toBe(0)
-  await screenshot(page, testInfo, 'finance-demo-overview.png')
-
-  await page.getByRole('tab', { name: 'Try it', exact: true }).click()
-  await expect(story).toContainText(scenario.expectedReturn)
-  await page
-    .getByRole('tabpanel')
-    .getByRole('button', { name: 'Try it in Chat', exact: true })
-    .click()
-  await expect(
-    page.getByRole('textbox', { name: 'Message', exact: true }),
-  ).toHaveValue(finance.sample_input)
-  await expect(story).toContainText(scenario.problem)
-  expect(state.chat).toHaveLength(0)
   await expectFitsViewport(page)
 })
 
@@ -59,10 +42,7 @@ test('presenter view keeps the problem and job beside the actual response withou
     libraryPreview: true,
     chatAnswer: answer,
   })
-  await openAgent(page, finance.label)
-  await page
-    .getByRole('button', { name: 'Try it in Chat', exact: true })
-    .click()
+  await openPreviewInChat(page, finance.label)
   await page.getByRole('button', { name: 'Presenter view' }).click()
   await page.getByRole('button', { name: 'Send message', exact: true }).click()
   const response = page.locator('.assistant-message')
@@ -106,9 +86,12 @@ test('a created agent receives the same demo story, without changing its returne
 }) => {
   const record = readyRecord(finance)
   const state = await openLibrary(page, { record, chatAnswer: answer })
-  await openAgent(page, finance.label)
   await page
-    .getByRole('button', { name: 'Try it in Chat', exact: true })
+    .getByRole('region', { name: 'Available agents' })
+    .getByRole('button', { name: record.name, exact: true })
+    .click()
+  await page
+    .getByRole('button', { name: 'Try the sample', exact: true })
     .click()
   await expect(page.getByRole('region', { name: 'Demo story' })).toContainText(
     scenario.problem,
@@ -130,10 +113,7 @@ test('editing the sample does not attach the original story to a different reque
     libraryPreview: true,
     chatAnswer: answer,
   })
-  await openAgent(page, finance.label)
-  await page
-    .getByRole('button', { name: 'Try it in Chat', exact: true })
-    .click()
+  await openPreviewInChat(page, finance.label)
   await page
     .getByRole('textbox', { name: 'Message', exact: true })
     .fill('Explain what a master services agreement is. Do not audit a bill.')
@@ -157,9 +137,12 @@ test('choosing the canonical starter in a fresh chat also restores the demo stor
     record,
     chatAnswer: answer,
   })
-  await openAgent(page, finance.label)
   await page
-    .getByRole('button', { name: 'Try it in Chat', exact: true })
+    .getByRole('region', { name: 'Available agents' })
+    .getByRole('button', { name: record.name, exact: true })
+    .click()
+  await page
+    .getByRole('button', { name: 'Try the sample', exact: true })
     .click()
   await page.getByRole('button', { name: 'New chat', exact: true }).click()
   await page
@@ -179,10 +162,7 @@ test('loading a follow-up before the sample does not label it as a full control 
   page,
 }) => {
   await openLibrary(page, { libraryPreview: true, chatAnswer: answer })
-  await openAgent(page, finance.label)
-  await page
-    .getByRole('button', { name: 'Try it in Chat', exact: true })
-    .click()
+  await openPreviewInChat(page, finance.label)
   await page.locator('.demo-run-guide summary').click()
   await page.getByRole('button', { name: /^Load step 2:/ }).click()
   await expect(page.getByRole('region', { name: 'Demo story' })).toHaveCount(0)
@@ -191,29 +171,4 @@ test('loading a follow-up before the sample does not label it as a full control 
     answer,
   )
   await expect(page.locator('.assistant-message .demo-brief')).toHaveCount(0)
-})
-
-test('the finance guided demo can load the same sample without creating or sending anything', async ({
-  page,
-}) => {
-  const state = await openLibrary(page, {
-    libraryPreview: true,
-    hash: '#demos',
-  })
-  await page
-    .getByRole('navigation', { name: 'Demo scenarios' })
-    .getByRole('button', { name: new RegExp(scenario.task) })
-    .click()
-  await expect(page.getByRole('region', { name: 'Demo story' })).toContainText(
-    scenario.problem,
-  )
-  await page.getByRole('button', { name: 'Load example', exact: true }).click()
-  await expect(
-    page.getByRole('textbox', { name: 'Message', exact: true }),
-  ).toHaveValue(finance.sample_input)
-  await expect(page.getByRole('region', { name: 'Demo story' })).toContainText(
-    scenario.problem,
-  )
-  expect(state.chat).toHaveLength(0)
-  expect(state.creations).toBe(0)
 })

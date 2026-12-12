@@ -19,7 +19,7 @@ import type { Turn } from './conversation-types'
 import { ownerDetail, userAccessSummary } from './entra-access'
 import { FoundryLink } from './FoundryLink'
 import { foundryAgentUrl } from './foundry-links'
-import { buildViews, crumbs, libraryViews } from './navigation'
+import { buildViews, crumbs } from './navigation'
 import {
   createFromPreviewNote,
   previewBlurb,
@@ -147,15 +147,9 @@ export function ChatTopbar({
             <ol>
               <li>
                 {!detail &&
-                libraryViews.includes(view) &&
-                view !== 'library' ? (
-                  <button type="button" onClick={() => onView('chat')}>
-                    {crumbs[view][0]}
-                  </button>
-                ) : !detail &&
-                  buildViews.includes(view) &&
-                  view !== 'build' &&
-                  onBuild ? (
+                buildViews.includes(view) &&
+                view !== 'build' &&
+                onBuild ? (
                   <button type="button" onClick={onBuild}>
                     {crumbs[view][0]}
                   </button>

@@ -77,19 +77,16 @@ function AgentsAnswer({
   )
 }
 
-function BuildAnswer({
-  current,
-  onAddOns,
-}: {
-  current?: Agent
-  onAddOns: () => void
-}) {
+function BuildAnswer({ current }: { current?: Agent }) {
+  const populatedGroups = groups.filter((group) =>
+    addOns.some((item) => item.group === group),
+  )
   return (
     <>
       <p>
         An agent is a set of instructions, a model that does the thinking, and
         the tools it is allowed to use. Add-ons are optional extras on top, such
-        as search over your documents or a place to keep files.
+        as search over your documents or a sandbox for calculations.
       </p>
       {current?.guidance && (
         <p>
@@ -100,7 +97,7 @@ function BuildAnswer({
         Chatting never changes an agent. The people who run the Lab choose each
         agent&apos;s instructions, tools and model.
       </p>
-      {groups.map((group) => (
+      {populatedGroups.map((group) => (
         <div key={group} className="lab-guide-group">
           <h4>{addOnGroupLabels[group]}</h4>
           <ul>
@@ -121,9 +118,6 @@ function BuildAnswer({
       <p>
         This list is a preview. Nothing here turns anything on or costs money.
       </p>
-      <button type="button" className="inline-link" onClick={onAddOns}>
-        See what each add-on would cost and need
-      </button>
     </>
   )
 }
@@ -135,7 +129,6 @@ export function LabGuide({
   agents,
   current,
   onChooseAgent,
-  onAddOns,
   onCreateAgent,
   title = 'Common questions',
   initialTopic = null,
@@ -143,7 +136,6 @@ export function LabGuide({
   agents: Agent[]
   current?: Agent
   onChooseAgent: (id: string) => void
-  onAddOns: () => void
   onCreateAgent?: () => void
   title?: string
   initialTopic?: Topic | null
@@ -190,7 +182,7 @@ export function LabGuide({
                 onCreateAgent={onCreateAgent}
               />
             ) : (
-              <BuildAnswer current={current} onAddOns={onAddOns} />
+              <BuildAnswer current={current} />
             )}
             <p className="lab-guide-note">
               Written by the Lab from its own lists. Nothing is sent or saved.
