@@ -37,6 +37,7 @@ from agent_runtime.mcp_client import (
     validate_search_index,
 )
 from request_guard import MAX_REQUEST_BYTES, RateGate, RequestRejected, api_error, read_json_body, request_allowed
+from telemetry import LabTelemetry
 
 
 MCP_SERVER_NAME = "foundry-agent-lab-mcp"
@@ -112,6 +113,7 @@ class MCPToolPlane:
         bearer_token_sha256: str = "",
         credential=None,
         search_opener=None,
+        telemetry: LabTelemetry | None = None,
     ):
         self.search_endpoint = validate_search_endpoint(search_endpoint) if search_endpoint else ""
         self.search_index = validate_search_index(search_index) if search_index else "policy-guidance"
@@ -121,6 +123,7 @@ class MCPToolPlane:
         self._credential = credential
         self._owns_credential = False
         self._search_opener = search_opener
+        self._telemetry = telemetry if telemetry is not None else LabTelemetry.disabled()
 
     def _resolve_credential(self):
         if self._credential is None and self.search_endpoint:
@@ -245,39 +248,62 @@ class MCPToolPlane:
         extra_functions: dict[str, Any] | None = None,
     ) -> tuple[bool, str]:
         """Execute one registered read-only tool and return `(succeeded, json_receipt)`."""
-        if not isinstance(tool_name, str) or not tool_name.strip():
-            return False, json.dumps({"status": "failed", "error": "Invalid tool call"})
-        if not isinstance(agent_name, str) or not MCP_AGENT_NAME_PATTERN.fullmatch(agent_name):
-            return False, json.dumps({"status": "failed", "error": "Invalid agent name"})
+        has_tool_name = isinstance(tool_name, str) and bool(tool_name.strip())
+        valid_agent = isinstance(agent_name, str) and bool(MCP_AGENT_NAME_PATTERN.fullmatch(agent_name))
+        safe_agent_name = agent_name if valid_agent else "unknown"
 
-        if template_id is not None:
-            try:
-                functions = self.functions_for_template(
-                    template_id, agent_name, extra_functions=extra_functions,
-                )
-            except ValueError:
+        functions: dict[str, Any] | None = None
+        template_error = False
+        if has_tool_name and valid_agent:
+            if template_id is not None:
+                try:
+                    functions = self.functions_for_template(
+                        template_id, agent_name, extra_functions=extra_functions,
+                    )
+                except ValueError:
+                    template_error = True
+            else:
+                functions = {}
+                for tid in sorted(TEMPLATE_IDS):
+                    for fn in self.functions_for_template(tid, agent_name).values():
+                        functions.setdefault(fn.__name__, fn)
+                if extra_functions:
+                    functions.update(extra_functions)
+
+        registered_tool_name = (
+            tool_name
+            if (has_tool_name and functions is not None and tool_name in functions)
+            else "invalid_tool"
+        )
+        with self._telemetry.trace_tool_execution(
+            tool_name=registered_tool_name,
+            agent_name=safe_agent_name,
+        ) as trace_recorder:
+            if not has_tool_name:
+                trace_recorder.mark_error("tool_failed")
+                return False, json.dumps({"status": "failed", "error": "Invalid tool call"})
+            if not valid_agent:
+                trace_recorder.mark_error("tool_failed")
+                return False, json.dumps({"status": "failed", "error": "Invalid agent name"})
+            if template_error or functions is None:
+                trace_recorder.mark_error("tool_failed")
                 return False, json.dumps({"status": "failed", "error": "Unsupported template"})
-        else:
-            functions = {}
-            for tid in sorted(TEMPLATE_IDS):
-                for fn in self.functions_for_template(tid, agent_name).values():
-                    functions.setdefault(fn.__name__, fn)
-            if extra_functions:
-                functions.update(extra_functions)
 
-        function = functions.get(tool_name)
-        if (
-            function is None
-            or not isinstance(arguments, dict)
-            or set(arguments) != set(inspect.signature(function).parameters)
-            or any(not isinstance(value, str) for value in arguments.values())
-        ):
-            return False, json.dumps({"status": "failed", "error": "Invalid tool call"})
-        try:
-            output = function(**arguments)
-        except ValueError as problem:
-            return False, json.dumps({"status": "failed", "error": str(problem)})
-        return True, output
+            function = functions.get(tool_name)
+            if (
+                function is None
+                or not isinstance(arguments, dict)
+                or set(arguments) != set(inspect.signature(function).parameters)
+                or any(not isinstance(value, str) for value in arguments.values())
+            ):
+                trace_recorder.mark_error("tool_failed")
+                return False, json.dumps({"status": "failed", "error": "Invalid tool call"})
+            try:
+                output = function(**arguments)
+            except ValueError as problem:
+                trace_recorder.mark_error("tool_failed")
+                return False, json.dumps({"status": "failed", "error": str(problem)})
+            return True, output
 
     def run_responses_tool_call(
         self,
@@ -328,6 +354,7 @@ def default_mcp_tool_plane(
     search_endpoint: str | None = None,
     search_index: str | None = None,
     bearer_token_sha256: str | None = None,
+    telemetry: LabTelemetry | None = None,
 ) -> MCPToolPlane:
     """Build an MCPToolPlane from explicit settings or environment variables."""
     resolved_endpoint = (
@@ -349,6 +376,7 @@ def default_mcp_tool_plane(
         search_endpoint=resolved_endpoint,
         search_index=resolved_index,
         bearer_token_sha256=resolved_hash,
+        telemetry=telemetry,
     )
 
 
