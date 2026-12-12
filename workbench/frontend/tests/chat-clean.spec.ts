@@ -257,9 +257,9 @@ test('the Agent designer can end with a downloadable agent spec', async ({
   await expect(page.locator('.assistant-message')).not.toContainText(
     '"instructions"',
   )
-  await expect(card.getByRole('button', { name: /Create agent/ })).toHaveCount(
-    0,
-  )
+  await expect(
+    card.getByRole('button', { name: /Build your own|Create agent/ }),
+  ).toHaveCount(0)
   await expect(card).toContainText(
     'Not publishable in this Lab — download below to run in your own Foundry project.',
   )

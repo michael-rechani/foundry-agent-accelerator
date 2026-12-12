@@ -1400,6 +1400,80 @@
   font-weight: 700;
 }
 
+.arch-trace-timings {
+  font-family: var(--arch-mono);
+  font-size: 9.5px;
+  color: var(--arch-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.arch-node-requests {
+  margin: 0 0 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--arch-border);
+  background: var(--arch-surface-2);
+}
+
+.arch-node-request-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.arch-node-request-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--arch-border);
+  background: var(--arch-surface);
+  color: var(--arch-text);
+  font-size: 10.5px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+
+.arch-node-request-btn:hover,
+.arch-node-request-btn.is-selected {
+  border-color: var(--arch-health, var(--arch-border-strong));
+  background: color-mix(
+    in srgb,
+    var(--arch-health, var(--arch-c-edge)) 10%,
+    var(--arch-surface)
+  );
+}
+
+.arch-node-request-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.arch-node-request-meta {
+  font-family: var(--arch-mono);
+  font-size: 9.5px;
+  color: var(--arch-health, var(--arch-text-muted));
+  flex-shrink: 0;
+}
+
+.arch-explorer.is-lab .arch-stage-wrap {
+  padding: 10px 10px 12px;
+}
+
 .arch-diag-box {
   margin: 6px 0 8px;
   padding: 8px 9px;

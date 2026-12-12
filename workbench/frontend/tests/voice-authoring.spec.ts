@@ -292,7 +292,7 @@ test('automatic external action request is flagged honestly as Connected + human
   // Downstream Create agent action carries the confirmed instruction edit.
   await card
     .getByRole('button', {
-      name: /Start from Document Assistant in Create agent/,
+      name: /Start from Document Assistant in Build your own/,
     })
     .click()
   await expect(

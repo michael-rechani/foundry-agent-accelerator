@@ -2087,6 +2087,264 @@ export const LAYOUTS: Record<Orientation, LayoutDef> = {
   },
 }
 
+export const LAB_NODE_IDS = [
+  'client',
+  'frontdoor',
+  'aca',
+  'pebus',
+  'triage',
+  'workers',
+  'router',
+  'cosmos',
+  'search',
+] as const
+
+export type LabNodeId = (typeof LAB_NODE_IDS)[number]
+
+export const LAB_EDGE_IDS = [
+  'e-client-afd',
+  'e-afd-aca',
+  'e-aca-afd',
+  'e-aca-pe',
+  'e-pe-aca',
+  'e-pe-triage',
+  'e-triage-pe',
+  'e-pe-work',
+  'e-work-pe',
+  'e-work-rtr',
+  'e-rtr-work',
+  'e-pe-cosmos',
+  'e-pe-search',
+] as const
+
+export const LAB_PE_COMPACT_CHIPS: readonly {
+  label: string
+  tone: FlowTone
+  width: number
+  edges: readonly string[]
+}[] = [
+  {
+    label: 'Foundry PE',
+    tone: 'ai',
+    width: 132,
+    edges: ['e-pe-triage', 'e-triage-pe', 'e-pe-work', 'e-work-pe'],
+  },
+  { label: 'Cosmos DB PE', tone: 'data', width: 132, edges: ['e-pe-cosmos'] },
+  { label: 'AI Search PE', tone: 'data', width: 132, edges: ['e-pe-search'] },
+]
+
+export const LAB_TALL_BUS_ENDPOINTS: readonly BusEndpointDef[] = [
+  {
+    y: 108,
+    label: 'Foundry PE',
+    tone: 'ai',
+    edges: ['e-pe-triage', 'e-triage-pe', 'e-pe-work', 'e-work-pe'],
+  },
+  { y: 310, label: 'Cosmos DB PE', tone: 'data', edges: ['e-pe-cosmos'] },
+  { y: 378, label: 'AI Search PE', tone: 'data', edges: ['e-pe-search'] },
+]
+
+export const LAB_LANDSCAPE_CALLOUTS: readonly CalloutDef[] = [
+  { x: 164, y: 209, text: 'TLS 1.3 · WAF', tone: 'edge' },
+  { x: 352, y: 228, text: 'ENTRA · ROUTER · MCP', tone: 'comms' },
+  { x: 830, y: 158, text: 'MODEL ROUTER', tone: 'ai' },
+]
+
+export const LAB_PORTRAIT_CALLOUTS: readonly CalloutDef[] = [
+  { x: 256, y: 146, text: 'PRIVATE LINK', tone: 'edge' },
+  { x: 256, y: 509, text: 'MODEL ROUTER', tone: 'ai' },
+]
+
+export const LAB_LANDSCAPE_ROUTES: Record<string, string> = {
+  'e-client-afd': 'M 117 172 L 117 240',
+  'e-afd-aca': 'M 210 266 L 254 266',
+  'e-aca-afd': 'M 254 292 L 210 292',
+  'e-aca-pe': 'M 450 266 L 476 266',
+  'e-pe-aca': 'M 476 292 L 450 292',
+  'e-pe-work':
+    'M 626 84 L 638 84 Q 644 84, 644 78 L 644 50 Q 644 44, 650 44 L 994 44 Q 1000 44, 1000 50 L 1000 72',
+  'e-work-pe':
+    'M 962 72 L 962 60 Q 962 56, 958 56 L 656 56 Q 652 56, 652 60 L 652 89 Q 652 93, 648 93 L 626 93',
+  'e-pe-triage': 'M 626 108 L 676 108',
+  'e-triage-pe': 'M 676 128 L 626 128',
+  'e-work-rtr': 'M 950 144 L 950 166',
+  'e-rtr-work': 'M 984 166 L 984 144',
+  'e-pe-cosmos': 'M 626 310 L 676 310',
+  'e-pe-search': 'M 626 378 L 676 378',
+}
+
+export const LAB_PORTRAIT_ROUTES: Record<string, string> = {
+  'e-client-afd': 'M 238 83 L 274 83',
+  'e-afd-aca': 'M 366 120 L 366 186',
+  'e-aca-afd': 'M 392 186 L 392 120',
+  'e-aca-pe': 'M 242 252 L 242 274',
+  'e-pe-aca': 'M 270 274 L 270 252',
+  'e-pe-triage': 'M 126 346 L 126 416',
+  'e-triage-pe': 'M 154 416 L 154 346',
+  'e-pe-work': 'M 358 346 L 358 416',
+  'e-work-pe': 'M 386 416 L 386 346',
+  'e-work-rtr': 'M 358 492 L 358 522',
+  'e-rtr-work': 'M 386 522 L 386 492',
+  'e-pe-cosmos':
+    'M 36 320 L 22 320 Q 16 320, 16 326 L 16 678 Q 16 684, 22 684 L 36 684',
+  'e-pe-search':
+    'M 36 304 L 14 304 Q 8 304, 8 310 L 8 748 Q 8 754, 14 754 L 36 754',
+}
+
+export const LAB_LAYOUTS: Record<Orientation, LayoutDef> = {
+  portrait: {
+    viewBox: '0 0 512 810',
+    w: 512,
+    h: 810,
+    zones: [
+      {
+        id: 'z-edge',
+        title: 'EDGE',
+        cidr: 'WAF · TLS 1.3',
+        x: 24,
+        y: 12,
+        w: 464,
+        h: 124,
+        zoneTone: 'work',
+        dashed: true,
+      },
+      {
+        id: 'z-work',
+        title: 'LAB APP & MCP',
+        cidr: 'Private VNet',
+        x: 24,
+        y: 152,
+        w: 464,
+        h: 204,
+        zoneTone: 'work',
+      },
+      {
+        id: 'z-foundry',
+        title: 'MICROSOFT FOUNDRY',
+        cidr: 'Auto-Route · Keyless RBAC',
+        x: 24,
+        y: 376,
+        w: 464,
+        h: 224,
+        zoneTone: 'paas',
+      },
+      {
+        id: 'z-data',
+        title: 'PRIVATE DATA & KNOWLEDGE',
+        cidr: 'Private Endpoints',
+        x: 24,
+        y: 620,
+        w: 464,
+        h: 176,
+        zoneTone: 'data',
+      },
+    ],
+    nodes: {
+      client: { x: 36, y: 46, w: 202, h: 74 },
+      frontdoor: { x: 274, y: 46, w: 202, h: 74 },
+
+      aca: { x: 36, y: 186, w: 440, h: 66 },
+      pebus: { x: 36, y: 274, w: 440, h: 72 },
+
+      triage: { x: 36, y: 416, w: 206, h: 76 },
+      workers: { x: 270, y: 416, w: 206, h: 76 },
+      router: { x: 64, y: 522, w: 384, h: 62 },
+
+      cosmos: { x: 36, y: 656, w: 440, h: 56 },
+      search: { x: 36, y: 726, w: 440, h: 56 },
+    },
+  },
+
+  landscape: {
+    viewBox: '0 0 1106 428',
+    w: 1106,
+    h: 428,
+    zones: [
+      {
+        id: 'z-edge',
+        title: 'EDGE',
+        cidr: 'WAF · TLS 1.3',
+        x: 12,
+        y: 12,
+        w: 210,
+        h: 404,
+        zoneTone: 'work',
+        dashed: true,
+      },
+      {
+        id: 'z-work',
+        title: 'LAB APP & MCP',
+        cidr: 'Private VNet',
+        x: 242,
+        y: 12,
+        w: 396,
+        h: 404,
+        zoneTone: 'work',
+      },
+      {
+        id: 'z-foundry',
+        title: 'MICROSOFT FOUNDRY',
+        cidr: 'Auto-Route · Keyless RBAC',
+        x: 662,
+        y: 12,
+        w: 432,
+        h: 228,
+        zoneTone: 'paas',
+      },
+      {
+        id: 'z-data',
+        title: 'PRIVATE DATA & KNOWLEDGE',
+        cidr: 'Private Endpoints',
+        x: 662,
+        y: 252,
+        w: 432,
+        h: 164,
+        zoneTone: 'data',
+      },
+    ],
+    nodes: {
+      client: { x: 24, y: 96, w: 186, h: 76 },
+      frontdoor: { x: 24, y: 240, w: 186, h: 76 },
+
+      aca: { x: 254, y: 240, w: 196, h: 76 },
+      pebus: { x: 476, y: 44, w: 150, h: 362 },
+
+      triage: { x: 676, y: 72, w: 190, h: 72 },
+      workers: { x: 888, y: 72, w: 194, h: 72 },
+      router: { x: 716, y: 166, w: 352, h: 64 },
+
+      cosmos: { x: 676, y: 284, w: 406, h: 54 },
+      search: { x: 676, y: 350, w: 406, h: 54 },
+    },
+  },
+}
+
+const LAB_NODE_SET = new Set<string>(LAB_NODE_IDS)
+const LAB_EDGE_SET = new Set<string>(LAB_EDGE_IDS)
+
+export const LAB_DEFAULT_NODE: LabNodeId = 'workers'
+
+export function getLabNodes(): Record<string, NodeDef> {
+  const all = getNodesForMode('streamlined')
+  const filtered: Record<string, NodeDef> = {}
+  for (const id of LAB_NODE_IDS) {
+    if (all[id]) filtered[id] = all[id]
+  }
+  return filtered
+}
+
+export function getLabEdges(): EdgeDef[] {
+  return ARCH_CONFIGS.streamlined.edges.filter((edge) =>
+    LAB_EDGE_SET.has(edge.id),
+  )
+}
+
+export function resolveLabSelectedNode(currentNodeId: string): LabNodeId {
+  return LAB_NODE_SET.has(currentNodeId)
+    ? (currentNodeId as LabNodeId)
+    : LAB_DEFAULT_NODE
+}
+
 export function getStepWaves(step: ScenarioStep): string[][] {
   if (step.waves && step.waves.length > 0) return step.waves
   return [step.edges]
@@ -2158,6 +2416,10 @@ export function resolveSelectedNode(
   return currentNodeId in nodes ? currentNodeId : ARCH_CONFIGS[mode].defaultNode
 }
 
-export function getOrientationForWidth(width: number): Orientation {
-  return width >= 720 ? 'landscape' : 'portrait'
+export function getOrientationForWidth(
+  width: number,
+  variant: 'lab' | 'standalone' = 'standalone',
+): Orientation {
+  const breakpoint = variant === 'lab' ? 560 : 720
+  return width >= breakpoint ? 'landscape' : 'portrait'
 }
