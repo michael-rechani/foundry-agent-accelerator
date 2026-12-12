@@ -124,7 +124,7 @@ class BundleTests(unittest.TestCase):
         self.assertEqual(manifest["smoke_test_prompt"], "")
         self.assertNotIn("must-not-be-exported", json.dumps(manifest))
         self.assertEqual(set(bundle.zip_contents(code)),
-                         {"main.py", "demo_tools.py", "requirements.txt"})
+                         {"main.py", "demo_tools.py", "mcp_client.py", "requirements.txt"})
 
     def test_created_export_requires_ready_record_and_matching_runtime(self):
         record, path, _ = self.created_record()

@@ -12,9 +12,19 @@ least-privilege index RBAC model, and private-networking design remain
 applicable when adding Azure AI Search retrieval to a hosted agent.
 
 > [!IMPORTANT]
-> **Status: design record and add-on pattern.** Dated pilot measurements are
-> kept below for reference in [Pilot results (2026-10-01)](#pilot-results-2026-10-01).
-> Current add-on metadata lives in [`addons/knowledge-search/addon.json`](../addons/knowledge-search/addon.json),
+> **Unified runtime MCP tool plane & add-on pattern.** In addition to the
+> standalone [`addons/knowledge-search`](../addons/knowledge-search) add-on,
+> the Lab runtime now exposes keyless Azure AI Search retrieval
+> (`search_policy_guidance`) through its unified private JSON-RPC 2.0 MCP tool
+> plane (`POST /api/mcp`, `GET /api/mcp/tools`), shared across Hosted Agents
+> (`create_knowledge_tools()`), Voice Live, and live Library Preview. Set
+> `knowledge_search_index` in `workbench/infra/main.tf` to inherit the
+> platform's private `ai_search_endpoint`, grant index-scoped
+> `Search Index Data Reader` to the Lab Managed Identity, and populate
+> `KNOWLEDGE_SEARCH_ENDPOINT` and `KNOWLEDGE_SEARCH_INDEX` automatically.
+> Dated pilot measurements are kept below for reference in
+> [Pilot results (2026-10-01)](#pilot-results-2026-10-01). Current add-on
+> metadata lives in [`addons/knowledge-search/addon.json`](../addons/knowledge-search/addon.json),
 > tracked under [#122](https://github.com/michael-rechani/foundry-agent-accelerator/issues/122)
 > and [#54](https://github.com/michael-rechani/foundry-agent-accelerator/issues/54).
 

@@ -11,13 +11,30 @@
       <required-claims><claim name="oid" match="any">${caller_values}</claim></required-claims>
     </validate-azure-ad-token>
     <rate-limit-by-key calls="10" renewal-period="60" counter-key="@(&quot;reviews:&quot; + ((Jwt)context.Variables[&quot;caller&quot;]).Claims.GetValueOrDefault(&quot;oid&quot;, &quot;&quot;))" id="caller-rate" />
+%{ if tokens_per_minute != null ~}
+    <azure-openai-token-limit counter-key="@(&quot;reviews-tokens:&quot; + ((Jwt)context.Variables[&quot;caller&quot;]).Claims.GetValueOrDefault(&quot;oid&quot;, &quot;&quot;))" tokens-per-minute="${tokens_per_minute}" estimate-prompt-tokens="true" tokens-consumed-header-name="x-tokens-consumed" remaining-tokens-header-name="x-tokens-remaining" id="caller-token-limit" />
+%{ endif ~}
+%{ if emit_token_metrics ~}
+    <azure-openai-emit-token-metric namespace="foundry-reviews">
+      <dimension name="Caller" value="@(((Jwt)context.Variables[&quot;caller&quot;]).Claims.GetValueOrDefault(&quot;oid&quot;, &quot;unknown&quot;))" />
+      <dimension name="API" value="@(context.Api.Name)" />
+    </azure-openai-emit-token-metric>
+%{ endif ~}
     <validate-content unspecified-content-type-action="prevent" max-size="65536" size-exceeded-action="prevent" id="request-validation">
       <content type="application/json" validate-as="json" action="prevent" allow-additional-properties="false" />
     </validate-content>
+%{ if enable_streaming ~}
+    <set-body>@{
+        var request = context.Request.Body.As&lt;JObject&gt;();
+        var stream = request["stream"] != null &amp;&amp; (bool)request["stream"];
+        return new JObject(new JProperty("input", (string)request["input"]), new JProperty("store", false), new JProperty("stream", stream)).ToString();
+    }</set-body>
+%{ else ~}
     <set-body>@{
         var request = context.Request.Body.As&lt;JObject&gt;();
         return new JObject(new JProperty("input", (string)request["input"]), new JProperty("store", false), new JProperty("stream", false)).ToString();
     }</set-body>
+%{ endif ~}
     <set-header name="Content-Type" exists-action="override"><value>application/json</value></set-header>
     <set-header name="api-key" exists-action="delete" />
     <set-header name="Ocp-Apim-Subscription-Key" exists-action="delete" />
@@ -27,7 +44,11 @@
     <authentication-managed-identity resource="https://ai.azure.com" ignore-error="false" />
   </inbound>
   <backend>
+%{ if enable_streaming ~}
+    <forward-request buffer-response="false" timeout="180" follow-redirects="false" fail-on-error-status-code="true" />
+%{ else ~}
     <forward-request timeout="180" follow-redirects="false" fail-on-error-status-code="true" />
+%{ endif ~}
   </backend>
   <outbound>
     <base />
@@ -36,12 +57,12 @@
   </outbound>
   <on-error>
     <return-response>
-      <set-status code="@(context.LastError.PolicyId == &quot;caller-auth&quot; ? 401 : context.LastError.PolicyId == &quot;caller-rate&quot; ? 429 : context.LastError.PolicyId == &quot;request-validation&quot; ? 400 : 502)" reason="Request failed" />
+      <set-status code="@(context.LastError.PolicyId == &quot;caller-auth&quot; ? 401 : (context.LastError.PolicyId == &quot;caller-rate&quot; || context.LastError.PolicyId == &quot;caller-token-limit&quot;) ? 429 : context.LastError.PolicyId == &quot;request-validation&quot; ? 400 : 502)" reason="Request failed" />
       <set-header name="Content-Type" exists-action="override"><value>application/json</value></set-header>
       <set-header name="Cache-Control" exists-action="override"><value>no-store</value></set-header>
       <set-header name="x-correlation-id" exists-action="override"><value>@(context.RequestId.ToString())</value></set-header>
       <set-body>@{
-          var category = context.LastError.PolicyId == "caller-auth" ? "unauthorized" : context.LastError.PolicyId == "caller-rate" ? "rate_limited" : context.LastError.PolicyId == "request-validation" ? "invalid_request" : "backend_unavailable";
+          var category = context.LastError.PolicyId == "caller-auth" ? "unauthorized" : (context.LastError.PolicyId == "caller-rate" || context.LastError.PolicyId == "caller-token-limit") ? "rate_limited" : context.LastError.PolicyId == "request-validation" ? "invalid_request" : "backend_unavailable";
           return new JObject(new JProperty("error", category), new JProperty("correlation_id", context.RequestId.ToString())).ToString();
       }</set-body>
     </return-response>

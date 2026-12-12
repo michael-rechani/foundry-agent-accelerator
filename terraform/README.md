@@ -366,8 +366,8 @@ coordinator:
 ```hcl
 coordinator_agent_access = {
   principal_id = "<orchestrator agent identity principal ID>"
-  # Optional. Lists the downstream hosted agents this principal may invoke.
-  specialist_agents = ["finance-contract-control-agent", "document-intake-agent"]
+  # Optional. Lists the downstream agents this principal may invoke.
+  specialist_agents = ["finance-contract-control-agent", "document-intake-prompt-agent"]
 }
 ```
 
@@ -465,12 +465,35 @@ terraform -chdir=terraform output -raw api_management_gateway_url
 
 After deploying and testing a coordinator, configure `review_api` to select its
 named endpoint and a specific Microsoft Entra ID audience, caller object IDs, and
-client app IDs. The default is null, so no API is published. See the
+client app IDs. The default is null, so no API is published. `review_api` also
+supports optional `tokens_per_minute`, `emit_token_metrics`, and
+`enable_streaming` (`buffer-response="false"` for SSE). See the
 [publication runbook and acceptance gates](../docs/apim-review-api.md).
 
+### Optional Foundry AI Gateway
+
+When `enable_api_management = true`, set `ai_gateway` (default `null`) to
+publish governed model and MCP tool APIs through APIM Standard v2 (`ai-gateway.tf`):
+
+- **Model API (`ai_gateway_models_url` -> `/ai-gateway/openai`):** Exposes
+  `POST /v1/responses` and `POST /deployments/{deployment-id}/chat/completions`
+  with Microsoft Entra ID JWT validation (allowlisted `oid` and
+  `client-application-ids`), per-caller RPM `rate-limit-by-key`,
+  `azure-openai-token-limit`, optional `llm-content-safety` (`shield-prompt="true"`),
+  `azure-openai-emit-token-metric`, system-assigned Managed Identity auth
+  (`Cognitive Services User`), backend circuit breaking (`429`/`5xx`), optional
+  secondary failover pool (`secondary_endpoints`), and SSE streaming toggle.
+- **MCP Tool API (`ai_gateway_mcp_url` -> `/ai-gateway/mcp`):** Optional when
+  `mcp_backend_url` is set. Exposes `POST /` (JSON-RPC 2.0) and `GET /tools`
+  with Entra JWT allowlist, per-caller rate limiting, POST payload validation,
+  and header sanitization. Wire `workbench/infra` with `mcp_token_secret_id`,
+  `mcp_token_secret_resource_id`, and `mcp_gateway_subnet_prefix` (from
+  `api_management_subnet_prefix`) to enforce private ingress and shared-secret
+  bearer verification (`WORKBENCH_MCP_TOKEN_SHA256`).
+
 Run `python -m unittest scripts/terraform/test_review_api_validation.py -v` for
-isolated input validation and rendered policy checks. These tests don't contact
-Azure or validate the live gateway.
+isolated input validation and rendered policy checks across both `review_api`
+and `ai_gateway`. These tests don't contact Azure or validate the live gateway.
 
 ## Foundry safety guardrails
 

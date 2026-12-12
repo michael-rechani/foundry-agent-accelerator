@@ -265,7 +265,7 @@ class IntentRouterUnitTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
     async def test_classify_and_route_falls_back_to_first_specialist_without_coordinator(self):
         specialists_only = sample_registry(INTAKE_SPECIALIST, ESCALATION_SPECIALIST)
         gateway = AsyncMock()
-        gateway.classify_intent.return_value = '{"agent_id":"unclear","confidence":"low","reason":"ambiguous"}'
+        gateway.classify_intent.return_value = "not valid json"
 
         decision = await classify_and_route(
             "Help me with this",
@@ -275,7 +275,91 @@ class IntentRouterUnitTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             budgets=self.budgets,
         )
         self.assertTrue(decision.fallback)
+        self.assertEqual(decision.action, "fallback")
         self.assertEqual(decision.target["id"], "document-intake")
+
+    async def test_classify_and_route_clarifies_when_ambiguous_without_coordinator(self):
+        specialists_only = sample_registry(INTAKE_SPECIALIST, ESCALATION_SPECIALIST)
+        gateway = AsyncMock()
+        gateway.classify_intent.return_value = json.dumps({
+            "agent_id": "unclear",
+            "confidence": "low",
+            "reason": "ambiguous",
+            "clarifying_question": "Are you extracting form fields or triaging a support escalation?",
+        })
+
+        decision = await classify_and_route(
+            "Help me with this",
+            registry=specialists_only,
+            settings=self.settings,
+            gateway=gateway,
+            budgets=self.budgets,
+        )
+        self.assertFalse(decision.fallback)
+        self.assertEqual(decision.action, "clarify")
+        self.assertEqual(decision.target["id"], AUTO_AGENT_ID)
+        self.assertIn("Are you extracting form fields", decision.clarify_text)
+        self.assertIn("Document & form extraction", decision.clarify_text)
+        self.assertIn("Support escalation triage", decision.clarify_text)
+        self.assertEqual(decision.public_payload()["action"], "clarify")
+        self.assertEqual(decision.status_payload()["action"], "clarify")
+
+        # Low-confidence single specialist without coordinator also asks for clarification.
+        gateway.classify_intent.return_value = json.dumps({
+            "agent_id": "document-intake",
+            "confidence": "low",
+            "reason": "unsure",
+        })
+        low_decision = await classify_and_route(
+            "Can you look at this?",
+            registry=specialists_only,
+            settings=self.settings,
+            gateway=gateway,
+            budgets=self.budgets,
+        )
+        self.assertEqual(low_decision.action, "clarify")
+        self.assertFalse(low_decision.fallback)
+
+    async def test_classify_and_route_multi_specialist_fanout_and_coordinator_preference(self):
+        specialists_only = sample_registry(INTAKE_SPECIALIST, ESCALATION_SPECIALIST)
+        gateway = AsyncMock()
+        gateway.classify_intent.return_value = json.dumps({
+            "agent_id": "multi",
+            "agent_ids": ["document-intake", "hidden-agent", "customer-support-escalation", "document-intake"],
+            "confidence": "high",
+            "reason": "needs both form extraction and SLA triage",
+        })
+
+        decision = await classify_and_route(
+            "Extract the fields from this form and triage the customer SLA escalation.",
+            registry=specialists_only,
+            settings=self.settings,
+            gateway=gateway,
+            budgets=self.budgets,
+        )
+        self.assertFalse(decision.fallback)
+        self.assertEqual(decision.action, "multi")
+        self.assertEqual([a["id"] for a in decision.targets], ["document-intake", "customer-support-escalation"])
+        self.assertEqual(
+            decision.public_payload()["target_agent_ids"],
+            ["document-intake", "customer-support-escalation"],
+        )
+        self.assertEqual(
+            decision.status_payload()["agent_ids"],
+            ["document-intake", "customer-support-escalation"],
+        )
+
+        # When a coordinator exists, multi still delegates cleanly to the coordinator.
+        coord_decision = await classify_and_route(
+            "Extract the fields from this form and triage the customer SLA escalation.",
+            registry=self.registry,
+            settings=self.settings,
+            gateway=gateway,
+            budgets=self.budgets,
+        )
+        self.assertTrue(coord_decision.fallback)
+        self.assertEqual(coord_decision.action, "fallback")
+        self.assertEqual(coord_decision.target["id"], "flagship-coordinator")
 
     def test_build_triage_instructions_lists_only_visible_specialists(self):
         instructions = build_triage_instructions([INTAKE_SPECIALIST, ESCALATION_SPECIALIST])

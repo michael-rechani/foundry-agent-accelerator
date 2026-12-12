@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse
 from pydantic import Field, ValidationError, field_validator
 
 from agent_publisher import (
-    FoundryPublisher, PublicationError, encrypted_reasoning_requested, resource_name, runtime_package,
+    FoundryPublisher, PublicationError, agent_kind_of, encrypted_reasoning_requested, resource_name, runtime_package,
 )
 from agent_runtime.demo_tools import PROMPT_ONLY_ID
 from agent_scorecards import SCORECARDS
@@ -370,20 +370,25 @@ class AgentCreations:
 
     def catalog_agent(self, document):
         template = document["template"]
+        kind = document.get("agent_kind", "hosted")
         configuration = (
             "This agent uses the saved setup under Made in this Lab, published as a named Foundry hosted version. "
             "Task instructions were chosen before creation; tools and runtime code come from the reviewed "
             "Lab template. A chat message does not edit the deployed setup."
         )
-        if document["template_id"] == PROMPT_ONLY_ID:
+        if kind == "prompt" or document["template_id"] == PROMPT_ONLY_ID:
             configuration = (
-                "This shared Foundry agent uses the task instructions reviewed before creation. "
-                "It has no tools or external sources. A chat message does not edit the deployed setup."
+                "This shared Foundry Prompt Agent uses the task instructions reviewed before creation "
+                "without a hosted container. It has no tools or external sources. A chat message does not edit the deployed setup."
             )
+        runtime_tools = {tool["name"]: document["runtime_name"] for tool in template["tools"]}
+        if runtime_tools and kind != "prompt":
+            runtime_tools["search_policy_guidance"] = document["runtime_name"]
         entry = {
             "id": document["id"], "label": document["name"], "category": "Made in this Lab",
             "description": template["description"], "agent": document["runtime_name"],
-            "tools": {tool["name"]: document["runtime_name"] for tool in template["tools"]},
+            "agent_kind": kind,
+            "tools": runtime_tools,
             "prompts": [{"label": "Try the sample", "text": template["sample_input"]}],
             "guidance": {
                 "input": template["input"], "output": template["output"],
@@ -402,6 +407,7 @@ class AgentCreations:
             "created_at", "updated_at", "_etag", "error", "events", "operation", "model", "runtime_hash",
         )}
         result["template_label"] = document["template"]["label"]
+        result["agent_kind"] = document.get("agent_kind", "hosted")
         result["model_profile"] = deepcopy(document.get("model_profile"))
         result["created_by"] = sanitize_created_by(document.get("created_by"))
         if "include_encrypted_reasoning" in document:
@@ -496,6 +502,7 @@ class AgentCreations:
         if not self.owned(document):
             return self.error(request, 404, "agent_not_found")
         encrypted_reasoning_requested(document)
+        agent_kind_of(document)
         if request.headers.get("if-match") != document["_etag"]:
             return self.error(request, 409, "agent_changed")
         if identifier in self.tasks:
@@ -558,8 +565,10 @@ class AgentCreations:
             if inspection is not None and not inspection.malformed and inspection.principal is not None
             else None
         )
+        agent_kind = "prompt" if (prompt_only or not source.get("tools")) else "hosted"
         document = {
             **setup, "id": identifier, "kind": "created-agent", "workspace": "shared", "project": self.project,
+            "agent_kind": agent_kind,
             "setup_hash": digest, "runtime_hash": bundle_hash, "runtime_name": resource_name(identifier),
             "model": self.config.model_for(profile["id"]), "model_profile": profile, "template": template, "version": None,
             "include_encrypted_reasoning": self.config.hosted_includes_encrypted_reasoning(profile["id"]),

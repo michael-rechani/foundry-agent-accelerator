@@ -1,6 +1,7 @@
 """Offline source/configuration bundles; only the deploy subcommand calls Azure."""
 
 import argparse
+import ast
 import hashlib
 import io
 import json
@@ -34,12 +35,14 @@ MAX_BYTES = 2 * 1024 * 1024
 MAX_README_BYTES = 64 * 1024
 # Every file a prebuilt package may hold. Lab-created packages have a separate allowlist.
 PACKAGE_FILES = {"main.py", "requirements.txt", "instructions.md", "configuration.py", *SHARED_FILES}
-LAB_RUNTIME_FILES = {"main.py", "requirements.txt", "demo_tools.py"}
+REQUIRED_LAB_RUNTIME_FILES = {"main.py", "requirements.txt", "demo_tools.py"}
+LAB_RUNTIME_FILES = REQUIRED_LAB_RUNTIME_FILES | {"mcp_client.py"}
 REQUIRED_BUNDLE_FILES = {"manifest.json", "agent.zip"}
 ALLOWED_BUNDLE_FILES = REQUIRED_BUNDLE_FILES | {"README.md"}
 SHA256 = re.compile(r"[a-f0-9]{64}")
 ENCRYPTED_REASONING = "AGENT_INCLUDE_ENCRYPTED_REASONING"
 REASONING_CAPABILITY = b'HOSTED_RUNTIME_CAPABILITIES = ("encrypted_reasoning_v1",)'
+CAPABILITIES_PREFIX = b"HOSTED_RUNTIME_CAPABILITIES = "
 FIELDS = {
     "schema_version", "kind", "name", "description", "instructions", "model",
     "runtime", "cpu", "memory", "environment", "smoke_test_prompt",
@@ -166,7 +169,7 @@ def validate_archive(manifest, code):
     required = {"main.py", "requirements.txt"}
     allowed = PACKAGE_FILES
     if manifest["kind"] == "lab-created":
-        required = LAB_RUNTIME_FILES
+        required = REQUIRED_LAB_RUNTIME_FILES
         allowed = LAB_RUNTIME_FILES
     if not required <= files.keys() <= allowed:
         raise ValueError("Runtime archive has missing or unsupported files")
@@ -176,7 +179,14 @@ def validate_archive(manifest, code):
 
 
 def supports_encrypted_reasoning(files):
-    return files["main.py"].splitlines().count(REASONING_CAPABILITY) == 1
+    matches = [line for line in files["main.py"].splitlines() if line.startswith(CAPABILITIES_PREFIX)]
+    if len(matches) != 1:
+        return False
+    try:
+        parsed = ast.literal_eval(matches[0][len(CAPABILITIES_PREFIX):].decode("utf-8"))
+    except (SyntaxError, UnicodeDecodeError, ValueError):
+        return False
+    return isinstance(parsed, tuple) and all(isinstance(item, str) for item in parsed) and "encrypted_reasoning_v1" in parsed
 
 
 def validate_lab_environment(manifest, environment, checks, files):

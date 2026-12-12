@@ -53,7 +53,10 @@ class LibraryPreviewTests(unittest.TestCase):
             self.assertEqual(agent["agent"], PREVIEW_AGENT)
             self.assertTrue(agent["preview"])
             self.assertEqual(agent["model_profile"], template["model_profile"])
-            self.assertEqual(agent["tools"], {tool["name"]: PREVIEW_AGENT for tool in template["tools"]})
+            expected_tools = {tool["name"]: PREVIEW_AGENT for tool in template["tools"]}
+            if expected_tools:
+                expected_tools["search_policy_guidance"] = PREVIEW_AGENT
+            self.assertEqual(agent["tools"], expected_tools)
 
     def test_agent_designer_is_a_toolless_conversation(self):
         agent = preview_agent(DESIGNER_ID, include_unfinished=False)

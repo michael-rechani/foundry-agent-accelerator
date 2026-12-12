@@ -2,12 +2,14 @@
 
 [Home](../README.md) / [Docs](README.md) / [Demo guide](demos.md) / Agent creation
 
-The Lab can prepare a task setup from a built-in template, publish a real named
-Microsoft Foundry hosted agent after operator confirmation, and open that agent
-in **Chat**. It's written for operators and demo leads who need to enable and
-try the feature without overstating what it does. The result is a small
-demonstration path. It isn't an unrestricted agent designer or a production
-agent-management service.
+The Lab can prepare a task setup from a built-in template or custom prompt,
+publish a real named Microsoft Foundry agent (**Hosted Agent** container for
+tool-using templates or zero-container **native Foundry Prompt Agent** via
+`PromptAgentDefinition` for toolless/prompt-only agents) after operator
+confirmation, and open that agent in **Chat**. It's written for operators and
+demo leads who need to enable and try the feature without overstating what it
+does. The result is a small demonstration path. It isn't an unrestricted agent
+designer or a production agent-management service.
 
 ## In this guide
 
@@ -32,14 +34,17 @@ agent**. Review the display name and edit the exact task instructions. The Lab
 checks the name and instructions before saving a receipt or sending a request.
 It applies its fixed sample-data policy, which tells the agent to answer once
 without repeating content. This policy does not change the stored task
-instructions or their length limit. The Lab does not attach tools, knowledge
-sources, document retrieval, or external integrations, even if the spec lists
-them. When library previews are enabled, **Try these instructions** sends one
-fictional sample message to the model after a separate cost confirmation. This
-is a draft response, not a hosted agent or a readiness check. Chat with a created
-prompt-only agent keeps one copy if two identical, substantial bulleted
-answers are concatenated with no separator. Short, partial, or nonidentical
-repetition is left as returned, and the cleanup event logs no answer content.
+instructions or their length limit. Prompt-only agents publish directly as
+zero-container **native Microsoft Foundry Prompt Agents** (`PromptAgentDefinition`,
+`agent_kind: "prompt"`) with no ACR image build or container startup wait. The
+Lab does not attach tools, knowledge sources, document retrieval, or external
+integrations, even if the spec lists them. When library previews are enabled,
+**Try these instructions** sends one fictional sample message to the model
+after a separate cost confirmation. This is a draft response, not a published
+agent or a readiness check. Chat with a created prompt-only agent keeps one copy
+if two identical, substantial bulleted answers are concatenated with no
+separator. Short, partial, or nonidentical repetition is left as returned, and
+the cleanup event logs no answer content.
 
 Publishing uses the existing operator/access and cost gates and creates a shared
 Lab agent, not a private agent namespace. If a submission is uncertain, check

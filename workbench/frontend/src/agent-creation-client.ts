@@ -44,6 +44,7 @@ export type CreatedAgent = {
   name: string
   template_id: string
   template_label?: string
+  agent_kind?: 'hosted' | 'prompt'
   instructions: string
   runtime_name: string
   version: string | null

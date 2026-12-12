@@ -228,7 +228,9 @@ class AgentCreationTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(self.publisher.done.wait(), 1)
         ready = (await self.client.get(path)).json()
         self.assertEqual(ready["status"], "ready")
+        self.assertEqual(ready["agent_kind"], "prompt")
         self.assertEqual(ready["agent"]["id"], identifier)
+        self.assertEqual(ready["agent"]["agent_kind"], "prompt")
         self.assertEqual(ready["agent"]["tools"], {})
         self.assertEqual(ready["instructions"], self.body["instructions"])
         self.assertEqual([operation for operation, _ in self.publisher.calls], ["create", "resume"])
@@ -766,8 +768,8 @@ class AgentCreationTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
 
     async def test_lookup_catalogs_report_fixed_local_tools(self):
         expected = {
-            "customer-support-escalation": {"lookup_support_account", "lookup_escalation_policy", "calculate_sla_elapsed"},
-            "finance-contract-control": {"lookup_vendor_contract", "lookup_approval_matrix", "calculate_control_math"},
+            "customer-support-escalation": {"lookup_support_account", "lookup_escalation_policy", "calculate_sla_elapsed", "search_policy_guidance"},
+            "finance-contract-control": {"lookup_vendor_contract", "lookup_approval_matrix", "calculate_control_math", "search_policy_guidance"},
         }
         for template_id, tools in expected.items():
             with self.subTest(template_id=template_id):

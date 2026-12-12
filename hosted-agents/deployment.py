@@ -28,6 +28,7 @@ NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_-]{0,63}")
 MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 RUNTIME = re.compile(r"[a-z][a-z0-9_]{0,63}")
 TERMINAL_FAILURE_STATUSES = frozenset({"failed", "canceled", "cancelled", "deleted"})
+AGENT_KINDS = frozenset({"hosted", "prompt"})
 # Prebuilt hosted-agent samples under hosted-agents/ (folders with main.py).
 PREBUILT_AGENTS = {
     "basic-responses-agent": False,
@@ -51,6 +52,7 @@ class AgentProfile:
     delegation_checks: tuple[tuple[str, str] | tuple[str, str, str], ...] = ()
     environment_variables: tuple[tuple[str, str], ...] = ()
     code_archive: bytes | None = None
+    agent_kind: str = "hosted"
 
 
 def positive_number(value: str) -> str:
@@ -474,6 +476,8 @@ def report_agent_identity(created) -> None:
 
 def deploy(profile: AgentProfile, args: argparse.Namespace) -> None:
     validate_deploy_args(args)
+    if profile.agent_kind not in AGENT_KINDS:
+        raise ValueError(f"Unsupported agent_kind: {profile.agent_kind!r}")
 
     from azure.ai.projects import AIProjectClient
     from azure.ai.projects.models import (
@@ -482,6 +486,7 @@ def deploy(profile: AgentProfile, args: argparse.Namespace) -> None:
         CodeDependencyResolution,
         FixedRatioVersionSelectionRule,
         HostedAgentDefinition,
+        PromptAgentDefinition,
         ProtocolConfiguration,
         ProtocolVersionRecord,
         ResponsesProtocolConfiguration,
@@ -489,55 +494,75 @@ def deploy(profile: AgentProfile, args: argparse.Namespace) -> None:
     )
     from azure.identity import DefaultAzureCredential
 
+    is_prompt_agent = profile.agent_kind == "prompt"
+
     with tempfile.TemporaryDirectory(prefix="foundry-agent-") as temporary:
         package_path = Path(temporary) / "agent.zip"
-        if profile.code_archive is None:
-            create_package(profile.source_directory, package_path)
-        else:
-            package_path.write_bytes(profile.code_archive)
-        digest = hashlib.sha256(package_path.read_bytes()).hexdigest()
+        digest = ""
+        if not is_prompt_agent:
+            if profile.code_archive is None:
+                create_package(profile.source_directory, package_path)
+            else:
+                package_path.write_bytes(profile.code_archive)
+            digest = hashlib.sha256(package_path.read_bytes()).hexdigest()
 
         with (
-            package_path.open("rb") as package,
             DefaultAzureCredential() as credential,
             AIProjectClient(endpoint=args.endpoint, credential=credential, **FOUNDRY_CLIENT_OPTIONS) as client,
         ):
             verify_specialist_endpoints(client, profile, args.agent_name)
             client.deployments.get(name=args.model)
             original_endpoint = endpoint_snapshot(client, args.agent_name)
-            created = client.agents.create_version_from_code(
-                agent_name=args.agent_name,
-                description=profile.description,
-                metadata={"source_sha256": digest},
-                definition=HostedAgentDefinition(
-                    cpu=args.cpu,
-                    memory=args.memory,
-                    code_configuration=CodeConfiguration(
-                        runtime=args.runtime,
-                        entry_point=["python", "main.py"],
-                        dependency_resolution=CodeDependencyResolution.REMOTE_BUILD,
-                    ),
-                    environment_variables={
-                        **dict(profile.environment_variables),
-                        "FOUNDRY_PROJECT_ENDPOINT": args.endpoint,
-                        "FOUNDRY_MODEL_NAME": args.model,
-                        "AGENT_NAME": args.agent_name,
-                        "AGENT_INSTRUCTIONS": args.instructions,
-                        "AGENT_STORE_RESPONSES": "false",
-                        "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT": "false",
-                        "ENABLE_SENSITIVE_DATA": "false",
-                        "AZURE_TRACING_GEN_AI_CONTENT_RECORDING_ENABLED": "false",
-                        "APPLICATIONINSIGHTS_AUTH_MODE": "entra",
-                        "APPLICATIONINSIGHTS_STATSBEAT_DISABLED_ALL": "true",
+            if is_prompt_agent:
+                instructions_sha256 = hashlib.sha256(args.instructions.encode("utf-8")).hexdigest()
+                created = client.agents.create_version(
+                    agent_name=args.agent_name,
+                    description=profile.description,
+                    metadata={
+                        "agent_kind": "prompt",
+                        "instructions_sha256": instructions_sha256,
                     },
-                    protocol_versions=[
-                        ProtocolVersionRecord(protocol="responses", version="2.0.0")
-                    ],
-                ),
-                code=package,
-                code_zip_sha256=digest,
-            )
-            print(f"Created {args.agent_name} version {created.version}")
+                    definition=PromptAgentDefinition(
+                        model=args.model,
+                        instructions=args.instructions,
+                    ),
+                )
+                print(f"Created prompt agent {args.agent_name} version {created.version}")
+            else:
+                with package_path.open("rb") as package:
+                    created = client.agents.create_version_from_code(
+                        agent_name=args.agent_name,
+                        description=profile.description,
+                        metadata={"source_sha256": digest},
+                        definition=HostedAgentDefinition(
+                            cpu=args.cpu,
+                            memory=args.memory,
+                            code_configuration=CodeConfiguration(
+                                runtime=args.runtime,
+                                entry_point=["python", "main.py"],
+                                dependency_resolution=CodeDependencyResolution.REMOTE_BUILD,
+                            ),
+                            environment_variables={
+                                **dict(profile.environment_variables),
+                                "FOUNDRY_PROJECT_ENDPOINT": args.endpoint,
+                                "FOUNDRY_MODEL_NAME": args.model,
+                                "AGENT_NAME": args.agent_name,
+                                "AGENT_INSTRUCTIONS": args.instructions,
+                                "AGENT_STORE_RESPONSES": "false",
+                                "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT": "false",
+                                "ENABLE_SENSITIVE_DATA": "false",
+                                "AZURE_TRACING_GEN_AI_CONTENT_RECORDING_ENABLED": "false",
+                                "APPLICATIONINSIGHTS_AUTH_MODE": "entra",
+                                "APPLICATIONINSIGHTS_STATSBEAT_DISABLED_ALL": "true",
+                            },
+                            protocol_versions=[
+                                ProtocolVersionRecord(protocol="responses", version="2.0.0")
+                            ],
+                        ),
+                        code=package,
+                        code_zip_sha256=digest,
+                    )
+                print(f"Created {args.agent_name} version {created.version}")
             report_agent_identity(created)
 
             attempted_endpoint = None

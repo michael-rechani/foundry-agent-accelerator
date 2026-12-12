@@ -28,6 +28,7 @@ export type Agent = {
     configuration: string
   }
   agent: string
+  agent_kind?: 'hosted' | 'prompt'
   tools: Record<string, string>
   prompts: { label: string; text: string }[]
 }
@@ -95,6 +96,9 @@ export function validAgent(value: unknown): value is Agent {
     ['id', 'label', 'category', 'description', 'agent'].every(
       (key) => typeof value[key] === 'string' && value[key].trim().length > 0,
     ) &&
+    (value.agent_kind === undefined ||
+      value.agent_kind === 'hosted' ||
+      value.agent_kind === 'prompt') &&
     (value.created_by === undefined ||
       value.created_by === null ||
       validOwner(value.created_by)) &&

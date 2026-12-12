@@ -51,6 +51,18 @@ def encrypted_reasoning_requested(document):
     return requested
 
 
+AGENT_KINDS = frozenset({"hosted", "prompt"})
+
+
+def agent_kind_of(document):
+    if "agent_kind" not in document:
+        return "hosted"
+    kind = document["agent_kind"]
+    if not isinstance(kind, str) or kind not in AGENT_KINDS:
+        raise PublicationError("invalid_runtime_settings")
+    return kind
+
+
 def ownership(document):
     metadata = {
         "workbench_creation_id": document["id"],
@@ -60,6 +72,8 @@ def ownership(document):
     }
     if "include_encrypted_reasoning" in document:
         metadata["workbench_encrypted_reasoning"] = str(encrypted_reasoning_requested(document)).lower()
+    if "agent_kind" in document:
+        metadata["workbench_agent_kind"] = agent_kind_of(document)
     return metadata
 
 
@@ -187,13 +201,17 @@ class FoundryPublisher:
 
     async def create(self, document, progress):
         from azure.ai.projects.models import (
-            CodeConfiguration, CodeDependencyResolution, HostedAgentDefinition, ProtocolVersionRecord,
+            CodeConfiguration, CodeDependencyResolution, HostedAgentDefinition,
+            PromptAgentDefinition, ProtocolVersionRecord,
         )
 
+        kind = agent_kind_of(document)
         include_encrypted_reasoning = encrypted_reasoning_requested(document)
-        package, digest = runtime_package()
-        if digest != document["runtime_hash"]:
-            raise PublicationError("runtime_changed")
+        package = digest = None
+        if kind == "hosted":
+            package, digest = runtime_package()
+            if digest != document["runtime_hash"]:
+                raise PublicationError("runtime_changed")
         async with self.client() as client:
             try:
                 await client.agents.get(agent_name=document["runtime_name"])
@@ -206,36 +224,48 @@ class FoundryPublisher:
             except ResourceNotFoundError as problem:
                 raise PublicationError("model_unavailable") from problem
 
-            await progress("uploading", publication_started=True)
-            with CodeArchive(package) as code:
-                created = await client.agents.create_version_from_code(
+            if kind == "prompt":
+                await progress("publishing", publication_started=True)
+                created = await client.agents.create_version(
                     agent_name=document["runtime_name"],
-                    description="Lab demonstration with sample data: " + document["template_id"],
+                    description="Lab prompt agent: " + document["template_id"],
                     metadata=ownership(document),
-                    definition=HostedAgentDefinition(
-                        cpu="0.5", memory="1Gi",
-                        code_configuration=CodeConfiguration(
-                            runtime="python_3_14", entry_point=["python", "main.py"],
-                            dependency_resolution=CodeDependencyResolution.REMOTE_BUILD,
-                        ),
-                        environment_variables={
-                            "FOUNDRY_PROJECT_ENDPOINT": self.endpoint,
-                            "FOUNDRY_MODEL_NAME": document["model"],
-                            "AGENT_NAME": document["runtime_name"],
-                            "AGENT_INSTRUCTIONS": document["instructions"],
-                            "AGENT_STORE_RESPONSES": "false",
-                            "AGENT_INCLUDE_ENCRYPTED_REASONING": str(include_encrypted_reasoning).lower(),
-                            "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT": "false",
-                            "ENABLE_SENSITIVE_DATA": "false",
-                            "AZURE_TRACING_GEN_AI_CONTENT_RECORDING_ENABLED": "false",
-                            "APPLICATIONINSIGHTS_AUTH_MODE": "entra",
-                            "APPLICATIONINSIGHTS_STATSBEAT_DISABLED_ALL": "true",
-                            "DEMO_TEMPLATE_ID": document["template_id"],
-                        },
-                        protocol_versions=[ProtocolVersionRecord(protocol="responses", version="2.0.0")],
+                    definition=PromptAgentDefinition(
+                        model=document["model"],
+                        instructions=document["instructions"],
                     ),
-                    code=code, code_zip_sha256=digest,
                 )
+            else:
+                await progress("uploading", publication_started=True)
+                with CodeArchive(package) as code:
+                    created = await client.agents.create_version_from_code(
+                        agent_name=document["runtime_name"],
+                        description="Lab demonstration with sample data: " + document["template_id"],
+                        metadata=ownership(document),
+                        definition=HostedAgentDefinition(
+                            cpu="0.5", memory="1Gi",
+                            code_configuration=CodeConfiguration(
+                                runtime="python_3_14", entry_point=["python", "main.py"],
+                                dependency_resolution=CodeDependencyResolution.REMOTE_BUILD,
+                            ),
+                            environment_variables={
+                                "FOUNDRY_PROJECT_ENDPOINT": self.endpoint,
+                                "FOUNDRY_MODEL_NAME": document["model"],
+                                "AGENT_NAME": document["runtime_name"],
+                                "AGENT_INSTRUCTIONS": document["instructions"],
+                                "AGENT_STORE_RESPONSES": "false",
+                                "AGENT_INCLUDE_ENCRYPTED_REASONING": str(include_encrypted_reasoning).lower(),
+                                "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT": "false",
+                                "ENABLE_SENSITIVE_DATA": "false",
+                                "AZURE_TRACING_GEN_AI_CONTENT_RECORDING_ENABLED": "false",
+                                "APPLICATIONINSIGHTS_AUTH_MODE": "entra",
+                                "APPLICATIONINSIGHTS_STATSBEAT_DISABLED_ALL": "true",
+                                "DEMO_TEMPLATE_ID": document["template_id"],
+                            },
+                            protocol_versions=[ProtocolVersionRecord(protocol="responses", version="2.0.0")],
+                        ),
+                        code=code, code_zip_sha256=digest,
+                    )
             self.verify_version(document, created)
             await progress("provisioning", version=str(created.version))
             await self.finish(client, document, progress)

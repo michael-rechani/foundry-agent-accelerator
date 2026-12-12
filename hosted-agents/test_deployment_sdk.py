@@ -338,6 +338,47 @@ class DeploymentSDKTests(unittest.TestCase):
         self.client.agents.delete_version.assert_called_once()
         self.smoke.assert_not_called()
 
+    def test_prompt_agent_deploys_with_prompt_definition_without_uploading_code(self):
+        prompt_profile = AgentProfile(
+            Path(__file__).parent / "basic-responses-agent",
+            "document-intake-prompt-agent",
+            "Flagship Lab prompt agent: Document Assistant (document-intake)",
+            "Answer strictly from supplied text.",
+            "Pull fields from Form 1.",
+            agent_kind="prompt",
+        )
+        prompt_args = deepcopy(self.args)
+        prompt_args.agent_name = prompt_profile.name
+        prompt_args.instructions = prompt_profile.instructions
+        prompt_args.smoke_test_prompt = prompt_profile.smoke_test_prompt
+        self.missing = True
+
+        def create_prompt_version(**kwargs):
+            self.events.append("create_prompt")
+            if self.missing:
+                self.endpoint = self.route("@latest")
+                self.missing = False
+            return SimpleNamespace(version="1", instance_identity=None)
+
+        self.client.agents.create_version.side_effect = create_prompt_version
+        deploy(prompt_profile, prompt_args)
+
+        self.client.agents.create_version_from_code.assert_not_called()
+        self.client.agents.create_version.assert_called_once()
+        submitted = self.client.agents.create_version.call_args.kwargs
+        self.assertEqual(submitted["agent_name"], "document-intake-prompt-agent")
+        self.assertEqual(submitted["metadata"]["agent_kind"], "prompt")
+        self.assertEqual(
+            submitted["metadata"]["instructions_sha256"],
+            hashlib.sha256(prompt_profile.instructions.encode("utf-8")).hexdigest(),
+        )
+        definition_dict = submitted["definition"].as_dict()
+        self.assertEqual(definition_dict["kind"], "prompt")
+        self.assertEqual(definition_dict["model"], "model")
+        self.assertEqual(definition_dict["instructions"], prompt_profile.instructions)
+        self.assertEqual(self.endpoint.version_selector.version_selection_rules[0].agent_version, "1")
+        self.smoke.assert_called_once_with(self.client, "document-intake-prompt-agent", "Pull fields from Form 1.")
+
     def test_attempted_route_is_snapshotted_before_the_sdk_call(self):
         def accepted_then_mutated(**kwargs):
             self.update(**kwargs)

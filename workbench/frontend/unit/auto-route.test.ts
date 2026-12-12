@@ -223,6 +223,67 @@ describe('auto-route helpers', () => {
       'Handed off to Support escalation triage',
     )
 
+    const clarify = parseRoutingInfo({
+      mode: 'auto',
+      action: 'clarify',
+      target_agent_id: 'auto',
+      target_label: 'Clarification needed',
+      fallback: false,
+      triage_ms: 25,
+    })
+    assert.equal(clarify?.action, 'clarify')
+    assert.equal(routingPillText(clarify!), 'Asked for clarification')
+
+    const clarifyStatus = parseRoutingStatus({
+      phase: 'routed',
+      action: 'clarify',
+      agent_id: 'auto',
+      agent_label: 'Clarification needed',
+      fallback: false,
+      elapsed_ms: 25,
+    })
+    assert.equal(
+      routingStatusLabel(clarifyStatus!),
+      'Asking a clarifying question…',
+    )
+
+    const multi = parseRoutingInfo({
+      mode: 'auto',
+      action: 'multi',
+      target_agent_id: 'document-intake',
+      target_label: 'Document & form extraction + Finance & contract control',
+      target_agent_ids: ['document-intake', 'finance-contract-control'],
+      target_labels: [
+        'Document & form extraction',
+        'Finance & contract control',
+      ],
+      fallback: false,
+      triage_ms: 52,
+    })
+    assert.equal(multi?.action, 'multi')
+    assert.deepEqual(multi?.target_agent_ids, [
+      'document-intake',
+      'finance-contract-control',
+    ])
+    assert.equal(
+      routingPillText(multi!),
+      'Coordinated: Document & form extraction + Finance & contract control',
+    )
+
+    const multiStatus = parseRoutingStatus({
+      phase: 'routed',
+      action: 'multi',
+      agent_id: 'document-intake',
+      agent_label: 'Document & form extraction + Finance & contract control',
+      agent_ids: ['document-intake', 'finance-contract-control'],
+      fallback: false,
+      elapsed_ms: 52,
+    })
+    assert.equal(
+      routingStatusLabel(multiStatus!),
+      'Consulting Document & form extraction + Finance & contract control…',
+    )
+
     assert.equal(parseRoutingInfo({ mode: 'explicit' }), undefined)
     assert.equal(parseRoutingInfo(null), undefined)
   })

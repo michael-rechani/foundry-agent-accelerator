@@ -9,9 +9,10 @@
       "output": "The bottom line, how long the issue has been open, who needs to approve any credit or refund, open questions for your team, and an unsent reply to the customer.",
       "limits": "Checks support plans and credit rules in read-only mode. Support leads and account owners approve credits, set priority levels, promise timelines, and send replies.",
       "delegation": "Checks customer plans and credit rules and calculates exact response times locally—never changes live tickets or CRM.",
-      "configuration": "Template: workbench/agent_templates/agents/customer-support-escalation.json; hosted runtime: workbench/agent_runtime/main.py and demo_tools.py. Works in chat and Voice Live."
+      "configuration": "Template: workbench/agent_templates/agents/customer-support-escalation.json; hosted runtime: workbench/agent_runtime/main.py, demo_tools.py, and mcp_client.py. Works in chat and Voice Live."
     },
     "agent": "customer-support-escalation-agent",
+    "agent_kind": "hosted",
     "model": "model-router",
     "tools": {},
     "prompts": [
@@ -39,9 +40,10 @@
       "output": "A clear billing review: exact math with nothing counted twice, changed terms, who needs to sign off, and an unsent reply to the customer or vendor.",
       "limits": "Checks invoice math, account rates, and approval rules in read-only mode. Billing managers, finance leaders, and legal counsel handle credits, payment holds, exceptions, contract changes, and outbound emails.",
       "delegation": "Checks customer rate schedules, vendor agreements, and approval rules locally and runs exact billing math—never changes live billing, ERP, or contract systems.",
-      "configuration": "Template: workbench/agent_templates/agents/finance-contract-control.json; hosted runtime: workbench/agent_runtime/main.py and demo_tools.py."
+      "configuration": "Template: workbench/agent_templates/agents/finance-contract-control.json; hosted runtime: workbench/agent_runtime/main.py, demo_tools.py, and mcp_client.py."
     },
     "agent": "finance-contract-control-agent",
+    "agent_kind": "hosted",
     "model": "model-router",
     "tools": {},
     "prompts": [
@@ -69,9 +71,10 @@
       "output": "Direct answers or a clean table/JSON with exact source labels for every fact, plus plain follow-up questions for anything missing or conflicting.",
       "limits": "Works strictly from the text you share—no external lookups, file edits, or database writes. Unstated answers and missing fields stay blank instead of being guessed.",
       "delegation": "Runs strictly on the text you share with no external tools—answers grounded questions, pulls stated fields, cites each source, and flags gaps or conflicts.",
-      "configuration": "Template: workbench/agent_templates/agents/document-intake.json; hosted runtime: workbench/agent_runtime/main.py."
+      "configuration": "Template: workbench/agent_templates/agents/document-intake.json; native Foundry Prompt Agent (PromptAgentDefinition — no hosted container)."
     },
-    "agent": "document-intake-agent",
+    "agent": "document-intake-prompt-agent",
+    "agent_kind": "prompt",
     "model": "model-router",
     "tools": {},
     "prompts": [
@@ -99,9 +102,10 @@
       "output": "Exact itemized quote math, approval tier and quote rules, budget check, policy flags, open questions, and an unsent purchase request draft.",
       "limits": "Checks catalog prices, purchasing rules, and budget math in read-only mode. Procurement officers, department leads, and finance approve orders, issue POs, waive quotes, and contact vendors.",
       "delegation": "Checks sample catalog items, purchasing thresholds, and exact quote math locally—works in chat and Voice Live without placing orders or touching ERP systems.",
-      "configuration": "Template: workbench/agent_templates/agents/purchasing-order-assistant.json; hosted runtime: workbench/agent_runtime/main.py and demo_tools.py. Works in chat and Voice Live."
+      "configuration": "Template: workbench/agent_templates/agents/purchasing-order-assistant.json; hosted runtime: workbench/agent_runtime/main.py, demo_tools.py, and mcp_client.py. Works in chat and Voice Live."
     },
     "agent": "purchasing-order-assistant-agent",
+    "agent_kind": "hosted",
     "model": "model-router",
     "tools": {},
     "prompts": [

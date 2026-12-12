@@ -175,7 +175,7 @@ class WorkbenchTests(CapturedLabLogs, unittest.TestCase):
         bindings = effective_tool_bindings(flagship)
         self.assertEqual(
             set(bindings),
-            {"lookup_support_account", "lookup_escalation_policy", "calculate_sla_elapsed"},
+            {"lookup_support_account", "lookup_escalation_policy", "calculate_sla_elapsed", "search_policy_guidance"},
         )
         # Double-encoded JSON output in custom_tool_call_output + structured text-part list output + inline mcp_call.
         inner = json.dumps({
@@ -315,7 +315,12 @@ class WorkbenchTests(CapturedLabLogs, unittest.TestCase):
         ]
         self.assertEqual([agent["id"] for agent in agents], expected)
         for agent in agents:
-            self.assertEqual(agent["agent"], f"{agent['id']}-agent")
+            expected_kind = "prompt" if agent["id"] == "document-intake" else "hosted"
+            expected_name = (
+                f"{agent['id']}-prompt-agent" if expected_kind == "prompt" else f"{agent['id']}-agent"
+            )
+            self.assertEqual(agent["agent_kind"], expected_kind)
+            self.assertEqual(agent["agent"], expected_name)
             self.assertEqual(agent["model"], "model-router")
             self.assertEqual(agent["tools"], {})
 
@@ -965,6 +970,18 @@ class FoundryGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         openai_client.responses.create.assert_awaited_with(input="Review", store=False, stream=False)
         await gateway.close()
         self.assertEqual(gateway._sessions, {})
+
+    async def test_prompt_agent_skips_hosted_sandbox_session_reuse(self):
+        thread = "0f8b6c1e-2a3d-4e5f-8a7b-1c2d3e4f5a6b"
+        gateway, openai_client, modules = self.session_gateway(
+            [("completed", "s1"), ("completed", "s2")])
+        prompt_agent = {"agent": "document-intake-prompt-agent", "agent_kind": "prompt"}
+        with modules:
+            await gateway.review(prompt_agent, "First turn", thread=thread)
+            await gateway.review(prompt_agent, "Second turn", thread=thread)
+        self.assertEqual(self.sent_sessions(openai_client), [None, None])
+        self.assertEqual(gateway._sessions, {})
+        await gateway.close()
 
     async def test_session_is_dropped_after_failure_expiry_or_when_disabled(self):
         thread = "0f8b6c1e-2a3d-4e5f-8a7b-1c2d3e4f5a6b"
@@ -2232,7 +2249,7 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
 
     def test_explicit_agent_ids_bypass_triage_with_zero_overhead(self):
         for agent_id, expected_runtime in (
-            ("document-intake", "document-intake-agent"),
+            ("document-intake", "document-intake-prompt-agent"),
             ("finance-contract-control", "finance-contract-control-agent"),
             ("customer-support-escalation", "customer-support-escalation-agent"),
         ):
@@ -2257,7 +2274,7 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200)
         body = response.json()
-        self.assertEqual(body["agent"], "document-intake-agent")
+        self.assertEqual(body["agent"], "document-intake-prompt-agent")
         self.assertEqual(body["routing"]["mode"], "auto")
         self.assertEqual(body["routing"]["target_agent_id"], "document-intake")
         self.assertEqual(body["routing"]["target_label"], "Document Assistant")
@@ -2267,7 +2284,7 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
         triage_excerpt = self.gateway.classify_intent.await_args.args[2]
         self.assertLessEqual(len(triage_excerpt), 400)
         self.assertNotIn("Budget line item", triage_excerpt)
-        self.assertEqual(self.gateway.review.await_args.args[0]["agent"], "document-intake-agent")
+        self.assertEqual(self.gateway.review.await_args.args[0]["agent"], "document-intake-prompt-agent")
         self.assertEqual(self.gateway.review.await_args.args[1], full_doc)
 
         # Second turn routes directly to finance-contract-control.
@@ -2296,8 +2313,7 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
         for label, side_effect_or_return in (
             ("hallucinated", '{"agent_id":"secret-agent","confidence":"high","reason":"bad"}'),
             ("hidden_specialist", '{"agent_id":"purchasing-order-assistant","confidence":"high","reason":"hidden"}'),
-            ("multi", '{"agent_id":"multi","confidence":"high","reason":"both"}'),
-            ("low_confidence", '{"agent_id":"finance-contract-control","confidence":"low","reason":"unsure"}'),
+            ("legacy_multi_no_ids", '{"agent_id":"multi","confidence":"high","reason":"both"}'),
             ("malformed", "not-json"),
             ("backend_error", RuntimeError("triage failure")),
             ("timeout", TimeoutError()),
@@ -2318,6 +2334,122 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
                 self.assertEqual(body["agent"], "customer-support-escalation-agent")
                 self.assertEqual(body["routing"]["target_agent_id"], "customer-support-escalation")
                 self.assertTrue(body["routing"]["fallback"])
+
+    def test_auto_clarifies_ambiguous_or_low_confidence_without_invoking_specialist(self):
+        for label, payload in (
+            (
+                "unclear",
+                json.dumps({
+                    "agent_id": "unclear",
+                    "confidence": "low",
+                    "reason": "vague",
+                    "clarifying_question": "Do you need invoice reconciliation or support triage?",
+                }),
+            ),
+            (
+                "low_confidence",
+                json.dumps({"agent_id": "finance-contract-control", "confidence": "low", "reason": "unsure"}),
+            ),
+        ):
+            with self.subTest(case=label):
+                self.gateway.review.reset_mock()
+                self.gateway.classify_intent.side_effect = None
+                self.gateway.classify_intent.return_value = payload
+                response = self.client.post(
+                    "/api/reviews",
+                    json={"agent_id": "auto", "input": "Can you help me with this thing?"},
+                    headers=self.headers,
+                )
+                self.assertEqual(response.status_code, 200)
+                body = response.json()
+                self.assertEqual(body["agent"], "auto")
+                self.assertEqual(body["receipts"], [])
+                self.assertEqual(body["routing"]["action"], "clarify")
+                self.assertEqual(body["routing"]["target_agent_id"], "auto")
+                self.assertFalse(body["routing"]["fallback"])
+                self.assertIn("Document Assistant", body["text"])
+                self.gateway.review.assert_not_awaited()
+
+        # SSE stream also returns clarify directly without specialist invocation.
+        self.gateway.review.reset_mock()
+        self.gateway.classify_intent.return_value = json.dumps({
+            "agent_id": "unclear",
+            "confidence": "medium",
+            "reason": "ambiguous",
+        })
+        stream = self.client.post(
+            "/api/reviews",
+            json={"agent_id": "auto", "input": "Help please"},
+            headers={**self.headers, "Accept": "text/event-stream"},
+        )
+        self.assertEqual(stream.status_code, 200)
+        events = parse_sse_events(stream.text)
+        self.assertEqual([name for name, _ in events], ["start", "status", "status", "delta", "done"])
+        self.assertEqual(events[2][1]["action"], "clarify")
+        self.assertEqual(events[-1][1]["routing"]["action"], "clarify")
+        self.gateway.review.assert_not_awaited()
+
+    def test_auto_multi_specialist_fanout_synthesizes_answers_and_merges_receipts(self):
+        self.gateway.classify_intent.return_value = json.dumps({
+            "agent_id": "multi",
+            "agent_ids": ["document-intake", "finance-contract-control"],
+            "confidence": "high",
+            "reason": "form extraction and invoice reconciliation",
+        })
+
+        async def branch_review(agent, prompt, thread=None, usage=None, on_event=None):
+            if agent["id"] == "document-intake":
+                return "completed", "Extracted vendor name and totals.", []
+            return (
+                "completed",
+                "Invoice exceeds MSA rate cap by $450.",
+                [
+                    {"type": "function_call", "name": "search_policy_guidance", "call_id": "c-pol"},
+                    {
+                        "type": "function_call_output",
+                        "call_id": "c-pol",
+                        "output": json.dumps({
+                            "status": "succeeded",
+                            "agent": "finance-contract-control-agent",
+                            "output": "KB-FIN-001: MSA rate cap policy",
+                        }),
+                    },
+                ],
+            )
+
+        self.gateway.review.side_effect = branch_review
+        response = self.client.post(
+            "/api/reviews",
+            json={"agent_id": "auto", "input": "Extract the vendor form and check the invoice variance."},
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["agent"], "auto")
+        self.assertEqual(body["routing"]["action"], "multi")
+        self.assertEqual(body["routing"]["target_agent_ids"], ["document-intake", "finance-contract-control"])
+        self.assertFalse(body["routing"]["fallback"])
+        self.assertIn("### Document Assistant", body["text"])
+        self.assertIn("Extracted vendor name and totals.", body["text"])
+        self.assertIn("### Finance & Billing", body["text"])
+        self.assertIn("Invoice exceeds MSA rate cap by $450.", body["text"])
+        self.assertEqual(len(body["receipts"]), 1)
+        self.assertTrue(body["receipts"][0]["verified"])
+        self.assertEqual(body["receipts"][0]["tool"], "search_policy_guidance")
+        self.assertEqual(body["receipts"][0]["agent"], "finance-contract-control-agent")
+
+        # SSE stream emits multi routed status and synthesized answer.
+        stream = self.client.post(
+            "/api/reviews",
+            json={"agent_id": "auto", "input": "Extract the vendor form and check the invoice variance."},
+            headers={**self.headers, "Accept": "text/event-stream"},
+        )
+        self.assertEqual(stream.status_code, 200)
+        events = parse_sse_events(stream.text)
+        self.assertEqual([name for name, _ in events], ["start", "status", "status", "delta", "done"])
+        self.assertEqual(events[2][1]["action"], "multi")
+        self.assertEqual(events[2][1]["agent_ids"], ["document-intake", "finance-contract-control"])
+        self.assertEqual(events[-1][1]["routing"]["action"], "multi")
 
     def test_auto_triage_budget_busy_falls_back_while_specialist_budget_still_returns_429(self):
         limits = {
@@ -2366,7 +2498,7 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
         self.assertNotIn("model-router-triage", response.text)
         self.assertNotIn("SECRET-PROMPT-42", response.text)
         done = events[-1][1]
-        self.assertEqual(done["agent"], "document-intake-agent")
+        self.assertEqual(done["agent"], "document-intake-prompt-agent")
         self.assertEqual(done["routing"]["mode"], "auto")
         self.assertEqual(done["routing"]["target_agent_id"], "document-intake")
         self.assertEqual(done["routing"]["target_label"], "Document Assistant")
@@ -2434,7 +2566,7 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
             "result": {
                 "request_id": "req-1",
                 "status": "completed",
-                "agent": "document-intake-agent",
+                "agent": "document-intake-prompt-agent",
                 "text": "Extracted fields",
                 "receipts": [],
                 "elapsed_ms": 250,
@@ -2473,6 +2605,69 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
             headers=self.headers,
         )
         self.assertEqual(forged_auto.status_code, 400)
+
+        # Clarify and multi auto-route turns are accepted and forged multi targets rejected.
+        clarify_turn = {
+            "question": "Help please",
+            "result": {
+                "request_id": "req-2",
+                "status": "completed",
+                "agent": "auto",
+                "text": "Could you clarify what kind of help you need?",
+                "receipts": [],
+                "elapsed_ms": 30,
+                "routing": {
+                    "mode": "auto",
+                    "action": "clarify",
+                    "target_agent_id": "auto",
+                    "target_label": "Clarification needed",
+                    "fallback": False,
+                    "triage_ms": 20,
+                },
+            },
+        }
+        multi_turn = {
+            "question": "Extract form and check invoice",
+            "result": {
+                "request_id": "req-3",
+                "status": "completed",
+                "agent": "auto",
+                "text": "Combined answer",
+                "receipts": [],
+                "elapsed_ms": 420,
+                "routing": {
+                    "mode": "auto",
+                    "action": "multi",
+                    "target_agent_id": "document-intake",
+                    "target_label": "Document Assistant + Finance Control",
+                    "target_agent_ids": ["document-intake", "finance-contract-control"],
+                    "target_labels": ["Document Assistant", "Finance Control"],
+                    "fallback": False,
+                    "triage_ms": 35,
+                },
+            },
+        }
+        saved_multi = client.post(
+            "/api/conversations",
+            json={"agent_id": "auto", "turns": [clarify_turn, multi_turn]},
+            headers=self.headers,
+        )
+        self.assertEqual(saved_multi.status_code, 200)
+
+        forged_multi = {
+            **multi_turn,
+            "result": {
+                **multi_turn["result"],
+                "routing": {
+                    **multi_turn["result"]["routing"],
+                    "target_agent_ids": ["document-intake", "nonexistent-agent"],
+                },
+            },
+        }
+        self.assertEqual(
+            client.post("/api/conversations", json={"agent_id": "auto", "turns": [forged_multi]}, headers=self.headers).status_code,
+            400,
+        )
 
 
 class IntentGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):

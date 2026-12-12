@@ -11,6 +11,6 @@ export function foundryAgentUrl(
   portal: string | null | undefined,
   agent: string | null | undefined,
 ): string | null {
-  if (!portal || !agent) return null
+  if (!portal || !agent || agent === 'auto') return null
   return `${portal}/build/agents/${encodeURIComponent(agent)}/build`
 }

@@ -44,10 +44,12 @@ def load_flagship_catalog(
         template_path = templates_dir / f"{agent_id}.json"
         template_doc = json.loads(template_path.read_text(encoding="utf-8"))
         template = template_doc["template"]
+        agent_kind = entry.get("agent_kind") or ("hosted" if template.get("tools") else "prompt")
         catalog.append(
             {
                 "id": agent_id,
                 "agent": agent_name,
+                "agent_kind": agent_kind,
                 "label": template["label"],
                 "instructions": template["instructions"],
                 "sample_input": template.get("sample_input", ""),
@@ -90,6 +92,16 @@ def build_flagship_profile(
     runtime_dir: Path = RUNTIME_DIR,
     include_encrypted_reasoning: bool = False,
 ) -> AgentProfile:
+    agent_kind = entry.get("agent_kind", "hosted")
+    if agent_kind == "prompt":
+        return AgentProfile(
+            source_directory=runtime_dir,
+            name=entry["agent"],
+            description=f"Flagship Lab prompt agent: {entry['label']} ({entry['id']})",
+            instructions=entry["instructions"],
+            smoke_test_prompt=entry.get("sample_input", ""),
+            agent_kind="prompt",
+        )
     package_bytes, _ = runtime_package(runtime_dir)
     return AgentProfile(
         source_directory=runtime_dir,
@@ -102,6 +114,7 @@ def build_flagship_profile(
             ("AGENT_INCLUDE_ENCRYPTED_REASONING", str(include_encrypted_reasoning).lower()),
         ),
         code_archive=package_bytes,
+        agent_kind="hosted",
     )
 
 
@@ -111,7 +124,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
     parser = argparse.ArgumentParser(
         description=(
-            "Package and publish the Lab's flagship hosted agents from "
+            "Package and publish the Lab's flagship hosted and prompt agents from "
             "workbench/agents.json and workbench/agent_templates/agents/."
         ),
         allow_abbrev=False,

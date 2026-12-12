@@ -106,6 +106,16 @@ output "cosmos_account_name" {
   value       = azapi_resource.cosmos.name
 }
 
+output "ai_search_id" {
+  description = "Resource ID of the private Azure AI Search service provisioned for the Agent Service, or null when Agent Service is disabled."
+  value       = var.enable_agent_service ? module.ai_foundry.ai_search_id["agent"] : null
+}
+
+output "ai_search_endpoint" {
+  description = "HTTPS endpoint of the private Azure AI Search service provisioned for the Agent Service, or null when Agent Service is disabled."
+  value       = var.enable_agent_service ? "https://${basename(module.ai_foundry.ai_search_id["agent"])}.search.windows.net" : null
+}
+
 output "private_endpoint_subnet_id" {
   description = "Resource ID of the subnet containing workload private endpoints."
   value       = azurerm_subnet.private_endpoints.id
@@ -131,9 +141,24 @@ output "api_management_gateway_url" {
   value       = try(module.api_management[0].apim_gateway_url, null)
 }
 
+output "api_management_subnet_prefix" {
+  description = "CIDR address prefix of the API Management VNet integration subnet, or null when API Management is disabled."
+  value       = var.enable_api_management ? var.api_management_subnet_address_prefixes[0] : null
+}
+
 output "review_api_url" {
   description = "Review POST endpoint, or null when no review API is configured."
   value       = var.review_api == null ? null : "${module.api_management[0].apim_gateway_url}/reviews/responses"
+}
+
+output "ai_gateway_models_url" {
+  description = "Governed AI Gateway Responses endpoint, or null when ai_gateway is not configured."
+  value       = var.ai_gateway == null ? null : "${module.api_management[0].apim_gateway_url}/ai-gateway/openai/v1/responses"
+}
+
+output "ai_gateway_mcp_url" {
+  description = "Governed AI Gateway MCP tool plane endpoint, or null when ai_gateway.mcp_backend_url is not configured."
+  value       = var.ai_gateway == null || var.ai_gateway.mcp_backend_url == null ? null : "${module.api_management[0].apim_gateway_url}/ai-gateway/mcp"
 }
 
 output "jumpbox_name" {

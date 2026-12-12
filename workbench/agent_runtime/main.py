@@ -4,13 +4,25 @@ import re
 from urllib.parse import urlparse
 
 if __package__:
-    from .demo_tools import PROMPT_ONLY_ID, TEMPLATE_IDS, create_demo_tools
+    from .demo_tools import PROMPT_ONLY_ID, TEMPLATE_IDS, create_demo_tools, create_knowledge_tools
+    from .mcp_client import (
+        validate_mcp_server_url,
+        validate_search_endpoint,
+        validate_search_index,
+        wrap_tools_with_mcp,
+    )
 else:
-    from demo_tools import PROMPT_ONLY_ID, TEMPLATE_IDS, create_demo_tools
+    from demo_tools import PROMPT_ONLY_ID, TEMPLATE_IDS, create_demo_tools, create_knowledge_tools
+    from mcp_client import (
+        validate_mcp_server_url,
+        validate_search_endpoint,
+        validate_search_index,
+        wrap_tools_with_mcp,
+    )
 
 
 # Portable bundles use this marker to identify runtimes that honor the setting.
-HOSTED_RUNTIME_CAPABILITIES = ("encrypted_reasoning_v1",)
+HOSTED_RUNTIME_CAPABILITIES = ("encrypted_reasoning_v1", "mcp_tool_plane_v1", "knowledge_search_v1")
 
 
 DEMO_POLICY = (
@@ -94,9 +106,30 @@ def read_configuration(environment=None):
     encrypted_reasoning = environment.get("AGENT_INCLUDE_ENCRYPTED_REASONING", "false")
     if encrypted_reasoning not in ("true", "false"):
         raise ValueError("AGENT_INCLUDE_ENCRYPTED_REASONING must be true or false")
+    raw_mcp_url = environment.get("WORKBENCH_MCP_SERVER_URL", "")
+    if not isinstance(raw_mcp_url, str):
+        raise ValueError("WORKBENCH_MCP_SERVER_URL must be a string")
+    mcp_server_url = validate_mcp_server_url(raw_mcp_url) if raw_mcp_url.strip() else ""
+    raw_search_endpoint = environment.get("KNOWLEDGE_SEARCH_ENDPOINT", "")
+    if not isinstance(raw_search_endpoint, str):
+        raise ValueError("KNOWLEDGE_SEARCH_ENDPOINT must be a string")
+    search_endpoint = validate_search_endpoint(raw_search_endpoint) if raw_search_endpoint.strip() else ""
+    raw_search_index = environment.get("KNOWLEDGE_SEARCH_INDEX", "policy-guidance")
+    if not isinstance(raw_search_index, str):
+        raise ValueError("KNOWLEDGE_SEARCH_INDEX must be a string")
+    search_index = validate_search_index(raw_search_index) if raw_search_index.strip() else "policy-guidance"
+    raw_mcp_token_scope = environment.get("WORKBENCH_MCP_TOKEN_SCOPE", "")
+    if not isinstance(raw_mcp_token_scope, str):
+        raise ValueError("WORKBENCH_MCP_TOKEN_SCOPE must be a string")
     create_demo_tools(environment["DEMO_TEMPLATE_ID"], environment["AGENT_NAME"])
-    return {**{key: environment[key] for key in required},
-            "AGENT_INCLUDE_ENCRYPTED_REASONING": encrypted_reasoning == "true"}
+    return {
+        **{key: environment[key] for key in required},
+        "AGENT_INCLUDE_ENCRYPTED_REASONING": encrypted_reasoning == "true",
+        "WORKBENCH_MCP_SERVER_URL": mcp_server_url,
+        "WORKBENCH_MCP_TOKEN_SCOPE": raw_mcp_token_scope.strip(),
+        "KNOWLEDGE_SEARCH_ENDPOINT": search_endpoint,
+        "KNOWLEDGE_SEARCH_INDEX": search_index,
+    }
 
 
 def _format_tool_value(value):
@@ -526,16 +559,43 @@ def build_agent(credential, environment=None):
 
     config = read_configuration(environment)
     tools = create_demo_tools(config["DEMO_TEMPLATE_ID"], config["AGENT_NAME"])
+    knowledge_tools = create_knowledge_tools(
+        config["DEMO_TEMPLATE_ID"],
+        config["AGENT_NAME"],
+        search_endpoint=config["KNOWLEDGE_SEARCH_ENDPOINT"] or None,
+        search_index=config["KNOWLEDGE_SEARCH_INDEX"],
+        search_credential=credential,
+    )
+    if knowledge_tools:
+        tools = [*tools, *knowledge_tools]
+    if tools and config["WORKBENCH_MCP_SERVER_URL"]:
+        token_scope = config["WORKBENCH_MCP_TOKEN_SCOPE"]
+        token_provider = (
+            (lambda: credential.get_token(token_scope).token)
+            if token_scope and credential is not None else None
+        )
+        tools = wrap_tools_with_mcp(
+            tools,
+            mcp_server_url=config["WORKBENCH_MCP_SERVER_URL"],
+            agent_name=config["AGENT_NAME"],
+            template_id=config["DEMO_TEMPLATE_ID"],
+            token_provider=token_provider,
+        )
     options = {"store": False}
     if tools and config["AGENT_INCLUDE_ENCRYPTED_REASONING"]:
         options["include"] = ["reasoning.encrypted_content"]
+    knowledge_note = (
+        "When policy, governance, or escalation rules beyond the fixed sample records are needed, "
+        "call search_policy_guidance (read-only) and cite the returned guidance ID.\n\n"
+        if knowledge_tools else ""
+    )
     return Agent(
         client=FoundryChatClient(
             project_endpoint=config["FOUNDRY_PROJECT_ENDPOINT"],
             model=config["FOUNDRY_MODEL_NAME"], credential=credential, allow_preview=True,
         ),
         name=config["AGENT_NAME"],
-        instructions=demo_policy(config["DEMO_TEMPLATE_ID"]) + config["AGENT_INSTRUCTIONS"],
+        instructions=demo_policy(config["DEMO_TEMPLATE_ID"]) + knowledge_note + config["AGENT_INSTRUCTIONS"],
         tools=tools,
         default_options=options,
         middleware=[

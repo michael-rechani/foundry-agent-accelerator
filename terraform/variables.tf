@@ -343,8 +343,11 @@ variable "review_api" {
     allowed_caller_object_ids = set(string)
     allowed_client_app_ids    = set(string)
     agent_name                = optional(string, "customer-support-escalation-agent")
+    tokens_per_minute         = optional(number, null)
+    emit_token_metrics        = optional(bool, true)
+    enable_streaming          = optional(bool, false)
   })
-  description = "Opt-in agent API authorization. Use a dedicated Entra API audience and explicit principal and client application allowlists. Null leaves the API unpublished."
+  description = "Opt-in agent API authorization and AI Gateway token governance. Use a dedicated Entra API audience and explicit principal and client application allowlists. Null leaves the API unpublished."
   default     = null
 
   validation {
@@ -366,14 +369,108 @@ variable "review_api" {
     )
     error_message = "review_api requires a GUID or api://GUID audience and nonempty GUID-only caller object ID and client application ID allowlists."
   }
+
+  validation {
+    condition = var.review_api == null || var.review_api.tokens_per_minute == null ? true : (
+      var.review_api.tokens_per_minute >= 1000 &&
+      var.review_api.tokens_per_minute <= 10000000 &&
+      floor(var.review_api.tokens_per_minute) == var.review_api.tokens_per_minute
+    )
+    error_message = "review_api.tokens_per_minute must be null or a whole number between 1000 and 10000000."
+  }
+}
+
+variable "ai_gateway" {
+  type = object({
+    audience                      = string
+    allowed_caller_object_ids     = set(string)
+    allowed_client_app_ids        = set(string)
+    tokens_per_minute             = optional(number, 60000)
+    requests_per_minute           = optional(number, 30)
+    mcp_calls_per_minute          = optional(number, 60)
+    secondary_openai_endpoints    = optional(list(string), [])
+    content_safety_endpoint       = optional(string, null)
+    content_safety_threshold      = optional(number, 4)
+    mcp_backend_url               = optional(string, null)
+    enable_streaming              = optional(bool, false)
+    circuit_breaker_failure_count = optional(number, 3)
+    circuit_breaker_trip_duration = optional(string, "PT1M")
+  })
+  description = "Opt-in Azure API Management AI Gateway governance for Foundry model endpoints and the private MCP tool plane. Enforces Entra JWT allowlists, token limits, token metrics, backend circuit breaking with optional failover pool, optional Azure AI Content Safety, and MCP rate limiting. Null leaves AI Gateway APIs unpublished."
+  default     = null
+
+  validation {
+    condition     = var.ai_gateway == null ? true : var.enable_api_management
+    error_message = "ai_gateway requires enable_api_management = true."
+  }
+
+  validation {
+    condition = var.ai_gateway == null ? true : (
+      can(regex("^(api://)?[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.ai_gateway.audience)) &&
+      length(var.ai_gateway.allowed_caller_object_ids) > 0 &&
+      length(var.ai_gateway.allowed_client_app_ids) > 0 &&
+      alltrue([for id in setunion(var.ai_gateway.allowed_caller_object_ids, var.ai_gateway.allowed_client_app_ids) : can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", id))])
+    )
+    error_message = "ai_gateway requires a GUID or api://GUID audience and nonempty GUID-only caller object ID and client application ID allowlists."
+  }
+
+  validation {
+    condition = var.ai_gateway == null ? true : (
+      var.ai_gateway.tokens_per_minute >= 1000 &&
+      var.ai_gateway.tokens_per_minute <= 10000000 &&
+      floor(var.ai_gateway.tokens_per_minute) == var.ai_gateway.tokens_per_minute &&
+      var.ai_gateway.requests_per_minute >= 1 &&
+      var.ai_gateway.requests_per_minute <= 10000 &&
+      floor(var.ai_gateway.requests_per_minute) == var.ai_gateway.requests_per_minute &&
+      var.ai_gateway.mcp_calls_per_minute >= 1 &&
+      var.ai_gateway.mcp_calls_per_minute <= 10000 &&
+      floor(var.ai_gateway.mcp_calls_per_minute) == var.ai_gateway.mcp_calls_per_minute
+    )
+    error_message = "ai_gateway rate limits must be whole numbers (tokens_per_minute 1000..10000000, requests_per_minute and mcp_calls_per_minute 1..10000)."
+  }
+
+  validation {
+    condition = var.ai_gateway == null ? true : (
+      length(var.ai_gateway.secondary_openai_endpoints) <= 4 &&
+      alltrue([for url in var.ai_gateway.secondary_openai_endpoints : can(regex("^https://[A-Za-z0-9][A-Za-z0-9-]{1,62}\\.(services\\.ai|openai|cognitiveservices)\\.azure\\.com/openai$", url))])
+    )
+    error_message = "ai_gateway.secondary_openai_endpoints supports up to 4 HTTPS Azure Foundry/OpenAI /openai base URLs."
+  }
+
+  validation {
+    condition = var.ai_gateway == null ? true : (
+      (var.ai_gateway.content_safety_endpoint == null || can(regex("^https://[A-Za-z0-9][A-Za-z0-9-]{1,62}\\.cognitiveservices\\.azure\\.com$", var.ai_gateway.content_safety_endpoint))) &&
+      var.ai_gateway.content_safety_threshold >= 0 &&
+      var.ai_gateway.content_safety_threshold <= 6 &&
+      floor(var.ai_gateway.content_safety_threshold) == var.ai_gateway.content_safety_threshold
+    )
+    error_message = "ai_gateway.content_safety_endpoint must be null or an https://<name>.cognitiveservices.azure.com URL, and content_safety_threshold must be an integer 0..6."
+  }
+
+  validation {
+    condition = var.ai_gateway == null || var.ai_gateway.mcp_backend_url == null ? true : (
+      can(regex("^https://[A-Za-z0-9][A-Za-z0-9.-]{1,252}/api/mcp$", var.ai_gateway.mcp_backend_url))
+    )
+    error_message = "ai_gateway.mcp_backend_url must be null or an HTTPS /api/mcp endpoint URL without query strings or fragments."
+  }
+
+  validation {
+    condition = var.ai_gateway == null ? true : (
+      var.ai_gateway.circuit_breaker_failure_count >= 1 &&
+      var.ai_gateway.circuit_breaker_failure_count <= 20 &&
+      floor(var.ai_gateway.circuit_breaker_failure_count) == var.ai_gateway.circuit_breaker_failure_count &&
+      can(regex("^PT([1-9]|[1-5][0-9])(S|M)$", var.ai_gateway.circuit_breaker_trip_duration))
+    )
+    error_message = "ai_gateway circuit breaker requires failure_count 1..20 and trip_duration matching PT<1-59><S|M> (for example PT1M)."
+  }
 }
 
 variable "coordinator_agent_access" {
   type = object({
     principal_id      = string
-    specialist_agents = optional(set(string), ["finance-contract-control-agent", "document-intake-agent"])
+    specialist_agents = optional(set(string), ["finance-contract-control-agent", "document-intake-prompt-agent"])
   })
-  description = "Opt-in Foundry Agent Consumer grants that let an orchestrator call listed downstream hosted agents. Set principal_id to the calling agent's instance_identity.principal_id, which the hosted-agent deployer prints. Null creates no grants."
+  description = "Opt-in Foundry Agent Consumer grants that let an orchestrator call listed downstream hosted or prompt agents. Set principal_id to the calling agent's instance_identity.principal_id, which the hosted-agent deployer prints. Null creates no grants."
   default     = null
 
   validation {
