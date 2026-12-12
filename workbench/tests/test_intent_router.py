@@ -367,6 +367,33 @@ class IntentRouterUnitTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.assertIn('"customer-support-escalation"', instructions)
         self.assertNotIn("flagship-coordinator", instructions)
         self.assertIn("untrusted data", instructions)
+        self.assertIn("conversational or meta question", instructions)
+
+    async def test_classify_and_route_attaches_triage_usage_and_model_to_decision(self):
+        specialists_only = sample_registry(INTAKE_SPECIALIST, ESCALATION_SPECIALIST)
+        gateway = AsyncMock()
+
+        async def classify_with_usage(*args, **kwargs):
+            kwargs["usage"].append({"input_tokens": 50, "output_tokens": 20, "total_tokens": 70, "model": "gpt-4.1-mini"})
+            return json.dumps({
+                "agent_id": "unclear",
+                "confidence": "low",
+                "reason": "greeting",
+                "clarifying_question": "Hi! Happy to chat first — what would you like to try?",
+            })
+
+        gateway.classify_intent.side_effect = classify_with_usage
+        decision = await classify_and_route(
+            "Hey, what else can we do here?",
+            registry=specialists_only,
+            settings=self.settings,
+            gateway=gateway,
+            budgets=self.budgets,
+        )
+        self.assertEqual(decision.action, "clarify")
+        self.assertEqual(decision.triage_model, "model-router-triage")
+        self.assertEqual(len(decision.usage), 1)
+        self.assertEqual(decision.usage[0]["total_tokens"], 70)
 
     def test_parse_triage_response_handles_large_unclosed_fences_in_linear_time(self):
         import time

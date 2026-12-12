@@ -21,7 +21,10 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
-import type { DependencyHealthSnapshot } from '../dependency-health'
+import {
+  effectiveCheckedAtMs,
+  type DependencyHealthSnapshot,
+} from '../dependency-health'
 import type { Measurement } from '../performance-stats'
 import './architecture.css'
 import { AZURE_ICONS } from './icons'
@@ -1025,9 +1028,10 @@ export function ArchitectureFlowView({
             </div>
           </div>
           <div className="arch-live-actions">
-            {health?.checkedAt ? (
+            {effectiveCheckedAtMs(health) ? (
               <span className="arch-live-time">
-                Checked {formatCheckedTime(health.checkedAt)}
+                Checked {formatCheckedTime(effectiveCheckedAtMs(health)!)}
+                {health?.data?.probedLive ? ' · live' : ''}
               </span>
             ) : null}
             {onRefreshHealth && (
@@ -1942,10 +1946,57 @@ export function ArchitectureFlowView({
                     aria-hidden="true"
                   />
                   <strong>{inspectedDiagnostic.statusLabel}</strong>
+                  <span
+                    className="arch-diag-probe-tag"
+                    data-probe-kind={inspectedDiagnostic.probeKind}
+                  >
+                    {inspectedDiagnostic.probeLabel}
+                  </span>
                 </div>
+                {inspectedDiagnostic.probeMeta && (
+                  <div className="arch-diag-meta">
+                    {inspectedDiagnostic.probeMeta}
+                  </div>
+                )}
                 <p className="arch-diag-summary">
                   {inspectedDiagnostic.summary}
                 </p>
+                {inspectedDiagnostic.agentProbes &&
+                  inspectedDiagnostic.agentProbes.length > 0 && (
+                    <ul
+                      className="arch-probe-list"
+                      aria-label="Per-agent Foundry probes"
+                    >
+                      {inspectedDiagnostic.agentProbes.map((probe) => {
+                        const probeHealth =
+                          probe.status === 'ready' ? 'healthy' : 'error'
+                        return (
+                          <li
+                            key={probe.id}
+                            className="arch-probe-row"
+                            data-health={probeHealth}
+                          >
+                            <span
+                              className="arch-service-dot"
+                              data-health={probeHealth}
+                              aria-hidden="true"
+                            />
+                            <span className="arch-probe-name">
+                              {probe.agent}
+                            </span>
+                            <span className="arch-probe-detail">
+                              {probe.status === 'ready'
+                                ? 'Ready'
+                                : (probe.errorType ?? 'Unavailable')}
+                              {probe.elapsedMs !== undefined
+                                ? ` · ${Math.round(probe.elapsedMs)}ms`
+                                : ''}
+                            </span>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  )}
                 {inspectedDiagnostic.checks.length > 0 && (
                   <ul className="arch-diag-checks">
                     {inspectedDiagnostic.checks.map((check) => (
@@ -1965,10 +2016,21 @@ export function ArchitectureFlowView({
             </dl>
           </section>
 
-          <section className="arch-panel" aria-label="Live wire stream">
+          <section
+            className="arch-panel"
+            aria-label={
+              activeDiagnosis ? 'Traced request hops' : 'Simulated flow steps'
+            }
+          >
             <div className="arch-panel-head">
-              <h2 className="arch-panel-title">Live Wire Stream</h2>
-              <span className="arch-orient-tag">Real-time hops</span>
+              <h2 className="arch-panel-title">
+                {activeDiagnosis
+                  ? 'Traced Request Hops'
+                  : 'Simulated Flow Steps'}
+              </h2>
+              <span className="arch-orient-tag">
+                {activeDiagnosis ? 'Inferred path' : 'Illustrative'}
+              </span>
             </div>
             <div
               className="arch-wire-log"

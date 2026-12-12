@@ -767,4 +767,99 @@ describe('live troubleshooting diagnostics', () => {
     assert.equal(previewOverview.nodeStatus.pebus, 'off')
     assert.equal(previewOverview.nodeStatus.dnsmi, 'off')
   })
+
+  it('surfaces MCP tool plane, probe latencies, per-agent Foundry breakdown, and probed vs inferred vs unprobed diagnostics', () => {
+    const detailedHealth: DependencyHealthSnapshot = {
+      checkedAt: 1_700_000_000_000,
+      loading: false,
+      error: false,
+      data: {
+        status: 'ready',
+        foundry: 'ready',
+        cosmos: 'ready',
+        mcp: 'ready',
+        checkedAt: '2026-04-17T14:32:00Z',
+        probedLive: true,
+        foundryDetail: {
+          elapsedMs: 142,
+          tokenMs: 38,
+          readMs: 104,
+          agents: [
+            {
+              id: 'finance-contract-control',
+              agent: 'finance-contract-control-agent',
+              kind: 'hosted',
+              status: 'ready',
+              elapsedMs: 52,
+            },
+            {
+              id: 'document-intake',
+              agent: 'document-intake-agent',
+              kind: 'hosted',
+              status: 'ready',
+              elapsedMs: 49,
+            },
+          ],
+        },
+        cosmosDetail: { elapsedMs: 19 },
+        mcpDetail: {
+          elapsedMs: 11,
+          toolCount: 10,
+          knowledgeMode: 'azure_ai_search',
+          searchStatus: 'ready',
+          searchMs: 8,
+        },
+      },
+    }
+
+    const overview = buildLiveHealthOverview(detailedHealth, [], 'streamlined')
+    const chipMap = Object.fromEntries(overview.services.map((s) => [s.id, s]))
+    assert.equal(chipMap.foundry.statusLabel, 'Healthy · 142ms')
+    assert.equal(chipMap.cosmos.statusLabel, 'Healthy · 19ms')
+    assert.equal(chipMap.mcp.statusLabel, 'Healthy · 11ms')
+    assert.equal(chipMap.mcp.nodeId, 'aca')
+    assert.equal(chipMap.edge.probeKind, 'inferred')
+    assert.equal(chipMap.lab.probeKind, 'inferred')
+    assert.equal(overview.nodeStatus.search, 'healthy')
+
+    const foundryDiag = getNodeDiagnostic('workers', overview, null)
+    assert.equal(foundryDiag.probeKind, 'probed')
+    assert.match(foundryDiag.probeMeta ?? '', /142ms total/)
+    assert.equal(foundryDiag.agentProbes?.length, 2)
+
+    const edgeDiag = getNodeDiagnostic('frontdoor', overview, null)
+    assert.equal(edgeDiag.probeKind, 'inferred')
+    assert.match(edgeDiag.summary, /browser session/i)
+
+    const acaDiag = getNodeDiagnostic('aca', overview, null)
+    assert.equal(acaDiag.probeKind, 'inferred')
+    assert.match(acaDiag.summary, /10 tools/)
+    assert.match(acaDiag.probeMeta ?? '', /10 MCP tools/)
+
+    const acrDiag = getNodeDiagnostic('acr', overview, null)
+    assert.equal(acrDiag.probeKind, 'unprobed')
+    assert.equal(acrDiag.statusLabel, 'No live probe')
+  })
+
+  it('does not claim all checks are healthy when an earlier request in the tab failed before a later success', () => {
+    const failedEarlier = makeMeasurement({
+      id: 'm-fail',
+      outcome: 'failed',
+      httpStatus: 403,
+      errorCode: 'request_not_allowed',
+    })
+    const laterSuccess = makeMeasurement({
+      id: 'm-ok',
+      outcome: 'completed',
+    })
+    const overview = buildLiveHealthOverview(
+      readyHealth,
+      [failedEarlier, laterSuccess],
+      'streamlined',
+    )
+    assert.equal(overview.status, 'warning')
+    assert.equal(overview.tabIssueCount, 1)
+    assert.equal(overview.issueCount, 1)
+    assert.match(overview.label, /Live probes healthy · 1 issue in tab/i)
+  })
 })

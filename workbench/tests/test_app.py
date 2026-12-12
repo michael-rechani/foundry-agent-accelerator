@@ -378,10 +378,49 @@ class WorkbenchTests(CapturedLabLogs, unittest.TestCase):
             for _ in range(3):
                 response = client.get("/api/health/dependencies")
                 self.assertEqual(response.status_code, 200)
-                self.assertEqual(response.json(), {"status": "ready", "foundry": "ready", "cosmos": "ready"})
+                body = response.json()
+                self.assertEqual(
+                    {k: body[k] for k in ("status", "foundry", "cosmos", "mcp", "probed_live")},
+                    {"status": "ready", "foundry": "ready", "cosmos": "ready", "mcp": "ready", "probed_live": False},
+                )
+                self.assertRegex(body["checked_at"], r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\Z")
+                self.assertGreaterEqual(body["foundry_detail"]["elapsed_ms"], 0)
+                self.assertGreaterEqual(body["cosmos_detail"]["elapsed_ms"], 0)
+                self.assertGreaterEqual(body["mcp_detail"]["tool_count"], 1)
+                self.assertEqual(body["mcp_detail"]["search_status"], "disabled")
             self.gateway.check.assert_awaited_once()
             store.check.assert_awaited_once()
             self.gateway.review.assert_not_called()
+
+    def test_dependency_refresh_respects_single_flight_cooldown_and_stays_disabled_in_preview(self):
+        store = AsyncMock()
+        clock = [100.0]
+        with patch("app.time.monotonic", side_effect=lambda: clock[0]):
+            with TestClient(create_app(self.settings, self.gateway, store)) as client:
+                self.assertEqual(self.gateway.check.await_count, 1)
+
+                # Inside the 5-second cooldown window: returns cached result without re-probing Azure.
+                clock[0] = 102.0
+                within = client.get("/api/health/dependencies?refresh=1")
+                self.assertEqual(within.status_code, 200)
+                self.assertFalse(within.json()["probed_live"])
+                self.assertEqual(self.gateway.check.await_count, 1)
+
+                # Once cooldown elapses: runs a live probe and reports probed_live=True.
+                clock[0] = 106.0
+                live = client.get("/api/health/dependencies?refresh=true")
+                self.assertEqual(live.status_code, 200)
+                self.assertTrue(live.json()["probed_live"])
+                self.assertEqual(self.gateway.check.await_count, 2)
+                self.assertEqual(store.check.await_count, 2)
+
+        preview_gateway = AsyncMock()
+        preview_settings = Settings("preview", "", ("localhost",), ("http://localhost",))
+        with TestClient(create_app(preview_settings, preview_gateway), base_url="http://localhost") as preview:
+            response = preview.get("/api/health/dependencies?refresh=1")
+            self.assertEqual(response.status_code, 503)
+            self.assertEqual(response.json(), {"status": "disabled"})
+            preview_gateway.check.assert_not_awaited()
 
     def test_dependency_failure_does_not_fail_liveness_or_leak_details(self):
         self.gateway.check.side_effect = RuntimeError("secret dependency details")
@@ -423,12 +462,16 @@ class WorkbenchTests(CapturedLabLogs, unittest.TestCase):
         with self.assertLogs("uvicorn.error", level="INFO") as logs:
             with TestClient(create_app(self.settings, self.gateway, AsyncMock())) as client:
                 response = client.get("/api/health/dependencies")
-        self.assertEqual(response.json(), {"status": "ready", "foundry": "ready", "cosmos": "ready"})
+        body = response.json()
+        self.assertEqual({k: body[k] for k in ("status", "foundry", "cosmos", "mcp")},
+                         {"status": "ready", "foundry": "ready", "cosmos": "ready", "mcp": "ready"})
+        self.assertEqual((body["foundry_detail"]["token_ms"], body["foundry_detail"]["read_ms"]), (12, 290))
         events = [json.loads(record.getMessage()) for record in logs.records]
         heartbeat = next(event for event in events if event["event"] == "workbench_dependencies")
         self.assertEqual((heartbeat["foundry_token_ms"], heartbeat["foundry_read_ms"]), (12, 290))
         self.assertGreaterEqual(heartbeat["foundry_ms"], 0)
         self.assertGreaterEqual(heartbeat["cosmos_ms"], 0)
+        self.assertGreaterEqual(heartbeat["mcp_ms"], 0)
         self.assertNotIn("stage", heartbeat)
 
     def test_rejects_unapproved_browser_requests(self):
@@ -936,6 +979,28 @@ class FoundryGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         with modules:
             await gateway.check([{"agent": "one"}])
         project.agents.get.assert_awaited_once_with("one")
+
+    async def test_check_probes_every_agent_individually_and_preserves_safe_per_agent_breakdown(self):
+        gateway, _, project, modules = self.check_gateway()
+        project.agents.get = AsyncMock(side_effect=[TimeoutError("secret token details"), None])
+        timings = {}
+        agents = [
+            {"id": "support", "agent": "support-agent", "agent_kind": "hosted"},
+            {"id": "intake", "agent": "intake-agent", "agent_kind": "prompt"},
+        ]
+        with modules, self.assertRaises(TimeoutError):
+            await gateway.check(agents, timings)
+        self.assertEqual([call.args for call in project.agents.get.await_args_list], [("support-agent",), ("intake-agent",)])
+        self.assertEqual(len(timings["agents"]), 2)
+        first, second = timings["agents"]
+        self.assertEqual((first["id"], first["agent"], first["kind"], first["status"], first["error_type"]),
+                         ("support", "support-agent", "hosted", "unavailable", "TimeoutError"))
+        self.assertNotIn("secret", json.dumps(timings))
+        self.assertEqual((second["id"], second["agent"], second["kind"], second["status"]),
+                         ("intake", "intake-agent", "prompt", "ready"))
+        self.assertNotIn("error_type", second)
+        self.assertGreaterEqual(first["elapsed_ms"], 0)
+        self.assertGreaterEqual(second["elapsed_ms"], 0)
 
     def session_gateway(self, responses, reuse_seconds=600):
         openai_client = MagicMock()
@@ -2451,6 +2516,88 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
         self.assertEqual(events[2][1]["agent_ids"], ["document-intake", "finance-contract-control"])
         self.assertEqual(events[-1][1]["routing"]["action"], "multi")
 
+    def test_auto_clarify_reports_triage_usage_and_model_observation(self):
+        async def classify_with_usage(model, instructions, excerpt, *, timeout_seconds=10.0, max_output_tokens=220, usage=None):
+            if usage is not None:
+                usage.append({
+                    "input_tokens": 95,
+                    "output_tokens": 42,
+                    "total_tokens": 137,
+                    "cached_tokens": 0,
+                    "reasoning_tokens": 0,
+                    "reported_model": "gpt-4.1-mini",
+                    "model_status": "reported",
+                })
+            return json.dumps({
+                "agent_id": "unclear",
+                "confidence": "low",
+                "reason": "conversational greeting",
+                "clarifying_question": "Of course — happy to chat first! What would you like to explore?",
+            })
+
+        self.gateway.classify_intent.side_effect = classify_with_usage
+        response = self.client.post(
+            "/api/reviews",
+            json={"agent_id": "auto", "input": "Can we just chat first?"},
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["routing"]["action"], "clarify")
+        self.assertIn("happy to chat first", body["text"])
+        self.assertEqual(body["usage"]["input_tokens"], 95)
+        self.assertEqual(body["usage"]["output_tokens"], 42)
+        self.assertEqual(body["usage"]["total_tokens"], 137)
+        self.assertEqual(body["model_observation"]["deployment"], "model-router-triage")
+        self.assertEqual(body["model_observation"]["calls"][0]["reported_model"], "gpt-4.1-mini")
+        self.assertEqual(body["model_observation"]["calls"][0]["model_status"], "reported")
+
+    def test_auto_multi_specialist_scopes_each_branch_without_mutating_caller_prompt(self):
+        self.gateway.classify_intent.return_value = json.dumps({
+            "agent_id": "multi",
+            "agent_ids": ["customer-support-escalation", "finance-contract-control"],
+            "confidence": "high",
+            "reason": "support outage and invoice dispute",
+        })
+        seen_prompts = {}
+
+        async def record_review(agent, prompt, thread=None, usage=None, on_event=None):
+            seen_prompts[agent["id"]] = prompt
+            return "completed", f"Scoped answer from {agent['label']}.", []
+
+        self.gateway.review.side_effect = record_review
+
+        # 1) String prompt scoping
+        resp = self.client.post(
+            "/api/reviews",
+            json={"agent_id": "auto", "input": "Check the SLA breach and the $1,400 billing variance."},
+            headers=self.headers,
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("Customer Support", seen_prompts["customer-support-escalation"])
+        self.assertIn("Finance & Billing", seen_prompts["customer-support-escalation"])
+        self.assertIn("Check the SLA breach", seen_prompts["customer-support-escalation"])
+        self.assertIn("Finance & Billing", seen_prompts["finance-contract-control"])
+        self.assertIn("Customer Support", seen_prompts["finance-contract-control"])
+
+        # 2) History list prompt scoping never mutates the caller's prompt list or message dicts
+        original_messages = [
+            {"role": "user", "content": "Earlier message"},
+            {"role": "assistant", "content": "Earlier reply"},
+            {"role": "user", "content": "Check both the SLA and the invoice now."},
+        ]
+        snapshot = json.dumps(original_messages)
+        targets = (
+            {"id": "customer-support-escalation", "label": "Customer Support"},
+            {"id": "finance-contract-control", "label": "Finance & Billing"},
+        )
+        scoped_support = ChatReviews._scope_multi_prompt(original_messages, targets[0], targets)
+        self.assertEqual(json.dumps(original_messages), snapshot)
+        self.assertEqual(scoped_support[0]["content"], "Earlier message")
+        self.assertIn("You are Customer Support", scoped_support[-1]["content"])
+        self.assertIn("Finance & Billing is handling", scoped_support[-1]["content"])
+        self.assertTrue(scoped_support[-1]["content"].endswith("Check both the SLA and the invoice now."))
+
     def test_auto_triage_budget_busy_falls_back_while_specialist_budget_still_returns_429(self):
         limits = {
             "model-router-triage": {"requests_per_minute": 1, "tokens_per_minute": 10000},
@@ -2674,6 +2821,14 @@ class IntentGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
     async def test_classify_intent_calls_responses_api_with_bounded_parameters(self):
         response = SimpleNamespace(
             status="completed",
+            model="gpt-4.1-mini-2025-04-14",
+            usage={
+                "input_tokens": 80,
+                "output_tokens": 25,
+                "total_tokens": 105,
+                "input_tokens_details": {"cached_tokens": 0},
+                "output_tokens_details": {"reasoning_tokens": 0},
+            },
             output_text='{"agent_id":"finance-contract-control","confidence":"high","reason":"invoice variance"}',
         )
         openai_client = MagicMock()
@@ -2688,9 +2843,21 @@ class IntentGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             triage_model="model-router-triage",
         )
         gateway = FoundryGateway(settings)
+        recorded_usage = []
         with patch.object(gateway, "_review_project", return_value=project):
-            text = await gateway.classify_intent("model-router-triage", "Classify", "Summarize case notes", timeout_seconds=8.0, max_output_tokens=120)
+            text = await gateway.classify_intent(
+                "model-router-triage",
+                "Classify",
+                "Summarize case notes",
+                timeout_seconds=8.0,
+                max_output_tokens=120,
+                usage=recorded_usage,
+            )
         self.assertEqual(text, response.output_text)
+        self.assertEqual(len(recorded_usage), 1)
+        self.assertEqual(recorded_usage[0]["total_tokens"], 105)
+        self.assertEqual(recorded_usage[0]["reported_model"], "gpt-4.1-mini-2025-04-14")
+        self.assertEqual(recorded_usage[0]["model_status"], "reported")
         project.get_openai_client.assert_called_once_with(timeout=8.0, max_retries=0, http_client=None)
         openai_client.responses.create.assert_awaited_once_with(
             model="model-router-triage",

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   askedLine,
+  isHandoff,
   liveToolLabel,
   plainStep,
   receiptState,
@@ -9,6 +10,7 @@ import {
   turnActivitySummary,
 } from '../src/answer-steps.ts'
 import type { Receipt, Turn } from '../src/conversation-types.ts'
+import { clarifyFollowUps } from '../src/follow-ups.ts'
 
 const receipt = (tool: string, agent: string | null, verified = true) =>
   ({ tool, call_id: 'call', verified, agent, output: null }) as Receipt
@@ -177,5 +179,113 @@ describe('answer steps', () => {
     assert.equal(receiptState(turn([item], true), item), 'stored')
     const unverified = receipt('lookup_purchase_order', null, false)
     assert.equal(receiptState(turn([unverified]), unverified), 'unverified')
+  })
+
+  it('formats coordinated multi-specialist turns without mislabeling local tools as handoffs', () => {
+    const labels = {
+      'customer-support-escalation-agent': 'Customer Support',
+      'finance-contract-control-agent': 'Finance & Billing',
+    }
+    const receipts = [
+      receipt('lookup_escalation_policy', 'customer-support-escalation-agent'),
+      receipt('lookup_support_account', 'customer-support-escalation-agent'),
+      receipt('lookup_vendor_contract', 'finance-contract-control-agent'),
+      receipt('lookup_approval_matrix', 'finance-contract-control-agent'),
+    ]
+    const multiTurn: Turn = {
+      question: 'Check SLA and invoice variance',
+      stored: false,
+      result: {
+        request_id: 'multi-1',
+        agent:
+          'customer-support-escalation-agent,finance-contract-control-agent',
+        text: 'Combined reply',
+        receipts,
+        elapsed_ms: 19400,
+        routing: {
+          mode: 'auto',
+          action: 'multi',
+          target_agent_id: 'customer-support-escalation',
+          target_label: 'Customer Support + Finance & Billing',
+          target_agent_ids: [
+            'customer-support-escalation',
+            'finance-contract-control',
+          ],
+          target_labels: ['Customer Support', 'Finance & Billing'],
+          fallback: false,
+          triage_ms: 210,
+        },
+      },
+    }
+
+    assert.equal(isHandoff(multiTurn, receipts[0]), false)
+    assert.equal(
+      plainStep(multiTurn, receipts[0], labels),
+      'Customer Support · Checked escalation policy',
+    )
+    assert.equal(
+      plainStep(multiTurn, receipts[2], labels),
+      'Finance & Billing · Checked vendor contract',
+    )
+    assert.equal(
+      stepsSummary(multiTurn),
+      'Coordinated 2 specialists and used 4 lookups',
+    )
+    assert.equal(askedLine(multiTurn, labels), '')
+
+    const withCalc: Turn = {
+      ...multiTurn,
+      result: {
+        ...multiTurn.result,
+        receipts: [
+          receipt(
+            'lookup_escalation_policy',
+            'customer-support-escalation-agent',
+          ),
+          receipt('calculate_control_math', 'finance-contract-control-agent'),
+        ],
+      },
+    }
+    assert.equal(
+      plainStep(withCalc, withCalc.result.receipts[1], labels),
+      'Finance & Billing · Calculated control math',
+    )
+    assert.equal(
+      stepsSummary(withCalc),
+      'Coordinated 2 specialists, used 1 lookup, and ran 1 calculation',
+    )
+  })
+
+  it('builds one clickable specialist chip per visible specialist for clarify turns', () => {
+    const chips = clarifyFollowUps(
+      [
+        {
+          id: 'customer-support-escalation',
+          label: 'Customer Support',
+          description: 'Triages support escalations.',
+          prompts: [{ label: 'Try sample', text: 'Check ticket SUP-8841.' }],
+        },
+        {
+          id: 'finance-contract-control',
+          label: 'Finance & Billing',
+          description: 'Reconciles invoices.',
+          prompts: [],
+        },
+        {
+          id: 'agent-designer',
+          label: 'Agent designer',
+          description: 'Builds agents.',
+          prompts: [{ label: 'Build', text: 'Build an agent' }],
+        },
+      ],
+      ['customer-support-escalation', 'finance-contract-control'],
+    )
+    assert.deepEqual(chips, [
+      { label: 'Customer Support', text: 'Check ticket SUP-8841.' },
+      {
+        label: 'Finance & Billing',
+        text: 'Help me with Finance & Billing: Reconciles invoices.',
+      },
+    ])
   })
 })

@@ -68,6 +68,7 @@ export async function openWorkspace(
     release: () => {},
     configRequests: 0,
     healthRequests: 0,
+    healthUrls: [] as string[],
     document: null as Document | null,
     requests: [] as {
       agent_id: string
@@ -98,6 +99,7 @@ export async function openWorkspace(
     }
     if (path === '/api/health/dependencies') {
       state.healthRequests++
+      state.healthUrls.push(request.url())
       const replies = [options.health ?? healthy].flat()
       const reply = replies[Math.min(state.healthRequests, replies.length) - 1]
       if (reply.html)

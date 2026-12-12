@@ -120,7 +120,7 @@ export function ChatComposer({
                   : plain || clean
                     ? 'Describe the agent you want to build in plain English...'
                     : agent && isAutoRouteId(agent.id)
-                      ? 'Ask any support, billing, document, or safety question — the Lab picks the best specialist...'
+                      ? 'Ask any support, billing, document, or purchasing question — the Lab picks the best specialist...'
                       : `Message ${agent?.label || 'your agent'}...`
           }
           value={draft}

@@ -9,8 +9,10 @@ import {
 } from 'lucide-react'
 import { FoundryLink } from './FoundryLink'
 import {
+  effectiveCheckedAtMs,
   type DependencyHealthSnapshot,
   type DependencyStatus,
+  type FoundryAgentProbe,
 } from './dependency-health'
 import type { Measurement } from './performance-stats'
 import {
@@ -125,40 +127,134 @@ export function OperationsView({
     'timed-out': measurements.filter((item) => item.outcome === 'timed-out')
       .length,
   }
-  const services = [
+  const checkedAtMs = effectiveCheckedAtMs(health)
+  const foundryDetail = health?.data?.foundryDetail
+  const cosmosDetail = health?.data?.cosmosDetail
+  const mcpDetail = health?.data?.mcpDetail
+  const foundryMetaParts: string[] = []
+  if (foundryDetail?.elapsedMs !== undefined) {
+    foundryMetaParts.push(`${Math.round(foundryDetail.elapsedMs)}ms total`)
+  }
+  if (foundryDetail?.tokenMs !== undefined) {
+    foundryMetaParts.push(`token ${Math.round(foundryDetail.tokenMs)}ms`)
+  }
+  if (foundryDetail?.readMs !== undefined) {
+    foundryMetaParts.push(`read ${Math.round(foundryDetail.readMs)}ms`)
+  }
+  if (foundryDetail?.errorType) {
+    foundryMetaParts.push(`error: ${foundryDetail.errorType}`)
+  }
+
+  const cosmosMetaParts: string[] = []
+  if (cosmosDetail?.elapsedMs !== undefined) {
+    cosmosMetaParts.push(`${Math.round(cosmosDetail.elapsedMs)}ms probe`)
+  }
+  if (cosmosDetail?.errorType) {
+    cosmosMetaParts.push(`error: ${cosmosDetail.errorType}`)
+  }
+
+  const mcpStatus: DependencyStatus | 'unreported' = checkingServices
+    ? 'unknown'
+    : health?.error
+      ? 'unknown'
+      : health?.data?.mcp !== undefined
+        ? health.data.mcp
+        : health?.data?.status === 'starting' ||
+            health?.data?.status === 'disabled'
+          ? health.data.status
+          : 'unreported'
+
+  const mcpMetaParts: string[] = []
+  if (mcpDetail?.toolCount !== undefined) {
+    mcpMetaParts.push(
+      `${mcpDetail.toolCount} ${mcpDetail.toolCount === 1 ? 'tool' : 'tools'}`,
+    )
+  }
+  if (mcpDetail?.elapsedMs !== undefined) {
+    mcpMetaParts.push(`${Math.round(mcpDetail.elapsedMs)}ms probe`)
+  }
+  if (mcpDetail?.knowledgeMode) {
+    mcpMetaParts.push(
+      mcpDetail.knowledgeMode === 'azure_ai_search'
+        ? 'Azure AI Search'
+        : mcpDetail.knowledgeMode === 'curated'
+          ? 'curated corpus'
+          : mcpDetail.knowledgeMode,
+    )
+  }
+  if (mcpDetail?.searchStatus && mcpDetail.searchStatus !== 'disabled') {
+    mcpMetaParts.push(
+      mcpDetail.searchMs !== undefined
+        ? `search ${mcpDetail.searchStatus} (${Math.round(mcpDetail.searchMs)}ms)`
+        : `search ${mcpDetail.searchStatus}`,
+    )
+  }
+  if (mcpDetail?.errorType) {
+    mcpMetaParts.push(`error: ${mcpDetail.errorType}`)
+  }
+
+  const services: Array<{
+    name: string
+    status: DependencyStatus
+    label: string
+    detail: string
+    meta?: string
+    agentProbes?: FoundryAgentProbe[]
+  }> = [
     {
       name: 'Lab',
-      status: 'ready' as const,
+      status: 'ready',
       label: 'Ready',
-      detail: 'Reachable — this page loaded normally.',
+      detail:
+        'Inferred from this browser session — this page loaded normally (not an external synthetic probe).',
     },
     {
       name: 'Foundry connection',
       status: checkingServices
-        ? ('unknown' as const)
+        ? 'unknown'
         : health?.error
-          ? ('unknown' as const)
+          ? 'unknown'
           : (health?.data?.foundry ?? 'unknown'),
       label: checkingServices
         ? 'Checking...'
         : health?.error
           ? "Couldn't check"
           : serviceLabel(health?.data?.foundry ?? 'unknown'),
-      detail: 'Runs live agents and links to your Foundry project.',
+      detail:
+        'Live Managed Identity + per-agent Foundry probe over Private Endpoint.',
+      meta: foundryMetaParts.length ? foundryMetaParts.join(' · ') : undefined,
+      agentProbes: foundryDetail?.agents?.length
+        ? foundryDetail.agents
+        : undefined,
     },
     {
       name: 'History store',
       status: checkingServices
-        ? ('unknown' as const)
+        ? 'unknown'
         : health?.error
-          ? ('unknown' as const)
+          ? 'unknown'
           : (health?.data?.cosmos ?? 'unknown'),
       label: checkingServices
         ? 'Checking...'
         : health?.error
           ? "Couldn't check"
           : serviceLabel(health?.data?.cosmos ?? 'unknown'),
-      detail: 'Stores saved conversations for this Lab.',
+      detail: 'Live Cosmos DB private probe for saved Lab conversations.',
+      meta: cosmosMetaParts.length ? cosmosMetaParts.join(' · ') : undefined,
+    },
+    {
+      name: 'MCP tool plane',
+      status: mcpStatus === 'unreported' ? 'disabled' : mcpStatus,
+      label: checkingServices
+        ? 'Checking...'
+        : health?.error
+          ? "Couldn't check"
+          : mcpStatus === 'unreported'
+            ? 'Not reported'
+            : serviceLabel(mcpStatus),
+      detail:
+        'Private /api/mcp tool catalog and grounded knowledge search check.',
+      meta: mcpMetaParts.length ? mcpMetaParts.join(' · ') : undefined,
     },
   ]
 
@@ -178,8 +274,8 @@ export function OperationsView({
           <span>Lab status</span>
           <strong>{overallLabel(health)}</strong>
           <small>
-            {health?.checkedAt
-              ? `Status as of ${checkedAtLabel(health.checkedAt)}`
+            {checkedAtMs
+              ? `Status as of ${checkedAtLabel(checkedAtMs)}`
               : 'Checking the live setup now.'}
           </small>
         </div>
@@ -240,8 +336,8 @@ export function OperationsView({
           </h2>
           <div className="operations-actions">
             <span className="micro-label">
-              {health?.checkedAt
-                ? `Status as of ${checkedAtLabel(health.checkedAt)}`
+              {checkedAtMs
+                ? `Status as of ${checkedAtLabel(checkedAtMs)}`
                 : 'Checking...'}
             </span>
             <button
@@ -275,7 +371,42 @@ export function OperationsView({
                       {service.label}
                     </span>
                   </td>
-                  <td>{service.detail}</td>
+                  <td>
+                    <div>{service.detail}</div>
+                    {service.meta && (
+                      <div className="operations-probe-meta">
+                        {service.meta}
+                      </div>
+                    )}
+                    {service.agentProbes && service.agentProbes.length > 0 && (
+                      <ul
+                        className="operations-agent-probes"
+                        aria-label="Per-agent Foundry probe breakdown"
+                      >
+                        {service.agentProbes.map((probe) => (
+                          <li
+                            key={probe.id}
+                            className={`operations-agent-chip ${
+                              probe.status === 'ready' ? 'ready' : 'attention'
+                            }`}
+                          >
+                            <span>{probe.agent}</span>
+                            <small>
+                              {probe.status === 'ready'
+                                ? probe.elapsedMs !== undefined
+                                  ? `${Math.round(probe.elapsedMs)}ms`
+                                  : 'Ready'
+                                : `${probe.errorType ?? 'Unavailable'}${
+                                    probe.elapsedMs !== undefined
+                                      ? ` · ${Math.round(probe.elapsedMs)}ms`
+                                      : ''
+                                  }`}
+                            </small>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

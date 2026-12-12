@@ -118,7 +118,7 @@
   font-size: 12px;
 }
 .assistant-heading .asked-chip::after {
-  content: ' \00b7 ';
+  content: ' \00b7\00a0';
 }
 .message-markdown {
   font-size: 13px;

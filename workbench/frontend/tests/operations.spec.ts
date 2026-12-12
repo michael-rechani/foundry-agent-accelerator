@@ -38,6 +38,8 @@ test('Operations Overview shows service health, when it was checked and re-check
   const refresh = page.getByRole('button', { name: 'Refresh', exact: true })
   await refresh.click()
   await expect.poll(() => state.healthRequests).toBe(2)
+  expect(state.healthUrls[0]).not.toContain('refresh=1')
+  expect(state.healthUrls[1]).toContain('refresh=1')
   await expect(refresh).toBeEnabled()
   expect(state.healthRequests).toBe(2)
 
@@ -48,6 +50,52 @@ test('Operations Overview shows service health, when it was checked and re-check
     .click()
   await openOverview(page)
   await expect.poll(() => state.healthRequests).toBe(3)
+})
+
+test('Operations Overview shows MCP tool plane row, probe latencies, and per-agent Foundry breakdown', async ({
+  page,
+}) => {
+  await openWorkspace(page, {
+    health: {
+      status: 200,
+      body: {
+        status: 'ready',
+        foundry: 'ready',
+        cosmos: 'ready',
+        mcp: 'ready',
+        checked_at: '2026-04-20T12:00:00Z',
+        probed_live: true,
+        foundry_detail: {
+          elapsed_ms: 192,
+          token_ms: 24,
+          read_ms: 168,
+          agents: [
+            {
+              id: 'customer-support-escalation',
+              agent: 'customer-support-escalation-agent',
+              kind: 'hosted',
+              status: 'ready',
+              elapsed_ms: 168,
+            },
+          ],
+        },
+        cosmos_detail: { elapsed_ms: 29 },
+        mcp_detail: {
+          elapsed_ms: 12,
+          tool_count: 10,
+          knowledge_mode: 'bundled',
+          search_status: 'disabled',
+        },
+      },
+    },
+  })
+  await openOverview(page)
+  await expect(serviceStatus(page, 'MCP tool plane')).toHaveText('Ready')
+  await expect(page.locator('.operations-services')).toContainText('10 tools')
+  await expect(page.locator('.operations-services')).toContainText('192ms')
+  await expect(page.locator('.operations-services')).toContainText(
+    'customer-support-escalation-agent',
+  )
 })
 
 for (const item of [

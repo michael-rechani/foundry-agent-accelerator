@@ -237,8 +237,10 @@ export function PerformanceView({
         </div>
       )}
       <p className="table-note">
-        Want to compare agents? Open one in the Agent library and check{' '}
-        <strong>Test results</strong> for recorded accuracy, latency, and cost.
+        Want to compare agents? Pick a specialist in{' '}
+        <strong>Try an agent</strong> or open a template under{' '}
+        <strong>Build your own</strong> to check <strong>Test results</strong>{' '}
+        for recorded accuracy, latency, and cost.
       </p>
     </main>
   )
