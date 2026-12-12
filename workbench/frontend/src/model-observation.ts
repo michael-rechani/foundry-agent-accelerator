@@ -100,3 +100,66 @@ export function readModelObservation(value: unknown) {
     invalid: value !== undefined && value !== null && observation === null,
   }
 }
+
+export type ModelRoutingBadge = {
+  deployment: string
+  reportedModels: string[]
+  distinctModels: string[]
+  isRouted: boolean
+  servedLabel: string
+  text: string
+  title: string
+}
+
+export function distinctReportedModels(
+  observation: ModelObservation | null,
+): string[] {
+  if (!observation) return []
+  const seen = new Set<string>()
+  const models: string[] = []
+  for (const call of observation.calls) {
+    if (
+      call.model_status === 'reported' &&
+      call.reported_model &&
+      !seen.has(call.reported_model)
+    ) {
+      seen.add(call.reported_model)
+      models.push(call.reported_model)
+    }
+  }
+  return models
+}
+
+// Formats a truthful inline model badge from service-reported call details.
+// Never invents a routed model name when the service did not report one that
+// differs from the requested deployment.
+export function formatModelRoutingBadge(
+  observation: ModelObservation,
+  options?: { stored?: boolean },
+): ModelRoutingBadge {
+  const deployment = observation.deployment
+  const reportedModels = distinctReportedModels(observation)
+  const distinctModels = reportedModels.filter((model) => model !== deployment)
+  const isRouted = distinctModels.length > 0
+  const servedLabel =
+    distinctModels.length > 1
+      ? `${distinctModels[0]} + ${distinctModels.length - 1} more`
+      : (distinctModels[0] ?? '')
+  const text = isRouted ? `${deployment} \u2192 ${servedLabel}` : deployment
+  const storedNote = options?.stored
+    ? ' Saved values are not reverified after reopening.'
+    : ''
+  const title =
+    reportedModels.length > 0
+      ? `Requested deployment: ${deployment}. Service reported: ${reportedModels.join(', ')}. A reported name may be an alias.${storedNote}`
+      : `Requested deployment: ${deployment}. Underlying model not reported by service.${storedNote}`
+  return {
+    deployment,
+    reportedModels,
+    distinctModels,
+    isRouted,
+    servedLabel,
+    text,
+    title,
+  }
+}

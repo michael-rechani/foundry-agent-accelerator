@@ -7,6 +7,7 @@ import {
   type AgentSpec,
 } from '../src/agent-spec.ts'
 import {
+  blueprintFromFlagshipAgent,
   isSupportedBlueprintFileName,
   MAX_IMPORT_BYTES,
   MAX_MANIFEST_BYTES,
@@ -230,5 +231,127 @@ describe('bundle-import', () => {
     assert.equal(isSupportedBlueprintFileName('demo.agent-bundle.zip'), true)
     assert.equal(isSupportedBlueprintFileName('demo.foundry-agent.JSON'), true)
     assert.equal(isSupportedBlueprintFileName('notes.txt'), false)
+  })
+
+  it('builds a valid remix blueprint from a flagship agent with or without a catalog template', () => {
+    const flagship = {
+      id: 'finance-contract-control',
+      label: 'Finance & Contracts',
+      category: 'Works in any sector',
+      description: 'Checks invoices against contract rates.',
+      agent: 'finance-contract-control-agent',
+      agent_kind: 'hosted' as const,
+      guidance: {
+        input: 'Paste a fictional invoice.',
+        output: 'Line-by-line totals and questions.',
+        limits: 'Finance approvers release payments.',
+        delegation: 'Compare invoice items to contract terms.',
+        configuration: 'Uses read-only lookup tools.',
+      },
+      tools: {
+        lookup_contract: 'Reads stored contract rates.',
+        calculate_variance: 'Calculates line totals.',
+      },
+      prompts: [{ label: 'Check an invoice', text: 'Check invoice INV-100.' }],
+    }
+
+    const fromFallback = blueprintFromFlagshipAgent(flagship)
+    assert.equal(fromFallback.format, 'foundry-json')
+    assert.equal(
+      fromFallback.sourceFileName,
+      'finance-contract-control.foundry-agent.json',
+    )
+    assert.equal(fromFallback.runtime, 'hosted-agent')
+    assert.equal(fromFallback.spec.name, 'Finance & Contracts')
+    assert.equal(fromFallback.spec.summary, flagship.description)
+    assert.match(fromFallback.spec.instructions, /Compare invoice items/)
+    assert.deepEqual(fromFallback.spec.tools_needed, [
+      'lookup_contract',
+      'calculate_variance',
+    ])
+    assert.equal(
+      fromFallback.spec.human_decision,
+      'Finance approvers release payments.',
+    )
+    assert.equal(fromFallback.spec.closest_template, 'finance-contract-control')
+
+    const enriched = blueprintFromFlagshipAgent(flagship, {
+      id: 'finance-contract-control',
+      category: 'Works in any sector',
+      label: 'Finance & Contracts',
+      summary: 'Checks invoices against contracts and flags discrepancies.',
+      description: flagship.description,
+      input: 'Paste an invoice and contract ID.',
+      output: 'Variance table and approval routing.',
+      limits: 'Read-only lookups only.',
+      delegation: 'Check every line item.',
+      example_request: 'Build a finance invoice reviewer.',
+      instructions: 'Review every invoice line against the stored contract.',
+      sample_input: 'Check INV-100.',
+      expected_behavior: 'Flags overcharges.',
+      human_decision: 'Finance lead approves payment.',
+      tools: [
+        {
+          name: 'lookup_contract',
+          description: 'Reads contract.',
+          simulated: true,
+        },
+        {
+          name: 'lookup_budget',
+          description: 'Checks budget.',
+          simulated: true,
+        },
+      ],
+      model_profile: {
+        id: 'tool_calling',
+        label: 'Tool calling',
+        reason: 'Calls tools.',
+      },
+      sector: { id: 'cross-sector', label: 'Works in any sector' },
+      industry: { id: 'finance', label: 'Finance' },
+      tasks: [{ id: 'review', label: 'Review' }],
+      readiness: {
+        id: 'ready',
+        label: 'Ready',
+        description: 'Ready to try.',
+      },
+      availability: {
+        id: 'live',
+        label: 'Live',
+        description: 'Live in Lab.',
+      },
+      tool_mode: {
+        id: 'simulated',
+        label: 'Simulated',
+        description: 'Uses simulated tools.',
+      },
+      prerequisites: [],
+      runtime_hint: {
+        relative_cost: 'medium',
+        relative_latency: 'medium',
+        basis: 'tool calls',
+      },
+      export: {
+        exportable: true,
+        availability: 'after_creation',
+        package_format: 'zip',
+        description: 'Exportable.',
+      },
+      keywords: [],
+    })
+    assert.equal(
+      enriched.spec.summary,
+      'Checks invoices against contracts and flags discrepancies.',
+    )
+    assert.equal(
+      enriched.spec.instructions,
+      'Review every invoice line against the stored contract.',
+    )
+    assert.equal(enriched.spec.human_decision, 'Finance lead approves payment.')
+    assert.deepEqual(enriched.spec.tools_needed, [
+      'lookup_contract',
+      'lookup_budget',
+      'calculate_variance',
+    ])
   })
 })

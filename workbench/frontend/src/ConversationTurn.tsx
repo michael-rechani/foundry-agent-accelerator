@@ -5,6 +5,7 @@ import {
   ChevronRight,
   CircleAlert,
   Clipboard,
+  Cpu,
   GitBranch,
   Layers,
   MessageSquare,
@@ -30,6 +31,7 @@ import type { Rating, Result, Turn } from './conversation-types'
 import { FoundryLink } from './FoundryLink'
 import { foundryAgentUrl } from './foundry-links'
 import { loadedMarkdown, preloadMarkdown } from './markdown-loader'
+import { formatModelRoutingBadge } from './model-observation'
 import {
   formatTokens,
   usageDetail,
@@ -383,6 +385,12 @@ export function ConversationTurn({
   const closest = activeSpec?.closest_template
     ? templates?.find((item) => item.id === activeSpec.closest_template)
     : undefined
+  const modelBadge =
+    !turn.modelObservationInvalid && turn.result.model_observation
+      ? formatModelRoutingBadge(turn.result.model_observation, {
+          stored: turn.stored,
+        })
+      : null
 
   function applySpec(next: AgentSpec) {
     if (activeSpec && next.instructions !== activeSpec.instructions)
@@ -409,6 +417,25 @@ export function ConversationTurn({
             >
               <Route size={12} aria-hidden="true" />
               <span>{routingPillText(turn.result.routing)}</span>
+            </span>
+          )}
+          {modelBadge && (
+            <span
+              className={`model-route-badge${modelBadge.isRouted ? ' is-routed' : ''}`}
+              title={modelBadge.title}
+            >
+              <Cpu size={12} aria-hidden="true" />
+              <span className="model-route-text">
+                {modelBadge.deployment}
+                {modelBadge.isRouted && (
+                  <>
+                    <span className="model-route-arrow">{' \u2192 '}</span>
+                    <span className="model-route-served">
+                      {modelBadge.servedLabel}
+                    </span>
+                  </>
+                )}
+              </span>
             </span>
           )}
           <span>

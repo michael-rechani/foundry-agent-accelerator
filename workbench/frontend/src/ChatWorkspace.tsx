@@ -42,7 +42,7 @@ import {
 } from './library-catalog'
 import { isDesignerId } from './agent-designer'
 import { parseAgentSpec } from './agent-spec'
-import { parseBlueprintFile } from './bundle-import'
+import { blueprintFromFlagshipAgent, parseBlueprintFile } from './bundle-import'
 import {
   agentForDemo,
   demoForSample,
@@ -463,6 +463,33 @@ export default function ChatWorkspace() {
   function openVoiceFor(templateId: string) {
     setVoiceTemplateId(templateId)
     setView('voice')
+  }
+
+  function customizeShowcaseAgent(target: Agent) {
+    if (busy || historyBusy) return
+    if (designer) {
+      const matchingTemplate = library.catalog?.templates.find(
+        (item) => item.id === target.id,
+      )
+      const blueprint = blueprintFromFlagshipAgent(target, matchingTemplate)
+      const load = () => {
+        resetConversation(designer.id, '', 'build')
+        conversation.setImportedBlueprint(blueprint)
+        setNotice(`Loaded "${blueprint.spec.name}" ready to customize.`)
+        setTimeout(() => editor.current?.focus(), 0)
+      }
+      confirmClear(
+        `Customize ${target.label} in Build your own?`,
+        'Customize agent',
+        'Opening Build your own loads this flagship blueprint in the Live Agent Canvas.',
+        load,
+        agentLabel(selected),
+      )
+      return
+    }
+    if (canCreate) {
+      createFromTemplate(target.id)
+    }
   }
 
   async function importBlueprintFile(file: File) {
@@ -1060,6 +1087,9 @@ export default function ChatWorkspace() {
           onSelectAgent={selectShowcaseAgent}
           onTryExample={tryShowcaseExample}
           onOpenVoice={openVoiceFor}
+          onCustomizeAgent={
+            designer || canCreate ? customizeShowcaseAgent : undefined
+          }
           agentNotice={
             selected.startsWith('created-') && !agent && !createdAgents.loading
               ? createdAgents.error ||

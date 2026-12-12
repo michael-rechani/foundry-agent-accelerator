@@ -170,8 +170,9 @@
 
 .showcase-tile-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
   padding: 4px 14px 10px;
 }
 
@@ -186,6 +187,7 @@
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
   transition:
     border-color 0.15s,
     color 0.15s,
@@ -201,6 +203,11 @@
 .showcase-action-voice {
   color: var(--accent-strong);
   border-color: var(--accent-line);
+}
+
+.showcase-action-customize {
+  color: var(--muted);
+  border-color: var(--line);
 }
 
 .try-showcase-bar {
