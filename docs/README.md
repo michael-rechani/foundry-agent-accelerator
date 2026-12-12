@@ -19,7 +19,6 @@ For anyone using the Lab with fictional data. You don't need Azure permissions.
 | [Demo script](demo-script.md) | Run a ten-minute demo with exact clicks and sample prompts, after a pre-demo check. |
 | [Demo guide](demos.md) | Pick a scenario, copy its fictional input, and compare the answer with the expected findings. |
 | [Create and try a baseline agent](agent-creation.md) | Prepare an agent from a template and, in an operator-enabled Lab, publish and chat with it. |
-| [Document reviews](review-workflow.md) | Check pasted document text against your checklist and save the results. |
 | [Lab pages and access](lab-pages-and-access.md) | See what each Lab page does, the demonstration scenarios, and who can reach the Lab. |
 | [Lab chat, saving, and limits](lab-conversations.md) | Learn how the agent catalog, saved conversations, retention, and request limits work. |
 | [Demo handoff](demo-handoff.md) | Record what you tried, what worked, and what to do next. |

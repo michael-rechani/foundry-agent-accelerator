@@ -147,7 +147,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Agent deployment or smoke verification failed'
 
 Or publish all four Lab flagship agents from `workbench/agents.json` (pass
 `--agent <id>` for a single flagship, or `--skip-smoke-test` when deferring
-billable smoke prompts to `workbench/test-private.ps1`):
+billable smoke prompts to `workbench/scripts/test-private.ps1`):
 
 ```powershell
 & $python hosted-agents/publish_flagship.py --all

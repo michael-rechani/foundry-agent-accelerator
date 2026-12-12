@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 # Regression checks use synthetic files and command doubles only.
 $ErrorActionPreference = 'Stop'
-$root = Split-Path $PSScriptRoot -Parent
+$root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $subscription = '11111111-2222-3333-4444-555555555555'
 . (Join-Path $root 'deploy.ps1') -Subscription $subscription -StateContainer reviewed-state
 

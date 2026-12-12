@@ -20,7 +20,6 @@ from starlette.background import BackgroundTask
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from history import CosmosHistory, history_router
-from review_runs import ReviewRuns
 from design_loop import DesignLoop
 from agent_bundle import AgentBundles
 from agent_creation import CREATED_ID, AgentCreations, CreationSettings
@@ -1860,7 +1859,6 @@ def create_app(
     if settings.mode == "private" and cosmos_endpoint and history_store is None:
         history_store = CosmosHistory(cosmos_endpoint)
 
-    review_runs = ReviewRuns(settings, registry, history_store, gateway, execution_receipts, model_gate, model_budgets)
     created_agents = AgentCreations(settings, history_store, publisher)
     chat = ChatReviews(settings, registry, gateway, created_agents, model_gate, model_budgets)
     design_loop = DesignLoop(settings, gateway, execution_receipts, retry_after_seconds, model_gate, model_budgets)
@@ -1881,7 +1879,6 @@ def create_app(
             if monitor is not None:
                 monitor.cancel()
                 await asyncio.gather(monitor, return_exceptions=True)
-            await review_runs.close()
             await created_agents.close()
             await voice_live.close()
             await gateway.close()
@@ -1956,7 +1953,7 @@ def create_app(
             "history_enabled": history_store is not None,
             "history_scope": "owner" if settings.mode == "private" and settings.entra_auth.enabled else "shared",
             "retention_days": 30,
-            "reviews_enabled": settings.mode == "private" and history_store is not None,
+            "reviews_enabled": False,
             "agent_creation": created_agents.capabilities(request),
             "user": created_agents.signed_in_user(request),
             "library_preview": settings.library_preview_capability(),
@@ -1976,7 +1973,6 @@ def create_app(
 
     application.add_api_route("/api/reviews", chat.admit, methods=["POST"])
     application.include_router(history_router(settings, registry, history_store, created_agents))
-    application.include_router(review_runs.router)
     application.include_router(created_agents.router)
     application.include_router(design_loop.router)
     application.include_router(mcp_router(settings, mcp_plane))

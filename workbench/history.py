@@ -171,31 +171,6 @@ class CosmosHistory:
         items = [item async for item in page] if page is not None else []
         return {"items": items, "cursor": pages.continuation_token}
 
-    async def list_reviews(self, agents, cursor, *, owner_id=None):
-        parameters = [{"name": "@agents", "value": list(agents)}]
-        if owner_id is None:
-            partition_key = SHARED_WORKSPACE
-            statement = (
-                "SELECT c.id, c.title, c.agent_id, c.updated_at, c.status, c.recovery_after FROM c "
-                "WHERE c.kind = 'review' AND ARRAY_CONTAINS(@agents, c.agent_id) "
-                "ORDER BY c.updated_at DESC"
-            )
-        else:
-            normalized = owner_id.strip().lower()
-            partition_key = owner_workspace(normalized)
-            parameters.append({"name": "@owner_id", "value": normalized})
-            statement = (
-                "SELECT c.id, c.title, c.agent_id, c.updated_at, c.status, c.recovery_after FROM c "
-                "WHERE c.kind = 'review' AND ARRAY_CONTAINS(@agents, c.agent_id) "
-                "AND c.owner_id = @owner_id ORDER BY c.updated_at DESC"
-            )
-        query = self.container.query_items(
-            query=statement, parameters=parameters, partition_key=partition_key, max_item_count=20)
-        pages = query.by_page(continuation_token=cursor)
-        page = await anext(pages, None)
-        items = [item async for item in page] if page is not None else []
-        return {"items": items, "cursor": pages.continuation_token}
-
     async def list_created_agents(self, project):
         items = self.container.query_items(
             query=CREATED_AGENTS_QUERY, parameters=[{"name": "@project", "value": project}],

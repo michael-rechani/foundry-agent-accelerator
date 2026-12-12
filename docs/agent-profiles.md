@@ -171,10 +171,9 @@ tool name.
 > strict findings schema. Source references and factual claims still need
 > review.
 
-The optional structured-review workflow adds its own
-[schema, coverage, and quote checks](review-workflow.md#execution-and-trust).
-In the Lab this is **Document reviews**. The backend supplies its JSON schema,
-and coordinators pass the schema, checklist, and text to the specialist.
+The structured-review contract in [`workbench/reviews.py`](../workbench/reviews.py)
+defines schema, criterion-coverage, and exact-quote checks when a caller
+supplies a JSON schema, checklist, and text to a specialist.
 Specialist instructions use that requested format instead of ordinary Chat prose
 sections. Offline schema tests don't show that the live model follows the
 instructions.

@@ -129,14 +129,14 @@ class ImageContextTests(unittest.TestCase):
         dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
         allowed = {line.strip()[1:] for line in (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
                    if line.strip().startswith("!")}
-        script = (ROOT / "build.ps1").read_text(encoding="utf-8")
+        script = (ROOT / "scripts" / "build.ps1").read_text(encoding="utf-8")
         packages = set(re.findall(r"^COPY (\w+)/ \./\1/$", dockerfile, re.MULTILINE))
         self.assertIn("agent_templates", packages)
         self.assertIn("agent_templates", image_packages(ROOT))
         for package in sorted(packages):
             with self.subTest(package=package):
                 self.assertIn(f"{package}/", allowed, "Add this package to workbench/.dockerignore")
-                self.assertIn(f'"{package}"', script, "Stage this package in workbench/build.ps1")
+                self.assertIn(f'"{package}"', script, "Stage this package in workbench/scripts/build.ps1")
 
     def test_every_library_agent_file_is_allowed_by_dockerignore_and_staged_by_build_script(self):
         rules = dockerignore_rules(ROOT)
@@ -147,17 +147,17 @@ class ImageContextTests(unittest.TestCase):
                 self.assertTrue(in_context(rules, f"agent_templates/agents/{name}"), "Allow library agent files in workbench/.dockerignore")
         self.assertFalse(in_context(rules, "agent_templates/agents/notes.txt"))
         self.assertFalse(in_context(rules, "agent_templates/agents/__pycache__/x.json"))
-        self.assertIn("agent_templates/agents/*.json", (ROOT / "build.ps1").read_text(encoding="utf-8"),
-                      "Stage library agent files in workbench/build.ps1")
+        self.assertIn("agent_templates/agents/*.json", (ROOT / "scripts" / "build.ps1").read_text(encoding="utf-8"),
+                      "Stage library agent files in workbench/scripts/build.ps1")
 
     def test_every_hosted_runtime_file_is_allowed_and_staged(self):
         rules = dockerignore_rules(ROOT)
-        script = (ROOT / "build.ps1").read_text(encoding="utf-8")
+        script = (ROOT / "scripts" / "build.ps1").read_text(encoding="utf-8")
         for name in RUNTIME_FILES:
             with self.subTest(file=name):
                 self.assertTrue(in_context(rules, f"agent_runtime/{name}"),
                                 "Allow hosted runtime files in workbench/.dockerignore")
-                self.assertIn(f'"{name}"', script, "Stage hosted runtime files in workbench/build.ps1")
+                self.assertIn(f'"{name}"', script, "Stage hosted runtime files in workbench/scripts/build.ps1")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Offline regression tests for the read-only pre-demo helper (`workbench/demo-check.ps1`).
+"""Offline regression tests for the read-only pre-demo helper (`workbench/scripts/demo-check.ps1`).
 
 Exercises `demo-check.ps1` end-to-end against a local loopback HTTP server with real
 `curl` / `curl.exe` HTTP framing, verifying that the default preflight never makes
@@ -20,7 +20,7 @@ import threading
 import unittest
 
 WORKBENCH_DIR = Path(__file__).resolve().parents[1]
-DEMO_CHECK_SCRIPT = WORKBENCH_DIR / "demo-check.ps1"
+DEMO_CHECK_SCRIPT = WORKBENCH_DIR / "scripts" / "demo-check.ps1"
 
 PROXY_ENV_KEYS = frozenset(
     {

@@ -231,6 +231,9 @@ class WorkbenchTests(CapturedLabLogs, unittest.TestCase):
         self.assertEqual(config["review_timeout_ms"], 190000)
         self.assertEqual(config["history_timeout_ms"], 45000)
         self.assertEqual(config["max_request_bytes"], 65536)
+        self.assertFalse(config["reviews_enabled"])
+        route_paths = {getattr(route, "path", "") for route in self.client.app.routes}
+        self.assertFalse(any(path.startswith("/api/review-runs") for path in route_paths))
         response = self.client.post("/api/reviews", json={**self.body, "input": "a" * config["max_characters"]}, headers=self.headers)
         self.assertEqual(response.status_code, 200)
         response = self.client.post("/api/reviews", json={**self.body, "input": "a" * (config["max_characters"] + 1)}, headers=self.headers)

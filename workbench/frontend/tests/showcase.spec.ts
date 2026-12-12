@@ -250,7 +250,6 @@ test('flagship Customize falls back to Create agent when designer is off', async
     if (path === '/api/agents') return respond({ items: [], limit: 5 })
     if (path === '/api/conversations')
       return respond({ items: [], cursor: null })
-    if (path === '/api/review-runs') return respond({ items: [], cursor: null })
     if (path === '/api/chat' && request.method() === 'POST') {
       chatRequests.push(request.postDataJSON())
       return respond({ error: 'unexpected_chat_request' }, 500)

@@ -387,10 +387,8 @@ tool bindings in [`agents.json`](../workbench/agents.json).
   trace. Surfacing nested receipts is an [open decision](#open-decisions).
 - **Direct access to a retrieval-enabled agent.** Do not add
   `"search_policy_guidance"` to `agents.json`'s required `tools` map while the
-  lookup is optional. A document review is marked failed when an agent has bound
-  tools and the run shows no verified call ([`review_runs.py`](../workbench/review_runs.py)),
-  and the model may skip an optional lookup. Bind the tool only if the lookup
-  becomes required.
+  lookup is optional, because the model may skip an optional lookup. Bind the
+  tool only if the lookup becomes required.
 
 For the add-on UI, the Knowledge search card on the Add-ons tab reflects its
 current status from [`addons/knowledge-search/addon.json`](../addons/knowledge-search/addon.json).

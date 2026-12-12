@@ -181,8 +181,6 @@ export async function openWorkspace(
         cursor: null,
       })
     }
-    if (path === '/api/review-runs' && request.method() === 'GET')
-      return respond({ items: [], cursor: null })
     if (path === '/api/agent-templates' && request.method() === 'GET')
       return respond(catalog)
     if (

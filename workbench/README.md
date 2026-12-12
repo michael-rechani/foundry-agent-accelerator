@@ -128,10 +128,10 @@ npm --prefix workbench/frontend run build:pages
 npm --prefix workbench/frontend exec -- playwright install chromium
 npm --prefix workbench/frontend test
 python -m unittest scripts/terraform/test_deployment_inputs.py -v
-./workbench/test-private-checks.ps1
+./workbench/scripts/test-private-checks.ps1
 ```
 
-Before presenting, run `./workbench/demo-check.ps1 -BaseUrl <lab address>` from
+Before presenting, run `./workbench/scripts/demo-check.ps1 -BaseUrl <lab address>` from
 the network you'll present on. It only reads. Add `-Designer` to send one short
 billable message to the Agent designer and check its spec card. The
 [demo script](../docs/demo-script.md) explains the output.
@@ -158,6 +158,5 @@ that drives the app or the gateway.
 
 - [Documentation index](../docs/README.md)
 - [Create and try a baseline Microsoft Foundry agent](../docs/agent-creation.md)
-- [Document reviews](../docs/review-workflow.md)
 - [Private deployment runbook](../docs/private-deployment.md)
 - [Application ingress options](../docs/ingress-access.md)

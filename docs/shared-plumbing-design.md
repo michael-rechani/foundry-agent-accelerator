@@ -53,8 +53,9 @@ in parallel because they touched different folders.
 | 5 | Admission D: `cosmos_failure` in `request_guard.py` | Admission C | No |
 | 5 | Metadata: one data file per library agent ([#215](https://github.com/michael-rechani/foundry-agent-accelerator/issues/215)) | [#165](https://github.com/michael-rechani/foundry-agent-accelerator/issues/165), and the `readiness="reviewed"` flips ([#87](https://github.com/michael-rechani/foundry-agent-accelerator/issues/87)) | No |
 
-The admission steps touched `app.py`, `history.py`, `agent_creation.py` and
-`review_runs.py`, so they waited for #153 and for the `history.py` change in
+The admission steps touched `app.py`, `history.py`, and `agent_creation.py`
+(plus the now-retired structured-review router), so they waited for #153 and
+for the `history.py` change in
 [#152](https://github.com/michael-rechani/foundry-agent-accelerator/issues/152).
 Start-up B edited the package lists in `hosted-agents/deployment.py`, so it
 depended on the timeout change in
@@ -66,8 +67,8 @@ depended on the timeout change in
 
 | Issue | Original overlap | Planned sequencing |
 | --- | --- | --- |
-| [#153](https://github.com/michael-rechani/foundry-agent-accelerator/issues/153) | It changes the same `error` methods in `agent_creation.py` and `review_runs.py` that the admission helper replaces. | #153 lands first as a small in-place fix. The helper then copies the already-fixed shape, so the admission pull requests have no behaviour change to carry. |
-| [#155](https://github.com/michael-rechani/foundry-agent-accelerator/issues/155) | A new `workbench/` module has to be added to the `Dockerfile` COPY line, `.dockerignore`, `test-build.ps1`, `build.ps1` and CI. | Admission extends the existing `request_guard.py`, so it pays nothing. Only `workbench/library_rules.py` is new, so Validation A waits for #155. This note doesn't touch the module-list problem. |
+| [#153](https://github.com/michael-rechani/foundry-agent-accelerator/issues/153) | It changes the same `error` methods in `agent_creation.py` (and the now-retired structured-review router) that the admission helper replaces. | #153 lands first as a small in-place fix. The helper then copies the already-fixed shape, so the admission pull requests have no behaviour change to carry. |
+| [#155](https://github.com/michael-rechani/foundry-agent-accelerator/issues/155) | A new `workbench/` module has to be added to the `Dockerfile` COPY line, `.dockerignore`, `scripts/test-build.ps1`, `scripts/build.ps1` and CI. | Admission extends the existing `request_guard.py`, so it pays nothing. Only `workbench/library_rules.py` is new, so Validation A waits for #155. This note doesn't touch the module-list problem. |
 | [#165](https://github.com/michael-rechani/foundry-agent-accelerator/issues/165) | It split `workbench/agent_templates.py` into the `workbench/agent_templates/` package and kept the catalog snapshot byte-identical. | The split has landed. The metadata step built on the package and kept the snapshot byte-identical (#215). |
 | [#166](https://github.com/michael-rechani/foundry-agent-accelerator/issues/166) | It fixes gaps in the same checks that Validation A consolidates, for example `identifier.lower()` on a non-string fixture ID in `library_checks.py`, and truthy strings accepted by `agent_scorecards.py`. | #166 lands first in the current files. Validation A then moves the stricter rules without loosening them. |
 
@@ -80,7 +81,7 @@ depended on the timeout change in
 `BodyReadTimeout`, `read_bounded_body(request, limit)`,
 `record_request_failure(request, problem, dependency)` and
 `request_allowed(request, origins)`. Admission A added `is_json(request)` and
-`api_error(request, status, code, *, retry_after=None, **extra)`. All four
+`api_error(request, status, code, *, retry_after=None, **extra)`. All active
 routers import them. What each router still repeats is the glue around them:
 
 | Router | Busy check | Busy code | Error body has `request_id` | Check order |
@@ -88,29 +89,28 @@ routers import them. What each router still repeats is the glue around them:
 | `app.py` `ChatReviews` | Shared 4-slot semaphore and 20 a minute, then a per-model budget (`model_budget.py`) after the agent is resolved | `busy` | Yes | Rate limit, origin, content type, body, agent, model budget |
 | `history.py` `ConversationHistory` | Own 4-slot semaphore, 60 a minute | `history_busy` | Yes | Rate limit, origin |
 | `agent_creation.py` `AgentCreations` | Own 4-slot semaphore, 120 a minute | `agents_busy` | Yes | Origin, rate limit |
-| `review_runs.py` `ReviewRuns` | Own read gate (120 a minute). `start` uses the shared chat gate | `reviews_busy`, `busy` | Yes | Origin, id check, rate limit |
 
 Smaller differences that the helper has to keep, or change on purpose:
 
 - The content-type test used to be `.split(";")[0].strip().lower()` in `app.py`
   and `agent_creation.py`, but `.split(";")[0]` with no strip or lowercase in
-  `history.py` and `review_runs.py`. All four now call `is_json`, which uses the
+  `history.py`. All active routers now call `is_json`, which uses the
   first rule (see [What would change behaviour](#what-would-change-behaviour)).
-- A wrong content type is 415 `json_required` in three routers, but a 400
-  `invalid_setup` in `agent_creation.py`.
+- A wrong content type is 415 `json_required` in `app.py` and `history.py`, but
+  a 400 `invalid_setup` in `agent_creation.py`.
 - Too much data is `conversation_too_large` in `history.py` and
   `request_too_large` elsewhere.
 - The Cosmos error mapping (404, and a version conflict, to a domain code,
   anything else to a 503 plus `record_request_failure(..., "cosmos")`) was written
-  out three times, in `history.py`, `agent_creation.py` and `review_runs.py`. The
-  conflict is 412 in `history.py` and `review_runs.py`, but 409 or 412 in
+  out separately in `history.py` and `agent_creation.py`. The
+  conflict is 412 in `history.py`, but 409 or 412 in
   `agent_creation.py`, which creates records.
 - The `X-Correlation-ID` header comes from the `security_headers` middleware in
   `app.py` for every `/api/` response. The shared `api_error` now includes the
-  same `request_id` in all four routers' error bodies.
+  same `request_id` in every router's error bodies.
 
 The browser maps these codes to messages (`history-client.ts`,
-`agent-creation-client.ts`, `review-client.ts`), so a code is part of the
+`agent-creation-client.ts`), so a code is part of the
 contract. Every helper takes the code as a parameter.
 
 ### Shared home: `workbench/request_guard.py`
@@ -220,7 +220,7 @@ The code can only be shared in one direction. The Lab image contains only
 It should be a new pure module, not `agent_scorecards.py`. Importing
 `agent_scorecards.py` loads and checks a 93 KB JSON file (18 scorecards), a side
 effect nobody wants just to read a regular expression. #155 is closed, so a new
-`workbench/` module needs no edit to the `Dockerfile`, `build.ps1`, `test-build.ps1`
+`workbench/` module needs no edit to the `Dockerfile`, `scripts/build.ps1`, `scripts/test-build.ps1`
 or CI.
 
 ```python
@@ -355,7 +355,7 @@ The six places in the issue split the same way:
 | `workbench/agent_runtime/demo_tools.py` | `TEMPLATE_IDS`, the sample records, the lookup functions and the dispatch table | Per library agent. Only 7 of 21 use lookups |
 | `workbench/agent_scorecards.json` | Recorded results | Generated by `evaluations/scorecards.py` from `evaluations/library-cases.json` and the evidence, not edited by hand |
 | `workbench/agents.json` | One entry per prebuilt hosted agent (1 to 16, checked by `load_agents`) | Per prebuilt agent |
-| `workbench/Dockerfile` and `workbench/build.ps1` | File lists | Per file, not per agent (covered by #155) |
+| `workbench/Dockerfile` and `workbench/scripts/build.ps1` | File lists | Per file, not per agent (covered by #155) |
 
 Adding a library agent also means regenerating the frontend's catalog snapshot
 (`workbench/frontend/tests/agent-templates.fixture.json`). Adding a prebuilt agent
@@ -427,8 +427,8 @@ issue's checkbox to say so.
 - **Prebuilt hosted agents:** `deployment.PREBUILT_AGENTS` is the one list,
   and `bundle.SAMPLES` is derived from it (`basic-responses-agent`).
 - **Packaging:** `agent_templates/agents/*.json` ships through `.dockerignore`,
-  `build.ps1` and `test-build.ps1`, and `test_image_context.py` fails if a library
-  agent file isn't let into the image context or `build.ps1` stops staging it.
+  `scripts/build.ps1` and `scripts/test-build.ps1`, and `test_image_context.py` fails if a library
+  agent file isn't let into the image context or `scripts/build.ps1` stops staging it.
 
 ## What would change behaviour
 
@@ -437,15 +437,15 @@ unchanged, except for these, which are listed so none is a surprise:
 
 | Change | Where | Handled by |
 | --- | --- | --- |
-| Error bodies from `agent_creation.py` and `review_runs.py` gain `request_id` | Admission | #153, before any helper. It is that issue's change, not this one's |
-| A content type such as `Application/JSON ; charset=utf-8` is now accepted by `history.py` and `review_runs.py`, which answered 415 before | Admission A | Deliberate, because `is_json` applies the more lenient rule of `app.py` everywhere. A test covers it. If it isn't wanted, `is_json` takes a flag to keep the old test for those two |
+| Error bodies from `agent_creation.py` gain `request_id` | Admission | #153, before any helper. It is that issue's change, not this one's |
+| A content type such as `Application/JSON ; charset=utf-8` is now accepted by `history.py`, which answered 415 before | Admission A | Deliberate, because `is_json` applies the more lenient rule of `app.py` everywhere. A test covers it. If it isn't wanted, `is_json` takes a flag to keep the old test |
 | The strictness rules from #166 (non-string IDs, truthy strings, silent skips) | Validation | #166, before the consolidation |
 
 Two things don't change, and a step may only change them with its own
 decision and test:
 
 - **Check order.** The origin check runs before the rate limit in
-  `agent_creation.py` and `review_runs.py`, but after it in `app.py` and
+  `agent_creation.py`, but after it in `app.py` and
   `history.py`. Putting them in one order
   would change the answer a disallowed origin sees when the server is busy, and
   whether that request uses up a slot in the window.

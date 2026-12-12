@@ -235,8 +235,7 @@ existing appearance storage key is unchanged by the rebrand.
 The standalone `/#library`, `/#demos`, `/#agents`, `/#reviews`, `/#projects`,
 and `/#addons` browser views and their components have been pruned from
 `workbench/frontend/src/`. Unrecognized or retired hash links gracefully land on
-`/#chat`. The backend structured-review API (`/api/review-runs`) remains
-documented in [Document reviews](../../docs/review-workflow.md).
+`/#chat`.
 
 ## Boundaries and fixtures
 
@@ -260,4 +259,3 @@ Compiler or global state library is required for the current bounded workflow.
 
 - [The Lab](../README.md)
 - [Create and try a baseline Microsoft Foundry agent](../../docs/agent-creation.md)
-- [Document reviews](../../docs/review-workflow.md)

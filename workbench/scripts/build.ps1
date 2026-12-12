@@ -8,28 +8,29 @@ param(
 )
 $ErrorActionPreference = "Stop"
 if ($PSCmdlet.ParameterSetName -eq 'Smoke' -and -not $SmokeOnly) { throw 'SmokeOnly must be true; no deployment target was selected.' }
+$workbenchDir = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'image-context.ps1')
 $stage = Join-Path ([IO.Path]::GetTempPath()) ("workbench-build-" + [guid]::NewGuid().ToString("N"))
 try {
     New-Item -ItemType Directory -Path (Join-Path $stage "frontend") -Force | Out-Null
-    foreach ($name in @(Get-ImageContextFile $PSScriptRoot)) {
-        Copy-Item (Join-Path $PSScriptRoot $name) $stage
+    foreach ($name in @(Get-ImageContextFile $workbenchDir)) {
+        Copy-Item (Join-Path $workbenchDir $name) $stage
     }
     New-Item -ItemType Directory -Path (Join-Path $stage "agent_runtime") | Out-Null
     foreach ($name in @("main.py", "demo_tools.py", "mcp_client.py", "requirements.txt")) {
-        Copy-Item (Join-Path $PSScriptRoot "agent_runtime/$name") (Join-Path $stage "agent_runtime")
+        Copy-Item (Join-Path $workbenchDir "agent_runtime/$name") (Join-Path $stage "agent_runtime")
     }
     New-Item -ItemType Directory -Path (Join-Path $stage "basic_agent_source") | Out-Null
     foreach ($name in @("main.py", "requirements.txt", "instructions.md")) {
-        Copy-Item (Join-Path $PSScriptRoot "basic_agent_source/$name") (Join-Path $stage "basic_agent_source")
+        Copy-Item (Join-Path $workbenchDir "basic_agent_source/$name") (Join-Path $stage "basic_agent_source")
     }
     New-Item -ItemType Directory -Path (Join-Path $stage "agent_templates/agents") -Force | Out-Null
-    Copy-Item (Join-Path $PSScriptRoot "agent_templates/*.py") (Join-Path $stage "agent_templates")
-    Copy-Item (Join-Path $PSScriptRoot "agent_templates/agents/*.json") (Join-Path $stage "agent_templates/agents")
+    Copy-Item (Join-Path $workbenchDir "agent_templates/*.py") (Join-Path $stage "agent_templates")
+    Copy-Item (Join-Path $workbenchDir "agent_templates/agents/*.json") (Join-Path $stage "agent_templates/agents")
     foreach ($pattern in @("package.json", "package-lock.json", "index.html", "tsconfig*.json", "vite.config.ts")) {
-        Copy-Item (Join-Path $PSScriptRoot "frontend/$pattern") (Join-Path $stage "frontend")
+        Copy-Item (Join-Path $workbenchDir "frontend/$pattern") (Join-Path $stage "frontend")
     }
-    Copy-Item (Join-Path $PSScriptRoot "frontend/src") (Join-Path $stage "frontend/src") -Recurse
+    Copy-Item (Join-Path $workbenchDir "frontend/src") (Join-Path $stage "frontend/src") -Recurse
     if ($SmokeOnly) {
         $image = 'workbench-smoke:local'
         & docker build --pull --platform linux/amd64 --tag $image --file (Join-Path $stage "Dockerfile") $stage

@@ -10,7 +10,8 @@ if (-not $PSBoundParameters.ContainsKey('PythonCommand') -and
     (Get-Command 'python3' -ErrorAction SilentlyContinue)) {
     $resolvedPython = 'python3'
 }
-$arguments = @((Join-Path $PSScriptRoot 'verify_private.py'), '--base-url', $BaseUrl, '--check-storage')
+$workbenchDir = Split-Path -Parent $PSScriptRoot
+$arguments = @((Join-Path $workbenchDir 'verify_private.py'), '--base-url', $BaseUrl, '--check-storage')
 if (-not $SkipAgentCall) { $arguments += '--run-agent' }
 & $resolvedPython @arguments
 if ($LASTEXITCODE -ne 0) { throw 'Private Lab verification failed; inspect the reported check before retrying.' }

@@ -217,7 +217,7 @@ successful no-agent health check is still not evidence that a fresh deployment
 can publish agents or run a demo until its operator gate or Entra allowlist and
 live checks are verified in that environment.
 
-Ordinary hosted Validate now runs `workbench/build.ps1 -SmokeOnly`: the same
+Ordinary hosted Validate now runs `workbench/scripts/build.ps1 -SmokeOnly`: the same
 allowlisted Docker context, non-root imports, runtime/source bundles and static
 frontend checks, with **no Azure credentials, push or publication**. Import checks
 run with Docker networking disabled; package/base-image downloads during the build
@@ -390,19 +390,19 @@ approved state inspection; source preparation itself does not access state.
 
 ### 4. Build and select an immutable image
 
-`build.ps1 -Private` stages only the files `.dockerignore` allows, leaving out local
+`workbench/scripts/build.ps1 -Private` stages only the files `.dockerignore` allows, leaving out local
 dependencies, state, plans, and environment files. Every top-level `*.py` module
 ships except tests and `verify_private.py`, so adding a module needs no edit to
-the Dockerfile, `build.ps1`, `test-build.ps1` or the CI compile step. Add a
+the Dockerfile, `scripts/build.ps1`, `scripts/test-build.ps1` or the CI compile step. Add a
 pattern to `.dockerignore` only to keep a file out of the image or to ship a new
 data file. A package directory such as `agent_templates/` is the exception. It
 needs its own `COPY` line in the Dockerfile, a rule block in `.dockerignore` and a
-staging step in `build.ps1` (copy the `agent_runtime/` or `agent_templates/`
+staging step in `scripts/build.ps1` (copy the `agent_runtime/` or `agent_templates/`
 pattern). `basic_agent_source/` is another example: a vendored copy of
 `hosted-agents/basic-responses-agent/` that the spec card's bundle download
 packages offline, because only `workbench/` is in the image context. A test
 fails if it drifts from the original. `agent_templates/agents/` holds one JSON file per library agent, and its
-`.dockerignore` rules and `build.ps1` step ship every `*.json` file in it, so a new
+`.dockerignore` rules and `scripts/build.ps1` step ship every `*.json` file in it, so a new
 library agent needs no edit to either. `test_image_context.py` fails if a module or
 package that `app.py` imports isn't in the image, or if a library agent file isn't
 let into it. The build also imports every module in the finished image before it
@@ -424,7 +424,7 @@ verification. The helper doesn't create virtual machines, grant roles, or
 upload remote commands. Without `-Private`, the helper uses ACR Tasks, which
 requires a registry that is deliberately public. See the fallback below.
 
-Run `./workbench/test-build.ps1` from the repository root to check staging and
+Run `./workbench/scripts/test-build.ps1` from the repository root to check staging and
 success/failure handling with mocked Azure CLI and Docker commands. It doesn't
 contact Azure or build an image. A real build still requires the private runner
 and the push/pull verification below.
@@ -436,7 +436,7 @@ dependencies still resolve during builds, so this isn't a byte-for-byte
 reproducible build guarantee.
 
 ```powershell
-./workbench/build.ps1 -Private -Subscription '<workload-subscription-id>' -Registry '<registry-name>' -Tag '<unique-release-tag>'
+./workbench/scripts/build.ps1 -Private -Subscription '<workload-subscription-id>' -Registry '<registry-name>' -Tag '<unique-release-tag>'
 ```
 
 Replace every placeholder and run from the approved private-network environment.
@@ -456,7 +456,7 @@ registry is acceptable, build there and import by digest:
 
 1. Create a temporary Basic registry with admin user and anonymous pull
    disabled, and tag it as temporary.
-2. Run `./workbench/build.ps1` without `-Private` against the temporary
+2. Run `./workbench/scripts/build.ps1` without `-Private` against the temporary
    registry, then record the digest with `az acr repository show`.
 3. Validate the image as its non-root user with `az acr run`. Give the step
    `entryPoint: python` and `workingDirectory: /app`; ACR Tasks defaults to
@@ -522,7 +522,7 @@ fictional examples. From
 approved access, run the sample-data runtime check:
 
 ```powershell
-./workbench/test-private.ps1 -BaseUrl '<verified-private-url>'
+./workbench/scripts/test-private.ps1 -BaseUrl '<verified-private-url>'
 ```
 
 Replace the URL placeholder with the Terraform output. The check runs against
@@ -553,19 +553,12 @@ can check the runtime through approved container-console access without starting
 a virtual machine or changing ingress. Transfer only the reviewed helper through
 the approved administration path and remove that temporary artifact afterward.
 Verification scripts aren't bundled in the runtime image (`deploy.ps1 -Stage verify`
-runs `workbench/test-private.ps1` from the private host checkout against
+runs `workbench/scripts/test-private.ps1` from the private host checkout against
 `private_url`). Loopback results state that browser ingress was **not**
 verified. Neither path establishes model quality.
 
 Successful private HTTPS, agent execution, and Cosmos CRUD verification are all
-required. An infrastructure apply alone isn't an application acceptance test. For the
-new workflow, also complete [review delivery checks](review-workflow.md#delivery-checks),
-including clarification, resume, and prior-snapshot verification.
-Interrupted reviews also offer [recovery](review-workflow.md#recover-an-interrupted-review)
-from saved run input after a recovery window. Recovery requires cost
-confirmation, keeps the earlier attempt, and consumes another run. It doesn't
-turn the process-local task into a durable worker or retrieve an earlier
-remote result.
+required. An infrastructure apply alone isn't an application acceptance test.
 
 Terraform manages the private runtime settings: `WORKBENCH_MODE`,
 `WORKBENCH_VISIBLE_AGENTS`, `WORKBENCH_DEFAULT_AGENT`, `WORKBENCH_TITLE`, exact

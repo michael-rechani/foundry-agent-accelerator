@@ -73,7 +73,7 @@ controls or deterministic math:
     hosted-runtime ceiling and run `cd workbench && python -m agent_templates.runtime_ids --check`.
   - Run `workbench`, `evaluations`, and `workbench/frontend` unit checks to
     confirm templates, fixtures, and demo inputs stay in sync.
-  - Run [`.\workbench\demo-check.ps1`](../workbench/demo-check.ps1) and plan
+  - Run [`.\workbench\scripts\demo-check.ps1`](../workbench/scripts/demo-check.ps1) and plan
     for the ~30-second first-turn warm-up before participants join.
 
 <a id="roadmap-voice-live-phase-3-and-legacy-cleanup-phase-4"></a>

@@ -42,8 +42,8 @@ onboarding checklist.
 
 Start with [one scenario](demos.md), fictional inputs, expected findings, and a
 clear human-decision boundary. Casework and application completeness reuse the
-prebuilt agents. **Preview** proposal coverage reuses application review and
-Document reviews. Business-request triage isn't included, and
+prebuilt agents. **Preview** proposal coverage reuses application review.
+Business-request triage isn't included, and
 review-specialist routing can't stand in for simulated request routing and
 human approval.
 
@@ -55,8 +55,7 @@ deployment. Finish with the [evidence-based handoff](demo-handoff.md).
 
 Keep the existing foundation. Make independent agents easy to add, deploy,
 evaluate, and demonstrate on Microsoft Foundry. The Lab stays a bounded
-create-and-try client. Document reviews is one optional workflow, not the
-platform's purpose.
+create-and-try client.
 
 Let concrete agent requirements drive extensions. The implemented, opt-in
 [creation flow](agent-creation.md) publishes prepared hosted-agent templates,
@@ -348,8 +347,7 @@ The remaining architecture decisions can be worked out from those examples.
 - [Knowledge retrieval design](knowledge-retrieval.md)
 - Implementation code: [gateway and catalog validation](../workbench/app.py),
   [shared deployer](../hosted-agents/deployment.py),
-  [hosted agent runtime](../workbench/agent_runtime/main.py),
-  and [review execution](../workbench/review_runs.py)
+  and [hosted agent runtime](../workbench/agent_runtime/main.py)
 - [Foundry Agent Service overview](https://learn.microsoft.com/azure/foundry/agents/overview):
   agent choices, tools and toolboxes, evaluation and tracing lifecycle, and
   security.
