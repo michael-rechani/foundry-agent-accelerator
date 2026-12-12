@@ -2816,6 +2816,227 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
             400,
         )
 
+    def test_observability_url_env_validation_and_config_exposure(self):
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertIsNone(Settings.from_env().observability_url)
+        self.assertIsNone(self.client.get("/api/config").json()["observability_url"])
+
+        valid = "https://observatory.contoso.example/d/lab?env=prod"
+        with patch.dict("os.environ", {"WORKBENCH_OBSERVABILITY_URL": f"  {valid}  "}):
+            self.assertEqual(Settings.from_env().observability_url, valid)
+        with_obs = TestClient(create_app(replace(self.settings, observability_url=valid), self.gateway))
+        self.assertEqual(with_obs.get("/api/config").json()["observability_url"], valid)
+
+        for invalid in (
+            "",
+            "   ",
+            "http://observatory.contoso.example/d/lab",
+            "javascript:alert(1)",
+            "data:text/html,hi",
+            "https://",
+            "https://user:pass@observatory.contoso.example/d/lab",
+            "https://observatory.contoso.example\\evil",
+            "https://observatory.contoso.example/bad space",
+            "not-a-url",
+        ):
+            with self.subTest(invalid=invalid):
+                with patch.dict("os.environ", {"WORKBENCH_OBSERVABILITY_URL": invalid}):
+                    self.assertIsNone(Settings.from_env().observability_url)
+                with self.assertRaises(ValueError):
+                    create_app(replace(self.settings, observability_url=invalid), self.gateway)
+
+    def test_turn_timings_cover_direct_auto_clarify_and_multi_for_json_sse_and_logs(self):
+        # 1) Direct non-Auto-Route turn: has total_ms + specialist_ms, omits triage_ms & specialists.
+        with self.assertLogs("uvicorn.error", level="INFO") as direct_logs:
+            direct = self.client.post(
+                "/api/reviews",
+                json={"agent_id": "document-intake", "input": "SENSITIVE-DIRECT-PROMPT"},
+                headers=self.headers,
+            )
+        self.assertEqual(direct.status_code, 200)
+        direct_body = direct.json()
+        self.assertEqual(direct_body["timings"]["total_ms"], direct_body["elapsed_ms"])
+        self.assertIsInstance(direct_body["timings"]["specialist_ms"], int)
+        self.assertNotIn("triage_ms", direct_body["timings"])
+        self.assertNotIn("specialists", direct_body["timings"])
+        direct_events = [json.loads(r.getMessage()) for r in direct_logs.records if r.getMessage().startswith("{")]
+        direct_req = next(e for e in direct_events if e.get("event") == "workbench_request")
+        self.assertIsInstance(direct_req.get("specialist_ms"), int)
+        self.assertNotIn("triage_ms", direct_req)
+        self.assertNotIn("SENSITIVE-DIRECT-PROMPT", " ".join(direct_logs.output))
+
+        # 2) Auto-Route direct turn (JSON + SSE): has total_ms, triage_ms, specialist_ms; omits specialists.
+        with self.assertLogs("uvicorn.error", level="INFO") as auto_logs:
+            auto_resp = self.client.post(
+                "/api/reviews",
+                json={"agent_id": "auto", "input": "SENSITIVE-AUTO-PROMPT"},
+                headers=self.headers,
+            )
+        self.assertEqual(auto_resp.status_code, 200)
+        auto_body = auto_resp.json()
+        self.assertEqual(auto_body["timings"]["total_ms"], auto_body["elapsed_ms"])
+        self.assertEqual(auto_body["timings"]["triage_ms"], auto_body["routing"]["triage_ms"])
+        self.assertIsInstance(auto_body["timings"]["specialist_ms"], int)
+        self.assertNotIn("specialists", auto_body["timings"])
+        auto_events = [json.loads(r.getMessage()) for r in auto_logs.records if r.getMessage().startswith("{")]
+        auto_req = next(e for e in auto_events if e.get("event") == "workbench_request")
+        self.assertEqual(auto_req.get("triage_ms"), auto_body["timings"]["triage_ms"])
+        self.assertEqual(auto_req.get("specialist_ms"), auto_body["timings"]["specialist_ms"])
+        self.assertNotIn("SENSITIVE-AUTO-PROMPT", " ".join(auto_logs.output))
+
+        auto_sse = self.client.post(
+            "/api/reviews",
+            json={"agent_id": "auto", "input": "Extract fields"},
+            headers={**self.headers, "Accept": "text/event-stream"},
+        )
+        self.assertEqual(auto_sse.status_code, 200)
+        auto_done = parse_sse_events(auto_sse.text)[-1][1]
+        self.assertEqual(auto_done["timings"]["total_ms"], auto_done["elapsed_ms"])
+        self.assertIsInstance(auto_done["timings"]["triage_ms"], int)
+        self.assertIsInstance(auto_done["timings"]["specialist_ms"], int)
+        self.assertNotIn("specialists", auto_done["timings"])
+
+        # 3) Auto-Route clarify turn (JSON + SSE): has total_ms + triage_ms; omits specialist_ms & specialists.
+        self.gateway.classify_intent.return_value = json.dumps({
+            "agent_id": "unclear",
+            "confidence": "low",
+            "reason": "ambiguous",
+            "clarifying_question": "Which topic should I focus on?",
+        })
+        clarify = self.client.post(
+            "/api/reviews",
+            json={"agent_id": "auto", "input": "Can you help?"},
+            headers=self.headers,
+        )
+        self.assertEqual(clarify.status_code, 200)
+        clarify_body = clarify.json()
+        self.assertEqual(clarify_body["timings"]["total_ms"], clarify_body["elapsed_ms"])
+        self.assertEqual(clarify_body["timings"]["triage_ms"], clarify_body["routing"]["triage_ms"])
+        self.assertNotIn("specialist_ms", clarify_body["timings"])
+        self.assertNotIn("specialists", clarify_body["timings"])
+
+        clarify_sse = self.client.post(
+            "/api/reviews",
+            json={"agent_id": "auto", "input": "Can you help?"},
+            headers={**self.headers, "Accept": "text/event-stream"},
+        )
+        clarify_done = parse_sse_events(clarify_sse.text)[-1][1]
+        self.assertIsInstance(clarify_done["timings"]["triage_ms"], int)
+        self.assertNotIn("specialist_ms", clarify_done["timings"])
+
+        # 4) Auto-Route multi turn (JSON + SSE) with one completed branch and one failed branch.
+        self.gateway.classify_intent.return_value = json.dumps({
+            "agent_id": "multi",
+            "agent_ids": ["document-intake", "finance-contract-control"],
+            "confidence": "high",
+            "reason": "needs both document and finance specialists",
+        })
+
+        async def branch_review(agent, prompt, thread=None, usage=None, on_event=None):
+            if agent["id"] == "finance-contract-control":
+                raise RuntimeError("boom")
+            return "completed", "Extracted document fields.", []
+
+        self.gateway.review.side_effect = branch_review
+        multi = self.client.post(
+            "/api/reviews",
+            json={"agent_id": "auto", "input": "Extract the form and check the invoice."},
+            headers=self.headers,
+        )
+        self.assertEqual(multi.status_code, 200)
+        multi_body = multi.json()
+        timings = multi_body["timings"]
+        self.assertEqual(timings["total_ms"], multi_body["elapsed_ms"])
+        self.assertIsInstance(timings["triage_ms"], int)
+        self.assertIsInstance(timings["specialist_ms"], int)
+        self.assertEqual(len(timings["specialists"]), 2)
+        self.assertEqual(
+            [(b["id"], b["label"], b["status"]) for b in timings["specialists"]],
+            [
+                ("document-intake", "Document Assistant", "completed"),
+                ("finance-contract-control", "Finance & Billing", "failed"),
+            ],
+        )
+        self.assertTrue(all(isinstance(b["elapsed_ms"], int) and b["elapsed_ms"] >= 0 for b in timings["specialists"]))
+
+        multi_sse = self.client.post(
+            "/api/reviews",
+            json={"agent_id": "auto", "input": "Extract the form and check the invoice."},
+            headers={**self.headers, "Accept": "text/event-stream"},
+        )
+        multi_done = parse_sse_events(multi_sse.text)[-1][1]
+        self.assertEqual(len(multi_done["timings"]["specialists"]), 2)
+        self.assertEqual(multi_done["timings"]["specialists"][1]["status"], "failed")
+
+    def test_saved_conversations_preserve_timings_and_reject_invalid_timings(self):
+        saved_docs = {}
+
+        class MemoryStore:
+            async def close(self):
+                pass
+
+            async def check(self):
+                pass
+
+            async def list_created_agents(self, project):
+                return []
+
+            async def list(self, agents, cursor, *, owner_id=None):
+                return {"items": [], "cursor": None}
+
+            async def get(self, identifier, *, partition_key=None):
+                return saved_docs.get(identifier)
+
+            async def create(self, document):
+                stored = {**document, "_etag": "etag-1"}
+                saved_docs[stored["id"]] = stored
+                return stored
+
+        client = TestClient(create_app(self.settings, self.gateway, history_store=MemoryStore()))
+        turn = {
+            "question": "Extract form and check invoice",
+            "result": {
+                "request_id": "req-timings",
+                "status": "completed",
+                "agent": "auto",
+                "text": "Combined answer",
+                "receipts": [],
+                "elapsed_ms": 16200,
+                "routing": {
+                    "mode": "auto",
+                    "action": "multi",
+                    "target_agent_id": "document-intake",
+                    "target_label": "Document Assistant + Finance & Billing",
+                    "target_agent_ids": ["document-intake", "finance-contract-control"],
+                    "target_labels": ["Document Assistant", "Finance & Billing"],
+                    "fallback": False,
+                    "triage_ms": 310,
+                },
+                "timings": {
+                    "total_ms": 16200,
+                    "triage_ms": 310,
+                    "specialist_ms": 15890,
+                    "specialists": [
+                        {"id": "document-intake", "label": "Document Assistant", "elapsed_ms": 4100, "status": "completed"},
+                        {"id": "finance-contract-control", "label": "Finance & Billing", "elapsed_ms": 15890, "status": "completed"},
+                    ],
+                },
+            },
+        }
+        saved = client.post("/api/conversations", json={"agent_id": "auto", "turns": [turn]}, headers=self.headers)
+        self.assertEqual(saved.status_code, 200, saved.text)
+        loaded = client.get(f"/api/conversations/{saved.json()['id']}", headers=self.headers).json()
+        self.assertEqual(loaded["turns"][0]["result"]["timings"], turn["result"]["timings"])
+
+        bad_turn = {
+            **turn,
+            "result": {**turn["result"], "timings": {"total_ms": 100, "unexpected": 1}},
+        }
+        self.assertEqual(
+            client.post("/api/conversations", json={"agent_id": "auto", "turns": [bad_turn]}, headers=self.headers).status_code,
+            400,
+        )
+
 
 class IntentGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
     async def test_classify_intent_calls_responses_api_with_bounded_parameters(self):

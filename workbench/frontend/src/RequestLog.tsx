@@ -1,6 +1,6 @@
 import { Copy, ScrollText } from 'lucide-react'
 import { FoundryLink } from './FoundryLink'
-import type { Measurement } from './performance-stats'
+import { formatTurnTimings, type Measurement } from './performance-stats'
 import { usageLabel } from './token-usage'
 
 const outcomes: Record<Measurement['outcome'], string> = {
@@ -57,44 +57,54 @@ export function RequestLog({
               </tr>
             </thead>
             <tbody>
-              {entries.map((item) => (
-                <tr key={item.id} data-outcome={item.outcome}>
-                  <td>
-                    <time dateTime={new Date(item.at).toISOString()}>
-                      {new Date(item.at).toLocaleTimeString()}
-                    </time>
-                  </td>
-                  <td>{item.agent}</td>
-                  <td>
-                    <span className={`log-outcome ${item.outcome}`}>
-                      {outcomes[item.outcome]}
-                    </span>
-                  </td>
-                  <td>{(item.duration / 1000).toFixed(1)}s</td>
-                  <td>
-                    {item.outcome === 'completed'
-                      ? (usageLabel(item.usage ?? null) ?? '—')
-                      : '—'}
-                  </td>
-                  <td>
-                    {item.reference ? (
-                      <button
-                        type="button"
-                        className="log-reference"
-                        title="Copy reference"
-                        aria-label={`Copy reference ${item.reference}`}
-                        onClick={() => onCopy(item.reference!)}
-                      >
-                        <code>{item.reference}</code>
-                        <Copy size={13} aria-hidden="true" />
-                      </button>
-                    ) : (
-                      '—'
-                    )}
-                  </td>
-                  <td>{item.message || '—'}</td>
-                </tr>
-              ))}
+              {entries.map((item) => {
+                const timingText = formatTurnTimings(item.timings, {
+                  includeSlowest: true,
+                })
+                return (
+                  <tr key={item.id} data-outcome={item.outcome}>
+                    <td>
+                      <time dateTime={new Date(item.at).toISOString()}>
+                        {new Date(item.at).toLocaleTimeString()}
+                      </time>
+                    </td>
+                    <td>{item.agent}</td>
+                    <td>
+                      <span className={`log-outcome ${item.outcome}`}>
+                        {outcomes[item.outcome]}
+                      </span>
+                    </td>
+                    <td>
+                      <div>{(item.duration / 1000).toFixed(1)}s</div>
+                      {timingText && (
+                        <div className="log-timings">{timingText}</div>
+                      )}
+                    </td>
+                    <td>
+                      {item.outcome === 'completed'
+                        ? (usageLabel(item.usage ?? null) ?? '—')
+                        : '—'}
+                    </td>
+                    <td>
+                      {item.reference ? (
+                        <button
+                          type="button"
+                          className="log-reference"
+                          title="Copy reference"
+                          aria-label={`Copy reference ${item.reference}`}
+                          onClick={() => onCopy(item.reference!)}
+                        >
+                          <code>{item.reference}</code>
+                          <Copy size={13} aria-hidden="true" />
+                        </button>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                    <td>{item.message || '—'}</td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>

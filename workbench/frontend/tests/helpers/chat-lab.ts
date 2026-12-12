@@ -53,6 +53,9 @@ export async function openWorkspace(
     receipts?: Receipt[]
     usage?: unknown
     modelObservation?: unknown
+    elapsedMs?: number
+    routing?: unknown
+    timings?: unknown
     answer?: string
     answers?: string[]
   } = {},
@@ -153,11 +156,13 @@ export async function openWorkspace(
           options.answers?.[state.requests.length - 1] ??
           options.answer ??
           'Section 1 is missing a budget.',
-        elapsed_ms: 1000,
+        elapsed_ms: options.elapsedMs ?? 1000,
         ...(options.usage !== undefined ? { usage: options.usage } : {}),
         ...(options.modelObservation !== undefined
           ? { model_observation: options.modelObservation }
           : {}),
+        ...(options.routing !== undefined ? { routing: options.routing } : {}),
+        ...(options.timings !== undefined ? { timings: options.timings } : {}),
         receipts: options.receipts ?? [
           {
             tool: 'lookup_support_account',

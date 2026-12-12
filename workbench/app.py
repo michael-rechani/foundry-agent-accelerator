@@ -93,6 +93,42 @@ def parse_benchmark_models(raw):
     return tuple(models)
 
 
+def is_valid_observability_url(value):
+    """Return True only for a clean https:// URL with a host and no embedded credentials."""
+    if not isinstance(value, str) or not value or len(value) > 2048:
+        return False
+    if value != value.strip() or any(ord(ch) < 32 or ord(ch) == 127 or ch.isspace() for ch in value):
+        return False
+    if not value.lower().startswith("https://"):
+        return False
+    parsed = urlparse(value)
+    try:
+        port = parsed.port
+    except ValueError:
+        return False
+    return (
+        parsed.scheme == "https"
+        and bool(parsed.hostname)
+        and "\\" not in parsed.netloc
+        and not parsed.username
+        and not parsed.password
+        and (port is None or 1 <= port <= 65535)
+    )
+
+
+def parse_observability_url(raw):
+    """Parse optional WORKBENCH_OBSERVABILITY_URL, ignoring invalid or non-https values."""
+    if not isinstance(raw, str):
+        return None
+    candidate = raw.strip()
+    if not candidate:
+        return None
+    if is_valid_observability_url(candidate):
+        return candidate
+    LOGGER.warning(json.dumps({"event": "workbench_invalid_observability_url"}))
+    return None
+
+
 DEFAULT_VISIBLE_AGENTS = (
     "customer-support-escalation",
     "finance-contract-control",
@@ -130,6 +166,7 @@ class Settings:
     knowledge_search_endpoint: str = ""
     knowledge_search_index: str = "policy-guidance"
     mcp_token_sha256: str = ""
+    observability_url: str | None = None
 
     @classmethod
     def from_env(cls):
@@ -167,6 +204,7 @@ class Settings:
         knowledge_search_endpoint = os.getenv("KNOWLEDGE_SEARCH_ENDPOINT", "").strip()
         knowledge_search_index = os.getenv("KNOWLEDGE_SEARCH_INDEX", "policy-guidance").strip() or "policy-guidance"
         mcp_token_sha256 = os.getenv("WORKBENCH_MCP_TOKEN_SHA256", "").strip().lower()
+        observability_url = parse_observability_url(os.getenv("WORKBENCH_OBSERVABILITY_URL", ""))
         return cls(mode, endpoint, hosts, origins, Path(os.getenv("WORKBENCH_AGENTS_FILE", ROOT / "agents.json")),
                visible_agents=visible_agents, default_agent=os.getenv("WORKBENCH_DEFAULT_AGENT") or None,
                title=os.getenv("WORKBENCH_TITLE", "Foundry Agent Lab"), creation=CreationSettings.from_env(),
@@ -184,7 +222,8 @@ class Settings:
                voice_live_api_version=voice_live_api_version,
                knowledge_search_endpoint=knowledge_search_endpoint,
                knowledge_search_index=knowledge_search_index,
-               mcp_token_sha256=mcp_token_sha256)
+               mcp_token_sha256=mcp_token_sha256,
+               observability_url=observability_url)
 
     def validate(self):
         if not isinstance(self.title, str) or not self.title.strip() or len(self.title) > 80 or any(ord(char) < 32 for char in self.title):
@@ -247,6 +286,8 @@ class Settings:
         if not isinstance(self.mcp_token_sha256, str) or (
                 self.mcp_token_sha256 and not re.fullmatch(r"[0-9a-f]{64}", self.mcp_token_sha256)):
             raise ValueError("WORKBENCH_MCP_TOKEN_SHA256 must be a 64-character lowercase SHA-256 hex digest")
+        if self.observability_url is not None and not is_valid_observability_url(self.observability_url):
+            raise ValueError("WORKBENCH_OBSERVABILITY_URL must be an https:// URL with a host")
         if not isinstance(self.foundry_project_id, str):
             raise ValueError("Foundry project ID must be a string")
         if self.foundry_project_id:
@@ -1003,7 +1044,33 @@ class ChatReviews:
         return options
 
     @staticmethod
-    def _finalize_result(request_id, started, agent, deployment, usage, status, text, output, *, routing=None):
+    def _build_timings(total_ms, *, triage_ms=None, specialist_ms=None, specialists=None):
+        timings = {"total_ms": max(0, int(total_ms))}
+        if triage_ms is not None:
+            timings["triage_ms"] = max(0, int(triage_ms))
+        if specialist_ms is not None:
+            timings["specialist_ms"] = max(0, int(specialist_ms))
+        if specialists:
+            timings["specialists"] = specialists
+        return timings
+
+    @staticmethod
+    def _record_turn_timings(request, *, triage_ms=None, specialist_ms=None):
+        if request is None or not hasattr(request, "state"):
+            return
+        fields = dict(getattr(request.state, "turn_timings", None) or {})
+        if triage_ms is not None:
+            fields["triage_ms"] = max(0, int(triage_ms))
+        if specialist_ms is not None:
+            fields["specialist_ms"] = max(0, int(specialist_ms))
+        if fields:
+            request.state.turn_timings = fields
+
+    @staticmethod
+    def _finalize_result(
+        request_id, started, agent, deployment, usage, status, text, output,
+        *, routing=None, triage_ms=None, specialist_ms=None,
+    ):
         if status != "completed" or not isinstance(text, str) or not text.strip():
             return None, "incomplete_response"
         if len(text) > 100000 or len(json.dumps(output).encode("utf-8")) > 524288:
@@ -1024,8 +1091,15 @@ class ChatReviews:
                     "agent": agent.get("agent"),
                 }))
                 text = cleaned
+        elapsed_ms = max(0, round((time.monotonic() - started) * 1000))
+        effective_triage_ms = triage_ms
+        if effective_triage_ms is None and isinstance(routing, dict) and isinstance(routing.get("triage_ms"), int):
+            effective_triage_ms = routing["triage_ms"]
         result = {"request_id": request_id, "status": status, "agent": agent["agent"],
-                  "text": text, "receipts": receipts, "elapsed_ms": round((time.monotonic() - started) * 1000),
+                  "text": text, "receipts": receipts, "elapsed_ms": elapsed_ms,
+                  "timings": ChatReviews._build_timings(
+                      elapsed_ms, triage_ms=effective_triage_ms, specialist_ms=specialist_ms,
+                  ),
                   "usage": summarize_usage(usage)}
         if routing is not None:
             result["routing"] = routing
@@ -1052,13 +1126,15 @@ class ChatReviews:
     @staticmethod
     def _clarify_result(request_id, started, decision):
         triage_usage = list(decision.usage)
+        elapsed_ms = max(0, round((time.monotonic() - started) * 1000))
         result = {
             "request_id": request_id,
             "status": "completed",
             "agent": AUTO_AGENT_ID,
             "text": decision.clarify_text,
             "receipts": [],
-            "elapsed_ms": round((time.monotonic() - started) * 1000),
+            "elapsed_ms": elapsed_ms,
+            "timings": ChatReviews._build_timings(elapsed_ms, triage_ms=decision.elapsed_ms),
             "usage": summarize_usage(triage_usage),
             "routing": decision.public_payload(),
         }
@@ -1128,36 +1204,70 @@ class ChatReviews:
         targets = decision.targets or (decision.target,)
 
         async def run_branch(target):
+            branch_started = time.monotonic()
             branch_usage = []
             deployment = self.deployment_for(target)
             call = self.gateway.preview if target.get("preview") else self.gateway.review
             options = self._call_options(target, deployment, thread, branch_usage)
             scoped_prompt = self._scope_multi_prompt(prompt, target, targets)
-            status, text, output = await call(target, scoped_prompt, **options)
-            return target, deployment, branch_usage, status, text, output
+            try:
+                status, text, output = await call(target, scoped_prompt, **options)
+            except Exception as problem:
+                branch_elapsed_ms = max(0, round((time.monotonic() - branch_started) * 1000))
+                return target, deployment, branch_usage, None, None, None, branch_elapsed_ms, problem
+            branch_elapsed_ms = max(0, round((time.monotonic() - branch_started) * 1000))
+            return target, deployment, branch_usage, status, text, output, branch_elapsed_ms, None
 
+        specialist_started = time.monotonic()
         async with asyncio.timeout(self.settings.timeout):
             outcomes = await asyncio.gather(*(run_branch(target) for target in targets), return_exceptions=True)
+        specialist_ms = max(0, round((time.monotonic() - specialist_started) * 1000))
 
         sections = []
         merged_receipts = []
         merged_usage = []
         deployments = set()
+        specialist_timings = []
         succeeded = 0
         first_error = None
         for target, outcome in zip(targets, outcomes, strict=True):
             if isinstance(outcome, Exception):
                 if first_error is None:
                     first_error = outcome
+                specialist_timings.append({
+                    "id": target["id"],
+                    "label": target["label"],
+                    "elapsed_ms": specialist_ms,
+                    "status": "failed",
+                })
                 sections.append(
                     f"### {target['label']}\n\n_Unavailable during this turn; ask this specialist directly if needed._"
                 )
                 continue
-            _, deployment, branch_usage, status, text, output = outcome
+            _, deployment, branch_usage, status, text, output, branch_elapsed_ms, branch_error = outcome
+            if branch_error is not None:
+                if first_error is None:
+                    first_error = branch_error
+                specialist_timings.append({
+                    "id": target["id"],
+                    "label": target["label"],
+                    "elapsed_ms": branch_elapsed_ms,
+                    "status": "failed",
+                })
+                sections.append(
+                    f"### {target['label']}\n\n_Unavailable during this turn; ask this specialist directly if needed._"
+                )
+                continue
             if deployment:
                 deployments.add(deployment)
             merged_usage.extend(branch_usage)
             if status != "completed" or not isinstance(text, str) or not text.strip():
+                specialist_timings.append({
+                    "id": target["id"],
+                    "label": target["label"],
+                    "elapsed_ms": branch_elapsed_ms,
+                    "status": "incomplete",
+                })
                 sections.append(
                     f"### {target['label']}\n\n_Did not return a complete answer during this turn._"
                 )
@@ -1170,6 +1280,12 @@ class ChatReviews:
                 cleaned = collapse_duplicate_hosted_reply(text, output)
                 if cleaned != text:
                     text = cleaned
+            specialist_timings.append({
+                "id": target["id"],
+                "label": target["label"],
+                "elapsed_ms": branch_elapsed_ms,
+                "status": "completed",
+            })
             sections.append(f"### {target['label']}\n\n{text.strip()}")
             succeeded += 1
 
@@ -1188,13 +1304,20 @@ class ChatReviews:
         ):
             return None, "response_too_large"
 
+        elapsed_ms = max(0, round((time.monotonic() - started) * 1000))
         result = {
             "request_id": request_id,
             "status": "completed",
             "agent": AUTO_AGENT_ID,
             "text": combined_text,
             "receipts": merged_receipts,
-            "elapsed_ms": round((time.monotonic() - started) * 1000),
+            "elapsed_ms": elapsed_ms,
+            "timings": self._build_timings(
+                elapsed_ms,
+                triage_ms=decision.elapsed_ms,
+                specialist_ms=specialist_ms,
+                specialists=specialist_timings,
+            ),
             "usage": summarize_usage(merged_usage),
             "routing": decision.public_payload(),
         }
@@ -1209,6 +1332,7 @@ class ChatReviews:
             prompt, registry=self.registry, settings=self.settings,
             gateway=self.gateway, budgets=self.budgets, request_id=request_id,
         )
+        self._record_turn_timings(request, triage_ms=decision.elapsed_ms)
         if decision.action == "clarify":
             return JSONResponse(
                 self._clarify_result(request_id, started, decision),
@@ -1222,6 +1346,11 @@ class ChatReviews:
                 result, error_code = await self._run_multi_specialists(request_id, started, decision, prompt, thread)
                 if error_code is not None:
                     return self.error(request, 502, error_code)
+                self._record_turn_timings(
+                    request,
+                    triage_ms=decision.elapsed_ms,
+                    specialist_ms=result["timings"].get("specialist_ms"),
+                )
                 return JSONResponse(result, headers={"X-Correlation-ID": request_id})
             except Exception as problem:
                 status_code, code, retry_after = self._classify_failure(request, problem)
@@ -1237,26 +1366,38 @@ class ChatReviews:
             return self.busy(request, wait)
         return await self.respond(
             request, target, prompt, thread,
-            routing=decision.public_payload(), started=started,
+            routing=decision.public_payload(), started=started, triage_ms=decision.elapsed_ms,
         )
 
-    async def respond(self, request, agent, prompt, thread=None, model=None, *, routing=None, started=None):
+    async def respond(
+        self, request, agent, prompt, thread=None, model=None,
+        *, routing=None, started=None, triage_ms=None,
+    ):
         request_id = request.state.request_id
         started = time.monotonic() if started is None else started
         usage = []
         deployment = model if model is not None else self.deployment_for(agent)
+        specialist_started = time.monotonic()
         try:
             async with asyncio.timeout(self.settings.timeout):
                 call = self.gateway.preview if agent.get("preview") else self.gateway.review
                 options = self._call_options(agent, deployment, thread, usage, model=model)
                 status, text, output = await call(agent, prompt, **options)
+            specialist_ms = max(0, round((time.monotonic() - specialist_started) * 1000))
+            self._record_turn_timings(request, triage_ms=triage_ms, specialist_ms=specialist_ms)
             result, error_code = self._finalize_result(
-                request_id, started, agent, deployment, usage, status, text, output, routing=routing,
+                request_id, started, agent, deployment, usage, status, text, output,
+                routing=routing, triage_ms=triage_ms, specialist_ms=specialist_ms,
             )
             if error_code is not None:
                 return self.error(request, 502, error_code)
             return JSONResponse(result, headers={"X-Correlation-ID": request_id})
         except Exception as problem:
+            self._record_turn_timings(
+                request,
+                triage_ms=triage_ms,
+                specialist_ms=max(0, round((time.monotonic() - specialist_started) * 1000)),
+            )
             status_code, code, retry_after = self._classify_failure(request, problem)
             if retry_after is not None:
                 return self.busy(request, retry_after)
@@ -1289,6 +1430,8 @@ class ChatReviews:
 
         async def run_turn():
             nonlocal active_preview
+            triage_ms = None
+            specialist_started = None
             try:
                 target = agent
                 routing = None
@@ -1298,6 +1441,8 @@ class ChatReviews:
                         prompt, registry=self.registry, settings=self.settings,
                         gateway=self.gateway, budgets=self.budgets, request_id=request_id,
                     )
+                    triage_ms = decision.elapsed_ms
+                    self._record_turn_timings(request, triage_ms=triage_ms)
                     routing = decision.public_payload()
                     await on_event({"type": "status", **decision.status_payload()})
                     if decision.action == "clarify":
@@ -1315,6 +1460,11 @@ class ChatReviews:
                         if error_code is not None:
                             await queue.put(("error", {"error": error_code, "request_id": request_id, "status": 502}))
                         else:
+                            self._record_turn_timings(
+                                request,
+                                triage_ms=triage_ms,
+                                specialist_ms=multi_result["timings"].get("specialist_ms"),
+                            )
                             await on_event({"type": "delta", "text": multi_result["text"]})
                             await queue.put(("done", multi_result))
                         return
@@ -1330,12 +1480,16 @@ class ChatReviews:
                 else:
                     active_preview = bool(target.get("preview"))
                     deployment = model if model is not None else self.deployment_for(target)
+                specialist_started = time.monotonic()
                 async with asyncio.timeout(self.settings.timeout):
                     call = self.gateway.preview if target.get("preview") else self.gateway.review
                     options = self._call_options(target, deployment, thread, usage, model=model, on_event=on_event)
                     status, text, output = await call(target, prompt, **options)
+                specialist_ms = max(0, round((time.monotonic() - specialist_started) * 1000))
+                self._record_turn_timings(request, triage_ms=triage_ms, specialist_ms=specialist_ms)
                 result, error_code = self._finalize_result(
-                    request_id, started, target, deployment, usage, status, text, output, routing=routing,
+                    request_id, started, target, deployment, usage, status, text, output,
+                    routing=routing, triage_ms=triage_ms, specialist_ms=specialist_ms,
                 )
                 if error_code is not None:
                     await queue.put(("error", {"error": error_code, "request_id": request_id, "status": 502}))
@@ -1350,6 +1504,12 @@ class ChatReviews:
                             await queue.put(("event", {"type": "delta", "text": result["text"]}))
                     await queue.put(("done", result))
             except Exception as problem:
+                if specialist_started is not None:
+                    self._record_turn_timings(
+                        request,
+                        triage_ms=triage_ms,
+                        specialist_ms=max(0, round((time.monotonic() - specialist_started) * 1000)),
+                    )
                 status_code, code, retry_after = self._classify_failure(request, problem)
                 payload = {"error": code, "request_id": request_id, "status": status_code}
                 if retry_after is not None:
@@ -1395,6 +1555,7 @@ class ChatReviews:
                 "request_id": request_id,
                 "outcome": outcome,
                 "chunks": chunks,
+                **getattr(request.state, "turn_timings", {}),
                 "elapsed_ms": round((time.monotonic() - started) * 1000),
             }))
 
@@ -1604,6 +1765,7 @@ def create_app(settings=None, gateway=None, history_store=None, publisher=None, 
                 "route": route, "method": request.method, "status": response.status_code,
                 "outcome": getattr(request.state, "error_code", "completed" if response.status_code < 400 else "rejected"),
                 **getattr(request.state, "failure", {}),
+                **getattr(request.state, "turn_timings", {}),
                 "elapsed_ms": round((time.monotonic() - started) * 1000)}))
         return response
 
@@ -1640,6 +1802,7 @@ def create_app(settings=None, gateway=None, history_store=None, publisher=None, 
             "library_preview": settings.library_preview_capability(),
             "budget_alerts": settings.mode == "private" and settings.budget_alerts,
             "foundry_portal": settings.foundry_portal,
+            "observability_url": settings.observability_url,
             "mcp": mcp_plane.summary()}
 
     @application.get("/api/voice/config")

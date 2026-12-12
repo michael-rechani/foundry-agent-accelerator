@@ -659,4 +659,171 @@ test('Live Troubleshooting Map reconciles healthy probes with earlier tab issues
   await expect(
     liveBar.getByRole('button', { name: /Foundry & Models/ }),
   ).toHaveAttribute('data-health', 'healthy')
+  // Observatory link stays hidden when observability_url is unset
+  await expect(
+    page.getByRole('link', { name: /Open Observatory/ }),
+  ).toHaveCount(0)
+})
+
+test('Live Troubleshooting Map flags slow probes, diagnoses slow turns with per-stage timings, and gates Open Observatory on valid https URLs', async ({
+  page,
+}) => {
+  const monitor = await attachStrictCspAndMonitors(page)
+  const observatoryUrl = 'https://observatory.contoso.example/d/foundry-lab'
+  await openWorkspace(page, {
+    config: {
+      ...autoConfig,
+      observability_url: observatoryUrl,
+    },
+    elapsedMs: 16500,
+    routing: {
+      mode: 'auto',
+      action: 'multi',
+      target_agent_id: 'customer-support-escalation',
+      target_label: 'Customer Support + Finance & Billing',
+      target_agent_ids: [
+        'customer-support-escalation',
+        'finance-contract-control',
+      ],
+      target_labels: ['Customer Support', 'Finance & Billing'],
+      fallback: false,
+      triage_ms: 300,
+    },
+    timings: {
+      total_ms: 16500,
+      triage_ms: 300,
+      specialist_ms: 16200,
+      specialists: [
+        {
+          id: 'customer-support-escalation',
+          label: 'Customer Support',
+          elapsed_ms: 4100,
+          status: 'completed',
+        },
+        {
+          id: 'finance-contract-control',
+          label: 'Finance & Billing',
+          elapsed_ms: 16000,
+          status: 'completed',
+        },
+      ],
+    },
+    health: {
+      status: 200,
+      body: {
+        status: 'ready',
+        foundry: 'ready',
+        cosmos: 'ready',
+        mcp: 'ready',
+        checked_at: '2026-04-20T12:00:00Z',
+        probed_live: true,
+        foundry_detail: {
+          elapsed_ms: 3100,
+          token_ms: 40,
+          read_ms: 3060,
+          agents: [
+            {
+              id: 'customer-support-escalation',
+              agent: 'customer-support-escalation-agent',
+              kind: 'hosted',
+              status: 'ready',
+              elapsed_ms: 420,
+            },
+            {
+              id: 'finance-contract-control',
+              agent: 'finance-contract-control-agent',
+              kind: 'hosted',
+              status: 'ready',
+              elapsed_ms: 2840,
+            },
+          ],
+        },
+        cosmos_detail: { elapsed_ms: 640 },
+        mcp_detail: {
+          elapsed_ms: 420,
+          tool_count: 10,
+          knowledge_mode: 'bundled',
+          search_status: 'disabled',
+        },
+      },
+    },
+  })
+
+  await page
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .fill('Check SLA and invoice variance')
+  await page.getByRole('button', { name: 'Send message' }).click()
+  await expect(page.locator('.assistant-message')).toBeVisible()
+
+  await workspaceNav(page)
+    .getByRole('button', { name: 'Troubleshoot', exact: true })
+    .click()
+
+  const liveBar = page.locator('.arch-live-bar')
+  await expect(liveBar).toHaveAttribute('data-health', 'warning')
+  await expect(liveBar).toContainText(/3 slow probes · 1 issue in tab/i)
+  await expect(
+    liveBar.getByRole('button', { name: /Foundry & Models/ }),
+  ).toHaveAttribute('data-health', 'warning')
+  await expect(
+    liveBar.getByRole('button', { name: /Foundry & Models/ }),
+  ).toContainText('Slow · 3100ms')
+  await expect(
+    liveBar.getByRole('button', { name: /History \(Cosmos\)/ }),
+  ).toContainText('Slow · 640ms')
+  await expect(
+    liveBar.getByRole('button', { name: /MCP Tool Plane/ }),
+  ).toContainText('Slow · 420ms')
+
+  // Optional Observatory link renders with safe attributes when valid https URL is configured
+  const obsLink = page.getByRole('link', { name: /Open Observatory/ })
+  await expect(obsLink).toBeVisible()
+  await expect(obsLink).toHaveAttribute('href', observatoryUrl)
+  await expect(obsLink).toHaveAttribute('target', '_blank')
+  await expect(obsLink).toHaveAttribute('rel', 'noopener noreferrer')
+
+  // Inspecting Foundry shows the slow individual agent
+  await liveBar.getByRole('button', { name: /Foundry & Models/ }).click()
+  await expect(page.locator('.arch-diag-box')).toContainText(
+    'finance-contract-control-agent',
+  )
+  await expect(page.locator('.arch-diag-box')).toContainText('Slow · 2840ms')
+
+  // Slow turn appears as SLOW issue and displays per-stage timing breakdown in Component Inspector
+  const traceItem = page.locator('.arch-trace-list .arch-trace-item').first()
+  await expect(traceItem).toContainText('SLOW')
+  await traceItem.click()
+  await expect(page.locator('.arch-hop-badge')).toContainText('SLOW')
+  const timingBox = page.locator('.arch-timing-breakdown')
+  await expect(timingBox).toBeVisible()
+  await expect(timingBox).toContainText('Triage')
+  await expect(timingBox).toContainText('300ms')
+  await expect(timingBox).toContainText('Specialists')
+  await expect(timingBox).toContainText('16200ms')
+  await expect(timingBox).toContainText('Finance & Billing')
+  await expect(timingBox).toContainText('16000ms')
+
+  // Zero inline styles under strict CSP
+  const inlineStyleCount = await page.evaluate(
+    () => document.querySelectorAll('.arch-explorer [style]').length,
+  )
+  expect(inlineStyleCount).toBe(0)
+  await monitor.expectClean()
+})
+
+test('Live Troubleshooting Map ignores non-https observability_url values', async ({
+  page,
+}) => {
+  await openWorkspace(page, {
+    config: {
+      ...autoConfig,
+      observability_url: 'javascript:alert(1)',
+    },
+  })
+  await workspaceNav(page)
+    .getByRole('button', { name: 'Troubleshoot', exact: true })
+    .click()
+  await expect(
+    page.getByRole('link', { name: /Open Observatory/ }),
+  ).toHaveCount(0)
 })

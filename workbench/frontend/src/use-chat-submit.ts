@@ -7,7 +7,9 @@ import {
 import type { Conversation } from './use-conversation'
 import { preloadMarkdown } from './markdown-loader'
 import {
+  parseTurnTimings,
   reportedModelsFromObservation,
+  toRawTurnTimings,
   type Measurement,
 } from './performance-stats'
 import {
@@ -315,6 +317,7 @@ export function useChatSubmit({
       const usage = parseUsage(data.usage)
       const observed = readModelObservation(data.model_observation)
       const routing = parseRoutingInfo(data.routing)
+      const timings = parseTurnTimings(data.timings)
       const result = {
         ...data,
         ...('usage' in data ? { usage } : {}),
@@ -322,6 +325,9 @@ export function useChatSubmit({
           ? { model_observation: observed.observation }
           : {}),
         ...(routing ? { routing } : { routing: undefined }),
+        ...(timings
+          ? { timings: toRawTurnTimings(timings) }
+          : { timings: undefined }),
       }
       setStreaming(null)
       setTurns((previous) => {
@@ -372,6 +378,7 @@ export function useChatSubmit({
           toolCount: receipts.length,
           ...(failedTools.length ? { failedTools } : {}),
           usage,
+          ...(timings ? { timings } : {}),
           ...(observed.observation
             ? {
                 deployment: observed.observation.deployment,

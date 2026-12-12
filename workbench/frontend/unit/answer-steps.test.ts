@@ -8,6 +8,7 @@ import {
   receiptState,
   stepsSummary,
   turnActivitySummary,
+  turnTimingsSummary,
 } from '../src/answer-steps.ts'
 import type { Receipt, Turn } from '../src/conversation-types.ts'
 import { clarifyFollowUps } from '../src/follow-ups.ts'
@@ -253,6 +254,32 @@ describe('answer steps', () => {
     assert.equal(
       stepsSummary(withCalc),
       'Coordinated 2 specialists, used 1 lookup, and ran 1 calculation',
+    )
+  })
+
+  it('formats per-stage turn timings for the expanded drawer without cluttering the folded summary', () => {
+    const withoutTimings = turn([])
+    assert.equal(turnTimingsSummary(withoutTimings), null)
+
+    const withTimings: Turn = {
+      ...turn([]),
+      result: {
+        ...turn([]).result,
+        elapsed_ms: 9400,
+        timings: {
+          total_ms: 9400,
+          triage_ms: 300,
+          specialist_ms: 9100,
+        },
+      },
+    }
+    assert.equal(
+      turnActivitySummary(withTimings),
+      'Worked for 9.4s · Answered directly',
+    )
+    assert.equal(
+      turnTimingsSummary(withTimings),
+      'Triage 0.3s · Specialist 9.1s',
     )
   })
 

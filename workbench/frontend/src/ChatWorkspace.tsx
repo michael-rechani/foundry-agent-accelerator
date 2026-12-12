@@ -959,6 +959,7 @@ export default function ChatWorkspace() {
               autoRouteEnabled={config?.auto_route?.enabled}
               health={dependencyHealth}
               measurements={measurements}
+              observabilityUrl={config?.observability_url ?? null}
               onRefreshHealth={() => void loadDependencyHealth(true)}
               onCopy={(text, done) => {
                 void copy(text, done)

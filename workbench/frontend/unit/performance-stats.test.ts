@@ -3,10 +3,14 @@ import { describe, it } from 'node:test'
 import {
   NOT_REPORTED_MODEL,
   formatMeasurementModel,
+  formatTurnTimings,
   hasModelAttribution,
+  parseTurnTimings,
   percentile,
   reportedModelsFromObservation,
+  slowestSpecialist,
   summarizeByModel,
+  toRawTurnTimings,
   type Measurement,
 } from '../src/performance-stats.ts'
 
@@ -248,5 +252,65 @@ describe('performance stats', () => {
       ]),
       [],
     )
+  })
+
+  it('parses, round-trips, and formats per-stage turn timings cleanly', () => {
+    assert.equal(parseTurnTimings(null), undefined)
+    assert.equal(parseTurnTimings({ total_ms: -5 }), undefined)
+
+    const direct = parseTurnTimings({ total_ms: 1400, specialist_ms: 1380 })
+    assert.deepEqual(direct, { totalMs: 1400, specialistMs: 1380 })
+    assert.equal(formatTurnTimings(direct), 'Specialist 1.4s')
+
+    const clarify = parseTurnTimings({ total_ms: 420, triage_ms: 410 })
+    assert.deepEqual(clarify, { totalMs: 420, triageMs: 410 })
+    assert.equal(formatTurnTimings(clarify), 'Triage 0.4s')
+
+    const multi = parseTurnTimings({
+      total_ms: 16500,
+      triage_ms: 300,
+      specialist_ms: 16200,
+      specialists: [
+        {
+          id: 'customer-support-escalation',
+          label: 'Customer Support',
+          elapsed_ms: 4200,
+          status: 'completed',
+        },
+        {
+          id: 'finance-contract-control',
+          label: 'Finance & Billing',
+          elapsed_ms: 15900,
+          status: 'completed',
+        },
+        { id: 'bad', label: '', elapsed_ms: 100, status: 'completed' },
+      ],
+    })
+    assert.equal(multi?.specialists?.length, 2)
+    assert.equal(slowestSpecialist(multi)?.id, 'finance-contract-control')
+    assert.equal(formatTurnTimings(multi), 'Triage 0.3s · Specialists 16.2s')
+    assert.equal(
+      formatTurnTimings(multi, { includeSlowest: true }),
+      'Triage 0.3s · Specialists 16.2s (slowest: Finance & Billing 15.9s)',
+    )
+    assert.deepEqual(toRawTurnTimings(multi), {
+      total_ms: 16500,
+      triage_ms: 300,
+      specialist_ms: 16200,
+      specialists: [
+        {
+          id: 'customer-support-escalation',
+          label: 'Customer Support',
+          elapsed_ms: 4200,
+          status: 'completed',
+        },
+        {
+          id: 'finance-contract-control',
+          label: 'Finance & Billing',
+          elapsed_ms: 15900,
+          status: 'completed',
+        },
+      ],
+    })
   })
 })

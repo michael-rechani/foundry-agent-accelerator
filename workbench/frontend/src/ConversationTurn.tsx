@@ -17,6 +17,7 @@ import {
   plainStep,
   receiptState,
   turnActivitySummary,
+  turnTimingsSummary,
   type ReceiptState,
 } from './answer-steps'
 import { routingPillText } from './auto-route'
@@ -76,6 +77,7 @@ function AnswerSteps({
   agentName?: string
 }) {
   const usage = usageLabel(turn.result.usage)
+  const timingsSummary = turnTimingsSummary(turn)
   const hostedAgent = turn.result.agent || agentName
   const agentUrl = foundryAgentUrl(foundryPortal, hostedAgent)
   return (
@@ -143,6 +145,11 @@ function AnswerSteps({
       {turn.result.receipts.length === 0 && (
         <p className="answer-steps-note">
           Answered directly with no extra lookups.
+        </p>
+      )}
+      {timingsSummary && (
+        <p className="answer-timings" aria-label="Turn stage timings">
+          {timingsSummary}
         </p>
       )}
       {(hostedAgent || agentUrl) && (

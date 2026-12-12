@@ -1,4 +1,5 @@
 import type { RoutingInfo } from './auto-route.ts'
+import type { RawTurnTimings } from './performance-stats.ts'
 import type { Usage } from './token-usage'
 import type { ModelObservation } from './model-observation'
 
@@ -22,6 +23,8 @@ export type Result = {
   model_observation?: ModelObservation | null
   // Present when a turn was dispatched via Auto-route.
   routing?: RoutingInfo
+  // Optional per-stage wall-clock timings reported on completed turns.
+  timings?: RawTurnTimings
 }
 
 // A tester's verdict on one answer. It is saved to shared history with the

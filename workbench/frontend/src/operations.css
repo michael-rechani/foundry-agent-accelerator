@@ -79,7 +79,8 @@
   color: var(--success-fg);
 }
 
-.operations-status.starting {
+.operations-status.starting,
+.operations-status.slow {
   background: var(--warning-bg);
   color: var(--warning-fg);
 }
@@ -127,10 +128,23 @@
   color: var(--success-fg);
 }
 
+.operations-agent-chip.slow {
+  border-color: var(--warning-fg);
+  background: var(--warning-bg);
+  color: var(--warning-fg);
+}
+
 .operations-agent-chip.attention {
   border-color: var(--danger-fg);
   background: var(--danger-bg);
   color: var(--danger-fg);
+}
+
+.operations-timing-meta {
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 .operations-agent-chip small {
