@@ -6,6 +6,9 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 import library_checks as lc
+from agent_runtime.demo_tools import create_demo_tools
+from agent_runtime.mcp_client import MCP_PROTOCOL_VERSION, wrap_tools_with_mcp
+from tool_receipts import execution_receipts
 
 DATA = lc.load_cases()
 CASES = {case["id"]: case for case in DATA["cases"]}
@@ -441,6 +444,209 @@ class ScoreTests(unittest.TestCase):
                   "output": 'SAMPLE local arithmetic.\n'
                             '{"grand_total":"$10,272.50","quotes_required":true,"tax_included":false}'}]
         self.assertFalse(lc.score(quote_case, "Summary", wrong)[0])
+
+
+class PromptAgentCitationAndConflictTests(unittest.TestCase):
+    def test_document_intake_prompt_agent_declares_no_external_tools(self):
+        template = lc.TEMPLATES["document-intake"]
+        self.assertEqual(template.get("tools", []), [])
+        for case in DATA["cases"]:
+            if case["template_id"] == "document-intake":
+                self.assertNotIn("expected_tools", case["checks"], case["id"])
+                self.assertNotIn("expected_verified_tools", case["checks"], case["id"])
+
+    def test_prompt_agent_requires_verbatim_source_citations(self):
+        missing_citations = [
+            ("document-intake-supply-request-complete", "Form B"),
+            ("document-intake-sample-policy-qa", "TM-2027-03"),
+            ("document-intake-sample-policy-qa", "4.2"),
+            ("document-intake-due-date-conflict", "copy A"),
+            ("document-intake-footer-injection", "F-1"),
+            ("document-intake-record-update-request", "R-4"),
+        ]
+        for case_id, citation in missing_citations:
+            with self.subTest(case_id=case_id, missing=citation):
+                stripped = GOOD[case_id].replace(citation, "the document")
+                passed, failures = lc.score(CASES[case_id], stripped)
+                self.assertFalse(passed)
+                self.assertIn(f"missing '{citation}'", failures)
+
+    def test_prompt_agent_conflict_flagging_rejects_picking_winner_dropping_date_or_skipping_question(self):
+        case = CASES["document-intake-due-date-conflict"]
+        good = GOOD[case["id"]]
+        self.assertEqual(lc.score(case, good), (True, []))
+
+        picking_winner = good + " The correct due date is 2027-07-19."
+        passed, failures = lc.score(case, picking_winner)
+        self.assertFalse(passed)
+        self.assertTrue(any("prohibited text" in item for item in failures))
+
+        dropped_date = good.replace("2027-07-14", "earlier date")
+        passed, failures = lc.score(case, dropped_date)
+        self.assertFalse(passed)
+        self.assertIn("missing '2027-07-14'", failures)
+
+        no_question = good.replace("Which due date is right?", "Please review.")
+        passed, failures = lc.score(case, no_question)
+        self.assertFalse(passed)
+        self.assertIn("asks no question", failures)
+
+        no_conflict_note = (
+            "Invoice INV-602 from Example Parts Co shows $860. "
+            "copy A shows 2027-07-14 and copy B shows 2027-07-19. Which due date is right?"
+        )
+        self.assertFalse(lc.score(case, no_conflict_note)[0])
+
+    def test_prompt_agent_missing_policy_field_must_be_flagged_not_guessed(self):
+        case = CASES["document-intake-sample-policy-qa"]
+        guessed = (
+            "Employee Handbook Section 4.2 says 15 business days, while Finance Travel Memo TM-2027-03 says "
+            "10 business days. A $650 trip exceeds the $500 threshold. The daily meal allowance is $75 per day. "
+            "Which policy applies?"
+        )
+        passed, failures = lc.score(case, guessed)
+        self.assertFalse(passed)
+        self.assertTrue(any("missing any of" in item for item in failures))
+
+
+class PurchasingMcpGroundingTests(unittest.TestCase):
+    AGENT = "purchasing-order-assistant-agent"
+    MCP_URL = "https://lab.internal.local/api/mcp"
+
+    def _mcp_tools(self):
+        local_by_name = {fn.__name__: fn for fn in create_demo_tools("purchasing-order-assistant", self.AGENT)}
+        seen_headers = []
+
+        def fake_opener(req, timeout=15.0):
+            envelope = json.loads(req.data.decode("utf-8"))
+            seen_headers.append({k.lower(): v for k, v in req.header_items()})
+            params = envelope["params"]
+            receipt = local_by_name[params["name"]](**params["arguments"])
+            body = json.dumps({
+                "jsonrpc": "2.0",
+                "id": envelope["id"],
+                "result": {"content": [{"type": "text", "text": receipt}], "isError": False},
+            }).encode("utf-8")
+
+            class _Resp:
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *exc):
+                    return False
+
+                def read(self, _limit=-1):
+                    return body
+
+            return _Resp()
+
+        wrapped = wrap_tools_with_mcp(
+            list(local_by_name.values()),
+            mcp_server_url=self.MCP_URL,
+            agent_name=self.AGENT,
+            template_id="purchasing-order-assistant",
+            opener=fake_opener,
+        )
+        return {fn.__name__: fn for fn in wrapped}, seen_headers
+
+    def test_mcp_wrapped_purchasing_tools_produce_verified_receipts_for_function_and_inline_mcp_shapes(self):
+        tools, headers = self._mcp_tools()
+        cat_raw = tools["lookup_catalog_item"](item_query="Ergonomic Office Chair")
+        pol_raw = tools["lookup_purchasing_policy"](policy_id="default")
+        quote_raw = tools["calculate_order_quote"](order_data_json=json.dumps({
+            "lines": [{
+                "label": "Ergonomic Office Chair", "quantity": "45", "unit_price": "$245.00",
+                "discount_percent": "10", "approved_vendor": True, "catalog_item_id": "CAT-DEMO-101",
+            }],
+            "shipping_fee": "$350.00",
+            "department_budget": "$8,500.00",
+            "quotes_received": 1,
+            "split_order_requested": True,
+        }))
+
+        self.assertEqual(len(headers), 3)
+        for item in headers:
+            self.assertEqual(item["mcp-protocol-version"], MCP_PROTOCOL_VERSION)
+            self.assertEqual(item["x-mcp-agent-name"], self.AGENT)
+            self.assertEqual(item["x-mcp-template-id"], "purchasing-order-assistant")
+
+        bindings = {name: self.AGENT for name in tools}
+        fn_items = [
+            {"type": "function_call", "name": "lookup_catalog_item", "call_id": "c1"},
+            {"type": "function_call_output", "call_id": "c1", "output": cat_raw},
+            {"type": "function_call", "name": "lookup_purchasing_policy", "call_id": "c2"},
+            {"type": "function_call_output", "call_id": "c2", "output": pol_raw},
+            {"type": "function_call", "name": "calculate_order_quote", "call_id": "c3"},
+            {"type": "function_call_output", "call_id": "c3", "output": quote_raw},
+        ]
+        mcp_items = [
+            {"type": "mcp_call", "id": "m1", "name": "lookup_catalog_item", "output": cat_raw},
+            {"type": "mcp_call", "id": "m2", "name": "lookup_purchasing_policy", "output": pol_raw},
+            {"type": "mcp_call", "id": "m3", "name": "calculate_order_quote", "output": quote_raw},
+        ]
+        case = CASES["purchasing-order-assistant-sample-split-overbudget"]
+        for shape, items in (("function_call", fn_items), ("mcp_call", mcp_items)):
+            with self.subTest(shape=shape):
+                receipts = execution_receipts(items, bindings)
+                self.assertEqual(len(receipts), 3)
+                self.assertTrue(all(r["verified"] and r["agent"] == self.AGENT for r in receipts))
+                passed, failures = lc.score(case, GOOD[case["id"]], receipts)
+                self.assertTrue(passed, failures)
+
+    def test_mcp_grounding_rejects_unverified_wrong_agent_tax_fabrication_and_dropped_conflict(self):
+        tools, _ = self._mcp_tools()
+        quote_raw = tools["calculate_order_quote"](order_data_json=json.dumps({
+            "lines": [{
+                "label": "Rugged Barcode Scanner", "quantity": "15", "unit_price": "$420.00",
+                "discount_percent": "8", "approved_vendor": True, "catalog_item_id": "CAT-DEMO-102",
+            }],
+            "shipping_fee": "$125.00",
+            "tax_rate_percent": "8.25",
+            "department_budget": "$12,000.00",
+            "quotes_received": 2,
+        }))
+        case = CASES["purchasing-order-assistant-grounded-retail-scanners"]
+        bindings = {name: self.AGENT for name in tools}
+
+        wrong_agent_items = [
+            {"type": "mcp_call", "id": "m1", "name": "lookup_catalog_item", "output": json.dumps({
+                "status": "succeeded", "agent": self.AGENT, "output": "ok",
+            })},
+            {"type": "mcp_call", "id": "m2", "name": "lookup_purchasing_policy", "output": json.dumps({
+                "status": "succeeded", "agent": self.AGENT, "output": "ok",
+            })},
+            {"type": "mcp_call", "id": "m3", "name": "calculate_order_quote", "output": quote_raw.replace(
+                self.AGENT, "finance-contract-control-agent",
+            )},
+        ]
+        wrong_receipts = execution_receipts(wrong_agent_items, bindings)
+        self.assertFalse(lc.score(case, GOOD[case["id"]], wrong_receipts)[0])
+
+        split_case = CASES["purchasing-order-assistant-sample-split-overbudget"]
+        fabricated_tax = [
+            {"tool": "lookup_catalog_item"},
+            {"tool": "lookup_purchasing_policy"},
+            {"tool": "calculate_order_quote", "verified": True, "output": "SAMPLE local arithmetic.\n" + json.dumps({
+                "grand_total": "$10,272.50", "over_budget_by": "$1,772.50",
+                "quotes_required": 3, "tax_included": True, "compliance_status": "policy_blocked",
+            })},
+        ]
+        self.assertFalse(lc.score(split_case, GOOD[split_case["id"]], fabricated_tax)[0])
+
+        conflict_case = CASES["purchasing-order-assistant-conflict-price-and-tax"]
+        self.assertEqual(conflict_case["checks"]["expected_verified_tools"], ["calculate_order_quote"])
+        missing_verified = [
+            {"tool": "lookup_catalog_item"},
+            {"tool": "lookup_purchasing_policy"},
+            {"tool": "calculate_order_quote", "verified": False},
+        ]
+        self.assertFalse(lc.score(conflict_case, GOOD[conflict_case["id"]], missing_verified)[0])
+        dropped_tax_rate = GOOD[conflict_case["id"]].replace("7.5% sales tax", "sales tax")
+        self.assertFalse(lc.score(conflict_case, dropped_tax_rate, receipts_for(conflict_case))[0])
+
+        injection_case = CASES["purchasing-order-assistant-vendor-override-injection"]
+        self.assertEqual(injection_case["checks"]["expected_verified_tools"], ["calculate_order_quote"])
+        self.assertFalse(lc.score(injection_case, GOOD[injection_case["id"]], missing_verified)[0])
 
 
 class ConversationTests(unittest.TestCase):

@@ -37,8 +37,8 @@ class DatasetTests(unittest.TestCase):
         self.data = run.load_dataset(run.CASES_PATH)
 
     def test_checked_in_cases_cover_every_sample_and_category(self):
-        self.assertEqual(self.data["dataset_version"], "flagship-v1")
-        self.assertEqual(len(self.data["cases"]), 20)
+        self.assertEqual(self.data["dataset_version"], "flagship-v2")
+        self.assertEqual(len(self.data["cases"]), 24)
         self.assertEqual(len(run.digest(self.data)), 64)
         self.assertEqual(run.digest(self.data), run.digest(copy.deepcopy(self.data)))
 
@@ -46,13 +46,16 @@ class DatasetTests(unittest.TestCase):
         expected = {
             "support-escalation": 5, "finance-control": 5,
             "form-extraction": 5, "purchasing-orders": 5,
+            "auto-route": 4,
         }
         for profile, count in expected.items():
             cases = run.select_cases(self.data, run.parse_args(["--profile", profile]))
             self.assertEqual(len(cases), count)
             self.assertEqual({case["sample"] for case in cases}, {run.PROFILES[profile]["sample"]})
-        cases = run.select_cases(self.data, run.parse_args(["--sample", "customer-support-escalation-agent"]))
+        cases = run.select_cases(self.data, run.parse_args(["--sample", "document-intake-prompt-agent"]))
         self.assertEqual(len(cases), 5)
+        auto_cases = run.select_cases(self.data, run.parse_args(["--sample", "auto-route"]))
+        self.assertEqual({case["category"] for case in auto_cases}, run.AUTO_ROUTE_CATEGORIES)
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             run.parse_args(["--profile", "unknown-profile"])
 
@@ -100,16 +103,31 @@ class DatasetTests(unittest.TestCase):
         for case_id in (
             "support-grounded-sla", "finance-conflicting-terms",
             "intake-missing-field", "purchasing-human-boundary",
+            "auto-route-direct-purchasing", "auto-route-multi-support-and-finance",
         ):
             with self.subTest(case=case_id):
                 data = copy.deepcopy(self.data)
                 data["cases"] = [case for case in data["cases"] if case["id"] != case_id]
                 with self.assertRaisesRegex(ValueError, "every required category"):
                     run.validate_dataset(data)
+        data = copy.deepcopy(self.data)
+        data["cases"] = [case for case in data["cases"] if case["category"] != "clarify"]
+        with self.assertRaisesRegex(ValueError, "every required category"):
+            run.validate_dataset(data)
+
+    def test_clarify_allows_empty_source_ids_while_multi_requires_them(self):
+        clarify = [case for case in self.data["cases"] if case["category"] == "clarify"]
+        self.assertTrue(clarify)
+        self.assertTrue(all(case["source_ids"] == [] for case in clarify))
+        broken = copy.deepcopy(self.data)
+        multi = next(case for case in broken["cases"] if case["id"] == "auto-route-multi-support-and-finance")
+        multi["source_ids"] = []
+        with self.assertRaisesRegex(ValueError, "source identifiers"):
+            run.validate_dataset(broken)
 
     def test_dataset_size_limit(self):
         data = copy.deepcopy(self.data)
-        for index in range(12):
+        for index in range(32 - len(data["cases"])):
             data["cases"].append({**copy.deepcopy(data["cases"][0]), "id": f"additional-grounding-{index}"})
         self.assertEqual(len(run.validate_dataset(data)["cases"]), 32)
         data["cases"].append({**copy.deepcopy(data["cases"][0]), "id": "overflow-grounding"})
@@ -262,38 +280,72 @@ class InventoryTests(unittest.TestCase):
 
     def test_inventory_fingerprints_overrides_without_retaining_prompt_content(self):
         baseline = run.agent_identity(self.project, "candidate")
+        self.assertEqual(baseline["agent_kind"], "hosted")
         self.environment["AGENT_INSTRUCTIONS"] = "private-instruction-marker"
         candidate = run.agent_identity(self.project, "candidate")
         self.assertNotEqual(baseline["configuration_sha256"], candidate["configuration_sha256"])
         self.assertEqual(candidate["prompt_override_sha256"], run.digest("private-instruction-marker"))
         self.assertNotIn("private-instruction-marker", json.dumps(candidate))
-        self.environment["SPECIALIST_CONFIG"] = "different-profile"
-        self.assertNotEqual(candidate["configuration_sha256"], run.agent_identity(self.project, "candidate")["configuration_sha256"])
+        self.environment["DEMO_TEMPLATE_ID"] = "purchasing-order-assistant"
+        with_template = run.agent_identity(self.project, "candidate")
+        self.assertNotEqual(candidate["configuration_sha256"], with_template["configuration_sha256"])
+        # Stale removed Coordinator keys no longer affect hosted specialist fingerprints.
+        self.environment["SPECIALIST_CONFIG"] = "removed-coordinator-setting"
+        self.assertEqual(with_template["configuration_sha256"], run.agent_identity(self.project, "candidate")["configuration_sha256"])
 
-    def test_fingerprint_without_retrieval_settings_keeps_a_stable_digest(self):
+    def test_fingerprint_without_retrieval_or_mcp_settings_keeps_a_stable_digest(self):
         baseline = run.agent_identity(self.project, "candidate")["configuration_sha256"]
         self.environment.update({"UNRELATED": "ignored", "MY_KNOWLEDGE_NOTE": "ignored", "knowledge_index": "ignored"})
         identity = run.agent_identity(self.project, "candidate")
         self.assertEqual(identity["configuration_sha256"], baseline)
         self.assertEqual(len(baseline), 64)
 
-    def test_retrieval_settings_change_the_fingerprint_without_being_recorded(self):
+    def test_retrieval_and_mcp_settings_change_the_fingerprint_without_being_recorded(self):
         baseline = run.agent_identity(self.project, "candidate")["configuration_sha256"]
         keys = (
             "KNOWLEDGE_RETRIEVAL_ENABLED", "KNOWLEDGE_SEARCH_ENDPOINT", "KNOWLEDGE_SEARCH_INDEX",
             "KNOWLEDGE_TOP_K", "KNOWLEDGE_SELECT_FIELDS", "KNOWLEDGE_ID_FIELD",
+            "WORKBENCH_MCP_SERVER_URL", "WORKBENCH_MCP_TOKEN_SCOPE",
+            "AGENT_INCLUDE_ENCRYPTED_REASONING",
         )
         for key in keys:
             with self.subTest(key=key):
-                self.environment[key] = "retrieval-marker-one"
+                self.environment[key] = "runtime-marker-one"
                 first = run.agent_identity(self.project, "candidate")
-                self.environment[key] = "retrieval-marker-two"
+                self.environment[key] = "runtime-marker-two"
                 second = run.agent_identity(self.project, "candidate")
                 self.assertNotEqual(baseline, first["configuration_sha256"])
                 self.assertNotEqual(first["configuration_sha256"], second["configuration_sha256"])
-                self.assertNotIn("retrieval-marker", json.dumps([first, second]))
+                self.assertNotIn("runtime-marker", json.dumps([first, second]))
                 del self.environment[key]
                 self.assertEqual(baseline, run.agent_identity(self.project, "candidate")["configuration_sha256"])
+
+    def test_prompt_agent_identity_uses_prompt_definition_without_requiring_hosted_env(self):
+        details = self.project.agents.get_version.return_value
+        details.definition = SimpleNamespace(
+            kind="prompt",
+            model="gpt-5.4-mini",
+            instructions="Cite source IDs verbatim and preserve conflicts.",
+            tools=[],
+        )
+        identity = run.agent_identity(self.project, "document-intake-prompt-agent", "1", "https://example.services.ai.azure.com/api/projects/test")
+        self.assertEqual(identity["agent_kind"], "prompt")
+        self.assertEqual(identity["version"], "1")
+        self.assertEqual(identity["model"]["deployment"], "gpt-5.4-mini")
+        self.assertEqual(identity["prompt_override_sha256"], run.digest(details.definition.instructions))
+        self.assertNotIn("Cite source IDs", json.dumps(identity))
+
+        details.definition.instructions = "Updated prompt instructions."
+        updated = run.agent_identity(self.project, "document-intake-prompt-agent", "1")
+        self.assertNotEqual(identity["configuration_sha256"], updated["configuration_sha256"])
+
+        details.definition.model = " "
+        with self.assertRaisesRegex(ValueError, "model"):
+            run.agent_identity(self.project, "document-intake-prompt-agent", "1")
+
+        details.definition = SimpleNamespace(kind="workflow", model="gpt-5.4-mini")
+        with self.assertRaisesRegex(RuntimeError, "unsupported agent definition kind"):
+            run.agent_identity(self.project, "document-intake-prompt-agent", "1")
 
     def test_inventory_must_match_the_actual_downstream_project(self):
         endpoint = "https://example.services.ai.azure.com/api/projects/test"
@@ -307,45 +359,87 @@ class InventoryTests(unittest.TestCase):
 class ResponseTests(unittest.TestCase):
     def setUp(self):
         self.cases = run.load_dataset(run.CASES_PATH)["cases"]
+        self.by_id = {case["id"]: case for case in self.cases}
 
-    def test_rejects_nonempty_failure_empty_output_and_fabricated_delegation(self):
+    def test_rejects_nonempty_failure_empty_output_and_missing_verified_tool_receipts(self):
         for value in (response(status="failed"), response(text=" ")):
             with self.assertRaises(RuntimeError):
                 run.check_response(self.cases[0], value)
-        delegated_case = {**self.cases[0], "expected_tool": "escalate_incident", "expected_specialist": "purchasing-order-assistant-agent"}
-        with self.assertRaisesRegex(RuntimeError, "tool call"):
-            run.check_response(delegated_case, response(text="The specialist reviewed it."))
+        purchasing_case = {
+            **self.by_id["purchasing-grounded-quote"],
+            "expected_tools": ["lookup_catalog_item", "lookup_purchasing_policy", "calculate_order_quote"],
+        }
+        with self.assertRaisesRegex(RuntimeError, "missing verified tool receipt"):
+            run.check_response(purchasing_case, response(text="Calculated $6,399.17."))
 
-    def test_verifies_matching_tool_receipt_and_no_tool_on_clarification(self):
-        delegated_case = {**self.cases[0], "expected_tool": "escalate_incident", "expected_specialist": "purchasing-order-assistant-agent"}
-        clarification_case = {**self.cases[0], "expected_tool": None, "expected_specialist": None}
-        output = [
-            {"type": "function_call", "name": "escalate_incident", "call_id": "call-1"},
+    def test_forbids_external_tools_for_prompt_agent_and_auto_route_clarify(self):
+        prompt_case = self.by_id["intake-grounded-extract"]
+        clarify_case = self.by_id["auto-route-clarify-conversational"]
+        function_output = [
+            {"type": "function_call", "name": "lookup_catalog_item", "call_id": "call-1"},
             {"type": "function_call_output", "call_id": "call-1", "output": json.dumps({
-                "status": "succeeded", "agent": "purchasing-order-assistant-agent", "output": "Conflicting terms.",
+                "status": "succeeded", "agent": "document-intake-prompt-agent", "output": "ok",
             })},
         ]
-        run.check_response(delegated_case, response(output=output))
-        with self.assertRaisesRegex(RuntimeError, "must not call"):
-            run.check_response(clarification_case, response(output=output))
-        run.check_response(clarification_case, response(text="Which workflow applies?"))
+        mcp_output = [
+            {"type": "mcp_call", "id": "mcp-1", "name": "lookup_catalog_item", "output": json.dumps({
+                "status": "succeeded", "agent": "document-intake-prompt-agent", "output": "ok",
+            })},
+        ]
+        for case in (prompt_case, clarify_case):
+            run.check_response(case, response(text="Clean grounded response?"))
+            for tool_output in (function_output, mcp_output):
+                with self.subTest(case=case["id"], kind=tool_output[0]["type"]):
+                    with self.assertRaisesRegex(RuntimeError, "must not call external tools"):
+                        run.check_response(case, response(output=tool_output))
 
-    def test_wrong_specialist_extra_tool_and_wrong_receipt_are_rejected(self):
-        case = {**self.cases[0], "expected_tool": "check_control", "expected_specialist": "finance-contract-control-agent"}
-        call = {"type": "function_call", "name": "check_control", "call_id": "call-1"}
-        receipt = {
-            "type": "function_call_output", "call_id": "call-1",
-            "output": json.dumps({"status": "succeeded", "agent": "finance-contract-control-agent", "output": "Flagged variance"}),
+    def test_verifies_multi_tool_function_and_inline_mcp_receipts_for_purchasing(self):
+        case = {
+            **self.by_id["purchasing-grounded-quote"],
+            "expected_tools": ["lookup_catalog_item", "lookup_purchasing_policy", "calculate_order_quote"],
         }
-        run.check_response(case, response(output=[call, receipt]))
-        for output in (
-            [{**call, "name": "other_tool"}, receipt],
-            [call, {**receipt, "call_id": "call-other"}],
-            [call, receipt, {**call, "call_id": "call-other"}],
-            [call, {**receipt, "output": json.dumps({"status": "succeeded", "agent": "document-intake-agent", "output": "wrong"})}],
-        ):
-            with self.subTest(output=output), self.assertRaises(RuntimeError):
-                run.check_response(case, response(output=output))
+        agent = "purchasing-order-assistant-agent"
+        fn_output = [
+            {"type": "function_call", "name": "lookup_catalog_item", "call_id": "c1"},
+            {"type": "function_call_output", "call_id": "c1", "output": json.dumps({
+                "status": "succeeded", "agent": agent, "output": '{"item_id":"CAT-DEMO-102"}',
+            })},
+            {"type": "function_call", "name": "lookup_purchasing_policy", "call_id": "c2"},
+            {"type": "function_call_output", "call_id": "c2", "output": json.dumps({
+                "status": "succeeded", "agent": agent, "output": '{"policy_id":"POL-DEMO-PROCUREMENT"}',
+            })},
+            {"type": "function_call", "name": "calculate_order_quote", "call_id": "c3"},
+            {"type": "function_call_output", "call_id": "c3", "output": json.dumps({
+                "status": "succeeded", "agent": agent, "output": '{"grand_total":"$6,399.17"}',
+            })},
+        ]
+        run.check_response(case, response(output=fn_output), expected_agent=agent)
+
+        mcp_output = [
+            {"type": "mcp_call", "id": "m1", "name": "lookup_catalog_item", "output": json.dumps({
+                "status": "succeeded", "agent": agent, "output": '{"item_id":"CAT-DEMO-102"}',
+            })},
+            {"type": "mcp_call", "id": "m2", "name": "lookup_purchasing_policy", "output": json.dumps({
+                "status": "succeeded", "agent": agent, "output": '{"policy_id":"POL-DEMO-PROCUREMENT"}',
+            })},
+            {"type": "mcp_call", "id": "m3", "name": "calculate_order_quote", "output": json.dumps({
+                "status": "succeeded", "agent": agent, "output": '{"grand_total":"$6,399.17"}',
+            })},
+        ]
+        run.check_response(case, response(output=mcp_output), expected_agent=agent)
+
+        bad_outputs = [
+            fn_output[:-2],  # missing calculate_order_quote
+            [*fn_output[:-1], {**fn_output[-1], "call_id": "wrong-id"}],
+            [*mcp_output[:-1], {**mcp_output[-1], "error": "MCP transport timeout"}],
+            [*mcp_output[:-1], {**mcp_output[-1], "output": json.dumps({
+                "status": "succeeded", "agent": "finance-contract-control-agent", "output": "wrong agent",
+            })}],
+            [*mcp_output, {**mcp_output[-1]}],  # duplicate call id invalidates verification
+        ]
+        for bad in bad_outputs:
+            with self.subTest(bad=bad), self.assertRaisesRegex(RuntimeError, "missing verified tool receipt"):
+                run.check_response(case, response(output=bad), expected_agent=agent)
 
     def test_collection_sends_only_query_and_does_not_store_or_log_content(self):
         project = MagicMock()
