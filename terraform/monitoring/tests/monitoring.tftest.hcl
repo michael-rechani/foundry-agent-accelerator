@@ -119,6 +119,30 @@ run "private_monitoring_defaults_keep_project_connection_disabled" {
     )
     error_message = "Project telemetry connection must remain disabled by default until explicitly opted in."
   }
+
+  assert {
+    condition = (
+      output.workspace_resource_id == data.azapi_resource.workspace.id &&
+      output.private_link_scope_id == "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-fixture/providers/Microsoft.Insights/privateLinkScopes/ampls-fixture" &&
+      output.foundry_account_id == "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-fixture/providers/Microsoft.CognitiveServices/accounts/foundry-fixture" &&
+      issensitive(output.application_insights_connection_string) &&
+      nonsensitive(output.application_insights_connection_string) == "fixture-connection-string-placeholder" &&
+      !issensitive(output.observability_inputs) &&
+      toset(keys(output.observability_inputs)) == toset([
+        "create_monitoring_workspace",
+        "existing_monitoring_workspace_id",
+        "monitor_private_link_scope_id",
+        "foundry_account_id",
+        "application_insights_id",
+      ]) &&
+      output.observability_inputs.create_monitoring_workspace == false &&
+      output.observability_inputs.existing_monitoring_workspace_id == data.azapi_resource.workspace.id &&
+      output.observability_inputs.monitor_private_link_scope_id == output.private_link_scope_id &&
+      output.observability_inputs.foundry_account_id == output.foundry_account_id &&
+      output.observability_inputs.application_insights_id == azapi_resource.insights.id
+    )
+    error_message = "Monitoring outputs must export workspace, AMPLS, Foundry account, sensitive connection string, and non-sensitive observability_inputs for azure-ai-observability."
+  }
 }
 
 run "agent_publishers_scoped_to_insights_component" {
@@ -214,7 +238,11 @@ run "accept_uppercase_guids" {
     condition = (
       azapi_resource.insights.parent_id == "/subscriptions/AABBCCDD-1111-2222-3333-444455556666/resourceGroups/rg-fixture" &&
       azapi_resource.publisher["uppercase-agent"].body.properties.principalId == "FFEEDDCC-4444-5555-6666-777788889999" &&
-      azapi_resource.publisher["uppercase-agent"].body.properties.roleDefinitionId == "/subscriptions/AABBCCDD-1111-2222-3333-444455556666/providers/Microsoft.Authorization/roleDefinitions/3913510d-42f4-4e42-8a64-420c390055eb"
+      azapi_resource.publisher["uppercase-agent"].body.properties.roleDefinitionId == "/subscriptions/AABBCCDD-1111-2222-3333-444455556666/providers/Microsoft.Authorization/roleDefinitions/3913510d-42f4-4e42-8a64-420c390055eb" &&
+      output.private_link_scope_id == "/subscriptions/AABBCCDD-1111-2222-3333-444455556666/resourceGroups/rg-fixture/providers/Microsoft.Insights/privateLinkScopes/ampls-fixture" &&
+      output.foundry_account_id == "/subscriptions/AABBCCDD-1111-2222-3333-444455556666/resourceGroups/rg-fixture/providers/Microsoft.CognitiveServices/accounts/foundry-fixture" &&
+      output.observability_inputs.monitor_private_link_scope_id == output.private_link_scope_id &&
+      output.observability_inputs.foundry_account_id == output.foundry_account_id
     )
     error_message = "Uppercase GUIDs must be accepted for subscription_id and agent_principal_ids."
   }

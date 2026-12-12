@@ -242,6 +242,12 @@ group as shown below. No group or recipient is added by default.
 Missing-heartbeat alerts also cover stalled ingestion or quota exhaustion, but
 they can't tell these apart from an application outage.
 
+For cross-user GenAI span analytics (P50/P95/P99 agent latency, MCP tool
+performance, and provider token dashboards in Azure Managed Grafana), wire the
+opt-in `application_insights_id`, `telemetry_skip_hosted_agent_spans`, and
+`observability_url` inputs following
+[Observability integration (Azure AI Observatory)](observability-integration.md).
+
 #### Check the Foundry and Cosmos DB timings
 
 To see how the dependency checks behaved, query the Lab's Log Analytics
@@ -384,5 +390,6 @@ operational monitoring. Network restriction alone isn't user authentication.
 - [The Lab](../workbench/README.md)
 - [Deploy the Lab](lab-deployment.md)
 - [Lab configuration, storage, and cost](lab-configuration-and-cost.md)
+- [Observability integration (Azure AI Observatory)](observability-integration.md)
 - [Troubleshooting](troubleshooting.md)
 - [Documentation index](README.md)

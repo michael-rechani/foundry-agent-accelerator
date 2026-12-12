@@ -101,6 +101,11 @@ output "monitor_private_link_scope_name" {
   value       = azurerm_monitor_private_link_scope.this.name
 }
 
+output "monitor_private_link_scope_id" {
+  description = "Resource ID of the Azure Monitor Private Link Scope, for private monitoring and companion observability integrations such as azure-ai-observability."
+  value       = azurerm_monitor_private_link_scope.this.id
+}
+
 output "cosmos_account_name" {
   description = "Name of the Cosmos DB account. The Lab stores its history there and reads the name from remote state."
   value       = azapi_resource.cosmos.name

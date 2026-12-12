@@ -32,6 +32,7 @@ preview.
 
 - [Metadata-only prerequisite](#metadata-only-prerequisite)
 - [Deployment](#deployment)
+- [Outputs](#outputs)
 - [Verification and portal use](#verification-and-portal-use)
 - [Offline validation](#offline-validation)
 - [Related content](#related-content)
@@ -110,6 +111,20 @@ state contains it. Setting this flag back to false removes only the connection
 and stops new project-connected tracing. It doesn't erase already retained
 telemetry.
 
+## Outputs
+
+| Output | Sensitive | Purpose |
+| --- | --- | --- |
+| `application_insights_id` | No | ARM resource ID of the private, Entra-only Application Insights component. Pass this to `workbench/infra` (`application_insights_id`) to enable opt-in Lab OpenTelemetry spans. |
+| `project_monitoring_connected` | No | Whether the Foundry project telemetry connection (`agent-monitoring`) is enabled. |
+| `workspace_resource_id` | No | ARM resource ID of the existing private Log Analytics workspace backing Application Insights. |
+| `private_link_scope_id` | No | ARM resource ID of the existing Azure Monitor Private Link Scope (AMPLS). |
+| `foundry_account_id` | No | ARM resource ID of the existing Microsoft Foundry account. |
+| `application_insights_connection_string` | Yes | Application Insights connection string used as routing metadata for Entra-only ingestion (`DisableLocalAuth = true`). |
+| `observability_inputs` | No | Structured map (`create_monitoring_workspace`, `existing_monitoring_workspace_id`, `monitor_private_link_scope_id`, `foundry_account_id`, `application_insights_id`) aligned with [`azure-ai-observability`](https://github.com/michael-rechani/azure-ai-observability)'s `terraform/azure` inputs. |
+
+See [Observability integration (Azure AI Observatory)](../../docs/observability-integration.md) for the end-to-end wiring from these outputs into `azure-ai-observability` and `workbench/infra`.
+
 ## Verification and portal use
 
 1. Confirm the component is attached to the existing AMPLS and resolves through
@@ -166,6 +181,7 @@ Also verify live telemetry and content exclusion after an approved deployment.
 
 ## Related content
 
+- [Observability integration (Azure AI Observatory)](../../docs/observability-integration.md)
 - [Infrastructure deployment](../README.md)
 - [Hosted agents](../../hosted-agents/README.md)
 - [Private deployment runbook](../../docs/private-deployment.md)

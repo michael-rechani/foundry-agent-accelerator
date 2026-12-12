@@ -98,7 +98,8 @@ changing configuration or credentials.
 | A created agent emits no traces. | Publisher grant for that agent | [Monitoring troubleshooting](../terraform/monitoring/README.md#troubleshooting), [permissions](permissions.md#assigned-by-this-repository) |
 | `AppExceptions` or `AppGenAIContent` contains unexpected rows. | Older agent versions or tool schemas | [Monitoring troubleshooting](../terraform/monitoring/README.md#troubleshooting) |
 | You need to check that traces carry no prompt or response content. | Metadata-only verification | [Verification and portal use](../terraform/monitoring/README.md#verification-and-portal-use) |
-| **Open Observatory** doesn't appear in **Troubleshoot** (`/#architecture`). | Optional `observability_url` (`WORKBENCH_OBSERVABILITY_URL`) is unset or not a valid `https://` URL (for example an Azure Managed Grafana URL from `azure-ai-observability`); leaving it unset keeps the link hidden and creates zero extra Azure resources | [Workspace configuration](lab-configuration-and-cost.md#workspace-configuration) |
+| **Open Observatory** doesn't appear in **Troubleshoot** (`/#architecture`). | Optional `observability_url` (`WORKBENCH_OBSERVABILITY_URL`) is unset or not a valid `https://` URL (for example an Azure Managed Grafana URL from `azure-ai-observability`); leaving it unset keeps the link hidden and creates zero extra Azure resources | [Workspace configuration](lab-configuration-and-cost.md#workspace-configuration), [Observability integration](observability-integration.md) |
+| Lab `invoke_agent` / `execute_tool` spans are missing in Azure AI Observatory, or hosted-agent spans are double-counted. | Opt-in `application_insights_id` is unset in `workbench/infra`, the Grafana AMPLS managed private endpoint is still pending approval, or hosted agents also publish directly without `telemetry_skip_hosted_agent_spans = true` | [Observability integration](observability-integration.md) |
 
 ## Access, Bastion, and ingress
 
@@ -128,6 +129,7 @@ changing configuration or credentials.
 
 - [Permissions reference](permissions.md)
 - [Credentials and protected state](credentials.md)
+- [Observability integration (Azure AI Observatory)](observability-integration.md)
 - [Infrastructure deployment](../terraform/README.md)
 - [The Lab](../workbench/README.md)
 - [Hosted agents](../hosted-agents/README.md)
