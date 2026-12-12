@@ -164,7 +164,7 @@ access. That differs from signing users in to the application.
 | Mode | Requirements |
 | --- | --- |
 | Private shared demonstration (default) | Trusted operators only, approved private routing, DNS, source restrictions, fictional inputs, and a clear acknowledgement that saved records are shared. No end-user login or per-user isolation is claimed. |
-| Opt-in Microsoft Entra sign-in (`entra_auth_enabled = true`) | Container Apps EasyAuth with Microsoft Entra (secretless OIDC or Key Vault client secret), creator allowlists, `created_by` attribution, and per-owner (`owner:<oid>`) saved chats and document reviews. Verified live in the `westus3` dev Lab ([#278](https://github.com/michael-rechani/foundry-agent-accelerator/issues/278)); created-agent setups remain shared across Lab users, and confidential or customer-production use still needs full multi-user and audit hardening. |
+| Opt-in Microsoft Entra sign-in (`entra_auth_enabled = true`) | Container Apps EasyAuth with Microsoft Entra (secretless OIDC or Key Vault client secret), creator allowlists, `created_by` attribution, and per-owner (`owner:<oid>`) saved chats. Verified live in the `westus3` dev Lab ([#278](https://github.com/michael-rechani/foundry-agent-accelerator/issues/278)); created-agent setups remain shared across Lab users, and confidential or customer-production use still needs full multi-user and audit hardening. |
 | Confidential multi-user production application | Adds per-agent least-privilege identities, tamper-evident auditing, and customer-data governance beyond the sample Lab. |
 
 The **Privacy & billing** note under the Chat message box opens the shared-demo details on desktop.

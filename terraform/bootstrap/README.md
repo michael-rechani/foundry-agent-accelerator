@@ -198,7 +198,7 @@ terraform -chdir=terraform/bootstrap init -backend=false
 terraform -chdir=terraform/bootstrap validate
 terraform -chdir=terraform/bootstrap test
 python -m unittest scripts/terraform/test_state_dns.py -v
-.\workbench\test-deploy.ps1
+.\workbench\scripts\test-deploy.ps1
 ```
 
 Run these commands from the repository root. Tests use mock providers and

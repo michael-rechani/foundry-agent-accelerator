@@ -1174,7 +1174,7 @@ function Invoke-ImageStage {
         throw "This host can't reach the private registry $registry. Run the image stage from the private runner or jumpbox."
     }
     $releaseTag = if ($Tag) { $Tag } else { 'deploy-' + (Get-Date -Format 'yyyyMMddHHmmss') }
-    $build = Join-Path $PSScriptRoot 'workbench/build.ps1'
+    $build = Join-Path $PSScriptRoot 'workbench/scripts/build.ps1'
     $lines = & $build -Private -Subscription $Subscription -Registry $registry -Tag $releaseTag | ForEach-Object { Write-Host $_; $_ }
     $digest = Get-ImageDigest @($lines)
     if (Test-Path -LiteralPath $auto) { Remove-Item -LiteralPath $auto -Force }
@@ -1204,7 +1204,7 @@ function Invoke-VerifyStage {
     if ($IncludeAgentCall -and -not (Confirm-Apply 'one billable sample agent request')) {
         throw 'The billable agent call was not approved.'
     }
-    Invoke-PrivateCheck (Join-Path $PSScriptRoot 'workbench/test-private.ps1') $url (-not $IncludeAgentCall)
+    Invoke-PrivateCheck (Join-Path $PSScriptRoot 'workbench/scripts/test-private.ps1') $url (-not $IncludeAgentCall)
 }
 
 function Invoke-AgentsStage {

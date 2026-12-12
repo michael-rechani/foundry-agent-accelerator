@@ -32,7 +32,6 @@ component:
 | [How the Lab handles a request](foundry-overview.svg) | The Lab's request path, the records it saves, and optional Azure API Management (APIM) outside the default flow. | [Architecture guide](../architecture.md#implementation-overview) | [Template](foundry-overview.template.svg) |
 | [Lab components](lab-components.svg) | What runs in the browser, the Lab's internal container app, Microsoft Foundry, and the data store, and how they connect. | [Architecture guide](../architecture.md#component-interactions) | [Template](lab-components.template.svg) |
 | [Chat request flow](lab-request-flow.svg) | One chat request in sequence with live SSE streaming (`POST /api/reviews`, `X-Accel-Buffering: no`, keepalives, JSON fallback), showing Path A (explicit agent / Auto-Route ~100-token intent triage → direct specialist) and Path B (Coordinator mode), plus explicit Cosmos DB history saves. | [Architecture guide](../architecture.md#chat-and-delegation) | [Template](lab-request-flow.template.svg) |
-| [Review lifecycle](review-lifecycle.svg) | What a document review saves before it runs, how results are checked, and how clarification resumes. | [Review workflow](../review-workflow.md#execution-and-persistence) | [Template](review-lifecycle.template.svg) |
 | [Testing a draft](agent-design-loop.svg) | The test, read, revise and re-run loop on the Agent designer's spec card: which steps call a model, which are your decisions, what a revision can't change, and the measured token costs. | [Agent creation](../agent-creation.md#test-a-draft-before-you-create-it) | [Template](agent-design-loop.template.svg) |
 | [Operations](foundry-operations.svg) | Independent telemetry, image-publishing, and state paths, plus secret ownership. | [Architecture guide](../architecture.md#operations) | [Template](foundry-operations.template.svg) |
 | [Terraform deployment](foundry-deployment.svg) | Which Terraform root owns what, what must exist first, and the separate release workflows. | [Extension guide](../architecture-assessment.md#terraform-first-deployment) | [Template](foundry-deployment.template.svg) |
@@ -183,11 +182,6 @@ mode), and the separate explicit user save to Cosmos DB history (shared by
 default or per-user with opt-in Entra sign-in), keeping admission limits
 aligned with `workbench/app.py`.
 
-The review lifecycle shows that a review is saved before it runs, that results
-must pass fail-closed checks before the final write, and how clarification
-resumes a run. Keep its endpoints, status codes, and steps aligned with
-`workbench/review_runs.py` and the [review workflow](../review-workflow.md).
-
 The operations lanes are independent paths, not sequential tasks or network
 boundaries. Optional agent traces come from Foundry, not the Lab. Preserve the
 existing-backend requirement and the distinction between Entra authentication
@@ -316,8 +310,8 @@ light and dark mode. To capture another look, change the `data-look` value in
 | [lab-take-to-foundry-dark.png](screenshots/lab-take-to-foundry-dark.png) | Archived screenshot of the retired **Take it to Foundry** tab | `library-take-to-foundry-dark.png` | [README tour](#readme-tour) |
 | [lab-addons-dark.png](screenshots/lab-addons-dark.png) | Archived screenshot of the retired **Add-ons** tab | `library-addons-dark.png` | Historical archive |
 | [lab-create-agent-dark.png](screenshots/lab-create-agent-dark.png) | **Build your own** > **Start from a template** (**Create from a template**) in dark mode with one flagship template selected | `library-create-agent-dark.png` | [README](../../README.md#take-a-tour), [agent creation](../agent-creation.md#what-a-participant-can-do) |
-| [lab-document-review-dark.png](screenshots/lab-document-review-dark.png) | Archived screenshot of the retired **Document reviews** browser view | `review-findings-dark.png` | [Review workflow](../review-workflow.md#workflow) |
-| [lab-review-privacy-dark.png](screenshots/lab-review-privacy-dark.png) | Archived screenshot of the retired **Document reviews** form with its shared-data notice | `review-privacy-dark.png` | [Review workflow](../review-workflow.md#workflow) |
+| [lab-document-review-dark.png](screenshots/lab-document-review-dark.png) | Archived screenshot of the retired **Document reviews** browser view | `review-findings-dark.png` | Historical archive |
+| [lab-review-privacy-dark.png](screenshots/lab-review-privacy-dark.png) | Archived screenshot of the retired **Document reviews** form with its shared-data notice | `review-privacy-dark.png` | Historical archive |
 | [lab-demo-support-escalation-dark.png](screenshots/lab-demo-support-escalation-dark.png) | Archived screenshot of the retired **Guided demos** view (**Customer Support**) | `demo-support-escalation-dark.png` | Scenario tour, [showcase](../showcase.md) |
 | [lab-demo-finance-control-dark.png](screenshots/lab-demo-finance-control-dark.png) | Archived screenshot of the retired **Guided demos** view (**Finance & Billing**) | `demo-finance-control-dark.png` | Scenario tour, [showcase](../showcase.md) |
 | [lab-demo-form-extraction-dark.png](screenshots/lab-demo-form-extraction-dark.png) | Archived screenshot of the retired **Guided demos** view (**Document Assistant**) | `demo-form-extraction-dark.png` | Scenario tour, [showcase](../showcase.md) |

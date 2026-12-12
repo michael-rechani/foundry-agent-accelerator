@@ -35,7 +35,7 @@ Before inviting participants:
 
 - Confirm the operator has deployed the [private environment](../README.md#deploy-to-azure),
   published the flagship agents ([`hosted-agents/`](../hosted-agents/README.md)),
-  and run [`.\workbench\demo-check.ps1`](../workbench/demo-check.ps1).
+  and run [`.\workbench\scripts\demo-check.ps1`](../workbench/scripts/demo-check.ps1).
 - Never provision resources or expose public endpoints to improvise a demo.
 - Treat expected findings as checks on meaning and evidence—not exact wording.
   If an answer invents sources, picks between conflicting facts, or claims an
@@ -147,7 +147,6 @@ input: [purchasing-order-assistant.txt](demo-inputs/purchasing-order-assistant.t
 | --- | --- |
 | **Chat** | Click **New chat** or **Start fresh** for a clean comparison (clears local screen context only; never deletes saved history). |
 | **Saved chats** | Delete only the specific synthetic demo chats you saved; never bulk-delete other participants' records. Saved items expire via 30-day TTL. |
-| **Document reviews** | Create a new draft from the original fixture; reviews allow up to 4 runs, cannot be deleted in the UI, and expire after 30 days. |
 | **Interrupted or failed calls** | **Stop waiting** ends the browser wait, not guaranteed remote execution. Preserve and record failures rather than masking them with retries. |
 
 ## Related content

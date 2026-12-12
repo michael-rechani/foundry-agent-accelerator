@@ -14,7 +14,7 @@ From an approved access path ([Front Door + Entra ID or private jump box](showca
 run the read-only preflight check (zero model calls):
 
 ```powershell
-.\workbench\demo-check.ps1 -BaseUrl https://<your-lab-address>
+.\workbench\scripts\demo-check.ps1 -BaseUrl https://<your-lab-address>
 ```
 
 Agree on billable calls in advance (3 conversation turns below). Plan for ~30

@@ -16,7 +16,7 @@ results from a live deployment.
 - [Publish agents](#publish-agents)
 - [Deploy the Lab](#deploy-the-lab)
 - [Create an agent](#create-an-agent)
-- [Chat and document reviews](#chat-and-document-reviews)
+- [Chat](#chat)
 - [Monitoring](#monitoring)
 - [Access, Bastion, and ingress](#access-bastion-and-ingress)
 - [Permissions](#permissions)
@@ -77,18 +77,16 @@ changing configuration or credentials.
 | You need the failure details from the Lab log. | Log Analytics query | [Agent creation troubleshooting](agent-creation.md#troubleshooting) |
 | **Create agent** isn't available. | Opt-in configuration | [Enable publication](agent-creation.md#enable-publication) |
 
-## Chat and document reviews
+## Chat
 
 | Symptom | Likely area | Where to look |
 | --- | --- | --- |
 | The Lab won't load its configuration. | Bootstrap deadline and settings | [Configuration loading](lab-conversations.md#configuration-loading) |
 | A chat stops waiting, times out, or a save is rejected. | Request limits and ETag checks | [Limits and request behavior](lab-conversations.md#limits-and-request-behavior), [failure and capacity boundaries](architecture.md#failure-and-capacity-boundaries) |
-| A chat, library preview, draft test, or review fails with `content_filtered` (HTTP 400). | Foundry content safety policy (`lab-baseline` or deployment RAI filter), with no automatic retry or fallback | [Foundry safety guardrails](../terraform/README.md#foundry-safety-guardrails), [Known limitations](governance.md#known-limitations) |
+| A chat, library preview, or draft test fails with `content_filtered` (HTTP 400). | Foundry content safety policy (`lab-baseline` or deployment RAI filter), with no automatic retry or fallback | [Foundry safety guardrails](../terraform/README.md#foundry-safety-guardrails), [Known limitations](governance.md#known-limitations) |
 | Requests return HTTP 429. | Process-local admission limits, or the model deployment at its own limit | [Storage and cost](lab-configuration-and-cost.md#storage-and-cost) |
 | A follow-up starts cold after a restart, delay, or overlapping request. | Process-local session lease/cache | [Agent session reuse](lab-diagnostics.md#agent-session-reuse) |
 | `/api/health/dependencies` returns 503. | Foundry per-agent endpoints, Cosmos DB, or MCP tool plane access — click **Run live check** (`?refresh=1`) in **Developer tools** > **Diagnostics** > **Overview** or **Troubleshoot** (`/#architecture`) | [Diagnostics and caching](lab-diagnostics.md#diagnostics-and-caching) |
-| A review stays **running** or shows **Interrupted**. | Review recovery window | [Recover an interrupted review](review-workflow.md#recover-an-interrupted-review) |
-| A review state or next action is unclear. | Review lifecycle | [Review states](review-workflow.md#review-states) |
 
 ## Monitoring
 

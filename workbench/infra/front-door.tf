@@ -114,7 +114,7 @@ locals {
   } : {}
 
   # Free-text JSON request fields that legitimately carry natural language, markdown tables
-  # (`|`, `--`), quotes, code snippets, shell/SQL words, agent instructions, review evidence,
+  # (`|`, `--`), quotes, code snippets, shell/SQL words, agent instructions,
   # and design-loop rubrics. Azure Front Door DRS 2.1 matches JSON values with case-sensitive
   # dot-notation paths omitting array indices (for example, `history.content` matches
   # `history[].content`). Excluding only these named fields avoids DRS 2.1 false-positive 403s
@@ -150,12 +150,6 @@ locals {
     design_failed_case_rubric      = "failed.case.rubric"
     design_failed_must_include     = "failed.case.checks.must_include"
     design_failed_must_include_any = "failed.case.checks.must_include_any"
-
-    # POST /api/review-runs and /api/review-runs/{id}/evidence (document review and evidence)
-    review_runs_title         = "title"
-    review_runs_criteria      = "criteria"
-    review_runs_evidence_text = "evidence.text"
-    review_runs_clarify_text  = "text"
   }
 }
 

@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 # Checks deploy.ps1's helpers and stage ordering. It never contacts Azure or runs Terraform.
 $ErrorActionPreference = 'Stop'
-$script = Join-Path $PSScriptRoot '../deploy.ps1'
+$script = Join-Path $PSScriptRoot '../../deploy.ps1'
 $subscription = '11111111-2222-3333-4444-555555555555'
 . $script -Subscription $subscription -StateAccount stexample -StateContainer tfstate
 

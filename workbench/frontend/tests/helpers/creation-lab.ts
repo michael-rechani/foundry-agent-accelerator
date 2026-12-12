@@ -484,7 +484,6 @@ export async function openCreation(
         })
       return respond(state.savedChat)
     }
-    if (path === '/api/review-runs') return respond({ items: [], cursor: null })
     return respond({ error: 'not_found' }, 404)
   })
   await page.goto('/' + (options.hash || '#create'))

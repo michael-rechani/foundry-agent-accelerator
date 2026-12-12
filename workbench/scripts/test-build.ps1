@@ -11,6 +11,7 @@ $buildTestState = @{
 }
 $testDigest = 'example.azurecr.io/workbench@sha256:' + ('a' * 64)
 $testImageId = 'c' * 64
+$workbenchDir = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'image-context.ps1')
 
 # Every workbench module or package that app.py imports, directly or through another module.
@@ -21,12 +22,12 @@ function Get-LocalModuleClosure {
     while ($queue.Count) {
         $name = $queue.Dequeue()
         if (-not $seen.Add($name)) { continue }
-        $source = if (Test-Path -LiteralPath (Join-Path $PSScriptRoot "$name.py")) { Join-Path $PSScriptRoot "$name.py" } else { Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot $name) -Filter '*.py' -Recurse | Select-Object -ExpandProperty FullName }
+        $source = if (Test-Path -LiteralPath (Join-Path $workbenchDir "$name.py")) { Join-Path $workbenchDir "$name.py" } else { Get-ChildItem -LiteralPath (Join-Path $workbenchDir $name) -Filter '*.py' -Recurse | Select-Object -ExpandProperty FullName }
         foreach ($line in Get-Content -LiteralPath $source) {
             $imported = if ($line -match '^\s*from\s+(\w+)') { $Matches[1] }
             elseif ($line -match '^\s*import\s+(.+)$') { $Matches[1] -split ',' | ForEach-Object { ($_.Trim() -split '[\s.]')[0] } }
             foreach ($module in $imported) {
-                if ($module -and ((Test-Path -LiteralPath (Join-Path $PSScriptRoot "$module.py")) -or (Test-Path -LiteralPath (Join-Path $PSScriptRoot "$module/__init__.py")))) { $queue.Enqueue($module) }
+                if ($module -and ((Test-Path -LiteralPath (Join-Path $workbenchDir "$module.py")) -or (Test-Path -LiteralPath (Join-Path $workbenchDir "$module/__init__.py")))) { $queue.Enqueue($module) }
             }
         }
     }
@@ -69,7 +70,7 @@ function docker {
     switch ($operation) {
         'docker build' {
             $stage = $args[-1]
-            $expected = @(Get-ImageContextFile $PSScriptRoot) + @('agent_runtime', 'agent_templates', 'basic_agent_source', 'frontend')
+            $expected = @(Get-ImageContextFile $workbenchDir) + @('agent_runtime', 'agent_templates', 'basic_agent_source', 'frontend')
             $actual = @(Get-ChildItem -LiteralPath $stage -Force | Select-Object -ExpandProperty Name)
             if (Compare-Object $expected $actual) { throw 'Unexpected build context contents' }
             foreach ($module in Get-LocalModuleClosure) {
@@ -82,9 +83,9 @@ function docker {
             $basicAgentFiles = @(Get-ChildItem -LiteralPath (Join-Path $stage 'basic_agent_source') -Force | Select-Object -ExpandProperty Name)
             if (Compare-Object @('main.py', 'requirements.txt', 'instructions.md') $basicAgentFiles) { throw 'Unexpected basic agent source contents' }
             $templateFiles = @(Get-ChildItem -LiteralPath (Join-Path $stage 'agent_templates') -Force | Select-Object -ExpandProperty Name)
-            if (Compare-Object (@(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'agent_templates') -Filter '*.py' -Name) + 'agents') $templateFiles) { throw 'Unexpected agent templates package contents' }
+            if (Compare-Object (@(Get-ChildItem -LiteralPath (Join-Path $workbenchDir 'agent_templates') -Filter '*.py' -Name) + 'agents') $templateFiles) { throw 'Unexpected agent templates package contents' }
             $agentFiles = @(Get-ChildItem -LiteralPath (Join-Path $stage 'agent_templates/agents') -Force | Select-Object -ExpandProperty Name)
-            if (Compare-Object @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'agent_templates/agents') -Filter '*.json' -Name) $agentFiles) { throw 'Unexpected library agent files' }
+            if (Compare-Object @(Get-ChildItem -LiteralPath (Join-Path $workbenchDir 'agent_templates/agents') -Filter '*.json' -Name) $agentFiles) { throw 'Unexpected library agent files' }
         }
         'docker run' {
             if ($buildTestState.SmokeMode -and ($args -notcontains '--network' -or $args -notcontains 'none')) {

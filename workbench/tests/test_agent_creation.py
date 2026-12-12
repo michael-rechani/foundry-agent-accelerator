@@ -98,17 +98,6 @@ class MemoryStore:
                           and row.get("workspace", "shared") == workspace
                           and (expected_owner is None or row.get("owner_id") == expected_owner)], "cursor": None}
 
-    async def list_reviews(self, agents, cursor, *, owner_id=None):
-        workspace = f"owner:{owner_id.strip().lower()}" if owner_id is not None else "shared"
-        expected_owner = owner_id.strip().lower() if owner_id is not None else None
-        return {"items": [{key: row[key] for key in ("id", "title", "agent_id", "updated_at", "status", "recovery_after")
-                           if key in row}
-                          for row in self.rows.values()
-                          if row.get("kind") == "review"
-                          and row["agent_id"] in agents
-                          and row.get("workspace", "shared") == workspace
-                          and (expected_owner is None or row.get("owner_id") == expected_owner)], "cursor": None}
-
 
 class FakePublisher:
     def __init__(self, store):

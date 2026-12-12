@@ -30,9 +30,6 @@ pricing**, `/#logs` for **Request log**, and `/#history` for **Recent chats** /
 gracefully to **Try an agent** (`/#chat`). Entering a view never publishes
 anything or invokes a model.
 
-The optional [Document reviews](review-workflow.md) backend API workflow has its
-own data contract and deployment checks. You don't need it to use **Chat**.
-
 ### Navigation and views
 
 | UI label | What it does | Important limits |
@@ -173,7 +170,7 @@ trail.
 | Composer height | Up to 240 pixels or 25% of viewport height. | **Conversation limits** shows Unicode characters, UTF-8 JSON bytes, and completed replies. Warnings identify the exhausted limit. |
 | History wait | Browser waits up to 45 seconds. | A timed-out history request doesn't clear local work. An interrupted save may have completed remotely; check **Shared history** before repeating it. |
 | Stop waiting | Browser wait only. | Cancellation doesn't guarantee remote agent execution stopped. The Lab doesn't retry requests automatically. |
-| Agent session reuse | Up to 10 minutes per chat and agent. | Follow-ups in the same chat reuse that chat's Foundry agent session, which skips the cold start of a new sandbox. The browser sends a random chat ID, and the Foundry session ID stays in server memory until the window ends or the Lab restarts. A new, reopened, or continued chat starts a new session, and a failed request discards its session. Reuse doesn't carry history. The browser still sends the bounded conversation each turn. A reused session stays on the agent version that created it, so a newly deployed version applies to new chats or after the window ends. Locally, set `WORKBENCH_SESSION_REUSE_SECONDS` from 0 to 3600; `0` turns reuse off. Document reviews don't reuse sessions. |
+| Agent session reuse | Up to 10 minutes per chat and agent. | Follow-ups in the same chat reuse that chat's Foundry agent session, which skips the cold start of a new sandbox. The browser sends a random chat ID, and the Foundry session ID stays in server memory until the window ends or the Lab restarts. A new, reopened, or continued chat starts a new session, and a failed request discards its session. Reuse doesn't carry history. The browser still sends the bounded conversation each turn. A reused session stays on the agent version that created it, so a newly deployed version applies to new chats or after the window ends. Locally, set `WORKBENCH_SESSION_REUSE_SECONDS` from 0 to 3600; `0` turns reuse off. |
 
 Save state and expandable **Conversation limits** appear after the first reply, or
 earlier when a draft reaches half of a limit. They don't add status rows to an
@@ -209,6 +206,5 @@ performance outcome. Neither retries a model request automatically.
 
 - [The Lab](../workbench/README.md)
 - [Lab pages and access](lab-pages-and-access.md)
-- [Document reviews](review-workflow.md)
 - [Troubleshooting](troubleshooting.md)
 - [Documentation index](README.md)

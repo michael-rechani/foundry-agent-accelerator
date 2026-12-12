@@ -15,7 +15,7 @@ local tests don't need `azd`.
 | Node.js | 24. CI uses **24.21.0**; the image build uses **24.23.0** | Lab frontend only. Run `npm ci` against [`package-lock.json`](../workbench/frontend/package-lock.json), not an unpinned install. |
 | PowerShell | 7 (`pwsh`), no patch pinned | Repository `.ps1` helpers and artwork generation. Windows PowerShell 5.1 isn't the CI shell. |
 | Azure CLI | No minimum pinned | Azure sign-in and the documented operator and build helpers. Not needed for offline unit or browser tests. Use an organization-approved current release. |
-| Docker | No engine version pinned. Linux `amd64` builds | The local path in [`workbench/build.ps1`](../workbench/build.ps1), not ordinary UI or Python tests. The Dockerfile pins base images by digest. |
+| Docker | No engine version pinned. Linux `amd64` builds | The local path in [`workbench/scripts/build.ps1`](../workbench/scripts/build.ps1), not ordinary UI or Python tests. The Dockerfile pins base images by digest. |
 
 ## Check your tools
 

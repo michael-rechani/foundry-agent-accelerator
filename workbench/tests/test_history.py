@@ -530,7 +530,6 @@ class FakeContainer:
             "c.kind = 'created-agent'": lambda row: row.get("kind") == "created-agent",
             "c.project = @project": lambda row: row.get("project") == values["@project"],
             "NOT IS_DEFINED(c.kind)": lambda row: "kind" not in row,
-            "c.kind = 'review'": lambda row: row.get("kind") == "review",
             "ARRAY_CONTAINS(@agents, c.agent_id)": lambda row: row.get("agent_id") in values["@agents"],
             "c.owner_id = @owner_id": lambda row: row.get("owner_id") == values["@owner_id"],
         }

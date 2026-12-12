@@ -142,7 +142,7 @@ Use the approved private access path for your environment:
   connect over optional Standard Azure Bastion (`terraform/bastion/`) and share
   your screen.
 
-Before presenting, run [`.\workbench\demo-check.ps1`](../workbench/demo-check.ps1)
+Before presenting, run [`.\workbench\scripts\demo-check.ps1`](../workbench/scripts/demo-check.ps1)
 (see the [ten-minute demo script](demo-script.md#before-you-start)) and verify
 **Privacy & billing** under the message box. After presenting, delete any saved
 demo chats you no longer need; saved records expire after 30 days by TTL.

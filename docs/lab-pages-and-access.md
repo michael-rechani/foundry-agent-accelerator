@@ -58,8 +58,6 @@ your toggle choice in this browser.
 
 **Chat** can't change an agent's instructions, tools, or model. That's a
 [developer or operator task](lab-configuration-and-cost.md#workspace-configuration).
-The backend structured-review API ([Document reviews](review-workflow.md))
-remains separate from **Chat** and has no standalone browser page.
 
 Preparing a setup in **Build your own** doesn't create Azure resources.
 Publishing is opt-in, costs money, and needs the
@@ -87,10 +85,8 @@ Environment notices stay available, and resetting local messages never deletes
 shared records. See the [showcase guide](showcase.md).
 
 **What gets saved:** **Chat** saves completed messages to the shared Azure
-Cosmos DB database only when you choose to save. Creating a document review
-saves its checklist and document text. Running a review also saves the results
-and a copy of that run's input. Each created agent's setup is saved as a shared
-record.
+Cosmos DB database only when you choose to save. Each created agent's setup is
+saved as a shared record.
 
 ## Choose one demonstration
 
