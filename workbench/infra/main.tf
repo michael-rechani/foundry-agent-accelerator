@@ -322,6 +322,51 @@ variable "telemetry_skip_hosted_agent_spans" {
   nullable    = false
   description = "When application_insights_id is set and hosted agents also emit their own server-side invoke_agent spans directly (via terraform/monitoring's agent_principal_ids), set true to set WORKBENCH_TELEMETRY_SKIP_HOSTED_AGENT_SPANS=true so the Lab skips duplicate hosted-agent invoke_agent spans while still emitting Prompt Agent, Auto-Route triage, Preview, and MCP execute_tool spans."
 }
+variable "ai_gateway_openai_base_url" {
+  type        = string
+  default     = null
+  description = "Optional HTTPS APIM AI Gateway OpenAI v1 base URL (for example https://<apim>.azure-api.net/ai-gateway/openai/v1) for routing Lab direct model calls (Preview and Auto-Route intent triage) through the AI Gateway via Entra bearer authentication. Leave null to call Microsoft Foundry directly with zero drift."
+  validation {
+    condition = var.ai_gateway_openai_base_url == null ? true : (
+      length(var.ai_gateway_openai_base_url) <= 2048 &&
+      !can(regex("[[:space:][:cntrl:]\\p{Z}]", var.ai_gateway_openai_base_url)) &&
+      !strcontains(var.ai_gateway_openai_base_url, "\\") &&
+      !can(regex("[?#;@]", var.ai_gateway_openai_base_url)) &&
+      can(regex(
+        "^https://[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*(?::(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(?:/[A-Za-z0-9._~%-]+)+/?$",
+        var.ai_gateway_openai_base_url,
+      )) &&
+      length(regex("^https://([^:/]+)", var.ai_gateway_openai_base_url)[0]) <= 253 &&
+      !can(regex("/\\.{1,2}(?:/|$)", var.ai_gateway_openai_base_url)) &&
+      !can(regex("(?i)/responses/?$", var.ai_gateway_openai_base_url))
+    )
+    error_message = "Set ai_gateway_openai_base_url to null or a clean https:// base URL with a non-empty path (for example https://<apim>.azure-api.net/ai-gateway/openai/v1) without /responses, credentials, queries, fragments, whitespace, or backslashes."
+  }
+}
+variable "ai_gateway_token_scope" {
+  type        = string
+  default     = null
+  description = "Optional Entra v2 .default token scope (for example api://<app-id>/.default) requested by the Lab managed identity when calling ai_gateway_openai_base_url. Requires ai_gateway_openai_base_url; defaults in the app to https://cognitiveservices.azure.com/.default when omitted."
+  validation {
+    condition     = var.ai_gateway_token_scope == null || var.ai_gateway_openai_base_url != null
+    error_message = "ai_gateway_token_scope requires ai_gateway_openai_base_url to be set."
+  }
+  validation {
+    condition = var.ai_gateway_token_scope == null ? true : (
+      length(var.ai_gateway_token_scope) <= 512 &&
+      !can(regex("[[:space:][:cntrl:]\\p{Z}]", var.ai_gateway_token_scope)) &&
+      !strcontains(var.ai_gateway_token_scope, "\\") &&
+      !can(regex("[?#;@]", var.ai_gateway_token_scope)) &&
+      can(regex(
+        "^(?:https|api)://[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*(?::(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(?:/[A-Za-z0-9._~-]+)*/\\.default$",
+        var.ai_gateway_token_scope,
+      )) &&
+      length(regex("^(?:https|api)://([^:/]+)", var.ai_gateway_token_scope)[0]) <= 253 &&
+      !can(regex("/\\.{1,2}(?:/|$)", var.ai_gateway_token_scope))
+    )
+    error_message = "Set ai_gateway_token_scope to null or a valid Entra v2 .default scope (https://<host>/.../.default or api://<app-id>/.default)."
+  }
+}
 data "azurerm_virtual_network" "workload" {
   name                = local.workload_vnet_name
   resource_group_name = local.resource_group_name
@@ -748,6 +793,14 @@ resource "azurerm_container_app" "this" {
             var.telemetry_skip_hosted_agent_spans ? {
               WORKBENCH_TELEMETRY_SKIP_HOSTED_AGENT_SPANS = "true"
             } : {},
+          ),
+          var.ai_gateway_openai_base_url == null ? {} : merge(
+            {
+              AI_GATEWAY_OPENAI_BASE_URL = trimsuffix(var.ai_gateway_openai_base_url, "/")
+            },
+            var.ai_gateway_token_scope == null ? {} : {
+              AI_GATEWAY_TOKEN_SCOPE = var.ai_gateway_token_scope
+            },
           ),
         )
         content {

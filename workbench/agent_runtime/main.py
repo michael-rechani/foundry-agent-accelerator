@@ -6,23 +6,31 @@ from urllib.parse import urlparse
 if __package__:
     from .demo_tools import PROMPT_ONLY_ID, TEMPLATE_IDS, create_demo_tools, create_knowledge_tools
     from .mcp_client import (
+        AI_GATEWAY_DEFAULT_SCOPE,
+        build_async_bearer_token_provider,
+        validate_ai_gateway_openai_base_url,
         validate_mcp_server_url,
         validate_search_endpoint,
         validate_search_index,
+        validate_token_scope,
         wrap_tools_with_mcp,
     )
 else:
     from demo_tools import PROMPT_ONLY_ID, TEMPLATE_IDS, create_demo_tools, create_knowledge_tools
     from mcp_client import (
+        AI_GATEWAY_DEFAULT_SCOPE,
+        build_async_bearer_token_provider,
+        validate_ai_gateway_openai_base_url,
         validate_mcp_server_url,
         validate_search_endpoint,
         validate_search_index,
+        validate_token_scope,
         wrap_tools_with_mcp,
     )
 
 
 # Portable bundles use this marker to identify runtimes that honor the setting.
-HOSTED_RUNTIME_CAPABILITIES = ("encrypted_reasoning_v1", "mcp_tool_plane_v1", "knowledge_search_v1")
+HOSTED_RUNTIME_CAPABILITIES = ("encrypted_reasoning_v1", "mcp_tool_plane_v1", "knowledge_search_v1", "ai_gateway_v1")
 
 
 DEMO_POLICY = (
@@ -121,14 +129,36 @@ def read_configuration(environment=None):
     raw_mcp_token_scope = environment.get("WORKBENCH_MCP_TOKEN_SCOPE", "")
     if not isinstance(raw_mcp_token_scope, str):
         raise ValueError("WORKBENCH_MCP_TOKEN_SCOPE must be a string")
+    mcp_token_scope = (
+        validate_token_scope(raw_mcp_token_scope.strip(), setting_name="WORKBENCH_MCP_TOKEN_SCOPE")
+        if raw_mcp_token_scope.strip() else ""
+    )
+    raw_ai_gateway_url = environment.get("AI_GATEWAY_OPENAI_BASE_URL", "")
+    if not isinstance(raw_ai_gateway_url, str):
+        raise ValueError("AI_GATEWAY_OPENAI_BASE_URL must be a string")
+    ai_gateway_url = (
+        validate_ai_gateway_openai_base_url(raw_ai_gateway_url.strip())
+        if raw_ai_gateway_url.strip() else ""
+    )
+    raw_ai_gateway_scope = environment.get("AI_GATEWAY_TOKEN_SCOPE", "")
+    if not isinstance(raw_ai_gateway_scope, str):
+        raise ValueError("AI_GATEWAY_TOKEN_SCOPE must be a string")
+    ai_gateway_scope = (
+        validate_token_scope(raw_ai_gateway_scope.strip(), setting_name="AI_GATEWAY_TOKEN_SCOPE")
+        if raw_ai_gateway_scope.strip() else ""
+    )
+    if ai_gateway_scope and not ai_gateway_url:
+        raise ValueError("AI_GATEWAY_TOKEN_SCOPE requires AI_GATEWAY_OPENAI_BASE_URL")
     create_demo_tools(environment["DEMO_TEMPLATE_ID"], environment["AGENT_NAME"])
     return {
         **{key: environment[key] for key in required},
         "AGENT_INCLUDE_ENCRYPTED_REASONING": encrypted_reasoning == "true",
         "WORKBENCH_MCP_SERVER_URL": mcp_server_url,
-        "WORKBENCH_MCP_TOKEN_SCOPE": raw_mcp_token_scope.strip(),
+        "WORKBENCH_MCP_TOKEN_SCOPE": mcp_token_scope,
         "KNOWLEDGE_SEARCH_ENDPOINT": search_endpoint,
         "KNOWLEDGE_SEARCH_INDEX": search_index,
+        "AI_GATEWAY_OPENAI_BASE_URL": ai_gateway_url,
+        "AI_GATEWAY_TOKEN_SCOPE": ai_gateway_scope or (AI_GATEWAY_DEFAULT_SCOPE if ai_gateway_url else ""),
     }
 
 
@@ -589,11 +619,26 @@ def build_agent(credential, environment=None):
         "call search_policy_guidance (read-only) and cite the returned guidance ID.\n\n"
         if knowledge_tools else ""
     )
-    return Agent(
-        client=FoundryChatClient(
+    if config["AI_GATEWAY_OPENAI_BASE_URL"]:
+        from agent_framework.openai import OpenAIChatClient
+
+        chat_client = OpenAIChatClient(
+            model=config["FOUNDRY_MODEL_NAME"],
+            base_url=config["AI_GATEWAY_OPENAI_BASE_URL"],
+            api_key=build_async_bearer_token_provider(
+                credential,
+                config["AI_GATEWAY_TOKEN_SCOPE"] or AI_GATEWAY_DEFAULT_SCOPE,
+            ),
+        )
+    else:
+        chat_client = FoundryChatClient(
             project_endpoint=config["FOUNDRY_PROJECT_ENDPOINT"],
-            model=config["FOUNDRY_MODEL_NAME"], credential=credential, allow_preview=True,
-        ),
+            model=config["FOUNDRY_MODEL_NAME"],
+            credential=credential,
+            allow_preview=True,
+        )
+    return Agent(
+        client=chat_client,
         name=config["AGENT_NAME"],
         instructions=demo_policy(config["DEMO_TEMPLATE_ID"]) + knowledge_note + config["AGENT_INSTRUCTIONS"],
         tools=tools,

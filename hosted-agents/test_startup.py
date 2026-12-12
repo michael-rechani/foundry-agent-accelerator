@@ -49,6 +49,8 @@ def sdk_stubs():
         setattr(framework, name, MagicMock(name=name))
     foundry = ModuleType("agent_framework.foundry")
     foundry.FoundryChatClient = MagicMock(name="FoundryChatClient")
+    openai_pkg = ModuleType("agent_framework.openai")
+    openai_pkg.OpenAIChatClient = MagicMock(name="OpenAIChatClient")
     hosting = ModuleType("agent_framework_foundry_hosting")
     hosting.ResponsesHostServer = MagicMock(name="ResponsesHostServer")
     hosting.ResponsesHostServer.return_value.run_async = AsyncMock()
@@ -56,12 +58,14 @@ def sdk_stubs():
     projects.AIProjectClient = MagicMock(name="AIProjectClient")
     modules = {
         "agent_framework": framework, "agent_framework.foundry": foundry,
+        "agent_framework.openai": openai_pkg,
         "agent_framework_foundry_hosting": hosting, "azure": ModuleType("azure"), "azure.identity": identity,
         "azure.identity.aio": async_identity, "azure.ai": ModuleType("azure.ai"),
         "azure.ai.projects": ModuleType("azure.ai.projects"), "azure.ai.projects.aio": projects,
     }
     built = SimpleNamespace(
-        agent=framework.Agent, client=foundry.FoundryChatClient, identity=identity.DefaultAzureCredential,
+        agent=framework.Agent, client=foundry.FoundryChatClient, openai_client=openai_pkg.OpenAIChatClient,
+        identity=identity.DefaultAzureCredential,
         async_identity=async_credential, credential=credential, server=hosting.ResponsesHostServer,
     )
     return modules, built
@@ -193,7 +197,7 @@ class HostedRuntimeTests(unittest.TestCase):
         runtime, _ = self.load_runtime()
         settings = runtime.agent_settings("default-name", "Default text.", ENVIRONMENT)
         self.assertEqual(tuple(settings), (ENVIRONMENT["FOUNDRY_PROJECT_ENDPOINT"], "model", "default-name",
-                                           "Default text.", False))
+                                           "Default text.", False, "", ""))
         settings = runtime.agent_settings("default-name", "Default text.", {
             **ENVIRONMENT, "AGENT_NAME": "named", "AGENT_INSTRUCTIONS": "Other.", "AGENT_STORE_RESPONSES": "TRUE",
         })
@@ -229,7 +233,7 @@ class HostedRuntimeTests(unittest.TestCase):
         })
         self.assertEqual(
             tuple(settings),
-            (ENVIRONMENT["FOUNDRY_PROJECT_ENDPOINT"], "model-router", "default-name", "Default text.", True),
+            (ENVIRONMENT["FOUNDRY_PROJECT_ENDPOINT"], "model-router", "default-name", "Default text.", True, "", ""),
         )
 
     def test_settings_read_the_process_environment_by_default(self):
@@ -275,6 +279,55 @@ class HostedRuntimeTests(unittest.TestCase):
         asyncio.run(runtime.serve("agent"))
         built.server.assert_called_once_with("agent")
         built.server.return_value.run_async.assert_awaited_once_with()
+
+    def test_ai_gateway_settings_validation_and_openai_chat_client_routing(self):
+        modules, built = sdk_stubs()
+        with patch.dict(sys.modules, modules):
+            sys.modules.pop("hosted_runtime", None)
+            import hosted_runtime as runtime
+
+            for bad_env in (
+                {**ENVIRONMENT, "AI_GATEWAY_OPENAI_BASE_URL": "http://apim.azure-api.net/ai-gateway/openai/v1"},
+                {**ENVIRONMENT, "AI_GATEWAY_OPENAI_BASE_URL": "https://apim.azure-api.net/ai-gateway/openai/v1/responses"},
+                {**ENVIRONMENT, "AI_GATEWAY_OPENAI_BASE_URL": "https://user:pw@apim.azure-api.net/ai-gateway/openai/v1"},
+                {**ENVIRONMENT, "AI_GATEWAY_OPENAI_BASE_URL": "https://apim.azure-api.net/ai-gateway/openai/v1?x=1"},
+                {**ENVIRONMENT, "AI_GATEWAY_TOKEN_SCOPE": "api://00000000-0000-0000-0000-000000000001/.default"},
+                {
+                    **ENVIRONMENT,
+                    "AI_GATEWAY_OPENAI_BASE_URL": "https://apim.azure-api.net/ai-gateway/openai/v1",
+                    "AI_GATEWAY_TOKEN_SCOPE": "https://cognitiveservices.azure.com",
+                },
+            ):
+                with self.subTest(bad_env=bad_env), self.assertRaises(ValueError):
+                    runtime.agent_settings("name", "text", bad_env)
+
+            settings = runtime.agent_settings(
+                "name",
+                "text",
+                {
+                    **ENVIRONMENT,
+                    "AI_GATEWAY_OPENAI_BASE_URL": "https://apim.azure-api.net/ai-gateway/openai/v1/",
+                    "AI_GATEWAY_TOKEN_SCOPE": "api://00000000-0000-0000-0000-000000000001/.default",
+                },
+            )
+            self.assertEqual(settings.ai_gateway_openai_base_url, "https://apim.azure-api.net/ai-gateway/openai/v1")
+            self.assertEqual(
+                settings.ai_gateway_token_scope,
+                "api://00000000-0000-0000-0000-000000000001/.default",
+            )
+            built.credential.get_token.return_value = SimpleNamespace(token="gateway-token")
+            runtime.build_agent(built.credential, settings, middleware=("check",))
+            built.client.assert_not_called()
+            built.openai_client.assert_called_once()
+            kwargs = built.openai_client.call_args.kwargs
+            self.assertEqual(kwargs["model"], "model")
+            self.assertEqual(kwargs["base_url"], "https://apim.azure-api.net/ai-gateway/openai/v1")
+            self.assertEqual(kwargs["middleware"], ["check"])
+            token = asyncio.run(kwargs["api_key"]())
+            self.assertEqual(token, "gateway-token")
+            built.credential.get_token.assert_called_once_with(
+                "api://00000000-0000-0000-0000-000000000001/.default"
+            )
 
 
 if __name__ == "__main__":

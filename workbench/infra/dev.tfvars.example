@@ -75,3 +75,10 @@ default_agent        = "customer-support-escalation"
 # agents also emit their own server-side invoke_agent spans via terraform/monitoring agent_principal_ids.
 # application_insights_id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/existing-resource-group/providers/Microsoft.Insights/components/appi-example"
 # telemetry_skip_hosted_agent_spans = false
+
+# Optional: route Lab direct model calls (Preview and Auto-Route intent triage) through the
+# platform APIM AI Gateway (see docs/ai-gateway.md). Agent review turns continue calling Microsoft
+# Foundry Agent Service directly so Foundry manages agent sessions and portal telemetry.
+# Add the Lab managed identity principal/client ID to terraform's ai_gateway caller allowlists first.
+# ai_gateway_openai_base_url = "https://apim-example.azure-api.net/ai-gateway/openai/v1"
+# ai_gateway_token_scope     = "api://00000000-0000-0000-0000-000000000000/.default"

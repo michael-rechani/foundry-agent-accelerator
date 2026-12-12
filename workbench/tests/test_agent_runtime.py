@@ -926,6 +926,135 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual([c.type for c in normalized[2].contents], ["function_call"])
         self.assertEqual([c.type for c in normalized[3].contents], ["function_result"])
 
+    def test_ai_gateway_url_and_token_scope_validation(self):
+        from agent_runtime.main import HOSTED_RUNTIME_CAPABILITIES
+        from agent_runtime.mcp_client import (
+            AI_GATEWAY_DEFAULT_SCOPE,
+            validate_ai_gateway_openai_base_url,
+            validate_token_scope,
+        )
+
+        self.assertIn("ai_gateway_v1", HOSTED_RUNTIME_CAPABILITIES)
+        self.assertEqual(
+            validate_ai_gateway_openai_base_url("https://APIM-Demo.azure-api.net/ai-gateway/openai/v1/"),
+            "https://apim-demo.azure-api.net/ai-gateway/openai/v1",
+        )
+        self.assertEqual(
+            validate_ai_gateway_openai_base_url("https://apim.azure-api.net:8443/ai-gateway/openai/v1"),
+            "https://apim.azure-api.net:8443/ai-gateway/openai/v1",
+        )
+        for bad_url in (
+            "",
+            "   ",
+            "http://apim.azure-api.net/ai-gateway/openai/v1",
+            "https://apim.azure-api.net",
+            "https://apim.azure-api.net/",
+            "https://apim.azure-api.net/ai-gateway/openai/v1/responses",
+            "https://apim.azure-api.net/ai-gateway/openai/v1/RESPONSES/",
+            "https://user:pass@apim.azure-api.net/ai-gateway/openai/v1",
+            "https://apim.azure-api.net/ai-gateway/openai/v1?api-version=1",
+            "https://apim.azure-api.net/ai-gateway/openai/v1#frag",
+            "https://apim.azure-api.net/ai-gateway/openai/v1;param",
+            "https://apim.azure-api.net/ai-gateway/openai/v1 bad",
+            "https://apim.azure-api.net/ai-gateway/openai/v1\nfoo",
+            "https://apim.azure-api.net/ai-gateway\\openai/v1",
+            "https://apim.azure-api.net:0/ai-gateway/openai/v1",
+            "https://apim.azure-api.net:65536/ai-gateway/openai/v1",
+            "https://apim.azure-api.net:/ai-gateway/openai/v1",
+            "https://apim.azure-api.net/ai-gateway/../openai/v1",
+            "https://apim.azure-api.net/" + "a" * 2048,
+        ):
+            with self.subTest(bad_url=bad_url[:60]), self.assertRaises(ValueError):
+                validate_ai_gateway_openai_base_url(bad_url)
+
+        for good_scope in (
+            AI_GATEWAY_DEFAULT_SCOPE,
+            "https://ai.azure.com/.default",
+            "api://00000000-0000-0000-0000-000000000001/.default",
+            "api://foundry-gateway.contoso.com/v1/.default",
+        ):
+            with self.subTest(good_scope=good_scope):
+                self.assertEqual(validate_token_scope(good_scope), good_scope)
+
+        for bad_scope in (
+            "",
+            "   ",
+            "http://cognitiveservices.azure.com/.default",
+            "https://cognitiveservices.azure.com",
+            "api://00000000-0000-0000-0000-000000000001",
+            "api://00000000-0000-0000-0000-000000000001:443/.default",
+            "api://user@app/.default",
+            "https://cognitiveservices.azure.com/.default extra",
+            "https://cognitiveservices.azure.com/.default\nfoo",
+            "https://cognitiveservices.azure.com/.default?x=1",
+            "https://cognitiveservices.azure.com/../.default",
+        ):
+            with self.subTest(bad_scope=bad_scope), self.assertRaises(ValueError):
+                validate_token_scope(bad_scope)
+
+        config = read_configuration({
+            **environment(),
+            "AI_GATEWAY_OPENAI_BASE_URL": "https://apim.azure-api.net/ai-gateway/openai/v1/",
+        })
+        self.assertEqual(config["AI_GATEWAY_OPENAI_BASE_URL"], "https://apim.azure-api.net/ai-gateway/openai/v1")
+        self.assertEqual(config["AI_GATEWAY_TOKEN_SCOPE"], AI_GATEWAY_DEFAULT_SCOPE)
+
+        with self.assertRaisesRegex(ValueError, "AI_GATEWAY_TOKEN_SCOPE requires AI_GATEWAY_OPENAI_BASE_URL"):
+            read_configuration({
+                **environment(),
+                "AI_GATEWAY_TOKEN_SCOPE": "api://00000000-0000-0000-0000-000000000001/.default",
+            })
+
+    def test_build_agent_routes_model_inference_through_apim_ai_gateway_when_configured(self):
+        from types import SimpleNamespace
+        from agent_framework.foundry import FoundryChatClient
+        from agent_framework.openai import OpenAIChatClient
+
+        async def exercise():
+            default_cred = MagicMock()
+            default_agent = build_agent(default_cred, environment())
+            try:
+                self.assertIsInstance(default_agent.client, FoundryChatClient)
+            finally:
+                await default_agent.client.close()
+
+            sync_cred = MagicMock()
+            sync_cred.get_token.return_value = SimpleNamespace(token="sync-entra-token")
+            gateway_env = {
+                **environment(),
+                "AI_GATEWAY_OPENAI_BASE_URL": "https://apim-demo.azure-api.net/ai-gateway/openai/v1/",
+                "AI_GATEWAY_TOKEN_SCOPE": "api://00000000-0000-0000-0000-000000000001/.default",
+            }
+            gateway_agent = build_agent(sync_cred, gateway_env)
+            try:
+                self.assertIsInstance(gateway_agent.client, OpenAIChatClient)
+                self.assertNotIsInstance(gateway_agent.client, FoundryChatClient)
+                self.assertEqual(
+                    str(gateway_agent.client.client.base_url).rstrip("/"),
+                    "https://apim-demo.azure-api.net/ai-gateway/openai/v1",
+                )
+                self.assertTrue(callable(gateway_agent.client.client._api_key_provider))
+                token = await gateway_agent.client.client._api_key_provider()
+                self.assertEqual(token, "sync-entra-token")
+                sync_cred.get_token.assert_called_once_with("api://00000000-0000-0000-0000-000000000001/.default")
+            finally:
+                await gateway_agent.client.close()
+
+            async_cred = MagicMock()
+            async_cred.get_token = AsyncMock(return_value=SimpleNamespace(token="async-entra-token"))
+            default_scope_agent = build_agent(
+                async_cred,
+                {**environment(), "AI_GATEWAY_OPENAI_BASE_URL": "https://apim-demo.azure-api.net/ai-gateway/openai/v1"},
+            )
+            try:
+                token = await default_scope_agent.client.client._api_key_provider()
+                self.assertEqual(token, "async-entra-token")
+                async_cred.get_token.assert_awaited_once_with("https://cognitiveservices.azure.com/.default")
+            finally:
+                await default_scope_agent.client.close()
+
+        asyncio.run(exercise())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -330,6 +330,18 @@ variable "api_management_publisher_name" {
   default     = "Foundry Agent Accelerator"
 }
 
+variable "api_management_sku_name" {
+  type        = string
+  description = "API Management v2 SKU name and capacity unit (StandardV2_1..StandardV2_10 or PremiumV2_1..PremiumV2_10). Standard v2 is the minimum tier because outbound VNet integration to private-endpoint Foundry requires Standard v2 or Premium v2 (Basic v2 does not support VNet integration)."
+  default     = "StandardV2_1"
+  nullable    = false
+
+  validation {
+    condition     = can(regex("^(StandardV2|PremiumV2)_([1-9]|10)$", var.api_management_sku_name))
+    error_message = "api_management_sku_name must be a VNet-capable API Management v2 SKU matching ^(StandardV2|PremiumV2)_([1-9]|10)$ (for example StandardV2_1 or PremiumV2_1). BasicV2 does not support outbound VNet integration."
+  }
+}
+
 check "api_management_management_network" {
   assert {
     condition     = !var.enable_api_management || var.api_management_location == var.jumpbox_location
