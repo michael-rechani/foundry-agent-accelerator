@@ -136,6 +136,7 @@ class SDKContractTests(unittest.TestCase):
         self.assertEqual(len(requests), 3)
         self.assertTrue(all(request.method == "GET" for request in requests))
         self.assertTrue(all(request.url.startswith(endpoint + "/") for request in requests))
+        self.assertEqual(identity["agent_kind"], "hosted")
         self.assertEqual(identity["version"], "1")
         self.assertEqual(identity["model"], {
             "deployment": "model",
@@ -149,6 +150,99 @@ class SDKContractTests(unittest.TestCase):
         )
         self.assertNotIn("private-instruction-marker", json.dumps(identity))
         self.assertNotIn("never-retain-this", json.dumps(identity))
+
+    def test_real_prompt_agent_inventory_deserializes_prompt_definition_without_leaking_instructions(self):
+        endpoint = "https://example.services.ai.azure.com/api/projects/test"
+
+        def respond(request):
+            path = request.url.split("?")[0]
+            if path.endswith("/agents/document-intake-prompt-agent"):
+                return {
+                    "object": "agent", "id": "agent-prompt", "name": "document-intake-prompt-agent",
+                    "state": "enabled",
+                    "agent_endpoint": {
+                        "protocol_configuration": {"responses": {}},
+                        "version_selector": {"version_selection_rules": [{
+                            "type": "FixedRatio", "agent_version": "3", "traffic_percentage": 100,
+                        }]},
+                    },
+                }
+            if path.endswith("/agents/document-intake-prompt-agent/versions/3"):
+                return {
+                    "object": "agent.version", "id": "version-prompt",
+                    "name": "document-intake-prompt-agent", "version": "3",
+                    "metadata": {"agent_kind": "prompt"}, "created_at": 0, "status": "active",
+                    "definition": {
+                        "kind": "prompt",
+                        "model": "gpt-5.4-mini",
+                        "instructions": "private-prompt-agent-instructions",
+                    },
+                }
+            if path.endswith("/deployments/gpt-5.4-mini"):
+                return {
+                    "type": "ModelDeployment", "name": "gpt-5.4-mini", "capabilities": {},
+                    "modelName": "gpt-5.4-mini", "modelVersion": "2026-05-01", "modelPublisher": "OpenAI",
+                }
+            raise AssertionError(f"Unexpected SDK request: {request.method} {path}")
+
+        with self.project_client(respond) as project:
+            identity = run.agent_identity(project, "document-intake-prompt-agent", "3", endpoint)
+        self.assertEqual(identity["agent_kind"], "prompt")
+        self.assertEqual(identity["version"], "3")
+        self.assertEqual(identity["model"]["deployment"], "gpt-5.4-mini")
+        self.assertEqual(identity["prompt_override_sha256"], run.digest("private-prompt-agent-instructions"))
+        self.assertNotIn("private-prompt-agent-instructions", json.dumps(identity))
+
+    def test_real_mcp_hosted_agent_inventory_fingerprints_mcp_settings_without_retaining_url(self):
+        endpoint = "https://example.services.ai.azure.com/api/projects/test"
+
+        def build_responder(mcp_url):
+            def respond(request):
+                path = request.url.split("?")[0]
+                if path.endswith("/agents/purchasing-order-assistant-agent"):
+                    return {
+                        "object": "agent", "id": "agent-mcp", "name": "purchasing-order-assistant-agent",
+                        "state": "enabled",
+                        "agent_endpoint": {
+                            "protocol_configuration": {"responses": {}},
+                            "version_selector": {"version_selection_rules": [{
+                                "type": "FixedRatio", "agent_version": "2", "traffic_percentage": 100,
+                            }]},
+                        },
+                    }
+                if path.endswith("/agents/purchasing-order-assistant-agent/versions/2"):
+                    env = {
+                        "FOUNDRY_PROJECT_ENDPOINT": endpoint,
+                        "FOUNDRY_MODEL_NAME": "gpt-5.4-mini",
+                        "AGENT_STORE_RESPONSES": "false",
+                        "DEMO_TEMPLATE_ID": "purchasing-order-assistant",
+                    }
+                    if mcp_url is not None:
+                        env["WORKBENCH_MCP_SERVER_URL"] = mcp_url
+                        env["WORKBENCH_MCP_TOKEN_SCOPE"] = "api://private-mcp-scope/.default"
+                    return {
+                        "object": "agent.version", "id": "version-mcp",
+                        "name": "purchasing-order-assistant-agent", "version": "2",
+                        "metadata": {}, "created_at": 0, "status": "active",
+                        "definition": {
+                            "kind": "hosted", "cpu": "1", "memory": "2Gi",
+                            "protocol_versions": [{"protocol": "responses", "version": "2.0.0"}],
+                            "environment_variables": env,
+                        },
+                    }
+                if path.endswith("/deployments/gpt-5.4-mini"):
+                    return {"type": "ModelDeployment", "name": "gpt-5.4-mini", "capabilities": {}}
+                raise AssertionError(f"Unexpected SDK request: {request.method} {path}")
+            return respond
+
+        with self.project_client(build_responder(None)) as project:
+            without_mcp = run.agent_identity(project, "purchasing-order-assistant-agent", "2", endpoint)
+        with self.project_client(build_responder("https://lab.internal.local/api/mcp")) as project:
+            with_mcp = run.agent_identity(project, "purchasing-order-assistant-agent", "2", endpoint)
+        self.assertEqual(with_mcp["agent_kind"], "hosted")
+        self.assertNotEqual(without_mcp["configuration_sha256"], with_mcp["configuration_sha256"])
+        self.assertNotIn("lab.internal.local", json.dumps(with_mcp))
+        self.assertNotIn("private-mcp-scope", json.dumps(with_mcp))
 
     def test_real_evals_serialization_and_paginated_results(self):
         self.exercise_evaluation(False)

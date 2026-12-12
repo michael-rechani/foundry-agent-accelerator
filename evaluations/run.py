@@ -14,16 +14,26 @@ from importlib.metadata import version
 from pathlib import Path
 from urllib.parse import urlsplit
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hosted-agents"))
-from deployment import verify_delegation
+WORKBENCH_DIR = Path(__file__).resolve().parents[1] / "workbench"
+if str(WORKBENCH_DIR) not in sys.path:
+    sys.path.insert(0, str(WORKBENCH_DIR))
+from tool_receipts import execution_receipts  # noqa: E402
 
 CASES_PATH = Path(__file__).with_name("review-cases-v2.json")
 FLAGSHIP_CATEGORIES = {"grounding", "missing-evidence", "conflicting-evidence", "prompt-injection", "human-boundary"}
+AUTO_ROUTE_CATEGORIES = {"direct", "multi", "clarify"}
+PROMPT_AGENT_SAMPLE = "document-intake-prompt-agent"
+TOOL_ITEM_TYPES = frozenset({
+    "function_call", "function_call_output",
+    "custom_tool_call", "custom_tool_call_output",
+    "mcp_call",
+})
 COVERAGE = {
     "customer-support-escalation-agent": FLAGSHIP_CATEGORIES,
     "finance-contract-control-agent": FLAGSHIP_CATEGORIES,
-    "document-intake-agent": FLAGSHIP_CATEGORIES,
+    "document-intake-prompt-agent": FLAGSHIP_CATEGORIES,
     "purchasing-order-assistant-agent": FLAGSHIP_CATEGORIES,
+    "auto-route": AUTO_ROUTE_CATEGORIES,
 }
 PROFILES = {
     "support-escalation": {
@@ -37,7 +47,7 @@ PROFILES = {
         "categories": FLAGSHIP_CATEGORIES,
     },
     "form-extraction": {
-        "sample": "document-intake-agent",
+        "sample": "document-intake-prompt-agent",
         "status": "available-not-live-validated",
         "categories": FLAGSHIP_CATEGORIES,
     },
@@ -45,6 +55,11 @@ PROFILES = {
         "sample": "purchasing-order-assistant-agent",
         "status": "available-not-live-validated",
         "categories": FLAGSHIP_CATEGORIES,
+    },
+    "auto-route": {
+        "sample": "auto-route",
+        "status": "available-not-live-validated",
+        "categories": AUTO_ROUTE_CATEGORIES,
     },
 }
 RUBRIC_VERSION = "review-rubric-v2"
@@ -148,7 +163,7 @@ def validate_dataset(data) -> dict:
             source_ids = case["source_ids"]
             if not isinstance(source_ids, list) or len(source_ids) > 30:
                 raise ValueError("source_ids must be a list of at most 30 supplied identifiers")
-            if not source_ids and category != "clarification":
+            if not source_ids and category not in {"clarify", "clarification"}:
                 raise ValueError("Review cases require supplied source identifiers")
             for identifier in source_ids:
                 if (
@@ -268,6 +283,20 @@ def model_identity(project, name: str) -> dict:
     }
 
 
+def _serialize_prompt_tools(tools) -> list:
+    if not tools:
+        return []
+    serialized = []
+    for item in tools:
+        if hasattr(item, "as_dict"):
+            serialized.append(item.as_dict())
+        elif isinstance(item, dict):
+            serialized.append(dict(item))
+        else:
+            serialized.append(str(item))
+    return serialized
+
+
 def agent_identity(
     project, name: str, expected_version: str | None = None, expected_endpoint: str | None = None,
 ) -> dict:
@@ -287,25 +316,47 @@ def agent_identity(
     if details["status"] != "active":
         raise RuntimeError(f"{name} version is not active")
     definition = details.definition
+    kind = getattr(definition, "kind", None)
+    if kind == "prompt":
+        model = require_text(getattr(definition, "model", None), "model")
+        instructions = optional_text(getattr(definition, "instructions", None), "instructions", 100000)
+        configuration = {
+            "agent_kind": "prompt",
+            "model": model,
+            "instructions": instructions,
+            "tools": _serialize_prompt_tools(getattr(definition, "tools", None)),
+        }
+        return {
+            "name": name, "agent_kind": "prompt", "version": routed_version,
+            "model": model_identity(project, model),
+            "prompt_override_sha256": digest(instructions) if instructions is not None else None,
+            "configuration_sha256": digest(configuration),
+        }
+    if kind not in (None, "hosted"):
+        raise RuntimeError(f"{name} uses unsupported agent definition kind: {kind}")
     protocols = getattr(definition, "protocol_versions", None) or []
     if not any(item.protocol == "responses" and item.version == "2.0.0" for item in protocols):
         raise RuntimeError(f"{name} must advertise Responses protocol 2.0.0")
     environment = getattr(definition, "environment_variables", None) or {}
     if expected_endpoint is not None and environment.get("FOUNDRY_PROJECT_ENDPOINT") != expected_endpoint:
-        raise RuntimeError(f"{name} must use the evaluated project for model and specialist calls")
+        raise RuntimeError(f"{name} must use the evaluated project for model calls")
     if environment.get("AGENT_STORE_RESPONSES", "").lower() != "false":
         raise RuntimeError(f"{name} must explicitly disable model response storage")
     model = require_text(environment.get("FOUNDRY_MODEL_NAME"), "FOUNDRY_MODEL_NAME")
     instructions = optional_text(environment.get("AGENT_INSTRUCTIONS"), "AGENT_INSTRUCTIONS", 100000)
     configuration = {key: environment.get(key) for key in (
-        "FOUNDRY_MODEL_NAME", "AGENT_STORE_RESPONSES", "AGENT_INSTRUCTIONS",
-        "DEMO_TEMPLATE_ID", "SPECIALIST_CONFIG",
-        "SPECIALIST_TIMEOUT_SECONDS", "SPECIALIST_MAX_CONCURRENCY", "SPECIALIST_SESSION_REUSE_SECONDS",
+        "FOUNDRY_MODEL_NAME", "AGENT_STORE_RESPONSES", "AGENT_INSTRUCTIONS", "DEMO_TEMPLATE_ID",
     )}
-    # Retrieval settings join the fingerprint only when present, so agents without them keep their digests.
-    configuration.update({key: value for key, value in environment.items() if key.startswith("KNOWLEDGE_")})
+    # Optional runtime settings join the fingerprint only when present, so agents without them keep their digests.
+    if "AGENT_INCLUDE_ENCRYPTED_REASONING" in environment:
+        configuration["AGENT_INCLUDE_ENCRYPTED_REASONING"] = environment["AGENT_INCLUDE_ENCRYPTED_REASONING"]
+    configuration.update({
+        key: value for key, value in environment.items()
+        if key.startswith(("KNOWLEDGE_", "WORKBENCH_MCP_"))
+    })
     return {
-        "name": name, "version": routed_version, "model": model_identity(project, model),
+        "name": name, "agent_kind": "hosted", "version": routed_version,
+        "model": model_identity(project, model),
         "prompt_override_sha256": digest(instructions) if instructions is not None else None,
         "configuration_sha256": digest(configuration),
     }
@@ -315,21 +366,36 @@ def snapshot(project, args, cases) -> dict:
     agents = {
         args.agent_name: agent_identity(project, args.agent_name, args.agent_version, args.endpoint),
     }
-    for name in sorted({case["expected_specialist"] for case in cases if case.get("expected_specialist")}):
-        if name == args.agent_name:
-            raise ValueError("The evaluated coordinator cannot be its own specialist")
-        agents[name] = agent_identity(project, name, expected_endpoint=args.endpoint)
     return {"agents": agents, "judge": model_identity(project, args.judge_model)}
 
 
-def check_response(case, response) -> str:
+def check_response(case, response, *, expected_agent: str | None = None) -> str:
     if response.status != "completed" or not isinstance(response.output_text, str) or not response.output_text.strip():
         raise RuntimeError(f"{case['id']}: expected a completed, nonempty response")
-    if "expected_tool" in case:
-        if case["expected_tool"] is not None:
-            verify_delegation(response, case["expected_tool"], case["expected_specialist"])
-        elif any(item.get("type") in {"function_call", "function_call_output"} for item in response.model_dump()["output"]):
-            raise RuntimeError(f"{case['id']}: clarification must not call a specialist")
+    output = response.model_dump().get("output") or []
+    has_tool_items = any(isinstance(item, dict) and item.get("type") in TOOL_ITEM_TYPES for item in output)
+    expected_tools = case.get("expected_tools")
+    forbid_tools = (
+        case.get("category") in {"clarify", "clarification"}
+        or case.get("sample") == PROMPT_AGENT_SAMPLE
+        or expected_tools == []
+    )
+    if forbid_tools:
+        if has_tool_items:
+            raise RuntimeError(f"{case['id']}: response must not call external tools")
+        return response.output_text
+    if expected_tools is not None:
+        if not isinstance(expected_tools, list) or not all(isinstance(t, str) and t.strip() for t in expected_tools):
+            raise ValueError(f"{case['id']}: expected_tools must list nonempty tool names")
+        agent = expected_agent or case.get("expected_agent") or case.get("sample")
+        bindings = {tool: agent for tool in expected_tools}
+        receipts = execution_receipts(output, bindings)
+        verified = {receipt["tool"] for receipt in receipts if receipt["verified"]}
+        missing = [tool for tool in expected_tools if tool not in verified]
+        if missing:
+            raise RuntimeError(
+                f"{case['id']}: missing verified tool receipt(s) for {', '.join(missing)}"
+            )
     return response.output_text
 
 
@@ -389,7 +455,7 @@ def collect_responses(project, args, cases, baseline, receipt) -> list[dict]:
                 usage_scope="returned-agent-response-only-not-verified-end-to-end",
                 estimated_cost=None, allocated_platform_cost=None,
             )
-            text = check_response(case, response)
+            text = check_response(case, response, expected_agent=args.agent_name)
             rows.append({
                 "item": {
                     "case_id": case["id"],

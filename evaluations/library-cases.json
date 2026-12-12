@@ -788,7 +788,9 @@
           ],
           [
             "tax-exempt",
-            "tax exempt",
+            "tax exempt"
+          ],
+          [
             "7.5%"
           ],
           [
@@ -808,6 +810,9 @@
         "expected_tools": [
           "lookup_catalog_item",
           "lookup_purchasing_policy",
+          "calculate_order_quote"
+        ],
+        "expected_verified_tools": [
           "calculate_order_quote"
         ]
       },
@@ -848,6 +853,9 @@
         "expected_tools": [
           "lookup_catalog_item",
           "lookup_purchasing_policy",
+          "calculate_order_quote"
+        ],
+        "expected_verified_tools": [
           "calculate_order_quote"
         ]
       },

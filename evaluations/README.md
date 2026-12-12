@@ -38,9 +38,13 @@ From the repository root:
 python evaluations\run.py
 python evaluations\run.py --sample customer-support-escalation-agent
 python evaluations\run.py --sample finance-contract-control-agent
-python evaluations\run.py --sample document-intake-agent
+python evaluations\run.py --sample document-intake-prompt-agent
 python evaluations\run.py --sample purchasing-order-assistant-agent
+python evaluations\run.py --sample auto-route
 python evaluations\run.py --profile support-escalation
+python evaluations\run.py --profile auto-route
+python evaluations\library_checks.py validate
+python evaluations\scorecards.py check
 python -m unittest discover -s evaluations -p 'test_*.py' -v
 ```
 
