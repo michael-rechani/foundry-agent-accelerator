@@ -11,9 +11,21 @@ import type {
 } from '../dependency-health.ts'
 import {
   formatMeasurementModel,
+  formatTurnTimings,
+  slowestSpecialist,
   type Measurement,
+  type TurnTimings,
 } from '../performance-stats.ts'
 import type { ArchMode } from './topology.ts'
+
+// Slowness alert thresholds calibrated above normal cold probes (~2.9s total /
+// ~2.3s single agent) to avoid false alarms while catching real latency spikes.
+export const FOUNDRY_PROBE_SLOW_MS = 3500
+export const FOUNDRY_AGENT_SLOW_MS = 2500
+export const COSMOS_PROBE_SLOW_MS = 500
+export const MCP_PROBE_SLOW_MS = 300
+export const SLOW_TURN_MS = 15000
+export const SLOW_TRIAGE_MS = 3000
 
 export type NodeHealthStatus =
   'healthy' | 'warning' | 'error' | 'checking' | 'off' | 'idle'
@@ -46,6 +58,7 @@ export type RequestDiagnosis = {
   modelLabel: string
   outcome: Measurement['outcome']
   at: number
+  timings?: TurnTimings
 }
 
 export type LiveProbeDetails = {
@@ -54,6 +67,11 @@ export type LiveProbeDetails = {
   foundry?: FoundryProbeDetail
   cosmos?: CosmosProbeDetail
   mcp?: McpProbeDetail
+  slowProbes?: {
+    foundry: boolean
+    cosmos: boolean
+    mcp: boolean
+  }
 }
 
 export type LiveHealthOverview = {
@@ -82,6 +100,64 @@ function formatMs(value: number): string {
   return `${Math.round(value)}ms`
 }
 
+export function isFoundryAgentSlow(probe: FoundryAgentProbe): boolean {
+  return (
+    probe.status === 'ready' &&
+    probe.elapsedMs !== undefined &&
+    probe.elapsedMs >= FOUNDRY_AGENT_SLOW_MS
+  )
+}
+
+export function slowFoundryAgents(
+  detail: FoundryProbeDetail | undefined,
+): FoundryAgentProbe[] {
+  return (detail?.agents ?? []).filter(isFoundryAgentSlow)
+}
+
+export function isFoundryProbeSlow(
+  status: DependencyStatus | undefined,
+  detail: FoundryProbeDetail | undefined,
+): boolean {
+  if (status !== 'ready' || !detail) return false
+  if (
+    detail.elapsedMs !== undefined &&
+    detail.elapsedMs >= FOUNDRY_PROBE_SLOW_MS
+  ) {
+    return true
+  }
+  return slowFoundryAgents(detail).length > 0
+}
+
+export function isCosmosProbeSlow(
+  status: DependencyStatus | undefined,
+  detail: CosmosProbeDetail | undefined,
+): boolean {
+  return (
+    status === 'ready' &&
+    detail?.elapsedMs !== undefined &&
+    detail.elapsedMs >= COSMOS_PROBE_SLOW_MS
+  )
+}
+
+export function isMcpProbeSlow(
+  status: DependencyStatus | undefined,
+  detail: McpProbeDetail | undefined,
+): boolean {
+  return (
+    status === 'ready' &&
+    detail?.elapsedMs !== undefined &&
+    detail.elapsedMs >= MCP_PROBE_SLOW_MS
+  )
+}
+
+function slowestFoundryAgentMs(
+  detail: FoundryProbeDetail | undefined,
+): number | undefined {
+  const slow = slowFoundryAgents(detail)
+  if (!slow.length) return undefined
+  return Math.max(...slow.map((agent) => agent.elapsedMs ?? 0))
+}
+
 function formatKnowledgeMode(mode: string | undefined): string {
   if (mode === 'azure_ai_search') return 'Azure AI Search'
   if (mode === 'curated') return 'curated corpus'
@@ -92,7 +168,11 @@ function chipStatusLabel(
   status: NodeHealthStatus,
   probeKind: ProbeKind,
   elapsedMs?: number,
+  slow = false,
 ): string {
+  if (slow && status === 'warning') {
+    return elapsedMs !== undefined ? `Slow · ${formatMs(elapsedMs)}` : 'Slow'
+  }
   const base = statusLabelFor(status)
   if (probeKind === 'inferred') {
     return status === 'healthy' ? `${base} · session` : base
@@ -146,11 +226,17 @@ export function statusLabelFor(status: NodeHealthStatus): string {
   }
 }
 
+function effectiveTurnDurationMs(measurement: Measurement): number {
+  return Math.max(measurement.duration, measurement.timings?.totalMs ?? 0)
+}
+
 export function isIssueMeasurement(measurement: Measurement): boolean {
   return (
     measurement.outcome === 'failed' ||
     measurement.outcome === 'timed-out' ||
-    (measurement.failedTools?.length ?? 0) > 0
+    (measurement.failedTools?.length ?? 0) > 0 ||
+    (measurement.outcome === 'completed' &&
+      effectiveTurnDurationMs(measurement) >= SLOW_TURN_MS)
   )
 }
 
@@ -303,6 +389,7 @@ export function diagnoseMeasurement(
     modelLabel,
     outcome: measurement.outcome,
     at: measurement.at,
+    ...(measurement.timings ? { timings: measurement.timings } : {}),
   }
 
   if (measurement.outcome === 'completed') {
@@ -331,6 +418,54 @@ export function diagnoseMeasurement(
       routedViaAuto && measurement.routedTarget
         ? `Routed via Auto-route to ${measurement.routedTarget}.`
         : `Handled directly by ${measurement.agent}.`
+    const effectiveMs = effectiveTurnDurationMs(measurement)
+    if (effectiveMs >= SLOW_TURN_MS) {
+      const slowDurationLabel = `${(effectiveMs / 1000).toFixed(1)}s`
+      const timings = measurement.timings
+      const triageMs = timings?.triageMs
+      const triageDominated =
+        triageMs !== undefined &&
+        triageMs >= SLOW_TRIAGE_MS &&
+        triageMs >= effectiveMs / 2
+      const faultNodeId = triageDominated
+        ? archMode === 'streamlined'
+          ? 'triage'
+          : 'coordinator'
+        : 'workers'
+      const breakdown = formatTurnTimings(timings, { includeSlowest: true })
+      const slowest = slowestSpecialist(timings)
+      const isMulti = (timings?.specialists?.length ?? 0) > 1
+      const detail = breakdown
+        ? triageDominated
+          ? `${breakdown}. Auto-route triage took most of the turn time.`
+          : isMulti && slowest
+            ? `${breakdown}. Parallel specialist execution waited on ${slowest.label}.`
+            : `${breakdown}. ${routeSummary}`
+        : `${routeSummary} Reply exceeded the ${(SLOW_TURN_MS / 1000).toFixed(0)}s slow-turn threshold.`
+      return {
+        ...base,
+        durationMs: effectiveMs,
+        status: 'warning',
+        badge: 'SLOW',
+        headline: `Slow reply (${slowDurationLabel})`,
+        detail: detail.trim(),
+        faultNodeId,
+        activeNodes: path.nodes,
+        activeEdges: path.edges,
+        waves: path.waves,
+        checks: triageDominated
+          ? [
+              'Check Auto-route triage model latency, cold starts, and TPM quota in Foundry Tracing or Azure Monitor.',
+              'Copy the Reference ID to inspect intent-classification latency in Container Apps and Foundry logs.',
+              'Run "Run live check" above to confirm whether Foundry or MCP probes are currently slow.',
+            ]
+          : [
+              'Check hosted-agent cold starts, tool-call latency, or model-router TPM quota in Foundry Tracing / Azure Monitor.',
+              'Expand the reply\u2019s "Worked for ..." drawer in Chat to inspect per-stage timings and tool receipts.',
+              'Run "Run live check" above to confirm whether Foundry, Cosmos DB, or MCP probes are currently slow.',
+            ],
+      }
+    }
     const toolsSummary =
       measurement.toolCount && measurement.toolCount > 0
         ? ` ${measurement.toolCount} verified tool check${measurement.toolCount === 1 ? '' : 's'}.`
@@ -541,6 +676,16 @@ export function diagnoseMeasurement(
   }
 }
 
+function mergeFaultStatus(
+  probeStatus: NodeHealthStatus,
+  diag: RequestDiagnosis | null,
+  nodeId: string,
+): NodeHealthStatus {
+  if (diag?.faultNodeId !== nodeId) return probeStatus
+  if (probeStatus === 'error') return 'error'
+  return diag.status
+}
+
 export function buildLiveHealthOverview(
   health: DependencyHealthSnapshot | null,
   measurements: Measurement[],
@@ -548,22 +693,38 @@ export function buildLiveHealthOverview(
 ): LiveHealthOverview {
   const loading = !health || health.loading
   const checkError = Boolean(health?.error)
-  const foundryStatus = mapDependencyStatus(
-    health?.data?.foundry,
-    loading,
-    checkError,
-  )
-  const cosmosStatus = mapDependencyStatus(
-    health?.data?.cosmos,
-    loading,
-    checkError,
-  )
-
   const mcpDetail = health?.data?.mcpDetail
   const foundryDetail = health?.data?.foundryDetail
   const cosmosDetail = health?.data?.cosmosDetail
 
-  const mcpStatus: NodeHealthStatus = checkError
+  const foundrySlow =
+    !loading &&
+    !checkError &&
+    isFoundryProbeSlow(health?.data?.foundry, foundryDetail)
+  const cosmosSlow =
+    !loading &&
+    !checkError &&
+    isCosmosProbeSlow(health?.data?.cosmos, cosmosDetail)
+  const mcpSlow =
+    !loading && !checkError && isMcpProbeSlow(health?.data?.mcp, mcpDetail)
+
+  const rawFoundryStatus = mapDependencyStatus(
+    health?.data?.foundry,
+    loading,
+    checkError,
+  )
+  const foundryStatus: NodeHealthStatus =
+    rawFoundryStatus === 'healthy' && foundrySlow ? 'warning' : rawFoundryStatus
+
+  const rawCosmosStatus = mapDependencyStatus(
+    health?.data?.cosmos,
+    loading,
+    checkError,
+  )
+  const cosmosStatus: NodeHealthStatus =
+    rawCosmosStatus === 'healthy' && cosmosSlow ? 'warning' : rawCosmosStatus
+
+  const rawMcpStatus: NodeHealthStatus = checkError
     ? 'error'
     : health?.data?.mcp !== undefined
       ? mapDependencyStatus(health.data.mcp, loading, checkError)
@@ -574,6 +735,8 @@ export function buildLiveHealthOverview(
           : health?.data?.status === 'starting'
             ? 'checking'
             : 'idle'
+  const mcpStatus: NodeHealthStatus =
+    rawMcpStatus === 'healthy' && mcpSlow ? 'warning' : rawMcpStatus
 
   const latest =
     measurements.length > 0 ? measurements[measurements.length - 1] : null
@@ -605,17 +768,19 @@ export function buildLiveHealthOverview(
   let acaNodeStatus: NodeHealthStatus = labStatus
   if (acaNodeStatus === 'healthy' && mcpStatus === 'error') {
     acaNodeStatus = searchNodeStatus === 'error' ? 'warning' : 'error'
+  } else if (acaNodeStatus === 'healthy' && mcpStatus === 'warning') {
+    acaNodeStatus = 'warning'
   }
 
   let effectiveFoundryStatus: NodeHealthStatus = foundryStatus
   if (
-    effectiveFoundryStatus === 'healthy' &&
-    latestDiag &&
-    (latestDiag.faultNodeId === 'workers' ||
-      latestDiag.faultNodeId === 'coordinator' ||
-      latestDiag.faultNodeId === 'router')
+    effectiveFoundryStatus !== 'error' &&
+    latestDiag?.faultNodeId &&
+    FOUNDRY_NODE_IDS.has(latestDiag.faultNodeId)
   ) {
-    effectiveFoundryStatus = latestDiag.status
+    if (latestDiag.status === 'error' || effectiveFoundryStatus === 'healthy') {
+      effectiveFoundryStatus = latestDiag.status
+    }
   }
 
   let peStatus: NodeHealthStatus = isPreview ? 'off' : 'healthy'
@@ -642,20 +807,18 @@ export function buildLiveHealthOverview(
     aca: acaNodeStatus,
     dnsmi: peStatus,
     pebus: peStatus,
-    triage: foundryStatus,
-    coordinator:
-      latestDiag?.faultNodeId === 'coordinator'
-        ? latestDiag.status
-        : foundryStatus,
-    workers:
-      latestDiag?.faultNodeId === 'workers' ? latestDiag.status : foundryStatus,
-    router:
-      latestDiag?.faultNodeId === 'router' ? latestDiag.status : foundryStatus,
+    triage: mergeFaultStatus(foundryStatus, latestDiag, 'triage'),
+    coordinator: mergeFaultStatus(foundryStatus, latestDiag, 'coordinator'),
+    workers: mergeFaultStatus(foundryStatus, latestDiag, 'workers'),
+    router: mergeFaultStatus(foundryStatus, latestDiag, 'router'),
     cosmos: cosmosStatus,
   }
   if (searchNodeStatus !== 'idle') {
     nodeStatus.search = searchNodeStatus
   }
+
+  const foundryChipMs =
+    foundryDetail?.elapsedMs ?? slowestFoundryAgentMs(foundryDetail)
 
   const services: ServiceCheckChip[] = [
     {
@@ -679,7 +842,12 @@ export function buildLiveHealthOverview(
       nodeId: 'aca',
       name: 'MCP Tool Plane',
       status: mcpStatus,
-      statusLabel: chipStatusLabel(mcpStatus, 'probed', mcpDetail?.elapsedMs),
+      statusLabel: chipStatusLabel(
+        mcpStatus,
+        'probed',
+        mcpDetail?.elapsedMs,
+        mcpSlow,
+      ),
       probeKind: 'probed',
     },
     {
@@ -690,7 +858,8 @@ export function buildLiveHealthOverview(
       statusLabel: chipStatusLabel(
         effectiveFoundryStatus,
         'probed',
-        foundryDetail?.elapsedMs,
+        foundryChipMs,
+        foundrySlow,
       ),
       probeKind: 'probed',
     },
@@ -703,10 +872,16 @@ export function buildLiveHealthOverview(
         cosmosStatus,
         'probed',
         cosmosDetail?.elapsedMs,
+        cosmosSlow,
       ),
       probeKind: 'probed',
     },
   ]
+
+  const slowServiceNames: string[] = []
+  if (mcpSlow) slowServiceNames.push('MCP Tool Plane')
+  if (foundrySlow) slowServiceNames.push('Foundry & Models')
+  if (cosmosSlow) slowServiceNames.push('History (Cosmos)')
 
   const serviceIssueCount = services.filter(
     (s) => s.status === 'error' || s.status === 'warning',
@@ -730,9 +905,17 @@ export function buildLiveHealthOverview(
   } else if (anyWarning) {
     status = 'warning'
     issueCount = Math.max(serviceIssueCount, tabIssueCount)
-    label = `${issueCount} ${issueCount === 1 ? 'warning' : 'warnings'} to review`
-    summary =
-      'Live services are up, with a recent warning or unverified tool check to inspect below.'
+    if (slowServiceNames.length > 0) {
+      label =
+        tabIssueCount > 0
+          ? `${slowServiceNames.length} slow ${slowServiceNames.length === 1 ? 'probe' : 'probes'} · ${tabIssueCount} ${tabIssueCount === 1 ? 'issue' : 'issues'} in tab`
+          : `${slowServiceNames.length} slow live ${slowServiceNames.length === 1 ? 'probe' : 'probes'}`
+      summary = `All live services are reachable (no outage), but ${slowServiceNames.join(', ')} responded slower than expected. Click an amber component to inspect probe timings.`
+    } else {
+      label = `${issueCount} ${issueCount === 1 ? 'warning' : 'warnings'} to review`
+      summary =
+        'Live services are up, with a recent warning or slow/unverified request to inspect below.'
+    }
   } else if (anyChecking) {
     status = 'checking'
     issueCount = tabIssueCount
@@ -749,7 +932,7 @@ export function buildLiveHealthOverview(
     status = 'warning'
     issueCount = tabIssueCount
     label = `Live probes healthy · ${tabIssueCount} ${tabIssueCount === 1 ? 'issue' : 'issues'} in tab`
-    summary = `Live backend probes are healthy now, but ${tabIssueCount} earlier ${tabIssueCount === 1 ? 'request' : 'requests'} in this browser tab failed or had an unverified tool check. Select a request to inspect its path.`
+    summary = `Live backend probes are healthy now, but ${tabIssueCount} earlier ${tabIssueCount === 1 ? 'request' : 'requests'} in this browser tab failed, ran slowly, or had an unverified tool check. Select a request to inspect its path.`
   }
 
   const probeDetails: LiveProbeDetails | undefined = health?.data
@@ -759,6 +942,11 @@ export function buildLiveHealthOverview(
         foundry: foundryDetail,
         cosmos: cosmosDetail,
         mcp: mcpDetail,
+        slowProbes: {
+          foundry: foundrySlow,
+          cosmos: cosmosSlow,
+          mcp: mcpSlow,
+        },
       }
     : undefined
 
@@ -964,6 +1152,10 @@ export function getNodeDiagnostic(
 
   let summary =
     'No live probe — /api/health/dependencies does not query this infrastructure component directly; inspect its specs and Terraform module below.'
+  let statusLabel = statusLabelFor(status)
+  let checks = DEFAULT_NODE_CHECKS[nodeId] ?? [
+    'Check Azure Monitor logs and resource health in the Azure Portal for this component.',
+  ]
 
   if (nodeId === 'frontdoor' || nodeId === 'client') {
     summary =
@@ -978,6 +1170,15 @@ export function getNodeDiagnostic(
       summary = mcp
         ? `Lab Container reachability is inferred from this browser session (not externally probed). Its hosted MCP tool plane passed a live probe (${mcp.toolCount ?? 0} tools, ${formatKnowledgeMode(mcp.knowledgeMode)}).`
         : 'Lab Container reachability is inferred from this browser session — this page and API calls succeeded without an external synthetic probe.'
+    } else if (status === 'warning' && details?.slowProbes?.mcp && mcp) {
+      const slowMs =
+        mcp.elapsedMs !== undefined ? formatMs(mcp.elapsedMs) : 'slow'
+      statusLabel = mcp.elapsedMs !== undefined ? `Slow · ${slowMs}` : 'Slow'
+      summary = `Lab Container is reachable, but the MCP tool plane probe responded in ${slowMs} (Slow · ${slowMs}, threshold ${MCP_PROBE_SLOW_MS}ms). Check container cold starts, Foundry Tracing, or Azure Monitor.`
+      checks = [
+        'Check Container Apps cold starts, CPU throttling, and AI Search latency in Azure Monitor / Foundry Tracing.',
+        ...checks,
+      ]
     } else if (status === 'error' || status === 'warning') {
       summary = mcp?.errorType
         ? `Hosted MCP tool plane probe failed (${mcp.errorType}) or a recent request hit an error in the Lab Container.`
@@ -1007,6 +1208,7 @@ export function getNodeDiagnostic(
     const failingAgents = (f?.agents ?? []).filter(
       (agent) => agent.status !== 'ready',
     )
+    const slowAgents = slowFoundryAgents(f)
     if (status === 'healthy') {
       summary =
         f?.agents && f.agents.length > 0
@@ -1017,9 +1219,31 @@ export function getNodeDiagnostic(
         'Running live Managed Identity token + per-agent probe against Microsoft Foundry...'
     } else if (status === 'off') {
       summary = 'Preview mode — live Microsoft Foundry probes are disabled.'
+    } else if (status === 'warning' && details?.slowProbes?.foundry && f) {
+      const totalSlow =
+        f.elapsedMs !== undefined && f.elapsedMs >= FOUNDRY_PROBE_SLOW_MS
+      const headlineMs = totalSlow
+        ? f.elapsedMs
+        : (slowestFoundryAgentMs(f) ?? f.elapsedMs)
+      statusLabel =
+        headlineMs !== undefined ? `Slow · ${formatMs(headlineMs)}` : 'Slow'
+      if (slowAgents.length > 0) {
+        const named = slowAgents
+          .map((a) => `${a.agent} (Slow · ${formatMs(a.elapsedMs!)})`)
+          .join(', ')
+        summary = totalSlow
+          ? `Live Foundry probe succeeded in ${formatMs(f.elapsedMs!)} (threshold ${FOUNDRY_PROBE_SLOW_MS}ms), with slow agent ${slowAgents.length === 1 ? 'probe' : 'probes'}: ${named}. Check cold starts, Foundry Tracing, or Azure Monitor.`
+          : `Live Foundry probe succeeded, but ${named} exceeded the ${FOUNDRY_AGENT_SLOW_MS}ms per-agent threshold. Check cold starts, Foundry Tracing, or Azure Monitor.`
+      } else {
+        summary = `Live Foundry probe succeeded in ${formatMs(f.elapsedMs!)} (Slow · ${formatMs(f.elapsedMs!)}, threshold ${FOUNDRY_PROBE_SLOW_MS}ms). Check cold starts, Foundry Tracing, or Azure Monitor.`
+      }
+      checks = [
+        'Inspect hosted-agent cold starts, Managed Identity token timing, and model latency in Foundry Tracing or Azure Monitor.',
+        ...checks,
+      ]
     } else if (status === 'warning') {
       summary =
-        'Foundry probe succeeded, but a recent request in this tab reported a warning or unverified tool check.'
+        'Foundry probe succeeded, but a recent request in this tab reported a warning, slow reply, or unverified tool check.'
     } else if (status === 'error') {
       summary =
         failingAgents.length > 0
@@ -1037,6 +1261,14 @@ export function getNodeDiagnostic(
       summary = 'Running live Cosmos DB probe over Private Endpoint...'
     } else if (status === 'off') {
       summary = 'Cosmos DB history store is disabled in this Lab configuration.'
+    } else if (status === 'warning' && details?.slowProbes?.cosmos && c) {
+      const slowMs = c.elapsedMs !== undefined ? formatMs(c.elapsedMs) : 'slow'
+      statusLabel = c.elapsedMs !== undefined ? `Slow · ${slowMs}` : 'Slow'
+      summary = `Live Cosmos DB probe succeeded over Private Endpoint, but responded in ${slowMs} (Slow · ${slowMs}, threshold ${COSMOS_PROBE_SLOW_MS}ms). Check cold starts, RU throttling, Foundry Tracing, or Azure Monitor.`
+      checks = [
+        'Check Cosmos DB RU throttling, Private Endpoint latency, and container cold starts in Azure Monitor / Foundry Tracing.',
+        ...checks,
+      ]
     } else if (status === 'error') {
       summary = c?.errorType
         ? `Live Cosmos DB probe failed (${c.errorType}).`
@@ -1065,14 +1297,12 @@ export function getNodeDiagnostic(
 
   return {
     status,
-    statusLabel: statusLabelFor(status),
+    statusLabel,
     probeKind,
     probeLabel,
     summary,
     probeMeta,
     agentProbes,
-    checks: DEFAULT_NODE_CHECKS[nodeId] ?? [
-      'Check Azure Monitor logs and resource health in the Azure Portal for this component.',
-    ],
+    checks,
   }
 }

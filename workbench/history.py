@@ -81,6 +81,20 @@ class Routing(StrictModel):
     triage_ms: int = Field(ge=0)
 
 
+class SpecialistTiming(StrictModel):
+    id: str = Field(min_length=1, max_length=64)
+    label: str = Field(min_length=1, max_length=128)
+    elapsed_ms: int = Field(ge=0)
+    status: Literal["completed", "failed", "incomplete"]
+
+
+class TurnTimings(StrictModel):
+    total_ms: int = Field(ge=0)
+    triage_ms: int | None = Field(default=None, ge=0)
+    specialist_ms: int | None = Field(default=None, ge=0)
+    specialists: list[SpecialistTiming] | None = Field(default=None, min_length=1, max_length=3)
+
+
 class Result(StrictModel):
     request_id: str = Field(min_length=1, max_length=128)
     status: Literal["completed"] = "completed"
@@ -91,6 +105,7 @@ class Result(StrictModel):
     usage: Usage | None = None
     model_observation: ModelObservation | None = None
     routing: Routing | None = None
+    timings: TurnTimings | None = None
 
 
 class Rating(StrictModel):
@@ -399,6 +414,9 @@ class ConversationHistory:
                 del turn["result"]["model_observation"]
             if turn["result"]["routing"] is None:
                 del turn["result"]["routing"]
+            timings = turn["result"].pop("timings")
+            if timings is not None:
+                turn["result"]["timings"] = {key: value for key, value in timings.items() if value is not None}
             rating = turn.pop("rating")
             if rating is not None:
                 turn["rating"] = {key: value for key, value in rating.items() if value is not None}

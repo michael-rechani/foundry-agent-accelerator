@@ -385,3 +385,85 @@ test('partial token reports are excluded rather than estimated as free', async (
     'Unavailable',
   )
 })
+
+test('Operations Overview shows amber Slow probe badges and per-stage timings without shifting Request log columns', async ({
+  page,
+}) => {
+  await openWorkspace(page, {
+    usage: {
+      input_tokens: 1200,
+      output_tokens: 300,
+      total_tokens: 1500,
+      cached_tokens: 0,
+      reasoning_tokens: 0,
+    },
+    elapsedMs: 9400,
+    timings: {
+      total_ms: 9400,
+      triage_ms: 300,
+      specialist_ms: 9100,
+    },
+    health: {
+      status: 200,
+      body: {
+        status: 'ready',
+        foundry: 'ready',
+        cosmos: 'ready',
+        mcp: 'ready',
+        checked_at: '2026-04-20T12:00:00Z',
+        probed_live: true,
+        foundry_detail: {
+          elapsed_ms: 3600,
+          token_ms: 45,
+          read_ms: 3555,
+          agents: [
+            {
+              id: 'customer-support-escalation',
+              agent: 'customer-support-escalation-agent',
+              kind: 'hosted',
+              status: 'ready',
+              elapsed_ms: 2840,
+            },
+          ],
+        },
+        cosmos_detail: { elapsed_ms: 610 },
+        mcp_detail: {
+          elapsed_ms: 380,
+          tool_count: 10,
+          knowledge_mode: 'bundled',
+          search_status: 'disabled',
+        },
+      },
+    },
+  })
+
+  await page
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .fill('Check SLA')
+  await page.getByRole('button', { name: 'Send message' }).click()
+  await expect(page.locator('.assistant-message')).toBeVisible()
+
+  await openOverview(page)
+  await expect(labStatus(page)).toHaveText('Slow')
+  await expect(serviceStatus(page, 'Foundry connection')).toHaveText(
+    'Slow · 3600ms',
+  )
+  await expect(serviceStatus(page, 'Foundry connection')).toHaveClass(/slow/)
+  await expect(serviceStatus(page, 'History store')).toHaveText('Slow · 610ms')
+  await expect(serviceStatus(page, 'MCP tool plane')).toHaveText('Slow · 380ms')
+  await expect(page.locator('.operations-agent-chip.slow')).toContainText(
+    'Slow · 2840ms',
+  )
+  await expect(page.locator('.operations-timing-meta')).toHaveText(
+    'Triage 0.3s · Specialist 9.1s',
+  )
+
+  await workspaceNav(page)
+    .getByRole('button', { name: /^Request log/ })
+    .click()
+  const rowCells = page
+    .getByRole('table', { name: 'Request log' })
+    .locator('tbody td')
+  await expect(rowCells.nth(3)).toContainText('Triage 0.3s · Specialist 9.1s')
+  await expect(rowCells.nth(4)).toHaveText('1,500 tokens')
+})

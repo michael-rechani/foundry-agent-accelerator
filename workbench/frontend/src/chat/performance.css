@@ -95,6 +95,12 @@
   background: var(--warning-bg);
   color: var(--warning-fg);
 }
+.log-timings {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
 .log-reference {
   display: inline-flex;
   align-items: center;

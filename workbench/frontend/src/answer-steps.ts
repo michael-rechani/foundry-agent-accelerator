@@ -1,4 +1,5 @@
 import type { Receipt, Turn } from './conversation-types'
+import { formatTurnTimings, parseTurnTimings } from './performance-stats.ts'
 
 export type ReceiptState = 'verified' | 'unverified' | 'stored'
 
@@ -191,4 +192,11 @@ export function turnActivitySummary(turn: Turn) {
     parts.push(`${earlier} earlier ${earlier === 1 ? 'answer' : 'answers'}`)
   }
   return parts.join(' \u00b7 ')
+}
+
+// Compact per-stage timing breakdown shown inside the expanded activity drawer.
+export function turnTimingsSummary(turn: Turn): string | null {
+  return formatTurnTimings(parseTurnTimings(turn.result.timings), {
+    includeSlowest: true,
+  })
 }

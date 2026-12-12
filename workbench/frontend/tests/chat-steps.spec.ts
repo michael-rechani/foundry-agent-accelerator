@@ -148,3 +148,26 @@ test('answers without receipts say no steps were recorded', async ({
     'Execution details',
   )
 })
+
+test('expanded Worked for drawer shows compact per-stage timings while keeping the folded summary clean', async ({
+  page,
+}) => {
+  await openWorkspace(page, {
+    receipts: [],
+    elapsedMs: 9400,
+    timings: {
+      total_ms: 9400,
+      triage_ms: 300,
+      specialist_ms: 9100,
+    },
+  })
+  await send(page)
+  const summary = page.locator('.answer-details > summary')
+  await expect(summary).toHaveText('Worked for 9.4s · Answered directly')
+  await expect(page.locator('.answer-timings')).toBeHidden()
+  const steps = await openSteps(page)
+  await expect(steps.locator('li')).toHaveCount(1)
+  await expect(
+    page.locator('.answer-details').last().locator('.answer-timings'),
+  ).toHaveText('Triage 0.3s · Specialist 9.1s')
+})

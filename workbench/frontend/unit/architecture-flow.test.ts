@@ -24,6 +24,11 @@ import {
   type Box,
 } from '../src/architecture/topology.ts'
 import {
+  COSMOS_PROBE_SLOW_MS,
+  FOUNDRY_AGENT_SLOW_MS,
+  FOUNDRY_PROBE_SLOW_MS,
+  MCP_PROBE_SLOW_MS,
+  SLOW_TURN_MS,
   buildLiveHealthOverview,
   diagnoseMeasurement,
   getNodeDiagnostic,
@@ -861,5 +866,199 @@ describe('live troubleshooting diagnostics', () => {
     assert.equal(overview.tabIssueCount, 1)
     assert.equal(overview.issueCount, 1)
     assert.match(overview.label, /Live probes healthy · 1 issue in tab/i)
+  })
+
+  it('calibrates slowness thresholds without false alarms on normal cold probes and flags slow probes clearly', () => {
+    assert.equal(FOUNDRY_PROBE_SLOW_MS, 3500)
+    assert.equal(FOUNDRY_AGENT_SLOW_MS, 2500)
+    assert.equal(COSMOS_PROBE_SLOW_MS, 500)
+    assert.equal(MCP_PROBE_SLOW_MS, 300)
+    assert.equal(SLOW_TURN_MS, 15000)
+
+    // Normal cold probe (~2.9s total, ~2.3s single agent) remains healthy.
+    const coldNormal: DependencyHealthSnapshot = {
+      ...readyHealth,
+      data: {
+        status: 'ready',
+        foundry: 'ready',
+        cosmos: 'ready',
+        mcp: 'ready',
+        foundryDetail: {
+          elapsedMs: 2900,
+          agents: [
+            {
+              id: 'customer-support-escalation',
+              agent: 'customer-support-escalation-agent',
+              kind: 'hosted',
+              status: 'ready',
+              elapsedMs: 2300,
+            },
+          ],
+        },
+        cosmosDetail: { elapsedMs: 499 },
+        mcpDetail: { elapsedMs: 299, toolCount: 10, knowledgeMode: 'bundled' },
+      },
+    }
+    const coldOverview = buildLiveHealthOverview(coldNormal, [], 'streamlined')
+    assert.equal(coldOverview.status, 'healthy')
+    assert.equal(coldOverview.issueCount, 0)
+
+    // Single slow Foundry agent (>= 2500ms), slow Cosmos (>= 500ms), slow MCP (>= 300ms).
+    const slowHealth: DependencyHealthSnapshot = {
+      ...readyHealth,
+      data: {
+        status: 'ready',
+        foundry: 'ready',
+        cosmos: 'ready',
+        mcp: 'ready',
+        foundryDetail: {
+          elapsedMs: 3100,
+          agents: [
+            {
+              id: 'customer-support-escalation',
+              agent: 'customer-support-escalation-agent',
+              kind: 'hosted',
+              status: 'ready',
+              elapsedMs: 420,
+            },
+            {
+              id: 'finance-contract-control',
+              agent: 'finance-contract-control-agent',
+              kind: 'hosted',
+              status: 'ready',
+              elapsedMs: 2840,
+            },
+          ],
+        },
+        cosmosDetail: { elapsedMs: 640 },
+        mcpDetail: { elapsedMs: 420, toolCount: 10, knowledgeMode: 'bundled' },
+      },
+    }
+    const slowOverview = buildLiveHealthOverview(slowHealth, [], 'streamlined')
+    const chipMap = Object.fromEntries(
+      slowOverview.services.map((s) => [s.id, s]),
+    )
+    assert.equal(slowOverview.status, 'warning')
+    assert.match(slowOverview.label, /3 slow live probes/i)
+    assert.equal(chipMap.foundry.status, 'warning')
+    assert.equal(chipMap.foundry.statusLabel, 'Slow · 3100ms')
+    assert.equal(chipMap.cosmos.status, 'warning')
+    assert.equal(chipMap.cosmos.statusLabel, 'Slow · 640ms')
+    assert.equal(chipMap.mcp.status, 'warning')
+    assert.equal(chipMap.mcp.statusLabel, 'Slow · 420ms')
+    assert.equal(slowOverview.nodeStatus.workers, 'warning')
+    assert.equal(slowOverview.nodeStatus.cosmos, 'warning')
+    assert.equal(slowOverview.nodeStatus.aca, 'warning')
+
+    const workersDiag = getNodeDiagnostic('workers', slowOverview, null)
+    assert.equal(workersDiag.status, 'warning')
+    assert.equal(workersDiag.statusLabel, 'Slow · 2840ms')
+    assert.match(workersDiag.summary, /finance-contract-control-agent/)
+    assert.match(workersDiag.summary, /Slow · 2840ms/)
+    assert.ok(
+      workersDiag.checks.some((c) =>
+        /cold start|Foundry Tracing|Azure Monitor/i.test(c),
+      ),
+    )
+
+    const cosmosDiag = getNodeDiagnostic('cosmos', slowOverview, null)
+    assert.equal(cosmosDiag.status, 'warning')
+    assert.equal(cosmosDiag.statusLabel, 'Slow · 640ms')
+
+    const acaDiag = getNodeDiagnostic('aca', slowOverview, null)
+    assert.equal(acaDiag.status, 'warning')
+    assert.equal(acaDiag.statusLabel, 'Slow · 420ms')
+
+    // Total Foundry probe >= 3500ms even when no single agent hits 2500ms.
+    const slowFoundryTotal = buildLiveHealthOverview(
+      {
+        ...readyHealth,
+        data: {
+          status: 'ready',
+          foundry: 'ready',
+          cosmos: 'ready',
+          foundryDetail: { elapsedMs: 3800 },
+        },
+      },
+      [],
+      'streamlined',
+    )
+    assert.equal(slowFoundryTotal.status, 'warning')
+    assert.equal(slowFoundryTotal.nodeStatus.workers, 'warning')
+    assert.equal(
+      slowFoundryTotal.services.find((s) => s.id === 'foundry')?.statusLabel,
+      'Slow · 3800ms',
+    )
+  })
+
+  it('diagnoses slow completed turns with per-stage timing breakdown, faultNodeId, and issue count reconciliation', () => {
+    // 1) Specialist-dominated multi-specialist slow turn -> faultNodeId = 'workers'
+    const slowMulti = makeMeasurement({
+      id: 'm-slow-multi',
+      duration: 16500,
+      routedViaAuto: true,
+      routedTarget: 'Customer Support + Finance & Billing',
+      timings: {
+        totalMs: 16500,
+        triageMs: 300,
+        specialistMs: 16200,
+        specialists: [
+          {
+            id: 'customer-support-escalation',
+            label: 'Customer Support',
+            elapsedMs: 4100,
+            status: 'completed',
+          },
+          {
+            id: 'finance-contract-control',
+            label: 'Finance & Billing',
+            elapsedMs: 16000,
+            status: 'completed',
+          },
+        ],
+      },
+    })
+    assert.equal(isIssueMeasurement(slowMulti), true)
+    const multiDiag = diagnoseMeasurement(slowMulti, 'streamlined')
+    assert.equal(multiDiag.status, 'warning')
+    assert.equal(multiDiag.badge, 'SLOW')
+    assert.equal(multiDiag.headline, 'Slow reply (16.5s)')
+    assert.equal(multiDiag.faultNodeId, 'workers')
+    assert.match(multiDiag.detail, /Triage 0\.3s · Specialists 16\.2s/)
+    assert.match(multiDiag.detail, /slowest: Finance & Billing 16\.0s/)
+
+    const multiOverview = buildLiveHealthOverview(
+      readyHealth,
+      [slowMulti],
+      'streamlined',
+    )
+    assert.equal(multiOverview.status, 'warning')
+    assert.equal(multiOverview.tabIssueCount, 1)
+    assert.equal(multiOverview.issueCount, 1)
+
+    // 2) Triage-dominated slow turn (triageMs >= 3000 and >= half the turn) -> faultNodeId = 'triage'
+    const slowTriage = makeMeasurement({
+      id: 'm-slow-triage',
+      duration: 16000,
+      routedViaAuto: true,
+      routedTarget: 'Document Assistant',
+      timings: {
+        totalMs: 16000,
+        triageMs: 9200,
+        specialistMs: 6800,
+      },
+    })
+    const triageDiag = diagnoseMeasurement(slowTriage, 'streamlined')
+    assert.equal(triageDiag.status, 'warning')
+    assert.equal(triageDiag.badge, 'SLOW')
+    assert.equal(triageDiag.faultNodeId, 'triage')
+    assert.match(triageDiag.detail, /Triage 9\.2s · Specialist 6\.8s/)
+
+    const triageOverview = buildLiveHealthOverview(
+      readyHealth,
+      [slowTriage],
+      'streamlined',
+    )
+    assert.equal(triageOverview.nodeStatus.triage, 'warning')
   })
 })

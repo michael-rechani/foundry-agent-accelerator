@@ -25,7 +25,8 @@ import {
   effectiveCheckedAtMs,
   type DependencyHealthSnapshot,
 } from '../dependency-health'
-import type { Measurement } from '../performance-stats'
+import { safeObservabilityUrl } from '../foundry-links'
+import { slowestSpecialist, type Measurement } from '../performance-stats'
 import './architecture.css'
 import { AZURE_ICONS } from './icons'
 import {
@@ -50,9 +51,11 @@ import {
   type ScenarioStep,
 } from './topology'
 import {
+  SLOW_TRIAGE_MS,
   buildLiveHealthOverview,
   diagnoseMeasurement,
   getNodeDiagnostic,
+  isFoundryAgentSlow,
   isIssueMeasurement,
 } from './troubleshooting'
 
@@ -177,6 +180,7 @@ export type ArchitectureFlowViewProps = {
   autoRouteEnabled?: boolean
   health?: DependencyHealthSnapshot | null
   measurements?: Measurement[]
+  observabilityUrl?: string | null
   onRefreshHealth?: () => void
   onCopy?: (text: string, done?: string) => void
   theme?: 'light' | 'dark'
@@ -196,6 +200,7 @@ export function ArchitectureFlowView({
   autoRouteEnabled,
   health = null,
   measurements = [],
+  observabilityUrl = null,
   onRefreshHealth,
   onCopy,
   theme = 'dark',
@@ -251,6 +256,10 @@ export function ArchitectureFlowView({
   const step = getActiveStep(archMode, scenarioIdx, stepIdx, bastionEnabled)
 
   const isLab = variant === 'lab'
+  const safeObsUrl = useMemo(
+    () => safeObservabilityUrl(observabilityUrl),
+    [observabilityUrl],
+  )
   const recentRequests = useMemo(
     () => [...measurements].reverse().slice(0, 6),
     [measurements],
@@ -1047,6 +1056,17 @@ export function ArchitectureFlowView({
                 </span>
               </button>
             )}
+            {safeObsUrl && (
+              <a
+                className="arch-btn arch-btn-obs"
+                href={safeObsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <span>Open Observatory</span>
+                <ExternalLink size={12} aria-hidden="true" />
+              </a>
+            )}
           </div>
         </section>
       )}
@@ -1811,7 +1831,17 @@ export function ArchitectureFlowView({
                 <div className="arch-stat-box">
                   <div
                     className="arch-stat-num"
-                    data-health={issueCountThisTab > 0 ? 'error' : 'healthy'}
+                    data-health={
+                      issueCountThisTab > 0
+                        ? measurements.some(
+                            (m) =>
+                              m.outcome === 'failed' ||
+                              m.outcome === 'timed-out',
+                          )
+                          ? 'error'
+                          : 'warning'
+                        : 'healthy'
+                    }
                   >
                     {issueCountThisTab}
                   </div>
@@ -1961,6 +1991,139 @@ export function ArchitectureFlowView({
                 <p className="arch-diag-summary">
                   {inspectedDiagnostic.summary}
                 </p>
+                {selectedMeasurement?.timings && (
+                  <div
+                    className="arch-timing-breakdown"
+                    aria-label="Turn stage timings"
+                  >
+                    <div className="arch-timing-head">
+                      <span>Turn timings</span>
+                      <span>
+                        {(selectedMeasurement.timings.totalMs / 1000).toFixed(
+                          1,
+                        )}
+                        s total
+                      </span>
+                    </div>
+                    <ul className="arch-probe-list arch-timing-list">
+                      {selectedMeasurement.timings.triageMs !== undefined && (
+                        <li
+                          className="arch-probe-row"
+                          data-health={
+                            selectedMeasurement.timings.triageMs >=
+                              SLOW_TRIAGE_MS &&
+                            selectedMeasurement.timings.triageMs >=
+                              selectedMeasurement.timings.totalMs / 2
+                              ? 'warning'
+                              : 'healthy'
+                          }
+                        >
+                          <span
+                            className="arch-service-dot"
+                            data-health={
+                              selectedMeasurement.timings.triageMs >=
+                                SLOW_TRIAGE_MS &&
+                              selectedMeasurement.timings.triageMs >=
+                                selectedMeasurement.timings.totalMs / 2
+                                ? 'warning'
+                                : 'healthy'
+                            }
+                            aria-hidden="true"
+                          />
+                          <span className="arch-probe-name">Triage</span>
+                          <span className="arch-probe-detail">
+                            {(
+                              selectedMeasurement.timings.triageMs / 1000
+                            ).toFixed(1)}
+                            s ·{' '}
+                            {Math.round(selectedMeasurement.timings.triageMs)}ms
+                          </span>
+                        </li>
+                      )}
+                      {selectedMeasurement.timings.specialistMs !==
+                        undefined && (
+                        <li
+                          className="arch-probe-row"
+                          data-health={
+                            activeDiagnosis?.badge === 'SLOW' &&
+                            activeDiagnosis.faultNodeId !== 'triage'
+                              ? 'warning'
+                              : 'healthy'
+                          }
+                        >
+                          <span
+                            className="arch-service-dot"
+                            data-health={
+                              activeDiagnosis?.badge === 'SLOW' &&
+                              activeDiagnosis.faultNodeId !== 'triage'
+                                ? 'warning'
+                                : 'healthy'
+                            }
+                            aria-hidden="true"
+                          />
+                          <span className="arch-probe-name">
+                            {(selectedMeasurement.timings.specialists?.length ??
+                              0) > 1
+                              ? 'Specialists'
+                              : 'Specialist'}
+                          </span>
+                          <span className="arch-probe-detail">
+                            {(
+                              selectedMeasurement.timings.specialistMs / 1000
+                            ).toFixed(1)}
+                            s ·{' '}
+                            {Math.round(
+                              selectedMeasurement.timings.specialistMs,
+                            )}
+                            ms
+                          </span>
+                        </li>
+                      )}
+                      {selectedMeasurement.timings.specialists?.map(
+                        (branch) => {
+                          const slowest = slowestSpecialist(
+                            selectedMeasurement.timings,
+                          )
+                          const isSlowest =
+                            (selectedMeasurement.timings?.specialists?.length ??
+                              0) > 1 && slowest?.id === branch.id
+                          const branchHealth =
+                            branch.status === 'failed'
+                              ? 'error'
+                              : branch.status === 'incomplete' ||
+                                  (isSlowest &&
+                                    activeDiagnosis?.badge === 'SLOW')
+                                ? 'warning'
+                                : 'healthy'
+                          return (
+                            <li
+                              key={branch.id}
+                              className="arch-probe-row arch-timing-branch"
+                              data-health={branchHealth}
+                            >
+                              <span
+                                className="arch-service-dot"
+                                data-health={branchHealth}
+                                aria-hidden="true"
+                              />
+                              <span className="arch-probe-name">
+                                {branch.label}
+                              </span>
+                              <span className="arch-probe-detail">
+                                {branch.status !== 'completed'
+                                  ? `${branch.status} · `
+                                  : isSlowest
+                                    ? 'slowest · '
+                                    : ''}
+                                {Math.round(branch.elapsedMs)}ms
+                              </span>
+                            </li>
+                          )
+                        },
+                      )}
+                    </ul>
+                  </div>
+                )}
                 {inspectedDiagnostic.agentProbes &&
                   inspectedDiagnostic.agentProbes.length > 0 && (
                     <ul
@@ -1968,8 +2131,13 @@ export function ArchitectureFlowView({
                       aria-label="Per-agent Foundry probes"
                     >
                       {inspectedDiagnostic.agentProbes.map((probe) => {
+                        const isSlow = isFoundryAgentSlow(probe)
                         const probeHealth =
-                          probe.status === 'ready' ? 'healthy' : 'error'
+                          probe.status !== 'ready'
+                            ? 'error'
+                            : isSlow
+                              ? 'warning'
+                              : 'healthy'
                         return (
                           <li
                             key={probe.id}
@@ -1985,12 +2153,19 @@ export function ArchitectureFlowView({
                               {probe.agent}
                             </span>
                             <span className="arch-probe-detail">
-                              {probe.status === 'ready'
-                                ? 'Ready'
-                                : (probe.errorType ?? 'Unavailable')}
-                              {probe.elapsedMs !== undefined
-                                ? ` · ${Math.round(probe.elapsedMs)}ms`
-                                : ''}
+                              {probe.status !== 'ready'
+                                ? `${probe.errorType ?? 'Unavailable'}${
+                                    probe.elapsedMs !== undefined
+                                      ? ` · ${Math.round(probe.elapsedMs)}ms`
+                                      : ''
+                                  }`
+                                : isSlow
+                                  ? `Slow · ${Math.round(probe.elapsedMs!)}ms`
+                                  : `Ready${
+                                      probe.elapsedMs !== undefined
+                                        ? ` · ${Math.round(probe.elapsedMs)}ms`
+                                        : ''
+                                    }`}
                             </span>
                           </li>
                         )

@@ -6,6 +6,146 @@ import type { Usage } from './token-usage.ts'
 
 export const NOT_REPORTED_MODEL = 'Not reported'
 
+export type SpecialistTimingStatus = 'completed' | 'failed' | 'incomplete'
+
+export type SpecialistTiming = {
+  id: string
+  label: string
+  elapsedMs: number
+  status: SpecialistTimingStatus
+}
+
+export type TurnTimings = {
+  totalMs: number
+  triageMs?: number
+  specialistMs?: number
+  specialists?: SpecialistTiming[]
+}
+
+export type RawSpecialistTiming = {
+  id: string
+  label: string
+  elapsed_ms: number
+  status: SpecialistTimingStatus
+}
+
+export type RawTurnTimings = {
+  total_ms: number
+  triage_ms?: number
+  specialist_ms?: number
+  specialists?: RawSpecialistTiming[]
+}
+
+const VALID_SPECIALIST_STATUSES: readonly SpecialistTimingStatus[] = [
+  'completed',
+  'failed',
+  'incomplete',
+]
+
+function nonNegativeNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+    ? value
+    : undefined
+}
+
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim().length > 0
+    ? value.trim()
+    : undefined
+}
+
+export function parseTurnTimings(value: unknown): TurnTimings | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    return undefined
+  const row = value as Record<string, unknown>
+  const totalMs =
+    nonNegativeNumber(row.total_ms) ?? nonNegativeNumber(row.totalMs)
+  if (totalMs === undefined) return undefined
+  const timings: TurnTimings = { totalMs }
+  const triageMs =
+    nonNegativeNumber(row.triage_ms) ?? nonNegativeNumber(row.triageMs)
+  if (triageMs !== undefined) timings.triageMs = triageMs
+  const specialistMs =
+    nonNegativeNumber(row.specialist_ms) ?? nonNegativeNumber(row.specialistMs)
+  if (specialistMs !== undefined) timings.specialistMs = specialistMs
+  if (Array.isArray(row.specialists)) {
+    const branches: SpecialistTiming[] = []
+    for (const item of row.specialists) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+      const entry = item as Record<string, unknown>
+      const id = nonEmptyString(entry.id)
+      const label = nonEmptyString(entry.label)
+      const elapsedMs =
+        nonNegativeNumber(entry.elapsed_ms) ??
+        nonNegativeNumber(entry.elapsedMs)
+      const status = VALID_SPECIALIST_STATUSES.find(
+        (candidate) => candidate === entry.status,
+      )
+      if (id && label && elapsedMs !== undefined && status) {
+        branches.push({ id, label, elapsedMs, status })
+      }
+    }
+    if (branches.length > 0) timings.specialists = branches
+  }
+  return timings
+}
+
+export function toRawTurnTimings(timings: TurnTimings): RawTurnTimings {
+  const raw: RawTurnTimings = { total_ms: Math.round(timings.totalMs) }
+  if (timings.triageMs !== undefined) {
+    raw.triage_ms = Math.round(timings.triageMs)
+  }
+  if (timings.specialistMs !== undefined) {
+    raw.specialist_ms = Math.round(timings.specialistMs)
+  }
+  if (timings.specialists?.length) {
+    raw.specialists = timings.specialists.map((branch) => ({
+      id: branch.id,
+      label: branch.label,
+      elapsed_ms: Math.round(branch.elapsedMs),
+      status: branch.status,
+    }))
+  }
+  return raw
+}
+
+export function slowestSpecialist(
+  timings: TurnTimings | undefined,
+): SpecialistTiming | null {
+  if (!timings?.specialists?.length) return null
+  let slowest = timings.specialists[0]
+  for (let i = 1; i < timings.specialists.length; i += 1) {
+    if (timings.specialists[i].elapsedMs > slowest.elapsedMs) {
+      slowest = timings.specialists[i]
+    }
+  }
+  return slowest
+}
+
+export function formatTurnTimings(
+  timings: TurnTimings | undefined,
+  options?: { includeSlowest?: boolean },
+): string | null {
+  if (!timings) return null
+  const seconds = (ms: number) => `${(Math.max(0, ms) / 1000).toFixed(1)}s`
+  const parts: string[] = []
+  if (timings.triageMs !== undefined) {
+    parts.push(`Triage ${seconds(timings.triageMs)}`)
+  }
+  if (timings.specialistMs !== undefined) {
+    const isMulti = (timings.specialists?.length ?? 0) > 1
+    const base = `${isMulti ? 'Specialists' : 'Specialist'} ${seconds(timings.specialistMs)}`
+    const slowest =
+      options?.includeSlowest && isMulti ? slowestSpecialist(timings) : null
+    parts.push(
+      slowest
+        ? `${base} (slowest: ${slowest.label} ${seconds(slowest.elapsedMs)})`
+        : base,
+    )
+  }
+  return parts.length > 0 ? parts.join(' · ') : null
+}
+
 export type Measurement = {
   id: string
   agent: string
@@ -22,6 +162,7 @@ export type Measurement = {
   toolCount?: number
   failedTools?: string[]
   usage?: Usage | null
+  timings?: TurnTimings
   deployment?: string | null
   reportedModels?: string[]
   modelCalls?: ModelObservation['calls']

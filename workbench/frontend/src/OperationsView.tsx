@@ -7,6 +7,13 @@ import {
   Network,
   ScrollText,
 } from 'lucide-react'
+import {
+  isCosmosProbeSlow,
+  isFoundryAgentSlow,
+  isFoundryProbeSlow,
+  isMcpProbeSlow,
+  slowFoundryAgents,
+} from './architecture/troubleshooting'
 import { FoundryLink } from './FoundryLink'
 import {
   effectiveCheckedAtMs,
@@ -14,7 +21,7 @@ import {
   type DependencyStatus,
   type FoundryAgentProbe,
 } from './dependency-health'
-import type { Measurement } from './performance-stats'
+import { formatTurnTimings, type Measurement } from './performance-stats'
 import {
   estimateCost,
   formatEstimatedCost,
@@ -57,10 +64,12 @@ function serviceLabel(status: DependencyStatus) {
   }
 }
 
-function statusTone(status: DependencyStatus | 'failed') {
+function statusTone(status: DependencyStatus | 'slow' | 'failed') {
   switch (status) {
     case 'ready':
       return 'ready'
+    case 'slow':
+      return 'slow'
     case 'starting':
       return 'starting'
     case 'disabled':
@@ -72,13 +81,16 @@ function statusTone(status: DependencyStatus | 'failed') {
   }
 }
 
-function overallLabel(health: DependencyHealthSnapshot | null) {
+function overallLabel(
+  health: DependencyHealthSnapshot | null,
+  anyProbeSlow: boolean,
+) {
   if (!health || (health.loading && !health.data && !health.error))
     return 'Checking...'
   if (health.error) return "Couldn't check"
   switch (health.data?.status) {
     case 'ready':
-      return 'Ready'
+      return anyProbeSlow ? 'Slow' : 'Ready'
     case 'starting':
       return 'Starting'
     case 'disabled':
@@ -193,9 +205,31 @@ export function OperationsView({
     mcpMetaParts.push(`error: ${mcpDetail.errorType}`)
   }
 
+  const foundrySlow =
+    !checkingServices &&
+    !health?.error &&
+    isFoundryProbeSlow(health?.data?.foundry, foundryDetail)
+  const cosmosSlow =
+    !checkingServices &&
+    !health?.error &&
+    isCosmosProbeSlow(health?.data?.cosmos, cosmosDetail)
+  const mcpSlow =
+    !checkingServices &&
+    !health?.error &&
+    mcpStatus !== 'unreported' &&
+    isMcpProbeSlow(mcpStatus, mcpDetail)
+  const anyProbeSlow = foundrySlow || cosmosSlow || mcpSlow
+
+  const foundrySlowMs = foundrySlow
+    ? (foundryDetail?.elapsedMs ??
+      Math.max(
+        ...slowFoundryAgents(foundryDetail).map((a) => a.elapsedMs ?? 0),
+      ))
+    : undefined
+
   const services: Array<{
     name: string
-    status: DependencyStatus
+    status: DependencyStatus | 'slow'
     label: string
     detail: string
     meta?: string
@@ -214,12 +248,16 @@ export function OperationsView({
         ? 'unknown'
         : health?.error
           ? 'unknown'
-          : (health?.data?.foundry ?? 'unknown'),
+          : foundrySlow
+            ? 'slow'
+            : (health?.data?.foundry ?? 'unknown'),
       label: checkingServices
         ? 'Checking...'
         : health?.error
           ? "Couldn't check"
-          : serviceLabel(health?.data?.foundry ?? 'unknown'),
+          : foundrySlow && foundrySlowMs !== undefined
+            ? `Slow · ${Math.round(foundrySlowMs)}ms`
+            : serviceLabel(health?.data?.foundry ?? 'unknown'),
       detail:
         'Live Managed Identity + per-agent Foundry probe over Private Endpoint.',
       meta: foundryMetaParts.length ? foundryMetaParts.join(' · ') : undefined,
@@ -233,25 +271,32 @@ export function OperationsView({
         ? 'unknown'
         : health?.error
           ? 'unknown'
-          : (health?.data?.cosmos ?? 'unknown'),
+          : cosmosSlow
+            ? 'slow'
+            : (health?.data?.cosmos ?? 'unknown'),
       label: checkingServices
         ? 'Checking...'
         : health?.error
           ? "Couldn't check"
-          : serviceLabel(health?.data?.cosmos ?? 'unknown'),
+          : cosmosSlow && cosmosDetail?.elapsedMs !== undefined
+            ? `Slow · ${Math.round(cosmosDetail.elapsedMs)}ms`
+            : serviceLabel(health?.data?.cosmos ?? 'unknown'),
       detail: 'Live Cosmos DB private probe for saved Lab conversations.',
       meta: cosmosMetaParts.length ? cosmosMetaParts.join(' · ') : undefined,
     },
     {
       name: 'MCP tool plane',
-      status: mcpStatus === 'unreported' ? 'disabled' : mcpStatus,
+      status:
+        mcpStatus === 'unreported' ? 'disabled' : mcpSlow ? 'slow' : mcpStatus,
       label: checkingServices
         ? 'Checking...'
         : health?.error
           ? "Couldn't check"
           : mcpStatus === 'unreported'
             ? 'Not reported'
-            : serviceLabel(mcpStatus),
+            : mcpSlow && mcpDetail?.elapsedMs !== undefined
+              ? `Slow · ${Math.round(mcpDetail.elapsedMs)}ms`
+              : serviceLabel(mcpStatus),
       detail:
         'Private /api/mcp tool catalog and grounded knowledge search check.',
       meta: mcpMetaParts.length ? mcpMetaParts.join(' · ') : undefined,
@@ -272,7 +317,7 @@ export function OperationsView({
         <div>
           <HeartPulse size={18} />
           <span>Lab status</span>
-          <strong>{overallLabel(health)}</strong>
+          <strong>{overallLabel(health, anyProbeSlow)}</strong>
           <small>
             {checkedAtMs
               ? `Status as of ${checkedAtLabel(checkedAtMs)}`
@@ -383,27 +428,36 @@ export function OperationsView({
                         className="operations-agent-probes"
                         aria-label="Per-agent Foundry probe breakdown"
                       >
-                        {service.agentProbes.map((probe) => (
-                          <li
-                            key={probe.id}
-                            className={`operations-agent-chip ${
-                              probe.status === 'ready' ? 'ready' : 'attention'
-                            }`}
-                          >
-                            <span>{probe.agent}</span>
-                            <small>
-                              {probe.status === 'ready'
-                                ? probe.elapsedMs !== undefined
-                                  ? `${Math.round(probe.elapsedMs)}ms`
-                                  : 'Ready'
-                                : `${probe.errorType ?? 'Unavailable'}${
-                                    probe.elapsedMs !== undefined
-                                      ? ` · ${Math.round(probe.elapsedMs)}ms`
-                                      : ''
-                                  }`}
-                            </small>
-                          </li>
-                        ))}
+                        {service.agentProbes.map((probe) => {
+                          const agentSlow = isFoundryAgentSlow(probe)
+                          const chipTone =
+                            probe.status !== 'ready'
+                              ? 'attention'
+                              : agentSlow
+                                ? 'slow'
+                                : 'ready'
+                          return (
+                            <li
+                              key={probe.id}
+                              className={`operations-agent-chip ${chipTone}`}
+                            >
+                              <span>{probe.agent}</span>
+                              <small>
+                                {probe.status !== 'ready'
+                                  ? `${probe.errorType ?? 'Unavailable'}${
+                                      probe.elapsedMs !== undefined
+                                        ? ` · ${Math.round(probe.elapsedMs)}ms`
+                                        : ''
+                                    }`
+                                  : agentSlow
+                                    ? `Slow · ${Math.round(probe.elapsedMs!)}ms`
+                                    : probe.elapsedMs !== undefined
+                                      ? `${Math.round(probe.elapsedMs)}ms`
+                                      : 'Ready'}
+                              </small>
+                            </li>
+                          )
+                        })}
                       </ul>
                     )}
                   </td>
@@ -471,23 +525,35 @@ export function OperationsView({
                     </tr>
                   </thead>
                   <tbody>
-                    {recent.map((item) => (
-                      <tr key={item.id}>
-                        <td>
-                          <time dateTime={new Date(item.at).toISOString()}>
-                            {new Date(item.at).toLocaleTimeString()}
-                          </time>
-                        </td>
-                        <td>{item.agent}</td>
-                        <td>{outcomeLabels[item.outcome]}</td>
-                        <td>{seconds(item.duration)}</td>
-                        <td>
-                          {item.outcome === 'completed'
-                            ? (usageLabel(item.usage ?? null) ?? '—')
-                            : '—'}
-                        </td>
-                      </tr>
-                    ))}
+                    {recent.map((item) => {
+                      const timingText = formatTurnTimings(item.timings, {
+                        includeSlowest: true,
+                      })
+                      return (
+                        <tr key={item.id}>
+                          <td>
+                            <time dateTime={new Date(item.at).toISOString()}>
+                              {new Date(item.at).toLocaleTimeString()}
+                            </time>
+                          </td>
+                          <td>{item.agent}</td>
+                          <td>{outcomeLabels[item.outcome]}</td>
+                          <td>
+                            <div>{seconds(item.duration)}</div>
+                            {timingText && (
+                              <div className="operations-timing-meta">
+                                {timingText}
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            {item.outcome === 'completed'
+                              ? (usageLabel(item.usage ?? null) ?? '—')
+                              : '—'}
+                          </td>
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>

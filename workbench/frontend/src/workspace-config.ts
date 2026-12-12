@@ -9,7 +9,7 @@ import {
   type AuthMode,
   type SignedInUser,
 } from './entra-access'
-import { validPortal } from './foundry-links'
+import { safeObservabilityUrl, validPortal } from './foundry-links'
 import { requestJson } from './request'
 
 export type { AgentOwner, AuthMode, SignedInUser }
@@ -60,6 +60,7 @@ export type Config = {
   library_preview?: LibraryPreviewCapability
   budget_alerts?: boolean
   foundry_portal?: string | null
+  observability_url?: string | null
 }
 
 export type LibraryPreviewCapability = {
@@ -219,6 +220,9 @@ function parseConfig(value: unknown): Config {
       typeof config.budget_alerts !== 'boolean') ||
     (config.foundry_portal !== undefined &&
       !validPortal(config.foundry_portal)) ||
+    (config.observability_url !== undefined &&
+      config.observability_url !== null &&
+      typeof config.observability_url !== 'string') ||
     ![
       config.max_characters,
       config.max_request_bytes,
@@ -240,6 +244,12 @@ function parseConfig(value: unknown): Config {
     )
   )
     throw new Error('Invalid config')
+  if (config.observability_url !== undefined) {
+    return {
+      ...config,
+      observability_url: safeObservabilityUrl(config.observability_url),
+    }
+  }
   return config
 }
 
