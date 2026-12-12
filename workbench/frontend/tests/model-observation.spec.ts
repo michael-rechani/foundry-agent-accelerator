@@ -189,6 +189,7 @@ test('malformed model observations are rejected without breaking chat or saving'
   })
   await page.getByRole('switch', { name: /Developer tools/ }).check()
   await send(page)
+  await expect(page.locator('.model-route-badge')).toHaveCount(0)
   const details = await openDetails(page)
   await details.locator('.receipt-details > summary').click()
   await expect(details).toContainText('Model details could not be read.')
@@ -510,4 +511,86 @@ test('Performance reference prices estimate routed GA models, flag unpriced prev
   await expect(cost.locator('.metric-strip')).toContainText(
     /Estimated cost\s*3$/,
   )
+})
+
+test('shows a default-visible model routing badge with Developer tools off and stays truthful when unreported', async ({
+  page,
+}) => {
+  const observations = [
+    {
+      deployment: 'model-router',
+      calls: [
+        { reported_model: 'gpt-5-mini', model_status: 'reported', usage },
+      ],
+    },
+    observed,
+    {
+      deployment: 'model-router',
+      calls: [
+        { reported_model: null, model_status: 'not_reported', usage: null },
+      ],
+    },
+    {
+      deployment: 'model-router',
+      calls: [
+        { reported_model: 'model-router', model_status: 'reported', usage },
+      ],
+    },
+  ]
+
+  await openLibrary(page, {
+    libraryPreview: true,
+    chatObservation: (_body, index) => observations[index] ?? null,
+    chatUsage: usage,
+  })
+  await expect(
+    page.getByRole('switch', { name: /Developer tools/ }),
+  ).not.toBeChecked()
+
+  await openAgent(page, support.label)
+  await page.getByRole('button', { name: 'Try it in Chat' }).click()
+
+  // Turn 1: single routed model shows `model-router → gpt-5-mini` while under-the-hood details stay hidden.
+  await page.getByRole('button', { name: 'Send message' }).click()
+  const turn1 = page.locator('.assistant-message').nth(0)
+  await expect(turn1).toBeVisible()
+  const badge1 = turn1.locator('.model-route-badge')
+  await expect(badge1).toBeVisible()
+  await expect(badge1).toHaveText('model-router → gpt-5-mini')
+  await expect(badge1).toHaveClass(/is-routed/)
+  await expect(turn1.locator('.receipt-details')).toBeHidden()
+
+  // Turn 2: multiple distinct models across calls summarizes concisely with `+ N more`.
+  const editor = page.getByRole('textbox', { name: 'Message' })
+  await editor.fill('Second check with multiple calls')
+  await page.getByRole('button', { name: 'Send message' }).click()
+  const badge2 = page
+    .locator('.assistant-message')
+    .nth(1)
+    .locator('.model-route-badge')
+  await expect(badge2).toBeVisible()
+  await expect(badge2).toHaveText('model-router → gpt-4.1 + 1 more')
+  await expect(badge2).toHaveClass(/is-routed/)
+
+  // Turn 3: unreported underlying model shows only `<deployment>` without an arrow.
+  await editor.fill('Third check without reported model')
+  await page.getByRole('button', { name: 'Send message' }).click()
+  const badge3 = page
+    .locator('.assistant-message')
+    .nth(2)
+    .locator('.model-route-badge')
+  await expect(badge3).toBeVisible()
+  await expect(badge3).toHaveText('model-router')
+  await expect(badge3).not.toHaveClass(/is-routed/)
+
+  // Turn 4: service echoing deployment name omits the misleading arrow too.
+  await editor.fill('Fourth check echoing deployment')
+  await page.getByRole('button', { name: 'Send message' }).click()
+  const badge4 = page
+    .locator('.assistant-message')
+    .nth(3)
+    .locator('.model-route-badge')
+  await expect(badge4).toBeVisible()
+  await expect(badge4).toHaveText('model-router')
+  await expect(badge4).not.toHaveClass(/is-routed/)
 })

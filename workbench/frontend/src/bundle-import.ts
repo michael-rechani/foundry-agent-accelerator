@@ -6,6 +6,8 @@
 // so `node --test` can import it directly.
 
 import { validateSpec, type AgentSpec } from './agent-spec.ts'
+import type { LibraryTemplate } from './library-catalog.ts'
+import type { Agent } from './workspace-config.ts'
 
 export type BlueprintFormat = 'bundle-zip' | 'foundry-json'
 
@@ -541,6 +543,104 @@ export async function parseBlueprintFile(
   }
   const buffer = await file.arrayBuffer()
   return parseBlueprintBytes(file.name, new Uint8Array(buffer))
+}
+
+export function blueprintFromFlagshipAgent(
+  agent: Agent,
+  template?: LibraryTemplate,
+): ImportedBlueprint {
+  const name =
+    cleanText(agent.label, 80) ||
+    cleanText(template?.label, 80) ||
+    'Custom agent'
+  const summary =
+    cleanText(template?.summary, 500) ||
+    cleanText(agent.description, 500) ||
+    `Customized version of ${name}.`
+
+  const fallbackInstructions = [
+    cleanText(agent.description, 500),
+    agent.guidance?.delegation
+      ? `How to work: ${cleanText(agent.guidance.delegation, 800)}`
+      : '',
+    agent.guidance?.output
+      ? `Output format: ${cleanText(agent.guidance.output, 500)}`
+      : '',
+    agent.guidance?.limits
+      ? `Boundaries and human review: ${cleanText(agent.guidance.limits, 500)}`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+
+  const instructions =
+    cleanText(template?.instructions) ||
+    fallbackInstructions ||
+    `Assist users with ${name} requests clearly and accurately.`
+
+  const inputs =
+    cleanText(template?.input, 500) ||
+    cleanText(agent.guidance?.input, 500) ||
+    (agent.prompts[0]?.label
+      ? `Requests like "${cleanText(agent.prompts[0].label, 120)}"`
+      : '')
+
+  const outputs =
+    cleanText(template?.output, 500) || cleanText(agent.guidance?.output, 500)
+
+  const seenTools = new Set<string>()
+  const tools: string[] = []
+  for (const rawTool of [
+    ...(template?.tools.map((tool) => tool.name) ?? []),
+    ...Object.keys(agent.tools),
+  ]) {
+    if (tools.length >= MAX_TOOLS) break
+    const cleaned = cleanText(rawTool, 80)
+    if (cleaned && !seenTools.has(cleaned)) {
+      seenTools.add(cleaned)
+      tools.push(cleaned)
+    }
+  }
+
+  const humanDecision =
+    cleanText(template?.human_decision, 500) ||
+    cleanText(template?.limits, 500) ||
+    cleanText(agent.guidance?.limits, 500) ||
+    DEFAULT_HUMAN_DECISION
+
+  const closestTemplate = cleanText(template?.id ?? agent.id, 80) || null
+
+  const spec = validateSpec({
+    name,
+    summary,
+    instructions,
+    inputs,
+    outputs,
+    tools_needed: tools,
+    human_decision: humanDecision,
+    closest_template: closestTemplate,
+  })!
+
+  const runtime =
+    agent.agent_kind === 'hosted'
+      ? 'hosted-agent'
+      : agent.agent_kind === 'prompt'
+        ? 'prompt-agent'
+        : template?.model_profile?.label
+          ? cleanText(template.model_profile.label, 60) || undefined
+          : undefined
+
+  return {
+    spec,
+    sourceFileName: sanitizeSourceFileName(
+      `${agent.id}.foundry-agent.json`,
+      spec.name,
+    ),
+    format: 'foundry-json',
+    runtime,
+    bundleKind: 'flagship',
+    importedAt: new Date().toISOString(),
+  }
 }
 
 // Grounds the Agent designer on an imported blueprint without cluttering the

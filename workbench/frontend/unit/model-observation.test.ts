@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
+  distinctReportedModels,
+  formatModelRoutingBadge,
   parseModelObservation,
   readModelObservation,
 } from '../src/model-observation.ts'
@@ -79,5 +81,78 @@ describe('model observations', () => {
         observation: null,
         invalid: false,
       })
+  })
+
+  it('formats inline routing badges truthfully from service-reported models', () => {
+    const singleRouted = formatModelRoutingBadge({
+      deployment: 'model-router',
+      calls: [
+        { reported_model: 'gpt-5-mini', model_status: 'reported', usage },
+      ],
+    })
+    assert.equal(singleRouted.isRouted, true)
+    assert.equal(singleRouted.text, 'model-router → gpt-5-mini')
+    assert.match(singleRouted.title, /Requested deployment: model-router/)
+    assert.match(singleRouted.title, /Service reported: gpt-5-mini/)
+
+    const multiRouted = formatModelRoutingBadge({
+      deployment: 'model-router',
+      calls: [
+        { reported_model: 'gpt-5-mini', model_status: 'reported', usage },
+        { reported_model: 'gpt-5-mini', model_status: 'reported', usage },
+        { reported_model: 'DeepSeek-V3', model_status: 'reported', usage },
+        { reported_model: null, model_status: 'not_reported', usage: null },
+      ],
+    })
+    assert.equal(multiRouted.isRouted, true)
+    assert.equal(multiRouted.text, 'model-router → gpt-5-mini + 1 more')
+    assert.deepEqual(multiRouted.distinctModels, ['gpt-5-mini', 'DeepSeek-V3'])
+    assert.deepEqual(distinctReportedModels(null), [])
+
+    const unreported = formatModelRoutingBadge({
+      deployment: 'model-router',
+      calls: [
+        { reported_model: null, model_status: 'not_reported', usage: null },
+        { reported_model: null, model_status: 'invalid', usage: null },
+      ],
+    })
+    assert.equal(unreported.isRouted, false)
+    assert.equal(unreported.text, 'model-router')
+    assert.match(unreported.title, /Underlying model not reported/)
+
+    const echoed = formatModelRoutingBadge({
+      deployment: 'model-router',
+      calls: [
+        { reported_model: 'model-router', model_status: 'reported', usage },
+      ],
+    })
+    assert.equal(echoed.isRouted, false)
+    assert.equal(echoed.text, 'model-router')
+
+    const fixedSame = formatModelRoutingBadge({
+      deployment: 'gpt-5.4-mini',
+      calls: [
+        { reported_model: 'gpt-5.4-mini', model_status: 'reported', usage },
+      ],
+    })
+    assert.equal(fixedSame.isRouted, false)
+    assert.equal(fixedSame.text, 'gpt-5.4-mini')
+
+    const versioned = formatModelRoutingBadge(
+      {
+        deployment: 'gpt-5-mini',
+        calls: [
+          {
+            reported_model: 'gpt-5-mini-2026-04-01',
+            model_status: 'reported',
+            usage,
+          },
+        ],
+      },
+      { stored: true },
+    )
+    assert.equal(versioned.isRouted, true)
+    assert.equal(versioned.text, 'gpt-5-mini → gpt-5-mini-2026-04-01')
+    assert.match(versioned.title, /not reverified after reopening/)
   })
 })

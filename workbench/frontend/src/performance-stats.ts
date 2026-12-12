@@ -1,7 +1,10 @@
 // Per-tab latency and model/router summaries. Uses erasable TypeScript only so
 // `node --test` can import it directly.
 
-import type { ModelObservation } from './model-observation.ts'
+import {
+  distinctReportedModels,
+  type ModelObservation,
+} from './model-observation.ts'
 import type { Usage } from './token-usage.ts'
 
 export const NOT_REPORTED_MODEL = 'Not reported'
@@ -194,16 +197,7 @@ export function percentile(values: number[], fraction: number) {
 export function reportedModelsFromObservation(
   observation: ModelObservation | null,
 ): string[] {
-  if (!observation) return []
-  const seen = new Set<string>()
-  const models: string[] = []
-  for (const call of observation.calls) {
-    if (call.reported_model && !seen.has(call.reported_model)) {
-      seen.add(call.reported_model)
-      models.push(call.reported_model)
-    }
-  }
-  return models
+  return distinctReportedModels(observation)
 }
 
 function uniqueReportedModels(reportedModels?: string[]): string[] {

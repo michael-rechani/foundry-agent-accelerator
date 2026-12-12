@@ -81,6 +81,7 @@ export function ChatConversation({
   onSelectAgent,
   onTryExample,
   onOpenVoice,
+  onCustomizeAgent,
   build,
   tests,
 }: {
@@ -128,6 +129,7 @@ export function ChatConversation({
   onSelectAgent?: (agentId: string) => void
   onTryExample?: (agent: Agent, scenario?: DemoScenario) => void
   onOpenVoice?: (templateId: string) => void
+  onCustomizeAgent?: (agent: Agent) => void
   build?: SpecBuild
   tests?: SpecTests
 }) {
@@ -434,6 +436,7 @@ export function ChatConversation({
                   onSelect={onSelectAgent}
                   onTryExample={onTryExample}
                   onOpenVoice={onOpenVoice}
+                  onCustomize={onCustomizeAgent}
                 />
               )}
             {composer}

@@ -84,6 +84,40 @@
   background: var(--surface-sunken);
   color: var(--muted);
 }
+.assistant-heading .model-route-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+  font: 11px/1.4 var(--mono);
+}
+.assistant-heading .model-route-badge.is-routed {
+  border-color: var(--accent-line);
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+}
+.assistant-heading .model-route-badge svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.assistant-heading .model-route-badge.is-routed svg {
+  color: var(--accent);
+}
+.assistant-heading .model-route-text {
+  overflow-wrap: anywhere;
+}
+.assistant-heading .model-route-arrow {
+  color: var(--muted);
+}
+.assistant-heading .model-route-served {
+  font-weight: 600;
+}
 .assistant-heading > span:last-child {
   margin-left: auto;
   font: 9px var(--mono);

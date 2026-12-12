@@ -4,6 +4,7 @@ import {
   Check,
   MessageSquare,
   Plus,
+  SlidersHorizontal,
   Sparkles,
   Wand2,
 } from 'lucide-react'
@@ -110,6 +111,7 @@ export function TryShowcase({
   onSelect,
   onTryExample,
   onOpenVoice,
+  onCustomize,
 }: {
   agents: Agent[]
   selectedId: string
@@ -118,6 +120,7 @@ export function TryShowcase({
   onSelect: (agentId: string) => void
   onTryExample: (agent: Agent, scenario?: DemoScenario) => void
   onOpenVoice: (templateId: string) => void
+  onCustomize?: (agent: Agent) => void
 }) {
   const builtIn = agents.filter((item) => !item.id.startsWith('created-'))
   const custom = agents.filter((item) => item.id.startsWith('created-'))
@@ -182,6 +185,18 @@ export function TryShowcase({
                   >
                     <AudioLines size={13} aria-hidden="true" />
                     <span>Voice Live</span>
+                  </button>
+                )}
+                {onCustomize && (
+                  <button
+                    type="button"
+                    className="showcase-action showcase-action-customize"
+                    aria-label={`Customize ${item.label} in Build your own`}
+                    disabled={disabled}
+                    onClick={() => onCustomize(item)}
+                  >
+                    <SlidersHorizontal size={13} aria-hidden="true" />
+                    <span>Customize</span>
                   </button>
                 )}
               </div>

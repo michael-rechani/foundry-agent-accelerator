@@ -1,7 +1,9 @@
 import { type Page, expect, test } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
-import { docsScreenshot, guidedReview, screenshot } from './fixtures'
-import { labConfig, modeFor } from './helpers/lab-config'
+import { docsScreenshot, guidedReview, registry, screenshot } from './fixtures'
+import { catalog } from './helpers/catalog'
+import { openWorkspace } from './helpers/chat-lab'
+import { creationCapability, labConfig, modeFor } from './helpers/lab-config'
 import { expectFitsViewport } from './helpers/layout'
 import { mockApi } from './helpers/mock-api'
 import { libraryNav, openGuidedDemos } from './helpers/navigation'
@@ -354,4 +356,140 @@ test('bundled fictional inputs stay aligned with the downloadable demo sources',
       source.replaceAll('\r\n', '\n').trim(),
     )
   }
+})
+
+test('flagship Customize opens Build your own with the Live Agent Canvas preloaded and sends nothing', async ({
+  page,
+}) => {
+  const state = await openWorkspace(page, {
+    config: {
+      agents: registry,
+      default_agent: registry[0].id,
+      library_preview: {
+        enabled: true,
+        reason: null,
+        agent: 'lab-library-preview',
+      },
+    },
+  })
+
+  await expect(page.locator('.showcase-tile')).toHaveCount(4)
+  for (const agent of registry) {
+    await expect(
+      page.getByRole('button', {
+        name: `Customize ${agent.label} in Build your own`,
+      }),
+    ).toBeVisible()
+  }
+
+  // Typing a draft triggers confirmation before leaving to Build your own.
+  const editor = page.getByRole('textbox', { name: 'Message', exact: true })
+  await editor.fill('Unsent draft before customizing')
+  await page
+    .getByRole('button', {
+      name: 'Customize Finance & Billing in Build your own',
+    })
+    .click()
+  const dialog = page.getByRole('dialog', {
+    name: 'Customize Finance & Billing in Build your own?',
+  })
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page).toHaveURL(/#chat$|^[^#]*\/$/)
+  await expect(editor).toHaveValue('Unsent draft before customizing')
+
+  // Confirming switches to #build with the Live Agent Canvas preloaded and composer empty.
+  await page
+    .getByRole('button', {
+      name: 'Customize Finance & Billing in Build your own',
+    })
+    .click()
+  await dialog.getByRole('button', { name: 'Customize agent' }).click()
+
+  await expect(page).toHaveURL(/#build$/)
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Remix Finance & Billing' }),
+  ).toBeVisible()
+  await expect(editor).toHaveValue('')
+  await expect(
+    page.getByRole('group', { name: 'Quick remix ideas' }),
+  ).toBeVisible()
+
+  const canvas = page.getByRole('complementary', { name: 'Live agent canvas' })
+  await expect(canvas).toBeVisible()
+  await expect(canvas).toContainText(
+    'finance-contract-control.foundry-agent.json',
+  )
+  await expect(
+    canvas.getByRole('region', { name: 'Agent spec' }),
+  ).toContainText('Finance & Billing')
+  expect(state.requests).toEqual([])
+  await expectFitsViewport(page)
+})
+
+test('flagship Customize falls back to Create agent when designer is off', async ({
+  page,
+}) => {
+  // Fallback: library_preview disabled, agent_creation enabled -> opens #create with template preselected.
+  const chatRequests: unknown[] = []
+  const fallbackConfig = labConfig({
+    agents: registry,
+    default_agent: registry[0].id,
+    history_enabled: true,
+    library_preview: {
+      enabled: false,
+      reason: 'not_configured',
+      agent: 'lab-library-preview',
+    },
+    agent_creation: creationCapability(),
+  })
+  await mockApi(page, ({ request, path, respond }) => {
+    if (path === '/api/config') return respond(fallbackConfig)
+    if (path === '/api/health/dependencies')
+      return respond({ status: 'ready', foundry: 'ready', cosmos: 'ready' })
+    if (path === '/api/agent-templates') return respond(catalog)
+    if (path === '/api/agents') return respond({ items: [], limit: 5 })
+    if (path === '/api/conversations')
+      return respond({ items: [], cursor: null })
+    if (path === '/api/review-runs') return respond({ items: [], cursor: null })
+    if (path === '/api/chat' && request.method() === 'POST') {
+      chatRequests.push(request.postDataJSON())
+      return respond({ error: 'unexpected_chat_request' }, 500)
+    }
+    return respond({ error: 'unexpected_test_request' }, 404)
+  })
+  await page.goto('/#chat')
+  await expect(page.locator('.showcase-tile')).toHaveCount(4)
+
+  await page
+    .getByRole('button', {
+      name: 'Customize Document Assistant in Build your own',
+    })
+    .click()
+  await expect(page).toHaveURL(/#create$/)
+  await expect(
+    page
+      .getByRole('region', { name: 'Starting templates' })
+      .getByRole('button', { name: /Document Assistant/ }),
+  ).toHaveAttribute('aria-pressed', 'true')
+  expect(chatRequests).toEqual([])
+})
+
+test('flagship Customize is hidden when neither designer nor agent creation is enabled', async ({
+  page,
+}) => {
+  await openWorkspace(page, {
+    config: {
+      agents: registry,
+      default_agent: registry[0].id,
+      library_preview: {
+        enabled: false,
+        reason: 'not_configured',
+        agent: 'lab-library-preview',
+      },
+    },
+  })
+  await expect(page.locator('.showcase-tile')).toHaveCount(4)
+  await expect(page.locator('.showcase-action-customize')).toHaveCount(0)
 })
