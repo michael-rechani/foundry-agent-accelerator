@@ -98,6 +98,7 @@ changing configuration or credentials.
 | A created agent emits no traces. | Publisher grant for that agent | [Monitoring troubleshooting](../terraform/monitoring/README.md#troubleshooting), [permissions](permissions.md#assigned-by-this-repository) |
 | `AppExceptions` or `AppGenAIContent` contains unexpected rows. | Older agent versions or tool schemas | [Monitoring troubleshooting](../terraform/monitoring/README.md#troubleshooting) |
 | You need to check that traces carry no prompt or response content. | Metadata-only verification | [Verification and portal use](../terraform/monitoring/README.md#verification-and-portal-use) |
+| **Open Observatory** doesn't appear in **Troubleshoot** (`/#architecture`). | Optional `observability_url` (`WORKBENCH_OBSERVABILITY_URL`) is unset or not a valid `https://` URL (for example an Azure Managed Grafana URL from `azure-ai-observability`); leaving it unset keeps the link hidden and creates zero extra Azure resources | [Workspace configuration](lab-configuration-and-cost.md#workspace-configuration) |
 
 ## Access, Bastion, and ingress
 

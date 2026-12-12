@@ -288,6 +288,25 @@ variable "mcp_gateway_subnet_prefix" {
     error_message = "Set mcp_gateway_subnet_prefix to a valid CIDR block (for example 10.43.1.0/24)."
   }
 }
+variable "observability_url" {
+  type        = string
+  default     = null
+  description = "Optional https:// dashboard URL (for example an Azure Managed Grafana dashboard from azure-ai-observability) that enables the Open Observatory deep-link in the Lab's Troubleshoot view (WORKBENCH_OBSERVABILITY_URL). Leave null or empty to omit the environment variable and keep the link hidden."
+  validation {
+    condition = var.observability_url == null ? true : (
+      var.observability_url == "" || (
+        length(var.observability_url) <= 2048 &&
+        !can(regex("[[:space:][:cntrl:]\\p{Z}]", var.observability_url)) &&
+        !strcontains(var.observability_url, "\\") &&
+        can(regex(
+          "(?i)^https://(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*|\\[[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*\\])(?::(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(?:[/?#].*)?$",
+          var.observability_url,
+        ))
+      )
+    )
+    error_message = "Set observability_url to null, an empty string, or a valid https:// URL up to 2048 characters with a host and no userinfo, whitespace, control characters, or backslashes."
+  }
+}
 data "azurerm_virtual_network" "workload" {
   name                = local.workload_vnet_name
   resource_group_name = local.resource_group_name
@@ -673,6 +692,9 @@ resource "azurerm_container_app" "this" {
           !local.knowledge_search_enabled ? {} : {
             KNOWLEDGE_SEARCH_ENDPOINT = local.knowledge_search_endpoint
             KNOWLEDGE_SEARCH_INDEX    = var.knowledge_search_index
+          },
+          var.observability_url == null ? {} : trimspace(var.observability_url) == "" ? {} : {
+            WORKBENCH_OBSERVABILITY_URL = trimspace(var.observability_url)
           },
         )
         content {

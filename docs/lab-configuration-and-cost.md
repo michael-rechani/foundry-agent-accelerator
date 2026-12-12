@@ -55,6 +55,7 @@ map aligned with the deployed profile. It isn't a second runtime tool registry.
 | `visible_agents` | Controls direct access. Terraform validates IDs against `agents.json`, and the backend independently validates the deployed registry. |
 | `default_agent` | Must be visible. When omitted, the first `visible_agents` entry is selected. Locally, use `WORKBENCH_DEFAULT_AGENT`. |
 | `workspace_title` | Defaults to `Foundry Agent Lab`, with one to 80 printable characters. Locally, use `WORKBENCH_TITLE`. It updates the visible name and browser title without renaming Azure resources. |
+| Optional `observability_url` (`WORKBENCH_OBSERVABILITY_URL`) | Optional `https://`-only dashboard URL (for example an Azure Managed Grafana dashboard from `azure-ai-observability`) that surfaces an **Open Observatory** link in the Lab's **Troubleshoot** view. Must include a valid host and no embedded credentials (`@` in the authority), whitespace, control characters, or backslashes. Leaving it unset (`null` or `""`) omits `WORKBENCH_OBSERVABILITY_URL`, keeps the link hidden, and creates zero extra Azure resources. |
 
 Rebuild the image after registry changes. Terraform title, default, and
 visibility changes update the container environment settings through the

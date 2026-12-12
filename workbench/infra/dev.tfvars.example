@@ -62,3 +62,8 @@ default_agent        = "customer-support-escalation"
 # allowed_creator_group_ids             = ["00000000-0000-0000-0000-000000000000"]
 # allowed_creator_principal_ids         = []
 # enable_creation_key_break_glass       = false
+
+# Optional: https:// dashboard URL (for example an Azure Managed Grafana dashboard from
+# azure-ai-observability) that enables the "Open Observatory" deep-link in the Lab's Troubleshoot view
+# (WORKBENCH_OBSERVABILITY_URL). Leave unset or empty to keep the link hidden with zero extra resources.
+# observability_url = "https://grafana-example.eus.grafana.azure.com/d/foundry-agents"
