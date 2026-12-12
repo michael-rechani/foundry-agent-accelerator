@@ -13,6 +13,7 @@ the caller's runtime agent name.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import inspect
@@ -113,7 +114,24 @@ class MCPToolPlane:
             raise ValueError("WORKBENCH_MCP_TOKEN_SHA256 must be a 64-character lowercase hex SHA-256 digest")
         self.bearer_token_sha256 = bearer_token_sha256
         self._credential = credential
+        self._owns_credential = False
         self._search_opener = search_opener
+
+    def _resolve_credential(self):
+        if self._credential is None and self.search_endpoint:
+            from azure.identity import DefaultAzureCredential
+
+            self._credential = DefaultAzureCredential()
+            self._owns_credential = True
+        return self._credential
+
+    def close(self) -> None:
+        if self._owns_credential and self._credential is not None:
+            close_fn = getattr(self._credential, "close", None)
+            if callable(close_fn):
+                close_fn()
+            self._credential = None
+            self._owns_credential = False
 
     @property
     def knowledge_search_mode(self) -> str:
@@ -137,7 +155,7 @@ class MCPToolPlane:
                 agent_name,
                 search_endpoint=self.search_endpoint,
                 search_index=self.search_index,
-                search_credential=self._credential,
+                search_credential=self._resolve_credential(),
                 search_opener=self._search_opener,
             ))
         mapping = {fn.__name__: fn for fn in tools}
@@ -320,8 +338,10 @@ def mcp_router(settings, plane: MCPToolPlane) -> APIRouter:
         if origin is not None and origin not in settings.origins:
             return api_error(request, 403, "origin_rejected")
 
-        has_bearer = _bearer_authorized(request, plane.bearer_token_sha256)
-        if not has_bearer and not request_allowed(request, settings.origins):
+        if plane.bearer_token_sha256:
+            if not _bearer_authorized(request, plane.bearer_token_sha256):
+                return api_error(request, 403, "origin_rejected")
+        elif not request_allowed(request, settings.origins):
             return api_error(request, 403, "origin_rejected")
 
         if not gate.try_admit():
@@ -387,7 +407,8 @@ def mcp_router(settings, plane: MCPToolPlane) -> APIRouter:
             if not MCP_AGENT_NAME_PATTERN.fullmatch(agent_name):
                 return _jsonrpc_error(req_id, RPC_INVALID_PARAMS, "Invalid X-MCP-Agent-Name header")
 
-            succeeded, receipt_json = plane.call_tool(
+            succeeded, receipt_json = await asyncio.to_thread(
+                plane.call_tool,
                 tool_name,
                 arguments,
                 agent_name=agent_name,

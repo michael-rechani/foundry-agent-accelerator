@@ -1047,13 +1047,17 @@ class ChatReviews:
 
     def _admit_multi_targets(self, targets, prompt):
         estimated_tokens = estimate_input_tokens(prompt)
-        for target in targets:
-            deployment, template_id = self.deployment_for(target), target.get("template_id")
-            wait = self.budgets.try_admit(deployment, template_id, input_tokens=estimated_tokens)
-            if wait:
-                LOGGER.info(json.dumps({"event": "workbench_model_busy", "deployment": deployment,
-                                        "template_id": template_id, "retry_after": wait}))
-                return wait
+        requests = [
+            (self.deployment_for(target), target.get("template_id"), estimated_tokens)
+            for target in targets
+        ]
+        wait = self.budgets.try_admit_many(requests)
+        if wait:
+            deployments = sorted({dep for dep, _, _ in requests if dep})
+            LOGGER.info(json.dumps({"event": "workbench_model_busy", "deployments": deployments,
+                                    "template_ids": [target.get("template_id") for target in targets],
+                                    "retry_after": wait}))
+            return wait
         return 0
 
     async def _run_multi_specialists(self, request_id, started, decision, prompt, thread=None):
@@ -1424,6 +1428,7 @@ def create_app(settings=None, gateway=None, history_store=None, publisher=None, 
             await gateway.close()
             if history_store is not None:
                 await history_store.close()
+            mcp_plane.close()
 
     application = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     application.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.hosts))

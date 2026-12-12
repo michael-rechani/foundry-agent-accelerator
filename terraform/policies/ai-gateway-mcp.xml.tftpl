@@ -16,10 +16,16 @@
         <validate-content unspecified-content-type-action="prevent" max-size="65536" size-exceeded-action="prevent" id="request-validation">
           <content type="application/json" validate-as="json" action="prevent" />
         </validate-content>
+        <rewrite-uri template="" copy-unmatched-params="false" />
       </when>
     </choose>
+    <set-header name="Authorization" exists-action="delete" />
     <set-header name="api-key" exists-action="delete" />
     <set-header name="Ocp-Apim-Subscription-Key" exists-action="delete" />
+    <set-header name="X-Workbench-Request" exists-action="override"><value>1</value></set-header>
+%{ if mcp_backend_token_named_value != null ~}
+    <set-header name="Authorization" exists-action="override"><value>Bearer {{${mcp_backend_token_named_value}}}</value></set-header>
+%{ endif ~}
     <set-header name="x-ms-client-request-id" exists-action="override"><value>@(context.RequestId.ToString())</value></set-header>
     <set-backend-service backend-id="${backend_id}" />
   </inbound>

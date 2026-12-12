@@ -940,7 +940,7 @@ class VoiceLiveService:
         })
         started = time.monotonic()
         serialized_args = raw_arguments if raw_arguments is not None else json.dumps(arguments)
-        raw_output = run_tool(functions, {"name": name, "arguments": serialized_args})
+        raw_output = await asyncio.to_thread(run_tool, functions, {"name": name, "arguments": serialized_args})
         duration_ms = round((time.monotonic() - started) * 1000)
         receipt_status, receipt_output = _parse_tool_receipt(raw_output)
         await self._safe_send(websocket, {

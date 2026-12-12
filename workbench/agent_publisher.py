@@ -8,6 +8,7 @@ from copy import deepcopy
 from azure.core.exceptions import ResourceNotFoundError
 
 from agent_package import runtime_package as build_runtime_package
+from agent_runtime.main import demo_policy
 
 
 class PublicationError(Exception):
@@ -232,7 +233,7 @@ class FoundryPublisher:
                     metadata=ownership(document),
                     definition=PromptAgentDefinition(
                         model=document["model"],
-                        instructions=document["instructions"],
+                        instructions=demo_policy(document["template_id"]) + document["instructions"],
                     ),
                 )
             else:

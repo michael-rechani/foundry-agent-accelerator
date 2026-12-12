@@ -15,7 +15,7 @@ from azure.ai.projects.models import (
 from azure.core.exceptions import ResourceNotFoundError
 
 from agent_publisher import FoundryPublisher, PublicationError, ownership, runtime_package, service_error_code
-from agent_runtime.main import build_agent
+from agent_runtime.main import build_agent, demo_policy
 from log_capture import CapturedLabLogs
 
 
@@ -388,7 +388,7 @@ class PublisherTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         serialized = submitted["definition"].as_dict()
         self.assertEqual(serialized["kind"], "prompt")
         self.assertEqual(serialized["model"], "configured-model")
-        self.assertEqual(serialized["instructions"], self.document["instructions"])
+        self.assertEqual(serialized["instructions"], demo_policy("prompt-only") + self.document["instructions"])
         self.assertEqual(submitted["metadata"]["workbench_agent_kind"], "prompt")
         self.assertEqual(self.events[0][0], "publishing")
         self.assertEqual(self.document["status"], "ready")

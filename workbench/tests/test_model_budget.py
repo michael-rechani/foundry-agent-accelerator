@@ -158,6 +158,29 @@ class ModelBudgetsTests(unittest.TestCase):
         self.assertEqual(budgets.try_admit(BUSY_MODEL, "huge", now=60), 10)
         self.assertEqual(budgets.try_admit(BUSY_MODEL, "huge", now=70), 0)
 
+    def test_try_admit_many_is_atomic_across_deployments_and_combined_targets(self):
+        budgets = self.budgets({
+            BUSY_MODEL: {"requests_per_minute": 2, "tokens_per_minute": 10000},
+            OTHER_MODEL: {"requests_per_minute": 2, "tokens_per_minute": 10000},
+        })
+        self.assertEqual(budgets.try_admit(BUSY_MODEL, "big", now=0), 0)
+        self.assertEqual(budgets.try_admit(BUSY_MODEL, "big", now=5), 0)
+        # First target on OTHER_MODEL would fit, second target on BUSY_MODEL is blocked -> NEITHER is counted.
+        wait = budgets.try_admit_many(
+            [(OTHER_MODEL, "small", 0), (BUSY_MODEL, "small", 0)],
+            now=10,
+        )
+        self.assertEqual(wait, 50)
+        self.assertEqual(list(budgets.recent[OTHER_MODEL]), [])
+        self.assertEqual(len(budgets.recent[BUSY_MODEL]), 2)
+        # When both fit, both are recorded together.
+        self.assertEqual(
+            budgets.try_admit_many([(OTHER_MODEL, "small", 0), (OTHER_MODEL, "big", 0)], now=15),
+            0,
+        )
+        self.assertEqual(list(budgets.recent[OTHER_MODEL]), [(15, 1000), (15, 5000)])
+
+
     def test_the_wait_is_whole_seconds_between_one_and_the_window(self):
         budgets = self.budgets()
         self.assertEqual(budgets.try_admit(BUSY_MODEL, "huge", now=0), 0)

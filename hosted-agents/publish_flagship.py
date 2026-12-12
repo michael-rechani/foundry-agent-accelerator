@@ -17,6 +17,7 @@ for import_path in (str(HOSTED_AGENTS_DIR), str(WORKBENCH_DIR)):
         sys.path.insert(0, import_path)
 
 from agent_package import runtime_package  # noqa: E402
+from agent_runtime.main import demo_policy  # noqa: E402
 from deployment import (  # noqa: E402
     AgentProfile,
     _env_nonempty,
@@ -98,7 +99,7 @@ def build_flagship_profile(
             source_directory=runtime_dir,
             name=entry["agent"],
             description=f"Flagship Lab prompt agent: {entry['label']} ({entry['id']})",
-            instructions=entry["instructions"],
+            instructions=demo_policy(entry["id"]) + entry["instructions"],
             smoke_test_prompt=entry.get("sample_input", ""),
             agent_kind="prompt",
         )

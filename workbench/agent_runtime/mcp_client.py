@@ -165,7 +165,7 @@ def validate_search_index(index_name: str) -> str:
 
 
 def validate_mcp_server_url(server_url: str, *, allow_localhost: bool = False) -> str:
-    """Validate the private Streamable-HTTP MCP server URL (`/api/mcp` or `/mcp`)."""
+    """Validate the private Streamable-HTTP MCP server URL (`/api/mcp`, `/mcp`, or `/ai-gateway/mcp`)."""
     if not isinstance(server_url, str) or not server_url.strip():
         raise ValueError("WORKBENCH_MCP_SERVER_URL must be a non-empty URL")
     cleaned = server_url.strip()
@@ -173,8 +173,8 @@ def validate_mcp_server_url(server_url: str, *, allow_localhost: bool = False) -
     hostname = (parsed.hostname or "").lower()
     if parsed.username or parsed.password or parsed.params or parsed.fragment:
         raise ValueError("WORKBENCH_MCP_SERVER_URL must not contain credentials or fragments")
-    if parsed.path not in ("/api/mcp", "/mcp"):
-        raise ValueError("WORKBENCH_MCP_SERVER_URL path must be /api/mcp or /mcp")
+    if parsed.path not in ("/api/mcp", "/mcp", "/ai-gateway/mcp"):
+        raise ValueError("WORKBENCH_MCP_SERVER_URL path must be /api/mcp, /mcp, or /ai-gateway/mcp")
     if allow_localhost and hostname in LOCAL_TEST_HOSTS and parsed.scheme in ("http", "https"):
         return cleaned
     if (
@@ -325,8 +325,6 @@ def search_policy_guidance_data(
         raise ValueError("query must contain between 2 and 300 characters")
     if any(ord(ch) < 32 for ch in cleaned):
         raise ValueError("query must contain printable text only")
-    if ".." in cleaned or "/" in cleaned or "\\" in cleaned:
-        raise ValueError("query contains unsupported path characters")
 
     endpoint = (
         search_endpoint if search_endpoint is not None

@@ -3,6 +3,7 @@
 A preview applies the same fixed policy, template instructions and simulated tools a created agent
 uses, on the model deployment that creation would pick. Nothing is published or stored in Foundry.
 """
+import asyncio
 import inspect
 import json
 import re
@@ -376,9 +377,14 @@ async def run_preview(client, *, template_id, model, prompt, reasoning=False, us
             if streaming and isinstance(call.get("name"), str) and call["name"]:
                 await on_event({"type": "status", "stage": "tool", "tool": call["name"]})
             tool_output = (
-                mcp_plane.run_responses_tool_call(call, agent_name=PREVIEW_AGENT, template_id=template_id)
+                await asyncio.to_thread(
+                    mcp_plane.run_responses_tool_call,
+                    call,
+                    agent_name=PREVIEW_AGENT,
+                    template_id=template_id,
+                )
                 if mcp_plane is not None
-                else run_tool(functions, call)
+                else await asyncio.to_thread(run_tool, functions, call)
             )
             result = {"type": "function_call_output", "call_id": call.get("call_id"), "output": tool_output}
             items.append(result)

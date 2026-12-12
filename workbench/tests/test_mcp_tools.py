@@ -52,7 +52,14 @@ class KnowledgeSearchTests(unittest.TestCase):
         )
         self.assertEqual(purchasing["matches"][0]["source_id"], "KB-PRC-001")
 
-        for bad in ("", " ", "../secret", "a/b", "zzznotapolicyterm"):
+        slash_query = search_policy_guidance_data(
+            "SEV-1/SEV-2 escalation",
+            template_id="customer-support-escalation",
+            search_endpoint="",
+        )
+        self.assertEqual(slash_query["matches"][0]["source_id"], "KB-SUP-001")
+
+        for bad in ("", " ", "bad\x00query", "zzznotapolicyterm"):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 search_policy_guidance_data(bad, search_endpoint="")
 
@@ -138,9 +145,15 @@ class MCPServerAndClientTests(unittest.TestCase):
         )
 
     def test_mcp_jsonrpc_lifecycle_template_scoping_and_auth_boundaries(self):
-        # Missing origin and missing bearer token is rejected.
-        unauth = self.client.post("/api/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"})
-        self.assertEqual(unauth.status_code, 403)
+        # Missing bearer token is rejected even with X-Workbench-Request or Origin when a token hash is set.
+        for extra_headers in ({}, {"X-Workbench-Request": "1"}, self.origin_headers):
+            with self.subTest(headers=extra_headers):
+                unauth = self.client.post(
+                    "/api/mcp",
+                    headers=extra_headers,
+                    json={"jsonrpc": "2.0", "id": 1, "method": "ping"},
+                )
+                self.assertEqual(unauth.status_code, 403)
 
         # Cross-site browser requests are rejected even with Origin.
         cross_site = self.client.post(
@@ -168,15 +181,15 @@ class MCPServerAndClientTests(unittest.TestCase):
         )
         self.assertEqual(notif.status_code, 202)
 
-        # Template-scoped tools/list and tools/call enforce per-template allowlist.
+        # Template-scoped tools/call enforces per-template allowlist and permits slash-containing policy phrases.
         call_ok = self.client.post(
             "/api/mcp",
-            headers={**self.bearer_headers, "X-Workbench-Template-Id": "customer-support-escalation"},
+            headers={**self.bearer_headers, "X-MCP-Template-Id": "customer-support-escalation"},
             json={
                 "jsonrpc": "2.0",
                 "id": 2,
                 "method": "tools/call",
-                "params": {"name": "search_policy_guidance", "arguments": {"query": "credit approval"}},
+                "params": {"name": "search_policy_guidance", "arguments": {"query": "SEV-1/SEV-2 credit approval"}},
             },
         )
         self.assertEqual(call_ok.status_code, 200)
@@ -186,19 +199,43 @@ class MCPServerAndClientTests(unittest.TestCase):
         self.assertEqual(payload["status"], "succeeded")
         self.assertIn("KB-SUP-001", payload["output"])
 
-        # Cross-template tool invocation is refused with MCP isError.
-        call_blocked = self.client.post(
+        # Same tool + valid arguments succeeds under its owning template and is refused cross-template.
+        call_owner = self.client.post(
             "/api/mcp",
-            headers={**self.bearer_headers, "X-Workbench-Template-Id": "customer-support-escalation"},
+            headers={**self.bearer_headers, "X-MCP-Template-Id": "purchasing-order-assistant"},
             json={
                 "jsonrpc": "2.0",
                 "id": 3,
                 "method": "tools/call",
-                "params": {"name": "lookup_catalog_item", "arguments": {"item_id": "CAT-DEMO-101"}},
+                "params": {"name": "lookup_catalog_item", "arguments": {"item_query": "CAT-DEMO-101"}},
+            },
+        )
+        self.assertEqual(call_owner.status_code, 200)
+        self.assertFalse(call_owner.json()["result"]["isError"])
+
+        call_blocked = self.client.post(
+            "/api/mcp",
+            headers={**self.bearer_headers, "X-MCP-Template-Id": "customer-support-escalation"},
+            json={
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "tools/call",
+                "params": {"name": "lookup_catalog_item", "arguments": {"item_query": "CAT-DEMO-101"}},
             },
         )
         self.assertEqual(call_blocked.status_code, 200)
-        self.assertTrue(call_blocked.json()["result"]["isError"])
+        blocked_result = call_blocked.json()["result"]
+        self.assertTrue(blocked_result["isError"])
+        self.assertEqual(json.loads(blocked_result["content"][0]["text"])["error"], "Invalid tool call")
+
+        # Unknown template scopes fail closed with JSON-RPC -32602.
+        unknown_scope = self.client.post(
+            "/api/mcp",
+            headers={**self.bearer_headers, "X-MCP-Template-Id": "unknown-template"},
+            json={"jsonrpc": "2.0", "id": 5, "method": "tools/list", "params": {}},
+        )
+        self.assertEqual(unknown_scope.status_code, 200)
+        self.assertEqual(unknown_scope.json()["error"]["code"], -32602)
 
     def test_wrap_tools_with_mcp_proxies_calls_over_streamable_http_and_validates_urls(self):
         tools = [
@@ -243,6 +280,10 @@ class MCPServerAndClientTests(unittest.TestCase):
         self.assertEqual(
             validate_mcp_server_url("https://apim-demo.azure-api.net/mcp"),
             "https://apim-demo.azure-api.net/mcp",
+        )
+        self.assertEqual(
+            validate_mcp_server_url("https://apim-demo.azure-api.net/ai-gateway/mcp"),
+            "https://apim-demo.azure-api.net/ai-gateway/mcp",
         )
 
     def test_hosted_runtime_configuration_validates_optional_mcp_and_search_vars(self):

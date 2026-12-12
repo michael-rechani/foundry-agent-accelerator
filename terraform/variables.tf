@@ -390,8 +390,10 @@ variable "ai_gateway" {
     mcp_calls_per_minute          = optional(number, 60)
     secondary_openai_endpoints    = optional(list(string), [])
     content_safety_endpoint       = optional(string, null)
+    content_safety_resource_id    = optional(string, null)
     content_safety_threshold      = optional(number, 4)
     mcp_backend_url               = optional(string, null)
+    mcp_backend_token_secret_id   = optional(string, null)
     enable_streaming              = optional(bool, false)
     circuit_breaker_failure_count = optional(number, 3)
     circuit_breaker_trip_duration = optional(string, "PT1M")
@@ -439,19 +441,25 @@ variable "ai_gateway" {
 
   validation {
     condition = var.ai_gateway == null ? true : (
+      (var.ai_gateway.content_safety_endpoint == null) == (var.ai_gateway.content_safety_resource_id == null) &&
       (var.ai_gateway.content_safety_endpoint == null || can(regex("^https://[A-Za-z0-9][A-Za-z0-9-]{1,62}\\.cognitiveservices\\.azure\\.com$", var.ai_gateway.content_safety_endpoint))) &&
+      (var.ai_gateway.content_safety_resource_id == null || can(regex("^/subscriptions/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/resourceGroups/[A-Za-z0-9._()-]+/providers/Microsoft\\.CognitiveServices/accounts/[A-Za-z0-9][A-Za-z0-9-]{1,62}$", var.ai_gateway.content_safety_resource_id))) &&
       var.ai_gateway.content_safety_threshold >= 0 &&
       var.ai_gateway.content_safety_threshold <= 6 &&
       floor(var.ai_gateway.content_safety_threshold) == var.ai_gateway.content_safety_threshold
     )
-    error_message = "ai_gateway.content_safety_endpoint must be null or an https://<name>.cognitiveservices.azure.com URL, and content_safety_threshold must be an integer 0..6."
+    error_message = "ai_gateway.content_safety_endpoint and content_safety_resource_id must both be null or both be valid Azure AI Content Safety values, and content_safety_threshold must be an integer 0..6."
   }
 
   validation {
-    condition = var.ai_gateway == null || var.ai_gateway.mcp_backend_url == null ? true : (
-      can(regex("^https://[A-Za-z0-9][A-Za-z0-9.-]{1,252}/api/mcp$", var.ai_gateway.mcp_backend_url))
+    condition = var.ai_gateway == null ? true : (
+      (var.ai_gateway.mcp_backend_url == null || can(regex("^https://[A-Za-z0-9][A-Za-z0-9.-]{1,252}/api/mcp$", var.ai_gateway.mcp_backend_url))) &&
+      (var.ai_gateway.mcp_backend_token_secret_id == null || (
+        var.ai_gateway.mcp_backend_url != null &&
+        can(regex("^https://[A-Za-z0-9-]{3,24}\\.vault\\.azure\\.net/secrets/[A-Za-z0-9-]+(/[A-Za-z0-9]+)?$", var.ai_gateway.mcp_backend_token_secret_id))
+      ))
     )
-    error_message = "ai_gateway.mcp_backend_url must be null or an HTTPS /api/mcp endpoint URL without query strings or fragments."
+    error_message = "ai_gateway.mcp_backend_url must be null or an HTTPS /api/mcp endpoint URL, and mcp_backend_token_secret_id (when set) requires mcp_backend_url and must be an Azure Key Vault secret URL."
   }
 
   validation {

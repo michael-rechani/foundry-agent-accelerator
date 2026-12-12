@@ -5,6 +5,7 @@ locals {
   ai_gateway_models_backend   = local.ai_gateway_use_pool ? "foundry-openai-pool" : "foundry-openai-primary"
   ai_gateway_content_safety   = local.ai_gateway_enabled && var.ai_gateway.content_safety_endpoint != null
   ai_gateway_mcp_enabled      = local.ai_gateway_enabled && var.ai_gateway.mcp_backend_url != null
+  ai_gateway_mcp_token_nv     = local.ai_gateway_mcp_enabled && var.ai_gateway.mcp_backend_token_secret_id != null
   ai_gateway_caller_values    = local.ai_gateway_enabled ? join("", [for id in sort(tolist(var.ai_gateway.allowed_caller_object_ids)) : "<value>${id}</value>"]) : ""
   ai_gateway_client_app_ids   = local.ai_gateway_enabled ? sort(tolist(var.ai_gateway.allowed_client_app_ids)) : []
   ai_gateway_primary_endpoint = "https://${module.ai_foundry.ai_foundry_name}.services.ai.azure.com/openai"
@@ -119,18 +120,35 @@ resource "azapi_resource" "ai_gateway_openai_pool" {
   }
 }
 
+# Cognitive Services User: required by APIM's llm-content-safety policy so the
+# backend authenticates to Azure AI Content Safety with APIM's managed identity.
+resource "azurerm_role_assignment" "api_management_content_safety_user" {
+  count = local.ai_gateway_content_safety ? 1 : 0
+
+  principal_id       = module.api_management[0].resource.identity[0].principal_id
+  role_definition_id = "/subscriptions/${var.subscription_id}/providers/Microsoft.Authorization/roleDefinitions/a97b65f3-24c7-4388-baec-2e87135dc908"
+  scope              = var.ai_gateway.content_safety_resource_id
+  description        = "Foundry AI Gateway keyless Azure AI Content Safety access"
+}
+
 resource "azapi_resource" "ai_gateway_content_safety" {
   count = local.ai_gateway_content_safety ? 1 : 0
 
-  type      = "Microsoft.ApiManagement/service/backends@2024-05-01"
-  name      = "foundry-content-safety"
-  parent_id = module.api_management[0].resource_id
+  type                      = "Microsoft.ApiManagement/service/backends@2024-06-01-preview"
+  name                      = "foundry-content-safety"
+  parent_id                 = module.api_management[0].resource_id
+  schema_validation_enabled = false
   body = {
     properties = {
       description = "Azure AI Content Safety backend for AI Gateway prompt shielding and category filtering (uses APIM managed identity)."
       protocol    = "http"
       type        = "Single"
       url         = var.ai_gateway.content_safety_endpoint
+      credentials = {
+        managedIdentity = {
+          resource = "https://cognitiveservices.azure.com"
+        }
+      }
     }
   }
 }
@@ -169,6 +187,7 @@ resource "azurerm_api_management_api_policy" "ai_gateway_models" {
 
   depends_on = [
     azurerm_role_assignment.api_management_foundry_openai_user,
+    azurerm_role_assignment.api_management_content_safety_user,
     azapi_resource.ai_gateway_openai_primary,
     azapi_resource.ai_gateway_openai_pool,
     azapi_resource.ai_gateway_content_safety,
@@ -264,6 +283,20 @@ resource "azurerm_api_management_api" "ai_gateway_mcp" {
   subscription_required = false
 }
 
+resource "azurerm_api_management_named_value" "ai_gateway_mcp_backend_token" {
+  count = local.ai_gateway_mcp_token_nv ? 1 : 0
+
+  name                = "ai-gateway-mcp-backend-token"
+  resource_group_name = azurerm_resource_group.this.name
+  api_management_name = module.api_management[0].name
+  display_name        = "ai-gateway-mcp-backend-token"
+  secret              = true
+
+  value_from_key_vault {
+    secret_id = var.ai_gateway.mcp_backend_token_secret_id
+  }
+}
+
 resource "azurerm_api_management_api_policy" "ai_gateway_mcp" {
   count = local.ai_gateway_mcp_enabled ? 1 : 0
 
@@ -271,15 +304,19 @@ resource "azurerm_api_management_api_policy" "ai_gateway_mcp" {
   api_management_name = module.api_management[0].name
   resource_group_name = azurerm_resource_group.this.name
   xml_content = templatefile("${path.module}/policies/ai-gateway-mcp.xml.tftpl", {
-    tenant_id              = data.azurerm_client_config.current.tenant_id
-    audience               = var.ai_gateway.audience
-    allowed_client_app_ids = local.ai_gateway_client_app_ids
-    caller_values          = local.ai_gateway_caller_values
-    mcp_calls_per_minute   = var.ai_gateway.mcp_calls_per_minute
-    backend_id             = azapi_resource.ai_gateway_mcp_backend[0].name
+    tenant_id                     = data.azurerm_client_config.current.tenant_id
+    audience                      = var.ai_gateway.audience
+    allowed_client_app_ids        = local.ai_gateway_client_app_ids
+    caller_values                 = local.ai_gateway_caller_values
+    mcp_calls_per_minute          = var.ai_gateway.mcp_calls_per_minute
+    backend_id                    = azapi_resource.ai_gateway_mcp_backend[0].name
+    mcp_backend_token_named_value = local.ai_gateway_mcp_token_nv ? azurerm_api_management_named_value.ai_gateway_mcp_backend_token[0].name : null
   })
 
-  depends_on = [azapi_resource.ai_gateway_mcp_backend]
+  depends_on = [
+    azapi_resource.ai_gateway_mcp_backend,
+    azurerm_api_management_named_value.ai_gateway_mcp_backend_token,
+  ]
 }
 
 resource "azurerm_api_management_api_operation" "ai_gateway_mcp_rpc" {

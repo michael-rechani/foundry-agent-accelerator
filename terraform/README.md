@@ -479,17 +479,26 @@ publish governed model and MCP tool APIs through APIM Standard v2 (`ai-gateway.t
   `POST /v1/responses` and `POST /deployments/{deployment-id}/chat/completions`
   with Microsoft Entra ID JWT validation (allowlisted `oid` and
   `client-application-ids`), per-caller RPM `rate-limit-by-key`,
-  `azure-openai-token-limit`, optional `llm-content-safety` (`shield-prompt="true"`),
+  `azure-openai-token-limit`, JSON body validation (`64 KiB` cap) with forced
+  `store: false` (and `stream: false` unless `enable_streaming = true`),
+  optional `llm-content-safety` (`shield-prompt="true"` with Managed Identity
+  backend credentials + `Cognitive Services User` RBAC when both
+  `content_safety_endpoint` and `content_safety_resource_id` are set),
   `azure-openai-emit-token-metric`, system-assigned Managed Identity auth
   (`Cognitive Services User`), backend circuit breaking (`429`/`5xx`), optional
-  secondary failover pool (`secondary_endpoints`), and SSE streaming toggle.
+  secondary failover pool (`secondary_openai_endpoints`), and SSE streaming toggle.
 - **MCP Tool API (`ai_gateway_mcp_url` -> `/ai-gateway/mcp`):** Optional when
-  `mcp_backend_url` is set. Exposes `POST /` (JSON-RPC 2.0) and `GET /tools`
-  with Entra JWT allowlist, per-caller rate limiting, POST payload validation,
-  and header sanitization. Wire `workbench/infra` with `mcp_token_secret_id`,
-  `mcp_token_secret_resource_id`, and `mcp_gateway_subnet_prefix` (from
-  `api_management_subnet_prefix`) to enforce private ingress and shared-secret
-  bearer verification (`WORKBENCH_MCP_TOKEN_SHA256`).
+  `mcp_backend_url` is set. Exposes `POST /` (rewritten to `/api/mcp` without
+  trailing slash) and `GET /tools` with Entra JWT allowlist, per-caller rate
+  limiting, POST payload validation, caller `Authorization` stripping,
+  `X-Workbench-Request: 1`, and optional Key Vault-backed backend bearer token
+  injection (`mcp_backend_token_secret_id`). Wire `workbench/infra` with
+  `mcp_token_secret_id`, `mcp_token_secret_resource_id`, and
+  `mcp_gateway_subnet_prefix` (from `api_management_subnet_prefix`) to enforce
+  private ingress and shared-secret bearer verification
+  (`WORKBENCH_MCP_TOKEN_SHA256`). Note: when Lab EasyAuth is enabled
+  (`entra_auth_enabled = true`), configure `/api/mcp` route access or matching
+  Entra audience on the Container App before fronting it with APIM.
 
 Run `python -m unittest scripts/terraform/test_review_api_validation.py -v` for
 isolated input validation and rendered policy checks across both `review_api`

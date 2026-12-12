@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "workbench"))
 
 import publish_flagship  # noqa: E402
-from agent_runtime.main import read_configuration  # noqa: E402
+from agent_runtime.main import demo_policy, read_configuration  # noqa: E402
 
 
 class PublishFlagshipTests(unittest.TestCase):
@@ -37,6 +37,7 @@ class PublishFlagshipTests(unittest.TestCase):
                 self.assertEqual(entry["agent"], "document-intake-prompt-agent")
                 self.assertEqual(entry["agent_kind"], "prompt")
                 self.assertEqual(profile.agent_kind, "prompt")
+                self.assertEqual(profile.instructions, demo_policy(entry["id"]) + entry["instructions"])
                 self.assertIsNone(profile.code_archive)
                 self.assertEqual(profile.environment_variables, ())
                 continue

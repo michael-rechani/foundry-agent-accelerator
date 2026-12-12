@@ -255,13 +255,47 @@ run "ai_gateway_valid_full_config" {{
       mcp_calls_per_minute          = 120
       secondary_openai_endpoints    = ["https://backup-foundry.services.ai.azure.com/openai"]
       content_safety_endpoint       = "https://contoso-safety.cognitiveservices.azure.com"
+      content_safety_resource_id    = "/subscriptions/{GUID}/resourceGroups/rg-safety/providers/Microsoft.CognitiveServices/accounts/contoso-safety"
       content_safety_threshold      = 4
       mcp_backend_url               = "https://foundry-workbench.internal.eastus.azurecontainerapps.io/api/mcp"
+      mcp_backend_token_secret_id   = "https://kv-foundry-lab.vault.azure.net/secrets/mcp-backend-token"
       enable_streaming              = true
       circuit_breaker_failure_count = 5
       circuit_breaker_trip_duration = "PT2M"
     }}
   }}
+}}
+
+run "ai_gateway_content_safety_missing_resource_id_rejected" {{
+  command = plan
+
+  variables {{
+    enable_api_management = true
+    ai_gateway = {{
+      audience                  = "api://{GUID}"
+      allowed_caller_object_ids = ["{GUID}"]
+      allowed_client_app_ids    = ["{GUID}"]
+      content_safety_endpoint   = "https://contoso-safety.cognitiveservices.azure.com"
+    }}
+  }}
+
+  expect_failures = [var.ai_gateway]
+}}
+
+run "ai_gateway_mcp_token_without_backend_rejected" {{
+  command = plan
+
+  variables {{
+    enable_api_management = true
+    ai_gateway = {{
+      audience                    = "api://{GUID}"
+      allowed_caller_object_ids   = ["{GUID}"]
+      allowed_client_app_ids      = ["{GUID}"]
+      mcp_backend_token_secret_id = "https://kv-foundry-lab.vault.azure.net/secrets/mcp-backend-token"
+    }}
+  }}
+
+  expect_failures = [var.ai_gateway]
 }}
 
 run "ai_gateway_bad_secondary_endpoint_rejected" {{
@@ -346,6 +380,8 @@ EXPECTED_RUNS = (
     "ai_gateway_unpublished_by_default",
     "ai_gateway_requires_apim",
     "ai_gateway_valid_full_config",
+    "ai_gateway_content_safety_missing_resource_id_rejected",
+    "ai_gateway_mcp_token_without_backend_rejected",
     "ai_gateway_bad_secondary_endpoint_rejected",
     "ai_gateway_bad_content_safety_endpoint_rejected",
     "ai_gateway_bad_mcp_backend_rejected",
@@ -739,6 +775,12 @@ class ReviewApiValidationTests(unittest.TestCase):
                 inbound.find("azure-openai-token-limit").attrib.get("tokens-per-minute"),
                 "80000",
             )
+            models_validate = inbound.find("validate-content")
+            self.assertIsNotNone(models_validate)
+            assert models_validate is not None
+            self.assertEqual(models_validate.attrib.get("max-size"), "65536")
+            models_set_body = inbound.findtext("set-body") or ""
+            self.assertIn('body["store"] = false;', models_set_body)
             safety = inbound.find("llm-content-safety")
             self.assertIsNotNone(safety)
             assert safety is not None
@@ -774,6 +816,7 @@ class ReviewApiValidationTests(unittest.TestCase):
                     "caller_values": f"<value>{GUID}</value>",
                     "mcp_calls_per_minute": 90,
                     "backend_id": "workbench-mcp",
+                    "mcp_backend_token_named_value": "ai-gateway-mcp-backend-token",
                 }
             )
             mcp_rendered = _run_terraform(
@@ -794,6 +837,15 @@ class ReviewApiValidationTests(unittest.TestCase):
             assert mcp_inbound is not None and mcp_on_error is not None
             self.assertEqual(mcp_inbound.find("validate-azure-ad-token").attrib.get("tenant-id"), GUID)
             self.assertEqual(mcp_inbound.find("rate-limit-by-key").attrib.get("calls"), "90")
+            mcp_rewrite = mcp_inbound.find("choose/when/rewrite-uri")
+            self.assertIsNotNone(mcp_rewrite)
+            assert mcp_rewrite is not None
+            self.assertEqual(mcp_rewrite.attrib.get("template"), "")
+            self.assertEqual(mcp_rewrite.attrib.get("copy-unmatched-params"), "false")
+            mcp_headers = [(el.attrib.get("name"), el.attrib.get("exists-action"), el.findtext("value")) for el in mcp_inbound.findall("set-header")]
+            self.assertIn(("Authorization", "delete", None), mcp_headers)
+            self.assertIn(("X-Workbench-Request", "override", "1"), mcp_headers)
+            self.assertIn(("Authorization", "override", "Bearer {{ai-gateway-mcp-backend-token}}"), mcp_headers)
             self.assertEqual(
                 mcp_inbound.find("set-backend-service").attrib.get("backend-id"),
                 "workbench-mcp",
