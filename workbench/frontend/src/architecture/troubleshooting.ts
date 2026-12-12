@@ -372,6 +372,39 @@ function outboundPathTo(
   }
 }
 
+export type NodeRequestMatch = {
+  measurement: Measurement
+  diagnosis: RequestDiagnosis
+  isFaultHop: boolean
+}
+
+export function getRequestsTouchingNode(
+  nodeId: string,
+  measurements: readonly Measurement[],
+  archMode: ArchMode,
+  limit = 4,
+): NodeRequestMatch[] {
+  const matches: NodeRequestMatch[] = []
+  for (let i = measurements.length - 1; i >= 0; i -= 1) {
+    const measurement = measurements[i]
+    const diagnosis = diagnoseMeasurement(measurement, archMode)
+    const isFaultHop = diagnosis.faultNodeId === nodeId
+    if (isFaultHop || diagnosis.activeNodes.includes(nodeId)) {
+      matches.push({ measurement, diagnosis, isFaultHop })
+      if (matches.length >= limit) break
+    }
+  }
+  return matches
+}
+
+function isKnowledgeToolName(toolName: string): boolean {
+  return /search|knowledge|policy_guidance/i.test(toolName)
+}
+
+function isMcpToolName(toolName: string): boolean {
+  return /^mcp[_-]/i.test(toolName)
+}
+
 export function diagnoseMeasurement(
   measurement: Measurement,
   archMode: ArchMode,
@@ -397,21 +430,50 @@ export function diagnoseMeasurement(
     const failedTools = measurement.failedTools ?? []
     if (failedTools.length > 0) {
       const uniqueFailed = [...new Set(failedTools)]
+      const knowledgeToolFailed = uniqueFailed.some(isKnowledgeToolName)
+      const mcpToolFailed =
+        !knowledgeToolFailed && uniqueFailed.some(isMcpToolName)
+      const faultNodeId = knowledgeToolFailed
+        ? 'search'
+        : mcpToolFailed
+          ? 'aca'
+          : 'workers'
+      const activeNodes = knowledgeToolFailed
+        ? [...new Set([...path.nodes, 'search'])]
+        : path.nodes
+      const activeEdges = knowledgeToolFailed
+        ? [...new Set([...path.edges, 'e-pe-search'])]
+        : path.edges
+      const waves = knowledgeToolFailed
+        ? [...path.waves.slice(0, 3), ['e-pe-search'], ...path.waves.slice(3)]
+        : path.waves
       return {
         ...base,
         status: 'warning',
         badge: 'TOOL CHECK ISSUE',
         headline: `Reply finished (${durationLabel}), but a tool check failed`,
         detail: `Unverified tool call${uniqueFailed.length === 1 ? '' : 's'}: ${uniqueFailed.join(', ')}. The agent fell back or retried without a verified receipt.`,
-        faultNodeId: 'workers',
-        activeNodes: path.nodes,
-        activeEdges: path.edges,
-        waves: path.waves,
-        checks: [
-          'Open the reply in Chat and expand the tool checks to inspect the input arguments and error.',
-          'Check whether the hosted agent runtime needs an updated bundle or stricter tool schema.',
-          'Review Foundry project traces for the failed tool invocation.',
-        ],
+        faultNodeId,
+        activeNodes,
+        activeEdges,
+        waves,
+        checks: knowledgeToolFailed
+          ? [
+              'Inspect the AI Search Private Endpoint and MCP knowledge tool status via "Run live check" above.',
+              'Open the reply in Chat and expand the tool checks to inspect the query and error receipt.',
+              'Verify Search Index Data Reader RBAC and KNOWLEDGE_SEARCH_ENDPOINT / KNOWLEDGE_SEARCH_INDEX settings.',
+            ]
+          : mcpToolFailed
+            ? [
+                'Inspect the MCP Tool Plane probe on Container Apps (/api/mcp) via "Run live check" above.',
+                'Open the reply in Chat and expand the tool checks to inspect the MCP input arguments and error.',
+                'Check ContainerAppConsoleLogs for /api/mcp errors matching this Reference ID.',
+              ]
+            : [
+                'Open the reply in Chat and expand the tool checks to inspect the input arguments and error.',
+                'Check whether the hosted agent runtime needs an updated bundle or stricter tool schema.',
+                'Review Foundry project traces for the failed tool invocation.',
+              ],
       }
     }
     const routeSummary =
@@ -558,7 +620,12 @@ export function diagnoseMeasurement(
       measurement.outcome !== 'timed-out' &&
       code !== 'backend_unavailable' &&
       code !== 'timeout' &&
-      code !== 'incomplete_response')
+      code !== 'incomplete_response' &&
+      code !== 'cosmos_unavailable' &&
+      code !== 'history_unavailable' &&
+      !code.includes('cosmos') &&
+      code !== 'triage_error' &&
+      !code.includes('triage'))
   ) {
     const isWarn = code === 'busy' || httpStatus === 429
     return {
@@ -604,24 +671,66 @@ export function diagnoseMeasurement(
         measurement.message ||
         'The Container App tried to call Foundry privately and the backend connection failed.',
       faultNodeId: 'pebus',
-      activeNodes: ['client', 'frontdoor', 'aca', 'dnsmi', 'pebus', targetNode],
-      activeEdges: [
-        'e-client-afd',
-        'e-afd-aca',
-        'e-aca-dns',
-        'e-aca-pe',
-        targetEdge,
-      ],
-      waves: [
-        ['e-client-afd'],
-        ['e-afd-aca'],
-        ['e-aca-dns', 'e-aca-pe'],
-        [targetEdge],
-      ],
+      activeNodes: ['client', 'frontdoor', 'aca', 'pebus', targetNode],
+      activeEdges: ['e-client-afd', 'e-afd-aca', 'e-aca-pe', targetEdge],
+      waves: [['e-client-afd'], ['e-afd-aca'], ['e-aca-pe'], [targetEdge]],
       checks: [
         'Click "Run live check" to confirm whether Foundry or Cosmos DB is currently degraded.',
         'Verify Private DNS resolution for privatelink.services.ai.azure.com and cognitiveservices.azure.com.',
         'Confirm the Container App User-Assigned Managed Identity still has Cognitive Services User / Azure AI User RBAC.',
+      ],
+    }
+  }
+
+  // Cosmos DB / chat history failure
+  if (
+    code === 'cosmos_unavailable' ||
+    code === 'history_unavailable' ||
+    code.includes('cosmos')
+  ) {
+    return {
+      ...base,
+      status: 'error',
+      badge: 'COSMOS DB',
+      headline: 'Lab could not read or write chat state in Azure Cosmos DB',
+      detail:
+        measurement.message ||
+        'The private Cosmos DB request failed over the Private Endpoint.',
+      faultNodeId: 'cosmos',
+      activeNodes: ['client', 'frontdoor', 'aca', 'pebus', 'cosmos'],
+      activeEdges: ['e-client-afd', 'e-afd-aca', 'e-aca-pe', 'e-pe-cosmos'],
+      waves: [['e-client-afd'], ['e-afd-aca'], ['e-aca-pe'], ['e-pe-cosmos']],
+      checks: [
+        'Click "Run live check" above to verify live Cosmos DB Private Endpoint latency and status.',
+        'Confirm the Lab Managed Identity holds Cosmos DB Data Contributor RBAC with local auth disabled.',
+        'Check Cosmos DB RU throttling and Private DNS (privatelink.documents.azure.com).',
+      ],
+    }
+  }
+
+  // Auto-Route triage failure
+  if (
+    code === 'triage_failed' ||
+    code === 'routing_failed' ||
+    code.includes('triage')
+  ) {
+    const targetNode = archMode === 'current' ? 'coordinator' : 'triage'
+    const targetEdge = archMode === 'current' ? 'e-pe-coord' : 'e-pe-triage'
+    return {
+      ...base,
+      status: 'error',
+      badge: 'TRIAGE FAILED',
+      headline: 'Auto-Route triage could not classify the request',
+      detail:
+        measurement.message ||
+        'The intent-classification call failed before reaching a specialist agent.',
+      faultNodeId: targetNode,
+      activeNodes: ['client', 'frontdoor', 'aca', 'pebus', targetNode],
+      activeEdges: ['e-client-afd', 'e-afd-aca', 'e-aca-pe', targetEdge],
+      waves: [['e-client-afd'], ['e-afd-aca'], ['e-aca-pe'], [targetEdge]],
+      checks: [
+        'Verify the Triage model-router deployment in Microsoft Foundry is healthy and within TPM quota.',
+        'Retry with a specific specialist selected directly if Auto-Route triage is degraded.',
       ],
     }
   }
@@ -759,11 +868,18 @@ export function buildLiveHealthOverview(
     (health?.data?.status === 'disabled' ||
       (foundryStatus === 'off' && cosmosStatus === 'off'))
 
-  const searchNodeStatus: NodeHealthStatus = isPreview
+  const rawSearchNodeStatus: NodeHealthStatus = isPreview
     ? 'off'
     : mcpDetail?.searchStatus !== undefined
       ? mapDependencyStatus(mcpDetail.searchStatus, loading, checkError)
       : 'idle'
+  const searchSlow =
+    rawSearchNodeStatus === 'healthy' &&
+    mcpDetail?.searchMs !== undefined &&
+    mcpDetail.searchMs >= MCP_PROBE_SLOW_MS
+  const searchNodeStatus: NodeHealthStatus = searchSlow
+    ? 'warning'
+    : rawSearchNodeStatus
 
   let acaNodeStatus: NodeHealthStatus = labStatus
   if (acaNodeStatus === 'healthy' && mcpStatus === 'error') {
@@ -811,10 +927,15 @@ export function buildLiveHealthOverview(
     coordinator: mergeFaultStatus(foundryStatus, latestDiag, 'coordinator'),
     workers: mergeFaultStatus(foundryStatus, latestDiag, 'workers'),
     router: mergeFaultStatus(foundryStatus, latestDiag, 'router'),
-    cosmos: cosmosStatus,
+    cosmos: mergeFaultStatus(cosmosStatus, latestDiag, 'cosmos'),
   }
-  if (searchNodeStatus !== 'idle') {
-    nodeStatus.search = searchNodeStatus
+  const mergedSearchStatus = mergeFaultStatus(
+    searchNodeStatus,
+    latestDiag,
+    'search',
+  )
+  if (mergedSearchStatus !== 'idle') {
+    nodeStatus.search = mergedSearchStatus
   }
 
   const foundryChipMs =
@@ -1196,6 +1317,17 @@ export function getNodeDiagnostic(
     } else if (status === 'healthy') {
       summary =
         'Live read-only Azure AI Search probe over Private Endpoint succeeded.'
+    } else if (
+      status === 'warning' &&
+      mcp?.searchMs !== undefined &&
+      mcp.searchMs >= MCP_PROBE_SLOW_MS
+    ) {
+      const slowMs = formatMs(mcp.searchMs)
+      statusLabel = `Slow · ${slowMs}`
+      summary = `Live Azure AI Search probe succeeded over Private Endpoint, but responded in ${slowMs} (Slow · ${slowMs}, threshold ${MCP_PROBE_SLOW_MS}ms).`
+    } else if (status === 'warning') {
+      summary =
+        'Live Azure AI Search probe passed, or a recent knowledge tool call reported a warning.'
     } else if (status === 'error') {
       summary = mcp?.errorType
         ? `Live Azure AI Search probe over Private Endpoint failed (${mcp.errorType}).`

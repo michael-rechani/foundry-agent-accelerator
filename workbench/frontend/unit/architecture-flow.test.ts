@@ -8,17 +8,28 @@ import {
   ARCH_CONFIGS,
   BASE_NODES,
   DEFAULT_ARCH_MODE,
+  LAB_DEFAULT_NODE,
+  LAB_EDGE_IDS,
+  LAB_LANDSCAPE_ROUTES,
+  LAB_LAYOUTS,
+  LAB_NODE_IDS,
+  LAB_PE_COMPACT_CHIPS,
+  LAB_PORTRAIT_ROUTES,
+  LAB_TALL_BUS_ENDPOINTS,
   LAYOUTS,
   PE_COMPACT_CHIPS,
   getActiveEdgesForMode,
   getActiveStep,
   getArchConfig,
+  getLabEdges,
+  getLabNodes,
   getNextSpeed,
   getNextStepIndex,
   getNodesForMode,
   getOrientationForWidth,
   getScenario,
   getStepWaves,
+  resolveLabSelectedNode,
   resolveSelectedNode,
   type ArchMode,
   type Box,
@@ -32,6 +43,7 @@ import {
   buildLiveHealthOverview,
   diagnoseMeasurement,
   getNodeDiagnostic,
+  getRequestsTouchingNode,
   isIssueMeasurement,
 } from '../src/architecture/troubleshooting.ts'
 import type { DependencyHealthSnapshot } from '../src/dependency-health.ts'
@@ -370,6 +382,8 @@ describe('architecture flow topology', () => {
     assert.equal(resolveSelectedNode('streamlined', 'router'), 'router')
     assert.equal(getOrientationForWidth(640), 'portrait')
     assert.equal(getOrientationForWidth(1080), 'landscape')
+    assert.equal(getOrientationForWidth(640, 'lab'), 'landscape')
+    assert.equal(getOrientationForWidth(500, 'lab'), 'portrait')
   })
 
   it('registers #architecture in workspace navigation under Developer tools', () => {
@@ -566,6 +580,147 @@ describe('architecture flow topology', () => {
         fs.existsSync(wfPath),
         `BASE_NODES.github.specs.Workflows cites missing workflow: .github/workflows/${wf}`,
       )
+    }
+  })
+
+  it('defines a compact live-runtime lab topology excluding management and deploy-time nodes with zero overlaps or crossings', () => {
+    const labNodes = getLabNodes()
+    const labEdges = getLabEdges()
+    const labNodeIds = Object.keys(labNodes)
+    const labEdgeIds = new Set(labEdges.map((e) => e.id))
+
+    assert.deepEqual([...labNodeIds].sort(), [...LAB_NODE_IDS].sort())
+    assert.equal(labNodeIds.length, 9)
+    assert.equal(labEdges.length, LAB_EDGE_IDS.length)
+    assert.equal(LAB_DEFAULT_NODE, 'workers')
+    assert.equal(resolveLabSelectedNode('github'), 'workers')
+    assert.equal(resolveLabSelectedNode('search'), 'search')
+    assert.equal(LAB_TALL_BUS_ENDPOINTS.length, 3)
+    assert.equal(LAB_PE_COMPACT_CHIPS.length, 3)
+
+    // Excluded management VNet & unprobed deploy-time nodes must never appear in lab topology
+    for (const excluded of [
+      'github',
+      'runner',
+      'bastion',
+      'jumpbox',
+      'acr',
+      'keyvault',
+      'storage',
+      'monitor',
+      'dnsmi',
+      'delegated',
+    ]) {
+      assert.ok(!(excluded in labNodes), `lab topology should omit ${excluded}`)
+      assert.ok(
+        !(excluded in LAB_LAYOUTS.landscape.nodes),
+        `lab landscape layout should omit ${excluded}`,
+      )
+      assert.ok(
+        !(excluded in LAB_LAYOUTS.portrait.nodes),
+        `lab portrait layout should omit ${excluded}`,
+      )
+    }
+
+    for (const orientation of ['landscape', 'portrait'] as const) {
+      const layout = LAB_LAYOUTS[orientation]
+      assert.deepEqual(
+        layout.zones.map((z) => z.id),
+        ['z-edge', 'z-work', 'z-foundry', 'z-data'],
+      )
+      for (let i = 0; i < labNodeIds.length; i += 1) {
+        for (let j = i + 1; j < labNodeIds.length; j += 1) {
+          const a = layout.nodes[labNodeIds[i]]
+          const b = layout.nodes[labNodeIds[j]]
+          const overlapX = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)
+          const overlapY = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)
+          assert.ok(
+            overlapX <= 0 || overlapY <= 0,
+            `lab ${orientation}: ${labNodeIds[i]} overlaps ${labNodeIds[j]}`,
+          )
+        }
+      }
+    }
+
+    for (const ep of LAB_TALL_BUS_ENDPOINTS) {
+      for (const eid of ep.edges) {
+        assert.ok(labEdgeIds.has(eid), `lab bus row ${ep.label} unknown ${eid}`)
+      }
+    }
+    for (const chip of LAB_PE_COMPACT_CHIPS) {
+      for (const eid of chip.edges) {
+        assert.ok(labEdgeIds.has(eid), `lab chip ${chip.label} unknown ${eid}`)
+      }
+    }
+
+    // Lab landscape routes: inside viewBox, zero non-endpoint node-interior intersections, zero crossings
+    const landscapePolys = new Map<string, Point[]>()
+    for (const edge of labEdges) {
+      const pts = sampleSvgPath(LAB_LANDSCAPE_ROUTES[edge.id])
+      assert.ok(pts.length >= 2, `lab landscape ${edge.id} has < 2 points`)
+      for (const pt of pts) {
+        assert.ok(
+          pt.x >= 0 &&
+            pt.x <= LAB_LAYOUTS.landscape.w &&
+            pt.y >= 0 &&
+            pt.y <= LAB_LAYOUTS.landscape.h,
+          `lab landscape ${edge.id} leaves viewBox at (${pt.x}, ${pt.y})`,
+        )
+      }
+      for (const nodeId of labNodeIds) {
+        if (nodeId === edge.from || nodeId === edge.to) continue
+        const box = LAB_LAYOUTS.landscape.nodes[nodeId]
+        for (let i = 0; i < pts.length - 1; i += 1) {
+          assert.equal(
+            segmentIntersectsBoxInterior(pts[i], pts[i + 1], box),
+            false,
+            `lab landscape ${edge.id} passes through node ${nodeId}`,
+          )
+        }
+      }
+      landscapePolys.set(edge.id, pts)
+    }
+
+    for (let i = 0; i < labEdges.length; i += 1) {
+      for (let j = i + 1; j < labEdges.length; j += 1) {
+        const p1 = landscapePolys.get(labEdges[i].id)!
+        const p2 = landscapePolys.get(labEdges[j].id)!
+        for (let a = 0; a < p1.length - 1; a += 1) {
+          for (let b = 0; b < p2.length - 1; b += 1) {
+            assert.equal(
+              segmentsProperlyCross(p1[a], p1[a + 1], p2[b], p2[b + 1]),
+              false,
+              `lab landscape conduits ${labEdges[i].id} and ${labEdges[j].id} cross`,
+            )
+          }
+        }
+      }
+    }
+
+    // Lab portrait routes: comfortably inside viewBox and zero non-endpoint node-interior intersections
+    for (const edge of labEdges) {
+      const pts = sampleSvgPath(LAB_PORTRAIT_ROUTES[edge.id])
+      assert.ok(pts.length >= 2, `lab portrait ${edge.id} has < 2 points`)
+      for (const pt of pts) {
+        assert.ok(
+          pt.x >= 6 &&
+            pt.x <= LAB_LAYOUTS.portrait.w - 6 &&
+            pt.y >= 6 &&
+            pt.y <= LAB_LAYOUTS.portrait.h - 6,
+          `lab portrait ${edge.id} clips viewBox edge at (${pt.x}, ${pt.y})`,
+        )
+      }
+      for (const nodeId of labNodeIds) {
+        if (nodeId === edge.from || nodeId === edge.to) continue
+        const box = LAB_LAYOUTS.portrait.nodes[nodeId]
+        for (let i = 0; i < pts.length - 1; i += 1) {
+          assert.equal(
+            segmentIntersectsBoxInterior(pts[i], pts[i + 1], box),
+            false,
+            `lab portrait ${edge.id} passes through node ${nodeId}`,
+          )
+        }
+      }
     }
   })
 })
@@ -1060,5 +1215,200 @@ describe('live troubleshooting diagnostics', () => {
       'streamlined',
     )
     assert.equal(triageOverview.nodeStatus.triage, 'warning')
+  })
+
+  it('maps every live streamlined diagnosis onto visible lab runtime nodes/edges and indexes recent requests per hop', () => {
+    const validLabNodes = new Set<string>(LAB_NODE_IDS)
+    const validLabEdges = new Set<string>(LAB_EDGE_IDS)
+
+    const samples: Array<{
+      label: string
+      measurement: Measurement
+      expectedFault: string | null
+    }> = [
+      {
+        label: 'normal auto-route turn',
+        measurement: makeMeasurement({
+          id: 'm-ok',
+          routedViaAuto: true,
+          routedTarget: 'Document Assistant',
+        }),
+        expectedFault: null,
+      },
+      {
+        label: 'WAF 403',
+        measurement: makeMeasurement({
+          id: 'm-403',
+          outcome: 'failed',
+          httpStatus: 403,
+          errorCode: 'request_not_allowed',
+        }),
+        expectedFault: 'frontdoor',
+      },
+      {
+        label: 'Private Link 503',
+        measurement: makeMeasurement({
+          id: 'm-503',
+          outcome: 'failed',
+          httpStatus: 503,
+          errorCode: 'backend_unavailable',
+        }),
+        expectedFault: 'pebus',
+      },
+      {
+        label: 'Cosmos history error',
+        measurement: makeMeasurement({
+          id: 'm-cosmos',
+          outcome: 'failed',
+          httpStatus: 503,
+          errorCode: 'cosmos_unavailable',
+        }),
+        expectedFault: 'cosmos',
+      },
+      {
+        label: 'Triage routing error',
+        measurement: makeMeasurement({
+          id: 'm-triage',
+          outcome: 'failed',
+          httpStatus: 502,
+          errorCode: 'triage_error',
+          routedViaAuto: true,
+        }),
+        expectedFault: 'triage',
+      },
+      {
+        label: 'Knowledge / AI Search tool error',
+        measurement: makeMeasurement({
+          id: 'm-search-tool',
+          outcome: 'completed',
+          failedTools: ['search_knowledge_base'],
+        }),
+        expectedFault: 'search',
+      },
+      {
+        label: 'MCP tool error',
+        measurement: makeMeasurement({
+          id: 'm-mcp-tool',
+          outcome: 'completed',
+          failedTools: ['mcp_list_orders'],
+        }),
+        expectedFault: 'aca',
+      },
+      {
+        label: 'Specialist tool error',
+        measurement: makeMeasurement({
+          id: 'm-spec-tool',
+          outcome: 'completed',
+          failedTools: ['calculate_bulk_quote'],
+        }),
+        expectedFault: 'workers',
+      },
+      {
+        label: 'Rate limit 429',
+        measurement: makeMeasurement({
+          id: 'm-429',
+          outcome: 'failed',
+          httpStatus: 429,
+          errorCode: 'busy',
+        }),
+        expectedFault: 'aca',
+      },
+      {
+        label: 'Content filter / model safety',
+        measurement: makeMeasurement({
+          id: 'm-filter',
+          outcome: 'failed',
+          errorCode: 'content_filtered',
+        }),
+        expectedFault: 'router',
+      },
+      {
+        label: 'Timeout 504',
+        measurement: makeMeasurement({
+          id: 'm-504',
+          outcome: 'timed-out',
+          httpStatus: 504,
+          errorCode: 'timeout',
+        }),
+        expectedFault: 'workers',
+      },
+    ]
+
+    for (const { label, measurement, expectedFault } of samples) {
+      const diag = diagnoseMeasurement(measurement, 'streamlined')
+      assert.equal(
+        diag.faultNodeId,
+        expectedFault,
+        `${label}: expected faultNodeId ${expectedFault}, got ${diag.faultNodeId}`,
+      )
+      if (diag.faultNodeId) {
+        assert.ok(
+          validLabNodes.has(diag.faultNodeId),
+          `${label}: faultNodeId ${diag.faultNodeId} hidden in lab`,
+        )
+      }
+      for (const nid of diag.activeNodes) {
+        assert.ok(
+          validLabNodes.has(nid),
+          `${label}: activeNode ${nid} hidden in lab`,
+        )
+      }
+      for (const eid of diag.activeEdges) {
+        assert.ok(
+          validLabEdges.has(eid),
+          `${label}: activeEdge ${eid} hidden in lab`,
+        )
+      }
+      for (const wave of diag.waves) {
+        for (const eid of wave) {
+          assert.ok(
+            validLabEdges.has(eid),
+            `${label}: wave edge ${eid} hidden in lab`,
+          )
+        }
+      }
+    }
+
+    // Slow AI Search probe surfaces warning on search node
+    const slowSearchOverview = buildLiveHealthOverview(
+      {
+        ...readyHealth,
+        data: {
+          status: 'ready',
+          foundry: 'ready',
+          cosmos: 'ready',
+          mcp: 'ready',
+          mcpDetail: {
+            elapsedMs: 120,
+            toolCount: 10,
+            knowledgeMode: 'azure_ai_search',
+            searchStatus: 'ready',
+            searchMs: 360,
+          },
+        },
+      },
+      [],
+      'streamlined',
+    )
+    assert.equal(slowSearchOverview.nodeStatus.search, 'warning')
+
+    // getRequestsTouchingNode surfaces matching recent requests with fault-hop accuracy
+    const allMeasurements = samples.map((s) => s.measurement)
+    const searchHits = getRequestsTouchingNode(
+      'search',
+      allMeasurements,
+      'streamlined',
+    )
+    assert.equal(searchHits.length, 1)
+    assert.equal(searchHits[0].measurement.id, 'm-search-tool')
+    assert.equal(searchHits[0].isFaultHop, true)
+
+    const edgeHits = getRequestsTouchingNode(
+      'frontdoor',
+      allMeasurements,
+      'streamlined',
+      3,
+    )
+    assert.equal(edgeHits.length, 3)
   })
 })

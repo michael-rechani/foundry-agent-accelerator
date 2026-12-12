@@ -508,7 +508,9 @@ test('revisions stop at the limit and the rest is left to the person', async ({
   }
   expect(tests.revisions).toHaveLength(2)
   await expect(panel.getByRole('button', { name: propose })).toHaveCount(0)
-  await expect(panel).toContainText('2 revisions is the limit here')
+  await expect(panel).toContainText(
+    '2 revisions is the limit here. Read the failed answers and change the instructions yourself in Build your own.',
+  )
 })
 
 for (const kind of ['unusable', 'unchanged'] as const)
