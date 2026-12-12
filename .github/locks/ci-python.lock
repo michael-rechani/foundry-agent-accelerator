@@ -225,9 +225,9 @@ azure-cosmos==4.17.1 \
 azure-identity==1.27.1 \
     --hash=sha256:27f2bab0b12b159128ea9d8c3b4afeb4b15254f042d8935f031f953b27454e23 \
     --hash=sha256:a6b87817ee08c59e79bc082698b247ab26ee9db368322437acb623fb29b21b13
-azure-monitor-opentelemetry-exporter==1.0.0b60 \
-    --hash=sha256:3193f70adcb9359e6320e704812c775e4918f95115fa2792edae53b2c4ff00c9 \
-    --hash=sha256:68c9ba06e17551975b1ad592cf20f985043ccad5df408b54d43cf2e1c504878c
+azure-monitor-opentelemetry-exporter==1.0.0b61 \
+    --hash=sha256:4f089ff78b09c03b4441fba3b8dce5ff1e82eb4ac6d076dbac0ed1626abbb1fb \
+    --hash=sha256:ef834d47698e6930f5f0cc3e267ad3eec17f4054b6a8c1d798520a4d94a78bea
 azure-storage-blob==12.31.1 \
     --hash=sha256:0d6e5b860a1357efc602db04cfa7c9950ac86126edcf7db89320cde281555fe5 \
     --hash=sha256:9e012d5f4ab658b7cb8a4581329d7a7aa2bf5f39b4d63baeefaae7f9e90fe6f0

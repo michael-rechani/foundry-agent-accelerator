@@ -1,0 +1,734 @@
+"""Unit tests for the opt-in, metadata-only OpenTelemetry GenAI telemetry emitter."""
+
+import json
+import os
+from types import SimpleNamespace
+import unittest
+from unittest.mock import AsyncMock, MagicMock, patch
+
+from azure.monitor.opentelemetry.exporter import AzureMonitorTraceExporter
+from fastapi.testclient import TestClient
+from opentelemetry import trace
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.trace import SpanKind, StatusCode
+
+from app import FoundryGateway, Settings, create_app
+from library_preview import PREVIEW_AGENT
+from log_capture import CapturedLabLogs
+from mcp_tools import MCPToolPlane
+from request_guard import ContentFilterBlocked
+from telemetry import PRIVACY_ENV_VARS, SERVICE_NAME, LabTelemetry
+
+VALID_TEST_CONNECTION_STRING = (
+    "InstrumentationKey=00000000-0000-0000-0000-000000000000;"
+    "IngestionEndpoint=https://eastus-0.in.applicationinsights.azure.com/;"
+    "LiveEndpoint=https://eastus.livediagnostics.monitor.azure.com/"
+)
+
+
+def _fake_response(
+    *,
+    status="completed",
+    text="Sensitive reply body SECRET_REPLY_7711",
+    model="gpt-5.4-mini-2026-03-17",
+    input_tokens=120,
+    output_tokens=45,
+    output=None,
+    incomplete_details=None,
+):
+    output_items = list(output) if output is not None else [
+        {
+            "type": "message",
+            "role": "assistant",
+            "content": [{"type": "output_text", "text": text}],
+        }
+    ]
+    usage_obj = None
+    if input_tokens is not None or output_tokens is not None:
+        total = (input_tokens or 0) + (output_tokens or 0)
+        usage_obj = SimpleNamespace(
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            total_tokens=total,
+            input_tokens_details=SimpleNamespace(cached_tokens=0),
+            output_tokens_details=SimpleNamespace(reasoning_tokens=0),
+            model_dump=lambda: {
+                "input_tokens": input_tokens,
+                "output_tokens": output_tokens,
+                "total_tokens": total,
+                "input_tokens_details": {"cached_tokens": 0},
+                "output_tokens_details": {"reasoning_tokens": 0},
+            },
+        )
+    return SimpleNamespace(
+        status=status,
+        output_text=text,
+        model=model,
+        usage=usage_obj,
+        incomplete_details=incomplete_details,
+        error=None,
+        metadata={},
+        model_extra={},
+        model_dump=lambda **_kwargs: {"output": output_items},
+    )
+
+
+def _span_text_blob(span) -> str:
+    payload = {
+        "name": span.name,
+        "attributes": dict(span.attributes or {}),
+        "resource": dict(span.resource.attributes or {}),
+        "status": getattr(span.status, "description", None),
+        "events": [
+            {"name": ev.name, "attributes": dict(ev.attributes or {})}
+            for ev in (span.events or ())
+        ],
+    }
+    return json.dumps(payload, default=str)
+
+
+class TelemetryInitializationTests(CapturedLabLogs, unittest.TestCase):
+    def test_disabled_by_default_when_connection_string_unset(self):
+        env = {k: v for k, v in os.environ.items() if k != "APPLICATIONINSIGHTS_CONNECTION_STRING"}
+        global_before = trace.get_tracer_provider()
+        with patch.dict(os.environ, env, clear=True):
+            telemetry = LabTelemetry.from_env()
+
+        self.assertFalse(telemetry.enabled)
+        self.assertIsNone(telemetry._provider)
+        self.assertIsNone(telemetry._tracer)
+        self.assertIsNone(telemetry._credential)
+        self.assertIs(trace.get_tracer_provider(), global_before)
+
+        with telemetry.trace_agent_invocation("customer-support-escalation-agent", "hosted") as rec:
+            rec.record_usage([{"reported_model": "gpt-4.1", "input_tokens": 10, "output_tokens": 5}])
+            rec.mark_error("timeout")
+        with telemetry.trace_tool_execution("lookup_order", "purchasing-order-assistant-agent") as rec:
+            rec.mark_error("tool_failed")
+        telemetry.shutdown()
+
+    def test_enabled_from_env_sets_privacy_vars_and_uses_managed_identity_when_client_id_present(self):
+        fake_cred = MagicMock()
+        fake_exporter = MagicMock()
+        global_before = trace.get_tracer_provider()
+        seen_env_at_exporter_init = {}
+
+        def _capture_exporter(**kwargs):
+            for key in PRIVACY_ENV_VARS:
+                seen_env_at_exporter_init[key] = os.environ.get(key)
+            return fake_exporter
+
+        env = {
+            "APPLICATIONINSIGHTS_CONNECTION_STRING": VALID_TEST_CONNECTION_STRING,
+            "AZURE_CLIENT_ID": "11111111-2222-3333-4444-555555555555",
+            "WORKBENCH_TELEMETRY_SKIP_HOSTED_AGENT_SPANS": "true",
+            "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT": "true",
+            "AZURE_TRACING_GEN_AI_CONTENT_RECORDING_ENABLED": "true",
+            "ENABLE_SENSITIVE_DATA": "true",
+        }
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch("azure.identity.ManagedIdentityCredential", return_value=fake_cred) as mi_cls,
+            patch("azure.identity.DefaultAzureCredential") as dac_cls,
+            patch(
+                "azure.monitor.opentelemetry.exporter.AzureMonitorTraceExporter",
+                side_effect=_capture_exporter,
+            ) as exp_cls,
+        ):
+            telemetry = LabTelemetry.from_env()
+            try:
+                self.assertTrue(telemetry.enabled)
+                self.assertTrue(telemetry.skip_hosted_agent_spans)
+                self.assertEqual(seen_env_at_exporter_init, PRIVACY_ENV_VARS)
+                mi_cls.assert_called_once_with(client_id="11111111-2222-3333-4444-555555555555")
+                dac_cls.assert_not_called()
+                exp_cls.assert_called_once_with(
+                    connection_string=VALID_TEST_CONNECTION_STRING,
+                    credential=fake_cred,
+                    disable_offline_storage=True,
+                )
+                self.assertIs(trace.get_tracer_provider(), global_before)
+            finally:
+                telemetry.shutdown()
+                telemetry.shutdown()
+
+        fake_cred.close.assert_called_once()
+        self.assertFalse(telemetry.enabled)
+
+    def test_enabled_from_env_uses_default_azure_credential_without_client_id(self):
+        fake_cred = MagicMock()
+        fake_exporter = MagicMock()
+        env = {"APPLICATIONINSIGHTS_CONNECTION_STRING": VALID_TEST_CONNECTION_STRING}
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch("azure.identity.DefaultAzureCredential", return_value=fake_cred) as dac_cls,
+            patch("azure.identity.ManagedIdentityCredential") as mi_cls,
+            patch(
+                "azure.monitor.opentelemetry.exporter.AzureMonitorTraceExporter",
+                return_value=fake_exporter,
+            ),
+        ):
+            telemetry = LabTelemetry.from_env()
+            try:
+                self.assertTrue(telemetry.enabled)
+                self.assertFalse(telemetry.skip_hosted_agent_spans)
+                dac_cls.assert_called_once_with()
+                mi_cls.assert_not_called()
+            finally:
+                telemetry.shutdown()
+
+        fake_cred.close.assert_called_once()
+
+    def test_malformed_connection_string_degrades_cleanly_without_leaking_secret(self):
+        secret_cs = "MalformedConnectionString=SECRET_CONN_SENTINEL_88421"
+        env = {"APPLICATIONINSIGHTS_CONNECTION_STRING": secret_cs}
+        with patch.dict(os.environ, env, clear=True), self.assertLogs("uvicorn.error", level="WARNING") as captured:
+            telemetry = LabTelemetry.from_env()
+
+        self.assertFalse(telemetry.enabled)
+        self.assertIsNone(telemetry._provider)
+        self.assertIsNone(telemetry._credential)
+        self.assertTrue(
+            any("workbench_telemetry_init_failed" in msg for msg in captured.output),
+            f"Expected safe init warning in logs, got: {captured.output}",
+        )
+        for msg in captured.output:
+            self.assertNotIn("SECRET_CONN_SENTINEL_88421", msg)
+            self.assertNotIn(secret_cs, msg)
+
+        # App still starts cleanly when APPLICATIONINSIGHTS_CONNECTION_STRING is malformed.
+        settings = Settings(
+            "preview",
+            "https://example.services.ai.azure.com/api/projects/test",
+            ("localhost",),
+            ("http://localhost",),
+        )
+        with patch.dict(os.environ, env, clear=True):
+            with TestClient(create_app(settings), base_url="http://localhost") as client:
+                response = client.get("/healthz")
+                self.assertEqual(response.status_code, 200)
+
+
+class TelemetrySpanSchemaTests(unittest.TestCase):
+    def setUp(self):
+        self.exporter = InMemorySpanExporter()
+        self.telemetry = LabTelemetry.from_span_processor(SimpleSpanProcessor(self.exporter))
+
+    def tearDown(self):
+        self.telemetry.shutdown()
+
+    def test_invoke_agent_span_attributes_and_usage_sum(self):
+        with self.telemetry.trace_agent_invocation(
+            agent_name="customer-support-escalation-agent",
+            agent_kind="hosted",
+            routing_mode="direct",
+        ) as recorder:
+            recorder.record_usage([
+                {"reported_model": "gpt-5.4-mini-2026-03-17", "input_tokens": 110, "output_tokens": 40},
+                {"model": "gpt-5.4-mini-2026-03-17", "input_tokens": 90, "output_tokens": 35},
+            ])
+
+        spans = self.exporter.get_finished_spans()
+        self.assertEqual(len(spans), 1)
+        span = spans[0]
+        self.assertEqual(span.name, "invoke_agent customer-support-escalation-agent")
+        self.assertEqual(span.kind, SpanKind.CLIENT)
+        self.assertEqual(span.resource.attributes["service.name"], SERVICE_NAME)
+        self.assertEqual(span.attributes["gen_ai.operation.name"], "invoke_agent")
+        self.assertEqual(span.attributes["gen_ai.agent.name"], "customer-support-escalation-agent")
+        self.assertEqual(span.attributes["obs.agent.kind"], "hosted")
+        self.assertEqual(span.attributes["obs.routing.mode"], "direct")
+        self.assertEqual(span.attributes["gen_ai.response.model"], "gpt-5.4-mini-2026-03-17")
+        self.assertEqual(span.attributes["gen_ai.usage.input_tokens"], 200)
+        self.assertEqual(span.attributes["gen_ai.usage.output_tokens"], 75)
+        self.assertNotEqual(span.status.status_code, StatusCode.ERROR)
+        self.assertEqual(len(span.events), 0)
+
+    def test_missing_provider_model_and_tokens_are_omitted_never_fabricated(self):
+        with self.telemetry.trace_agent_invocation(
+            agent_name="document-intake-prompt-agent",
+            agent_kind="prompt",
+        ) as recorder:
+            recorder.record_usage([
+                {
+                    "reported_model": None,
+                    "model_status": "not_reported",
+                    "input_tokens": None,
+                    "output_tokens": None,
+                },
+                {
+                    "model": "   ",
+                    "input_tokens": True,
+                    "output_tokens": -5,
+                },
+            ])
+
+        spans = self.exporter.get_finished_spans()
+        self.assertEqual(len(spans), 1)
+        attrs = dict(spans[0].attributes)
+        self.assertNotIn("gen_ai.response.model", attrs)
+        self.assertNotIn("gen_ai.usage.input_tokens", attrs)
+        self.assertNotIn("gen_ai.usage.output_tokens", attrs)
+        self.assertNotIn("obs.routing.mode", attrs)
+
+    def test_unhandled_exception_sets_safe_error_code_and_never_leaks_message(self):
+        with self.assertRaises(RuntimeError):
+            with self.telemetry.trace_agent_invocation(
+                agent_name="finance-contract-control-agent",
+                agent_kind="hosted",
+            ):
+                raise RuntimeError("Echoed user prompt: alice@contoso.com SECRET_PROMPT_4419")
+
+        spans = self.exporter.get_finished_spans()
+        self.assertEqual(len(spans), 1)
+        span = spans[0]
+        self.assertEqual(span.status.status_code, StatusCode.ERROR)
+        self.assertEqual(span.status.description, "error")
+        self.assertEqual(len(span.events), 0)
+        blob = _span_text_blob(span)
+        self.assertNotIn("alice@contoso.com", blob)
+        self.assertNotIn("SECRET_PROMPT_4419", blob)
+
+    def test_mark_error_clamps_unallowlisted_error_text(self):
+        with self.telemetry.trace_agent_invocation(
+            agent_name="purchasing-order-assistant-agent",
+            agent_kind="hosted",
+        ) as recorder:
+            recorder.mark_error("raw stack trace with user SSN 123-45-6789")
+
+        span = self.exporter.get_finished_spans()[0]
+        self.assertEqual(span.status.status_code, StatusCode.ERROR)
+        self.assertEqual(span.status.description, "error")
+        self.assertNotIn("123-45-6789", _span_text_blob(span))
+
+    def test_skip_hosted_agent_spans_only_skips_hosted_kind(self):
+        exporter = InMemorySpanExporter()
+        telemetry = LabTelemetry.from_span_processor(
+            SimpleSpanProcessor(exporter),
+            skip_hosted_agent_spans=True,
+        )
+        try:
+            with telemetry.trace_agent_invocation("customer-support-escalation-agent", "hosted"):
+                pass
+            with telemetry.trace_agent_invocation("document-intake-prompt-agent", "prompt"):
+                pass
+            with telemetry.trace_agent_invocation("library-preview", "preview"):
+                pass
+            with telemetry.trace_agent_invocation("auto-route-triage", "triage"):
+                pass
+            with telemetry.trace_tool_execution("lookup_order", "purchasing-order-assistant-agent"):
+                pass
+        finally:
+            telemetry.shutdown()
+
+        spans = exporter.get_finished_spans()
+        names = [span.name for span in spans]
+        self.assertEqual(
+            names,
+            [
+                "invoke_agent document-intake-prompt-agent",
+                "invoke_agent library-preview",
+                "invoke_agent auto-route-triage",
+                "execute_tool lookup_order",
+            ],
+        )
+
+    def test_azure_monitor_exporter_maps_client_and_internal_spans_to_app_dependencies(self):
+        with self.telemetry.trace_agent_invocation(
+            agent_name="customer-support-escalation-agent",
+            agent_kind="hosted",
+            routing_mode="direct",
+        ) as recorder:
+            recorder.record_usage([
+                {"reported_model": "gpt-5.4-mini-2026-03-17", "input_tokens": 150, "output_tokens": 60},
+            ])
+        with self.telemetry.trace_tool_execution(
+            tool_name="lookup_order",
+            agent_name="purchasing-order-assistant-agent",
+        ) as recorder:
+            recorder.mark_error("tool_failed")
+
+        spans = self.exporter.get_finished_spans()
+        self.assertEqual(len(spans), 2)
+
+        az_exporter = AzureMonitorTraceExporter(
+            connection_string=VALID_TEST_CONNECTION_STRING,
+            disable_offline_storage=True,
+        )
+        try:
+            agent_envelope = az_exporter._span_to_envelope(spans[0])
+            tool_envelope = az_exporter._span_to_envelope(spans[1])
+        finally:
+            az_exporter.shutdown()
+
+        self.assertEqual(agent_envelope.data.base_type, "RemoteDependencyData")
+        self.assertEqual(agent_envelope.tags.get("ai.cloud.role"), SERVICE_NAME)
+        self.assertTrue(agent_envelope.data.base_data.success)
+        agent_props = agent_envelope.data.base_data.properties
+        self.assertEqual(agent_props["gen_ai.operation.name"], "invoke_agent")
+        self.assertEqual(agent_props["gen_ai.agent.name"], "customer-support-escalation-agent")
+        self.assertEqual(agent_props["gen_ai.response.model"], "gpt-5.4-mini-2026-03-17")
+        self.assertEqual(str(agent_props["gen_ai.usage.input_tokens"]), "150")
+        self.assertEqual(str(agent_props["gen_ai.usage.output_tokens"]), "60")
+        self.assertEqual(agent_props["obs.agent.kind"], "hosted")
+        self.assertEqual(agent_props["obs.routing.mode"], "direct")
+
+        self.assertEqual(tool_envelope.data.base_type, "RemoteDependencyData")
+        self.assertEqual(tool_envelope.tags.get("ai.cloud.role"), SERVICE_NAME)
+        self.assertFalse(tool_envelope.data.base_data.success)
+        tool_props = tool_envelope.data.base_data.properties
+        self.assertEqual(tool_props["gen_ai.operation.name"], "execute_tool")
+        self.assertEqual(tool_props["gen_ai.tool.name"], "lookup_order")
+        self.assertEqual(tool_props["gen_ai.agent.name"], "purchasing-order-assistant-agent")
+
+
+class MCPToolPlaneTelemetryTests(unittest.TestCase):
+    def setUp(self):
+        self.exporter = InMemorySpanExporter()
+        self.telemetry = LabTelemetry.from_span_processor(SimpleSpanProcessor(self.exporter))
+        self.plane = MCPToolPlane(telemetry=self.telemetry)
+
+    def tearDown(self):
+        self.plane.close()
+        self.telemetry.shutdown()
+
+    def test_registered_tool_success_emits_metadata_only_execute_tool_span(self):
+        secret_arg = "ACCT-DEMO-4091"
+        ok, receipt = self.plane.call_tool(
+            "lookup_support_account",
+            {"account_id": secret_arg},
+            agent_name="customer-support-escalation-agent",
+            template_id="customer-support-escalation",
+        )
+        self.assertTrue(ok)
+        self.assertIn("Northwind Logistics", receipt)
+
+        spans = self.exporter.get_finished_spans()
+        self.assertEqual(len(spans), 1)
+        span = spans[0]
+        self.assertEqual(span.kind, SpanKind.INTERNAL)
+        self.assertEqual(span.name, "execute_tool lookup_support_account")
+        self.assertEqual(span.attributes["gen_ai.operation.name"], "execute_tool")
+        self.assertEqual(span.attributes["gen_ai.tool.name"], "lookup_support_account")
+        self.assertEqual(span.attributes["gen_ai.agent.name"], "customer-support-escalation-agent")
+        self.assertNotEqual(span.status.status_code, StatusCode.ERROR)
+
+        blob = _span_text_blob(span)
+        self.assertNotIn("ACCT-DEMO-4091", blob)
+        self.assertNotIn("account_id", blob)
+        self.assertNotIn("Northwind Logistics", blob)
+        self.assertNotIn("Dana Brooks", blob)
+
+    def test_unregistered_tool_and_invalid_agent_are_clamped_and_marked_error(self):
+        ok1, _ = self.plane.call_tool(
+            "user_injected_secret_tool_name",
+            {"prompt": "SECRET_ARG_111"},
+            agent_name="customer-support-escalation-agent",
+            template_id="customer-support-escalation",
+        )
+        self.assertFalse(ok1)
+
+        ok2, _ = self.plane.call_tool(
+            "lookup_support_account",
+            {"account_id": "ACCT-DEMO-4091"},
+            agent_name="alice.smith@contoso.com",
+            template_id="customer-support-escalation",
+        )
+        self.assertFalse(ok2)
+
+        spans = self.exporter.get_finished_spans()
+        self.assertEqual(len(spans), 2)
+
+        self.assertEqual(spans[0].name, "execute_tool invalid_tool")
+        self.assertEqual(spans[0].attributes["gen_ai.tool.name"], "invalid_tool")
+        self.assertEqual(spans[0].status.status_code, StatusCode.ERROR)
+        self.assertEqual(spans[0].status.description, "tool_failed")
+        self.assertNotIn("user_injected_secret_tool_name", _span_text_blob(spans[0]))
+        self.assertNotIn("SECRET_ARG_111", _span_text_blob(spans[0]))
+
+        self.assertEqual(spans[1].name, "execute_tool invalid_tool")
+        self.assertEqual(spans[1].attributes["gen_ai.agent.name"], "unknown")
+        self.assertEqual(spans[1].status.status_code, StatusCode.ERROR)
+        self.assertNotIn("alice.smith@contoso.com", _span_text_blob(spans[1]))
+
+    def test_tool_value_error_marks_error_without_leaking_error_text(self):
+        def failing_tool(query: str) -> str:
+            raise ValueError(f"Rejected sensitive query: {query}")
+
+        ok, _ = self.plane.call_tool(
+            "failing_tool",
+            {"query": "SECRET_QUERY_VALUE_999"},
+            agent_name="library-preview",
+            template_id="customer-support-escalation",
+            extra_functions={"failing_tool": failing_tool},
+        )
+        self.assertFalse(ok)
+
+        spans = self.exporter.get_finished_spans()
+        self.assertEqual(len(spans), 1)
+        span = spans[0]
+        self.assertEqual(span.attributes["gen_ai.tool.name"], "failing_tool")
+        self.assertEqual(span.status.status_code, StatusCode.ERROR)
+        self.assertEqual(span.status.description, "tool_failed")
+        self.assertEqual(len(span.events), 0)
+        self.assertNotIn("SECRET_QUERY_VALUE_999", _span_text_blob(span))
+
+
+class GatewayAndAppTelemetryWiringTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        super().setUp()
+        self.exporter = InMemorySpanExporter()
+        self.telemetry = LabTelemetry.from_span_processor(SimpleSpanProcessor(self.exporter))
+        self.settings = Settings(
+            "private",
+            "https://example.services.ai.azure.com/api/projects/test",
+            ("testserver",),
+            ("https://testserver",),
+        )
+        self.mcp_plane = MCPToolPlane(telemetry=self.telemetry)
+
+    def tearDown(self):
+        self.mcp_plane.close()
+        self.telemetry.shutdown()
+        super().tearDown()
+
+    def _gateway_with_mock_responses(self, responses, *, telemetry=None):
+        active_telemetry = telemetry if telemetry is not None else self.telemetry
+        gateway = FoundryGateway(self.settings, mcp_plane=self.mcp_plane, telemetry=active_telemetry)
+        client = MagicMock()
+        client.responses.create = AsyncMock(side_effect=responses)
+        project = MagicMock()
+        project.get_openai_client.return_value = client
+        gateway._project = project
+        return gateway
+
+    async def test_gateway_review_emits_invoke_agent_for_hosted_and_prompt_with_privacy_guardrails(self):
+        hosted_agent = {"id": "support", "agent": "customer-support-escalation-agent", "agent_kind": "hosted"}
+        prompt_agent = {"id": "intake", "agent": "document-intake-prompt-agent", "agent_kind": "prompt"}
+        gateway = self._gateway_with_mock_responses([
+            _fake_response(
+                text="Reply containing SECRET_REPLY_HOSTED",
+                model="gpt-5.4-mini-2026-03-17",
+                input_tokens=140,
+                output_tokens=55,
+            ),
+            _fake_response(
+                text="Reply containing SECRET_REPLY_PROMPT",
+                model="gpt-4.1-mini-2025-04-14",
+                input_tokens=80,
+                output_tokens=25,
+            ),
+        ])
+
+        status1, text1, _ = await gateway.review(
+            hosted_agent,
+            "User prompt SECRET_PROMPT_HOSTED from bob@contoso.com",
+            routing_mode="direct",
+        )
+        status2, text2, _ = await gateway.review(
+            prompt_agent,
+            "User prompt SECRET_PROMPT_PROMPT from carol@contoso.com",
+            routing_mode="single",
+        )
+        self.assertEqual(status1, "completed")
+        self.assertEqual(status2, "completed")
+        self.assertIn("SECRET_REPLY_HOSTED", text1)
+        self.assertIn("SECRET_REPLY_PROMPT", text2)
+
+        spans = self.exporter.get_finished_spans()
+        self.assertEqual(len(spans), 2)
+
+        hosted_span, prompt_span = spans
+        self.assertEqual(hosted_span.attributes["gen_ai.operation.name"], "invoke_agent")
+        self.assertEqual(hosted_span.attributes["gen_ai.agent.name"], "customer-support-escalation-agent")
+        self.assertEqual(hosted_span.attributes["obs.agent.kind"], "hosted")
+        self.assertEqual(hosted_span.attributes["obs.routing.mode"], "direct")
+        self.assertEqual(hosted_span.attributes["gen_ai.response.model"], "gpt-5.4-mini-2026-03-17")
+        self.assertEqual(hosted_span.attributes["gen_ai.usage.input_tokens"], 140)
+        self.assertEqual(hosted_span.attributes["gen_ai.usage.output_tokens"], 55)
+
+        self.assertEqual(prompt_span.attributes["gen_ai.agent.name"], "document-intake-prompt-agent")
+        self.assertEqual(prompt_span.attributes["obs.agent.kind"], "prompt")
+        self.assertEqual(prompt_span.attributes["obs.routing.mode"], "single")
+        self.assertEqual(prompt_span.attributes["gen_ai.response.model"], "gpt-4.1-mini-2025-04-14")
+        self.assertEqual(prompt_span.attributes["gen_ai.usage.input_tokens"], 80)
+        self.assertEqual(prompt_span.attributes["gen_ai.usage.output_tokens"], 25)
+
+        for span in spans:
+            blob = _span_text_blob(span)
+            for forbidden in (
+                "SECRET_PROMPT_HOSTED",
+                "SECRET_REPLY_HOSTED",
+                "SECRET_PROMPT_PROMPT",
+                "SECRET_REPLY_PROMPT",
+                "bob@contoso.com",
+                "carol@contoso.com",
+            ):
+                self.assertNotIn(forbidden, blob)
+
+    async def test_gateway_review_skip_hosted_still_emits_prompt_agent(self):
+        exporter = InMemorySpanExporter()
+        telemetry = LabTelemetry.from_span_processor(
+            SimpleSpanProcessor(exporter),
+            skip_hosted_agent_spans=True,
+        )
+        try:
+            gateway = self._gateway_with_mock_responses(
+                [_fake_response(), _fake_response()],
+                telemetry=telemetry,
+            )
+            await gateway.review({"agent": "customer-support-escalation-agent", "agent_kind": "hosted"}, "hi")
+            await gateway.review({"agent": "document-intake-prompt-agent", "agent_kind": "prompt"}, "hi")
+        finally:
+            telemetry.shutdown()
+
+        spans = exporter.get_finished_spans()
+        self.assertEqual(len(spans), 1)
+        self.assertEqual(spans[0].attributes["gen_ai.agent.name"], "document-intake-prompt-agent")
+        self.assertEqual(spans[0].attributes["obs.agent.kind"], "prompt")
+
+    async def test_gateway_review_error_outcomes_mark_safe_error_codes(self):
+        agent = {"agent": "customer-support-escalation-agent", "agent_kind": "hosted"}
+        incomplete_resp = _fake_response(status="incomplete", text="", model=None, input_tokens=None, output_tokens=None)
+        filtered_resp = _fake_response(
+            status="incomplete",
+            text="",
+            incomplete_details={"reason": "content_filter"},
+        )
+        gateway = self._gateway_with_mock_responses([
+            incomplete_resp,
+            filtered_resp,
+            TimeoutError("Request timed out with SECRET_TIMEOUT_INPUT"),
+        ])
+
+        status, _, _ = await gateway.review(agent, "prompt 1")
+        self.assertEqual(status, "incomplete")
+
+        with self.assertRaises(ContentFilterBlocked):
+            await gateway.review(agent, "prompt 2")
+
+        with self.assertRaises(TimeoutError):
+            await gateway.review(agent, "prompt 3")
+
+        spans = self.exporter.get_finished_spans()
+        self.assertEqual(len(spans), 3)
+        self.assertEqual(spans[0].status.status_code, StatusCode.ERROR)
+        self.assertEqual(spans[0].status.description, "incomplete_response")
+        self.assertEqual(spans[1].status.status_code, StatusCode.ERROR)
+        self.assertEqual(spans[1].status.description, "content_filtered")
+        self.assertEqual(spans[2].status.status_code, StatusCode.ERROR)
+        self.assertEqual(spans[2].status.description, "timeout")
+        self.assertNotIn("SECRET_TIMEOUT_INPUT", _span_text_blob(spans[2]))
+
+    async def test_gateway_classify_intent_emits_invoke_agent_triage_not_chat(self):
+        gateway = self._gateway_with_mock_responses([
+            _fake_response(
+                text='{"action":"direct","agent_id":"customer-support-escalation","confidence":"high","reason_code":"support"}',
+                model="gpt-5.4-mini-2026-03-17",
+                input_tokens=65,
+                output_tokens=22,
+            )
+        ])
+
+        result = await gateway.classify_intent(
+            "gpt-5.4-mini",
+            "Route this ticket",
+            "SECRET_TRIAGE_EXCERPT_551",
+        )
+        self.assertIn("direct", result)
+
+        spans = self.exporter.get_finished_spans()
+        self.assertEqual(len(spans), 1)
+        span = spans[0]
+        self.assertEqual(span.name, "invoke_agent auto-route-triage")
+        self.assertEqual(span.kind, SpanKind.CLIENT)
+        self.assertEqual(span.attributes["gen_ai.operation.name"], "invoke_agent")
+        self.assertEqual(span.attributes["gen_ai.agent.name"], "auto-route-triage")
+        self.assertEqual(span.attributes["obs.agent.kind"], "triage")
+        self.assertEqual(span.attributes["gen_ai.response.model"], "gpt-5.4-mini-2026-03-17")
+        self.assertEqual(span.attributes["gen_ai.usage.input_tokens"], 65)
+        self.assertEqual(span.attributes["gen_ai.usage.output_tokens"], 22)
+        self.assertNotIn("SECRET_TRIAGE_EXCERPT_551", _span_text_blob(span))
+
+    async def test_gateway_preview_emits_preview_span_and_correlated_execute_tool_child(self):
+        first_turn = _fake_response(
+            text="",
+            model="gpt-5.4-mini-2026-03-17",
+            input_tokens=100,
+            output_tokens=20,
+            output=[
+                {
+                    "type": "function_call",
+                    "call_id": "call_1",
+                    "name": "lookup_support_account",
+                    "arguments": json.dumps({"account_id": "ACCT-DEMO-4091"}),
+                }
+            ],
+        )
+        second_turn = _fake_response(
+            text="Preview answer SECRET_PREVIEW_REPLY",
+            model="gpt-5.4-mini-2026-03-17",
+            input_tokens=150,
+            output_tokens=40,
+        )
+        gateway = self._gateway_with_mock_responses([first_turn, second_turn])
+        preview_agent = {
+            "id": "library-preview:customer-support-escalation",
+            "agent": PREVIEW_AGENT,
+            "template_id": "customer-support-escalation",
+            "model_profile": "grounded",
+            "preview": True,
+        }
+
+        status, text, _ = await gateway.preview(
+            preview_agent,
+            "Preview prompt SECRET_PREVIEW_PROMPT",
+            routing_mode="single",
+        )
+        self.assertEqual(status, "completed")
+        self.assertIn("SECRET_PREVIEW_REPLY", text)
+
+        spans = self.exporter.get_finished_spans()
+        self.assertEqual(len(spans), 2)
+        tool_span, preview_span = spans[0], spans[1]
+
+        self.assertEqual(tool_span.attributes["gen_ai.operation.name"], "execute_tool")
+        self.assertEqual(tool_span.attributes["gen_ai.tool.name"], "lookup_support_account")
+        self.assertEqual(tool_span.attributes["gen_ai.agent.name"], PREVIEW_AGENT)
+
+        self.assertEqual(preview_span.attributes["gen_ai.operation.name"], "invoke_agent")
+        self.assertEqual(preview_span.attributes["gen_ai.agent.name"], PREVIEW_AGENT)
+        self.assertEqual(preview_span.attributes["obs.agent.kind"], "preview")
+        self.assertEqual(preview_span.attributes["obs.routing.mode"], "single")
+        self.assertEqual(preview_span.attributes["gen_ai.usage.input_tokens"], 250)
+        self.assertEqual(preview_span.attributes["gen_ai.usage.output_tokens"], 60)
+
+        # Child execute_tool shares the same trace_id as the parent invoke_agent span.
+        self.assertEqual(tool_span.context.trace_id, preview_span.context.trace_id)
+        self.assertEqual(tool_span.parent.span_id, preview_span.context.span_id)
+
+        for span in spans:
+            blob = _span_text_blob(span)
+            self.assertNotIn("SECRET_PREVIEW_PROMPT", blob)
+            self.assertNotIn("SECRET_PREVIEW_REPLY", blob)
+            self.assertNotIn("ACCT-DEMO-4091", blob)
+            self.assertNotIn("Northwind Logistics", blob)
+
+    def test_create_app_shuts_down_telemetry_on_lifespan_exit(self):
+        fake_telemetry = MagicMock(spec=LabTelemetry)
+        settings = Settings(
+            "preview",
+            "https://example.services.ai.azure.com/api/projects/test",
+            ("localhost",),
+            ("http://localhost",),
+        )
+        with TestClient(create_app(settings, telemetry=fake_telemetry), base_url="http://localhost") as client:
+            response = client.get("/healthz")
+            self.assertEqual(response.status_code, 200)
+            fake_telemetry.shutdown.assert_not_called()
+        fake_telemetry.shutdown.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

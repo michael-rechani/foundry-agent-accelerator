@@ -43,6 +43,7 @@ from request_guard import (
     ContentFilterBlocked, MAX_REQUEST_BYTES, RateGate, RequestRejected, api_error, is_content_filter_error,
     read_json_body, record_request_failure, request_allowed, response_content_filtered,
 )
+from telemetry import LabTelemetry
 from tool_receipts import execution_receipts
 from voice_live import DEFAULT_API_VERSION, VoiceLiveService
 
@@ -557,10 +558,32 @@ def _hosted_incomplete_log(
     }
 
 
+def _telemetry_error_code(problem):
+    """Map an invocation exception to an allowlisted metadata-only telemetry error code."""
+    if isinstance(problem, ModelBudgetWait):
+        return "busy"
+    if isinstance(problem, StreamTooLargeError):
+        return "response_too_large"
+    if isinstance(problem, TimeoutError):
+        return "timeout"
+    if isinstance(problem, ContentFilterBlocked) or is_content_filter_error(problem):
+        return "content_filtered"
+    if getattr(problem, "status_code", None) == 429:
+        return "busy"
+    return "backend_unavailable"
+
+
 class FoundryGateway:
-    def __init__(self, settings, *, mcp_plane: MCPToolPlane | None = None):
+    def __init__(
+        self,
+        settings,
+        *,
+        mcp_plane: MCPToolPlane | None = None,
+        telemetry: LabTelemetry | None = None,
+    ):
         self.settings = settings
         self.mcp_plane = mcp_plane
+        self._telemetry = telemetry if telemetry is not None else LabTelemetry.disabled()
         self._credential = self._project = self._http_client = None
         self._sessions = {}
 
@@ -614,138 +637,169 @@ class FoundryGateway:
             self._http_client = DefaultAsyncHttpxClient()
         return self._project
 
-    async def review(self, agent, prompt, thread=None, usage=None, on_event=None):
-        # Reuses the cached token and open connections. The per-agent client shares the pool, so closing it would close the pool.
-        client = self._review_project().get_openai_client(
-            agent_name=agent["agent"], timeout=self.settings.timeout, max_retries=0, http_client=self._http_client,
-        )
-        # A chat thread reuses its Foundry session to skip a hosted sandbox cold start. Prompt agents have no sandbox container.
-        is_prompt = agent.get("agent_kind") == "prompt"
-        key = (thread, agent["agent"]) if (not is_prompt and thread and self.settings.session_reuse_seconds > 0) else None
-        leased = self._sessions.pop(key, None) if key else None
-        reuse = "hit" if leased else "miss" if key else "disabled"
-        if leased and time.monotonic() - leased[1] >= self.settings.session_reuse_seconds:
-            leased = None
-            reuse = "expired"
-        LOGGER.info(json.dumps({"event": "workbench_session", "reuse": reuse, "cached_sessions": len(self._sessions)}))
-        started = time.monotonic()
-        had_history = isinstance(prompt, list)
-        options = {"extra_body": {"agent_session_id": leased[0]}} if leased else {}
-
-        async def _invoke(input_payload, call_options, diagnostics=None):
-            diagnostics = {} if diagnostics is None else diagnostics
-            saw_text = False
-            if on_event is not None:
-                stream = await client.responses.create(input=input_payload, store=False, stream=True, **call_options)
-                response, saw_text = await consume_response_stream(
-                    stream, on_event=on_event, diagnostics=diagnostics,
+    async def review(self, agent, prompt, thread=None, usage=None, on_event=None, *, routing_mode=None):
+        with self._telemetry.trace_agent_invocation(
+            agent_name=agent["agent"],
+            agent_kind=agent.get("agent_kind") or "hosted",
+            routing_mode=routing_mode,
+        ) as trace_recorder:
+            try:
+                # Reuses the cached token and open connections. The per-agent client shares the pool, so closing it would close the pool.
+                client = self._review_project().get_openai_client(
+                    agent_name=agent["agent"], timeout=self.settings.timeout, max_retries=0, http_client=self._http_client,
                 )
-            else:
-                response = await client.responses.create(input=input_payload, store=False, stream=False, **call_options)
-            output = response.model_dump().get("output", []) if response is not None else []
-            text = _response_text(response, output)
-            return response, output, text, saw_text, diagnostics.get("error_code")
+                # A chat thread reuses its Foundry session to skip a hosted sandbox cold start. Prompt agents have no sandbox container.
+                is_prompt = agent.get("agent_kind") == "prompt"
+                key = (thread, agent["agent"]) if (not is_prompt and thread and self.settings.session_reuse_seconds > 0) else None
+                leased = self._sessions.pop(key, None) if key else None
+                reuse = "hit" if leased else "miss" if key else "disabled"
+                if leased and time.monotonic() - leased[1] >= self.settings.session_reuse_seconds:
+                    leased = None
+                    reuse = "expired"
+                LOGGER.info(json.dumps({"event": "workbench_session", "reuse": reuse, "cached_sessions": len(self._sessions)}))
+                started = time.monotonic()
+                had_history = isinstance(prompt, list)
+                options = {"extra_body": {"agent_session_id": leased[0]}} if leased else {}
 
-        first_diagnostics = {}
-        try:
-            response, output, text, saw_text, stream_error_code = await _invoke(prompt, options, first_diagnostics)
-        except RuntimeError as problem:
-            if str(problem) != "response_stream_error" or not had_history or first_diagnostics.get("saw_text"):
+                async def _invoke(input_payload, call_options, diagnostics=None):
+                    diagnostics = {} if diagnostics is None else diagnostics
+                    saw_text = False
+                    if on_event is not None:
+                        stream = await client.responses.create(input=input_payload, store=False, stream=True, **call_options)
+                        response, saw_text = await consume_response_stream(
+                            stream, on_event=on_event, diagnostics=diagnostics,
+                        )
+                    else:
+                        response = await client.responses.create(input=input_payload, store=False, stream=False, **call_options)
+                    output = response.model_dump().get("output", []) if response is not None else []
+                    text = _response_text(response, output)
+                    return response, output, text, saw_text, diagnostics.get("error_code")
+
+                first_diagnostics = {}
+                try:
+                    response, output, text, saw_text, stream_error_code = await _invoke(prompt, options, first_diagnostics)
+                except RuntimeError as problem:
+                    if str(problem) != "response_stream_error" or not had_history or first_diagnostics.get("saw_text"):
+                        raise
+                    response, output, text, saw_text = None, [], "", False
+                    stream_error_code = first_diagnostics.get("error_code") or "response_stream_error"
+
+                if response is not None and response_content_filtered(response):
+                    raise ContentFilterBlocked("content_filter")
+                if response is not None:
+                    usage_entry = usage_record(response, agent_name=agent.get("agent"))
+                    if usage is not None:
+                        usage.append(usage_entry)
+                    trace_recorder.record_usage([usage_entry])
+
+                incomplete = response is None or response.status != "completed" or not text.strip()
+                rate_limited = _is_rate_limited_response(
+                    response, stream_error_code, bool(first_diagnostics.get("rate_limited")),
+                )
+                if incomplete and rate_limited:
+                    LOGGER.warning(json.dumps(_hosted_incomplete_log(
+                        agent, response, output,
+                        had_history=had_history, reuse=reuse,
+                        stream_error_code=stream_error_code, rate_limited=True, retrying_flattened=False,
+                    )))
+                    raise ModelBudgetWait(15)
+
+                if incomplete and had_history and not saw_text:
+                    LOGGER.warning(json.dumps(_hosted_incomplete_log(
+                        agent, response, output,
+                        had_history=had_history, reuse=reuse,
+                        stream_error_code=stream_error_code, rate_limited=False, retrying_flattened=True,
+                    )))
+                    if on_event is not None:
+                        await on_event({"type": "reset"})
+                    leased = None
+                    reuse = "retry_flattened"
+                    retry_diagnostics = {}
+                    response, output, text, _, stream_error_code = await _invoke(
+                        _flatten_hosted_history(prompt), {}, retry_diagnostics,
+                    )
+                    if response is not None and response_content_filtered(response):
+                        raise ContentFilterBlocked("content_filter")
+                    if response is not None:
+                        usage_entry = usage_record(response, agent_name=agent.get("agent"))
+                        if usage is not None:
+                            usage.append(usage_entry)
+                        trace_recorder.record_usage([usage_entry])
+                    incomplete = response is None or response.status != "completed" or not text.strip()
+                    rate_limited = _is_rate_limited_response(
+                        response, stream_error_code, bool(retry_diagnostics.get("rate_limited")),
+                    )
+                    if incomplete and rate_limited:
+                        LOGGER.warning(json.dumps(_hosted_incomplete_log(
+                            agent, response, output,
+                            had_history=had_history, reuse=reuse,
+                            stream_error_code=stream_error_code, rate_limited=True, retrying_flattened=False,
+                        )))
+                        raise ModelBudgetWait(15)
+
+                if incomplete:
+                    trace_recorder.mark_error("incomplete_response")
+                    LOGGER.warning(json.dumps(_hosted_incomplete_log(
+                        agent, response, output,
+                        had_history=had_history, reuse=reuse,
+                        stream_error_code=stream_error_code, rate_limited=rate_limited, retrying_flattened=False,
+                    )))
+                    if response is None:
+                        return "incomplete", "", []
+
+                if key and not incomplete:
+                    session_id = (getattr(response, "model_extra", None) or {}).get("agent_session_id") or (leased and leased[0])
+                    self._keep_session(key, session_id, leased[1] if leased and session_id == leased[0] else started)
+                if isinstance(text, str):
+                    cleaned = collapse_duplicate_hosted_reply(text, output)
+                    if cleaned != text:
+                        LOGGER.info(json.dumps({
+                            "event": "workbench_hosted_reply_duplicate_collapsed",
+                            "agent": agent.get("agent"),
+                        }))
+                        text = cleaned
+                return response.status, text, output
+            except Exception as problem:
+                trace_recorder.mark_error(_telemetry_error_code(problem))
                 raise
-            response, output, text, saw_text = None, [], "", False
-            stream_error_code = first_diagnostics.get("error_code") or "response_stream_error"
-
-        if response is not None and response_content_filtered(response):
-            raise ContentFilterBlocked("content_filter")
-        if usage is not None and response is not None:
-            usage.append(usage_record(response, agent_name=agent.get("agent")))
-
-        incomplete = response is None or response.status != "completed" or not text.strip()
-        rate_limited = _is_rate_limited_response(
-            response, stream_error_code, bool(first_diagnostics.get("rate_limited")),
-        )
-        if incomplete and rate_limited:
-            LOGGER.warning(json.dumps(_hosted_incomplete_log(
-                agent, response, output,
-                had_history=had_history, reuse=reuse,
-                stream_error_code=stream_error_code, rate_limited=True, retrying_flattened=False,
-            )))
-            raise ModelBudgetWait(15)
-
-        if incomplete and had_history and not saw_text:
-            LOGGER.warning(json.dumps(_hosted_incomplete_log(
-                agent, response, output,
-                had_history=had_history, reuse=reuse,
-                stream_error_code=stream_error_code, rate_limited=False, retrying_flattened=True,
-            )))
-            if on_event is not None:
-                await on_event({"type": "reset"})
-            leased = None
-            reuse = "retry_flattened"
-            retry_diagnostics = {}
-            response, output, text, _, stream_error_code = await _invoke(
-                _flatten_hosted_history(prompt), {}, retry_diagnostics,
-            )
-            if response is not None and response_content_filtered(response):
-                raise ContentFilterBlocked("content_filter")
-            if usage is not None and response is not None:
-                usage.append(usage_record(response, agent_name=agent.get("agent")))
-            incomplete = response is None or response.status != "completed" or not text.strip()
-            rate_limited = _is_rate_limited_response(
-                response, stream_error_code, bool(retry_diagnostics.get("rate_limited")),
-            )
-            if incomplete and rate_limited:
-                LOGGER.warning(json.dumps(_hosted_incomplete_log(
-                    agent, response, output,
-                    had_history=had_history, reuse=reuse,
-                    stream_error_code=stream_error_code, rate_limited=True, retrying_flattened=False,
-                )))
-                raise ModelBudgetWait(15)
-
-        if incomplete:
-            LOGGER.warning(json.dumps(_hosted_incomplete_log(
-                agent, response, output,
-                had_history=had_history, reuse=reuse,
-                stream_error_code=stream_error_code, rate_limited=rate_limited, retrying_flattened=False,
-            )))
-            if response is None:
-                return "incomplete", "", []
-
-        if key and not incomplete:
-            session_id = (getattr(response, "model_extra", None) or {}).get("agent_session_id") or (leased and leased[0])
-            self._keep_session(key, session_id, leased[1] if leased and session_id == leased[0] else started)
-        if isinstance(text, str):
-            cleaned = collapse_duplicate_hosted_reply(text, output)
-            if cleaned != text:
-                LOGGER.info(json.dumps({
-                    "event": "workbench_hosted_reply_duplicate_collapsed",
-                    "agent": agent.get("agent"),
-                }))
-                text = cleaned
-        return response.status, text, output
 
     async def preview(self, agent, prompt, thread=None, usage=None, admit_model_call=None, instructions=None,
-                      model=None, on_event=None):
+                      model=None, on_event=None, *, routing_mode=None):
         # A library preview calls the model deployment directly; there is no hosted agent or session to reuse.
-        deployment = model or self.settings.creation.model_for(agent["model_profile"])
-        client = self._review_project().get_openai_client(
-            timeout=self.settings.timeout, max_retries=0, http_client=self._http_client,
-        )
-        preview_options = {
-            "template_id": agent["template_id"], "model": deployment, "prompt": prompt,
-            "reasoning": self.settings.creation.preview_includes_encrypted_reasoning(
-                agent["model_profile"], deployment=deployment,
-            ),
-            "usage": usage, "admit_model_call": admit_model_call, "instructions": instructions,
-            "mcp_plane": self.mcp_plane,
-        }
-        if on_event is not None:
-            preview_options["on_event"] = on_event
-        status, text, output = await run_preview(client, **preview_options)
-        LOGGER.info(json.dumps({"event": "workbench_library_preview", "template_id": agent["template_id"],
-                                "deployment": deployment, "status": status,
-                                "tool_calls": sum(item.get("type") == "function_call" for item in output)}))
-        return status, text, output
+        call_usage = usage if usage is not None else []
+        usage_start = len(call_usage)
+        with self._telemetry.trace_agent_invocation(
+            agent_name=agent.get("agent") or agent["template_id"],
+            agent_kind="preview",
+            routing_mode=routing_mode,
+        ) as trace_recorder:
+            try:
+                deployment = model or self.settings.creation.model_for(agent["model_profile"])
+                client = self._review_project().get_openai_client(
+                    timeout=self.settings.timeout, max_retries=0, http_client=self._http_client,
+                )
+                preview_options = {
+                    "template_id": agent["template_id"], "model": deployment, "prompt": prompt,
+                    "reasoning": self.settings.creation.preview_includes_encrypted_reasoning(
+                        agent["model_profile"], deployment=deployment,
+                    ),
+                    "usage": call_usage, "admit_model_call": admit_model_call, "instructions": instructions,
+                    "mcp_plane": self.mcp_plane,
+                }
+                if on_event is not None:
+                    preview_options["on_event"] = on_event
+                status, text, output = await run_preview(client, **preview_options)
+                if status != "completed" or not isinstance(text, str) or not text.strip():
+                    trace_recorder.mark_error("incomplete_response")
+                LOGGER.info(json.dumps({"event": "workbench_library_preview", "template_id": agent["template_id"],
+                                        "deployment": deployment, "status": status,
+                                        "tool_calls": sum(item.get("type") == "function_call" for item in output)}))
+                return status, text, output
+            except Exception as problem:
+                trace_recorder.mark_error(_telemetry_error_code(problem))
+                raise
+            finally:
+                trace_recorder.record_usage(call_usage[usage_start:])
 
     async def classify_intent(
         self,
@@ -757,22 +811,36 @@ class FoundryGateway:
         max_output_tokens=TRIAGE_MAX_OUTPUT_TOKENS,
         usage=None,
     ):
-        client = self._review_project().get_openai_client(
-            timeout=timeout_seconds, max_retries=0, http_client=self._http_client,
-        )
-        response = await client.responses.create(
-            model=model,
-            instructions=instructions,
-            input=excerpt,
-            max_output_tokens=max_output_tokens,
-            store=False,
-            stream=False,
-        )
-        if response_content_filtered(response):
-            raise ContentFilterBlocked("content_filter")
-        if usage is not None and response is not None:
-            usage.append(usage_record(response))
-        return getattr(response, "output_text", "") or ""
+        with self._telemetry.trace_agent_invocation(
+            agent_name="auto-route-triage",
+            agent_kind="triage",
+        ) as trace_recorder:
+            try:
+                client = self._review_project().get_openai_client(
+                    timeout=timeout_seconds, max_retries=0, http_client=self._http_client,
+                )
+                response = await client.responses.create(
+                    model=model,
+                    instructions=instructions,
+                    input=excerpt,
+                    max_output_tokens=max_output_tokens,
+                    store=False,
+                    stream=False,
+                )
+                if response_content_filtered(response):
+                    raise ContentFilterBlocked("content_filter")
+                if response is not None:
+                    usage_entry = usage_record(response)
+                    if usage is not None:
+                        usage.append(usage_entry)
+                    trace_recorder.record_usage([usage_entry])
+                response_status = getattr(response, "status", None)
+                if response is None or (response_status is not None and response_status != "completed"):
+                    trace_recorder.mark_error("incomplete_response")
+                return getattr(response, "output_text", "") or ""
+            except Exception as problem:
+                trace_recorder.mark_error(_telemetry_error_code(problem))
+                raise
 
     def _keep_session(self, key, session_id, created):
         now, reuse = time.monotonic(), self.settings.session_reuse_seconds
@@ -1020,10 +1088,12 @@ class ChatReviews:
             )
         return await self.respond(request, agent, prompt, data.get("thread"), model=requested_model)
 
-    def _call_options(self, agent, deployment, thread, usage, model=None, on_event=None):
+    def _call_options(self, agent, deployment, thread, usage, model=None, on_event=None, routing_mode=None):
         options = {"thread": thread, "usage": usage}
         if on_event is not None:
             options["on_event"] = on_event
+        if routing_mode is not None and isinstance(self.gateway, FoundryGateway):
+            options["routing_mode"] = routing_mode
         if agent.get("preview"):
             if model is not None:
                 options["model"] = model
@@ -1208,7 +1278,7 @@ class ChatReviews:
             branch_usage = []
             deployment = self.deployment_for(target)
             call = self.gateway.preview if target.get("preview") else self.gateway.review
-            options = self._call_options(target, deployment, thread, branch_usage)
+            options = self._call_options(target, deployment, thread, branch_usage, routing_mode="multi")
             scoped_prompt = self._scope_multi_prompt(prompt, target, targets)
             try:
                 status, text, output = await call(target, scoped_prompt, **options)
@@ -1378,10 +1448,11 @@ class ChatReviews:
         usage = []
         deployment = model if model is not None else self.deployment_for(agent)
         specialist_started = time.monotonic()
+        routing_mode = routing.get("action") if isinstance(routing, dict) else "single"
         try:
             async with asyncio.timeout(self.settings.timeout):
                 call = self.gateway.preview if agent.get("preview") else self.gateway.review
-                options = self._call_options(agent, deployment, thread, usage, model=model)
+                options = self._call_options(agent, deployment, thread, usage, model=model, routing_mode=routing_mode)
                 status, text, output = await call(agent, prompt, **options)
             specialist_ms = max(0, round((time.monotonic() - specialist_started) * 1000))
             self._record_turn_timings(request, triage_ms=triage_ms, specialist_ms=specialist_ms)
@@ -1481,9 +1552,12 @@ class ChatReviews:
                     active_preview = bool(target.get("preview"))
                     deployment = model if model is not None else self.deployment_for(target)
                 specialist_started = time.monotonic()
+                routing_mode = routing.get("action") if isinstance(routing, dict) else "single"
                 async with asyncio.timeout(self.settings.timeout):
                     call = self.gateway.preview if target.get("preview") else self.gateway.review
-                    options = self._call_options(target, deployment, thread, usage, model=model, on_event=on_event)
+                    options = self._call_options(
+                        target, deployment, thread, usage, model=model, on_event=on_event, routing_mode=routing_mode,
+                    )
                     status, text, output = await call(target, prompt, **options)
                 specialist_ms = max(0, round((time.monotonic() - specialist_started) * 1000))
                 self._record_turn_timings(request, triage_ms=triage_ms, specialist_ms=specialist_ms)
@@ -1677,7 +1751,15 @@ class DependencyMonitor:
                 await self.probe()
 
 
-def create_app(settings=None, gateway=None, history_store=None, publisher=None, voice_live=None, mcp_plane=None):
+def create_app(
+    settings=None,
+    gateway=None,
+    history_store=None,
+    publisher=None,
+    voice_live=None,
+    mcp_plane=None,
+    telemetry=None,
+):
     settings = settings or Settings.from_env()
     settings.validate()
     agents = load_agents(settings.agents_path, settings.prebuilt_agent_models)
@@ -1689,12 +1771,14 @@ def create_app(settings=None, gateway=None, history_store=None, publisher=None, 
     default_agent = settings.default_agent or settings.visible_agents[0]
     if default_agent not in registry:
         raise ValueError("WORKBENCH_DEFAULT_AGENT must name a visible agent")
+    telemetry = telemetry if telemetry is not None else LabTelemetry.from_env()
     mcp_plane = mcp_plane or default_mcp_tool_plane(
         search_endpoint=settings.knowledge_search_endpoint,
         search_index=settings.knowledge_search_index,
         bearer_token_sha256=settings.mcp_token_sha256,
+        telemetry=telemetry,
     )
-    gateway = gateway or FoundryGateway(settings, mcp_plane=mcp_plane)
+    gateway = gateway or FoundryGateway(settings, mcp_plane=mcp_plane, telemetry=telemetry)
     model_gate = RateGate(20, 4)
     model_budgets = ModelBudgets(settings.model_limits, measured_answer_tokens(SCORECARDS))
     cosmos_endpoint = os.getenv("WORKBENCH_COSMOS_ENDPOINT")
@@ -1729,6 +1813,7 @@ def create_app(settings=None, gateway=None, history_store=None, publisher=None, 
             if history_store is not None:
                 await history_store.close()
             mcp_plane.close()
+            telemetry.shutdown()
 
     application = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     application.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.hosts))
