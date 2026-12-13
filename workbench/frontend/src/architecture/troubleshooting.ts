@@ -1377,11 +1377,29 @@ export function getNodeDiagnostic(
   nodeId: string,
   overview: LiveHealthOverview,
   selectedDiagnosis: RequestDiagnosis | null,
+  options?: { simulated?: boolean },
 ): NodeDiagnostic {
   const status = overview.nodeStatus[nodeId] ?? 'idle'
   const details = overview.probeDetails
   const { probeKind, probeLabel } = classifyNodeProbe(nodeId, details)
   const { meta: probeMeta, agentProbes } = buildProbeMeta(nodeId, details)
+
+  if (options?.simulated && selectedDiagnosis) {
+    if (
+      selectedDiagnosis.faultNodeId === nodeId ||
+      (!selectedDiagnosis.faultNodeId &&
+        selectedDiagnosis.activeNodes.includes(nodeId))
+    ) {
+      return {
+        status: selectedDiagnosis.status,
+        statusLabel: statusLabelFor(selectedDiagnosis.status),
+        probeKind: 'inferred',
+        probeLabel: 'Simulated walkthrough',
+        summary: `${selectedDiagnosis.headline}. ${selectedDiagnosis.detail}`,
+        checks: selectedDiagnosis.checks,
+      }
+    }
+  }
 
   if (selectedDiagnosis && selectedDiagnosis.faultNodeId === nodeId) {
     return {

@@ -1084,8 +1084,23 @@ test('Guided Fault & Flow Walkthrough, live probe latency pills, Replay wave, Co
     page.getByRole('button', { name: /Try an agent to capture a real trace/ }),
   ).toBeVisible()
 
+  const healthyBtn = walkthroughBar.getByRole('button', {
+    name: /Healthy Private Flow/,
+  })
+  const rateLimitBtn = walkthroughBar.getByRole('button', {
+    name: /429 Rate Limit/,
+  })
+  const pillBoxBefore = await healthyBtn.boundingBox()
+
   // Trigger 429 Rate Limit simulated walkthrough
-  await walkthroughBar.getByRole('button', { name: /429 Rate Limit/ }).click()
+  await rateLimitBtn.click()
+  await expect(walkthroughBar).toHaveClass(/is-simulating/)
+  await expect(rateLimitBtn).toHaveClass(/is-selected/)
+  await expect(rateLimitBtn).toHaveAttribute('aria-pressed', 'true')
+  const pillBoxDuring = await healthyBtn.boundingBox()
+  expect(
+    Math.abs((pillBoxDuring?.x ?? 0) - (pillBoxBefore?.x ?? 0)),
+  ).toBeLessThan(2)
   await expect(walkthroughBar.locator('.arch-sim-badge')).toContainText(
     'Simulated walkthrough',
   )
@@ -1099,6 +1114,11 @@ test('Guided Fault & Flow Walkthrough, live probe latency pills, Replay wave, Co
     'data-health',
     'error',
   )
+  const inspector = page.getByRole('region', { name: 'Component inspector' })
+  await expect(inspector.locator('.arch-diag-probe-tag')).toHaveText(
+    'Simulated walkthrough',
+  )
+  await expect(inspector.locator('.arch-diag-meta')).toHaveCount(0)
 
   // Collapsible Infrastructure specs auto-collapses when a fault diagnosis is active
   const specs = page.locator('details.arch-specs-disclosure')
@@ -1121,10 +1141,21 @@ test('Guided Fault & Flow Walkthrough, live probe latency pills, Replay wave, Co
   expect(copied).toContain('rate_limited')
   expect(copied).toContain('## Recommended Checks')
 
+  // Healthy Private Flow walkthrough shows Simulated walkthrough and Simulated turn timings in Inspector
+  await healthyBtn.click()
+  await expect(healthyBtn).toHaveClass(/is-selected/)
+  await expect(inspector.locator('.arch-diag-probe-tag')).toHaveText(
+    'Simulated walkthrough',
+  )
+  await expect(inspector.locator('.arch-diag-meta')).toHaveCount(0)
+  await expect(inspector).toContainText('Healthy end-to-end reply')
+
   // Slow Specialist walkthrough isolates per-stage timings
   await walkthroughBar.getByRole('button', { name: /Slow Specialist/ }).click()
-  const inspector = page.getByRole('region', { name: 'Component inspector' })
   await expect(page.locator('.arch-hud')).toContainText('Slow reply (9.4s)')
+  await expect(inspector.locator('.arch-diag-probe-tag')).toHaveText(
+    'Simulated walkthrough',
+  )
   await expect(inspector).toContainText('Triage')
   await expect(inspector).toContainText('340ms')
   await expect(inspector).toContainText('Specialist')
@@ -1138,11 +1169,15 @@ test('Guided Fault & Flow Walkthrough, live probe latency pills, Replay wave, Co
     'data-health',
     'error',
   )
+  await expect(inspector.locator('.arch-diag-probe-tag')).toHaveText(
+    'Simulated walkthrough',
+  )
 
   // Return to live clears the simulated walkthrough
   await walkthroughBar
     .getByRole('button', { name: 'Return to live', exact: true })
     .click()
+  await expect(walkthroughBar).not.toHaveClass(/is-simulating/)
   await expect(page.locator('.arch-sim-badge')).toHaveCount(0)
 
   // Empty-state CTA returns cleanly to Try an agent (#chat)
