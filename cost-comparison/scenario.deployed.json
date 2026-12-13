@@ -20,7 +20,7 @@
     "Cosmos combined storage and continuous backup each assume 10 GB; Log Analytics assumes 10 billable GB beyond any shared free allowance.",
     "Storage, security, build, alert and optional-feature allowances are budget placeholders, not measured usage or sourced unit prices. Subscription-wide Defender for Cloud plans (Storage and Cosmos DB, USD 28.30 in #76) remain a pending owner decision.",
     "Model tokens, hosted runtime and tools retain illustrative workload assumptions. No completed-review count is supplied because measured completions are unavailable; measuring actual hourly hosted-agent cost (#279, consolidated into #76) remains optional and requires separate billable approval.",
-    "No taxes, contract discounts, reservations or support plan allocation. Shared state storage is included in the storage allowance. The dev Lab configures the optional foundry-workbench-monthly budget at USD 1,250 (#74, workbench/infra/budget.tf) on the project resource group only, excluding separate resource groups such as the managed Container Apps environment and self-hosted runner VM (vm-runner-aifnd-dev).",
+    "No taxes, contract discounts, reservations or support plan allocation. Shared state storage is included in the storage allowance. The dev Lab configures the optional foundry-workbench-monthly budget at USD 1,250 (#74, workbench/infra/budget.tf) on the project resource group only, excluding separate resource groups such as the managed Container Apps environment and self-hosted runner VM (<ci-runner-vm>).",
     "Reconciled offline against the verified 2026-11-04 Cost Management ActualCost baseline (#76); the next 30-day post-Bastion baseline check is pending after 2026-12-04."
   ],
   "foundry_platform": [

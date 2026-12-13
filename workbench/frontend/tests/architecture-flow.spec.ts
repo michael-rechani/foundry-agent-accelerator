@@ -387,7 +387,7 @@ test('Lab Troubleshoot opens via #architecture and Operations Overview with focu
   await monitor.expectClean()
 })
 
-test('Standalone Pages explorer preserves full 19-node reference architecture, Management VNet, Bastion toggle, Coordinator comparison, and 7-scene playback under strict CSP', async ({
+test('Standalone Pages explorer renders the 15-node runtime/platform topology without Management VNet or Bastion, with Coordinator comparison and 6-scene playback under strict CSP', async ({
   page,
 }) => {
   const standalone = await startStandalonePagesServer()
@@ -404,93 +404,73 @@ test('Standalone Pages explorer preserves full 19-node reference architecture, M
       }),
     ).toBeVisible()
 
-    // Full 19-node reference topology including Management VNet renders cleanly with zero overlaps
+    // Clean 15-node topology (no Management VNet, Bastion, Jumpbox, GitHub Actions, or CI Runner)
     const layoutCheck = await measureSvgLayout(page)
     expect(layoutCheck.horizontalOverflow).toBe(false)
-    expect(layoutCheck.nodeCount).toBe(19)
+    expect(layoutCheck.nodeCount).toBe(15)
     expect(layoutCheck.overlaps).toBe(0)
+    expect(layoutCheck.calloutNodeOverlaps).toBe(0)
+    expect(layoutCheck.nodeTextOverlaps).toBe(0)
+    for (const removedNode of ['github', 'runner', 'bastion', 'jumpbox']) {
+      await expect(page.locator(`[data-node="${removedNode}"]`)).toHaveCount(0)
+    }
+    await expect(page.locator('.arch-explorer')).not.toContainText(
+      /Management VNet|Azure Bastion|Jumpbox|Private CI Runner|Zero Coord/i,
+    )
+    await expect(page.getByRole('button', { name: /Bastion:/ })).toHaveCount(0)
+    await expect(page.locator('.arch-flow-svg')).toContainText(
+      'Auto-Route · Keyless RBAC',
+    )
+    await expect(page.locator('[data-node="aca"]')).toContainText(
+      'Entra · Router · MCP',
+    )
 
     // Reduced motion starts paused while still allowing manual Step / Play
     const playToggle = page.getByRole('button', { name: 'Play', exact: true })
     await expect(playToggle).toBeVisible()
     await expect(playToggle).toHaveAttribute('aria-pressed', 'false')
 
-    // Mode tabs and all 7 scenarios stay intact in standalone mode
+    // Mode tabs and all 6 runtime/platform scenarios stay intact in standalone mode
     const modeTabs = page.getByRole('tablist', { name: 'Routing architecture' })
     await expect(
-      modeTabs.getByRole('tab', { name: /Streamlined/ }),
+      modeTabs.getByRole('tab', { name: /Default: App Router → Direct/ }),
     ).toHaveAttribute('aria-selected', 'true')
     const scenarioNav = page.getByRole('navigation', {
       name: 'Infrastructure traffic scenarios',
     })
-    await expect(scenarioNav.getByRole('button')).toHaveCount(7)
+    await expect(scenarioNav.getByRole('button')).toHaveCount(6)
     await expect(scenarioNav.getByRole('button').nth(2)).toContainText(
       'App Router → Direct',
     )
-    await expect(scenarioNav.getByRole('button').nth(6)).toContainText(
-      '6. Private CI Deploy',
+    await expect(scenarioNav.getByRole('button').nth(5)).toContainText(
+      '5. Platform & AMPLS',
     )
 
-    // Step through all 7 scenarios in Streamlined mode
-    for (let i = 0; i < 7; i += 1) {
+    // Step through all 6 scenarios in Default mode
+    for (let i = 0; i < 6; i += 1) {
       const btn = scenarioNav.getByRole('button').nth(i)
       await btn.click()
       await expect(btn).toHaveAttribute('aria-pressed', 'true')
     }
 
-    // Verify Scenario 6 (Private CI Deploy) + optional Bastion Off -> On -> Off toggle
-    const stepBtn = page.getByRole('button', { name: 'Step', exact: true })
-    await stepBtn.click()
-    await stepBtn.click()
-    await stepBtn.click()
-    await expect(page.locator('.arch-hop-badge')).toContainText('NO BASTION')
-
-    const bastionToggle = page.getByRole('button', { name: /Bastion:/ })
-    await expect(bastionToggle).toHaveText('Bastion: Off')
-    await expect(bastionToggle).toHaveAttribute('aria-pressed', 'false')
-    await expect(page.locator('[data-node="bastion"]')).toHaveClass(
-      /is-optional-off/,
-    )
+    // Switch to Reference (Coordinator) mode and back
+    await modeTabs
+      .getByRole('tab', { name: /Reference: Coordinator → Specialists/ })
+      .click()
     await expect(
-      page.locator('[data-edge-active="e-bastion-jump"]'),
-    ).toHaveAttribute('opacity', '0')
-
-    await bastionToggle.click()
-    await expect(bastionToggle).toHaveText('Bastion: On')
-    await expect(bastionToggle).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.locator('.arch-inspector-name')).toHaveText(
-      'Azure Bastion',
-    )
-    await expect(page.locator('.arch-hop-badge')).toContainText('BASTION ON')
-    await expect(page.locator('[data-node="bastion"]')).toHaveClass(
-      /is-optional-on/,
-    )
-    await expect(
-      page.locator('[data-edge-active="e-bastion-jump"]'),
-    ).toHaveAttribute('opacity', '0.95')
-
-    await bastionToggle.click()
-    await expect(bastionToggle).toHaveText('Bastion: Off')
-    await expect(page.locator('.arch-hop-badge')).toContainText('NO BASTION')
-
-    // Inspect Private CI Runner node in Management VNet
-    await page.locator('[data-node="runner"]').click()
-    await expect(page.locator('.arch-inspector-name')).toHaveText(
-      'Private CI Runner',
-    )
-    await expect(page.locator('.arch-spec-grid')).toContainText('Bastion-free')
-
-    // Switch to Coordinator mode and back
-    await modeTabs.getByRole('tab', { name: /Coordinator/ }).click()
-    await expect(
-      modeTabs.getByRole('tab', { name: /Coordinator/ }),
+      modeTabs.getByRole('tab', {
+        name: /Reference: Coordinator → Specialists/,
+      }),
     ).toHaveAttribute('aria-selected', 'true')
     await expect(scenarioNav.getByRole('button').nth(2)).toContainText(
       'Chat → Coordinator → Specialists',
     )
 
-    await modeTabs.getByRole('tab', { name: /Streamlined/ }).click()
+    await modeTabs
+      .getByRole('tab', { name: /Default: App Router → Direct/ })
+      .click()
     await scenarioNav.getByRole('button').nth(0).click()
+    const stepBtn = page.getByRole('button', { name: 'Step', exact: true })
     const hudTitleBefore = await page.locator('.arch-hud-title').textContent()
     await stepBtn.click()
     const hudTitleAfter = await page.locator('.arch-hud-title').textContent()
@@ -968,4 +948,50 @@ test('Live Troubleshooting Map ignores non-https observability_url values', asyn
   await expect(
     page.getByRole('link', { name: /Open Observatory/ }),
   ).toHaveCount(0)
+})
+
+test('Expired Entra sign-in surfaces a single Sign-in expired warning instead of 4 backend failures in Troubleshoot and Operations', async ({
+  page,
+}) => {
+  await openWorkspace(page, {
+    config: autoConfig,
+    health: { status: 401, body: {} },
+  })
+
+  await workspaceNav(page)
+    .getByRole('button', { name: 'Troubleshoot', exact: true })
+    .click()
+  const liveBar = page.locator('.arch-live-bar')
+  await expect(liveBar).toHaveAttribute('data-health', 'warning')
+  await expect(liveBar).toContainText('Sign-in expired')
+  await expect(liveBar).not.toContainText(/4 issues detected/i)
+  await expect(
+    liveBar.getByRole('button', { name: /Front Door/ }),
+  ).toHaveAttribute('data-health', 'warning')
+  for (const label of [
+    /Lab Container/,
+    /MCP Tool Plane/,
+    /Foundry & Models/,
+    /History \(Cosmos\)/,
+  ]) {
+    const chip = liveBar.getByRole('button', { name: label })
+    await expect(chip).toHaveAttribute('data-health', 'idle')
+    await expect(chip).toContainText('Unchecked')
+  }
+  const authBanner = page.locator('.arch-auth-banner')
+  await expect(authBanner).toContainText(
+    'Your Microsoft Entra sign-in session expired. Refresh the page to sign in again.',
+  )
+  await expect(
+    authBanner.getByRole('button', { name: 'Refresh', exact: true }),
+  ).toBeVisible()
+
+  await openOverview(page)
+  const opsBanner = page.locator('.operations-auth-banner')
+  await expect(opsBanner).toContainText(
+    'Your Microsoft Entra sign-in session expired. Refresh the page to sign in again.',
+  )
+  await expect(
+    opsBanner.getByRole('button', { name: 'Refresh', exact: true }),
+  ).toBeVisible()
 })

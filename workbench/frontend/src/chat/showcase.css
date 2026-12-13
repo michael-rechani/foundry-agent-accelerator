@@ -301,7 +301,17 @@
 
 @media (max-width: 720px) {
   .mode-subbar {
-    padding: 0 16px;
+    padding: 0 12px;
+  }
+
+  .mode-subbar-tabs {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .mode-subbar-tabs button {
+    padding: 6px 8px 5px;
+    font-size: 12px;
   }
 
   .empty-chat-stage.has-showcase {

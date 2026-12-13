@@ -3,9 +3,9 @@
 [Home](../README.md) / The Lab
 
 The Lab is the private browser app in `workbench/`, titled **Foundry Agent
-Lab**. Use it to try the prebuilt agents, prepare agents from templates,
-publish hosted agents when an operator enables creation, and save document
-reviews. It's a React and TypeScript UI on a FastAPI backend, with shared Azure
+Lab**. Use it to try the prebuilt agents, prepare agents from templates, and
+publish hosted or native Foundry Prompt agents when an operator enables
+creation. It's a React and TypeScript UI on a FastAPI backend, with shared Azure
 Cosmos DB storage.
 
 - **Run it on your machine:** see [Local development](#local-development).
@@ -16,78 +16,12 @@ Cosmos DB storage.
 
 | Area | What to know |
 | --- | --- |
-| Try an agent | **Chat** (`/#chat`) runs four cross-sector specialists (**Customer Support**, **Finance & Billing**, **Document Assistant**, **Purchasing & Orders**) plus **Auto-route** over live Server-Sent Events (`POST /api/reviews`) with JSON fallback. **Voice Live** (`/#voice`) delivers 24 kHz PCM16 speech-to-speech over `WS /api/voice/session` (or simulated calls) for **Customer Support** and **Purchasing & Orders**, with barge-in, verified tool receipts, and `UNSENT DRAFT` handoff cards. |
-| Build your own | **Design in plain English** pairs the **Agent designer** with the **Live Agent Canvas** (revisions `Imported`, `v1`, `v2`, …, field/line diffs, draft testing, and drag-and-drop `.agent-bundle.zip` / `.foundry-agent.json` import & remix). **Start from a template** (`/#library`) browses flagship templates, local word matching, 5×5 **Test results** scorecards, and **Guided demos** (`/#demos`). **Published agents** (`/#create`) publishes template-based `lab-demo-...` Foundry agents after operator authorization and cost confirmation. |
-| Auto-route | When at least two standalone specialists are visible, **Auto-route** (`agent_id: "auto"`) inspects a short leading excerpt to dispatch straight to the matching specialist without a coordinator hop, falling back to the coordinator for ambiguous or multi-specialist requests. Optional triage deployment via `model_router_triage_deployment` / `WORKBENCH_TRIAGE_MODEL`. |
-| Diagnostics & Developer tools | Toggle **Developer tools** in the sidebar for **Overview**, **Architecture** (`/#architecture`, also standalone on [GitHub Pages](https://michael-rechani.github.io/foundry-agent-accelerator/)), **Performance & pricing**, **Request log**, **Projects** (browser-local briefs), and **Add-ons** (preview cards; **Knowledge search** shows **Sample pilot**). |
+| Try an agent | **Chat** (`/#chat`) runs four cross-sector flagship specialists (**Customer Support**, **Finance & Billing**, **Document Assistant**, **Purchasing & Orders**) plus **Auto-route** over live Server-Sent Events (`POST /api/reviews`) with JSON fallback. **Voice Live** (`/#voice`) delivers 24 kHz PCM16 speech-to-speech over `WS /api/voice/session` (or simulated calls) for **Customer Support** and **Purchasing & Orders**, with barge-in, verified tool receipts, and `UNSENT DRAFT` handoff cards. |
+| Build your own | **Design in plain English** (`/#build`) pairs the **Agent designer** with the **Live Agent Canvas** (revisions `Imported`, `v1`, `v2`, …, field/line diffs, draft testing, and drag-and-drop `.agent-bundle.zip` / `.foundry-agent.json` import & remix). **Start from a template** (`/#create`) chooses a flagship template, customizes instructions and model selection, and publishes `lab-demo-...` Foundry agents after operator authorization and cost confirmation. **Published** (`/#created`) tracks status, resumes interrupted setups, opens ready agents in Chat, or deletes them after confirmation. |
+| Auto-route | When at least two standalone specialists are visible, **Auto-route** (`agent_id: "auto"`) inspects a short leading excerpt to dispatch straight to the matching specialist without a coordinator hop, coordinate 2–3 specialists in parallel, or ask a clarifying question with specialist chips. Optional triage deployment via `model_router_triage_deployment` / `WORKBENCH_TRIAGE_MODEL`. |
+| Diagnostics & Developer tools | Toggle **Developer tools** in the sidebar for **Overview** (`/#operations`), **Troubleshoot** (`/#architecture` / `/#troubleshoot`, also standalone on [GitHub Pages](https://michael-rechani.github.io/foundry-agent-accelerator/)), **Performance & pricing** (`/#performance`), **Request log** (`/#logs`), and **Recent chats / Shared history** (`/#history`). |
 | Data & access | Use fictional data only; no live customer-system writes. Shared private Lab by default (`entra_auth_enabled = false`); opt-in [Microsoft Entra sign-in](../docs/agent-creation.md#microsoft-entra-sign-in-opt-in) adds EasyAuth, creator allowlists, and owner-scoped saved history (**Recent chats**). |
 | Chat limits | Four concurrent turns and 20/min across users, plus per-model-deployment request/token budgets (`WORKBENCH_MODEL_LIMITS` / `model_limits`). See [Model limits](../docs/lab-configuration-and-cost.md#model-limits). |
-
-## Project journey
-
-Open **Projects** (`/#projects`) and enter a name, goal, context and boundaries,
-decisions, and deliverable/evidence notes. **Save brief in this browser** is
-explicit: editing does not save or send anything. Up to 20 briefs are stored in
-this origin's `localStorage`, without sign-in, synchronization or backup. Anyone
-using the same browser profile can read them; clearing browser data loses them.
-Use fictional data only, not secrets or customer records. Export the saved brief
-as JSON to keep a copy; this slice has no import. Local deletion removes only
-the selected brief, never shared chats or agents. Failed saves keep edits on the
-page and show an error; unreadable storage is not silently overwritten.
-
-Saves and deletes use the browser's Web Locks API and compare the latest stored
-list with the version this page loaded. A stale tab cannot replace newer saved
-projects: the write is rejected and its unsaved text stays on the page. Copy any
-edits you need, then choose **Reload saved projects**; cancelling its discard
-confirmation keeps the draft intact. Project switching, including **Back to
-project** from Chat, uses the same unsaved-edit confirmation. A busy lock can be
-retried; browsers without Web Locks cannot save/delete local projects and show
-an error instead of using an unsafe fallback. This coordinates cooperating Lab
-tabs on the same origin, not other app versions, browser-data clearing or
-arbitrary scripts that write the storage key without the lock. It is not
-cross-device synchronization or a transactional server store.
-
-**Load brief in designer** opens a new conversation with the brief as an
-unsent, editable message. Existing unsaved-chat confirmation still applies.
-Sending is the normal model call in a connected Lab. The resulting spec card
-owns **Test this draft first**, case/results downloads, accepted instruction
-revisions, and template publication. All existing model-cost confirmations and
-operator checks remain. **Back to project** and **Return to current work**
-preserve the current conversation and spec-card state while navigating within
-the page; leaving a running draft test aborts its browser request, but a sent
-model call may still finish and incur cost. The project displays only actual
-completed chat turns and a received spec's name, not a test-pass or deployment
-claim. This session link and chat/test state do not survive reload or a new chat.
-Using a newly created agent from the project's spec/creation flow keeps the
-project return link, but starts a fresh chat; explicitly select that agent in
-the brief and save if you want to keep its demonstration reference.
-
-For a demonstration, select an available prebuilt or ready created agent and
-save a fictional sample prompt. **Open demonstration chat** loads that prompt
-without sending it. Send it when ready, inspect the answer, then use Chat's
-**Presenter view**. An agent selection is only a reference: it does not apply
-the project brief as instructions. A removed or unavailable agent cannot be
-launched. The library and add-ons remain discoverable from the project.
-
-Project storage contains only the explicitly entered brief, selected agent ID,
-and update time. It does not copy chats, test results, operator keys or agents.
-Export chat, spec and test reports from their existing controls and record
-reviewed findings in the brief yourself. Shared-history saves and created agents
-still use existing server storage and are visible to everyone with Lab access;
-the browser-local project is **not an authorization boundary**. Local preview
-can save briefs and browse capabilities, but cannot execute the designer,
-draft tests or publication.
-
-The brief starts blank and supports any project goal; it does not select a
-scenario, customer platform or integration. Actual execution still depends on
-the Lab's available templates and agents. There are no new external-system
-connections in this slice, and a spec listing a tool does not configure it.
-No-template publication remains tracked in
-[#506](https://github.com/michael-rechani/foundry-agent-accelerator/issues/506);
-opt-in Microsoft Entra sign-in and owner-scoped saved history were verified in
-[#278](https://github.com/michael-rechani/foundry-agent-accelerator/issues/278).
-The local-first journey is tracked in
-[#540](https://github.com/michael-rechani/foundry-agent-accelerator/issues/540).
 
 ## Local development
 

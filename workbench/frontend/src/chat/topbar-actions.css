@@ -58,3 +58,9 @@
   background: var(--surface-subtle);
   color: var(--accent);
 }
+.sign-out-link {
+  text-decoration: none;
+}
+.sign-out-link:hover {
+  text-decoration: none;
+}

@@ -6,7 +6,6 @@ import {
   Pause,
   Play,
   RefreshCw,
-  Shield,
   SkipForward,
   Sun,
   TriangleAlert,
@@ -247,7 +246,6 @@ export function ArchitectureFlowView({
   const [stepIdx, setStepIdx] = useState<number>(0)
   const [playing, setPlaying] = useState<boolean>(() => !prefersReducedMotion())
   const [speed, setSpeed] = useState<PlaybackSpeed>(1.0)
-  const [bastionEnabled, setBastionEnabled] = useState<boolean>(false)
   const [selectedNode, setSelectedNode] = useState<string>(() =>
     isLab ? LAB_DEFAULT_NODE : getArchConfig(DEFAULT_ARCH_MODE).defaultNode,
   )
@@ -308,12 +306,7 @@ export function ArchitectureFlowView({
   const tallBusEndpoints = isLab ? LAB_TALL_BUS_ENDPOINTS : cfg.tallBusEndpoints
   const compactChips = isLab ? LAB_PE_CHIP_POSITIONS : PE_CHIP_POSITIONS
   const scenario = getScenario(effectiveMode, scenarioIdx)
-  const step = getActiveStep(
-    effectiveMode,
-    scenarioIdx,
-    stepIdx,
-    bastionEnabled,
-  )
+  const step = getActiveStep(effectiveMode, scenarioIdx, stepIdx)
 
   const safeObsUrl = useMemo(
     () => safeObservabilityUrl(observabilityUrl),
@@ -365,7 +358,6 @@ export function ArchitectureFlowView({
     stepIdx,
     playing,
     speed,
-    bastionEnabled,
     cfg,
     nodes,
     edgeMap,
@@ -381,7 +373,6 @@ export function ArchitectureFlowView({
       stepIdx,
       playing,
       speed,
-      bastionEnabled,
       cfg,
       nodes,
       edgeMap,
@@ -658,7 +649,6 @@ export function ArchitectureFlowView({
               cur.archMode,
               cur.scenarioIdx,
               nextIdx,
-              cur.bastionEnabled,
             )
             setStepIdx(nextIdx)
             spawnStepWaves(nextStep, true, cur.archMode)
@@ -743,7 +733,7 @@ export function ArchitectureFlowView({
       )
       const edgeIds = nextDiag
         ? nextDiag.activeEdges
-        : getActiveStep(nextMode, scenarioIdx, 0, bastionEnabled).edges
+        : getActiveStep(nextMode, scenarioIdx, 0).edges
       const nextCfg = getArchConfig(nextMode)
       const nextNodes = getNodesForMode(nextMode)
       const map = Object.fromEntries(nextCfg.edges.map((e) => [e.id, e]))
@@ -752,7 +742,7 @@ export function ArchitectureFlowView({
         .filter((e): e is EdgeDef => Boolean(e))
       setWireLog(buildWireEntries(list, nextNodes, wireIdRef).slice(0, 10))
     },
-    [archMode, bastionEnabled, isLab, scenarioIdx, selectedMeasurement],
+    [archMode, isLab, scenarioIdx, selectedMeasurement],
   )
 
   const handleSelectScenario = useCallback(
@@ -762,33 +752,21 @@ export function ArchitectureFlowView({
       setStepIdx(0)
       stepTimerRef.current = 0
       clearDynamicLayers()
-      const nextStep = getActiveStep(archMode, idx, 0, bastionEnabled)
+      const nextStep = getActiveStep(archMode, idx, 0)
       spawnStepWaves(nextStep, true, archMode)
     },
-    [archMode, bastionEnabled, clearDynamicLayers, spawnStepWaves],
+    [archMode, clearDynamicLayers, spawnStepWaves],
   )
 
   const handleStep = useCallback(() => {
     setSelectedMeasurementId(null)
     const nextIdx = getNextStepIndex(archMode, scenarioIdx, stepIdx)
-    const nextStep = getActiveStep(
-      archMode,
-      scenarioIdx,
-      nextIdx,
-      bastionEnabled,
-    )
+    const nextStep = getActiveStep(archMode, scenarioIdx, nextIdx)
     setStepIdx(nextIdx)
     stepTimerRef.current = 0
     clearDynamicLayers()
     spawnStepWaves(nextStep, true, archMode)
-  }, [
-    archMode,
-    bastionEnabled,
-    clearDynamicLayers,
-    scenarioIdx,
-    spawnStepWaves,
-    stepIdx,
-  ])
+  }, [archMode, clearDynamicLayers, scenarioIdx, spawnStepWaves, stepIdx])
 
   const handleBurst = useCallback(() => {
     if (activeDiagnosis) {
@@ -829,43 +807,13 @@ export function ArchitectureFlowView({
       setWireLog([])
       return
     }
-    const currentStep = getActiveStep(
-      effectiveMode,
-      scenarioIdx,
-      stepIdx,
-      bastionEnabled,
-    )
+    const currentStep = getActiveStep(effectiveMode, scenarioIdx, stepIdx)
     spawnStepWaves(currentStep, false, effectiveMode)
   }, [
-    bastionEnabled,
     clearDynamicLayers,
     effectiveMode,
     isLab,
     scenarioIdx,
-    spawnStepWaves,
-    stepIdx,
-  ])
-
-  const handleToggleBastion = useCallback(() => {
-    setSelectedMeasurementId(null)
-    const next = !bastionEnabled
-    setBastionEnabled(next)
-    clearDynamicLayers()
-    if (next) {
-      setSelectedNode('bastion')
-      scheduleWaves([['e-bastion-jump'], ['e-jump-aca']], 0)
-      pushEdgesToWire(['e-bastion-jump', 'e-jump-aca'], archMode)
-    } else {
-      const refreshed = getActiveStep(archMode, scenarioIdx, stepIdx, false)
-      spawnStepWaves(refreshed, false, archMode)
-    }
-  }, [
-    archMode,
-    bastionEnabled,
-    clearDynamicLayers,
-    pushEdgesToWire,
-    scenarioIdx,
-    scheduleWaves,
     spawnStepWaves,
     stepIdx,
   ])
@@ -897,7 +845,7 @@ export function ArchitectureFlowView({
       } else if (e.key === 'ArrowRight' && !isInteractive) {
         e.preventDefault()
         handleStep()
-      } else if (e.key >= '0' && e.key <= '6' && !isInteractive) {
+      } else if (e.key >= '0' && e.key <= '5' && !isInteractive) {
         handleSelectScenario(Number(e.key))
       }
     }
@@ -1068,21 +1016,6 @@ export function ArchitectureFlowView({
               <span>Burst</span>
             </button>
 
-            <button
-              type="button"
-              className={
-                bastionEnabled
-                  ? 'arch-btn arch-btn-bastion is-active'
-                  : 'arch-btn arch-btn-bastion'
-              }
-              aria-pressed={bastionEnabled}
-              title="Preview optional off-by-default Azure Bastion & Jumpbox VM fallback path"
-              onClick={handleToggleBastion}
-            >
-              <Shield size={13} aria-hidden="true" />
-              <span>{bastionEnabled ? 'Bastion: On' : 'Bastion: Off'}</span>
-            </button>
-
             {onToggleTheme && (
               <button
                 type="button"
@@ -1199,6 +1132,26 @@ export function ArchitectureFlowView({
         </section>
       )}
 
+      {isLab && health?.authExpired && (
+        <div className="arch-auth-banner" role="status" data-health="warning">
+          <div className="arch-auth-banner-copy">
+            <TriangleAlert size={14} aria-hidden="true" />
+            <span>
+              Your Microsoft Entra sign-in session expired. Refresh the page to
+              sign in again.
+            </span>
+          </div>
+          <button
+            type="button"
+            className="arch-btn"
+            onClick={() => window.location.reload()}
+          >
+            <RefreshCw size={12} aria-hidden="true" />
+            <span>Refresh</span>
+          </button>
+        </div>
+      )}
+
       {!isLab && (
         <section
           className="arch-switch"
@@ -1224,7 +1177,7 @@ export function ArchitectureFlowView({
               onKeyDown={handleModeTabKeyDown}
             >
               <Zap size={12} aria-hidden="true" />
-              <span>Streamlined: App Router → Direct</span>
+              <span>Default: App Router → Direct</span>
             </button>
             <button
               type="button"
@@ -1240,7 +1193,7 @@ export function ArchitectureFlowView({
               onClick={() => handleSwitchMode('current')}
               onKeyDown={handleModeTabKeyDown}
             >
-              <span>Current: Coordinator → Specialists</span>
+              <span>Reference: Coordinator → Specialists</span>
             </button>
           </div>
           <div className="arch-delta" aria-label="Architecture trade-offs">
@@ -1411,7 +1364,7 @@ export function ArchitectureFlowView({
                     data-tone="ops"
                     aria-hidden="true"
                   />
-                  <span>CI / ACR / KV / AMPLS</span>
+                  <span>ACR / KV / AMPLS</span>
                 </span>
               )}
             </div>
@@ -1516,39 +1469,28 @@ export function ArchitectureFlowView({
               <g id="arch-layer-conduits">
                 {visibleEdges.map((edge) => {
                   const d = routes[edge.id]
-                  const isOptionalOff =
-                    !isLab &&
-                    edge.optionalGroup === 'bastion' &&
-                    !bastionEnabled
-                  const isHit = !isOptionalOff && activeEdgeSet.has(edge.id)
+                  const isHit = activeEdgeSet.has(edge.id)
                   const touchesSelected =
                     edge.from === selectedNode || edge.to === selectedNode
-                  const activeOpacity = isOptionalOff
-                    ? '0'
-                    : isHit
-                      ? '0.95'
-                      : touchesSelected
-                        ? '0.45'
-                        : '0'
-                  const baseOpacity = isOptionalOff
-                    ? touchesSelected
-                      ? '0.42'
-                      : '0.2'
-                    : isLab
-                      ? activeDiagnosis
-                        ? isHit || touchesSelected
-                          ? '0.85'
-                          : '0.24'
-                        : touchesSelected
-                          ? '0.88'
-                          : '0.68'
-                      : isHit || touchesSelected || scenario.ambient
+                  const activeOpacity = isHit
+                    ? '0.95'
+                    : touchesSelected
+                      ? '0.45'
+                      : '0'
+                  const baseOpacity = isLab
+                    ? activeDiagnosis
+                      ? isHit || touchesSelected
                         ? '0.85'
-                        : '0.28'
+                        : '0.24'
+                      : touchesSelected
+                        ? '0.88'
+                        : '0.68'
+                    : isHit || touchesSelected || scenario.ambient
+                      ? '0.85'
+                      : '0.28'
                   const baseClasses = [
                     'arch-conduit-base',
                     edge.dashed ? 'is-dashed' : '',
-                    isOptionalOff ? 'is-optional-off' : '',
                   ]
                     .filter(Boolean)
                     .join(' ')
@@ -1587,26 +1529,18 @@ export function ArchitectureFlowView({
                     </g>
                   )
                 })}
-                {callouts.map((c) => {
-                  const calloutText =
-                    c.bastionCallout && bastionEnabled
-                      ? 'OPTIONAL FALLBACK · ENABLED'
-                      : c.text
-                  const calloutTone =
-                    c.bastionCallout && bastionEnabled ? 'comms' : c.tone
-                  return (
-                    <text
-                      key={`${c.x}-${c.y}-${c.text}`}
-                      className="arch-callout"
-                      data-tone={calloutTone}
-                      x={c.x}
-                      y={c.y}
-                      textAnchor="middle"
-                    >
-                      {calloutText}
-                    </text>
-                  )
-                })}
+                {callouts.map((c) => (
+                  <text
+                    key={`${c.x}-${c.y}-${c.text}`}
+                    className="arch-callout"
+                    data-tone={c.tone}
+                    x={c.x}
+                    y={c.y}
+                    textAnchor="middle"
+                  >
+                    {c.text}
+                  </text>
+                ))}
               </g>
 
               {/* 3. Interactive Component Nodes */}
@@ -1614,11 +1548,7 @@ export function ArchitectureFlowView({
                 {Object.values(nodes).map((node) => {
                   const box = layout.nodes[node.id]
                   if (!box) return null
-                  const isOptionalNode =
-                    !isLab && node.optionalGroup === 'bastion'
-                  const isOptionalOff = isOptionalNode && !bastionEnabled
-                  const isOptionalOn = isOptionalNode && bastionEnabled
-                  const isActive = !isOptionalOff && activeNodeSet.has(node.id)
+                  const isActive = activeNodeSet.has(node.id)
                   const isSelected = selectedNode === node.id
                   const liveStatus = isLab
                     ? activeDiagnosis?.faultNodeId === node.id
@@ -1633,13 +1563,11 @@ export function ArchitectureFlowView({
                     !scenario.ambient &&
                     !isActive &&
                     !isSelected &&
-                    !isOptionalOff &&
                     liveStatus !== 'error'
                   const isTraceDim =
                     Boolean(activeDiagnosis) &&
                     !isActive &&
                     !isSelected &&
-                    !isOptionalOff &&
                     liveStatus !== 'error'
                   const narrowCard = box.w < 170
                   const tallBus = node.id === 'pebus' && orient === 'landscape'
@@ -1650,16 +1578,9 @@ export function ArchitectureFlowView({
                     isSelected ? 'is-selected' : '',
                     isFaultNode ? 'is-fault' : '',
                     isDim || isTraceDim ? 'is-dim' : '',
-                    isOptionalOff ? 'is-optional-off' : '',
-                    isOptionalOn ? 'is-optional-on' : '',
                   ]
                     .filter(Boolean)
                     .join(' ')
-                  const optionalLabel = isOptionalNode
-                    ? bastionEnabled
-                      ? ' (Optional fallback enabled)'
-                      : ' (Optional, off by default)'
-                    : ''
 
                   return (
                     <g
@@ -1671,7 +1592,7 @@ export function ArchitectureFlowView({
                       transform={`translate(${box.x}, ${box.y})`}
                       role="button"
                       tabIndex={0}
-                      aria-label={`${node.name} — ${node.sub}${optionalLabel}. Inspect component details.`}
+                      aria-label={`${node.name} — ${node.sub}. Inspect component details.`}
                       aria-pressed={isSelected}
                       onClick={() => setSelectedNode(node.id)}
                       onKeyDown={(e) => {
@@ -1917,7 +1838,7 @@ export function ArchitectureFlowView({
                         </>
                       )}
 
-                      {liveStatus && !isOptionalNode && (
+                      {liveStatus && (
                         <circle
                           className="arch-health-dot"
                           data-health={liveStatus}
@@ -1926,34 +1847,6 @@ export function ArchitectureFlowView({
                           r={4}
                           aria-hidden="true"
                         />
-                      )}
-
-                      {isOptionalNode && (
-                        <g
-                          className={
-                            bastionEnabled
-                              ? 'arch-opt-pill is-on'
-                              : 'arch-opt-pill'
-                          }
-                          aria-hidden="true"
-                        >
-                          <rect
-                            className="arch-opt-pill-bg"
-                            x={box.w - 38}
-                            y={9}
-                            width={30}
-                            height={16}
-                            rx={8}
-                          />
-                          <text
-                            className="arch-opt-pill-text"
-                            x={box.w - 23}
-                            y={20}
-                            textAnchor="middle"
-                          >
-                            {bastionEnabled ? 'ON' : 'OFF'}
-                          </text>
-                        </g>
                       )}
                     </g>
                   )
@@ -2116,11 +2009,6 @@ export function ArchitectureFlowView({
                 <h3 className="arch-inspector-name">{inspectedNode.name}</h3>
                 <div className="arch-inspector-role">
                   {inspectedNode.sub} · {inspectedNode.cidr}
-                  {inspectedNode.optionalGroup === 'bastion'
-                    ? bastionEnabled
-                      ? ' · Preview ON'
-                      : ' · Off by default'
-                    : ''}
                 </div>
               </div>
             </div>

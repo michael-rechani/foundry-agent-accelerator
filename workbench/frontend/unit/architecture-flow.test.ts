@@ -1,8 +1,5 @@
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import path from 'node:path'
 import { describe, it } from 'node:test'
-import { fileURLToPath } from 'node:url'
 import { AZURE_ICONS } from '../src/architecture/icons.ts'
 import {
   ARCH_CONFIGS,
@@ -51,10 +48,6 @@ import { crumbs, viewForHash, viewHashes } from '../src/navigation.ts'
 import type { Measurement } from '../src/performance-stats.ts'
 
 const MODES: ArchMode[] = ['streamlined', 'current']
-const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  '../../..',
-)
 
 type Point = { x: number; y: number }
 
@@ -172,26 +165,54 @@ function segmentsProperlyCross(
 }
 
 describe('architecture flow topology', () => {
-  it('defines both Streamlined and Coordinator modes with 7 scenarios and 19 nodes each', () => {
+  it('defines both Default and Reference modes with 6 scenarios and 15 nodes each (no Management VNet or Bastion)', () => {
     assert.equal(DEFAULT_ARCH_MODE, 'streamlined')
     for (const mode of MODES) {
       const cfg = getArchConfig(mode)
       const nodes = getNodesForMode(mode)
-      assert.equal(cfg.scenarios.length, 7)
-      assert.equal(Object.keys(nodes).length, 19)
+      assert.equal(cfg.scenarios.length, 6)
+      assert.equal(Object.keys(nodes).length, 15)
       assert.ok(cfg.edges.length >= 14)
       assert.ok(cfg.defaultNode in nodes)
-      for (const mgmtNode of ['github', 'runner', 'bastion', 'jumpbox']) {
-        assert.ok(mgmtNode in nodes, `mode ${mode} missing ${mgmtNode}`)
+      for (const removed of ['github', 'runner', 'bastion', 'jumpbox']) {
+        assert.ok(!(removed in nodes), `mode ${mode} must omit ${removed}`)
+        assert.ok(
+          !(removed in LAYOUTS.landscape.nodes),
+          `landscape layout must omit ${removed}`,
+        )
+        assert.ok(
+          !(removed in LAYOUTS.portrait.nodes),
+          `portrait layout must omit ${removed}`,
+        )
       }
     }
-    assert.match(ARCH_CONFIGS.streamlined.scenarios[2].title, /App Router/i)
-    assert.match(ARCH_CONFIGS.current.scenarios[2].title, /Coordinator/i)
-    assert.match(
-      ARCH_CONFIGS.streamlined.scenarios[6].title,
-      /Management VNet/i,
+    for (const orientation of ['landscape', 'portrait'] as const) {
+      assert.ok(
+        !LAYOUTS[orientation].zones.some((z) => z.id === 'z-mgmt'),
+        `${orientation} layout must omit z-mgmt`,
+      )
+    }
+    assert.equal(
+      ARCH_CONFIGS.streamlined.tabLabel,
+      'Default: App Router → Direct',
     )
-    assert.match(ARCH_CONFIGS.current.scenarios[6].title, /Management VNet/i)
+    assert.equal(
+      ARCH_CONFIGS.current.tabLabel,
+      'Reference: Coordinator → Specialists',
+    )
+    assert.equal(
+      ARCH_CONFIGS.streamlined.foundryCidr,
+      'Auto-Route · Keyless RBAC',
+    )
+    assert.equal(
+      ARCH_CONFIGS.streamlined.extraNodes.aca.sub,
+      'Entra · Router · MCP',
+    )
+    assert.equal(
+      ARCH_CONFIGS.streamlined.scenarios[2].title,
+      'Lab App Router → Cost Triage → Direct Specialist',
+    )
+    assert.match(ARCH_CONFIGS.current.scenarios[2].title, /Coordinator/i)
   })
 
   it('references only valid nodes, edges, routes, and bundled SVG data-URI icons', () => {
@@ -285,44 +306,11 @@ describe('architecture flow topology', () => {
               `scenario ${scenario.title} references unknown node ${nodeId}`,
             )
           }
-          if (step.bastionOnOverride) {
-            for (const edgeId of step.bastionOnOverride.edges) {
-              assert.ok(
-                edgeIds.has(edgeId),
-                `bastionOnOverride in ${scenario.title} references unknown edge ${edgeId}`,
-              )
-            }
-            for (const nodeId of step.bastionOnOverride.nodes) {
-              assert.ok(
-                nodeId in nodes,
-                `bastionOnOverride in ${scenario.title} references unknown node ${nodeId}`,
-              )
-            }
-          }
         }
       }
     }
 
     assert.equal(PE_COMPACT_CHIPS.length, 7)
-  })
-
-  it('keeps Bastion optional paths gated off by default and activates them when toggled on', () => {
-    for (const mode of MODES) {
-      const offEdges = getActiveEdgesForMode(mode, false).map((e) => e.id)
-      const onEdges = getActiveEdgesForMode(mode, true).map((e) => e.id)
-      assert.ok(!offEdges.includes('e-bastion-jump'))
-      assert.ok(!offEdges.includes('e-jump-aca'))
-      assert.ok(onEdges.includes('e-bastion-jump'))
-      assert.ok(onEdges.includes('e-jump-aca'))
-
-      const stepOff = getActiveStep(mode, 6, 3, false)
-      const stepOn = getActiveStep(mode, 6, 3, true)
-      assert.match(stepOff.badge, /NO BASTION/i)
-      assert.ok(!stepOff.edges.includes('e-bastion-jump'))
-      assert.match(stepOn.badge, /BASTION ON/i)
-      assert.deepEqual(stepOn.edges, ['e-bastion-jump', 'e-jump-aca'])
-      assert.deepEqual(stepOn.nodes, ['bastion', 'jumpbox', 'aca'])
-    }
   })
 
   it('has zero overlapping node boxes in both landscape and portrait layouts', () => {
@@ -370,10 +358,10 @@ describe('architecture flow topology', () => {
       getNextStepIndex('streamlined', 0, scenario.steps.length - 1),
       0,
     )
-    assert.equal(getScenario('streamlined', 7).title, scenario.title)
+    assert.equal(getScenario('streamlined', 6).title, scenario.title)
     assert.equal(
       getScenario('streamlined', -1).title,
-      ARCH_CONFIGS.streamlined.scenarios[6].title,
+      ARCH_CONFIGS.streamlined.scenarios[5].title,
     )
     assert.equal(getNextSpeed(0.5), 1.0)
     assert.equal(getNextSpeed(1.0), 2.0)
@@ -398,63 +386,41 @@ describe('architecture flow topology', () => {
       const allEdgeIds = new Set(cfg.edges.map((e) => e.id))
       for (const scenario of cfg.scenarios) {
         for (const step of scenario.steps) {
-          const variants = step.bastionOnOverride
-            ? [
-                {
-                  label: `${mode}/${scenario.id}/${step.badge}`,
-                  edges: step.edges,
-                  waves: step.waves,
-                  resolvedWaves: getStepWaves(step),
-                },
-                {
-                  label: `${mode}/${scenario.id}/${step.bastionOnOverride.badge}`,
-                  edges: step.bastionOnOverride.edges,
-                  waves: step.bastionOnOverride.waves,
-                  resolvedWaves: getStepWaves({
-                    ...step,
-                    ...step.bastionOnOverride,
-                  }),
-                },
-              ]
-            : [
-                {
-                  label: `${mode}/${scenario.id}/${step.badge}`,
-                  edges: step.edges,
-                  waves: step.waves,
-                  resolvedWaves: getStepWaves(step),
-                },
-              ]
-
-          for (const variant of variants) {
-            if (variant.edges.length > 1) {
-              assert.ok(
-                Array.isArray(variant.waves) && variant.waves.length > 0,
-                `${variant.label} has multiple edges and must define explicit causal waves`,
-              )
-            }
-            if (variant.waves) {
-              const flattened: string[] = []
-              for (const wave of variant.waves) {
-                assert.ok(
-                  wave.length > 0,
-                  `${variant.label} must not contain an empty wave`,
-                )
-                for (const eid of wave) {
-                  assert.ok(
-                    allEdgeIds.has(eid),
-                    `${variant.label} wave references unknown edge ${eid}`,
-                  )
-                  flattened.push(eid)
-                }
-              }
-              assert.deepEqual(
-                [...new Set(flattened)].sort(),
-                [...new Set(variant.edges)].sort(),
-                `${variant.label} waves must cover the exact set of step.edges`,
-              )
-            }
-            assert.ok(variant.resolvedWaves.length >= 1)
+          const variant = {
+            label: `${mode}/${scenario.id}/${step.badge}`,
+            edges: step.edges,
+            waves: step.waves,
+            resolvedWaves: getStepWaves(step),
           }
+
+          if (variant.edges.length > 1) {
+            assert.ok(
+              Array.isArray(variant.waves) && variant.waves.length > 0,
+              `${variant.label} has multiple edges and must define explicit causal waves`,
+            )
+          }
+          if (variant.waves) {
+            const flattened: string[] = []
+            for (const wave of variant.waves) {
+              assert.ok(
+                wave.length > 0,
+                `${variant.label} must not contain an empty wave`,
+              )
+              for (const eid of wave) {
+                assert.ok(
+                  allEdgeIds.has(eid),
+                  `${variant.label} wave references unknown edge ${eid}`,
+                )
+                flattened.push(eid)
+              }
+            }
+            assert.deepEqual(
+              [...new Set(flattened)].sort(),
+              [...new Set(variant.edges)].sort(),
+              `${variant.label} waves must cover the exact set of step.edges`,
+            )
+          }
+          assert.ok(variant.resolvedWaves.length >= 1)
         }
       }
 
@@ -473,13 +439,13 @@ describe('architecture flow topology', () => {
     }
   })
 
-  it('routes conduits with zero node-interior intersections and zero landscape crossings (Bastion OFF)', () => {
+  it('routes conduits with zero node-interior intersections and zero landscape crossings', () => {
     for (const mode of MODES) {
       const cfg = getArchConfig(mode)
       const nodes = getNodesForMode(mode)
-      const defaultEdges = getActiveEdgesForMode(mode, false)
+      const defaultEdges = getActiveEdgesForMode(mode)
 
-      // Landscape: zero non-endpoint node-interior intersections + zero edge-to-edge crossings (Bastion OFF)
+      // Landscape: zero non-endpoint node-interior intersections + zero edge-to-edge crossings
       const landscapePolys = new Map<string, Point[]>()
       for (const edge of cfg.edges) {
         const pts = sampleSvgPath(cfg.landscapeRoutes[edge.id])
@@ -507,9 +473,7 @@ describe('architecture flow topology', () => {
             )
           }
         }
-        if (edge.optionalGroup !== 'bastion') {
-          landscapePolys.set(edge.id, pts)
-        }
+        landscapePolys.set(edge.id, pts)
       }
 
       for (let i = 0; i < defaultEdges.length; i += 1) {
@@ -558,32 +522,7 @@ describe('architecture flow topology', () => {
     }
   })
 
-  it('cites only existing documentation and workflow files in BASE_NODES.github.specs', () => {
-    const docPaths = BASE_NODES.github.specs.Docs.split('+')
-      .map((entry) => entry.trim())
-      .filter(Boolean)
-    assert.ok(docPaths.length >= 2)
-    for (const relPath of docPaths) {
-      assert.ok(
-        fs.existsSync(path.join(REPO_ROOT, relPath)),
-        `BASE_NODES.github.specs.Docs cites missing file: ${relPath}`,
-      )
-    }
-
-    const workflows = BASE_NODES.github.specs.Workflows.split(',')
-      .map((entry) => entry.trim())
-      .filter(Boolean)
-    assert.ok(workflows.length >= 3)
-    for (const wf of workflows) {
-      const wfPath = path.join(REPO_ROOT, '.github/workflows', wf)
-      assert.ok(
-        fs.existsSync(wfPath),
-        `BASE_NODES.github.specs.Workflows cites missing workflow: .github/workflows/${wf}`,
-      )
-    }
-  })
-
-  it('defines a compact live-runtime lab topology excluding management and deploy-time nodes with zero overlaps or crossings', () => {
+  it('defines a compact live-runtime lab topology excluding unprobed deploy-time nodes with zero overlaps or crossings', () => {
     const labNodes = getLabNodes()
     const labEdges = getLabEdges()
     const labNodeIds = Object.keys(labNodes)
@@ -593,7 +532,7 @@ describe('architecture flow topology', () => {
     assert.equal(labNodeIds.length, 9)
     assert.equal(labEdges.length, LAB_EDGE_IDS.length)
     assert.equal(LAB_DEFAULT_NODE, 'workers')
-    assert.equal(resolveLabSelectedNode('github'), 'workers')
+    assert.equal(resolveLabSelectedNode('keyvault'), 'workers')
     assert.equal(resolveLabSelectedNode('search'), 'search')
     assert.equal(LAB_TALL_BUS_ENDPOINTS.length, 3)
     assert.equal(LAB_PE_COMPACT_CHIPS.length, 3)
@@ -1410,5 +1349,50 @@ describe('live troubleshooting diagnostics', () => {
       3,
     )
     assert.equal(edgeHits.length, 3)
+  })
+
+  it('reports Sign-in expired with 1 warning on Front Door and Unchecked backend nodes when authExpired is true', () => {
+    const expiredHealth: DependencyHealthSnapshot = {
+      checkedAt: 1_700_000_000_000,
+      loading: false,
+      error: false,
+      authExpired: true,
+      data: null,
+    }
+    const overview = buildLiveHealthOverview(expiredHealth, [], 'streamlined')
+    assert.equal(overview.status, 'warning')
+    assert.equal(overview.label, 'Sign-in expired')
+    assert.equal(overview.authExpired, true)
+    assert.equal(overview.issueCount, 1)
+    assert.equal(overview.nodeStatus.frontdoor, 'warning')
+    assert.equal(overview.nodeStatus.aca, 'idle')
+    assert.equal(overview.nodeStatus.pebus, 'idle')
+    assert.equal(overview.nodeStatus.workers, 'idle')
+    assert.equal(overview.nodeStatus.cosmos, 'idle')
+    assert.equal(overview.nodeStatus.search, 'idle')
+
+    const chipMap = Object.fromEntries(overview.services.map((s) => [s.id, s]))
+    assert.equal(chipMap.edge.status, 'warning')
+    assert.equal(chipMap.edge.statusLabel, 'Sign-in expired')
+    assert.equal(chipMap.lab.status, 'idle')
+    assert.equal(chipMap.lab.statusLabel, 'Unchecked')
+    assert.equal(chipMap.mcp.status, 'idle')
+    assert.equal(chipMap.mcp.statusLabel, 'Unchecked')
+    assert.equal(chipMap.foundry.status, 'idle')
+    assert.equal(chipMap.foundry.statusLabel, 'Unchecked')
+    assert.equal(chipMap.cosmos.status, 'idle')
+    assert.equal(chipMap.cosmos.statusLabel, 'Unchecked')
+
+    const edgeDiag = getNodeDiagnostic('frontdoor', overview, null)
+    assert.equal(edgeDiag.status, 'warning')
+    assert.equal(edgeDiag.statusLabel, 'Sign-in expired')
+    assert.match(edgeDiag.summary, /sign-in session expired/i)
+    assert.equal(edgeDiag.checks.length, 1)
+    assert.match(edgeDiag.checks[0], /Refresh the page/i)
+
+    const workerDiag = getNodeDiagnostic('workers', overview, null)
+    assert.equal(workerDiag.status, 'idle')
+    assert.equal(workerDiag.statusLabel, 'Unchecked')
+    assert.match(workerDiag.summary, /paused because your Microsoft Entra/i)
   })
 })

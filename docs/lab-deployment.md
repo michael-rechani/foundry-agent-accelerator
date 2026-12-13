@@ -572,7 +572,7 @@ deployment check.
 ## Prepare a Model Router rollback
 
 Model Router is the default platform model in `v0.2.1` and has been live-verified
-in the clean `westus3` dev deployment (`rg-aifnd-dev-lammb`). The
+in the clean `westus3` dev deployment (`<dev-resource-group>`). The
 `terraform/modules/model-router` module sends routing configuration in the
 documented deployment PUT and enforces fresh management-plane readback before
 treating the deployment as verified. If a deployment PUT or readback fails in a

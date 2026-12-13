@@ -78,14 +78,6 @@
   --arch-h-checking: light-dark(#0284c7, #38bdf8);
   --arch-h-off: light-dark(#64748b, #64748b);
 
-  --arch-zone-mgmt-fill: light-dark(
-    rgba(217, 119, 6, 0.05),
-    rgba(251, 191, 36, 0.045)
-  );
-  --arch-zone-mgmt-stroke: light-dark(
-    rgba(180, 83, 9, 0.34),
-    rgba(251, 191, 36, 0.34)
-  );
   --arch-zone-work-fill: light-dark(
     rgba(0, 120, 212, 0.05),
     rgba(56, 189, 248, 0.045)
@@ -342,17 +334,6 @@
 .arch-btn-burst {
   border-color: color-mix(in srgb, var(--arch-c-data) 45%, transparent);
   background: color-mix(in srgb, var(--arch-c-data) 12%, transparent);
-}
-
-.arch-btn-bastion {
-  border-color: var(--arch-border);
-  color: var(--arch-text-muted);
-}
-
-.arch-btn-bastion.is-active {
-  border-color: var(--arch-c-comms);
-  background: color-mix(in srgb, var(--arch-c-comms) 15%, transparent);
-  color: var(--arch-text);
 }
 
 .arch-btn-repo {
@@ -690,10 +671,6 @@
   fill: var(--arch-zone-ops-fill);
   stroke: var(--arch-zone-ops-stroke);
 }
-.arch-zone-rect[data-zone-tone='mgmt'] {
-  fill: var(--arch-zone-mgmt-fill);
-  stroke: var(--arch-zone-mgmt-stroke);
-}
 .arch-zone-rect.is-dashed {
   stroke-dasharray: 6 4;
 }
@@ -726,10 +703,6 @@
 
 .arch-conduit-base.is-dashed {
   stroke-dasharray: 5 4;
-}
-
-.arch-conduit-base.is-optional-off {
-  stroke-dasharray: 3 4;
 }
 
 .arch-conduit-active {
@@ -806,51 +779,6 @@
 
 .arch-node-g.is-dim {
   opacity: 0.42;
-}
-
-.arch-node-g.is-optional-off {
-  opacity: 0.62;
-}
-
-.arch-node-g.is-optional-off .arch-node-box {
-  stroke-dasharray: 5 4;
-}
-
-.arch-node-g.is-optional-off .arch-node-accent {
-  fill: var(--arch-text-dim);
-}
-
-.arch-node-g.is-optional-off:hover,
-.arch-node-g.is-optional-off:focus-visible,
-.arch-node-g.is-optional-off.is-selected {
-  opacity: 1;
-}
-
-.arch-node-g.is-optional-on .arch-node-box {
-  stroke: var(--arch-c-comms);
-}
-
-.arch-opt-pill-bg {
-  fill: var(--arch-surface-elev);
-  stroke: var(--arch-border);
-  stroke-width: 1;
-}
-
-.arch-opt-pill-text {
-  font-family: var(--arch-mono);
-  font-size: 8px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  fill: var(--arch-text-muted);
-}
-
-.arch-opt-pill.is-on .arch-opt-pill-bg {
-  fill: color-mix(in srgb, var(--arch-c-comms) 20%, var(--arch-surface-elev));
-  stroke: var(--arch-c-comms);
-}
-
-.arch-opt-pill.is-on .arch-opt-pill-text {
-  fill: var(--arch-c-comms);
 }
 
 .arch-node-accent {
@@ -1250,6 +1178,37 @@
 .arch-live-time {
   font-size: 11px;
   color: var(--arch-text-muted);
+}
+
+.arch-auth-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid
+    color-mix(in srgb, var(--arch-h-warning) 44%, var(--arch-border));
+  background: color-mix(
+    in srgb,
+    var(--arch-h-warning) 11%,
+    var(--arch-surface)
+  );
+  color: var(--arch-text);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.arch-auth-banner-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.arch-auth-banner-copy svg {
+  color: var(--arch-h-warning);
+  flex-shrink: 0;
 }
 
 .arch-hud.is-live-trace {

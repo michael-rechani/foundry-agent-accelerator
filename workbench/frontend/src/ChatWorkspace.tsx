@@ -114,7 +114,10 @@ export default function ChatWorkspace() {
     goal?: string
     instructions?: string
   } | null>(null)
-  const { dependencyHealth, loadDependencyHealth } = useDependencyHealth(view)
+  const { dependencyHealth, loadDependencyHealth } = useDependencyHealth(
+    view,
+    config?.mode,
+  )
   const {
     historyBusy,
     savedChats,

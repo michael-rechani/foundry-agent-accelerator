@@ -8,13 +8,11 @@ export type ArchMode = 'streamlined' | 'current'
 
 export type FlowTone = 'edge' | 'comms' | 'ai' | 'data' | 'ops' | 'dns'
 
-export type ZoneTone = 'work' | 'paas' | 'data' | 'ops' | 'mgmt'
+export type ZoneTone = 'work' | 'paas' | 'data' | 'ops'
 
 export type Orientation = 'portrait' | 'landscape'
 
 export type DeltaTone = 'good' | 'warn' | 'neutral'
-
-export type OptionalGroup = 'bastion'
 
 export type NodeDef = {
   id: string
@@ -24,7 +22,6 @@ export type NodeDef = {
   cidr: string
   icon: AzureIconKey
   tone: FlowTone
-  optionalGroup?: OptionalGroup
   specs: Record<string, string>
 }
 
@@ -36,7 +33,6 @@ export type EdgeDef = {
   label: string
   proto: string
   dashed?: boolean
-  optionalGroup?: OptionalGroup
 }
 
 export type ScenarioStep = {
@@ -46,14 +42,6 @@ export type ScenarioStep = {
   badge: string
   proto: string
   desc: string
-  bastionOnOverride?: {
-    edges: string[]
-    waves?: string[][]
-    nodes: string[]
-    badge: string
-    proto: string
-    desc: string
-  }
 }
 
 export type ScenarioDef = {
@@ -71,7 +59,6 @@ export type CalloutDef = {
   y: number
   text: string
   tone: FlowTone | 'muted'
-  bastionCallout?: boolean
 }
 
 export type BusEndpointDef = {
@@ -201,75 +188,6 @@ export const BASE_NODES: Record<string, NodeDef> = {
         '180s response timeout to sustain live SSE streaming agent replies',
     },
   },
-  github: {
-    id: 'github',
-    name: 'GitHub Actions',
-    sub: 'Code & CI Workflows',
-    cidr: 'OIDC Auth · No Keys',
-    icon: 'github-actions',
-    tone: 'ops',
-    specs: {
-      Federation:
-        'GitHub OIDC federated credentials — zero long-lived client secrets',
-      Workflows: 'deploy-lab.yml, start-private-runner.yml, validate.yml',
-      'Trigger Path':
-        'Dispatches private Terraform, ACR image builds, and Foundry rollouts to the self-hosted runner',
-      Docs: 'terraform/runner/README.md + docs/private-deployment.md',
-    },
-  },
-  runner: {
-    id: 'runner',
-    name: 'Private CI Runner',
-    sub: 'Self-hosted Ubuntu',
-    cidr: 'Private IP · No Bastion',
-    icon: 'virtual-machine',
-    tone: 'ops',
-    specs: {
-      Topology:
-        'Peered Management VNet — private IP only, Bastion-free routine deploys',
-      'Build & Push':
-        'Builds Lab container images and pushes privately to ACR Premium over VNet peering',
-      Deploy:
-        'Runs Terraform and publishes Foundry hosted agents directly over Private Endpoints',
-      Terraform: 'terraform/runner/main.tf + .github/workflows/deploy-lab.yml',
-    },
-  },
-  bastion: {
-    id: 'bastion',
-    name: 'Azure Bastion',
-    sub: 'Optional Fallback',
-    cidr: 'Off by Default',
-    icon: 'bastion',
-    tone: 'comms',
-    optionalGroup: 'bastion',
-    specs: {
-      'Default State':
-        'Disabled by default — zero public RDP/SSH ports exposed',
-      'Opt-In Flag':
-        'Enable with enable_bastion = true + approve_bastion_public_ip = true',
-      Purpose:
-        'Browser-based private RDP/SSH into the Jumpbox VM for break-glass admin or private demo fallback',
-      Terraform: 'terraform/bastion.tf + docs/ingress-access.md',
-    },
-  },
-  jumpbox: {
-    id: 'jumpbox',
-    name: 'Jumpbox VM',
-    sub: 'Optional · Private IP',
-    cidr: 'Admin / Demo Fallback',
-    icon: 'virtual-machine',
-    tone: 'comms',
-    optionalGroup: 'bastion',
-    specs: {
-      'Default State':
-        'Disabled by default — only deployed when Bastion fallback is explicitly enabled',
-      'Opt-In Flag':
-        'Enable with enable_jumpbox = true (+ approve_jumpbox_egress_public_ip when outbound egress is required)',
-      'Access Path':
-        'Private IP inside Management VNet; reaches internal Container Apps and Private Endpoints over VNet peering',
-      Terraform: 'terraform/jumpbox.tf + docs/ingress-access.md',
-    },
-  },
   dnsmi: {
     id: 'dnsmi',
     name: 'Private DNS & MI',
@@ -391,10 +309,9 @@ export const BASE_NODES: Record<string, NodeDef> = {
       'SKU & Posture':
         'Premium tier, public_network_access_enabled = false, admin_enabled = false',
       'Private DNS': 'privatelink.azurecr.io -> Private Endpoint',
-      'Private CI Supply Chain':
-        'Bastion-free Private CI Runner builds & pushes Lab images privately; Container Apps pulls via Managed Identity AcrPull',
-      Terraform:
-        'workbench/infra/registry-network.tf + terraform/runner/main.tf',
+      'Image Pull':
+        'Container Apps pulls Lab and hosted-agent revisions privately via Managed Identity AcrPull over Private Endpoint',
+      Terraform: 'workbench/infra/registry-network.tf',
     },
   },
   monitor: {
@@ -421,13 +338,13 @@ export const BASE_NODES: Record<string, NodeDef> = {
 export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
   streamlined: {
     id: 'streamlined',
-    tabLabel: 'Streamlined: App Router → Direct',
+    tabLabel: 'Default: App Router → Direct',
     defaultNode: 'triage',
     legendComms: 'Triage Router (~100t Cost)',
     hops: '1',
     hopsLabel: 'Agent Hop',
     evidenceTx: '1×',
-    foundryCidr: 'App Router · Zero Coord',
+    foundryCidr: 'Auto-Route · Keyless RBAC',
     deltaChips: [
       { text: '1 Agent Hop', tone: 'good' },
       { text: '1× Evidence Tokens', tone: 'good' },
@@ -437,7 +354,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
       aca: {
         id: 'aca',
         name: 'Container Apps',
-        sub: 'Lab · Entra + Router + MCP',
+        sub: 'Entra · Router · MCP',
         cidr: 'Internal VNet',
         icon: 'container-apps',
         tone: 'edge',
@@ -664,7 +581,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
         to: 'acr',
         tone: 'ops',
         label: 'ACR PE',
-        proto: 'privatelink.azurecr.io · AcrPull + Private CI',
+        proto: 'privatelink.azurecr.io · AcrPull MI',
       },
       {
         id: 'e-pe-mon',
@@ -673,43 +590,6 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
         tone: 'ops',
         label: 'AMPLS PE',
         proto: 'privatelink.monitor.azure.com · Log Analytics + App Insights',
-      },
-      {
-        id: 'e-gh-runner',
-        from: 'github',
-        to: 'runner',
-        tone: 'ops',
-        label: 'OIDC CI Job',
-        proto: 'GitHub Actions OIDC -> Private CI Runner VM',
-      },
-      {
-        id: 'e-runner-pe',
-        from: 'runner',
-        to: 'pebus',
-        tone: 'ops',
-        label: 'VNet Peering',
-        proto:
-          'Management VNet -> Workload Private Endpoints (ACR, Foundry, KV)',
-      },
-      {
-        id: 'e-bastion-jump',
-        from: 'bastion',
-        to: 'jumpbox',
-        tone: 'comms',
-        label: 'Bastion RDP/SSH',
-        proto: 'Optional Browser RDP/SSH -> Private Jumpbox VM',
-        dashed: true,
-        optionalGroup: 'bastion',
-      },
-      {
-        id: 'e-jump-aca',
-        from: 'jumpbox',
-        to: 'aca',
-        tone: 'comms',
-        label: 'Peered Fallback',
-        proto: 'Optional Jumpbox -> Internal Container Apps over VNet Peering',
-        dashed: true,
-        optionalGroup: 'bastion',
       },
     ],
     scenarios: [
@@ -828,7 +708,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
         id: 'comms',
         label: '2. App Router → Direct',
         tone: 'comms',
-        title: 'Front-Door App Router → Cost Triage → Direct Specialist',
+        title: 'Lab App Router → Cost Triage → Direct Specialist',
         desc: 'Container Apps runs a ~100-token cost-mode triage call, then invokes the chosen Specialist directly over SSE (falling back to Coordinator only when needed).',
         steps: [
           {
@@ -950,16 +830,16 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
         id: 'ops',
         label: '5. Platform & AMPLS',
         tone: 'ops',
-        title: 'Private CI Supply Chain, Secrets & AMPLS Telemetry',
-        desc: 'Bastion-free Private CI Runner pushes to private ACR, Key Vault stays private RBAC-only, and Log Analytics / App Insights ingest over AMPLS.',
+        title: 'Private Registry, Secrets & AMPLS Telemetry',
+        desc: 'Container Apps pulls images from private ACR via Managed Identity, Key Vault stays private RBAC-only, and Log Analytics / App Insights ingest over AMPLS.',
         steps: [
           {
-            edges: ['e-gh-runner', 'e-runner-pe', 'e-aca-pe', 'e-pe-acr'],
-            waves: [['e-gh-runner'], ['e-runner-pe', 'e-aca-pe'], ['e-pe-acr']],
-            nodes: ['github', 'runner', 'aca', 'pebus', 'acr'],
+            edges: ['e-aca-pe', 'e-pe-acr'],
+            waves: [['e-aca-pe'], ['e-pe-acr']],
+            nodes: ['aca', 'pebus', 'acr'],
             badge: 'HOP 1/3',
-            proto: 'privatelink.azurecr.io · Private CI + AcrPull MI',
-            desc: 'Private CI Runner pushes container images to ACR Premium privately over VNet peering; Container Apps pulls revisions via Managed Identity AcrPull.',
+            proto: 'privatelink.azurecr.io · AcrPull MI',
+            desc: 'Container Apps pulls Lab and hosted-agent revisions privately from ACR Premium over its Private Endpoint using Managed Identity AcrPull.',
           },
           {
             edges: ['e-aca-pe', 'e-pe-kv'],
@@ -979,80 +859,17 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
           },
         ],
       },
-      {
-        id: 'cicd',
-        label: '6. Private CI Deploy',
-        tone: 'ops',
-        title: 'Management VNet Peering: Private CI & Optional Bastion',
-        desc: 'GitHub Actions uses OIDC to drive a Bastion-free Private CI Runner across VNet peering to build ACR images, run Terraform, and publish Foundry agents.',
-        steps: [
-          {
-            edges: ['e-gh-runner'],
-            nodes: ['github', 'runner'],
-            badge: 'STEP 1/4',
-            proto: 'GitHub Actions (OIDC) -> Self-Hosted Private Runner',
-            desc: 'GitHub Actions authenticates with OIDC federated credentials (zero stored keys) and dispatches private deploy workflows to the Ubuntu CI runner.',
-          },
-          {
-            edges: ['e-runner-pe', 'e-pe-acr'],
-            waves: [['e-runner-pe'], ['e-pe-acr']],
-            nodes: ['runner', 'pebus', 'acr'],
-            badge: 'STEP 2/4',
-            proto: 'VNet Peering -> privatelink.azurecr.io',
-            desc: 'Runner crosses VNet peering to Private Endpoints and pushes built Lab and hosted-agent images straight into private ACR Premium.',
-          },
-          {
-            edges: ['e-runner-pe', 'e-pe-work', 'e-pe-kv'],
-            waves: [['e-runner-pe'], ['e-pe-work', 'e-pe-kv']],
-            nodes: ['runner', 'pebus', 'workers', 'keyvault'],
-            badge: 'STEP 3/4',
-            proto: 'Private Terraform + Foundry Rollout · Entra RBAC',
-            desc: 'Terraform and agent release scripts configure Foundry hosted agents and Key Vault privately over Private Endpoints — zero public PaaS openings.',
-          },
-          {
-            edges: ['e-runner-pe', 'e-pe-mon'],
-            waves: [['e-runner-pe'], ['e-pe-mon']],
-            nodes: ['runner', 'pebus', 'monitor'],
-            badge: 'STEP 4/4 · NO BASTION',
-            proto: 'Bastion & Jumpbox OFF (Default) · Toggle Above',
-            desc: 'Routine private deployments finish without Bastion or a Jumpbox VM. Use the Bastion toggle in the toolbar to preview the optional peered admin fallback.',
-            bastionOnOverride: {
-              edges: ['e-bastion-jump', 'e-jump-aca'],
-              waves: [['e-bastion-jump'], ['e-jump-aca']],
-              nodes: ['bastion', 'jumpbox', 'aca'],
-              badge: 'STEP 4/4 · BASTION ON',
-              proto: 'Azure Bastion -> Jumpbox VM -> Container Apps (Opt-In)',
-              desc: 'Opt-in fallback enabled (enable_bastion + approve_bastion_public_ip): browser RDP/SSH reaches the private Jumpbox VM and crosses VNet peering to Container Apps.',
-            },
-          },
-        ],
-      },
     ],
     portraitCallouts: [
       { x: 144, y: 521, text: 'STEP 1 · ~100t COST', tone: 'comms' },
       { x: 266, y: 521, text: 'STEP 2 · WORK →', tone: 'ai' },
       { x: 248, y: 450, text: 'DIRECT', tone: 'muted' },
       { x: 248, y: 462, text: 'NO HOP', tone: 'muted' },
-      {
-        x: 248,
-        y: 1093,
-        text: 'OPTIONAL · OFF BY DEFAULT',
-        tone: 'muted',
-        bastionCallout: true,
-      },
     ],
     landscapeCallouts: [
       { x: 668, y: 121, text: '~100t', tone: 'comms' },
       { x: 974, y: 41, text: 'DIRECT', tone: 'ai' },
       { x: 970, y: 314, text: 'VNET INJECTION', tone: 'data' },
-      { x: 418, y: 493, text: 'VNET PEERING · PRIVATE CI', tone: 'ops' },
-      {
-        x: 150,
-        y: 574,
-        text: 'OPTIONAL · OFF BY DEFAULT',
-        tone: 'muted',
-        bastionCallout: true,
-      },
     ],
     portraitRoutes: {
       'e-client-afd': 'M 234 74 L 262 74',
@@ -1082,25 +899,14 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
         'M 430 298 L 454 298 Q 462 298, 462 306 L 462 745 Q 462 753, 454 753 L 430 753',
       'e-pe-mon':
         'M 430 312 L 464 312 Q 472 312, 472 320 L 472 884 Q 472 892, 464 892 L 430 892',
-      'e-gh-runner': 'M 234 1039 L 262 1039',
-      'e-runner-pe':
-        'M 430 1039 L 474 1039 Q 482 1039, 482 1031 L 482 334 Q 482 326, 474 326 L 430 326',
-      'e-bastion-jump': 'M 234 1141 L 262 1141',
-      'e-jump-aca':
-        'M 346 1178 L 346 1196 Q 346 1204, 338 1204 L 22 1204 Q 12 1204, 12 1194 L 12 219 Q 12 209, 22 209 L 66 209',
     },
     landscapeRoutes: {
-      'e-client-afd': 'M 150 110 L 150 130',
-      'e-afd-aca': 'M 272 152 L 346 152',
-      'e-aca-afd': 'M 346 178 L 272 178',
-      'e-aca-dns': 'M 384 234 L 384 272 Q 384 282, 374 282 L 272 282',
-      'e-gh-runner': 'M 150 440 L 150 464',
-      'e-runner-pe': 'M 272 505 L 562 505',
-      'e-bastion-jump': 'M 150 660 L 150 684',
-      'e-jump-aca':
-        'M 272 722 L 300 722 Q 310 722, 310 712 L 310 222 Q 310 212, 320 212 L 346 212',
-      'e-aca-pe': 'M 474 234 L 474 416 Q 474 426, 484 426 L 562 426',
-      'e-pe-aca': 'M 562 448 L 460 448 Q 450 448, 450 438 L 450 234',
+      'e-client-afd': 'M 150 188 L 150 312',
+      'e-afd-aca': 'M 272 336 L 346 336',
+      'e-aca-afd': 'M 346 364 L 272 364',
+      'e-aca-dns': 'M 384 410 L 384 643 Q 384 653, 374 653 L 272 653',
+      'e-aca-pe': 'M 474 410 L 474 434 Q 474 444, 484 444 L 562 444',
+      'e-pe-aca': 'M 562 466 L 460 466 Q 450 466, 450 456 L 450 410',
       'e-triage-pe':
         'M 774 130 L 560 130 Q 552 130, 552 138 L 552 354 Q 552 362, 560 362 L 562 362',
       'e-pe-triage':
@@ -1143,7 +949,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
 
   current: {
     id: 'current',
-    tabLabel: 'Current: Coordinator → Specialists',
+    tabLabel: 'Reference: Coordinator → Specialists',
     defaultNode: 'coordinator',
     legendComms: 'Agent Tool Calls & Receipts',
     hops: '2',
@@ -1159,7 +965,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
       aca: {
         id: 'aca',
         name: 'Container Apps',
-        sub: 'Lab · Entra + SSE',
+        sub: 'Entra · SSE · MCP',
         cidr: 'Internal VNet',
         icon: 'container-apps',
         tone: 'edge',
@@ -1403,7 +1209,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
         to: 'acr',
         tone: 'ops',
         label: 'ACR PE',
-        proto: 'privatelink.azurecr.io · AcrPull + Private CI',
+        proto: 'privatelink.azurecr.io · AcrPull MI',
       },
       {
         id: 'e-pe-mon',
@@ -1412,43 +1218,6 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
         tone: 'ops',
         label: 'AMPLS PE',
         proto: 'privatelink.monitor.azure.com · Log Analytics + App Insights',
-      },
-      {
-        id: 'e-gh-runner',
-        from: 'github',
-        to: 'runner',
-        tone: 'ops',
-        label: 'OIDC CI Job',
-        proto: 'GitHub Actions OIDC -> Private CI Runner VM',
-      },
-      {
-        id: 'e-runner-pe',
-        from: 'runner',
-        to: 'pebus',
-        tone: 'ops',
-        label: 'VNet Peering',
-        proto:
-          'Management VNet -> Workload Private Endpoints (ACR, Foundry, KV)',
-      },
-      {
-        id: 'e-bastion-jump',
-        from: 'bastion',
-        to: 'jumpbox',
-        tone: 'comms',
-        label: 'Bastion RDP/SSH',
-        proto: 'Optional Browser RDP/SSH -> Private Jumpbox VM',
-        dashed: true,
-        optionalGroup: 'bastion',
-      },
-      {
-        id: 'e-jump-aca',
-        from: 'jumpbox',
-        to: 'aca',
-        tone: 'comms',
-        label: 'Peered Fallback',
-        proto: 'Optional Jumpbox -> Internal Container Apps over VNet Peering',
-        dashed: true,
-        optionalGroup: 'bastion',
       },
     ],
     scenarios: [
@@ -1702,16 +1471,16 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
         id: 'ops',
         label: '5. Platform & AMPLS',
         tone: 'ops',
-        title: 'Private CI Supply Chain, Secrets & AMPLS Telemetry',
-        desc: 'Bastion-free Private CI Runner pushes to private ACR, Key Vault stays private RBAC-only, and Log Analytics / App Insights ingest over AMPLS.',
+        title: 'Private Registry, Secrets & AMPLS Telemetry',
+        desc: 'Container Apps pulls images from private ACR via Managed Identity, Key Vault stays private RBAC-only, and Log Analytics / App Insights ingest over AMPLS.',
         steps: [
           {
-            edges: ['e-gh-runner', 'e-runner-pe', 'e-aca-pe', 'e-pe-acr'],
-            waves: [['e-gh-runner'], ['e-runner-pe', 'e-aca-pe'], ['e-pe-acr']],
-            nodes: ['github', 'runner', 'aca', 'pebus', 'acr'],
+            edges: ['e-aca-pe', 'e-pe-acr'],
+            waves: [['e-aca-pe'], ['e-pe-acr']],
+            nodes: ['aca', 'pebus', 'acr'],
             badge: 'HOP 1/3',
-            proto: 'privatelink.azurecr.io · Private CI + AcrPull MI',
-            desc: 'Private CI Runner pushes container images to ACR Premium privately over VNet peering; Container Apps pulls revisions via Managed Identity AcrPull.',
+            proto: 'privatelink.azurecr.io · AcrPull MI',
+            desc: 'Container Apps pulls Lab and hosted-agent revisions privately from ACR Premium over its Private Endpoint using Managed Identity AcrPull.',
           },
           {
             edges: ['e-aca-pe', 'e-pe-kv'],
@@ -1731,78 +1500,15 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
           },
         ],
       },
-      {
-        id: 'cicd',
-        label: '6. Private CI Deploy',
-        tone: 'ops',
-        title: 'Management VNet Peering: Private CI & Optional Bastion',
-        desc: 'GitHub Actions uses OIDC to drive a Bastion-free Private CI Runner across VNet peering to build ACR images, run Terraform, and publish Foundry agents.',
-        steps: [
-          {
-            edges: ['e-gh-runner'],
-            nodes: ['github', 'runner'],
-            badge: 'STEP 1/4',
-            proto: 'GitHub Actions (OIDC) -> Self-Hosted Private Runner',
-            desc: 'GitHub Actions authenticates with OIDC federated credentials (zero stored keys) and dispatches private deploy workflows to the Ubuntu CI runner.',
-          },
-          {
-            edges: ['e-runner-pe', 'e-pe-acr'],
-            waves: [['e-runner-pe'], ['e-pe-acr']],
-            nodes: ['runner', 'pebus', 'acr'],
-            badge: 'STEP 2/4',
-            proto: 'VNet Peering -> privatelink.azurecr.io',
-            desc: 'Runner crosses VNet peering to Private Endpoints and pushes built Lab and hosted-agent images straight into private ACR Premium.',
-          },
-          {
-            edges: ['e-runner-pe', 'e-pe-coord', 'e-pe-kv'],
-            waves: [['e-runner-pe'], ['e-pe-coord', 'e-pe-kv']],
-            nodes: ['runner', 'pebus', 'coordinator', 'keyvault'],
-            badge: 'STEP 3/4',
-            proto: 'Private Terraform + Foundry Rollout · Entra RBAC',
-            desc: 'Terraform and agent release scripts publish the Coordinator and Specialist agents and Key Vault privately over Private Endpoints — zero public PaaS openings.',
-          },
-          {
-            edges: ['e-runner-pe', 'e-pe-mon'],
-            waves: [['e-runner-pe'], ['e-pe-mon']],
-            nodes: ['runner', 'pebus', 'monitor'],
-            badge: 'STEP 4/4 · NO BASTION',
-            proto: 'Bastion & Jumpbox OFF (Default) · Toggle Above',
-            desc: 'Routine private deployments finish without Bastion or a Jumpbox VM. Use the Bastion toggle in the toolbar to preview the optional peered admin fallback.',
-            bastionOnOverride: {
-              edges: ['e-bastion-jump', 'e-jump-aca'],
-              waves: [['e-bastion-jump'], ['e-jump-aca']],
-              nodes: ['bastion', 'jumpbox', 'aca'],
-              badge: 'STEP 4/4 · BASTION ON',
-              proto: 'Azure Bastion -> Jumpbox VM -> Container Apps (Opt-In)',
-              desc: 'Opt-in fallback enabled (enable_bastion + approve_bastion_public_ip): browser RDP/SSH reaches the private Jumpbox VM and crosses VNet peering to Container Apps.',
-            },
-          },
-        ],
-      },
     ],
     portraitCallouts: [
       { x: 248, y: 431, text: 'TOOL →', tone: 'comms' },
       { x: 248, y: 485, text: '← RCPT', tone: 'data' },
-      {
-        x: 248,
-        y: 1093,
-        text: 'OPTIONAL · OFF BY DEFAULT',
-        tone: 'muted',
-        bastionCallout: true,
-      },
     ],
     landscapeCallouts: [
       { x: 982, y: 95, text: 'TOOL →', tone: 'comms' },
       { x: 982, y: 149, text: '← RCPT', tone: 'data' },
       { x: 970, y: 314, text: 'VNET INJECTION', tone: 'data' },
-      { x: 418, y: 493, text: 'VNET PEERING · PRIVATE CI', tone: 'ops' },
-      {
-        x: 150,
-        y: 574,
-        text: 'OPTIONAL · OFF BY DEFAULT',
-        tone: 'muted',
-        bastionCallout: true,
-      },
     ],
     portraitRoutes: {
       'e-client-afd': 'M 234 74 L 262 74',
@@ -1834,25 +1540,14 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
         'M 430 298 L 454 298 Q 462 298, 462 306 L 462 745 Q 462 753, 454 753 L 430 753',
       'e-pe-mon':
         'M 430 312 L 464 312 Q 472 312, 472 320 L 472 884 Q 472 892, 464 892 L 430 892',
-      'e-gh-runner': 'M 234 1039 L 262 1039',
-      'e-runner-pe':
-        'M 430 1039 L 474 1039 Q 482 1039, 482 1031 L 482 334 Q 482 326, 474 326 L 430 326',
-      'e-bastion-jump': 'M 234 1141 L 262 1141',
-      'e-jump-aca':
-        'M 346 1178 L 346 1196 Q 346 1204, 338 1204 L 22 1204 Q 12 1204, 12 1194 L 12 219 Q 12 209, 22 209 L 66 209',
     },
     landscapeRoutes: {
-      'e-client-afd': 'M 150 110 L 150 130',
-      'e-afd-aca': 'M 272 152 L 346 152',
-      'e-aca-afd': 'M 346 178 L 272 178',
-      'e-aca-dns': 'M 384 234 L 384 272 Q 384 282, 374 282 L 272 282',
-      'e-gh-runner': 'M 150 440 L 150 464',
-      'e-runner-pe': 'M 272 505 L 562 505',
-      'e-bastion-jump': 'M 150 660 L 150 684',
-      'e-jump-aca':
-        'M 272 722 L 300 722 Q 310 722, 310 712 L 310 222 Q 310 212, 320 212 L 346 212',
-      'e-aca-pe': 'M 474 234 L 474 416 Q 474 426, 484 426 L 562 426',
-      'e-pe-aca': 'M 562 448 L 460 448 Q 450 448, 450 438 L 450 234',
+      'e-client-afd': 'M 150 188 L 150 312',
+      'e-afd-aca': 'M 272 336 L 346 336',
+      'e-aca-afd': 'M 346 364 L 272 364',
+      'e-aca-dns': 'M 384 410 L 384 643 Q 384 653, 374 653 L 272 653',
+      'e-aca-pe': 'M 474 410 L 474 434 Q 474 444, 484 444 L 562 444',
+      'e-pe-aca': 'M 562 466 L 460 466 Q 450 466, 450 456 L 450 410',
       'e-coord-pe':
         'M 774 130 L 560 130 Q 552 130, 552 138 L 552 358 Q 552 366, 560 366 L 562 366',
       'e-pe-coord':
@@ -1896,9 +1591,9 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
 
 export const LAYOUTS: Record<Orientation, LayoutDef> = {
   portrait: {
-    viewBox: '0 0 496 1224',
+    viewBox: '0 0 496 968',
     w: 496,
-    h: 1224,
+    h: 968,
     zones: [
       {
         id: 'z-edge',
@@ -1923,7 +1618,7 @@ export const LAYOUTS: Record<Orientation, LayoutDef> = {
       {
         id: 'z-foundry',
         title: 'MICROSOFT FOUNDRY',
-        cidr: 'App Router · Zero Coord',
+        cidr: 'Auto-Route · Keyless RBAC',
         x: 56,
         y: 378,
         w: 384,
@@ -1939,17 +1634,6 @@ export const LAYOUTS: Record<Orientation, LayoutDef> = {
         w: 384,
         h: 298,
         zoneTone: 'data',
-      },
-      {
-        id: 'z-mgmt',
-        title: 'MANAGEMENT VNET (PEERED)',
-        cidr: 'Private CI · Opt Bastion',
-        x: 56,
-        y: 970,
-        w: 384,
-        h: 222,
-        zoneTone: 'mgmt',
-        dashed: true,
       },
     ],
     nodes: {
@@ -1973,11 +1657,6 @@ export const LAYOUTS: Record<Orientation, LayoutDef> = {
       keyvault: { x: 66, y: 844, w: 106, h: 96 },
       acr: { x: 195, y: 844, w: 106, h: 96 },
       monitor: { x: 324, y: 844, w: 106, h: 96 },
-
-      github: { x: 66, y: 1002, w: 168, h: 74 },
-      runner: { x: 262, y: 1002, w: 168, h: 74 },
-      bastion: { x: 66, y: 1104, w: 168, h: 74 },
-      jumpbox: { x: 262, y: 1104, w: 168, h: 74 },
     },
   },
 
@@ -1993,7 +1672,7 @@ export const LAYOUTS: Record<Orientation, LayoutDef> = {
         x: 14,
         y: 14,
         w: 272,
-        h: 194,
+        h: 486,
         zoneTone: 'work',
       },
       {
@@ -2001,21 +1680,10 @@ export const LAYOUTS: Record<Orientation, LayoutDef> = {
         title: 'IDENTITY & PRIVATE DNS',
         cidr: '12 Zones',
         x: 14,
-        y: 220,
+        y: 518,
         w: 272,
-        h: 106,
+        h: 260,
         zoneTone: 'work',
-      },
-      {
-        id: 'z-mgmt',
-        title: 'MANAGEMENT VNET (PEERED)',
-        cidr: 'Private CI',
-        x: 14,
-        y: 338,
-        w: 272,
-        h: 440,
-        zoneTone: 'mgmt',
-        dashed: true,
       },
       {
         id: 'z-work',
@@ -2030,7 +1698,7 @@ export const LAYOUTS: Record<Orientation, LayoutDef> = {
       {
         id: 'z-foundry',
         title: 'MICROSOFT FOUNDRY',
-        cidr: 'App Router · Zero Coord',
+        cidr: 'Auto-Route · Keyless RBAC',
         x: 758,
         y: 14,
         w: 448,
@@ -2059,15 +1727,11 @@ export const LAYOUTS: Record<Orientation, LayoutDef> = {
       },
     ],
     nodes: {
-      client: { x: 28, y: 42, w: 244, h: 68 },
-      frontdoor: { x: 28, y: 130, w: 244, h: 68 },
-      dnsmi: { x: 28, y: 248, w: 244, h: 68 },
-      github: { x: 28, y: 368, w: 244, h: 72 },
-      runner: { x: 28, y: 464, w: 244, h: 82 },
-      bastion: { x: 28, y: 588, w: 244, h: 72 },
-      jumpbox: { x: 28, y: 684, w: 244, h: 76 },
+      client: { x: 28, y: 112, w: 244, h: 76 },
+      frontdoor: { x: 28, y: 312, w: 244, h: 76 },
+      dnsmi: { x: 28, y: 610, w: 244, h: 86 },
 
-      aca: { x: 346, y: 114, w: 160, h: 120 },
+      aca: { x: 346, y: 290, w: 160, h: 120 },
       delegated: { x: 562, y: 188, w: 162, h: 114 },
       pebus: { x: 562, y: 324, w: 162, h: 446 },
 
@@ -2358,13 +2022,8 @@ export function getNodesForMode(mode: ArchMode): Record<string, NodeDef> {
   return { ...BASE_NODES, ...ARCH_CONFIGS[mode].extraNodes }
 }
 
-export function getActiveEdgesForMode(
-  mode: ArchMode,
-  bastionEnabled = false,
-): EdgeDef[] {
-  return ARCH_CONFIGS[mode].edges.filter(
-    (edge) => bastionEnabled || edge.optionalGroup !== 'bastion',
-  )
+export function getActiveEdgesForMode(mode: ArchMode): EdgeDef[] {
+  return ARCH_CONFIGS[mode].edges
 }
 
 export function getScenario(mode: ArchMode, scenarioIdx: number): ScenarioDef {
@@ -2378,20 +2037,12 @@ export function getActiveStep(
   mode: ArchMode,
   scenarioIdx: number,
   stepIdx: number,
-  bastionEnabled = false,
 ): ScenarioStep {
   const scenario = getScenario(mode, scenarioIdx)
   const clamped =
     ((stepIdx % scenario.steps.length) + scenario.steps.length) %
     scenario.steps.length
-  const step = scenario.steps[clamped]
-  if (bastionEnabled && step.bastionOnOverride) {
-    return {
-      ...step,
-      ...step.bastionOnOverride,
-    }
-  }
-  return step
+  return scenario.steps[clamped]
 }
 
 export function getNextStepIndex(

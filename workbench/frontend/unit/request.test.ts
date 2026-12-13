@@ -101,6 +101,23 @@ describe('requestJson', () => {
     assert.deepEqual(data, {})
   })
 
+  it('returns an empty body for opaqueredirect responses without rejecting', async () => {
+    const opaqueRedirect = {
+      type: 'opaqueredirect',
+      status: 0,
+      ok: false,
+      text: async () => '',
+    } as unknown as Response
+    globalThis.fetch = async () => opaqueRedirect
+    const { response, data } = await requestJson(
+      '/api/health/dependencies',
+      { redirect: 'manual' },
+      new AbortController().signal,
+    )
+    assert.equal(response.type, 'opaqueredirect')
+    assert.deepEqual(data, {})
+  })
+
   it('rejects unreadable successful responses', async () => {
     respond('')
     await assert.rejects(

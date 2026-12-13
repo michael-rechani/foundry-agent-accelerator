@@ -85,8 +85,12 @@ function overallLabel(
   health: DependencyHealthSnapshot | null,
   anyProbeSlow: boolean,
 ) {
-  if (!health || (health.loading && !health.data && !health.error))
+  if (
+    !health ||
+    (health.loading && !health.data && !health.error && !health.authExpired)
+  )
     return 'Checking...'
+  if (health.authExpired) return 'Sign-in expired'
   if (health.error) return "Couldn't check"
   switch (health.data?.status) {
     case 'ready':
@@ -128,9 +132,14 @@ export function OperationsView({
   const [rates, setRates] = useState(() => loadRates())
   useEffect(() => subscribeRates(() => setRates(loadRates())), [])
   const recent = [...measurements].reverse().slice(0, 5)
+  const authExpired = Boolean(health?.authExpired)
   const checkingServices =
     !health ||
-    (health.loading && !health.checkedAt && !health.data && !health.error)
+    (health.loading &&
+      !health.checkedAt &&
+      !health.data &&
+      !health.error &&
+      !health.authExpired)
   const outcomes = {
     completed: measurements.filter((item) => item.outcome === 'completed')
       .length,
@@ -237,27 +246,32 @@ export function OperationsView({
   }> = [
     {
       name: 'Lab',
-      status: 'ready',
-      label: 'Ready',
-      detail:
-        'Inferred from this browser session — this page loaded normally (not an external synthetic probe).',
+      status: authExpired ? 'slow' : 'ready',
+      label: authExpired ? 'Sign-in expired' : 'Ready',
+      detail: authExpired
+        ? 'Your Microsoft Entra sign-in session expired. Refresh the page to sign in again and resume live probes.'
+        : 'Inferred from this browser session — this page loaded normally (not an external synthetic probe).',
     },
     {
       name: 'Foundry connection',
       status: checkingServices
         ? 'unknown'
-        : health?.error
-          ? 'unknown'
-          : foundrySlow
-            ? 'slow'
-            : (health?.data?.foundry ?? 'unknown'),
+        : authExpired
+          ? 'disabled'
+          : health?.error
+            ? 'unknown'
+            : foundrySlow
+              ? 'slow'
+              : (health?.data?.foundry ?? 'unknown'),
       label: checkingServices
         ? 'Checking...'
-        : health?.error
-          ? "Couldn't check"
-          : foundrySlow && foundrySlowMs !== undefined
-            ? `Slow · ${Math.round(foundrySlowMs)}ms`
-            : serviceLabel(health?.data?.foundry ?? 'unknown'),
+        : authExpired
+          ? 'Unchecked'
+          : health?.error
+            ? "Couldn't check"
+            : foundrySlow && foundrySlowMs !== undefined
+              ? `Slow · ${Math.round(foundrySlowMs)}ms`
+              : serviceLabel(health?.data?.foundry ?? 'unknown'),
       detail:
         'Live Managed Identity + per-agent Foundry probe over Private Endpoint.',
       meta: foundryMetaParts.length ? foundryMetaParts.join(' · ') : undefined,
@@ -269,34 +283,45 @@ export function OperationsView({
       name: 'History store',
       status: checkingServices
         ? 'unknown'
-        : health?.error
-          ? 'unknown'
-          : cosmosSlow
-            ? 'slow'
-            : (health?.data?.cosmos ?? 'unknown'),
+        : authExpired
+          ? 'disabled'
+          : health?.error
+            ? 'unknown'
+            : cosmosSlow
+              ? 'slow'
+              : (health?.data?.cosmos ?? 'unknown'),
       label: checkingServices
         ? 'Checking...'
-        : health?.error
-          ? "Couldn't check"
-          : cosmosSlow && cosmosDetail?.elapsedMs !== undefined
-            ? `Slow · ${Math.round(cosmosDetail.elapsedMs)}ms`
-            : serviceLabel(health?.data?.cosmos ?? 'unknown'),
+        : authExpired
+          ? 'Unchecked'
+          : health?.error
+            ? "Couldn't check"
+            : cosmosSlow && cosmosDetail?.elapsedMs !== undefined
+              ? `Slow · ${Math.round(cosmosDetail.elapsedMs)}ms`
+              : serviceLabel(health?.data?.cosmos ?? 'unknown'),
       detail: 'Live Cosmos DB private probe for saved Lab conversations.',
       meta: cosmosMetaParts.length ? cosmosMetaParts.join(' · ') : undefined,
     },
     {
       name: 'MCP tool plane',
-      status:
-        mcpStatus === 'unreported' ? 'disabled' : mcpSlow ? 'slow' : mcpStatus,
+      status: authExpired
+        ? 'disabled'
+        : mcpStatus === 'unreported'
+          ? 'disabled'
+          : mcpSlow
+            ? 'slow'
+            : mcpStatus,
       label: checkingServices
         ? 'Checking...'
-        : health?.error
-          ? "Couldn't check"
-          : mcpStatus === 'unreported'
-            ? 'Not reported'
-            : mcpSlow && mcpDetail?.elapsedMs !== undefined
-              ? `Slow · ${Math.round(mcpDetail.elapsedMs)}ms`
-              : serviceLabel(mcpStatus),
+        : authExpired
+          ? 'Unchecked'
+          : health?.error
+            ? "Couldn't check"
+            : mcpStatus === 'unreported'
+              ? 'Not reported'
+              : mcpSlow && mcpDetail?.elapsedMs !== undefined
+                ? `Slow · ${Math.round(mcpDetail.elapsedMs)}ms`
+                : serviceLabel(mcpStatus),
       detail:
         'Private /api/mcp tool catalog and grounded knowledge search check.',
       meta: mcpMetaParts.length ? mcpMetaParts.join(' · ') : undefined,
@@ -312,6 +337,22 @@ export function OperationsView({
           Microsoft Foundry.
         </p>
       </div>
+
+      {authExpired && (
+        <div className="operations-auth-banner" role="status">
+          <p>
+            Your Microsoft Entra sign-in session expired. Refresh the page to
+            sign in again.
+          </p>
+          <button
+            type="button"
+            className="operations-arch-btn"
+            onClick={() => window.location.reload()}
+          >
+            Refresh
+          </button>
+        </div>
+      )}
 
       <div className="metric-strip metric-strip-4">
         <div>

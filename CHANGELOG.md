@@ -12,6 +12,58 @@ Pull request numbers link to the full discussion.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-12
+
+### Added
+
+- **Live Troubleshooting Map and Foundry Observatory integration.** Decluttered
+  the Lab **Troubleshoot** view (`/#architecture` / `/#troubleshoot`) into a
+  live runtime diagnostic map with real-time Foundry, Cosmos DB, and MCP probes,
+  slowness detection, and per-stage turn timings, wired optional
+  `WORKBENCH_OBSERVABILITY_URL` deep-links and Observatory Terraform outputs/RBAC
+  in `workbench/infra/`, and added an opt-in metadata-only OpenTelemetry GenAI
+  emitter for the Lab backend
+  ([#659](https://github.com/michael-rechani/foundry-agent-accelerator/pull/659),
+  [#660](https://github.com/michael-rechani/foundry-agent-accelerator/pull/660),
+  [#662](https://github.com/michael-rechani/foundry-agent-accelerator/pull/662),
+  [#663](https://github.com/michael-rechani/foundry-agent-accelerator/pull/663)).
+- **Model routing badge and flagship Customize remix loop.** Added explicit
+  `model-router -> <model>` attribution badges on chat replies and a one-click
+  **Customize** remix entry from flagship agents directly into the Live Agent
+  Canvas
+  ([#664](https://github.com/michael-rechani/foundry-agent-accelerator/pull/664)).
+- **Opt-in APIM AI Gateway inference loop and flagship publishing flags.**
+  Wired optional Azure API Management AI Gateway inference routing and
+  configurable flagship publishing options
+  ([#665](https://github.com/michael-rechani/foundry-agent-accelerator/pull/665)).
+- **Entra sign-out, expired-session diagnostics, and community hygiene.** Added
+  an in-app Microsoft Entra **Sign out** control (`/.auth/logout`), distinct
+  expired-session detection (`redirect: 'manual'` / `401`) in dependency health
+  and Live Troubleshooting so expired EasyAuth sessions no longer appear as
+  backend outages, `X-Robots-Tag: noindex, nofollow` in private mode, `HEAD /healthz`,
+  Open Graph metadata on GitHub Pages, and Contributor Covenant v2.1
+  `CODE_OF_CONDUCT.md`.
+
+### Changed
+
+- **Refreshed Lab visuals, `docs/reference/` reorganization, and docs hygiene.**
+  Updated desktop screenshots, README tours, and social preview card, organized
+  deep technical reference guides under `docs/reference/`, tightened `README.md`,
+  `PRODUCT.md`, `workbench/README.md`, `docs/lab-pages-and-access.md`, and
+  architecture SVG diagrams, and generalized internal dev resource identifiers
+  across public documentation
+  ([#661](https://github.com/michael-rechani/foundry-agent-accelerator/pull/661),
+  [#668](https://github.com/michael-rechani/foundry-agent-accelerator/pull/668)).
+
+### Removed
+
+- **Retired frontend views and orphaned `/api/review-runs` workflow.** Pruned
+  retired views (`/#library`, `/#demos`, `/#projects`, `/#addons`), stub add-on
+  boilerplate, CI forensics prose, and the orphaned `/api/review-runs` document
+  review endpoints and helper scripts
+  ([#666](https://github.com/michael-rechani/foundry-agent-accelerator/pull/666),
+  [#667](https://github.com/michael-rechani/foundry-agent-accelerator/pull/667)).
+
 ## [0.2.1] - 2026-12-08
 
 ### Changed
@@ -656,7 +708,8 @@ First tagged release. The repository went public on 2026-10-15
 - Mobile and phone-width support. The Lab is a desktop web app
   ([#335](https://github.com/michael-rechani/foundry-agent-accelerator/pull/335)).
 
-[Unreleased]: https://github.com/michael-rechani/foundry-agent-accelerator/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/michael-rechani/foundry-agent-accelerator/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/michael-rechani/foundry-agent-accelerator/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/michael-rechani/foundry-agent-accelerator/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/michael-rechani/foundry-agent-accelerator/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/michael-rechani/foundry-agent-accelerator/releases/tag/v0.1.0

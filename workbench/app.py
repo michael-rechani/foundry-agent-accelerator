@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI, Request, WebSocket
+from fastapi import FastAPI, Request, Response, WebSocket
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
@@ -1914,6 +1914,7 @@ def create_app(
         response.headers.update({"Cache-Control": cache_header, **SECURITY_HEADERS})
         if settings.mode == "private":
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
+            response.headers["X-Robots-Tag"] = "noindex, nofollow"
         if request.url.path.startswith("/api/"):
             response.headers["X-Correlation-ID"] = request.state.request_id
             route = getattr(request.scope.get("route"), "path", "unmatched")
@@ -1926,8 +1927,10 @@ def create_app(
                 "elapsed_ms": round((time.monotonic() - started) * 1000)}))
         return response
 
-    @application.get("/healthz")
-    async def health():
+    @application.api_route("/healthz", methods=["GET", "HEAD"])
+    async def health(request: Request):
+        if request.method == "HEAD":
+            return Response(status_code=200)
         return {"status": "ready", "mode": settings.mode}
 
     @application.get("/api/health/dependencies")

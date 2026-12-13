@@ -184,11 +184,11 @@ python cost-comparison/calculator.py cost-comparison/scenario.deployed.json
 
 An earlier MonthToDate Cost Management query returned HTTP 429. On **2026-11-04**,
 an approved read-only Cost Management `ActualCost` query succeeded for the dev
-Lab resource group `rg-aifnd-dev-di2mw` covering **2026-10-05 to 2026-11-04**
+Lab resource group `<dev-resource-group>` covering **2026-10-05 to 2026-11-04**
 (31 days, last day partial, USD; tracked in
 [#76](https://github.com/michael-rechani/foundry-agent-accelerator/issues/76)):
 
-| Service / line (`rg-aifnd-dev-di2mw`) | 31-day ActualCost (USD) | Notes |
+| Service / line (`<dev-resource-group>`) | 31-day ActualCost (USD) | Notes |
 | --- | ---: | --- |
 | Azure Front Door Premium (`afd-foundry-workbench`) | $298.96 | $10.65/day since 6 Oct; kept per 2026-10-12 decision (`enable_front_door = false` to remove) |
 | Azure Bastion | $100.81 | Billed 5–18 Oct and 2–4 Nov; **deleted 2026-11-04** ($0 afterward) |
@@ -202,18 +202,18 @@ Lab resource group `rg-aifnd-dev-di2mw` covering **2026-10-05 to 2026-11-04**
 | Defender for Cloud | $28.30 | Subscription-wide plans; pending owner decision |
 | Model tokens (Foundry Models and Tools) | $9.55 | ~1% of total |
 | Storage, Monitor, DNS, Log Analytics, other | $13.20 | Remaining platform meters |
-| **Lab resource group total (`rg-aifnd-dev-di2mw`)** | **$899.91** | Includes $100.81 from now-deleted Bastion |
+| **Lab resource group total (`<dev-resource-group>`)** | **$899.91** | Includes $100.81 from now-deleted Bastion |
 
 Two separate resource groups also incurred costs for running the dev Lab in the
-same 31-day window and are **outside** the `rg-aifnd-dev-di2mw` total and its
+same 31-day window and are **outside** the `<dev-resource-group>` total and its
 `$1,250` monthly budget:
 
 - **Managed Container Apps environment RG:** **$18.13**
-- **Self-hosted CI runner VM (`vm-runner-aifnd-dev`, `terraform/runner/`):**
+- **Self-hosted CI runner VM (`<ci-runner-vm>`, `terraform/runner/`):**
   **$37.71** (deallocated unless a deploy or recording starts it, ~$0.19/hour)
 
 **Post-Bastion steady-state run rate:** During the steady `2026-10-22` to
-`2026-11-01` period (Bastion absent, jump box off), `rg-aifnd-dev-di2mw` ran at
+`2026-11-01` period (Bastion absent, jump box off), `<dev-resource-group>` ran at
 about **$24.4/day (~$730/month)**, adding about **$2.70/day** on days the jump
 box runs.
 

@@ -467,3 +467,51 @@ test('Operations Overview shows amber Slow probe badges and per-stage timings wi
   await expect(rowCells.nth(3)).toContainText('Triage 0.3s · Specialist 9.1s')
   await expect(rowCells.nth(4)).toHaveText('1,500 tokens')
 })
+
+test('Topbar shows Sign out link only when Microsoft Entra user is signed in', async ({
+  page,
+  context,
+}) => {
+  await openWorkspace(page, {
+    config: {
+      user: {
+        display_name: 'Alex Rivera',
+        principal_name: 'alex.rivera@contoso.example',
+        principal_id: '11111111-2222-4333-8444-555555555555',
+        can_create_agents: true,
+        auth_mode: 'entra',
+      },
+    },
+  })
+  const signOut = page.getByRole('link', { name: 'Sign out', exact: true })
+  await expect(signOut).toBeVisible()
+  await expect(signOut).toHaveAttribute(
+    'href',
+    '/.auth/logout?post_logout_redirect_uri=/',
+  )
+
+  const previewPage = await context.newPage()
+  await openWorkspace(previewPage, { preview: true })
+  await expect(
+    previewPage.getByRole('link', { name: 'Sign out', exact: true }),
+  ).toHaveCount(0)
+  await previewPage.close()
+})
+
+test('Local preview Operations Overview skips background 503 health fetches while keeping Refresh live', async ({
+  page,
+}) => {
+  const state = await openWorkspace(page, {
+    preview: true,
+    health: { status: 503, body: { status: 'disabled' } },
+  })
+  await openOverview(page)
+  await expect(labStatus(page)).toHaveText('Preview only')
+  await expect(serviceStatus(page, 'Foundry connection')).toHaveText('Off')
+  await expect(serviceStatus(page, 'History store')).toHaveText('Off')
+  expect(state.healthRequests).toBe(0)
+
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+  await expect.poll(() => state.healthRequests).toBe(1)
+  expect(state.healthUrls[0]).toContain('refresh=1')
+})
