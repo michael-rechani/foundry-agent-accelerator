@@ -181,7 +181,7 @@ identity, both with the description `Foundry Lab agent creation`. Neither was
 in Terraform at the time.
 
 Those 2026-09-23 manual grants are no longer present in the clean `westus3` dev
-Lab (`rg-aifnd-dev-lammb`), verified on 2026-12-08 (#128, #390). There,
+Lab (`<dev-resource-group>`), verified on 2026-12-08 (#128, #390). There,
 `id-foundry-workbench` holds only Terraform-managed roles: **Foundry User** at
 Foundry project scope, **Cognitive Services User** (for Voice Live),
 **AcrPull** on the Lab registry, and **Cosmos DB Built-in Data Contributor** on
@@ -194,7 +194,7 @@ the `workbench/conversations` container.
   [adopt it](#adopt-the-key-vault-grant) before setting that variable.
 - **Foundry Project Manager on the Foundry project.** Not in Terraform and not
   needed by the Lab. Confirmed live on 2026-12-08 (#128, #390) in
-  `rg-aifnd-dev-lammb` that **Foundry User** alone at project scope is
+  `<dev-resource-group>` that **Foundry User** alone at project scope is
   sufficient for Lab agent creation, invocation, and deletion; see
   [Test whether the Lab needs Foundry Project Manager](#test-whether-the-lab-needs-foundry-project-manager).
 
@@ -203,7 +203,7 @@ the `workbench/conversations` container.
 On 2026-10-18, a setup script created the custom role
 **Lab runner starter** (read, instance view and start on one virtual machine)
 and assigned it to the Lab deploy identity on the runner VM only. In the clean
-`westus3` dev Lab (`rg-aifnd-dev-lammb`),
+`westus3` dev Lab (`<dev-resource-group>`),
 [terraform/identity](../terraform/identity/README.md) now manages the
 `lab-deploy` OIDC custom role and assignments in private remote state with zero
 drift (#390). Environments that still have an earlier hand-created role should
@@ -382,7 +382,7 @@ The Microsoft Learn publishing guides continue to ask for Foundry Project
 Manager, while Terraform gives the Lab identity and the platform deployer
 Foundry User. The retired earlier dev Lab identity also had a manual Foundry
 Project Manager assignment from 2026-09-23; that manual grant is no longer
-present in the clean `westus3` dev Lab (`rg-aifnd-dev-lammb`), see
+present in the clean `westus3` dev Lab (`<dev-resource-group>`), see
 [Grants made by hand in the dev Lab](#grants-made-by-hand-in-the-dev-lab).
 
 **Status: Confirmed on 2026-12-08 (#128, #390, #393).** Both publishing paths
@@ -390,13 +390,13 @@ in this repository have been verified live with **Foundry User** alone at
 Foundry project scope (no Foundry Project Manager assignment):
 
 - **Lab authoring (`workbench/agent_publisher.py`, #128/#390):** In the clean
-  `westus3` dev Lab (`rg-aifnd-dev-lammb`), `id-foundry-workbench` holding only
+  `westus3` dev Lab (`<dev-resource-group>`), `id-foundry-workbench` holding only
   Foundry User completed live end-to-end creation (`POST /api/agent-drafts` ->
   `POST /api/agents` -> `ready` -> live `POST /api/reviews` `200` `completed`
   -> `DELETE /api/agents/{id}` -> `deleted`, `0` remaining).
 - **Standalone CLI (`hosted-agents/deployment.py` / `hosted-agents/publish_flagship.py`, #393):**
   In the clean ephemeral `westus3` end-to-end walkthrough, an isolated private
-  runner managed identity (`vm-runner-aifnd-test`) holding **only** Foundry
+  runner managed identity (`<ci-runner-vm>`) holding **only** Foundry
   User at Foundry project scope created, provisioned, and promoted all four
   flagship agents (`customer-support-escalation-agent`,
   `finance-contract-control-agent`, `document-intake-agent` — since migrated to
@@ -444,7 +444,7 @@ which this repository's publishers never do.
 
 **Status: Confirmed on 2026-12-08 (#128, #390).**
 
-In the clean `westus3` dev Lab (`rg-aifnd-dev-lammb`), `id-foundry-workbench`
+In the clean `westus3` dev Lab (`<dev-resource-group>`), `id-foundry-workbench`
 held **only** Foundry User at Foundry project scope (with no Foundry Project
 Manager assignment). Live end-to-end Lab agent creation succeeded cleanly:
 

@@ -51,7 +51,7 @@ your toggle choice in this browser.
 | Build your own | **Start from a template** (`/#create`) | Choose one of the flagship templates, describe a task, review the prepared setup and model selection, and publish after operator and cost confirmation. |
 | Build your own | **Published** (`/#created`) | Inspect real `lab-demo-...` Foundry agents published from this Lab, track live upload/provisioning/routing status, resume interrupted setups, open ready agents in **Try an agent**, or delete them after confirmation. |
 | Diagnostics (Developer tools) | **Overview** (`/#operations`) | Live and cached service health (**Foundry** per-agent probes over Private Endpoint, **Cosmos DB**, and the **MCP tool plane**) with **Run live check** (`GET /api/health/dependencies?refresh=1`), agent counts, current-tab request/token counters, and a jump card to **Troubleshoot** (`/#architecture`). |
-| Diagnostics (Developer tools) | **Troubleshoot** (`/#architecture` or `/#troubleshoot`) | **Live Troubleshooting Map** combining live service health chips and **Run live check** (`GET /api/health/dependencies?refresh=1`), current-tab recent-request fault tracing, and the unified Interactive Architecture & Traffic Flow Explorer (defaulting to **Streamlined Auto-Route**, with optional reference **Coordinator** comparison across 7 scenarios including **6. Private CI Deploy**, **Bastion: Off / On** toggle, Component Inspector, and Live Wire Stream). Standalone explorer also on [GitHub Pages](https://michael-rechani.github.io/foundry-agent-accelerator/). |
+| Diagnostics (Developer tools) | **Troubleshoot** (`/#architecture` or `/#troubleshoot`) | **Live Troubleshooting Map** combining live service health chips and **Run live check** (`GET /api/health/dependencies?refresh=1`), current-tab recent-request fault tracing, and the focused 9-node live runtime path. The standalone [GitHub Pages Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/) adds the 15-node runtime and platform topology with **Default Auto-Route** vs reference **Coordinator** comparison across 6 scenarios, Component Inspector, and Live Wire Stream. |
 | Diagnostics (Developer tools) | **Performance & pricing** (`/#performance`) | Browser-session latency (avg / p90), request counts, reported token totals, and optional per-1M-token cost estimates (rates stay in this browser). |
 | Diagnostics (Developer tools) | **Request log** (`/#logs`) | Live requests from this browser tab with outcome, elapsed time, reported tokens, and copyable server `request_id` references. |
 | Diagnostics (Developer tools) | **Recent chats / Shared history** (`/#history`) | Reopen or delete saved chats (30-day TTL). Shared across Lab users by default (`entra_auth_enabled = false`, labeled **Shared history**); scoped per signed-in user when opt-in Microsoft Entra sign-in is enabled (labeled **Recent chats**). |
@@ -174,10 +174,10 @@ Operators can opt in to Container Apps EasyAuth with Microsoft Entra sign-in
 ([agent creation](agent-creation.md#microsoft-entra-sign-in-opt-in), verified
 live in the `westus3` dev Lab under
 [#278](https://github.com/michael-rechani/foundry-agent-accelerator/issues/278)).
-When enabled, signed-in users see their account badge, saved chats and document
-reviews are scoped strictly to the signed-in user's Entra object ID
-(`owner:<oid>`), allowed creators can create, resume, and delete shared agents
-without an operator key, and each created agent records `created_by`.
+When enabled, signed-in users see their account badge, saved chats are scoped
+strictly to the signed-in user's Entra object ID (`owner:<oid>`), allowed
+creators can create, resume, and delete shared agents without an operator key,
+and each created agent records `created_by`.
 Created-agent setups remain shared across the Lab. Don't expose the sample to
 untrusted participants or use sensitive data on the assumption that private
 networking alone provides user isolation.
@@ -190,7 +190,6 @@ signed-in account (when Entra sign-in is enabled). The collapsed
 | Item | Default (`WORKBENCH_ENTRA_AUTH_ENABLED=false`) | Opt-in Entra sign-in (`WORKBENCH_ENTRA_AUTH_ENABLED=true`) |
 | --- | --- | --- |
 | Saved chats | Everyone with workspace access can read, modify, and delete them. | Scoped strictly to the signed-in user (`owner:<oid>`); cross-user and legacy shared IDs return `404`. |
-| Reviews | Everyone with workspace access can read reviews and add requested information (no deletion control). | Scoped strictly to the signed-in user (`owner:<oid>`); cross-user and legacy shared IDs return `404`. |
 | Created-agent setups | Everyone with workspace access can read the setups. Publication and deletion require the shared operator key by default (or keyless presenter mode). | Everyone with Lab access can read setups and chat with ready agents. Publication, resume, and deletion are restricted to allowed Entra users/groups (`created_by` recorded; operator key retired unless break-glass is enabled). |
 
 The Lab has no permanent warning banner. The **Privacy & billing** details
@@ -207,8 +206,8 @@ browsers without speech recognition, and typing always works.
 
 ### How the Lab checks where a request came from
 
-Every API call that reads or changes Lab data (chat, saved chats, reviews, and
-created agents) goes through one shared check,
+Every API call that reads or changes Lab data (chat, saved chats, and created
+agents) goes through one shared check,
 [`request_allowed`](../workbench/request_guard.py). It passes only when all of
 these hold:
 

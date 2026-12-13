@@ -90,6 +90,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
   text-align: left;
   padding: 12px 16px;
   border: 1px solid var(--line);
@@ -117,13 +118,15 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 6px 10px;
 }
 
 .voice-agent-card-title {
   display: inline-flex;
   align-items: center;
   gap: 9px;
+  min-width: 0;
   font-size: 14px;
   font-weight: 650;
   color: var(--text);
@@ -143,12 +146,15 @@
 .voice-agent-role {
   font-size: 11px;
   font-weight: 600;
+  line-height: 1.35;
   padding: 3px 8px;
   border-radius: 999px;
   background: var(--surface-sunken);
   color: var(--text-secondary);
   border: 1px solid var(--line);
-  white-space: nowrap;
+  white-space: normal;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .voice-agent-card[aria-pressed='true'] .voice-agent-role {

@@ -113,3 +113,87 @@ test('375px and 768px viewports have no horizontal overflow or topbar overlap', 
     await expectFitsViewport(page)
   }
 })
+
+test('390px viewport keeps Voice Live role pills, breadcrumbs, and all 3 Build tabs within bounds', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await openLibrary(page, { hash: '#voice', libraryPreview: true })
+  await expect(
+    page.getByRole('heading', { level: 1, name: /Voice Live/i }),
+  ).toBeVisible()
+  await expectFitsViewport(page)
+
+  // Every Voice Live role pill stays inside its card right edge.
+  const voiceOverflow = await page.evaluate(() => {
+    return Array.from(document.querySelectorAll('.voice-agent-card')).map(
+      (card) => {
+        const cardRect = card.getBoundingClientRect()
+        const role = card.querySelector('.voice-agent-role')
+        const roleRect = role?.getBoundingClientRect()
+        return {
+          cardOverflowViewport: cardRect.right > window.innerWidth + 1,
+          roleOverflowCard: roleRect
+            ? roleRect.right > cardRect.right + 1
+            : false,
+        }
+      },
+    )
+  })
+  expect(voiceOverflow.length).toBeGreaterThanOrEqual(2)
+  for (const item of voiceOverflow) {
+    expect(item.cardOverflowViewport).toBe(false)
+    expect(item.roleOverflowCard).toBe(false)
+  }
+
+  // Breadcrumb current item uses block ellipsis and never overlaps topbar actions.
+  await page.evaluate(() => {
+    window.location.hash = '#build'
+  })
+  await expect(
+    page.getByRole('navigation', { name: 'Breadcrumb' }),
+  ).toBeVisible()
+  await expectFitsViewport(page)
+  const crumbMetrics = await page.evaluate(() => {
+    const current = document.querySelector('.topbar-crumbs li[aria-current]')!
+    const style = getComputedStyle(current)
+    const lead = document.querySelector('.topbar-lead')!.getBoundingClientRect()
+    const actions = document
+      .querySelector('.topbar-actions')!
+      .getBoundingClientRect()
+    return {
+      display: style.display,
+      textOverflow: style.textOverflow,
+      overlapsActions: lead.right > actions.left + 2,
+    }
+  })
+  expect(crumbMetrics.display).toBe('block')
+  expect(crumbMetrics.textOverflow).toBe('ellipsis')
+  expect(crumbMetrics.overlapsActions).toBe(false)
+
+  // All 3 Build sub-tabs remain completely visible inside 390px without clipping Published off-screen.
+  await page.evaluate(() => {
+    window.location.hash = '#create'
+  })
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Create from a template' }),
+  ).toBeVisible()
+  await expectFitsViewport(page)
+  const tabBounds = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('.mode-subbar-tabs button')).map(
+      (btn) => {
+        const rect = btn.getBoundingClientRect()
+        return {
+          text: btn.textContent?.trim() ?? '',
+          left: rect.left,
+          right: rect.right,
+          fitsViewport: rect.left >= -1 && rect.right <= window.innerWidth + 1,
+        }
+      },
+    ),
+  )
+  expect(tabBounds.length).toBe(3)
+  for (const tab of tabBounds) {
+    expect(tab.fitsViewport, `Build tab "${tab.text}" clipped`).toBe(true)
+  }
+})

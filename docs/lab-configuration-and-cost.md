@@ -140,14 +140,14 @@ workflow (or from an approved private host such as the optional jump box).
 An approved read-only Cost Management `ActualCost` check on **2026-11-04**
 ([#76](https://github.com/michael-rechani/foundry-agent-accelerator/issues/76),
 covering 2026-10-05 to 2026-11-04, 31 days with the final day partial) measured
-the dev Lab resource group (`rg-aifnd-dev-di2mw`) at **USD 899.91**, of which
+the dev Lab resource group (`<dev-resource-group>`) at **USD 899.91**, of which
 **USD 100.81** was Standard Azure Bastion (deleted `2026-11-04`). During the
 steady post-Bastion window (`2026-10-22` to `2026-11-01`, with the jump box off),
-`rg-aifnd-dev-di2mw` ran at roughly **USD 24.4/day (~USD 730/month)**, adding
+`<dev-resource-group>` ran at roughly **USD 24.4/day (~USD 730/month)**, adding
 about **USD 2.70/day** on days the jump box runs. Model tokens accounted for
 **USD 9.55** (~1% of the resource group total). Two separate resource groups
-outside `rg-aifnd-dev-di2mw` added **USD 18.13** (managed Container Apps
-environment) and **USD 37.71** (self-hosted CI runner VM `vm-runner-aifnd-dev`,
+outside `<dev-resource-group>` added **USD 18.13** (managed Container Apps
+environment) and **USD 37.71** (self-hosted CI runner VM `<ci-runner-vm>`,
 deallocated when idle, ~USD 0.19/hour) over the same period.
 
 Current Terraform controls and dev Lab settings:
@@ -168,7 +168,7 @@ Current Terraform controls and dev Lab settings:
   ([`workbench/infra/budget.tf`](../workbench/infra/budget.tf), `#74`) is set on
   the dev Lab to **USD 1,250/month** (`foundry-workbench-monthly`, alerting at
   50%/80%/100% actual and 100% forecasted). Budget alerts are delayed
-  notifications, not hard spending caps, and cover `rg-aifnd-dev-di2mw` only —
+  notifications, not hard spending caps, and cover `<dev-resource-group>` only —
   excluding the managed Container Apps environment and runner VM resource groups
   (see [Budget alerts](lab-diagnostics.md#budget-alerts)).
 - **Foundry `lab-baseline` RAI guardrails:**

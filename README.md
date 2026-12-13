@@ -55,7 +55,7 @@ Open **Try an agent** → **Finance & Billing** → **Try example** (or paste yo
   </picture>
 </a>
 
-[**▶ Launch Live Interactive Explorer (GitHub Pages) ↗**](https://michael-rechani.github.io/foundry-agent-accelerator/) · Also built into the Lab at `/#architecture` (**Developer tools** > **Diagnostics** > **Troubleshoot**, [Live Troubleshooting Map](docs/images/screenshots/lab-architecture-flow-dark.png)) with live on-demand health probes (`GET /api/health/dependencies?refresh=1`) across Foundry (per-agent over Private Endpoint), Cosmos DB, and the MCP tool plane — plus the browser-only standalone explorer with zero Azure setup. Step through all 7 traffic scenarios (Streamlined Auto-Route vs. reference Coordinator, Private CI Deploy, optional Bastion toggle) and inspect every service's SKU, Private Endpoint, Private DNS zone, Entra RBAC role, and Terraform file.
+[**▶ Launch Live Interactive Explorer (GitHub Pages) ↗**](https://michael-rechani.github.io/foundry-agent-accelerator/) · Also built into the Lab at `/#architecture` (**Developer tools** > **Diagnostics** > **Troubleshoot**, [Live Troubleshooting Map](docs/images/screenshots/lab-architecture-flow-dark.png)) with live on-demand health probes (`GET /api/health/dependencies?refresh=1`) across Foundry (per-agent over Private Endpoint), Cosmos DB, and the MCP tool plane — plus the browser-only standalone explorer with zero Azure setup. Step through all 6 runtime and platform scenarios (Default Auto-Route vs. reference Coordinator) and inspect every service's SKU, Private Endpoint, Private DNS zone, Entra RBAC role, and Terraform file.
 
 <a id="take-a-tour"></a>
 
@@ -219,7 +219,7 @@ Run [`./deploy.ps1`](deploy.ps1) (start with `-Stage preflight`) to step through
 
 | Folder | What it contains |
 | --- | --- |
-| [`workbench/`](workbench/) | Agent Factory Studio ("the Lab"): React + TypeScript UI, FastAPI SSE & Voice Live backend, Playwright suite, and Lab Terraform |
+| [`workbench/`](workbench/) | Foundry Agent Lab ("the Lab"): React + TypeScript UI, FastAPI SSE & Voice Live backend, Playwright suite, and Lab Terraform |
 | [`hosted-agents/`](hosted-agents/) | `basic-responses-agent` baseline, hosted runtime/deploy library, `.agent-bundle.zip` tooling, and publish/verify/rollback scripts |
 | [`terraform/`](terraform/) | Private Microsoft Foundry landing zone (Azure Verified Modules) plus optional CI runner, identity, monitoring, and Bastion roots |
 | [`evaluations/`](evaluations/) | Test cases, deterministic offline checks, and optional live Foundry evaluations |
@@ -243,7 +243,7 @@ Every PR and push to `main` validates Python, TypeScript (`fast-check` fuzzing a
 
 ## License and sharing
 
-Released under the [MIT License](LICENSE). See [Contributing](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md) — [Changelog](CHANGELOG.md) · [Releases](https://github.com/michael-rechani/foundry-agent-accelerator/releases) · [Roadmap](https://github.com/users/michael-rechani/projects/2) · [Issues](https://github.com/michael-rechani/foundry-agent-accelerator/issues) · [Good first issues](https://github.com/michael-rechani/foundry-agent-accelerator/labels/good%20first%20issue) · [Discussions](https://github.com/michael-rechani/foundry-agent-accelerator/discussions) · [Cite](CITATION.cff).
+Released under the [MIT License](LICENSE). See [Contributing](CONTRIBUTING.md), [Code of Conduct](CODE_OF_CONDUCT.md), and [SECURITY.md](SECURITY.md) — [Changelog](CHANGELOG.md) · [Releases](https://github.com/michael-rechani/foundry-agent-accelerator/releases) · [Issues](https://github.com/michael-rechani/foundry-agent-accelerator/issues) · [Good first issues](https://github.com/michael-rechani/foundry-agent-accelerator/labels/good%20first%20issue) · [Discussions](https://github.com/michael-rechani/foundry-agent-accelerator/discussions) · [Cite](CITATION.cff).
 
 <a id="references"></a>
 

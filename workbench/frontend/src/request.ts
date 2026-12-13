@@ -1,6 +1,7 @@
 // Proxies and gateways can return HTML or empty error bodies; callers then fall
 // back to their generic messages instead of surfacing a JSON parse error.
 export async function readJson(response: Response) {
+  if (response.type === 'opaqueredirect') return {}
   const text = await response.text()
   try {
     return JSON.parse(text)

@@ -36,11 +36,13 @@
 }
 .topbar-crumbs {
   min-width: 0;
+  overflow: hidden;
 }
 .topbar-crumbs ol {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -51,17 +53,23 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
   white-space: nowrap;
 }
 .topbar-crumbs li[aria-current] {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
   color: var(--text);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .topbar-crumbs button {
-  padding: 2px 4px;
-  margin: 0 -4px;
+  min-height: 32px;
+  padding: 4px 6px;
+  margin: 0 -6px;
   border-radius: 4px;
   background: none;
   color: var(--accent);

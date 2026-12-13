@@ -12,7 +12,7 @@ const AUTO_REFRESH_MS = 60_000
 // when either view opens (reusing a result under a minute old), runs a live
 // server-side probe when manually refreshed (?refresh=1), and auto-refreshes
 // every 60 seconds while the tab is visible.
-export function useDependencyHealth(view: View) {
+export function useDependencyHealth(view: View, mode?: string) {
   const [dependencyHealth, setDependencyHealth] =
     useState<DependencyHealthSnapshot | null>(null)
   const latestHealth = useRef<DependencyHealthSnapshot | null>(null)
@@ -20,6 +20,23 @@ export function useDependencyHealth(view: View) {
 
   const fetchDependencyHealth = useCallback(
     async (liveRefresh: boolean, bypassCache: boolean) => {
+      if (mode === 'preview' && !liveRefresh) {
+        const next: DependencyHealthSnapshot = {
+          checkedAt: Date.now(),
+          data: {
+            status: 'disabled',
+            foundry: 'disabled',
+            cosmos: 'disabled',
+            mcp: 'disabled',
+          },
+          error: false,
+          authExpired: false,
+          loading: false,
+        }
+        latestHealth.current = next
+        setDependencyHealth(next)
+        return
+      }
       const cached = latestHealth.current
       if (dependencyCheck.current) return dependencyCheck.current
       if (
@@ -27,7 +44,7 @@ export function useDependencyHealth(view: View) {
         !bypassCache &&
         cached &&
         Date.now() - cached.checkedAt < AUTO_REFRESH_MS &&
-        (cached.data || cached.error)
+        (cached.data || cached.error || cached.authExpired)
       )
         return
       setDependencyHealth((current) => {
@@ -35,6 +52,7 @@ export function useDependencyHealth(view: View) {
           checkedAt: current?.checkedAt ?? 0,
           data: current?.data ?? null,
           error: false,
+          authExpired: false,
           loading: true,
         }
         latestHealth.current = next
@@ -49,10 +67,23 @@ export function useDependencyHealth(view: View) {
         {
           method: 'GET',
           headers: { 'X-Workbench-Request': '1' },
+          redirect: 'manual',
         },
         abort.signal,
       )
-        .then(({ data }) => {
+        .then(({ response, data }) => {
+          if (response.type === 'opaqueredirect' || response.status === 401) {
+            const next: DependencyHealthSnapshot = {
+              checkedAt: Date.now(),
+              data: null,
+              error: false,
+              authExpired: true,
+              loading: false,
+            }
+            latestHealth.current = next
+            setDependencyHealth(next)
+            return
+          }
           const parsed = parseDependencyHealth(data)
           // A gateway error page or an unreadable body isn't a health report.
           if (parsed.status === 'unknown') throw new Error('Unreadable report')
@@ -60,6 +91,7 @@ export function useDependencyHealth(view: View) {
             checkedAt: Date.now(),
             data: parsed,
             error: false,
+            authExpired: false,
             loading: false,
           }
           latestHealth.current = next
@@ -70,6 +102,7 @@ export function useDependencyHealth(view: View) {
             checkedAt: Date.now(),
             data: null,
             error: true,
+            authExpired: false,
             loading: false,
           }
           latestHealth.current = next
@@ -80,7 +113,7 @@ export function useDependencyHealth(view: View) {
         })
       return dependencyCheck.current
     },
-    [],
+    [mode],
   )
 
   const loadDependencyHealth = useCallback(
@@ -90,9 +123,15 @@ export function useDependencyHealth(view: View) {
 
   useEffect(() => {
     if (view !== 'operations' && view !== 'architecture') return
+    if (!mode) return
     const timer = window.setTimeout(() => {
       void fetchDependencyHealth(false, false)
     }, 0)
+    if (mode === 'preview') {
+      return () => {
+        window.clearTimeout(timer)
+      }
+    }
     const interval = window.setInterval(() => {
       if (typeof document === 'undefined' || !document.hidden) {
         void fetchDependencyHealth(false, true)
@@ -102,7 +141,7 @@ export function useDependencyHealth(view: View) {
       window.clearTimeout(timer)
       window.clearInterval(interval)
     }
-  }, [fetchDependencyHealth, view])
+  }, [fetchDependencyHealth, mode, view])
 
   return { dependencyHealth, loadDependencyHealth }
 }

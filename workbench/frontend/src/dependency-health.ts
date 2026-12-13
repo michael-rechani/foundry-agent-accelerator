@@ -48,6 +48,7 @@ export type DependencyHealthSnapshot = {
   checkedAt: number
   data: DependencyHealth | null
   error: boolean
+  authExpired?: boolean
   loading: boolean
 }
 

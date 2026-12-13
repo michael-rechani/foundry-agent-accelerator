@@ -80,6 +80,7 @@ export type LiveHealthOverview = {
   summary: string
   issueCount: number
   tabIssueCount: number
+  authExpired?: boolean
   services: ServiceCheckChip[]
   nodeStatus: Record<string, NodeHealthStatus>
   probeDetails?: LiveProbeDetails
@@ -800,6 +801,75 @@ export function buildLiveHealthOverview(
   measurements: Measurement[],
   archMode: ArchMode,
 ): LiveHealthOverview {
+  const tabIssueCount = measurements.filter(isIssueMeasurement).length
+  if (health?.authExpired) {
+    const authExpiredSummary =
+      'Your Microsoft Entra sign-in session expired. Refresh the page to sign in again and resume live probes.'
+    return {
+      status: 'warning',
+      label: 'Sign-in expired',
+      summary: authExpiredSummary,
+      issueCount: 1,
+      tabIssueCount,
+      authExpired: true,
+      services: [
+        {
+          id: 'edge',
+          nodeId: 'frontdoor',
+          name: 'Front Door',
+          status: 'warning',
+          statusLabel: 'Sign-in expired',
+          probeKind: 'inferred',
+        },
+        {
+          id: 'lab',
+          nodeId: 'aca',
+          name: 'Lab Container',
+          status: 'idle',
+          statusLabel: 'Unchecked',
+          probeKind: 'inferred',
+        },
+        {
+          id: 'mcp',
+          nodeId: 'aca',
+          name: 'MCP Tool Plane',
+          status: 'idle',
+          statusLabel: 'Unchecked',
+          probeKind: 'probed',
+        },
+        {
+          id: 'foundry',
+          nodeId: archMode === 'current' ? 'coordinator' : 'workers',
+          name: 'Foundry & Models',
+          status: 'idle',
+          statusLabel: 'Unchecked',
+          probeKind: 'probed',
+        },
+        {
+          id: 'cosmos',
+          nodeId: 'cosmos',
+          name: 'History (Cosmos)',
+          status: 'idle',
+          statusLabel: 'Unchecked',
+          probeKind: 'probed',
+        },
+      ],
+      nodeStatus: {
+        client: 'warning',
+        frontdoor: 'warning',
+        aca: 'idle',
+        dnsmi: 'idle',
+        pebus: 'idle',
+        triage: 'idle',
+        coordinator: 'idle',
+        workers: 'idle',
+        router: 'idle',
+        cosmos: 'idle',
+        search: 'idle',
+      },
+    }
+  }
+
   const loading = !health || health.loading
   const checkError = Boolean(health?.error)
   const mcpDetail = health?.data?.mcpDetail
@@ -850,7 +920,6 @@ export function buildLiveHealthOverview(
   const latest =
     measurements.length > 0 ? measurements[measurements.length - 1] : null
   const latestDiag = latest ? diagnoseMeasurement(latest, archMode) : null
-  const tabIssueCount = measurements.filter(isIssueMeasurement).length
 
   let edgeStatus: NodeHealthStatus = 'healthy'
   if (latestDiag?.faultNodeId === 'frontdoor') {
@@ -1268,6 +1337,40 @@ export function getNodeDiagnostic(
       probeMeta,
       agentProbes,
       checks: selectedDiagnosis.checks,
+    }
+  }
+
+  if (overview.authExpired) {
+    const refreshCheck =
+      'Refresh the page to sign in again with Microsoft Entra and resume live dependency probes.'
+    if (nodeId === 'frontdoor' || nodeId === 'client') {
+      return {
+        status: 'warning',
+        statusLabel: 'Sign-in expired',
+        probeKind,
+        probeLabel,
+        summary:
+          'Your Microsoft Entra sign-in session expired. Refresh the page to sign in again and resume live probes.',
+        checks: [refreshCheck],
+      }
+    }
+    if (
+      nodeId === 'aca' ||
+      nodeId === 'cosmos' ||
+      nodeId === 'search' ||
+      nodeId === 'pebus' ||
+      nodeId === 'dnsmi' ||
+      FOUNDRY_NODE_IDS.has(nodeId)
+    ) {
+      return {
+        status: 'idle',
+        statusLabel: 'Unchecked',
+        probeKind,
+        probeLabel,
+        summary:
+          'Live probes are paused because your Microsoft Entra sign-in session expired. Refresh the page to sign in again and resume live checks.',
+        checks: [refreshCheck],
+      }
     }
   }
 

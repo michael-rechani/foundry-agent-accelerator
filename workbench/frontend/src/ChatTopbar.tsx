@@ -4,6 +4,7 @@ import {
   ChevronRight,
   Info,
   LoaderCircle,
+  LogOut,
   Menu,
   Plus,
   Presentation,
@@ -330,17 +331,27 @@ export function ChatTopbar({
           </button>
         )}
         {config?.user && (
-          <span
-            className="signed-in-badge"
-            title={userAccessSummary(config.user)}
-            aria-label={userAccessSummary(config.user)}
-          >
-            <UserRound size={14} aria-hidden="true" />
-            <span className="signed-in-name">{config.user.display_name}</span>
-            {!config.user.can_create_agents && (
-              <span className="signed-in-role">Read &amp; chat</span>
-            )}
-          </span>
+          <>
+            <span
+              className="signed-in-badge"
+              title={userAccessSummary(config.user)}
+              aria-label={userAccessSummary(config.user)}
+            >
+              <UserRound size={14} aria-hidden="true" />
+              <span className="signed-in-name">{config.user.display_name}</span>
+              {!config.user.can_create_agents && (
+                <span className="signed-in-role">Read &amp; chat</span>
+              )}
+            </span>
+            <a
+              className="chat-icon sign-out-link"
+              href="/.auth/logout?post_logout_redirect_uri=/"
+              title="Sign out"
+              aria-label="Sign out"
+            >
+              <LogOut size={16} aria-hidden="true" />
+            </a>
+          </>
         )}
         {config?.mode !== 'private' && (
           <span

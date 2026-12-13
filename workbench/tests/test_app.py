@@ -219,6 +219,28 @@ class WorkbenchTests(CapturedLabLogs, unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertNotIn("content-encoding", response.headers)
 
+    def test_healthz_supports_head_and_private_mode_sets_robots_header(self):
+        head = self.client.head("/healthz")
+        self.assertEqual(head.status_code, 200)
+        self.assertEqual(head.content, b"")
+        self.assertEqual(head.headers["Strict-Transport-Security"], "max-age=31536000")
+        self.assertEqual(head.headers["X-Robots-Tag"], "noindex, nofollow")
+
+        get = self.client.get("/healthz")
+        self.assertEqual(get.status_code, 200)
+        self.assertEqual(get.json(), {"status": "ready", "mode": "private"})
+        self.assertEqual(get.headers["X-Robots-Tag"], "noindex, nofollow")
+
+        preview_client = TestClient(
+            create_app(Settings("preview", "", ("localhost",), ("http://localhost",)), self.gateway),
+            base_url="http://localhost",
+        )
+        preview_head = preview_client.head("/healthz")
+        self.assertEqual(preview_head.status_code, 200)
+        self.assertEqual(preview_head.content, b"")
+        self.assertNotIn("X-Robots-Tag", preview_head.headers)
+        self.assertNotIn("Strict-Transport-Security", preview_head.headers)
+
     def test_public_configuration_matches_request_limits(self):
         config = self.client.get("/api/config").json()
         self.assertEqual(config["default_agent"], "customer-support-escalation")
