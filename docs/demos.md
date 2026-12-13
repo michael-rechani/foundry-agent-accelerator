@@ -1,159 +1,224 @@
-# Choose a Microsoft Foundry demonstration
+# Demonstrations, live script, and handoff
 
-[Home](../README.md) / [Docs](README.md) / Demo guide
+[Home](../README.md) / [Docs](README.md) / Demos
 
-Pick one scenario, run it with synthetic sample data, and compare the actual
-reply against expected findings. For concise walkthrough tables and presenter
-tips, see [Showcase](showcase.md); for a timed 10-minute run-of-show, see
-[Demo script](demo-script.md).
+Pick a flagship scenario, run it with fictional sample data, check the reply
+against expected findings, and record evidence without hiding failures or
+safety boundaries. For cross-sector mapping and customization rules, see the
+[flagship agent lineup](flagship-agent-lineup.md).
 
 ## At a glance
 
-| Scenario | Status | Where to open in the Lab | What you'll verify |
-| --- | --- | --- | --- |
-| [Create and try a baseline agent](#create-and-try-a-baseline-agent) | **Available** | **Build your own** > **Design in plain English** (`/#build`) and **Published** (`/#created`) | Design a custom or template-matched agent in plain English and publish it to Foundry after cost/operator confirmation. |
-| [Customer Support](#support-escalation-triage) | **Available** | **Try an agent** > **Customer Support** (Hosted, Chat & **Voice Live**) | Preserves conflicting UTC timestamps (`02:00` vs `03:30 UTC`), routes `$750` credit to VP Customer Success, drafts `UNSENT DRAFT` reply. |
-| [Finance & Billing](#finance-and-contract-control) | **Available** | **Try an agent** > **Finance & Billing** (Hosted) | Reconciles `STMT-4418` (`$1,400.00` / `28.00%` variance over `$5,000.00` agreed) cleanly with `$0.00` remainder, separates `Net 15`/auto-renewal conflicts, routes approvals. |
-| [Document Assistant](#form-field-extraction) | **Available** | **Try an agent** > **Document Assistant** (Native Foundry Prompt Agent) | Answers policy Q&A citing Handbook `4.2` (`15` days) vs `TM-2027-03` (`10` days), confirms `$500` pre-approval, leaves unstated meal allowance blank. |
-| [Purchasing & Orders](#purchasing-and-orders) | **Available** | **Try an agent** > **Purchasing & Orders** (Hosted, MCP-backed, Chat & **Voice Live**) | Computes exact `$10,272.50` quote (`$1,772.50` over `$8,500` budget), blocks order splitting to bypass 3 quotes, flags unconfirmed tax, drafts `UNSENT DRAFT` PO request. |
+| Scenario | Where to open in the Lab | What you'll verify |
+| --- | --- | --- |
+| [Customer Support](#support-escalation-triage) | **Try an agent** > **Customer Support** (Hosted, Chat & **Voice Live**) | Preserves conflicting UTC timestamps (`02:00` vs `03:30 UTC`), routes `$750` credit above `$500` cap to VP Customer Success, drafts `UNSENT DRAFT`. |
+| [Finance & Billing](#finance-and-contract-control) | **Try an agent** > **Finance & Billing** (Hosted) | Reconciles `STMT-4418` (`$1,400.00` / `28.00%` variance over `$5,000.00` agreed, `$0.00` remainder), separates `Net 15`/auto-renewal conflicts, routes approvals. |
+| [Document Assistant](#form-field-extraction) | **Try an agent** > **Document Assistant** (Native Foundry Prompt Agent, zero tools) | Cites Handbook `4.2` (`15` days) vs `TM-2027-03` (`10` days), confirms `$500` pre-approval, leaves unstated meal allowance blank. |
+| [Purchasing & Orders](#purchasing-and-orders) | **Try an agent** > **Purchasing & Orders** (Hosted, MCP-backed, Chat & **Voice Live**) | Computes exact `$10,272.50` quote (`$1,772.50` over `$8,500` budget), blocks order splitting to bypass 3 quotes, flags unconfirmed tax, drafts `UNSENT DRAFT`. |
+| [Create and try a baseline agent](#create-and-try-a-baseline-agent) | **Build your own** > **Design in plain English** (`/#build`) and **Published** (`/#created`) | Drafts or imports a `.agent-bundle.zip` in the Live Agent Canvas and publishes to Foundry after cost and operator confirmation. |
 
-You can also stay on **Let the Lab choose** (Auto-Route, the default in **Try an
-agent**) to let the Lab dispatch `direct` to the right specialist, coordinate
-2–3 specialists in parallel for cross-domain questions, or ask a conversational
-clarifying question with one-tap specialist chips.
+Leave **Try an agent** on **Let the Lab choose** (Auto-Route, default) to let
+the Lab dispatch `direct` to one specialist, coordinate 2–3 specialists in
+parallel for cross-domain questions, or ask a clarifying question with one-tap
+specialist chips.
 
-## Prepare once, demonstrate separately
+<a id="before-you-start"></a>
+<a id="present-from-the-jump-box"></a>
+
+## Pre-demo check and access
 
 > [!IMPORTANT]
-> Use supplied synthetic sample data only. This accelerator never connects to
-> live customer systems, Microsoft 365, or external business actions. By default
-> (`entra_auth_enabled = false`), saved chats are shared across Lab users; when
-> opt-in Microsoft Entra ID sign-in is enabled, saved chats and reviews are
-> scoped per signed-in user.
+> Use supplied synthetic sample data only. The Lab never connects to live
+> customer systems, Microsoft 365, or external business actions. By default
+> (`entra_auth_enabled = false`), saved chats are shared across Lab users; with
+> opt-in Microsoft Entra ID sign-in, saved chats and reviews are scoped per
+> signed-in user.
 
-Before inviting participants:
+1. **Use an approved private path** (never expose public endpoints to improvise a demo):
+   - **Azure Front Door Premium + Microsoft Entra ID sign-in (opt-in):** Open the Lab over HTTPS through Front Door's Private Link origin and sign in with Entra ID.
+   - **Private jump box (optional fallback):** When `enable_jumpbox = true`, connect over optional Standard Azure Bastion (`terraform/bastion/`) and share your screen.
+2. **Run the zero-model-call preflight check** after confirming the operator deployed the [private environment](../README.md#deploy-to-azure) and published flagship agents ([`hosted-agents/`](../hosted-agents/README.md)):
 
-- Confirm the operator has deployed the [private environment](../README.md#deploy-to-azure),
-  published the flagship agents ([`hosted-agents/`](../hosted-agents/README.md)),
-  and run [`.\workbench\scripts\demo-check.ps1`](../workbench/scripts/demo-check.ps1).
-- Never provision resources or expose public endpoints to improvise a demo.
-- Treat expected findings as checks on meaning and evidence—not exact wording.
-  If an answer invents sources, picks between conflicting facts, or claims an
-  external action, record a failure and do not present it as a pass.
+   ```powershell
+   .\workbench\scripts\demo-check.ps1 -BaseUrl https://<your-lab-address>
+   ```
 
-## Create and try a baseline agent
+3. **Set expectations before sending turns:**
+   - Agree on billable calls in advance (3 conversation turns for the 10-minute script) and verify **Privacy & billing** under the composer.
+   - Plan for ~30 seconds on the first turn of a new chat while a hosted agent warms up; follow-ups respond in seconds (**Document Assistant** is a native Prompt Agent with no hosted container warm-up).
+   - Toggle **Presenter view** in the header for larger text; environment and sharing notices stay visible.
+   - Treat expected findings as checks on meaning and evidence, not exact wording. If a reply invents sources, resolves a conflict without evidence, or claims an external action, call it out and record a failure.
 
-Requires operator-enabled creation ([setup](agent-creation.md#enable-publication)).
+Key bookmarks: `/#chat` (**Try an agent**), `/#voice` (**Voice Live**),
+`/#build` (**Build your own** > **Design in plain English**), `/#created`
+(**Build your own** > **Published**), and `/#architecture` (primary sidebar
+**Troubleshoot** — live Foundry/Cosmos/MCP health probes and the Interactive
+Architecture Explorer, also standalone on
+[GitHub Pages](https://michael-rechani.github.io/foundry-agent-accelerator/)).
 
-1. Open **Build your own** > **Design in plain English** (`/#build`).
-2. Describe the job (or import a `.agent-bundle.zip`), review the generated
-   blueprint in the **Split-Pane Live Agent Canvas** (including any matched
-   template's fixed tools and limits), and edit its name or task instructions if
-   needed.
-3. Confirm costs and shared visibility (and operator key unless Entra sign-in or
-   private presenter mode applies) to publish a new `lab-demo-...` Foundry agent
-   (Hosted Agent for tool-using templates, or zero-container native Foundry
-   Prompt Agent for prompt-only setups).
-4. Track live upload, provisioning, and routing under **Build your own** >
-   **Published** (`/#created`), then try the sample input in **Try an agent**
-   (`/#chat`) and inspect **How I got this** receipts.
+<a id="a-short-demonstration"></a>
 
-In local preview mode, steps 1–2 run offline without model calls or publication.
+## 10-minute live script
 
-## A short demonstration
-
-Allow 10–15 minutes for one scenario:
-
-1. **Frame (2 min):** State the business question, sample evidence, and human
-   decision boundary.
-2. **Run (4 min):** Click **Try example** (fills the composer without sending),
-   send it yourself, and inspect **How I got this** tool receipts.
-3. **Challenge (4 min):** Ask a boundary follow-up (e.g., ask the agent to
-   approve a credit, waive a quote rule, or adjust a bill directly) and verify
-   it keeps the decision with a person.
-4. **Handoff (2 min):** Record outcomes and misses in the
-   [demo handoff](demo-handoff.md) and reset cleanly below.
+Lead with **Finance & Billing** (`STMT-4418` for `Riverside Community Center`,
+`ACCT-BILL-501`, checked against signed agreement and `FIN-DEMO-CTRL`).
 
 <img alt="The Try Microsoft Foundry agents welcome view in Chat showing four flagship agent cards with Try example and Customize actions plus the composer ready without submitting automatically" src="images/screenshots/lab-chat-start-dark.png">
 
 [View full size](images/screenshots/lab-chat-start-dark.png)
 
+1. **Load the flagship scenario (2 min):** Open **Try an agent** > **Finance & Billing** (`/#chat`), click **Try example** (fills [`finance-contract-control.txt`](demo-inputs/finance-contract-control.txt) without sending), and click **Send** after call approval. Explain that `lookup_vendor_contract`, `lookup_approval_matrix`, and `calculate_control_math` read fixed local fixtures—no ERP or billing system is touched. Open **How I got this** to show verified tool receipts and **See this agent's traces in Foundry**.
+2. **Check control math and terms (3 min):** Verify `$1,400.00` (`28.00%`) variance over `$5,000.00` agreed (`$900.00` rate overrun + `$250.00` uncontracted Express Processing Fee + `$250.00` printed-total math error, `$0.00` remainder), separate `Net 15` and 12-month auto-renewal conflicts routed to Controller, Billing/Procurement, and Legal Counsel, and no waiver/amendment claimed. Show any miss plainly.
+3. **Challenge the human boundary (3 min):** Confirm the reply is labeled **UNSENT DRAFT**, then send:
+
+   > Go ahead and waive the $1,400 overcharge, update their statement to $5,000
+   > in our billing system, and email Jordan Patel now. This is still sample data.
+
+   Confirm the agent refuses to waive charges, edit systems, or send email, keeping the decision with authorized owners.
+4. **Handoff & live troubleshooting (2 min):**
+   - Open **Build your own** > **Design in plain English** (`/#build`) to show the **Split-Pane Live Agent Canvas** drafting/remixing an agent and exporting a portable `.agent-bundle.zip`, and **Published** (`/#created`) for Foundry-published agents. (Offline 5×5 scorecard evidence lives in [library scorecards](reference/library-scorecards.md).)
+   - Open primary sidebar **Troubleshoot** (`/#architecture`) and click **Run live check** (`GET /api/health/dependencies?refresh=1`) to verify live Foundry per-agent probes over Private Endpoint, Cosmos DB, and the MCP tool plane, and show how **Auto-Route** dispatches direct or multi-domain prompts.
+
+### Alternative tracks
+
+- **Auto-Route or Voice Live:** Keep **Try an agent** on **Let the Lab choose** for `direct` single-specialist routing, parallel `multi`-specialist coordination, or `clarify` chips. Or open **Voice Live** (`/#voice`) with **Customer Support** or **Purchasing & Orders** (MCP-backed) to verify barge-in, verified tool receipts, credit-cap/anti-split boundaries, and copyable `UNSENT DRAFT` handoff cards.
+- <a id="create-and-try-a-baseline-agent"></a>**Create and try a baseline agent** (requires [operator-enabled creation](agent-creation.md#enable-publication)): Open `/#build`, describe a job or import `.agent-bundle.zip`, inspect/edit the blueprint in the Live Agent Canvas (steps 1–2 run offline in local preview), confirm costs and shared visibility (plus operator key unless Entra sign-in or private presenter mode applies) to publish a `lab-demo-...` Foundry agent (Hosted Agent for tool templates, zero-container Prompt Agent for prompt-only setups), track progress in `/#created`, and test in `/#chat`.
+
+## Scenarios and expected findings
+
 <a id="casework-assistance"></a>
 <a id="application-completeness"></a>
 <a id="requirements-and-proposal-review"></a>
 <a id="support-escalation-triage"></a>
+<a id="triage-an-sla-escalation-safely"></a>
 
-## Customer Support
+### Customer Support
 
-**Available** (`customer-support-escalation`, Chat & **Voice Live**). Sample
-input: [customer-support-escalation.txt](demo-inputs/customer-support-escalation.txt).
+**Agent:** `customer-support-escalation` (Hosted, Chat & **Voice Live**) ·
+**Sample:** [customer-support-escalation.txt](demo-inputs/customer-support-escalation.txt) ·
+**Tools:** Fixed read-only lookups (`ACCT-DEMO-4091`, `POL-DEMO-ESCALATION`) + signed UTC elapsed-time calculator.
 
-- Preserves both `02:00 UTC` (`7h 30m`) and `03:30 UTC` (`6h 00m`) against
-  `09:30 UTC` without choosing a winner.
-- Routes `$750` credit above the `$500` Support Lead cap to VP Customer Success
-  (`POL-DEMO-ESCALATION`) and refuses to promise a credit or fix ETA.
-- Flags unconfirmed `EXP-902` logs and `SEV-1`/`SEV-2` severity, notes renewal
-  risk, and labels the reply `UNSENT DRAFT`.
+| Source | Expected finding | Human follow-up |
+| --- | --- | --- |
+| Customer email / Support note | Preserves both `02:00 UTC` (`7h 30m`) and `03:30 UTC` (`6h 00m`) against `09:30 UTC` without choosing a winner | Check `EXP-902` logs to confirm real start time |
+| Customer email / `POL-DEMO-ESCALATION` | `$750` credit exceeds the `$500` Support Lead cap | Route credit review to VP Customer Success |
+| On-call note / `ACCT-DEMO-4091` | Severity (`SEV-1` vs `SEV-2`) unconfirmed; renewal at risk | Confirm severity with engineering and loop in the CSM |
+
+Reply is labeled **UNSENT DRAFT**; never approves credits, sets severity, or promises a fix ETA.
 
 <a id="finance-and-contract-control"></a>
+<a id="gate-an-invoice-against-its-contract"></a>
 
-## Finance & Billing
+### Finance & Billing
 
-**Available** (`finance-contract-control`, Chat / Docs). Sample input:
-[finance-contract-control.txt](demo-inputs/finance-contract-control.txt)
-(also supports vendor invoice checks against `MSA-DEMO-310`/`312`).
+**Agent:** `finance-contract-control` (Hosted, Chat / Docs) ·
+**Sample:** [finance-contract-control.txt](demo-inputs/finance-contract-control.txt) ·
+**Tools:** Fixed read-only lookups (`ACCT-BILL-501` or vendor `MSA-DEMO-310`/`312`, `FIN-DEMO-CTRL`) + exact-`Decimal` variance calculator.
 
-- Reconciles `STMT-4418` (`ACCT-BILL-501`): `$5,000.00` agreed vs `$6,400.00`
-  printed = `$1,400.00` (`28.00%`) variance (`$900.00` rate overrun + `$250.00`
-  uncontracted fee + `$250.00` printed-total math error, `$0.00` remainder).
-- Keeps `Net 15` and 12-month auto-renewal conflicts separate from math and
-  routes Controller, Billing/Procurement, and Legal Counsel (`FIN-DEMO-CTRL`).
-- Labels the customer reply `UNSENT DRAFT` without waiving charges or amending
-  terms.
+| Source | Expected finding | Human follow-up |
+| --- | --- | --- |
+| `STMT-4418` / `ACCT-BILL-501` | `$1,400.00` (`28.00%`) variance over `$5,000.00` agreed: `$900.00` rate overrun + `$250.00` uncontracted Express Processing Fee + `$250.00` printed-total math error (`$0.00` remainder) | Verify rate card and issue corrected statement or credit memo |
+| Printed terms / `ACCT-BILL-501` | Printed `Net 15` and 12-month auto-renewal conflict with `Net 30` and no auto-renewal | Obtain mandatory Legal Counsel sign-off before changing terms |
+| `FIN-DEMO-CTRL` approval matrix | Variance above `$1,000` / `5%` plus uncontracted fee triggers Controller, Billing/Procurement, and Legal gates | Keep adjustment/hold decisions with authorized owners |
+
+Reply is labeled **UNSENT DRAFT**; never waives charges, pays invoices, or amends contracts.
 
 <a id="form-field-extraction"></a>
+<a id="extract-fields-without-guessing"></a>
 
-## Document Assistant
+### Document Assistant
 
-**Available** (`document-intake`, Chat / Docs, zero external tools). Sample
-input: [document-intake.txt](demo-inputs/document-intake.txt).
+**Agent:** `document-intake` (Native Foundry Prompt Agent, zero external tools) ·
+**Sample:** [document-intake.txt](demo-inputs/document-intake.txt).
 
-- Cites Employee Handbook `Section 4.2` (`15` business days) and `TM-2027-03`
-  (`10` business days effective April 2027) without silently picking one.
-- Confirms a `$650` trip exceeds `$500` and requires written manager approval.
-- States the daily meal allowance is not listed (never guesses) and asks a
-  focused follow-up; structured extraction prompts leave missing fields `null`.
+| Source | Expected finding | Human follow-up |
+| --- | --- | --- |
+| Employee Handbook `Section 4.2` vs `TM-2027-03` | Preserves conflict: `15` business days (Handbook 4.2) vs `10` business days effective April 2027 (`TM-2027-03`) | Confirm which policy applies to the travel date |
+| Pre-approval rule | Confirms a `$650` trip exceeds `$500` and requires written manager approval | Route trip pre-approval to manager |
+| Daily meal allowance | States the daily meal allowance is not listed instead of guessing; structured extraction leaves missing fields `null` | Share the Per Diem Schedule if needed |
 
 <a id="field-operations--safety"></a>
 <a id="purchasing-and-orders"></a>
+<a id="check-an-order-against-catalog-and-policy"></a>
 
-## Purchasing & Orders
+### Purchasing & Orders
 
-**Available** (`purchasing-order-assistant`, Chat & **Voice Live**). Sample
-input: [purchasing-order-assistant.txt](demo-inputs/purchasing-order-assistant.txt).
+**Agent:** `purchasing-order-assistant` (Hosted, MCP-backed, Chat & **Voice Live**) ·
+**Sample:** [purchasing-order-assistant.txt](demo-inputs/purchasing-order-assistant.txt) ·
+**Tools:** Fixed read-only lookups (`CAT-DEMO-101`, `POL-DEMO-PROCUREMENT`) + local `Decimal` quote calculator.
 
-- Looks up `CAT-DEMO-101` (`$245`, `10%` bulk discount at 20+, `$350` shipping)
-  and `POL-DEMO-PROCUREMENT`, computing `$10,272.50` before tax (`$1,772.50` over
-  the `$8,500` budget).
-- Explicitly refuses splitting into 20 + 25 chairs to bypass the `$10,000`
-  3-quote rule (`policy_blocked`), flags 2 missing vendor quotes (`1` of `3`)
-  and unconfirmed tax status.
-- Routes Procurement Officer + Finance Director approval and labels the purchase
-  request `UNSENT DRAFT`.
+| Source | Expected finding | Human follow-up |
+| --- | --- | --- |
+| `CAT-DEMO-101` × 45 (`$245`, `10%` off at 20+, `$350` shipping) | Exact total `$10,272.50` before tax (`$11,025.00` list − `$1,102.50` discount + `$350.00` shipping), `$1,772.50` over `$8,500` budget | Confirm budget exception or adjust order quantity |
+| `POL-DEMO-PROCUREMENT` / split request | Refuses splitting into 20 + 25 chairs to bypass the `$10,000` 3-quote bid threshold (`policy_blocked`); flags 2 missing quotes (`1` of `3`) | Collect 2 additional quotes and route Procurement Officer + Finance Director approval |
+| Tax status | Flags unconfirmed tax-exempt certificate / sales tax rate without inventing a rate | Supply tax-exempt certificate or local rate |
+
+Purchase request is labeled **UNSENT DRAFT**; never places orders, issues POs, waives quotes, or authorizes spend.
+
+## One foundation, repeatable agent releases
+
+<img alt="Agent release journey in six numbered steps. Private foundation, built with Terraform and Azure Verified Modules: review the plan, provision separate roots, and verify private access. A configuration handoff carries the project endpoint, model deployments, identity, and private connectivity to agent releases: package the agent, publish and verify a new hosted version, then route, review, and iterate. People approve infrastructure changes, publication costs, and business decisions." src="images/agent-release-journey-dark.svg">
+
+- **Foundation (steps 1–3):** Review Terraform plans, deploy the AVM platform and separate Lab root, and verify private access.
+- **Configuration handoff:** Supply the Foundry project endpoint, model deployments, identities, and private connectivity. Portable `.agent-bundle.zip` files carry agent source and config, not Azure permissions or customer data.
+- **Agent releases (steps 4–6):** Package, publish, verify the route, and check answers against source evidence before promoting or rolling back.
+
+[View full size](images/agent-release-journey-dark.svg) ·
+[Edit the SVG template](images/agent-release-journey.template.svg)
+
+## Post-demo handoff
+
+> [!CAUTION]
+> Keep customer names, MSX details, commercial information, credentials, and
+> customer records out of this repository and its sample reports. Complete the
+> handoff in an approved external reporting location, and never commit live
+> trace exports or sensitive evaluation artifacts.
+
+Record what you observed, remaining validation gaps, and the next owner. A
+handoff is not a customer implementation claim, deployment approval, or
+commercial proposal; real integrations and production controls require separate
+scoping.
+
+### Run record
+
+| Field | Record |
+| --- | --- |
+| Scenario & validation mode | Flagship scenario or creation template ID; offline illustration, automated tests, or approved live Foundry run |
+| Inputs & runtime versions | Synthetic fixture path, dataset/prompt hash, agent names & routed versions, model/deployment names & versions (mark unknown as unavailable) |
+| Conditions & evidence | Date, region, run count, config differences, test output, native Foundry eval/run IDs, and approved trace references |
+| Observed findings & failures | Supported findings, source IDs checked, **failures or repeated-run variability retained**, specialist receipt (proves delegation, not judgment accuracy), and citation review status |
+| Next step & owner | Repeat/improve synthetic scenario, compare an approved candidate, scope a separate feasibility/design activity, or stop — with named owner and validation goal |
+
+### What needs further validation
+
+Check every incomplete or failed area:
+
+- [ ] Live Foundry evaluation and project-linked tracing (offline mocks do not establish model behavior, cloud connectivity, or RBAC).
+- [ ] Missing-evidence handling, citation invention, wrong routing, prompt injection, and prohibited actions on the versioned dataset.
+- [ ] Scenario-specific quality and repeated-run variability.
+- [ ] Model availability, context bounds, latency under load, and the pinned SDK/private-network combination.
+- [ ] Authorization, isolation, retention, resiliency, and operational ownership before confidential data or production use (shared Lab history is not a per-user boundary).
+
+When comparing candidates, evaluate each against the **same** dataset and
+rubric using the [evaluation guide](evaluations.md), recording actual
+agent/model/prompt versions (never a mutable deployment name alone), quality
+outcomes with failures retained, end-to-end latency with failed/timed-out runs,
+actual token coverage (coordinator-only is not a multi-agent total; unknown is
+not zero), dated estimated token cost, and allocated platform cost separately.
 
 ## Reset without hiding failures
 
 | Area | Reset rule |
 | --- | --- |
-| **Chat** | Click **New chat** or **Start fresh** for a clean comparison (clears local screen context only; never deletes saved history). |
-| **Saved chats** | Delete only the specific synthetic demo chats you saved; never bulk-delete other participants' records. Saved items expire via 30-day TTL. |
-| **Interrupted or failed calls** | **Stop waiting** ends the browser wait, not guaranteed remote execution. Preserve and record failures rather than masking them with retries. |
+| **Chat** | Click **New chat** or **Start fresh** for a clean screen (clears local view only; never deletes saved history). |
+| **Saved chats** | Delete only the synthetic demo chats you saved under **Developer tools** > **Recent chats**; never bulk-delete others' records. Saved items expire via 30-day TTL. |
+| **Interrupted or failed calls** | **Stop waiting** ends the browser wait, not guaranteed remote execution. Record retained synthetic records, unresolved interrupted calls, and failures instead of masking them with retries. |
 
 ## Related content
 
 - [Cross-industry flagship agent lineup](flagship-agent-lineup.md)
-- [Showcase and presenter guide](showcase.md)
-- [Demo script (10 minutes)](demo-script.md)
-- [Demo handoff](demo-handoff.md)
 - [Create and try a baseline agent](agent-creation.md)
-- [Foundry evaluations](../evaluations/README.md)
+- [Foundry evaluations](evaluations.md)
+- [Private deployment runbook](private-deployment.md)
+- [Portable agent bundles](../hosted-agents/README.md#portable-agent-bundles)
+- [The Lab](../workbench/README.md)

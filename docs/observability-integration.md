@@ -256,7 +256,7 @@ Container App starts exporting spans.
      `gen_ai.usage.input_tokens`, and `gen_ai.usage.output_tokens`.
    - `AppGenAIContent` count is `0` (and zero synthetic prompt/reply markers
      appear anywhere in `AppRequests`, `AppDependencies`, or `AppTraces`).
-3. Open **Developer tools** > **Diagnostics** > **Troubleshoot** (`/#architecture`)
+3. Open primary sidebar **Troubleshoot** (`/#architecture`)
    in the Lab and verify the **Open Observatory** button opens your Grafana
    `foundry_agents` dashboard.
 
@@ -291,8 +291,8 @@ Container App starts exporting spans.
 ## Related content
 
 - [Agent monitoring (`terraform/monitoring`)](../terraform/monitoring/README.md)
-- [Lab diagnostics, alerts, and caching](lab-diagnostics.md)
+- [Lab diagnostics, troubleshooting, and alerts](lab-diagnostics.md)
 - [Lab configuration, storage, and cost](lab-configuration-and-cost.md)
-- [Troubleshooting](troubleshooting.md#monitoring)
+- [Monitoring troubleshooting](lab-diagnostics.md#monitoring)
 - [Permissions reference](permissions.md#assigned-by-this-repository)
 - [Documentation index](README.md)

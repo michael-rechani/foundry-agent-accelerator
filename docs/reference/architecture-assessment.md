@@ -49,7 +49,7 @@ human approval.
 
 The primary path excludes live customer-system connections, Microsoft 365,
 Copilot, SharePoint integration, education knowledge assistants, and production
-deployment. Finish with the [evidence-based handoff](../demo-handoff.md).
+deployment. Finish with the [evidence-based handoff](../demos.md#post-demo-handoff).
 
 ## Design principles
 

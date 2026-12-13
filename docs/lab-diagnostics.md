@@ -1,140 +1,202 @@
-# Lab diagnostics, alerts, and caching
+# Lab diagnostics, troubleshooting, and alerts
 
-[Home](../README.md) / [Docs](README.md) / [The Lab](../workbench/README.md) / Diagnostics, alerts, and caching
+[Home](../README.md) / [Docs](README.md) / [The Lab](../workbench/README.md) / Diagnostics, troubleshooting, and alerts
 
-This page is part of the [Lab guide](../workbench/README.md). Read it when you
-need to understand agent session reuse, trace a failed request, wire up alert
-delivery or budget alerts, or see how the browser caches responses.
+Start in the Lab's primary sidebar **Troubleshoot** view (`/#architecture` or
+`/#troubleshoot`) — directly reachable even when **Developer tools** is off.
+Click **Run live check** (`GET /api/health/dependencies?refresh=1`, zero model
+calls) to probe **Foundry** per-agent endpoints over Private Endpoint, **Cosmos
+DB**, and the **MCP tool plane**, and inspect current-tab request traces before
+digging into logs.
 
 ## In this guide
 
-- [Agent session reuse](#agent-session-reuse)
-- [Request and dependency diagnostics](#request-and-dependency-diagnostics)
+- [Symptom-to-fix index](#symptom-to-fix-index)
+- [Diagnostics and caching](#diagnostics-and-caching)
+  - [Agent session reuse](#agent-session-reuse)
+  - [Request and dependency diagnostics](#request-and-dependency-diagnostics)
+  - [Browser caching](#browser-caching)
 - [Terraform-managed alert delivery](#terraform-managed-alert-delivery)
 - [Budget alerts](#budget-alerts)
-- [Browser caching](#browser-caching)
+
+## Symptom-to-fix index
+
+Find your symptom by stage and follow the linked guide. Guides describe
+expected sample behavior, not live deployment results.
+
+### Tools and dependencies
+
+Check the [toolchain baseline](tool-versions.md) before changing config or credentials.
+
+| Symptom | Check | Safe next step |
+| --- | --- | --- |
+| `Unsupported Terraform Core version` | `terraform version` and `required_version` | Use Terraform 1.16.4 (or a later 1.16 patch). Set `TERRAFORM_BIN` or pass `-TerraformCommand`; don't relax the constraint. |
+| Python imports or SDK attributes differ from CI | `python --version`, `pip --version`, task requirements | Use Python 3.14 with pinned requirements (keep evaluation deps isolated) and run `python -m pip check`. |
+| Vite or Node unit runner fails before tests start | `node --version` and frontend lockfile | Use Node 24 (CI: 24.21.0), then run `npm ci`. Don't regenerate the lockfile for an older runtime. |
+| `npm ci` reports tarball 404, TLS failure, or integrity error | Approved registry/mirror and exact URL/version | Fix or wait for the approved source; never disable TLS/integrity checks or substitute packages. |
+| PowerShell helper fails on syntax | `$PSVersionTable.PSVersion` | Use PowerShell 7 (`pwsh`), not Windows PowerShell 5.1. |
+| Generic Foundry tool asks for `azd` during local checks | Which repository command you are running | Local Python, frontend, Terraform mock, and artwork checks need neither `azd` nor Azure setup. |
+
+### Deploy the platform
+
+| Symptom | Likely area | Where to look |
+| --- | --- | --- |
+| Plan wants to recreate or delete an existing service | Terraform state ownership | [Credentials](credentials.md#troubleshooting), [existing deployments](../terraform/README.md#existing-deployments) |
+| Terraform can't reach the state backend | Private network path to state | [Credentials](credentials.md#troubleshooting), [State](../terraform/README.md#state) |
+| Model, Agent Service, or Search capacity error during apply | Region choice and quota | [Region preference](../terraform/README.md#region-preference) |
+| Editor or `terraform validate` shows module deprecation notices | Downloaded upstream modules | [Downloaded-module deprecation notices](../terraform/README.md#downloaded-module-deprecation-notices) |
+| Jumpbox password rotation half-applies | VM credential update | [Credentials](credentials.md#troubleshooting) |
+
+### Publish agents
+
+| Symptom | Likely area | Where to look |
+| --- | --- | --- |
+| Deployer can't authenticate or targets wrong subscription | Azure CLI session | [Hosted-agent troubleshooting](../hosted-agents/README.md#troubleshooting) |
+| Project endpoint or model deployment isn't found | Stale Terraform outputs | [Hosted-agent troubleshooting](../hosted-agents/README.md#troubleshooting) |
+| Remote build, version provisioning, or smoke test fails | Agent package, region, or runtime | [Hosted-agent troubleshooting](../hosted-agents/README.md#troubleshooting) |
+| Azure CLI works, but Foundry calls from runner fail | Private DNS and routing | [Private deployment troubleshooting](private-deployment.md#troubleshooting) |
+| Coordinator deploy stops on missing specialist, disconnect, or promotion | Private runner procedure | [Private deployment troubleshooting](private-deployment.md#troubleshooting) |
+| Need to return to the previous agent version | Endpoint routing | [Roll back and recover](../hosted-agents/README.md#roll-back-and-recover) |
+
+### Deploy the Lab
+
+| Symptom | Likely area | Where to look |
+| --- | --- | --- |
+| `AuthorizationFailed` persists on VM runner after role grant | Cached managed identity token | [Lab prerequisites](lab-deployment.md#1-confirm-prerequisites-and-state-ownership) |
+| Lab plan wants to recreate existing resources | Lab state key and ownership | [Lab prerequisites](lab-deployment.md#1-confirm-prerequisites-and-state-ownership) |
+| `deploy.ps1` or `prepare-fresh-install.ps1` stops on backend, quota/Router, or NAT prerequisites | Fresh-install gates and explicit inputs | [Low-cost profile](lab-deployment.md#fresh-install-low-cost-profile), [approval & acceptance gates](lab-deployment.md#fresh-install-approval-and-acceptance-gates) |
+| Image build, push, or pull by digest fails | Private ACR access from runner | [Build and select an immutable image](lab-deployment.md#4-build-and-select-an-immutable-image) |
+| Apply succeeds, but private verification fails | Agent, Cosmos, or HTTPS path | [Verify the deployed application](lab-deployment.md#7-verify-the-deployed-application) |
+| Lab app shows `Failed` or `ManagedClusterSuspended`, or `az account show` disagrees with Azure | Subscription suspension or warning | [Recover after a subscription suspension](lab-deployment.md#recover-after-a-subscription-suspension) |
+
+### Create an agent
+
+| Symptom | Likely area | Where to look |
+| --- | --- | --- |
+| **Create agent** shows an error code (`model_unavailable`, `runtime_failed`, etc.) | Named publication step | [Agent creation troubleshooting](agent-creation.md#troubleshooting) |
+| Outcome is unconfirmed after timeout or restart | Publication recovery | [Agent creation troubleshooting](agent-creation.md#troubleshooting), [Publication, recovery, and deletion](agent-creation.md#publication-recovery-and-deletion) |
+| Need failure details from Lab log | Log Analytics query | [Agent creation troubleshooting](agent-creation.md#troubleshooting) |
+| **Create agent** isn't available | Opt-in configuration | [Enable publication](agent-creation.md#enable-publication) |
+
+### Chat
+
+| Symptom | Likely area | Where to look |
+| --- | --- | --- |
+| Lab won't load configuration | Bootstrap deadline and settings | [Configuration loading](lab-conversations.md#configuration-loading) |
+| Chat stops waiting, times out, or save is rejected | Request limits and ETag checks | [Limits and request behavior](lab-conversations.md#limits-and-request-behavior), [failure boundaries](architecture.md#failure-and-capacity-boundaries) |
+| Chat, preview, or draft test fails with `content_filtered` (HTTP 400) | Foundry `lab-baseline` / deployment RAI policy (no auto-retry or unguarded fallback) | [Foundry safety guardrails](../terraform/README.md#foundry-safety-guardrails), [Known limitations](governance.md#known-limitations) |
+| Requests return HTTP 429 | Process-local admission limits or model TPM limit | [Storage and cost](lab-configuration-and-cost.md#storage-and-cost), [Budget alerts](#budget-alerts) |
+| Follow-up starts cold after restart, delay, or overlap | Process-local session lease/cache | [Agent session reuse](#agent-session-reuse) |
+| `/api/health/dependencies` returns 503 | Foundry, Cosmos DB, or MCP tool plane — click **Run live check** in **Troubleshoot** (`/#architecture`) | [Request and dependency diagnostics](#request-and-dependency-diagnostics) |
+
+### Monitoring
+
+| Symptom | Likely area | Where to look |
+| --- | --- | --- |
+| No traces appear in Foundry | Project connection, ingestion delay, or private path | [Monitoring troubleshooting](../terraform/monitoring/README.md#troubleshooting) |
+| Created agent emits no traces | Publisher grant for that agent | [Monitoring troubleshooting](../terraform/monitoring/README.md#troubleshooting), [permissions](permissions.md#assigned-by-this-repository) |
+| Unexpected rows in `AppExceptions` or `AppGenAIContent` | Older agent versions or tool schemas | [Monitoring troubleshooting](../terraform/monitoring/README.md#troubleshooting) |
+| Need to confirm traces carry no prompt/response content | Metadata-only verification | [Verification and portal use](../terraform/monitoring/README.md#verification-and-portal-use) |
+| **Open Observatory** doesn't appear in **Troubleshoot** (`/#architecture`) | `observability_url` (`WORKBENCH_OBSERVABILITY_URL`) unset or not valid `https://` | [Workspace configuration](lab-configuration-and-cost.md#workspace-configuration), [Observability integration](observability-integration.md) |
+| Lab `invoke_agent` / `execute_tool` spans missing or hosted spans double-counted | Opt-in `application_insights_id` unset, Grafana AMPLS MPE pending, or `telemetry_skip_hosted_agent_spans = true` needed | [Observability integration](observability-integration.md) |
+
+### Access, Bastion, and ingress
+
+| Symptom | Likely area | Where to look |
+| --- | --- | --- |
+| Lab URL doesn't open from your browser | Private network access | [Access](lab-pages-and-access.md#access) |
+| Bastion plan wants to recreate host or duplicate subnet/IP | Bastion import and state | [Bastion troubleshooting](../terraform/bastion/README.md#troubleshooting) |
+| Bastion works, but VM can't reach Foundry | VM DNS and routing | [Bastion troubleshooting](../terraform/bastion/README.md#troubleshooting) |
+| Gateway returns `502`/`504`, chat fails, or sign-in loops | App Gateway or Front Door setup | [Ingress troubleshooting](ingress-access.md#troubleshooting) |
+| Front Door returns `404` on all paths or `403` from your machine | Disabled endpoint or client IP mismatch | [Operate and recover Front Door](ingress-access.md#operate-and-recover-the-draft-front-door) |
+| Governed review API rejects calls | APIM authorization and backend | [Acceptance gates](reference/apim-review-api.md#acceptance-gates) |
+
+### Permissions
+
+| Symptom | Likely area | Where to look |
+| --- | --- | --- |
+| Lab, APIM, jumpbox, or project identity gets 401/403/`AuthorizationFailed` | Role assigned by this repository | [Assigned by this repository](permissions.md#assigned-by-this-repository) |
+| Created-agent publication fails with `operator_permissions_required` | Lab identity's Foundry role | [Foundry User vs Project Manager](permissions.md#foundry-user-and-foundry-project-manager), [agent creation](agent-creation.md#troubleshooting) |
+| Publishing a hosted agent fails with authorization error | Publisher's Foundry role | [Foundry User vs Project Manager](permissions.md#foundry-user-and-foundry-project-manager), [Not assigned here](permissions.md#not-assigned-by-this-repository) |
+| Terraform can't create roles, read state, or refresh Container App | Operator prerequisites | [Not assigned by this repository](permissions.md#not-assigned-by-this-repository) |
+| Optional custom coordinator gets 401/403 calling a specialist | `coordinator_agent_access` grant | [Coordinator agent access](permissions.md#coordinator-agent-access) |
+| Portal user sees agent metrics but not traces | Monitoring Reader on Application Insights | [Not assigned by this repository](permissions.md#not-assigned-by-this-repository) |
+| Agent Service backing resource denies project identity | AVM module role assignments | [Assigned by pinned AVM module](permissions.md#assigned-by-the-pinned-avm-module) |
+| Unclear why a role exists | Source gaps | [Unconfirmed items](permissions.md#unconfirmed-items) |
 
 ## Diagnostics and caching
 
 ### Agent session reuse
 
-The cache holds at most 512 idle chat/agent sessions per process. Its default
-10-minute window is absolute, measured from the call that created the session.
-Successful follow-ups don't extend it. Capacity eviction removes the oldest
-idle entry in cache insertion order, not the oldest saved conversation.
+The process-local cache holds up to 512 idle chat/agent sessions for an
+absolute 10-minute window measured from session creation (follow-ups don't
+extend it; capacity eviction drops the oldest idle entry). Checking out a
+session removes it until completion so overlapping requests for the same chat
+run separate sessions; failures or cancellations discard only that lease.
+Restart, expiry, or eviction triggers a cold start without losing context
+because every turn sends bounded history with `store=false`. Reuse is a latency
+optimization, never persistence or an authorization boundary.
 
-Taking a session removes it from the cache until that request completes. Two
-overlapping requests for the same chat therefore can't lease the same session.
-The second starts a separate session, and the last successful completion may
-supply the next reusable session. Failure or cancellation discards the leased
-session, not another request's successful lease. Restart, expiry, or eviction
-means a cold start, not missing context, because every request still sends its
-full bounded history with `store=false`. Reuse is a latency optimization, not
-persistence, identity, or an authorization boundary.
-
-`workbench_session` logs the checkout category (`hit`, `miss`, `expired`, or
-`disabled`) and `cached_sessions`, the idle count **after** checkout.
-`disabled` also covers requests without a chat thread, including document
-reviews. A `miss` can mean a new chat, restart, eviction, or an overlapping
-request, and the log can't tell you which. `workbench_session_eviction`
-reports expired and capacity-evicted counts after a successful cache insertion.
-These events contain no chat IDs, Foundry session IDs, agent names, or input.
-They are process-local cache observations, not proof of model success or
-measured cold-start savings. Use `workbench_request` for correlated outcomes.
+`workbench_session` logs checkout category (`hit`, `miss`, `expired`,
+`disabled`) and post-checkout `cached_sessions`; `workbench_session_eviction`
+logs expired and capacity-evicted counts. Neither logs chat IDs, Foundry
+session IDs, agent names, or prompt text. Correlate outcomes via
+`workbench_request`.
 
 ### Request and dependency diagnostics
 
-The backend emits JSON request metadata through the Uvicorn console logger:
-server-generated correlation ID, route template, HTTP method, outcome, HTTP
-status, and elapsed milliseconds. Caught Foundry/Cosmos failures include the
-dependency name and exception class (`error_type`). Unexpected API failures
-use `application` and return a generic HTTP 500. HTTP 5xx request events use
-error severity. These are diagnostic categories, not proof of the root cause.
-Elapsed time covers the whole request, not just the dependency call.
-The backend doesn't log prompts, transcripts, bodies, raw URLs, headers,
-credentials, exception messages, or tracebacks. API responses carry the
-correlation ID, including history failures. Azure Container Apps (ACA)
-console/system logs go to a dedicated Log Analytics workspace with 30-day
-retention and a 0.1-GB daily ingestion cap. Workspace ingestion/query uses Azure
-Monitor Private Link with public access disabled. Diagnostics use Azure
-identity, not workspace shared keys. The cap can delay stopping ingestion and
-isn't a hard billing limit. Retained logs and scheduled-query alerts incur Azure
-charges.
+The backend emits JSON request metadata via Uvicorn (`request_id` /
+`X-Correlation-ID`, route template, method, outcome, HTTP status, elapsed ms,
+plus `dependency` and `error_type` on caught Foundry/Cosmos failures; unexpected
+errors return generic HTTP 500). It never logs prompts, transcripts, bodies,
+raw URLs, headers, credentials, exception messages, or tracebacks. Container
+Apps logs flow over Azure Monitor Private Link (managed identity, public access
+disabled) to a dedicated Log Analytics workspace (30-day retention, 0.1-GB/day
+soft cap).
 
 At startup, every minute in the background, and on demand via
-`GET /api/health/dependencies?refresh=1` (subject to a 5-second live-probe
-cooldown, invoked by **Run live check** in **Developer tools** >
-**Diagnostics** > **Overview** and **Troubleshoot**), the backend concurrently
-probes three dependencies without generating model responses:
+`GET /api/health/dependencies?refresh=1` (5-second live cooldown; triggered by
+**Run live check** in primary sidebar **Troubleshoot** `/#architecture` and
+**Developer tools** > **Overview** `/#operations`), the backend concurrently
+probes three dependencies with zero model calls:
 
-- **Foundry** (over Private Endpoint): acquires a managed-identity token and
-  probes each configured agent endpoint, returning overall `foundry` readiness
-  plus `foundry_detail` (`elapsed_ms`, `token_ms`, `read_ms`, `error_type`, and
-  per-agent `agents` status, latency, and `error_type`).
-- **Cosmos DB** (over Private Endpoint): executes an empty-result query,
-  returning `cosmos` readiness plus `cosmos_detail` (`elapsed_ms`,
-  `error_type`).
-- **MCP tool plane**: checks the private `/api/mcp` tool catalog and configured
-  knowledge mode (`curated` or `azure_ai_search`), returning `mcp` readiness
-  plus `mcp_detail` (`elapsed_ms`, `tool_count`, `knowledge_mode`,
-  `search_status`, `search_ms`, `error_type`).
+- **Foundry (Private Endpoint):** managed-identity token acquisition + per-agent
+  endpoint read (`foundry_detail`: `elapsed_ms`, `token_ms`, `read_ms`,
+  `error_type`, and per-agent `agents` status/latency).
+- **Cosmos DB (Private Endpoint):** empty-result query (`cosmos_detail`:
+  `elapsed_ms`, `error_type`).
+- **MCP tool plane:** private `/api/mcp` catalog + configured knowledge mode
+  (`curated` or `azure_ai_search`) (`mcp_detail`: `elapsed_ms`, `tool_count`,
+  `knowledge_mode`, `search_status`, `search_ms`, `error_type`).
 
-The response caches results for `GET /api/health/dependencies` (returning
-`probed_live: true` when `?refresh=1` ran a fresh probe) and returns HTTP 503
-when Foundry or Cosmos is unavailable without exposing raw exception messages or
-stack traces. Failed probes emit `workbench_dependency_failed` with the
-dependency, exception class, and probe duration (`elapsed_ms`). A failed Foundry
-probe also says which step it was in (`stage`: `token` for the managed-identity
-sign-in, `read` for reading the agents) and how long each step ran (`token_ms`,
-`read_ms`), so a stall can be placed before or after sign-in. Each successful
-`workbench_dependencies` heartbeat logs the same timings as `foundry_ms`,
-`foundry_token_ms`, `foundry_read_ms`, and `cosmos_ms`, so slow-but-passing
-checks are visible too. Probes have no request ID because they run
-outside a browser request. Every error body from the chat, history, and agent
-APIs carries the same `request_id` as the `X-Correlation-ID` header. Use it to find a
-failed API request's `workbench_request` event, and never collect submitted text
-or operator keys to diagnose it. Foundry content-safety blocks return HTTP 400
-with `outcome` set to `content_filtered` in `workbench_request`, with no
-automatic retry or unguarded fallback and without logging prompts or responses.
-When a created prompt-only agent returns two identical substantial bulleted
-copies concatenated without a separator, the backend collapses the duplicate
-copy and logs metadata-only `workbench_prompt_reply_duplicate_collapsed` without
-answer text.
-`/healthz` remains process-only, so dependency outages don't cause restart
-loops. These checks verify access, not model-generation quality or full Cosmos
-CRUD.
+`GET /api/health/dependencies` returns cached state (`probed_live: true` on
+`?refresh=1`) and HTTP 503 when Foundry or Cosmos is unavailable without
+leaking raw errors. Failed probes emit `workbench_dependency_failed` (Foundry
+failures include `stage`: `token` vs `read`, `token_ms`, `read_ms`); passing
+heartbeats emit `workbench_dependencies` with `foundry_ms`, `foundry_token_ms`,
+`foundry_read_ms`, and `cosmos_ms`. Content-safety blocks return HTTP 400 with
+`outcome: "content_filtered"` and no unguarded retry; duplicate concatenated
+prompt-only replies collapse with `workbench_prompt_reply_duplicate_collapsed`.
+`/healthz` stays process-only to avoid restart loops.
 
-Foundry probes have been seen failing in bursts of about 3 to 45 minutes.
-Foundry's own request log showed those reads held about 35 seconds and then
-answered with HTTP 408, so the stall was inside Foundry rather than in this
-app's connection or sign-in. The probe's 5-second read limit is deliberate, because
-it reports a stall as soon as it starts. See issue #126 for the evidence.
+> [!NOTE]
+> Foundry probes have occasionally stalled for 3–45 minutes while Foundry held
+> reads ~35 s before returning HTTP 408 (issue #126). The 5-second probe read
+> timeout is deliberate so stalls surface immediately.
 
-Azure Monitor raises alerts for five failures/throttles in five minutes, three
-degraded dependency samples in five minutes, and no heartbeat in 15 minutes.
-Alerts are visible in Azure Monitor. Set `alert_action_group_ids` to existing
-action groups to deliver notifications, or let Terraform create an email action
-group as shown below. No group or recipient is added by default.
-Missing-heartbeat alerts also cover stalled ingestion or quota exhaustion, but
-they can't tell these apart from an application outage.
+Azure Monitor raises alerts for 5 failures/throttles in 5 min, 3 degraded
+dependency samples in 5 min, and no heartbeat in 15 min (also covers stalled
+ingestion or cap exhaustion). Attach recipients via `alert_action_group_ids` or
+`managed_alert_email_receivers`. For cross-user GenAI span dashboards in Azure
+Managed Grafana, configure opt-in `application_insights_id`,
+`telemetry_skip_hosted_agent_spans`, and `observability_url` per
+[Observability integration](observability-integration.md).
 
-For cross-user GenAI span analytics (P50/P95/P99 agent latency, MCP tool
-performance, and provider token dashboards in Azure Managed Grafana), wire the
-opt-in `application_insights_id`, `telemetry_skip_hosted_agent_spans`, and
-`observability_url` inputs following
-[Observability integration (Azure AI Observatory)](observability-integration.md).
+#### Check Foundry and Cosmos DB timings (KQL)
 
-#### Check the Foundry and Cosmos DB timings
-
-To see how the dependency checks behaved, query the Lab's Log Analytics
-workspace. The query is read-only and makes no model calls. The workspace is
-reachable only through Private Link and has public query access disabled, so run
-it from inside the private network, such as the jump box, signed in with Azure
-identity. Replace `<lab-container-app-name>` with the Lab container app's name.
-
-This query shows, per day, the failed checks (`workbench_dependency_failed`),
-the heartbeats (`workbench_dependencies`), and the p50, p95, and maximum
-Foundry check time in milliseconds (`foundry_ms`):
+Run read-only queries against the Lab Log Analytics workspace from inside the
+private network (public query access is disabled). Use `contains`, not `has`
+(underscore tokens don't split under `has`). Replace `<lab-container-app-name>`:
 
 ```kusto
 ContainerAppConsoleLogs
@@ -147,13 +209,8 @@ ContainerAppConsoleLogs
 | order by day asc
 ```
 
-Use `contains`, not `has`, for these event names. `has` doesn't split on
-underscores, so it silently returns no rows. The `p50`, `p95`, and `maxms`
-columns are empty for days before revision 0000038, because `foundry_ms` and the
-other timing fields exist only from that revision on.
-
-To list single checks instead, keep the query down to the `extend ev` line and
-replace the `summarize` and `order` lines. For checks over 5000 ms:
+Swap the `summarize` / `order` lines to list slow probes (`> 5000 ms`) or failed
+probes (`stage`, `token_ms`, `read_ms` populate only for Foundry):
 
 ```kusto
 | where todouble(p.foundry_ms) > 5000
@@ -161,21 +218,24 @@ replace the `summarize` and `order` lines. For checks over 5000 ms:
 | order by TimeGenerated asc
 ```
 
-For failed checks with their step and timings:
-
 ```kusto
 | where ev == "workbench_dependency_failed"
 | project TimeGenerated, dependency = tostring(p.dependency), error_type = tostring(p.error_type), stage = tostring(p.stage), token_ms = todouble(p.token_ms), read_ms = todouble(p.read_ms), elapsed_ms = todouble(p.elapsed_ms)
 | order by TimeGenerated asc
 ```
 
-Only failed Foundry checks have `stage`, `token_ms`, and `read_ms`. Those columns
-are empty for Cosmos DB failures.
+### Browser caching
 
-### Terraform-managed alert delivery
+API responses use `no-store`; HTML revalidates; fingerprinted assets use
+immutable caching; responses over 1 KB gzip-compress. No transcript data is
+written to browser persistent storage.
 
-Set `managed_alert_email_receivers` in your ignored Lab deployment inputs to
-create one action group and attach it to all three operational alerts:
+## Terraform-managed alert delivery
+
+Set `managed_alert_email_receivers` in ignored Lab deployment inputs to create
+one common-schema action group attached to all three operational alerts
+(output: `managed_alert_action_group_id`), optionally combined with external
+`alert_action_group_ids`:
 
 ```hcl
 managed_alert_email_receivers = {
@@ -183,36 +243,18 @@ managed_alert_email_receivers = {
 }
 ```
 
-Replace the example address with an approved recipient before planning. Receiver
-names and addresses must be nonempty and unique, ignoring letter case. The group
-uses the Azure Monitor common alert schema and inherits the Lab's resource group
-and tags. `managed_alert_action_group_id` returns its ID after apply.
+Names and addresses must be nonempty and unique (case-insensitive). Removing
+all managed receivers plans deletion of the Lab-owned group; existing external
+groups stay outside this state. Protect Terraform plans and state because they
+store recipient addresses. Alert emails leave the private path and carry
+resource IDs/log metadata — approve recipients and verify delivery in Azure
+(these are infrastructure health alerts, never agent email tools).
 
-You can also supply `alert_action_group_ids` for centrally managed groups. The
-configuration combines both sets without duplicate group IDs. Existing groups
-remain owned outside this state. Don't configure the same group for creation
-here unless you deliberately transfer its Terraform ownership. Removing all
-managed receivers plans deletion of the Lab-owned group, so review that change
-before applying.
+## Budget alerts
 
-Terraform plans and state store the recipient addresses, so protect those as
-well as the local inputs. Alert messages can include resource identifiers and
-operational log metadata, and they're delivered outside the private application
-path. Approve recipients, delivery costs, and the rollout before enabling them,
-and verify delivery from the approved Azure environment. Terraform validation
-doesn't prove that mail reaches an inbox. These are infrastructure health
-alerts, not agent tools for sending email or performing business actions.
-
-Run `terraform -chdir=workbench/infra validate` after backend-free provider
-initialization to check configuration validity. CI runs the same validation.
-Native HCL monitoring tests aren't included; review the plan for action-group
-and opt-out settings, then verify delivery only in an approved Azure environment.
-
-### Budget alerts
-
-Azure Monitor alerts cover health, not spend. To get told about spend, set
-`lab_budget` in your ignored Lab deployment inputs. Terraform then creates a
-monthly Cost Management budget on the Lab resource group:
+Azure Monitor alerts cover health, not spend. Set `lab_budget` in ignored Lab
+deployment inputs to create a monthly Cost Management budget on the Lab
+resource group:
 
 ```hcl
 lab_budget = {
@@ -222,51 +264,23 @@ lab_budget = {
 }
 ```
 
-The budget alerts at 50%, 80% and 100% of actual spend and when spend is
-forecast to reach 100%. It notifies the operational action groups described
-above, plus any `contact_emails`; planning fails if it has no recipient. It
-also sets `WORKBENCH_BUDGET_ALERTS_ENABLED=true`, so the Lab's **Performance**
-page says a budget is configured. Budgets are free, but they only warn you. They
-don't stop resources or model calls. Cost data can arrive 8 to 24 hours after
-the spend. The budget covers only the Lab resource group. Foundry, Cosmos DB or
-network resources in other resource groups need their own budgets. The amount
-and recipients are the owner's decision, and an apply changes infrastructure,
-so get approval for both. Leave `lab_budget` unset (the default) to create no
-budget.
+Alerts fire at 50%, 80%, and 100% actual spend plus 100% forecasted spend,
+notifying operational action groups plus any `contact_emails` (planning fails
+without a recipient) and setting `WORKBENCH_BUDGET_ALERTS_ENABLED=true` so the
+Lab's **Performance & pricing** page shows budget status. Budgets are free,
+warn only (never stop resources or calls), lag spend by 8–24 hours, and cover
+only the Lab resource group — Foundry, Cosmos DB, and network resource groups
+need separate budgets. Leave `lab_budget` unset (default) to create no budget.
 
-The model deployment's capacity also limits spend. On Standard and Global
-Standard deployments, each capacity unit is 1,000 tokens per minute, and the
-Foundry configuration in `terraform/` sets it. Requests over the limit return
-HTTP 429 instead of running. For example, capacity 10 limits a deployment to
-10,000 tokens per minute. The Lab tries to answer first. It checks each chat turn
-against that deployment's configured limit
-([Model limits](lab-configuration-and-cost.md#model-limits)) and, when the turn
-would pass it, answers `busy` before calling the model. If the model rejects a
-request anyway, the Lab answers `busy` too. Either way it's HTTP 429
-with a `Retry-After` of 1 to 60 seconds, and it asks the visitor to wait a
-minute. It doesn't report a connection problem. A Lab-side refusal logs a
-`workbench_model_busy` event with the deployment, template and wait, and no
-prompt text. Look for it in the Lab logs to see which deployment is the busy one.
-The Lab's Performance page lists which Lab actions are billable.
-
-### Browser caching
-
-API responses remain `no-store`. HTML revalidates, and fingerprinted static
-assets use immutable caching. Responses over 1 KB are gzip-compressed when the
-browser accepts it. No transcript data is written to browser persistent
-storage. The elapsed timer renders independently of the conversation
-transcript.
-
-Before real user data, add validated user identity, owner-scoped authorization
-on every history operation, appropriate retention and backup policies, and
-operational monitoring. Network restriction alone isn't user authentication.
+Model deployment capacity (`terraform/`, 1 unit = 1,000 TPM on Standard / Global
+Standard) also caps spend. The Lab checks each chat turn against
+[Model limits](lab-configuration-and-cost.md#model-limits) and returns HTTP 429
+(`busy`, `Retry-After` 1–60 s) before calling an overloaded deployment — or
+maps upstream model 429s the same way — logging metadata-only
+`workbench_model_busy` (deployment, template, wait; no prompt text).
 
 ## Related content
 
-- [The Lab](../workbench/README.md)
-- [Deploy the Lab](lab-deployment.md)
-- [Lab configuration, storage, and cost](lab-configuration-and-cost.md)
-- [Observability integration (Azure AI Observatory)](observability-integration.md)
-- [Platform plan verification](reference/platform-plan-verification.md)
-- [Troubleshooting](troubleshooting.md)
-- [Documentation index](README.md)
+- [The Lab](../workbench/README.md) · [Deploy the Lab](lab-deployment.md) · [Configuration & cost](lab-configuration-and-cost.md)
+- [Observability integration (Azure AI Observatory)](observability-integration.md) · [Permissions](permissions.md) · [Credentials](credentials.md)
+- [Platform plan verification](reference/platform-plan-verification.md) · [Documentation index](README.md)

@@ -132,7 +132,7 @@ arguments.
 
 - [Security policy](../SECURITY.md)
 - [Permissions reference](permissions.md)
-- [Troubleshooting](troubleshooting.md)
+- [Lab diagnostics and troubleshooting](lab-diagnostics.md)
 - [Infrastructure deployment](../terraform/README.md)
 - [Private deployment runbook](private-deployment.md)
 - [Bastion](../terraform/bastion/README.md)

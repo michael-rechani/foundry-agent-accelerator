@@ -65,15 +65,13 @@ isn't evidence of model performance or a production-ready demo.
 
 ## Reference pages
 
-- [Evaluation test cases and acceptance](../docs/evaluation-test-cases.md): the profiles, the cases in each, and what every case expects.
-- [Run an approved live evaluation](../docs/evaluation-live-run.md): prepare staging, run explicitly, and understand costs, retention, and interrupted runs.
-- [Evaluation SDK contract, candidate comparison, and tracing](../docs/evaluation-sdk-comparison-tracing.md): what the offline SDK tests establish, how to compare candidates, and tracing.
+- [Foundry evaluations guide](../docs/evaluations.md): test cases and acceptance profiles, staging setup and live run steps, costs and retention, offline SDK contracts, candidate comparison, and tracing.
 - [Agent library scorecards](../docs/reference/library-scorecards.md): the library's acceptance cases, the Lab's **Test results** tab, re-recording answers, and sign-off.
 
 ## Related content
 
 - [Hosted agents](../hosted-agents/README.md)
-- [Demo handoff](../docs/demo-handoff.md)
+- [Post-demo handoff](../docs/demos.md#post-demo-handoff)
 - [Agent monitoring](../terraform/monitoring/README.md)
 - [Agent evaluation guidance](https://learn.microsoft.com/azure/foundry/observability/how-to/evaluate-agent)
 - [Rubric evaluators](https://learn.microsoft.com/azure/foundry/concepts/evaluation-evaluators/rubric-evaluators)
