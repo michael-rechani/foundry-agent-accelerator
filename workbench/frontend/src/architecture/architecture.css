@@ -447,6 +447,16 @@
   border-color: color-mix(in srgb, var(--arch-c-edge) 42%, var(--arch-border));
 }
 
+.arch-btn-ghost {
+  background: transparent;
+  padding: 3px 8px;
+  font-size: 10.5px;
+}
+
+.arch-btn-ghost:hover {
+  background: var(--arch-surface-elev);
+}
+
 .arch-btn.is-copied {
   border-color: color-mix(
     in srgb,
@@ -1253,7 +1263,7 @@
   box-shadow: var(--arch-shadow-card);
 }
 
-.arch-walkthrough-bar.is-simulated {
+.arch-walkthrough-bar.is-simulating {
   border-color: color-mix(
     in srgb,
     var(--arch-h-warning) 44%,
@@ -1262,21 +1272,15 @@
   background: color-mix(in srgb, var(--arch-h-warning) 5%, var(--arch-surface));
 }
 
-.arch-walkthrough-head {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  flex-shrink: 0;
-}
-
-.arch-walkthrough-title {
+.arch-walkthrough-label {
   font-size: 11px;
   font-weight: 700;
   color: var(--arch-text-muted);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
-.arch-walkthrough-pills {
+.arch-walkthrough-list {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -1314,7 +1318,7 @@
   );
 }
 
-.arch-walkthrough-btn.is-active {
+.arch-walkthrough-btn.is-selected {
   border-color: var(--arch-health, var(--arch-c-edge));
   background: color-mix(
     in srgb,
@@ -1329,9 +1333,11 @@
   outline-offset: 2px;
 }
 
-.arch-walkthrough-clear {
-  padding: 3px 8px;
-  font-size: 10.5px;
+.arch-sim-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .arch-sim-badge {
@@ -1344,11 +1350,7 @@
   font-size: 10.5px;
   font-weight: 700;
   color: var(--arch-h-warning);
-  background: color-mix(
-    in srgb,
-    var(--arch-h-warning) 14%,
-    var(--arch-surface)
-  );
+  background: color-mix(in srgb, var(--arch-h-warning) 6%, var(--arch-surface));
   border: 1px solid
     color-mix(in srgb, var(--arch-h-warning) 44%, var(--arch-border));
   white-space: nowrap;
@@ -1357,6 +1359,11 @@
 .arch-sim-badge.is-inline {
   padding: 1px 7px;
   font-size: 10px;
+  background: color-mix(
+    in srgb,
+    var(--arch-h-warning) 14%,
+    var(--arch-surface)
+  );
 }
 
 .arch-live-summary {

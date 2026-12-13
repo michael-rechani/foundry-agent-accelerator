@@ -1594,4 +1594,108 @@ describe('live troubleshooting diagnostics', () => {
     assert.match(simReport, /foundry_ms=1180/)
     assert.match(simReport, /model-router → gpt-5-mini/)
   })
+
+  it('keeps Component Inspector diagnostics honest during simulated walkthroughs while preserving live probe metadata on real traces', () => {
+    const probedHealth: DependencyHealthSnapshot = {
+      ...readyHealth,
+      data: {
+        status: 'ready',
+        foundry: 'ready',
+        cosmos: 'ready',
+        mcp: 'ready',
+        foundryDetail: {
+          elapsedMs: 240,
+          tokenMs: 35,
+          readMs: 205,
+          agents: [
+            {
+              id: 'finance-contract-control',
+              agent: 'finance-contract-control-agent',
+              kind: 'hosted',
+              status: 'ready',
+              elapsedMs: 180,
+            },
+          ],
+        },
+        cosmosDetail: { elapsedMs: 30 },
+        mcpDetail: { elapsedMs: 12, toolCount: 10, knowledgeMode: 'bundled' },
+      },
+    }
+    const liveOverview = buildLiveHealthOverview(
+      probedHealth,
+      [],
+      'streamlined',
+    )
+
+    // Simulated fault walkthrough (429): label must be "Simulated walkthrough" with no live probeMeta/agentProbes
+    const rateWalkthrough = getGuidedWalkthrough('rate-limit-429')!
+    const rateDiag = diagnoseGuidedWalkthrough(rateWalkthrough, 'streamlined')
+    const simFaultNode = getNodeDiagnostic('router', liveOverview, rateDiag, {
+      simulated: true,
+    })
+    assert.equal(simFaultNode.status, 'error')
+    assert.equal(simFaultNode.statusLabel, 'Failing')
+    assert.equal(simFaultNode.probeKind, 'inferred')
+    assert.equal(simFaultNode.probeLabel, 'Simulated walkthrough')
+    assert.equal(simFaultNode.probeMeta, undefined)
+    assert.equal(simFaultNode.agentProbes, undefined)
+    assert.match(simFaultNode.summary, /model-router hit rate limits/i)
+
+    // Simulated healthy walkthrough against preview/off overview: must NOT leak "Preview mode" or "Live backend probe"
+    const previewHealth: DependencyHealthSnapshot = {
+      checkedAt: null,
+      loading: false,
+      error: false,
+      data: { status: 'off', foundry: 'off', cosmos: 'off', mcp: 'off' },
+    }
+    const previewOverview = buildLiveHealthOverview(
+      previewHealth,
+      [],
+      'streamlined',
+    )
+    const healthyWalkthrough = getGuidedWalkthrough('healthy-private-flow')!
+    const healthyDiag = diagnoseGuidedWalkthrough(
+      healthyWalkthrough,
+      'streamlined',
+    )
+    const simHealthyNode = getNodeDiagnostic(
+      'workers',
+      previewOverview,
+      healthyDiag,
+      { simulated: true },
+    )
+    assert.equal(simHealthyNode.status, 'healthy')
+    assert.equal(simHealthyNode.statusLabel, 'Healthy')
+    assert.equal(simHealthyNode.probeKind, 'inferred')
+    assert.equal(simHealthyNode.probeLabel, 'Simulated walkthrough')
+    assert.equal(simHealthyNode.probeMeta, undefined)
+    assert.equal(simHealthyNode.agentProbes, undefined)
+    assert.match(simHealthyNode.summary, /Healthy end-to-end reply/i)
+    assert.doesNotMatch(simHealthyNode.summary, /Preview mode/i)
+
+    // Live trace (simulated: false) preserves Live backend probe metadata and agent probes
+    const liveFaultMeasurement = makeMeasurement({
+      id: 'm-real-429',
+      outcome: 'failed',
+      httpStatus: 429,
+      errorCode: 'rate_limited',
+      routedViaAuto: true,
+      routedTarget: 'Finance & Billing',
+    })
+    const liveFaultDiag = diagnoseMeasurement(
+      liveFaultMeasurement,
+      'streamlined',
+    )
+    const liveFaultNode = getNodeDiagnostic(
+      'router',
+      liveOverview,
+      liveFaultDiag,
+      { simulated: false },
+    )
+    assert.equal(liveFaultNode.status, 'error')
+    assert.equal(liveFaultNode.probeKind, 'probed')
+    assert.equal(liveFaultNode.probeLabel, 'Live backend probe')
+    assert.ok(liveFaultNode.probeMeta)
+    assert.equal(liveFaultNode.agentProbes?.length, 1)
+  })
 })

@@ -983,9 +983,11 @@ export function ArchitectureFlowView({
   const inspectedDiagnostic = useMemo(
     () =>
       liveOverview
-        ? getNodeDiagnostic(inspectedNode.id, liveOverview, activeDiagnosis)
+        ? getNodeDiagnostic(inspectedNode.id, liveOverview, activeDiagnosis, {
+            simulated: isSimulatedTrace,
+          })
         : null,
-    [activeDiagnosis, inspectedNode.id, liveOverview],
+    [activeDiagnosis, inspectedNode.id, isSimulatedTrace, liveOverview],
   )
   const hasActionableDiagnostic = Boolean(
     activeDiagnosis ||
