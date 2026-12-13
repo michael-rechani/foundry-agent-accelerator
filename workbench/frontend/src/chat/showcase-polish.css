@@ -1,0 +1,75 @@
+/* Flagship showcase card hierarchy and runtime capability metadata.
+   Imported by TryShowcase.tsx so it layers cleanly over chat/showcase.css. */
+
+.showcase-tile-main {
+  flex: 1;
+  gap: 5px;
+  padding: 11px 14px 6px;
+}
+
+.showcase-tile-runtime {
+  display: block;
+  margin-top: auto;
+  padding-top: 2px;
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 1.35;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.showcase-tile-actions {
+  gap: 6px;
+  padding: 4px 14px 10px;
+}
+
+/* Tier 1 — Primary action: Try example */
+.showcase-action.try-card-action-primary {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-weight: 650;
+}
+
+.showcase-action.try-card-action-primary:hover:not(:disabled) {
+  border-color: var(--accent-fill);
+  background: var(--accent-fill);
+  color: var(--on-accent);
+}
+
+/* Tier 2 — Secondary action: Voice Live */
+.showcase-action.try-card-action-voice {
+  border-color: var(--line-strong);
+  background: var(--surface-subtle);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.showcase-action.try-card-action-voice:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+/* Tier 3 — Subtle utility action: Customize */
+.showcase-action.try-card-action-remix {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 550;
+}
+
+.showcase-action.try-card-action-remix:hover:not(:disabled) {
+  border-color: var(--line);
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.showcase-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

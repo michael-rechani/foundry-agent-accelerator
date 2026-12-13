@@ -9,7 +9,11 @@ import {
 import { AgentCanvasPane, type BlueprintRevision } from './AgentCanvasPane'
 import { diffSpecs } from './spec-diff'
 import { ChatComposer } from './ChatComposer'
-import { ChatError } from './ChatError'
+import {
+  ChatError,
+  TraceInspectProvider,
+  type TraceInspectHandler,
+} from './ChatError'
 import { ChatMessages } from './ChatMessages'
 import { ChatStarters, ChatWelcome } from './ChatWelcome'
 import { TryShowcase } from './TryShowcase'
@@ -82,6 +86,7 @@ export function ChatConversation({
   onTryExample,
   onOpenVoice,
   onCustomizeAgent,
+  onInspectTrace,
   build,
   tests,
 }: {
@@ -130,6 +135,7 @@ export function ChatConversation({
   onTryExample?: (agent: Agent, scenario?: DemoScenario) => void
   onOpenVoice?: (templateId: string) => void
   onCustomizeAgent?: (agent: Agent) => void
+  onInspectTrace?: TraceInspectHandler
   build?: SpecBuild
   tests?: SpecTests
 }) {
@@ -478,56 +484,59 @@ export function ChatConversation({
                 onRetry={onRetry}
                 onDismiss={onDismissError}
                 onCopy={onCopy}
+                onInspectTrace={onInspectTrace}
               />
             )}
           </div>
         ) : (
           <>
-            <ChatMessages
-              config={config}
-              agent={agent}
-              agentLabels={agentLabels}
-              isPreview={isPreview}
-              inProgress={welcomeInProgress}
-              presenting={presenting}
-              busy={busy}
-              historyBusy={historyBusy}
-              turns={turns}
-              pending={pending}
-              streaming={streaming}
-              turnStartedAt={turnStartedAt}
-              error={error}
-              activeDemo={activeDemo}
-              isDemoInput={draft.trim() === activeDemo?.input.trim()}
-              bottom={bottom}
-              latestAnswer={latestAnswer}
-              onFreshDemo={onFreshDemo}
-              onCloseDemo={() => setActiveDemo(null)}
-              onDemoStep={(prompt) => {
-                prefill(prompt)
-                editor.current?.focus()
-              }}
-              onCopy={onCopy}
-              onRate={(index, rating) => {
-                setTurns((previous) => withRating(previous, index, rating))
-                setDirty(true)
-              }}
-              onTryAgain={agent && !isPreview ? onTryAgain : undefined}
-              onFollowUp={agent ? onFollowUp : undefined}
-              templates={templates}
-              onCreateFromTemplate={onCreateFromTemplate}
-              build={build}
-              tests={tests}
-              blueprintByTurn={plain ? blueprintByTurn : undefined}
-              activeBlueprintId={activeRevision?.id}
-              canvasOpen={canvasOpen}
-              onSelectBlueprint={(id) => {
-                setSelectedRevisionId(id)
-                setCanvasOpen(true)
-              }}
-              onRetry={onRetry}
-              onDismissError={onDismissError}
-            />
+            <TraceInspectProvider value={onInspectTrace}>
+              <ChatMessages
+                config={config}
+                agent={agent}
+                agentLabels={agentLabels}
+                isPreview={isPreview}
+                inProgress={welcomeInProgress}
+                presenting={presenting}
+                busy={busy}
+                historyBusy={historyBusy}
+                turns={turns}
+                pending={pending}
+                streaming={streaming}
+                turnStartedAt={turnStartedAt}
+                error={error}
+                activeDemo={activeDemo}
+                isDemoInput={draft.trim() === activeDemo?.input.trim()}
+                bottom={bottom}
+                latestAnswer={latestAnswer}
+                onFreshDemo={onFreshDemo}
+                onCloseDemo={() => setActiveDemo(null)}
+                onDemoStep={(prompt) => {
+                  prefill(prompt)
+                  editor.current?.focus()
+                }}
+                onCopy={onCopy}
+                onRate={(index, rating) => {
+                  setTurns((previous) => withRating(previous, index, rating))
+                  setDirty(true)
+                }}
+                onTryAgain={agent && !isPreview ? onTryAgain : undefined}
+                onFollowUp={agent ? onFollowUp : undefined}
+                templates={templates}
+                onCreateFromTemplate={onCreateFromTemplate}
+                build={build}
+                tests={tests}
+                blueprintByTurn={plain ? blueprintByTurn : undefined}
+                activeBlueprintId={activeRevision?.id}
+                canvasOpen={canvasOpen}
+                onSelectBlueprint={(id) => {
+                  setSelectedRevisionId(id)
+                  setCanvasOpen(true)
+                }}
+                onRetry={onRetry}
+                onDismissError={onDismissError}
+              />
+            </TraceInspectProvider>
             {composer}
           </>
         )}

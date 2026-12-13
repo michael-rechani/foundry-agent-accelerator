@@ -1,6 +1,40 @@
-import { useEffect, useState } from 'react'
-import { CircleAlert, Copy, RefreshCw, X } from 'lucide-react'
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from 'react'
+import { CircleAlert, Copy, Network, RefreshCw, X } from 'lucide-react'
 import type { ChatFailure } from './chat-failure'
+
+export type TraceInspectHandler = (referenceOrId?: string) => void
+
+const TraceInspectContext = createContext<TraceInspectHandler | undefined>(
+  undefined,
+)
+
+export function TraceInspectProvider({
+  value,
+  children,
+}: {
+  value?: TraceInspectHandler
+  children: ReactNode
+}) {
+  return (
+    <TraceInspectContext.Provider value={value}>
+      {children}
+    </TraceInspectContext.Provider>
+  )
+}
+
+export function TraceInspectConsumer({
+  children,
+}: {
+  children: (onInspectTrace?: TraceInspectHandler) => ReactNode
+}) {
+  return <>{children(useContext(TraceInspectContext))}</>
+}
 
 // The message that appears when a send fails: what happened, what to do, and
 // the technical reference kept in its own small line.
@@ -9,12 +43,16 @@ export function ChatError({
   onRetry,
   onDismiss,
   onCopy,
+  onInspectTrace,
 }: {
   failure: ChatFailure
   onRetry?: () => void
   onDismiss: () => void
   onCopy: (text: string, done?: string) => void
+  onInspectTrace?: TraceInspectHandler
 }) {
+  const inheritedInspectTrace = useContext(TraceInspectContext)
+  const inspectTrace = onInspectTrace ?? inheritedInspectTrace
   const [deadline] = useState(
     () => Date.now() + (failure.retryAfter ?? 0) * 1000,
   )
@@ -30,17 +68,42 @@ export function ChatError({
   }, [deadline, failure.retryAfter])
   return (
     <div className="chat-error" role="alert">
-      <CircleAlert size={19} />
+      <CircleAlert size={19} aria-hidden="true" />
       <div className="chat-error-body">
         <p>{failure.message}</p>
-        <div className="chat-error-meta">
-          {failure.reference && (
+        {failure.reference && (
+          <div className="chat-error-meta">
             <details className="chat-error-details">
               <summary>Technical details</summary>
               <p className="chat-error-reference">
                 Reference: <code>{failure.reference}</code>
               </p>
             </details>
+          </div>
+        )}
+        <div className="chat-error-actions">
+          {onRetry && (
+            <button
+              type="button"
+              className="chat-error-retry"
+              aria-label="Retry"
+              disabled={remaining > 0}
+              onClick={onRetry}
+            >
+              <RefreshCw size={14} aria-hidden="true" /> Retry
+              {remaining > 0 && (
+                <span aria-hidden="true"> in {remaining}s</span>
+              )}
+            </button>
+          )}
+          {inspectTrace && (
+            <button
+              type="button"
+              className="chat-error-diagnose"
+              onClick={() => inspectTrace(failure.reference)}
+            >
+              <Network size={13} aria-hidden="true" /> Diagnose on live map
+            </button>
           )}
           <button
             type="button"
@@ -51,24 +114,13 @@ export function ChatError({
           </button>
         </div>
       </div>
-      {onRetry && (
-        <button
-          type="button"
-          className="chat-error-retry"
-          aria-label="Retry"
-          disabled={remaining > 0}
-          onClick={onRetry}
-        >
-          <RefreshCw size={14} aria-hidden="true" /> Retry
-          {remaining > 0 && <span aria-hidden="true"> in {remaining}s</span>}
-        </button>
-      )}
       <button
+        type="button"
         className="chat-icon"
         aria-label="Dismiss error"
         onClick={onDismiss}
       >
-        <X size={16} />
+        <X size={16} aria-hidden="true" />
       </button>
     </div>
   )

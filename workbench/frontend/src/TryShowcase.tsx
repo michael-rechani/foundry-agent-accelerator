@@ -13,11 +13,43 @@ import { isAutoRouteId } from './auto-route'
 import type { View } from './ChatSidebar'
 import { demoScenarios, type DemoScenario } from './demo-scenarios'
 import type { Agent } from './workspace-config'
+import './chat/showcase-polish.css'
 
 const VOICE_TEMPLATE_IDS = new Set([
   'customer-support-escalation',
   'purchasing-order-assistant',
 ])
+
+type ShowcaseRuntimeMeta = {
+  kind: 'hosted' | 'prompt'
+  label: string
+}
+
+function describeShowcaseRuntime(agent: Agent): ShowcaseRuntimeMeta | null {
+  const toolCount = Object.keys(agent.tools).length
+  if (agent.agent_kind === 'prompt') {
+    return {
+      kind: 'prompt',
+      label:
+        toolCount > 0
+          ? `Prompt \u00b7 ${toolCount} ${toolCount === 1 ? 'tool' : 'tools'}`
+          : 'Prompt \u00b7 Zero container',
+    }
+  }
+  if (toolCount > 0) {
+    return {
+      kind: 'hosted',
+      label: `Hosted \u00b7 ${toolCount} ${toolCount === 1 ? 'tool' : 'tools'}`,
+    }
+  }
+  if (agent.agent_kind === 'hosted') {
+    return {
+      kind: 'hosted',
+      label: 'Hosted \u00b7 Container runtime',
+    }
+  }
+  return null
+}
 
 export function TryModeBar({
   view,
@@ -135,6 +167,7 @@ export function TryShowcase({
           const Icon = agentIcons[item.id] ?? fallbackAgentIcon
           const active = item.id === selectedId
           const hasVoice = VOICE_TEMPLATE_IDS.has(item.id)
+          const runtime = describeShowcaseRuntime(item)
           const demo = demoScenarios.find(
             (entry) => entry.templateId === item.id,
           )
@@ -165,11 +198,19 @@ export function TryShowcase({
                   )}
                 </div>
                 <p className="showcase-tile-desc">{item.description}</p>
+                {runtime && (
+                  <span
+                    className="showcase-tile-runtime"
+                    data-runtime-kind={runtime.kind}
+                  >
+                    {runtime.label}
+                  </span>
+                )}
               </button>
               <div className="showcase-tile-actions">
                 <button
                   type="button"
-                  className="showcase-action"
+                  className="showcase-action try-card-action-primary"
                   disabled={disabled}
                   onClick={() => onTryExample(item, demo)}
                 >
@@ -179,7 +220,7 @@ export function TryShowcase({
                 {hasVoice && (
                   <button
                     type="button"
-                    className="showcase-action showcase-action-voice"
+                    className="showcase-action showcase-action-voice try-card-action-voice"
                     disabled={disabled}
                     onClick={() => onOpenVoice(item.id)}
                   >
@@ -190,7 +231,7 @@ export function TryShowcase({
                 {onCustomize && (
                   <button
                     type="button"
-                    className="showcase-action showcase-action-customize"
+                    className="showcase-action showcase-action-customize try-card-action-remix"
                     aria-label={`Customize ${item.label} in Build your own`}
                     disabled={disabled}
                     onClick={() => onCustomize(item)}

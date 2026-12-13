@@ -1,4 +1,6 @@
 import { type Locator, type Page, expect, test } from '@playwright/test'
+import { fileURLToPath } from 'node:url'
+import { createServer } from 'vite'
 import { agent, openWorkspace, send } from './helpers/chat-lab'
 
 test('while waiting, Chat says what the agent returns and reassures after a long wait', async ({
@@ -393,4 +395,368 @@ test('starting the new chat from the continuation puts focus in the message box'
   await expect(
     page.getByRole('textbox', { name: 'Message', exact: true }),
   ).toBeFocused()
+})
+
+test('optional onInspectTrace hooks render and invoke callbacks across ConversationTurn, ChatConversation, ChatError, and RequestLog', async ({
+  page,
+}) => {
+  const frontendRoot = fileURLToPath(new URL('..', import.meta.url))
+  const harnessModule = `
+import React from 'react'
+import { createRoot } from 'react-dom/client'
+import '/src/chat.css'
+import { ChatConversation } from '/src/ChatConversation.tsx'
+import { ChatError } from '/src/ChatError.tsx'
+import { ConversationTurn } from '/src/ConversationTurn.tsx'
+import { RequestLog } from '/src/RequestLog.tsx'
+import { TryShowcase } from '/src/TryShowcase.tsx'
+
+const noop = () => {}
+const recorded = []
+window.__traceEvents = recorded
+const record = (source) => (ref) => recorded.push({ source, ref })
+
+const liveTurn = {
+  question: 'Check escalation SLA',
+  result: {
+    text: 'Escalation required.',
+    agent: 'support-escalation',
+    request_id: 'req-live-42',
+    elapsed_ms: 820,
+    receipts: [],
+    usage: { input_tokens: 100, output_tokens: 40, total_tokens: 140 },
+  },
+}
+
+const storedTurn = {
+  ...liveTurn,
+  stored: true,
+  result: { ...liveTurn.result, request_id: 'req-stored-99' },
+}
+
+const failure = {
+  message: 'Upstream request timed out.',
+  reference: 'azure-ref-999',
+  details: 'HTTP 504\\nReference: azure-ref-999',
+}
+
+const measurement = {
+  id: 'meas-7',
+  at: Date.UTC(2026, 3, 15, 12, 0, 0),
+  agent: 'Customer Support',
+  outcome: 'failed',
+  duration: 1450,
+  reference: 'azure-ref-999',
+  message: 'Upstream timeout',
+}
+
+const sampleAgent = {
+  id: 'customer-support-escalation',
+  label: 'Customer Support',
+  role: 'Support triage',
+  description: 'Triages support requests.',
+  starter: 'Help me triage.',
+  agent_kind: 'hosted',
+  tools: { lookup_case: 'cases', check_sla: 'sla' },
+}
+
+const promptAgent = {
+  id: 'document-intake',
+  label: 'Document Assistant',
+  role: 'Intake',
+  description: 'Extracts form fields.',
+  starter: 'Extract fields.',
+  agent_kind: 'prompt',
+  tools: {},
+}
+
+const conversationStub = {
+  selected: sampleAgent.id,
+  draft: 'Retry this prompt',
+  seed: '',
+  turns: [liveTurn],
+  pending: '',
+  streaming: null,
+  turnStartedAt: null,
+  busy: false,
+  error: failure,
+  saved: null,
+  dirty: false,
+  activeDemo: null,
+  importedBlueprint: null,
+  setDraft: noop,
+  setTurns: noop,
+  setDirty: noop,
+  setPending: noop,
+  setError: noop,
+  setActiveDemo: noop,
+  prefill: noop,
+}
+
+const limitsStub = {
+  characters: 17,
+  requestBytes: 17,
+  contextUsage: null,
+  limitReasons: [],
+}
+
+function Harness() {
+  const editorRef = React.useRef(null)
+  const bottomRef = React.useRef(null)
+  const latestRef = React.useRef(null)
+
+  return React.createElement(
+    'div',
+    null,
+    React.createElement(
+      'section',
+      { 'data-testid': 'showcase-check' },
+      React.createElement(TryShowcase, {
+        agents: [sampleAgent, promptAgent],
+        selectedId: sampleAgent.id,
+        disabled: false,
+        onSelect: noop,
+        onTryExample: noop,
+        onOpenVoice: noop,
+        onCustomize: noop,
+      }),
+    ),
+    React.createElement(
+      'section',
+      { 'data-testid': 'turn-without-hook' },
+      React.createElement(ConversationTurn, {
+        turn: liveTurn,
+        label: 'Customer Support',
+        agentName: 'support-escalation',
+        onCopy: noop,
+        onRate: noop,
+      }),
+    ),
+    React.createElement(
+      'section',
+      { 'data-testid': 'turn-with-hook' },
+      React.createElement(ConversationTurn, {
+        turn: liveTurn,
+        label: 'Customer Support',
+        agentName: 'support-escalation',
+        onCopy: noop,
+        onRate: noop,
+        onInspectTrace: record('turn'),
+      }),
+    ),
+    React.createElement(
+      'section',
+      { 'data-testid': 'turn-stored-with-hook' },
+      React.createElement(ConversationTurn, {
+        turn: storedTurn,
+        label: 'Customer Support',
+        agentName: 'support-escalation',
+        onCopy: noop,
+        onRate: noop,
+        onInspectTrace: record('stored-turn'),
+      }),
+    ),
+    React.createElement(
+      'section',
+      { 'data-testid': 'error-without-hook' },
+      React.createElement(ChatError, {
+        failure,
+        onRetry: noop,
+        onDismiss: noop,
+        onCopy: noop,
+      }),
+    ),
+    React.createElement(
+      'section',
+      { 'data-testid': 'error-with-hook' },
+      React.createElement(ChatError, {
+        failure,
+        onRetry: noop,
+        onDismiss: noop,
+        onCopy: noop,
+        onInspectTrace: record('error'),
+      }),
+    ),
+    React.createElement(
+      'section',
+      { 'data-testid': 'conversation-with-hook' },
+      React.createElement(ChatConversation, {
+        active: true,
+        config: null,
+        agent: sampleAgent,
+        conversation: conversationStub,
+        historyBusy: false,
+        isPreview: false,
+        presenting: false,
+        clean: false,
+        agentLabels: {},
+        agentNotice: '',
+        previewNotice: '',
+        welcomeInProgress: false,
+        limits: limitsStub,
+        editor: editorRef,
+        bottom: bottomRef,
+        latestAnswer: latestRef,
+        onFreshDemo: noop,
+        onCopy: noop,
+        onPrompt: noop,
+        onSubmit: noop,
+        onTryAgain: noop,
+        onFollowUp: noop,
+        onStop: noop,
+        onContinue: noop,
+        onInspectTrace: record('conversation'),
+      }),
+    ),
+    React.createElement(
+      'section',
+      { 'data-testid': 'log-without-hook' },
+      React.createElement(RequestLog, {
+        measurements: [measurement],
+        preview: false,
+        onCopy: noop,
+      }),
+    ),
+    React.createElement(
+      'section',
+      { 'data-testid': 'log-with-hook' },
+      React.createElement(RequestLog, {
+        measurements: [measurement],
+        preview: false,
+        onCopy: noop,
+        onInspectTrace: record('log'),
+      }),
+    ),
+  )
+}
+
+createRoot(document.getElementById('root')).render(React.createElement(Harness))
+`
+
+  const server = await createServer({
+    root: frontendRoot,
+    logLevel: 'silent',
+    server: { host: '127.0.0.1', port: 0, strictPort: false },
+    plugins: [
+      {
+        name: 'trace-hooks-harness',
+        resolveId(id) {
+          if (id === '/__trace-hooks-harness__.js')
+            return '\0trace-hooks-harness.js'
+        },
+        load(id) {
+          if (id === '\0trace-hooks-harness.js') return harnessModule
+        },
+        configureServer(devServer) {
+          devServer.middlewares.use((req, res, next) => {
+            if (req.url === '/__trace-hooks-harness__') {
+              void devServer
+                .transformIndexHtml(
+                  req.url,
+                  '<!doctype html><html><head><title>Trace Hooks Harness</title></head><body><div id="root"></div><script type="module" src="/__trace-hooks-harness__.js"></script></body></html>',
+                )
+                .then((html) => {
+                  res.setHeader('Content-Type', 'text/html; charset=utf-8')
+                  res.end(html)
+                })
+                .catch(next)
+              return
+            }
+            next()
+          })
+        },
+      },
+    ],
+  })
+
+  const pageErrors: string[] = []
+  page.on('pageerror', (err) => pageErrors.push(err.message))
+
+  try {
+    await server.listen()
+    const address = server.httpServer?.address()
+    if (!address || typeof address === 'string') {
+      throw new Error('Failed to start trace-hooks Vite harness server')
+    }
+    await page.goto(`http://127.0.0.1:${address.port}/__trace-hooks-harness__`)
+
+    // TryShowcase renders truthful runtime metadata for hosted and prompt cards.
+    const showcase = page.getByTestId('showcase-check')
+    await expect(showcase).toContainText('Hosted · 2 tools')
+    await expect(showcase).toContainText('Prompt · Zero container')
+
+    // ConversationTurn: absent without hook, visible on live turns, hidden on stored turns.
+    const turnWithout = page.getByTestId('turn-without-hook')
+    await turnWithout.locator('.answer-details > summary').click()
+    await expect(
+      turnWithout.getByRole('button', { name: 'Trace live hops' }),
+    ).toHaveCount(0)
+
+    const turnWith = page.getByTestId('turn-with-hook')
+    await turnWith.locator('.answer-details > summary').click()
+    await turnWith.getByRole('button', { name: 'Trace live hops' }).click()
+
+    const turnStored = page.getByTestId('turn-stored-with-hook')
+    await turnStored.locator('.answer-details > summary').click()
+    await expect(
+      turnStored.getByRole('button', { name: 'Trace live hops' }),
+    ).toHaveCount(0)
+
+    // ChatError: Diagnose on live map absent without hook, rendered and wired with hook.
+    const errorWithout = page.getByTestId('error-without-hook')
+    await expect(
+      errorWithout.getByRole('button', { name: 'Diagnose on live map' }),
+    ).toHaveCount(0)
+    await expect(
+      errorWithout.getByRole('button', { name: 'Retry', exact: true }),
+    ).toBeVisible()
+
+    const errorWith = page.getByTestId('error-with-hook')
+    await errorWith
+      .getByRole('button', { name: 'Diagnose on live map' })
+      .click()
+
+    // ChatConversation threads onInspectTrace into both ConversationTurn and active ChatError.
+    const conversationWith = page.getByTestId('conversation-with-hook')
+    await conversationWith.locator('.answer-details > summary').click()
+    await conversationWith
+      .getByRole('button', { name: 'Trace live hops' })
+      .click()
+    await conversationWith
+      .getByRole('button', { name: 'Diagnose on live map' })
+      .click()
+
+    // RequestLog: 7 columns without hook, 8 columns (Trace last) with hook.
+    const logWithout = page.getByTestId('log-without-hook')
+    await expect(logWithout.locator('thead th')).toHaveCount(7)
+    await expect(
+      logWithout.getByRole('button', { name: 'Trace', exact: true }),
+    ).toHaveCount(0)
+
+    const logWith = page.getByTestId('log-with-hook')
+    await expect(logWith.locator('thead th')).toHaveCount(8)
+    await expect(logWith.locator('thead th').nth(3)).toHaveText('Elapsed')
+    await expect(logWith.locator('thead th').nth(4)).toHaveText('Tokens')
+    await expect(logWith.locator('thead th').nth(7)).toHaveText('Trace')
+    await logWith.getByRole('button', { name: 'Trace', exact: true }).click()
+
+    const events = await page.evaluate(
+      () =>
+        (
+          window as unknown as {
+            __traceEvents: Array<{ source: string; ref?: string }>
+          }
+        ).__traceEvents,
+    )
+    expect(events).toEqual([
+      { source: 'turn', ref: 'req-live-42' },
+      { source: 'error', ref: 'azure-ref-999' },
+      { source: 'conversation', ref: 'req-live-42' },
+      { source: 'conversation', ref: 'azure-ref-999' },
+      { source: 'log', ref: 'meas-7' },
+    ])
+    expect(pageErrors).toEqual([])
+  } finally {
+    await server.close()
+  }
 })
