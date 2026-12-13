@@ -34,15 +34,15 @@ Open **Try an agent** → **Finance & Billing** → **Try example** (or paste yo
 
 1. **Grounded agreement & policy lookups:** The hosted Foundry agent (`finance-contract-control-agent`) checks sample customer billing agreements (`ACCT-BILL-501`) or vendor contracts (`MSA-DEMO-310`) and the finance/legal approval matrix in read-only mode.
 2. **Deterministic math with zero double-counting:** A local calculator breaks down rate overcharges, uncontracted fees, and printed-total math errors down to a `$0.00` remainder while separating changed terms (`Net 15` vs. `Net 30`, auto-renewal).
-3. **Human-in-the-loop boundary & direct Foundry traces:** Every reply ends with a clearly labeled `UNSENT DRAFT` reply and shows **How I got this** with the exact hosted Foundry agent and a direct **See this agent's traces in Foundry** link—no Developer tools required.
+3. **Visible model routing, human-in-the-loop boundary & direct Foundry traces:** Every reply shows the served model right in the answer heading (`model-router → <actual served model>` — no Developer tools required), ends with an `UNSENT DRAFT` boundary, and includes **How I got this** with a direct **See this agent's traces in Foundry** link. Click **Customize** on any flagship card to open and remix it directly in the Split-Pane Live Agent Canvas.
 
 | Why customers build on Microsoft Foundry | How this accelerator proves it |
 | --- | --- |
-| **Smart routing & lower cost** | **Model Router** (`model-router`) automatically matches each request to the right model tier for quality and cost, paired with **Auto-Route** (`direct` single-specialist dispatch, parallel domain-scoped `multi`-specialist coordination, or a conversational `clarify` turn with one-tap specialist chips — replacing the retired hosted Coordinator agent) and zero-container **native Foundry Prompt Agents** (`PromptAgentDefinition`) for prompt-only specialists. |
-| **Verified quality & safety guardrails** | Every agent ships with Terraform-managed content safety (`lab-baseline` RAI policy), deterministic math/policy checks, `UNSENT DRAFT` human-in-the-loop boundaries, and template test scorecards (`5 sample cases × 5 runs`) you can inspect before going live. |
-| **Unified MCP tools, Chat & Voice Live** | Run **four cross-sector specialists** (**Customer Support**, **Finance & Billing**, **Document Assistant** as a native Foundry Prompt Agent, and MCP-backed **Purchasing & Orders**) alongside **two live 24 kHz Voice Live scenarios** and a shared **private JSON-RPC 2.0 MCP tool plane** (`POST /api/mcp`, keyless Azure AI Search `search_policy_guidance`) in one governed Foundry project. |
-| **Private-by-default enterprise security** | Deploy into your own Azure subscription with zero API keys (Entra ID + Managed Identity everywhere), Private Endpoints for Foundry, Cosmos DB, Storage, and AI Search, opt-in Front Door Premium + WAF, and an opt-in **Foundry AI Gateway** in APIM (token limits, token metrics, optional Content Safety, backend circuit breaking, and MCP rate limiting). |
-| **From plain-English idea to real deployment** | Design, remix, and test an agent in plain English with live split-pane revision diffs and `.agent-bundle.zip` export in **Build your own**, then publish it to Microsoft Foundry with explicit cost and operator approval gates backed by Terraform and private OIDC CI/CD. |
+| **Model-agnostic routing & lower cost** | **Model Router** (`model-router`) selects the right model tier per request and surfaces the exact served model (`model-router → <actual served model>`) by default in Customer View, paired with **Auto-Route** (`direct`, parallel `multi`, or `clarify`) and zero-container **native Foundry Prompt Agents** (`PromptAgentDefinition`). |
+| **Verified quality & safety guardrails** | Ships with Terraform-managed content safety (`lab-baseline` RAI policy), deterministic math/policy checks, `UNSENT DRAFT` human-in-the-loop boundaries, and `5 × 5` template scorecards you can verify before going live. |
+| **Unified MCP tools, Chat & Voice Live** | Run **four cross-sector specialists** (**Customer Support**, **Finance & Billing**, **Document Assistant**, and MCP-backed **Purchasing & Orders**), **two live 24 kHz Voice Live scenarios**, and shared private MCP tools in one governed Foundry project. |
+| **Private-by-default enterprise security** | Zero API keys (Entra ID + Managed Identity), Private Endpoints on Foundry and data services, opt-in Front Door Premium + WAF, and opt-in **Foundry AI Gateway** governance in APIM. |
+| **Plain-English idea (or flagship remix) to deployment** | Start from a plain-English prompt, click **Customize** on any flagship agent, or import an `.agent-bundle.zip` in **Build your own** (`/#build`) to iterate with live split-pane diffs before publishing under operator and cost approval gates. |
 
 <a id="interactive-architecture"></a>
 
@@ -55,14 +55,19 @@ Open **Try an agent** → **Finance & Billing** → **Try example** (or paste yo
   </picture>
 </a>
 
-[**▶ Launch Live Interactive Explorer (GitHub Pages) ↗**](https://michael-rechani.github.io/foundry-agent-accelerator/) · Also built into the Lab at `/#architecture` (**Developer tools** > **Diagnostics** > **Troubleshoot**) with live on-demand health probes (`GET /api/health/dependencies?refresh=1`) across Foundry (per-agent over Private Endpoint), Cosmos DB, and the MCP tool plane — plus the browser-only standalone explorer with zero Azure setup. Step through all 7 traffic scenarios (Streamlined Auto-Route vs. reference Coordinator, Private CI Deploy, optional Bastion toggle) and inspect every service's SKU, Private Endpoint, Private DNS zone, Entra RBAC role, and Terraform file.
+[**▶ Launch Live Interactive Explorer (GitHub Pages) ↗**](https://michael-rechani.github.io/foundry-agent-accelerator/) · Also built into the Lab at `/#architecture` (**Developer tools** > **Diagnostics** > **Troubleshoot**, [Live Troubleshooting Map](docs/images/screenshots/lab-architecture-flow-dark.png)) with live on-demand health probes (`GET /api/health/dependencies?refresh=1`) across Foundry (per-agent over Private Endpoint), Cosmos DB, and the MCP tool plane — plus the browser-only standalone explorer with zero Azure setup. Step through all 7 traffic scenarios (Streamlined Auto-Route vs. reference Coordinator, Private CI Deploy, optional Bastion toggle) and inspect every service's SKU, Private Endpoint, Private DNS zone, Entra RBAC role, and Terraform file.
 
 <a id="take-a-tour"></a>
 
-| Split-Pane Live Agent Canvas & Bundle Remix | Streamlined Auto-Route, Folded Activity & Session Meter |
+| Try an agent &amp; flagship Customize | Model-Agnostic Routing (`model-router → <actual model>`) |
+| :---: | :---: |
+| <a href="docs/images/screenshots/lab-chat-start-dark.png"><img alt="Foundry Agent Lab Try an agent welcome view showing the two-section sidebar (Try an agent and Build your own) and all four flagship specialist cards with Customize actions." src="docs/images/screenshots/lab-chat-start-dark.png"></a> | <a href="docs/images/screenshots/lab-model-routing-dark.png"><img alt="Customer Support reply in Customer View with Developer tools off showing the visible model-router to gpt-5-mini routing badge in the assistant heading, an UNSENT DRAFT reply, and follow-up chips." src="docs/images/screenshots/lab-model-routing-dark.png"></a> |
+| Two-section nav (`Try an agent` + `Build your own`) and one-click flagship **Customize** ([demo guide](docs/demos.md)) | Default-visible `model-router → <actual served model>` badge in Customer View ([diagnostics](docs/lab-diagnostics.md)) |
+
+| Split-Pane Live Agent Canvas &amp; Bundle Remix | Streamlined Auto-Route, Folded Activity &amp; Session Meter |
 | :---: | :---: |
 | <a href="docs/images/screenshots/lab-live-canvas-dark.png"><img alt="Split-Pane Live Agent Canvas docked beside live SSE Chat showing an imported .agent-bundle.zip package, Imported/v1/v2 revision pills, and the Changes diff view." src="docs/images/screenshots/lab-live-canvas-dark.png"></a> | <a href="docs/images/screenshots/lab-auto-route-dark.png"><img alt="Streamlined Auto-Route in Chat showing direct specialist dispatch, multi-specialist routing, folded turn activity receipts, and the monochrome session meter." src="docs/images/screenshots/lab-auto-route-dark.png"></a> |
-| Live SSE blueprint editing, `Imported`→`v2` diffs & `.agent-bundle.zip` remix ([guide](docs/agent-creation.md#split-pane-live-agent-canvas-and-bundle-remix)) | ~100-token direct triage, calm folded activity drawer & monochrome session meter ([architecture](docs/architecture.md#agent-collaboration)) |
+| Live SSE blueprint editing, `Imported`→`v2` diffs &amp; `.agent-bundle.zip` remix ([guide](docs/agent-creation.md#split-pane-live-agent-canvas-and-bundle-remix)) | ~100-token direct triage, calm folded activity drawer &amp; monochrome session meter ([architecture](docs/architecture.md#agent-collaboration)) |
 
 ### Foundry Voice Live Studio
 
@@ -75,16 +80,9 @@ Open **Try an agent** > **Voice Live** (`/#voice`) for bidirectional 24 kHz PCM1
   </picture>
 </a>
 
-<details>
-<summary><strong>Full 8-step visual tour &amp; screenshot index</strong></summary>
+[Start from a template (`/#create`)](docs/images/screenshots/lab-create-agent-dark.png) · [Live Troubleshooting Map (`/#architecture`)](docs/images/screenshots/lab-architecture-flow-dark.png) · [All screenshots](docs/images/README.md#lab-screenshots)
 
-<a href="docs/images/lab-tour-dark.svg"><img alt="Eight-step tour of the Foundry Agent Lab: Split-Pane Live Agent Canvas, Auto-Route Chat, Voice Live Studio, Library, five-by-five scorecards, draft testing, portable Foundry bundles, and Interactive Architecture Explorer." src="docs/images/lab-tour-dark.svg"></a>
-
-[Open full 8-step tour](docs/images/lab-tour-dark.svg) · [Publish to Foundry](docs/images/screenshots/lab-create-agent-dark.png) · [All screenshots](docs/images/README.md#lab-screenshots)
-
-</details>
-
-The showcase keeps navigation to two clear destinations: **Try an agent** (Chat across four cross-sector flagship specialists + **Let the Lab choose** Auto-Route, and Voice Live for **Customer Support** and **Purchasing & Orders**) and **Build your own** (**Design in plain English** at `/#build` and **Published** at `/#created`). Toggle **Developer tools** at the bottom of the sidebar for live **Diagnostics** (**Overview**, **Troubleshoot**, **Performance &amp; pricing**, **Request log**, and **Recent chats** / **Shared history** when history is enabled). See the [Lab guide](docs/lab-pages-and-access.md#pages) for details.
+The showcase keeps navigation to two clear destinations: **Try an agent** (Chat across four cross-sector flagship specialists + **Let the Lab choose** Auto-Route, and Voice Live for **Customer Support** and **Purchasing & Orders**) and **Build your own** (**Design in plain English** at `/#build`, **Start from a template** at `/#create`, and **Published** at `/#created`). Toggle **Developer tools** at the bottom of the sidebar for live **Diagnostics** (**Overview**, **Troubleshoot**, **Performance &amp; pricing**, **Request log**, and **Recent chats** / **Shared history** when history is enabled). See the [Lab guide](docs/lab-pages-and-access.md#pages) for details.
 
 **On this page:** [Get started](#get-started) · [How it works](#how-it-works) · [Four flagship stories](#explore-four-flagship-stories) · [Deploy to Azure](#deploy-to-azure) · [Scope and limitations](#scope-and-limitations) · [What's included](#whats-included) · [Documentation](#documentation) · [Automated checks](#automated-checks)
 
@@ -117,11 +115,11 @@ The showcase keeps navigation to two clear destinations: **Try an agent** (Chat 
 
 ## How it works
 
-The core platform deploys into one Azure subscription on private networks with **Terraform** and **Azure Verified Modules**, using managed identities everywhere (zero API keys) and public network access disabled on runtime and data services.
+Terraform and **Azure Verified Modules** deploy the platform into one Azure subscription on private networks, using managed identities everywhere (zero API keys) and public network access disabled on runtime and data services.
 
 - **Edge & Private Link (opt-in):** **Azure Front Door Premium + WAF** (IP allowlist, or Entra client rate-limit plus `Microsoft_DefaultRuleSet` `2.1`) terminates HTTPS and connects over Front Door-managed Private Link into the internal **Azure Container Apps** Lab, with optional **Microsoft Entra ID** EasyAuth sign-in ([ingress guide](docs/ingress-access.md#pattern-b-front-door-premium-with-private-link)).
-- **Lab runtime, routing, MCP & creation:** Container Apps streams live SSE replies, serves the private JSON-RPC 2.0 **MCP tool plane** (`POST /api/mcp`, `GET /api/mcp/tools`, including keyless Azure AI Search `search_policy_guidance`), runs live health probes (`GET /api/health/dependencies?refresh=1`) across Foundry per-agent endpoints, Cosmos DB, and MCP, and bridges `WS /api/voice/session` to **Microsoft Foundry Agent Service** over its private endpoint. The live Lab retired the hosted Coordinator agent in favor of **Streamlined Auto-Route**, which classifies a bounded excerpt (`<= 400` chars; opt-in `cost`-mode `model-router-triage`) to dispatch `direct` to one specialist, run bounded parallel domain-scoped `multi`-specialist coordination (2–3 specialists answering their own domains concurrently with merged verified receipts), or return a conversational `clarify` turn with one-tap specialist chips. **Build your own** (**Design in plain English** and **Published**) lets operators co-design, test, export/import `.agent-bundle.zip`, or publish toolless agents as zero-container **native Foundry Prompt Agents** (`PromptAgentDefinition`) and tool-using agents as **Hosted Agents** ([agent creation](docs/agent-creation.md)).
-- **Private Foundry, data & Bastion-free CI:** Hosted Agent sandboxes and native Prompt Agents default to Foundry `model-router` (or `gpt-4.1`) and reach Cosmos DB, Storage, and AI Search solely over private endpoints. An approved private self-hosted Ubuntu CI runner in the peered management VNet authenticates via OIDC to run Terraform, push Lab images to private ACR, and publish agents without Bastion.
+- **Lab runtime, Auto-Route, MCP & opt-in APIM AI Gateway:** Internal Container Apps streams SSE replies, bridges `WS /api/voice/session`, serves the private JSON-RPC 2.0 **MCP tool plane** (`POST /api/mcp`, `GET /api/mcp/tools`, keyless Azure AI Search `search_policy_guidance`), and probes Foundry, Cosmos DB, and MCP (`GET /api/health/dependencies?refresh=1`). **Streamlined Auto-Route** classifies a bounded excerpt (`<= 400` chars; opt-in `cost`-mode `model-router-triage`) to dispatch `direct`, parallel `multi` (2–3 specialists with merged receipts), or `clarify`, replacing the retired hosted Coordinator agent. Optional **APIM AI Gateway** routing ([AI gateway guide](docs/ai-gateway.md)) enforces token limits, metrics, circuit breaking, and MCP rate limits on direct inference and MCP calls while keeping Foundry Agent Service orchestration direct. Publication targets zero-container **native Foundry Prompt Agents** (`PromptAgentDefinition`) for prompt-only specs and **Hosted Agents** when tools are attached ([agent creation](docs/agent-creation.md)).
+- **Private Foundry, data & Bastion-free OIDC CI:** Hosted Agent sandboxes and Prompt Agents default to Foundry `model-router` (or `gpt-4.1`) and reach Cosmos DB, Storage, and AI Search solely over Private Endpoints. A private self-hosted Ubuntu CI runner in the peered management VNet authenticates via OIDC to run Terraform, push Lab images to private ACR, and publish agents without Bastion.
 
 | Opt-in add-on (off by default) | Explicit approval flag | Purpose |
 | --- | --- | --- |
@@ -169,7 +167,7 @@ Open **Try an agent** (`/#chat` or `/#voice`) to ask any everyday question or cl
 | **Document Assistant** ([walkthrough](docs/showcase.md#extract-fields-without-guessing)) | Answers grounded questions from pasted policies, handbooks, or memos and pulls structured fields into clean tables or JSON—citing exact sections without guessing. | Confirm which policy applies, supply missing details, and decide downstream record updates. |
 | **Purchasing &amp; Orders** ([walkthrough](docs/showcase.md#check-an-order-against-catalog-and-policy)) | Checks catalog pricing, bulk discounts, budgets, quote rules, and split-order blocks for public and private teams (Chat &amp; Voice Live). | Procurement officers, department leads, and finance approve orders, issue POs, and waive quotes. |
 
-Every flagship runs on read-only local fixtures and deterministic calculators with zero live external integrations — see the [flagship agent lineup](docs/flagship-agent-lineup.md) and [4-scenario tour](docs/images/scenario-tour-dark.svg).
+Every flagship runs on read-only local fixtures and deterministic calculators with zero live external integrations — see the [flagship agent lineup](docs/flagship-agent-lineup.md) and [all screenshots](docs/images/README.md#lab-screenshots).
 
 ---
 
@@ -184,7 +182,7 @@ Every flagship runs on read-only local fixtures and deterministic calculators wi
 
 **Prerequisites:** Terraform 1.16.4 + Azure CLI ([tool versions](docs/tool-versions.md)), Azure deploy/RBAC permissions, model quota, and approved private network access.
 
-Run [`./deploy.ps1`](deploy.ps1) (start with `-Stage preflight`) to step through preflight, state backend, platform, Lab, and verification; every Terraform stage prints its plan and applies only after you type `apply`. See the [staged Lab deployment runbook](docs/lab-deployment.md#deployment), [Terraform roots](terraform/README.md#at-a-glance), [why Terraform](docs/architecture-assessment.md#terraform-first-deployment), or the [private deployment runbook](docs/private-deployment.md).
+Run [`./deploy.ps1`](deploy.ps1) (start with `-Stage preflight`) to step through preflight, state backend, platform, Lab, and verification; every Terraform stage prints its plan and applies only after you type `apply`. See the [staged Lab deployment runbook](docs/lab-deployment.md#deployment), [Terraform roots](terraform/README.md#at-a-glance), [why Terraform](docs/reference/architecture-assessment.md#terraform-first-deployment), or the [private deployment runbook](docs/private-deployment.md).
 
 <details>
 <summary><strong>Or deploy stage by stage</strong>, in this order</summary>
@@ -207,7 +205,7 @@ Run [`./deploy.ps1`](deploy.ps1) (start with `-Stage preflight`) to step through
 ## Scope and limitations
 
 - **Sample accelerator, not a production or official Microsoft product:** Built for demonstrations, workshops, and technical validation. Agents process only supplied text using read-only sample data and never connect to live customer systems or Microsoft 365.
-- **Human-in-the-loop decisions & scorecards:** Quoted matches show source location, not factual truth, and missing evidence triggers follow-up requests rather than automated rejections. Library agents run five cases five times each and remain **Waiting for a person** until human sign-off ([library scorecards](docs/library-scorecards.md)).
+- **Human-in-the-loop decisions & scorecards:** Quoted matches show source location, not factual truth, and missing evidence triggers follow-up requests rather than automated rejections. Prebuilt agent templates run five sample cases five times each and remain **Waiting for a person** until human sign-off ([library scorecards](docs/reference/library-scorecards.md)).
 - **Private network access & opt-in Entra ID sign-in:** By default (`entra_auth_enabled = false`), access stays on private paths with shared saved records. Opt-in [Microsoft Entra sign-in](docs/agent-creation.md#microsoft-entra-sign-in-opt-in) adds EasyAuth, creator allowlists, `created_by` attribution, and owner-scoped saved history while keeping created agents shared ([ingress access](docs/ingress-access.md) · [production checklist](terraform/README.md#separately-scoped-production-considerations)).
 - **Mapped governance & Foundry guardrails:** Controls and open gaps map to the **OWASP Top 10 for Agentic Applications** ([governance map](docs/governance.md)). Terraform deploys the `lab-baseline` Responsible AI policy ([`terraform/guardrails.tf`](terraform/guardrails.tf)) surfacing blocks as `content_filtered` (`HTTP 400`) without unguarded fallback; indirect prompt injection in hosted agent and retrieval paths remains instruction-resisted rather than automatically filter-blocked.
 
@@ -225,8 +223,8 @@ Run [`./deploy.ps1`](deploy.ps1) (start with `-Stage preflight`) to step through
 | [`hosted-agents/`](hosted-agents/) | `basic-responses-agent` baseline, hosted runtime/deploy library, `.agent-bundle.zip` tooling, and publish/verify/rollback scripts |
 | [`terraform/`](terraform/) | Private Microsoft Foundry landing zone (Azure Verified Modules) plus optional CI runner, identity, monitoring, and Bastion roots |
 | [`evaluations/`](evaluations/) | Test cases, deterministic offline checks, and optional live Foundry evaluations |
-| [`addons/`](addons/) | Optional add-on manifests, validation checks, and Lab **Add-ons** catalog data |
-| [`docs/`](docs/) | Presenter guides, sample inputs, architecture diagrams, governance risk map, and runbooks |
+| [`addons/`](addons/) | Optional add-on packages (`knowledge-search`, `code-interpreter`), manifest validation, and Terraform plan checks |
+| [`docs/`](docs/) | Presenter guides, sample inputs, architecture diagrams, governance risk map, runbooks, and [`docs/reference/`](docs/reference/) |
 | [`cost-comparison/`](cost-comparison/) | Azure GPU VM versus Foundry hosted-agent cost calculator |
 
 ## Documentation
@@ -235,7 +233,7 @@ Browse the [documentation index](docs/README.md) (with glossary), or jump direct
 
 - **Present:** [Showcase](docs/showcase.md) · [Demos](docs/demos.md) · [Flagship lineup](docs/flagship-agent-lineup.md)
 - **Deploy & operate:** [Infrastructure](terraform/README.md) · [The Lab](workbench/README.md) · [Ingress access](docs/ingress-access.md) · [Troubleshooting](docs/troubleshooting.md)
-- **Build & govern:** [Architecture](docs/architecture.md) · [Interactive Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/) · [Governance & OWASP map](docs/governance.md) · [Extension guide](docs/architecture-assessment.md) · [Portable bundles](hosted-agents/README.md#portable-agent-bundles)
+- **Build & govern:** [Architecture](docs/architecture.md) · [Interactive Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/) · [Governance & OWASP map](docs/governance.md) · [Extension guide](docs/reference/architecture-assessment.md) · [Portable bundles](hosted-agents/README.md#portable-agent-bundles)
 
 <a id="validation"></a>
 

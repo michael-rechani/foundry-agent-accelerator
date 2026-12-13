@@ -47,7 +47,6 @@ For operators who deploy Azure resources and keep the environment running.
 | [Observability integration](observability-integration.md) | Connect Foundry and Lab GenAI telemetry privately to Azure AI Observatory (Azure Managed Grafana) with zero duplicate storage. |
 | [Application ingress options](ingress-access.md) | Plan Application Gateway or Front Door access to the Lab. These gateways aren't deployed by default. |
 | [APIM AI Gateway inference and MCP routing](ai-gateway.md) | Route opt-in hosted-agent and Lab direct model inference plus MCP tool calls through Azure API Management (Standard v2 / Premium v2) while keeping Foundry Agent Service orchestration direct. |
-| [Governed review API](apim-review-api.md) | Publish the optional coordinator API through Azure API Management (APIM). |
 
 ### Build and customize
 
@@ -58,14 +57,10 @@ For developers who change agents, evaluate quality, or extend the architecture.
 | [Interactive Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/) | Explore the unified private Azure topology (Workload VNet + peered Management VNet with Private CI Runner and optional Bastion/Jumpbox toggle), inspect Streamlined Auto-Route vs reference Coordinator traffic flows across 7 scenarios, and inspect Private Endpoints, DNS, RBAC, and Terraform paths (also built into the Lab at **Developer tools** > **Diagnostics** > **Troubleshoot**, `/#architecture`, with live Foundry, Cosmos DB, and MCP probes). |
 | [Architecture](architecture.md) | Understand the components, data flows, and trust boundaries. |
 | [Agent governance and risk map](governance.md) | Map the sample's controls (including the `lab-baseline` Foundry RAI policy and `content_filtered` handling) and gaps to the OWASP Top 10 for Agentic Applications, and see the known limitations in one place. |
-| [Extension guide](architecture-assessment.md) | Add new agent examples without rebuilding the platform. |
-| [Shared plumbing design](shared-plumbing-design.md) | Find the current shared helpers and per-agent metadata sources, with the completed migration plan preserved for context. |
-| [Coordinator profiles](agent-profiles.md) | Point the coordinator at different instructions and specialists. |
 | [Evaluations](../evaluations/README.md) | Test answer quality offline, or find the live evaluation reference pages. |
 | [Evaluation test cases and acceptance](evaluation-test-cases.md) | Read the evaluation profiles, the cases in each, and what every case expects. |
 | [Run an approved live evaluation](evaluation-live-run.md) | Prepare staging, run the evaluation, and understand costs, retention, and interrupted runs. |
 | [Evaluation SDK contract, comparison, and tracing](evaluation-sdk-comparison-tracing.md) | See what the offline SDK tests establish, compare candidates, and set up tracing. |
-| [Agent library scorecards](library-scorecards.md) | Read the offline acceptance cases, 5×5 scorecard evidence (`GET /api/agent-scorecards`), and the human sign-off workflow. |
 | [Agent Optimizer](agent-optimizer.md) | Improve a hosted review agent's instructions and model with the Foundry Agent Optimizer, behind a review gate. |
 | [Cost comparison](../cost-comparison/README.md) | Compare Azure GPU VM costs with Foundry hosted-agent costs. |
 | [Optional integrations](optional-integrations.md) | Review integration paths that sit outside the core demo. |
@@ -73,6 +68,19 @@ For developers who change agents, evaluate quality, or extend the architecture.
 | [Knowledge retrieval design](knowledge-retrieval.md) | Review the flag-gated, read-only Azure AI Search lookup pattern for hosted agents. It's off by default. |
 | [Lab frontend](../workbench/frontend/README.md) | Run, test, and rebuild the React app and its catalog snapshot. |
 | [Architecture artwork](images/README.md) | Edit and rebuild the diagrams. |
+
+### Deep reference & history
+
+Design rationale, optional/retired reference patterns, scorecard evidence, and verification records kept under [`docs/reference/`](reference/).
+
+| Guide | Use it to |
+| --- | --- |
+| [Extension guide](reference/architecture-assessment.md) | Add new agent examples without rebuilding the platform, and review Terraform and Microsoft Foundry capability baselines. |
+| [Shared plumbing design](reference/shared-plumbing-design.md) | Find the current shared helpers and per-agent metadata sources, with the completed migration plan preserved for context. |
+| [Coordinator profiles](reference/agent-profiles.md) | Point an optional hosted coordinator agent at custom instructions and specialists (reference pattern; retired in the live Lab in favor of Auto-Route). |
+| [Agent library scorecards](reference/library-scorecards.md) | Read the offline acceptance cases, 5×5 scorecard evidence (`GET /api/agent-scorecards`), and the human sign-off workflow. |
+| [Governed review API](reference/apim-review-api.md) | Publish the optional coordinator review API through Azure API Management (APIM) with Entra ID allowlists and acceptance gates. |
+| [Platform plan verification](reference/platform-plan-verification.md) | Review the platform Terraform plan-verification record and baseline checks. |
 
 ## Terms used in these guides
 
@@ -85,7 +93,7 @@ For developers who change agents, evaluate quality, or extend the architecture.
 | **Prebuilt agents** | The agents a developer publishes from [`hosted-agents/`](../hosted-agents/). See [agent names](#agent-names). |
 | **Created agents** | Agents published from **Build your own** (`/#build`). They appear under **Build your own** > **Published** (`/#created`). |
 | **Auto-Route** | The Lab's default routing path (**Let the Lab choose**), replacing the retired hosted Coordinator agent. Routes `direct` to one specialist, coordinates 2–3 specialists in parallel with domain-scoped `multi` directives, or asks a conversational `clarify` question with one-tap specialist chips. |
-| **Coordinator** | Optional multi-agent orchestration pattern where a hosted coordinator agent calls specialists as tools ([coordinator profiles](agent-profiles.md)). Retired in the live Lab in favor of **Auto-Route**; still documented as a reference pattern and optional APIM review API backend. |
+| **Coordinator** | Optional multi-agent orchestration pattern where a hosted coordinator agent calls specialists as tools ([coordinator profiles](reference/agent-profiles.md)). Retired in the live Lab in favor of **Auto-Route**; still documented as a reference pattern and optional APIM review API backend. |
 | **Specialist** | One of the four flagship agents that **Auto-Route** dispatches directly (or that an optional coordinator profile calls as a tool), such as **Customer Support** or **Finance & Billing**. |
 | **Platform infrastructure** | The Azure resources in the [`terraform/`](../terraform/) root. The Lab, Bastion, and monitoring each have their own Terraform root and state. |
 | **Operator** | The person who deploys and administers Azure resources and the Lab, and who confirms agent publication. |

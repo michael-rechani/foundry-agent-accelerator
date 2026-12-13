@@ -68,7 +68,7 @@ isn't evidence of model performance or a production-ready demo.
 - [Evaluation test cases and acceptance](../docs/evaluation-test-cases.md): the profiles, the cases in each, and what every case expects.
 - [Run an approved live evaluation](../docs/evaluation-live-run.md): prepare staging, run explicitly, and understand costs, retention, and interrupted runs.
 - [Evaluation SDK contract, candidate comparison, and tracing](../docs/evaluation-sdk-comparison-tracing.md): what the offline SDK tests establish, how to compare candidates, and tracing.
-- [Agent library scorecards](../docs/library-scorecards.md): the library's acceptance cases, the Lab's **Test results** tab, re-recording answers, and sign-off.
+- [Agent library scorecards](../docs/reference/library-scorecards.md): the library's acceptance cases, the Lab's **Test results** tab, re-recording answers, and sign-off.
 
 ## Related content
 

@@ -5,26 +5,17 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $sources = [ordered]@{
-    'lab-architecture-flow-dark.png' = 'architecture-flow-dark.png'
+    'lab-chat-start-dark.png' = 'demo-starters-dark.png'
+    'lab-model-routing-dark.png' = 'model-routing-dark.png'
+    'lab-auto-route-dark.png' = 'auto-route-dark.png'
     'lab-live-canvas-dark.png' = 'live-canvas-dark.png'
     'lab-voice-live.png' = 'voice-live.png'
     'lab-voice-live-dark.png' = 'voice-live-dark.png'
-    'lab-auto-route-dark.png' = 'auto-route-dark.png'
-    'lab-library-dark.png' = 'library-browse-dark.png'
-    'lab-test-results-dark.png' = 'library-test-results-dark.png'
-    'lab-take-to-foundry-dark.png' = 'library-take-to-foundry-dark.png'
-    'lab-addons-dark.png' = 'library-addons-dark.png'
-    'lab-create-agent-dark.png' = 'library-create-agent-dark.png'
-    'lab-chat-start-dark.png' = 'demo-starters-dark.png'
-    'lab-document-review-dark.png' = 'review-findings-dark.png'
-    'lab-review-privacy-dark.png' = 'review-privacy-dark.png'
-    'lab-demo-support-escalation-dark.png' = 'demo-support-escalation-dark.png'
-    'lab-demo-finance-control-dark.png' = 'demo-finance-control-dark.png'
-    'lab-demo-form-extraction-dark.png' = 'demo-form-extraction-dark.png'
-    'lab-demo-purchasing-orders-dark.png' = 'demo-purchasing-orders-dark.png'
+    'lab-create-agent-dark.png' = 'create-agent-dark.png'
     'lab-design-loop-test-dark.png' = 'design-loop-test-dark.png'
     'lab-design-loop-revision-dark.png' = 'design-loop-revision-dark.png'
     'lab-design-loop-review-dark.png' = 'design-loop-review-dark.png'
+    'lab-architecture-flow-dark.png' = 'architecture-flow-dark.png'
 }
 
 foreach ($selected in $Names) {
@@ -55,5 +46,3 @@ foreach ($path in $outputs.Keys) {
     [IO.File]::WriteAllBytes($path, $outputs[$path])
     Write-Output "Refreshed $path"
 }
-& (Join-Path $PSScriptRoot 'build-tour.ps1')
-& (Join-Path $PSScriptRoot 'build-tour.ps1') -Tour scenarios

@@ -67,7 +67,7 @@ operational cost beyond the private demo.
 | Internal employee application with a regional gateway | Application Gateway WAF v2 with a private frontend | Clients still need approved private connectivity. Microsoft Entra ID sign-in and application authorization are separate requirements. |
 | Regional internet-facing application | Application Gateway WAF v2 with a public HTTPS listener | Only the gateway listener is public. The Container Apps origin and Foundry remain private. |
 | Global internet-facing application | Front Door Premium with WAF and Private Link to Container Apps | The frontend is public. The origin connection is private. Multi-region application deployment is separate work. |
-| Partner or service API rather than a website | A governed application API or the optional Azure API Management (APIM) path | See the [governed review API guide](apim-review-api.md). A web gateway isn't a substitute for API authorization and quotas. |
+| Partner or service API rather than a website | A governed application API or the optional Azure API Management (APIM) path | See the [governed review API guide](reference/apim-review-api.md). A web gateway isn't a substitute for API authorization and quotas. |
 
 Start with Application Gateway for this repository's existing regional,
 VNet-injected internal Container Apps environment. Choose Front Door Premium when
@@ -563,7 +563,7 @@ APIM remains a separate [optional API-governance integration](optional-integrati
 
 - [Architecture](architecture.md)
 - [The Lab](../workbench/README.md)
-- [Governed review API](apim-review-api.md)
+- [Governed review API](reference/apim-review-api.md)
 - [Application Gateway WAF with internal Container Apps][appgw-guide]
 - [Private Application Gateway v2 deployments][appgw-private]
 - [Front Door Premium with Container Apps Private Link][afd-guide]

@@ -6,7 +6,7 @@ name: Record library answers
 # reviewer before anything is sent. Foundry has no public access, and the runner reaches it through
 # the peered VNet. Azure holds no stored secret; the job signs in with GitHub's short-lived token.
 # The runner VM deallocates when idle, so the start-runner job starts it once a reviewer has
-# approved the recording. One-time setup: terraform/identity (see docs/library-scorecards.md).
+# approved the recording. One-time setup: terraform/identity (see docs/reference/library-scorecards.md).
 #
 # This only records. It uploads the new evidence files as an artifact; commit them in a pull request,
 # then a person reads the answers and signs off. It never records a sign-off.

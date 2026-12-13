@@ -60,7 +60,7 @@ Compare the reply against expected findings (show any miss plainly):
    downloading a portable `.agent-bundle.zip` for team review, and open
    **Published** (`/#created`) to inspect any agents published in Foundry.
    (Offline 5×5 acceptance scorecard evidence lives in
-   [Agent library scorecards](library-scorecards.md).)
+   [Agent library scorecards](reference/library-scorecards.md).)
 2. If asked about private networking, routing, or live service health, open
    **Developer tools** > **Diagnostics** > **Troubleshoot** (`/#architecture`,
    or standalone on

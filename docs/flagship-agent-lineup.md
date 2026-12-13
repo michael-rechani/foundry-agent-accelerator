@@ -84,5 +84,5 @@ controls or deterministic math:
 - [Demo guide](demos.md)
 - [Demo script (10 minutes)](demo-script.md)
 - [Create and try a baseline agent](agent-creation.md)
-- [Agent library scorecards](library-scorecards.md)
+- [Agent library scorecards](reference/library-scorecards.md)
 - [Architecture](architecture.md)

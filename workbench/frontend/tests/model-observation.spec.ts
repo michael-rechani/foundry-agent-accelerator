@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { docsScreenshot } from './fixtures'
 import { openDetails, openWorkspace, send } from './helpers/chat-lab'
 import { support } from './helpers/catalog'
 import { openLibrary, openPreviewInChat } from './helpers/library-lab'
@@ -511,7 +512,7 @@ test('Performance reference prices estimate routed GA models, flag unpriced prev
 
 test('shows a default-visible model routing badge with Developer tools off and stays truthful when unreported', async ({
   page,
-}) => {
+}, testInfo) => {
   const observations = [
     {
       deployment: 'model-router',
@@ -536,6 +537,12 @@ test('shows a default-visible model routing badge with Developer tools off and s
 
   await openLibrary(page, {
     libraryPreview: true,
+    chatAnswer:
+      '**Bottom line — Ticket #8841 (Northwind Logistics, ACCT-NW-401):** Hold any credit commitment until engineering confirms severity and resolves the 90-minute start-time conflict.\n\n' +
+      '- **Time open (09:30 UTC):** Customer email `02:00 UTC → 7h 30m` vs. alert `03:30 UTC → 6h 00m`.\n' +
+      '- **Approval required:** Support Lead + VP Customer Success ($750 credit exceeds frontline tier; renewal risk flagged).\n\n' +
+      '**UNSENT DRAFT — Human confirmation required**\n' +
+      'Hi Priya, we have escalated ticket #8841 for EXP-902 to on-call engineering and will share a verified update once log review completes.',
     chatObservation: (_body, index) => observations[index] ?? null,
     chatUsage: usage,
   })
@@ -554,6 +561,9 @@ test('shows a default-visible model routing badge with Developer tools off and s
   await expect(badge1).toHaveText('model-router → gpt-5-mini')
   await expect(badge1).toHaveClass(/is-routed/)
   await expect(turn1.locator('.receipt-details')).toBeHidden()
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await docsScreenshot(page, testInfo, 'model-routing-dark.png')
+  await page.emulateMedia({ colorScheme: 'light' })
 
   // Turn 2: multiple distinct models across calls summarizes concisely with `+ N more`.
   const editor = page.getByRole('textbox', { name: 'Message' })

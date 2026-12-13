@@ -1,6 +1,6 @@
 # Shared plumbing design
 
-[Home](../README.md) / [Docs](README.md) / Shared plumbing design
+[Home](../../README.md) / [Docs](../README.md) / Shared plumbing design
 
 This note records the completed consolidation from
 [#164](https://github.com/michael-rechani/foundry-agent-accelerator/issues/164)
@@ -18,11 +18,11 @@ per-agent metadata.
 
 | Area | Shared home | What to edit |
 | --- | --- | --- |
-| Request admission and errors | [`workbench/request_guard.py`](../workbench/request_guard.py) | Shared body limits, JSON checks, rate gates, error responses and Cosmos error mapping. All four routers use `api_error`, so their error bodies include `request_id`; the app middleware adds `X-Correlation-ID`. Router-specific codes and check order stay in each router. |
-| Library and evaluation rules | [`workbench/library_rules.py`](../workbench/library_rules.py) | Shared categories, deployment-name checks, numeric/date checks and evidence row keys. Standalone packages keep separate checks where necessary, with parity coverage in `workbench/tests/test_rule_copies.py`. |
-| Review hosted-agent start-up | [`hosted-agents/hosted_runtime.py`](../hosted-agents/hosted_runtime.py) | Shared settings, agent construction and serving. Credentials and tools stay with each entry point. The basic-responses sample and the Lab-created runtime remain separate on purpose. |
-| Library-agent definitions | [`workbench/agent_templates/agents/`](../workbench/agent_templates/agents/) | One JSON file per agent, including `metadata.readiness`, template instructions, match patterns and display order. The loader derives the catalog tables; follow [Add a library agent](agent-creation.md#add-a-library-agent) for regeneration steps. |
-| Prebuilt-agent inventory | [`hosted-agents/deployment.py`](../hosted-agents/deployment.py) | `PREBUILT_AGENTS`, from which deployment and bundle inventories are derived. Lab display and receipt bindings remain in `workbench/agents.json`. |
+| Request admission and errors | [`workbench/request_guard.py`](../../workbench/request_guard.py) | Shared body limits, JSON checks, rate gates, error responses and Cosmos error mapping. All four routers use `api_error`, so their error bodies include `request_id`; the app middleware adds `X-Correlation-ID`. Router-specific codes and check order stay in each router. |
+| Library and evaluation rules | [`workbench/library_rules.py`](../../workbench/library_rules.py) | Shared categories, deployment-name checks, numeric/date checks and evidence row keys. Standalone packages keep separate checks where necessary, with parity coverage in `workbench/tests/test_rule_copies.py`. |
+| Review hosted-agent start-up | [`hosted-agents/hosted_runtime.py`](../../hosted-agents/hosted_runtime.py) | Shared settings, agent construction and serving. Credentials and tools stay with each entry point. The basic-responses sample and the Lab-created runtime remain separate on purpose. |
+| Library-agent definitions | [`workbench/agent_templates/agents/`](../../workbench/agent_templates/agents/) | One JSON file per agent, including `metadata.readiness`, template instructions, match patterns and display order. The loader derives the catalog tables; follow [Add a library agent](../agent-creation.md#add-a-library-agent) for regeneration steps. |
+| Prebuilt-agent inventory | [`hosted-agents/deployment.py`](../../hosted-agents/deployment.py) | `PREBUILT_AGENTS`, from which deployment and bundle inventories are derived. Lab display and receipt bindings remain in `workbench/agents.json`. |
 
 > [!NOTE]
 > The sections below are a historical migration record. Their original issue

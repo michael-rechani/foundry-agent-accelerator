@@ -38,6 +38,12 @@ export async function docsScreenshot(
     root.dataset.look = 'aurora'
     return previous
   })
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  )
   await page.evaluate(() => (document.activeElement as HTMLElement)?.blur())
   await page.mouse.move(0, 0)
   try {

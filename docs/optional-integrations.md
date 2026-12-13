@@ -27,7 +27,7 @@ APIM policy.
 | Integration | Status | What it needs | Link |
 | --- | --- | --- | --- |
 | Core Lab-to-Foundry path | Included in the demo. No customer-system, M365, Copilot, or SharePoint integration is included. | Fictional inputs, private access, and human review of every finding. | [Demo guide](demos.md) |
-| Governed review API through APIM | Retained implementation, disabled by default, and removed from Azure in the current environment. | Standard v2 APIM, reviewed Terraform inputs, Microsoft Entra ID audience and allowlists, private backend connectivity, and live acceptance tests. | [Governed review API](apim-review-api.md) |
+| Governed review API through APIM | Retained implementation, disabled by default, and removed from Azure in the current environment. | Standard v2 APIM, reviewed Terraform inputs, Microsoft Entra ID audience and allowlists, private backend connectivity, and live acceptance tests. | [Governed review API](reference/apim-review-api.md) |
 | Search-backed retrieval for review agents | Backing Azure AI Search service is retained, but no retrieval tool is attached to the current review agents. | A knowledge source, index, permissions, tool binding or explicit retrieval code, citations, and relevance and security testing. | [Add Search-backed retrieval](#add-search-backed-retrieval) |
 | Add-ons for agents, such as knowledge search | Preview cards in the Lab's **Add-ons** tab, each described by a manifest in `addons/`. Knowledge search has a draft package. The other add-ons are cards only. | A manifest that passes the repository check. A deployment also needs a person to approve a saved Terraform plan. | [Add-on package format](addon-package-format.md) |
 | Website ingress with Application Gateway or Front Door | Design guidance. No gateway is deployed by default. Front Door Premium limited to your own IP is an off-by-default Terraform option, applied once to the dev Lab for a single-address test. | Separate gateway, Domain Name System (DNS), certificate, application-authentication, web application firewall (WAF), diagnostics, and cost approval. | [Application ingress options](ingress-access.md) |
@@ -37,7 +37,7 @@ APIM policy.
 
 | Component | Current state | Retained implementation |
 | --- | --- | --- |
-| APIM | Removed from Azure; active publisher settings removed. `enable_api_management` defaults to `false`; `review_api` defaults to `null`. | [Gateway Terraform](../terraform/apim.tf), [input definitions](../terraform/variables.tf), and [publication runbook](apim-review-api.md) |
+| APIM | Removed from Azure; active publisher settings removed. `enable_api_management` defaults to `false`; `review_api` defaults to `null`. | [Gateway Terraform](../terraform/apim.tf), [input definitions](../terraform/variables.tf), and [publication runbook](reference/apim-review-api.md) |
 | Azure AI Search | Still deployed and connected to the Foundry project through the Agent Service bring-your-own resource (BYOR) configuration. Not attached as a retrieval tool to the current review agents. | [Foundry Terraform](../terraform/main.tf): `ai_search_definition` and `ai_projects.primary.ai_search_connection` |
 
 The Search retrieval tool is optional. The backing Search service isn't optional
@@ -65,7 +65,7 @@ data were removed by the APIM cleanup.
    ```
 
 3. Keep `review_api = null` until approved Microsoft Entra ID audience and caller
-   allowlists are available. Follow the [governed review API runbook](apim-review-api.md)
+   allowlists are available. Follow the [governed review API runbook](reference/apim-review-api.md)
    to configure and publish the route.
 4. Review a full Terraform plan through the private runner. Preserve the existing
    management VNet, state backend, and the Lab. APIM soft-delete recovery is
@@ -119,8 +119,8 @@ They don't claim that the latest local Terraform changes have been published.
 
 ## Related content
 
-- [Governed review API](apim-review-api.md)
-- [Extension guide](architecture-assessment.md)
+- [Governed review API](reference/apim-review-api.md)
+- [Extension guide](reference/architecture-assessment.md)
 - [Knowledge retrieval design](knowledge-retrieval.md)
 - [Add-on package format](addon-package-format.md)
 - [Knowledge search add-on package](../addons/knowledge-search/DEPLOY.md), the draft runbook

@@ -1,6 +1,6 @@
 # Coordinator profiles
 
-[Home](../README.md) / [Docs](README.md) / Coordinator profiles
+[Home](../../README.md) / [Docs](../README.md) / Coordinator profiles
 
 A coordinator profile points an optional review coordinator at a reviewed set of
 instructions, specialist bindings, and smoke checks. With one, an operator can
@@ -11,7 +11,7 @@ Python. Profiles configure hosted agents in Microsoft Foundry.
 > The live Lab retired the hosted Coordinator agent in favor of streamlined
 > **Auto-Route** (`direct` specialist dispatch, parallel domain-scoped `multi`
 > coordination across 2–3 specialists, and conversational `clarify` turns with
-> one-tap specialist chips; see [architecture](architecture.md#agent-collaboration)).
+> one-tap specialist chips; see [architecture](../architecture.md#agent-collaboration)).
 > Coordinator profiles remain supported as an optional reference pattern for
 > custom coordinator deployments and the optional APIM governed review API.
 
@@ -43,7 +43,7 @@ changes.
 ## How profiles appear in the Lab
 
 The Lab has two paths: prebuilt agents and
-[opt-in creation from prepared templates](agent-creation.md). A coordinator
+[opt-in creation from prepared templates](../agent-creation.md). A coordinator
 profile is a developer configuration input. It isn't proof that a runtime
 exists. Preparing a template draft doesn't create a resource either. The
 publication action, which the operator confirms, does that.
@@ -55,10 +55,10 @@ New creation doesn't expose hidden catalog entries.
 
 | Display name | Catalog ID | Runtime configuration source |
 | --- | --- | --- |
-| **Customer Support** | `customer-support-escalation` | Hosted Agent (`customer-support-escalation-agent`); flagship template [`customer-support-escalation.json`](../workbench/agent_templates/agents/customer-support-escalation.json) and `workbench/agents.json`. |
-| **Finance & Billing** | `finance-contract-control` | Hosted Agent (`finance-contract-control-agent`); flagship template [`finance-contract-control.json`](../workbench/agent_templates/agents/finance-contract-control.json) and `workbench/agents.json`. |
-| **Document Assistant** | `document-intake` | Native Foundry Prompt Agent (`document-intake-prompt-agent`, `PromptAgentDefinition`); flagship template [`document-intake.json`](../workbench/agent_templates/agents/document-intake.json) and `workbench/agents.json`. |
-| **Purchasing & Orders** | `purchasing-order-assistant` | Hosted Agent, MCP-backed (`purchasing-order-assistant-agent`); flagship template [`purchasing-order-assistant.json`](../workbench/agent_templates/agents/purchasing-order-assistant.json) and `workbench/agents.json`. |
+| **Customer Support** | `customer-support-escalation` | Hosted Agent (`customer-support-escalation-agent`); flagship template [`customer-support-escalation.json`](../../workbench/agent_templates/agents/customer-support-escalation.json) and `workbench/agents.json`. |
+| **Finance & Billing** | `finance-contract-control` | Hosted Agent (`finance-contract-control-agent`); flagship template [`finance-contract-control.json`](../../workbench/agent_templates/agents/finance-contract-control.json) and `workbench/agents.json`. |
+| **Document Assistant** | `document-intake` | Native Foundry Prompt Agent (`document-intake-prompt-agent`, `PromptAgentDefinition`); flagship template [`document-intake.json`](../../workbench/agent_templates/agents/document-intake.json) and `workbench/agents.json`. |
+| **Purchasing & Orders** | `purchasing-order-assistant` | Hosted Agent, MCP-backed (`purchasing-order-assistant-agent`); flagship template [`purchasing-order-assistant.json`](../../workbench/agent_templates/agents/purchasing-order-assistant.json) and `workbench/agents.json`. |
 
 The four flagship catalog entries cover the active cross-industry lineup in
 `workbench/agents.json`. When an operator introduces a custom coordinator
@@ -70,11 +70,11 @@ behavior. Changing source files alone doesn't update a running
 agent. Runtime-instruction changes need publication and live acceptance checks
 under the existing deployment process.
 
-[`workbench/agents.json`](../workbench/agents.json) owns display names,
+[`workbench/agents.json`](../../workbench/agents.json) owns display names,
 getting-started guidance, starters, the Lab's endpoint map, and the expected
 receipt map. It does **not** register tools or change agent instructions.
 Rebuild and redeploy the Lab for those changes, and keep its map aligned with
-the runtime. [Lab settings](lab-configuration-and-cost.md#workspace-configuration)
+the runtime. [Lab settings](../lab-configuration-and-cost.md#workspace-configuration)
 separately own the visible entries, default agent, and title. Neither selection
 nor prompt editing is an administrative control.
 
@@ -87,7 +87,7 @@ a deterministic local calculator. None uses specialist delegation or live
 external integrations.
 
 The saved creation setup owns a template's task instructions.
-[`agent_runtime`](../workbench/agent_runtime) owns the immutable policy and tool
+[`agent_runtime`](../../workbench/agent_runtime) owns the immutable policy and tool
 allowlist. Each agent is published under its own generated `lab-demo-...`
 runtime name, and created-agent display names are independent of that name.
 
@@ -111,7 +111,7 @@ algorithm. Deterministic routing, sequential workflows, and background jobs
 remain separate future features. Arbitrary endpoints and caller-supplied tool
 registrations aren't supported.
 
-See the [agent-collaboration view](architecture.md#agent-collaboration) for the
+See the [agent-collaboration view](../architecture.md#agent-collaboration) for the
 default roles and the distinction between agent output and human review.
 
 ## Specialist contract
@@ -171,7 +171,7 @@ tool name.
 > strict findings schema. Source references and factual claims still need
 > review.
 
-The structured-review contract in [`workbench/reviews.py`](../workbench/reviews.py)
+The structured-review contract in [`workbench/reviews.py`](../../workbench/reviews.py)
 defines schema, criterion-coverage, and exact-quote checks when a caller
 supplies a JSON schema, checklist, and text to a specialist.
 Specialist instructions use that requested format instead of ordinary Chat prose
@@ -198,8 +198,8 @@ preservation don't make the content factually accurate.
 | A specialist fails, times out, or returns empty output | No successful tool receipt is produced. The coordinator is instructed to report an incomplete review and not replace the specialist with its own answer. |
 | A response names a specialist but has no matching tool record | Don't treat that name alone as proof of delegation. |
 
-The hosted runtime contract ([`hosted_runtime.py`](../hosted-agents/hosted_runtime.py)
-and [`deployment.py`](../hosted-agents/deployment.py)) defines how hosted agents
+The hosted runtime contract ([`hosted_runtime.py`](../../hosted-agents/hosted_runtime.py)
+and [`deployment.py`](../../hosted-agents/deployment.py)) defines how hosted agents
 validate inputs, invoke tools, and wrap results. Each downstream specialist call
 should use a bounded deadline and a shared process-local concurrency limit, with
 no automatic transport retries. Specialists don't inherit shared conversation
@@ -225,7 +225,7 @@ before staging a deployment, without Azure access or live model calls.
 
 ### 3. Prepare and inventory the private deployment
 
-Follow steps 1 through 4 of the [private deployment runbook](private-deployment.md).
+Follow steps 1 through 4 of the [private deployment runbook](../private-deployment.md).
 Stage the selected profile with your coordinator runtime, install its requirements, and
 set the verified project and model inputs. Confirm every bound specialist is
 active and independently tested. Record the current route before
@@ -234,8 +234,8 @@ you change anything.
 ### 4. Deploy the reviewed profile
 
 From the staged `hosted-agents` directory, deploy with the runbook's `$python`
-executable (for example using [`basic-responses-agent/deploy.py`](../hosted-agents/basic-responses-agent/deploy.py)
-or a custom coordinator entrypoint built on [`deployment.py`](../hosted-agents/deployment.py)).
+executable (for example using [`basic-responses-agent/deploy.py`](../../hosted-agents/basic-responses-agent/deploy.py)
+or a custom coordinator entrypoint built on [`deployment.py`](../../hosted-agents/deployment.py)).
 
 This creates a version and changes routing. Require all mandatory checks, and
 verify the new route using runbook steps 6 and 7. Inspect failures before
@@ -291,14 +291,14 @@ profile, agent name, or record they aren't authorized to access.
 Keep APIM publication gated on a reviewed audience and caller authorization. The
 [opt-in APIM API](apim-review-api.md) can select the coordinator by name. This
 work publishes no public review API. The
-[platform-aware cost calculator](../cost-comparison/README.md) lists missing
-platform prices. Review [credential handling](credentials.md) and
-follow the [private deployment runbook](private-deployment.md).
+[platform-aware cost calculator](../../cost-comparison/README.md) lists missing
+platform prices. Review [credential handling](../credentials.md) and
+follow the [private deployment runbook](../private-deployment.md).
 
 ## Related content
 
-- [Hosted agents](../hosted-agents/README.md)
-- [Cross-industry flagship agent lineup](flagship-agent-lineup.md)
+- [Hosted agents](../../hosted-agents/README.md)
+- [Cross-industry flagship agent lineup](../flagship-agent-lineup.md)
 - [Extension guide](architecture-assessment.md)
 - [Governed review API](apim-review-api.md)
-- [Evaluations](../evaluations/README.md)
+- [Evaluations](../../evaluations/README.md)

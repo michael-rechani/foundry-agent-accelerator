@@ -267,6 +267,6 @@ operational monitoring. Network restriction alone isn't user authentication.
 - [Deploy the Lab](lab-deployment.md)
 - [Lab configuration, storage, and cost](lab-configuration-and-cost.md)
 - [Observability integration (Azure AI Observatory)](observability-integration.md)
-- [Platform plan verification](platform-plan-verification.md)
+- [Platform plan verification](reference/platform-plan-verification.md)
 - [Troubleshooting](troubleshooting.md)
 - [Documentation index](README.md)

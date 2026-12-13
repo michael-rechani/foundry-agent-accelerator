@@ -242,7 +242,7 @@ The Lab ships four cross-industry flagship templates under
 available for drafting/remixing under **Build your own** > **Design in plain
 English**, `/#build`). Every template is marked **Not yet reviewed** until a
 person has read its recorded test answers and signed off (see
-[library scorecards](library-scorecards.md) and `GET /api/agent-scorecards`).
+[library scorecards](reference/library-scorecards.md) and `GET /api/agent-scorecards`).
 They pass offline contract and acceptance tests but aren't yet validated live.
 See the [flagship agent lineup](flagship-agent-lineup.md) for what each one
 does and which Foundry runtime it uses.
@@ -257,7 +257,7 @@ does and which Foundry runtime it uses.
 Each template card shows the [model profile](#how-the-lab-picks-a-model) the
 job uses and whether it has sample lookups.
 
-<img alt="The Create agent page: three numbered steps, then template cards in sector groups, each with an icon, a short description, a model chip and a tools label" src="images/screenshots/lab-create-agent-dark.png">
+<img alt="The Create from a template page: three numbered steps, four flagship template cards with icons, model chips, and tools labels, and a task description box below" src="images/screenshots/lab-create-agent-dark.png">
 
 [View full size](images/screenshots/lab-create-agent-dark.png)
 
@@ -769,7 +769,7 @@ people can filter by it. Today all four flagship agents carry `"focus"`:
    test runs it. An agent that uses lookups also needs its sample records and
    functions in `demo_tools.py`.
 3. Add its acceptance cases to `evaluations/library-cases.json` (see
-   [library scorecards](library-scorecards.md)).
+   [library scorecards](reference/library-scorecards.md)).
 4. Regenerate the frontend's catalog snapshot with the command in
    [the frontend README](../workbench/frontend/README.md#library-performance-and-log-coverage).
 
