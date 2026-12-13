@@ -108,7 +108,7 @@ changing configuration or credentials.
 | A Bastion session works, but the VM can't reach Foundry. | VM DNS and routing | [Bastion troubleshooting](../terraform/bastion/README.md#troubleshooting) |
 | A gateway returns `502` or `504`, chat fails through the edge, or sign-in loops. | Application Gateway or Front Door setup | [Ingress troubleshooting](ingress-access.md#troubleshooting) |
 | Front Door answers every path with `404 Page not found`, or a `403` from your own machine. | Endpoint left disabled, or the address Front Door sees | [Operate and recover the draft Front Door](ingress-access.md#operate-and-recover-the-draft-front-door) |
-| The governed review API rejects calls or fails its checks. | APIM authorization and backend | [Acceptance gates](apim-review-api.md#acceptance-gates) |
+| The governed review API rejects calls or fails its checks. | APIM authorization and backend | [Acceptance gates](reference/apim-review-api.md#acceptance-gates) |
 
 ## Permissions
 

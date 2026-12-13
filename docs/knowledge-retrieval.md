@@ -89,7 +89,7 @@ Why this option fits the pinned versions and the private network:
 | Testability | Unit-tested offline with a fake search client and with the real SDK over a mock transport. |
 | No new service | It's a tool in an existing agent, not a bespoke retrieval service, and it doesn't need Azure-side tool, connection, or toolbox creation, vectors, or an embedding model. |
 
-The [extension guide](architecture-assessment.md#features-to-evaluate-only-when-needed) asks to try
+The [extension guide](reference/architecture-assessment.md#features-to-evaluate-only-when-needed) asks to try
 the supported Foundry tool first. The Foundry tool remains a documented
 alternative, and an operator comparison in staging is an
 [open decision](#open-decisions). This design picks the custom tool for now
@@ -104,7 +104,7 @@ pinned version.
 | **Foundry Azure AI Search tool**, called directly through `FoundryChatClient.get_azure_ai_search_tool(...)` | The Foundry tool is GA. The Agent Framework wrapper is marked experimental (`FOUNDRY_TOOLS`) in `agent-framework-foundry` 1.13.1 and emits an experimental warning. | Keyless auth uses the Foundry project managed identity with **Search Index Data Contributor** and **Search Service Contributor** (write and admin-capable), shared by every agent in the project. It needs a project connection ID. Microsoft Learn lists a vector-configured index as a prerequisite. Foundry hosts the tool calls, so the repository can't enforce a field allowlist or label content as untrusted. Its receipts don't use the specialist receipt shape. |
 | **Foundry toolbox** exposing Azure AI Search over MCP (`FoundryToolbox`) | Microsoft Learn recommends toolboxes for hosted agents. The toolbox itself is created in the project (`project.toolboxes.create_toolbox_version`). | Same identity and role model as the direct tool, plus an Azure-side toolbox resource to create and version. That is an Azure change this scope excludes. |
 | **`AzureAISearchContextProvider`** from `agent-framework-azure-ai-search` | Beta (`1.0.0b260910`). Requires `agent-framework-core>=1.18`, `aiohttp`, and `azure-search-documents>=12,<13`. Agentic mode needs a Search Knowledge Base and an Azure OpenAI resource. | Injects retrieved context on every turn instead of through a tool call, so there's no function-call receipt to verify, and the model can't decide when a lookup is relevant. Adds a beta package. |
-| **Bespoke retrieval service** | Not applicable. | The [extension guide](architecture-assessment.md#features-to-evaluate-only-when-needed) discourages it. It would add a new service, identity, and network path. |
+| **Bespoke retrieval service** | Not applicable. | The [extension guide](reference/architecture-assessment.md#features-to-evaluate-only-when-needed) discourages it. It would add a new service, identity, and network path. |
 
 ## Which specialist uses it
 
@@ -674,7 +674,7 @@ Checked in September 2026.
 
 ## Related content
 
-- [Extension guide](architecture-assessment.md)
+- [Extension guide](reference/architecture-assessment.md)
 - [Optional integrations](optional-integrations.md)
 - [Permissions reference](permissions.md)
 - [Hosted agents](../hosted-agents/README.md)

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
-import { screenshot } from './fixtures'
+import { docsScreenshot, screenshot } from './fixtures'
 import {
   authorize,
   entraCreatorUser,
@@ -196,7 +196,7 @@ test('template selection preserves custom input and brings the next step into vi
 
 test('the step indicator, template selection and cost notice guide the create flow', async ({
   page,
-}) => {
+}, testInfo) => {
   await openCreation(page)
   const steps = page.locator('.creation-steps li')
   await expect(steps.nth(0)).toHaveAttribute('aria-current', 'step')
@@ -228,7 +228,12 @@ test('the step indicator, template selection and cost notice guide the create fl
   )
   await page
     .getByLabel('What should your agent help with?')
-    .fill('Explain the differences between my fictional policy notices.')
+    .fill(
+      'Triage delayed-order tickets, check stored support plans and refund rules, calculate SLA time open, and draft calm replies.',
+    )
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await docsScreenshot(page, testInfo, 'create-agent-dark.png')
+  await page.emulateMedia({ colorScheme: 'light' })
   await page.getByRole('button', { name: 'Review setup', exact: true }).click()
   await expect(steps.nth(1)).toHaveAttribute('aria-current', 'step')
   await expect(steps.nth(0)).toHaveAttribute('data-done', 'true')

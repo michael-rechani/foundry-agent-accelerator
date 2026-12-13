@@ -1,6 +1,6 @@
 # Microsoft Foundry extension guide
 
-[Home](../README.md) / [Docs](README.md) / [Architecture](architecture.md) / Extension guide
+[Home](../../README.md) / [Docs](../README.md) / [Architecture](../architecture.md) / Extension guide
 
 You can add independent agent examples without rebuilding the platform. Before
 you publish a new one, compare Foundry capabilities, check the Terraform,
@@ -40,7 +40,7 @@ onboarding checklist.
 
 ## Demonstration first
 
-Start with [one scenario](demos.md), fictional inputs, expected findings, and a
+Start with [one scenario](../demos.md), fictional inputs, expected findings, and a
 clear human-decision boundary. Casework and application completeness reuse the
 prebuilt agents. **Preview** proposal coverage reuses application review.
 Business-request triage isn't included, and
@@ -49,7 +49,7 @@ human approval.
 
 The primary path excludes live customer-system connections, Microsoft 365,
 Copilot, SharePoint integration, education knowledge assistants, and production
-deployment. Finish with the [evidence-based handoff](demo-handoff.md).
+deployment. Finish with the [evidence-based handoff](../demo-handoff.md).
 
 ## Design principles
 
@@ -58,7 +58,7 @@ evaluate, and demonstrate on Microsoft Foundry. The Lab stays a bounded
 create-and-try client.
 
 Let concrete agent requirements drive extensions. The implemented, opt-in
-[creation flow](agent-creation.md) publishes prepared hosted-agent templates,
+[creation flow](../agent-creation.md) publishes prepared hosted-agent templates,
 then opens ready agents in Chat. It isn't an unrestricted agent designer. Fixed
 code and tools, strict inputs, a shared operator-key gate, cost confirmation,
 and persisted publication status limit its scope. Preparing a setup or choosing
@@ -75,9 +75,9 @@ Module (AVM), with AzureRM and AzAPI for the surrounding resources. Keep
 infrastructure declarative. Image builds, agent releases, and quality checks
 stay as separate delivery steps.
 
-<img alt="Deploy with Terraform: protected Blob state, approved private access, and Entra authentication are provided before deployment. The platform root in terraform/ owns Microsoft Foundry, the private foundation, private monitoring, and optional extras. The Lab root, the optional Bastion root, and the optional agent monitoring root read reviewed platform IDs and names. Separate release workflows build images, publish agent versions, and run quality checks after infrastructure is reviewed." src="images/foundry-deployment-dark.svg">
+<img alt="Deploy with Terraform: protected Blob state, approved private access, and Entra authentication are provided before deployment. The platform root in terraform/ owns Microsoft Foundry, the private foundation, private monitoring, and optional extras. The Lab root, the optional Bastion root, and the optional agent monitoring root read reviewed platform IDs and names. Separate release workflows build images, publish agent versions, and run quality checks after infrastructure is reviewed." src="../images/foundry-deployment-dark.svg">
 
-[View full size](images/foundry-deployment-dark.svg) · [Edit the SVG template](images/foundry-deployment.template.svg)
+[View full size](../images/foundry-deployment-dark.svg) · [Edit the SVG template](../images/foundry-deployment.template.svg)
 
 ### Microsoft references to reuse carefully
 
@@ -108,11 +108,11 @@ migration plan. Review deletion and purge behavior as well as creation.
 
 | Owner | Resources or work | Boundary |
 | --- | --- | --- |
-| [Platform Terraform](../terraform/) | Foundry account, Foundry project, model deployment, agent backing services, workload and management networks, private endpoints and DNS, identities and role-based access control (RBAC), and private diagnostics. Azure API Management (APIM) and the admin virtual machine are optional. | Keep existing resource names, protected resources, and the platform state key. Azure AI Search is a backing service, not a default review-agent retrieval tool. The optional sample lookup (see the [knowledge retrieval design](knowledge-retrieval.md)) is the only use. |
-| [Lab Terraform](../workbench/infra/) | Internal Container Apps hosting, private registry, runtime identity, application Cosmos DB database and containers, private logs, and operational alert rules. Optional email action group. | Separate state. Reference platform resources without managing them a second time. Application records stay separate from Agent Service's internal data structures. |
+| [Platform Terraform](../../terraform/) | Foundry account, Foundry project, model deployment, agent backing services, workload and management networks, private endpoints and DNS, identities and role-based access control (RBAC), and private diagnostics. Azure API Management (APIM) and the admin virtual machine are optional. | Keep existing resource names, protected resources, and the platform state key. Azure AI Search is a backing service, not a default review-agent retrieval tool. The optional sample lookup (see the [knowledge retrieval design](../knowledge-retrieval.md)) is the only use. |
+| [Lab Terraform](../../workbench/infra/) | Internal Container Apps hosting, private registry, runtime identity, application Cosmos DB database and containers, private logs, and operational alert rules. Optional email action group. | Separate state. Reference platform resources without managing them a second time. Application records stay separate from Agent Service's internal data structures. |
 | Existing environment owners | Protected Terraform backend, approved deployment access, any organization-owned hub, central DNS, policy, and existing notification groups. | The sample doesn't deploy an enterprise landing zone or automatically integrate with one. Reuse shared services only through a reviewed integration. |
-| [Application and agent release workflows](../hosted-agents/README.md) | Build and publish images, select an immutable Lab digest, publish agent versions, verify routing, and recover failed releases. | Terraform sets the Lab's image reference, and release scripts produce and verify the artifact. Don't hide these steps in Terraform `local-exec` hooks. |
-| [Quality checks](../evaluations/README.md) | Offline tests, approved private smoke checks, and optional paid model evaluations. | Successful resource deployment doesn't establish agent quality or trace coverage. |
+| [Application and agent release workflows](../../hosted-agents/README.md) | Build and publish images, select an immutable Lab digest, publish agent versions, verify routing, and recover failed releases. | Terraform sets the Lab's image reference, and release scripts produce and verify the artifact. Don't hide these steps in Terraform `local-exec` hooks. |
+| [Quality checks](../../evaluations/README.md) | Offline tests, approved private smoke checks, and optional paid model evaluations. | Successful resource deployment doesn't establish agent quality or trace coverage. |
 
 The AVM bring-your-own-resources (BYOR) path is already enabled with Agent
 Service. The platform root owns Cosmos DB and agent storage, and the AVM creates
@@ -123,7 +123,7 @@ migration.
 ### A small implemented improvement: alert delivery
 
 The Lab can now
-[create an optional email action group with Terraform](lab-diagnostics.md#terraform-managed-alert-delivery)
+[create an optional email action group with Terraform](../lab-diagnostics.md#terraform-managed-alert-delivery)
 instead of requiring every notification group to be created elsewhere. It can
 also continue to reference existing groups, or use both. Defaults stay unchanged:
 no recipients, no extra action group, and no public ingress. These are
@@ -139,7 +139,7 @@ operational alerts, not a new email tool for agents.
   routes, and deployment runners before connecting this workload. Don't
   duplicate central services or enable a costly firewall only to match a
   reference diagram.
-- If you need broader application access, use the [ingress guide](ingress-access.md)
+- If you need broader application access, use the [ingress guide](../ingress-access.md)
   for a separately reviewed gateway. User authentication and record
   authorization remain separate application work.
 - Choose resilience or custom-model processing only for an actual availability,
@@ -158,7 +158,7 @@ or integration.
 | Hosted agent | Custom Python code, validated packaging, or controlled specialist tools. | Preserve immutable versions, deployment preflight, private ingress checks, and route verification. |
 | Coordinator with specialists | Independently useful specialists with clear handoffs. | More agents add latency, cost, and failure modes. Don't use a hosted coordinator for every example by default. |
 | Direct Responses call from the Lab | App-owned logic where the Lab should own prompts, records, and controls. | Keep Responses as the current contract. Add an adapter only for a concrete example needing a different contract. |
-| Native retrieval or toolboxes | Approved data sources or tools that multiple examples need. | A Search connection alone isn't retrieval or document authorization. Validate identity, private routing, versioning, and freshness. See the [knowledge retrieval design](knowledge-retrieval.md). |
+| Native retrieval or toolboxes | Approved data sources or tools that multiple examples need. | A Search connection alone isn't retrieval or document authorization. Validate identity, private routing, versioning, and freshness. See the [knowledge retrieval design](../knowledge-retrieval.md). |
 | Managed conversations, background work, or resilience | Examples that need native recovery or state after retention requirements are clear. | Background acceptance alone isn't durable recovery or exactly-once side effects. Test against pinned SDK and runtime versions. |
 | Customer channels or Azure API Management (APIM) | A specific governed API or supported channel requirement. | APIM stays disabled unless its cost, policy, authorization, and networking are reviewed. Native publishing can fit some channels better. |
 
@@ -169,13 +169,13 @@ or integration.
 | Platform | Terraform, private networking, model deployment, managed identities, separate platform and Lab state. | Agent hosting, endpoints, identities, model access, and managed runtime lifecycle. | Keep Terraform for infrastructure and permissions. Keep agent publication separate. |
 | Agent implementation | Python hosted samples and a shared version deployer. | Prompt agents for configuration-led use cases; hosted agents for custom code; direct Responses calls for app-owned logic. | Choose the least complex supported type per example. Don't require a hosted coordinator for every agent. |
 | Invocation | The Lab calls configured named agent Responses endpoints by using managed identity. | Responses protocol and additional protocols for other client needs. | Keep Responses as the current Lab contract. Add an adapter only for a concrete example needing a different contract. |
-| Tools and knowledge | Custom specialist function tools, plus connected backing Search. An optional, flag-gated case-agent lookup is off by default and runs only as a small sample pilot in the dev Lab ([knowledge retrieval design](knowledge-retrieval.md)). | Managed tools, versioned toolboxes, Model Context Protocol (MCP) or OpenAPI integrations, and Search retrieval. | Prefer a supported native integration when permissions and private connectivity fit. Keep domain-specific code in the agent. |
+| Tools and knowledge | Custom specialist function tools, plus connected backing Search. An optional, flag-gated case-agent lookup is off by default and runs only as a small sample pilot in the dev Lab ([knowledge retrieval design](../knowledge-retrieval.md)). | Managed tools, versioned toolboxes, Model Context Protocol (MCP) or OpenAPI integrations, and Search retrieval. | Prefer a supported native integration when permissions and private connectivity fit. Keep domain-specific code in the agent. |
 | Conversation state | Explicitly saved shared Cosmos DB transcripts; bounded history resubmitted with `store=False`. | Managed conversations and sessions. | Preserve current behavior until retention and authorization are decided. Avoid silently enabling a second transcript store. |
 | Long-running work | Optional review records with local background tasks and interruption reporting. | Background Responses and separately configured resilient execution. | Evaluate native recovery first when an example needs it. Background acceptance alone isn't durable recovery or exactly-once side effects. |
 | Quality and diagnostics | Unit and browser tests, deployment smoke checks, opt-in fictional Foundry evaluations, metadata logs, and session timings. | Agent tracing, Application Insights integration, and evaluations. | Keep test cases and acceptance thresholds in source. Use Foundry for evaluation and diagnostic analysis, not a new Lab dashboard. |
 | Customer access | Private Lab with shared records by default (`entra_auth_enabled = false`), plus opt-in Microsoft Entra ID sign-in (EasyAuth), creator allowlists, and owner-scoped saved history while keeping created agents shared. | Agent Entra identities, RBAC, supported publishing, and channel integrations. | Agent identity doesn't authorize individual Lab users. Enable user sign-in and separately scoped authorization before confidential multi-user use. |
 
-The existing [component map](architecture.md#component-interactions) remains the
+The existing [component map](../architecture.md#component-interactions) remains the
 implementation reference.
 
 ## Boundaries to preserve
@@ -195,7 +195,7 @@ implementation reference.
   belong to that example. Other agents don't need to emit the review JSON schema
   or custom specialist success receipts.
 
-The [catalog](../workbench/agents.json) already separates display names, named
+The [catalog](../../workbench/agents.json) already separates display names, named
 endpoints, and starter prompts. Its `tools` bindings describe custom specialist
 receipt verification, not a universal registry for every Foundry tool. Preserve
 that distinction when adding retrieval or action agents.
@@ -216,7 +216,7 @@ Reuse it only for examples that need that delegation pattern.
 
 Generalize behavior only when another example demonstrates a real shared need.
 
-The [evaluation suite](../evaluations/README.md) implements the first
+The [evaluation suite](../../evaluations/README.md) implements the first
 quality-gate slice: versioned fictional inputs, deterministic delegation checks,
 a hand-authored Foundry rubric, and metadata-only local receipts. Live evaluation
 is opt-in on a staging stack. It doesn't change production routes.
@@ -237,8 +237,8 @@ quality, live routing, permissions, trace collection, or production suitability.
 | Deployment and Lab clients | `azure-ai-projects==2.11.0`; `openai==3.63.0`. | Preserve the pinned pair and its offline transport tests. A newer public release isn't an instruction to upgrade without coordinated validation. |
 | Evaluation client | Separate environment with the same `azure-ai-projects==2.11.0`; `openai==3.63.0` pins. | Hand-authored rubric creation uses GA `project.evaluators.create_version(...)` (graduated from preview in `azure-ai-projects==2.8.0` and adopted at `2.11.0`). `AIProjectClient(..., allow_preview=True)` is still required for `project.get_openai_client(agent_name=...)`. Offline contracts are tested; live evaluation needs approval and private-project, permissions, region, and judge-model verification. |
 | Tracing | Operational metadata logs and private Azure Monitor connectivity. | Verify project-linked Application Insights server-side traces before claiming end-to-end trace coverage or adding client instrumentation. Content capture requires a specific review. |
-| Tools and retrieval | Custom specialist tools. Search is connected, and only the optional, off-by-default case-agent lookup uses it for retrieval (a small sample pilot in the dev Lab). `azure-search-documents==12.1.0` is pinned only for that lookup. | A Search connection alone isn't retrieval or document authorization. Native toolboxes and new integrations need their own identity and network validation. See the [knowledge retrieval design](knowledge-retrieval.md). |
-| Default model | `model-router` by default (with GPT-4.1 available when routing is disabled), configured in the [Terraform inputs](../terraform/variables.tf). | A configured model isn't a quality result. Compare alternatives against the same evaluation set before an approved change. |
+| Tools and retrieval | Custom specialist tools. Search is connected, and only the optional, off-by-default case-agent lookup uses it for retrieval (a small sample pilot in the dev Lab). `azure-search-documents==12.1.0` is pinned only for that lookup. | A Search connection alone isn't retrieval or document authorization. Native toolboxes and new integrations need their own identity and network validation. See the [knowledge retrieval design](../knowledge-retrieval.md). |
+| Default model | `model-router` by default (with GPT-4.1 available when routing is disabled), configured in the [Terraform inputs](../../terraform/variables.tf). | A configured model isn't a quality result. Compare alternatives against the same evaluation set before an approved change. |
 
 ## Public service and SDK guidance
 
@@ -309,7 +309,7 @@ The remaining architecture decisions can be worked out from those examples.
 - **Knowledge retrieval:** try the supported Foundry tool against the existing
   approved Search setup before writing a bespoke retrieval service. The backing
   Search connection alone doesn't establish retrieval or document authorization.
-  The [knowledge retrieval design](knowledge-retrieval.md) compares the Foundry
+  The [knowledge retrieval design](../knowledge-retrieval.md) compares the Foundry
   tool with a flag-gated, read-only function tool for the case agent. The
   function tool is off by default and runs only as a small sample pilot in the
   dev Lab; a staging comparison with the Foundry tool remains open.
@@ -339,15 +339,15 @@ The remaining architecture decisions can be worked out from those examples.
 
 ## Related content
 
-- [Architecture](architecture.md)
-- [Agent governance and risk map](governance.md)
-- [Cross-industry flagship agent lineup](flagship-agent-lineup.md)
+- [Architecture](../architecture.md)
+- [Agent governance and risk map](../governance.md)
+- [Cross-industry flagship agent lineup](../flagship-agent-lineup.md)
 - [Coordinator profiles](agent-profiles.md)
-- [Optional integrations](optional-integrations.md)
-- [Knowledge retrieval design](knowledge-retrieval.md)
-- Implementation code: [gateway and catalog validation](../workbench/app.py),
-  [shared deployer](../hosted-agents/deployment.py),
-  and [hosted agent runtime](../workbench/agent_runtime/main.py)
+- [Optional integrations](../optional-integrations.md)
+- [Knowledge retrieval design](../knowledge-retrieval.md)
+- Implementation code: [gateway and catalog validation](../../workbench/app.py),
+  [shared deployer](../../hosted-agents/deployment.py),
+  and [hosted agent runtime](../../workbench/agent_runtime/main.py)
 - [Foundry Agent Service overview](https://learn.microsoft.com/azure/foundry/agents/overview):
   agent choices, tools and toolboxes, evaluation and tracing lifecycle, and
   security.

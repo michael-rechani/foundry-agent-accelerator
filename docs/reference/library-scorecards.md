@@ -1,6 +1,6 @@
 # Agent library scorecards
 
-[Home](../README.md) / [Docs](README.md) / [Evaluations](../evaluations/README.md) / Library scorecards
+[Home](../../README.md) / [Docs](../README.md) / [Evaluations](../../evaluations/README.md) / Library scorecards
 
 Acceptance cases, the generated scorecard file (`workbench/agent_scorecards.json`,
 served by `GET /api/agent-scorecards`), and the workflows for recording a
@@ -8,13 +8,13 @@ template's test answers again and signing them off all live here. (The
 standalone **Agent library** / **Test results** tab was retired from the Lab UI
 when the four flagship agents moved directly under **Try an agent**, while the
 offline scorecard pipeline and API remain active.)
-This page is part of the [evaluation guide](../evaluations/README.md).
+This page is part of the [evaluation guide](../../evaluations/README.md).
 Everything on it runs offline except `library_runs.py record --yes`, which calls
 Foundry and costs money.
 
 ## Agent library acceptance cases
 
-[library-cases.json](../evaluations/library-cases.json) (dataset
+[library-cases.json](../../evaluations/library-cases.json) (dataset
 `library-flagship-v1`) holds 20 acceptance cases across the 4 flagship agents in
 the library (`customer-support-escalation`, `finance-contract-control`,
 `document-intake`, and `purchasing-order-assistant`). Every value in them is sample data.
@@ -34,7 +34,7 @@ sample lookups, the dataset names the fixture IDs each case needs, and
 validation proves they resolve (or, for `missing` cases, that they fail) through
 the same `create_demo_tools` functions the hosted runtime uses.
 
-[library_checks.py](../evaluations/library_checks.py) is offline only. It never calls a model,
+[library_checks.py](../../evaluations/library_checks.py) is offline only. It never calls a model,
 the Lab, or Azure:
 
 ```powershell
@@ -112,10 +112,10 @@ still do. Written dates such as "June 9" match `2027-06-09`. Passing the screen
 doesn't mean an answer is right. A person still reads each answer against the
 case's `rubric`.
 
-The screen lives in [case_scoring.py](../workbench/case_scoring.py), and
+The screen lives in [case_scoring.py](../../workbench/case_scoring.py), and
 `library_checks.py` imports it. The Lab's **Test this draft first** panel scores
 a draft's answers with the same code, so a drafted case is held to the same
-rules as these cases. See [Agent creation](agent-creation.md#test-a-draft-before-you-create-it).
+rules as these cases. See [Agent creation](../agent-creation.md#test-a-draft-before-you-create-it).
 
 > [!NOTE]
 > **Five direct runs per case, 2026-09-29 (historical methodology record).**
@@ -146,7 +146,7 @@ rules as these cases. See [Agent creation](agent-creation.md#test-a-draft-before
 > day counts.
 >
 > **What changed.** Nine agents' instructions changed in
-> [agent_templates](../workbench/agent_templates). Seven changed after that
+> [agent_templates](../../workbench/agent_templates). Seven changed after that
 > first set: the form field extractor, service request planner, insurance
 > pre-approval helper, support ticket handoff, payment matcher, expense report
 > checker and customer feedback theme finder. Two changed just before it, after
@@ -195,7 +195,7 @@ rules as these cases. See [Agent creation](agent-creation.md#test-a-draft-before
 >
 > Legacy rows recorded before this fingerprint existed keep their rows
 > unchanged and are checked against
-> [context-baseline.json](../evaluations/evidence/context-baseline.json), which
+> [context-baseline.json](../../evaluations/evidence/context-baseline.json), which
 > holds the fingerprint each baselined case had when it was checked (currently
 > the 5 retained `document-intake` cases from the 2026-09-29 run), with the
 > basis for trusting it. A row's own `context_sha256` always wins over the
@@ -209,7 +209,7 @@ rules as these cases. See [Agent creation](agent-creation.md#test-a-draft-before
 > always enforced. A row without it stops the build instead of skipping the check.
 >
 > The retained answers, metrics, and repeat runs live in
-> [evidence/](../evaluations/evidence/), which holds only sample data—currently
+> [evidence/](../../evaluations/evidence/), which holds only sample data—currently
 > the 5 cases (25 runs) for `document-intake` from 2026-09-29, while the three
 > newer flagship templates await their first approved recording via
 > `library_runs.py`. Score run 1 with `python library_checks.py score
@@ -223,7 +223,7 @@ rules as these cases. See [Agent creation](agent-creation.md#test-a-draft-before
 
 Each flagship template's offline scorecard (`workbench/agent_scorecards.json`,
 served at `GET /api/agent-scorecards`) comes from
-[scorecards.py](../evaluations/scorecards.py). It's offline, like `library_checks.py`:
+[scorecards.py](../../evaluations/scorecards.py). It's offline, like `library_checks.py`:
 
 ```powershell
 cd evaluations
@@ -233,14 +233,14 @@ python scorecards.py check   # fail if the Lab's copy is out of date
 
 It screens the recorded answer for each case with `score`, takes the response
 times and token counts from
-[the run's metrics](../evaluations/evidence/library-acceptance-2026-09-29-metrics.jsonl), and
+[the run's metrics](../../evaluations/evidence/library-acceptance-2026-09-29-metrics.jsonl), and
 adds the other four runs of each case from
-[the repeat file](../evaluations/evidence/library-repeat-2026-09-29.jsonl). A case passes only
+[the repeat file](../../evaluations/evidence/library-repeat-2026-09-29.jsonl). A case passes only
 when all five of its runs pass, and the scorecard records how many of an agent's runs
 passed. The answer a person reads is run 1. The repeats are screened but not
 read. An agent's median time and average cost cover all 25 of its runs. It prices
 the tokens with
-[saved Azure list prices](../evaluations/evidence/model-prices-2026-12.json): USD, Global
+[saved Azure list prices](../../evaluations/evidence/model-prices-2026-12.json): USD, Global
 Standard, West US 3 (`westus3`), retrieved 2026-12-08 from the Azure Retail Prices
 API (replacing the earlier 2026-09-28 North Central US snapshot, which remains in
 `evaluations/evidence/model-prices-2026-09.json`; `gpt-4.1`, `gpt-5.4`, and
@@ -283,7 +283,7 @@ A template's **Reviewed** label comes from `workbench/agent_templates/`, not
 from the sign-off file, so every agent shows **Not yet reviewed** until you also set
 `"readiness": "reviewed"` in its file's `metadata` in
 `workbench/agent_templates/agents/` and regenerate
-[the frontend's catalog fixture](../workbench/frontend/README.md#library-performance-and-log-coverage).
+[the frontend's catalog fixture](../../workbench/frontend/README.md#library-performance-and-log-coverage).
 `test_scorecards.py` names any agent whose label and sign-off disagree.
 
 Each scorecard case also carries the request it sent (`input`), which can be
@@ -297,9 +297,9 @@ Foundry project yet.
 ### Record an agent's test answers again
 
 When you change the shared runtime policy, an agent's instructions in
-[agent_templates](../workbench/agent_templates), or its test input, fixtures,
+[agent_templates](../../workbench/agent_templates), or its test input, fixtures,
 model profile or demo tools, its recorded answers no longer describe it, and
-`scorecards.py` refuses to build until they're recorded again. [library_runs.py](../evaluations/library_runs.py) finds those agents and records them:
+`scorecards.py` refuses to build until they're recorded again. [library_runs.py](../../evaluations/library_runs.py) finds those agents and records them:
 
 ```powershell
 cd evaluations
@@ -355,7 +355,7 @@ runs again. Saved runs from other instructions, another model or another test
 context are dropped.
 
 **What changes.** Only when all of an agent's runs are saved does it replace that
-agent's rows, and no one else's, in the three files in [evidence/](../evaluations/evidence/).
+agent's rows, and no one else's, in the three files in [evidence/](../../evaluations/evidence/).
 Each file is first written in full beside the original, so a failed write (a
 full disk, say) changes nothing. The three are then swapped in one after
 another. If a swap fails part-way, the saved runs are kept and the same command
@@ -376,7 +376,7 @@ once would share the same quota and could overwrite each other's rows.
 **Recording from the private runner.** Foundry has no public access, so a
 laptop outside the VNet gets a 403 ("Public access is disabled"). The **Record
 library answers** workflow
-([record-library-answers.yml](../.github/workflows/record-library-answers.yml))
+([record-library-answers.yml](../../.github/workflows/record-library-answers.yml))
 runs the same command on the Lab's private `lab-runner` machines, which reach
 Foundry through the peered VNet.
 
@@ -404,7 +404,7 @@ Foundry through the peered VNet.
   That identity has one role, Foundry User, on the Lab's Foundry account only,
   and Azure accepts it only from that environment. Terraform creates it,
     with the environment and its required reviewer, in
-    [terraform/identity](../terraform/identity/README.md).
+    [terraform/identity](../../terraform/identity/README.md).
 - A full recording outlasts one GitHub sign-in token, so the job asks GitHub for a
   new one whenever Azure needs it.
 - It doesn't commit anything. It uploads the new evidence files as an artifact
@@ -424,7 +424,7 @@ that's done, set `metadata.readiness` in
 `workbench/agent_templates/agents/<id>.json` back to `sample` if it says
 `reviewed`. `TEMPLATE_METADATA` is loaded from those files, not edited directly.
 Regenerate the frontend catalog snapshot as described in
-[Add a library agent](agent-creation.md#add-a-library-agent).
+[Add a library agent](../agent-creation.md#add-a-library-agent).
 The Lab shows the new results after the next deploy.
 
 Exit codes: `status` returns 0 when every agent is current, 1 when some need
@@ -435,8 +435,8 @@ endpoint) and 130 after Ctrl+C.
 
 ## Related content
 
-- [Synthetic review evaluations](../evaluations/README.md)
-- [Create and try a baseline Microsoft Foundry agent](agent-creation.md)
-- [The Lab](../workbench/README.md)
-- [Lab frontend](../workbench/frontend/README.md)
-- [Documentation index](README.md)
+- [Synthetic review evaluations](../../evaluations/README.md)
+- [Create and try a baseline Microsoft Foundry agent](../agent-creation.md)
+- [The Lab](../../workbench/README.md)
+- [Lab frontend](../../workbench/frontend/README.md)
+- [Documentation index](../README.md)

@@ -3,7 +3,7 @@
 The Lab image contains only workbench/, and evaluations/ puts workbench/ on sys.path, so
 the single copy lives here. The module imports only the standard library, so reading a
 regular expression doesn't load the scorecards or the templates. See
-docs/shared-plumbing-design.md for what is shared and what is deliberately left as copies.
+docs/reference/shared-plumbing-design.md for what is shared and what is deliberately left as copies.
 """
 
 import datetime

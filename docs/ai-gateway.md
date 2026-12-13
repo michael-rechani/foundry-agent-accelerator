@@ -176,7 +176,7 @@ Each flag also accepts its corresponding environment variable fallback (`KNOWLED
 ## Related content
 
 - [Architecture](architecture.md)
-- [Governed review API](apim-review-api.md)
+- [Governed review API](reference/apim-review-api.md)
 - [Lab configuration, storage, and cost](lab-configuration-and-cost.md)
 - [Knowledge retrieval design](knowledge-retrieval.md)
 - [Hosted agents](../hosted-agents/README.md)

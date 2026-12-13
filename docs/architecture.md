@@ -22,7 +22,7 @@ extend or operate the sample.
 | Component | What it does | Important boundary |
 | --- | --- | --- |
 | Foundry project | Holds the model deployments, connections, and prebuilt agent endpoints in `hosted-agents-dev`. Terraform defines the `lab-baseline` Foundry Responsible AI policy ([`guardrails.tf`](../terraform/guardrails.tf)) bound to managed deployments. | A Foundry project isn't an agent. The endpoint route decides which hosted-agent version receives traffic. Live dev verification confirmed `model-router` -> `lab-baseline` direct jailbreak blocking (`content_filtered`, HTTP 400) and benign medical phrasing (`HTTP 200`), while indirect prompt injection in hosted-agent checks remains instruction-resisted rather than filter-blocked ([governance](governance.md)). |
-| Flagship & prebuilt agents | The live Lab retired the hosted Coordinator agent in favor of streamlined **Auto-Route** (Container Apps sends a bounded excerpt `<= 400` chars to a triage model and selects `direct` single-specialist dispatch, parallel domain-scoped `multi` coordination across 2–3 specialists with merged verified receipts, or a conversational `clarify` turn with one-tap specialist chips) plus explicit direct calls to the four flagship specialists — three **Hosted Agents** (`customer-support-escalation-agent`, `finance-contract-control-agent`, and MCP-backed `purchasing-order-assistant-agent`) and one zero-container **native Foundry Prompt Agent** (`document-intake-prompt-agent`, `PromptAgentDefinition`). Optional coordinator profiles remain documented as a reusable pattern ([coordinator profiles](agent-profiles.md)). | Specialists receive complete text requests. They don't call each other or write to business systems. |
+| Flagship & prebuilt agents | The live Lab retired the hosted Coordinator agent in favor of streamlined **Auto-Route** (Container Apps sends a bounded excerpt `<= 400` chars to a triage model and selects `direct` single-specialist dispatch, parallel domain-scoped `multi` coordination across 2–3 specialists with merged verified receipts, or a conversational `clarify` turn with one-tap specialist chips) plus explicit direct calls to the four flagship specialists — three **Hosted Agents** (`customer-support-escalation-agent`, `finance-contract-control-agent`, and MCP-backed `purchasing-order-assistant-agent`) and one zero-container **native Foundry Prompt Agent** (`document-intake-prompt-agent`, `PromptAgentDefinition`). Optional coordinator profiles remain documented as a reusable pattern ([coordinator profiles](reference/agent-profiles.md)). | Specialists receive complete text requests. They don't call each other or write to business systems. |
 | The Lab | Provides the browser chat (with live SSE streaming, Auto-Route triage, Voice Live, and **Build your own** Split-Pane Live Agent Canvas + round-trip `.agent-bundle.zip` import/remix), the **private JSON-RPC 2.0 MCP tool plane** (`POST /api/mcp`, `GET /api/mcp/tools`, keyless `search_policy_guidance`), live dependency health probes (`GET /api/health/dependencies?refresh=1` across Foundry per-agent endpoints, Cosmos DB, and MCP), and opt-in publication from `workbench/`. | The Lab accepts only the configured catalog and uses no browser Azure credentials. Records are shared by default (`entra_auth_enabled = false`); opt-in [Microsoft Entra sign-in](agent-creation.md#microsoft-entra-sign-in-opt-in) adds per-user sign-in, creator allowlists, and owner-scoped saved history while keeping created-agent setups shared. |
 | Azure Cosmos DB | Stores Lab-owned conversations and created-agent metadata in a dedicated `workbench` database and `conversations` container. | Foundry-owned data is separate. Saved Lab records expire through a 30-day time to live (TTL). |
 | Private network | Uses workload and management virtual networks, private endpoints, private DNS, and an approved source subnet. | Managed services are reached through private endpoints. Diagram boxes don't place those services inside a virtual network. |
@@ -69,7 +69,7 @@ Gateway paths, see
 - [Related content](#related-content)
 
 For the native Foundry capability comparison and new-agent onboarding checklist,
-see the [extension guide](architecture-assessment.md).
+see the [extension guide](reference/architecture-assessment.md).
 
 ## Implementation overview
 
@@ -101,7 +101,7 @@ question:
 | [Component interactions](#component-interactions) | What runs where and which component owns each interaction. | Platform and application components. |
 | [Chat and delegation](#chat-and-delegation) | How a browser request reaches one or more specialists over SSE and when chat is saved. | Existing Lab chat path. |
 | [Operations](#operations) | How builds, monitoring, private access, and state are separated. | Platform configuration. |
-| [Terraform deployment](architecture-assessment.md#terraform-first-deployment) | What each stack owns and which Microsoft patterns fit. | Infrastructure and release ownership. |
+| [Terraform deployment](reference/architecture-assessment.md#terraform-first-deployment) | What each stack owns and which Microsoft patterns fit. | Infrastructure and release ownership. |
 | [Optional APIM request](#review-request) | What an authorized gateway request would look like. | Target only. The gateway isn't deployed. |
 
 ## Default data flows
@@ -110,7 +110,7 @@ question:
 | --- | --- | --- |
 | Chat request (live SSE) | Browser → The Lab → Foundry specialist(s) via explicit selection or **Auto-Route** (`direct`, parallel domain-scoped `multi`, or `clarify`). | `POST /api/reviews` negotiates live SSE (`Accept: text/event-stream`, with JSON fallback) using the selected catalog ID (or `auto` intent triage on a bounded excerpt `<= 400` chars), the new message, and bounded prior turns. The backend sends the request with managed identity and `store=false`, streaming `start`, `status`, `delta`, and `done` events with `X-Accel-Buffering: no`. |
 | Parallel multi-specialist coordination | The Lab (**Auto-Route** `multi`) → 2–3 Foundry specialists in parallel → merged response with verified receipts. | Each selected specialist receives the bounded conversation plus a domain-scoped directive telling it to answer only its own domain in parallel; the Lab merges receipts and streams attributed `### <Specialist>` sections without a hosted Coordinator hop. |
-| Optional coordinator delegation (reference pattern) | Optional Coordinator → selected specialist → Coordinator (only when an operator configures a custom [coordinator profile](agent-profiles.md) or the optional APIM review API). | A complete text task, supplied evidence, source identifiers, and a tool result with `status`, `agent`, `output`, and the matching `call_id`. Retired in the live Lab in favor of **Auto-Route**. |
+| Optional coordinator delegation (reference pattern) | Optional Coordinator → selected specialist → Coordinator (only when an operator configures a custom [coordinator profile](reference/agent-profiles.md) or the optional APIM review API). | A complete text task, supplied evidence, source identifiers, and a tool result with `status`, `agent`, `output`, and the matching `call_id`. Retired in the live Lab in favor of **Auto-Route**. |
 | Explicit chat save | Browser → The Lab → Cosmos DB. | Saved transcript data that the client submits. Reopened receipts are marked unverified because the client can submit transcript data. |
 | Structured review | Browser → The Lab → Cosmos DB → Foundry. | Server-owned review records, execution snapshots, specialist receipts, JSON results, coverage checks, and citation checks. |
 | Operations & live health probes | Container Apps → Foundry (per-agent), Cosmos DB, and MCP (`GET /api/health/dependencies?refresh=1`); diagnostics → Log Analytics. | Live/cached dependency readiness, timings, request metadata, and platform diagnostics. Prompts and transcripts aren't logged, by design. |
@@ -147,13 +147,13 @@ prebuilt specialists.
     fabricating a response).
 - **Optional Coordinator pattern (retired in the live Lab; reference pattern):**
   In the legacy/optional coordinator architecture documented in
-  [coordinator profiles](agent-profiles.md) (and available for comparison in the
+  [coordinator profiles](reference/agent-profiles.md) (and available for comparison in the
   Troubleshooting Map and optional APIM review API), a hosted coordinator owns
   the conversation and calls specialists as tools.
 
 <img alt="Routing comparison in Microsoft Foundry Agent Service: top band shows the live Lab's streamlined Auto-Route where Container Apps Triage Router classifies a bounded excerpt and dispatches directly to the selected specialist(s) over live SSE; bottom band shows the optional legacy Coordinator reference pattern where a Coordinator calls focused flagship specialists as tools (1–4) for human verification." src="images/agent-collaboration-dark.svg">
 
-[View full size](images/agent-collaboration-dark.svg) · [Edit the SVG template](images/agent-collaboration.template.svg) · [Request and result example](agent-profiles.md#example-handoff)
+[View full size](images/agent-collaboration-dark.svg) · [Edit the SVG template](images/agent-collaboration.template.svg) · [Request and result example](reference/agent-profiles.md#example-handoff)
 
 In the optional **Coordinator reference pattern** (bottom band of the diagram),
 the four numbered steps work as follows:
@@ -179,7 +179,7 @@ network. The specialist boxes represent the four cross-sector flagship
 specialists: three Hosted Agents (**Customer Support**, **Finance & Billing**,
 and MCP-backed **Purchasing & Orders**) plus one native Foundry Prompt Agent
 (**Document Assistant**). If an operator deploys a custom coordinator profile,
-read the [profile contract](agent-profiles.md#specialist-contract) before
+read the [profile contract](reference/agent-profiles.md#specialist-contract) before
 changing tool names or targets.
 
 This design keeps roles and handoffs clear, but it isn't production-ready.
@@ -207,7 +207,7 @@ bounded **concurrent** fan-out for cross-domain prompts (`multi`):
   where control transfers from agent to agent, specialists are called as
   coordinator tools so every result returns to the coordinator. Retired in the
   live Lab; kept as an optional pattern for custom
-  [coordinator profiles](agent-profiles.md) and the optional APIM review API.
+  [coordinator profiles](reference/agent-profiles.md) and the optional APIM review API.
 
 <img alt="The Lab's routing architecture compared with Microsoft's five orchestration patterns: sequential, group chat, and magentic are not used; handoff (routing) and bounded concurrent fan-out are the closest matches. Three cards compare textbook Handoff, the optional Coordinator reference pattern, and the live Lab's Auto-Route direct/parallel specialist dispatch. People stay in charge and check each answer." src="images/orchestration-pattern-dark.svg">
 
@@ -245,7 +245,7 @@ check whether a job ran, or relay another agent's answer.
   approval rules, and duplicate-action protection.
 
 These are extension guidelines. None of them are implemented integrations. Use
-the [Foundry extension guide](architecture-assessment.md) to choose supported
+the [Foundry extension guide](reference/architecture-assessment.md) to choose supported
 native capabilities before adding a custom orchestration layer.
 
 ## Component interactions
@@ -324,7 +324,7 @@ identity, `store=false`, and no automatic model retry:
     triage times out or errors.
 - **Optional reference path — Custom Coordinator profile:** The lower band of
   the diagram illustrates the retired/optional Coordinator pattern
-  ([coordinator profiles](agent-profiles.md)), where a hosted coordinator owns
+  ([coordinator profiles](reference/agent-profiles.md)), where a hosted coordinator owns
   the conversation and delegates to specialists as bounded tools. It is not
   deployed in the live 4-specialist Lab.
 
@@ -451,7 +451,7 @@ private.
 ## Review request
 
 This sequence is the **optional APIM** request flow. Enable and verify the
-gateway before using it. [Customer profiles](agent-profiles.md) separate
+gateway before using it. [Customer profiles](reference/agent-profiles.md) separate
 specialist selection from the shared platform.
 
 ```mermaid
@@ -482,7 +482,7 @@ sequenceDiagram
     end
 ```
 
-Verify the [APIM request and error contract](apim-review-api.md) with live
+Verify the [APIM request and error contract](reference/apim-review-api.md) with live
 gateway acceptance tests before publication. Never present a tool timeout as a
 completed review, even if the agent returns explanatory text.
 Ambiguous requests can result in a clarifying question without a specialist call.
@@ -507,9 +507,9 @@ confidential data or scaling beyond the sample configuration.
 ## Related content
 
 - [APIM AI Gateway inference and MCP routing](ai-gateway.md)
-- [Governed review API](apim-review-api.md)
+- [Governed review API](reference/apim-review-api.md)
 - [Agent governance and risk map](governance.md)
-- [Extension guide](architecture-assessment.md)
+- [Extension guide](reference/architecture-assessment.md)
 - [Private deployment runbook](private-deployment.md)
 - [Credential handling guide](credentials.md)
 - [Architecture artwork](images/README.md)

@@ -83,7 +83,7 @@ SHA-256 against the local artifact and restrict execution access to operators.
 Never put credential values in scripts or transferred artifacts.
 
 For a profile-based deployment, also stage the selected non-secret profile and
-follow the [swap lifecycle](agent-profiles.md). Profile validation is offline,
+follow the [swap lifecycle](reference/agent-profiles.md). Profile validation is offline,
 and a successful result doesn't establish that its specialists exist or are
 healthy.
 
@@ -228,6 +228,6 @@ status alone doesn't prove response health. Retained versions may incur costs.
 ## Related content
 
 - [Hosted agents](../hosted-agents/README.md)
-- [Coordinator profiles](agent-profiles.md)
+- [Coordinator profiles](reference/agent-profiles.md)
 - [Infrastructure outputs](../terraform/README.md#outputs)
 - [Credentials and protected state](credentials.md)

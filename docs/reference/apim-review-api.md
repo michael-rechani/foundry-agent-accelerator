@@ -1,6 +1,6 @@
 # Governed review API
 
-[Home](../README.md) / [Docs](README.md) / Governed review API
+[Home](../../README.md) / [Docs](../README.md) / Governed review API
 
 The optional review API runs through Azure API Management (APIM). It exposes
 `POST /reviews/responses` and forwards each request to a named coordinator in
@@ -107,7 +107,7 @@ enable APIM just to use the internal Lab.
 
 2. Initialize and validate Terraform.
 
-   Follow the [baseline Terraform procedure](../terraform/README.md#2-initialize-and-validate)
+   Follow the [baseline Terraform procedure](../../terraform/README.md#2-initialize-and-validate)
    with the existing environment's variables and state, starting at
    initialization. Run the local [acceptance checks](#acceptance-gates) before
    planning.
@@ -228,8 +228,8 @@ don't establish APIM-to-Foundry connectivity. Test the gateway path separately.
 
 ## Related content
 
-- [Optional integrations](optional-integrations.md)
-- [Application ingress options](ingress-access.md)
+- [Optional integrations](../optional-integrations.md)
+- [Application ingress options](../ingress-access.md)
 - [Coordinator profiles](agent-profiles.md)
-- [Infrastructure](../terraform/README.md)
-- [Private deployment runbook](private-deployment.md)
+- [Infrastructure](../../terraform/README.md)
+- [Private deployment runbook](../private-deployment.md)

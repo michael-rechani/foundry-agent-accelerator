@@ -20,7 +20,7 @@ with their own protected state files.
   `hosted-agents-<environment>`.
 
 For how this relates to Microsoft's baseline and landing-zone designs, see the
-[Terraform-first architecture guide](../docs/architecture-assessment.md#terraform-first-deployment).
+[Terraform-first architecture guide](../docs/reference/architecture-assessment.md#terraform-first-deployment).
 The official baseline chat sample uses Bicep. This repository keeps its
 Terraform implementation instead of deploying a second foundation.
 
@@ -371,7 +371,7 @@ coordinator_agent_access = {
 }
 ```
 
-List the downstream agents from your [agent profile](../docs/agent-profiles.md)
+List the downstream agents from your [agent profile](../docs/reference/agent-profiles.md)
 if you use multi-agent delegation. The identity running Terraform needs permission to create role
 assignments. The [prerequisites](#prerequisites) include User Access
 Administrator, which per Microsoft Learn
@@ -468,7 +468,7 @@ named endpoint and a specific Microsoft Entra ID audience, caller object IDs, an
 client app IDs. The default is null, so no API is published. `review_api` also
 supports optional `tokens_per_minute`, `emit_token_metrics`, and
 `enable_streaming` (`buffer-response="false"` for SSE). See the
-[publication runbook and acceptance gates](../docs/apim-review-api.md).
+[publication runbook and acceptance gates](../docs/reference/apim-review-api.md).
 
 ### Optional Foundry AI Gateway
 

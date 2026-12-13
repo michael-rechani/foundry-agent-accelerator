@@ -419,7 +419,7 @@ Start with the [flagship agent lineup](../docs/flagship-agent-lineup.md) and
 the [guided demo guide](../docs/demos.md#at-a-glance), then deploy flagship
 agents directly from [Create agent](../docs/agent-creation.md).
 
-The [extension guide](../docs/architecture-assessment.md) and
+The [extension guide](../docs/reference/architecture-assessment.md) and
 [optional integrations](../docs/optional-integrations.md) preserve the technical
 paths for separately scoped work. They aren't part of the primary demo or a
 commitment to connect organizational data.

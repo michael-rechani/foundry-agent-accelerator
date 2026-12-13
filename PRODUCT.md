@@ -25,49 +25,61 @@ production-ready business application.
 
 ## Operating Context
 
-The private Azure deployment supports model calls and shared saved records.
-Local preview supports exploration without model execution or server
-persistence. Project briefs can be explicitly saved in browser-local storage;
-they are not synchronized, backed up, or isolated by sign-in.
+The private Azure deployment supports model calls, hosted and native Foundry
+Prompt agents, Voice Live sessions, and saved conversations. Local preview
+supports exploration without model execution or server persistence.
 
 An operator presents the Lab over an approved access path: the private jump box
 or an explicitly approved Front Door endpoint with a Private Link origin. Front
 Door is optional and off by default; the dev Lab's approved exception is
 recorded in the
 [configuration and cost guide](docs/lab-configuration-and-cost.md#front-door-optional-off-by-default).
+An opt-in [APIM AI Gateway](docs/ai-gateway.md) can additionally govern direct
+model inference and MCP tool calls with token limits, metrics, optional Content
+Safety, and circuit breaking while keeping Foundry Agent Service orchestration
+direct.
+
 By default (`entra_auth_enabled = false`), the Lab has no end-user sign-in or
-per-user ownership of saved records, so network access alone does not provide
+per-user ownership of saved chats, so network access alone does not provide
 customer isolation. Opt-in
 [Microsoft Entra sign-in](docs/agent-creation.md#microsoft-entra-sign-in-opt-in)
-adds EasyAuth user sign-in, creator allowlists, and owner-scoped saved chats
-and reviews while keeping created-agent setups shared.
+adds EasyAuth user sign-in, creator allowlists, `created_by` attribution, and
+owner-scoped saved chats while keeping published agent setups shared.
 
 ## Capabilities and Constraints
 
-- Create agents from built-in templates or reviewed prompt-only specs only after
-  the operator and cost confirmations. Preparing or trying a setup isn't publication.
-- Chat with configured agents (streaming replies and tool activity live over
-  Server-Sent Events with JSON fallback), let **Auto-route** dispatch directly
-  to an allowlisted visible specialist (optionally backed by `cost`-mode
-  `model-router-triage` with deterministic fallback), and review supplied
-  documents against criteria.
-- Inspect live Agent Designer blueprints in the collapsible Split-Pane Live
-  Agent Canvas across revisions (`Imported`, `v1`, `v2`, ...) with field- and
-  line-level diffs, and export or round-trip import/remix `.agent-bundle.zip`
-  and `.foundry-agent.json` specs locally without publishing.
+- Chat with four flagship specialists or **Let the Lab choose** (**Auto-Route**)
+  in `#chat`, streaming replies and folded tool activity live over Server-Sent
+  Events (with JSON fallback). Auto-Route triages a bounded excerpt (`<= 400`
+  chars, optionally backed by `cost`-mode `model-router-triage`) to dispatch
+  `direct`, parallel domain-scoped `multi` coordination, or a `clarify` turn
+  with one-tap specialist chips. Every reply displays a default-visible
+  `model-router → <actual served model>` badge when routing is reported, and
+  each flagship card offers a **Customize** action to open and remix the agent
+  in the Live Agent Canvas.
+- Run bidirectional 24 kHz PCM16 voice sessions (or zero-credential simulated
+  calls) in **Voice Live Studio** (`#voice`) over `WS /api/voice/session` with
+  live barge-in, verified tool receipts, and copyable `UNSENT DRAFT` handoff
+  cards.
+- Co-design, remix, and test agents in **Build your own** (`#build`) with the
+  collapsible Split-Pane Live Agent Canvas across revisions (`Imported`, `v1`,
+  `v2`, ...) with field- and line-level diffs, plus local `.agent-bundle.zip`
+  and `.foundry-agent.json` import, remix, and export without publishing.
+- Publish reviewed agents from `#create` / `#build` into **Published agents**
+  (`#created`) as zero-container native Foundry Prompt Agents
+  (`PromptAgentDefinition`) or tool-backed Hosted Agents only after explicit
+  operator authorization and cost confirmation. Preparing or testing a draft
+  isn't publication.
 - Enforce repository-managed Foundry `lab-baseline` RAI content-safety policies
   and surface safety blocks explicitly (`content_filtered`) with no automatic
   retry or unguarded fallback.
-- Keep a browser-local project brief and use it to enter the existing designer,
-  draft-test and agent-demonstration flows. Briefs do not store conversations,
-  tests or agent runtimes; a project is not a security or ownership boundary.
 - Keep fictional inputs, expected findings, and actual model responses distinct.
 - Never imply customer-system connectivity. Template lookups are simulated
   and read-only. People make business, clinical, payment, and eligibility decisions.
-- In default mode (`entra_auth_enabled = false`), saved records are shared with
+- In default mode (`entra_auth_enabled = false`), saved chats are shared with
   no per-user authorization boundary; private networking doesn't make records
-  private to a participant. Enabling opt-in Entra sign-in scopes saved chats and
-  document reviews per signed-in user while leaving created agents shared.
+  private to a participant. Enabling opt-in Entra sign-in scopes saved chats
+  per signed-in user while leaving published agents shared.
 - Preserve resource names, catalog IDs, routes, Terraform state, and operator
   configuration when changing display branding.
 

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { docsScreenshot, guidedReview } from './fixtures'
+import { docsScreenshot, guidedReview, registry } from './fixtures'
 import { catalog, scorecards } from './helpers/catalog'
 import { foundryPortal, labConfig } from './helpers/lab-config'
 import { mockApi } from './helpers/mock-api'
@@ -171,7 +171,15 @@ test('default helper explains its job and offers example tasks without auto-send
   page,
 }, testInfo) => {
   const state = await openWorkspace(page, {
-    config: { agents: [guidedReview] },
+    config: {
+      agents: registry,
+      default_agent: guidedReview.id,
+      library_preview: {
+        enabled: true,
+        reason: null,
+        agent: 'lab-library-preview',
+      },
+    },
   })
   await expect(page.locator('.agent-picker .agent-name')).toHaveText(
     'Customer Support',

@@ -74,7 +74,7 @@ Allow 10–15 minutes for one scenario:
 4. **Handoff (2 min):** Record outcomes and misses in the
    [demo handoff](demo-handoff.md) and reset cleanly below.
 
-<img alt="An empty Chat showing starter prompts ready to fill the composer without submitting automatically" src="images/screenshots/lab-chat-start-dark.png">
+<img alt="The Try Microsoft Foundry agents welcome view in Chat showing four flagship agent cards with Try example and Customize actions plus the composer ready without submitting automatically" src="images/screenshots/lab-chat-start-dark.png">
 
 [View full size](images/screenshots/lab-chat-start-dark.png)
 

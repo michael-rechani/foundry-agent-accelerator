@@ -1,12 +1,12 @@
 # Platform plan verification
 
-[Home](../README.md) / [Docs](README.md) / [Diagnostics, alerts, and caching](lab-diagnostics.md) / Platform plan verification
+[Home](../../README.md) / [Docs](../README.md) / [Diagnostics, alerts, and caching](../lab-diagnostics.md) / Platform plan verification
 
 This maintainer reference documents the manual, approval-gated GitHub Actions
 verification workflows that inspect OIDC identity claims and historical
 platform-input candidates on protected `main` without running a Terraform plan
 or apply. For customer-facing runtime diagnostics, alerts, and browser caching,
-see [Lab diagnostics, alerts, and caching](lab-diagnostics.md).
+see [Lab diagnostics, alerts, and caching](../lab-diagnostics.md).
 
 ## In this guide
 
@@ -134,6 +134,6 @@ to review in #534. The paused disk-tier decision in #485 is unchanged.
 
 ## Related content
 
-- [Lab diagnostics, alerts, and caching](lab-diagnostics.md)
-- [Deploy the Lab](lab-deployment.md)
-- [Documentation index](README.md)
+- [Lab diagnostics, alerts, and caching](../lab-diagnostics.md)
+- [Deploy the Lab](../lab-deployment.md)
+- [Documentation index](../README.md)

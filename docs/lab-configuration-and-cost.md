@@ -37,7 +37,7 @@ existing deployments.
 | Creation enablement, model, and operator-key verifier | Optional Lab Terraform inputs or server environment | Operator-managed rollout. You can't edit these in the browser. |
 | Display name, description, getting-started guide, and starters | [`agents.json`](../workbench/agents.json) | Rebuild and redeploy the Lab. No agent publication is needed. |
 | Foundry endpoint name and expected specialist receipts | `agent` and `tools` in [`agents.json`](../workbench/agents.json) | Rebuild and redeploy the Lab to point at a separately published, tested configuration. |
-| Optional custom coordinator instructions and real tools | Selected [coordinator profile](agent-profiles.md), when an operator deploys a custom coordinator instead of the live Lab's **Auto-Route** | Publish and test a new coordinator version. Editing the Lab catalog doesn't change runtime tools. |
+| Optional custom coordinator instructions and real tools | Selected [coordinator profile](reference/agent-profiles.md), when an operator deploys a custom coordinator instead of the live Lab's **Auto-Route** | Publish and test a new coordinator version. Editing the Lab catalog doesn't change runtime tools. |
 | Specialist instructions | Flagship template JSON under [`workbench/agent_templates/agents/`](../workbench/agent_templates/agents) or [`basic-responses-agent/instructions.md`](../hosted-agents/basic-responses-agent/instructions.md), plus deployment configuration | Publish and test a new agent version. |
 | Visible entries, default agent, and title | Lab Terraform inputs below. Local equivalents are `WORKBENCH_*` environment settings | Reviewed Lab rollout, or restart the local server. |
 
@@ -232,7 +232,7 @@ How the Lab counts a model request:
   A refused request counts toward nothing, and the answer tells the browser to try again
   after the oldest recent request leaves the minute.
 - The token estimate is per template. It's the largest tokens (input plus output) for
-  one case in that template's [scorecard](library-scorecards.md), plus an estimate of
+  one case in that template's [scorecard](reference/library-scorecards.md), plus an estimate of
   the submitted prompt or conversation history (one token per three UTF-8 bytes).
   A template without a scorecard uses the largest recorded estimate. Preview tool
   loops admit each Responses API call separately, with the current accumulated
@@ -320,7 +320,7 @@ stop an existing hosted runtime. To stop one, retire it.
 - [Lab diagnostics, alerts, and caching](lab-diagnostics.md)
 - [Observability integration (Azure AI Observatory)](observability-integration.md)
 - [APIM AI Gateway inference and MCP routing](ai-gateway.md)
-- [Coordinator profiles](agent-profiles.md)
+- [Coordinator profiles](reference/agent-profiles.md)
 - [Cost comparison](../cost-comparison/README.md)
 - [Reference-environment budget and rates](../cost-comparison/platform-rates.md)
 - [Documentation index](README.md)
