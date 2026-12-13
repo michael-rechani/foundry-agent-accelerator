@@ -229,11 +229,10 @@ test('Lab Troubleshoot opens via #architecture and Operations Overview with focu
   await expect(page).toHaveURL(/#architecture$/)
   await expect(
     page.getByRole('navigation', { name: 'Breadcrumb' }),
-  ).toContainText(/Developer tools\s*Troubleshoot/)
+  ).toContainText(/Troubleshoot\s*Live map/)
   await expect(
     workspaceNav(page).getByRole('button', {
-      name: 'Troubleshoot',
-      exact: true,
+      name: /^Troubleshoot/,
     }),
   ).toHaveAttribute('aria-current', 'page')
   await expect(
@@ -244,9 +243,15 @@ test('Lab Troubleshoot opens via #architecture and Operations Overview with focu
   ).toBeVisible()
   await expect(page.getByText('Auto-Route active in this Lab')).toBeVisible()
 
-  // 2) Toggling Developer tools off returns to #chat while #architecture stays directly reachable via URL hash
+  // 2) Toggling Developer tools off keeps #architecture open (primary nav) and directly reachable
   await hoodSwitch(page).uncheck()
-  await expect(page).toHaveURL(/#chat$/)
+  await expect(page).toHaveURL(/#architecture$/)
+  await expect(
+    workspaceNav(page).getByRole('button', {
+      name: /^Troubleshoot/,
+    }),
+  ).toHaveAttribute('aria-current', 'page')
+  await followLink(page, '#chat')
   await followLink(page, '#architecture')
   await expect(page).toHaveURL(/#architecture$/)
   await expect(
@@ -637,13 +642,26 @@ test('Live Troubleshooting Map surfaces degraded dependency checks, recovers on 
   await page.getByRole('button', { name: 'Send message' }).click()
   await expect(page.locator('.chat-error')).toBeVisible()
 
-  // Navigate to Troubleshoot via Developer tools sidebar
-  await workspaceNav(page)
-    .getByRole('button', { name: 'Troubleshoot', exact: true })
-    .click()
+  // Navigate to Troubleshoot via primary nav (with alert badge for failed request / degraded probe)
+  const troubleshootNav = workspaceNav(page).getByRole('button', {
+    name: /^Troubleshoot/,
+  })
+  await expect(troubleshootNav.locator('.nav-alert-badge')).toBeVisible()
+  await troubleshootNav.click()
   await expect(page).toHaveURL(/#architecture$/)
   await expect.poll(() => state.healthRequests).toBe(1)
   expect(state.healthUrls[0]).not.toContain('refresh=1')
+
+  // Live probe SVG latency pills render exact measured ms with zero text overlaps
+  await expect(page.locator('[data-latency-node="workers"]')).toContainText(
+    '412ms',
+  )
+  await expect(page.locator('[data-latency-node="cosmos"]')).toContainText(
+    '31ms',
+  )
+  await expect(page.locator('[data-latency-node="aca"]')).toContainText('14ms')
+  const probeLayout = await measureSvgLayout(page)
+  expect(probeLayout.nodeTextOverlaps).toBe(0)
 
   // No simulated slideshow panel before a request is actively traced
   await expect(
@@ -772,7 +790,7 @@ test('Live Troubleshooting Map reconciles healthy probes with earlier tab issues
   await expect(page.locator('.assistant-message')).toBeVisible()
 
   await workspaceNav(page)
-    .getByRole('button', { name: 'Troubleshoot', exact: true })
+    .getByRole('button', { name: /^Troubleshoot/ })
     .click()
   const liveBar = page.locator('.arch-live-bar')
   await expect(liveBar).toHaveAttribute('data-health', 'warning')
@@ -780,6 +798,8 @@ test('Live Troubleshooting Map reconciles healthy probes with earlier tab issues
   await expect(
     liveBar.getByRole('button', { name: /Foundry & Models/ }),
   ).toHaveAttribute('data-health', 'healthy')
+  // Alert badge appears on the primary Troubleshoot nav item when an issue is present
+  await expect(workspaceNav(page).locator('.nav-alert-badge')).toHaveText('1')
   // Observatory link stays hidden when observability_url is unset
   await expect(
     page.getByRole('link', { name: /Open Observatory/ }),
@@ -877,7 +897,7 @@ test('Live Troubleshooting Map flags slow probes, diagnoses slow turns with per-
   await expect(page.locator('.assistant-message')).toBeVisible()
 
   await workspaceNav(page)
-    .getByRole('button', { name: 'Troubleshoot', exact: true })
+    .getByRole('button', { name: /^Troubleshoot/ })
     .click()
 
   const liveBar = page.locator('.arch-live-bar')
@@ -943,7 +963,7 @@ test('Live Troubleshooting Map ignores non-https observability_url values', asyn
     },
   })
   await workspaceNav(page)
-    .getByRole('button', { name: 'Troubleshoot', exact: true })
+    .getByRole('button', { name: /^Troubleshoot/ })
     .click()
   await expect(
     page.getByRole('link', { name: /Open Observatory/ }),
@@ -959,7 +979,7 @@ test('Expired Entra sign-in surfaces a single Sign-in expired warning instead of
   })
 
   await workspaceNav(page)
-    .getByRole('button', { name: 'Troubleshoot', exact: true })
+    .getByRole('button', { name: /^Troubleshoot/ })
     .click()
   const liveBar = page.locator('.arch-live-bar')
   await expect(liveBar).toHaveAttribute('data-health', 'warning')
@@ -994,4 +1014,278 @@ test('Expired Entra sign-in surfaces a single Sign-in expired warning instead of
   await expect(
     opsBanner.getByRole('button', { name: 'Refresh', exact: true }),
   ).toBeVisible()
+})
+
+test('Guided Fault & Flow Walkthrough, live probe latency pills, Replay wave, Copy diagnostic report, and empty-state CTA work without Developer tools', async ({
+  page,
+}) => {
+  const monitor = await attachStrictCspAndMonitors(page)
+  await page.addInitScript(() => {
+    const w = window as unknown as { __copiedReports?: string[] }
+    w.__copiedReports = []
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          w.__copiedReports?.push(text)
+        },
+      },
+    })
+  })
+
+  await openWorkspace(page, {
+    config: autoConfig,
+    health: {
+      status: 200,
+      body: {
+        status: 'ready',
+        foundry: 'ready',
+        cosmos: 'ready',
+        mcp: 'ready',
+        checked_at: '2026-04-20T12:00:00Z',
+        probed_live: true,
+        foundry_detail: { elapsed_ms: 480, token_ms: 60, read_ms: 420 },
+        cosmos_detail: { elapsed_ms: 42 },
+        mcp_detail: {
+          elapsed_ms: 14,
+          tool_count: 10,
+          knowledge_mode: 'bundled',
+          search_status: 'disabled',
+        },
+      },
+    },
+  })
+
+  // Primary-nav Troubleshoot is directly accessible even with Developer tools turned off
+  const devSwitch = hoodSwitch(page)
+  if (await devSwitch.isChecked()) {
+    await devSwitch.uncheck()
+  }
+  await expect(devSwitch).not.toBeChecked()
+  await workspaceNav(page)
+    .getByRole('button', { name: /^Troubleshoot/ })
+    .click()
+  await expect(page.locator('header.chat-topbar')).toContainText('Troubleshoot')
+  await expect(page.locator('header.chat-topbar')).toContainText('Live map')
+
+  // Real measured live probe latency pills appear directly on SVG nodes
+  await expect(page.locator('g[data-latency-node="workers"]')).toContainText(
+    '480ms',
+  )
+  await expect(page.locator('g[data-latency-node="cosmos"]')).toContainText(
+    '42ms',
+  )
+  await expect(page.locator('g[data-latency-node="aca"]')).toContainText('14ms')
+
+  // Cold empty state shows Guided Walkthrough strip and Try an agent CTA
+  const walkthroughBar = page.locator('.arch-walkthrough-bar')
+  await expect(walkthroughBar).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: /Try an agent to capture a real trace/ }),
+  ).toBeVisible()
+
+  // Trigger 429 Rate Limit simulated walkthrough
+  await walkthroughBar.getByRole('button', { name: /429 Rate Limit/ }).click()
+  await expect(walkthroughBar.locator('.arch-sim-badge')).toContainText(
+    'Simulated walkthrough',
+  )
+  await expect(page.locator('.arch-hud .arch-sim-badge')).toContainText(
+    'Simulated walkthrough',
+  )
+  await expect(page.locator('.arch-hud')).toContainText(
+    'Microsoft Foundry model-router hit rate limits (HTTP 429)',
+  )
+  await expect(page.locator('[data-node="router"]')).toHaveAttribute(
+    'data-health',
+    'error',
+  )
+
+  // Collapsible Infrastructure specs auto-collapses when a fault diagnosis is active
+  const specs = page.locator('details.arch-specs-disclosure')
+  await expect(specs).not.toHaveAttribute('open', '')
+  await specs.locator('summary').click()
+  await expect(specs).toHaveAttribute('open', '')
+
+  // Replay wave and Copy diagnostic report work cleanly
+  await page.getByRole('button', { name: /Replay wave/ }).click()
+  await page.getByRole('button', { name: /Copy diagnostic report/ }).click()
+  await expect(page.getByRole('button', { name: /Copied/ })).toBeVisible()
+
+  const copied = await page.evaluate(
+    () =>
+      (window as unknown as { __copiedReports?: string[] })
+        .__copiedReports?.[0] ?? '',
+  )
+  expect(copied).toContain('**Mode**: Simulated walkthrough')
+  expect(copied).toContain('**HTTP Status**: 429')
+  expect(copied).toContain('rate_limited')
+  expect(copied).toContain('## Recommended Checks')
+
+  // Slow Specialist walkthrough isolates per-stage timings
+  await walkthroughBar.getByRole('button', { name: /Slow Specialist/ }).click()
+  const inspector = page.getByRole('region', { name: 'Component inspector' })
+  await expect(page.locator('.arch-hud')).toContainText('Slow reply (9.4s)')
+  await expect(inspector).toContainText('Triage')
+  await expect(inspector).toContainText('340ms')
+  await expect(inspector).toContainText('Specialist')
+  await expect(inspector).toContainText('8890ms')
+
+  // Private Auth / DNS Fault walkthrough pinpoints Private Link / RBAC node
+  await walkthroughBar
+    .getByRole('button', { name: /Private Auth \/ DNS Fault/ })
+    .click()
+  await expect(page.locator('[data-node="pebus"]')).toHaveAttribute(
+    'data-health',
+    'error',
+  )
+
+  // Return to live clears the simulated walkthrough
+  await walkthroughBar
+    .getByRole('button', { name: 'Return to live', exact: true })
+    .click()
+  await expect(page.locator('.arch-sim-badge')).toHaveCount(0)
+
+  // Empty-state CTA returns cleanly to Try an agent (#chat)
+  await page
+    .getByRole('button', { name: /Try an agent to capture a real trace/ })
+    .click()
+  await expect(
+    page.getByRole('textbox', { name: 'Message', exact: true }),
+  ).toBeVisible()
+  await monitor.expectClean()
+})
+
+test('One-click Trace live hops, Diagnose on live map, and RequestLog Trace deep-link directly to the live fault or reply', async ({
+  page,
+}) => {
+  const monitor = await attachStrictCspAndMonitors(page)
+  await openWorkspace(page, { config: autoConfig })
+  let calls = 0
+  await page.route('**/api/reviews', async (route) => {
+    calls += 1
+    if (calls === 1) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          request_id: 'req-ok-trace-1',
+          status: 'completed',
+          agent: 'customer-support-escalation-agent',
+          text: 'Ticket escalated to Tier 2.',
+          elapsed_ms: 1420,
+          routing: {
+            mode: 'direct',
+            targets: ['customer-support-escalation'],
+            reason: 'Escalation request matched support specialist.',
+          },
+          timings: {
+            total_ms: 1420,
+            triage_ms: 310,
+            specialist_ms: 1050,
+          },
+          model_observation: {
+            deployment: 'model-router',
+            models: ['gpt-5-mini'],
+          },
+          receipts: [
+            {
+              tool: 'lookup_support_account',
+              call_id: 'call-trace-1',
+              verified: true,
+              agent: 'customer-support-escalation-agent',
+              output: 'Account tier: Enterprise Premier.',
+            },
+          ],
+        }),
+      })
+      return
+    }
+    await route.fulfill({
+      status: 429,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        error: 'rate_limited',
+        request_id: 'req-err-trace-2',
+      }),
+    })
+  })
+
+  // 1. Send a successful turn and click "Trace live hops" on the chat reply
+  await page
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .fill('Escalate account 404 to Tier 2')
+  await page.getByRole('button', { name: 'Send message' }).click()
+  await expect(page.locator('.assistant-message')).toContainText(
+    'Ticket escalated to Tier 2.',
+  )
+
+  await page.locator('.assistant-message details summary').first().click()
+  await page.getByRole('button', { name: 'Trace live hops' }).click()
+  await expect(page.locator('.arch-explorer')).toBeVisible()
+  await expect(page.locator('.arch-hud')).toContainText(
+    'Healthy end-to-end reply',
+  )
+  await expect(
+    page.getByRole('button', { name: 'Copy ref', exact: true }),
+  ).toHaveAttribute('title', /req-ok-trace-1/)
+  await expect(page.locator('.arch-sim-badge')).toHaveCount(0)
+
+  // Clicking the same Trace live hops button a second time still re-triggers cleanly
+  await workspaceNav(page)
+    .getByRole('button', { name: 'Try an agent', exact: true })
+    .click()
+  await page.getByRole('button', { name: 'Trace live hops' }).click()
+  await expect(page.locator('.arch-hud')).toContainText(
+    'Healthy end-to-end reply',
+  )
+  await expect(
+    page.getByRole('button', { name: 'Copy ref', exact: true }),
+  ).toHaveAttribute('title', /req-ok-trace-1/)
+
+  // 2. Return to chat, trigger a 429 error, and click "Diagnose on live map"
+  await workspaceNav(page)
+    .getByRole('button', { name: 'Try an agent', exact: true })
+    .click()
+  await page
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .fill('Run second check under quota pressure')
+  await page.getByRole('button', { name: 'Send message' }).click()
+  await expect(page.locator('.chat-error')).toBeVisible()
+  await page.getByRole('button', { name: 'Diagnose on live map' }).click()
+
+  await expect(page.locator('.arch-hud')).toContainText(
+    'Microsoft Foundry model-router hit rate limits (HTTP 429)',
+  )
+  await expect(page.locator('[data-node="router"]')).toHaveAttribute(
+    'data-health',
+    'error',
+  )
+  await expect(
+    page.getByRole('button', { name: 'Copy ref', exact: true }),
+  ).toHaveAttribute('title', /req-err-trace-2/)
+
+  // 3. Open Request Log (inside Developer tools) and click "Trace" on the first (ok) row
+  const devTools = hoodSwitch(page)
+  if (!(await devTools.isChecked())) {
+    await devTools.check()
+  }
+  await workspaceNav(page)
+    .getByRole('button', { name: /^Request log/ })
+    .click()
+  const okRow = page.locator('table.request-log tbody tr', {
+    hasText: 'req-ok-trace-1',
+  })
+  await okRow.getByRole('button', { name: 'Trace', exact: true }).click()
+
+  await expect(page.locator('.arch-explorer')).toBeVisible()
+  await expect(page.locator('.arch-hud')).toContainText(
+    'Healthy end-to-end reply',
+  )
+  await expect(
+    page.getByRole('button', { name: 'Copy ref', exact: true }),
+  ).toHaveAttribute('title', /req-ok-trace-1/)
+  await monitor.expectClean({
+    allowExpectedHttp:
+      /^Failed to load resource: the server responded with a status of 429\b/,
+  })
 })

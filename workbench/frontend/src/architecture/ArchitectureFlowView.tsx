@@ -1,11 +1,16 @@
 import {
+  Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
   ExternalLink,
+  FileText,
+  MessageSquare,
   Moon,
   Pause,
   Play,
   RefreshCw,
+  RotateCcw,
   SkipForward,
   Sun,
   TriangleAlert,
@@ -65,13 +70,21 @@ import {
   type ScenarioStep,
 } from './topology'
 import {
+  GUIDED_WALKTHROUGHS,
   SLOW_TRIAGE_MS,
+  buildDiagnosticReport,
   buildLiveHealthOverview,
+  diagnoseGuidedWalkthrough,
   diagnoseMeasurement,
+  findMeasurementByTarget,
+  getGuidedWalkthrough,
   getNodeDiagnostic,
+  getNodeProbeLatencyMs,
   getRequestsTouchingNode,
   isFoundryAgentSlow,
   isIssueMeasurement,
+  type SimulatedWalkthrough,
+  type SimulatedWalkthroughId,
 } from './troubleshooting'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
@@ -211,8 +224,11 @@ export type ArchitectureFlowViewProps = {
   autoRouteEnabled?: boolean
   health?: DependencyHealthSnapshot | null
   measurements?: Measurement[]
+  initialMeasurementId?: string | null
+  initialMeasurementSeq?: number
   observabilityUrl?: string | null
   onRefreshHealth?: () => void
+  onTryAgent?: () => void
   onCopy?: (text: string, done?: string) => void
   theme?: 'light' | 'dark'
   onToggleTheme?: () => void
@@ -231,8 +247,11 @@ export function ArchitectureFlowView({
   autoRouteEnabled,
   health = null,
   measurements = [],
+  initialMeasurementId = null,
+  initialMeasurementSeq = 0,
   observabilityUrl = null,
   onRefreshHealth,
+  onTryAgent,
   onCopy,
   theme = 'dark',
   onToggleTheme,
@@ -252,8 +271,18 @@ export function ArchitectureFlowView({
   const [selectedMeasurementId, setSelectedMeasurementId] = useState<
     string | null
   >(null)
+  const [activeWalkthroughId, setActiveWalkthroughId] =
+    useState<SimulatedWalkthroughId | null>(null)
+  const [reportCopied, setReportCopied] = useState<boolean>(false)
+  const [specsOverride, setSpecsOverride] = useState<{
+    key: string
+    open: boolean
+  } | null>(null)
   const [totalPackets, setTotalPackets] = useState<number>(0)
   const [pktRate, setPktRate] = useState<string>('0.0')
+
+  const reportTimerRef = useRef<number | null>(null)
+  const lastDeepLinkRef = useRef<string | null>(null)
 
   const wireIdRef = useRef<number>(100)
   const [wireLog, setWireLog] = useState<WireEntry[]>(() =>
@@ -323,13 +352,28 @@ export function ArchitectureFlowView({
         : null,
     [measurements, selectedMeasurementId],
   )
-  const activeDiagnosis = useMemo(
+  const activeWalkthrough = useMemo(
     () =>
-      isLab && selectedMeasurement
-        ? diagnoseMeasurement(selectedMeasurement, effectiveMode)
+      isLab && !selectedMeasurement
+        ? getGuidedWalkthrough(activeWalkthroughId)
         : null,
-    [effectiveMode, isLab, selectedMeasurement],
+    [activeWalkthroughId, isLab, selectedMeasurement],
   )
+  const activeMeasurement =
+    selectedMeasurement ?? activeWalkthrough?.measurement ?? null
+  const isSimulatedTrace = Boolean(
+    isLab && !selectedMeasurement && activeWalkthrough,
+  )
+  const activeDiagnosis = useMemo(() => {
+    if (!isLab) return null
+    if (selectedMeasurement) {
+      return diagnoseMeasurement(selectedMeasurement, effectiveMode)
+    }
+    if (activeWalkthrough) {
+      return diagnoseGuidedWalkthrough(activeWalkthrough, effectiveMode)
+    }
+    return null
+  }, [activeWalkthrough, effectiveMode, isLab, selectedMeasurement])
   const liveOverview = useMemo(
     () =>
       isLab
@@ -781,6 +825,7 @@ export function ArchitectureFlowView({
   const handleInspectRequest = useCallback(
     (measurement: Measurement) => {
       const diag = diagnoseMeasurement(measurement, effectiveMode)
+      setActiveWalkthroughId(null)
       setSelectedMeasurementId(measurement.id)
       setSelectedNode(
         isLab
@@ -795,13 +840,52 @@ export function ArchitectureFlowView({
       const waveSec = scheduleWaves(diag.waves, 0)
       waveReplaySecRef.current = Math.max(1.8, waveSec + 0.7)
       spawnTimerRef.current = 0
+      setPlaying(true)
       pushEdgesToWire(diag.activeEdges, effectiveMode, { replace: isLab })
     },
     [clearDynamicLayers, effectiveMode, isLab, pushEdgesToWire, scheduleWaves],
   )
 
+  const handleSelectWalkthrough = useCallback(
+    (walkthrough: SimulatedWalkthrough) => {
+      const diag = diagnoseGuidedWalkthrough(walkthrough, effectiveMode)
+      setSelectedMeasurementId(null)
+      setActiveWalkthroughId(walkthrough.id)
+      setSelectedNode(
+        resolveLabSelectedNode(diag.faultNodeId ?? LAB_DEFAULT_NODE),
+      )
+      clearDynamicLayers()
+      const waveSec = scheduleWaves(diag.waves, 0)
+      waveReplaySecRef.current = Math.max(1.8, waveSec + 0.7)
+      spawnTimerRef.current = 0
+      setPlaying(true)
+      pushEdgesToWire(diag.activeEdges, effectiveMode, { replace: true })
+    },
+    [clearDynamicLayers, effectiveMode, pushEdgesToWire, scheduleWaves],
+  )
+
+  const handleReplayWave = useCallback(() => {
+    if (!activeDiagnosis) return
+    clearDynamicLayers()
+    const waveSec = scheduleWaves(activeDiagnosis.waves, 0)
+    waveReplaySecRef.current = Math.max(1.8, waveSec + 0.7)
+    spawnTimerRef.current = 0
+    setPlaying(true)
+    pushEdgesToWire(activeDiagnosis.activeEdges, effectiveMode, {
+      replace: isLab,
+    })
+  }, [
+    activeDiagnosis,
+    clearDynamicLayers,
+    effectiveMode,
+    isLab,
+    pushEdgesToWire,
+    scheduleWaves,
+  ])
+
   const handleExitLiveTrace = useCallback(() => {
     setSelectedMeasurementId(null)
+    setActiveWalkthroughId(null)
     clearDynamicLayers()
     if (isLab) {
       setWireLog([])
@@ -817,6 +901,38 @@ export function ArchitectureFlowView({
     spawnStepWaves,
     stepIdx,
   ])
+
+  // Direct deep-link to a specific live measurement by id or reference
+  useEffect(() => {
+    if (!isLab) return
+    if (!initialMeasurementId) {
+      lastDeepLinkRef.current = null
+      return
+    }
+    const target = findMeasurementByTarget(measurements, initialMeasurementId)
+    if (!target) return
+    const key = `${initialMeasurementSeq}:${initialMeasurementId}:${target.id}`
+    if (lastDeepLinkRef.current === key) return
+    lastDeepLinkRef.current = key
+    const timer = window.setTimeout(() => {
+      handleInspectRequest(target)
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [
+    handleInspectRequest,
+    initialMeasurementId,
+    initialMeasurementSeq,
+    isLab,
+    measurements,
+  ])
+
+  useEffect(() => {
+    return () => {
+      if (reportTimerRef.current !== null) {
+        window.clearTimeout(reportTimerRef.current)
+      }
+    }
+  }, [])
 
   // Global keyboard shortcuts for standalone scenario playback (disabled in live lab mode)
   useEffect(() => {
@@ -871,6 +987,57 @@ export function ArchitectureFlowView({
         : null,
     [activeDiagnosis, inspectedNode.id, liveOverview],
   )
+  const hasActionableDiagnostic = Boolean(
+    activeDiagnosis ||
+    inspectedDiagnostic?.status === 'error' ||
+    inspectedDiagnostic?.status === 'warning',
+  )
+  const specsContextKey = `${inspectedNode.id}:${hasActionableDiagnostic ? '1' : '0'}:${activeMeasurement?.id ?? ''}`
+  const specsOpen =
+    specsOverride?.key === specsContextKey
+      ? specsOverride.open
+      : !hasActionableDiagnostic
+
+  const handleCopyDiagnosticReport = useCallback(() => {
+    if (!liveOverview) return
+    const report = buildDiagnosticReport({
+      mode: isSimulatedTrace
+        ? 'simulated-walkthrough'
+        : selectedMeasurement
+          ? 'live-trace'
+          : 'live-health',
+      overview: liveOverview,
+      health,
+      diagnosis: activeDiagnosis,
+      measurement: selectedMeasurement,
+      walkthrough: activeWalkthrough,
+      inspectedNodeName: inspectedNode.name,
+      inspectedNodeDiagnostic: inspectedDiagnostic,
+    })
+    if (onCopy) {
+      onCopy(report, 'Diagnostic report copied.')
+    } else if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      void navigator.clipboard.writeText(report).catch(() => {})
+    }
+    setReportCopied(true)
+    if (reportTimerRef.current !== null) {
+      window.clearTimeout(reportTimerRef.current)
+    }
+    reportTimerRef.current = window.setTimeout(() => {
+      setReportCopied(false)
+      reportTimerRef.current = null
+    }, 2200)
+  }, [
+    activeDiagnosis,
+    activeWalkthrough,
+    health,
+    inspectedDiagnostic,
+    inspectedNode.name,
+    isSimulatedTrace,
+    liveOverview,
+    onCopy,
+    selectedMeasurement,
+  ])
   const requestsForInspectedNode = useMemo(
     () =>
       isLab
@@ -905,23 +1072,12 @@ export function ArchitectureFlowView({
       data-mode={effectiveMode}
       data-orientation={orient}
     >
-      <header className="arch-topbar">
-        <div className="arch-brand">
-          <div className="arch-brand-mark">
-            <img
-              src={AZURE_ICONS['virtual-network']}
-              alt=""
-              aria-hidden="true"
-            />
-          </div>
-          <div className="arch-brand-copy">
-            <div className="arch-brand-title-row">
-              <h1 className="arch-brand-title">
-                {isLab
-                  ? 'Live Troubleshooting Map'
-                  : 'Azure Infrastructure & Traffic Flow'}
-              </h1>
-              {isLab && autoRouteEnabled !== undefined && (
+      <header className={isLab ? 'arch-topbar is-lab-bar' : 'arch-topbar'}>
+        {isLab ? (
+          <>
+            <div className="arch-lab-bar-lead">
+              <h1 className="arch-brand-title">Live Troubleshooting Map</h1>
+              {autoRouteEnabled !== undefined && (
                 <span
                   className={
                     autoRouteEnabled
@@ -935,21 +1091,91 @@ export function ArchitectureFlowView({
                     : 'Coordinator mode in this Lab'}
                 </span>
               )}
+              {effectiveCheckedAtMs(health) ? (
+                <span className="arch-live-time">
+                  Checked {formatCheckedTime(effectiveCheckedAtMs(health)!)}
+                  {health?.data?.probedLive ? ' · live' : ''}
+                </span>
+              ) : null}
             </div>
-            <div className="arch-brand-sub">
-              <span className="arch-posture-dot" aria-hidden="true" />
-              {isLab ? (
-                <>
-                  <span>Live runtime path</span>
-                  <span aria-hidden="true">·</span>
+            <div
+              className="arch-controls"
+              role="toolbar"
+              aria-label="Troubleshooting actions"
+            >
+              {onRefreshHealth && (
+                <button
+                  type="button"
+                  className="arch-btn"
+                  disabled={health?.loading === true}
+                  onClick={onRefreshHealth}
+                >
+                  <RefreshCw size={12} aria-hidden="true" />
                   <span>
-                    Public PaaS: <strong>Disabled</strong>
+                    {health?.loading ? 'Checking...' : 'Run live check'}
                   </span>
-                  <span aria-hidden="true">·</span>
-                  <span>Keyless Entra RBAC</span>
-                </>
-              ) : (
-                <>
+                </button>
+              )}
+              {activeDiagnosis && (
+                <button
+                  type="button"
+                  className="arch-btn arch-btn-replay"
+                  title="Replay animated packet wave across traced hops"
+                  onClick={handleReplayWave}
+                >
+                  <RotateCcw size={12} aria-hidden="true" />
+                  <span>Replay wave</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className={reportCopied ? 'arch-btn is-copied' : 'arch-btn'}
+                title="Copy sanitized Markdown diagnostic report (zero PII or prompt text)"
+                onClick={handleCopyDiagnosticReport}
+              >
+                {reportCopied ? (
+                  <Check size={12} aria-hidden="true" />
+                ) : (
+                  <FileText size={12} aria-hidden="true" />
+                )}
+                <span>
+                  {reportCopied ? 'Copied' : 'Copy diagnostic report'}
+                </span>
+              </button>
+              {safeObsUrl && (
+                <a
+                  className="arch-btn arch-btn-obs"
+                  href={safeObsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <span>Open Observatory</span>
+                  <ExternalLink size={12} aria-hidden="true" />
+                </a>
+              )}
+              <span className="arch-sr-only" aria-live="polite">
+                {reportCopied ? 'Diagnostic report copied to clipboard.' : ''}
+              </span>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="arch-brand">
+              <div className="arch-brand-mark">
+                <img
+                  src={AZURE_ICONS['virtual-network']}
+                  alt=""
+                  aria-hidden="true"
+                />
+              </div>
+              <div className="arch-brand-copy">
+                <div className="arch-brand-title-row">
+                  <h1 className="arch-brand-title">
+                    Azure Infrastructure &amp; Traffic Flow
+                  </h1>
+                </div>
+                <div className="arch-brand-sub">
+                  <span className="arch-posture-dot" aria-hidden="true" />
                   <span>
                     Public PaaS: <strong>Disabled</strong>
                   </span>
@@ -957,92 +1183,90 @@ export function ArchitectureFlowView({
                   <span>Keyless Entra RBAC</span>
                   <span aria-hidden="true">·</span>
                   <span>12 Private DNS Zones</span>
-                </>
-              )}
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
 
-        {!isLab && (
-          <div
-            className="arch-controls"
-            role="toolbar"
-            aria-label="Flow controls"
-          >
-            <button
-              type="button"
-              className={playing ? 'arch-btn is-active' : 'arch-btn'}
-              aria-pressed={playing}
-              title={
-                playing ? 'Pause animation (Space)' : 'Play animation (Space)'
-              }
-              onClick={() => setPlaying((prev) => !prev)}
+            <div
+              className="arch-controls"
+              role="toolbar"
+              aria-label="Flow controls"
             >
-              {playing ? (
-                <Pause size={13} aria-hidden="true" />
-              ) : (
-                <Play size={13} aria-hidden="true" />
-              )}
-              <span>{playing ? 'Pause' : 'Play'}</span>
-            </button>
+              <button
+                type="button"
+                className={playing ? 'arch-btn is-active' : 'arch-btn'}
+                aria-pressed={playing}
+                title={
+                  playing ? 'Pause animation (Space)' : 'Play animation (Space)'
+                }
+                onClick={() => setPlaying((prev) => !prev)}
+              >
+                {playing ? (
+                  <Pause size={13} aria-hidden="true" />
+                ) : (
+                  <Play size={13} aria-hidden="true" />
+                )}
+                <span>{playing ? 'Pause' : 'Play'}</span>
+              </button>
 
-            <button
-              type="button"
-              className="arch-btn"
-              title="Advance to next hop (Right Arrow)"
-              onClick={handleStep}
-            >
-              <SkipForward size={13} aria-hidden="true" />
-              <span>Step</span>
-            </button>
-
-            <button
-              type="button"
-              className="arch-btn"
-              aria-label={`Animation speed ${speed.toFixed(1)}x. Click to cycle.`}
-              title="Cycle animation speed"
-              onClick={() => setSpeed((prev) => getNextSpeed(prev))}
-            >
-              {speed.toFixed(1)}×
-            </button>
-
-            <button
-              type="button"
-              className="arch-btn arch-btn-burst"
-              title="Fire a live packet wave across all active conduits"
-              onClick={handleBurst}
-            >
-              <Zap size={13} aria-hidden="true" />
-              <span>Burst</span>
-            </button>
-
-            {onToggleTheme && (
               <button
                 type="button"
                 className="arch-btn"
-                aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
-                title="Toggle Dark / Light Blueprint"
-                onClick={onToggleTheme}
+                title="Advance to next hop (Right Arrow)"
+                onClick={handleStep}
               >
-                {theme === 'dark' ? (
-                  <Sun size={13} aria-hidden="true" />
-                ) : (
-                  <Moon size={13} aria-hidden="true" />
-                )}
-                <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
+                <SkipForward size={13} aria-hidden="true" />
+                <span>Step</span>
               </button>
-            )}
 
-            <a
-              className="arch-btn arch-btn-repo"
-              href={repoUrl}
-              target="_blank"
-              rel="noreferrer"
-            >
-              <span>GitHub Repo</span>
-              <ExternalLink size={12} aria-hidden="true" />
-            </a>
-          </div>
+              <button
+                type="button"
+                className="arch-btn"
+                aria-label={`Animation speed ${speed.toFixed(1)}x. Click to cycle.`}
+                title="Cycle animation speed"
+                onClick={() => setSpeed((prev) => getNextSpeed(prev))}
+              >
+                {speed.toFixed(1)}×
+              </button>
+
+              <button
+                type="button"
+                className="arch-btn arch-btn-burst"
+                title="Fire a live packet wave across all active conduits"
+                onClick={handleBurst}
+              >
+                <Zap size={13} aria-hidden="true" />
+                <span>Burst</span>
+              </button>
+
+              {onToggleTheme && (
+                <button
+                  type="button"
+                  className="arch-btn"
+                  aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+                  title="Toggle Dark / Light Blueprint"
+                  onClick={onToggleTheme}
+                >
+                  {theme === 'dark' ? (
+                    <Sun size={13} aria-hidden="true" />
+                  ) : (
+                    <Moon size={13} aria-hidden="true" />
+                  )}
+                  <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
+                </button>
+              )}
+
+              <a
+                className="arch-btn arch-btn-repo"
+                href={repoUrl}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <span>GitHub Repo</span>
+                <ExternalLink size={12} aria-hidden="true" />
+              </a>
+            </div>
+          </>
         )}
       </header>
 
@@ -1097,38 +1321,64 @@ export function ArchitectureFlowView({
               ))}
             </div>
           </div>
-          <div className="arch-live-actions">
-            {effectiveCheckedAtMs(health) ? (
-              <span className="arch-live-time">
-                Checked {formatCheckedTime(effectiveCheckedAtMs(health)!)}
-                {health?.data?.probedLive ? ' · live' : ''}
-              </span>
-            ) : null}
-            {onRefreshHealth && (
+        </section>
+      )}
+
+      {isLab && (
+        <section
+          className={
+            isSimulatedTrace
+              ? 'arch-walkthrough-bar is-simulating'
+              : 'arch-walkthrough-bar'
+          }
+          aria-label="Guided fault and flow walkthroughs"
+        >
+          <span className="arch-walkthrough-label">Walkthroughs</span>
+          <div
+            className="arch-walkthrough-list"
+            role="group"
+            aria-label="Interactive fault and flow walkthroughs"
+          >
+            {GUIDED_WALKTHROUGHS.map((wt) => {
+              const isPicked =
+                isSimulatedTrace && activeWalkthrough?.id === wt.id
+              return (
+                <button
+                  key={wt.id}
+                  type="button"
+                  className={
+                    isPicked
+                      ? 'arch-walkthrough-btn is-selected'
+                      : 'arch-walkthrough-btn'
+                  }
+                  data-health={wt.tone}
+                  aria-pressed={isPicked}
+                  title={wt.shortSummary}
+                  onClick={() => handleSelectWalkthrough(wt)}
+                >
+                  <span
+                    className="arch-service-dot"
+                    data-health={wt.tone}
+                    aria-hidden="true"
+                  />
+                  <span>{wt.label}</span>
+                </button>
+              )
+            })}
+          </div>
+          {isSimulatedTrace && (
+            <div className="arch-sim-controls">
+              <span className="arch-sim-badge">Simulated walkthrough</span>
               <button
                 type="button"
-                className="arch-btn"
-                disabled={health?.loading === true}
-                onClick={onRefreshHealth}
+                className="arch-btn arch-btn-ghost"
+                onClick={handleExitLiveTrace}
               >
-                <RefreshCw size={12} aria-hidden="true" />
-                <span>
-                  {health?.loading ? 'Checking...' : 'Run live check'}
-                </span>
+                <X size={12} aria-hidden="true" />
+                <span>Return to live</span>
               </button>
-            )}
-            {safeObsUrl && (
-              <a
-                className="arch-btn arch-btn-obs"
-                href={safeObsUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <span>Open Observatory</span>
-                <ExternalLink size={12} aria-hidden="true" />
-              </a>
-            )}
-          </div>
+            </div>
+          )}
         </section>
       )}
 
@@ -1242,7 +1492,11 @@ export function ArchitectureFlowView({
 
       {activeDiagnosis ? (
         <section
-          className="arch-hud is-live-trace"
+          className={
+            isSimulatedTrace
+              ? 'arch-hud is-live-trace is-simulated'
+              : 'arch-hud is-live-trace'
+          }
           data-health={activeDiagnosis.status}
           aria-live="polite"
         >
@@ -1254,10 +1508,15 @@ export function ArchitectureFlowView({
               >
                 {activeDiagnosis.badge}
               </span>
+              {isSimulatedTrace && (
+                <span className="arch-sim-badge is-inline">
+                  Simulated walkthrough
+                </span>
+              )}
               <span>{activeDiagnosis.headline}</span>
             </div>
             <div className="arch-trace-hud-actions">
-              {activeDiagnosis.reference && onCopy && (
+              {!isSimulatedTrace && activeDiagnosis.reference && onCopy && (
                 <button
                   type="button"
                   className="arch-btn"
@@ -1282,7 +1541,7 @@ export function ArchitectureFlowView({
           </div>
           <p className="arch-hud-desc">
             {activeDiagnosis.detail}
-            {activeDiagnosis.reference
+            {!isSimulatedTrace && activeDiagnosis.reference
               ? ` · Ref: ${activeDiagnosis.reference}`
               : ''}
           </p>
@@ -1557,6 +1816,31 @@ export function ArchitectureFlowView({
                     : undefined
                   const isFaultNode =
                     isLab && activeDiagnosis?.faultNodeId === node.id
+                  const nodeLatencyMs = isLab
+                    ? getNodeProbeLatencyMs(health, node.id)
+                    : null
+                  const latencyLabel =
+                    nodeLatencyMs !== null ? `${nodeLatencyMs}ms` : null
+                  const latencyPillW = latencyLabel
+                    ? Math.max(42, latencyLabel.length * 6.2 + 12)
+                    : 0
+                  const latencyPillPos =
+                    latencyLabel !== null
+                      ? box.h <= 58
+                        ? {
+                            x: box.w - latencyPillW - 10,
+                            y: 29,
+                          }
+                        : node.id === 'workers'
+                          ? {
+                              x: box.w - latencyPillW - 18,
+                              y: 8,
+                            }
+                          : {
+                              x: box.w - latencyPillW - 8,
+                              y: box.h - 21,
+                            }
+                      : null
                   const isDim =
                     !isLab &&
                     !activeDiagnosis &&
@@ -1798,8 +2082,8 @@ export function ArchitectureFlowView({
                           </text>
                           <text
                             className="arch-node-cidr"
-                            x={box.w - 12}
-                            y={31}
+                            x={latencyPillPos ? box.w - 20 : box.w - 12}
+                            y={latencyPillPos ? 20 : 31}
                             textAnchor="end"
                           >
                             {node.cidr}
@@ -1836,6 +2120,31 @@ export function ArchitectureFlowView({
                             {node.cidr}
                           </text>
                         </>
+                      )}
+
+                      {latencyLabel && latencyPillPos && (
+                        <g
+                          className="arch-latency-pill"
+                          data-latency-node={node.id}
+                          data-health={liveStatus}
+                        >
+                          <rect
+                            className="arch-latency-pill-bg"
+                            x={latencyPillPos.x}
+                            y={latencyPillPos.y}
+                            width={latencyPillW}
+                            height={16}
+                            rx={4}
+                          />
+                          <text
+                            className="arch-latency-pill-text"
+                            x={latencyPillPos.x + latencyPillW / 2}
+                            y={latencyPillPos.y + 11.2}
+                            textAnchor="middle"
+                          >
+                            {latencyLabel}
+                          </text>
+                        </g>
                       )}
 
                       {liveStatus && (
@@ -1904,10 +2213,22 @@ export function ArchitectureFlowView({
                 </div>
               </div>
               {recentRequests.length === 0 ? (
-                <p className="arch-trace-empty">
-                  Send a message in Try an agent to trace live hops and timings
-                  here.
-                </p>
+                <div className="arch-trace-empty">
+                  <p>
+                    Send a message in Try an agent to trace live hops and
+                    timings here.
+                  </p>
+                  {onTryAgent && (
+                    <button
+                      type="button"
+                      className="arch-btn arch-btn-primary arch-try-cta"
+                      onClick={onTryAgent}
+                    >
+                      <MessageSquare size={12} aria-hidden="true" />
+                      <span>Try an agent to capture a real trace</span>
+                    </button>
+                  )}
+                </div>
               ) : (
                 <ul className="arch-trace-list" aria-label="Traceable requests">
                   {recentRequests.map((item) => {
@@ -2039,29 +2360,31 @@ export function ArchitectureFlowView({
                 <p className="arch-diag-summary">
                   {inspectedDiagnostic.summary}
                 </p>
-                {selectedMeasurement?.timings && (
+                {activeMeasurement?.timings && (
                   <div
                     className="arch-timing-breakdown"
                     aria-label="Turn stage timings"
                   >
                     <div className="arch-timing-head">
-                      <span>Turn timings</span>
                       <span>
-                        {(selectedMeasurement.timings.totalMs / 1000).toFixed(
-                          1,
-                        )}
-                        s total
+                        {isSimulatedTrace
+                          ? 'Simulated turn timings'
+                          : 'Turn timings'}
+                      </span>
+                      <span>
+                        {(activeMeasurement.timings.totalMs / 1000).toFixed(1)}s
+                        total
                       </span>
                     </div>
                     <ul className="arch-probe-list arch-timing-list">
-                      {selectedMeasurement.timings.triageMs !== undefined && (
+                      {activeMeasurement.timings.triageMs !== undefined && (
                         <li
                           className="arch-probe-row"
                           data-health={
-                            selectedMeasurement.timings.triageMs >=
+                            activeMeasurement.timings.triageMs >=
                               SLOW_TRIAGE_MS &&
-                            selectedMeasurement.timings.triageMs >=
-                              selectedMeasurement.timings.totalMs / 2
+                            activeMeasurement.timings.triageMs >=
+                              activeMeasurement.timings.totalMs / 2
                               ? 'warning'
                               : 'healthy'
                           }
@@ -2069,10 +2392,10 @@ export function ArchitectureFlowView({
                           <span
                             className="arch-service-dot"
                             data-health={
-                              selectedMeasurement.timings.triageMs >=
+                              activeMeasurement.timings.triageMs >=
                                 SLOW_TRIAGE_MS &&
-                              selectedMeasurement.timings.triageMs >=
-                                selectedMeasurement.timings.totalMs / 2
+                              activeMeasurement.timings.triageMs >=
+                                activeMeasurement.timings.totalMs / 2
                                 ? 'warning'
                                 : 'healthy'
                             }
@@ -2081,15 +2404,14 @@ export function ArchitectureFlowView({
                           <span className="arch-probe-name">Triage</span>
                           <span className="arch-probe-detail">
                             {(
-                              selectedMeasurement.timings.triageMs / 1000
+                              activeMeasurement.timings.triageMs / 1000
                             ).toFixed(1)}
-                            s ·{' '}
-                            {Math.round(selectedMeasurement.timings.triageMs)}ms
+                            s · {Math.round(activeMeasurement.timings.triageMs)}
+                            ms
                           </span>
                         </li>
                       )}
-                      {selectedMeasurement.timings.specialistMs !==
-                        undefined && (
+                      {activeMeasurement.timings.specialistMs !== undefined && (
                         <li
                           className="arch-probe-row"
                           data-health={
@@ -2110,65 +2432,77 @@ export function ArchitectureFlowView({
                             aria-hidden="true"
                           />
                           <span className="arch-probe-name">
-                            {(selectedMeasurement.timings.specialists?.length ??
+                            {(activeMeasurement.timings.specialists?.length ??
                               0) > 1
                               ? 'Specialists'
                               : 'Specialist'}
                           </span>
                           <span className="arch-probe-detail">
                             {(
-                              selectedMeasurement.timings.specialistMs / 1000
+                              activeMeasurement.timings.specialistMs / 1000
                             ).toFixed(1)}
                             s ·{' '}
-                            {Math.round(
-                              selectedMeasurement.timings.specialistMs,
-                            )}
+                            {Math.round(activeMeasurement.timings.specialistMs)}
                             ms
                           </span>
                         </li>
                       )}
-                      {selectedMeasurement.timings.specialists?.map(
-                        (branch) => {
-                          const slowest = slowestSpecialist(
-                            selectedMeasurement.timings,
-                          )
-                          const isSlowest =
-                            (selectedMeasurement.timings?.specialists?.length ??
-                              0) > 1 && slowest?.id === branch.id
-                          const branchHealth =
-                            branch.status === 'failed'
-                              ? 'error'
-                              : branch.status === 'incomplete' ||
-                                  (isSlowest &&
-                                    activeDiagnosis?.badge === 'SLOW')
-                                ? 'warning'
-                                : 'healthy'
-                          return (
-                            <li
-                              key={branch.id}
-                              className="arch-probe-row arch-timing-branch"
+                      {isSimulatedTrace &&
+                        activeWalkthrough?.toolMs !== undefined && (
+                          <li className="arch-probe-row" data-health="healthy">
+                            <span
+                              className="arch-service-dot"
+                              data-health="healthy"
+                              aria-hidden="true"
+                            />
+                            <span className="arch-probe-name">MCP tools</span>
+                            <span className="arch-probe-detail">
+                              {Math.round(activeWalkthrough.toolMs)}ms
+                              {activeWalkthrough.toolNames?.length
+                                ? ` · ${activeWalkthrough.toolNames.length} checks`
+                                : ''}
+                            </span>
+                          </li>
+                        )}
+                      {activeMeasurement.timings.specialists?.map((branch) => {
+                        const slowest = slowestSpecialist(
+                          activeMeasurement.timings,
+                        )
+                        const isSlowest =
+                          (activeMeasurement.timings?.specialists?.length ??
+                            0) > 1 && slowest?.id === branch.id
+                        const branchHealth =
+                          branch.status === 'failed'
+                            ? 'error'
+                            : branch.status === 'incomplete' ||
+                                (isSlowest && activeDiagnosis?.badge === 'SLOW')
+                              ? 'warning'
+                              : 'healthy'
+                        return (
+                          <li
+                            key={branch.id}
+                            className="arch-probe-row arch-timing-branch"
+                            data-health={branchHealth}
+                          >
+                            <span
+                              className="arch-service-dot"
                               data-health={branchHealth}
-                            >
-                              <span
-                                className="arch-service-dot"
-                                data-health={branchHealth}
-                                aria-hidden="true"
-                              />
-                              <span className="arch-probe-name">
-                                {branch.label}
-                              </span>
-                              <span className="arch-probe-detail">
-                                {branch.status !== 'completed'
-                                  ? `${branch.status} · `
-                                  : isSlowest
-                                    ? 'slowest · '
-                                    : ''}
-                                {Math.round(branch.elapsedMs)}ms
-                              </span>
-                            </li>
-                          )
-                        },
-                      )}
+                              aria-hidden="true"
+                            />
+                            <span className="arch-probe-name">
+                              {branch.label}
+                            </span>
+                            <span className="arch-probe-detail">
+                              {branch.status !== 'completed'
+                                ? `${branch.status} · `
+                                : isSlowest
+                                  ? 'slowest · '
+                                  : ''}
+                              {Math.round(branch.elapsedMs)}ms
+                            </span>
+                          </li>
+                        )
+                      })}
                     </ul>
                   </div>
                 )}
@@ -2275,14 +2609,40 @@ export function ArchitectureFlowView({
                 </ul>
               </div>
             )}
-            <dl className="arch-spec-grid">
-              {Object.entries(inspectedNode.specs).map(([key, value]) => (
-                <div key={key} className="arch-spec-row">
-                  <dt className="arch-spec-k">{key}</dt>
-                  <dd className="arch-spec-v">{value}</dd>
-                </div>
-              ))}
-            </dl>
+            {isLab ? (
+              <details className="arch-specs-disclosure" open={specsOpen}>
+                <summary
+                  className="arch-specs-summary"
+                  onClick={(event) => {
+                    event.preventDefault()
+                    setSpecsOverride({
+                      key: specsContextKey,
+                      open: !specsOpen,
+                    })
+                  }}
+                >
+                  <span>Infrastructure specs</span>
+                  <ChevronDown size={14} aria-hidden="true" />
+                </summary>
+                <dl className="arch-spec-grid">
+                  {Object.entries(inspectedNode.specs).map(([key, value]) => (
+                    <div key={key} className="arch-spec-row">
+                      <dt className="arch-spec-k">{key}</dt>
+                      <dd className="arch-spec-v">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </details>
+            ) : (
+              <dl className="arch-spec-grid">
+                {Object.entries(inspectedNode.specs).map(([key, value]) => (
+                  <div key={key} className="arch-spec-row">
+                    <dt className="arch-spec-k">{key}</dt>
+                    <dd className="arch-spec-v">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
           </section>
 
           {(!isLab || activeDiagnosis) && (
@@ -2299,7 +2659,11 @@ export function ArchitectureFlowView({
                     : 'Simulated Flow Steps'}
                 </h2>
                 <span className="arch-orient-tag">
-                  {activeDiagnosis ? 'Inferred path' : 'Illustrative'}
+                  {isSimulatedTrace
+                    ? 'Simulated walkthrough'
+                    : activeDiagnosis
+                      ? 'Inferred path'
+                      : 'Illustrative'}
                 </span>
               </div>
               <div

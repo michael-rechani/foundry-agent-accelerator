@@ -25,6 +25,7 @@ export const FOUNDRY_AGENT_SLOW_MS = 2500
 export const COSMOS_PROBE_SLOW_MS = 500
 export const MCP_PROBE_SLOW_MS = 300
 export const SLOW_TURN_MS = 15000
+export const SLOW_SPECIALIST_MS = 8000
 export const SLOW_TRIAGE_MS = 3000
 
 export type NodeHealthStatus =
@@ -482,7 +483,10 @@ export function diagnoseMeasurement(
         ? `Routed via Auto-route to ${measurement.routedTarget}.`
         : `Handled directly by ${measurement.agent}.`
     const effectiveMs = effectiveTurnDurationMs(measurement)
-    if (effectiveMs >= SLOW_TURN_MS) {
+    const specialistMs = measurement.timings?.specialistMs
+    const specialistSlow =
+      specialistMs !== undefined && specialistMs >= SLOW_SPECIALIST_MS
+    if (effectiveMs >= SLOW_TURN_MS || specialistSlow) {
       const slowDurationLabel = `${(effectiveMs / 1000).toFixed(1)}s`
       const timings = measurement.timings
       const triageMs = timings?.triageMs
@@ -503,7 +507,11 @@ export function diagnoseMeasurement(
           ? `${breakdown}. Auto-route triage took most of the turn time.`
           : isMulti && slowest
             ? `${breakdown}. Parallel specialist execution waited on ${slowest.label}.`
-            : `${breakdown}. ${routeSummary}`
+            : triageMs !== undefined &&
+                specialistMs !== undefined &&
+                effectiveMs < SLOW_TURN_MS
+              ? `${breakdown}. App Router triage stayed fast while the Foundry specialist dominated turn latency.`
+              : `${breakdown}. ${routeSummary}`
         : `${routeSummary} Reply exceeded the ${(SLOW_TURN_MS / 1000).toFixed(0)}s slow-turn threshold.`
       return {
         ...base,
@@ -567,6 +575,54 @@ export function diagnoseMeasurement(
       checks: [
         'Retry the message if you still need an answer.',
         'If replies routinely take >15s, inspect cold-start latency on the hosted agent or model router.',
+      ],
+    }
+  }
+
+  // Microsoft Foundry model-router rate limit (HTTP 429 rate_limited)
+  if (code === 'rate_limited') {
+    const path = outboundPathTo(archMode, routedViaAuto, 'router')
+    return {
+      ...base,
+      status: 'error',
+      badge: 'RATE LIMITED (429)',
+      headline: 'Microsoft Foundry model-router hit rate limits (HTTP 429)',
+      detail:
+        measurement.message ||
+        'The Foundry model-router deployment rejected this turn because TPM or RPM quota was exhausted.',
+      faultNodeId: 'router',
+      activeNodes: path.nodes,
+      activeEdges: path.edges,
+      waves: path.waves,
+      checks: [
+        'Check model-router TPM/RPM quota and 429 throttling metrics in Microsoft Foundry and Azure Monitor.',
+        'Verify whether APIM AI Gateway token-rate limits or GlobalStandard deployment capacity were exceeded.',
+        'Increase model-router TPM capacity in terraform/model-router.tf or retry with backoff.',
+      ],
+    }
+  }
+
+  // Private Link DNS or Entra RBAC authorization failure (HTTP 403 forbidden)
+  if (code === 'forbidden') {
+    const targetNode = archMode === 'current' ? 'coordinator' : 'workers'
+    const targetEdge = archMode === 'current' ? 'e-pe-coord' : 'e-pe-work'
+    return {
+      ...base,
+      status: 'error',
+      badge: 'PRIVATE AUTH / DNS (403)',
+      headline:
+        'Private Link DNS or Entra RBAC denied backend access (HTTP 403)',
+      detail:
+        measurement.message ||
+        'The private call to Microsoft Foundry was rejected due to missing Entra Managed Identity RBAC or Private DNS misrouting.',
+      faultNodeId: 'pebus',
+      activeNodes: ['client', 'frontdoor', 'aca', 'pebus', targetNode],
+      activeEdges: ['e-client-afd', 'e-afd-aca', 'e-aca-pe', targetEdge],
+      waves: [['e-client-afd'], ['e-afd-aca'], ['e-aca-pe'], [targetEdge]],
+      checks: [
+        'Verify Private DNS zones (privatelink.services.ai.azure.com, cognitiveservices.azure.com) resolve to Private Endpoint NICs.',
+        'Confirm the Container App User-Assigned Managed Identity holds Azure AI User and Cognitive Services User RBAC.',
+        'Confirm public_network_access_enabled = false is not blocking traffic routed outside the Private Endpoint.',
       ],
     }
   }
@@ -1540,4 +1596,355 @@ export function getNodeDiagnostic(
     agentProbes,
     checks,
   }
+}
+
+export type SimulatedWalkthroughId =
+  | 'healthy-private-flow'
+  | 'rate-limit-429'
+  | 'slow-specialist'
+  | 'private-auth-dns-fault'
+
+export type SimulatedWalkthrough = {
+  id: SimulatedWalkthroughId
+  label: string
+  shortSummary: string
+  tone: 'healthy' | 'warning' | 'error'
+  toolNames?: string[]
+  foundryMs?: number
+  toolMs?: number
+  includesCosmos?: boolean
+  measurement: Measurement
+}
+
+export const GUIDED_WALKTHROUGHS: readonly SimulatedWalkthrough[] = [
+  {
+    id: 'healthy-private-flow',
+    label: 'Healthy Private Flow',
+    shortSummary: 'Auto-Route → Specialist → MCP → Cosmos DB',
+    tone: 'healthy',
+    toolNames: ['lookup_account_plan', 'calculate_sla_elapsed'],
+    foundryMs: 1180,
+    toolMs: 185,
+    includesCosmos: true,
+    measurement: {
+      id: 'sim-healthy-private-flow',
+      agent: 'Auto-route',
+      agentId: 'auto',
+      outcome: 'completed',
+      duration: 1860,
+      at: 0,
+      reference: 'SIM-HEALTHY-01',
+      routedViaAuto: true,
+      routedTarget: 'Customer Support',
+      toolCount: 2,
+      deployment: 'model-router',
+      reportedModels: ['gpt-5-mini'],
+      timings: {
+        totalMs: 1860,
+        triageMs: 410,
+        specialistMs: 1365,
+        specialists: [
+          {
+            id: 'customer-support-escalation',
+            label: 'Customer Support',
+            elapsedMs: 1365,
+            status: 'completed',
+          },
+        ],
+      },
+    },
+  },
+  {
+    id: 'rate-limit-429',
+    label: '429 Rate Limit',
+    shortSummary: 'Foundry model-router quota throttled',
+    tone: 'error',
+    measurement: {
+      id: 'sim-rate-limit-429',
+      agent: 'Auto-route',
+      agentId: 'auto',
+      outcome: 'failed',
+      duration: 1420,
+      at: 0,
+      reference: 'SIM-429-QUOTA',
+      httpStatus: 429,
+      errorCode: 'rate_limited',
+      routedViaAuto: true,
+      routedTarget: 'Finance & Billing',
+      deployment: 'model-router',
+      message:
+        'Microsoft Foundry model-router returned HTTP 429 (rate_limited): TPM quota exhausted.',
+      timings: {
+        totalMs: 1420,
+        triageMs: 360,
+        specialistMs: 1060,
+      },
+    },
+  },
+  {
+    id: 'slow-specialist',
+    label: 'Slow Specialist',
+    shortSummary: '340ms triage vs 8.9s Foundry specialist',
+    tone: 'warning',
+    foundryMs: 8890,
+    measurement: {
+      id: 'sim-slow-specialist',
+      agent: 'Auto-route',
+      agentId: 'auto',
+      outcome: 'completed',
+      duration: 9420,
+      at: 0,
+      reference: 'SIM-SLOW-SPEC',
+      routedViaAuto: true,
+      routedTarget: 'Finance & Billing',
+      deployment: 'model-router',
+      reportedModels: ['gpt-5'],
+      timings: {
+        totalMs: 9420,
+        triageMs: 340,
+        specialistMs: 8890,
+        specialists: [
+          {
+            id: 'finance-contract-control',
+            label: 'Finance & Billing',
+            elapsedMs: 8890,
+            status: 'completed',
+          },
+        ],
+      },
+    },
+  },
+  {
+    id: 'private-auth-dns-fault',
+    label: 'Private Auth / DNS Fault',
+    shortSummary: '403 Private Link / Entra RBAC denied',
+    tone: 'error',
+    measurement: {
+      id: 'sim-private-auth-dns-fault',
+      agent: 'Finance & Billing',
+      agentId: 'finance-contract-control',
+      outcome: 'failed',
+      duration: 620,
+      at: 0,
+      reference: 'SIM-403-PRIVATE',
+      httpStatus: 403,
+      errorCode: 'forbidden',
+      message:
+        'Private Endpoint call to Microsoft Foundry returned HTTP 403 (forbidden): Private DNS or Entra RBAC denied access.',
+    },
+  },
+]
+
+export function getGuidedWalkthrough(
+  id: SimulatedWalkthroughId | null | undefined,
+): SimulatedWalkthrough | null {
+  if (!id) return null
+  return GUIDED_WALKTHROUGHS.find((item) => item.id === id) ?? null
+}
+
+export function diagnoseGuidedWalkthrough(
+  walkthrough: SimulatedWalkthrough,
+  archMode: ArchMode,
+): RequestDiagnosis {
+  const diag = diagnoseMeasurement(walkthrough.measurement, archMode)
+  if (!walkthrough.includesCosmos) return diag
+  const activeNodes = diag.activeNodes.includes('cosmos')
+    ? diag.activeNodes
+    : [...diag.activeNodes, 'cosmos']
+  const activeEdges = diag.activeEdges.includes('e-pe-cosmos')
+    ? diag.activeEdges
+    : [...diag.activeEdges, 'e-pe-cosmos']
+  const waves = [...diag.waves, ['e-pe-cosmos']]
+  const toolPart =
+    walkthrough.toolNames && walkthrough.toolNames.length > 0
+      ? ` MCP tools (${walkthrough.toolMs ?? 0}ms): ${walkthrough.toolNames.join(', ')}.`
+      : ''
+  const foundryPart =
+    walkthrough.foundryMs !== undefined
+      ? ` Foundry model ${walkthrough.foundryMs}ms.`
+      : ''
+  return {
+    ...diag,
+    detail:
+      `${diag.detail}${foundryPart}${toolPart} Thread state persisted privately to Cosmos DB.`.trim(),
+    activeNodes,
+    activeEdges,
+    waves,
+  }
+}
+
+export function findMeasurementByTarget(
+  measurements: Measurement[],
+  targetId: string | null | undefined,
+): Measurement | null {
+  const needle = targetId?.trim()
+  if (!needle) return null
+  return (
+    measurements.find(
+      (item) =>
+        item.id === needle ||
+        (item.reference !== undefined && item.reference === needle),
+    ) ?? null
+  )
+}
+
+export function getNodeProbeLatencyMs(
+  health: DependencyHealthSnapshot | null,
+  nodeId: string,
+): number | null {
+  const data = health?.data
+  if (!data || health?.loading || health?.authExpired || health?.error) {
+    return null
+  }
+  if (nodeId === 'workers') {
+    const ms =
+      data.foundryDetail?.elapsedMs ?? slowestFoundryAgentMs(data.foundryDetail)
+    return ms !== undefined ? Math.round(ms) : null
+  }
+  if (nodeId === 'cosmos') {
+    return data.cosmosDetail?.elapsedMs !== undefined
+      ? Math.round(data.cosmosDetail.elapsedMs)
+      : null
+  }
+  if (nodeId === 'aca') {
+    return data.mcpDetail?.elapsedMs !== undefined
+      ? Math.round(data.mcpDetail.elapsedMs)
+      : null
+  }
+  if (nodeId === 'search') {
+    if (data.mcpDetail?.searchStatus === 'disabled') return null
+    return data.mcpDetail?.searchMs !== undefined
+      ? Math.round(data.mcpDetail.searchMs)
+      : null
+  }
+  return null
+}
+
+export type DiagnosticReportInput = {
+  timestamp?: string
+  mode: 'live-trace' | 'simulated-walkthrough' | 'live-health'
+  overview: LiveHealthOverview
+  health: DependencyHealthSnapshot | null
+  diagnosis: RequestDiagnosis | null
+  measurement?: Measurement | null
+  walkthrough?: SimulatedWalkthrough | null
+  inspectedNodeName?: string
+  inspectedNodeDiagnostic?: NodeDiagnostic | null
+}
+
+function serviceLatencySuffix(
+  serviceId: ServiceCheckChip['id'],
+  health: DependencyHealthSnapshot | null,
+): string {
+  const data = health?.data
+  if (!data) return ''
+  if (serviceId === 'foundry') {
+    const ms =
+      data.foundryDetail?.elapsedMs ?? slowestFoundryAgentMs(data.foundryDetail)
+    if (ms !== undefined) return ` (latency_ms: ${Math.round(ms)})`
+  }
+  if (serviceId === 'cosmos' && data.cosmosDetail?.elapsedMs !== undefined) {
+    return ` (latency_ms: ${Math.round(data.cosmosDetail.elapsedMs)})`
+  }
+  if (serviceId === 'mcp' && data.mcpDetail?.elapsedMs !== undefined) {
+    const searchPart =
+      data.mcpDetail.searchStatus &&
+      data.mcpDetail.searchStatus !== 'disabled' &&
+      data.mcpDetail.searchMs !== undefined
+        ? `, search_ms: ${Math.round(data.mcpDetail.searchMs)}`
+        : ''
+    return ` (latency_ms: ${Math.round(data.mcpDetail.elapsedMs)}${searchPart})`
+  }
+  return ''
+}
+
+export function buildDiagnosticReport(input: DiagnosticReportInput): string {
+  const timestamp = input.timestamp ?? new Date().toISOString()
+  const modeLabel =
+    input.mode === 'live-trace'
+      ? 'Live trace'
+      : input.mode === 'simulated-walkthrough'
+        ? 'Simulated walkthrough (not a real Azure request)'
+        : 'Live health snapshot'
+
+  const lines: string[] = [
+    '# Foundry Agent Lab — Diagnostic Report',
+    '',
+    `- **Timestamp**: ${timestamp}`,
+    `- **Mode**: ${modeLabel}`,
+    `- **Overall Health**: ${input.overview.label} (${input.overview.status})`,
+    '',
+    '## Live Dependency Health',
+  ]
+
+  for (const service of input.overview.services) {
+    const latency = serviceLatencySuffix(service.id, input.health)
+    lines.push(
+      `- **${service.name}**: ${service.statusLabel} (${service.status})${latency}`,
+    )
+  }
+
+  if (input.diagnosis) {
+    const diag = input.diagnosis
+    const m = input.measurement ?? input.walkthrough?.measurement ?? null
+    lines.push('', '## Active Trace')
+    if (input.walkthrough) {
+      lines.push(`- **Walkthrough**: ${input.walkthrough.label}`)
+    } else {
+      lines.push(`- **Agent**: ${diag.agent}`)
+    }
+    lines.push(
+      `- **Verdict**: ${diag.badge} (${diag.status}) — ${diag.headline}`,
+    )
+    lines.push(`- **Fault Node**: ${diag.faultNodeId ?? 'None (healthy)'}`)
+    if (m?.httpStatus !== undefined) {
+      lines.push(`- **HTTP Status**: ${m.httpStatus}`)
+    }
+    if (m?.errorCode) {
+      lines.push(`- **Error Code**: ${m.errorCode}`)
+    }
+    lines.push(`- **Reference**: ${diag.reference ?? 'Unavailable'}`)
+    if (diag.modelLabel && diag.modelLabel !== '—') {
+      lines.push(`- **Model**: ${diag.modelLabel}`)
+    }
+
+    const timingParts: string[] = [`elapsed_ms=${Math.round(diag.durationMs)}`]
+    if (diag.timings?.triageMs !== undefined) {
+      timingParts.push(`triage_ms=${Math.round(diag.timings.triageMs)}`)
+    }
+    const foundryMs = input.walkthrough?.foundryMs ?? diag.timings?.specialistMs
+    if (foundryMs !== undefined) {
+      timingParts.push(`foundry_ms=${Math.round(foundryMs)}`)
+    }
+    if (input.walkthrough?.toolMs !== undefined) {
+      timingParts.push(`tool_ms=${Math.round(input.walkthrough.toolMs)}`)
+    }
+    lines.push(`- **Stage Timings**: ${timingParts.join(', ')}`)
+
+    if (diag.checks.length > 0) {
+      lines.push('', '## Recommended Checks')
+      for (const check of diag.checks) {
+        lines.push(`- ${check}`)
+      }
+    }
+  } else if (input.inspectedNodeDiagnostic) {
+    lines.push('', '## Inspected Component')
+    if (input.inspectedNodeName) {
+      lines.push(`- **Component**: ${input.inspectedNodeName}`)
+    }
+    lines.push(
+      `- **Status**: ${input.inspectedNodeDiagnostic.statusLabel} (${input.inspectedNodeDiagnostic.status})`,
+    )
+    if (input.inspectedNodeDiagnostic.probeMeta) {
+      lines.push(`- **Probe**: ${input.inspectedNodeDiagnostic.probeMeta}`)
+    }
+    if (input.inspectedNodeDiagnostic.checks.length > 0) {
+      lines.push('', '## Recommended Checks')
+      for (const check of input.inspectedNodeDiagnostic.checks) {
+        lines.push(`- ${check}`)
+      }
+    }
+  }
+
+  return lines.join('\n')
 }

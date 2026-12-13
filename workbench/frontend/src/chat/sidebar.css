@@ -116,6 +116,21 @@
   margin-left: auto;
   font: 10px var(--mono);
 }
+.nav-alert-badge {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--danger-action);
+  color: var(--on-danger);
+  font: 700 11px/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
 .micro-label {
   font: 10px/1.6 var(--mono);
   color: var(--muted);

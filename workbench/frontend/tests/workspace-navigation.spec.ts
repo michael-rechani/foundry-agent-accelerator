@@ -36,6 +36,13 @@ test('workspace pages update their links and support reload and Back/Forward', a
   await expect(
     workspaceNav(page).getByRole('button', { name: /^Build your own/ }),
   ).toHaveAttribute('aria-current', 'page')
+  await workspaceNav(page)
+    .getByRole('button', { name: /^Troubleshoot/ })
+    .click()
+  await expect(page).toHaveURL(/#architecture$/)
+  await expect(
+    workspaceNav(page).getByRole('button', { name: /^Troubleshoot/ }),
+  ).toHaveAttribute('aria-current', 'page')
   await page.evaluate(() => {
     window.location.hash = ''
   })

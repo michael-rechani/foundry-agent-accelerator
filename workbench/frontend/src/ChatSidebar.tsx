@@ -34,6 +34,7 @@ type Item = {
   icon: LucideIcon
   enabled?: boolean
   count?: number
+  alertCount?: number
   current?: boolean
   onSelect?: () => void
 }
@@ -44,9 +45,9 @@ const sectionOf: Record<View, Section> = {
   build: 'primary',
   create: 'primary',
   created: 'primary',
+  architecture: 'primary',
   history: 'diagnostics',
   operations: 'diagnostics',
-  architecture: 'diagnostics',
   performance: 'diagnostics',
   log: 'diagnostics',
 }
@@ -61,6 +62,7 @@ export function ChatSidebar({
   createdCount,
   historyCount,
   requestCount,
+  troubleshootAlertCount = 0,
   hood,
   foundryPortal,
   mobileOpen = false,
@@ -81,6 +83,7 @@ export function ChatSidebar({
   createdCount?: number
   historyCount?: number
   requestCount: number
+  troubleshootAlertCount?: number
   hood: boolean
   foundryPortal?: string | null
   mobileOpen?: boolean
@@ -125,6 +128,13 @@ export function ChatSidebar({
           current: buildViews.includes(view),
           onSelect: onBuild,
         },
+        {
+          view: 'architecture',
+          label: 'Troubleshoot',
+          icon: Network,
+          alertCount:
+            troubleshootAlertCount > 0 ? troubleshootAlertCount : undefined,
+        },
       ],
     },
     {
@@ -133,7 +143,6 @@ export function ChatSidebar({
       hood: true,
       items: [
         { view: 'operations', label: 'Overview', icon: Activity },
-        { view: 'architecture', label: 'Troubleshoot', icon: Network },
         { view: 'performance', label: 'Performance & pricing', icon: Activity },
         {
           view: 'log',
@@ -242,7 +251,16 @@ export function ChatSidebar({
                     >
                       <Icon size={18} />
                       <span>{item.label}</span>
-                      {item.count !== undefined && <small>{item.count}</small>}
+                      {item.alertCount !== undefined && item.alertCount > 0 ? (
+                        <span
+                          className="nav-alert-badge"
+                          aria-label={`${item.alertCount} ${item.alertCount === 1 ? 'alert' : 'alerts'}`}
+                        >
+                          {item.alertCount}
+                        </span>
+                      ) : item.count !== undefined ? (
+                        <small>{item.count}</small>
+                      ) : null}
                     </button>
                   )
                 })}
@@ -259,9 +277,7 @@ export function ChatSidebar({
             <span>
               Developer tools
               <small>
-                {hood
-                  ? 'Architecture, pricing & logs'
-                  : 'Hidden in showcase view'}
+                {hood ? 'Overview, pricing & logs' : 'Hidden in showcase view'}
               </small>
             </span>
             <input
