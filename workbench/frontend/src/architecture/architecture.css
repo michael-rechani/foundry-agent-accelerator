@@ -45,7 +45,7 @@
 }
 
 .secondary-view.arch-secondary-view {
-  padding: 14px 20px 20px;
+  padding: 10px 18px 18px;
 }
 
 .arch-explorer {
@@ -147,6 +147,79 @@
   padding: 12px 14px 18px;
 }
 
+/* ---------- Lab Mode: Fluent 2 Theme Cohesion + High-Contrast Blueprint Canvas ---------- */
+.arch-explorer.is-lab {
+  --arch-bg: var(--bg);
+  --arch-surface: var(--surface);
+  --arch-surface-2: var(--surface-subtle);
+  --arch-surface-elev: var(--surface-hover);
+  --arch-border: var(--line);
+  --arch-border-strong: var(--accent-line);
+  --arch-text: var(--text);
+  --arch-text-muted: var(--text-secondary);
+  --arch-text-dim: var(--muted);
+  --arch-mono: var(--mono);
+  --arch-c-edge: var(--accent);
+  --arch-h-healthy: var(--success-fg);
+  --arch-h-warning: var(--warning-fg);
+  --arch-h-error: var(--danger-fg);
+  --arch-h-checking: var(--accent);
+  --arch-h-off: var(--muted);
+  --arch-shadow-card: 0 1px 3px var(--shadow-soft);
+  gap: 6px;
+}
+
+:root[data-look='aurora'] .arch-explorer.is-lab {
+  --arch-surface: var(--look-glass-strong, var(--surface));
+  --arch-surface-2: var(--surface-subtle);
+  --arch-border: var(--line);
+  --arch-shadow-card: 0 2px 10px var(--shadow-soft);
+}
+
+:root[data-look='console'] .arch-explorer.is-lab {
+  --arch-shadow-card: none;
+}
+
+/* Keep the SVG network diagram on a crisp dark blueprint canvas across every
+   Lab theme (Dark, Light, Aurora, Console) so private-link flows and fault
+   highlights always stand out at high contrast. */
+.arch-explorer.is-lab .arch-stage-wrap {
+  padding: 8px 10px 10px;
+  background: #070d1a;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 10px;
+  --arch-surface: #0d1526;
+  --arch-surface-2: #121d33;
+  --arch-surface-elev: #162440;
+  --arch-text: #eef4ff;
+  --arch-text-muted: #9eb4d4;
+  --arch-text-dim: #7b93b8;
+  --arch-node-fill: #101b30;
+  --arch-node-fill-hover: #172745;
+  --arch-node-stroke: rgba(148, 163, 184, 0.3);
+  --arch-conduit-idle: rgba(148, 163, 184, 0.28);
+  --arch-arrow-idle: rgba(148, 163, 184, 0.52);
+  --arch-c-edge: #38bdf8;
+  --arch-c-comms: #fbbf24;
+  --arch-c-ai: #a78bfa;
+  --arch-c-data: #2dd4bf;
+  --arch-c-ops: #fb7185;
+  --arch-c-dns: #60a5fa;
+  --arch-h-healthy: #34d399;
+  --arch-h-warning: #fbbf24;
+  --arch-h-error: #f87171;
+  --arch-h-checking: #38bdf8;
+  --arch-h-off: #94a3b8;
+  --arch-zone-work-fill: rgba(56, 189, 248, 0.055);
+  --arch-zone-work-stroke: rgba(56, 189, 248, 0.42);
+  --arch-zone-paas-fill: rgba(167, 139, 250, 0.06);
+  --arch-zone-paas-stroke: rgba(167, 139, 250, 0.42);
+  --arch-zone-data-fill: rgba(45, 212, 191, 0.055);
+  --arch-zone-data-stroke: rgba(45, 212, 191, 0.42);
+  --arch-zone-ops-fill: rgba(251, 113, 133, 0.045);
+  --arch-zone-ops-stroke: rgba(251, 113, 133, 0.34);
+}
+
 /* Tone mapping via data attributes (zero inline styles) */
 .arch-explorer [data-tone='edge'] {
   --arch-tone: var(--arch-c-edge);
@@ -182,6 +255,24 @@
   border: 1px solid var(--arch-border);
   border-radius: 12px;
   box-shadow: var(--arch-shadow-card);
+}
+
+.arch-topbar.is-lab-bar {
+  padding: 6px 11px;
+  gap: 6px 10px;
+  border-radius: 10px;
+}
+
+.arch-lab-bar-lead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.arch-topbar.is-lab-bar .arch-brand-title {
+  font-size: 16px;
 }
 
 .arch-brand {
@@ -338,6 +429,54 @@
 
 .arch-btn-repo {
   border-color: var(--arch-border-strong);
+}
+
+.arch-btn-primary {
+  background: var(--accent-fill, var(--arch-c-edge));
+  border-color: var(--accent-fill, var(--arch-c-edge));
+  color: var(--on-accent, #ffffff);
+}
+
+.arch-btn-primary:hover {
+  background: var(--accent-fill-hover, var(--arch-c-edge));
+  border-color: var(--accent-fill-hover, var(--arch-c-edge));
+  color: var(--on-accent, #ffffff);
+}
+
+.arch-btn-replay {
+  border-color: color-mix(in srgb, var(--arch-c-edge) 42%, var(--arch-border));
+}
+
+.arch-btn.is-copied {
+  border-color: color-mix(
+    in srgb,
+    var(--arch-h-healthy) 48%,
+    var(--arch-border)
+  );
+  background: color-mix(
+    in srgb,
+    var(--arch-h-healthy) 12%,
+    var(--arch-surface)
+  );
+  color: var(--arch-h-healthy);
+}
+
+.arch-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+  transform: none;
+}
+
+.arch-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 /* ---------- Architecture mode switcher ---------- */
@@ -950,7 +1089,7 @@
 }
 
 .arch-stat-lbl {
-  font-size: 9.5px;
+  font-size: 10px;
   color: var(--arch-text-dim);
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -1009,7 +1148,7 @@
 }
 
 .arch-spec-k {
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -1087,8 +1226,8 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px 12px;
-  padding: 8px 12px;
+  gap: 6px 10px;
+  padding: 6px 11px;
   background: var(--arch-surface);
   border: 1px solid
     color-mix(
@@ -1098,6 +1237,126 @@
     );
   border-radius: 10px;
   box-shadow: var(--arch-shadow-card);
+}
+
+/* ---------- Guided Fault & Flow Walkthrough Strip ---------- */
+.arch-walkthrough-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 6px 11px;
+  background: var(--arch-surface);
+  border: 1px solid var(--arch-border);
+  border-radius: 10px;
+  box-shadow: var(--arch-shadow-card);
+}
+
+.arch-walkthrough-bar.is-simulated {
+  border-color: color-mix(
+    in srgb,
+    var(--arch-h-warning) 44%,
+    var(--arch-border)
+  );
+  background: color-mix(in srgb, var(--arch-h-warning) 5%, var(--arch-surface));
+}
+
+.arch-walkthrough-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.arch-walkthrough-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--arch-text-muted);
+  white-space: nowrap;
+}
+
+.arch-walkthrough-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+}
+
+.arch-walkthrough-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--arch-border);
+  background: var(--arch-surface-2);
+  color: var(--arch-text);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    border-color 0.14s ease,
+    background-color 0.14s ease;
+}
+
+.arch-walkthrough-btn:hover {
+  border-color: var(--arch-health, var(--arch-border-strong));
+  background: color-mix(
+    in srgb,
+    var(--arch-health, var(--arch-c-edge)) 10%,
+    var(--arch-surface-2)
+  );
+}
+
+.arch-walkthrough-btn.is-active {
+  border-color: var(--arch-health, var(--arch-c-edge));
+  background: color-mix(
+    in srgb,
+    var(--arch-health, var(--arch-c-edge)) 15%,
+    var(--arch-surface)
+  );
+}
+
+.arch-walkthrough-btn:focus-visible,
+.arch-specs-summary:focus-visible {
+  outline: 2px solid var(--arch-c-edge);
+  outline-offset: 2px;
+}
+
+.arch-walkthrough-clear {
+  padding: 3px 8px;
+  font-size: 10.5px;
+}
+
+.arch-sim-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-family: var(--arch-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--arch-h-warning);
+  background: color-mix(
+    in srgb,
+    var(--arch-h-warning) 14%,
+    var(--arch-surface)
+  );
+  border: 1px solid
+    color-mix(in srgb, var(--arch-h-warning) 44%, var(--arch-border));
+  white-space: nowrap;
+}
+
+.arch-sim-badge.is-inline {
+  padding: 1px 7px;
+  font-size: 10px;
 }
 
 .arch-live-summary {
@@ -1243,6 +1502,20 @@
   stroke-width: 1.5;
 }
 
+.arch-latency-pill-bg {
+  fill: #0b1628;
+  stroke: var(--arch-health, #38bdf8);
+  stroke-width: 1;
+  stroke-opacity: 0.72;
+}
+
+.arch-latency-pill-text {
+  font-family: var(--arch-mono);
+  font-size: 8.8px;
+  font-weight: 700;
+  fill: var(--arch-health, #eef4ff);
+}
+
 .arch-health-dot[data-health='error'],
 .arch-health-dot[data-health='checking'] {
   animation: arch-health-pulse 1.8s ease-in-out infinite;
@@ -1288,6 +1561,16 @@
   font-size: 11px;
   line-height: 1.45;
   color: var(--arch-text-muted);
+}
+
+.arch-trace-empty p {
+  margin: 0;
+}
+
+.arch-try-cta {
+  margin-top: 8px;
+  width: 100%;
+  justify-content: center;
 }
 
 .arch-trace-list {
@@ -1354,14 +1637,14 @@
 
 .arch-trace-sub {
   font-family: var(--arch-mono);
-  font-size: 9.5px;
+  font-size: 10px;
   color: var(--arch-health, var(--arch-text-muted));
   font-weight: 700;
 }
 
 .arch-trace-timings {
   font-family: var(--arch-mono);
-  font-size: 9.5px;
+  font-size: 10px;
   color: var(--arch-text-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -1424,13 +1707,51 @@
 
 .arch-node-request-meta {
   font-family: var(--arch-mono);
-  font-size: 9.5px;
+  font-size: 10px;
   color: var(--arch-health, var(--arch-text-muted));
   flex-shrink: 0;
 }
 
-.arch-explorer.is-lab .arch-stage-wrap {
-  padding: 10px 10px 12px;
+.arch-specs-disclosure {
+  margin-top: 6px;
+}
+
+.arch-specs-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--arch-border);
+  background: var(--arch-surface-2);
+  color: var(--arch-text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    border-color 0.14s ease,
+    color 0.14s ease;
+}
+
+.arch-specs-summary::-webkit-details-marker {
+  display: none;
+}
+
+.arch-specs-summary:hover {
+  border-color: var(--arch-border-strong);
+  color: var(--arch-text);
+}
+
+.arch-specs-summary svg {
+  flex-shrink: 0;
+  transition: transform 0.16s ease;
+}
+
+.arch-specs-disclosure[open] > .arch-specs-summary svg {
+  transform: rotate(180deg);
 }
 
 .arch-diag-box {
@@ -1463,7 +1784,7 @@
 .arch-diag-probe-tag {
   margin-left: auto;
   font-family: var(--arch-mono);
-  font-size: 9.5px;
+  font-size: 10px;
   padding: 1px 6px;
   border-radius: 999px;
   border: 1px solid var(--arch-border);
@@ -1565,7 +1886,8 @@
   .arch-health-dot {
     animation: none;
   }
-  .arch-progress-fill {
+  .arch-progress-fill,
+  .arch-specs-summary svg {
     transition: none;
   }
 }

@@ -12,7 +12,7 @@ import { ContinueDialog } from './ContinueDialog'
 import { AgentCreationWorkspace } from './AgentCreationWorkspace'
 import { useCreatedAgents } from './agent-creation-client'
 import { ChatSidebar, type View } from './ChatSidebar'
-import { buildViews } from './navigation'
+import { buildViews, traceIdForHash } from './navigation'
 import { BuildModeBar, TryModeBar } from './TryShowcase'
 import { ChatTopbar } from './ChatTopbar'
 import { useScorecards } from './scorecards-client'
@@ -26,6 +26,7 @@ import type { Measurement } from './performance-stats'
 import { RequestLog } from './RequestLog'
 import { OperationsView } from './OperationsView'
 import { ArchitectureFlowView } from './architecture/ArchitectureFlowView'
+import { buildLiveHealthOverview } from './architecture/troubleshooting'
 import { VoiceLiveWorkspace } from './voice/VoiceLiveWorkspace'
 import { isPreviewId, previewTemplateId } from './library-catalog'
 import { isDesignerId } from './agent-designer'
@@ -107,6 +108,13 @@ export default function ChatWorkspace() {
   const [changing, setChanging] = useState<PendingChange | null>(null)
   const [presenting, setPresenting] = useState(false)
   const [hood, setHood] = useState(loadUnderTheHood)
+  const [traceTarget, setTraceTarget] = useState<{
+    id: string | null
+    seq: number
+  }>(() => {
+    const initial = traceIdForHash(window.location.hash)
+    return { id: initial, seq: initial ? 1 : 0 }
+  })
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [requestedTemplate, setRequestedTemplate] = useState<{
     id: string
@@ -118,6 +126,57 @@ export default function ChatWorkspace() {
     view,
     config?.mode,
   )
+  const inspectTrace = (referenceOrId?: string) => {
+    const trimmed = referenceOrId?.trim() || ''
+    let resolvedId: string | null = trimmed || null
+    if (!resolvedId && measurements.length > 0) {
+      const latestFailed = [...measurements]
+        .reverse()
+        .find(
+          (m) =>
+            m.outcome === 'failed' ||
+            m.outcome === 'timed-out' ||
+            (m.failedTools?.length ?? 0) > 0,
+        )
+      resolvedId =
+        latestFailed?.id ?? measurements[measurements.length - 1]?.id ?? null
+    }
+    setTraceTarget((prev) => ({ id: resolvedId, seq: prev.seq + 1 }))
+    setView('architecture')
+  }
+  const onHashTrace = useEffectEvent((target: string) => {
+    inspectTrace(target)
+  })
+  useEffect(() => {
+    const syncTraceHash = () => {
+      const target = traceIdForHash(window.location.hash)
+      if (target) onHashTrace(target)
+    }
+    window.addEventListener('hashchange', syncTraceHash)
+    window.addEventListener('popstate', syncTraceHash)
+    return () => {
+      window.removeEventListener('hashchange', syncTraceHash)
+      window.removeEventListener('popstate', syncTraceHash)
+    }
+  }, [])
+  const failedMeasurementCount = measurements.filter(
+    (m) =>
+      m.outcome === 'failed' ||
+      m.outcome === 'timed-out' ||
+      (m.failedTools?.length ?? 0) > 0,
+  ).length
+  const degradedDependencyCount =
+    dependencyHealth && !dependencyHealth.loading
+      ? dependencyHealth.authExpired || dependencyHealth.error
+        ? 1
+        : buildLiveHealthOverview(
+            dependencyHealth,
+            [],
+            'streamlined',
+          ).services.filter((service) => service.status === 'error').length
+      : 0
+  const troubleshootAlertCount =
+    failedMeasurementCount + degradedDependencyCount
   const {
     historyBusy,
     savedChats,
@@ -595,6 +654,7 @@ export default function ChatWorkspace() {
         }
         historyCount={historyLoaded ? savedChats.length : undefined}
         requestCount={measurements.length}
+        troubleshootAlertCount={troubleshootAlertCount}
         hood={hood}
         foundryPortal={config?.foundry_portal}
         mobileOpen={mobileNavOpen}
@@ -610,7 +670,10 @@ export default function ChatWorkspace() {
         }
         onTry={openTry}
         onBuild={() => openBuild()}
-        onView={setView}
+        onView={(next) => {
+          setTraceTarget((prev) => (prev.id ? { ...prev, id: null } : prev))
+          setView(next)
+        }}
         onHistory={() => void listHistory()}
         onHood={(on) => {
           setHood(on)
@@ -619,7 +682,6 @@ export default function ChatWorkspace() {
             !on &&
             ((hoodViews as readonly View[]).includes(view) ||
               view === 'operations' ||
-              view === 'architecture' ||
               view === 'history')
           )
             setView('chat')
@@ -738,8 +800,11 @@ export default function ChatWorkspace() {
               autoRouteEnabled={config?.auto_route?.enabled}
               health={dependencyHealth}
               measurements={measurements}
+              initialMeasurementId={traceTarget.id}
+              initialMeasurementSeq={traceTarget.seq}
               observabilityUrl={config?.observability_url ?? null}
               onRefreshHealth={() => void loadDependencyHealth(true)}
+              onTryAgent={openTry}
               onCopy={(text, done) => {
                 void copy(text, done)
               }}
@@ -757,6 +822,7 @@ export default function ChatWorkspace() {
             preview={config?.mode !== 'private'}
             foundryPortal={config?.foundry_portal}
             onCopy={(text) => void copy(text, 'Reference copied.')}
+            onInspectTrace={inspectTrace}
           />
         ) : view === 'history' ? (
           <HistoryView
@@ -860,6 +926,7 @@ export default function ChatWorkspace() {
           onStop={stop}
           onContinue={() => setContinuing(true)}
           onOpenRates={() => setView('performance')}
+          onInspectTrace={inspectTrace}
           templates={library.catalog?.templates}
           onCreateFromTemplate={
             config?.agent_creation && !readOnlyEntra

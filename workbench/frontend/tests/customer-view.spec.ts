@@ -26,15 +26,20 @@ async function openCustomerView(page: Page, overrides: Partial<Config> = {}) {
   await waitForLab(page)
 }
 
-test('the customer view hides technical details until Under the hood is on', async ({
+test('the customer view keeps Troubleshoot visible in primary nav and hides developer diagnostics until Under the hood is on', async ({
   page,
 }) => {
   await openCustomerView(page)
   await expect(hoodSwitch(page)).not.toBeChecked()
   await expect(workspaceNav(page).locator('.nav-section-label')).toHaveCount(0)
+  await expect(
+    workspaceNav(page).getByRole('button', {
+      name: 'Troubleshoot',
+      exact: true,
+    }),
+  ).toBeVisible()
   for (const name of [
     'Overview',
-    'Troubleshoot',
     'Performance & pricing',
     'Request log',
     'Projects',
@@ -52,12 +57,7 @@ test('the customer view hides technical details until Under the hood is on', asy
     workspaceNav(page)
       .getByRole('group', { name: 'Diagnostics' })
       .getByRole('button'),
-  ).toHaveText([
-    'Overview',
-    'Troubleshoot',
-    'Performance & pricing',
-    /^Request log/,
-  ])
+  ).toHaveText(['Overview', 'Performance & pricing', /^Request log/])
 
   await page.reload()
   await expect(hoodSwitch(page)).toBeChecked()

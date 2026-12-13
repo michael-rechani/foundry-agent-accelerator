@@ -14,16 +14,27 @@ export const viewHashes: Record<View, string> = {
 }
 
 export function viewForHash(hash: string): View {
-  if (hash === '#start') return 'chat'
-  if (hash === '#troubleshoot') return 'architecture'
+  const base = hash.split('?')[0] ?? ''
+  if (base === '#start') return 'chat'
+  if (base === '#troubleshoot') return 'architecture'
   return (
     (Object.keys(viewHashes) as View[]).find(
-      (view) => viewHashes[view] === hash,
+      (view) => viewHashes[view] === base,
     ) ?? 'chat'
   )
 }
 
-// Primary destinations in the 2-tab customer showcase.
+export function traceIdForHash(hash: string): string | null {
+  const queryIndex = hash.indexOf('?')
+  if (queryIndex < 0) return null
+  const base = hash.slice(0, queryIndex)
+  if (base !== '#architecture' && base !== '#troubleshoot') return null
+  const params = new URLSearchParams(hash.slice(queryIndex + 1))
+  const value = params.get('trace')?.trim()
+  return value ? value : null
+}
+
+// Primary destinations in the customer showcase.
 export const tryViews: View[] = ['chat', 'voice']
 export const buildViews: View[] = ['build', 'create', 'created']
 
@@ -36,7 +47,7 @@ export const crumbs: Record<View, [string, string]> = {
   create: ['Build your own', 'Start from a template'],
   created: ['Build your own', 'Published agents'],
   operations: ['Developer tools', 'Overview'],
-  architecture: ['Developer tools', 'Troubleshoot'],
+  architecture: ['Troubleshoot', 'Live map'],
   performance: ['Developer tools', 'Performance & pricing'],
   log: ['Developer tools', 'Request log'],
 }

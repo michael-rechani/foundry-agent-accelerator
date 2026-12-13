@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { viewForHash, viewHashes } from '../src/navigation.ts'
+import {
+  crumbs,
+  traceIdForHash,
+  viewForHash,
+  viewHashes,
+} from '../src/navigation.ts'
 
 describe('workspace links', () => {
   it('round-trips every active workspace view', () => {
@@ -8,10 +13,27 @@ describe('workspace links', () => {
       assert.equal(viewForHash(hash), view)
   })
 
-  it('keeps supported legacy links', () => {
+  it('keeps supported legacy links and strips trace query parameters', () => {
     assert.equal(viewForHash('#start'), 'chat')
     assert.equal(viewForHash('#build'), 'build')
     assert.equal(viewForHash('#troubleshoot'), 'architecture')
+    assert.equal(viewForHash('#architecture?trace=req-42'), 'architecture')
+    assert.equal(viewForHash('#troubleshoot?trace=ref%2099'), 'architecture')
+  })
+
+  it('parses deep-link trace targets on #architecture and #troubleshoot only', () => {
+    assert.equal(traceIdForHash('#architecture?trace=req-42'), 'req-42')
+    assert.equal(
+      traceIdForHash('#troubleshoot?trace=azure-ref-7'),
+      'azure-ref-7',
+    )
+    assert.equal(traceIdForHash('#architecture?trace='), null)
+    assert.equal(traceIdForHash('#architecture'), null)
+    assert.equal(traceIdForHash('#chat?trace=req-42'), null)
+  })
+
+  it('promotes Troubleshoot breadcrumb to primary navigation', () => {
+    assert.deepEqual(crumbs.architecture, ['Troubleshoot', 'Live map'])
   })
 
   it('falls back to Chat for retired route hashes', () => {

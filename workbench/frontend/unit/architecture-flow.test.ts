@@ -35,11 +35,18 @@ import {
   COSMOS_PROBE_SLOW_MS,
   FOUNDRY_AGENT_SLOW_MS,
   FOUNDRY_PROBE_SLOW_MS,
+  GUIDED_WALKTHROUGHS,
   MCP_PROBE_SLOW_MS,
+  SLOW_SPECIALIST_MS,
   SLOW_TURN_MS,
+  buildDiagnosticReport,
   buildLiveHealthOverview,
+  diagnoseGuidedWalkthrough,
   diagnoseMeasurement,
+  findMeasurementByTarget,
+  getGuidedWalkthrough,
   getNodeDiagnostic,
+  getNodeProbeLatencyMs,
   getRequestsTouchingNode,
   isIssueMeasurement,
 } from '../src/architecture/troubleshooting.ts'
@@ -374,10 +381,10 @@ describe('architecture flow topology', () => {
     assert.equal(getOrientationForWidth(500, 'lab'), 'portrait')
   })
 
-  it('registers #architecture in workspace navigation under Developer tools', () => {
+  it('registers #architecture in primary workspace navigation', () => {
     assert.equal(viewHashes.architecture, '#architecture')
     assert.equal(viewForHash('#architecture'), 'architecture')
-    assert.deepEqual(crumbs.architecture, ['Developer tools', 'Troubleshoot'])
+    assert.deepEqual(crumbs.architecture, ['Troubleshoot', 'Live map'])
   })
 
   it('defines valid causal waves matching step.edges on every multi-hop step', () => {
@@ -1394,5 +1401,197 @@ describe('live troubleshooting diagnostics', () => {
     assert.equal(workerDiag.status, 'idle')
     assert.equal(workerDiag.statusLabel, 'Unchecked')
     assert.match(workerDiag.summary, /paused because your Microsoft Entra/i)
+  })
+
+  it('generates all 4 guided walkthrough scenarios through diagnoseMeasurement onto visible lab topology hops', () => {
+    assert.equal(GUIDED_WALKTHROUGHS.length, 4)
+    assert.equal(SLOW_SPECIALIST_MS, 8000)
+
+    const validLabNodes = new Set<string>(LAB_NODE_IDS)
+    const validLabEdges = new Set<string>(LAB_EDGE_IDS)
+
+    for (const walkthrough of GUIDED_WALKTHROUGHS) {
+      assert.equal(getGuidedWalkthrough(walkthrough.id)?.id, walkthrough.id)
+      const diag = diagnoseGuidedWalkthrough(walkthrough, 'streamlined')
+      for (const nid of diag.activeNodes) {
+        assert.ok(
+          validLabNodes.has(nid),
+          `${walkthrough.id}: activeNode ${nid} must be visible in lab`,
+        )
+      }
+      for (const eid of diag.activeEdges) {
+        assert.ok(
+          validLabEdges.has(eid),
+          `${walkthrough.id}: activeEdge ${eid} must be visible in lab`,
+        )
+      }
+      if (diag.faultNodeId) {
+        assert.ok(validLabNodes.has(diag.faultNodeId))
+      }
+    }
+
+    const healthy = getGuidedWalkthrough('healthy-private-flow')!
+    assert.equal(healthy.measurement.duration, 1860)
+    assert.equal(healthy.measurement.timings?.triageMs, 410)
+    assert.equal(healthy.foundryMs, 1180)
+    assert.equal(healthy.toolMs, 185)
+    assert.equal(healthy.measurement.deployment, 'model-router')
+    assert.deepEqual(healthy.measurement.reportedModels, ['gpt-5-mini'])
+    assert.deepEqual(healthy.toolNames, [
+      'lookup_account_plan',
+      'calculate_sla_elapsed',
+    ])
+    const healthyDiag = diagnoseGuidedWalkthrough(healthy, 'streamlined')
+    assert.equal(healthyDiag.status, 'healthy')
+    assert.equal(healthyDiag.faultNodeId, null)
+    assert.match(healthyDiag.detail, /model-router → gpt-5-mini/)
+    assert.match(healthyDiag.detail, /MCP tools \(185ms\)/)
+    assert.ok(healthyDiag.activeNodes.includes('cosmos'))
+
+    const rateLimited = getGuidedWalkthrough('rate-limit-429')!
+    const rateDiag = diagnoseGuidedWalkthrough(rateLimited, 'streamlined')
+    assert.equal(rateDiag.status, 'error')
+    assert.equal(rateDiag.faultNodeId, 'router')
+    assert.equal(rateDiag.badge, 'RATE LIMITED (429)')
+    assert.ok(rateDiag.checks.some((c) => /model-router|quota|TPM/i.test(c)))
+
+    const slowSpecialist = getGuidedWalkthrough('slow-specialist')!
+    assert.equal(slowSpecialist.measurement.duration, 9420)
+    assert.equal(slowSpecialist.measurement.timings?.triageMs, 340)
+    assert.equal(slowSpecialist.measurement.timings?.specialistMs, 8890)
+    const slowDiag = diagnoseGuidedWalkthrough(slowSpecialist, 'streamlined')
+    assert.equal(slowDiag.status, 'warning')
+    assert.equal(slowDiag.badge, 'SLOW')
+    assert.equal(slowDiag.faultNodeId, 'workers')
+    assert.match(slowDiag.detail, /Triage 0\.3s · Specialist 8\.9s/)
+
+    const authFault = getGuidedWalkthrough('private-auth-dns-fault')!
+    const authDiag = diagnoseGuidedWalkthrough(authFault, 'streamlined')
+    assert.equal(authDiag.status, 'error')
+    assert.equal(authDiag.faultNodeId, 'pebus')
+    assert.equal(authDiag.badge, 'PRIVATE AUTH / DNS (403)')
+    assert.ok(authDiag.checks.some((c) => /Private DNS|Entra RBAC/i.test(c)))
+  })
+
+  it('matches deep-link trace targets by measurement id or reference and extracts real node probe latencies only', () => {
+    const items = [
+      makeMeasurement({ id: 'm-alpha', reference: 'ref-100' }),
+      makeMeasurement({ id: 'm-beta', reference: 'ref-200' }),
+    ]
+    assert.equal(findMeasurementByTarget(items, 'm-beta')?.id, 'm-beta')
+    assert.equal(findMeasurementByTarget(items, 'ref-100')?.id, 'm-alpha')
+    assert.equal(findMeasurementByTarget(items, '  ref-200  ')?.id, 'm-beta')
+    assert.equal(findMeasurementByTarget(items, 'missing'), null)
+    assert.equal(findMeasurementByTarget(items, ''), null)
+    assert.equal(findMeasurementByTarget(items, null), null)
+
+    // Without detailed probe timings, returns null (never fake numbers)
+    assert.equal(getNodeProbeLatencyMs(readyHealth, 'workers'), null)
+    assert.equal(getNodeProbeLatencyMs(readyHealth, 'cosmos'), null)
+    assert.equal(getNodeProbeLatencyMs(readyHealth, 'aca'), null)
+    assert.equal(getNodeProbeLatencyMs(readyHealth, 'frontdoor'), null)
+
+    const probedHealth: DependencyHealthSnapshot = {
+      ...readyHealth,
+      data: {
+        status: 'ready',
+        foundry: 'ready',
+        cosmos: 'ready',
+        mcp: 'ready',
+        foundryDetail: { elapsedMs: 480.4 },
+        cosmosDetail: { elapsedMs: 41.6 },
+        mcpDetail: {
+          elapsedMs: 4.2,
+          toolCount: 10,
+          knowledgeMode: 'azure_ai_search',
+          searchStatus: 'ready',
+          searchMs: 18.7,
+        },
+      },
+    }
+    assert.equal(getNodeProbeLatencyMs(probedHealth, 'workers'), 480)
+    assert.equal(getNodeProbeLatencyMs(probedHealth, 'cosmos'), 42)
+    assert.equal(getNodeProbeLatencyMs(probedHealth, 'aca'), 4)
+    assert.equal(getNodeProbeLatencyMs(probedHealth, 'search'), 19)
+    assert.equal(getNodeProbeLatencyMs(probedHealth, 'frontdoor'), null)
+  })
+
+  it('builds sanitized operator diagnostic reports with zero prompt text, PII, or secrets', () => {
+    const canaryMessage =
+      'SECRET_USER_PROMPT_DO_NOT_LEAK_SSN_123-45-6789_BEARER_TOKEN'
+    const failedLive = makeMeasurement({
+      id: 'm-live-429',
+      agent: 'Finance & Billing',
+      outcome: 'failed',
+      httpStatus: 429,
+      errorCode: 'rate_limited',
+      reference: 'azure-ref-live-429',
+      duration: 1420,
+      message: canaryMessage,
+      timings: { totalMs: 1420, triageMs: 310, specialistMs: 1110 },
+    })
+    const probedHealth: DependencyHealthSnapshot = {
+      ...readyHealth,
+      data: {
+        status: 'ready',
+        foundry: 'ready',
+        cosmos: 'ready',
+        mcp: 'ready',
+        foundryDetail: { elapsedMs: 190 },
+        cosmosDetail: { elapsedMs: 32 },
+        mcpDetail: { elapsedMs: 9, toolCount: 10, knowledgeMode: 'bundled' },
+      },
+    }
+    const overview = buildLiveHealthOverview(
+      probedHealth,
+      [failedLive],
+      'streamlined',
+    )
+    const diag = diagnoseMeasurement(failedLive, 'streamlined')
+    const nodeDiag = getNodeDiagnostic('router', overview, diag)
+
+    const liveReport = buildDiagnosticReport({
+      mode: 'live-trace',
+      overview,
+      health: probedHealth,
+      diagnosis: diag,
+      measurement: failedLive,
+      inspectedNodeName: 'Foundry Models (Work)',
+      inspectedNodeDiagnostic: nodeDiag,
+      timestamp: '2026-04-20T15:00:00.000Z',
+    })
+    assert.match(liveReport, /# Foundry Agent Lab — Diagnostic Report/)
+    assert.match(liveReport, /\*\*Timestamp\*\*: 2026-04-20T15:00:00\.000Z/)
+    assert.match(liveReport, /\*\*Mode\*\*: Live trace/)
+    assert.match(liveReport, /\*\*Foundry & Models\*\*:.*latency_ms: 190/)
+    assert.match(liveReport, /RATE LIMITED \(429\)/)
+    assert.match(liveReport, /\*\*Fault Node\*\*: router/)
+    assert.match(liveReport, /\*\*HTTP Status\*\*: 429/)
+    assert.match(liveReport, /\*\*Error Code\*\*: rate_limited/)
+    assert.match(liveReport, /\*\*Reference\*\*: azure-ref-live-429/)
+    assert.match(liveReport, /triage_ms=310/)
+    assert.match(liveReport, /foundry_ms=1110/)
+    assert.match(liveReport, /elapsed_ms=1420/)
+    assert.match(liveReport, /## Recommended Checks/)
+    assert.doesNotMatch(liveReport, new RegExp(canaryMessage))
+    assert.doesNotMatch(liveReport, /SECRET_USER_PROMPT/)
+
+    const walkthrough = getGuidedWalkthrough('healthy-private-flow')!
+    const simDiag = diagnoseGuidedWalkthrough(walkthrough, 'streamlined')
+    const simReport = buildDiagnosticReport({
+      mode: 'simulated-walkthrough',
+      overview,
+      health: probedHealth,
+      diagnosis: simDiag,
+      walkthrough,
+      timestamp: '2026-04-20T15:01:00.000Z',
+    })
+    assert.match(
+      simReport,
+      /\*\*Mode\*\*: Simulated walkthrough \(not a real Azure request\)/,
+    )
+    assert.match(simReport, /tool_ms=185/)
+    assert.match(simReport, /foundry_ms=1180/)
+    assert.match(simReport, /model-router → gpt-5-mini/)
   })
 })
