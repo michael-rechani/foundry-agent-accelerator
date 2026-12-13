@@ -1,4 +1,5 @@
-import { Copy, ScrollText } from 'lucide-react'
+import { Copy, Network, ScrollText } from 'lucide-react'
+import type { TraceInspectHandler } from './ChatError'
 import { FoundryLink } from './FoundryLink'
 import { formatTurnTimings, type Measurement } from './performance-stats'
 import { usageLabel } from './token-usage'
@@ -15,11 +16,13 @@ export function RequestLog({
   preview,
   foundryPortal,
   onCopy,
+  onInspectTrace,
 }: {
   measurements: Measurement[]
   preview: boolean
   foundryPortal?: string | null
   onCopy: (text: string) => void
+  onInspectTrace?: TraceInspectHandler
 }) {
   const entries = [...measurements].reverse()
   return (
@@ -54,6 +57,11 @@ export function RequestLog({
                 <th scope="col">Tokens</th>
                 <th scope="col">Reference</th>
                 <th scope="col">Details</th>
+                {onInspectTrace && (
+                  <th scope="col" className="log-trace-col">
+                    Trace
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -102,6 +110,19 @@ export function RequestLog({
                       )}
                     </td>
                     <td>{item.message || '—'}</td>
+                    {onInspectTrace && (
+                      <td className="log-trace-cell">
+                        <button
+                          type="button"
+                          className="log-trace-btn"
+                          title={`Trace ${item.agent} on live map`}
+                          onClick={() => onInspectTrace(item.id)}
+                        >
+                          <Network size={12} aria-hidden="true" />
+                          <span>Trace</span>
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 )
               })}

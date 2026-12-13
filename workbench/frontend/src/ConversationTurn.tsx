@@ -9,10 +9,12 @@ import {
   GitBranch,
   Layers,
   MessageSquare,
+  Network,
   RotateCcw,
   Route,
 } from 'lucide-react'
 import { useEffect, useState, type RefObject } from 'react'
+import { TraceInspectConsumer, type TraceInspectHandler } from './ChatError'
 import {
   askedLine,
   plainStep,
@@ -72,16 +74,19 @@ function AnswerSteps({
   agentLabels,
   foundryPortal,
   agentName,
+  onInspectTrace,
 }: {
   turn: Turn
   agentLabels?: Record<string, string>
   foundryPortal?: string | null
   agentName?: string
+  onInspectTrace?: TraceInspectHandler
 }) {
   const usage = usageLabel(turn.result.usage)
   const timingsSummary = turnTimingsSummary(turn)
   const hostedAgent = turn.result.agent || agentName
   const agentUrl = foundryAgentUrl(foundryPortal, hostedAgent)
+  const canInspectTrace = Boolean(onInspectTrace && !turn.stored)
   return (
     <section className="answer-steps">
       <h4>How I got this</h4>
@@ -154,23 +159,37 @@ function AnswerSteps({
           {timingsSummary}
         </p>
       )}
-      {(hostedAgent || agentUrl) && (
+      {(hostedAgent || agentUrl || canInspectTrace) && (
         <div className="answer-foundry-proof">
-          <span>
-            Ran on <strong>Microsoft Foundry</strong>
-            {hostedAgent && (
-              <>
-                {' \u00b7 '}
-                <code>{hostedAgent}</code>
-              </>
-            )}
-            {' \u00b7 '}
-            {(turn.result.elapsed_ms / 1000).toFixed(1)} s
-          </span>
+          {(hostedAgent || agentUrl) && (
+            <span>
+              Ran on <strong>Microsoft Foundry</strong>
+              {hostedAgent && (
+                <>
+                  {' \u00b7 '}
+                  <code>{hostedAgent}</code>
+                </>
+              )}
+              {' \u00b7 '}
+              {(turn.result.elapsed_ms / 1000).toFixed(1)} s
+            </span>
+          )}
           {agentUrl && (
             <FoundryLink href={agentUrl}>
               See this agent&apos;s traces in Foundry
             </FoundryLink>
+          )}
+          {canInspectTrace && (
+            <button
+              type="button"
+              className="answer-trace-btn"
+              onClick={() =>
+                onInspectTrace?.(turn.result.request_id || undefined)
+              }
+            >
+              <Network size={12} aria-hidden="true" />
+              <span>Trace live hops</span>
+            </button>
           )}
         </div>
       )}
@@ -328,6 +347,7 @@ export function ConversationTurn({
   onTryAgain,
   followUps = [],
   onFollowUp,
+  onInspectTrace,
 }: {
   turn: Turn
   demo?: DemoScenario
@@ -367,6 +387,7 @@ export function ConversationTurn({
   onTryAgain?: () => void
   followUps?: FollowUp[]
   onFollowUp?: (text: string) => void
+  onInspectTrace?: TraceInspectHandler
 }) {
   // Task instructions the person accepted while testing this turn's draft.
   const [revised, setRevised] = useState<string | null>(null)
@@ -468,12 +489,17 @@ export function ConversationTurn({
                 {turnActivitySummary(turn)}
               </span>
             </summary>
-            <AnswerSteps
-              turn={turn}
-              agentLabels={agentLabels}
-              foundryPortal={foundryPortal}
-              agentName={agentName}
-            />
+            <TraceInspectConsumer>
+              {(inheritedInspectTrace) => (
+                <AnswerSteps
+                  turn={turn}
+                  agentLabels={agentLabels}
+                  foundryPortal={foundryPortal}
+                  agentName={agentName}
+                  onInspectTrace={onInspectTrace ?? inheritedInspectTrace}
+                />
+              )}
+            </TraceInspectConsumer>
             {turn.earlier?.length ? (
               <EarlierAnswers answers={turn.earlier} />
             ) : null}

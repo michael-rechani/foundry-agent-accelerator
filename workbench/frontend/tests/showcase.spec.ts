@@ -7,6 +7,7 @@ import { creationCapability, labConfig } from './helpers/lab-config'
 import { expectFitsViewport } from './helpers/layout'
 import { mockApi } from './helpers/mock-api'
 import { demoScenarios } from '../src/demo-scenarios'
+import type { Agent } from '../src/workspace-config'
 
 test('loading a demo preserves unsaved work until confirmed and never auto-sends', async ({
   page,
@@ -289,4 +290,191 @@ test('flagship Customize is hidden when neither designer nor agent creation is e
   })
   await expect(page.locator('.showcase-tile')).toHaveCount(4)
   await expect(page.locator('.showcase-action-customize')).toHaveCount(0)
+})
+
+test('flagship showcase cards show truthful runtime metadata and a 3-tier action hierarchy across looks', async ({
+  page,
+}) => {
+  const customAgents: Agent[] = registry.map((item) => {
+    if (item.id === 'customer-support-escalation') {
+      return {
+        ...item,
+        tools: {
+          lookup_ticket: 'ticket-service',
+          check_sla: 'sla-policy',
+          escalate_case: 'escalation-desk',
+        },
+      }
+    }
+    if (item.id === 'finance-contract-control') {
+      return {
+        ...item,
+        tools: { verify_invoice: 'billing-ledger' },
+      }
+    }
+    return item
+  })
+
+  await openWorkspace(page, {
+    config: {
+      agents: customAgents,
+      default_agent: customAgents[0].id,
+      library_preview: {
+        enabled: true,
+        reason: null,
+        agent: 'lab-library-preview',
+      },
+    },
+  })
+
+  const tiles = page.locator('.showcase-tile')
+  await expect(tiles).toHaveCount(4)
+
+  await expect(tiles.nth(0).locator('.showcase-tile-runtime')).toHaveText(
+    'Hosted · 3 tools',
+  )
+  await expect(tiles.nth(0).locator('.showcase-tile-runtime')).toHaveAttribute(
+    'data-runtime-kind',
+    'hosted',
+  )
+  await expect(tiles.nth(1).locator('.showcase-tile-runtime')).toHaveText(
+    'Hosted · 1 tool',
+  )
+  await expect(tiles.nth(2).locator('.showcase-tile-runtime')).toHaveText(
+    'Prompt · Zero container',
+  )
+  await expect(tiles.nth(2).locator('.showcase-tile-runtime')).toHaveAttribute(
+    'data-runtime-kind',
+    'prompt',
+  )
+  await expect(tiles.nth(3).locator('.showcase-tile-runtime')).toHaveText(
+    'Hosted · Container runtime',
+  )
+
+  // Three distinct action tiers exist on Voice Live flagship cards.
+  const firstActions = tiles.nth(0).locator('.showcase-tile-actions')
+  await expect(firstActions.locator('.try-card-action-primary')).toHaveText(
+    'Try example',
+  )
+  await expect(firstActions.locator('.try-card-action-voice')).toHaveText(
+    'Voice Live',
+  )
+  await expect(firstActions.locator('.try-card-action-remix')).toHaveText(
+    'Customize',
+  )
+
+  const looksToCheck: Array<{ look: string; theme: 'light' | 'dark' }> = [
+    { look: 'classic', theme: 'light' },
+    { look: 'classic', theme: 'dark' },
+    { look: 'aurora', theme: 'dark' },
+    { look: 'console', theme: 'dark' },
+  ]
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+
+  for (const { look, theme } of looksToCheck) {
+    await page.evaluate(
+      async ({ nextLook, nextTheme }) => {
+        document.documentElement.dataset.look = nextLook
+        document.documentElement.dataset.theme = nextTheme
+        await Promise.all(
+          document.getAnimations().map((animation) => {
+            animation.finish()
+            return animation.finished
+          }),
+        )
+      },
+      { nextLook: look, nextTheme: theme },
+    )
+    await expectFitsViewport(page)
+
+    const audit = await page.evaluate(() => {
+      type Color = [number, number, number, number]
+      const parse = (value: string): Color => {
+        const n = value.match(/[\d.]+/g)!.map(Number)
+        if (value.startsWith('color(srgb'))
+          return [n[0] * 255, n[1] * 255, n[2] * 255, n[3] ?? 1]
+        return [n[0], n[1], n[2], n[3] ?? 1]
+      }
+      const over = (front: Color, back: Color): Color => [
+        front[0] * front[3] + back[0] * (1 - front[3]),
+        front[1] * front[3] + back[1] * (1 - front[3]),
+        front[2] * front[3] + back[2] * (1 - front[3]),
+        1,
+      ]
+      const luminance = ([r, g, b]: Color) => {
+        const linear = (v: number) => {
+          const u = v / 255
+          return u <= 0.04045 ? u / 12.92 : ((u + 0.055) / 1.055) ** 2.4
+        }
+        return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+      }
+      const ratio = (a: Color, b: Color) => {
+        const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+        return (hi + 0.05) / (lo + 0.05)
+      }
+      const effectiveBackground = (element: Element): Color => {
+        const layers: Color[] = []
+        let current: Element | null = element
+        while (current) {
+          const bg = parse(getComputedStyle(current).backgroundColor)
+          if (bg[3] > 0) layers.push(bg)
+          current = current.parentElement
+        }
+        return layers.reduceRight<Color>(
+          (acc, layer) => over(layer, acc),
+          [255, 255, 255, 1],
+        )
+      }
+      const minContrast = (selector: string) =>
+        Math.min(
+          ...Array.from(document.querySelectorAll(selector)).map((el) => {
+            const bg = effectiveBackground(el)
+            const fg = over(parse(getComputedStyle(el).color), bg)
+            return ratio(fg, bg)
+          }),
+        )
+
+      const primary = document.querySelector('.try-card-action-primary')!
+      const voice = document.querySelector('.try-card-action-voice')!
+      const remix = document.querySelector('.try-card-action-remix')!
+      return {
+        primaryBg: getComputedStyle(primary).backgroundColor,
+        voiceBg: getComputedStyle(voice).backgroundColor,
+        remixBg: getComputedStyle(remix).backgroundColor,
+        runtimeContrast: minContrast('.showcase-tile-runtime'),
+        primaryContrast: minContrast('.try-card-action-primary'),
+        voiceContrast: minContrast('.try-card-action-voice'),
+        remixContrast: minContrast('.try-card-action-remix'),
+      }
+    })
+
+    expect(audit.primaryBg).not.toBe('rgba(0, 0, 0, 0)')
+    expect(audit.remixBg).toBe('rgba(0, 0, 0, 0)')
+    expect(audit.primaryBg).not.toBe(audit.voiceBg)
+    expect(audit.runtimeContrast).toBeGreaterThanOrEqual(4.5)
+    expect(audit.primaryContrast).toBeGreaterThanOrEqual(4.5)
+    expect(audit.voiceContrast).toBeGreaterThanOrEqual(4.5)
+    expect(audit.remixContrast).toBeGreaterThanOrEqual(4.5)
+  }
+})
+
+test('flagship showcase cards omit runtime metadata when an agent has neither tools nor agent_kind', async ({
+  page,
+}) => {
+  const minimalAgents: Agent[] = registry.map((item) => {
+    const copy = { ...item, tools: {} }
+    delete copy.agent_kind
+    return copy
+  })
+
+  await openWorkspace(page, {
+    config: {
+      agents: minimalAgents,
+      default_agent: minimalAgents[0].id,
+    },
+  })
+
+  await expect(page.locator('.showcase-tile')).toHaveCount(4)
+  await expect(page.locator('.showcase-tile-runtime')).toHaveCount(0)
 })
