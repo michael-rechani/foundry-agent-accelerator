@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { Check } from 'lucide-react'
+import { Check, Route } from 'lucide-react'
 import { isDesignerId } from './agent-designer'
-import { isAutoRouteId } from './auto-route'
+import { autoRouteStarters, isAutoRouteId } from './auto-route'
 import type { ImportedBlueprint } from './bundle-import'
 import { previewBlurb } from './library-helpers'
 import type { Agent, Config } from './workspace-config'
@@ -123,25 +123,48 @@ export function ChatStarters({
 
   const isDesigner = isDesignerId(agent.id)
   if (isDesigner && imported) return null
-  if (!isDesigner && isAutoRouteId(agent.id)) return null
+  const isAutoRoute = !isDesigner && isAutoRouteId(agent.id)
 
-  const items = isDesigner
-    ? DESIGNER_STARTERS
-    : agent.prompts.map((prompt) => ({
-        label: prompt.label,
-        text: prompt.text,
-      }))
+  const items: readonly { label: string; text: string; multi?: boolean }[] =
+    isDesigner
+      ? DESIGNER_STARTERS
+      : isAutoRoute
+        ? autoRouteStarters(config)
+        : agent.prompts.map((prompt) => ({
+            label: prompt.label,
+            text: prompt.text,
+          }))
   if (!items.length) return null
 
   return (
-    <div className="prompt-options" aria-label="Example prompts">
+    <div
+      className={
+        isAutoRoute ? 'prompt-options prompt-options-auto' : 'prompt-options'
+      }
+      role="group"
+      aria-label={
+        isAutoRoute ? 'Quick prompts for automatic routing' : 'Example prompts'
+      }
+    >
+      {isAutoRoute && (
+        <span className="prompt-options-label">
+          <Route size={13} aria-hidden="true" />
+          <span>Try Auto-route</span>
+        </span>
+      )}
       {items.map((item) => {
         const selected = draftMode === 'example' && chosen === item.label
+        const className = [
+          selected ? 'selected' : '',
+          item.multi ? 'is-multi' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')
         return (
           <button
             key={item.label}
             type="button"
-            className={selected ? 'selected' : undefined}
+            className={className || undefined}
             aria-pressed={selected}
             title={outcome(item.text)}
             onClick={() => {

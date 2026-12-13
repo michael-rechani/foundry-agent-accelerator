@@ -112,6 +112,71 @@ test('shows Auto-route in the agent picker with plain-language copy alongside ex
   ).toBeVisible()
 })
 
+test('shows Auto-route starter chips for available targets and fills the composer without auto-sending', async ({
+  page,
+}) => {
+  const fullState = await openWorkspace(page, {
+    config: {
+      agents: registry,
+      auto_route: {
+        enabled: true,
+        id: 'auto',
+        label: 'Auto-route',
+        targets: registry.map((item) => item.id),
+      },
+    },
+    startup: true,
+  })
+  await expect(page.locator('.agent-picker .agent-name')).toHaveText(
+    'Auto-route',
+  )
+
+  const starters = page.getByRole('group', {
+    name: 'Quick prompts for automatic routing',
+  })
+  await expect(starters).toBeVisible()
+  await expect(starters.getByRole('button')).toHaveCount(3)
+
+  const crossTeam = starters.getByRole('button', {
+    name: 'Cross-team: outage + billing',
+  })
+  await expect(crossTeam).toBeVisible()
+  await expect(
+    starters.getByRole('button', { name: 'Check a bulk order quote' }),
+  ).toBeVisible()
+  await expect(
+    starters.getByRole('button', { name: 'Summarize a vendor memo' }),
+  ).toBeVisible()
+
+  await crossTeam.click()
+  const composer = page.getByRole('textbox', { name: 'Message' })
+  await expect(composer).toBeFocused()
+  await expect(composer).toHaveValue(/Northwind Logistics/)
+  await expect(composer).toHaveValue(/STMT-4418/)
+  await expect(crossTeam).toHaveAttribute('aria-pressed', 'true')
+  expect(fullState.requests).toHaveLength(0)
+
+  // Typing steps the starter row aside; clearing the draft brings it back.
+  await composer.fill('Checking one account first')
+  await expect(starters).toHaveCount(0)
+  await composer.fill('')
+  await expect(starters).toBeVisible()
+})
+
+test('filters Auto-route starter chips to specialists present in the target catalog', async ({
+  page,
+}) => {
+  await openAutoRouteWorkspace(page)
+  const starters = page.getByRole('group', {
+    name: 'Quick prompts for automatic routing',
+  })
+  await expect(starters).toBeVisible()
+  await expect(starters.getByRole('button')).toHaveCount(1)
+  await expect(
+    starters.getByRole('button', { name: 'Summarize a vendor memo' }),
+  ).toBeVisible()
+})
+
 test('hides Auto-route from the agent picker when disabled', async ({
   page,
 }) => {

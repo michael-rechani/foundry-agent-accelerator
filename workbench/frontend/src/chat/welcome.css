@@ -28,15 +28,33 @@
 .prompt-options {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: center;
   gap: 8px;
   width: 100%;
   margin-top: 16px;
 }
+.prompt-options-auto {
+  margin-top: 12px;
+}
+.prompt-options-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.prompt-options-label > svg {
+  color: var(--accent);
+}
 .prompt-options button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  max-width: 100%;
   min-height: 34px;
   padding: 6px 14px;
   background: var(--surface);
@@ -50,6 +68,11 @@
     border-color 0.15s,
     background 0.15s,
     color 0.15s;
+}
+.prompt-options button.is-multi {
+  border-color: var(--accent-line);
+  background: var(--accent-tint);
+  color: var(--accent-strong);
 }
 .prompt-options button:hover,
 .prompt-options button.selected {

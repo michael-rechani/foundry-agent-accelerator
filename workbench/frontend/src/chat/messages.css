@@ -19,14 +19,16 @@
 }
 .message-author {
   display: block;
-  font-size: 10px;
+  font-size: 11px;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
   color: var(--muted);
   margin-bottom: 4px;
   font-weight: 700;
 }
 .user-message p {
   white-space: pre-wrap;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.6;
 }
 .user-message p.collapsed {
@@ -120,7 +122,7 @@
 }
 .assistant-heading > span:last-child {
   margin-left: auto;
-  font: 9px var(--mono);
+  font: 11px/1.4 var(--mono);
   color: var(--muted);
 }
 .streaming-plain {
@@ -155,26 +157,65 @@
   content: ' \00b7\00a0';
 }
 .message-markdown {
-  font-size: 13px;
-  line-height: 1.9;
+  font-size: 14px;
+  line-height: 1.68;
   color: var(--text-secondary);
   overflow-wrap: anywhere;
 }
+.message-markdown > :first-child {
+  margin-top: 0;
+}
+.message-markdown > :last-child {
+  margin-bottom: 0;
+}
 .message-markdown h1 {
-  font-size: 23px;
-  line-height: 1.5;
+  font-size: 22px;
+  line-height: 1.32;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  margin: 18px 0 10px;
 }
 .message-markdown h2 {
-  font-size: 19px;
-  line-height: 1.6;
-  margin: 18px 0 12px;
+  font-size: 18px;
+  line-height: 1.38;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  color: var(--text);
+  margin: 20px 0 10px;
 }
 .message-markdown h3 {
-  font-size: 14px;
-  margin: 20px 0 10px;
+  font-size: 15px;
+  line-height: 1.45;
+  font-weight: 650;
+  color: var(--text);
+  margin: 18px 0 8px;
 }
 .message-markdown p {
   margin: 10px 0;
+}
+.message-markdown strong {
+  color: var(--text);
+  font-weight: 650;
+}
+.message-markdown ul,
+.message-markdown ol {
+  margin: 10px 0;
+  padding-left: 22px;
+}
+.message-markdown li {
+  margin: 5px 0;
+}
+.message-markdown li > p {
+  margin: 4px 0;
+}
+.message-markdown blockquote {
+  margin: 12px 0;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
 }
 .message-markdown .table-scroll {
   overflow-x: auto;
@@ -185,12 +226,13 @@
   min-width: 100%;
   max-width: none;
   border-collapse: collapse;
-  font-size: 11px;
+  font-size: 12.5px;
+  line-height: 1.5;
   margin: 0;
 }
 .message-markdown th,
 .message-markdown td {
-  padding: 10px;
+  padding: 9px 12px;
   border-bottom: 1px solid var(--line);
   text-align: left;
   vertical-align: top;
@@ -201,15 +243,29 @@
 }
 .message-markdown th {
   background: var(--surface-sunken);
+  color: var(--text);
+  font-weight: 650;
 }
 .message-markdown pre {
+  margin: 14px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   background: var(--surface-sunken);
-  padding: 14px;
 }
 .message-markdown code {
-  font: 11px/1.8 var(--mono);
+  font: 12.5px/1.6 var(--mono);
+}
+.message-markdown :not(pre) > code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface-sunken);
+  color: var(--text);
+}
+.message-markdown pre code {
+  color: var(--text);
 }
 .source-link {
   color: var(--teal);
@@ -279,18 +335,26 @@
   margin: 12px 0 4px;
 }
 .follow-up {
+  max-width: 100%;
   min-height: 36px;
-  padding: 0 14px;
+  padding: 6px 14px;
   border: 1px solid var(--line);
   border-radius: 18px;
   background: var(--surface);
   color: var(--text);
-  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
   cursor: pointer;
+  transition:
+    border-color 0.15s,
+    background 0.15s,
+    color 0.15s;
 }
 .follow-up:hover:not(:disabled) {
   border-color: var(--accent);
-  color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
 }
 .follow-up:disabled {
   opacity: 0.5;

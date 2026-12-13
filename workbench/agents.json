@@ -101,7 +101,7 @@
       "input": "Describe an order or purchase request — include an item name (like Ergonomic Office Chair) or catalog ID to check stored prices and rules.",
       "output": "Exact itemized quote math, approval tier and quote rules, budget check, policy flags, open questions, and an unsent purchase request draft.",
       "limits": "Checks catalog prices, purchasing rules, and budget math in read-only mode. Procurement officers, department leads, and finance approve orders, issue POs, waive quotes, and contact vendors.",
-      "delegation": "Checks sample catalog items, purchasing thresholds, and exact quote math locally—works in chat and Voice Live without placing orders or touching ERP systems.",
+      "delegation": "Checks catalog items, purchasing thresholds, and exact quote math locally—works in chat and Voice Live without placing orders or touching ERP systems.",
       "configuration": "Template: workbench/agent_templates/agents/purchasing-order-assistant.json; hosted runtime: workbench/agent_runtime/main.py, demo_tools.py, and mcp_client.py. Works in chat and Voice Live."
     },
     "agent": "purchasing-order-assistant-agent",

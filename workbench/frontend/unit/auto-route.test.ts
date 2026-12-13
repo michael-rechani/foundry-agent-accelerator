@@ -3,6 +3,8 @@ import { describe, it } from 'node:test'
 import {
   AUTO_AGENT_ID,
   AUTO_ROUTE_DESCRIPTION,
+  AUTO_ROUTE_STARTERS,
+  autoRouteStarters,
   buildAutoRouteAgent,
   isAutoRouteId,
   parseRoutingInfo,
@@ -42,6 +44,16 @@ const coordinator: Agent = {
   agent: 'customer-support-escalation',
   tools: { inspect_invoice: 'finance-contract-control' },
   prompts: [{ label: 'Full review', text: 'Review everything' }],
+}
+
+const purchasing: Agent = {
+  id: 'purchasing-order-assistant',
+  label: 'Purchasing & Orders',
+  category: 'Chat & Voice',
+  description: 'Checks catalog prices, bulk discounts, and approvals.',
+  agent: 'purchasing-order-assistant',
+  tools: {},
+  prompts: [{ label: 'Quote chairs', text: 'Quote CAT-DEMO-101' }],
 }
 
 function baseConfig(overrides: Partial<Config> = {}): Config {
@@ -299,5 +311,83 @@ describe('auto-route helpers', () => {
     assert.equal(body.agent_id, 'auto')
     assert.equal(body.input, 'Check APP-1')
     assert.equal('model' in body, false)
+  })
+})
+
+describe('autoRouteStarters', () => {
+  it('returns all three starters when all four flagship targets are enabled', () => {
+    const fullConfig = baseConfig({
+      agents: [coordinator, specialistA, specialistB, purchasing],
+      auto_route: {
+        enabled: true,
+        id: 'auto',
+        label: 'Auto-route',
+        targets: [
+          'customer-support-escalation',
+          'finance-contract-control',
+          'document-intake',
+          'purchasing-order-assistant',
+        ],
+      },
+    })
+    const starters = autoRouteStarters(fullConfig)
+    assert.equal(starters.length, AUTO_ROUTE_STARTERS.length)
+    assert.deepEqual(
+      starters.map((item) => item.label),
+      [
+        'Cross-team: outage + billing',
+        'Check a bulk order quote',
+        'Summarize a vendor memo',
+      ],
+    )
+    assert.equal(starters[0].multi, true)
+    assert.ok(starters[0].text.length <= 400)
+    for (const starter of starters) {
+      assert.doesNotMatch(
+        `${starter.label} ${starter.text}`,
+        /\b(fictional|made-up|contoso|test)\b/i,
+      )
+    }
+  })
+
+  it('filters out starters whose required specialists are missing from targets', () => {
+    const subset = autoRouteStarters(baseConfig())
+    assert.deepEqual(
+      subset.map((item) => item.label),
+      ['Summarize a vendor memo'],
+    )
+  })
+
+  it('returns an empty list when auto_route is disabled or targets match no starters', () => {
+    assert.deepEqual(autoRouteStarters(null), [])
+    assert.deepEqual(
+      autoRouteStarters(
+        baseConfig({
+          auto_route: {
+            enabled: false,
+            id: 'auto',
+            label: 'Auto-route',
+            targets: [],
+          },
+        }),
+      ),
+      [],
+    )
+    const customA: Agent = { ...specialistA, id: 'custom-alpha' }
+    const customB: Agent = { ...specialistB, id: 'custom-beta' }
+    assert.deepEqual(
+      autoRouteStarters(
+        baseConfig({
+          agents: [customA, customB],
+          auto_route: {
+            enabled: true,
+            id: 'auto',
+            label: 'Auto-route',
+            targets: ['custom-alpha', 'custom-beta'],
+          },
+        }),
+      ),
+      [],
+    )
   })
 })
