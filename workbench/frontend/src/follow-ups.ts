@@ -38,6 +38,20 @@ const FOLLOW_UPS: Record<string, FollowUp[]> = {
       text: 'Draft a clear reply pointing out the billing gaps and changed terms — for me to review before sending.',
     },
   ],
+  'library-document-intake': [
+    {
+      label: 'Return as clean JSON',
+      text: 'Return the extracted facts, verbatim source references, and open questions as structured JSON — leave any missing or conflicting values as null without guessing.',
+    },
+    {
+      label: 'What is still missing?',
+      text: 'List the exact missing or conflicting details and the direct follow-up questions a reviewer needs answered before signing off.',
+    },
+    {
+      label: 'Draft a handoff note',
+      text: 'Draft a concise review handoff note labeled UNSENT DRAFT for a human reviewer, summarizing the cited facts and open gaps without making any approval decision.',
+    },
+  ],
   'library-purchasing-order-assistant': [
     {
       label: 'What if sales tax is 8%?',

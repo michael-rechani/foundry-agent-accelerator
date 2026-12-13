@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { agent, openWorkspace } from './helpers/chat-lab'
 import { openLibrary, openPreviewInChat } from './helpers/library-lab'
 import { support, templateById } from './helpers/catalog'
 
@@ -72,7 +73,7 @@ for (const outcome of ['failed', 'stopped'] as const) {
   })
 }
 
-test('agents without a guided conversation show no next steps', async ({
+test('the Document Assistant offers next steps that send in one click', async ({
   page,
 }) => {
   const extractor = templateById('document-intake')
@@ -80,6 +81,44 @@ test('agents without a guided conversation show no next steps', async ({
   await openPreviewInChat(page, extractor.label)
   await page.getByRole('button', { name: 'Send message' }).click()
   await expect.poll(() => state.chat.length).toBe(1)
+
+  const steps = page.getByRole('group', { name: 'Next steps' })
+  await expect(steps).toBeVisible()
+  await expect(
+    steps.getByRole('button', { name: 'Return as clean JSON' }),
+  ).toBeVisible()
+  await expect(
+    steps.getByRole('button', { name: 'What is still missing?' }),
+  ).toBeVisible()
+  await expect(
+    steps.getByRole('button', { name: 'Draft a handoff note' }),
+  ).toBeVisible()
+
+  await steps.getByRole('button', { name: 'Return as clean JSON' }).click()
+  await expect.poll(() => state.chat.length).toBe(2)
+  expect(state.chat[1].agent_id).toBe('library-document-intake')
+  expect(state.chat[1].input).toContain('structured JSON')
+})
+
+test('agents without a guided conversation show no next steps', async ({
+  page,
+}) => {
+  const customAgent = {
+    ...agent,
+    id: 'custom-intake-helper',
+    label: 'Custom intake helper',
+  }
+  const state = await openWorkspace(page, {
+    config: {
+      agents: [customAgent],
+      default_agent: customAgent.id,
+    },
+  })
+  await page
+    .getByRole('textbox', { name: 'Message' })
+    .fill('Summarize this note.')
+  await page.getByRole('button', { name: 'Send message' }).click()
+  await expect.poll(() => state.requests.length).toBe(1)
   await expect(page.locator('.assistant-message')).toBeVisible()
   await expect(page.getByRole('group', { name: 'Next steps' })).toHaveCount(0)
 })

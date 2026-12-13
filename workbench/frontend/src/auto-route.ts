@@ -7,6 +7,43 @@ export const AUTO_AGENT_ID = 'auto'
 export const AUTO_ROUTE_DESCRIPTION =
   'Picks the best specialist for your question automatically.'
 
+export type AutoRouteStarter = {
+  label: string
+  text: string
+  requires: readonly string[]
+  multi?: boolean
+}
+
+export const AUTO_ROUTE_STARTERS: readonly AutoRouteStarter[] = [
+  {
+    label: 'Cross-team: outage + billing',
+    text: 'Review an urgent outage escalation and a billing dispute together.\n\n- Support: Northwind Logistics export EXP-902 stuck since 2027-05-14 02:00 UTC (now 2027-05-14 06:15 UTC)—check plan, priority handoff, and credit rules.\n- Billing: Riverside Community Center disputes a $250 uncontracted express fee on statement #STMT-4418 (ACCT-BILL-501)—check agreement and approvals.',
+    requires: ['customer-support-escalation', 'finance-contract-control'],
+    multi: true,
+  },
+  {
+    label: 'Check a bulk order quote',
+    text: 'Check the itemized quote, bulk discount, shipping, and required approvals for 45 Ergonomic Office Chairs (CAT-DEMO-101) under an $18,000 department budget. We have 1 vendor quote so far and have not confirmed tax-exempt status.',
+    requires: ['purchasing-order-assistant'],
+  },
+  {
+    label: 'Summarize a vendor memo',
+    text: 'Summarize this vendor memo with exact source citations and flag any missing fields.\n\nVendor Memo VM-2027-14 — Harborline Data Services:\n- Renewal date: 2027-09-30 (annual term; updated fee schedule not attached).\n- Security addendum: still open pending confirmation of the SOC 2 report date and authorized signer.\n- Contact owner: not listed in this memo.',
+    requires: ['document-intake'],
+  },
+]
+
+export function autoRouteStarters(config: Config | null): AutoRouteStarter[] {
+  const auto = config?.auto_route
+  if (!config || !auto?.enabled) return []
+  const visibleIds = new Set(config.agents.map((item) => item.id))
+  const targetIds = new Set(auto.targets.filter((id) => visibleIds.has(id)))
+  if (targetIds.size < 2) return []
+  return AUTO_ROUTE_STARTERS.filter((starter) =>
+    starter.requires.every((id) => targetIds.has(id)),
+  )
+}
+
 export function validAutoRoute(
   value: unknown,
   agentIds: Set<string>,
