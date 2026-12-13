@@ -80,9 +80,7 @@ controls or deterministic math:
 
 ## Related content
 
-- [Showcase and presenter guide](showcase.md)
-- [Demo guide](demos.md)
-- [Demo script (10 minutes)](demo-script.md)
+- [Demos, live script, and handoff](demos.md)
 - [Create and try a baseline agent](agent-creation.md)
 - [Agent library scorecards](reference/library-scorecards.md)
 - [Architecture](architecture.md)

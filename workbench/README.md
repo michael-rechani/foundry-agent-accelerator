@@ -19,7 +19,7 @@ Cosmos DB storage.
 | Try an agent | **Chat** (`/#chat`) runs four cross-sector flagship specialists (**Customer Support**, **Finance & Billing**, **Document Assistant**, **Purchasing & Orders**) plus **Auto-route** over live Server-Sent Events (`POST /api/reviews`) with JSON fallback. **Voice Live** (`/#voice`) delivers 24 kHz PCM16 speech-to-speech over `WS /api/voice/session` (or simulated calls) for **Customer Support** and **Purchasing & Orders**, with barge-in, verified tool receipts, and `UNSENT DRAFT` handoff cards. |
 | Build your own | **Design in plain English** (`/#build`) pairs the **Agent designer** with the **Live Agent Canvas** (revisions `Imported`, `v1`, `v2`, …, field/line diffs, draft testing, and drag-and-drop `.agent-bundle.zip` / `.foundry-agent.json` import & remix). **Start from a template** (`/#create`) chooses a flagship template, customizes instructions and model selection, and publishes `lab-demo-...` Foundry agents after operator authorization and cost confirmation. **Published** (`/#created`) tracks status, resumes interrupted setups, opens ready agents in Chat, or deletes them after confirmation. |
 | Auto-route | When at least two standalone specialists are visible, **Auto-route** (`agent_id: "auto"`) inspects a short leading excerpt to dispatch straight to the matching specialist without a coordinator hop, coordinate 2–3 specialists in parallel, or ask a clarifying question with specialist chips. Optional triage deployment via `model_router_triage_deployment` / `WORKBENCH_TRIAGE_MODEL`. |
-| Diagnostics & Developer tools | Toggle **Developer tools** in the sidebar for **Overview** (`/#operations`), **Troubleshoot** (`/#architecture` / `/#troubleshoot`, also standalone on [GitHub Pages](https://michael-rechani.github.io/foundry-agent-accelerator/)), **Performance & pricing** (`/#performance`), **Request log** (`/#logs`), and **Recent chats / Shared history** (`/#history`). |
+| Diagnostics & Developer tools | Open **Troubleshoot** (`/#architecture` / `/#troubleshoot`, also standalone on [GitHub Pages](https://michael-rechani.github.io/foundry-agent-accelerator/)) directly from the primary sidebar. Toggle **Developer tools** for **Overview** (`/#operations`), **Performance & pricing** (`/#performance`), **Request log** (`/#logs`), and **Recent chats / Shared history** (`/#history`). |
 | Data & access | Use fictional data only; no live customer-system writes. Shared private Lab by default (`entra_auth_enabled = false`); opt-in [Microsoft Entra sign-in](../docs/agent-creation.md#microsoft-entra-sign-in-opt-in) adds EasyAuth, creator allowlists, and owner-scoped saved history (**Recent chats**). |
 | Chat limits | Four concurrent turns and 20/min across users, plus per-model-deployment request/token budgets (`WORKBENCH_MODEL_LIMITS` / `model_limits`). See [Model limits](../docs/lab-configuration-and-cost.md#model-limits). |
 
@@ -68,7 +68,7 @@ python -m unittest scripts/terraform/test_deployment_inputs.py -v
 Before presenting, run `./workbench/scripts/demo-check.ps1 -BaseUrl <lab address>` from
 the network you'll present on. It only reads. Add `-Designer` to send one short
 billable message to the Agent designer and check its spec card. The
-[demo script](../docs/demo-script.md) explains the output.
+[demo guide](../docs/demos.md#pre-demo-check-and-access) explains the output.
 
 Infrastructure initialization and validation are separate deployment steps. The
 local application checks don't require access to the remote state backend.

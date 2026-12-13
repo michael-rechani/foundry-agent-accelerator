@@ -46,5 +46,5 @@ local version differences.
 Passing offline checks isn't a deployment acceptance test. A private rollout or
 billable live check still needs separate approval.
 
-For version, import, and dependency-install failures, see the
-[troubleshooting index](troubleshooting.md#tools-and-dependencies).
+For version, import, and dependency-install failures, see
+[tools and dependencies troubleshooting](lab-diagnostics.md#tools-and-dependencies).

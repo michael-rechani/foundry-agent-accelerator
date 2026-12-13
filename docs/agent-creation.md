@@ -24,324 +24,166 @@ designer or a production agent-management service.
 
 ## What a participant can do
 
-**Describe the job, prepare a setup, review and confirm, create it in Foundry,
-then try it in Chat.**
+Describe a task, prepare a setup, review and confirm, publish a real named
+agent in Foundry, then test it in **Chat**.
 
-You can also start from **Chat**. When the Agent designer's spec card points to a template, **Create this agent here** runs the same steps (template assembly, configured access gate, cost confirmation, publish) inside the card, then offers **Chat with it**. The access gate normally requires the operator key; explicitly enabled private presenter mode does not.
-
-When no template matches and creation is enabled, choose **Review prompt-only
-agent**. Review the display name and edit the exact task instructions. The Lab
-checks the name and instructions before saving a receipt or sending a request.
-It applies its fixed sample-data policy, which tells the agent to answer once
-without repeating content. This policy does not change the stored task
-instructions or their length limit. Prompt-only agents publish directly as
-zero-container **native Microsoft Foundry Prompt Agents** (`PromptAgentDefinition`,
-`agent_kind: "prompt"`) with no ACR image build or container startup wait. The
-Lab does not attach tools, knowledge sources, document retrieval, or external
-integrations, even if the spec lists them. When library previews are enabled,
-**Try these instructions** sends one fictional sample message to the model
-after a separate cost confirmation. This is a draft response, not a published
-agent or a readiness check. Chat with a created prompt-only agent keeps one copy
-if two identical, substantial bulleted answers are concatenated with no
-separator. Short, partial, or nonidentical repetition is left as returned, and
-the cleanup event logs no answer content.
-
-Publishing uses the existing operator/access and cost gates and creates a shared
-Lab agent, not a private agent namespace. If a submission is uncertain, check
-or retry the same request in the spec card. The browser keeps one prompt-only
-creation receipt per Lab origin in local storage: the request ID and
-a fingerprint of the original name and instructions, not the name, instructions,
-sample message, or operator key. After refreshing, reopen any no-template spec
-and check the earlier request's status. If no record is found, the result is
-still uncertain. Only a retry with the exact submitted agent name and
-instructions can reuse that ID; the Lab does not automatically retry or issue a
-new ID. The receipt is reserved across tabs using Web Locks. If storage or the
-lock is unavailable, no new prompt-only request is sent.
-
-After confirming a ready or deleted record, **Finish tracking this request**
-removes the receipt and allows another creation. There is only one receipt and
-it does not expire while an outcome could still be uncertain. It survives tab
-and browser restarts until cleared, but does not coordinate separate browser
-profiles or devices. If you clear browser data while the result is unknown,
-check **Build your own** > **Published** (`/#created`) before starting another request.
-
-If publication has a saved record
-but did not finish, open **Build your own** > **Published** (`/#created`) and resume that record rather
-than starting another. **Chat with it** is available only for the same verified
-ready agent. Use fictional inputs only; this is a supervised demo path.
-
-**Download agent spec** is a draft handoff, not an uploaded or tested agent.
-The file uses a model placeholder and has no configured tools. Any lookup needs
-or document sources listed on the card are notes only; configure them separately
-in Foundry, then test the agent before relying on it.
-
-**Download ready-to-deploy agent** is a separate handoff out of the spec card. It
-works for any spec, including one with no matching template. The Lab builds a
-`.agent-bundle.zip` itself (`POST /api/agent-bundles`, no model call, no cost,
-nothing sent to Foundry). The agent follows the spec's instructions like a plain
-chat assistant. It can't look anything up or read documents, and it doesn't have
-the Lab's built-in safety rules. Check it with `hosted-agents\bundle.py inspect`
-and deploy it into a project you control with `bundle.py deploy`; see
-[portable agent bundles](../hosted-agents/README.md#portable-agent-bundles).
-Deploying is billable and happens in your own environment, not in the Lab.
+- **From Chat (template match):** When an Agent designer spec card matches a
+  built-in template, **Create this agent here** runs template assembly, the
+  configured access gate (operator key, Entra creator allowlist, or private
+  presenter mode), cost confirmation, and publication, then offers **Chat with
+  it**.
+- **Prompt-only agents (no template match):** Choose **Review prompt-only
+  agent** to edit the display name and task instructions. The Lab appends its
+  fixed sample-data policy (without altering stored instructions or length
+  limits) and publishes directly as a zero-container **native Foundry Prompt
+  Agent** (`PromptAgentDefinition`, `agent_kind: "prompt"` — no ACR build or
+  container wait, and no tools or external lookups). When previews are enabled,
+  **Try these instructions** runs one billable fictional draft call. Chat with
+  a prompt-only agent strips exact concatenated duplicate bulleted blocks
+  without logging answer content.
+- **Idempotent browser receipt:** For prompt-only submissions, the browser
+  stores one origin-scoped receipt (`request_id` + fingerprint of name and
+  instructions — never secrets or text) locked across tabs via Web Locks. If an
+  outcome is uncertain, reopen a no-template spec to check or retry the exact
+  same name/instructions with that ID, or inspect **Build your own** >
+  **Published** (`/#created`) to resume. Select **Finish tracking this request**
+  only after confirming a ready or deleted state.
+- **Draft & bundle handoffs:** **Download agent spec** exports a draft JSON
+  with model placeholder and notes only. **Download ready-to-deploy agent**
+  builds a `.agent-bundle.zip` locally (`POST /api/agent-bundles`, no model
+  call or Foundry upload) for any spec; inspect and deploy it in your own
+  project with `hosted-agents\bundle.py`
+  ([portable agent bundles](../hosted-agents/README.md#portable-agent-bundles)).
 
 ### Split-pane live Agent Canvas and bundle remix
 
-In **Chat**, empty sessions and ordinary conversations stay centered and
-uncluttered. As soon as an agent blueprint is imported, starts streaming over
-Server-Sent Events (SSE), or is emitted by the **Agent designer**, the
-**Split-Pane Live Agent Canvas** docks beside the conversation (and can be
-collapsed or reopened from the Chat header):
+In **Chat**, empty sessions stay centered. Once an agent blueprint is imported,
+streams over SSE, or is emitted by the **Agent designer**, the **Split-Pane
+Live Agent Canvas** docks beside the conversation (collapsible from the Chat
+header):
 
-- **Live streaming blueprint:** While the designer streams a reply, raw partial
-  `agent-spec` JSON is suppressed behind a **Drafting agent blueprint…** status
-  until the `done` event finalizes the blueprint card.
+- **Live streaming blueprint:** Partial `agent-spec` JSON stays behind a
+  **Drafting agent blueprint…** status until `done` finalizes the card.
 - **Revision history and diffs:** Each update appends a revision (`Imported`,
-  `v1`, `v2`, …) with **Blueprint** and **Changes** tabs showing field-level
-  updates and line-level instruction diffs (`vs previous` and `vs Imported`).
-  Per-revision draft test results and publication state stay intact as you
-  iterate in the same browser tab.
-- **Round-trip `.agent-bundle.zip` import and remix:** Drop a previously
-  exported `.agent-bundle.zip` or `.foundry-agent.json` directly onto
-  **Build your own** > **Design in plain English** (`/#build`) or **Chat**, or
-  choose **Import** in the composer.
-  The browser-side bounded ZIP/JSON importer parses stored or deflate entries
-  locally (no model call and no server upload on import), opens the spec as the
-  `Imported` revision in the canvas, and grounds your first remix turn so
-  follow-up edits diff against `Imported`, test against sample cases when
-  matched to a template, and re-export cleanly via `POST /api/agent-bundles`.
+  `v1`, `v2`, …) with **Blueprint** and **Changes** tabs (`vs previous` and
+  `vs Imported`), preserving per-revision test results and publication state in
+  the tab.
+- **Round-trip `.agent-bundle.zip` import and remix:** Drop a `.agent-bundle.zip`
+  or `.foundry-agent.json` onto **Build your own** > **Design in plain
+  English** (`/#build`) or **Chat** (or click **Import**). The browser parses
+  stored/deflate entries locally (no upload or model call), opens it as
+  `Imported`, grounds remix edits against it, and re-exports via
+  `POST /api/agent-bundles`.
 
 ### Test a draft before you create it
 
-When library previews are on and the spec card points to a built-in template, the
-card also offers **Test this draft first**. It tests the setup text that **Create
-this agent here** would publish, and it publishes nothing.
+When library previews are enabled and a spec card matches a built-in template,
+**Test this draft first** evaluates the setup text without publishing anything.
 
 <img alt="How testing a draft works, in eight numbered steps. Nothing is published while you test. Write and run the tests: you start testing with no model call (1), one call writes three to eight sample cases, about 1,700 tokens (2), each case runs one to three times, about 800 to 900 tokens each (3), and you read the answers (4). The loop: if cases fail, one call proposes a revision to the task instructions only, about 1,600 tokens (5), you accept or discard it (6), and the Lab runs the cases again (7), which takes you back to reading the answers. A revision can't change the checks, the tools, the template, the Lab's safety text or your own task line. When you are done, you use the tested text (8). You can accept two revisions at most per set of cases, and you can start over with new cases. Every call is billable." src="images/agent-design-loop-dark.svg">
 
 [View full size](images/agent-design-loop-dark.svg) · [Edit the SVG template](images/agent-design-loop.template.svg)
 
-The steps are:
-
-1. Tick the one cost confirmation, then choose **Write test cases**. One model call
-   drafts three to eight sample cases (grounded, missing, conflict, injection and
-   decision-boundary). The Lab drops any case that breaks its rules, repeats the
-   input of an earlier case (ignoring capitals and spacing), or goes past eight, and says how
-   many it dropped. A case can only use the Lab's fixed checks (required words,
-   guarded claims, an asked question, expected lookups). The model never writes
-   a pattern, and it never changes the template, the tools or the Lab's own
-   safety text.
-2. Choose how many times to repeat each test (1 to 3), then choose **Run N test
-   calls**. The browser sends one call at a time and stops at the first error.
-   **Continue** picks up where it stopped without repeating finished runs. **Stop**
-   ends the run, though a call already sent may still finish and use the model.
-3. Each result shows whether the answer passed the automatic checks, which check
-   failed, and the answer itself. A person still has to read each answer against
-   its rubric. Passing the screen isn't proof the answer is right.
+1. Confirm cost and select **Write test cases** (1 model call drafts 3–8
+   synthetic cases covering grounded, missing, conflict, injection, and
+   decision-boundary checks using fixed deterministic rules).
+2. Choose 1–3 repeats and select **Run N test calls** (runs sequentially,
+   stops on first error; **Continue** resumes unfinished calls; **Stop** halts
+   queued calls). Read every answer against its rubric — passing automatic
+   checks is a screen, not proof of correctness.
 
    <img alt="The Test this draft panel after a run of three cases: the missing-deadline case did not pass the checks because its answer asks no question, with the answer open to read; the injection-approve case passed; and a Propose a revision (1 call) button sits below" src="images/screenshots/lab-design-loop-test-dark.png">
 
    [View full size](images/screenshots/lab-design-loop-test-dark.png)
 
-4. If cases fail, choose **Propose a revision (1 call)**. A model reads the
-   failed cases and their answers and proposes new task instructions. It changes
-   that text only: the checks, the tools, the template and the Lab's own safety
-   text stay as they are, and the Lab rejects a reply that tries to change
-   anything else, copies a test's input into the instructions, is empty or too
-   long, or changes nothing. The "Task described by the user" line that the card
-   adds with your own words is not the model's to change either. The Lab puts
-   it back exactly as you wrote it if a reply drops or rewords it. The panel shows
-   the model's reasons and a line diff. Nothing changes until you choose **Accept
-   revision**; **Discard** leaves
-   the text as it was. Accepting makes no model call. It replaces the text the
-   panel tests and the text **Create in Foundry** publishes in the same card, so
-   what you tested is what gets published. The note in the Create panel says when
-   it will publish accepted text.
+3. If cases fail, select **Propose a revision (1 call)**. The model edits task
+   instructions only — the Lab rejects attempts to alter checks, tools, safety
+   text, or your original user task line, and displays reasons plus a line
+   diff. Select **Accept revision** (max 2 revisions per case set) or
+   **Discard**.
 
    <img alt="A proposed revision, 1 of 2: the reason for the change, then a line diff of the task instructions that removes one line about listing documents and adds two, one of which asks the person for a due date when the notice gives none, with Accept revision and Discard buttons below" src="images/screenshots/lab-design-loop-revision-dark.png">
 
    [View full size](images/screenshots/lab-design-loop-revision-dark.png)
 
-5. After you accept, run again. The re-run covers the cases that failed, any that
-   never ran, and the first two that passed, so a change that fixed one answer
-   and broke another can show up. The panel names a case that passed before and
-   fails now, and says how many cases were not run against the current text.
-   Those cases passed under an earlier version, which is not proof about this
-   one. Read their earlier answers, or start over with new cases. You can
-   accept two revisions at most per set of cases. After that, read the failed
-   answers and edit the instructions yourself. **Start over with new cases**
-   drops accepted text and the earlier rounds.
+4. Re-run after accepting (covers failed, unrun, and the first two previously
+   passing cases to catch regressions). Accepted text carries into **Create in
+   Foundry** and the card's review step (where **Use the prepared text
+   instead** toggles back) only while template and goal remain unchanged.
 
-The cases and results stay in the browser. **Download cases and results** saves
-them as a file, including the current instructions and each earlier version with
-its results and the reasons it was revised. Nothing is written to the Lab's own
-test cases, so a good case still has to be reviewed and added by a person. The
-panel needs no operator key and works when agent creation is off, but every call
-uses the shared model and may incur cost. A revision call that the Lab rejects
-is still a model call, so the message says so. Accepted text is used by
-**Create in Foundry** in that card and when opening the review step from the same card. On the
-review step the text appears with a note that you accepted it while testing, and
-**Use the prepared text instead** switches to the template's own text and back.
+   <img alt="The Create agent review step after Start from: a line says these are the task instructions you accepted while testing, not the template's prepared text, with a Use the prepared text instead link, and the open task instructions list six lines, including one that asks the person for a due date when the notice gives none" src="images/screenshots/lab-design-loop-review-dark.png">
 
-<img alt="The Create agent review step after Start from: a line says these are the task instructions you accepted while testing, not the template's prepared text, with a Use the prepared text instead link, and the open task instructions list six lines, including one that asks the person for a due date when the notice gives none" src="images/screenshots/lab-design-loop-review-dark.png">
+   [View full size](images/screenshots/lab-design-loop-review-dark.png)
 
-[View full size](images/screenshots/lab-design-loop-review-dark.png)
+**State, cost, and API contract:** Template spec-card state stays in tab memory
+(pauses when leaving Chat, lost on reload; use **Download cases and results**
+to save JSON). Reference token scale from two fictional `document-intake` runs
+(not a guarantee):
 
-The accepted text applies only while the template and the goal stay as they were
-when you accepted it. If you change either, the page says so and the prepared
-text is used. If a setup is already under review on that page, launching a new
-setup from the card leaves it as it is. **Start over with new cases** and publishing both drop the
-accepted text. Opening **Build your own** (`/#build`, or the compatibility hash `/#create`) directly never
-carries accepted text.
-
-Switching to another Lab page and returning to **Chat** keeps the spec card's
-test cases, results, usage, accepted instructions, and publication recovery
-details in this browser tab. Leaving Chat pauses further test calls; a call
-already sent may still finish and incur charges. Return and choose **Continue**
-to resume explicitly. Publication can continue while you browse, and an
-unconfirmed creation keeps its original request ID for **Retry same creation
-request** or a status check, not a new publication.
-
-Template spec-card state is memory-only: reloading or closing the tab loses it, and saving
-the conversation does not save the test panels. Download the results before
-reloading. Starting a new chat, switching agents, or opening another saved
-conversation asks before clearing spec-card work, even if the conversation
-text was saved. Operator keys are never included in saved history or exports.
-
-**What two live runs measured.** One run of the whole loop and one re-run used
-the `document-intake` template with fictional data, one run per case, on one
-deployment. They show the scale of cost, not a promise:
-
-| Call | Tokens measured |
+| Call | Measured tokens |
 | --- | --- |
-| Write test cases (1 call) | about 1,700 |
-| Run one test case (1 call each) | about 800 to 900 |
-| Propose a revision (1 call) | about 1,600 |
+| Write test cases (1 call) | ~1,700 |
+| Run one test case (1 call) | ~800–900 |
+| Propose a revision (1 call) | ~1,600 |
 
-The first run drafted five cases, ran three and revised once: 5,735 tokens in
-total. The re-run made four test calls: 3,338 tokens. Longer setups, longer
-answers or more repeats cost more, and the cost confirmation is the gate, so
-read the call count before you confirm.
+Stateless POST-only private-mode routes (all require `confirm_cost: true`, scored
+with `workbench/case_scoring.py`, gated by the per-deployment budget):
+`/api/agent-test-cases`, `/api/agent-test-runs`, and
+`/api/agent-test-revisions`. Error codes: `400` (`invalid_setup`/`invalid_case`),
+`403` (`request_not_allowed`), `413` (`request_too_large`), `429` (`busy` +
+`Retry-After`), `502` (`cases_unusable`/`revision_unusable`/`revision_unchanged`/
+`backend_unavailable`), `503` (`library_preview_disabled`), `504` (`timeout`).
 
-The panel uses three routes, all POST-only, same-origin and private-mode only:
-`/api/agent-test-cases` (writes the cases), `/api/agent-test-runs` (one model
-run of one case) and `/api/agent-test-revisions` (proposes revised instructions
-from up to five failed cases and their answers). All need `confirm_cost: true`.
-They answer `403` `request_not_allowed`, `503` `library_preview_disabled`, `429`
-`busy` (with `Retry-After`), `400` `invalid_setup` or `invalid_case`, `413`
-`request_too_large`, `502` `cases_unusable`, `revision_unusable`,
-`revision_unchanged` or `backend_unavailable`, and `504` `timeout`. The routes
-keep no state, so the revision limit and the repeat count are enforced in the
-browser, and the Lab's per-deployment budget gate is the hard limit. Each run
-uses the same instructions and simulated read-only lookups as a library preview.
-The Lab scores the answer with `workbench/case_scoring.py`, the same screen the
-offline library checks use.
+### Flagship templates and simulated tools
 
-The Lab ships four cross-industry flagship templates under
-`workbench/agent_templates/agents/` (surfaced live under **Try an agent**, and
-available for drafting/remixing under **Build your own** > **Design in plain
-English**, `/#build`). Every template is marked **Not yet reviewed** until a
-person has read its recorded test answers and signed off (see
-[library scorecards](reference/library-scorecards.md) and `GET /api/agent-scorecards`).
-They pass offline contract and acceptance tests but aren't yet validated live.
-See the [flagship agent lineup](flagship-agent-lineup.md) for what each one
-does and which Foundry runtime it uses.
+The Lab ships four flagship templates under
+`workbench/agent_templates/agents/` (surfaced under **Try an agent** and
+**Build your own** > **Design in plain English**, `/#build`; see
+[flagship agent lineup](flagship-agent-lineup.md) and
+[library scorecards](reference/library-scorecards.md)):
 
-| Template | You give it | You get back |
-| --- | --- | --- |
-| **Customer Support** | Customer escalation message, ticket ID, account ID, policy ID, and internal triage notes with UTC timestamps | A verified timeline preserving conflicting timestamps, local SLA elapsed-time math, credit-authority routing, open engineering questions, and an unsent customer draft |
-| **Finance & Billing** | Customer billing statement or vendor invoice lines, printed total, printed payment/term notices, account or contract ID, and approval policy ID | A line-by-line agreement comparison, non-overlapping local variance math, term-conflict flags, required approval gates, and an unsent reply draft |
-| **Document Assistant** | Pasted policies, handbooks, memos, or forms plus questions or fields to extract | Grounded policy Q&A with exact section citations or a structured field table/JSON leaving unknown values explicitly blank (`null`) |
-| **Purchasing & Orders** | Purchase request or voice transcript with SKU/catalog ID, quantity, policy ID, budget cap, and vendor quotes | Catalog pricing and bulk-discount quote math, budget variance checks, split-order/3-quote policy gates, tax-confirmation flags, and an unsent purchase request draft |
-
-Each template card shows the [model profile](#how-the-lab-picks-a-model) the
-job uses and whether it has sample lookups.
+| Template | Input | Output | Simulated local tools |
+| --- | --- | --- | --- |
+| **Customer Support** | Escalation message, ticket/account/policy IDs, triage notes with UTC timestamps | Verified timeline preserving conflicting timestamps, SLA math, credit-authority routing, unsent draft | `lookup_support_account`, `lookup_escalation_policy`, `calculate_sla_elapsed` |
+| **Finance & Billing** | Billing statement or vendor invoice lines, totals/terms, account/contract/policy IDs | Agreement comparison, non-overlapping variance math, term-conflict flags, approval gates, unsent draft | `lookup_vendor_contract`, `lookup_approval_matrix`, `calculate_control_math` |
+| **Document Assistant** | Pasted policies, memos, or forms plus questions or extraction fields | Grounded policy Q&A with exact section citations or structured table/JSON (`null` for missing values) | None (native Prompt Agent) |
+| **Purchasing & Orders** | Purchase request or transcript with SKU/catalog/policy IDs, budget cap, vendor quotes | Bulk-discount quote math, budget/split-order/3-quote gates, tax flags, unsent draft | `lookup_catalog_item`, `lookup_purchasing_policy`, `calculate_order_quote` |
 
 <img alt="The Create from a template page: three numbered steps, four flagship template cards with icons, model chips, and tools labels, and a task description box below" src="images/screenshots/lab-create-agent-dark.png">
 
 [View full size](images/screenshots/lab-create-agent-dark.png)
 
-| Stage | What happens | What doesn't happen |
+| Stage | What happens | Boundary |
 | --- | --- | --- |
-| Prepare a draft | The Lab uses deterministic templates and the supplied description. | It doesn't ask a model to design an agent, save a resource, or spend model tokens. An ambiguous description asks for a template instead of guessing. |
-| Review setup | You can edit the display name and task instructions before creation. | The selected template fixes the tools and runtime policy, and a prompt can't add any. **Document Assistant** (`document-intake`) has no tools, and no template uses specialist delegation. |
-| Create in Foundry | Confirming creation publishes a new generated `lab-demo-...` named agent using the Foundry software development kit (SDK). Progress follows the actual application stages. | Progress isn't driven by a timer. |
-| Try the agent | Ready means the hosted version is active and its Responses route was checked. Send the fictional sample in **Chat** to see its first actual answer and check quality yourself. | No hidden billable model smoke test runs. |
-
-Templates with tools have fixed, local, **simulated read-only** lookups and
-deterministic local calculators:
-
-| Template | Local tools |
-| --- | --- |
-| **Customer Support** | `lookup_support_account`, `lookup_escalation_policy`, `calculate_sla_elapsed` |
-| **Finance & Billing** | `lookup_vendor_contract`, `lookup_approval_matrix`, `calculate_control_math` |
-| **Purchasing & Orders** | `lookup_catalog_item`, `lookup_purchasing_policy`, `calculate_order_quote` |
-
-They can propose next steps and draft letters or notes, but can't open a ticket,
-approve a request or payment, decide eligibility, send a message, or connect to
-a customer application. Letters and notes are unsent drafts for a person to
-review.
-
-**Chat** can use this ready agent or an enabled prebuilt agent. A chat prompt
-doesn't edit either setup, and there's no in-place editor for deployed
-instructions.
-
-The local disconnected preview supports draft preparation only. It can't
-publish, persist a created agent, or produce a live model answer.
+| Prepare draft | Deterministic template matching from task description. | No model call, storage write, or guessing on ambiguous tasks. |
+| Review setup | Edit display name and task instructions. | Tools and runtime policy are fixed by the template; prompts cannot add tools or delegation. |
+| Create in Foundry | Publishes a generated `lab-demo-...` agent via Foundry SDK; progress tracks real stages. | No timer-based fake progress; local disconnected preview supports drafting only. |
+| Try the agent | Ready = active version + verified Responses route; test in **Chat** with fictional data. | No hidden billable smoke call; chat prompts cannot edit deployed setups or call external systems. |
 
 ## How the Lab picks a model
 
-Each template names the kind of work it does. The Lab runs the new agent on the
-model deployment that the operator set for that kind of work, so different
-agents can use different models. Participants don't choose a model, and a chat
-prompt can't change it.
+Each template declares a work profile; operators map profiles to Foundry model
+deployments (unmapped profiles fall back to the default deployment).
+Participants cannot change models in the UI, and already-created agents keep
+the model they were published with.
 
-| Kind of work | Templates | What the model needs to do |
+| Profile | Templates | Model strength |
 | --- | --- | --- |
-| **Reasoning** | Finance & Billing | Compare sources step by step and keep gaps and conflicts visible |
-| **Fast extraction** | Document Assistant | Answer strictly from supplied text or copy stated values into a fixed structure without guessing |
-| **Tool calling** | Customer Support, Purchasing & Orders | Call lookup and calculation tools in the right order and report exactly what they return |
-
-The review step shows the chosen deployment and the reason for it. Any kind of
-work without its own deployment uses the default one, so a Lab with a single
-model still works. Each agent keeps the model it was created with; changing the
-settings later affects only new agents.
+| **Reasoning** | Finance & Billing | Step-by-step source comparison preserving gaps and conflicts |
+| **Fast extraction** | Document Assistant | Grounded extraction/Q&A with zero guessing |
+| **Tool calling** | Customer Support, Purchasing & Orders | Deterministic lookup/calculator tool calls reported accurately |
 
 ### Tool-enabled previews and encrypted reasoning
 
-Library chat and draft case runs use stateless model calls. Some reasoning models
-need encrypted reasoning returned and passed back between tool calls; other models
-can reject that request. When configured, the Lab chooses whether to request it
-by **deployment**, not by the kind of work in the template. Platform Terraform supplies a map
-(`model_preview_encrypted_reasoning`) for the configured `gpt-4.1` /
-`gpt-4.1-mini` versions and for a Router restricted entirely to those versions,
-so those previews omit encrypted reasoning. Because the default Model Router
-configuration routes in `balanced` mode across a 19-model cost-controlled non-Preview subset
-(`<= $2.00` input / `<= $10.00` output per 1M tokens, zero extra deployments;
-Preview models including retiring `DeepSeek-V4.1-Flash` and `grok-4.6`, plus
-higher-cost, Claude, Fireworks, unentitled, and retired models excluded by default) that
-includes models beyond `gpt-4.1` and `gpt-4.1-mini`, platform Terraform omits
-`"model-router"` from `model_preview_encrypted_reasoning` by default.
-
-The map describes the configured models, not the model that actually served a
-request. Model Router's behavior with these settings and the 19-model
-default subset should be verified privately after any deployment or routing change. After any
-deployment or routing change, verify routing and allow it to
-take effect before running approved private inference and tool-call checks.
-Do not assume the map proves that a route or model is currently serving.
-With **Developer tools** enabled, direct library preview chats, including the
-preview-backed Agent designer, show their requested deployment and each call's
-reported model name and token counts. A reported name
-may be an alias, not proof of the model that served the call; missing or invalid
-values are labeled instead of inferred. Hosted-agent responses do not provide
-complete per-call attribution, and saved designer values aren't reverified.
-
-Unknown models and custom or mixed Router subsets are not inferred from their
-deployment names. For backward compatibility, they retain the previous behavior:
-tool-enabled `reasoning` and `extraction` previews request encrypted reasoning,
-while `tool_calling` previews do not. Older or absent platform state has no
-capability map. After verifying the relevant deployment, an operator can override
-its setting in Lab Terraform, for example:
+Library previews and draft test runs use stateless calls (`store=false`). Some
+reasoning models require `reasoning.encrypted_content` replayed between tool
+calls, while others reject it. Platform Terraform emits
+`model_preview_encrypted_reasoning` (`false` for configured `gpt-4.1` /
+`gpt-4.1-mini` and Router subsets restricted solely to them; `"model-router"`
+is omitted by default because the 19-model cost-capped subset includes other
+models). Unknown/unlisted deployments keep fallback defaults (`true` for
+tool-enabled `reasoning`/`extraction`, `false` for `tool_calling`). Override
+per verified deployment in Lab Terraform (`preview_encrypted_reasoning`):
 
 ```hcl
 preview_encrypted_reasoning = {
@@ -350,16 +192,14 @@ preview_encrypted_reasoning = {
 }
 ```
 
-These settings affect previews and draft case runs only, not published agents.
-An incorrect override can break a stateless tool loop. Verify each selected
-deployment and repeat the check when its model or Router subset changes.
+With **Developer tools** enabled, direct preview chats display the requested
+deployment, reported model name (may be an alias), and token counts.
 
 ### Tool-enabled hosted agents and encrypted reasoning
 
-The hosted runtime also uses stateless calls, but does not request encrypted
-reasoning by default. Some reasoning models need it to replay a tool call, while
-other models reject it. For **new** Lab-created hosted agents, operators can
-separately opt in by verified deployment name in Lab Terraform:
+New Lab-created hosted agents default to `false` for encrypted reasoning
+(stateless `store=false`). Opt in explicitly per verified deployment in Lab
+Terraform:
 
 ```hcl
 hosted_agent_encrypted_reasoning = {
@@ -367,481 +207,212 @@ hosted_agent_encrypted_reasoning = {
 }
 ```
 
-Unlisted deployments, including Model Router, default to `false`; neither the
-preview map nor a model's name enables this setting. Enable it only after
-checking the chosen deployment and every model in a Router subset. The runtime
-requests `reasoning.encrypted_content` only when the setting is true **and**
-the agent has tools; it still uses `store=false`. The selected model and
-setting are saved together before publication. Retries and recovery use the
-saved values even if operator settings change; legacy records without the field
-keep the earlier `false` behavior. Existing hosted versions do not change.
-
-The SDK request and stateless tool replay are tested offline, but this does not
-prove that a live deployment or Router route supports the option. Approved
-private inference and tool-loop checks remain tracked in #522. A new Lab image
-changes the runtime package hash: an interrupted setup that never started
-publication may fail safely with `runtime_changed`; a publication that already
-started is reconciled against its saved version rather than uploaded again.
-The existing private-runner Router diagnostic and narrow Lab apply guard do not
-approve a hosted-reasoning setting change; a separately reviewed rollout is
-required.
+The runtime requests `reasoning.encrypted_content` only when the setting is
+`true` **and** the agent has tools. The model and setting persist on the Cosmos
+record before publication, so retries use saved values and existing versions do
+not change. A new Lab image changes `runtime_hash`: unstarted setups fail
+safely with `runtime_changed`, while started publications reconcile against
+their saved version.
 
 ## Enable publication
 
-Creation is **disabled by default**. Keep the existing private application
-boundary and single worker/replica, and review any public ingress separately.
-Before enabling, complete these checks.
+Creation is **disabled by default**. Complete these steps before enabling:
 
-1. Confirm an approved Foundry project, existing model deployments with quota,
-   working private connectivity, and the Lab's shared Cosmos container. Check
-   the pinned SDK/remote-build combination in an approved staging environment.
-   To add deployments for the other kinds of work, set
-   `additional_model_deployments` in the
-   [platform Terraform](../terraform/README.md#1-configure-inputs-and-state).
-   Use chat models that support the Responses API and tool calling.
-1. Review the Lab managed identity's ability to read, publish, route, and delete
-   the new hosted agents. Lab Terraform gives it Foundry User on the project
-   (`azurerm_role_assignment.foundry` in
-   [`workbench/infra/main.tf`](../workbench/infra/main.tf)). Live verification
-   on 2026-12-08 (#128, #390) in the clean `westus3` dev Lab confirmed that
-   Foundry User alone at project scope is sufficient for Lab agent creation,
-   invocation, and deletion without Foundry Project Manager (though Microsoft
-   Learn's hosted-agent deployment guide still mentions Foundry Project
-   Manager); see
-   [Foundry User and Foundry Project Manager](permissions.md#foundry-user-and-foundry-project-manager).
-   Creation doesn't grant roles or alter existing identities or permissions.
-   The only role Lab Terraform can add for it is the optional Key Vault grant
-   in step 4.
-1. Create a strong, randomly generated operator key of at least 32 characters,
-   preferably through an approved password manager. Store only its lowercase
-   SHA-256 UTF-8 verifier in an existing Azure Key Vault secret. Give the raw
-   key separately to approved operators. Don't commit it or put it in
-   Terraform.
-
-   For an approved presenter-only demonstration, you can instead use
-   [private presenter mode](#private-presenter-mode-no-operator-key). Skip the
-   key and verifier setup in that case, not the other prerequisites.
-
-   In the Lab, the **Operator key** box describes the key as a shared password
-   for whoever runs the Lab. It isn't a personal sign-in. Whoever has it can
-   create and delete real agents in Foundry.
-
-   The dev Lab also keeps the raw key in the Key Vault secret
-   `lab-creation-operator-key`, created together with the verifier. An owner
-   with read access to that secret can copy it without displaying it, paste it
-   into the **Operator key** box, then clear the clipboard:
-
-   ```powershell
-   az keyvault secret show --vault-name <vault> --name lab-creation-operator-key --query value -o tsv | Set-Clipboard
-   # Paste into the Operator key box, then clear the clipboard:
-   Set-Clipboard -Value ' '
-   ```
-
-   The Lab identity can't read that secret. It can read only the verifier.
-1. If using Lab Terraform, configure these nonsecret inputs through the normal
-   reviewed rollout:
+1. **Models & project:** Confirm private connectivity, shared Cosmos container,
+   and Responses+tool-capable deployments (`additional_model_deployments` in
+   [platform Terraform](../terraform/README.md#1-configure-inputs-and-state)).
+2. **Managed identity RBAC:** Lab Terraform grants **Foundry User** at project
+   scope (`azurerm_role_assignment.foundry` in
+   [`workbench/infra/main.tf`](../workbench/infra/main.tf)) — verified
+   sufficient for Lab creation, invocation, and deletion without Foundry
+   Project Manager
+   ([permissions](permissions.md#foundry-user-and-foundry-project-manager)).
+3. **Access gate (choose one):**
+   - **Shared operator key (default):** Generate a >=32-character secret, store
+     only its lowercase SHA-256 UTF-8 verifier in Key Vault, and distribute the
+     raw key privately. (In dev, an authorized owner can copy
+     `lab-creation-operator-key` to clipboard with `az keyvault secret show`
+     and clear the clipboard afterward; the Lab identity can read only the
+     verifier.)
+   - **Microsoft Entra sign-in (recommended for multi-user):** See
+     [Microsoft Entra sign-in (opt-in)](#microsoft-entra-sign-in-opt-in).
+   - **Private presenter mode:** See
+     [Private presenter mode](#private-presenter-mode-no-operator-key).
+4. **Configure Lab Terraform** (non-secret inputs):
 
    ```hcl
    agent_creation_enabled = true
-   # Omit agent_creation_model to use the platform Model Router deployment.
-   # Set it to an existing fixed deployment to opt out for the default profile.
+   # Omit agent_creation_model to inherit platform Model Router (or primary fixed model).
    agent_creation_models = {
      reasoning    = "gpt-5.4"
      extraction   = "gpt-5.4-mini"
      tool_calling = "gpt-4.1"
    }
    agent_creation_key_secret_id = "https://your-vault.vault.azure.net/secrets/lab-creation-key-verifier"
-   # Optional: have Lab Terraform give the Lab identity Key Vault Secrets User on that one secret.
-   # agent_creation_key_secret_resource_id = "/subscriptions/<subscription ID>/resourceGroups/<vault resource group>/providers/Microsoft.KeyVault/vaults/your-vault/secrets/lab-creation-key-verifier"
+   # Optional: let Lab Terraform grant Key Vault Secrets User on that secret (import if pre-existing).
+   # agent_creation_key_secret_resource_id = "/subscriptions/<sub-id>/resourceGroups/<rg>/providers/Microsoft.KeyVault/vaults/your-vault/secrets/lab-creation-key-verifier"
    ```
 
-   These names are examples, so use deployment names that exist in your Foundry
-   project. `agent_creation_models` is optional; when omitted, new agents use
-   the platform's Model Router deployment, or its primary model if Router is
-   disabled or absent from older state. Set `agent_creation_model` to an existing
-   fixed model to retain a fixed-model path for unlisted work profiles. An
-   explicit empty string leaves the model unconfigured and disables library
-   previews; agent creation must remain off in that case.
-
-   The secret must contain the **verifier**, not the raw key. The Lab identity
-   needs Key Vault Secrets User on that one secret. Either the environment owner
-   provisions it, or you set `agent_creation_key_secret_resource_id` and Lab
-   Terraform assigns it. If that assignment already exists, [import it
-   first](permissions.md#adopt-the-key-vault-grant). The reference creates no
-   vault, secret, or model deployment, and no role assignment unless you set the
-   resource ID.
-1. Rebuild the Lab image so it includes the reviewed runtime bundle, then use
-   the existing approved deployment process. The source-code and test changes
-   don't perform a deployment or permission change by themselves.
-1. In the private UI, prepare one fictional setup, verify its tools and limits,
-   confirm costs/shared visibility, and provide the operator key unless approved
-   presenter mode is enabled. These live, billable checks need separate approval. Check real
-   publication, send its sample, then verify cleanup before inviting an
-   audience. Repeat once for each model deployment you use, because models
-   differ in how they follow instructions and call tools.
-
-For non-Terraform operators, the equivalent server configuration is:
+5. **Roll out and verify:** Rebuild/deploy the Lab image, then run one approved
+   fictional publish, chat, and delete check per configured model deployment.
 
 | Environment variable | Meaning |
 | --- | --- |
-| `WORKBENCH_AGENT_CREATION_ENABLED` | Exactly `true` to allow new publication/resume. Defaults to `false` |
-| `WORKBENCH_PRIVATE_PRESENTER_MODE` | Exactly `true` to allow private Lab users to create, resume and delete without a key. Defaults to `false`; rejected outside private mode. Not sign-in or per-user authorization |
-| `WORKBENCH_AGENT_CREATION_MODEL` | Default existing model deployment, used for any kind of work without its own entry. Not editable in the browser |
-| `WORKBENCH_MODEL_LIMITS` | Optional JSON object that maps each model deployment name to its `requests_per_minute` and `tokens_per_minute`, so the Lab answers busy before a chat turn would pass that deployment's limit. Set by `model_limits` in Terraform. See [Model limits](lab-configuration-and-cost.md#model-limits) |
-| `WORKBENCH_AGENT_CREATION_MODELS` | Optional JSON object that maps `reasoning`, `extraction`, and `tool_calling` to existing model deployments, for example `{"reasoning":"gpt-5.4","extraction":"gpt-5.4-mini"}` |
-| `WORKBENCH_PREVIEW_ENCRYPTED_REASONING` | Optional JSON object mapping deployment names to booleans. `true` requests encrypted reasoning for tool-enabled previews; `false` omits it. Terraform combines platform settings with `preview_encrypted_reasoning` overrides. Invalid maps stop startup. See [Tool-enabled previews](#tool-enabled-previews-and-encrypted-reasoning). |
-| `WORKBENCH_HOSTED_ENCRYPTED_REASONING` | Optional JSON object mapping deployment names to booleans, set by `hosted_agent_encrypted_reasoning`. Unlisted deployments default to `false`; invalid maps stop startup. This affects new hosted versions, not previews or existing versions. See [Tool-enabled hosted agents](#tool-enabled-hosted-agents-and-encrypted-reasoning). |
-| `WORKBENCH_CREATION_KEY_SHA256` | Lowercase, 64-character verifier from a secret reference. Never the raw key. Retired automatically by Terraform when `entra_auth_enabled = true` unless `enable_creation_key_break_glass = true` |
-| `WORKBENCH_ENTRA_AUTH_ENABLED` | Exactly `true` to authorize agent creation, resume, and deletion from Container Apps EasyAuth (`X-MS-CLIENT-PRINCIPAL`) headers instead of the shared operator key. Defaults to `false`; rejected outside private mode |
-| `WORKBENCH_ALLOWED_CREATOR_GROUP_IDS` | Comma-separated Microsoft Entra security group object IDs (GUIDs) allowed to create, resume, and delete shared agents when `WORKBENCH_ENTRA_AUTH_ENABLED=true` |
-| `WORKBENCH_ALLOWED_CREATOR_PRINCIPAL_IDS` | Comma-separated Microsoft Entra user object IDs (GUIDs) allowed to create, resume, and delete shared agents when `WORKBENCH_ENTRA_AUTH_ENABLED=true` |
-| `WORKBENCH_CREATION_KEY_BREAK_GLASS` | Exactly `true` to retain the shared operator key as an explicit break-glass fallback while `WORKBENCH_ENTRA_AUTH_ENABLED=true`. Defaults to `false` (key retired) |
-| `WORKBENCH_MAX_CREATED_AGENTS` | Defaults to 5. Allowed range 1-20. Failed or unconfirmed attempts still count |
-| `WORKBENCH_PUBLICATION_TIMEOUT_SECONDS` | Defaults to 600. Allowed range 30-900 |
-| `WORKBENCH_LIBRARY_PREVIEW_ENABLED` | `true` (default) or `false`. When `true` in private mode with a creation model configured, **Chat** can run library definitions as unsaved previews on that model without publishing an agent. Previews use only simulated read-only lookups, and each message may incur model cost. The same setting turns on **Test this draft first**, whose test and revision calls also use the model. Other values fail startup. |
-| `WORKBENCH_UNFINISHED_AGENTS_ENABLED` | `true` or `false` (default). When `false`, the Lab offers, previews, drafts and creates only **featured** templates: those marked Focus or signed off as Reviewed. Everything else stays in the code but is hidden from **Try an agent** and **Build your own**, and the API refuses it. Agents you already created keep working. Set by `unfinished_agents_enabled` in Terraform. Other values fail startup. |
-
-The existing `WORKBENCH_MODE=private`, Foundry endpoint, managed identity,
-trusted hosts/origins, and Cosmos configuration still apply. Invalid opt-in
-settings fail startup rather than enabling an unprotected creation endpoint.
+| `WORKBENCH_AGENT_CREATION_ENABLED` | `true` enables publication/resume (default `false`). |
+| `WORKBENCH_PRIVATE_PRESENTER_MODE` | `true` enables keyless create/resume/delete in private mode (default `false`; not user auth). |
+| `WORKBENCH_AGENT_CREATION_MODEL` | Default existing model deployment for unlisted work profiles. |
+| `WORKBENCH_AGENT_CREATION_MODELS` | Optional JSON mapping `reasoning`/`extraction`/`tool_calling` to model deployments. |
+| `WORKBENCH_MODEL_LIMITS` | Optional JSON per-deployment `requests_per_minute` / `tokens_per_minute` limits ([Model limits](lab-configuration-and-cost.md#model-limits)). |
+| `WORKBENCH_PREVIEW_ENCRYPTED_REASONING` | Optional JSON deployment-to-boolean map for tool-enabled previews (invalid maps fail startup). |
+| `WORKBENCH_HOSTED_ENCRYPTED_REASONING` | Optional JSON deployment-to-boolean map for new hosted agents (unlisted defaults to `false`). |
+| `WORKBENCH_CREATION_KEY_SHA256` | Lowercase 64-char SHA-256 verifier from Key Vault; auto-retired when `entra_auth_enabled = true` unless break-glass is enabled. |
+| `WORKBENCH_ENTRA_AUTH_ENABLED` | `true` authorizes create/resume/delete via EasyAuth (`X-MS-CLIENT-PRINCIPAL`) headers (default `false`, private mode only). |
+| `WORKBENCH_ALLOWED_CREATOR_GROUP_IDS` | Comma-separated Entra security group GUIDs allowed to create/resume/delete. |
+| `WORKBENCH_ALLOWED_CREATOR_PRINCIPAL_IDS` | Comma-separated Entra user object GUIDs allowed to create/resume/delete. |
+| `WORKBENCH_CREATION_KEY_BREAK_GLASS` | `true` retains shared operator key as emergency fallback while Entra auth is on (default `false`). |
+| `WORKBENCH_MAX_CREATED_AGENTS` | Default `5` (range `1–20`; failed/unconfirmed records count). |
+| `WORKBENCH_PUBLICATION_TIMEOUT_SECONDS` | Default `600` (range `30–900`). |
+| `WORKBENCH_LIBRARY_PREVIEW_ENABLED` | `true` (default) or `false`; enables unsaved library previews and **Test this draft first** in private mode. |
+| `WORKBENCH_UNFINISHED_AGENTS_ENABLED` | `true` or `false` (default); when `false`, shows and permits only featured (`focus` or `Reviewed`) templates. |
 
 > [!IMPORTANT]
-> In the default keyed mode, the operator key travels only to this backend over HTTPS,
-> in `X-Workbench-Creation-Key`. It is not sent to the model, written to Cosmos,
-> included in chat exports, or stored in browser persistent storage.
-
-This is a **shared operator gate**, not Microsoft Entra ID sign-in or per-user
-resource ownership. Anyone with Lab access can read the shared created-agent
-setups and use ready agents. Publication and deletion require the key unless
-private presenter mode is explicitly enabled. Don't
-use confidential data.
-
-Disabling new creation doesn't stop or hide ready created agents. Keep the
-valid verifier or private presenter mode configured to allow deletion while creation is disabled.
+> In keyed mode, the operator key travels only over HTTPS in
+> `X-Workbench-Creation-Key` — never to the model, Cosmos, exports, or browser
+> storage. Disabling creation preserves existing ready agents; retain a valid
+> gate (verifier, Entra, or presenter mode) if you still need deletion.
 
 ### Private presenter mode (no operator key)
 
-This mode is for a trusted presenter, not customer self-service. **Everyone who
-can reach the Lab can create, resume and delete shared agents without a key.**
-The server must explicitly opt in; a browser setting, request header or chat
-message cannot enable it.
-
-The private Container Apps environment does not guarantee that the entire access
-path is private. An existing public Front Door, even one restricted to an IP
-allowlist, exposes these keyless actions through that endpoint. Prefer a
-private-only access path. Enabling this mode through any public endpoint needs
-separate explicit approval for that endpoint and duration; keep its existing
-network restrictions unchanged.
-
-After separate rollout approval, set the following in the reviewed Lab
-Terraform inputs, retaining the existing model, storage and network settings:
-
-```hcl
-agent_creation_enabled = true
-private_presenter_mode = true
-agent_creation_model   = "your-existing-model"
-```
-
-Non-Terraform equivalent: `WORKBENCH_MODE=private`,
-`WORKBENCH_PRIVATE_PRESENTER_MODE=true` and
-`WORKBENCH_AGENT_CREATION_ENABLED=true`, with the existing model and storage
-configuration. No verifier is required. Retain the existing verifier input for
-rollback; this mode does not remove secrets or role assignments.
-
-Create, inline creation from Chat, resume and delete no longer ask for a key or
-send a key header. Cost consent for creation, shared-impact deletion
-confirmation, origin/header checks, ETags, idempotency, resource ownership and
-agent limits still apply. The mode neither enables creation on its own nor
-turns disconnected local preview into a running Lab. It changes no network
-access settings and must not be used to justify broader public exposure.
-
-The approved rollout in #442 is limited to the **existing IP-allowlisted public
-Front Door**, until presenter mode is switched off. Every caller reaching that
-endpoint from an allowed address gains keyless shared-agent mutation access;
-the application origin/header checks are not user authentication. No new public
-resource, ingress, firewall/allowlist change, credential, or anonymous/shared-key
-storage access is approved. Rollout and live boundary verification remain
-separate coordinated work; offline checks do not verify the live boundary.
-
-To roll back, retain/configure a valid verifier and set `private_presenter_mode=false`
-(or `WORKBENCH_PRIVATE_PRESENTER_MODE=false`). Without a valid verifier, enabled
-creation fails startup. Disabling creation alone stops new publication/resume,
-but leaves presenter-mode deletion available for cleanup. Rollout and live
-verification for presenter mode are tracked in #442.
+For a trusted single presenter only: **anyone reaching the Lab can create,
+resume, and delete shared agents without a key.** Requires explicit server
+opt-in (`private_presenter_mode = true` alongside `agent_creation_enabled = true`
+and `WORKBENCH_MODE=private`; cannot combine with `entra_auth_enabled = true`).
+Cost consent, deletion confirmation, ETags, idempotency, and agent caps still
+apply. Prefer private-only ingress; using presenter mode behind an
+IP-allowlisted Front Door requires separate explicit endpoint/duration approval.
+Roll back by setting `private_presenter_mode = false` with a valid verifier.
 
 ### Microsoft Entra sign-in (opt-in)
 
-Microsoft Entra sign-in replaces the shared operator key with per-user identity
-and group/user authorization backed by Azure Container Apps EasyAuth
-(`workbench/infra/entra-auth.tf`, `workbench/entra_auth.py`). It is **off by
-default** (`entra_auth_enabled = false`) so existing Lab deployments do not
-change until an operator explicitly enables and approves it.
+Opt-in Container Apps EasyAuth (`workbench/infra/entra-auth.tf`,
+`workbench/entra_auth.py`; default `entra_auth_enabled = false`) replaces the
+shared operator key with per-user identity:
 
-**How authorization works when enabled:**
-
-- **Platform authentication:** Container Apps EasyAuth requires Microsoft Entra
-  sign-in (`unauthenticatedClientAction = RedirectToLoginPage`) using the
-  configured app registration and tenant, without changing private Container
-  Apps ingress or the Front Door IP allowlist.
-- **Allowed creators:** Signed-in users whose Entra object ID (`oid`) matches
-  `allowed_creator_principal_ids` or whose EasyAuth `groups` claim includes an
-  ID in `allowed_creator_group_ids` can create, resume, and delete shared
-  agents **without pasting any operator key**.
-- **Read-and-chat users:** Signed-in users outside those groups/IDs can still
-  read agent setups and chat with ready agents. The UI displays their signed-in
-  name with a **Read & chat** badge, hides create/delete actions, and the API
-  returns `403` (`entra_creator_required`) on create, resume, or delete.
-- **Fail-closed header checks:** Missing, malformed, inconsistent, or group
-  overage (`hasgroups` / `_claim_names`) EasyAuth headers fail closed with
-  `403` (`entra_signin_required`). Raw tokens, EasyAuth headers, and group lists
-  are never exposed by `/api/config` or stored in Cosmos.
-- **Owner attribution (`created_by`):** Every newly created agent stores
-  `created_by` (`display_name`, `principal_name`, and `principal_id`) in its
-  Cosmos record and displays it in **Build your own** > **Published**
-  (`/#created`). Pre-existing agents without `created_by` continue to render
-  cleanly.
-- **Owner-scoped saved history:** Saved conversations (`/api/conversations`)
-  require a valid authenticated Entra principal (`403` `entra_signin_required`
-  when EasyAuth headers are missing, malformed, or inconsistent; break-glass
-  operator keys do not bypass saved-history authentication). Each record is
-  stored in a per-owner Cosmos partition (`workspace = "owner:<principal_id>"`)
-  with `owner_id` and `created_by` metadata, and listing, opening, updating,
-  and deleting are scoped strictly to the signed-in user's Entra object ID
-  (`oid`). Cross-user records and pre-existing unowned records in the `"shared"`
-  partition fail closed with `404` without disclosing whether an ID exists.
-  When Entra sign-in is disabled (the default), saved conversations keep their
-  existing `"shared"` partition behavior.
-- **Shared operator key retirement & break-glass:** When
-  `entra_auth_enabled = true`, Terraform retires `WORKBENCH_CREATION_KEY_SHA256`
-  by default (`enable_creation_key_break_glass = false`), and the backend
-  rejects `X-Workbench-Creation-Key`. Only setting
-  `enable_creation_key_break_glass = true` (with `agent_creation_key_secret_id`
-  retained) re-enables the shared key as an explicit emergency fallback.
-  `entra_auth_enabled = true` cannot be combined with
-  `private_presenter_mode = true`.
-
-Example opt-in Lab Terraform inputs (for a reviewed rollout after approvals):
+- **Platform sign-in:** EasyAuth enforces `RedirectToLoginPage` on private
+  Container Apps ingress (all routes except `/healthz`).
+- **Role enforcement:** Users matching `allowed_creator_principal_ids` or
+  `allowed_creator_group_ids` create/resume/delete without a key. Other
+  signed-in users see a **Read & chat** badge and receive `403`
+  (`entra_creator_required`) on mutating routes. Missing, malformed,
+  inconsistent, or group-overage (`hasgroups`/`_claim_names`) headers fail
+  closed with `403` (`entra_signin_required`).
+- **Owner attribution & scoped history:** Created agents record `created_by`
+  (`display_name`, `principal_name`, `principal_id`) in Cosmos. Saved chats
+  (`/api/conversations`) require a valid Entra principal (break-glass keys do
+  not bypass) and isolate records in per-owner partitions
+  (`workspace = "owner:<principal_id>"`); cross-user and legacy `"shared"`
+  records fail closed with `404`.
+- **Key retirement:** Terraform retires `WORKBENCH_CREATION_KEY_SHA256` unless
+  `enable_creation_key_break_glass = true`.
 
 ```hcl
 entra_auth_enabled   = true
 entra_auth_tenant_id = "00000000-0000-0000-0000-000000000000"
 entra_auth_client_id = "00000000-0000-0000-0000-000000000000"
-# Omit entra_auth_client_secret_id (null) for secretless OIDC ID-token sign-in
-# (enable ID tokens on the app registration). Or set a Key Vault secret URI for hybrid flow:
-# entra_auth_client_secret_id          = "https://your-vault.vault.azure.net/secrets/lab-entra-auth-client-secret"
-# entra_auth_client_secret_resource_id = "/subscriptions/<subscription ID>/resourceGroups/<vault rg>/providers/Microsoft.KeyVault/vaults/your-vault/secrets/lab-entra-auth-client-secret"
-allowed_creator_group_ids     = ["00000000-0000-0000-0000-000000000000"]
-# Optional individual creators:
-# allowed_creator_principal_ids = ["00000000-0000-0000-0000-000000000000"]
-# Leave false (default) to retire the shared operator key:
-enable_creation_key_break_glass = false
+# Omit entra_auth_client_secret_id for secretless OIDC (enable ID tokens on the app),
+# or supply a Key Vault secret URI + resource ID for hybrid flow.
+allowed_creator_group_ids        = ["00000000-0000-0000-0000-000000000000"]
+enable_creation_key_break_glass  = false
 ```
 
-When `enable_front_door = true` and `entra_auth_enabled = true` (with `bootstrap_only = false`),
-you may keep `front_door_allowed_cidrs` populated for IP allowlist defense-in-depth or leave it
-empty (`[]`) to replace the IP-only block rule with an edge rate-limit rule
-(`RateLimitEntraClients`) and `Microsoft_DefaultRuleSet` `2.1` (`Block`) managed WAF rules,
-allowing authenticated users behind rotating corporate proxies (such as Microsoft Entra Global
-Secure Access) to reach EasyAuth sign-in while keeping WAF protection active.
-Leaving `front_door_allowed_cidrs` empty is rejected whenever `entra_auth_enabled = false`.
+When `enable_front_door = true` and `entra_auth_enabled = true`
+(`bootstrap_only = false`), keep `front_door_allowed_cidrs` populated for IP
+defense-in-depth, or set `front_door_allowed_cidrs = []` to switch to
+`RateLimitEntraClients` plus `Microsoft_DefaultRuleSet` `2.1` (`Block`) WAF
+rules (supporting rotating corporate proxies like Entra Global Secure Access).
+Empty CIDRs are rejected whenever `entra_auth_enabled = false`.
 
-**Environment rollout checklist (verified in the dev Lab under #278):**
-
-1. Register a Microsoft Entra application with web redirect URI
-   `https://<lab-host>/.auth/login/aad/callback` (and optional security group
-   claims in token configuration). For secretless OIDC, enable ID tokens on the
-   app registration and omit `entra_auth_client_secret_id`; for the hybrid
-   client-secret flow, store the client secret in Azure Key Vault.
-2. Choose the allowed Entra security group(s) (`allowed_creator_group_ids`)
-   and/or individual creator object IDs (`allowed_creator_principal_ids`) for
-   the target environment.
-3. Review and apply the Lab Terraform plan (including the optional
-   secret-scoped Key Vault Secrets User grant if using a client secret) and
-   verify live sign-in, owner-scoped saved history, and keyless create/delete.
-   The `westus3` dev Lab verified secretless Entra OIDC sign-in, owner-scoped
-   saved history, keyless agent publication/chat/deletion with `created_by`
-   attribution, and retired operator keys (`enable_creation_key_break_glass = false`).
-   Non-creator `Read & chat` enforcement (`403 entra_creator_required`) and
-   cross-user history isolation (`404`) are covered by automated backend and
-   frontend tests; verify with a second non-creator account before opening an
-   environment to mixed roles.
-4. Keep private Container Apps ingress unchanged; Entra sign-in does not
-   authorize unapproved public exposure. When Front Door is enabled alongside
-   Entra sign-in, choose between `front_door_allowed_cidrs` (IP allowlist) or
-   `front_door_allowed_cidrs = []` (`RateLimitEntraClients` plus
-   `Microsoft_DefaultRuleSet` `2.1` managed WAF rules) explicitly.
+**Rollout checklist:** Register an Entra app with redirect URI
+`https://<lab-host>/.auth/login/aad/callback` (enable ID tokens for secretless
+OIDC or store client secret in Key Vault; configure optional group claims), set
+creator allowlists, apply Lab Terraform, and verify sign-in, owner-scoped
+history, keyless create/delete, and non-creator `403` isolation with a second
+account before multi-role use.
 
 ## Configuration ownership
 
 | Source | Owns |
 | --- | --- |
-| [`agent_templates`](../workbench/agent_templates) | One JSON file per library agent in `agents/`: job description, prepared instructions, examples, conservative matching, fixed public tool metadata, each template's kind of work, its readiness and its place in the library |
-| [`agent_runtime`](../workbench/agent_runtime) | Reviewed runtime code, immutable policy, allowed tools, and pinned remote-build requirements |
-| [`agent_package.py`](../workbench/agent_package.py) | Deterministic runtime packaging shared by publication and the offline export CLI |
-| Creation request and saved record | Chosen template metadata snapshot, edited name/instructions, model deployment and hosted encrypted-reasoning setting, optional `created_by` Entra owner attribution, generated resource identity, and setup/runtime hashes |
-| [`agent_publisher.py`](../workbench/agent_publisher.py) | SDK publication, version/ownership checks, activation polling, route verification, and retirement |
-| Server environment / [Lab Terraform](../workbench/infra/main.tf) ([`entra-auth.tf`](../workbench/infra/entra-auth.tf)) | Enablement, the default and per-kind model deployments, operator-key verifier, opt-in Microsoft Entra sign-in / creator allowlists / break-glass toggle, or explicit private presenter mode, and operational limits |
-| Existing [`agents.json`](../workbench/agents.json) and coordinator profiles | Unchanged prebuilt agent catalog, visibility, and specialist bindings. Creation doesn't overwrite them |
+| [`agent_templates`](../workbench/agent_templates) | One JSON file per library agent in `agents/`: prompt, examples, conservative matchers, tool metadata, work profile, readiness, and catalog order |
+| [`agent_runtime`](../workbench/agent_runtime) | Reviewed runtime code (`main.py`, `demo_tools.py`, `requirements.txt`), immutable policy, and pinned remote-build deps (`python_3_14`, 0.5 CPU / 1 GiB) |
+| [`agent_package.py`](../workbench/agent_package.py) | Deterministic ZIP packaging shared by publication and offline bundle export |
+| Saved Cosmos record | Template snapshot, edited name/instructions, model & reasoning settings, optional `created_by` Entra owner, `created-<UUID>` identity, setup/runtime hashes |
+| [`agent_publisher.py`](../workbench/agent_publisher.py) | SDK publication, ownership checks, activation polling, route verification, and retirement |
+| Server env / [Lab Terraform](../workbench/infra/main.tf) ([`entra-auth.tf`](../workbench/infra/entra-auth.tf)) | Feature flags, model maps, verifier/Entra/presenter gates, and operational caps |
+| [`agents.json`](../workbench/agents.json) | Prebuilt flagship catalog and visibility (never overwritten by creation) |
 
-`GET /api/agent-templates` is also the browser's library contract. The response
-keeps `templates` and `draft_mode` for existing clients, adds
-`schema_version: 1`, and derives stable `facets` from the same template data.
-Each template includes its sector, industry, tasks, readiness, tool mode,
-prerequisites, relative runtime hint, expected behavior, required human
-decision, search keywords, and export status. Facet counts are derived rather
-than maintained separately.
-
-Readiness and runtime hints are bounded labels, not service-level claims.
-`Not yet reviewed` (the `sample` level) means the definition has deterministic
-contract tests and recorded answers that pass the automatic checks. A person
-hasn't signed those answers off, and it still needs customer policy review.
-`Reviewed` means a person has signed off the recorded answers and every run
-passed. `evaluations/test_scorecards.py` fails if the label and the recorded
-sign-offs disagree. Current tool modes are only `Text only` and
-`Looks up sample data`. Neither means a customer system is connected. Cost and latency are relative
-model-profile hints, not prices or performance guarantees.
-
-Every listed agent's instructions end with the same answer layout: **Result**,
-**Why**, **What to check** and **Next step**, then who makes any decision the
-agent is asked to make. The layout is appended in `agent_templates/catalog.py`, so the
-served `instructions` field keeps its shape.
-
-`GET /api/agent-scorecards` serves each template's recorded test results
-(`schema_version: 1`), kept separate so the catalog response stays unchanged.
-The file behind it, `workbench/agent_scorecards.json`, is generated offline by
-[`evaluations/scorecards.py`](../evaluations/scorecards.py) from recorded
-acceptance answers, response times and token counts. The endpoint never calls a
-model or storage. Templates with recorded runs show their scorecard; a template
-without a recorded run shows no results yet (`Not yet reviewed`). Every case is recorded several times, and it
-passes only when every run passes. Each case carries `runs` and `runs_passed`,
-and each summary carries `runs_per_case`, `runs` and `runs_passed`. Each recorded
-answer also carries a fingerprint of the instructions its agent had when it ran,
-and another of the test it ran against (input, fixtures, model profile and tools).
-The build fails when either changes afterwards, so the results can't describe
-instructions or a test the Lab no longer uses. Each case includes the
-request that was sent (`input`) so operators can turn scorecard cases into a
-Foundry evaluation dataset alongside the saved agent record.
-
-Only `main.py`, `demo_tools.py`, and `requirements.txt` enter the
-deterministic ZIP package. Prompts can't upload source, install dependencies, select
-endpoints, change the model, or register tools. Hosted allocation is fixed at
-0.5 CPU / 1 GiB. Remote build uses `python_3_14`, matching the existing
-deployer and the Lab container's Python 3.14 version.
-
-Changing templates, code, tools, permissions, or model configuration requires a
-developer/operator rollout. It doesn't mutate already published agents.
-Created-agent guidance, starter text, and expected tool receipts use the saved
-template snapshot, not whichever template definitions a later Lab image
-contains. The `created-<UUID>` identifier namespace belongs to saved created
-agents, and prebuilt catalog entries can't reuse it.
+- **Catalog & scorecards APIs:** `GET /api/agent-templates` (`schema_version: 1`)
+  serves `templates`, `draft_mode`, and derived `facets`; `agent_templates/catalog.py`
+  appends the standard **Result / Why / What to check / Next step** answer
+  layout. Readiness (`Not yet reviewed` vs human-signed `Reviewed`) is checked
+  by `evaluations/test_scorecards.py`. `GET /api/agent-scorecards` serves
+  offline-generated `workbench/agent_scorecards.json` (`evaluations/scorecards.py`),
+  fingerprinted against instructions and test inputs so stale scorecards fail CI.
+- **Immutability:** Later Lab deployments do not mutate already-published
+  agents; their guidance and expected receipts use the saved template snapshot.
 
 ### Add a library agent
 
-Each library agent is one JSON file, `workbench/agent_templates/agents/<id>.json`,
-and the file name is the agent's id. It holds the agent's `template` (label,
-description, instructions, example, sample input and any sample-lookup `tools`),
-its catalog `metadata` (sector, industry, tasks, summary, readiness and so on), the
-`match` patterns that choose it from a described task, and an `order` number for its
-place in the library. The Lab reads every file when it starts and refuses to start
-if one has a missing or unknown field, a repeated `order`, an id that isn't its file
-name, or a sector, industry, task, readiness, availability or model profile it doesn't
-know. The message names the file.
+Each library agent is one validated JSON file at
+`workbench/agent_templates/agents/<id>.json` (startup fails on unknown fields,
+duplicate `order`, ID/filename mismatch, or invalid taxonomy). Optional
+`metadata.availability: "focus"` marks **Featured agent** (all four flagship
+templates carry `"focus"`); omitted marks **Preview**.
 
-`metadata.availability` is optional. `"focus"` marks an agent the Lab builds out in
-depth, shown as **Featured agent**; leaving it out makes the agent a **Preview**, which still works but isn't
-being developed further. The library shows the tag on cards and in the list, and
-people can filter by it. Today all four flagship agents carry `"focus"`:
-**Customer Support** (`customer-support-escalation`), **Finance & Billing**
-(`finance-contract-control`), **Document Assistant** (`document-intake`), and
-**Purchasing & Orders** (`purchasing-order-assistant`). It is separate from
-`readiness`, which only records whether a person signed off the test answers.
-
-1. Copy a similar file in `agents/`, rename it to the new id and edit it. Give it an
-   `order` no other agent uses. The library lists agents in `order`, and a task that
-   matches more than one agent's trigger words gets them as `template_required`
-   candidates in the same order. To retire an agent, replace `order` with
-   `"retired": true`.
-2. From the `workbench` directory, run `python -m agent_templates.runtime_ids`. It
-   rewrites `TEMPLATE_IDS` in `agent_runtime/demo_tools.py` from the agent files.
-   That file ships inside the created agent's package and can't read the catalog, so
-   it keeps its own list of the ids it accepts, and the command is the only thing
-   that edits it. `--check` reports a stale list without changing anything, and a
-   test runs it. An agent that uses lookups also needs its sample records and
-   functions in `demo_tools.py`.
-3. Add its acceptance cases to `evaluations/library-cases.json` (see
-   [library scorecards](reference/library-scorecards.md)).
-4. Regenerate the frontend's catalog snapshot with the command in
-   [the frontend README](../workbench/frontend/README.md#library-performance-and-log-coverage).
-
-The image build ships the new file by pattern, so nothing else needs an edit. The
-tests name any step that's missed.
+1. Copy a similar JSON file in `agents/`, assign a unique `order` (or set
+   `"retired": true` to retire), and edit `template`, `metadata`, and `match`.
+2. From `workbench/`, run `python -m agent_templates.runtime_ids` to update
+   `TEMPLATE_IDS` in `agent_runtime/demo_tools.py` (CI runs `--check`). Add any
+   simulated lookup fixtures/functions in `demo_tools.py`.
+3. Add acceptance cases to `evaluations/library-cases.json`
+   ([library scorecards](reference/library-scorecards.md)).
+4. Regenerate the frontend catalog snapshot per
+   [workbench/frontend/README.md](../workbench/frontend/README.md#library-performance-and-log-coverage).
 
 ## Publication, recovery, and deletion
 
-For a source/configuration export, see
-[portable agent bundles](../hosted-agents/README.md#portable-agent-bundles).
-The saved-agent API (`GET /api/agents/{id}`) exposes a ready agent's record and
-`runtime_hash` so the exporter can require the exact matching runtime source.
-From **Build your own** > **Design in plain English** (`/#build`), **Download
-ready-to-deploy agent** exports a `.agent-bundle.zip` directly from the
-designer blueprint (`POST /api/agent-bundles`), while published Lab agents can
-be exported from their saved record with `bundle.py export-created`,
-`inspect`, and `deploy` in your own environment. An archived three-file runtime from before the
-calculator was added can still be exported when its hash matches the saved record.
-Template metadata marks templates exportable through the `after_creation`
-path: first create and publish a saved Lab agent, then export its ready record.
-Redeployed bundles are independent agents. They don't copy this Lab's records,
-ownership, chat history, or automatic lifecycle management.
+Export ready Lab agents offline via `GET /api/agents/{id}` (`runtime_hash`) and
+`bundle.py export-created` / `inspect` / `deploy`
+([portable agent bundles](../hosted-agents/README.md#portable-agent-bundles)),
+or export directly from the designer canvas (`POST /api/agent-bundles`).
+Redeployed bundles are independent agents with no Lab ownership or history.
 
-The API saves a typed Cosmos record **before** scheduling remote work. It then
-checks that the chosen model deployment exists and uploads the reviewed ZIP
-package. Next it records the returned version, waits for activation, and sets a
-100% Responses route. It reads the route and version back before marking the
-agent ready. If the deployment doesn't exist, publication stops
-before anything is uploaded and the record shows as failed. The API doesn't use
-browser-supplied endpoint names or change prebuilt agents.
+The API writes a typed Cosmos record **before** calling Foundry, verifies the
+model deployment exists, uploads the deterministic ZIP, polls activation, sets
+a 100% Responses route, and reads it back before marking `ready`.
 
 | Situation | Required behavior |
 | --- | --- |
-| Repeated creation request | A client universally unique identifier (UUID) identifies one creation request. Repeating the same setup with the same UUID returns the same operation. Changing its setup is a conflict. An uncertain browser response must not trigger a new UUID or automatic retry. |
-| Resume after uncertainty | Once submission may have started, **Resume** reconciles the named resource. It never uploads another version merely because a status check returns 404. If submission was definitely never started, **Resume** may perform that original first submission. The record keeps showing a missing or unconfirmed cloud outcome as such. |
-| Timeout or restart | Timeout, process restart, or an unsuccessful final status write can leave an interrupted record. Refresh checks status and isn't another publication. A failed poll doesn't mean the hosted operation stopped. |
-| Concurrent operations | Creation and deletion are serialized in one process. Conditional Cosmos updates reject stale operators. Multiple Lab workers or replicas would need distributed admission and job ownership, so don't enable them here. |
-| Ownership checks | Versions must carry this operation's ownership/setup/runtime metadata. Foreign or extra versions and inconsistent routes block automatic promotion or deletion. An owned but unrouted endpoint can be connected without replacing its existing authorization schemes or other protocol configuration. An absent activation status remains pending under the same bounded publication deadline. |
-| Deletion | Delete requires the operator key unless private presenter mode is enabled, confirmation of the shared impact, and the current ETag. It retires only this created resource after ownership checks and confirms absence. An interrupted deletion must be retried as deletion, not resumed as setup. A 404 after an unconfirmed submission isn't enough to claim the resource was safely removed. A deleted record can't be resumed (409 `agent_not_resumable`); repeating the deletion returns the same record without a second operation. |
+| Repeated request | Client UUID scopes idempotency; repeating identical inputs returns the same record, changing them returns conflict. Never auto-retry with a new UUID. |
+| Resume after uncertainty | Once submission may have started, **Resume** reconciles the named resource and never uploads a duplicate version on 404. |
+| Timeout or restart | Refresh checks status without republishing; a failed poll does not cancel Foundry work. |
+| Concurrency | Single-process serialization + Cosmos ETag optimistic concurrency (do not run multiple Lab replicas/workers). |
+| Ownership checks | Versions must carry matching ownership/setup/runtime metadata; foreign versions or unexpected routes stop automatic promotion/deletion. |
+| Deletion | Requires configured gate, shared-impact confirmation, and current ETag; retires only owned resources and leaves a nonexpiring ID/hash/status tombstone (clearing name/instructions). Interrupted deletes must be retried as delete, never resumed (`409 agent_not_resumable`). |
 
-Don't edit generated resources through a second control plane during an
-operation. Investigate unexpected changes in Foundry with an operator.
-
-Active, failed, and unconfirmed records don't expire while a hosted resource
-might still exist. After confirmed deletion, the saved display name and task
-instructions are cleared. A small, nonexpiring ID/hash/status tombstone prevents
-an old creation request from silently republishing the same agent. Cosmos
-backups follow the account policy and aren't immediate secure erasure.
-
-Saved chats keep their existing 30-day retention. With default settings
-(`WORKBENCH_ENTRA_AUTH_ENABLED=false`) they remain shared across everyone who
-can reach the Lab; with opt-in Microsoft Entra sign-in enabled
-(`WORKBENCH_ENTRA_AUTH_ENABLED=true`), saved chats are
-owner-scoped to the signed-in user's Entra object ID (`oid`). Export needed
-conversations **before** deleting their created agent. An agent that is no
-longer ready is no longer selectable, and its saved chats aren't available
-through the active-agent history list. Deleting an agent isn't a blanket
-deletion of other users' chat documents.
+Saved chats retain a 30-day TTL (shared when `entra_auth_enabled = false`,
+owner-scoped when `true`); export needed conversations **before** deleting
+their created agent.
 
 > [!WARNING]
 > There is no automatic idle shutdown. Hosted runtime/build costs can continue
-> after a browser closes, a request times out, or new creation is disabled.
-
-A maximum record count and publication deadline aren't a spending cap. Confirm
-cleanup and investigate every uncertain outcome before declaring a demo over.
+> after a browser closes or creation is disabled. Confirm cleanup before ending
+> a demo.
 
 ## Troubleshooting
 
-The browser shows a short message for each error code. The Lab log adds the
-agent ID, the operation, and, when Foundry reports one, a short `service_error`
-code. It never logs the Foundry error text, prompts, or instructions. To find
-failed publications in the Lab's Log Analytics workspace, run this query:
+The Lab logs structured failure events (`agent_id`, `operation`, `error`,
+`service_error` — never prompts or raw Foundry error bodies) in Log Analytics:
 
 ```kusto
 ContainerAppConsoleLogs
@@ -851,61 +422,30 @@ ContainerAppConsoleLogs
 | project TimeGenerated, payload.agent_id, payload.operation, payload.error, payload.service_error
 ```
 
-| Code | What it means | What to do |
+| Code | Meaning | Fix |
 | --- | --- | --- |
-| `model_unavailable` | The template's model deployment doesn't exist in the Foundry project. Nothing was uploaded. | Deploy the model or change `agent_creation_models`. Then delete the failed record and create the agent again. |
-| `operator_permissions_required` | Foundry returned 401 or 403 to the Lab's managed identity. | Review the identity's role on the Foundry project. The Lab never grants roles itself. Foundry User at project scope was verified sufficient on 2026-12-08 (#128, #390) for Lab agent creation, invocation, and deletion; confirm that assignment exists and has propagated, and see [Test whether the Lab needs Foundry Project Manager](permissions.md#test-whether-the-lab-needs-foundry-project-manager). |
-| `runtime_failed` | The hosted version was built but didn't become active. | Check `service_error` in the log and open the version in the Foundry portal. `CodeError` means the uploaded package was rejected. For example, Foundry reports "No Python dependency manifest found" when the ZIP entries have no regular-file mode bits. Delete the record, then create the agent again. |
-| `publication_timeout` or `publication_unconfirmed` | The Lab couldn't confirm the outcome. Foundry work may still be running. | Select **Refresh status**, then **Resume setup** on the same record. Don't start a new creation. |
-| `resource_changed` | The Foundry agent, its versions, or its route no longer match this record, often after a change made outside the Lab. | Inspect the agent in Foundry with an operator. The Lab stops making automatic changes. |
-| `runtime_changed` | The runtime bundle changed, usually after a new Lab image, before this setup was published. | Delete the unused record and prepare a new setup. |
-| `invalid_runtime_settings` | A saved hosted-runtime setting has an invalid value. | Ask an operator to inspect the saved record; the Lab stops rather than guessing or starting a publication. |
-| `deletion_unconfirmed` | The Lab couldn't confirm that the hosted agent was removed. | Select **Delete created agent** again on the same record. If Foundry is still building or provisioning, it rejects deletion with 409 `agent_operation_running`, so wait a few minutes first. |
-| `entra_creator_required` | Microsoft Entra sign-in is enabled, and the signed-in account is not in `allowed_creator_group_ids` or `allowed_creator_principal_ids`. | The user can keep reading and chatting. Ask an operator to add the user to an allowed Entra creator group if they should create or delete agents. |
-| `entra_signin_required` | Microsoft Entra sign-in is enabled, but the Container Apps EasyAuth header was missing, malformed, inconsistent, or truncated by a group overage claim. | Refresh and sign in again. If the user belongs to many Entra groups, check that the app registration emits filtered security group claims or assign the user via `allowed_creator_principal_ids`. |
+| `model_unavailable` | Configured model deployment missing in Foundry (nothing uploaded). | Deploy the model or update `agent_creation_models`, delete the failed record, and retry. |
+| `operator_permissions_required` | Foundry returned 401/403 to Lab managed identity. | Confirm project-scoped **Foundry User** has propagated ([permissions](permissions.md#test-whether-the-lab-needs-foundry-project-manager)). |
+| `runtime_failed` | Hosted version built but failed to activate. | Check `service_error` and Foundry portal (`CodeError` indicates ZIP/package rejection); delete record and recreate. |
+| `publication_timeout` / `publication_unconfirmed` | Outcome not yet confirmed; Foundry work may still run. | Select **Refresh status**, then **Resume setup** on the same record. |
+| `resource_changed` | Agent/versions/route changed outside the Lab. | Inspect manually in Foundry; automatic updates stop. |
+| `runtime_changed` | Lab runtime bundle hash changed before publication started. | Delete unused record and prepare a new setup. |
+| `invalid_runtime_settings` | Saved hosted-runtime setting is invalid. | Inspect the Cosmos record with an operator. |
+| `deletion_unconfirmed` | Removal not yet confirmed (`409 agent_operation_running` if still building). | Wait a few minutes and select **Delete created agent** again. |
+| `entra_creator_required` | Signed-in Entra user is outside allowed creator groups/IDs. | Read & chat still works; add user to an allowed Entra creator group if needed. |
+| `entra_signin_required` | Missing, malformed, or group-overage EasyAuth header. | Refresh/re-sign-in; emit filtered security group claims or add via `allowed_creator_principal_ids`. |
 
 ## Verification and honest status
 
-Offline tests cover drafts, model choice for each template, strict inputs,
-operator/Entra/origin checks, EasyAuth header parsing and fail-closed overage
-handling, `created_by` attribution, owner-scoped saved conversations
-(including cross-user and legacy/unowned isolation),
-break-glass key retirement, idempotency, single-flight/quota behavior,
-persistence-before-mutation, restart recovery, owned routing/deletion, SDK
-model/ZIP contracts, created-agent chat/history, native Terraform plan tests,
-and desktop UI flows.
-Continuous integration (CI) includes the runtime, Terraform, and API checks.
-
-Those tests don't prove live Azure permissions, live Microsoft Entra app
-registration or group-claim token issuance, private connectivity,
-remote-build support, model availability, answer quality, or actual charges.
-Complete the approved staging checks above and record the difference between
-source availability, enabled configuration, and observed execution in the
-[demo handoff](demo-handoff.md).
-
-One private dev environment ran a live check in October 2026 with the pinned
-SDK against earlier templates (prior to the flagship consolidation in `#618`).
-Three templates, each on a different model deployment (`gpt-5.4`,
-`gpt-5.4-mini`, and `gpt-4.1`), were published, answered a sample review, and
-were deleted. In a second pass, the historical Medical bill reviewer, Insurance
-pre-approval helper, Benefits renewal helper, and Supplier invoice reviewer
-templates were published the same way. Each called its simulated lookups, the Lab
-verified every tool call, each answer found the main problems planted in its
-fictional sample, and all four agents were deleted. That shows the flow can
-work there. It doesn't prove it works in another environment, subscription,
-region, or SDK version.
-
-On 2026-10-14, `workbench/scripts/live-check-creation.ps1 -Execute` ran against the
-Lab's direct Container Apps address from a jump box, with one Insurance
-pre-approval helper agent on `gpt-5.4`. The agent was ready in about
-50 seconds, its sample answered in 27 seconds with both simulated lookups
-verified, and 0 created agents remained after deletion. The script's delete
-step returned `agent_changed` under Windows PowerShell 5.1, which dropped the
-quotes around the `If-Match` value. The script now escapes them there, and a
-retried delete with the fresh `_etag` succeeded. A second run the same day
-repeated the flow over the API, saved the sample chat once to shared history,
-re-opened it, then deleted the chat and the agent, which left 0 created
-agents. That run didn't click through the browser UI.
+Offline CI covers drafts, model routing, operator/Entra/EasyAuth fail-closed
+checks, owner-scoped saved chats, idempotency, restart recovery, SDK/ZIP
+contracts, Terraform plans, and desktop Playwright flows. Offline checks do not
+prove live Azure RBAC, Entra token claims, remote-build availability, or model
+quality — verify those in staging and record observed results in the
+[post-demo handoff](demos.md#post-demo-handoff). Live creation, simulated tool
+verification, and clean teardown have been verified privately via
+`workbench/scripts/live-check-creation.ps1 -Execute` and end-to-end dev Lab
+checks across `gpt-5.4`, `gpt-5.4-mini`, and `gpt-4.1`.
 
 ## Related content
 

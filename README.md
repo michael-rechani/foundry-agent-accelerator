@@ -55,7 +55,7 @@ Open **Try an agent** → **Finance & Billing** → **Try example** (or paste yo
   </picture>
 </a>
 
-[**▶ Launch Live Interactive Explorer (GitHub Pages) ↗**](https://michael-rechani.github.io/foundry-agent-accelerator/) · Also built into the Lab at `/#architecture` (**Developer tools** > **Diagnostics** > **Troubleshoot**, [Live Troubleshooting Map](docs/images/screenshots/lab-architecture-flow-dark.png)) with live on-demand health probes (`GET /api/health/dependencies?refresh=1`) across Foundry (per-agent over Private Endpoint), Cosmos DB, and the MCP tool plane — plus the browser-only standalone explorer with zero Azure setup. Step through all 6 runtime and platform scenarios (Default Auto-Route vs. reference Coordinator) and inspect every service's SKU, Private Endpoint, Private DNS zone, Entra RBAC role, and Terraform file.
+[**▶ Launch Live Interactive Explorer (GitHub Pages) ↗**](https://michael-rechani.github.io/foundry-agent-accelerator/) · Also built into the Lab at `/#architecture` (primary sidebar **Troubleshoot**, [Live Troubleshooting Map](docs/images/screenshots/lab-architecture-flow-dark.png)) with live on-demand health probes (`GET /api/health/dependencies?refresh=1`) across Foundry (per-agent over Private Endpoint), Cosmos DB, and the MCP tool plane — plus the browser-only standalone explorer with zero Azure setup. Step through all 6 runtime and platform scenarios (Default Auto-Route vs. reference Coordinator) and inspect every service's SKU, Private Endpoint, Private DNS zone, Entra RBAC role, and Terraform file.
 
 <a id="take-a-tour"></a>
 
@@ -82,7 +82,7 @@ Open **Try an agent** > **Voice Live** (`/#voice`) for bidirectional 24 kHz PCM1
 
 [Start from a template (`/#create`)](docs/images/screenshots/lab-create-agent-dark.png) · [Live Troubleshooting Map (`/#architecture`)](docs/images/screenshots/lab-architecture-flow-dark.png) · [All screenshots](docs/images/README.md#lab-screenshots)
 
-The showcase keeps navigation to two clear destinations: **Try an agent** (Chat across four cross-sector flagship specialists + **Let the Lab choose** Auto-Route, and Voice Live for **Customer Support** and **Purchasing & Orders**) and **Build your own** (**Design in plain English** at `/#build`, **Start from a template** at `/#create`, and **Published** at `/#created`). Toggle **Developer tools** at the bottom of the sidebar for live **Diagnostics** (**Overview**, **Troubleshoot**, **Performance &amp; pricing**, **Request log**, and **Recent chats** / **Shared history** when history is enabled). See the [Lab guide](docs/lab-pages-and-access.md#pages) for details.
+The showcase keeps navigation focused on **Try an agent** (Chat across four cross-sector flagship specialists + **Let the Lab choose** Auto-Route, and Voice Live for **Customer Support** and **Purchasing & Orders**), **Build your own** (**Design in plain English** at `/#build`, **Start from a template** at `/#create`, and **Published** at `/#created`), and **Troubleshoot** (`/#architecture`). Toggle **Developer tools** at the bottom of the sidebar for **Overview**, **Performance &amp; pricing**, **Request log**, and **Recent chats** / **Shared history**. See the [Lab guide](docs/lab-pages-and-access.md#pages) for details.
 
 **On this page:** [Get started](#get-started) · [How it works](#how-it-works) · [Four flagship stories](#explore-four-flagship-stories) · [Deploy to Azure](#deploy-to-azure) · [Scope and limitations](#scope-and-limitations) · [What's included](#whats-included) · [Documentation](#documentation) · [Automated checks](#automated-checks)
 
@@ -102,7 +102,7 @@ The showcase keeps navigation to two clear destinations: **Try an agent** (Chat 
 | --- | --- | --- |
 | Explore the private Azure architecture & live traffic | [Interactive Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/) (or `/#architecture`) | Browser only — zero Azure setup. |
 | Preview the Lab with zero Azure setup | [GitHub Codespaces](workbench/README.md#github-codespaces) | GitHub account only; no model calls. |
-| Present or walk through guided demos | [Showcase](docs/showcase.md) · [Demo guide](docs/demos.md) | Reading: none; live runs: deployed Lab. |
+| Present or walk through guided demos | [Demos &amp; live script](docs/demos.md) | Reading: none; live runs: deployed Lab. |
 | Design, remix, or publish a hosted agent | [Agent creation](docs/agent-creation.md) · [Portable bundles](hosted-agents/README.md#portable-agent-bundles) | Operator-enabled Lab, quota, and cost approval. |
 | Run offline checks or live evaluations | [Evaluations](evaluations/README.md) | Offline: none; live: test environment and approval. |
 | Deploy the full private platform to Azure | [Deploy to Azure](#deploy-to-azure) · [`./deploy.ps1`](deploy.ps1) | Azure RBAC, quota, private network, and cost approval. |
@@ -162,10 +162,10 @@ Open **Try an agent** (`/#chat` or `/#voice`) to ask any everyday question or cl
 
 | Agent | Everyday work &amp; guided example | People decide |
 | --- | --- | --- |
-| **Customer Support** ([walkthrough](docs/showcase.md#triage-an-sla-escalation-safely)) | Drafts calm replies, checks account/refund rules, tracks response times, and catches conflicting timestamps (Chat &amp; Voice Live). | Confirm incident severity, approve credits, and send the `UNSENT DRAFT` reply. |
-| **Finance &amp; Billing** ([walkthrough](docs/showcase.md#gate-an-invoice-against-its-contract)) | Reviews customer billing disputes (`ACCT-BILL-501`) and vendor invoices (`MSA-DEMO-310`) against signed agreements, calculates exact variances, and flags changed terms. | Billing managers, finance controllers, and legal counsel decide credits, holds, and notices. |
-| **Document Assistant** ([walkthrough](docs/showcase.md#extract-fields-without-guessing)) | Answers grounded questions from pasted policies, handbooks, or memos and pulls structured fields into clean tables or JSON—citing exact sections without guessing. | Confirm which policy applies, supply missing details, and decide downstream record updates. |
-| **Purchasing &amp; Orders** ([walkthrough](docs/showcase.md#check-an-order-against-catalog-and-policy)) | Checks catalog pricing, bulk discounts, budgets, quote rules, and split-order blocks for public and private teams (Chat &amp; Voice Live). | Procurement officers, department leads, and finance approve orders, issue POs, and waive quotes. |
+| **Customer Support** ([walkthrough](docs/demos.md#support-escalation-triage)) | Drafts calm replies, checks account/refund rules, tracks response times, and catches conflicting timestamps (Chat &amp; Voice Live). | Confirm incident severity, approve credits, and send the `UNSENT DRAFT` reply. |
+| **Finance &amp; Billing** ([walkthrough](docs/demos.md#finance-and-contract-control)) | Reviews customer billing disputes (`ACCT-BILL-501`) and vendor invoices (`MSA-DEMO-310`) against signed agreements, calculates exact variances, and flags changed terms. | Billing managers, finance controllers, and legal counsel decide credits, holds, and notices. |
+| **Document Assistant** ([walkthrough](docs/demos.md#form-field-extraction)) | Answers grounded questions from pasted policies, handbooks, or memos and pulls structured fields into clean tables or JSON—citing exact sections without guessing. | Confirm which policy applies, supply missing details, and decide downstream record updates. |
+| **Purchasing &amp; Orders** ([walkthrough](docs/demos.md#purchasing-and-orders)) | Checks catalog pricing, bulk discounts, budgets, quote rules, and split-order blocks for public and private teams (Chat &amp; Voice Live). | Procurement officers, department leads, and finance approve orders, issue POs, and waive quotes. |
 
 Every flagship runs on read-only local fixtures and deterministic calculators with zero live external integrations — see the [flagship agent lineup](docs/flagship-agent-lineup.md) and [all screenshots](docs/images/README.md#lab-screenshots).
 
@@ -231,8 +231,8 @@ Run [`./deploy.ps1`](deploy.ps1) (start with `-Stage preflight`) to step through
 
 Browse the [documentation index](docs/README.md) (with glossary), or jump directly to:
 
-- **Present:** [Showcase](docs/showcase.md) · [Demos](docs/demos.md) · [Flagship lineup](docs/flagship-agent-lineup.md)
-- **Deploy & operate:** [Infrastructure](terraform/README.md) · [The Lab](workbench/README.md) · [Ingress access](docs/ingress-access.md) · [Troubleshooting](docs/troubleshooting.md)
+- **Present:** [Demos &amp; live script](docs/demos.md) · [Flagship lineup](docs/flagship-agent-lineup.md)
+- **Deploy & operate:** [Infrastructure](terraform/README.md) · [The Lab](workbench/README.md) · [Ingress access](docs/ingress-access.md) · [Diagnostics &amp; troubleshooting](docs/lab-diagnostics.md)
 - **Build & govern:** [Architecture](docs/architecture.md) · [Interactive Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/) · [Governance & OWASP map](docs/governance.md) · [Extension guide](docs/reference/architecture-assessment.md) · [Portable bundles](hosted-agents/README.md#portable-agent-bundles)
 
 <a id="validation"></a>

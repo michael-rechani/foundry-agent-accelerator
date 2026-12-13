@@ -38,10 +38,11 @@ The sidebar keeps primary navigation to two destinations:
 
 Toggle **Developer tools** at the bottom of the sidebar to show models, token
 counts, execution details, setup commands, **Diagnostics** (**Overview**,
-**Troubleshoot**, **Performance & pricing**, **Request log**, and **Recent
-chats** / **Shared history** when history is enabled), and **Open project in
-Foundry** links (requires `WORKBENCH_FOUNDRY_PROJECT_ID`). The Lab remembers
-your toggle choice in this browser.
+**Performance & pricing**, **Request log**, and **Recent chats** / **Shared
+history** when history is enabled), and **Open project in Foundry** links
+(requires `WORKBENCH_FOUNDRY_PROJECT_ID`). **Troubleshoot** (`/#architecture`)
+stays directly in the primary sidebar even when **Developer tools** is off. The
+Lab remembers your toggle choice in this browser.
 
 | Section | Page | What you do there |
 | --- | --- | --- |
@@ -51,7 +52,7 @@ your toggle choice in this browser.
 | Build your own | **Start from a template** (`/#create`) | Choose one of the flagship templates, describe a task, review the prepared setup and model selection, and publish after operator and cost confirmation. |
 | Build your own | **Published** (`/#created`) | Inspect real `lab-demo-...` Foundry agents published from this Lab, track live upload/provisioning/routing status, resume interrupted setups, open ready agents in **Try an agent**, or delete them after confirmation. |
 | Diagnostics (Developer tools) | **Overview** (`/#operations`) | Live and cached service health (**Foundry** per-agent probes over Private Endpoint, **Cosmos DB**, and the **MCP tool plane**) with **Run live check** (`GET /api/health/dependencies?refresh=1`), agent counts, current-tab request/token counters, and a jump card to **Troubleshoot** (`/#architecture`). |
-| Diagnostics (Developer tools) | **Troubleshoot** (`/#architecture` or `/#troubleshoot`) | **Live Troubleshooting Map** combining live service health chips and **Run live check** (`GET /api/health/dependencies?refresh=1`), current-tab recent-request fault tracing, and the focused 9-node live runtime path. The standalone [GitHub Pages Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/) adds the 15-node runtime and platform topology with **Default Auto-Route** vs reference **Coordinator** comparison across 6 scenarios, Component Inspector, and Live Wire Stream. |
+| Primary sidebar | **Troubleshoot** (`/#architecture` or `/#troubleshoot`) | **Live Troubleshooting Map** combining live service health chips and **Run live check** (`GET /api/health/dependencies?refresh=1`), current-tab recent-request fault tracing, and the focused 9-node live runtime path. The standalone [GitHub Pages Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/) adds the 15-node runtime and platform topology with **Default Auto-Route** vs reference **Coordinator** comparison across 6 scenarios, Component Inspector, and Live Wire Stream. |
 | Diagnostics (Developer tools) | **Performance & pricing** (`/#performance`) | Browser-session latency (avg / p90), request counts, reported token totals, and optional per-1M-token cost estimates (rates stay in this browser). |
 | Diagnostics (Developer tools) | **Request log** (`/#logs`) | Live requests from this browser tab with outcome, elapsed time, reported tokens, and copyable server `request_id` references. |
 | Diagnostics (Developer tools) | **Recent chats / Shared history** (`/#history`) | Reopen or delete saved chats (30-day TTL). Shared across Lab users by default (`entra_auth_enabled = false`, labeled **Shared history**); scoped per signed-in user when opt-in Microsoft Entra sign-in is enabled (labeled **Recent chats**). |
@@ -82,7 +83,7 @@ action. They are never sent to the server or saved to shared history. The same
 steps are listed, as examples to verify and not live results, in the
 [demo guide](demos.md).
 Environment notices stay available, and resetting local messages never deletes
-shared records. See the [showcase guide](showcase.md).
+shared records. See the [demo guide](demos.md).
 
 **What gets saved:** **Chat** saves completed messages to the shared Azure
 Cosmos DB database only when you choose to save. Each created agent's setup is
@@ -90,9 +91,9 @@ saved as a shared record.
 
 ## Choose one demonstration
 
-Start with the [demo guide](demos.md) and record findings in the
-[demo handoff](demo-handoff.md). Pick one bounded scenario instead of demonstrating
-them all.
+Start with the [demo guide](demos.md) and record findings in its
+[post-demo handoff](demos.md#post-demo-handoff). Pick one bounded scenario
+instead of demonstrating them all.
 
 | Scenario | Status | What it means |
 | --- | --- | --- |
@@ -104,8 +105,8 @@ them all.
 For hands-free spoken demonstrations (or zero-credential simulated calls), open
 **Try an agent** > **Voice Live** (`/#voice`) with **Customer Support** or
 **Purchasing & Orders**. To check live service health or walk through private
-Azure networking and traffic flows with zero model calls, open **Developer
-tools** > **Diagnostics** > **Troubleshoot** (`/#architecture`).
+Azure networking and traffic flows with zero model calls, open primary sidebar
+**Troubleshoot** (`/#architecture`).
 
 All four flagship templates sit in the **Cross-sector** (`cross-sector`) group
 and carry `"availability": "focus"` (**Featured agent**): **Customer Support**
