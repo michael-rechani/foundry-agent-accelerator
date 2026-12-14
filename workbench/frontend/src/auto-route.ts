@@ -259,7 +259,7 @@ export function routingStatusLabel(status: RoutingStatus): string {
   if (status.action === 'clarify') return 'Asking a clarifying question…'
   if (status.action === 'multi') return `Consulting ${status.agent_label}…`
   return status.fallback
-    ? `Handing off to ${status.agent_label}…`
+    ? `Fallback: ${status.agent_label}…`
     : `Routing to ${status.agent_label}…`
 }
 
@@ -267,6 +267,6 @@ export function routingPillText(routing: RoutingInfo): string {
   if (routing.action === 'clarify') return 'Asked for clarification'
   if (routing.action === 'multi') return `Coordinated: ${routing.target_label}`
   return routing.fallback
-    ? `Handed off to ${routing.target_label}`
+    ? `Fallback: ${routing.target_label}`
     : `Routed to ${routing.target_label}`
 }

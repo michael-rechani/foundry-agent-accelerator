@@ -1190,6 +1190,48 @@ test('Guided Fault & Flow Walkthrough, live probe latency pills, Replay wave, Co
   await monitor.expectClean()
 })
 
+test('Copy diagnostic report stays uncopied and shows an error-tone toast when clipboard access is rejected', async ({
+  page,
+}) => {
+  const monitor = await attachStrictCspAndMonitors(page)
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async () => {
+          throw new DOMException('Write permission denied.', 'NotAllowedError')
+        },
+      },
+    })
+  })
+
+  await openWorkspace(page, { config: autoConfig })
+  await workspaceNav(page)
+    .getByRole('button', { name: /^Troubleshoot/ })
+    .click()
+
+  const copyBtn = page.getByRole('button', {
+    name: 'Copy diagnostic report',
+    exact: true,
+  })
+  await expect(copyBtn).toBeVisible()
+  await copyBtn.click()
+
+  const toast = page.locator('.chat-toast')
+  await expect(toast).toBeVisible()
+  await expect(toast).toHaveAttribute('data-tone', 'error')
+  await expect(toast).toHaveClass(/is-error/)
+  await expect(toast).toHaveAttribute('role', 'alert')
+  await expect(toast).toContainText(
+    'Clipboard unavailable. Copy the diagnostic report manually.',
+  )
+  await expect(copyBtn).toHaveText('Copy diagnostic report')
+  await expect(copyBtn).not.toHaveClass(/is-copied/)
+  await expect(page.getByRole('button', { name: /^Copied$/ })).toHaveCount(0)
+
+  await monitor.expectClean()
+})
+
 test('One-click Trace live hops, Diagnose on live map, and RequestLog Trace deep-link directly to the live fault or reply', async ({
   page,
 }) => {

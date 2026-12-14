@@ -432,11 +432,15 @@ export function ConversationTurn({
               className={`routing-pill${turn.result.routing.fallback ? ' is-fallback' : ''}`}
               title={
                 turn.result.routing.fallback
-                  ? `Auto-route fell back to ${turn.result.routing.target_label} (${turn.result.routing.triage_ms} ms)`
+                  ? `Auto-route triage fell back to ${turn.result.routing.target_label} (${turn.result.routing.triage_ms} ms) instead of a confident specialist match`
                   : `Auto-route dispatched directly to ${turn.result.routing.target_label} (${turn.result.routing.triage_ms} ms)`
               }
             >
-              <Route size={12} aria-hidden="true" />
+              {turn.result.routing.fallback ? (
+                <CircleAlert size={12} aria-hidden="true" />
+              ) : (
+                <Route size={12} aria-hidden="true" />
+              )}
               <span>{routingPillText(turn.result.routing)}</span>
             </span>
           )}

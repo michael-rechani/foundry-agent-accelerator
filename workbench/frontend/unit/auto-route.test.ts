@@ -194,7 +194,7 @@ describe('auto-route helpers', () => {
     })
     assert.equal(
       routingStatusLabel(fallback!),
-      'Handing off to Support escalation triage…',
+      'Fallback: Support escalation triage…',
     )
 
     assert.equal(
@@ -232,7 +232,7 @@ describe('auto-route helpers', () => {
     })
     assert.equal(
       routingPillText(fallback!),
-      'Handed off to Support escalation triage',
+      'Fallback: Support escalation triage',
     )
 
     const clarify = parseRoutingInfo({

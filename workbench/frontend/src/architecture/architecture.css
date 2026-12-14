@@ -45,7 +45,7 @@
 }
 
 .secondary-view.arch-secondary-view {
-  padding: 10px 18px 18px;
+  padding: 8px 16px 16px;
 }
 
 .arch-explorer {
@@ -183,11 +183,22 @@
 /* Keep the SVG network diagram on a crisp dark blueprint canvas across every
    Lab theme (Dark, Light, Aurora, Console) so private-link flows and fault
    highlights always stand out at high contrast. */
+.arch-explorer.is-lab .arch-stage-card {
+  padding: 0;
+  border-radius: 12px;
+}
+
+.arch-explorer.is-lab .arch-stage-header {
+  padding: 5px 10px;
+  margin-bottom: 0;
+  background: var(--arch-surface);
+}
+
 .arch-explorer.is-lab .arch-stage-wrap {
-  padding: 8px 10px 10px;
+  padding: 4px 5px;
   background: #070d1a;
-  border: 1px solid rgba(148, 163, 184, 0.24);
-  border-radius: 10px;
+  border: 0;
+  border-radius: 0;
   --arch-surface: #0d1526;
   --arch-surface-2: #121d33;
   --arch-surface-elev: #162440;
@@ -257,10 +268,26 @@
   box-shadow: var(--arch-shadow-card);
 }
 
+.arch-lab-header-card {
+  background: var(--arch-surface);
+  border: 1px solid var(--arch-border);
+  border-radius: 12px;
+  box-shadow: var(--arch-shadow-card);
+  overflow: hidden;
+}
+
+.arch-lab-header-card[data-health='warning'],
+.arch-lab-header-card[data-health='error'] {
+  border-color: color-mix(in srgb, var(--arch-health) 36%, var(--arch-border));
+}
+
 .arch-topbar.is-lab-bar {
-  padding: 6px 11px;
+  padding: 7px 12px;
   gap: 6px 10px;
-  border-radius: 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 .arch-lab-bar-lead {
@@ -1236,17 +1263,15 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 6px 10px;
-  padding: 6px 11px;
-  background: var(--arch-surface);
-  border: 1px solid
-    color-mix(
-      in srgb,
-      var(--arch-health, var(--arch-h-healthy)) 32%,
-      var(--arch-border)
-    );
-  border-radius: 10px;
-  box-shadow: var(--arch-shadow-card);
+  gap: 5px 10px;
+  padding: 5px 12px;
+  background: var(--arch-surface-2);
+  border-top: 1px solid var(--arch-border);
+}
+
+.arch-live-bar[data-health='warning'],
+.arch-live-bar[data-health='error'] {
+  background: color-mix(in srgb, var(--arch-health) 5%, var(--arch-surface-2));
 }
 
 /* ---------- Guided Fault & Flow Walkthrough Strip ---------- */
@@ -1255,21 +1280,23 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 6px 10px;
-  padding: 6px 11px;
-  background: var(--arch-surface);
-  border: 1px solid var(--arch-border);
-  border-radius: 10px;
-  box-shadow: var(--arch-shadow-card);
+  gap: 5px 8px;
+  padding: 6px 10px;
+  background: var(--arch-surface-2);
+  border-bottom: 1px solid var(--arch-border);
 }
 
 .arch-walkthrough-bar.is-simulating {
-  border-color: color-mix(
+  border-bottom-color: color-mix(
     in srgb,
-    var(--arch-h-warning) 44%,
+    var(--arch-h-warning) 42%,
     var(--arch-border)
   );
-  background: color-mix(in srgb, var(--arch-h-warning) 5%, var(--arch-surface));
+  background: color-mix(
+    in srgb,
+    var(--arch-h-warning) 7%,
+    var(--arch-surface-2)
+  );
 }
 
 .arch-walkthrough-label {
@@ -1293,11 +1320,11 @@
   appearance: none;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 9px;
+  gap: 5px;
+  padding: 3px 8px;
   border-radius: 999px;
   border: 1px solid var(--arch-border);
-  background: var(--arch-surface-2);
+  background: var(--arch-surface);
   color: var(--arch-text);
   font-family: inherit;
   font-size: 11px;

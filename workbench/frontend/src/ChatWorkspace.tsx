@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useState } from 'react'
 import './chat.css'
 import {
   resolveBenchmarkModels,
@@ -19,7 +19,7 @@ import { useScorecards } from './scorecards-client'
 import { ChatConfigStatus } from './ChatConfigStatus'
 import { buildAutoRouteAgent } from './auto-route'
 import { ChatConversation } from './ChatConversation'
-import { ChatToast } from './ChatToast'
+import { ChatToast, type ToastTone } from './ChatToast'
 import { HistoryView, type SavedChat } from './HistoryView'
 import { PerformanceView } from './PerformanceView'
 import type { Measurement } from './performance-stats'
@@ -97,7 +97,12 @@ export default function ChatWorkspace() {
       .map((record) => record.agent)
       .filter((item): item is Agent => item !== null),
   ]
-  const [notice, setNotice] = useState('')
+  const [toast, setToast] = useState<{ text: string; tone: ToastTone } | null>(
+    null,
+  )
+  const setNotice = useCallback((text: string) => {
+    setToast(text ? { text, tone: 'success' } : null)
+  }, [])
   const [importError, setImportError] = useState('')
   const [measurements, setMeasurements] = useState<Measurement[]>([])
   const [modelChoice, setModelChoice] = useState<{
@@ -629,12 +634,18 @@ export default function ChatWorkspace() {
     setView('create')
   }
 
-  async function copy(text: string, done = 'Response copied.') {
+  async function copy(
+    text: string,
+    done = 'Response copied.',
+    failed = 'Clipboard unavailable. Select and copy the response manually.',
+  ): Promise<boolean> {
     try {
       await navigator.clipboard.writeText(text)
-      setNotice(done)
+      setToast({ text: done, tone: 'success' })
+      return true
     } catch {
-      setNotice('Clipboard unavailable. Select and copy the response manually.')
+      setToast({ text: failed, tone: 'error' })
+      return false
     }
   }
 
@@ -805,9 +816,7 @@ export default function ChatWorkspace() {
               observabilityUrl={config?.observability_url ?? null}
               onRefreshHealth={() => void loadDependencyHealth(true)}
               onTryAgent={openTry}
-              onCopy={(text, done) => {
-                void copy(text, done)
-              }}
+              onCopy={(text, done, failed) => copy(text, done, failed)}
             />
           </main>
         ) : view === 'voice' ? (
@@ -821,7 +830,13 @@ export default function ChatWorkspace() {
             measurements={measurements}
             preview={config?.mode !== 'private'}
             foundryPortal={config?.foundry_portal}
-            onCopy={(text) => void copy(text, 'Reference copied.')}
+            onCopy={(text) =>
+              void copy(
+                text,
+                'Reference copied.',
+                'Clipboard unavailable. Copy the reference manually.',
+              )
+            }
             onInspectTrace={inspectTrace}
           />
         ) : view === 'history' ? (
@@ -978,7 +993,13 @@ export default function ChatWorkspace() {
           }}
         />
       )}
-      {notice && <ChatToast notice={notice} onDismiss={() => setNotice('')} />}
+      {toast && (
+        <ChatToast
+          notice={toast.text}
+          tone={toast.tone}
+          onDismiss={() => setToast(null)}
+        />
+      )}
     </div>
   )
 }

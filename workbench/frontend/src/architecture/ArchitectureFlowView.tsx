@@ -68,7 +68,11 @@ export type ArchitectureFlowViewProps = {
   observabilityUrl?: string | null
   onRefreshHealth?: () => void
   onTryAgent?: () => void
-  onCopy?: (text: string, done?: string) => void
+  onCopy?: (
+    text: string,
+    done?: string,
+    failed?: string,
+  ) => boolean | Promise<boolean> | void
   theme?: 'light' | 'dark'
   onToggleTheme?: () => void
   repoUrl?: string
@@ -459,7 +463,7 @@ export function ArchitectureFlowView({
     [activeDiagnosis, inspectedNode.id, isSimulatedTrace, liveOverview],
   )
 
-  const handleCopyDiagnosticReport = useCallback(() => {
+  const handleCopyDiagnosticReport = useCallback(async () => {
     if (!liveOverview) return
     const report = buildDiagnosticReport({
       mode: isSimulatedTrace
@@ -475,10 +479,25 @@ export function ArchitectureFlowView({
       inspectedNodeName: inspectedNode.name,
       inspectedNodeDiagnostic: inspectedDiagnostic,
     })
+    let copied = false
     if (onCopy) {
-      onCopy(report, 'Diagnostic report copied.')
+      const result = await onCopy(
+        report,
+        'Diagnostic report copied.',
+        'Clipboard unavailable. Copy the diagnostic report manually.',
+      )
+      copied = result !== false
     } else if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      void navigator.clipboard.writeText(report).catch(() => {})
+      try {
+        await navigator.clipboard.writeText(report)
+        copied = true
+      } catch {
+        copied = false
+      }
+    }
+    if (!copied) {
+      setReportCopied(false)
+      return
     }
     setReportCopied(true)
     if (reportTimerRef.current !== null) {
@@ -546,15 +565,6 @@ export function ArchitectureFlowView({
         onBurst={handleBurst}
         onToggleTheme={onToggleTheme}
       />
-
-      {isLab && (
-        <ArchitectureWalkthroughBar
-          isSimulatedTrace={isSimulatedTrace}
-          activeWalkthrough={activeWalkthrough}
-          onSelectWalkthrough={handleSelectWalkthrough}
-          onExitWalkthrough={handleExitLiveTrace}
-        />
-      )}
 
       {isLab && health?.authExpired && (
         <div className="arch-auth-banner" role="status" data-health="warning">
@@ -696,7 +706,11 @@ export function ArchitectureFlowView({
                   className="arch-btn"
                   title={`Copy Reference ID: ${activeDiagnosis.reference}`}
                   onClick={() =>
-                    onCopy(activeDiagnosis.reference!, 'Reference ID copied.')
+                    void onCopy(
+                      activeDiagnosis.reference!,
+                      'Reference ID copied.',
+                      'Clipboard unavailable. Copy the reference ID manually.',
+                    )
                   }
                 >
                   <Copy size={12} aria-hidden="true" />
@@ -773,6 +787,16 @@ export function ArchitectureFlowView({
           stageWrapRef={stageWrapRef}
           pulseLayerRef={pulseLayerRef}
           packetLayerRef={packetLayerRef}
+          walkthroughSlot={
+            isLab ? (
+              <ArchitectureWalkthroughBar
+                isSimulatedTrace={isSimulatedTrace}
+                activeWalkthrough={activeWalkthrough}
+                onSelectWalkthrough={handleSelectWalkthrough}
+                onExitWalkthrough={handleExitLiveTrace}
+              />
+            ) : undefined
+          }
           onRegisterActivePath={registerActivePath}
           onSelectNode={setSelectedNode}
         />

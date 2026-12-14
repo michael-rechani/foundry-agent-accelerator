@@ -34,7 +34,8 @@ from agent_scorecards import SCORECARDS
 from agent_templates import TEMPLATES
 from entra_auth import EntraAuthSettings
 from intent_router import (
-    AUTO_AGENT_ID, TRIAGE_MAX_OUTPUT_TOKENS, TRIAGE_TIMEOUT_SECONDS, auto_route_config,
+    AUTO_AGENT_ID, MAX_TRIAGE_TIMEOUT_SECONDS, MIN_TRIAGE_TIMEOUT_SECONDS,
+    TRIAGE_MAX_OUTPUT_TOKENS, TRIAGE_TIMEOUT_SECONDS, auto_route_config,
     auto_route_enabled, classify_and_route,
 )
 from library_rules import DEPLOYMENT_NAME
@@ -165,6 +166,7 @@ class Settings:
     prebuilt_agent_models: dict[str, str] = field(default_factory=dict)
     extra_benchmark_models: tuple[str, ...] = ()
     triage_model: str = ""
+    triage_timeout: float = TRIAGE_TIMEOUT_SECONDS
     voice_live_enabled: bool = False
     voice_studio_enabled: bool = True
     voice_live_model: str = ""
@@ -204,6 +206,14 @@ class Settings:
             raise ValueError("WORKBENCH_PREBUILT_AGENT_MODELS must be a JSON object") from problem
         extra_benchmark_models = parse_benchmark_models(os.getenv("WORKBENCH_BENCHMARK_MODELS", ""))
         triage_model = os.getenv("WORKBENCH_TRIAGE_MODEL", "").strip()
+        triage_timeout_raw = os.getenv("WORKBENCH_TRIAGE_TIMEOUT_SECONDS", "").strip()
+        if triage_timeout_raw:
+            try:
+                triage_timeout = float(triage_timeout_raw)
+            except ValueError as problem:
+                raise ValueError("WORKBENCH_TRIAGE_TIMEOUT_SECONDS must be between 1 and 60 seconds") from problem
+        else:
+            triage_timeout = TRIAGE_TIMEOUT_SECONDS
         voice_live_raw = os.getenv("WORKBENCH_VOICE_LIVE_ENABLED")
         if voice_live_raw is not None and voice_live_raw not in {"true", "false"}:
             raise ValueError("WORKBENCH_VOICE_LIVE_ENABLED must be true or false")
@@ -226,6 +236,7 @@ class Settings:
                prebuilt_agent_models=prebuilt_agent_models,
                extra_benchmark_models=extra_benchmark_models,
                triage_model=triage_model,
+               triage_timeout=triage_timeout,
                voice_live_enabled=voice_live_raw == "true",
                voice_studio_enabled=voice_live_raw != "false",
                voice_live_model=voice_live_model,
@@ -272,6 +283,11 @@ class Settings:
         if not isinstance(self.triage_model, str) or (
                 self.triage_model and not DEPLOYMENT_NAME.fullmatch(self.triage_model)):
             raise ValueError("WORKBENCH_TRIAGE_MODEL must be a valid model deployment name")
+        if (not isinstance(self.triage_timeout, (int, float))
+                or isinstance(self.triage_timeout, bool)
+                or not math.isfinite(self.triage_timeout)
+                or not MIN_TRIAGE_TIMEOUT_SECONDS <= self.triage_timeout <= MAX_TRIAGE_TIMEOUT_SECONDS):
+            raise ValueError("WORKBENCH_TRIAGE_TIMEOUT_SECONDS must be between 1 and 60 seconds")
         if type(self.voice_live_enabled) is not bool:
             raise ValueError("Voice Live enablement must be a boolean")
         if type(self.voice_studio_enabled) is not bool:
@@ -1469,6 +1485,7 @@ class ChatReviews:
         decision = await classify_and_route(
             prompt, registry=self.registry, settings=self.settings,
             gateway=self.gateway, budgets=self.budgets, request_id=request_id,
+            timeout_seconds=self.settings.triage_timeout,
         )
         self._record_turn_timings(request, triage_ms=decision.elapsed_ms)
         if decision.action == "clarify":
@@ -1579,6 +1596,7 @@ class ChatReviews:
                     decision = await classify_and_route(
                         prompt, registry=self.registry, settings=self.settings,
                         gateway=self.gateway, budgets=self.budgets, request_id=request_id,
+                        timeout_seconds=self.settings.triage_timeout,
                     )
                     triage_ms = decision.elapsed_ms
                     self._record_turn_timings(request, triage_ms=triage_ms)

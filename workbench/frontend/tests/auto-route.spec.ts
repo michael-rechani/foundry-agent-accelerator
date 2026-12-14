@@ -318,8 +318,12 @@ test('shows fallback handoff pill and keeps explicit specialist turns free of ro
     .locator('.assistant-message')
     .last()
     .locator('.routing-pill')
-  await expect(fallbackPill).toHaveText('Handed off to Customer Support')
+  await expect(fallbackPill).toHaveText('Fallback: Customer Support')
   await expect(fallbackPill).toHaveClass(/is-fallback/)
+  await expect(fallbackPill).toHaveAttribute(
+    'title',
+    /fell back to Customer Support.*instead of a confident specialist match/,
+  )
 
   // 2) Switch to explicit specialist: sends explicit agent_id and renders no routing pill.
   const dialog = await openAgentPicker(page)
@@ -544,6 +548,66 @@ test('clarify turns offer clickable specialist chips and multi turns format coor
   )
 })
 
+test('compact 681x761 empty chat keeps .conversation-layout unclipped when clicking a lower starter pill', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 681, height: 761 })
+  await openWorkspace(page, {
+    config: {
+      agents: registry,
+      auto_route: {
+        enabled: true,
+        id: 'auto',
+        label: 'Auto-route',
+        targets: registry.map((item) => item.id),
+      },
+    },
+    startup: true,
+  })
+
+  const starters = page.getByRole('group', {
+    name: 'Quick prompts for automatic routing',
+  })
+  const lowerStarter = starters.getByRole('button', {
+    name: 'Summarize a vendor memo',
+  })
+  await expect(lowerStarter).toBeVisible()
+
+  const measureLayout = () =>
+    page.evaluate(() => {
+      const layout = document.querySelector<HTMLElement>('.conversation-layout')
+      const view = document.querySelector<HTMLElement>(
+        '.conversation-view.is-empty',
+      )
+      return {
+        layoutScrollTop: layout?.scrollTop ?? -1,
+        layoutScrollHeight: layout?.scrollHeight ?? -1,
+        layoutClientHeight: layout?.clientHeight ?? -1,
+        viewTop: view?.getBoundingClientRect().top ?? -1,
+        viewBottom: view?.getBoundingClientRect().bottom ?? -1,
+      }
+    })
+
+  const before = await measureLayout()
+  expect(before.layoutScrollTop).toBe(0)
+  expect(before.layoutScrollHeight).toBeLessThanOrEqual(
+    before.layoutClientHeight + 1,
+  )
+
+  await lowerStarter.click()
+  const composer = page.getByRole('textbox', { name: 'Message' })
+  await expect(composer).toBeFocused()
+  await expect(composer).toHaveValue(/Harborline Data Services/)
+
+  const after = await measureLayout()
+  expect(after.layoutScrollTop).toBe(0)
+  expect(after.layoutScrollHeight).toBeLessThanOrEqual(
+    after.layoutClientHeight + 1,
+  )
+  expect(Math.abs(after.viewTop - before.viewTop)).toBeLessThanOrEqual(1)
+  expect(Math.abs(after.viewBottom - before.viewBottom)).toBeLessThanOrEqual(1)
+})
+
 test('captures Streamlined Auto-Route docs screenshots in light and dark themes', async ({
   page,
 }, testInfo) => {
@@ -680,7 +744,7 @@ test('captures Streamlined Auto-Route docs screenshots in light and dark themes'
 
   const pills = page.locator('.routing-pill')
   await expect(pills).toHaveCount(2)
-  await expect(pills.nth(1)).toHaveText('Handed off to Customer Support')
+  await expect(pills.nth(1)).toHaveText('Fallback: Customer Support')
   await expect(page.locator('.user-message').first()).toBeInViewport({
     ratio: 1,
   })

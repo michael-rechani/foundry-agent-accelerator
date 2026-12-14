@@ -37,6 +37,14 @@
   font-size: 12px;
   box-shadow: 0 4px 20px var(--shadow);
 }
+.chat-toast.is-error {
+  border: 1px solid var(--danger-line);
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+}
+.chat-toast.is-error .chat-icon {
+  color: var(--danger-fg);
+}
 @keyframes chat-spin {
   to {
     transform: rotate(360deg);

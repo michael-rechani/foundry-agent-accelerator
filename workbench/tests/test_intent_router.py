@@ -12,6 +12,7 @@ from intent_router import (
     AUTO_AGENT_ID,
     MAX_EXCERPT_CHARS,
     TRIAGE_MAX_OUTPUT_TOKENS,
+    TRIAGE_TIMEOUT_SECONDS,
     auto_route_config,
     auto_route_enabled,
     build_triage_instructions,
@@ -368,6 +369,33 @@ class IntentRouterUnitTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("flagship-coordinator", instructions)
         self.assertIn("untrusted data", instructions)
         self.assertIn("conversational or meta question", instructions)
+
+    async def test_default_triage_timeout_and_clamping_to_request_timeout(self):
+        self.assertEqual(TRIAGE_TIMEOUT_SECONDS, 20.0)
+        gateway = AsyncMock()
+        gateway.classify_intent.return_value = json.dumps({
+            "agent_id": "document-intake",
+            "confidence": "high",
+            "reason": "form extraction",
+        })
+        await classify_and_route(
+            "Extract fields from form FORM-1",
+            registry=self.registry,
+            settings=self.settings,
+            gateway=gateway,
+            budgets=self.budgets,
+        )
+        self.assertEqual(gateway.classify_intent.await_args.kwargs["timeout_seconds"], 20.0)
+
+        short_settings = replace(self.settings, timeout=8.0, triage_timeout=30.0)
+        await classify_and_route(
+            "Extract fields from form FORM-2",
+            registry=self.registry,
+            settings=short_settings,
+            gateway=gateway,
+            budgets=self.budgets,
+        )
+        self.assertEqual(gateway.classify_intent.await_args.kwargs["timeout_seconds"], 8.0)
 
     async def test_classify_and_route_attaches_triage_usage_and_model_to_decision(self):
         specialists_only = sample_registry(INTAKE_SPECIALIST, ESCALATION_SPECIALIST)

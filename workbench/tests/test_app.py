@@ -2317,6 +2317,52 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "reserved"):
                 load_agents(path)
 
+    def test_triage_timeout_default_env_override_validation_and_forwarding(self):
+        with patch.dict("os.environ", {}, clear=False):
+            os.environ.pop("WORKBENCH_TRIAGE_TIMEOUT_SECONDS", None)
+            self.assertEqual(Settings.from_env().triage_timeout, 20.0)
+        with patch.dict("os.environ", {"WORKBENCH_TRIAGE_TIMEOUT_SECONDS": "   "}):
+            self.assertEqual(Settings.from_env().triage_timeout, 20.0)
+        with patch.dict("os.environ", {"WORKBENCH_TRIAGE_TIMEOUT_SECONDS": "27.5"}):
+            parsed = Settings.from_env()
+            parsed.validate()
+            self.assertEqual(parsed.triage_timeout, 27.5)
+        for bad_env in ("fast", "0", "-5", "61", "nan", "inf"):
+            with self.subTest(bad_env=bad_env), patch.dict(
+                "os.environ", {"WORKBENCH_TRIAGE_TIMEOUT_SECONDS": bad_env}
+            ):
+                with self.assertRaisesRegex(ValueError, "WORKBENCH_TRIAGE_TIMEOUT_SECONDS"):
+                    Settings.from_env().validate()
+        for bad_val in (True, 0, -1.0, 60.5, float("nan"), float("inf")):
+            with self.subTest(bad_val=bad_val), self.assertRaisesRegex(
+                ValueError, "WORKBENCH_TRIAGE_TIMEOUT_SECONDS"
+            ):
+                create_app(replace(self.settings, triage_timeout=bad_val), self.gateway)
+
+        # Custom triage_timeout is forwarded to gateway.classify_intent on Auto-route requests.
+        custom_client = TestClient(
+            create_app(replace(self.settings, triage_timeout=25.0), self.gateway)
+        )
+        response = custom_client.post(
+            "/api/reviews",
+            json={"agent_id": "auto", "input": "Extract fields from form FORM-1"},
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.gateway.classify_intent.await_args.kwargs["timeout_seconds"], 25.0)
+
+        # Triage timeout is clamped to overall review timeout when triage_timeout > settings.timeout.
+        clamped_client = TestClient(
+            create_app(replace(self.settings, timeout=12.0, triage_timeout=30.0), self.gateway)
+        )
+        clamped_response = clamped_client.post(
+            "/api/reviews",
+            json={"agent_id": "auto", "input": "Extract fields from form FORM-2"},
+            headers=self.headers,
+        )
+        self.assertEqual(clamped_response.status_code, 200)
+        self.assertEqual(self.gateway.classify_intent.await_args.kwargs["timeout_seconds"], 12.0)
+
     def test_config_exposes_auto_route_only_when_two_specialists_are_visible(self):
         config = self.client.get("/api/config").json()
         self.assertEqual(
