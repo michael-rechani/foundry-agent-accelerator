@@ -82,9 +82,9 @@
   line-height: 1.4;
 }
 .assistant-heading .routing-pill.is-fallback {
-  border-color: var(--line);
-  background: var(--surface-sunken);
-  color: var(--muted);
+  border-color: var(--warning-line);
+  background: var(--warning-soft);
+  color: var(--warning-fg);
 }
 .assistant-heading .model-route-badge {
   display: inline-flex;

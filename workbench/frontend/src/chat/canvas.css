@@ -1,7 +1,7 @@
 /* Split-Pane Live Agent Canvas, revision diff view, and bundle drag-and-drop. */
 .conversation-layout {
   position: relative;
-  overflow: hidden;
+  overflow: clip;
 }
 
 .conversation-layout.has-canvas .conversation-view {
@@ -680,6 +680,7 @@
   }
   .conversation-layout.has-canvas .conversation-view {
     flex: 1 1 50%;
+    height: auto;
   }
   .agent-canvas-pane {
     flex: 0 1 50%;

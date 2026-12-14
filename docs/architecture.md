@@ -100,8 +100,9 @@ silently delegating to prebuilt specialists).
 
 - **Streamlined Auto-Route (active):** With **Let the Lab choose**
   (`agent_id: "auto"`), Container Apps sends a bounded excerpt (`<= 400` chars)
-  to `WORKBENCH_TRIAGE_MODEL` (opt-in `cost`-mode `model-router-triage`) and
-  enforces a strict allowlisted JSON decision:
+  to `WORKBENCH_TRIAGE_MODEL` (opt-in `cost`-mode `model-router-triage`, default
+  timeout `20s` via `WORKBENCH_TRIAGE_TIMEOUT_SECONDS`) and enforces a strict
+  allowlisted JSON decision:
   - `direct` — dispatches full prompt/evidence to one specialist over Private Endpoint via live SSE (zero Coordinator hop, 1× evidence tokens).
   - `multi` — invokes 2–3 specialists concurrently with domain-scoped directives, merges verified tool receipts, and returns attributed `### <Specialist>` sections.
   - `clarify` — replies conversationally without invoking a specialist, showing one-tap specialist chips.

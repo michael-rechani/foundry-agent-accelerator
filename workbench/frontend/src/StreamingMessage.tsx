@@ -1,4 +1,4 @@
-import { GitBranch, LoaderCircle, Route } from 'lucide-react'
+import { CircleAlert, GitBranch, LoaderCircle, Route } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { liveToolLabel } from './answer-steps'
 import { routingStatusLabel, type RoutingStatus } from './auto-route'
@@ -56,7 +56,11 @@ export function StreamingMessage({
           <span
             className={`routing-pill${routing.fallback ? ' is-fallback' : ''}`}
           >
-            <Route size={12} aria-hidden="true" />
+            {routing.fallback ? (
+              <CircleAlert size={12} aria-hidden="true" />
+            ) : (
+              <Route size={12} aria-hidden="true" />
+            )}
             <span>{routingStatusLabel(routing)}</span>
           </span>
         )}

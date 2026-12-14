@@ -1,4 +1,4 @@
-import { ChevronRight, GitBranch, Route } from 'lucide-react'
+import { ChevronRight, CircleAlert, GitBranch, Route } from 'lucide-react'
 import { routingStatusLabel, type RoutingStatus } from './auto-route'
 import { useElapsedSeconds } from './use-elapsed-seconds'
 
@@ -33,7 +33,11 @@ export function WaitingIndicator({
           <span
             className={`routing-pill${routing.fallback ? ' is-fallback' : ''}`}
           >
-            <Route size={12} aria-hidden="true" />
+            {routing.fallback ? (
+              <CircleAlert size={12} aria-hidden="true" />
+            ) : (
+              <Route size={12} aria-hidden="true" />
+            )}
             <span>{routingStatusLabel(routing)}</span>
           </span>
         )}

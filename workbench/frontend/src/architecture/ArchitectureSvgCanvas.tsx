@@ -1,4 +1,4 @@
-import type { RefObject } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import type { DependencyHealthSnapshot } from '../dependency-health'
 import { AZURE_ICONS } from './icons'
 import {
@@ -86,6 +86,7 @@ export type ArchitectureSvgCanvasProps = {
   stageWrapRef: RefObject<HTMLDivElement | null>
   pulseLayerRef: RefObject<SVGGElement | null>
   packetLayerRef: RefObject<SVGGElement | null>
+  walkthroughSlot?: ReactNode
   onRegisterActivePath: (edgeId: string, el: SVGPathElement | null) => void
   onSelectNode: (nodeId: string) => void
 }
@@ -111,6 +112,7 @@ export function ArchitectureSvgCanvas({
   stageWrapRef,
   pulseLayerRef,
   packetLayerRef,
+  walkthroughSlot,
   onRegisterActivePath,
   onSelectNode,
 }: ArchitectureSvgCanvasProps) {
@@ -119,6 +121,7 @@ export function ArchitectureSvgCanvas({
 
   return (
     <section className="arch-stage-card" aria-label="Network topology diagram">
+      {walkthroughSlot}
       <div className="arch-stage-header">
         <div className="arch-legend">
           <span className="arch-legend-item">
@@ -360,12 +363,12 @@ export function ArchitectureSvgCanvas({
                   ? box.h <= 58
                     ? {
                         x: box.w - latencyPillW - 10,
-                        y: 29,
+                        y: box.h <= 50 ? 24 : 29,
                       }
                     : node.id === 'workers'
                       ? {
                           x: box.w - latencyPillW - 18,
-                          y: 8,
+                          y: box.h <= 62 ? 7 : 8,
                         }
                       : {
                           x: box.w - latencyPillW - 8,
@@ -601,16 +604,32 @@ export function ArchitectureSvgCanvas({
                         width={26}
                         height={26}
                       />
-                      <text className="arch-node-title" x={44} y={24}>
+                      <text
+                        className="arch-node-title"
+                        x={44}
+                        y={box.h <= 50 ? 20 : 24}
+                      >
                         {node.name}
                       </text>
-                      <text className="arch-node-sub" x={44} y={40}>
+                      <text
+                        className="arch-node-sub"
+                        x={44}
+                        y={box.h <= 50 ? 35 : 40}
+                      >
                         {node.sub}
                       </text>
                       <text
                         className="arch-node-cidr"
                         x={latencyPillPos ? box.w - 20 : box.w - 12}
-                        y={latencyPillPos ? 20 : 31}
+                        y={
+                          box.h <= 50
+                            ? latencyPillPos
+                              ? 17
+                              : 27
+                            : latencyPillPos
+                              ? 20
+                              : 31
+                        }
                         textAnchor="end"
                       >
                         {node.cidr}
@@ -628,21 +647,21 @@ export function ArchitectureSvgCanvas({
                       <text
                         className="arch-node-title"
                         x={44}
-                        y={box.h <= 70 ? 24 : 26}
+                        y={box.h <= 62 ? 21 : box.h <= 70 ? 24 : 26}
                       >
                         {node.name}
                       </text>
                       <text
                         className="arch-node-sub"
                         x={44}
-                        y={box.h <= 70 ? 41 : 44}
+                        y={box.h <= 62 ? 37 : box.h <= 70 ? 41 : 44}
                       >
                         {node.sub}
                       </text>
                       <text
                         className="arch-node-cidr"
                         x={44}
-                        y={box.h <= 70 ? 57 : 62}
+                        y={box.h <= 62 ? 52 : box.h <= 70 ? 57 : 62}
                       >
                         {node.cidr}
                       </text>

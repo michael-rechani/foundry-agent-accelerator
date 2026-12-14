@@ -25,7 +25,9 @@ from model_budget import estimate_input_tokens
 AUTO_AGENT_ID = "auto"
 AUTO_ROUTE_LABEL = "Auto-route"
 MAX_EXCERPT_CHARS = 400
-TRIAGE_TIMEOUT_SECONDS = 10.0
+TRIAGE_TIMEOUT_SECONDS = 20.0
+MIN_TRIAGE_TIMEOUT_SECONDS = 1.0
+MAX_TRIAGE_TIMEOUT_SECONDS = 60.0
 TRIAGE_MAX_OUTPUT_TOKENS = 220
 MIN_LEADIN_BEFORE_ATTACHMENT = 24
 MAX_MULTI_SPECIALISTS = 3
@@ -355,7 +357,7 @@ async def classify_and_route(
     gateway,
     budgets,
     request_id: str | None = None,
-    timeout_seconds: float = TRIAGE_TIMEOUT_SECONDS,
+    timeout_seconds: float | None = None,
 ) -> RoutingDecision:
     """Classify the leading user excerpt and return a direct, multi, clarify, or fallback decision."""
     started = time.monotonic()
@@ -395,7 +397,12 @@ async def classify_and_route(
     if wait:
         return make_fallback("triage_budget_busy")
 
-    effective_timeout = min(timeout_seconds, settings.timeout)
+    configured_timeout = (
+        getattr(settings, "triage_timeout", TRIAGE_TIMEOUT_SECONDS)
+        if timeout_seconds is None
+        else timeout_seconds
+    )
+    effective_timeout = min(configured_timeout, settings.timeout)
     triage_usage: list[dict] = []
     try:
         async with asyncio.timeout(effective_timeout):
