@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use this sample in your work, please cite it as below."
 title: "Foundry Agent Accelerator"
 version: "0.3.0"
-date-released: "2026-12-12"
+date-released: "2026-12-15"
 abstract: "Microsoft Foundry hosted-agent samples: a private Foundry Agent Lab web app, flagship hosted and prompt agents, Voice Live, and Terraform for a private-network deployment. A sample, not an official Microsoft product."
 type: software
 license: MIT

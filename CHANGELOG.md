@@ -12,50 +12,84 @@ Pull request numbers link to the full discussion.
 
 ## [Unreleased]
 
-### Changed
-
-- **Consolidated and tightened repository documentation and changelog.** Merged
-  overlapping demo guides into [docs/demos.md](docs/demos.md), folded
-  troubleshooting into [docs/lab-diagnostics.md](docs/lab-diagnostics.md),
-  unified evaluation docs into [docs/evaluations.md](docs/evaluations.md),
-  trimmed verbose operational guides and historical changelog prose while
-  preserving anchors, tables, commands, and zero broken Markdown links.
-
-## [0.3.0] - 2026-12-12
+## [0.3.0] - 2026-12-15
 
 ### Added
 
-- **Live Troubleshooting Map and Foundry Observatory integration.** Turned
-  **Troubleshoot** (`/#architecture`) into a live diagnostic map with real-time
-  Foundry, Cosmos DB, and MCP probes, slowness detection, and per-stage turn
-  timings; wired `WORKBENCH_OBSERVABILITY_URL` deep-links, Observatory Terraform
-  outputs/RBAC, and an opt-in metadata-only OpenTelemetry GenAI emitter
-  ([#659](https://github.com/michael-rechani/foundry-agent-accelerator/pull/659),
+- **Private MCP tool plane, native Prompt Agents, and Auto-Route multi-specialist orchestration.**
+  Added the private MCP tool plane (`Purchasing & Orders` replacing Field Ops
+  across a 4-business-agent flagship lineup with `100/100` live scorecards),
+  zero-container native Prompt Agents (`Document Assistant` with follow-ups),
+  Auto-Route clarify/multi-specialist routing with starter pills, configurable
+  `WORKBENCH_TRIAGE_TIMEOUT_SECONDS` (`20s` default), and distinct fallback
+  badges, plus an opt-in APIM AI Gateway inference loop and flagship publishing
+  flags
+  ([#645](https://github.com/michael-rechani/foundry-agent-accelerator/pull/645),
+  [#648](https://github.com/michael-rechani/foundry-agent-accelerator/pull/648),
+  [#649](https://github.com/michael-rechani/foundry-agent-accelerator/pull/649),
+  [#651](https://github.com/michael-rechani/foundry-agent-accelerator/pull/651),
+  [#653](https://github.com/michael-rechani/foundry-agent-accelerator/pull/653),
+  [#658](https://github.com/michael-rechani/foundry-agent-accelerator/pull/658),
+  [#665](https://github.com/michael-rechani/foundry-agent-accelerator/pull/665),
+  [#670](https://github.com/michael-rechani/foundry-agent-accelerator/pull/670),
+  [#676](https://github.com/michael-rechani/foundry-agent-accelerator/pull/676)).
+- **Live Troubleshooting Map and Foundry Observatory integration.** Promoted
+  **Troubleshoot** (`/#architecture`) to primary navigation as a live diagnostic
+  map with real-time Foundry, Cosmos DB, and MCP probes, slowness detection,
+  per-stage turn timings, interactive fault walkthroughs, tightened
+  landscape/portrait SVG (`-21.5%` / `-15.6%`) and 2-surface chrome (`-43.7%`),
+  and decomposed architecture modules; wired `WORKBENCH_OBSERVABILITY_URL`
+  deep-links, Observatory Terraform outputs/RBAC, and an opt-in metadata-only
+  OpenTelemetry GenAI emitter
+  ([#652](https://github.com/michael-rechani/foundry-agent-accelerator/pull/652),
+  [#654](https://github.com/michael-rechani/foundry-agent-accelerator/pull/654),
+  [#656](https://github.com/michael-rechani/foundry-agent-accelerator/pull/656),
+  [#659](https://github.com/michael-rechani/foundry-agent-accelerator/pull/659),
   [#660](https://github.com/michael-rechani/foundry-agent-accelerator/pull/660),
   [#662](https://github.com/michael-rechani/foundry-agent-accelerator/pull/662),
-  [#663](https://github.com/michael-rechani/foundry-agent-accelerator/pull/663)).
-- **Model routing badge and flagship Customize remix loop.** Added
-  `model-router -> <model>` attribution badges on chat replies and one-click
-  **Customize** remixing from flagship agents into the Live Agent Canvas
-  ([#664](https://github.com/michael-rechani/foundry-agent-accelerator/pull/664)).
-- **Opt-in APIM AI Gateway inference loop and flagship publishing flags.**
-  Wired optional Azure API Management AI Gateway inference routing and
-  configurable flagship publishing options
-  ([#665](https://github.com/michael-rechani/foundry-agent-accelerator/pull/665)).
+  [#663](https://github.com/michael-rechani/foundry-agent-accelerator/pull/663),
+  [#672](https://github.com/michael-rechani/foundry-agent-accelerator/pull/672),
+  [#673](https://github.com/michael-rechani/foundry-agent-accelerator/pull/673),
+  [#674](https://github.com/michael-rechani/foundry-agent-accelerator/pull/674),
+  [#676](https://github.com/michael-rechani/foundry-agent-accelerator/pull/676)).
+- **Model routing badge, flagship Customize remix loop, and trace hooks.** Added
+  `model-router -> <model>` attribution badges on chat replies, one-click
+  **Customize** remixing from flagship agents into the Live Agent Canvas, and
+  showcase trace inspection hooks
+  ([#664](https://github.com/michael-rechani/foundry-agent-accelerator/pull/664),
+  [#671](https://github.com/michael-rechani/foundry-agent-accelerator/pull/671)).
 - **Entra sign-out, expired-session diagnostics, and community hygiene.** Added
   in-app Entra **Sign out** (`/.auth/logout`), distinct expired-session
   detection (`401` / manual redirect) in dependency health and Live
   Troubleshooting, `X-Robots-Tag: noindex, nofollow`, `HEAD /healthz`, GitHub
-  Pages Open Graph metadata, and `CODE_OF_CONDUCT.md`.
+  Pages Open Graph metadata, and `CODE_OF_CONDUCT.md`
+  ([#669](https://github.com/michael-rechani/foundry-agent-accelerator/pull/669)).
 
 ### Changed
 
-- **Refreshed Lab visuals, `docs/reference/` reorganization, and docs hygiene.**
-  Updated desktop screenshots, tours, and social preview; moved deep technical
-  reference guides under `docs/reference/`; tightened core guides and SVGs; and
-  generalized internal dev resource identifiers
-  ([#661](https://github.com/michael-rechani/foundry-agent-accelerator/pull/661),
-  [#668](https://github.com/michael-rechani/foundry-agent-accelerator/pull/668)).
+- **GA model audit, deployment fixes, and Lab UX hardening.** Audited `westus3`
+  GA models and expanded pricing coverage; fixed `deploy.ps1` preflight drift,
+  WAF 403 false positives, duplicate hosted replies, compact empty-chat scroll
+  clipping, and truthful clipboard-failure error toasts
+  ([#643](https://github.com/michael-rechani/foundry-agent-accelerator/pull/643),
+  [#644](https://github.com/michael-rechani/foundry-agent-accelerator/pull/644),
+  [#646](https://github.com/michael-rechani/foundry-agent-accelerator/pull/646),
+  [#647](https://github.com/michael-rechani/foundry-agent-accelerator/pull/647),
+  [#650](https://github.com/michael-rechani/foundry-agent-accelerator/pull/650),
+  [#676](https://github.com/michael-rechani/foundry-agent-accelerator/pull/676)).
+- **Consolidated documentation, refreshed visuals, and `docs/reference/` reorganization.**
+  Merged overlapping demo guides into [docs/demos.md](docs/demos.md), folded
+  troubleshooting into [docs/lab-diagnostics.md](docs/lab-diagnostics.md),
+  unified evaluations into [docs/evaluations.md](docs/evaluations.md), moved
+  deep technical references under `docs/reference/`, updated desktop
+  screenshots/tours/social preview, generalized internal dev identifiers, and
+  tightened operational guides and changelog prose with zero broken links
+  ([#657](https://github.com/michael-rechani/foundry-agent-accelerator/pull/657),
+  [#661](https://github.com/michael-rechani/foundry-agent-accelerator/pull/661),
+  [#668](https://github.com/michael-rechani/foundry-agent-accelerator/pull/668),
+  [#669](https://github.com/michael-rechani/foundry-agent-accelerator/pull/669),
+  [#673](https://github.com/michael-rechani/foundry-agent-accelerator/pull/673),
+  [#675](https://github.com/michael-rechani/foundry-agent-accelerator/pull/675)).
 
 ### Removed
 
