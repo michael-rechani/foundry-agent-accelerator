@@ -3,6 +3,7 @@ import os
 from copy import deepcopy
 from datetime import datetime, timezone
 from typing import Literal
+from urllib.parse import urlparse
 from uuid import uuid4
 
 from azure.core import MatchConditions
@@ -95,12 +96,37 @@ class TurnTimings(StrictModel):
     specialists: list[SpecialistTiming] | None = Field(default=None, min_length=1, max_length=3)
 
 
+class Source(StrictModel):
+    kind: Literal["knowledge", "web", "tool"]
+    title: str = Field(min_length=1, max_length=240)
+    source_id: str | None = Field(default=None, max_length=64)
+    domain: str | None = Field(default=None, max_length=256)
+    classification: Literal["Internal", "Restricted"] | None = None
+    index_name: str | None = Field(default=None, max_length=128)
+    effective_date: str | None = Field(default=None, max_length=32)
+    url: str | None = Field(default=None, max_length=2048)
+    tool: str | None = Field(default=None, max_length=128)
+    agent: str | None = Field(default=None, max_length=128)
+    excerpt: str | None = Field(default=None, max_length=400)
+
+    @field_validator("url")
+    @classmethod
+    def valid_http_url(cls, value):
+        if value is None:
+            return value
+        parsed = urlparse(value)
+        if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
+            raise ValueError("Source URL must use http:// or https://")
+        return value
+
+
 class Result(StrictModel):
     request_id: str = Field(min_length=1, max_length=128)
     status: Literal["completed"] = "completed"
     agent: str = Field(min_length=1, max_length=128)
     text: str = Field(min_length=1, max_length=100000)
     receipts: list[Receipt] = Field(max_length=32)
+    sources: list[Source] | None = Field(default=None, max_length=32)
     elapsed_ms: int = Field(ge=0)
     usage: Usage | None = None
     model_observation: ModelObservation | None = None

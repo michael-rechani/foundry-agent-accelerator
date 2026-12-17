@@ -998,13 +998,29 @@ export function buildLiveHealthOverview(
     : mcpDetail?.searchStatus !== undefined
       ? mapDependencyStatus(mcpDetail.searchStatus, loading, checkError)
       : 'idle'
+  const restrictedSearchStatus: NodeHealthStatus =
+    !isPreview &&
+    mcpDetail?.restrictedSearchStatus !== undefined &&
+    mcpDetail.restrictedSearchStatus !== 'disabled'
+      ? mapDependencyStatus(
+          mcpDetail.restrictedSearchStatus,
+          loading,
+          checkError,
+        )
+      : 'idle'
   const searchSlow =
-    rawSearchNodeStatus === 'healthy' &&
-    mcpDetail?.searchMs !== undefined &&
-    mcpDetail.searchMs >= MCP_PROBE_SLOW_MS
-  const searchNodeStatus: NodeHealthStatus = searchSlow
-    ? 'warning'
-    : rawSearchNodeStatus
+    (rawSearchNodeStatus === 'healthy' &&
+      mcpDetail?.searchMs !== undefined &&
+      mcpDetail.searchMs >= MCP_PROBE_SLOW_MS) ||
+    (restrictedSearchStatus === 'healthy' &&
+      mcpDetail?.restrictedSearchMs !== undefined &&
+      mcpDetail.restrictedSearchMs >= MCP_PROBE_SLOW_MS)
+  const searchNodeStatus: NodeHealthStatus =
+    rawSearchNodeStatus === 'error' || restrictedSearchStatus === 'error'
+      ? 'error'
+      : searchSlow || restrictedSearchStatus === 'warning'
+        ? 'warning'
+        : rawSearchNodeStatus
 
   let acaNodeStatus: NodeHealthStatus = labStatus
   if (acaNodeStatus === 'healthy' && mcpStatus === 'error') {
@@ -1322,7 +1338,14 @@ function buildProbeMeta(
     const m = details.mcp
     const parts: string[] = []
     if (m.knowledgeMode) parts.push(formatKnowledgeMode(m.knowledgeMode))
-    if (m.searchMs !== undefined) parts.push(`${formatMs(m.searchMs)} probe`)
+    if (m.searchMs !== undefined) parts.push(`Internal ${formatMs(m.searchMs)}`)
+    if (m.restrictedSearchStatus && m.restrictedSearchStatus !== 'disabled') {
+      const restrictedPart =
+        m.restrictedSearchMs !== undefined
+          ? `Restricted ${m.restrictedSearchStatus} (${formatMs(m.restrictedSearchMs)})`
+          : `Restricted ${m.restrictedSearchStatus}`
+      parts.push(restrictedPart)
+    }
     if (m.errorType) parts.push(`error: ${m.errorType}`)
     if (time) parts.push(`probed ${time}`)
     return { meta: parts.length ? parts.join(' · ') : undefined }

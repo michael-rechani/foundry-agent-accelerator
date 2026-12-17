@@ -161,6 +161,7 @@ class PublishFlagshipTests(unittest.TestCase):
             env_map = dict(profile.environment_variables)
             self.assertEqual(env_map["KNOWLEDGE_SEARCH_ENDPOINT"], "https://demo-search.search.windows.net")
             self.assertEqual(env_map["KNOWLEDGE_SEARCH_INDEX"], "policy-guidance")
+            self.assertNotIn("KNOWLEDGE_SEARCH_RESTRICTED_INDEX", env_map)
             self.assertEqual(env_map["WORKBENCH_MCP_SERVER_URL"], "https://apim-demo.azure-api.net/ai-gateway/mcp")
             self.assertEqual(
                 env_map["WORKBENCH_MCP_TOKEN_SCOPE"],
@@ -207,6 +208,139 @@ class PublishFlagshipTests(unittest.TestCase):
         self.assertIsNone(args.mcp_token_scope)
         self.assertEqual(args.ai_gateway_openai_url, "https://apim-demo.azure-api.net/ai-gateway/openai/v1")
         self.assertIsNone(args.ai_gateway_token_scope)
+
+    def test_restricted_search_index_is_injected_only_into_finance_contract_control(self) -> None:
+        dispatched = []
+
+        def fake_deploy(profile, deploy_args) -> None:
+            dispatched.append((profile, deploy_args))
+
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            patch.object(publish_flagship, "deploy", side_effect=fake_deploy),
+            redirect_stdout(io.StringIO()),
+        ):
+            publish_flagship.main(
+                [
+                    "--endpoint",
+                    self.ENDPOINT,
+                    "--model",
+                    "model-router",
+                    "--all",
+                    "--skip-smoke-test",
+                    "--knowledge-search-endpoint",
+                    "https://demo-search.search.windows.net",
+                    "--knowledge-search-restricted-index",
+                    "finance-restricted",
+                ]
+            )
+
+        by_name = {profile.name: dict(profile.environment_variables) for profile, _ in dispatched}
+        self.assertEqual(by_name["finance-contract-control-agent"]["KNOWLEDGE_SEARCH_RESTRICTED_INDEX"], "finance-restricted")
+        self.assertNotIn("KNOWLEDGE_SEARCH_RESTRICTED_INDEX", by_name["customer-support-escalation-agent"])
+        self.assertNotIn("KNOWLEDGE_SEARCH_RESTRICTED_INDEX", by_name["purchasing-order-assistant-agent"])
+        self.assertEqual(by_name["document-intake-prompt-agent"], {})
+
+        # Reject restricted index without endpoint or colliding with general index.
+        for bad_extra in (
+            ["--knowledge-search-restricted-index", "finance-restricted"],
+            [
+                "--knowledge-search-endpoint",
+                "https://demo-search.search.windows.net",
+                "--knowledge-search-index",
+                "policy-guidance",
+                "--knowledge-search-restricted-index",
+                "policy-guidance",
+            ],
+        ):
+            with (
+                patch.dict(os.environ, {}, clear=True),
+                patch.object(publish_flagship, "deploy", side_effect=AssertionError("must not deploy")),
+                redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit),
+            ):
+                publish_flagship.main([
+                    "--endpoint",
+                    self.ENDPOINT,
+                    "--model",
+                    "model-router",
+                    "--agent",
+                    "finance-contract-control",
+                    "--skip-smoke-test",
+                    *bad_extra,
+                ])
+
+    def test_web_search_flags_apply_strictly_to_document_intake_prompt_agent(self) -> None:
+        dispatched = []
+
+        def fake_deploy(profile, deploy_args) -> None:
+            dispatched.append((profile, deploy_args))
+
+        out = io.StringIO()
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            patch.object(publish_flagship, "deploy", side_effect=fake_deploy),
+            redirect_stdout(out),
+        ):
+            publish_flagship.main(
+                [
+                    "--endpoint",
+                    self.ENDPOINT,
+                    "--model",
+                    "model-router",
+                    "--all",
+                    "--skip-smoke-test",
+                    "--web-search",
+                    "--web-search-allowed-domains",
+                    "learn.microsoft.com, azure.microsoft.com",
+                ]
+            )
+
+        by_name = {profile.name: profile for profile, _ in dispatched}
+        doc_profile = by_name["document-intake-prompt-agent"]
+        self.assertTrue(doc_profile.web_search_enabled)
+        self.assertEqual(doc_profile.web_search_allowed_domains, ("learn.microsoft.com", "azure.microsoft.com"))
+        for hosted_name in (
+            "customer-support-escalation-agent",
+            "finance-contract-control-agent",
+            "purchasing-order-assistant-agent",
+        ):
+            self.assertFalse(by_name[hosted_name].web_search_enabled)
+            self.assertEqual(by_name[hosted_name].web_search_allowed_domains, ())
+        self.assertIn("public_web_search=enabled, allowed_domains=learn.microsoft.com,azure.microsoft.com", out.getvalue())
+
+        # Env-var defaults work and invalid combinations are rejected before deploy.
+        env = {
+            "FOUNDRY_PROJECT_ENDPOINT": self.ENDPOINT,
+            "FOUNDRY_MODEL_NAME": "model-router",
+            "DOCUMENT_ASSISTANT_WEB_SEARCH_ENABLED": "true",
+            "DOCUMENT_ASSISTANT_WEB_SEARCH_ALLOWED_DOMAINS": "nist.gov",
+        }
+        with patch.dict(os.environ, env, clear=True):
+            parsed = publish_flagship.parse_args(["--agent", "document-intake", "--skip-smoke-test"])
+        self.assertTrue(parsed.web_search)
+        self.assertEqual(parsed.web_search_allowed_domains, ("nist.gov",))
+
+        for bad_extra in (
+            ["--web-search-allowed-domains", "learn.microsoft.com"],
+            ["--web-search", "--web-search-allowed-domains", "https://learn.microsoft.com/path"],
+        ):
+            with (
+                patch.dict(os.environ, {}, clear=True),
+                patch.object(publish_flagship, "deploy", side_effect=AssertionError("must not deploy")),
+                redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit),
+            ):
+                publish_flagship.main([
+                    "--endpoint",
+                    self.ENDPOINT,
+                    "--model",
+                    "model-router",
+                    "--agent",
+                    "document-intake",
+                    "--skip-smoke-test",
+                    *bad_extra,
+                ])
 
     def test_invalid_integration_flags_fail_before_deploy(self) -> None:
         base = [

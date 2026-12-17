@@ -376,8 +376,64 @@ class DeploymentSDKTests(unittest.TestCase):
         self.assertEqual(definition_dict["kind"], "prompt")
         self.assertEqual(definition_dict["model"], "model")
         self.assertEqual(definition_dict["instructions"], prompt_profile.instructions)
+        self.assertNotIn("tools", definition_dict)
         self.assertEqual(self.endpoint.version_selector.version_selection_rules[0].agent_version, "1")
         self.smoke.assert_called_once_with(self.client, "document-intake-prompt-agent", "Pull fields from Form 1.")
+
+    def test_prompt_agent_with_web_search_builds_ga_web_search_tool_and_blocks_hosted_agents(self):
+        prompt_profile = AgentProfile(
+            Path(__file__).parent / "basic-responses-agent",
+            "document-intake-prompt-agent",
+            "Flagship Lab prompt agent: Document Assistant (document-intake)",
+            "Answer from supplied text and public docs.",
+            "Pull fields from Form 1.",
+            agent_kind="prompt",
+            web_search_enabled=True,
+            web_search_allowed_domains=("Learn.Microsoft.com", "azure.microsoft.com"),
+            web_search_context_size="medium",
+        )
+        prompt_args = deepcopy(self.args)
+        prompt_args.agent_name = prompt_profile.name
+        prompt_args.instructions = prompt_profile.instructions
+        prompt_args.smoke_test_prompt = prompt_profile.smoke_test_prompt
+        self.missing = True
+
+        def create_prompt_version(**kwargs):
+            self.events.append("create_prompt_web")
+            if self.missing:
+                self.endpoint = self.route("@latest")
+                self.missing = False
+            return SimpleNamespace(version="1", instance_identity=None)
+
+        self.client.agents.create_version.side_effect = create_prompt_version
+        deploy(prompt_profile, prompt_args)
+
+        submitted = self.client.agents.create_version.call_args.kwargs
+        self.assertEqual(submitted["metadata"]["web_search_enabled"], "true")
+        self.assertEqual(
+            submitted["metadata"]["web_search_allowed_domains"],
+            "learn.microsoft.com,azure.microsoft.com",
+        )
+        definition_dict = submitted["definition"].as_dict()
+        self.assertEqual(len(definition_dict["tools"]), 1)
+        tool = definition_dict["tools"][0]
+        self.assertEqual(tool["type"], "web_search")
+        self.assertIs(tool["external_web_access"], True)
+        self.assertEqual(tool["search_context_size"], "medium")
+        self.assertEqual(tool["filters"]["allowed_domains"], ["learn.microsoft.com", "azure.microsoft.com"])
+
+        # Hosted agents MUST never combine public Web Search with container code / private tools.
+        hosted_bad = AgentProfile(
+            Path(__file__).parent / "basic-responses-agent",
+            "customer-support-escalation-agent",
+            "Hosted agent",
+            "Support agent.",
+            "Test",
+            agent_kind="hosted",
+            web_search_enabled=True,
+        )
+        with self.assertRaisesRegex(ValueError, "isolated prompt agents"):
+            deploy(hosted_bad, self.args)
 
     def test_attempted_route_is_snapshotted_before_the_sdk_call(self):
         def accepted_then_mutated(**kwargs):

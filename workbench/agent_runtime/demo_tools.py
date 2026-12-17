@@ -5,9 +5,9 @@ from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 
 if __package__:
-    from .mcp_client import search_policy_guidance_data
+    from .mcp_client import can_access_restricted_knowledge, search_policy_guidance_data
 else:
-    from mcp_client import search_policy_guidance_data
+    from mcp_client import can_access_restricted_knowledge, search_policy_guidance_data
 
 
 PROMPT_ONLY_ID = "prompt-only"
@@ -1003,6 +1003,7 @@ def create_knowledge_tools(
     *,
     search_endpoint=None,
     search_index=None,
+    restricted_search_index=None,
     search_credential=None,
     search_opener=None,
 ):
@@ -1018,6 +1019,7 @@ def create_knowledge_tools(
         raise ValueError("Invalid hosted agent name")
     if template_id not in ("customer-support-escalation", "finance-contract-control", "purchasing-order-assistant"):
         return []
+    gated_restricted = restricted_search_index if can_access_restricted_knowledge(template_id) else ""
 
     def search_policy_guidance(query: str) -> str:
         """Search read-only policy guidance and governance rules by topic or keyword (backed by Azure AI Search when configured, or the built-in curated policy index). Read-only; never approves decisions or modifies records."""
@@ -1026,6 +1028,7 @@ def create_knowledge_tools(
             template_id=template_id,
             search_endpoint=search_endpoint,
             search_index=search_index,
+            restricted_search_index=gated_restricted,
             credential=search_credential,
             opener=search_opener,
         )

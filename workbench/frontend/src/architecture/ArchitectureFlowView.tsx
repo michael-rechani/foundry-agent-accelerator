@@ -10,6 +10,7 @@ import {
 import type { DependencyHealthSnapshot } from '../dependency-health'
 import { safeObservabilityUrl } from '../foundry-links'
 import type { Measurement } from '../performance-stats'
+import type { McpCapability, WebSearchCapability } from '../workspace-config'
 import { ArchitectureHeaderBar } from './ArchitectureHeaderBar'
 import { ArchitectureInspector } from './ArchitectureInspector'
 import { ArchitectureRecentRequests } from './ArchitectureRecentRequests'
@@ -62,6 +63,8 @@ export type ArchitectureFlowViewProps = {
   variant?: 'lab' | 'standalone'
   autoRouteEnabled?: boolean
   health?: DependencyHealthSnapshot | null
+  mcpConfig?: McpCapability
+  webSearchConfig?: WebSearchCapability
   measurements?: Measurement[]
   initialMeasurementId?: string | null
   initialMeasurementSeq?: number
@@ -82,6 +85,8 @@ export function ArchitectureFlowView({
   variant = 'lab',
   autoRouteEnabled,
   health = null,
+  mcpConfig,
+  webSearchConfig,
   measurements = [],
   initialMeasurementId = null,
   initialMeasurementSeq = 0,
@@ -849,6 +854,8 @@ export function ArchitectureFlowView({
             isLab={isLab}
             inspectedNode={inspectedNode}
             inspectedDiagnostic={inspectedDiagnostic}
+            mcpConfig={mcpConfig}
+            webSearchConfig={webSearchConfig}
             activeDiagnosis={activeDiagnosis}
             activeMeasurement={activeMeasurement}
             activeWalkthrough={activeWalkthrough}

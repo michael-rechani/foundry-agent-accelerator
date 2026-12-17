@@ -243,6 +243,15 @@ variable "knowledge_search_index" {
     error_message = "Set knowledge_search_index to a lowercase Azure AI Search index name."
   }
 }
+variable "knowledge_search_restricted_index" {
+  type        = string
+  default     = ""
+  description = "Optional Tier 2 Restricted Azure AI Search index name (e.g. finance-restricted) queried ONLY by finance-contract-control. Requires knowledge_search_index and knowledge_search_endpoint (or platform_state ai_search_endpoint)."
+  validation {
+    condition     = var.knowledge_search_restricted_index == null || var.knowledge_search_restricted_index == "" ? true : can(regex("^[a-z0-9]([a-z0-9-]{0,126}[a-z0-9])?$", var.knowledge_search_restricted_index))
+    error_message = "Set knowledge_search_restricted_index to empty string or a valid lowercase Azure AI Search index name."
+  }
+}
 variable "knowledge_search_endpoint" {
   type        = string
   default     = null
@@ -405,9 +414,12 @@ locals {
     },
     var.preview_encrypted_reasoning,
   )
-  knowledge_search_endpoint   = var.knowledge_search_endpoint != null ? var.knowledge_search_endpoint : (var.knowledge_search_index == null ? null : try(local.platform_outputs.ai_search_endpoint, null))
-  knowledge_search_service_id = var.knowledge_search_service_id != null ? var.knowledge_search_service_id : (var.knowledge_search_index == null ? null : try(local.platform_outputs.ai_search_id, null))
-  knowledge_search_enabled    = var.knowledge_search_index != null && local.knowledge_search_endpoint != null && local.knowledge_search_endpoint != ""
+  knowledge_search_restricted_index   = var.knowledge_search_restricted_index == null ? "" : trimspace(var.knowledge_search_restricted_index)
+  knowledge_search_requested          = var.knowledge_search_index != null || local.knowledge_search_restricted_index != ""
+  knowledge_search_endpoint           = var.knowledge_search_endpoint != null ? var.knowledge_search_endpoint : (!local.knowledge_search_requested ? null : try(local.platform_outputs.ai_search_endpoint, null))
+  knowledge_search_service_id         = var.knowledge_search_service_id != null ? var.knowledge_search_service_id : (!local.knowledge_search_requested ? null : try(local.platform_outputs.ai_search_id, null))
+  knowledge_search_enabled            = var.knowledge_search_index != null && local.knowledge_search_endpoint != null && local.knowledge_search_endpoint != ""
+  knowledge_search_restricted_enabled = local.knowledge_search_enabled && local.knowledge_search_restricted_index != ""
 }
 
 resource "azurerm_subnet" "this" {
@@ -489,6 +501,15 @@ resource "azurerm_role_assignment" "knowledge_search_reader" {
   role_definition_id = "/subscriptions/${var.subscription_id}/providers/Microsoft.Authorization/roleDefinitions/1407120a-92aa-4202-b7e9-c0e197c71c8f"
   principal_id       = azurerm_user_assigned_identity.this.principal_id
   description        = "Foundry Lab MCP knowledge search reader"
+}
+# Index-scoped Search Index Data Reader on the optional Tier 2 Restricted finance index.
+# Template-level isolation in MCPToolPlane restricts reads strictly to finance-contract-control.
+resource "azurerm_role_assignment" "knowledge_search_restricted_reader" {
+  count              = local.knowledge_search_restricted_index != "" && local.knowledge_search_service_id != null && local.knowledge_search_service_id != "" ? 1 : 0
+  scope              = "${local.knowledge_search_service_id}/indexes/${local.knowledge_search_restricted_index}"
+  role_definition_id = "/subscriptions/${var.subscription_id}/providers/Microsoft.Authorization/roleDefinitions/1407120a-92aa-4202-b7e9-c0e197c71c8f"
+  principal_id       = azurerm_user_assigned_identity.this.principal_id
+  description        = "Foundry Lab MCP restricted knowledge search reader"
 }
 # Key Vault Secrets User: lets the Container App resolve its Key Vault reference
 # to the private MCP bearer verifier secret only.
@@ -633,6 +654,10 @@ resource "azurerm_container_app" "this" {
       error_message = "knowledge_search_index requires knowledge_search_endpoint or a valid platform_state ai_search_endpoint output."
     }
     precondition {
+      condition     = local.knowledge_search_restricted_index == "" || (local.knowledge_search_enabled && local.knowledge_search_restricted_index != var.knowledge_search_index)
+      error_message = "knowledge_search_restricted_index requires knowledge_search_index, a valid Search endpoint, and a distinct index name."
+    }
+    precondition {
       condition     = !var.telemetry_skip_hosted_agent_spans || var.application_insights_id != null
       error_message = "telemetry_skip_hosted_agent_spans requires application_insights_id to be set."
     }
@@ -775,10 +800,15 @@ resource "azurerm_container_app" "this" {
               WORKBENCH_VOICE_LIVE_MODEL = var.voice_live_model
             },
           ),
-          !local.knowledge_search_enabled ? {} : {
-            KNOWLEDGE_SEARCH_ENDPOINT = local.knowledge_search_endpoint
-            KNOWLEDGE_SEARCH_INDEX    = var.knowledge_search_index
-          },
+          !local.knowledge_search_enabled ? {} : merge(
+            {
+              KNOWLEDGE_SEARCH_ENDPOINT = local.knowledge_search_endpoint
+              KNOWLEDGE_SEARCH_INDEX    = var.knowledge_search_index
+            },
+            !local.knowledge_search_restricted_enabled ? {} : {
+              KNOWLEDGE_SEARCH_RESTRICTED_INDEX = local.knowledge_search_restricted_index
+            },
+          ),
           var.observability_url == null ? {} : trimspace(var.observability_url) == "" ? {} : {
             WORKBENCH_OBSERVABILITY_URL = trimspace(var.observability_url)
           },
@@ -849,7 +879,7 @@ resource "azurerm_container_app" "this" {
       }
     }
   }
-  depends_on = [azurerm_role_assignment.pull, azurerm_role_assignment.foundry, azurerm_role_assignment.foundry_voice_live, azurerm_role_assignment.creation_key_verifier, azurerm_role_assignment.entra_auth_client_secret, azurerm_role_assignment.knowledge_search_reader, azurerm_role_assignment.mcp_token_verifier, azurerm_role_assignment.application_insights_publisher, azurerm_cosmosdb_sql_role_assignment.history]
+  depends_on = [azurerm_role_assignment.pull, azurerm_role_assignment.foundry, azurerm_role_assignment.foundry_voice_live, azurerm_role_assignment.creation_key_verifier, azurerm_role_assignment.entra_auth_client_secret, azurerm_role_assignment.knowledge_search_reader, azurerm_role_assignment.knowledge_search_restricted_reader, azurerm_role_assignment.mcp_token_verifier, azurerm_role_assignment.application_insights_publisher, azurerm_cosmosdb_sql_role_assignment.history]
 }
 
 output "registry_name" { value = azurerm_container_registry.this.name }

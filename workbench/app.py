@@ -21,6 +21,14 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from history import CosmosHistory, history_router
 from design_loop import DesignLoop
+from document_extract import (
+    DocumentExtractionError,
+    MAX_JSON_BODY_BYTES,
+    MAX_MULTIPART_BODY_BYTES,
+    extract_document_text,
+    parse_json_file,
+    parse_multipart_file,
+)
 from agent_bundle import AgentBundles
 from agent_creation import CREATED_ID, AgentCreations, CreationSettings
 from agent_runtime.demo_tools import PROMPT_ONLY_ID
@@ -46,11 +54,12 @@ from library_preview import (
 from model_budget import ModelBudgetWait, ModelBudgets, estimate_input_tokens, measured_answer_tokens, validate_model_limits
 from mcp_tools import MCPToolPlane, default_mcp_tool_plane, mcp_router
 from request_guard import (
-    ContentFilterBlocked, MAX_REQUEST_BYTES, RateGate, RequestRejected, api_error, is_content_filter_error,
-    read_json_body, record_request_failure, request_allowed, response_content_filtered,
+    BodyReadTimeout, ContentFilterBlocked, MAX_REQUEST_BYTES, RateGate, RequestRejected, api_error,
+    is_content_filter_error, read_bounded_body, read_json_body, record_request_failure, request_allowed,
+    response_content_filtered,
 )
 from telemetry import LabTelemetry
-from tool_receipts import execution_receipts
+from tool_receipts import execution_receipts, extract_sources, merge_sources
 from voice_live import DEFAULT_API_VERSION, VoiceLiveService
 
 
@@ -173,6 +182,9 @@ class Settings:
     voice_live_api_version: str = DEFAULT_API_VERSION
     knowledge_search_endpoint: str = ""
     knowledge_search_index: str = "policy-guidance"
+    knowledge_search_restricted_index: str = ""
+    document_assistant_web_search_enabled: bool = False
+    document_assistant_web_search_allowed_domains: tuple[str, ...] = ()
     mcp_token_sha256: str = ""
     ai_gateway_openai_base_url: str = ""
     ai_gateway_token_scope: str = ""
@@ -221,6 +233,15 @@ class Settings:
         voice_live_api_version = os.getenv("WORKBENCH_VOICE_LIVE_API_VERSION", DEFAULT_API_VERSION).strip()
         knowledge_search_endpoint = os.getenv("KNOWLEDGE_SEARCH_ENDPOINT", "").strip()
         knowledge_search_index = os.getenv("KNOWLEDGE_SEARCH_INDEX", "policy-guidance").strip() or "policy-guidance"
+        knowledge_search_restricted_index = os.getenv("KNOWLEDGE_SEARCH_RESTRICTED_INDEX", "").strip()
+        web_search_raw = os.getenv("DOCUMENT_ASSISTANT_WEB_SEARCH_ENABLED", "false").strip().lower()
+        if web_search_raw not in {"true", "false"}:
+            raise ValueError("DOCUMENT_ASSISTANT_WEB_SEARCH_ENABLED must be true or false")
+        web_search_domains = tuple(
+            domain.strip().lower()
+            for domain in os.getenv("DOCUMENT_ASSISTANT_WEB_SEARCH_ALLOWED_DOMAINS", "").split(",")
+            if domain.strip()
+        )
         mcp_token_sha256 = os.getenv("WORKBENCH_MCP_TOKEN_SHA256", "").strip().lower()
         ai_gateway_openai_base_url = os.getenv("AI_GATEWAY_OPENAI_BASE_URL", "").strip()
         ai_gateway_token_scope = os.getenv("AI_GATEWAY_TOKEN_SCOPE", "").strip()
@@ -243,6 +264,9 @@ class Settings:
                voice_live_api_version=voice_live_api_version,
                knowledge_search_endpoint=knowledge_search_endpoint,
                knowledge_search_index=knowledge_search_index,
+               knowledge_search_restricted_index=knowledge_search_restricted_index,
+               document_assistant_web_search_enabled=web_search_raw == "true",
+               document_assistant_web_search_allowed_domains=web_search_domains,
                mcp_token_sha256=mcp_token_sha256,
                ai_gateway_openai_base_url=ai_gateway_openai_base_url,
                ai_gateway_token_scope=ai_gateway_token_scope,
@@ -311,6 +335,10 @@ class Settings:
         if not isinstance(self.knowledge_search_index, str) or not re.fullmatch(
                 r"[a-z0-9][a-z0-9-]{0,127}", self.knowledge_search_index):
             raise ValueError("KNOWLEDGE_SEARCH_INDEX must be a valid Azure AI Search index name")
+        if not isinstance(self.knowledge_search_restricted_index, str) or (
+                self.knowledge_search_restricted_index
+                and not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,126}[a-z0-9])?", self.knowledge_search_restricted_index)):
+            raise ValueError("KNOWLEDGE_SEARCH_RESTRICTED_INDEX must be a valid Azure AI Search index name")
         if not isinstance(self.mcp_token_sha256, str) or (
                 self.mcp_token_sha256 and not re.fullmatch(r"[0-9a-f]{64}", self.mcp_token_sha256)):
             raise ValueError("WORKBENCH_MCP_TOKEN_SHA256 must be a 64-character lowercase SHA-256 hex digest")
@@ -1232,6 +1260,7 @@ class ChatReviews:
         receipts = execution_receipts(output, effective_tool_bindings(agent))
         if len(receipts) > 32 or any(len(receipt["output"] or "") > 100000 for receipt in receipts):
             return None, "response_too_large"
+        sources = extract_sources(output, receipts)
         if agent.get("template_id") == PROMPT_ONLY_ID and CREATED_ID.fullmatch(agent["id"]):
             cleaned = collapse_duplicate_prompt_reply(text)
             if cleaned != text:
@@ -1250,7 +1279,7 @@ class ChatReviews:
         if effective_triage_ms is None and isinstance(routing, dict) and isinstance(routing.get("triage_ms"), int):
             effective_triage_ms = routing["triage_ms"]
         result = {"request_id": request_id, "status": status, "agent": agent["agent"],
-                  "text": text, "receipts": receipts, "elapsed_ms": elapsed_ms,
+                  "text": text, "receipts": receipts, "sources": sources, "elapsed_ms": elapsed_ms,
                   "timings": ChatReviews._build_timings(
                       elapsed_ms, triage_ms=effective_triage_ms, specialist_ms=specialist_ms,
                   ),
@@ -1379,6 +1408,7 @@ class ChatReviews:
 
         sections = []
         merged_receipts = []
+        merged_source_groups = []
         merged_usage = []
         deployments = set()
         specialist_timings = []
@@ -1430,6 +1460,7 @@ class ChatReviews:
                 return None, "response_too_large"
             branch_receipts = execution_receipts(output, effective_tool_bindings(target))
             merged_receipts.extend(branch_receipts)
+            merged_source_groups.append(extract_sources(output, branch_receipts))
             if not target.get("preview") and not CREATED_ID.fullmatch(target["id"]):
                 cleaned = collapse_duplicate_hosted_reply(text, output)
                 if cleaned != text:
@@ -1465,6 +1496,7 @@ class ChatReviews:
             "agent": AUTO_AGENT_ID,
             "text": combined_text,
             "receipts": merged_receipts,
+            "sources": merge_sources(merged_source_groups),
             "elapsed_ms": elapsed_ms,
             "timings": self._build_timings(
                 elapsed_ms,
@@ -1788,9 +1820,12 @@ class DependencyMonitor:
                     "tool_count": mcp_timings.get("tool_count", 0),
                     "knowledge_mode": mcp_timings.get("knowledge_mode", self.mcp_plane.knowledge_search_mode),
                     "search_status": mcp_timings.get("search_status", "disabled"),
+                    "restricted_search_status": mcp_timings.get("restricted_search_status", "disabled"),
                 }
                 if "search_ms" in mcp_timings:
                     mcp_detail["search_ms"] = mcp_timings["search_ms"]
+                if "restricted_search_ms" in mcp_timings:
+                    mcp_detail["restricted_search_ms"] = mcp_timings["restricted_search_ms"]
                 if "error_type" in mcp_timings:
                     mcp_detail["error_type"] = mcp_timings["error_type"]
 
@@ -1861,6 +1896,7 @@ def create_app(
     mcp_plane = mcp_plane or default_mcp_tool_plane(
         search_endpoint=settings.knowledge_search_endpoint,
         search_index=settings.knowledge_search_index,
+        restricted_search_index=settings.knowledge_search_restricted_index,
         bearer_token_sha256=settings.mcp_token_sha256,
         telemetry=telemetry,
     )
@@ -1982,7 +2018,11 @@ def create_app(
             "foundry_portal": settings.foundry_portal,
             "observability_url": settings.observability_url,
             "ai_gateway_enabled": bool(settings.ai_gateway_openai_base_url),
-            "mcp": mcp_plane.summary()}
+            "mcp": mcp_plane.summary(),
+            "web_search": {
+                "document_assistant_enabled": settings.document_assistant_web_search_enabled,
+                "allowed_domains": list(settings.document_assistant_web_search_allowed_domains),
+            }}
 
     @application.get("/api/voice/config")
     async def voice_config():
@@ -1991,6 +2031,42 @@ def create_app(
     @application.websocket("/api/voice/session")
     async def voice_session(websocket: WebSocket):
         await voice_live.handle_websocket(websocket)
+
+    extract_gate = RateGate(per_minute=30, concurrent=4)
+
+    @application.post("/api/extract-document")
+    async def extract_document(request: Request):
+        if not request_allowed(request, settings.origins):
+            return api_error(request, 403, "request_not_allowed")
+        if not extract_gate.try_admit():
+            return api_error(request, 429, "busy", retry_after=30)
+        async with extract_gate.slots:
+            content_type = request.headers.get("content-type", "")
+            media_type = content_type.split(";")[0].strip().lower()
+            if media_type == "multipart/form-data":
+                limit = MAX_MULTIPART_BODY_BYTES
+            elif media_type == "application/json":
+                limit = MAX_JSON_BODY_BYTES
+            else:
+                return api_error(request, 415, "unsupported_media_type")
+            try:
+                body = bytes(await read_bounded_body(request, limit))
+            except OverflowError:
+                return api_error(
+                    request, 413, "file_too_large", message="File exceeds the 2 MB upload limit."
+                )
+            except BodyReadTimeout:
+                return api_error(request, 408, "request_timeout")
+            try:
+                if media_type == "multipart/form-data":
+                    filename, raw = await asyncio.to_thread(parse_multipart_file, content_type, body)
+                else:
+                    filename, raw = await asyncio.to_thread(parse_json_file, body)
+                return await asyncio.to_thread(extract_document_text, filename, raw)
+            except DocumentExtractionError as problem:
+                return api_error(
+                    request, problem.status_code, problem.code, message=problem.message
+                )
 
     application.add_api_route("/api/reviews", chat.admit, methods=["POST"])
     application.include_router(history_router(settings, registry, history_store, created_agents))

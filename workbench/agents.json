@@ -67,11 +67,11 @@
     "category": "Documents & Q&A",
     "description": "Answers questions from pasted policies, handbooks, or memos and pulls key facts into a clean table or JSON—citing exact sources without guessing.",
     "guidance": {
-      "input": "Paste any policy, handbook excerpt, form, email, or meeting note — ask a question about it or list the fields you want pulled out.",
+      "input": "Paste or attach a sanitized policy, handbook excerpt, form, email, or meeting note (.txt, .md, .csv, .json, .docx, .pdf) — ask a question about it or list the fields you want pulled out.",
       "output": "Direct answers or a clean table/JSON with exact source labels for every fact, plus plain follow-up questions for anything missing or conflicting.",
-      "limits": "Works strictly from the text you share—no external lookups, file edits, or database writes. Unstated answers and missing fields stay blank instead of being guessed.",
-      "delegation": "Runs strictly on the text you share with no external tools—answers grounded questions, pulls stated fields, cites each source, and flags gaps or conflicts.",
-      "configuration": "Template: workbench/agent_templates/agents/document-intake.json; native Foundry Prompt Agent (PromptAgentDefinition — no hosted container)."
+      "limits": "Isolated from private databases, internal AI Search indexes, and MCP tools. Works from the text you share and, when enabled by the operator, optional public Web Search—never edits files or writes to internal systems.",
+      "delegation": "Runs as an isolated native Foundry Prompt Agent with zero private-data tools; supports optional public Web Search grounding with domain allowlists when enabled at publish time.",
+      "configuration": "Template: workbench/agent_templates/agents/document-intake.json; native Foundry Prompt Agent (PromptAgentDefinition — no hosted container, optional GA WebSearchTool)."
     },
     "agent": "document-intake-prompt-agent",
     "agent_kind": "prompt",

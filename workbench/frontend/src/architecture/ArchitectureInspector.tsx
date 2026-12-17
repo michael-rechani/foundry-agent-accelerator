@@ -1,6 +1,7 @@
 import { ChevronDown } from 'lucide-react'
 import { useState } from 'react'
 import { slowestSpecialist, type Measurement } from '../performance-stats'
+import type { McpCapability, WebSearchCapability } from '../workspace-config'
 import { AZURE_ICONS } from './icons'
 import type { NodeDef } from './topology'
 import {
@@ -16,6 +17,8 @@ export type ArchitectureInspectorProps = {
   isLab: boolean
   inspectedNode: NodeDef
   inspectedDiagnostic: NodeDiagnostic | null
+  mcpConfig?: McpCapability
+  webSearchConfig?: WebSearchCapability
   activeDiagnosis: RequestDiagnosis | null
   activeMeasurement: Measurement | null
   activeWalkthrough: SimulatedWalkthrough | null
@@ -25,10 +28,57 @@ export type ArchitectureInspectorProps = {
   onInspectRequest: (measurement: Measurement) => void
 }
 
+function runtimeConfigSpecs(
+  nodeId: string,
+  mcpConfig?: McpCapability,
+  webSearchConfig?: WebSearchCapability,
+): [string, string][] {
+  const extra: [string, string][] = []
+  if ((nodeId === 'search' || nodeId === 'aca') && mcpConfig) {
+    const general = mcpConfig.knowledge_tiers?.general
+    const restricted = mcpConfig.knowledge_tiers?.restricted
+    const generalIndex =
+      general?.index ?? mcpConfig.search_index ?? 'policy-guidance'
+    extra.push([
+      'Internal tier',
+      `${generalIndex} (Support, Purchasing, Finance)`,
+    ])
+    if (restricted?.configured && restricted.index) {
+      extra.push([
+        'Restricted tier',
+        `${restricted.index} (Finance & Billing only)`,
+      ])
+    } else if (mcpConfig.restricted_search_index) {
+      extra.push([
+        'Restricted tier',
+        `${mcpConfig.restricted_search_index} (Finance & Billing only)`,
+      ])
+    } else {
+      extra.push([
+        'Restricted tier',
+        'Curated fallback (Finance & Billing only)',
+      ])
+    }
+  }
+  if (nodeId === 'workers' && webSearchConfig) {
+    if (webSearchConfig.document_assistant_enabled) {
+      const scope = webSearchConfig.allowed_domains.length
+        ? `allowlisted: ${webSearchConfig.allowed_domains.join(', ')}`
+        : 'public web (unrestricted domains)'
+      extra.push(['Document Assistant web', `Enabled (${scope})`])
+    } else {
+      extra.push(['Document Assistant web', 'Disabled (isolated prompt agent)'])
+    }
+  }
+  return extra
+}
+
 export function ArchitectureInspector({
   isLab,
   inspectedNode,
   inspectedDiagnostic,
+  mcpConfig,
+  webSearchConfig,
   activeDiagnosis,
   activeMeasurement,
   activeWalkthrough,
@@ -52,6 +102,10 @@ export function ArchitectureInspector({
     specsOverride?.key === specsContextKey
       ? specsOverride.open
       : !hasActionableDiagnostic
+  const combinedSpecs: [string, string][] = [
+    ...runtimeConfigSpecs(inspectedNode.id, mcpConfig, webSearchConfig),
+    ...Object.entries(inspectedNode.specs),
+  ]
 
   return (
     <section
@@ -344,7 +398,7 @@ export function ArchitectureInspector({
             <ChevronDown size={14} aria-hidden="true" />
           </summary>
           <dl className="arch-spec-grid">
-            {Object.entries(inspectedNode.specs).map(([key, value]) => (
+            {combinedSpecs.map(([key, value]) => (
               <div key={key} className="arch-spec-row">
                 <dt className="arch-spec-k">{key}</dt>
                 <dd className="arch-spec-v">{value}</dd>
@@ -354,7 +408,7 @@ export function ArchitectureInspector({
         </details>
       ) : (
         <dl className="arch-spec-grid">
-          {Object.entries(inspectedNode.specs).map(([key, value]) => (
+          {combinedSpecs.map(([key, value]) => (
             <div key={key} className="arch-spec-row">
               <dt className="arch-spec-k">{key}</dt>
               <dd className="arch-spec-v">{value}</dd>

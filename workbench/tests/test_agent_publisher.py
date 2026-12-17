@@ -394,6 +394,39 @@ class PublisherTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.document["status"], "ready")
         self.assertTrue(self.publisher.route_matches(self.agents.endpoint, "1"))
 
+    async def test_prompt_agent_web_search_attaches_ga_tool_and_blocks_private_tools_or_hosted(self):
+        self.document.update(
+            template_id="document-intake",
+            agent_kind="prompt",
+            runtime_hash="ignored-for-prompt-agents",
+            web_search_enabled=True,
+            web_search_allowed_domains=["learn.microsoft.com", "nist.gov"],
+        )
+        self.agents.version.metadata = ownership(self.document)
+        await self.publisher.create(self.document, self.progress)
+        submitted = self.agents.created[0]
+        serialized = submitted["definition"].as_dict()
+        self.assertEqual(serialized["kind"], "prompt")
+        self.assertEqual(len(serialized["tools"]), 1)
+        self.assertEqual(serialized["tools"][0]["type"], "web_search")
+        self.assertIs(serialized["tools"][0]["external_web_access"], True)
+        self.assertEqual(serialized["tools"][0]["filters"]["allowed_domains"], ["learn.microsoft.com", "nist.gov"])
+        self.assertEqual(submitted["metadata"]["workbench_web_search"], "true")
+
+        # Never allow public web search on hosted agents or alongside private tools.
+        self.agents.created.clear()
+        for bad_patch in (
+            {"agent_kind": "hosted", "web_search_enabled": True, "web_search_allowed_domains": []},
+            {"agent_kind": "prompt", "web_search_enabled": True, "tools": ["lookup_support_account"]},
+            {"agent_kind": "prompt", "web_search_enabled": False, "web_search_allowed_domains": ["nist.gov"]},
+        ):
+            with self.subTest(bad_patch=bad_patch):
+                doc = {**self.document, **bad_patch}
+                with self.assertRaises(PublicationError) as raised:
+                    await self.publisher.create(doc, self.progress)
+                self.assertEqual(raised.exception.code, "invalid_runtime_settings")
+        self.assertEqual(self.agents.created, [])
+
     async def test_invalid_agent_kind_fails_closed(self):
         self.document["agent_kind"] = "voice"
         await self.assert_code("invalid_runtime_settings", self.publisher.create)

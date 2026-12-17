@@ -22,6 +22,7 @@ import type { SpecTests } from './SpecTestPanel'
 import type { chatLimits } from './chat-helpers'
 import { withRating } from './answer-feedback'
 import type { DemoScenario } from './demo-scenarios'
+import { composePromptWithAttachment } from './file-attachments'
 import type { Conversation } from './use-conversation'
 import type { Agent, Config } from './workspace-config'
 
@@ -152,12 +153,14 @@ export function ChatConversation({
     dirty,
     activeDemo,
     importedBlueprint,
+    attachment,
     setDraft,
     setTurns,
     setDirty,
     setPending,
     setError,
     setActiveDemo,
+    setAttachment,
     prefill,
   } = conversation
 
@@ -270,7 +273,7 @@ export function ChatConversation({
   const isEmpty = !turns.length && !pending && !streaming && !activeDemo
   const onRetry =
     agent &&
-    draft.trim() &&
+    (draft.trim() || attachment) &&
     !busy &&
     !historyBusy &&
     !limits.limitReasons.length
@@ -323,6 +326,7 @@ export function ChatConversation({
       agent={agent}
       config={config}
       draft={draft}
+      attachment={attachment}
       busy={busy}
       historyBusy={historyBusy}
       turns={turns}
@@ -339,13 +343,16 @@ export function ChatConversation({
       selectedModel={selectedModel}
       remixName={importedBlueprint?.spec.name}
       onImportFile={plain ? onImportFile : undefined}
+      onAttach={setAttachment}
       onSelectModel={onSelectModel}
       onDraft={(value) => {
         setDraft(value)
         if (!busy) setPending('')
       }}
       onSubmit={onSubmit}
-      onCopyPrompt={() => onCopy(draft, 'Prompt copied.')}
+      onCopyPrompt={() =>
+        onCopy(composePromptWithAttachment(draft, attachment), 'Prompt copied.')
+      }
       onStop={onStop}
       onContinue={onContinue}
       onOpenRates={onOpenRates}

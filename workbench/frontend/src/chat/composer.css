@@ -391,6 +391,117 @@
   background: var(--danger-action);
   color: var(--on-danger);
 }
+.composer.drop-active {
+  border-color: var(--accent);
+  border-style: dashed;
+  background: var(--accent-soft);
+}
+.composer-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 18px 0;
+}
+.composer-attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  padding: 5px 8px 5px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface-sunken);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.3;
+}
+.composer-attachment-chip svg {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+.composer-attachment-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 280px;
+}
+.composer-attachment-meta {
+  color: var(--muted);
+  font: 11px/1.3 var(--mono);
+  white-space: nowrap;
+}
+.composer-attachment-remove {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.composer-attachment-remove:hover:not(:disabled) {
+  background: var(--surface-subtle);
+  color: var(--text);
+}
+.composer-attachment-status {
+  color: var(--muted);
+  font-size: 12px;
+}
+.composer-attachment-error {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--danger-fg);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.composer-attachment-error-dismiss {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.composer-attachment-error-dismiss:hover {
+  background: var(--surface-subtle);
+}
+.attach-button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  flex-shrink: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-secondary);
+}
+.attach-button:hover:not(:disabled) {
+  background: var(--surface-subtle);
+  color: var(--accent);
+}
+.attach-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
 .mic-button {
   display: grid;
   place-items: center;

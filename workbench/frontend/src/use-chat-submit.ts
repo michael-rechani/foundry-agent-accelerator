@@ -21,9 +21,11 @@ import {
   type StreamErrorPayload,
 } from './chat-failure'
 import { chatLimits, requestPayload } from './chat-helpers'
+import { composePromptWithAttachment } from './file-attachments'
 import { errorBody, readJson } from './request'
 import { readEventStream } from './sse'
 import { readModelObservation } from './model-observation'
+import { parseSources } from './sources'
 import { parseUsage } from './token-usage'
 import type { Agent, Config } from './workspace-config'
 
@@ -88,6 +90,7 @@ export function useChatSubmit({
 }) {
   const {
     draft,
+    attachment,
     busy,
     turns,
     selected,
@@ -101,14 +104,16 @@ export function useChatSubmit({
     setTurns,
     setDirty,
     setDraft,
+    setAttachment,
   } = conversation
   const controller = useRef<AbortController | null>(null)
 
   useEffect(() => () => controller.current?.abort(), [])
 
   function submit() {
-    if (!draft.trim() || exceedsLimit) return
-    return send(draft, payload, false)
+    if ((!draft.trim() && !attachment) || exceedsLimit) return
+    const question = composePromptWithAttachment(draft, attachment)
+    return send(question, payload, false, false, draft, attachment)
   }
 
   // Sends a suggested next step without touching what the person is typing.
@@ -147,6 +152,8 @@ export function useChatSubmit({
     body: string,
     retrying: boolean,
     keepDraft = false,
+    restoreDraft = question,
+    restoreAttachment: typeof attachment = null,
   ) {
     if (!config || config.mode === 'preview' || !agent || busy || historyBusy)
       return
@@ -165,7 +172,10 @@ export function useChatSubmit({
       setPending(question)
       // The message moves into the transcript while it is sent; a failure puts
       // it back in the box so it can be edited or retried.
-      if (!keepDraft) setDraft('')
+      if (!keepDraft) {
+        setDraft('')
+        setAttachment(null)
+      }
     }
     const timeout = window.setTimeout(
       () =>
@@ -318,12 +328,14 @@ export function useChatSubmit({
       const observed = readModelObservation(data.model_observation)
       const routing = parseRoutingInfo(data.routing)
       const timings = parseTurnTimings(data.timings)
+      const sources = parseSources(data.sources)
       const result = {
         ...data,
         ...('usage' in data ? { usage } : {}),
         ...('model_observation' in data
           ? { model_observation: observed.observation }
           : {}),
+        ...(sources.length ? { sources } : { sources: undefined }),
         ...(routing ? { routing } : { routing: undefined }),
         ...(timings
           ? { timings: toRawTurnTimings(timings) }
@@ -402,7 +414,12 @@ export function useChatSubmit({
         failure ??
         (message ? makeFailure(message) : failureFromProblem(problem))
       setError(shown)
-      if (!retrying && !keepDraft) setDraft((current) => current || question)
+      if (!retrying && !keepDraft) {
+        setDraft((current) => current || restoreDraft)
+        if (restoreAttachment) {
+          setAttachment((current) => current ?? restoreAttachment)
+        }
+      }
       setPending('')
       if (config?.mode === 'private')
         onMeasure({

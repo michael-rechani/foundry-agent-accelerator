@@ -19,6 +19,8 @@ for import_path in (str(HOSTED_AGENTS_DIR), str(WORKBENCH_DIR)):
 from agent_package import runtime_package  # noqa: E402
 from agent_runtime.main import demo_policy  # noqa: E402
 from agent_runtime.mcp_client import (  # noqa: E402
+    DEFAULT_SEARCH_INDEX,
+    can_access_restricted_knowledge,
     validate_ai_gateway_openai_base_url,
     validate_mcp_server_url,
     validate_search_endpoint,
@@ -29,11 +31,18 @@ from deployment import (  # noqa: E402
     AgentProfile,
     _env_nonempty,
     deploy,
+    normalize_web_search_domains,
     positive_number,
     validate_deploy_args,
 )
 
-DEFAULT_KNOWLEDGE_SEARCH_INDEX = "policy-guidance"
+DEFAULT_KNOWLEDGE_SEARCH_INDEX = DEFAULT_SEARCH_INDEX
+WEB_SEARCH_ALLOWED_TEMPLATE_IDS = frozenset({"document-intake"})
+
+
+def _env_bool(name: str) -> bool:
+    raw = (_env_nonempty(name) or "").lower()
+    return raw in {"1", "true", "yes", "on"}
 
 
 def load_flagship_catalog(
@@ -98,8 +107,10 @@ def resolve_flagship_entries(
 
 def build_runtime_integration_env(
     *,
+    template_id: str | None = None,
     knowledge_search_endpoint: str | None = None,
     knowledge_search_index: str | None = None,
+    knowledge_search_restricted_index: str | None = None,
     mcp_server_url: str | None = None,
     mcp_token_scope: str | None = None,
     ai_gateway_openai_url: str | None = None,
@@ -110,14 +121,31 @@ def build_runtime_integration_env(
 
     raw_search_endpoint = (knowledge_search_endpoint or "").strip()
     raw_search_index = (knowledge_search_index or "").strip()
+    raw_restricted_index = (knowledge_search_restricted_index or "").strip()
     if raw_search_endpoint:
         validated_endpoint = validate_search_endpoint(raw_search_endpoint)
         validated_index = validate_search_index(raw_search_index or DEFAULT_KNOWLEDGE_SEARCH_INDEX)
         env_vars.append(("KNOWLEDGE_SEARCH_ENDPOINT", validated_endpoint))
         env_vars.append(("KNOWLEDGE_SEARCH_INDEX", validated_index))
+        if raw_restricted_index:
+            validated_restricted = validate_search_index(
+                raw_restricted_index,
+                setting_name="KNOWLEDGE_SEARCH_RESTRICTED_INDEX",
+            )
+            if validated_restricted == validated_index:
+                raise ValueError(
+                    "--knowledge-search-restricted-index must differ from --knowledge-search-index"
+                )
+            if template_id is None or can_access_restricted_knowledge(template_id):
+                env_vars.append(("KNOWLEDGE_SEARCH_RESTRICTED_INDEX", validated_restricted))
     elif raw_search_index:
         raise ValueError(
             "--knowledge-search-index (KNOWLEDGE_SEARCH_INDEX) requires "
+            "--knowledge-search-endpoint (KNOWLEDGE_SEARCH_ENDPOINT)"
+        )
+    elif raw_restricted_index:
+        raise ValueError(
+            "--knowledge-search-restricted-index (KNOWLEDGE_SEARCH_RESTRICTED_INDEX) requires "
             "--knowledge-search-endpoint (KNOWLEDGE_SEARCH_ENDPOINT)"
         )
 
@@ -165,14 +193,19 @@ def build_flagship_profile(
     include_encrypted_reasoning: bool = False,
     knowledge_search_endpoint: str | None = None,
     knowledge_search_index: str | None = None,
+    knowledge_search_restricted_index: str | None = None,
     mcp_server_url: str | None = None,
     mcp_token_scope: str | None = None,
     ai_gateway_openai_url: str | None = None,
     ai_gateway_token_scope: str | None = None,
+    web_search_enabled: bool = False,
+    web_search_allowed_domains: tuple[str, ...] = (),
 ) -> AgentProfile:
     integration_env = build_runtime_integration_env(
+        template_id=entry["id"],
         knowledge_search_endpoint=knowledge_search_endpoint,
         knowledge_search_index=knowledge_search_index,
+        knowledge_search_restricted_index=knowledge_search_restricted_index,
         mcp_server_url=mcp_server_url,
         mcp_token_scope=mcp_token_scope,
         ai_gateway_openai_url=ai_gateway_openai_url,
@@ -180,6 +213,10 @@ def build_flagship_profile(
     )
     agent_kind = entry.get("agent_kind", "hosted")
     if agent_kind == "prompt":
+        enable_web_search = bool(web_search_enabled) and entry["id"] in WEB_SEARCH_ALLOWED_TEMPLATE_IDS
+        allowed_domains = (
+            normalize_web_search_domains(web_search_allowed_domains) if enable_web_search else ()
+        )
         return AgentProfile(
             source_directory=runtime_dir,
             name=entry["agent"],
@@ -187,6 +224,8 @@ def build_flagship_profile(
             instructions=demo_policy(entry["id"]) + entry["instructions"],
             smoke_test_prompt=entry.get("sample_input", ""),
             agent_kind="prompt",
+            web_search_enabled=enable_web_search,
+            web_search_allowed_domains=allowed_domains,
         )
     package_bytes, _ = runtime_package(runtime_dir)
     return AgentProfile(
@@ -210,10 +249,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     default_model = _env_nonempty("FOUNDRY_MODEL_NAME")
     default_search_endpoint = _env_nonempty("KNOWLEDGE_SEARCH_ENDPOINT")
     default_search_index = _env_nonempty("KNOWLEDGE_SEARCH_INDEX")
+    default_restricted_index = _env_nonempty("KNOWLEDGE_SEARCH_RESTRICTED_INDEX")
     default_mcp_server_url = _env_nonempty("WORKBENCH_MCP_SERVER_URL")
     default_mcp_token_scope = _env_nonempty("WORKBENCH_MCP_TOKEN_SCOPE")
     default_ai_gateway_url = _env_nonempty("AI_GATEWAY_OPENAI_BASE_URL")
     default_ai_gateway_scope = _env_nonempty("AI_GATEWAY_TOKEN_SCOPE")
+    default_web_search = _env_bool("DOCUMENT_ASSISTANT_WEB_SEARCH_ENABLED")
+    default_web_search_domains = _env_nonempty("DOCUMENT_ASSISTANT_WEB_SEARCH_ALLOWED_DOMAINS")
 
     parser = argparse.ArgumentParser(
         description=(
@@ -275,6 +317,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--knowledge-search-restricted-index",
+        default=default_restricted_index,
+        help=(
+            "Optional Tier 2 Restricted Azure AI Search index name (or KNOWLEDGE_SEARCH_RESTRICTED_INDEX), "
+            "injected ONLY into finance-contract-control (requires --knowledge-search-endpoint)."
+        ),
+    )
+    parser.add_argument(
         "--mcp-server-url",
         default=default_mcp_server_url,
         help=(
@@ -307,6 +357,23 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "(or AI_GATEWAY_TOKEN_SCOPE; requires --ai-gateway-openai-url)."
         ),
     )
+    parser.add_argument(
+        "--web-search",
+        action=argparse.BooleanOptionalAction,
+        default=default_web_search,
+        help=(
+            "Enable GA Foundry WebSearchTool strictly on Document Assistant (document-intake-prompt-agent; "
+            "or DOCUMENT_ASSISTANT_WEB_SEARCH_ENABLED). Never applied to hosted private-data agents."
+        ),
+    )
+    parser.add_argument(
+        "--web-search-allowed-domains",
+        default=default_web_search_domains,
+        help=(
+            "Optional comma-separated public domain allowlist for Document Assistant Web Search "
+            "(or DOCUMENT_ASSISTANT_WEB_SEARCH_ALLOWED_DOMAINS; requires --web-search)."
+        ),
+    )
     parser.add_argument("--poll-seconds", type=int, default=10)
     parser.add_argument("--max-polls", type=int, default=60)
 
@@ -323,20 +390,29 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             build_runtime_integration_env(
                 knowledge_search_endpoint=args.knowledge_search_endpoint,
                 knowledge_search_index=args.knowledge_search_index,
+                knowledge_search_restricted_index=args.knowledge_search_restricted_index,
                 mcp_server_url=args.mcp_server_url,
                 mcp_token_scope=args.mcp_token_scope,
                 ai_gateway_openai_url=args.ai_gateway_openai_url,
                 ai_gateway_token_scope=args.ai_gateway_token_scope,
             )
         )
+        normalized_domains = normalize_web_search_domains(args.web_search_allowed_domains)
+        if normalized_domains and not args.web_search:
+            raise ValueError(
+                "--web-search-allowed-domains (DOCUMENT_ASSISTANT_WEB_SEARCH_ALLOWED_DOMAINS) "
+                "requires --web-search (DOCUMENT_ASSISTANT_WEB_SEARCH_ENABLED)"
+            )
     except ValueError as error:
         parser.error(str(error))
     args.knowledge_search_endpoint = validated.get("KNOWLEDGE_SEARCH_ENDPOINT")
     args.knowledge_search_index = validated.get("KNOWLEDGE_SEARCH_INDEX")
+    args.knowledge_search_restricted_index = validated.get("KNOWLEDGE_SEARCH_RESTRICTED_INDEX")
     args.mcp_server_url = validated.get("WORKBENCH_MCP_SERVER_URL")
     args.mcp_token_scope = validated.get("WORKBENCH_MCP_TOKEN_SCOPE")
     args.ai_gateway_openai_url = validated.get("AI_GATEWAY_OPENAI_BASE_URL")
     args.ai_gateway_token_scope = validated.get("AI_GATEWAY_TOKEN_SCOPE")
+    args.web_search_allowed_domains = normalized_domains
     return args
 
 
@@ -369,10 +445,13 @@ def main(argv: list[str] | None = None) -> None:
                 include_encrypted_reasoning=args.include_encrypted_reasoning,
                 knowledge_search_endpoint=args.knowledge_search_endpoint,
                 knowledge_search_index=args.knowledge_search_index,
+                knowledge_search_restricted_index=args.knowledge_search_restricted_index,
                 mcp_server_url=args.mcp_server_url,
                 mcp_token_scope=args.mcp_token_scope,
                 ai_gateway_openai_url=args.ai_gateway_openai_url,
                 ai_gateway_token_scope=args.ai_gateway_token_scope,
+                web_search_enabled=args.web_search,
+                web_search_allowed_domains=args.web_search_allowed_domains,
             )
             deploy_args = build_deploy_namespace(args, profile)
             planned.append((entry, profile, deploy_args))
@@ -380,7 +459,21 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(str(error)) from error
 
     for entry, profile, deploy_args in planned:
-        print(f"Publishing flagship agent {entry['id']} -> {profile.name} (model: {deploy_args.model})")
+        grounding_note = ""
+        if profile.agent_kind == "prompt":
+            if profile.web_search_enabled:
+                domains_label = (
+                    f", allowed_domains={','.join(profile.web_search_allowed_domains)}"
+                    if profile.web_search_allowed_domains
+                    else ", unrestricted public web"
+                )
+                grounding_note = f", public_web_search=enabled{domains_label}"
+            else:
+                grounding_note = ", public_web_search=disabled"
+        print(
+            f"Publishing flagship agent {entry['id']} -> {profile.name} "
+            f"(kind: {profile.agent_kind}, model: {deploy_args.model}{grounding_note})"
+        )
         deploy(profile, deploy_args)
 
 

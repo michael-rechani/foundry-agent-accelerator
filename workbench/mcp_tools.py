@@ -29,10 +29,15 @@ from fastapi.responses import JSONResponse
 
 from agent_runtime.demo_tools import PROMPT_ONLY_ID, TEMPLATE_IDS, create_demo_tools, create_knowledge_tools
 from agent_runtime.mcp_client import (
+    DEFAULT_RESTRICTED_SEARCH_INDEX,
+    DEFAULT_SEARCH_INDEX,
+    GENERAL_KNOWLEDGE_TEMPLATES,
     MCP_PROTOCOL_VERSION,
+    RESTRICTED_KNOWLEDGE_TEMPLATES,
     SEARCH_API_VERSION,
     SEARCH_SCOPE,
     _acquire_bearer_token,
+    can_access_restricted_knowledge,
     validate_search_endpoint,
     validate_search_index,
 )
@@ -109,14 +114,19 @@ class MCPToolPlane:
         self,
         *,
         search_endpoint: str = "",
-        search_index: str = "policy-guidance",
+        search_index: str = DEFAULT_SEARCH_INDEX,
+        restricted_search_index: str = "",
         bearer_token_sha256: str = "",
         credential=None,
         search_opener=None,
         telemetry: LabTelemetry | None = None,
     ):
         self.search_endpoint = validate_search_endpoint(search_endpoint) if search_endpoint else ""
-        self.search_index = validate_search_index(search_index) if search_index else "policy-guidance"
+        self.search_index = validate_search_index(search_index) if search_index else DEFAULT_SEARCH_INDEX
+        self.restricted_search_index = (
+            validate_search_index(restricted_search_index, setting_name="KNOWLEDGE_SEARCH_RESTRICTED_INDEX")
+            if restricted_search_index else ""
+        )
         if bearer_token_sha256 and not MCP_TOKEN_HASH_PATTERN.fullmatch(bearer_token_sha256):
             raise ValueError("WORKBENCH_MCP_TOKEN_SHA256 must be a 64-character lowercase hex SHA-256 digest")
         self.bearer_token_sha256 = bearer_token_sha256
@@ -163,6 +173,9 @@ class MCPToolPlane:
                 agent_name,
                 search_endpoint=self.search_endpoint,
                 search_index=self.search_index,
+                restricted_search_index=(
+                    self.restricted_search_index if can_access_restricted_knowledge(template_id) else ""
+                ),
                 search_credential=self._resolve_credential(),
                 search_opener=self._search_opener,
             ))
@@ -188,6 +201,28 @@ class MCPToolPlane:
                     by_name[fn.__name__][1].append(tid)
         return [_mcp_tool_descriptor(fn, tuple(tids)) for fn, tids in by_name.values()]
 
+    def _probe_single_index(self, base_url: str, index_name: str, token: str, *, timeout: float) -> None:
+        safe_index = validate_search_index(index_name)
+        url = f"{base_url}/indexes('{safe_index}')/docs/search?api-version={SEARCH_API_VERSION}"
+        payload = json.dumps({"search": "*", "top": 0, "count": False}).encode("utf-8")
+        # URL scheme and host are restricted to https://*.search.windows.net by validate_search_endpoint.
+        req = urllib_request.Request(  # noqa: S310
+            url,
+            data=payload,
+            method="POST",
+            headers={
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "Authorization": f"Bearer {token}",
+            },
+        )
+        open_fn = self._search_opener or urllib_request.urlopen
+        with open_fn(req, timeout=timeout) as response:
+            raw = response.read(16_384).decode("utf-8", errors="replace")
+        body = json.loads(raw)
+        if not isinstance(body, dict) or not isinstance(body.get("value"), list):
+            raise ValueError("Azure AI Search probe returned an invalid response")
+
     def probe_sync(self, timings: dict[str, Any] | None = None, *, timeout: float = 5.0) -> dict[str, Any]:
         """Verify tool-descriptor registration and, when configured, Azure AI Search reachability."""
         timings = {} if timings is None else timings
@@ -199,32 +234,14 @@ class MCPToolPlane:
             raise RuntimeError("MCP tool registry is empty")
         if not self.search_endpoint:
             timings["search_status"] = "disabled"
+            timings["restricted_search_status"] = "disabled"
             return timings
 
         search_started = time.monotonic()
         try:
             base_url = validate_search_endpoint(self.search_endpoint)
-            safe_index = validate_search_index(self.search_index)
-            url = f"{base_url}/indexes('{safe_index}')/docs/search?api-version={SEARCH_API_VERSION}"
             token = _acquire_bearer_token(SEARCH_SCOPE, credential=self._resolve_credential())
-            payload = json.dumps({"search": "*", "top": 0, "count": False}).encode("utf-8")
-            # URL scheme and host are restricted to https://*.search.windows.net by validate_search_endpoint.
-            req = urllib_request.Request(  # noqa: S310
-                url,
-                data=payload,
-                method="POST",
-                headers={
-                    "Content-Type": "application/json",
-                    "Accept": "application/json",
-                    "Authorization": f"Bearer {token}",
-                },
-            )
-            open_fn = self._search_opener or urllib_request.urlopen
-            with open_fn(req, timeout=timeout) as response:
-                raw = response.read(16_384).decode("utf-8", errors="replace")
-            body = json.loads(raw)
-            if not isinstance(body, dict) or not isinstance(body.get("value"), list):
-                raise ValueError("Azure AI Search probe returned an invalid response")
+            self._probe_single_index(base_url, self.search_index, token, timeout=timeout)
         except Exception as problem:
             timings["search_ms"] = round((time.monotonic() - search_started) * 1000)
             timings["search_status"] = "unavailable"
@@ -232,6 +249,21 @@ class MCPToolPlane:
             raise
         timings["search_ms"] = round((time.monotonic() - search_started) * 1000)
         timings["search_status"] = "ready"
+
+        if not self.restricted_search_index or self.restricted_search_index == self.search_index:
+            timings["restricted_search_status"] = "disabled"
+            return timings
+
+        restricted_started = time.monotonic()
+        try:
+            self._probe_single_index(base_url, self.restricted_search_index, token, timeout=timeout)
+        except Exception as problem:
+            timings["restricted_search_ms"] = round((time.monotonic() - restricted_started) * 1000)
+            timings["restricted_search_status"] = "unavailable"
+            timings["error_type"] = type(problem).__name__
+            raise
+        timings["restricted_search_ms"] = round((time.monotonic() - restricted_started) * 1000)
+        timings["restricted_search_status"] = "ready"
         return timings
 
     async def check(self, timings: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -330,12 +362,28 @@ class MCPToolPlane:
     def summary(self) -> dict[str, Any]:
         """Return safe read-only MCP tool plane capabilities for `/api/mcp/tools` and `/api/config`."""
         tools = self.list_tools()
+        restricted_configured = bool(self.search_endpoint and self.restricted_search_index)
         return {
             "enabled": True,
             "endpoint": "/api/mcp",
             "protocol_version": MCP_PROTOCOL_VERSION,
             "server": {"name": MCP_SERVER_NAME, "version": MCP_SERVER_VERSION},
             "knowledge_search_mode": self.knowledge_search_mode,
+            "knowledge_tiers": {
+                "general": {
+                    "classification": "Internal",
+                    "index": self.search_index,
+                    "mode": self.knowledge_search_mode,
+                    "templates": sorted(GENERAL_KNOWLEDGE_TEMPLATES),
+                },
+                "restricted": {
+                    "classification": "Restricted",
+                    "index": self.restricted_search_index or DEFAULT_RESTRICTED_SEARCH_INDEX,
+                    "configured": restricted_configured,
+                    "mode": "azure_ai_search" if restricted_configured else "curated_policy_corpus",
+                    "templates": sorted(RESTRICTED_KNOWLEDGE_TEMPLATES),
+                },
+            },
             "tool_count": len(tools),
             "tools": [
                 {
@@ -353,6 +401,7 @@ def default_mcp_tool_plane(
     *,
     search_endpoint: str | None = None,
     search_index: str | None = None,
+    restricted_search_index: str | None = None,
     bearer_token_sha256: str | None = None,
     telemetry: LabTelemetry | None = None,
 ) -> MCPToolPlane:
@@ -363,10 +412,15 @@ def default_mcp_tool_plane(
         else search_endpoint.strip()
     )
     resolved_index = (
-        os.getenv("KNOWLEDGE_SEARCH_INDEX", "policy-guidance").strip()
+        os.getenv("KNOWLEDGE_SEARCH_INDEX", DEFAULT_SEARCH_INDEX).strip()
         if search_index is None
         else search_index.strip()
-    ) or "policy-guidance"
+    ) or DEFAULT_SEARCH_INDEX
+    resolved_restricted = (
+        os.getenv("KNOWLEDGE_SEARCH_RESTRICTED_INDEX", "").strip()
+        if restricted_search_index is None
+        else restricted_search_index.strip()
+    )
     resolved_hash = (
         os.getenv("WORKBENCH_MCP_TOKEN_SHA256", "").strip().lower()
         if bearer_token_sha256 is None
@@ -375,6 +429,7 @@ def default_mcp_tool_plane(
     return MCPToolPlane(
         search_endpoint=resolved_endpoint,
         search_index=resolved_index,
+        restricted_search_index=resolved_restricted,
         bearer_token_sha256=resolved_hash,
         telemetry=telemetry,
     )

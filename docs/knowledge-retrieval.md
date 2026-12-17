@@ -8,19 +8,22 @@ platform [`knowledge_search_access`](../terraform/README.md#knowledge-search-acc
 and the Lab's unified private MCP tool plane.
 
 > [!IMPORTANT]
-> **Unified runtime MCP tool plane:** Alongside the standalone
+> **Unified runtime MCP tool plane (two-tier RBAC):** Alongside the standalone
 > [`addons/knowledge-search`](../addons/knowledge-search) add-on, the Lab
 > exposes keyless `search_policy_guidance` through its private JSON-RPC 2.0 MCP
 > tool plane (`POST /api/mcp`, `GET /api/mcp/tools`) shared across Hosted
 > Agents (`create_knowledge_tools()`), Voice Live, and live Library Preview.
-> Set `knowledge_search_index` in `workbench/infra/main.tf` to inherit the
+> Set `knowledge_search_index` (Tier 1 `Internal`, default `policy-guidance`)
+> and optionally `knowledge_search_restricted_index` (Tier 2 `Restricted`,
+> e.g. `finance-restricted`) in `workbench/infra/main.tf` to inherit the
 > platform's private `ai_search_endpoint`, grant index-scoped **Search Index
-> Data Reader** to the Lab managed identity, and inject
-> `KNOWLEDGE_SEARCH_ENDPOINT` and `KNOWLEDGE_SEARCH_INDEX` automatically.
+> Data Reader** per index to the Lab managed identity, and enforce least-privilege
+> template scoping at runtime.
 
 ## In this guide
 
 - [Design and alternatives](#design-and-alternatives)
+- [Two-tier RBAC knowledge plane](#two-tier-rbac-knowledge-plane)
 - [Feature flags and rollout behavior](#what-the-flag-changes)
 - [Tool contract](#tool-contract)
 - [Identity and RBAC](#identity-and-rbac)
@@ -54,6 +57,30 @@ Entra identity.
 | Foundry toolbox (`FoundryToolbox`) over MCP | Preview/GA mix | Deferred: same shared project MSI/Contributor model plus Azure-side toolbox versioning. |
 | `AzureAISearchContextProvider` (`agent-framework-azure-ai-search`) | Beta | Rejected: injects context every turn without a verifiable tool-call receipt. |
 | Bespoke retrieval service | N/A | Rejected: adds an unnecessary service, identity, and network hop. |
+
+## Two-tier RBAC knowledge plane
+
+The Lab's unified runtime knowledge layer separates operational policy guidance
+into two least-privilege index tiers enforced by both Azure RBAC and runtime
+template authorization (`workbench/agent_runtime/mcp_client.py`):
+
+| Tier | Classification | Default index | Authorized flagship templates |
+| --- | --- | --- | --- |
+| Tier 1 (General) | `Internal` | `policy-guidance` (`KNOWLEDGE_SEARCH_INDEX`) | `customer-support-escalation`, `purchasing-order-assistant`, `finance-contract-control` |
+| Tier 2 (Restricted) | `Restricted` | `finance-restricted` (`KNOWLEDGE_SEARCH_RESTRICTED_INDEX`) | `finance-contract-control` only |
+| Isolated prompt-only | None | None | `document-intake` (zero private AI Search or `/api/mcp` access) |
+
+- **Least-privilege publish & boot enforcement:** `hosted-agents/publish_flagship.py`
+  injects `KNOWLEDGE_SEARCH_RESTRICTED_INDEX` exclusively into
+  `finance-contract-control`, and `workbench/agent_runtime/main.py` refuses to
+  start any non-finance template if `KNOWLEDGE_SEARCH_RESTRICTED_INDEX` is set.
+- **Fail-closed runtime gating:** Even when `MCPToolPlane` holds index-scoped
+  reader roles on both indexes, `resolve_authorized_restricted_index()` blocks
+  Support, Purchasing, and Document Assistant from querying Tier 2.
+- **Result provenance:** Each returned match includes `source_id`, `title`,
+  `domain`, `classification` (`Internal` or `Restricted`), `index_name`,
+  `effective_date`, `excerpt`, and `score`, surfaced in the Lab's collapsible
+  `Sources` drawer.
 
 ## What the flag changes
 
@@ -143,26 +170,38 @@ Use a **dedicated index** separate from Foundry-managed indexes. All fields are
 
 | Field | Attributes | Purpose |
 | --- | --- | --- |
-| `id` | Key, retrievable, filterable | Stable citation ID (e.g., `POL-EVID-001`). |
+| `id` | Key, retrievable, filterable | Stable citation ID (e.g., `KB-SUP-001`, `KB-FIN-R01`). |
 | `title` | Searchable, retrievable | Document title. |
-| `section` | Searchable, retrievable | Section or clause number. |
+| `category` | Searchable, filterable, retrievable | Policy category label. |
+| `domain` | Searchable, filterable, retrievable | Operational domain (`support`, `finance`, `purchasing`, `governance`). |
+| `classification` | Filterable, retrievable | RBAC tier (`Internal` or `Restricted`). |
+| `effective_date` | Filterable, retrievable | ISO effective date (e.g., `2027-01-15`). |
 | `content` | Searchable, retrievable | Passage text (<= 2,000 chars). |
-| `version` | Filterable, retrievable | Loader version tag (e.g., `sample-v1`; `sample-` prefix guards dedicated sample index). Not selected by default. |
+| `source_url` | Retrievable | Optional internal reference URL (blank for synthetic corpus). |
+| `version` | Filterable, retrievable | Loader version tag (e.g., `sample-cross-sector-v1`; `sample-` prefix guards dedicated sample indexes). |
 
-**Index loader (`hosted-agents/knowledge_index.py`):** Uses stdlib HTTPS +
-`azure-identity` (30 s timeout, 1 MB response cap, keyless auth). Run from a
-private host:
+**Index loader (`hosted-agents/knowledge_index.py`):** Stdlib-only HTTPS +
+keyless `azure-identity` CLI (30 s timeout, 1 MB response cap) supporting
+swappable synthetic industry packs (`cross-sector` default, `healthcare`,
+`finserv`, `public-sector`, `manufacturing`) across both Tier 1 (`Internal`)
+and Tier 2 (`Restricted`) indexes. `plan` runs completely offline:
 
 ```powershell
-& $python hosted-agents/knowledge_index.py plan --endpoint https://<service>.search.windows.net --index <index>
+# Offline dry-run plan for any customer industry pack
+python hosted-agents/knowledge_index.py plan --industry healthcare
+
+# Load, verify, or remove from a private-network host (keyless Entra auth)
+python hosted-agents/knowledge_index.py load --confirm --search-endpoint https://<service>.search.windows.net --general-index policy-guidance --restricted-index finance-restricted --industry healthcare
+python hosted-agents/knowledge_index.py verify --search-endpoint https://<service>.search.windows.net --industry healthcare
+python hosted-agents/knowledge_index.py remove --confirm --search-endpoint https://<service>.search.windows.net
 ```
 
 | Command | Behavior | Mutates Azure? |
 | --- | --- | --- |
-| `plan` | Prints passages, version, digest, and planned actions. | No |
-| `load --confirm` | Creates index if absent, uploads set, deletes stale `sample-*` docs, runs `verify` (30 s indexing-lag retry). | Yes |
-| `verify [--wait SECONDS]` | Checks schema, passages, and `"missing evidence"` -> `POL-EVID-001`. | No |
-| `remove --confirm [--keep-index]` | Deletes index (or only passages with `--keep-index`). | Yes |
+| `plan` | Prints Tier 1 & Tier 2 passages, version, SHA-256 digests, and template scopes offline. | No |
+| `load --confirm` | Creates both tier indexes if absent, uploads pack docs, prunes stale `sample-*` docs, runs `verify` (30 s lag retry). | Yes |
+| `verify [--wait SECONDS]` | Checks dedicated schema, sample version guards, and exact document IDs in both indexes. | No |
+| `remove --confirm [--keep-index]` | Deletes both dedicated sample indexes (or only sample documents with `--keep-index`). | Yes |
 
 Safety guards (exit `0` ok, `1` runtime/check failure, `2` usage/missing
 `--confirm`): refuses to mutate any index whose schema differs, has >100 docs,

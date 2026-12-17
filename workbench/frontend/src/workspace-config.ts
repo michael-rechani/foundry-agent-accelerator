@@ -40,6 +40,29 @@ export type AutoRouteCapability = {
   targets: string[]
 }
 
+export type KnowledgeTierSummary = {
+  index: string | null
+  classification: 'Internal' | 'Restricted'
+  configured?: boolean
+  templates: string[]
+}
+
+export type McpCapability = {
+  enabled: boolean
+  knowledge_mode?: string
+  search_index?: string | null
+  restricted_search_index?: string | null
+  knowledge_tiers?: {
+    general?: KnowledgeTierSummary
+    restricted?: KnowledgeTierSummary
+  }
+}
+
+export type WebSearchCapability = {
+  document_assistant_enabled: boolean
+  allowed_domains: string[]
+}
+
 export type Config = {
   title: string
   mode: 'preview' | 'private'
@@ -61,6 +84,8 @@ export type Config = {
   budget_alerts?: boolean
   foundry_portal?: string | null
   observability_url?: string | null
+  mcp?: McpCapability
+  web_search?: WebSearchCapability
 }
 
 export type LibraryPreviewCapability = {
