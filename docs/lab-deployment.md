@@ -344,9 +344,11 @@ recorded current immutable image digest, and confirmation checkbox.
 
 **Private runner wake:** `deploy-lab.yml` does not start the runner VM. Waking
 the runner is a separate owner-authorized operation using main-only `lab-deploy`
-OIDC and a one-shot first-run guard (`.github/workflows/start-private-runner.yml`
-has consumed its run #1; retiring older one-shot workflow files does not reset
-the guard or authorize a new wake).
+OIDC. The original one-shot authorization was consumed by run #1; the current
+reviewed authorization permits only run #2, attempt 1 in
+`.github/workflows/start-private-runner.yml`. After it is consumed, another
+wake requires a new reviewed authorization. Retiring older one-shot workflow
+files does not reset the guard or authorize a new wake.
 
 When the runner is online, `deploy-lab.yml`:
 - Verifies current `main` matches the reviewed SHA and exactly one active,

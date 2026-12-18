@@ -3,8 +3,8 @@ name: Start private runner
 # Dispatch from protected main after privately reviewing the existing VM's ARM ID.
 # Input is its lowercase SHA-256 fingerprint: lowercase the full ID, UTF-8, no newline.
 # Never submit the ID itself; this public repository exposes dispatch inputs.
-# One-shot authorization: only run number 1, attempt 1 may authenticate or start.
-# A failed/cancelled first run consumes this authorization; do not retry.
+# One-time reauthorization: only run number 2, attempt 1 may authenticate or start.
+# This newly approved wake is consumed by that run; do not retry.
 # Uses the existing lab-deploy principal (which also has Lab/ACR permissions);
 # this job deliberately does not exercise those broader permissions.
 # Starting the VM incurs compute cost until its existing idle shutdown runs.
@@ -49,7 +49,7 @@ jobs:
         run: |
           set -euo pipefail
           fail() { echo "::error::$1"; exit 1; }
-          [[ "$RUN_NUMBER" == "1" && "$RUN_ATTEMPT" == "1" ]] || fail "One-shot authorization consumed; a new reviewed authorization is required."
+          [[ "$RUN_NUMBER" == "2" && "$RUN_ATTEMPT" == "1" ]] || fail "One-time authorization consumed or unexpected run; a new reviewed authorization is required."
           uuid='[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
           [[ "$AZURE_SUBSCRIPTION_ID" =~ ^${uuid}$ ]] || fail "Invalid configured subscription ID."
           [[ "$AZURE_CLIENT_ID" =~ ^${uuid}$ ]] || fail "Invalid configured client ID."
