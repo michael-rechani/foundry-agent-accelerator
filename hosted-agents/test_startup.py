@@ -49,24 +49,23 @@ def sdk_stubs():
         setattr(framework, name, MagicMock(name=name))
     foundry = ModuleType("agent_framework.foundry")
     foundry.FoundryChatClient = MagicMock(name="FoundryChatClient")
+    foundry.ResponsesHostServer = MagicMock(name="ResponsesHostServer")
+    foundry.ResponsesHostServer.return_value.run_async = AsyncMock()
     openai_pkg = ModuleType("agent_framework.openai")
     openai_pkg.OpenAIChatClient = MagicMock(name="OpenAIChatClient")
-    hosting = ModuleType("agent_framework_foundry_hosting")
-    hosting.ResponsesHostServer = MagicMock(name="ResponsesHostServer")
-    hosting.ResponsesHostServer.return_value.run_async = AsyncMock()
     projects = ModuleType("azure.ai.projects.aio")
     projects.AIProjectClient = MagicMock(name="AIProjectClient")
     modules = {
         "agent_framework": framework, "agent_framework.foundry": foundry,
         "agent_framework.openai": openai_pkg,
-        "agent_framework_foundry_hosting": hosting, "azure": ModuleType("azure"), "azure.identity": identity,
+        "azure": ModuleType("azure"), "azure.identity": identity,
         "azure.identity.aio": async_identity, "azure.ai": ModuleType("azure.ai"),
         "azure.ai.projects": ModuleType("azure.ai.projects"), "azure.ai.projects.aio": projects,
     }
     built = SimpleNamespace(
         agent=framework.Agent, client=foundry.FoundryChatClient, openai_client=openai_pkg.OpenAIChatClient,
         identity=identity.DefaultAzureCredential,
-        async_identity=async_credential, credential=credential, server=hosting.ResponsesHostServer,
+        async_identity=async_credential, credential=credential, server=foundry.ResponsesHostServer,
     )
     return modules, built
 

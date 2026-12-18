@@ -25,12 +25,10 @@ def _sdk_stubs():
     af.Agent = object
     foundry = types.ModuleType("agent_framework.foundry")
     foundry.FoundryChatClient = object
-    hosting = types.ModuleType("agent_framework_foundry_hosting")
-    hosting.ResponsesHostServer = object
+    foundry.ResponsesHostServer = object
     return {
         "agent_framework": af,
         "agent_framework.foundry": foundry,
-        "agent_framework_foundry_hosting": hosting,
     }
 
 
