@@ -128,7 +128,7 @@ class ShellTests(unittest.TestCase):
                 "LAB_RUNNER_RESOURCE_GROUP": "runner-rg",
                 "LAB_RUNNER_VM": "runner-vm",
                 "REVIEWED_VM_SHA256": VM_SHA256,
-                "RUN_NUMBER": "1",
+                "RUN_NUMBER": "2",
                 "RUN_ATTEMPT": "1",
                 "ACTUAL_ID": VM_ID,
                 "INITIAL_STATE": "PowerState/deallocated",
@@ -199,12 +199,18 @@ class ShellTests(unittest.TestCase):
                 self.assertEqual(calls, "")
                 self.assertEqual(summary, "")
 
-    def test_later_runs_and_attempts_fail_before_any_network_call(self):
-        for run, attempt in (("2", "1"), ("1", "2"), ("", "1"), ("1", "")):
+    def test_other_runs_and_attempts_fail_before_any_network_call(self):
+        for run, attempt in (
+            ("1", "1"),
+            ("2", "2"),
+            ("3", "1"),
+            ("", "1"),
+            ("2", ""),
+        ):
             with self.subTest(run=run, attempt=attempt):
                 result, calls, summary = self.execute(RUN_NUMBER=run, RUN_ATTEMPT=attempt)
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn("One-shot authorization consumed", result.stdout)
+                self.assertIn("One-time authorization consumed or unexpected run", result.stdout)
                 self.assertEqual(calls, "")
                 self.assertEqual(summary, "")
 
