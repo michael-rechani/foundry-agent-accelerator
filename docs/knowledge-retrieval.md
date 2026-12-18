@@ -8,7 +8,7 @@ platform [`knowledge_search_access`](../terraform/README.md#knowledge-search-acc
 and the Lab's unified private MCP tool plane.
 
 > [!IMPORTANT]
-> **Unified runtime MCP tool plane (two-tier RBAC):** Alongside the standalone
+> **Unified runtime MCP tool plane (two-tier index-scoped RBAC):** Alongside the standalone
 > [`addons/knowledge-search`](../addons/knowledge-search) add-on, the Lab
 > exposes keyless `search_policy_guidance` through its private JSON-RPC 2.0 MCP
 > tool plane (`POST /api/mcp`, `GET /api/mcp/tools`) shared across Hosted
@@ -18,7 +18,10 @@ and the Lab's unified private MCP tool plane.
 > e.g. `finance-restricted`) in `workbench/infra/main.tf` to inherit the
 > platform's private `ai_search_endpoint`, grant index-scoped **Search Index
 > Data Reader** per index to the Lab managed identity, and enforce least-privilege
-> template scoping at runtime.
+> template scoping at runtime. The two index role assignments belong to the
+> same Workbench managed identity; template scoping is an application control,
+> not a separate Azure identity boundary between agents. Use synthetic data
+> only unless that boundary is strengthened for the deployment.
 
 ## In this guide
 
@@ -61,8 +64,10 @@ Entra identity.
 ## Two-tier RBAC knowledge plane
 
 The Lab's unified runtime knowledge layer separates operational policy guidance
-into two least-privilege index tiers enforced by both Azure RBAC and runtime
-template authorization (`workbench/agent_runtime/mcp_client.py`):
+into two indexes with index-scoped Azure RBAC and runtime template
+authorization (`workbench/agent_runtime/mcp_client.py`). Azure RBAC limits the
+Workbench managed identity to the configured indexes; the MCP template gate
+limits which agent template can request the Restricted index:
 
 | Tier | Classification | Default index | Authorized flagship templates |
 | --- | --- | --- | --- |
@@ -77,6 +82,12 @@ template authorization (`workbench/agent_runtime/mcp_client.py`):
 - **Fail-closed runtime gating:** Even when `MCPToolPlane` holds index-scoped
   reader roles on both indexes, `resolve_authorized_restricted_index()` blocks
   Support, Purchasing, and Document Assistant from querying Tier 2.
+- **Boundary limitation:** Both index roles are assigned to the same Workbench
+  managed identity. The template check is enforced by the Lab application,
+  not by Azure on behalf of each agent. This is suitable for the synthetic
+  showcase corpus, but is not a hard per-agent authorization boundary for
+  sensitive customer data. Use separate identities or an independently
+  enforced authorization boundary before connecting such data.
 - **Result provenance:** Each returned match includes `source_id`, `title`,
   `domain`, `classification` (`Internal` or `Restricted`), `index_name`,
   `effective_date`, `excerpt`, and `score`, surfaced in the Lab's collapsible
@@ -146,7 +157,8 @@ See [permissions.md](permissions.md) for the full RBAC inventory.
 
 | Principal | Role | Scope | Lifecycle |
 | --- | --- | --- | --- |
-| Hosted agent runtime identity (`instance_identity.principal_id`) or Lab MI | **Search Index Data Reader** (`1407120a-92aa-4202-b7e9-c0e197c71c8f`) | Single approved index: `.../searchServices/<service>/indexes/<index>` | Grant before publishing (avoids token-cache failures). Managed via [`knowledge_search_access`](../terraform/README.md#knowledge-search-access) or Lab Terraform `knowledge_search_index`. |
+| Lab Workbench managed identity (unified MCP plane) | **Search Index Data Reader** (`1407120a-92aa-4202-b7e9-c0e197c71c8f`) | One role assignment per configured index: `.../searchServices/<service>/indexes/<index>` | Lab Terraform grants access to the configured General index and, when enabled, the Restricted index. Runtime template authorization gates Restricted queries; it does not create per-agent Azure isolation. |
+| Hosted agent runtime identity (standalone retrieval-enabled agent) | **Search Index Data Reader** (`1407120a-92aa-4202-b7e9-c0e197c71c8f`) | Single approved index: `.../searchServices/<service>/indexes/<index>` | Grant before publishing (avoids token-cache failures). Managed via [`knowledge_search_access`](../terraform/README.md#knowledge-search-access). |
 | Human operator running index loader | **Search Service Contributor** + **Search Index Data Contributor** | Search service (index doesn't exist before first `load`) | Temporary only during `load`/`remove`; remove immediately afterward. (`plan` needs no Azure access; `verify` reads schema + docs.) |
 
 No API keys (`local_authentication_enabled = false`). This design does not
