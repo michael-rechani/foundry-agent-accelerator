@@ -2,6 +2,7 @@ import asyncio
 import inspect
 import io
 import json
+import logging
 import subprocess
 import sys
 import tempfile
@@ -159,6 +160,7 @@ class RuntimeTests(unittest.TestCase):
                 self.assertTrue(options["instructions"].startswith(demo_policy(identifier)))
                 self.assertIn(environment()["AGENT_INSTRUCTIONS"], options["instructions"])
                 self.assertEqual(options["default_options"], {"store": False})
+                self.assertEqual(len(options["middleware"]), 2)
                 self.assertEqual(len(options["tools"]), 0 if identifier == "document-intake" else 4)
         credential.get_token.assert_not_called()
 
@@ -744,140 +746,123 @@ class RuntimeTests(unittest.TestCase):
             with self.subTest(bad=bad[:60]), self.assertRaises(ValueError):
                 calc(bad)
 
-    def test_stream_replace_and_agent_round_separation_middlewares(self):
-        from agent_framework import AgentResponseUpdate, ChatResponseUpdate, Content, ResponseStream
-        from agent_framework_foundry_hosting._responses import ResponseEventStream, _OutputItemTracker
-        from agent_runtime.main import _dedupe_stream_replace_middleware, _separate_round_text_middleware
+    def _stream_through_responses_host(self, rounds):
+        """Stream a scripted model through the runtime middleware and the public Responses host.
 
-        async def collect_text(stream_iter, response_id):
-            event_stream = ResponseEventStream(response_id=response_id)
-            event_stream.emit_created()
-            event_stream.emit_in_progress()
-            tracker = _OutputItemTracker(event_stream)
-            emitted_deltas = []
-            async for update in stream_iter:
-                for content in update.contents:
-                    async for event in tracker.handle(content, update.message_id):
-                        if event.get("type") == "response.output_text.delta":
-                            emitted_deltas.append(event["delta"])
-            for _ in tracker.close():
-                pass
-            completed = event_stream.emit_completed()
-            output_texts = [
-                part["text"]
-                for item in completed["response"]["output"]
-                if item.get("type") == "message"
-                for part in item.get("content", [])
-                if part.get("type") == "output_text"
-            ]
-            return "".join(emitted_deltas), "".join(output_texts)
+        Each round is a list of ("append" | "replace", text) pairs, optionally ending with ("call", "")
+        to request the tool and start another round. Returns (status, event types, streamed text, final text).
+        """
+        from agent_framework import (
+            Agent, BaseChatClient, ChatMiddlewareLayer, ChatResponse, ChatResponseUpdate, Content,
+            FunctionInvocationLayer, ResponseStream, tool,
+        )
+        from agent_framework.foundry import ResponsesHostServer
+        from agent_runtime.main import _separate_round_text_middleware, _stateless_reasoning_compaction_middleware
+        from starlette.testclient import TestClient
 
-        async def exercise():
-            middleware = _dedupe_stream_replace_middleware()
-            full_text = "## Result\nAccount ACCT-DEMO-4091 needs VP Customer Success sign-off."
+        @tool(name="lookup", description="Look up an item.")
+        def lookup(item: str) -> str:
+            return json.dumps({"item": item, "price": "$10"})
 
-            def raw_stream():
-                async def _gen():
-                    yield ChatResponseUpdate(
-                        contents=[Content.from_text(full_text[:28], merge_mode="append")],
-                        role="assistant",
-                        message_id="msg_1",
-                    )
-                    yield ChatResponseUpdate(
-                        contents=[Content.from_text(full_text[28:], merge_mode="append")],
-                        role="assistant",
-                        message_id="msg_1",
-                    )
-                    yield ChatResponseUpdate(
-                        contents=[Content.from_text(full_text, merge_mode="replace")],
-                        role="assistant",
-                        message_id="msg_1",
-                    )
+        class ScriptedClient(FunctionInvocationLayer, ChatMiddlewareLayer, BaseChatClient):
+            def _inner_get_response(self, *, messages, stream, options, **kwargs):
+                finished = sum(1 for m in messages for c in m.contents if c.type == "function_result")
 
-                return ResponseStream(_gen())
+                async def updates():
+                    for kind, text in rounds[finished]:
+                        if kind == "call":
+                            content = Content.from_function_call(
+                                call_id=f"call_{finished}", name="lookup", arguments='{"item": "x"}',
+                            )
+                        else:
+                            content = Content.from_text(text, merge_mode=kind)
+                        yield ChatResponseUpdate(
+                            contents=[content], role="assistant",
+                            message_id=f"msg_{finished}", response_id=f"resp_{finished}",
+                        )
 
-            bug_deltas, bug_output = await collect_text(raw_stream(), "resp_bug")
-            self.assertEqual(bug_deltas, full_text + full_text)
-            self.assertEqual(bug_output, full_text + full_text)
+                return ResponseStream(updates(), finalizer=ChatResponse.from_updates)
 
-            async def call_next():
-                return None
+        agent = Agent(
+            client=ScriptedClient(), name="scripted", instructions="Test.", tools=[lookup],
+            default_options={"store": False},
+            middleware=[_separate_round_text_middleware(), _stateless_reasoning_compaction_middleware()],
+        )
+        root_logger = logging.getLogger()
+        handlers, level = list(root_logger.handlers), root_logger.level
 
-            context = MagicMock(stream=True, result=raw_stream())
-            await middleware.process(context, call_next)
-            fixed_deltas, fixed_output = await collect_text(context.result, "resp_1")
-            self.assertEqual(fixed_deltas, full_text)
-            self.assertEqual(fixed_output, full_text)
+        def restore_root_logger():
+            root_logger.handlers[:] = handlers
+            root_logger.setLevel(level)
 
-            # Metadata-bearing matching replace preserves metadata without repeating text.
-            async def annotated_stream():
-                yield ChatResponseUpdate(
-                    contents=[Content.from_text("Quoted policy.", merge_mode="append")],
-                    role="assistant",
-                    message_id="msg_meta",
-                )
-                meta_chunk = Content.from_text("Quoted policy.", merge_mode="replace")
-                meta_chunk.annotations = [{"type": "citation", "title": "Policy 1"}]
-                yield ChatResponseUpdate(contents=[meta_chunk], role="assistant", message_id="msg_meta")
+        self.addCleanup(restore_root_logger)
+        with TestClient(ResponsesHostServer(agent)) as client:
+            response = client.post("/responses", json={"model": "m", "input": "hi", "stream": True, "store": False})
+        events = []
+        for line in response.text.splitlines():
+            if line.startswith("data:"):
+                try:
+                    events.append(json.loads(line[5:]))
+                except ValueError:
+                    continue
+        streamed = "".join(e["delta"] for e in events if e.get("type") == "response.output_text.delta")
+        final = "".join(
+            part["text"]
+            for e in events if e.get("type") == "response.completed"
+            for item in e["response"]["output"] if item.get("type") == "message"
+            for part in item.get("content", []) if part.get("type") == "output_text"
+        )
+        return response.status_code, {e.get("type") for e in events}, streamed, final
 
-            ctx_meta = MagicMock(stream=True, result=ResponseStream(annotated_stream()))
-            await middleware.process(ctx_meta, call_next)
-            seen_meta = [item async for item in ctx_meta.result]
-            self.assertEqual("".join(c.text for u in seen_meta for c in u.contents if c.text), "Quoted policy.")
-            self.assertTrue(any(getattr(c, "annotations", None) for u in seen_meta for c in u.contents))
+    def test_main_serves_the_agent_through_the_public_responses_host(self):
+        from agent_runtime.main import main
 
-            # Genuine corrected replacement (different text from append buffer) is preserved.
-            async def corrected_stream():
-                yield ChatResponseUpdate(
-                    contents=[Content.from_text("Draft", merge_mode="append")],
-                    role="assistant",
-                    message_id="msg_corr",
-                )
-                yield ChatResponseUpdate(
-                    contents=[Content.from_text("Corrected final answer.", merge_mode="replace")],
-                    role="assistant",
-                    message_id="msg_corr",
-                )
+        credential = MagicMock()
+        credential.__enter__.return_value = credential
+        with patch.dict("os.environ", environment("customer-support-escalation"), clear=True), patch(
+            "azure.identity.DefaultAzureCredential", return_value=credential,
+        ), patch("agent_framework.foundry.ResponsesHostServer") as host:
+            host.return_value.run_async = AsyncMock()
+            asyncio.run(main())
+        host.assert_called_once()
+        host.return_value.run_async.assert_awaited_once()
 
-            ctx_corr = MagicMock(stream=True, result=ResponseStream(corrected_stream()))
-            await middleware.process(ctx_corr, call_next)
-            seen_corr = [item async for item in ctx_corr.result]
-            self.assertTrue(any(c.text == "Corrected final answer." for u in seen_corr for c in u.contents))
-
-            # SeparateRoundTextMiddleware (AgentMiddleware) inserts paragraph spacing across tool rounds.
-            sep = _separate_round_text_middleware()
-
-            async def two_round_agent_stream():
-                yield AgentResponseUpdate(
-                    contents=[Content.from_text("I'll check CAT-DEMO-101.", merge_mode="append")],
-                    role="assistant",
-                    response_id="resp_r1",
-                    message_id="msg_r1",
-                )
-                yield AgentResponseUpdate(
-                    contents=[Content.from_function_call(call_id="c1", name="lookup_catalog_item", arguments={"item_query": "CAT-DEMO-101"})],
-                    role="assistant",
-                    response_id="resp_r1",
-                    message_id="msg_r1",
-                )
-                yield AgentResponseUpdate(
-                    contents=[Content.from_function_result(call_id="c1", result='{"status":"succeeded"}')],
-                    role="tool",
-                )
-                yield AgentResponseUpdate(
-                    contents=[Content.from_text("Grand total is $10,272.50.", merge_mode="append")],
-                    role="assistant",
-                    response_id="resp_r2",
-                    message_id="msg_r2",
-                )
-
-            ctx_sep = MagicMock(stream=True, result=ResponseStream(two_round_agent_stream()))
-            await sep.process(ctx_sep, call_next)
-            sep_deltas, sep_output = await collect_text(ctx_sep.result, "resp_sep")
-            self.assertEqual(sep_deltas, "I'll check CAT-DEMO-101.\n\nGrand total is $10,272.50.")
-            self.assertEqual(sep_output, "I'll check CAT-DEMO-101.\n\nGrand total is $10,272.50.")
-
-        asyncio.run(exercise())
+    def test_host_does_not_repeat_replace_snapshots_and_rounds_are_spaced(self):
+        cases = {
+            "a streamed block followed by its full-text snapshot appears once": (
+                [[("append", "Account needs "), ("append", "sign-off."), ("replace", "Account needs sign-off.")]],
+                "Account needs sign-off.",
+            ),
+            "tool rounds are separated and the snapshot keeps the separator": (
+                [
+                    [("append", "I'll check it."), ("replace", "I'll check it."), ("call", "")],
+                    [("append", "Total "), ("append", "is $10."), ("replace", "Total is $10.")],
+                ],
+                "I'll check it.\n\nTotal is $10.",
+            ),
+            "a round that already starts with whitespace is not spaced twice": (
+                [
+                    [("append", "Checking."), ("replace", "Checking."), ("call", "")],
+                    [("append", "\nTotal is $10."), ("replace", "\nTotal is $10.")],
+                ],
+                "Checking.\nTotal is $10.",
+            ),
+            "a round after text ending in whitespace is not spaced twice": (
+                [
+                    [("append", "Checking.\n\n"), ("replace", "Checking.\n\n"), ("call", "")],
+                    [("append", "Total is $10."), ("replace", "Total is $10.")],
+                ],
+                "Checking.\n\nTotal is $10.",
+            ),
+        }
+        for name, (rounds, expected) in cases.items():
+            with self.subTest(name):
+                status, event_types, streamed, final = self._stream_through_responses_host(rounds)
+                self.assertEqual(status, 200)
+                self.assertIn("response.completed", event_types)
+                self.assertNotIn("response.failed", event_types)
+                self.assertEqual(streamed, expected)
+                self.assertEqual(final, expected)
 
     def test_stateless_compaction_correlates_across_intervening_messages_and_normalizes_preamble_order(self):
         from types import SimpleNamespace

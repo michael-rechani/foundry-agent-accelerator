@@ -96,6 +96,16 @@ def demo_policy(template_id):
     return DEMO_POLICY
 
 
+def _optional_setting(environment, key, validator, *, strip=False, **validator_kwargs):
+    """Return a validated optional string setting, or "" when it is absent or blank."""
+    raw = environment.get(key, "")
+    if not isinstance(raw, str):
+        raise ValueError(f"{key} must be a string")
+    if not raw.strip():
+        return ""
+    return validator(raw.strip() if strip else raw, **validator_kwargs)
+
+
 def read_configuration(environment=None):
     environment = os.environ if environment is None else environment
     required = ("FOUNDRY_PROJECT_ENDPOINT", "FOUNDRY_MODEL_NAME", "AGENT_NAME", "AGENT_INSTRUCTIONS", "DEMO_TEMPLATE_ID")
@@ -118,47 +128,33 @@ def read_configuration(environment=None):
     encrypted_reasoning = environment.get("AGENT_INCLUDE_ENCRYPTED_REASONING", "false")
     if encrypted_reasoning not in ("true", "false"):
         raise ValueError("AGENT_INCLUDE_ENCRYPTED_REASONING must be true or false")
-    raw_mcp_url = environment.get("WORKBENCH_MCP_SERVER_URL", "")
-    if not isinstance(raw_mcp_url, str):
-        raise ValueError("WORKBENCH_MCP_SERVER_URL must be a string")
-    mcp_server_url = validate_mcp_server_url(raw_mcp_url) if raw_mcp_url.strip() else ""
-    raw_search_endpoint = environment.get("KNOWLEDGE_SEARCH_ENDPOINT", "")
-    if not isinstance(raw_search_endpoint, str):
-        raise ValueError("KNOWLEDGE_SEARCH_ENDPOINT must be a string")
-    search_endpoint = validate_search_endpoint(raw_search_endpoint) if raw_search_endpoint.strip() else ""
-    raw_search_index = environment.get("KNOWLEDGE_SEARCH_INDEX", DEFAULT_SEARCH_INDEX)
-    if not isinstance(raw_search_index, str):
-        raise ValueError("KNOWLEDGE_SEARCH_INDEX must be a string")
-    search_index = validate_search_index(raw_search_index) if raw_search_index.strip() else DEFAULT_SEARCH_INDEX
-    raw_restricted_index = environment.get("KNOWLEDGE_SEARCH_RESTRICTED_INDEX", "")
-    if not isinstance(raw_restricted_index, str):
-        raise ValueError("KNOWLEDGE_SEARCH_RESTRICTED_INDEX must be a string")
-    restricted_search_index = (
-        validate_search_index(raw_restricted_index, setting_name="KNOWLEDGE_SEARCH_RESTRICTED_INDEX")
-        if raw_restricted_index.strip() else ""
+    mcp_server_url = _optional_setting(environment, "WORKBENCH_MCP_SERVER_URL", validate_mcp_server_url)
+    search_endpoint = _optional_setting(environment, "KNOWLEDGE_SEARCH_ENDPOINT", validate_search_endpoint)
+    search_index = _optional_setting(environment, "KNOWLEDGE_SEARCH_INDEX", validate_search_index) or DEFAULT_SEARCH_INDEX
+    restricted_search_index = _optional_setting(
+        environment,
+        "KNOWLEDGE_SEARCH_RESTRICTED_INDEX",
+        validate_search_index,
+        setting_name="KNOWLEDGE_SEARCH_RESTRICTED_INDEX",
     )
     if restricted_search_index and not can_access_restricted_knowledge(environment["DEMO_TEMPLATE_ID"]):
         raise ValueError("KNOWLEDGE_SEARCH_RESTRICTED_INDEX is restricted to authorized finance templates")
-    raw_mcp_token_scope = environment.get("WORKBENCH_MCP_TOKEN_SCOPE", "")
-    if not isinstance(raw_mcp_token_scope, str):
-        raise ValueError("WORKBENCH_MCP_TOKEN_SCOPE must be a string")
-    mcp_token_scope = (
-        validate_token_scope(raw_mcp_token_scope.strip(), setting_name="WORKBENCH_MCP_TOKEN_SCOPE")
-        if raw_mcp_token_scope.strip() else ""
+    mcp_token_scope = _optional_setting(
+        environment,
+        "WORKBENCH_MCP_TOKEN_SCOPE",
+        validate_token_scope,
+        strip=True,
+        setting_name="WORKBENCH_MCP_TOKEN_SCOPE",
     )
-    raw_ai_gateway_url = environment.get("AI_GATEWAY_OPENAI_BASE_URL", "")
-    if not isinstance(raw_ai_gateway_url, str):
-        raise ValueError("AI_GATEWAY_OPENAI_BASE_URL must be a string")
-    ai_gateway_url = (
-        validate_ai_gateway_openai_base_url(raw_ai_gateway_url.strip())
-        if raw_ai_gateway_url.strip() else ""
+    ai_gateway_url = _optional_setting(
+        environment, "AI_GATEWAY_OPENAI_BASE_URL", validate_ai_gateway_openai_base_url, strip=True
     )
-    raw_ai_gateway_scope = environment.get("AI_GATEWAY_TOKEN_SCOPE", "")
-    if not isinstance(raw_ai_gateway_scope, str):
-        raise ValueError("AI_GATEWAY_TOKEN_SCOPE must be a string")
-    ai_gateway_scope = (
-        validate_token_scope(raw_ai_gateway_scope.strip(), setting_name="AI_GATEWAY_TOKEN_SCOPE")
-        if raw_ai_gateway_scope.strip() else ""
+    ai_gateway_scope = _optional_setting(
+        environment,
+        "AI_GATEWAY_TOKEN_SCOPE",
+        validate_token_scope,
+        strip=True,
+        setting_name="AI_GATEWAY_TOKEN_SCOPE",
     )
     if ai_gateway_scope and not ai_gateway_url:
         raise ValueError("AI_GATEWAY_TOKEN_SCOPE requires AI_GATEWAY_OPENAI_BASE_URL")
@@ -471,74 +467,15 @@ def _stateless_reasoning_compaction_middleware():
     return StatelessReasoningCompactionMiddleware()
 
 
-def _has_extra_replace_metadata(content):
-    if getattr(content, "annotations", None) or getattr(content, "protected_data", None):
-        return True
-    props = getattr(content, "additional_properties", None) or {}
-    return any(key != "model_output_kind" and value for key, value in props.items())
-
-
-def _dedupe_stream_replace_middleware():
-    """Drop redundant merge_mode='replace' text/reasoning chunks that merely repeat streamed appends.
-
-    agent-framework-openai yields incremental 'append' deltas followed by a full-text
-    'replace' chunk on *.done events, while agent-framework-foundry-hosting ignores
-    merge_mode and concatenates both into the hosted Responses output. Corrected
-    replacements or chunks carrying metadata (annotations, protected_data, etc.) are preserved.
-    """
-    from agent_framework import ChatMiddleware
-
-    class DedupeStreamReplaceMiddleware(ChatMiddleware):
-        async def process(self, context, call_next):
-            await call_next()
-            result = getattr(context, "result", None)
-            if not getattr(context, "stream", False) or result is None or not hasattr(result, "with_update_transform"):
-                return
-            appended_text = {}
-
-            def filter_update(update):
-                contents = getattr(update, "contents", None)
-                if not contents:
-                    return update
-                message_id = getattr(update, "message_id", None)
-                kept = []
-                changed = False
-                for content in contents:
-                    ctype = getattr(content, "type", None)
-                    if ctype in ("text", "text_reasoning") and getattr(content, "text", None) is not None:
-                        props = getattr(content, "additional_properties", None) or {}
-                        kind = "refusal" if props.get("model_output_kind") == "refusal" else ctype
-                        key = (message_id, kind, getattr(content, "id", None))
-                        if getattr(content, "merge_mode", None) == "replace":
-                            if key in appended_text:
-                                prior = "".join(appended_text[key])
-                                if content.text == prior or (prior and content.text.strip() == prior.strip()):
-                                    if _has_extra_replace_metadata(content):
-                                        content.text = ""
-                                        content.merge_mode = "append"
-                                        kept.append(content)
-                                        changed = True
-                                        continue
-                                    changed = True
-                                    continue
-                            appended_text[key] = [content.text] if content.text else []
-                        elif content.text:
-                            appended_text.setdefault(key, []).append(content.text)
-                    kept.append(content)
-                if changed:
-                    update.contents = kept
-                return update
-
-            result.with_update_transform(filter_update)
-
-    return DedupeStreamReplaceMiddleware()
-
-
 def _separate_round_text_middleware():
     """Insert paragraph spacing between distinct assistant text blocks across tool-loop rounds.
 
     Runs as AgentMiddleware so state persists across every model round in a single agent turn,
     preventing Round 1 preamble text and Round 2 final text from gluing together without whitespace.
+
+    agent-framework-openai follows its streamed 'append' deltas with a full-text 'replace' chunk,
+    and the Responses host requires that snapshot to extend the text it already sent. The spacing
+    prefix chosen for a block is therefore reapplied to that block's 'replace' chunk.
     """
     from agent_framework import AgentMiddleware
 
@@ -561,9 +498,10 @@ def _separate_round_text_middleware():
             emitted_any_text = False
             last_text_key = None
             last_ended_whitespace = True
+            block_prefix = ""
 
             def separate_update(update):
-                nonlocal saw_tool_boundary, emitted_any_text, last_text_key, last_ended_whitespace
+                nonlocal saw_tool_boundary, emitted_any_text, last_text_key, last_ended_whitespace, block_prefix
                 contents = getattr(update, "contents", None)
                 if not contents:
                     return update
@@ -574,18 +512,24 @@ def _separate_round_text_middleware():
                         saw_tool_boundary = True
                         continue
                     if ctype == "text" and getattr(content, "text", None):
-                        different_block = saw_tool_boundary or (
+                        starts_block = saw_tool_boundary or (
                             last_text_key is not None
                             and text_key != last_text_key
                             and (text_key[0] is not None or text_key[1] is not None)
                         )
-                        if (
-                            emitted_any_text
-                            and different_block
-                            and not last_ended_whitespace
-                            and not content.text[0].isspace()
+                        if starts_block:
+                            block_prefix = (
+                                "\n\n"
+                                if emitted_any_text and not last_ended_whitespace and not content.text[0].isspace()
+                                else ""
+                            )
+                            content.text = block_prefix + content.text
+                        elif (
+                            block_prefix
+                            and getattr(content, "merge_mode", None) == "replace"
+                            and not content.text.startswith(block_prefix)
                         ):
-                            content.text = "\n\n" + content.text
+                            content.text = block_prefix + content.text
                         saw_tool_boundary = False
                         emitted_any_text = True
                         last_text_key = text_key
@@ -661,16 +605,14 @@ def build_agent(credential, environment=None):
         middleware=[
             _separate_round_text_middleware(),
             _stateless_reasoning_compaction_middleware(),
-            _dedupe_stream_replace_middleware(),
         ],
     )
 
 
 async def main():
-    from agent_framework_foundry_hosting import ResponsesHostServer
+    from agent_framework.foundry import ResponsesHostServer
     from azure.identity import DefaultAzureCredential
 
-    read_configuration()
     with DefaultAzureCredential() as credential:
         await ResponsesHostServer(build_agent(credential)).run_async()
 

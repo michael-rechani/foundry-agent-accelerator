@@ -1,3 +1,4 @@
-agent-framework-foundry==1.16.2
-agent-framework-foundry-hosting==1.0.0b260918
+agent-framework-foundry==2.1.0
+agent-framework-foundry-hosting==1.0.0rc1
+agent-framework-foundry-hosting-responses==1.0.0rc1
 azure-identity==1.27.1

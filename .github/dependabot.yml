@@ -29,8 +29,9 @@ updates:
       python:
         patterns: ["*"]
     ignore:
-      # Preview build; update by hand and verify with a live agent deployment.
+      # Release candidates; update by hand and verify with a live agent deployment.
       - dependency-name: agent-framework-foundry-hosting
+      - dependency-name: agent-framework-foundry-hosting-responses
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
 

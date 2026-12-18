@@ -14,8 +14,7 @@ from typing import NamedTuple
 from urllib.parse import urlparse
 
 from agent_framework import Agent
-from agent_framework.foundry import FoundryChatClient
-from agent_framework_foundry_hosting import ResponsesHostServer
+from agent_framework.foundry import FoundryChatClient, ResponsesHostServer
 
 MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 AI_GATEWAY_DEFAULT_SCOPE = "https://cognitiveservices.azure.com/.default"

@@ -12,6 +12,31 @@ Pull request numbers link to the full discussion.
 
 ## [Unreleased]
 
+### Changed
+
+- **Agent runtime dependencies.** Moved the hosted-agent runtime to
+  `agent-framework-core` 1.28.0, `agent-framework-foundry` 2.1.0 and the
+  `agent-framework-foundry-hosting` 1.0.0rc1 release candidate. The Responses
+  host now lives in the new `agent-framework-foundry-hosting-responses` package
+  and is imported from `agent_framework.foundry`. The shared CI lock is
+  regenerated (`mcp` 2.x, `azure-ai-agentserver-*` stable) and Dependabot keeps
+  ignoring both hosting packages.
+- **Simpler streaming middleware in the shared runtime.** Removed the
+  duplicate-snapshot workaround, which the new host handles itself. The
+  tool-round spacing middleware now keeps the host's replace snapshots in step
+  with the spaced text; without that, every tool-calling reply fails on the new
+  host. Optional settings are read through one helper.
+- **Tests use the public host.** The streaming test now runs a real agent
+  through `ResponsesHostServer` instead of importing a private module, and a new
+  test covers the `main()` startup path.
+
+### Removed
+
+- `azure-ai-agentserver-optimization` is no longer installed as a side effect of
+  the hosting package. `load_optimization_config()` already returns `None` when
+  it is absent, so deployed agents behave the same. Add the package to an
+  agent's requirements if you want the Agent Optimizer overlay.
+
 ## [0.3.0] - 2026-12-15
 
 ### Added
