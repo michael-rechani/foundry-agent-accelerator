@@ -92,23 +92,21 @@
   flex-direction: column;
   justify-content: space-between;
   border: 1px solid var(--line-strong);
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--surface);
   transition:
     border-color 0.15s,
-    background 0.15s,
-    box-shadow 0.15s;
+    background 0.15s;
 }
 
 .showcase-tile:hover {
-  border-color: var(--accent);
-  box-shadow: 0 3px 12px var(--shadow-soft);
+  border-color: var(--accent-line);
+  background: var(--surface-subtle);
 }
 
 .showcase-tile.is-selected {
   border-color: var(--accent);
   background: var(--accent-tint);
-  box-shadow: 0 0 0 1px var(--accent);
 }
 
 .showcase-tile-main {
@@ -118,7 +116,7 @@
   width: 100%;
   padding: 12px 14px 8px;
   border: 0;
-  border-radius: 11px 11px 0 0;
+  border-radius: 7px 7px 0 0;
   background: transparent;
   text-align: left;
   color: inherit;
