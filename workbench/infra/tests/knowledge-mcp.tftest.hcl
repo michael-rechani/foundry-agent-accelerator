@@ -79,13 +79,13 @@ run "defaults_leave_knowledge_and_mcp_verifier_unset" {
 
   assert {
     condition = length([for env in azurerm_container_app.this[0].template[0].container[0].env :
-      env if contains(["KNOWLEDGE_SEARCH_ENDPOINT", "KNOWLEDGE_SEARCH_INDEX", "WORKBENCH_MCP_TOKEN_SHA256"], env.name)
+      env if contains(["KNOWLEDGE_SEARCH_ENDPOINT", "KNOWLEDGE_SEARCH_INDEX", "KNOWLEDGE_SEARCH_RESTRICTED_INDEX", "WORKBENCH_MCP_TOKEN_SHA256"], env.name)
     ]) == 0
     error_message = "Knowledge search and MCP verifier env vars must remain unset by default."
   }
 
   assert {
-    condition     = length(azurerm_role_assignment.knowledge_search_reader) == 0 && length(azurerm_role_assignment.mcp_token_verifier) == 0
+    condition     = length(azurerm_role_assignment.knowledge_search_reader) == 0 && length(azurerm_role_assignment.knowledge_search_restricted_reader) == 0 && length(azurerm_role_assignment.mcp_token_verifier) == 0
     error_message = "Optional knowledge search and MCP Key Vault role assignments must not be created by default."
   }
 }
@@ -186,4 +186,79 @@ run "reject_mismatched_mcp_secret_resource" {
   }
 
   expect_failures = [azurerm_role_assignment.mcp_token_verifier]
+}
+
+run "configures_two_tier_restricted_knowledge_index_with_scoped_rbac" {
+  command = plan
+
+  variables {
+    platform_state                    = {}
+    knowledge_search_index            = "policy-guidance"
+    knowledge_search_restricted_index = "finance-restricted"
+  }
+
+  override_data {
+    target = data.terraform_remote_state.platform[0]
+    values = {
+      outputs = {
+        model_router_deployment_name = "model-router"
+        ai_search_endpoint           = "https://srch-platform-test.search.windows.net"
+        ai_search_id                 = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/Microsoft.Search/searchServices/srch-platform-test"
+      }
+    }
+  }
+
+  assert {
+    condition = (
+      one([for env in azurerm_container_app.this[0].template[0].container[0].env :
+        env.value if env.name == "KNOWLEDGE_SEARCH_INDEX"
+      ]) == "policy-guidance" &&
+      one([for env in azurerm_container_app.this[0].template[0].container[0].env :
+        env.value if env.name == "KNOWLEDGE_SEARCH_RESTRICTED_INDEX"
+      ]) == "finance-restricted"
+    )
+    error_message = "Container App must receive both general and restricted index env vars when configured."
+  }
+
+  assert {
+    condition = (
+      length(azurerm_role_assignment.knowledge_search_reader) == 1 &&
+      length(azurerm_role_assignment.knowledge_search_restricted_reader) == 1 &&
+      azurerm_role_assignment.knowledge_search_restricted_reader[0].scope == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/Microsoft.Search/searchServices/srch-platform-test/indexes/finance-restricted"
+    )
+    error_message = "Restricted index Search Index Data Reader must be scoped strictly to the restricted index."
+  }
+}
+
+run "reject_restricted_index_without_general_index" {
+  command = plan
+
+  variables {
+    knowledge_search_endpoint         = "https://srch-platform-test.search.windows.net"
+    knowledge_search_restricted_index = "finance-restricted"
+  }
+
+  expect_failures = [azurerm_container_app.this]
+}
+
+run "reject_identical_general_and_restricted_indexes" {
+  command = plan
+
+  variables {
+    knowledge_search_endpoint         = "https://srch-platform-test.search.windows.net"
+    knowledge_search_index            = "policy-guidance"
+    knowledge_search_restricted_index = "policy-guidance"
+  }
+
+  expect_failures = [azurerm_container_app.this]
+}
+
+run "reject_invalid_restricted_knowledge_index_name" {
+  command = plan
+
+  variables {
+    knowledge_search_restricted_index = "Bad_Restricted_Index"
+  }
+
+  expect_failures = [var.knowledge_search_restricted_index]
 }

@@ -7,7 +7,9 @@ if __package__:
     from .demo_tools import PROMPT_ONLY_ID, TEMPLATE_IDS, create_demo_tools, create_knowledge_tools
     from .mcp_client import (
         AI_GATEWAY_DEFAULT_SCOPE,
+        DEFAULT_SEARCH_INDEX,
         build_async_bearer_token_provider,
+        can_access_restricted_knowledge,
         validate_ai_gateway_openai_base_url,
         validate_mcp_server_url,
         validate_search_endpoint,
@@ -19,7 +21,9 @@ else:
     from demo_tools import PROMPT_ONLY_ID, TEMPLATE_IDS, create_demo_tools, create_knowledge_tools
     from mcp_client import (
         AI_GATEWAY_DEFAULT_SCOPE,
+        DEFAULT_SEARCH_INDEX,
         build_async_bearer_token_provider,
+        can_access_restricted_knowledge,
         validate_ai_gateway_openai_base_url,
         validate_mcp_server_url,
         validate_search_endpoint,
@@ -122,10 +126,19 @@ def read_configuration(environment=None):
     if not isinstance(raw_search_endpoint, str):
         raise ValueError("KNOWLEDGE_SEARCH_ENDPOINT must be a string")
     search_endpoint = validate_search_endpoint(raw_search_endpoint) if raw_search_endpoint.strip() else ""
-    raw_search_index = environment.get("KNOWLEDGE_SEARCH_INDEX", "policy-guidance")
+    raw_search_index = environment.get("KNOWLEDGE_SEARCH_INDEX", DEFAULT_SEARCH_INDEX)
     if not isinstance(raw_search_index, str):
         raise ValueError("KNOWLEDGE_SEARCH_INDEX must be a string")
-    search_index = validate_search_index(raw_search_index) if raw_search_index.strip() else "policy-guidance"
+    search_index = validate_search_index(raw_search_index) if raw_search_index.strip() else DEFAULT_SEARCH_INDEX
+    raw_restricted_index = environment.get("KNOWLEDGE_SEARCH_RESTRICTED_INDEX", "")
+    if not isinstance(raw_restricted_index, str):
+        raise ValueError("KNOWLEDGE_SEARCH_RESTRICTED_INDEX must be a string")
+    restricted_search_index = (
+        validate_search_index(raw_restricted_index, setting_name="KNOWLEDGE_SEARCH_RESTRICTED_INDEX")
+        if raw_restricted_index.strip() else ""
+    )
+    if restricted_search_index and not can_access_restricted_knowledge(environment["DEMO_TEMPLATE_ID"]):
+        raise ValueError("KNOWLEDGE_SEARCH_RESTRICTED_INDEX is restricted to authorized finance templates")
     raw_mcp_token_scope = environment.get("WORKBENCH_MCP_TOKEN_SCOPE", "")
     if not isinstance(raw_mcp_token_scope, str):
         raise ValueError("WORKBENCH_MCP_TOKEN_SCOPE must be a string")
@@ -157,6 +170,7 @@ def read_configuration(environment=None):
         "WORKBENCH_MCP_TOKEN_SCOPE": mcp_token_scope,
         "KNOWLEDGE_SEARCH_ENDPOINT": search_endpoint,
         "KNOWLEDGE_SEARCH_INDEX": search_index,
+        "KNOWLEDGE_SEARCH_RESTRICTED_INDEX": restricted_search_index,
         "AI_GATEWAY_OPENAI_BASE_URL": ai_gateway_url,
         "AI_GATEWAY_TOKEN_SCOPE": ai_gateway_scope or (AI_GATEWAY_DEFAULT_SCOPE if ai_gateway_url else ""),
     }
@@ -594,6 +608,7 @@ def build_agent(credential, environment=None):
         config["AGENT_NAME"],
         search_endpoint=config["KNOWLEDGE_SEARCH_ENDPOINT"] or None,
         search_index=config["KNOWLEDGE_SEARCH_INDEX"],
+        restricted_search_index=config["KNOWLEDGE_SEARCH_RESTRICTED_INDEX"] or "",
         search_credential=credential,
     )
     if knowledge_tools:

@@ -53,6 +53,10 @@ def encrypted_reasoning_requested(document):
 
 
 AGENT_KINDS = frozenset({"hosted", "prompt"})
+WEB_SEARCH_DOMAIN_PATTERN = re.compile(
+    r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$"
+)
+MAX_WEB_SEARCH_ALLOWED_DOMAINS = 20
 
 
 def agent_kind_of(document):
@@ -62,6 +66,38 @@ def agent_kind_of(document):
     if not isinstance(kind, str) or kind not in AGENT_KINDS:
         raise PublicationError("invalid_runtime_settings")
     return kind
+
+
+def web_search_settings(document):
+    """Validate optional public Web Search settings for isolated Prompt Agents (never with private tools)."""
+    enabled = document.get("web_search_enabled", False)
+    if type(enabled) is not bool:
+        raise PublicationError("invalid_runtime_settings")
+    raw_domains = document.get("web_search_allowed_domains")
+    domains = []
+    if raw_domains is not None:
+        if not isinstance(raw_domains, (list, tuple)):
+            raise PublicationError("invalid_runtime_settings")
+        seen = set()
+        for entry in raw_domains:
+            if not isinstance(entry, str):
+                raise PublicationError("invalid_runtime_settings")
+            domain = entry.strip().lower().rstrip(".")
+            if not domain or len(domain) > 253 or not WEB_SEARCH_DOMAIN_PATTERN.fullmatch(domain):
+                raise PublicationError("invalid_runtime_settings")
+            if domain not in seen:
+                seen.add(domain)
+                domains.append(domain)
+        if len(domains) > MAX_WEB_SEARCH_ALLOWED_DOMAINS:
+            raise PublicationError("invalid_runtime_settings")
+    if domains and not enabled:
+        raise PublicationError("invalid_runtime_settings")
+    if enabled:
+        if agent_kind_of(document) != "prompt":
+            raise PublicationError("invalid_runtime_settings")
+        if document.get("tools"):
+            raise PublicationError("invalid_runtime_settings")
+    return enabled, tuple(domains)
 
 
 def ownership(document):
@@ -75,6 +111,9 @@ def ownership(document):
         metadata["workbench_encrypted_reasoning"] = str(encrypted_reasoning_requested(document)).lower()
     if "agent_kind" in document:
         metadata["workbench_agent_kind"] = agent_kind_of(document)
+    if "web_search_enabled" in document or "web_search_allowed_domains" in document:
+        enabled, _ = web_search_settings(document)
+        metadata["workbench_web_search"] = str(enabled).lower()
     return metadata
 
 
@@ -203,11 +242,12 @@ class FoundryPublisher:
     async def create(self, document, progress):
         from azure.ai.projects.models import (
             CodeConfiguration, CodeDependencyResolution, HostedAgentDefinition,
-            PromptAgentDefinition, ProtocolVersionRecord,
+            PromptAgentDefinition, ProtocolVersionRecord, WebSearchTool, WebSearchToolFilters,
         )
 
         kind = agent_kind_of(document)
         include_encrypted_reasoning = encrypted_reasoning_requested(document)
+        web_search_enabled, web_search_domains = web_search_settings(document)
         package = digest = None
         if kind == "hosted":
             package, digest = runtime_package()
@@ -227,14 +267,22 @@ class FoundryPublisher:
 
             if kind == "prompt":
                 await progress("publishing", publication_started=True)
+                prompt_kwargs = {
+                    "model": document["model"],
+                    "instructions": demo_policy(document["template_id"]) + document["instructions"],
+                }
+                if web_search_enabled:
+                    tool_kwargs = {"external_web_access": True, "search_context_size": "medium"}
+                    if web_search_domains:
+                        tool_kwargs["filters"] = WebSearchToolFilters(
+                            allowed_domains=list(web_search_domains),
+                        )
+                    prompt_kwargs["tools"] = [WebSearchTool(**tool_kwargs)]
                 created = await client.agents.create_version(
                     agent_name=document["runtime_name"],
                     description="Lab prompt agent: " + document["template_id"],
                     metadata=ownership(document),
-                    definition=PromptAgentDefinition(
-                        model=document["model"],
-                        instructions=demo_policy(document["template_id"]) + document["instructions"],
-                    ),
+                    definition=PromptAgentDefinition(**prompt_kwargs),
                 )
             else:
                 await progress("uploading", publication_started=True)

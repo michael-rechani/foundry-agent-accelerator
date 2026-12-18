@@ -1,5 +1,6 @@
 import type { RoutingInfo } from './auto-route.ts'
 import type { RawTurnTimings } from './performance-stats.ts'
+import type { Source } from './sources.ts'
 import type { Usage } from './token-usage'
 import type { ModelObservation } from './model-observation'
 
@@ -16,6 +17,7 @@ export type Result = {
   agent: string
   text: string
   receipts: Receipt[]
+  sources?: Source[]
   elapsed_ms: number
   // Absent on replies saved before token reporting; null when the service reported none.
   usage?: Usage | null

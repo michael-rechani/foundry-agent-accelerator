@@ -29,6 +29,8 @@ export type McpProbeDetail = {
   knowledgeMode?: string
   searchStatus?: DependencyStatus
   searchMs?: number
+  restrictedSearchStatus?: DependencyStatus
+  restrictedSearchMs?: number
   errorType?: string
 }
 
@@ -144,6 +146,13 @@ function parseMcpDetail(value: unknown): McpProbeDetail | undefined {
   }
   const searchMs = parseNonNegativeNumber(row.search_ms)
   if (searchMs !== undefined) detail.searchMs = searchMs
+  if (row.restricted_search_status !== undefined) {
+    detail.restrictedSearchStatus = parseStatus(row.restricted_search_status)
+  }
+  const restrictedSearchMs = parseNonNegativeNumber(row.restricted_search_ms)
+  if (restrictedSearchMs !== undefined) {
+    detail.restrictedSearchMs = restrictedSearchMs
+  }
   const errorType = parseNonEmptyString(row.error_type)
   if (errorType !== undefined) detail.errorType = errorType
   return Object.keys(detail).length > 0 ? detail : undefined

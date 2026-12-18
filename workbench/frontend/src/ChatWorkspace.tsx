@@ -39,6 +39,7 @@ import {
 } from './demo-scenarios'
 import { hoodViews, loadUnderTheHood, saveUnderTheHood } from './under-the-hood'
 import { chatLimits, exportConversation } from './chat-helpers'
+import { composePromptWithAttachment } from './file-attachments'
 import { clearDemoChecks, exportDemoChecks } from './demo-checks'
 import { useChatHistory } from './use-chat-history'
 import { useChatSubmit } from './use-chat-submit'
@@ -262,10 +263,14 @@ export default function ChatWorkspace() {
     selectedModel,
     options: benchmark,
   })
+  const composedDraft = composePromptWithAttachment(
+    draft,
+    conversation.attachment,
+  )
   const limits = chatLimits({
     config,
     turns,
-    draft,
+    draft: composedDraft,
     selected,
     thread: conversation.thread,
     model: modelOverride,
@@ -273,7 +278,8 @@ export default function ChatWorkspace() {
   })
   const specWork =
     designing && turns.some((turn) => parseAgentSpec(turn.result.text).spec)
-  const unsaved = dirty || !!draft || busy || specWork
+  const unsaved =
+    dirty || !!draft || !!conversation.attachment || busy || specWork
   const libraryCount = library.catalog?.templates.length
   // Keep the top bar minimal during the general Agent Designer conversation
   // until a specific agent is chosen; once a reply exists, Save & Export appear.
@@ -810,6 +816,8 @@ export default function ChatWorkspace() {
               variant="lab"
               autoRouteEnabled={config?.auto_route?.enabled}
               health={dependencyHealth}
+              mcpConfig={config?.mcp}
+              webSearchConfig={config?.web_search}
               measurements={measurements}
               initialMeasurementId={traceTarget.id}
               initialMeasurementSeq={traceTarget.seq}

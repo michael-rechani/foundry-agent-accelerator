@@ -1,10 +1,27 @@
-import { useRef, type RefObject } from 'react'
-import { ArrowUp, Copy, GitBranch, Mic, Square, Upload } from 'lucide-react'
+import { useRef, useState, type DragEvent, type RefObject } from 'react'
+import {
+  ArrowUp,
+  Copy,
+  FileText,
+  GitBranch,
+  Mic,
+  Paperclip,
+  Square,
+  Upload,
+  X,
+} from 'lucide-react'
 import { ACCEPTED_BLUEPRINT_EXTENSIONS } from './bundle-import'
 import { saveStateText } from './chat-helpers'
 import type { Turn } from './conversation-types'
 import { DESIGNER_ID } from './agent-designer'
 import { isAutoRouteId } from './auto-route'
+import {
+  ACCEPTED_CHAT_FILE_EXTENSIONS,
+  extractChatFile,
+  formatCharCount,
+  isBlueprintFilename,
+  type AttachedDocument,
+} from './file-attachments'
 import { SessionMeter } from './SessionMeter'
 import { useVoiceInput } from './use-voice-input'
 import { DICTATION_DISCLOSURE } from './voice-input'
@@ -17,6 +34,7 @@ export function ChatComposer({
   agent,
   config,
   draft,
+  attachment = null,
   busy,
   historyBusy,
   turns = [],
@@ -33,6 +51,7 @@ export function ChatComposer({
   selectedModel = null,
   remixName,
   onImportFile,
+  onAttach,
   onSelectModel,
   onDraft,
   onSubmit,
@@ -49,6 +68,7 @@ export function ChatComposer({
   agent?: Agent
   config: Config | null
   draft: string
+  attachment?: AttachedDocument | null
   busy: boolean
   historyBusy: boolean
   turns?: Turn[]
@@ -65,6 +85,7 @@ export function ChatComposer({
   selectedModel?: string | null
   remixName?: string
   onImportFile?: (file: File) => void
+  onAttach?: (doc: AttachedDocument | null) => void
   onSelectModel?: (model: string) => void
   onDraft: (value: string) => void
   onSubmit: () => void
@@ -74,12 +95,19 @@ export function ChatComposer({
   onOpenRates?: () => void
 }) {
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const attachInputRef = useRef<HTMLInputElement | null>(null)
+  const dropDepthRef = useRef(0)
+  const [attachingName, setAttachingName] = useState('')
+  const [attachError, setAttachError] = useState('')
+  const [dropActive, setDropActive] = useState(false)
   const exceedsLimit = limitReasons.length > 0
   const voice = useVoiceInput(draft, onDraft)
   // Local preview never calls a model, so Send would only ever fail.
   const localPreview = config?.mode === 'preview'
+  const hasMessage = Boolean(draft.trim() || attachment)
   // Limits and save state only matter once there is something to lose.
-  const showDetails = turnCount > 0 || contextUsage >= 0.5
+  const showDetails =
+    turnCount > 0 || contextUsage >= 0.5 || Boolean(attachment)
   const plain = agent?.id === DESIGNER_ID
   const unsavedPreview = isPreview && !plain
   const showModelSelector =
@@ -88,6 +116,66 @@ export function ChatComposer({
     benchmarkModels.length > 1 &&
     !!selectedModel &&
     !!onSelectModel
+
+  async function handleAttachFile(file: File) {
+    if (!onAttach) return
+    setAttachError('')
+    setAttachingName(file.name)
+    try {
+      const extracted = await extractChatFile(file, { localPreview })
+      onAttach(extracted)
+      editor.current?.focus()
+    } catch (problem) {
+      setAttachError(
+        problem instanceof Error
+          ? problem.message
+          : 'Could not read the selected file.',
+      )
+    } finally {
+      setAttachingName('')
+    }
+  }
+
+  function hasFileTransfer(event: DragEvent) {
+    return Array.from(event.dataTransfer?.types ?? []).includes('Files')
+  }
+
+  function handleComposerDragEnter(event: DragEvent) {
+    if (!onAttach || busy || historyBusy || !hasFileTransfer(event)) return
+    event.preventDefault()
+    if (!onImportFile) event.stopPropagation()
+    dropDepthRef.current += 1
+    setDropActive(true)
+  }
+
+  function handleComposerDragOver(event: DragEvent) {
+    if (!onAttach || busy || historyBusy || !hasFileTransfer(event)) return
+    event.preventDefault()
+    if (!onImportFile) event.stopPropagation()
+    event.dataTransfer.dropEffect = 'copy'
+  }
+
+  function handleComposerDragLeave(event: DragEvent) {
+    if (!dropActive) return
+    event.preventDefault()
+    if (!onImportFile) event.stopPropagation()
+    dropDepthRef.current = Math.max(0, dropDepthRef.current - 1)
+    if (dropDepthRef.current === 0) setDropActive(false)
+  }
+
+  function handleComposerDrop(event: DragEvent) {
+    if (!onAttach || busy || historyBusy || !hasFileTransfer(event)) return
+    const file = event.dataTransfer.files?.[0]
+    dropDepthRef.current = 0
+    setDropActive(false)
+    if (!file) return
+    // Keep blueprint .zip / .foundry-agent.json drops routed to blueprint import.
+    if (onImportFile && isBlueprintFilename(file.name)) return
+    event.preventDefault()
+    event.stopPropagation()
+    void handleAttachFile(file)
+  }
+
   const hint = !localPreview && (
     <span
       className={busy ? 'composer-hint' : 'composer-hint visually-hidden'}
@@ -99,14 +187,56 @@ export function ChatComposer({
     </span>
   )
   return (
-    <div className={centered ? 'composer-area centered' : 'composer-area'}>
+    <div
+      className={centered ? 'composer-area centered' : 'composer-area'}
+      onDragEnter={handleComposerDragEnter}
+      onDragOver={handleComposerDragOver}
+      onDragLeave={handleComposerDragLeave}
+      onDrop={handleComposerDrop}
+    >
       <form
-        className={`composer ${exceedsLimit ? 'over-limit' : ''}`}
+        className={`composer ${exceedsLimit ? 'over-limit' : ''} ${dropActive ? 'drop-active' : ''}`}
         onSubmit={(event) => {
           event.preventDefault()
-          onSubmit()
+          if (!attachingName) onSubmit()
         }}
       >
+        {(attachment || attachingName) && (
+          <div className="composer-attachments">
+            {attachment && (
+              <div className="composer-attachment-chip">
+                <FileText size={14} aria-hidden="true" />
+                <span className="composer-attachment-name">
+                  {attachment.filename}
+                </span>
+                <span className="composer-attachment-meta">
+                  {formatCharCount(attachment.chars)}
+                  {attachment.truncated ? ' · truncated' : ''}
+                </span>
+                {onAttach && (
+                  <button
+                    type="button"
+                    className="composer-attachment-remove"
+                    aria-label={`Remove ${attachment.filename}`}
+                    title="Remove attached file"
+                    disabled={busy || historyBusy}
+                    onClick={() => {
+                      onAttach(null)
+                      setAttachError('')
+                    }}
+                  >
+                    <X size={13} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            )}
+            {attachingName && (
+              <span className="composer-attachment-status" aria-live="polite">
+                Reading {attachingName}…
+              </span>
+            )}
+          </div>
+        )}
         <textarea
           ref={editor}
           aria-label="Message"
@@ -138,6 +268,7 @@ export function ChatComposer({
           onKeyDown={(event) => {
             if (
               !localPreview &&
+              !attachingName &&
               event.key === 'Enter' &&
               !event.shiftKey &&
               !event.nativeEvent.isComposing
@@ -209,6 +340,32 @@ export function ChatComposer({
                 </button>
               </>
             )}
+            {onAttach && !busy && (
+              <>
+                <input
+                  ref={attachInputRef}
+                  type="file"
+                  accept={ACCEPTED_CHAT_FILE_EXTENSIONS}
+                  className="visually-hidden"
+                  aria-label="Attach document file"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0]
+                    event.target.value = ''
+                    if (file) void handleAttachFile(file)
+                  }}
+                />
+                <button
+                  type="button"
+                  className="attach-button"
+                  aria-label="Attach file"
+                  title="Attach a file (.txt, .md, .csv, .json, .docx, .pdf)"
+                  disabled={historyBusy || Boolean(attachingName)}
+                  onClick={() => attachInputRef.current?.click()}
+                >
+                  <Paperclip size={17} aria-hidden="true" />
+                </button>
+              </>
+            )}
             {voice.supported && (
               <button
                 type="button"
@@ -240,7 +397,7 @@ export function ChatComposer({
                 key="copy"
                 type="button"
                 className="send-button copy-prompt"
-                disabled={!draft.trim()}
+                disabled={!hasMessage || Boolean(attachingName)}
                 aria-label="Copy prompt"
                 title="Copy prompt"
                 onClick={onCopyPrompt}
@@ -253,7 +410,11 @@ export function ChatComposer({
                 type="submit"
                 className="send-button"
                 disabled={
-                  !agent || !draft.trim() || exceedsLimit || historyBusy
+                  !agent ||
+                  !hasMessage ||
+                  Boolean(attachingName) ||
+                  exceedsLimit ||
+                  historyBusy
                 }
                 aria-label="Send message"
                 title="Send message"
@@ -264,6 +425,19 @@ export function ChatComposer({
           </div>
         </div>
       </form>
+      {attachError && (
+        <div className="composer-attachment-error" role="alert">
+          <span>{attachError}</span>
+          <button
+            type="button"
+            className="composer-attachment-error-dismiss"
+            aria-label="Dismiss attachment error"
+            onClick={() => setAttachError('')}
+          >
+            <X size={13} aria-hidden="true" />
+          </button>
+        </div>
+      )}
       {config?.mode !== 'private' && (
         <p className="composer-preview-note">
           {localPreview

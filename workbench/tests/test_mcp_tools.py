@@ -113,6 +113,116 @@ class KnowledgeSearchTests(unittest.TestCase):
             with self.subTest(untrusted=untrusted), self.assertRaises(ValueError):
                 validate_search_endpoint(untrusted)
 
+    def test_two_tier_rbac_isolates_restricted_policies_to_finance_and_blocks_document_intake(self):
+        # 1) Document Assistant is strictly isolated from private knowledge search.
+        with self.assertRaisesRegex(ValueError, "not authorized"):
+            search_policy_guidance_data(
+                "variance override approval",
+                template_id="document-intake",
+                search_endpoint="",
+                restricted_search_index="finance-restricted",
+            )
+        self.assertEqual(
+            create_knowledge_tools(
+                "document-intake",
+                "document-intake-prompt-agent",
+                restricted_search_index="finance-restricted",
+            ),
+            [],
+        )
+
+        # 2) Finance can retrieve Restricted entries (KB-FIN-R01 / KB-FIN-R02) alongside Internal entries.
+        finance = search_policy_guidance_data(
+            "executive variance override dual signature audit hold",
+            template_id="finance-contract-control",
+            search_endpoint="",
+            restricted_search_index="finance-restricted",
+        )
+        self.assertEqual(finance["authorized_tiers"], ["Internal", "Restricted"])
+        self.assertEqual(finance["indexes_queried"], ["policy-guidance", "finance-restricted"])
+        restricted_hits = [m for m in finance["matches"] if m["classification"] == "Restricted"]
+        self.assertGreaterEqual(len(restricted_hits), 1)
+        self.assertIn(restricted_hits[0]["source_id"], {"KB-FIN-R01", "KB-FIN-R02"})
+        self.assertEqual(restricted_hits[0]["index_name"], "finance-restricted")
+        self.assertTrue(restricted_hits[0]["effective_date"])
+
+        # 3) Support and Purchasing NEVER receive Restricted entries even if restricted_search_index is passed.
+        for template_id in ("customer-support-escalation", "purchasing-order-assistant"):
+            with self.subTest(template_id=template_id):
+                res = search_policy_guidance_data(
+                    "approval audit escalation credit variance",
+                    template_id=template_id,
+                    search_endpoint="",
+                    restricted_search_index="finance-restricted",
+                )
+                self.assertEqual(res["authorized_tiers"], ["Internal"])
+                self.assertEqual(res["indexes_queried"], ["policy-guidance"])
+                self.assertTrue(all(m["classification"] == "Internal" for m in res["matches"]))
+                self.assertTrue(
+                    all(m["source_id"] not in {"KB-FIN-R01", "KB-FIN-R02"} for m in res["matches"])
+                )
+
+    def test_two_tier_live_azure_ai_search_queries_restricted_index_only_for_finance(self):
+        queried_urls: list[str] = []
+
+        def fake_opener(request, timeout=10.0):
+            queried_urls.append(request.full_url)
+            if "finance-restricted" in request.full_url:
+                return _FakeHttpResponse({
+                    "value": [
+                        {
+                            "id": "KB-FIN-R01",
+                            "title": "Executive Variance Override & Dual-Signature Thresholds",
+                            "category": "Finance",
+                            "content": "Overbilling variances above $25,000 require VP Finance dual sign-off.",
+                            "@search.score": 8.4,
+                        }
+                    ]
+                })
+            return _FakeHttpResponse({
+                "value": [
+                    {
+                        "id": "KB-FIN-001",
+                        "title": "Billing Dispute and Invoice Audit Standards",
+                        "category": "Finance",
+                        "content": "Compare billed rates against signed rate schedules.",
+                        "@search.score": 4.2,
+                    }
+                ]
+            })
+
+        credential = MagicMock()
+        credential.get_token.return_value = MagicMock(token="entra-token")
+
+        finance_res = search_policy_guidance_data(
+            "variance override dual signature",
+            template_id="finance-contract-control",
+            search_endpoint="https://srch-demo.search.windows.net",
+            search_index="policy-guidance",
+            restricted_search_index="finance-restricted",
+            credential=credential,
+            opener=fake_opener,
+        )
+        self.assertEqual(len(queried_urls), 2)
+        self.assertEqual(finance_res["matches"][0]["source_id"], "KB-FIN-R01")
+        self.assertEqual(finance_res["matches"][0]["classification"], "Restricted")
+        self.assertEqual(finance_res["matches"][0]["index_name"], "finance-restricted")
+        self.assertEqual(finance_res["matches"][1]["classification"], "Internal")
+
+        queried_urls.clear()
+        support_res = search_policy_guidance_data(
+            "variance override dual signature",
+            template_id="customer-support-escalation",
+            search_endpoint="https://srch-demo.search.windows.net",
+            search_index="policy-guidance",
+            restricted_search_index="finance-restricted",
+            credential=credential,
+            opener=fake_opener,
+        )
+        self.assertEqual(len(queried_urls), 1)
+        self.assertIn("indexes('policy-guidance')", queried_urls[0])
+        self.assertTrue(all(m["classification"] == "Internal" for m in support_res["matches"]))
+
 
 class MCPServerAndClientTests(unittest.TestCase):
     def setUp(self):
@@ -313,6 +423,46 @@ class MCPServerAndClientTests(unittest.TestCase):
             build_agent(credential, raw_env)
             self.assertEqual(len(constructor.call_args.kwargs["tools"]), 4)
         credential.get_token.assert_not_called()
+
+        # Restricted search index is rejected for non-finance templates and accepted for finance.
+        with self.assertRaisesRegex(ValueError, "restricted to authorized finance templates"):
+            read_configuration({**raw_env, "KNOWLEDGE_SEARCH_RESTRICTED_INDEX": "finance-restricted"})
+
+        finance_parsed = read_configuration({
+            **raw_env,
+            "DEMO_TEMPLATE_ID": "finance-contract-control",
+            "KNOWLEDGE_SEARCH_RESTRICTED_INDEX": "finance-restricted",
+        })
+        self.assertEqual(finance_parsed["KNOWLEDGE_SEARCH_RESTRICTED_INDEX"], "finance-restricted")
+
+    def test_mcp_probe_reports_two_tier_restricted_index_and_summary(self):
+        probed_urls: list[str] = []
+
+        def ok_opener(request, timeout=5.0):
+            probed_urls.append(request.full_url)
+            return _FakeHttpResponse({"value": []})
+
+        credential = MagicMock()
+        credential.get_token.return_value = MagicMock(token="search-probe-token")
+        two_tier_plane = MCPToolPlane(
+            search_endpoint="https://srch-demo-eastus2.search.windows.net",
+            search_index="policy-guidance",
+            restricted_search_index="finance-restricted",
+            credential=credential,
+            search_opener=ok_opener,
+        )
+        timings = {}
+        two_tier_plane.probe_sync(timings)
+        self.assertEqual(len(probed_urls), 2)
+        self.assertEqual(timings["search_status"], "ready")
+        self.assertEqual(timings["restricted_search_status"], "ready")
+        self.assertGreaterEqual(timings["restricted_search_ms"], 0)
+        summary = two_tier_plane.summary()
+        self.assertEqual(summary["knowledge_tiers"]["general"]["classification"], "Internal")
+        self.assertEqual(summary["knowledge_tiers"]["restricted"]["classification"], "Restricted")
+        self.assertEqual(summary["knowledge_tiers"]["restricted"]["index"], "finance-restricted")
+        self.assertTrue(summary["knowledge_tiers"]["restricted"]["configured"])
+        self.assertEqual(summary["knowledge_tiers"]["restricted"]["templates"], ["finance-contract-control"])
 
     def test_mcp_probe_reports_curated_mode_and_live_azure_ai_search_health(self):
         # 1) Curated policy corpus mode (no search_endpoint configured).

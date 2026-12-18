@@ -6,6 +6,7 @@ import {
   CircleAlert,
   Clipboard,
   Cpu,
+  ExternalLink,
   GitBranch,
   Layers,
   MessageSquare,
@@ -34,6 +35,7 @@ import { FoundryLink } from './FoundryLink'
 import { foundryAgentUrl } from './foundry-links'
 import { loadedMarkdown, preloadMarkdown } from './markdown-loader'
 import { formatModelRoutingBadge } from './model-observation'
+import { safeHttpUrl, sourceScopeBadge, type Source } from './sources'
 import {
   formatTokens,
   usageDetail,
@@ -259,6 +261,69 @@ function EarlierAnswers({ answers }: { answers: Result[] }) {
             <Markdown text={answer.text} />
           </section>
         ))}
+    </details>
+  )
+}
+
+function SourcesDrawer({ sources }: { sources: Source[] }) {
+  if (!sources.length) return null
+  return (
+    <details className="sources-details">
+      <summary>
+        <ChevronRight
+          className="sources-chevron"
+          size={13}
+          aria-hidden="true"
+        />
+        <span className="sources-summary-label">
+          Sources ({sources.length})
+        </span>
+      </summary>
+      <ul className="sources-list" aria-label="Grounding sources">
+        {sources.map((source, index) => {
+          const badge = sourceScopeBadge(source)
+          const href = source.kind === 'web' ? safeHttpUrl(source.url) : null
+          const metaParts: string[] = []
+          if (source.source_id) metaParts.push(source.source_id)
+          if (source.domain && source.domain !== source.title) {
+            metaParts.push(source.domain)
+          }
+          if (source.effective_date) {
+            metaParts.push(`Effective ${source.effective_date}`)
+          }
+          return (
+            <li
+              className="source-item"
+              key={`${source.kind}-${source.source_id ?? source.url ?? source.tool ?? source.title}-${index}`}
+            >
+              <div className="source-row">
+                <span className={`source-badge is-${badge.tone}`}>
+                  {badge.label}
+                </span>
+                {href ? (
+                  <a
+                    className="source-link"
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <span>{source.title}</span>
+                    <ExternalLink size={11} aria-hidden="true" />
+                  </a>
+                ) : (
+                  <span className="source-title">{source.title}</span>
+                )}
+                {metaParts.length > 0 && (
+                  <span className="source-meta">{metaParts.join(' · ')}</span>
+                )}
+              </div>
+              {source.excerpt && (
+                <p className="source-excerpt">{source.excerpt}</p>
+              )}
+            </li>
+          )
+        })}
+      </ul>
     </details>
   )
 }
@@ -564,6 +629,9 @@ export function ConversationTurn({
           </>
         )}
         <Markdown text={designed.text} />
+        {!plain && turn.result.sources && turn.result.sources.length > 0 && (
+          <SourcesDrawer sources={turn.result.sources} />
+        )}
         {latest && onFollowUp && followUps.length > 0 && (
           <div className="follow-ups" role="group" aria-label="Next steps">
             {followUps.map((item) => (

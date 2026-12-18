@@ -29,6 +29,11 @@ MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 RUNTIME = re.compile(r"[a-z][a-z0-9_]{0,63}")
 TERMINAL_FAILURE_STATUSES = frozenset({"failed", "canceled", "cancelled", "deleted"})
 AGENT_KINDS = frozenset({"hosted", "prompt"})
+WEB_SEARCH_CONTEXT_SIZES = frozenset({"low", "medium", "high"})
+WEB_SEARCH_DOMAIN_PATTERN = re.compile(
+    r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$"
+)
+MAX_WEB_SEARCH_ALLOWED_DOMAINS = 20
 # Prebuilt hosted-agent samples under hosted-agents/ (folders with main.py).
 PREBUILT_AGENTS = {
     "basic-responses-agent": False,
@@ -53,6 +58,80 @@ class AgentProfile:
     environment_variables: tuple[tuple[str, str], ...] = ()
     code_archive: bytes | None = None
     agent_kind: str = "hosted"
+    web_search_enabled: bool = False
+    web_search_allowed_domains: tuple[str, ...] = ()
+    web_search_context_size: str = "medium"
+
+
+def normalize_web_search_domains(raw: str | tuple[str, ...] | list[str] | None) -> tuple[str, ...]:
+    """Validate and normalize optional public Web Search allowed domains (hostnames only)."""
+    if raw is None:
+        return ()
+    items = raw.split(",") if isinstance(raw, str) else list(raw)
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        if not isinstance(item, str):
+            raise ValueError("web_search_allowed_domains entries must be strings")
+        domain = item.strip().lower().rstrip(".")
+        if not domain:
+            continue
+        if len(domain) > 253 or not WEB_SEARCH_DOMAIN_PATTERN.fullmatch(domain):
+            raise ValueError(
+                f"Invalid web search allowed domain {item!r}; use bare public hostnames like 'learn.microsoft.com'"
+            )
+        if domain not in seen:
+            seen.add(domain)
+            normalized.append(domain)
+    if len(normalized) > MAX_WEB_SEARCH_ALLOWED_DOMAINS:
+        raise ValueError(
+            f"web_search_allowed_domains supports at most {MAX_WEB_SEARCH_ALLOWED_DOMAINS} domains"
+        )
+    return tuple(normalized)
+
+
+def validate_profile_web_search(profile: AgentProfile) -> tuple[str, ...]:
+    """Enforce that public Web Search is strictly isolated to prompt-only agents without private tools."""
+    if profile.agent_kind not in AGENT_KINDS:
+        raise ValueError(f"Unsupported agent_kind: {profile.agent_kind!r}")
+    if type(profile.web_search_enabled) is not bool:
+        raise ValueError("web_search_enabled must be a boolean")
+    if (
+        not isinstance(profile.web_search_context_size, str)
+        or profile.web_search_context_size not in WEB_SEARCH_CONTEXT_SIZES
+    ):
+        raise ValueError("web_search_context_size must be one of: low, medium, high")
+    domains = normalize_web_search_domains(profile.web_search_allowed_domains)
+    if domains and not profile.web_search_enabled:
+        raise ValueError("web_search_allowed_domains requires web_search_enabled=True")
+    if profile.web_search_enabled:
+        if profile.agent_kind != "prompt":
+            raise ValueError(
+                "Public Web Search is only permitted on isolated prompt agents (agent_kind='prompt'), "
+                "never on hosted or container agents"
+            )
+        if profile.environment_variables or profile.code_archive is not None or profile.delegation_checks:
+            raise ValueError(
+                "Public Web Search cannot be combined with hosted container code, environment variables, "
+                "or private delegation tools"
+            )
+    return domains
+
+
+def build_prompt_agent_tools(profile: AgentProfile) -> list:
+    """Construct Foundry GA PromptAgentDefinition tools for an isolated prompt agent."""
+    domains = validate_profile_web_search(profile)
+    if not profile.web_search_enabled:
+        return []
+    from azure.ai.projects.models import WebSearchTool, WebSearchToolFilters
+
+    kwargs: dict[str, object] = {
+        "external_web_access": True,
+        "search_context_size": profile.web_search_context_size,
+    }
+    if domains:
+        kwargs["filters"] = WebSearchToolFilters(allowed_domains=list(domains))
+    return [WebSearchTool(**kwargs)]
 
 
 def positive_number(value: str) -> str:
@@ -476,8 +555,7 @@ def report_agent_identity(created) -> None:
 
 def deploy(profile: AgentProfile, args: argparse.Namespace) -> None:
     validate_deploy_args(args)
-    if profile.agent_kind not in AGENT_KINDS:
-        raise ValueError(f"Unsupported agent_kind: {profile.agent_kind!r}")
+    web_search_domains = validate_profile_web_search(profile)
 
     from azure.ai.projects import AIProjectClient
     from azure.ai.projects.models import (
@@ -515,17 +593,25 @@ def deploy(profile: AgentProfile, args: argparse.Namespace) -> None:
             original_endpoint = endpoint_snapshot(client, args.agent_name)
             if is_prompt_agent:
                 instructions_sha256 = hashlib.sha256(args.instructions.encode("utf-8")).hexdigest()
+                prompt_tools = build_prompt_agent_tools(profile)
+                prompt_metadata = {
+                    "agent_kind": "prompt",
+                    "instructions_sha256": instructions_sha256,
+                }
+                definition_kwargs: dict[str, object] = {
+                    "model": args.model,
+                    "instructions": args.instructions,
+                }
+                if prompt_tools:
+                    definition_kwargs["tools"] = prompt_tools
+                    prompt_metadata["web_search_enabled"] = "true"
+                    if web_search_domains:
+                        prompt_metadata["web_search_allowed_domains"] = ",".join(web_search_domains)
                 created = client.agents.create_version(
                     agent_name=args.agent_name,
                     description=profile.description,
-                    metadata={
-                        "agent_kind": "prompt",
-                        "instructions_sha256": instructions_sha256,
-                    },
-                    definition=PromptAgentDefinition(
-                        model=args.model,
-                        instructions=args.instructions,
-                    ),
+                    metadata=prompt_metadata,
+                    definition=PromptAgentDefinition(**definition_kwargs),
                 )
                 print(f"Created prompt agent {args.agent_name} version {created.version}")
             else:

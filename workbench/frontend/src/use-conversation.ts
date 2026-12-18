@@ -4,7 +4,9 @@ import type { ImportedBlueprint } from './bundle-import'
 import type { ChatFailure } from './chat-failure'
 import type { Turn } from './conversation-types'
 import type { DemoScenario } from './demo-scenarios'
+import type { AttachedDocument } from './file-attachments'
 import { readModelObservation } from './model-observation'
+import { parseSources } from './sources'
 
 export type SavedVersion = { id: string; _etag: string }
 
@@ -40,6 +42,7 @@ export function useConversation(defaultAgent: string | undefined) {
   const [activeDemo, setActiveDemo] = useState<DemoScenario | null>(null)
   const [importedBlueprint, setImportedBlueprint] =
     useState<ImportedBlueprint | null>(null)
+  const [attachment, setAttachment] = useState<AttachedDocument | null>(null)
   const [thread, setThread] = useState(newThread)
 
   function reset(agentId: string, initialDraft = '') {
@@ -56,6 +59,7 @@ export function useConversation(defaultAgent: string | undefined) {
     setDirty(false)
     setActiveDemo(null)
     setImportedBlueprint(null)
+    setAttachment(null)
   }
 
   function prefill(text: string) {
@@ -71,6 +75,7 @@ export function useConversation(defaultAgent: string | undefined) {
       stored.map((turn) => {
         const observed = readModelObservation(turn.result.model_observation)
         const routing = parseRoutingInfo(turn.result.routing)
+        const sources = parseSources(turn.result.sources)
         return {
           ...turn,
           result: {
@@ -78,6 +83,7 @@ export function useConversation(defaultAgent: string | undefined) {
             ...('model_observation' in turn.result
               ? { model_observation: observed.observation }
               : {}),
+            ...(sources.length ? { sources } : { sources: undefined }),
             ...(routing ? { routing } : { routing: undefined }),
           },
           stored: true,
@@ -94,6 +100,7 @@ export function useConversation(defaultAgent: string | undefined) {
     setError(null)
     setActiveDemo(null)
     setImportedBlueprint(null)
+    setAttachment(null)
   }
 
   return {
@@ -110,6 +117,7 @@ export function useConversation(defaultAgent: string | undefined) {
     dirty,
     activeDemo,
     importedBlueprint,
+    attachment,
     thread,
     setDraft,
     setTurns,
@@ -122,6 +130,7 @@ export function useConversation(defaultAgent: string | undefined) {
     setDirty,
     setActiveDemo,
     setImportedBlueprint,
+    setAttachment,
     reset,
     prefill,
     restore,
