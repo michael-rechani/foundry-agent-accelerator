@@ -192,6 +192,8 @@ jobs:
         run: python -m unittest discover -s evaluations -p 'test_*.py' -v
       - name: Validate synthetic cases without Azure
         run: python evaluations/run.py
+      - name: Validate the extended experiment datasets offline
+        run: python evaluations/experiment_datasets.py validate
 
   docs:
     timeout-minutes: 10
