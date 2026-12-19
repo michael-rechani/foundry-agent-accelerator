@@ -502,9 +502,11 @@ class WorkbenchTests(CapturedLabLogs, unittest.TestCase):
         self.assertNotIn("stage", heartbeat)
 
     def test_rejects_unapproved_browser_requests(self):
-        for headers in ({}, {**self.headers, "Origin": "https://evil.example"},
-                        {**self.headers, "Sec-Fetch-Site": "cross-site"}):
-            self.assertEqual(self.client.post("/api/reviews", json=self.body, headers=headers).status_code, 403)
+        with patch.object(RateGate, "try_admit") as admit:
+            for headers in ({}, {**self.headers, "Origin": "https://evil.example"},
+                            {**self.headers, "Sec-Fetch-Site": "cross-site"}):
+                self.assertEqual(self.client.post("/api/reviews", json=self.body, headers=headers).status_code, 403)
+        admit.assert_not_called()
         self.gateway.review.assert_not_called()
 
     def test_missing_origin_is_accepted_only_with_the_lab_header(self):
@@ -1785,6 +1787,74 @@ class FoundryGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             agents.delete_session.assert_awaited_once_with("case", "warm-2")
             self.assertEqual(gateway._sessions[(self.WARM_THREAD, "case")][0], "turn-1")
 
+    async def test_warm_up_deletes_a_session_it_created_but_could_not_cache(self):
+        creating = {"agent_session_id": "stuck", "status": "creating"}
+        never = asyncio.Event()
+
+        async def hang(*args):
+            await never.wait()
+
+        async def fail(*args):
+            raise RuntimeError("secret detail")
+
+        cases = {
+            "not_ready": ({"agent_session_id": "bad", "status": "failed"}, None, "bad"),
+            "timeout": (creating, hang, "stuck"),
+            "error": (creating, fail, "stuck"),
+        }
+        for name, (session, get_session, expected) in cases.items():
+            with self.subTest(name):
+                gateway, _, modules = self.session_gateway([])
+                with modules, patch("app.asyncio.sleep", AsyncMock()), patch("app.WARM_TIMEOUT_SECONDS", 0.05), \
+                        self.assertLogs("uvicorn.error", level="INFO") as logs:
+                    agents = self.warm_agents(gateway, session=session)
+                    agents.get_session.side_effect = get_session
+                    agents.delete_session.side_effect = RuntimeError("secret delete detail")
+                    await gateway._warm((self.WARM_THREAD, "case"), {"agent": "case"})
+                agents.delete_session.assert_awaited_once_with("case", expected)
+                self.assertEqual(gateway._sessions, {})
+                output = " ".join(logs.output)
+                self.assertIn("workbench_session_delete", output)
+                self.assertNotIn("secret", output)
+
+    async def test_close_cancels_a_running_warm_up_and_deletes_its_session(self):
+        gateway, _, modules = self.session_gateway([])
+        with modules, patch("app.asyncio.sleep", AsyncMock()):
+            agents = self.warm_agents(gateway, session={"agent_session_id": "warm-1", "status": "creating"})
+            polled, never = asyncio.Event(), asyncio.Event()
+
+            async def hang(*args):
+                polled.set()
+                await never.wait()
+
+            agents.get_session.side_effect = hang
+            gateway.warm_session({"agent": "case"}, self.WARM_THREAD)
+            await asyncio.wait_for(polled.wait(), 1)
+            await gateway.close()
+        agents.delete_session.assert_awaited_once_with("case", "warm-1")
+
+    async def test_dropped_cache_entries_are_deleted_and_close_deletes_the_rest(self):
+        gateway, _, modules = self.session_gateway([])
+        now = [100.0]
+        with modules, patch("app.time", SimpleNamespace(monotonic=lambda: now[0])), patch("app.MAX_REUSED_SESSIONS", 2):
+            agents = self.warm_agents(gateway)
+
+            async def deleted():
+                await asyncio.gather(*gateway._discarding)
+                return sorted(call.args[1] for call in agents.delete_session.await_args_list)
+
+            for index in range(3):
+                gateway._keep_session((f"chat-{index}", "case"), f"s{index}", now[0])
+            self.assertEqual(await deleted(), ["s0"])
+            gateway._keep_session(("chat-2", "case"), "s2b", now[0])
+            gateway._keep_session(("chat-3", "case"), "late", now[0] - 600)
+            self.assertEqual(await deleted(), ["late", "s0", "s2"])
+            now[0] += 600
+            gateway._keep_session(("chat-4", "case"), "s4", now[0])
+            self.assertEqual(await deleted(), ["late", "s0", "s1", "s2", "s2b"])
+            await gateway.close()
+        self.assertEqual(await deleted(), ["late", "s0", "s1", "s2", "s2b", "s4"])
+
     def test_routed_agent_version_follows_the_endpoint_rules(self):
         rule = {"type": "FixedRatio", "agent_version": "7", "traffic_percentage": 100}
         self.assertEqual(routed_agent_version(
@@ -2782,6 +2852,39 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
         self.assertEqual(events[2][1]["action"], "multi")
         self.assertEqual(events[2][1]["agent_ids"], ["document-intake", "finance-contract-control"])
         self.assertEqual(events[-1][1]["routing"]["action"], "multi")
+
+    def test_auto_multi_specialist_partial_failure_is_logged_by_error_type_only(self):
+        self.gateway.classify_intent.return_value = json.dumps({
+            "agent_id": "multi",
+            "agent_ids": ["document-intake", "finance-contract-control"],
+            "confidence": "high",
+            "reason": "form extraction and invoice reconciliation",
+        })
+        for failure in (RuntimeError("secret detail"), asyncio.CancelledError()):
+            with self.subTest(type(failure).__name__):
+                async def branch_review(agent, prompt, thread=None, usage=None, on_event=None, _failure=failure):
+                    if agent["id"] == "document-intake":
+                        raise _failure
+                    return "completed", "Invoice exceeds MSA rate cap by $450.", []
+
+                self.gateway.review.side_effect = branch_review
+                with self.assertLogs("uvicorn.error", level="WARNING") as logs:
+                    response = self.client.post(
+                        "/api/reviews",
+                        json={"agent_id": "auto", "input": "Extract the vendor form and check the invoice variance."},
+                        headers=self.headers,
+                    )
+                self.assertEqual(response.status_code, 200)
+                text = response.json()["text"]
+                self.assertIn("_Unavailable during this turn", text)
+                self.assertIn("Invoice exceeds MSA rate cap by $450.", text)
+                events = [json.loads(record.getMessage()) for record in logs.records]
+                self.assertEqual(
+                    [event for event in events if event["event"] == "workbench_multi_specialist_failed"],
+                    [{"event": "workbench_multi_specialist_failed", "specialist": "document-intake",
+                      "error_type": type(failure).__name__}],
+                )
+                self.assertNotIn("secret", " ".join(logs.output))
 
     def test_auto_clarify_reports_triage_usage_and_model_observation(self):
         async def classify_with_usage(model, instructions, excerpt, *, timeout_seconds=10.0, max_output_tokens=220, usage=None):
