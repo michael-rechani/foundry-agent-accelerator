@@ -529,24 +529,42 @@ export function ConversationTurn({
             </span>
           )}
           <span>
-            {askedLine(turn, agentLabels) && (
-              <span
-                className="asked-chip"
-                title="Open the turn activity summary above the answer for each step."
-              >
-                {askedLine(turn, agentLabels)}
-              </span>
-            )}
-            {(turn.result.elapsed_ms / 1000).toFixed(1)}s
-            {usageLabel(turn.result.usage) && (
-              <span className="hood-only">
-                {' '}
-                · {usageLabel(turn.result.usage)}
-              </span>
+            {turn.recorded ? (
+              <span className="recorded-chip">Recorded</span>
+            ) : (
+              <>
+                {askedLine(turn, agentLabels) && (
+                  <span
+                    className="asked-chip"
+                    title="Open the turn activity summary above the answer for each step."
+                  >
+                    {askedLine(turn, agentLabels)}
+                  </span>
+                )}
+                {(turn.result.elapsed_ms / 1000).toFixed(1)}s
+                {usageLabel(turn.result.usage) && (
+                  <span className="hood-only">
+                    {' '}
+                    · {usageLabel(turn.result.usage)}
+                  </span>
+                )}
+              </>
             )}
           </span>
         </div>
-        {!plain && (
+        {turn.recorded && (
+          <p className="recorded-label" role="note">
+            <span>{turn.recorded.label}</span>{' '}
+            <a
+              href={turn.recorded.docsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              How to get a live answer
+            </a>
+          </p>
+        )}
+        {!plain && !turn.recorded && (
           <details className="answer-details">
             <summary>
               <ChevronRight
@@ -739,7 +757,9 @@ export function ConversationTurn({
               <RotateCcw size={14} aria-hidden="true" /> Try again
             </button>
           )}
-          <AnswerFeedback rating={turn.rating} onRate={onRate} />
+          {!turn.recorded && (
+            <AnswerFeedback rating={turn.rating} onRate={onRate} />
+          )}
         </div>
         {plain &&
           (turn.result.model_observation || turn.modelObservationInvalid) && (

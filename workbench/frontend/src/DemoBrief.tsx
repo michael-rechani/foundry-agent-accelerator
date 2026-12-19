@@ -15,10 +15,13 @@ export function DemoBrief({
   scenario,
   showExpected = false,
   inAnswer = false,
+  recordedShown = false,
 }: {
   scenario: DemoScenario
   showExpected?: boolean
   inAnswer?: boolean
+  // A recorded answer from a past live run is shown below this brief.
+  recordedShown?: boolean
 }) {
   const detailsList = (
     <dl>
@@ -36,7 +39,9 @@ export function DemoBrief({
           <dd>
             <p>{scenario.expectedReturn}</p>
             <p className="demo-brief-note">
-              What a good reply should cover — not a live answer yet.
+              {recordedShown
+                ? 'What a good reply should cover. The recorded answer below is a real past answer, not a live one.'
+                : 'What a good reply should cover — not a live answer yet.'}
             </p>
           </dd>
         </div>

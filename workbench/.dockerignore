@@ -12,6 +12,7 @@ verify_private.py
 # Data files are listed individually.
 !agents.json
 !agent_scorecards.json
+!recorded_answers.json
 !agent_runtime/
 agent_runtime/*
 !agent_runtime/main.py

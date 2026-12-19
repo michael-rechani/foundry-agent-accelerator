@@ -45,7 +45,10 @@ and Python versions that CI uses ([tool versions](../docs/tool-versions.md))
 and the Lab's dependencies, then builds the frontend. When it
 finishes, run the `uvicorn` command above in its terminal. Codespaces forwards
 port 8080 privately to you. Like any local run, it needs no Azure sign-in and
-makes no model calls. Stop the codespace when you're done, since it bills your
+makes no model calls. In **Try example**, the preview shows a real answer
+recorded from an earlier live run, labelled as recorded
+([how it is built](../docs/reference/library-scorecards.md#recorded-answers-for-the-local-preview)).
+Stop the codespace when you're done, since it bills your
 GitHub account.
 
 Vite writes compiled assets to `workbench/static`, which FastAPI serves. The Lab
