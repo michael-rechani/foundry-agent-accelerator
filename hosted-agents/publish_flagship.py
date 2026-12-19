@@ -305,6 +305,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--memory-snapshot",
+        dest="enable_memory_snapshot",
+        action="store_true",
+        help="Preview: restore new sessions of hosted agents from a warmed-up snapshot instead of a cold start.",
+    )
+    parser.add_argument(
         "--skip-smoke-test",
         action="store_true",
         help="Skip the post-promotion smoke prompt (reduces billable model tokens).",
@@ -439,6 +445,7 @@ def build_deploy_namespace(args: argparse.Namespace, profile: AgentProfile) -> a
         memory=args.memory,
         runtime=args.runtime,
         idle_timeout_minutes=args.idle_timeout_minutes,
+        enable_memory_snapshot=args.enable_memory_snapshot,
         instructions=profile.instructions,
         smoke_test_prompt="" if args.skip_smoke_test else profile.smoke_test_prompt,
         poll_seconds=args.poll_seconds,

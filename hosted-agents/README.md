@@ -218,6 +218,34 @@ rollback above. Inspect the route before you rerun the deployment.
 Run `python deploy.py --help` to override the agent name, supported runtime
 allocation, instructions, smoke-test prompt, or polling timeout.
 
+### Faster first reply with memory snapshots (preview, off by default)
+
+Add `--memory-snapshot` to `deploy.py` or `publish_flagship.py` to ask Foundry
+to keep a snapshot of the started agent. New sessions then restore from that
+snapshot instead of starting the container from scratch. In a test with the
+customer-support-escalation agent (8 fresh sessions per variant), the first
+reply began after a median of 1.3 s instead of 4.6 s and the first tool call
+after 4.1 s instead of 7.7 s. The whole first answer took 10.5 s instead of
+14.1 s, because the model and tool time is unchanged. Later turns in the
+session took the same time, and the tool calls and answers matched.
+
+Before you turn it on, know the limits:
+
+- It only affects sessions started after the new version is active. Existing
+  sessions and other versions are unchanged. The flag needs a new version, so
+  turning it on means a republish.
+- Foundry takes the snapshot in the background. If it fails, the version fails
+  to activate. There's no quiet fallback to a cold start.
+- Sessions don't keep `$HOME`, local files, or process memory while idle. The
+  Lab agents keep no local state, so this is safe for them. Check this for any
+  agent you add.
+- Every restored session starts with the same random-number state. Request and
+  session IDs are still unique (the tests checked), but OpenTelemetry trace IDs
+  can repeat until the runtime reseeds after a restore. Add that reseed step
+  before you use snapshots on agents that report traces.
+- It's a preview without an SLA, and Microsoft doesn't publish a snapshot
+  price yet.
+
 Hosted-agent code deployment currently uses the documented `python_3_14`
 remote-build runtime. This is independent of the local Python version used to
 run the deployment client. The hosting package is still a beta dependency, so
