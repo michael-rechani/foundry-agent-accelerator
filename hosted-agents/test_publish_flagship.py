@@ -46,7 +46,7 @@ class PublishFlagshipTests(unittest.TestCase):
             self.assertEqual(profile.agent_kind, "hosted")
             self.assertIsNotNone(profile.code_archive)
             with ZipFile(io.BytesIO(profile.code_archive)) as archive:
-                self.assertEqual(set(archive.namelist()), {"main.py", "demo_tools.py", "mcp_client.py", "requirements.txt"})
+                self.assertEqual(set(archive.namelist()), {"main.py", "demo_tools.py", "mcp_client.py", "router_context.py", "requirements.txt"})
 
             env = {
                 **dict(profile.environment_variables),
