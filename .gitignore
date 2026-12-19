@@ -13,6 +13,7 @@ backend.hcl
 *.backend.hcl
 backend.tf
 backend.tf.json
+backend_override.tf
 /terraform/state-access/
 /workbench/private-terraform.ps1
 /workbench/run-private-terraform.ps1
