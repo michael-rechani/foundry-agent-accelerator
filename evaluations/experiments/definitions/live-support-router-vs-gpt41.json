@@ -1,0 +1,17 @@
+{
+  "experiment_id": "support-router-vs-gpt-4-1",
+  "title": "Customer support agent: router default vs pinned to gpt-4.1",
+  "agent": "customer-support-escalation",
+  "dataset": { "id": "library-v4", "limit": 5 },
+  "baseline_config_id": "router-default",
+  "repeats": 3,
+  "configs": [
+    { "id": "router-default", "label": "model-router (default)", "model": "model-router" },
+    {
+      "id": "pin-gpt-4-1",
+      "label": "model-router pinned to gpt-4.1",
+      "model": "model-router",
+      "router": { "mode": null, "profile": "pin:gpt-4.1" }
+    }
+  ]
+}

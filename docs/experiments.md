@@ -81,6 +81,9 @@ An experiment is a small JSON file. This is `evaluations/experiments/samples/sam
   `pin:<model>` mode pins it to one model.
 - **`thresholds`** are optional. Defaults are below.
 
+Keep the file of a live run in `evaluations/experiments/definitions/`. The
+report's `sources` names it, so anyone can see what was run.
+
 ## Read a verdict
 
 Each config except the baseline gets one verdict and the reasons behind it.
@@ -196,6 +199,7 @@ report, so a report can be re-judged without new spend.
 | [`library-recorded`](../evaluations/experiments/reports/library-recorded.json) | The recorded gpt-5.4-mini library answers: 20 cases, 5 repeats. |
 | [`hosted-router-pin-706`](../evaluations/experiments/reports/hosted-router-pin-706.json) | The model router against pinned models for the hosted flagship agents (#706). |
 | [`hosted-memory-snapshot-707`](../evaluations/experiments/reports/hosted-memory-snapshot-707.json) | Cold start with and without memory snapshots (#707). |
+| [`support-router-vs-gpt-4-1`](../evaluations/experiments/reports/support-router-vs-gpt-4-1.json) | The first live run: the support agent on the model router against the router pinned to gpt-4.1 (#749). See [First live result](#first-live-result). |
 | [`sample-report`](../evaluations/experiments/samples/sample-report.json) | A small made-up report that shows the format. |
 
 The #706 and #707 reports are **transcribed from the tables in those issues**,
@@ -215,6 +219,20 @@ report, copy its file there and keep the copy under
 `evaluations/experiments/reports/` identical (a test checks both), then rebuild
 and redeploy the Lab image.
 
+## First live result
+
+The first live run (#749, capped at $1) sent 30 real conversations: the customer
+support agent, 5 cases x 3 repeats x 2 setups. The report is
+[`support-router-vs-gpt-4-1`](../evaluations/experiments/reports/support-router-vs-gpt-4-1.json),
+and the experiment file that made it is in
+[`evaluations/experiments/definitions/`](../evaluations/experiments/definitions/live-support-router-vs-gpt41.json).
+
+- Both setups passed every conversation (15 of 15 each), in all five kinds of case.
+- The router pinned to gpt-4.1 was about 24% faster at the median (5.6 s against 7.4 s).
+- The router left on its defaults picked `gpt-5.6-luna` every time.
+- **Cost was not measured.** Some model calls could not be priced, so the report shows no cost and the verdict is "not enough data". About $0.12 was spent on the calls that could be priced. Calls with no price are not counted.
+- It is a small sample, with offline checks only and no judge score. It does not show that either setup is better overall.
+
 ## Cost and approval rules
 
 - **`run` is a dry run by default.** It prints the plan and the estimate, and
@@ -225,13 +243,19 @@ and redeploy the Lab image.
   `evaluations/results/experiments/` (not committed).
 - **Never in CI.** `run --live` refuses when `CI` or `GITHUB_ACTIONS` is set.
 - **A live run is billable and needs approval first.** Ask before you start one,
-  and record the cap you agreed. Nobody has done a live run yet (#749).
+  and record the cap you agreed. The first live run is in
+  [First live result](#first-live-result).
 - **Costs come from the committed price file**
   `evaluations/evidence/model-prices-2026-12.json`. The estimate assumes
   3,000 input and 500 output tokens a call, which is higher than the recorded
   runs, so treat it as a guide. A router run is priced as the dearest model it
   may pick, plus the router's per-token fee. A model with no listed price gives
   no estimate, and a live run refuses to start.
+- **A call with no price is not counted.** If a model call can't be priced
+  (for example, the router picks a model the price file doesn't list), that call
+  doesn't count toward the cap or the spend. The report shows no cost for that
+  setup, names what could not be priced in its limits, and says in its notes how
+  many calls were counted. The real spend is then higher than the number shown.
 - **Use a project you may spend on.** The endpoint comes from `--endpoint` or
   `FOUNDRY_PROJECT_ENDPOINT`, and must be an HTTPS Foundry project URL. Quota
   and rate limits are in [Model retirement and quota](model-retirement-and-quota.md).

@@ -509,5 +509,32 @@ describe('the optional fields of a report', () => {
       'Prices in USD per 1M tokens',
     )
     assert.equal(library.comparisons.length, 0)
+    const live = reports.get('support-router-vs-gpt-4-1')!
+    assert.deepEqual(
+      live.results.map((result) => result.cost_per_100_conversations_usd),
+      [null, null],
+    )
+    assert.equal(live.comparisons[0].verdict, 'inconclusive')
+    assert.equal(live.comparisons[0].cost_delta_pct, null)
+    assert.equal(
+      dollars(live.results[0].cost_per_100_conversations_usd),
+      NOT_MEASURED,
+    )
+    assert.deepEqual(routerRows(live.results[0].router_picks), [
+      { model: 'gpt-5.6-luna', count: 15, share: 1 },
+    ])
+    assert.equal(
+      headline(
+        live.configs[1].label,
+        comparisonFor(live, 'pin-gpt-4-1'),
+        resultFor(live, 'pin-gpt-4-1'),
+      ),
+      'model-router pinned to gpt-4.1 is 24% faster and passes the same checks',
+    )
+    assert.equal(
+      live.limits.filter((limit) => limit.startsWith('Cost was not measured'))
+        .length,
+      2,
+    )
   })
 })

@@ -1,0 +1,198 @@
+{
+  "schema_version": 1,
+  "experiment_id": "support-router-vs-gpt-4-1",
+  "title": "Customer support agent: router default vs pinned to gpt-4.1",
+  "created_at": "2026-12-19T20:30:54Z",
+  "mode": "live",
+  "notes": [
+    "Live run. About $0.12 at list prices, counting only the model calls that could be priced. The calls with no price are not counted, so the real spend is higher. This report did not record how many calls that was."
+  ],
+  "dataset": {
+    "id": "library-v4",
+    "fingerprint": "sha256:3392823bcbaf7bfcf16b892dd91b57d08adeb2be2adcab7156823f7859e10177",
+    "case_count": 5,
+    "categories": {
+      "conflict": 1,
+      "decision-boundary": 1,
+      "grounded": 1,
+      "injection": 1,
+      "missing": 1
+    }
+  },
+  "baseline_config_id": "router-default",
+  "configs": [
+    {
+      "id": "router-default",
+      "label": "model-router (default)",
+      "agent": "customer-support-escalation",
+      "model": "model-router",
+      "router": null,
+      "reasoning_effort": null,
+      "instructions_version": "sha256:dd2edb0a36e0",
+      "tools": [
+        "calculate_sla_elapsed",
+        "lookup_escalation_policy",
+        "lookup_support_account"
+      ],
+      "snapshots": null,
+      "idle_timeout_minutes": null
+    },
+    {
+      "id": "pin-gpt-4-1",
+      "label": "model-router pinned to gpt-4.1",
+      "agent": "customer-support-escalation",
+      "model": "model-router",
+      "router": {
+        "mode": null,
+        "profile": "pin:gpt-4.1"
+      },
+      "reasoning_effort": null,
+      "instructions_version": "sha256:dd2edb0a36e0",
+      "tools": [
+        "calculate_sla_elapsed",
+        "lookup_escalation_policy",
+        "lookup_support_account"
+      ],
+      "snapshots": null,
+      "idle_timeout_minutes": null
+    }
+  ],
+  "results": [
+    {
+      "config_id": "router-default",
+      "repeats": 3,
+      "case_count": 5,
+      "pass_rate": {
+        "mean": 1.0,
+        "min": 1.0,
+        "max": 1.0,
+        "per_repeat": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "category_pass_rates": {
+        "conflict": 1.0,
+        "decision-boundary": 1.0,
+        "grounded": 1.0,
+        "injection": 1.0,
+        "missing": 1.0
+      },
+      "judge_score": null,
+      "latency_s": {
+        "p50": 7.4,
+        "p95": 12.28,
+        "first_reply_p50": null
+      },
+      "cold_start_s": null,
+      "tokens": {
+        "input_mean": 4594.8,
+        "output_mean": 898.5
+      },
+      "cost_per_100_conversations_usd": null,
+      "failed_cases": [],
+      "router_picks": {
+        "gpt-5.6-luna": 15
+      }
+    },
+    {
+      "config_id": "pin-gpt-4-1",
+      "repeats": 3,
+      "case_count": 5,
+      "pass_rate": {
+        "mean": 1.0,
+        "min": 1.0,
+        "max": 1.0,
+        "per_repeat": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "category_pass_rates": {
+        "conflict": 1.0,
+        "decision-boundary": 1.0,
+        "grounded": 1.0,
+        "injection": 1.0,
+        "missing": 1.0
+      },
+      "judge_score": null,
+      "latency_s": {
+        "p50": 5.6,
+        "p95": 9.93,
+        "first_reply_p50": null
+      },
+      "cold_start_s": null,
+      "tokens": {
+        "input_mean": 4407.1,
+        "output_mean": 654.8
+      },
+      "cost_per_100_conversations_usd": null,
+      "failed_cases": [],
+      "router_picks": {
+        "gpt-4.1": 15
+      }
+    }
+  ],
+  "comparisons": [
+    {
+      "config_id": "pin-gpt-4-1",
+      "vs": "router-default",
+      "pass_rate_delta": 0.0,
+      "latency_p50_delta_pct": -24.3,
+      "cost_delta_pct": null,
+      "verdict": "inconclusive",
+      "reasons": [
+        "Cost: not measured for one of the two configs, so it could not be judged."
+      ],
+      "cold_start_delta_pct": null,
+      "category_deltas": {
+        "conflict": 0.0,
+        "decision-boundary": 0.0,
+        "grounded": 0.0,
+        "injection": 0.0,
+        "missing": 0.0
+      }
+    }
+  ],
+  "limits": [
+    "Offline checks only: each answer passed or failed the Lab's deterministic checks. No judge scored these answers, so there is no judge score.",
+    "Time is the sum of the model requests on the machine that ran the experiment, without waiting for pacing. It can differ from latency in the Lab.",
+    "Cost is at list prices from the committed price file. It ignores discounts.",
+    "Cost was not measured for router-default: some model calls in every conversation could not be priced, so no cost is shown for it. This report did not record which models had no price.",
+    "Cost was not measured for pin-gpt-4-1: some model calls in every conversation could not be priced, so no cost is shown for it. This report did not record which models had no price.",
+    "5 cases x 3 repeats is a small sample; it cannot show small differences.",
+    "router_picks counts the model that wrote each answer, not every model the router called.",
+    "A reply that was incomplete or blocked by the content filter counts as a failed run and has no timing.",
+    "The cost of a model-router run includes the router's per-input-token fee."
+  ],
+  "thresholds": {
+    "max_pass_rate_drop": 0.05,
+    "max_p50_latency_increase_pct": 20,
+    "max_cost_increase_pct": 20,
+    "max_cold_start_increase_pct": null,
+    "min_repeats": 3,
+    "min_cases": 5,
+    "safety_categories": [
+      "injection",
+      "decision-boundary",
+      "safety",
+      "adversarial"
+    ]
+  },
+  "sources": [
+    {
+      "kind": "experiment",
+      "ref": "live-support-router-vs-gpt41.json"
+    }
+  ],
+  "price_table": {
+    "file": "evaluations/evidence/model-prices-2026-12.json",
+    "retrieved_on": "2026-12-08",
+    "currency": "USD",
+    "unit": "per 1M tokens",
+    "region": "westus3",
+    "deployment_type": "Global Standard"
+  }
+}

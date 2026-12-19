@@ -13,13 +13,14 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import replace
 from pathlib import Path
 
 import experiment_report as er
 import library_runs
 import scorecards
 from experiments_import import ROUTER_FEE_NOTE, is_router, slug
-from experiments_stats import Run, build_result, run_cost
+from experiments_stats import Run, build_result, is_priced, run_cost
 from experiments_verdict import recompute, thresholds_from
 from library_checks import CASES_PATH, case_turns, load_cases, score_record
 # library_checks puts workbench/ on sys.path, which these imports need.
@@ -323,6 +324,20 @@ def _call_cost(prices, config, call):
                     routed=is_router(config["model"]))
 
 
+def unpriced_reason(prices, config, call):
+    """Why a model call could not be priced, in a few words, or None when it could."""
+    if _call_cost(prices, config, call) is not None:
+        return None
+    if call["input_tokens"] is None or call["output_tokens"] is None:
+        return "no token counts reported"
+    reported = call["reported_model"] if is_router(config["model"]) else config["model"]
+    if reported is None:
+        return "no model name reported"
+    if is_priced(prices, reported):
+        return "no router fee in the price file"
+    return f"no price for {MODEL_DATE.sub('', reported)}"
+
+
 def _picked(calls):
     names = [MODEL_DATE.sub("", call["reported_model"]) for call in calls if call["reported_model"]]
     return names[-1] if names else None
@@ -333,10 +348,31 @@ def _reason(error):
 
 
 class Tally:
-    """The finished runs of each config and the dollars they cost so far, kept even if the run stops early."""
+    """The finished runs of each config and the dollars they cost so far, kept even if the run stops early.
+
+    `spent` counts only the model calls that could be priced. `priced` and `unpriced` count the calls of each
+    config, so the report can say how much of the spend it really measured.
+    """
 
     def __init__(self, cap):
         self.runs, self.spent, self.cap = {}, 0.0, cap
+        self.priced, self.unpriced = {}, {}
+
+    def record_call(self, config_id, reason):
+        """Count one model call. True when this is the first call of the config with that reason for no price."""
+        if reason is None:
+            self.priced[config_id] = self.priced.get(config_id, 0) + 1
+            return False
+        reasons = self.unpriced.setdefault(config_id, {})
+        reasons[reason] = reasons.get(reason, 0) + 1
+        return reasons[reason] == 1
+
+    def priced_calls(self, config_id=None):
+        return sum(self.priced.values()) if config_id is None else self.priced.get(config_id, 0)
+
+    def unpriced_calls(self, config_id=None):
+        ids = list(self.unpriced) if config_id is None else [config_id]
+        return sum(sum(self.unpriced.get(each, {}).values()) for each in ids)
 
 
 async def run_config(config, experiment, cases, prices, client, *, today, tally, log):
@@ -351,6 +387,7 @@ async def run_config(config, experiment, cases, prices, client, *, today, tally,
         for case in cases:
             wrapped.calls.clear()
             run = Run(case_id=case["id"], category=case.get("category"), repeat=repeat, passed=False)
+            finished = False
             try:
                 row = await library_runs.record_run(item, case, repeat, wrapped, today)
             except Aborted:
@@ -360,15 +397,21 @@ async def run_config(config, experiment, cases, prices, client, *, today, tally,
                 run.failures = ("blocked by the content filter" if blocked else _reason(error),)
             else:
                 passed, failures = score_record(case, row)
-                costs = [_call_cost(prices, config, call) for call in wrapped.calls]
                 run.passed, run.failures = bool(passed), tuple(failures)
                 run.seconds = row["seconds"]
                 run.input_tokens, run.cached_tokens, run.output_tokens = (row["input_tokens"], row["cached_tokens"],
                                                                          row["output_tokens"])
-                run.cost_usd = None if not costs or None in costs else sum(costs)
                 run.routed_model = _picked(wrapped.calls) if routed else None
+                finished = True
+            costs = [_call_cost(prices, config, call) for call in wrapped.calls]
+            if finished:
+                run.cost_usd = None if not costs or None in costs else sum(costs)
+            for call in wrapped.calls:
+                reason = unpriced_reason(prices, config, call)
+                if tally.record_call(config["id"], reason):
+                    log(f"  {config['id']}: {reason}. Calls like this are not counted in the spend or against the cap.")
             runs.append(run)
-            tally.spent += sum(c for c in (_call_cost(prices, config, call) for call in wrapped.calls) if c is not None)
+            tally.spent += sum(cost for cost in costs if cost is not None)
             log(f"  {config['id']}: repeat {repeat}, {case['id']}: {'pass' if run.passed else 'FAIL'}")
             if tally.cap is not None and tally.spent > tally.cap:
                 raise Aborted(f"The cost cap of ${tally.cap:,.2f} was reached (about ${tally.spent:,.2f} spent). "
@@ -392,16 +435,42 @@ def agent_tools(template_id):
     return sorted(function.__name__ for function in create_demo_tools(template_id, PREVIEW_AGENT))
 
 
+def unpriced_limit(config_id, priced, reasons):
+    """The limits line for a config whose cost was not measured, naming what could not be priced."""
+    unpriced = sum(reasons.values())
+    why = ", ".join(f"{reason}: {count}" for reason, count in sorted(reasons.items()))
+    return (f"Cost was not measured for {config_id}: {unpriced} of {priced + unpriced} model calls could not be "
+            f"priced ({why}), so no cost is shown for it.")
+
+
+def spend_note(tally):
+    """The notes line about spend. It says so when some calls could not be priced and are not in the number."""
+    priced, unpriced = tally.priced_calls(), tally.unpriced_calls()
+    if not unpriced:
+        return f"Live run. About ${tally.spent:,.2f} of model calls at list prices."
+    return (f"Live run. About ${tally.spent:,.2f} at list prices, counting only the {priced} model calls that could "
+            f"be priced. The other {unpriced} had no price and are not counted, so the real spend is higher.")
+
+
 def build_report(experiment, cases, dataset_id, tally, prices, *, created_at, definition_name, mode="live"):
-    """The report for finished runs, with comparisons against the baseline."""
-    configs, results, notes = [], [], []
+    """The report for finished runs, with comparisons against the baseline.
+
+    A config with any model call that could not be priced gets no cost at all: an average over only the calls
+    that had a price would look measured and be wrong.
+    """
+    configs, results, notes, cost_limits = [], [], [], []
     digest = scorecards.instructions_digest(experiment["agent"])
     categories = {}
     for case in cases:
         if case.get("category") is not None:
             categories[case["category"]] = categories.get(case["category"], 0) + 1
     for config in experiment["configs"]:
-        result, run_notes = build_result(config["id"], tally.runs[config["id"]], routed=is_router(config["model"]))
+        runs = tally.runs[config["id"]]
+        unpriced = tally.unpriced.get(config["id"])
+        if unpriced:
+            runs = [replace(run, cost_usd=None) for run in runs]
+            cost_limits.append(unpriced_limit(config["id"], tally.priced_calls(config["id"]), unpriced))
+        result, run_notes = build_result(config["id"], runs, routed=is_router(config["model"]))
         notes += run_notes
         if config["router_models"]:
             notes.append(f"{config['id']}: the router could choose only from {', '.join(config['router_models'])}.")
@@ -414,6 +483,7 @@ def build_report(experiment, cases, dataset_id, tally, prices, *, created_at, de
         "Time is the sum of the model requests on the machine that ran the experiment, without waiting for pacing. "
         "It can differ from latency in the Lab.",
         "Cost is at list prices from the committed price file. It ignores discounts.",
+        *cost_limits,
         f"{len(cases)} cases x {experiment['repeats']} repeats is a small sample; it cannot show small differences.",
         "router_picks counts the model that wrote each answer, not every model the router called.",
         "A reply that was incomplete or blocked by the content filter counts as a failed run and has no timing.",
@@ -424,7 +494,7 @@ def build_report(experiment, cases, dataset_id, tally, prices, *, created_at, de
         "schema_version": er.SCHEMA_VERSION,
         "experiment_id": experiment["experiment_id"], "title": experiment["title"], "created_at": created_at,
         "mode": mode,
-        "notes": [*experiment["notes"], f"Live run. About ${tally.spent:,.2f} of model calls at list prices.", *notes],
+        "notes": [*experiment["notes"], spend_note(tally), *notes],
         "dataset": {"id": dataset_id, "fingerprint": er.fingerprint(cases), "case_count": len(cases),
                     "categories": dict(sorted(categories.items()))},
         "baseline_config_id": experiment["baseline_config_id"],
