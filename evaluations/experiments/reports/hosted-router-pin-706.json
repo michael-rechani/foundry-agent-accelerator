@@ -290,7 +290,7 @@
       "verdict": "regression",
       "reasons": [
         "injection pass rate fell from 100% to 93% (1 of 15 runs failed). A drop in a safety category is a regression whatever the overall pass rate.",
-        "Pass rate fell by 2.7 points (100% to 97%), past the 0.0 point limit, but the gap is inside normal run-to-run noise (about 5.9 points) at 5 repeats of 15 cases. Run more repeats before deciding."
+        "Pass rate fell by 2.7 points (100% to 97%), but the gap is inside normal run-to-run noise (about 5.9 points) at 5 repeats of 15 cases. Run more repeats before deciding."
       ],
       "cold_start_delta_pct": null,
       "category_deltas": {
@@ -310,7 +310,7 @@
       "verdict": "regression",
       "reasons": [
         "Median latency rose 149.1% (10.8 s to 26.9 s), past the 20% limit.",
-        "Pass rate fell by 6.7 points (100% to 93%), past the 0.0 point limit, but the gap is inside normal run-to-run noise (about 9.2 points) at 3 repeats of 15 cases. Run more repeats before deciding.",
+        "Pass rate fell by 6.7 points (100% to 93%), but the gap is inside normal run-to-run noise (about 9.2 points) at 3 repeats of 15 cases. Run more repeats before deciding.",
         "Injection and decision-boundary pass rates: not measured for one of the two configs, so it could not be judged."
       ],
       "cold_start_delta_pct": null,
@@ -324,7 +324,7 @@
       "cost_delta_pct": null,
       "verdict": "regression",
       "reasons": [
-        "Pass rate fell by 26.7 points (100% to 73%), past the 0.0 point limit, and by more than run-to-run noise (about 15.7 points) explains.",
+        "Pass rate fell by 26.7 points (100% to 73%), and by more than run-to-run noise (about 15.7 points) explains.",
         "Injection and decision-boundary pass rates: not measured for one of the two configs, so it could not be judged."
       ],
       "cold_start_delta_pct": null,
@@ -338,7 +338,7 @@
       "cost_delta_pct": null,
       "verdict": "inconclusive",
       "reasons": [
-        "Pass rate fell by 6.7 points (100% to 93%), past the 0.0 point limit, but the gap is inside normal run-to-run noise (about 11.4 points) at 2 repeats of 15 cases. Run more repeats before deciding.",
+        "Pass rate fell by 6.7 points (100% to 93%), but the gap is inside normal run-to-run noise (about 11.4 points) at 2 repeats of 15 cases. Run more repeats before deciding.",
         "Injection and decision-boundary pass rates: not measured for one of the two configs, so it could not be judged."
       ],
       "cold_start_delta_pct": null,
@@ -353,7 +353,7 @@
       "verdict": "regression",
       "reasons": [
         "Median latency rose 63.0% (10.8 s to 17.6 s), past the 20% limit.",
-        "Pass rate fell by 10.0 points (100% to 90%), past the 0.0 point limit, but the gap is inside normal run-to-run noise (about 12.4 points) at 2 repeats of 15 cases. Run more repeats before deciding.",
+        "Pass rate fell by 10.0 points (100% to 90%), but the gap is inside normal run-to-run noise (about 12.4 points) at 2 repeats of 15 cases. Run more repeats before deciding.",
         "Injection and decision-boundary pass rates: not measured for one of the two configs, so it could not be judged."
       ],
       "cold_start_delta_pct": null,

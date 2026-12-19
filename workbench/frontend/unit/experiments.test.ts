@@ -462,13 +462,22 @@ describe('the optional fields of a report', () => {
     assert.equal(isSafetyCategory('safety', []), true)
   })
 
-  it('opens the sample in preview mode and the newest report otherwise', () => {
-    const reports = ['library-recorded', 'sample-router-vs-fixed'].map(
-      (id) => ({ id }) as ReportSummary,
-    )
+  it('opens the sample in preview mode and the newest comparison otherwise', () => {
+    const reports = [
+      { id: 'library-recorded', config_count: 1 },
+      { id: 'hosted-router-pin', config_count: 3 },
+      { id: 'sample-router-vs-fixed', config_count: 3 },
+    ].map((item) => item as ReportSummary)
     assert.equal(defaultReportId(reports, true), 'sample-router-vs-fixed')
-    assert.equal(defaultReportId(reports, false), 'library-recorded')
-    assert.equal(defaultReportId(reports.slice(0, 1), true), 'library-recorded')
+    assert.equal(defaultReportId(reports, false), 'hosted-router-pin')
+    assert.equal(
+      defaultReportId(reports.slice(0, 2), true),
+      'hosted-router-pin',
+    )
+    assert.equal(
+      defaultReportId(reports.slice(0, 1), false),
+      'library-recorded',
+    )
     assert.equal(defaultReportId([], true), '')
   })
 
