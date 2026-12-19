@@ -12,6 +12,34 @@ Pull request numbers link to the full discussion.
 
 ## [Unreleased]
 
+### Added
+
+- Grounded document workflows: two-tier Azure AI Search retrieval (Internal and
+  Restricted corpora), optional Foundry Web Search for Document Assistant,
+  bounded document extraction in Chat, and a Sources drawer. The Lab's one
+  managed identity can read both indexes, so don't connect sensitive data
+  without a separately enforced boundary
+  ([#678](https://github.com/michael-rechani/foundry-agent-accelerator/pull/678)).
+- Warm-up of a hosted agent's Foundry session when a chat opens
+  (`POST /api/warm`; turn off with `WORKBENCH_SESSION_WARM_ENABLED=false`)
+  ([#693](https://github.com/michael-rechani/foundry-agent-accelerator/pull/693)).
+- Log line `router_turn` that records which model the Foundry router chose for
+  each hosted-agent model call, without prompt or reply text
+  ([#709](https://github.com/michael-rechani/foundry-agent-accelerator/pull/709)).
+- Optional `--memory-snapshot` flag when publishing hosted agents (Foundry
+  preview, off by default)
+  ([#707](https://github.com/michael-rechani/foundry-agent-accelerator/pull/707)).
+- `evaluations/foundry_evaluators.py`, an on-demand runner for Foundry's
+  built-in agent evaluators. It needs `--yes`, is advisory, and is not a release
+  gate
+  ([#711](https://github.com/michael-rechani/foundry-agent-accelerator/pull/711)).
+- **Dry run** option on the Deploy Lab image workflow: it builds and pushes the
+  image, then stops before the rollout
+  ([#712](https://github.com/michael-rechani/foundry-agent-accelerator/pull/712)).
+- Lab redeploy runbook and `workbench/scripts/measure-lab-speed.ps1`, a speed
+  check to run from the jumpbox
+  ([#690](https://github.com/michael-rechani/foundry-agent-accelerator/pull/690)).
+
 ### Changed
 
 - **Agent runtime dependencies.** Moved the hosted-agent runtime to
@@ -20,30 +48,114 @@ Pull request numbers link to the full discussion.
   host now lives in the new `agent-framework-foundry-hosting-responses` package
   and is imported from `agent_framework.foundry`. The shared CI lock is
   regenerated (`mcp` 2.x, `azure-ai-agentserver-*` stable) and Dependabot keeps
-  ignoring both hosting packages.
+  ignoring both hosting packages
+  ([#681](https://github.com/michael-rechani/foundry-agent-accelerator/pull/681)).
 - **Simpler streaming middleware in the shared runtime.** Removed the
   duplicate-snapshot workaround, which the new host handles itself. The
   tool-round spacing middleware now keeps the host's replace snapshots in step
   with the spaced text; without that, every tool-calling reply fails on the new
-  host. Optional settings are read through one helper.
+  host. Optional settings are read through one helper
+  ([#681](https://github.com/michael-rechani/foundry-agent-accelerator/pull/681)).
 - **Tests use the public host.** The streaming test now runs a real agent
   through `ResponsesHostServer` instead of importing a private module, and a new
-  test covers the `main()` startup path.
+  test covers the `main()` startup path
+  ([#681](https://github.com/michael-rechani/foundry-agent-accelerator/pull/681)).
+- Hosted agents are faster: on `model-router` deployments the runtime asks the
+  router to keep a conversation on one model, and tool agents can make
+  independent lookups in one model step
+  ([#688](https://github.com/michael-rechani/foundry-agent-accelerator/pull/688)).
+- Auto-route triage is pinned to `gpt-4.1-mini` on router deployments, and
+  `WORKBENCH_TRIAGE_ROUTER_MODELS` changes or turns off the pin. If Foundry
+  rejects the pin, the Lab retries once without it
+  ([#691](https://github.com/michael-rechani/foundry-agent-accelerator/pull/691)).
+- Hosted agent versions are published with a 30-minute idle timeout (the service
+  default is 15); `--idle-timeout-minutes` changes it
+  ([#701](https://github.com/michael-rechani/foundry-agent-accelerator/pull/701)).
+- The Lab's hosted session reuse window now slides from the end of each turn
+  and defaults to 25 minutes (was 10)
+  ([#703](https://github.com/michael-rechani/foundry-agent-accelerator/pull/703)).
+- Customer Support, Finance & Billing and Purchasing & Orders now answer more
+  compactly, and their tool descriptions are shorter. Their test answers were
+  recorded again on 2026-12-19. The four scorecards now show 98 of 100 runs and
+  18 of 20 cases passing the automated checks (Purchasing & Orders: 23 of 25
+  runs, 3 of 5 cases). No person has signed any of them off
+  ([#702](https://github.com/michael-rechani/foundry-agent-accelerator/pull/702)).
+- Hardened the scorecard sign-off gate: a review date can't be in the future or
+  before the answers were recorded, and a sign-off now covers every run, the
+  tool receipts and the checks and rubric
+  ([#698](https://github.com/michael-rechani/foundry-agent-accelerator/pull/698)).
+- Hardened the record, validate and deploy workflows: the record workflow takes
+  a full commit SHA, the Validate `python` check can't pass when the scope
+  lookup fails, and the recorder image and Azure CLI extension are pinned
+  ([#697](https://github.com/michael-rechani/foundry-agent-accelerator/pull/697)).
+- Quieter Lab visuals: less glow, no decorative grid, simpler showcase cards
+  ([#679](https://github.com/michael-rechani/foundry-agent-accelerator/pull/679)).
+- Authorized one more private runner wake, for run number 2 only
+  ([#680](https://github.com/michael-rechani/foundry-agent-accelerator/pull/680)).
+
+### Fixed
+
+- Tool input errors now go back to the model instead of the generic "Function
+  failed", which stopped the Purchasing & Orders tool loop after three repeated
+  mistakes
+  ([#689](https://github.com/michael-rechani/foundry-agent-accelerator/pull/689)).
+- Lab app fixes: hosted sessions are deleted when they leak, rejected requests
+  no longer use the rate budget, bearer tokens aren't re-sent on redirects, one
+  credential is reused instead of one per call, a cancelled specialist branch no
+  longer crashes a multi-specialist reply, the microphone stream is released if
+  setup fails, and a blank chat title is rejected
+  ([#695](https://github.com/michael-rechani/foundry-agent-accelerator/pull/695)).
 
 ### Removed
 
 - `azure-ai-agentserver-optimization` is no longer installed as a side effect of
   the hosting package. `load_optimization_config()` already returns `None` when
   it is absent, so deployed agents behave the same. Add the package to an
-  agent's requirements if you want the Agent Optimizer overlay.
+  agent's requirements if you want the Agent Optimizer overlay
+  ([#681](https://github.com/michael-rechani/foundry-agent-accelerator/pull/681)).
+
+### Docs
+
+- Onboarding fixes: the real stage order for a fresh clone, a **Before you
+  start** table, and notes for forks and other tenants
+  ([#694](https://github.com/michael-rechani/foundry-agent-accelerator/pull/694)).
+- Lab identity setup: new-tenant steps for existing GitHub variables, a
+  Terraform 1.16 note, and two helper scripts under `scripts/terraform/`
+  ([#696](https://github.com/michael-rechani/foundry-agent-accelerator/pull/696)).
+- Hosted-agents README now describes the 25-minute reuse window
+  ([#704](https://github.com/michael-rechani/foundry-agent-accelerator/pull/704)).
+- How to add the optional `gpt-5-mini` judge deployment that Foundry evaluators
+  need, and what it costs
+  ([#713](https://github.com/michael-rechani/foundry-agent-accelerator/pull/713)).
+
+### Dependencies
+
+- Docker group in `workbench`: `node` 24.24.0 and a newer `python` image digest
+  ([#682](https://github.com/michael-rechani/foundry-agent-accelerator/pull/682)).
+- `azure/avm-res-cdn-profile/azurerm` 0.3.0 to 0.3.1
+  ([#683](https://github.com/michael-rechani/foundry-agent-accelerator/pull/683)).
+- `github/codeql-action/upload-sarif` 4.39.5 to 4.39.7
+  ([#684](https://github.com/michael-rechani/foundry-agent-accelerator/pull/684)).
+- Frontend group, 7 updates
+  ([#685](https://github.com/michael-rechani/foundry-agent-accelerator/pull/685)).
 
 ## [0.3.0] - 2026-12-15
+
+> **Correction, 2026-12-19.** The first v0.3.0 notes said the four flagship
+> agents had `100/100` live scorecards. That was wrong. Each agent has 5 cases
+> run 5 times, so 100 recorded runs in all. At this release 98 of the 100 runs
+> and 19 of the 20 cases passed the automated checks. Purchasing & Orders passed
+> 23 of its 25 runs (4 of 5 cases); the other three agents passed all 25. No
+> person has signed off any of the four scorecards. The answers come from the
+> Lab's Chat preview path (the agent's instructions and simulated tools on the
+> model deployment), not from the deployed hosted agents. See
+> [library scorecards](docs/reference/library-scorecards.md).
 
 ### Added
 
 - **Private MCP tool plane, native Prompt Agents, and Auto-Route multi-specialist orchestration.**
   Added the private MCP tool plane (`Purchasing & Orders` replacing Field Ops
-  across a 4-business-agent flagship lineup with `100/100` live scorecards),
+  across a 4-business-agent flagship lineup, each with a recorded scorecard),
   zero-container native Prompt Agents (`Document Assistant` with follow-ups),
   Auto-Route clarify/multi-specialist routing with starter pills, configurable
   `WORKBENCH_TRIAGE_TIMEOUT_SECONDS` (`20s` default), and distinct fallback
