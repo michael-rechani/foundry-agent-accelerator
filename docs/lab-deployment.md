@@ -18,6 +18,14 @@ Lab on your own machine without Azure, use
 - [7. Verify the deployed application](#7-verify-the-deployed-application)
 - [Prepare a Model Router rollback](#prepare-a-model-router-rollback)
 - [Deploy a new image from GitHub Actions](#deploy-a-new-image-from-github-actions)
+- [Redeploy the Lab image fast from the private runner](#redeploy-the-lab-image-fast-from-the-private-runner)
+  - [Before you start](#before-you-start)
+  - [1. Record the running image](#1-record-the-running-image)
+  - [2. Build and push on the runner](#2-build-and-push-on-the-runner)
+  - [3. Roll the Container App to the new image](#3-roll-the-container-app-to-the-new-image)
+  - [4. Check the new revision](#4-check-the-new-revision)
+  - [Roll back](#roll-back)
+  - [What causes Terraform drift](#what-causes-terraform-drift)
 - [Recover after a subscription suspension](#recover-after-a-subscription-suspension)
 
 ## Deployment
@@ -27,7 +35,25 @@ foundation, private image build, Lab rollout, and verification. Each Terraform
 stage prints its plan and applies only after you type `apply`; `-PlanOnly`
 stops at the first stage with changes and skips image builds, runtime checks,
 and agent publication. Because the state account is private, run all stages
-after bootstrap from an authorized private-network host.
+after bootstrap from an authorized private-network host. Check the
+[Before you start](../README.md#before-you-start) table first.
+
+### Stage order on a fresh clone
+
+Don't start with `-Stage preflight`. Preflight needs
+`terraform/terraform.tfvars.json`, which is ignored by Git and only
+[`scripts/prepare-fresh-install.ps1`](../scripts/prepare-fresh-install.ps1)
+writes. That script needs the blob Private DNS zone ID that bootstrap creates.
+Once the prepared JSON inputs exist, `deploy.ps1` refuses `-Stage bootstrap`.
+So the order is:
+
+1. In a **retained working copy**, run `-Stage bootstrap` (no preflight).
+   Record bootstrap's `blob_private_dns_zone_id` output.
+2. In a **clean checkout**, run `scripts/prepare-fresh-install.ps1` with that
+   zone ID (see [Fresh-install low-cost profile](#fresh-install-low-cost-profile)).
+3. In that clean checkout, run `-Stage preflight`, then the later stages. If no
+   host can reach the private state backend yet, run `-Stage platform -LocalState`
+   first, as in [bootstrap's private-access sequence](../terraform/bootstrap/README.md#fresh-subscription-staged-private-access).
 
 For a fresh subscription without a private host, follow
 [bootstrap's private-access sequence](../terraform/bootstrap/README.md#fresh-subscription-staged-private-access):
@@ -40,12 +66,21 @@ existing platforms, see
 [Adopt an existing platform](../terraform/bootstrap/README.md#adopt-an-existing-platform).
 
 ```powershell
+# 1. Retained working copy: bootstrap only (no preflight).
+./deploy.ps1 -Subscription '<subscription-id>' -StateAccount '<approved-account>' `
+  -StateContainer '<approved-container>' -Stage bootstrap
+# 2. Clean checkout: write the inputs with scripts/prepare-fresh-install.ps1 (below).
+# 3. Clean checkout: preflight, then the rest after separate state and private-host approvals.
 ./deploy.ps1 -Subscription '<subscription-id>' -Stage preflight
-# After separate state and private-host approvals:
 ./deploy.ps1 -Subscription '<subscription-id>' -StateAccount '<approved-account>' `
   -StateContainer '<approved-container>' -StateResourceGroup '<approved-group>' `
   -ApproveBackendInitialization -Stage platform -PlanOnly
 ```
+
+`-StateResourceGroup` defaults to `rg-tfstate`, the resource group that
+`terraform/bootstrap` creates. Pass it only if you changed `resource_group_name`
+there. The stages that use the state backend also need `-StateAccount` and
+`-StateContainer`.
 
 The helper creates missing ignored input files (`backend.hcl`, `terraform.tfvars`,
 `dev.tfvars`) without overwriting existing ones. New non-`dev` registry names
@@ -94,14 +129,18 @@ reviewed bootstrap-owned blob Private DNS zone ID:
   -BudgetRecipient '<operator-email>' -BudgetStartDate '<YYYY-MM-01T00:00:00Z>'
 ```
 
-4. Run subsequent stages explicitly starting with `-Stage preflight`. Never run
-   the default stage set or `-Stage bootstrap` in the profile checkout (enforced
-   by `deploy.ps1` whenever the prepared JSON inputs exist).
+4. In that checkout, run `-Stage preflight` (it needs the
+   `terraform/terraform.tfvars.json` this script wrote), then the later stages
+   explicitly. Never run the default stage set or `-Stage bootstrap` in the
+   profile checkout (enforced by `deploy.ps1` whenever the prepared JSON inputs
+   exist).
 
 By default, `terraform/terraform.tfvars.json` selects single-region `westus3`,
-Basic Search (1 replica), `model_deployment = null`, and Terraform's default
-19-model non-Preview cost-capped Model Router (`model-router`, `GlobalStandard`,
-capacity `10`, `$0` idle). `workbench/infra/dev.tfvars.json` inherits
+Basic Search (1 replica, the `ai_search_sku = "basic"` override), `model_deployment = null`,
+and leaves `model_router_deployment` unset, so Terraform's default cost-capped
+Model Router applies (`model-router`, non-Preview, `GlobalStandard`, `$0` idle;
+see `model_router_deployment` in [`terraform/variables.tf`](../terraform/variables.tf)
+for the model list and the default capacity of `250`). `workbench/infra/dev.tfvars.json` inherits
 `model-router` (`agent_creation_model = null`), keeps authoring off, and sets
 the resource-group `lab_budget` alert (delayed notification, not a spend cap;
 does not cover separate backend/runner groups). Pass `-DisableModelRouter` (and
@@ -153,9 +192,14 @@ The manual steps below match `deploy.ps1` and serve as the detailed runbook.
 
 ### 1. Confirm prerequisites and state ownership
 
-You need an existing Foundry project and tested agent, authenticated Azure
+The Foundry project comes from the platform stage, so you don't need one before
+you start. Agents are published later with `-Stage agents` (billable) and aren't
+needed to deploy the Lab. You do need the items in the
+[Before you start](../README.md#before-you-start) table: authenticated Azure
 access, Terraform 1.16.4, and an approved private-network path to the private
-state backend and workload.
+state backend and workload. `winget install Hashicorp.Terraform` now installs
+1.17.x, which fails the pin; see
+[install Terraform 1.16](tool-versions.md#install-terraform-116).
 
 - **Telemetry deployments:** When `enable_front_door = true` and
   `enable_telemetry = true` (default), `Azure/avm-res-cdn-profile/azurerm`
@@ -167,8 +211,9 @@ state backend and workload.
   runner VM. IMDS caches tokens up to 24 hours; after a late grant, deallocate
   and start the VM before retrying, and remove temporary grants afterward.
 - **State isolation and locking:** Lab infrastructure uses its own state key
-  (`ai-foundry/workbench-dev.tfstate`), separate from platform state
-  (`ai-foundry/dev.tfstate`), with Entra auth, blob-lease locking, versioning,
+  (`ai-foundry/workbench-<env>.tfstate`), separate from platform state
+  (`ai-foundry/<env>.tfstate`), where `<env>` is your environment (`dev` by
+  default), with Entra auth, blob-lease locking, versioning,
   soft-delete, and disabled public/shared-key access. Note that locked AzureRM
   plans update state-blob lock metadata and ETags (creating retained blob
   versions); verify state contents and post-lock metadata rather than expecting
@@ -182,20 +227,25 @@ state backend and workload.
 ### 2. Configure and initialize
 
 Create or review local `workbench/infra/dev.tfvars` and `backend.hcl` from
-their `.example` templates (never commit them).
+their `.example` templates (never commit them, or a local `backend_override.tf`).
 
 - **Platform state wiring:** Set `platform_state` in `dev.tfvars` (or `{}` for
   the `terraform/bootstrap` defaults) so the Lab reads resource group, VNet,
   Foundry, Cosmos DB, and AMPLS names from platform outputs via Entra ID.
   Explicit overrides in `dev.tfvars` take precedence. If neither an override
-  nor `monitor_private_link_scope_name` is set, the Lab warns and falls back to
-  `ampls-aifnd-dev` (dev only).
-- **Canonical inputs:** Store one canonical `dev.tfvars` (everything except
-  `image_digest`) alongside the private state blob and download it before
-  planning so stale local files never drop agent creation, secrets, or alerts:
+  nor the platform state supplies `monitor_private_link_scope_name`, the Lab
+  warns and falls back to `ampls-aifnd-dev`. That fallback is only correct for
+  `base_name` `aifnd` and environment `dev`; for any other name, set
+  `monitor_private_link_scope_name`. The default state resource group is
+  `rg-tfstate` (`platform_state.resource_group_name`).
+- **Canonical inputs (operator only):** If you keep one canonical
+  `<env>.tfvars` (everything except `image_digest`) alongside the private state
+  blob, download it before planning so stale local files never drop agent
+  creation, secrets, or alerts. Skip this if you don't keep such a copy; the
+  blob name below is your own convention:
 
 ```powershell
-az storage blob download --auth-mode login --subscription '<state-subscription-id>' --account-name '<state-account>' --container-name '<state-container>' --name '<state-key-prefix>/workbench-dev.tfvars' --file workbench/infra/dev.tfvars
+az storage blob download --auth-mode login --subscription '<state-subscription-id>' --account-name '<state-account>' --container-name '<state-container>' --name '<state-key-prefix>/workbench-<env>.tfvars' --file workbench/infra/dev.tfvars
 terraform -chdir=workbench/infra init -backend-config=backend.hcl
 terraform -chdir=workbench/infra validate
 ```
@@ -344,11 +394,12 @@ recorded current immutable image digest, and confirmation checkbox.
 
 **Private runner wake:** `deploy-lab.yml` does not start the runner VM. Waking
 the runner is a separate owner-authorized operation using main-only `lab-deploy`
-OIDC. The original one-shot authorization was consumed by run #1; the current
-reviewed authorization permits only run #2, attempt 1 in
-`.github/workflows/start-private-runner.yml`. After it is consumed, another
-wake requires a new reviewed authorization. Retiring older one-shot workflow
-files does not reset the guard or authorize a new wake.
+OIDC through `.github/workflows/start-private-runner.yml`. That workflow runs
+only for one pinned run number and attempt, and that run has been used, so it
+now refuses every dispatch. Another wake needs a reviewed change to the
+workflow guard (and its test). Retiring older one-shot workflow files does not
+reset the guard. As an alternative, the operator can start the runner VM with
+`az vm start` after privately reviewing its ARM ID fingerprint.
 
 When the runner is online, `deploy-lab.yml`:
 - Verifies current `main` matches the reviewed SHA and exactly one active,
@@ -360,6 +411,9 @@ When the runner is online, `deploy-lab.yml`:
 - Restores the recorded prior digest automatically if forward verification fails
   while the attempted revision is still identifiable, and verifies the restored
   revision (post-update recovery checks do not depend on GitHub availability).
+  This does not happen if the job is cancelled or times out after
+  `az containerapp update`; then roll back by hand
+  ([Roll back](#roll-back)).
 - Serializes runs via the `deploy-lab` concurrency group (cancellation off;
   external Azure writes are not serialized).
 
@@ -369,6 +423,29 @@ The runner auto-deallocates after 30 idle minutes (~$0.15 compute per deploy on
 **Terraform owns infrastructure; the workflow owns the running image.**
 `workbench/infra` applies `ignore_changes` to the container image after initial
 creation, so later Terraform applies never roll back the Lab image.
+
+### Using your own fork or tenant
+
+The release workflow is pinned to the original repository and operator. In a
+fork, the `deploy` job in `.github/workflows/deploy-lab.yml` is skipped until
+you change its `if:` conditions to match your repository:
+
+- `github.repository == '<owner>/<repo>'`
+- `github.repository_owner == '<owner>'`
+- `github.actor_id == '<your-numeric-github-user-id>'`
+- `github.workflow_ref == '<owner>/<repo>/.github/workflows/deploy-lab.yml@refs/heads/main'`
+
+`.github/scripts/test_lab_image_release.py` pins the same four strings in
+`test_manual_main_only_and_no_hosted_vm_start` (lines 273-276). Change them in
+the same pull request, or `Validate` fails.
+
+`start-private-runner.yml` also only accepts one run number and attempt (the
+`RUN_NUMBER` / `RUN_ATTEMPT` check in its first step). In this repository that
+run is already used, and a fork has its own run numbers. Reset the guard with a
+reviewed change and update `.github/scripts/test_start_private_runner.py` to
+match, or start the runner with `az vm start` after a reviewed fingerprint
+check. Set the `lab-deploy` environment variables to your own tenant and
+subscription by running [`terraform/identity`](../terraform/identity/README.md).
 
 ### One-time setup for a new subscription
 
@@ -383,6 +460,159 @@ Existing script-created identities can be adopted via import
 Keep `registry_private_endpoint_ips` in `terraform/runner` restricted to the
 ACR registry/data endpoints on TCP 443, and never run pull-request workflows on
 the self-hosted runner.
+
+## Redeploy the Lab image fast from the private runner
+
+Use this when you need new Lab code running quickly and the
+[GitHub Actions workflow](#deploy-a-new-image-from-github-actions) can't run. The
+workflow needs the `lab-deploy` GitHub environment (variables such as
+`AZURE_SUBSCRIPTION_ID` and `LAB_REGISTRY`) to point at this subscription. If it
+still points at an old one, re-run [`terraform/identity`](../terraform/identity/README.md)
+first, or use this page. The result is the same: a new image digest on the
+running Container App. About 10 minutes, and it writes no Terraform state.
+
+The registry is private, so `az acr build` (ACR Tasks) does not work. Build on
+the runner, which reaches the registry over its private endpoint. The Lab
+accepts calls only from the `snet-jumpbox` subnet of the management VNet
+(rule `jumpbox-only`), so check the result from a host in that subnet, not from
+the runner (it is in `snet-runner`) or your laptop. The jumpbox VM is **off by
+default**, so a fresh install has no such host. Either place an approved VM in
+`snet-jumpbox`, or enable the jumpbox (and optionally Bastion) in the platform
+root with its explicit approval flags; see
+[Optional application ingress](ingress-access.md) and
+[Bastion](../terraform/bastion/README.md). Don't enable either without that
+approval.
+
+### Before you start
+
+- Build only a commit whose `Validate` run passed:
+  `gh run list --workflow Validate --commit <sha> --json status,conclusion`.
+- The runner needs its repo checkout on `main` (at `<runner-checkout-path>`),
+  Docker, PowerShell, and Azure CLI signed in as its managed
+  identity. See [Private runner](../terraform/runner/README.md).
+- The runner's identity can only read and deallocate itself. Grant these
+  temporary roles **before you start the runner** (the identity caches tokens
+  for up to 24 hours; see [step 1](#1-confirm-prerequisites-and-state-ownership)),
+  and remove them when you finish:
+
+  | Role | Scope | Why |
+  | --- | --- | --- |
+  | `AcrPush` | The Lab registry | Push and verify the image. |
+  | `Contributor` | The Lab resource group | Update the Container App. The custom **Lab image deployer** role from `terraform/identity` is the narrower choice once that stage is applied. |
+
+- The runner deallocates itself after 30 idle minutes. Run the steps back to back.
+
+### 1. Record the running image
+
+This is your rollback point. Run it from any machine with Azure access:
+
+```powershell
+az containerapp show -g <lab-rg> -n <lab-app> --query "{image:properties.template.containers[0].image, revision:properties.latestReadyRevisionName}" -o json
+```
+
+Save the full `...workbench@sha256:<digest>` value. Don't delete that digest from
+the registry.
+
+### 2. Build and push on the runner
+
+Run this on the runner (for example with
+`az vm run-command invoke -g <runner-rg> -n <runner-vm> --command-id RunShellScript --scripts "@build-lab.sh"`):
+
+```bash
+cd <runner-checkout-path>   # the runner's checkout of this repository
+git fetch -q origin main && git checkout -q -f main && git reset -q --hard origin/main
+sha=$(git rev-parse --short=12 HEAD)
+pwsh -NoProfile -File workbench/scripts/build.ps1 -Private \
+  -Subscription <subscription-id> -Registry <registry> -Tag "deploy-$sha-$(date -u +%Y%m%d%H%M)"
+```
+
+Putting the commit in the tag means the next person can tell which code an image
+holds. The script builds, checks the imports as a non-root user, pushes, and
+pulls the image back by digest. Copy the last lines:
+`<registry>.azurecr.io/workbench@sha256:<new-digest>` and
+`PRIVATE_BUILD_PUSH_AND_PULL_VERIFIED=True`. If the second line is missing,
+stop.
+
+### 3. Roll the Container App to the new image
+
+Run this on the runner or any machine with the roles above. Use the digest, never a tag:
+
+```powershell
+az containerapp update -g <lab-rg> -n <lab-app> `
+  --image <registry>.azurecr.io/workbench@sha256:<new-digest> `
+  --query properties.latestRevisionName -o tsv
+```
+
+The app runs one revision at a time. Azure starts the new revision, waits for its
+`/healthz` probe, then moves traffic and retires the old one. Nothing else
+changes.
+
+### 4. Check the new revision
+
+Wait until the new revision is ready (usually 1 to 2 minutes):
+
+```powershell
+az containerapp revision list -g <lab-rg> -n <lab-app> --query "[].{name:name, active:properties.active, health:properties.healthState, running:properties.runningState, image:properties.template.containers[0].image}" -o table
+az containerapp show -g <lab-rg> -n <lab-app> --query "{latestReady:properties.latestReadyRevisionName, latest:properties.latestRevisionName}" -o json
+```
+
+You want `latestReady` equal to the new revision name, `health` `Healthy`,
+`running` `Running` (or `RunningAtMaxScale` when min and max replicas are both 1),
+and the image ending in `<new-digest>`.
+
+Then check the Lab itself from a host in `snet-jumpbox` (see above). [`demo-check.ps1`](../workbench/scripts/demo-check.ps1)
+only reads: it makes no model calls and costs nothing. It checks `/healthz`, the
+agent list, the agent library, and `/api/health/dependencies`:
+
+```powershell
+$fqdn = az containerapp show -g <lab-rg> -n <lab-app> --query properties.configuration.ingress.fqdn -o tsv
+az vm run-command invoke -g <jumpbox-rg> -n <jumpbox-vm> --command-id RunPowerShellScript `
+  --scripts "@workbench/scripts/demo-check.ps1" --parameters "BaseUrl=https://$fqdn" `
+  --query "value[0].message" -o tsv
+```
+
+Read the output top to bottom: no line should say `FAIL`, and it ends with
+`Ready to present.` Run only one
+run-command at a time per VM; on a `Conflict` error wait 30 seconds and retry.
+To also see how fast it answers, run
+[Check Lab speed from the jumpbox](lab-diagnostics.md#check-lab-speed-from-the-jumpbox).
+When you are done, remove the temporary roles from the runner identity.
+
+### Roll back
+
+Point the app back at the digest you saved in [step 1](#1-record-the-running-image),
+then repeat [step 4](#4-check-the-new-revision):
+
+```powershell
+az containerapp update -g <lab-rg> -n <lab-app> `
+  --image <registry>.azurecr.io/workbench@sha256:<previous-digest> `
+  --query properties.latestRevisionName -o tsv
+```
+
+This is the same call the GitHub workflow uses to restore the previous image, and
+it needs only the `Contributor` role (no build). Rolling back doesn't undo
+anything in Cosmos DB or in the agents.
+
+### What causes Terraform drift
+
+`az containerapp update --image` does **not** cause drift. In
+`workbench/infra/main.tf` the Container App ignores changes to its image
+(`lifecycle.ignore_changes`) and reads `image_digest` only when it first creates
+the app. So a later `terraform apply` never rolls the image back or forward, and
+`./deploy.ps1 -Stage lab` doesn't change the running image.
+
+Drift appears when you change anything else Terraform sets on the app, from the
+CLI or the portal:
+
+- Environment variables (`--set-env-vars`, `--replace-env-vars`) and secrets.
+- CPU, memory, and the minimum and maximum replica count.
+- Ingress, the IP allow-list, and health probes.
+- Tags, registry settings, and the managed identity.
+
+The next `terraform plan` shows these as changes, and `apply` puts them back. Make
+those edits in `workbench/infra` and apply them with Terraform instead.
+`./deploy.ps1 -Stage image` rewrites the local `image.auto.tfvars`; that is
+harmless because Terraform ignores it after creation.
 
 ## Recover after a subscription suspension
 

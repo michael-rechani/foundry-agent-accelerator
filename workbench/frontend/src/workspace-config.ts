@@ -82,6 +82,7 @@ export type Config = {
   user?: SignedInUser | null
   library_preview?: LibraryPreviewCapability
   budget_alerts?: boolean
+  session_warm?: boolean
   foundry_portal?: string | null
   observability_url?: string | null
   mcp?: McpCapability
@@ -243,6 +244,8 @@ function parseConfig(value: unknown): Config {
     (config.mode === 'preview' && config.library_preview?.enabled) ||
     (config.budget_alerts !== undefined &&
       typeof config.budget_alerts !== 'boolean') ||
+    (config.session_warm !== undefined &&
+      typeof config.session_warm !== 'boolean') ||
     (config.foundry_portal !== undefined &&
       !validPortal(config.foundry_portal)) ||
     (config.observability_url !== undefined &&

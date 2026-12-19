@@ -144,6 +144,13 @@ class Turn(StrictModel):
     result: Result
     rating: Rating | None = None
 
+    @field_validator("question")
+    @classmethod
+    def question_has_text(cls, value):
+        if not value.strip():
+            raise ValueError("Question must not be blank")
+        return value
+
 
 class Conversation(StrictModel):
     agent_id: str = Field(min_length=1, max_length=64)
@@ -266,6 +273,9 @@ class ConversationHistory:
         return await self.created_agents.resolve_agent(identifier) if self.created_agents is not None else None
 
     async def conversations(self, request: Request, identifier: str | None = None):
+        # Checked before taking a rate slot so forged or cross-site requests cannot use up the shared budget.
+        if not request_allowed(request, self.settings.origins):
+            return history_error(request, 403, "request_not_allowed")
         if not self.gate.try_admit():
             return api_error(request, 429, "history_busy", retry_after=60)
         async with self.gate.slots:
@@ -277,8 +287,6 @@ class ConversationHistory:
                 return api_error(request, 504, "history_timeout")
 
     async def execute(self, request: Request, identifier: str | None):
-        if not request_allowed(request, self.settings.origins):
-            return history_error(request, 403, "request_not_allowed")
         if self.store is None:
             return history_error(request, 503, "history_disabled")
         principal = None

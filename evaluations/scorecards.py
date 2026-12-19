@@ -17,20 +17,19 @@ rows.
 
 Rows also carry a fingerprint of their test context: the input the case sent, its fixtures, the model
 profile, and what the agent's tools returned (their descriptions, sample records and receipt shape). The
-build fails if a case's context changes after its rows were recorded. Rows recorded before this
-fingerprint existed are accepted only against evidence/context-baseline.json, which `baseline` writes
-once. Each answer must also carry its tool-call receipts, and a case that expects tool calls fails
-without them.
+build fails if a row has no valid fingerprint, or if a case's context changes after its rows were recorded.
+Each answer must also carry its tool-call receipts, and a case that expects tool calls fails without them.
 
     python scorecards.py write   # regenerate the Lab's copy
     python scorecards.py check   # fail if the Lab's copy is out of date
     python scorecards.py signoff --reviewer "Name" --all   # record that a person read the answers
-    python scorecards.py baseline --basis "how you checked"   # one-time, for rows recorded before context fingerprints
 
 Run `signoff` only after a person has read the answers. It writes evidence/signoffs.json, which
-ties each sign-off to a fingerprint of the recorded answers that were read. If a recorded answer
-changes later, the build fails until someone reads the answers again. `--all` still lists every
-agent when one sign-off is stale, and replaces that sign-off with the new one.
+ties each sign-off to a fingerprint of everything that was read (every run's answer and tool receipts,
+and the instructions and context fingerprints of every row) and of the checks and rubric the answers were
+read against. If any of them changes later, the build fails until someone reads the answers again. A
+sign-off's date can't be in the future (UTC) or before the newest row it covers was recorded. `--all`
+still lists every agent when one sign-off is stale, and replaces that sign-off with the new one.
 """
 from __future__ import annotations
 
@@ -63,9 +62,6 @@ METRICS = EVIDENCE / "library-acceptance-2026-09-29-metrics.jsonl"
 REPEATS = EVIDENCE / "library-repeat-2026-09-29.jsonl"
 PRICES = EVIDENCE / "model-prices-2026-12.json"
 SIGNOFFS = EVIDENCE / "signoffs.json"
-# Rows recorded before the context fingerprint existed are accepted only if this committed file holds the
-# fingerprint their case had when they were checked. `scorecards.py baseline` adds entries; it never edits one.
-CONTEXT_BASELINE = EVIDENCE / "context-baseline.json"
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _MODEL_DATE_SUFFIX = re.compile(r"-(?:20\d{2}-\d{2}-\d{2}|\d{4})$")
 
@@ -194,33 +190,17 @@ def context_digest(case):
     return hashlib.sha256(json.dumps(context, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
-def load_context_baseline(path):
-    """{case_id: fingerprint} for rows recorded before context fingerprints. A missing file means none."""
-    path = Path(path)
-    if not path.exists():
-        return {}
-    data = json.loads(path.read_text(encoding="utf-8"))
-    cases = data.get("cases")
-    if (data.get("schema_version") != 1 or not isinstance(cases, dict)
-            or not str(data.get("basis", "")).strip() or not valid_date(data.get("generated_on"))
-            or not all(isinstance(value, str) and _SHA256.fullmatch(value) for value in cases.values())):
-        raise ValueError(f"{path.name}: needs schema_version 1, a basis, a generated_on date, and a "
-                         "fingerprint for each case")
-    return cases
-
-
-def recorded_context(record, case_id, baseline):
-    """The context fingerprint a row claims: its own, or for a row recorded before they existed, its case's
-    entry in the committed baseline. None when there is no valid one."""
-    value = record[CONTEXT_KEY] if CONTEXT_KEY in record else baseline.get(case_id)
+def recorded_context(record):
+    """The context fingerprint a row carries, or None when it has no valid one."""
+    value = record.get(CONTEXT_KEY)
     return value if isinstance(value, str) and _SHA256.fullmatch(value) else None
 
 
-def _check_context(record, case, run, expected, baseline, what="answer"):
-    recorded = recorded_context(record, case["id"], baseline)
+def _check_context(record, case, run, expected, what="answer"):
+    recorded = recorded_context(record)
     if recorded is None:
-        raise ValueError(f"{case['id']} run {run}: this {what} has no valid context fingerprint, and the context "
-                         "baseline has no entry for its case; record its test answers again with: "
+        raise ValueError(f"{case['id']} run {run}: this {what} has no valid context fingerprint; "
+                         f"record its test answers again with: "
                          f"python evaluations/library_runs.py record --templates {case['template_id']} --yes")
     if recorded != expected:
         raise ValueError(f"{case['id']} run {run}: the test input, fixtures or tools of {case['template_id']} "
@@ -247,17 +227,88 @@ def _recorded_on(record, where):
     return value
 
 
-def template_digests(cases, answers):
-    """Fingerprint each agent's recorded answers, so a sign-off covers only what the person read."""
-    texts = {}
+def _today():
+    """Today's date in UTC, so a sign-off dated by one reviewer's clock can't be ahead of another's."""
+    return datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+
+
+def _digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def load_metrics(path):
+    metrics = {}
+    for record in _lines(path):
+        if record["case_id"] in metrics:
+            raise ValueError(f"{Path(path).name}: {record['case_id']} has a metrics row more than once")
+        metrics[record["case_id"]] = record
+    return metrics
+
+
+def _load_runs(cases, runs, metrics_path, repeats_path):
+    """The recorded answers, their metrics rows, and the repeat runs, checked to belong together."""
+    answers = load_answers(cases, runs)
+    metrics = load_metrics(metrics_path)
+    missing = sorted(set(answers) - set(metrics))
+    if missing:
+        raise ValueError("no recorded metrics for " + ", ".join(missing))
+    repeats = load_repeats(repeats_path, cases)
+    stray = sorted(set(repeats) - set(answers))
+    if stray:
+        raise ValueError("repeat runs for cases with no recorded answer: " + ", ".join(stray))
+    return answers, metrics, repeats
+
+
+def _read(record):
+    """What a person reads in one recorded run, with the fingerprints it was recorded under."""
+    return {"answer": record.get("turns", record.get("text", "")), "receipts": record.get("receipts"),
+            "instructions_sha256": record.get("instructions_sha256"), CONTEXT_KEY: record.get(CONTEXT_KEY)}
+
+
+def template_digests(cases, answers, repeats=None, metrics=None):
+    """Fingerprint everything an agent's sign-off vouches for: the answer and tool receipts of every run (the
+    one a person reads and each repeat), and the instructions and context fingerprints of every row, the
+    metrics rows included. A sign-off then stops matching if any of them changes."""
+    repeats, metrics = repeats or {}, metrics or {}
+    items = {}
     for case_id, (_, record) in answers.items():
-        answer = record.get("turns", record.get("text", ""))
-        texts.setdefault(cases[case_id]["template_id"], []).append((case_id, answer))
-    return {
-        template_id: hashlib.sha256(
-            json.dumps(sorted(items), ensure_ascii=False).encode("utf-8")).hexdigest()
-        for template_id, items in texts.items()
-    }
+        runs = [(1, _read(record))] + [(number, _read(row)) for number, row in sorted(repeats.get(case_id, {}).items())]
+        stamps = {key: metrics.get(case_id, {}).get(key) for key in ("instructions_sha256", CONTEXT_KEY)}
+        items.setdefault(cases[case_id]["template_id"], []).append((case_id, runs, stamps))
+    return {template_id: _digest(sorted(rows, key=lambda row: row[0])) for template_id, rows in items.items()}
+
+
+def checks_digests(cases, answers):
+    """Fingerprint the checks and rubric each agent's answers were screened and judged against, for its case
+    and every follow-up turn. Rows stay valid when these change, because answers are scored again from their
+    recorded text on every build; a sign-off does not, since the person read the answers against them."""
+    items = {}
+    for case_id in answers:
+        case = cases[case_id]
+        turns = [{"checks": turn.get("checks"), "rubric": turn.get("rubric")} for turn in case_turns(case)]
+        items.setdefault(case["template_id"], []).append((case_id, turns))
+    return {template_id: _digest(sorted(rows, key=lambda row: row[0])) for template_id, rows in items.items()}
+
+
+def recording_dates(cases, answers, repeats, metrics):
+    """The newest recorded_on among each agent's rows: a sign-off can't be dated before it."""
+    newest = {}
+    for case_id, (_, record) in answers.items():
+        rows = [("run 1 answer", record), ("run 1 metrics", metrics[case_id])]
+        rows += [(f"run {number}", row) for number, row in repeats.get(case_id, {}).items()]
+        template_id = cases[case_id]["template_id"]
+        for label, row in rows:
+            date = _recorded_on(row, f"{case_id} {label}")
+            newest[template_id] = max(newest.get(template_id, date), date)
+    return newest
+
+
+def _check_review_date(reviewed_on, today, newest=None, who=""):
+    if reviewed_on > today:
+        raise ValueError(f"{who}the review date {reviewed_on} is in the future (today is {today} UTC)")
+    if newest is not None and reviewed_on < newest:
+        raise ValueError(f"{who}the review date {reviewed_on} is before the answers it covers were recorded "
+                         f"({newest}); a person must read the recorded answers and sign off again")
 
 
 def load_signoffs(path):
@@ -267,33 +318,42 @@ def load_signoffs(path):
     data = json.loads(path.read_text(encoding="utf-8"))
     if data.get("schema_version") != 1 or data.get("answers_dataset") != ANSWERS_DATASET:
         raise ValueError(f"{path.name}: sign-offs are for a different set of answers; read them again")
-    signoffs = {}
+    signoffs, today = {}, _today()
     for item in data.get("signoffs", []):
         template_id = item.get("template_id")
         if (not str(item.get("reviewer", "")).strip() or not valid_date(item.get("reviewed_on"))
-                or not item.get("answers_sha256") or template_id in signoffs):
+                or not all(isinstance(item.get(key), str) and _SHA256.fullmatch(item[key])
+                           for key in ("answers_sha256", "checks_sha256"))
+                or template_id in signoffs):
             raise ValueError(f"{path.name}: invalid or repeated sign-off for {template_id!r}")
+        _check_review_date(item["reviewed_on"], today, who=f"{path.name}: {template_id}: ")
         signoffs[template_id] = item
     return signoffs
 
 
-def record_signoff(reviewer, reviewed_on, template_ids, path=SIGNOFFS, cases_path=CASES_PATH, runs=RUNS):
+def record_signoff(reviewer, reviewed_on, template_ids, path=SIGNOFFS, cases_path=CASES_PATH, runs=RUNS,
+                   metrics_path=METRICS, repeats_path=REPEATS):
     reviewer = reviewer.strip()
     if not reviewer:
         raise ValueError("A named reviewer is required")
     if not valid_date(reviewed_on):
         raise ValueError("The review date must look like 2026-09-30")
     cases = {case["id"]: case for case in load_cases(cases_path)["cases"]}
-    digests = template_digests(cases, load_answers(cases, runs))
+    answers, metrics, repeats = _load_runs(cases, runs, metrics_path, repeats_path)
+    digests = template_digests(cases, answers, repeats, metrics)
     unknown = sorted(set(template_ids) - set(digests))
     if not template_ids or unknown:
         raise ValueError("Name agents with recorded answers: " + (", ".join(unknown) or "none given"))
+    newest, today = recording_dates(cases, answers, repeats, metrics), _today()
+    for template_id in template_ids:
+        _check_review_date(reviewed_on, today, newest[template_id], f"{template_id}: ")
+    checks = checks_digests(cases, answers)
     path = Path(path)
     existing = load_signoffs(path)
     for template_id in template_ids:
         existing[template_id] = {
             "template_id": template_id, "reviewer": reviewer, "reviewed_on": reviewed_on,
-            "answers_sha256": digests[template_id],
+            "answers_sha256": digests[template_id], "checks_sha256": checks[template_id],
         }
     record = {"schema_version": 1, "answers_dataset": ANSWERS_DATASET,
               "signoffs": [existing[key] for key in sorted(existing)]}
@@ -302,28 +362,14 @@ def record_signoff(reviewer, reviewed_on, template_ids, path=SIGNOFFS, cases_pat
 
 
 def build(cases_path=CASES_PATH, runs=RUNS, metrics_path=METRICS, prices_path=PRICES, signoffs_path=SIGNOFFS,
-          repeats_path=REPEATS, verify_instructions=True, verify_signoffs=True,
-          context_baseline_path=CONTEXT_BASELINE, verify_context=True):
+          repeats_path=REPEATS, verify_instructions=True, verify_signoffs=True, verify_context=True):
     """Build the scorecards. `verify_signoffs=False` skips the sign-off file, only so that `signoff --all`
     can list the agents a person may read even when an earlier sign-off is stale. A normal build, write
     and check always verifies sign-offs and that every row's context still matches its case."""
     data = load_cases(cases_path)
     prices = json.loads(Path(prices_path).read_text(encoding="utf-8"))
-    baseline = load_context_baseline(context_baseline_path) if verify_context else {}
     cases = {case["id"]: case for case in data["cases"]}
-    answers = load_answers(cases, runs)
-    metrics = {}
-    for record in _lines(metrics_path):
-        if record["case_id"] in metrics:
-            raise ValueError(f"{Path(metrics_path).name}: {record['case_id']} has a metrics row more than once")
-        metrics[record["case_id"]] = record
-    missing = sorted(set(answers) - set(metrics))
-    if missing:
-        raise ValueError("no recorded metrics for " + ", ".join(missing))
-    repeats = load_repeats(repeats_path, cases)
-    stray = sorted(set(repeats) - set(answers))
-    if stray:
-        raise ValueError("repeat runs for cases with no recorded answer: " + ", ".join(stray))
+    answers, metrics, repeats = _load_runs(cases, runs, metrics_path, repeats_path)
     recorded_templates = {cases[case_id]["template_id"] for case_id in answers}
     unanswered = [
         case_id for case_id, case in cases.items()
@@ -348,13 +394,13 @@ def build(cases_path=CASES_PATH, runs=RUNS, metrics_path=METRICS, prices_path=PR
         if verify_instructions:
             _check_fingerprint(measured, case, 1, "metrics row")
         if verify_context:
-            _check_context(measured, case, 1, expected, baseline, "metrics row")
+            _check_context(measured, case, 1, expected, "metrics row")
         results = []
         for number, answer, metric in attempts:
             if verify_instructions:
                 _check_fingerprint(answer, case, number)
             if verify_context:
-                _check_context(answer, case, number, expected, baseline)
+                _check_context(answer, case, number, expected)
             if metric["model"] != measured["model"]:
                 raise ValueError(f"{case['id']}: run {number} used a different model from run 1")
             _receipts(answer, case, number)
@@ -390,13 +436,20 @@ def build(cases_path=CASES_PATH, runs=RUNS, metrics_path=METRICS, prices_path=PR
     unknown = sorted(set(signoffs) - set(scorecards))
     if unknown:
         raise ValueError("sign-off for agents with no recorded answers: " + ", ".join(unknown))
-    digests = template_digests(cases, answers)
+    digests = template_digests(cases, answers, repeats, metrics)
+    checks = checks_digests(cases, answers)
+    newest = recording_dates(cases, answers, repeats, metrics)
+    today = _today()
     for template_id, card in scorecards.items():
         signoff = signoffs.get(template_id)
         if signoff is None:
             continue
         if signoff["answers_sha256"] != digests[template_id]:
             raise ValueError(f"{template_id}: the answers changed after the sign-off; read them again")
+        if signoff["checks_sha256"] != checks[template_id]:
+            raise ValueError(f"{template_id}: the checks or rubric changed after the sign-off; read the "
+                             "answers against them again")
+        _check_review_date(signoff["reviewed_on"], today, newest[template_id], f"{template_id}: ")
         card["signed_off"] = True
         card["signed_off_by"] = signoff["reviewer"].strip()
         card["signed_off_on"] = signoff["reviewed_on"]
@@ -428,55 +481,19 @@ def build(cases_path=CASES_PATH, runs=RUNS, metrics_path=METRICS, prices_path=PR
     }
 
 
-def write_context_baseline(basis, generated_on, path=CONTEXT_BASELINE, cases_path=CASES_PATH, runs=RUNS,
-                           metrics_path=METRICS, repeats_path=REPEATS):
-    """Write the one-time baseline for rows recorded before context fingerprints existed.
-
-    Each case that has such a row gets the fingerprint its case has now, and `basis` says why that is the
-    one the row was recorded against. It refuses to overwrite a baseline, and never edits an entry: new
-    recordings carry their own fingerprint."""
-    basis = basis.strip()
-    if not basis:
-        raise ValueError("A basis is required: say how you checked that these cases are unchanged since recording")
-    if not valid_date(generated_on):
-        raise ValueError("The date must look like 2026-11-03")
-    path = Path(path)
-    if path.exists():
-        raise ValueError(f"{path.name} already exists; its entries are never edited. Re-record a case instead")
-    cases = {case["id"]: case for case in load_cases(cases_path)["cases"]}
-    rows = [record for _, record in load_answers(cases, runs).values()] + _lines(metrics_path)
-    rows += [row for by_run in load_repeats(repeats_path, cases).values() for row in by_run.values()]
-    legacy = sorted({row["case_id"] for row in rows if CONTEXT_KEY not in row})
-    if not legacy:
-        raise ValueError("No row lacks a context fingerprint, so there is nothing to baseline")
-    record = {"schema_version": 1, "basis": basis, "generated_on": generated_on,
-              "cases": {case_id: context_digest(cases[case_id]) for case_id in legacy}}
-    path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8", newline="\n")
-    return legacy
-
-
 def render(result):
     return json.dumps(result, indent=2, ensure_ascii=False) + "\n"
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("command", choices=("write", "check", "signoff", "baseline"))
+    parser.add_argument("command", choices=("write", "check", "signoff"))
     parser.add_argument("agents", nargs="*", help="agent IDs to sign off (signoff only)")
     parser.add_argument("--reviewer", help="name of the person who read the answers (signoff only)")
-    parser.add_argument("--on", default=None, help="review or baseline date, YYYY-MM-DD (default: today)")
+    parser.add_argument("--on", default=None, help="review date, YYYY-MM-DD; not in the future and not before the "
+                        "answers were recorded (default: today, UTC)")
     parser.add_argument("--all", action="store_true", help="sign off every agent (signoff only)")
-    parser.add_argument("--basis", help="how you checked the cases are unchanged since recording (baseline only)")
     args = parser.parse_args(argv)
-    if args.command == "baseline":
-        if not args.basis:
-            parser.error("baseline needs --basis")
-        try:
-            added = write_context_baseline(args.basis, args.on or datetime.date.today().isoformat())
-        except ValueError as error:
-            parser.error(str(error))
-        print(f"Wrote {CONTEXT_BASELINE.relative_to(HERE.parent)} for {len(added)} case(s).")
-        return 0
     signing = args.command == "signoff"
     if signing:
         if not args.reviewer:
@@ -486,7 +503,7 @@ def main(argv=None):
         try:
             ids = (sorted({card["template_id"] for card in build(verify_signoffs=False)["scorecards"]})
                    if args.all else args.agents)
-            done = record_signoff(args.reviewer, args.on or datetime.date.today().isoformat(), ids)
+            done = record_signoff(args.reviewer, args.on or _today(), ids)
         except ValueError as error:
             parser.error(str(error))
         print(f"Recorded sign-off by {args.reviewer.strip()} for {len(done)} agent(s).")

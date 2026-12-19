@@ -1,10 +1,13 @@
 import contextlib
 import copy
+import datetime
 import io
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import scorecards
@@ -123,7 +126,8 @@ class ScorecardTests(unittest.TestCase):
             runs = (("run", read),)
 
             self.assertFalse(scorecards.build(runs=runs, **options)["scorecards"][0]["signed_off"])
-            scorecards.record_signoff("Pat Reviewer", "2026-09-30", [INTAKE], path=signoffs, runs=runs)
+            scorecards.record_signoff("Pat Reviewer", "2026-09-30", [INTAKE], path=signoffs, runs=runs,
+                                      cases_path=options["cases_path"], metrics_path=metrics, repeats_path=None)
             card = scorecards.build(runs=runs, **options)["scorecards"][0]
             self.assertEqual((card["signed_off"], card["signed_off_by"], card["signed_off_on"]),
                              (True, "Pat Reviewer", "2026-09-30"))
@@ -158,7 +162,8 @@ class ScorecardTests(unittest.TestCase):
             runs = (("run", read),)
 
             scorecards.record_signoff("Old Reviewer", "2026-09-30", [INTAKE, "finance-contract-control"],
-                                      path=signoffs, cases_path=options["cases_path"], runs=runs)
+                                      path=signoffs, cases_path=options["cases_path"], runs=runs,
+                                      metrics_path=metrics, repeats_path=None)
             # One agent's answer changes after it was signed off, one stays current, one was never signed off.
             runs = (("run", answers_file("changed.jsonl", changed={FINANCE_SAMPLE})),)
 
@@ -167,7 +172,8 @@ class ScorecardTests(unittest.TestCase):
 
             def record(reviewer, reviewed_on, template_ids, **keywords):
                 return real_record(reviewer, reviewed_on, template_ids, path=signoffs,
-                                   cases_path=options["cases_path"], runs=runs)
+                                   cases_path=options["cases_path"], runs=runs, metrics_path=metrics,
+                                   repeats_path=None)
 
             def command(*arguments):
                 with (mock.patch.object(scorecards, "build", build), mock.patch.object(scorecards, "OUTPUT", output),
@@ -210,6 +216,210 @@ class ScorecardTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     scorecards.record_signoff(reviewer, date, agents, path=path)
             self.assertFalse(path.exists())
+
+    def sign(self, evidence, on="2026-10-05", today="2026-10-10"):
+        """Record a sign-off for the document-intake evidence, as a reviewer would on `today`."""
+        with mock.patch.object(scorecards, "_today", return_value=today):
+            return scorecards.record_signoff(
+                "Pat Reviewer", on, [INTAKE], path=evidence["signoffs_path"], runs=evidence["runs"],
+                cases_path=evidence["cases_path"], metrics_path=evidence["metrics_path"],
+                repeats_path=evidence["repeats_path"])
+
+    def build_signed(self, evidence, today="2026-10-10", **options):
+        with mock.patch.object(scorecards, "_today", return_value=today):
+            return scorecards.build(**{**evidence, **options})
+
+    def test_a_sign_off_can_not_be_dated_in_the_future_or_before_the_answers_it_covers_were_recorded(self):
+        with tempfile.TemporaryDirectory() as folder:
+            # The repeat run was recorded after the first answer, so the newest row sets the earliest date.
+            evidence = self.evidence(folder, INTAKE_GOOD, [(2, INTAKE_GOOD, {"recorded_on": "2026-10-05"})])
+            for label, on, message in (
+                ("tomorrow", "2026-10-11", "the review date 2026-10-11 is in the future (today is 2026-10-10 UTC)"),
+                ("after the first answer but before a repeat", "2026-10-04",
+                 "the review date 2026-10-04 is before the answers it covers were recorded (2026-10-05)"),
+            ):
+                with self.subTest(label), self.assertRaisesRegex(ValueError, re.escape(f"{INTAKE}: {message}")):
+                    self.sign(evidence, on=on)
+                self.assertFalse(evidence["signoffs_path"].exists())
+            self.sign(evidence, on="2026-10-05")
+            self.assertEqual(self.build_signed(evidence)["scorecards"][0]["signed_off_on"], "2026-10-05")
+            self.sign(evidence, on="2026-10-10")
+
+    def test_one_agent_with_a_bad_date_stops_the_whole_sign_off_before_anything_is_written(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            rows = {INTAKE_SAMPLE: "2026-09-29", FINANCE_SAMPLE: "2026-10-05"}
+            files = {}
+            for name, records in (
+                ("answers.jsonl", [{"case_id": case_id, "text": "x", "receipts": [], "recorded_on": date}
+                                   for case_id, date in rows.items()]),
+                ("metrics.jsonl", [{"case_id": case_id, "model": "gpt-5.4", "seconds": 1.0, "input_tokens": 10,
+                                    "cached_tokens": 0, "output_tokens": 5, "recorded_on": date}
+                                   for case_id, date in rows.items()]),
+            ):
+                files[name] = folder / name
+                files[name].write_text("".join(json.dumps(record) + "\n" for record in records), encoding="utf-8")
+            signoffs = folder / "signoffs.json"
+            options = {"path": signoffs, "cases_path": cases_file(folder, set(rows)), "runs": (("run", files["answers.jsonl"]),),
+                       "metrics_path": files["metrics.jsonl"], "repeats_path": None}
+            with mock.patch.object(scorecards, "_today", return_value="2026-10-10"):
+                scorecards.record_signoff("Pat Reviewer", "2026-09-30", [INTAKE], **options)
+                before = signoffs.read_bytes()
+                with self.assertRaisesRegex(ValueError, "finance-contract-control: .*before the answers it covers"):
+                    scorecards.record_signoff("Pat Reviewer", "2026-10-01", [INTAKE, "finance-contract-control"],
+                                              **options)
+            self.assertEqual(signoffs.read_bytes(), before)
+
+    def test_a_hand_edited_sign_off_file_is_held_to_the_same_rules(self):
+        with tempfile.TemporaryDirectory() as folder:
+            evidence = self.evidence(folder, INTAKE_GOOD, [(2, INTAKE_GOOD, {"recorded_on": "2026-10-05"})])
+            self.sign(evidence)
+            path = evidence["signoffs_path"]
+            original = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(set(original["signoffs"][0]),
+                             {"template_id", "reviewer", "reviewed_on", "answers_sha256", "checks_sha256"})
+            for label, changes, message in (
+                ("a future date", {"reviewed_on": "2026-10-11"}, "is in the future"),
+                ("a date before the answers were recorded", {"reviewed_on": "2026-10-04"},
+                 "before the answers it covers were recorded"),
+                ("no checks digest", {"checks_sha256": None}, "invalid or repeated sign-off"),
+                ("a checks digest that is not a digest", {"checks_sha256": "abc"}, "invalid or repeated sign-off"),
+                ("an answers digest that is not a digest", {"answers_sha256": "abc"}, "invalid or repeated sign-off"),
+            ):
+                record = copy.deepcopy(original)
+                record["signoffs"][0].update(changes)
+                path.write_text(json.dumps(record), encoding="utf-8")
+                with self.subTest(label), self.assertRaisesRegex(ValueError, message):
+                    self.build_signed(evidence)
+            path.write_text(json.dumps(original), encoding="utf-8")
+            self.assertTrue(self.build_signed(evidence)["scorecards"][0]["signed_off"])
+
+    def test_a_sign_off_covers_every_run_and_every_fingerprint_not_just_the_first_answer(self):
+        stamp = {"instructions_sha256": "a" * 64, "context_sha256": "b" * 64}
+        other = "c" * 64
+        cases = {"sample": {"template_id": SUPPORT_ID}}
+
+        def digest(answer=None, repeat=None, metric=None, extra_run=False):
+            first = {"text": "First", "receipts": [], **stamp, **(answer or {})}
+            second = {"text": "Second", "receipts": [], **stamp, **(repeat or {})}
+            runs = {2: second, **({3: dict(second)} if extra_run else {})}
+            return scorecards.template_digests(
+                cases, {"sample": ("direct", first)}, {"sample": runs}, {"sample": {**stamp, **(metric or {})}}
+            )[SUPPORT_ID]
+
+        base = digest()
+        self.assertEqual(base, digest())
+        for label, changes in (
+            ("the first answer", {"answer": {"text": "Other"}}),
+            ("the first receipts", {"answer": {"receipts": [{"tool": "lookup"}]}}),
+            ("the first instructions", {"answer": {"instructions_sha256": other}}),
+            ("the first context", {"answer": {"context_sha256": other}}),
+            ("a repeat answer", {"repeat": {"text": "Other"}}),
+            ("a repeat's receipts", {"repeat": {"receipts": [{"tool": "lookup"}]}}),
+            ("a repeat's instructions", {"repeat": {"instructions_sha256": other}}),
+            ("a repeat's context", {"repeat": {"context_sha256": other}}),
+            ("the metrics row's instructions", {"metric": {"instructions_sha256": other}}),
+            ("the metrics row's context", {"metric": {"context_sha256": other}}),
+            ("one more repeat", {"extra_run": True}),
+        ):
+            with self.subTest(label):
+                self.assertNotEqual(base, digest(**changes))
+
+    def test_a_changed_repeat_run_or_receipt_voids_the_sign_off(self):
+        with tempfile.TemporaryDirectory() as folder:
+            evidence = self.evidence(folder, INTAKE_GOOD, [(2, INTAKE_GOOD)])
+            self.sign(evidence)
+            self.assertTrue(self.build_signed(evidence)["scorecards"][0]["signed_off"])
+            repeats = evidence["repeats_path"]
+            original = repeats.read_text(encoding="utf-8")
+            for label, change in (
+                ("the answer of a repeat", {"text": INTAKE_GOOD + " Also noted."}),
+                ("the receipts of a repeat", {"receipts": [{"tool": "lookup_vendor_contract"}]}),
+            ):
+                row = {**json.loads(original), **change}
+                repeats.write_text(json.dumps(row) + "\n", encoding="utf-8")
+                with self.subTest(label), self.assertRaisesRegex(
+                        ValueError, f"{INTAKE}: the answers changed after the sign-off; read them again"):
+                    self.build_signed(evidence)
+
+    def test_changing_checks_or_rubric_keeps_rows_valid_but_needs_a_new_sign_off(self):
+        case = next(item for item in scorecards.load_cases()["cases"] if item["id"] == INTAKE_SAMPLE)
+        with tempfile.TemporaryDirectory() as folder:
+            evidence = self.evidence(folder, INTAKE_GOOD, [(2, INTAKE_GOOD)], context=scorecards.context_digest(case))
+            self.sign(evidence)
+            self.assertTrue(self.build_signed(evidence)["scorecards"][0]["signed_off"])
+            cases_path = evidence["cases_path"]
+            original = json.loads(cases_path.read_text(encoding="utf-8"))
+            for label, change in (
+                ("a check", lambda item: item["checks"].update(must_include=["4.2"])),
+                ("the rubric", lambda item: item.update(rubric=item["rubric"] + " Also cite the memo.")),
+            ):
+                data = copy.deepcopy(original)
+                change(data["cases"][0])
+                cases_path.write_text(json.dumps(data), encoding="utf-8")
+                with self.subTest(label):
+                    # The rows are still the ones recorded for this input, and are scored again with the new checks.
+                    self.assertEqual(scorecards.context_digest(data["cases"][0]), scorecards.context_digest(case))
+                    self.assertFalse(self.build_signed(evidence, signoffs_path=Path(folder) / "unsigned.json")
+                                     ["scorecards"][0]["signed_off"])
+                    with self.assertRaisesRegex(
+                            ValueError, f"{INTAKE}: the checks or rubric changed after the sign-off; read the answers"):
+                        self.build_signed(evidence)
+                    self.sign(evidence)
+                    self.assertTrue(self.build_signed(evidence)["scorecards"][0]["signed_off"])
+                    cases_path.write_text(json.dumps(original), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "the checks or rubric changed after the sign-off"):
+                        self.build_signed(evidence)
+                    self.sign(evidence)
+
+    def test_the_sign_off_checks_digest_follows_every_turns_checks_and_rubric_and_nothing_else(self):
+        case = next(item for item in scorecards.load_cases()["cases"] if item["id"] == SUPPORT_MULTI)
+        cases, answers = {SUPPORT_MULTI: case}, {SUPPORT_MULTI: ("direct", {})}
+        before = scorecards.checks_digests(cases, answers)
+        self.assertEqual(set(before), {SUPPORT_ID})
+        for label, change in (
+            ("the checks", lambda item: item["checks"].update(asks_question=False)),
+            ("the rubric", lambda item: item.update(rubric="Something else.")),
+            ("a follow-up's checks", lambda item: item["follow_ups"][0]["checks"].update(must_include=["other"])),
+            ("a follow-up's rubric", lambda item: item["follow_ups"][0].update(rubric="Something else.")),
+        ):
+            changed = copy.deepcopy(case)
+            change(changed)
+            with self.subTest(label):
+                self.assertNotEqual(scorecards.checks_digests({SUPPORT_MULTI: changed}, answers), before)
+        for label, change in (
+            ("the input", lambda item: item.update(input=item["input"] + " More.")),
+            ("a follow-up's input", lambda item: item["follow_ups"][0].update(input="Another question.")),
+        ):
+            changed = copy.deepcopy(case)
+            change(changed)
+            with self.subTest(label):
+                self.assertEqual(scorecards.checks_digests({SUPPORT_MULTI: changed}, answers), before)
+
+    def test_the_review_date_defaults_to_today_in_utc(self):
+        class Clock(datetime.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(2026, 10, 2, 23, 30, tzinfo=datetime.timezone.utc).astimezone(tz)
+
+        with mock.patch.object(scorecards, "datetime", SimpleNamespace(datetime=Clock, timezone=datetime.timezone)):
+            self.assertEqual(scorecards._today(), "2026-10-02")
+
+        recorded = []
+
+        def record(reviewer, reviewed_on, template_ids, **keywords):
+            recorded.append(reviewed_on)
+            return list(template_ids)
+
+        with tempfile.TemporaryDirectory() as folder:
+            with (mock.patch.object(scorecards, "_today", return_value="2026-10-02"),
+                  mock.patch.object(scorecards, "record_signoff", record),
+                  mock.patch.object(scorecards, "build", return_value={"scorecards": []}),
+                  mock.patch.object(scorecards, "OUTPUT", Path(folder) / "scorecards.json"),
+                  mock.patch.object(scorecards, "HERE", Path(folder) / "evaluations"),
+                  contextlib.redirect_stdout(io.StringIO())):
+                self.assertEqual(scorecards.main(["signoff", "--reviewer", "Pat Reviewer", INTAKE]), 0)
+        self.assertEqual(recorded, ["2026-10-02"])
 
     def test_the_recorded_answers_come_from_one_direct_run(self):
         cards = scorecards.build()["scorecards"]
@@ -328,7 +538,8 @@ class ScorecardTests(unittest.TestCase):
             answers.write_text(answers.read_text(encoding="utf-8") * 2, encoding="utf-8")
             with self.assertRaisesRegex(ValueError, f"answers.jsonl: {INTAKE_SAMPLE} has an answer more than once"):
                 scorecards.record_signoff("Pat Reviewer", "2026-09-30", [INTAKE], path=signoffs,
-                                          runs=evidence["runs"])
+                                          runs=evidence["runs"], cases_path=evidence["cases_path"],
+                                          metrics_path=evidence["metrics_path"], repeats_path=evidence["repeats_path"])
             self.assertFalse(signoffs.exists())
 
     def test_answers_must_come_from_the_instructions_the_lab_serves(self):
@@ -535,110 +746,19 @@ class ScorecardTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "test input, fixtures or tools of finance-contract-control"):
                     scorecards.build(**evidence)
 
-    def test_a_row_recorded_before_context_fingerprints_is_checked_against_the_baseline(self):
-        good = INTAKE_GOOD
-        case = next(item for item in scorecards.load_cases()["cases"] if item["id"] == INTAKE_SAMPLE)
+    def test_every_recorded_row_carries_its_own_context_fingerprint(self):
+        for path in (scorecards.ANSWERS, scorecards.METRICS, scorecards.REPEATS):
+            rows = scorecards._lines(path)
+            self.assertTrue(rows, path.name)
+            for row in rows:
+                self.assertRegex(str(row.get("context_sha256")), r"^[0-9a-f]{64}$",
+                                 f"{path.name}: {row.get('case_id')} run {row.get('run', 1)} has no context fingerprint")
+
+    def test_a_row_with_no_context_fingerprint_is_stale_and_names_the_command_that_records_it_again(self):
         with tempfile.TemporaryDirectory() as folder:
-            legacy = {**self.evidence(folder, good, [(2, good)]), "verify_context": True}
-            baseline = Path(folder) / "baseline.json"
-
-            def write_baseline(value, **changes):
-                record = {"schema_version": 1, "basis": "Checked against history.", "generated_on": "2026-11-03",
-                          "cases": {INTAKE_SAMPLE: value}, **changes}
-                baseline.write_text(json.dumps(record), encoding="utf-8")
-                return {**legacy, "context_baseline_path": baseline}
-
-            # No baseline, or no entry for the case: closed, with the way to record it again.
+            evidence = {**self.evidence(folder, INTAKE_GOOD, [(2, INTAKE_GOOD)]), "verify_context": True}
             with self.assertRaisesRegex(ValueError, r"no valid context fingerprint.*library_runs\.py record"):
-                scorecards.build(**legacy)
-            with self.assertRaisesRegex(ValueError, "no valid context fingerprint"):
-                scorecards.build(**write_baseline("a" * 64, cases={"another-case": "a" * 64}))
-            # An entry for the current context vouches for the legacy rows; any other entry doesn't.
-            self.assertTrue(scorecards.build(**write_baseline(scorecards.context_digest(case)))["scorecards"])
-            with self.assertRaisesRegex(ValueError, f"test input, fixtures or tools of {INTAKE} changed"):
-                scorecards.build(**write_baseline("a" * 64))
-            # A row's own fingerprint wins over the baseline, so a stamped row can't borrow an entry.
-            stamped = self.evidence(folder, good, [(2, good)], context="a" * 64)
-            with self.assertRaisesRegex(ValueError, f"test input, fixtures or tools of {INTAKE} changed"):
-                scorecards.build(**{**stamped, "context_baseline_path": write_baseline(
-                    scorecards.context_digest(case))["context_baseline_path"], "verify_context": True})
-            # A baseline that is malformed stops the build rather than being ignored.
-            for label, changes in (("version", {"schema_version": 2}), ("basis", {"basis": " "}),
-                                   ("date", {"generated_on": "soon"}), ("cases", {"cases": []})):
-                with self.subTest(label), self.assertRaisesRegex(ValueError, "baseline.json: needs schema_version 1"):
-                    scorecards.build(**write_baseline(scorecards.context_digest(case), **changes))
-            with self.assertRaisesRegex(ValueError, "baseline.json: needs schema_version 1"):
-                scorecards.build(**write_baseline("not-a-digest"))
-            self.assertEqual(scorecards.load_context_baseline(Path(folder) / "missing.json"), {})
-
-    def test_the_baseline_command_records_what_each_unstamped_case_has_now_and_never_edits_it(self):
-        good = INTAKE_GOOD
-        case = next(item for item in scorecards.load_cases()["cases"] if item["id"] == INTAKE_SAMPLE)
-        with tempfile.TemporaryDirectory() as folder:
-            evidence = self.evidence(folder, good, [(2, good)])
-            baseline = Path(folder) / "baseline.json"
-            options = {"path": baseline, "cases_path": evidence["cases_path"], "runs": evidence["runs"],
-                       "metrics_path": evidence["metrics_path"], "repeats_path": evidence["repeats_path"]}
-            for basis, date in (("", "2026-11-03"), ("  ", "2026-11-03"), ("Checked.", "03/11/2026")):
-                with self.assertRaises(ValueError):
-                    scorecards.write_context_baseline(basis, date, **options)
-            self.assertFalse(baseline.exists())
-
-            self.assertEqual(scorecards.write_context_baseline("Checked against history.", "2026-11-03", **options),
-                             [INTAKE_SAMPLE])
-            record = json.loads(baseline.read_text(encoding="utf-8"))
-            self.assertEqual(record, {"schema_version": 1, "basis": "Checked against history.",
-                                      "generated_on": "2026-11-03",
-                                      "cases": {INTAKE_SAMPLE: scorecards.context_digest(case)}})
-            built = scorecards.build(**{**evidence, "verify_context": True, "context_baseline_path": baseline})
-            self.assertTrue(built["scorecards"])
-
-            before = baseline.read_bytes()
-            with self.assertRaisesRegex(ValueError, "already exists"):
-                scorecards.write_context_baseline("Other basis.", "2026-11-04", **options)
-            self.assertEqual(baseline.read_bytes(), before)
-
-    def test_the_baseline_command_has_nothing_to_do_when_every_row_is_stamped(self):
-        good = INTAKE_GOOD
-        case = next(item for item in scorecards.load_cases()["cases"] if item["id"] == INTAKE_SAMPLE)
-        with tempfile.TemporaryDirectory() as folder:
-            evidence = self.evidence(folder, good, [(2, good)], context=scorecards.context_digest(case))
-            baseline = Path(folder) / "baseline.json"
-            with self.assertRaisesRegex(ValueError, "nothing to baseline"):
-                scorecards.write_context_baseline(
-                    "Checked.", "2026-11-03", path=baseline, cases_path=evidence["cases_path"], runs=evidence["runs"],
-                    metrics_path=evidence["metrics_path"], repeats_path=evidence["repeats_path"])
-            self.assertFalse(baseline.exists())
-
-    def test_the_baseline_command_line_needs_a_basis_and_reports_what_it_wrote(self):
-        good = INTAKE_GOOD
-        with tempfile.TemporaryDirectory() as folder:
-            evidence = self.evidence(folder, good, [(2, good)])
-            baseline = Path(folder) / "baseline.json"
-
-            def command(*arguments):
-                out, err = io.StringIO(), io.StringIO()
-                defaults = (evidence["cases_path"], evidence["runs"], evidence["metrics_path"], evidence["repeats_path"])
-                real = scorecards.write_context_baseline
-                with (mock.patch.object(scorecards, "write_context_baseline", lambda basis, on: real(
-                        basis, on, baseline, *defaults)), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err)):
-                    try:
-                        code = scorecards.main(list(arguments))
-                    except SystemExit as stop:
-                        code = stop.code
-                return code, out.getvalue(), err.getvalue()
-
-            code, _, err = command("baseline")
-            self.assertEqual(code, 2)
-            self.assertIn("baseline needs --basis", err)
-            self.assertFalse(baseline.exists())
-            code, out, _ = command("baseline", "--basis", "Checked against history.", "--on", "2026-11-03")
-            self.assertEqual(code, 0)
-            self.assertIn("for 1 case(s)", out)
-            self.assertTrue(baseline.exists())
-            code, _, err = command("baseline", "--basis", "Again.", "--on", "2026-11-04")
-            self.assertNotEqual(code, 0)
-            self.assertIn("already exists", err)
+                scorecards.build(**evidence)
 
     def test_every_recorded_answer_needs_a_list_of_tool_receipts(self):
         good = INTAKE_GOOD
@@ -725,7 +845,7 @@ class ScorecardTests(unittest.TestCase):
                 "runs": (("run", write("answers.jsonl", answers)),), "metrics_path": write("metrics.jsonl", metrics),
                 "repeats_path": write("repeats.jsonl", rows) if rows else None,
                 "signoffs_path": Path(folder) / "none.json", "verify_instructions": bool(digest),
-                "verify_context": bool(context), "context_baseline_path": Path(folder) / "no-baseline.json"}
+                "verify_context": bool(context)}
 
     def test_token_cost_prices_cached_input_separately(self):
         prices = {"models": {"m": {"input": 2.0, "cached_input": 0.5, "output": 8.0}}}

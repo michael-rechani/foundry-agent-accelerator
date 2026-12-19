@@ -1,4 +1,6 @@
 import asyncio
+import functools
+import json
 import os
 import re
 from urllib.parse import urlparse
@@ -17,6 +19,7 @@ if __package__:
         validate_token_scope,
         wrap_tools_with_mcp,
     )
+    from .router_context import router_chat_middleware
 else:
     from demo_tools import PROMPT_ONLY_ID, TEMPLATE_IDS, create_demo_tools, create_knowledge_tools
     from mcp_client import (
@@ -31,6 +34,7 @@ else:
         validate_token_scope,
         wrap_tools_with_mcp,
     )
+    from router_context import router_chat_middleware
 
 
 # Portable bundles use this marker to identify runtimes that honor the setting.
@@ -94,6 +98,42 @@ def demo_policy(template_id):
             "stay under a threshold; label purchase requests UNSENT DRAFT.\n\n"
         )
     return DEMO_POLICY
+
+
+def router_request_headers(model_name):
+    """Opt model-router deployments into adaptive session affinity (preview).
+
+    The header keeps a conversation on one underlying model while its prompt cache is warm, so a
+    tool loop is not re-routed every round. Other deployments get no extra header.
+    """
+    if "router" in model_name.lower():
+        return {"Foundry-Features": "ModelRouterControls=V1Preview"}
+    return None
+
+
+def report_input_errors(tools):
+    """Show the model why a tool rejected its input.
+
+    The framework turns any tool exception into "Error: Function failed.", so the model retries the
+    same mistake blindly until the loop stops after three errors in a row. The tools raise ValueError
+    with a short message about the caller's input; returning it as a result, in the same
+    {"status": "failed", "error": ...} shape the MCP tool server uses, lets the model fix the input
+    on the next try.
+    """
+    def guard(tool):
+        @functools.wraps(tool)
+        def guarded(*args, **kwargs):
+            try:
+                return tool(*args, **kwargs)
+            except ValueError as problem:
+                message = str(problem)
+                if message.startswith("{"):
+                    return message
+                return json.dumps({"status": "failed", "error": message})
+
+        return guarded
+
+    return [guard(tool) for tool in tools]
 
 
 def _optional_setting(environment, key, validator, *, strip=False, **validator_kwargs):
@@ -570,7 +610,10 @@ def build_agent(credential, environment=None):
             template_id=config["DEMO_TEMPLATE_ID"],
             token_provider=token_provider,
         )
+    tools = report_input_errors(tools)
     options = {"store": False}
+    if tools:
+        options["allow_multiple_tool_calls"] = True
     if tools and config["AGENT_INCLUDE_ENCRYPTED_REASONING"]:
         options["include"] = ["reasoning.encrypted_content"]
     knowledge_note = (
@@ -595,6 +638,7 @@ def build_agent(credential, environment=None):
             model=config["FOUNDRY_MODEL_NAME"],
             credential=credential,
             allow_preview=True,
+            default_headers=router_request_headers(config["FOUNDRY_MODEL_NAME"]),
         )
     return Agent(
         client=chat_client,
@@ -605,6 +649,7 @@ def build_agent(credential, environment=None):
         middleware=[
             _separate_round_text_middleware(),
             _stateless_reasoning_compaction_middleware(),
+            *router_chat_middleware(config["FOUNDRY_MODEL_NAME"]),
         ],
     )
 

@@ -46,7 +46,7 @@ class PublishFlagshipTests(unittest.TestCase):
             self.assertEqual(profile.agent_kind, "hosted")
             self.assertIsNotNone(profile.code_archive)
             with ZipFile(io.BytesIO(profile.code_archive)) as archive:
-                self.assertEqual(set(archive.namelist()), {"main.py", "demo_tools.py", "mcp_client.py", "requirements.txt"})
+                self.assertEqual(set(archive.namelist()), {"main.py", "demo_tools.py", "mcp_client.py", "router_context.py", "requirements.txt"})
 
             env = {
                 **dict(profile.environment_variables),
@@ -119,6 +119,34 @@ class PublishFlagshipTests(unittest.TestCase):
         self.assertEqual(dispatched[0][1].smoke_test_prompt, "")
         self.assertEqual(dispatched[1][0].name, "purchasing-order-assistant-agent")
         self.assertEqual(dict(dispatched[1][0].environment_variables)["DEMO_TEMPLATE_ID"], "purchasing-order-assistant")
+        self.assertEqual([deploy_args.idle_timeout_minutes for _, deploy_args in dispatched], [30, 30])
+
+    def test_idle_timeout_option_reaches_deploy_and_rejects_out_of_range_values(self) -> None:
+        dispatched = []
+        base = ["--endpoint", self.ENDPOINT, "--model", "model-router", "--agent", "customer-support-escalation"]
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            patch.object(publish_flagship, "deploy", side_effect=lambda profile, args: dispatched.append(args)),
+            redirect_stdout(io.StringIO()),
+        ):
+            publish_flagship.main([*base, "--idle-timeout-minutes", "45"])
+            for minutes in ("1", "241"):
+                with self.subTest(minutes=minutes), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    publish_flagship.main([*base, "--idle-timeout-minutes", minutes])
+        self.assertEqual([args.idle_timeout_minutes for args in dispatched], [45])
+
+    def test_memory_snapshot_is_off_unless_the_flag_is_given(self) -> None:
+        dispatched = []
+        base = ["--endpoint", self.ENDPOINT, "--model", "model-router", "--agent", "customer-support-escalation", "--skip-smoke-test"]
+
+        with (
+            patch.object(publish_flagship, "deploy", side_effect=lambda profile, args: dispatched.append(args)),
+            redirect_stdout(io.StringIO()),
+        ):
+            publish_flagship.main(base)
+            publish_flagship.main([*base, "--memory-snapshot"])
+
+        self.assertEqual([args.enable_memory_snapshot for args in dispatched], [False, True])
 
     def test_integration_flags_inject_into_hosted_profiles_only_and_leave_prompt_agent_untouched(self) -> None:
         dispatched = []

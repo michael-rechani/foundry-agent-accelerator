@@ -22,7 +22,7 @@ import scorecards
 # library_runs puts workbench/ on sys.path, which these imports need.
 from agent_runtime.main import DEMO_POLICY
 from agent_templates import TEMPLATE_METADATA, TEMPLATES
-from library_rules import CONTEXT_KEY, without_context
+from library_rules import CONTEXT_KEY
 # demo_tools is the top-level module scorecards reads the tools' test context from.
 import demo_tools
 
@@ -188,7 +188,7 @@ class LabFiles(Scratch):
         self.files = lr.Files(
             cases=self.root / "cases.json", answers=self.root / "answers.jsonl", metrics=self.root / "metrics.jsonl",
             repeats=self.root / "repeats.jsonl", prices=self.root / "prices.json", signoffs=self.root / "signoffs.json",
-            baseline=self.root / "context-baseline.json", journals=self.root / "journals")
+            journals=self.root / "journals")
         self.files.cases.write_text(json.dumps(mini_cases()), encoding="utf-8")
         shutil.copyfile(scorecards.PRICES, self.files.prices)
         self.write_evidence()
@@ -231,7 +231,8 @@ class LabFiles(Scratch):
 
     def sign_off(self, *template_ids):
         scorecards.record_signoff("Reviewer One", "2026-09-30", list(template_ids), path=self.files.signoffs,
-                                  cases_path=self.files.cases, runs=(("direct", self.files.answers),))
+                                  cases_path=self.files.cases, runs=(("direct", self.files.answers),),
+                                  metrics_path=self.files.metrics, repeats_path=self.files.repeats)
 
     def run_main(self, *argv, foundry=None, environ=None, today=TODAY):
         foundry = foundry or self.foundry()
@@ -251,8 +252,7 @@ class LabFiles(Scratch):
     def build(self):
         return scorecards.build(cases_path=self.files.cases, runs=(("direct", self.files.answers),),
                                 metrics_path=self.files.metrics, prices_path=self.files.prices,
-                                signoffs_path=self.files.signoffs, repeats_path=self.files.repeats,
-                                context_baseline_path=self.files.baseline)
+                                signoffs_path=self.files.signoffs, repeats_path=self.files.repeats)
 
     def dates(self):
         return {card["template_id"]: card["tested_on"] for card in self.build()["scorecards"]}
@@ -820,36 +820,12 @@ class StatusTests(LabFiles):
         self.assertRegex(result.out, rf"(?m)^{DOC} +current ")
         self.assertIn("12 of 12 recorded rows came from other test inputs or tools", result.out)
 
-    def test_rows_recorded_before_context_fingerprints_are_current_only_with_a_baseline_entry(self):
+    def test_rows_recorded_without_a_context_fingerprint_are_stale(self):
         self.write_evidence(replace={DOC: tuple(unstamped(rows) for rows in recorded_rows(DOC))})
-        contexts = self.item(DOC).contexts
-
-        def write_baseline(cases, **changes):
-            record = {"schema_version": 1, "basis": "Checked against history.", "generated_on": "2026-11-03",
-                      "cases": cases, **changes}
-            self.files.baseline.write_text(json.dumps(record), encoding="utf-8")
-
         result = self.status()
         self.assertRegex(result.out, rf"(?m)^{DOC} +stale ")
         self.assertIn("12 of 12 recorded rows came from other test inputs or tools, "
                       "or carry no context fingerprint", result.out)
-        write_baseline(contexts)
-        result = self.status()
-        self.assertEqual((result.code, result.err), (0, ""))
-        self.assertRegex(result.out, rf"(?m)^{DOC} +current ")
-        # An entry for only one case, or for a case's old context, leaves that case's rows stale.
-        write_baseline({CASE_IDS[DOC][0]: contexts[CASE_IDS[DOC][0]]})
-        self.assertRegex(self.status().out, rf"(?m)^{DOC} +stale ")
-        write_baseline({**contexts, CASE_IDS[DOC][0]: "0" * 64})
-        self.assertRegex(self.status().out, rf"(?m)^{DOC} +stale ")
-
-    def test_an_unreadable_baseline_stops_it(self):
-        for label, text in (("not json", "{"), ("wrong shape", json.dumps({"schema_version": 2}))):
-            self.files.baseline.write_text(text, encoding="utf-8")
-            with self.subTest(label):
-                result = self.status()
-                self.assertEqual((result.code, result.out), (2, ""))
-                self.assertIn("context-baseline.json can't be read", result.err)
 
     def test_missing_or_doubled_rows_make_an_agent_incomplete(self):
         answers, metrics, repeats = recorded_rows(DOC)
@@ -1539,10 +1515,7 @@ class RepositoryTests(unittest.TestCase):
             rows = lr.read_rows(path)
             self.assertTrue(rows, path.name)
             for row in rows:
-                # Rows recorded before the context fingerprint lack that one key, and the baseline covers them.
-                legacy = CONTEXT_KEY not in row
-                expected = lr.project(row, without_context(keys) if legacy else keys)
-                self.assertEqual(tuple(row), tuple(expected), path.name)
+                self.assertEqual(tuple(row), tuple(lr.project(row, keys)), path.name)
 
     def test_a_plan_for_real_agents_changes_nothing_and_calls_nobody(self):
         files = lr.Files()
