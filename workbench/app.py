@@ -69,6 +69,10 @@ LOGGER = logging.getLogger("uvicorn.error")
 MAX_CHARACTERS = 60000
 MAX_HISTORY_TURNS = 10
 MAX_REUSED_SESSIONS = 512
+WARM_TIMEOUT_SECONDS = 20
+WARM_JOIN_SECONDS = 6
+MAX_WARMING_SESSIONS = 8
+WARM_READY_STATES = {"active", "idle"}
 REPLY_BULLET = re.compile(r"^[ \t]*[-*+][ \t]+(\S[^\r\n]*)", re.MULTILINE)
 FOUNDRY_SCOPE = "https://ai.azure.com/.default"
 THREAD = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\Z")
@@ -167,6 +171,7 @@ class Settings:
     creation: CreationSettings = field(default_factory=CreationSettings)
     entra_auth: EntraAuthSettings = field(default_factory=EntraAuthSettings)
     session_reuse_seconds: float = 600
+    session_warm: bool = True
     library_preview: bool = True
     unfinished_agents: bool = False
     budget_alerts: bool = False
@@ -203,6 +208,9 @@ class Settings:
         library_preview = os.getenv("WORKBENCH_LIBRARY_PREVIEW_ENABLED", "true")
         if library_preview not in {"true", "false"}:
             raise ValueError("WORKBENCH_LIBRARY_PREVIEW_ENABLED must be true or false")
+        session_warm = os.getenv("WORKBENCH_SESSION_WARM_ENABLED", "true")
+        if session_warm not in {"true", "false"}:
+            raise ValueError("WORKBENCH_SESSION_WARM_ENABLED must be true or false")
         unfinished_agents = os.getenv("WORKBENCH_UNFINISHED_AGENTS_ENABLED", "false")
         if unfinished_agents not in {"true", "false"}:
             raise ValueError("WORKBENCH_UNFINISHED_AGENTS_ENABLED must be true or false")
@@ -253,6 +261,7 @@ class Settings:
                title=os.getenv("WORKBENCH_TITLE", "Foundry Agent Lab"), creation=CreationSettings.from_env(),
                entra_auth=EntraAuthSettings.from_env(),
                session_reuse_seconds=float(os.getenv("WORKBENCH_SESSION_REUSE_SECONDS", "600")),
+               session_warm=session_warm == "true",
                library_preview=library_preview == "true", unfinished_agents=unfinished_agents == "true",
                budget_alerts=budget_alerts == "true",
                foundry_project_id=os.getenv("WORKBENCH_FOUNDRY_PROJECT_ID", ""), model_limits=model_limits,
@@ -291,6 +300,8 @@ class Settings:
             private_presenter_mode=self.creation.private_presenter_mode,
         )
         self.creation.validate(self.mode, entra_enabled=self.entra_auth.enabled)
+        if type(self.session_warm) is not bool:
+            raise ValueError("Session warm-up enablement must be a boolean")
         if type(self.library_preview) is not bool:
             raise ValueError("Library preview enablement must be a boolean")
         if type(self.unfinished_agents) is not bool:
@@ -644,6 +655,21 @@ def _telemetry_error_code(problem):
     return "backend_unavailable"
 
 
+def _field(value, name):
+    getter = getattr(value, "get", None)
+    return getter(name) if callable(getter) else getattr(value, name, None)
+
+
+def routed_agent_version(record):
+    """Return the agent version that new sessions run on, or None when the endpoint splits traffic."""
+    rules = _field(_field(_field(record, "agent_endpoint"), "version_selector"), "version_selection_rules")
+    if rules:
+        version = _field(rules[0], "agent_version") if len(rules) == 1 else None
+    else:
+        version = _field(_field(_field(record, "versions"), "latest"), "version")
+    return str(version) if version else None
+
+
 class FoundryGateway:
     def __init__(
         self,
@@ -677,6 +703,7 @@ class FoundryGateway:
         self._credential = self._project = self._http_client = None
         self._sessions = {}
         self._triage_pin_resume_at = 0.0
+        self._warming = {}
 
     async def check(self, agents, timings=None):
         """Sign in, then read each agent. `timings` gets the step in progress, durations (ms), and per-agent results."""
@@ -772,9 +799,8 @@ class FoundryGateway:
                     agent_name=agent["agent"], timeout=self.settings.timeout, max_retries=0, http_client=self._http_client,
                 )
                 # A chat thread reuses its Foundry session to skip a hosted sandbox cold start. Prompt agents have no sandbox container.
-                is_prompt = agent.get("agent_kind") == "prompt"
-                key = (thread, agent["agent"]) if (not is_prompt and thread and self.settings.session_reuse_seconds > 0) else None
-                leased = self._sessions.pop(key, None) if key else None
+                key = self._session_key(agent, thread)
+                leased = await self._lease_session(key)
                 reuse = "hit" if leased else "miss" if key else "disabled"
                 if leased and time.monotonic() - leased[1] >= self.settings.session_reuse_seconds:
                     leased = None
@@ -980,6 +1006,85 @@ class FoundryGateway:
                 trace_recorder.mark_error(_telemetry_error_code(problem))
                 raise
 
+    def _session_key(self, agent, thread):
+        if agent.get("agent_kind") == "prompt" or not thread or self.settings.session_reuse_seconds <= 0:
+            return None
+        return (thread, agent["agent"])
+
+    def _fresh_session(self, key):
+        cached = self._sessions.get(key)
+        return bool(cached) and time.monotonic() - cached[1] < self.settings.session_reuse_seconds
+
+    async def _lease_session(self, key):
+        """Take the cached session for this key, first waiting briefly for a warm-up that is already running."""
+        if not key:
+            return None
+        warming = self._warming.get(key)
+        if warming is not None and not warming.done():
+            try:
+                await asyncio.wait_for(asyncio.shield(warming), WARM_JOIN_SECONDS)
+            except asyncio.CancelledError:
+                if not warming.cancelled():
+                    raise
+            except Exception as problem:
+                LOGGER.info(json.dumps({"event": "workbench_session_warm_join", "error_type": type(problem).__name__}))
+        return self._sessions.pop(key, None)
+
+    def warm_session(self, agent, thread):
+        """Start creating the thread's hosted session in the background. Returns skipped, ready or warming at once."""
+        key = self._session_key(agent, thread)
+        if key is None or not self.settings.session_warm or self.settings.mode != "private":
+            return "skipped"
+        if self._fresh_session(key):
+            return "ready"
+        task = self._warming.get(key)
+        if task is not None and not task.done():
+            return "warming"
+        if len(self._warming) >= MAX_WARMING_SESSIONS:
+            return "skipped"
+        task = asyncio.create_task(self._warm(key, agent))
+        self._warming[key] = task
+        task.add_done_callback(lambda done: self._warming.get(key) is done and self._warming.pop(key, None))
+        return "warming"
+
+    async def _warm(self, key, agent):
+        """Create the hosted session with no model call and cache it for the thread's first turn. Never raises."""
+        started, outcome, error_type = time.monotonic(), "failed", None
+        try:
+            async with asyncio.timeout(WARM_TIMEOUT_SECONDS):
+                project = self._review_project()
+                version = routed_agent_version(await project.agents.get(agent["agent"]))
+                if version is None:
+                    outcome = "unrouted"
+                    return
+                from azure.ai.projects.models import VersionRefIndicator
+
+                session = await project.agents.create_session(
+                    agent["agent"], version_indicator=VersionRefIndicator(agent_version=version))
+                session_id = _field(session, "agent_session_id")
+                while _field(session, "status") not in WARM_READY_STATES and isinstance(session_id, str):
+                    if _field(session, "status") != "creating":
+                        outcome = "not_ready"
+                        return
+                    await asyncio.sleep(0.5)
+                    session = await project.agents.get_session(agent["agent"], session_id)
+                if not isinstance(session_id, str) or not session_id:
+                    return
+                if self._fresh_session(key):
+                    outcome = "superseded"
+                    await project.agents.delete_session(agent["agent"], session_id)
+                else:
+                    self._keep_session(key, session_id, started)
+                    outcome = "ready"
+        except Exception as problem:
+            error_type = type(problem).__name__
+        finally:
+            fields = {"event": "workbench_session_warm", "agent": agent.get("agent"), "outcome": outcome,
+                      "elapsed_ms": round((time.monotonic() - started) * 1000)}
+            if error_type:
+                fields["error_type"] = error_type
+            LOGGER.info(json.dumps(fields))
+
     def _keep_session(self, key, session_id, created):
         now, reuse = time.monotonic(), self.settings.session_reuse_seconds
         if not isinstance(session_id, str) or not session_id or now - created >= reuse:
@@ -998,6 +1103,10 @@ class FoundryGateway:
 
     async def close(self):
         self._sessions = {}
+        warming, self._warming = list(self._warming.values()), {}
+        for task in warming:
+            task.cancel()
+        await asyncio.gather(*warming, return_exceptions=True)
         http_client, project, credential = self._http_client, self._project, self._credential
         self._credential = self._project = self._http_client = None
         if http_client is not None:
@@ -1122,6 +1231,8 @@ class ChatReviews:
     def __init__(self, settings, registry, gateway, created_agents, gate, budgets):
         self.settings, self.registry, self.gateway = settings, registry, gateway
         self.created_agents, self.gate, self.budgets = created_agents, gate, budgets
+        # Warm-ups make no model call, so they have their own small budget instead of taking chat slots.
+        self.warm_gate = RateGate(per_minute=10, concurrent=1)
 
     def deployment_for(self, agent):
         """The model deployment a turn will use, or None for a prebuilt agent that doesn't declare one in agents.json."""
@@ -1178,6 +1289,24 @@ class ChatReviews:
             record_request_failure(request, problem, "cosmos")
             return None, self.error(request, 503, "agents_unavailable")
         return (agent, None) if agent is not None else (None, self.error(request, 400, "invalid_request"))
+
+    async def warm(self, request: Request):
+        """POST /api/warm: start a hosted agent's session in the background so the chat's first turn skips the cold start."""
+        if not request_allowed(request, self.settings.origins):
+            return self.error(request, 403, "request_not_allowed")
+        data, rejection = await self.read_json(request)
+        if rejection is not None:
+            return rejection
+        if (not isinstance(data, dict) or set(data) != {"agent_id", "thread"}
+                or not isinstance(data["agent_id"], str) or not isinstance(data["thread"], str)
+                or not THREAD.fullmatch(data["thread"]) or data["agent_id"] not in self.registry):
+            return self.error(request, 400, "invalid_request")
+        warm_session = getattr(self.gateway, "warm_session", None)
+        if self.settings.mode != "private" or not self.settings.session_warm or warm_session is None:
+            return JSONResponse({"status": "skipped"}, status_code=202)
+        if not self.warm_gate.try_admit():
+            return self.busy(request, 60)
+        return JSONResponse({"status": warm_session(self.registry[data["agent_id"]], data["thread"])}, status_code=202)
 
     async def execute(self, request: Request, lease=None):
         if not request_allowed(request, self.settings.origins):
@@ -2041,6 +2170,7 @@ def create_app(
             "user": created_agents.signed_in_user(request),
             "library_preview": settings.library_preview_capability(),
             "budget_alerts": settings.mode == "private" and settings.budget_alerts,
+            "session_warm": settings.mode == "private" and settings.session_warm and settings.session_reuse_seconds > 0,
             "foundry_portal": settings.foundry_portal,
             "observability_url": settings.observability_url,
             "ai_gateway_enabled": bool(settings.ai_gateway_openai_base_url),
@@ -2095,6 +2225,7 @@ def create_app(
                 )
 
     application.add_api_route("/api/reviews", chat.admit, methods=["POST"])
+    application.add_api_route("/api/warm", chat.warm, methods=["POST"])
     application.include_router(history_router(settings, registry, history_store, created_agents))
     application.include_router(created_agents.router)
     application.include_router(design_loop.router)
