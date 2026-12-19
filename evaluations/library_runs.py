@@ -90,7 +90,6 @@ class Files:
     repeats: Path = scorecards.REPEATS
     prices: Path = scorecards.PRICES
     signoffs: Path = scorecards.SIGNOFFS
-    baseline: Path = scorecards.CONTEXT_BASELINE
     journals: Path = JOURNALS
 
     def journal(self, template_id):
@@ -369,13 +368,8 @@ def pick_templates(grouped, wanted):
 
 
 def load_evidence(files):
-    try:
-        baseline = scorecards.load_context_baseline(files.baseline)
-    except (OSError, ValueError) as error:
-        raise Stop(f"{shown(files.baseline)} can't be read ({error}). Rows recorded before context fingerprints "
-                   "can't be checked without it.", 2) from None
     return {"answers": read_rows(files.answers), "metrics": read_rows(files.metrics),
-            "repeats": read_rows(files.repeats), "baseline": baseline}
+            "repeats": read_rows(files.repeats)}
 
 
 def _dated(row):
@@ -394,9 +388,8 @@ def assess(template_id, cases, evidence):
         return Assessment("missing", ["no answers are recorded for this agent"], None, None)
     digest = scorecards.instructions_digest(template_id)
     old = sum(row.get("instructions_sha256") != digest for row in every)
-    contexts, baseline = {case["id"]: scorecards.context_digest(case) for case in cases}, evidence.get("baseline", {})
-    moved = sum(scorecards.recorded_context(row, row["case_id"], baseline) != contexts[row["case_id"]]
-                for row in every)
+    contexts = {case["id"]: scorecards.context_digest(case) for case in cases}
+    moved = sum(scorecards.recorded_context(row) != contexts[row["case_id"]] for row in every)
     problems = []
     for case_id in ids:
         answers = sum(row["case_id"] == case_id for row in mine["answers"])

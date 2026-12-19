@@ -86,7 +86,7 @@ Multi-turn evidence adds `turns`, an ordered list of `{input, text, receipts}`
 objects, to the answer and repeat rows. Every turn must pass its own checks;
 missing or reordered turns fail. The top-level `text` and `receipts` remain the
 first answer, while token counts, elapsed time and cost cover the whole
-conversation. Context fingerprints include every follow-up input, and a
+conversation. Context fingerprints include every follow-up input, and the
 sign-off fingerprint covers all recorded turn content. Changing a follow-up
 therefore requires new evidence, not relabeling an old single-turn answer.
 
@@ -193,16 +193,11 @@ rules as these cases. See [Agent creation](../agent-creation.md#test-a-draft-bef
 > `scorecards.py` refuses to build and `library_runs.py status` reports the agent
 > as stale, so a scorecard can't pass on evidence from a different test.
 >
-> Legacy rows recorded before this fingerprint existed keep their rows
-> unchanged and are checked against
-> [context-baseline.json](../../evaluations/evidence/context-baseline.json), which
-> holds the fingerprint each baselined case had when it was checked (currently
-> the 5 retained `document-intake` cases from the 2026-09-29 run), with the
-> basis for trusting it. A row's own `context_sha256` always wins over the
-> baseline, so new recordings never need an entry. `python scorecards.py baseline
-> --basis "<why these rows are trusted>"` adds entries for cases whose rows carry
-> no fingerprint, refuses to overwrite one, and writes nothing when every row is
-> already stamped. Don't run it to get past a stale agent. Record the agent again.
+> Every row must carry its own `context_sha256`. A row recorded without one is
+> stale: `scorecards.py` refuses to build and `library_runs.py status` tells you
+> to record that agent again. There's no baseline file to grandfather old rows in.
+> [context-baseline.json](../../evaluations/evidence/context-baseline.json) is no
+> longer read and can be deleted.
 >
 > **Tool receipts.** Every recorded answer must carry `receipts`, the list of
 > `{"tool": name}` calls the agent made, so a case's `expected_tools` check is
@@ -268,11 +263,24 @@ After a person has read an agent's answers, record it:
 python scorecards.py signoff --reviewer "Their Name" --all          # or name agents instead of --all
 ```
 
-That writes `evidence/signoffs.json` with the reviewer,
-the date and a fingerprint of the answers they read, then regenerates the Lab's
-copy. The scorecard then records **Signed off** with their name and the date. If an
-answer changes later, `scorecards.py` fails until someone reads that agent's
-answers again. Don't run `signoff` on someone else's behalf.
+That writes `evidence/signoffs.json` with the reviewer, the date, and two
+fingerprints: one of the answers they read, and one of the checks and rubric they
+read them against. The answers fingerprint covers every run (the answer a person
+reads and the repeats), each run's tool receipts, and the instruction and context
+fingerprints on every answer, metrics and repeat row. The checks fingerprint
+covers each case's `checks` and `rubric`, follow-up turns included. It then
+regenerates the Lab's copy, and the scorecard records **Signed off** with their
+name and the date. If any of those change
+later, `scorecards.py` fails until someone reads that agent's answers again.
+Editing a case's `checks` or `rubric` doesn't make the recorded rows stale, since
+answers are scored again on every build, but it does need a new sign-off. Don't
+run `signoff` on someone else's behalf.
+
+The review date defaults to today in UTC (`--on YYYY-MM-DD` sets it). It can't be
+in the future, and it can't be earlier than the newest `recorded_on` of the answers,
+metrics and repeat rows it covers. `signoff` checks every agent it names before it
+writes anything, `scorecards.py` checks the dates again on every build, and a
+hand-edited `signoffs.json` is held to the same rules.
 
 `--all` lists every agent that has recorded answers, even when an earlier
 sign-off of one of them is stale, and replaces that sign-off with the new one.
@@ -311,7 +319,7 @@ python library_runs.py record --templates customer-support-escalation --yes  # b
 - `status` lists each agent as **current**, **stale** (its rows came from other
   instructions, or from a different test input, fixtures, model profile or tools),
   **incomplete** or **missing**, and exits 0 only when all are current. It needs
-  no network, and stops with exit code 2 if `context-baseline.json` can't be read.
+  no network, and stops with exit code 2 if it can't read the evidence.
 - `record` without `--yes` prints the plan and sends nothing: the runs, the
   model for each agent, the tokens, cost and time its last recording took, and
   the pacing.
@@ -424,7 +432,8 @@ Foundry through the peered VNet.
 python scorecards.py write   # rebuild the Lab's copy of the results
 ```
 
-A sign-off covers the exact answers a person read, so an agent that had one stops
+A sign-off covers the exact answers a person read and the checks and rubric they
+read them against, so an agent that had one stops
 building ("the answers changed after the sign-off") until a person reads the new
 answers and signs off again. `library_runs.py` never records a sign-off. Until
 that's done, set `metadata.readiness` in
