@@ -21,7 +21,9 @@ from intent_router import (
     extract_intent_excerpt,
     fallback_target,
     parse_triage_response,
+    parse_triage_router_models,
     triage_model_for,
+    triage_router_options,
 )
 from log_capture import CapturedLabLogs
 from model_budget import ModelBudgets
@@ -110,6 +112,28 @@ class IntentRouterUnitTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(triage_model_for(self.settings), "model-router-triage")
         without_triage = replace(self.settings, triage_model="")
         self.assertEqual(triage_model_for(without_triage), "model-router")
+
+    def test_triage_router_options_pin_models_only_for_router_deployments(self):
+        expected = {
+            "extra_headers": {"Foundry-Features": "ModelRouterControls=V1Preview"},
+            "extra_body": {"routing_config": {
+                "mode": "cost",
+                "models": ["gpt-4.1-mini", "gpt-4.1-nano"],
+                "session_affinity": {"strategy": "none"},
+            }},
+        }
+        for deployment in ("model-router", "Model-Router-Triage"):
+            self.assertEqual(triage_router_options(deployment, ("gpt-4.1-mini", "gpt-4.1-nano")), expected)
+        self.assertEqual(triage_router_options("gpt-4.1", ("gpt-4.1-mini",)), {})
+        self.assertEqual(triage_router_options("model-router", ()), {})
+
+    def test_parse_triage_router_models_defaults_when_unset_and_disables_when_blank(self):
+        self.assertEqual(parse_triage_router_models(None), ("gpt-4.1-mini",))
+        self.assertEqual(parse_triage_router_models(""), ())
+        self.assertEqual(parse_triage_router_models(" gpt-4.1-nano , ,gpt-4.1-mini,gpt-4.1-nano"), ("gpt-4.1-nano", "gpt-4.1-mini"))
+        for bad in ("bad model", "gpt-4.1-mini;x", ",".join(f"m{index}" for index in range(9))):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "WORKBENCH_TRIAGE_ROUTER_MODELS"):
+                parse_triage_router_models(bad)
 
     def test_extract_intent_excerpt_bounds_length_and_strips_large_attachments(self):
         long_attachment = "Sensitive payload row " * 500

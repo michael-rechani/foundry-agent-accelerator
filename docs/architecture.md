@@ -101,8 +101,10 @@ silently delegating to prebuilt specialists).
 - **Streamlined Auto-Route (active):** With **Let the Lab choose**
   (`agent_id: "auto"`), Container Apps sends a bounded excerpt (`<= 400` chars)
   to `WORKBENCH_TRIAGE_MODEL` (opt-in `cost`-mode `model-router-triage`, default
-  timeout `20s` via `WORKBENCH_TRIAGE_TIMEOUT_SECONDS`) and enforces a strict
-  allowlisted JSON decision:
+  timeout `20s` via `WORKBENCH_TRIAGE_TIMEOUT_SECONDS`). On a Model Router the call
+  is pinned to `gpt-4.1-mini` (`WORKBENCH_TRIAGE_ROUTER_MODELS`; empty turns it off)
+  so triage is fast. See [Lab configuration and cost](lab-configuration-and-cost.md).
+  The model returns a strict allowlisted JSON decision:
   - `direct` — dispatches full prompt/evidence to one specialist over Private Endpoint via live SSE (zero Coordinator hop, 1× evidence tokens).
   - `multi` — invokes 2–3 specialists concurrently with domain-scoped directives, merges verified tool receipts, and returns attributed `### <Specialist>` sections.
   - `clarify` — replies conversationally without invoking a specialist, showing one-tap specialist chips.

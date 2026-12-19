@@ -42,9 +42,9 @@ from agent_scorecards import SCORECARDS
 from agent_templates import TEMPLATES
 from entra_auth import EntraAuthSettings
 from intent_router import (
-    AUTO_AGENT_ID, MAX_TRIAGE_TIMEOUT_SECONDS, MIN_TRIAGE_TIMEOUT_SECONDS,
-    TRIAGE_MAX_OUTPUT_TOKENS, TRIAGE_TIMEOUT_SECONDS, auto_route_config,
-    auto_route_enabled, classify_and_route,
+    AUTO_AGENT_ID, DEFAULT_TRIAGE_ROUTER_MODELS, MAX_TRIAGE_TIMEOUT_SECONDS, MIN_TRIAGE_TIMEOUT_SECONDS,
+    TRIAGE_MAX_OUTPUT_TOKENS, TRIAGE_PIN_COOLDOWN_SECONDS, TRIAGE_TIMEOUT_SECONDS, auto_route_config,
+    auto_route_enabled, classify_and_route, parse_triage_router_models, triage_router_options,
 )
 from library_rules import DEPLOYMENT_NAME
 from library_preview import (
@@ -175,6 +175,7 @@ class Settings:
     prebuilt_agent_models: dict[str, str] = field(default_factory=dict)
     extra_benchmark_models: tuple[str, ...] = ()
     triage_model: str = ""
+    triage_router_models: tuple[str, ...] = DEFAULT_TRIAGE_ROUTER_MODELS
     triage_timeout: float = TRIAGE_TIMEOUT_SECONDS
     voice_live_enabled: bool = False
     voice_studio_enabled: bool = True
@@ -218,6 +219,7 @@ class Settings:
             raise ValueError("WORKBENCH_PREBUILT_AGENT_MODELS must be a JSON object") from problem
         extra_benchmark_models = parse_benchmark_models(os.getenv("WORKBENCH_BENCHMARK_MODELS", ""))
         triage_model = os.getenv("WORKBENCH_TRIAGE_MODEL", "").strip()
+        triage_router_models = parse_triage_router_models(os.environ.get("WORKBENCH_TRIAGE_ROUTER_MODELS"))
         triage_timeout_raw = os.getenv("WORKBENCH_TRIAGE_TIMEOUT_SECONDS", "").strip()
         if triage_timeout_raw:
             try:
@@ -257,6 +259,7 @@ class Settings:
                prebuilt_agent_models=prebuilt_agent_models,
                extra_benchmark_models=extra_benchmark_models,
                triage_model=triage_model,
+               triage_router_models=triage_router_models,
                triage_timeout=triage_timeout,
                voice_live_enabled=voice_live_raw == "true",
                voice_studio_enabled=voice_live_raw != "false",
@@ -307,6 +310,9 @@ class Settings:
         if not isinstance(self.triage_model, str) or (
                 self.triage_model and not DEPLOYMENT_NAME.fullmatch(self.triage_model)):
             raise ValueError("WORKBENCH_TRIAGE_MODEL must be a valid model deployment name")
+        if not isinstance(self.triage_router_models, tuple):
+            raise ValueError("WORKBENCH_TRIAGE_ROUTER_MODELS must be a comma-separated list of model names")
+        parse_triage_router_models(",".join(self.triage_router_models))
         if (not isinstance(self.triage_timeout, (int, float))
                 or isinstance(self.triage_timeout, bool)
                 or not math.isfinite(self.triage_timeout)
@@ -670,6 +676,7 @@ class FoundryGateway:
             raise ValueError("AI_GATEWAY_TOKEN_SCOPE requires AI_GATEWAY_OPENAI_BASE_URL")
         self._credential = self._project = self._http_client = None
         self._sessions = {}
+        self._triage_pin_resume_at = 0.0
 
     async def check(self, agents, timings=None):
         """Sign in, then read each agent. `timings` gets the step in progress, durations (ms), and per-agent results."""
@@ -931,14 +938,33 @@ class FoundryGateway:
         ) as trace_recorder:
             try:
                 client = self._direct_model_client(timeout=timeout_seconds)
-                response = await client.responses.create(
-                    model=model,
-                    instructions=instructions,
-                    input=excerpt,
-                    max_output_tokens=max_output_tokens,
-                    store=False,
-                    stream=False,
-                )
+                request = {
+                    "model": model,
+                    "instructions": instructions,
+                    "input": excerpt,
+                    "max_output_tokens": max_output_tokens,
+                    "store": False,
+                    "stream": False,
+                }
+                pin = {}
+                if time.monotonic() >= self._triage_pin_resume_at:
+                    pin = triage_router_options(model, getattr(self.settings, "triage_router_models", ()))
+                try:
+                    response = await client.responses.create(**request, **pin)
+                except Exception as problem:
+                    # A 400 with the pin sent usually means none of the pinned models is deployed.
+                    # Retry once with the router's own choice, and skip the pin for a while.
+                    if not pin or getattr(problem, "status_code", None) != 400 or is_content_filter_error(problem):
+                        raise
+                    self._triage_pin_resume_at = time.monotonic() + TRIAGE_PIN_COOLDOWN_SECONDS
+                    LOGGER.warning(json.dumps({
+                        "event": "workbench_triage_router_pin_rejected",
+                        "deployment": model,
+                        "router_models": pin["extra_body"]["routing_config"]["models"],
+                        "retry": "without_routing_config",
+                        "cooldown_seconds": TRIAGE_PIN_COOLDOWN_SECONDS,
+                    }))
+                    response = await client.responses.create(**request)
                 if response_content_filtered(response):
                     raise ContentFilterBlocked("content_filter")
                 if response is not None:
