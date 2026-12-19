@@ -1,13 +1,13 @@
 import { ChevronRight, CircleAlert, GitBranch, Route } from 'lucide-react'
 import { routingStatusLabel, type RoutingStatus } from './auto-route'
+import { waitingHint } from './latency-expectations'
 import { useElapsedSeconds } from './use-elapsed-seconds'
-
-const slowAfterSeconds = 20
 
 export function WaitingIndicator({
   label,
   expects,
   delegates,
+  followUp = false,
   activity,
   routing,
   startedAt = null,
@@ -16,12 +16,19 @@ export function WaitingIndicator({
   expects?: string
   // True when the agent hands the work to specialist agents, which takes longer.
   delegates?: boolean
+  // True when the chat already has an answer, so the agent session is warm.
+  followUp?: boolean
   // Live tool or specialist activity announced over SSE before text arrives.
   activity?: string
   routing?: RoutingStatus
   startedAt?: number | null
 }) {
   const elapsed = useElapsedSeconds(startedAt)
+  const hint = waitingHint({
+    elapsed,
+    followUp,
+    delegates: !!delegates,
+  })
   return (
     <div className="assistant-waiting">
       <div className="assistant-heading">
@@ -42,7 +49,7 @@ export function WaitingIndicator({
           </span>
         )}
       </div>
-      <div className="chat-waiting" role="status">
+      <div className="chat-waiting" role="status" aria-live="polite">
         <div className="turn-activity is-working">
           <span className="turn-activity-pulse" aria-hidden="true" />
           <span className="turn-activity-text">
@@ -52,12 +59,9 @@ export function WaitingIndicator({
             {elapsed}s
           </span>
         </div>
-        {elapsed >= slowAfterSeconds && (
-          <p className="turn-waiting-slow">
-            Still working — the first reply in a new chat takes a little longer,
-            and follow-ups are much faster.
-          </p>
-        )}
+        {/* Always rendered, with its line height reserved in CSS, so the
+            hint appearing does not move the content below it. */}
+        <p className="turn-waiting-slow">{hint}</p>
         {(expects || delegates) && (
           <details className="turn-waiting-details">
             <summary>

@@ -4,6 +4,7 @@ import { isDesignerId } from './agent-designer'
 import { autoRouteStarters, isAutoRouteId } from './auto-route'
 import type { ImportedBlueprint } from './bundle-import'
 import { previewBlurb } from './library-helpers'
+import { firstAnswerLine } from './latency-expectations'
 import type { Agent, Config } from './workspace-config'
 
 // What is in the message box: nothing, an example the app put there, or the
@@ -44,6 +45,7 @@ export function ChatWelcome({
   importedBlueprint?: ImportedBlueprint | null
 }) {
   const isDesigner = !!agent && isDesignerId(agent.id)
+  const expectation = isDesigner ? undefined : firstAnswerLine(agent?.id)
 
   if (isDesigner && importedBlueprint) {
     return (
@@ -81,6 +83,7 @@ export function ChatWelcome({
         <p className="welcome-data-boundary">
           Use fictional data. No connection to your systems.
         </p>
+        {expectation && <p className="welcome-expectation">{expectation}</p>}
       </div>
     )
   }
@@ -101,6 +104,7 @@ export function ChatWelcome({
           Use fictional data. No connection to your systems.
         </p>
       )}
+      {expectation && <p className="welcome-expectation">{expectation}</p>}
     </div>
   )
 }
