@@ -382,7 +382,12 @@ def parse_triage_response(raw_text, allowed_ids: set[str]) -> tuple[str | None, 
     return outcome.agent_id, outcome.confidence, outcome.reason_code
 
 
-def _log_decision(decision: RoutingDecision, *, request_id: str | None = None) -> None:
+def _log_decision(
+    decision: RoutingDecision,
+    *,
+    request_id: str | None = None,
+    error: Exception | None = None,
+) -> None:
     payload = {
         "event": "workbench_intent_route",
         "action": decision.action,
@@ -396,6 +401,11 @@ def _log_decision(decision: RoutingDecision, *, request_id: str | None = None) -
         payload["target_agent_ids"] = [agent["id"] for agent in decision.targets]
     if request_id:
         payload["request_id"] = request_id
+    if error is not None:
+        payload["error_type"] = type(error).__name__
+        status_code = getattr(error, "status_code", None)
+        if isinstance(status_code, int) and not isinstance(status_code, bool):
+            payload["status_code"] = status_code
     LOGGER.info(json.dumps(payload))
 
 
@@ -416,7 +426,9 @@ async def classify_and_route(
     has_coordinator = any(agent.get("tools") for agent in registry.values())
     fallback_agent = fallback_target(registry)
 
-    def make_fallback(reason_code: str, confidence: str = "fallback") -> RoutingDecision:
+    def make_fallback(
+        reason_code: str, confidence: str = "fallback", error: Exception | None = None,
+    ) -> RoutingDecision:
         decision = RoutingDecision(
             target=fallback_agent,
             fallback=True,
@@ -426,7 +438,7 @@ async def classify_and_route(
             action="fallback",
             targets=(fallback_agent,),
         )
-        _log_decision(decision, request_id=request_id)
+        _log_decision(decision, request_id=request_id, error=error)
         return decision
 
     triage_model = triage_model_for(settings)
@@ -466,8 +478,8 @@ async def classify_and_route(
             )
     except TimeoutError:
         return make_fallback("triage_timeout")
-    except Exception:
-        return make_fallback("triage_error")
+    except Exception as problem:
+        return make_fallback("triage_error", error=problem)
 
     outcome = parse_triage_outcome(raw_text, set(allowed))
     elapsed_ms = round((time.monotonic() - started) * 1000)

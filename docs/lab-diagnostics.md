@@ -33,7 +33,7 @@ Check the [toolchain baseline](tool-versions.md) before changing config or crede
 
 | Symptom | Check | Safe next step |
 | --- | --- | --- |
-| `Unsupported Terraform Core version` | `terraform version` and `required_version` | Use Terraform 1.16.4 (or a later 1.16 patch). Set `TERRAFORM_BIN` or pass `-TerraformCommand`; don't relax the constraint. |
+| `Unsupported Terraform Core version` | `terraform version` and `required_version` | Use Terraform 1.16.4 (or a later 1.16 patch). `winget` installs 1.17.x, so [install 1.16 yourself](tool-versions.md#install-terraform-116). Set `TERRAFORM_BIN` or pass `-TerraformCommand`; don't relax the constraint. |
 | Python imports or SDK attributes differ from CI | `python --version`, `pip --version`, task requirements | Use Python 3.14 with pinned requirements (keep evaluation deps isolated) and run `python -m pip check`. |
 | Vite or Node unit runner fails before tests start | `node --version` and frontend lockfile | Use Node 24 (CI: 24.21.0), then run `npm ci`. Don't regenerate the lockfile for an older runtime. |
 | `npm ci` reports tarball 404, TLS failure, or integrity error | Approved registry/mirror and exact URL/version | Fix or wait for the approved source; never disable TLS/integrity checks or substitute packages. |

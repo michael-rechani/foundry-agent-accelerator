@@ -77,13 +77,22 @@ These are rollout instructions, not authorization to create infrastructure.
 Review each saved plan and separately approve any public resource or shared
 egress it proposes. A broad deployment approval does not cover public exposure.
 
-1. Run `deploy.ps1 -Stage preflight`, then `-Stage bootstrap` with the chosen
-   subscription. Bootstrap starts with local state and creates its private
-   endpoint through ARM; it needs no public storage access.
-2. If no host can yet reach that backend, run `-Stage platform -LocalState`.
-   New platform inputs reuse bootstrap's zone output. Stop after the reviewed
-   platform apply; do not attempt Lab stages or remote state initialization
-   from a host outside the private network.
+1. Run `deploy.ps1 -Stage bootstrap` with the chosen subscription. Don't run
+   `-Stage preflight` first: it needs `terraform/terraform.tfvars.json`, which
+   only `scripts/prepare-fresh-install.ps1` writes, and that script needs the
+   blob private DNS zone ID this step creates. Bootstrap starts with local
+   state and creates its private endpoint through ARM; it needs no public
+   storage access. Record `blob_private_dns_zone_id` from its outputs and keep
+   this working copy; once the prepared JSON inputs exist, `deploy.ps1` refuses
+   `-Stage bootstrap`.
+2. In a clean checkout, run
+   [`scripts/prepare-fresh-install.ps1`](../../scripts/prepare-fresh-install.ps1)
+   with that zone ID, then `deploy.ps1 -Stage preflight`
+   (see [Fresh-install low-cost profile](../../docs/lab-deployment.md#fresh-install-low-cost-profile)).
+   If no host can yet reach the backend, run `-Stage platform -LocalState`
+   there. New platform inputs reuse bootstrap's zone output. Stop after the
+   reviewed platform apply; do not attempt Lab stages or remote state
+   initialization from a host outside the private network.
 3. Read the platform's `management_virtual_network_id` output and add it to
    bootstrap's ignored `dev.tfvars`, preserving any existing peer entries:
 

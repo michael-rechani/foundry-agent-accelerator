@@ -87,9 +87,20 @@ class RecordWorkflowTests(unittest.TestCase):
         self.assertNotIn("az login", RECORDING)
 
     def test_the_start_job_asks_for_the_least_it_needs(self):
+        # actions: write is only for cancelling a run that can no longer get a runner, and only this job has it.
         permissions = re.search(r"^    permissions:\n((?:      .+\n)+)", START, re.MULTILINE).group(1)
         self.assertEqual(sorted(line.strip() for line in permissions.splitlines()),
-                         ["actions: read", "contents: read", "id-token: write"])
+                         ["actions: write", "contents: read", "id-token: write"])
+        self.assertNotIn("actions:", re.search(r"^    permissions:\n((?:      .+\n)+)", RECORDING, re.MULTILINE).group(1))
+        self.assertEqual(re.search(r"^permissions:\n((?:  .+\n)+)", RECORD, re.MULTILINE).group(1), "  contents: read\n")
+
+    def test_the_start_job_cancels_the_run_when_it_cannot_wake_the_runner(self):
+        steps = re.split(r"^      - ", START, flags=re.MULTILINE)
+        cancel = steps[-1]
+        self.assertIn("if: failure()", cancel)
+        self.assertEqual(re.findall(r"^\s+run: (.+)$", cancel, re.MULTILINE), ['gh run cancel "$GITHUB_RUN_ID"'])
+        self.assertEqual(without_comments(START).count("gh run cancel"), 1)
+        self.assertNotIn("gh run cancel", RECORDING)
 
     def test_the_start_job_only_starts_the_vm(self):
         code = without_comments(START)
@@ -98,6 +109,21 @@ class RecordWorkflowTests(unittest.TestCase):
         for risky in ("deallocate", "az vm stop", "delete", "run-command", "az role", "az group", "az resource"):
             self.assertNotIn(risky, code)
         self.assertEqual(code.count("az vm start"), 1)
+
+    def test_the_record_job_only_accepts_a_full_commit_sha_and_checks_it_before_checkout(self):
+        self.assertIn("RECORD_REF: ${{ inputs.ref }}", RECORDING)
+        check = RECORDING.index('[[ "$RECORD_REF" =~ ^[0-9a-f]{40}$ ]]')
+        self.assertLess(check, RECORDING.index("actions/checkout@"))
+        self.assertIn("ref: ${{ env.RECORD_REF }}", RECORDING)
+        ref_input = re.search(r"^      ref:\n((?:        .+\n)+)", RECORD, re.MULTILINE).group(1)
+        self.assertIn("Full commit SHA", ref_input)
+        self.assertNotIn("default:", ref_input)
+
+    def test_the_recorder_image_is_pinned_by_digest(self):
+        code = without_comments(RECORD)
+        self.assertRegex(code, r"(?m)^      PYTHON_IMAGE: python:3\.12-slim@sha256:[0-9a-f]{64}$")
+        self.assertNotRegex(code, r"(?m)^\s*python:3\.12-slim\b")
+        self.assertEqual(code.count('"$PYTHON_IMAGE" bash -c'), 2)
 
     def test_the_start_job_never_runs_code_from_the_requested_ref_or_the_inputs(self):
         # A dispatcher chooses inputs.ref and inputs.templates; the deploy identity must not see either.

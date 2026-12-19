@@ -105,7 +105,7 @@ The showcase keeps navigation focused on **Try an agent** (Chat across four cros
 | Present or walk through guided demos | [Demos &amp; live script](docs/demos.md) | Reading: none; live runs: deployed Lab. |
 | Design, remix, or publish a hosted agent | [Agent creation](docs/agent-creation.md) · [Portable bundles](hosted-agents/README.md#portable-agent-bundles) | Operator-enabled Lab, quota, and cost approval. |
 | Run offline checks or live evaluations | [Evaluations](evaluations/README.md) | Offline: none; live: test environment and approval. |
-| Deploy the full private platform to Azure | [Deploy to Azure](#deploy-to-azure) · [`./deploy.ps1`](deploy.ps1) | Azure RBAC, quota, private network, and cost approval. |
+| Deploy the full private platform to Azure | [Deploy to Azure](#deploy-to-azure) · [`./deploy.ps1`](deploy.ps1) | Azure RBAC, quota, private network, and cost approval. See [Before you start](#before-you-start). |
 
 ---
 
@@ -180,9 +180,21 @@ Every flagship runs on read-only local fixtures and deterministic calculators wi
 > [!IMPORTANT]
 > **This isn't a low-cost starter.** Azure resources, model calls, and hosted agents incur charges. Get cost approval first and inspect every Terraform plan before applying.
 
-**Prerequisites:** Terraform 1.16.4 + Azure CLI ([tool versions](docs/tool-versions.md)), Azure deploy/RBAC permissions, model quota, and approved private network access.
+### Before you start
 
-Run [`./deploy.ps1`](deploy.ps1) (start with `-Stage preflight`) to step through preflight, state backend, platform, Lab, and verification; every Terraform stage prints its plan and applies only after you type `apply`. See the [staged Lab deployment runbook](docs/lab-deployment.md#deployment), [Terraform roots](terraform/README.md#at-a-glance), [why Terraform](docs/reference/architecture-assessment.md#terraform-first-deployment), or the [private deployment runbook](docs/private-deployment.md).
+| You need | Details |
+| --- | --- |
+| PowerShell 7 | Run `deploy.ps1` with `pwsh`. Windows PowerShell 5.1 isn't supported. |
+| Azure sign-in | `az login` to the target tenant, then `az account set --subscription <subscription-id>` to the same subscription you pass as `-Subscription`. |
+| Azure roles | Contributor and User Access Administrator on the subscription. See [permissions](docs/permissions.md#not-assigned-by-this-repository). |
+| Resource providers | Preflight checks that `Microsoft.App`, `Authorization`, `CognitiveServices`, `Compute`, `ContainerRegistry`, `DocumentDB`, `Insights`, `KeyVault`, `ManagedIdentity`, `Network`, `OperationalInsights`, `Search` and `Storage` are registered. Register a missing one with `az provider register --subscription <subscription-id> --namespace <namespace>`. |
+| Model quota | Preflight checks quota for the models in your inputs. |
+| Docker | Only for the `image` stage. |
+| GitHub access | Only for the `identity` stage: `gh auth login` (or `GITHUB_TOKEN`) with admin rights on the repository. |
+| Tool versions | Terraform 1.16.4 or a later 1.16 patch, Python 3.14, and the other tools in [tool versions](docs/tool-versions.md). |
+| A private host | Every stage after `bootstrap` must run from a host on the private network. |
+
+Start with the [stage order](docs/lab-deployment.md#deployment). It matters: `-Stage preflight` needs `terraform/terraform.tfvars.json`, which a fresh clone doesn't have. Run `-Stage bootstrap` first (no preflight) in the working copy that keeps its state, run [`scripts/prepare-fresh-install.ps1`](scripts/prepare-fresh-install.ps1) in a clean checkout to write that file, then run [`./deploy.ps1`](deploy.ps1) `-Stage preflight` there. Every Terraform stage prints its plan and applies only after you type `apply`. See the [staged Lab deployment runbook](docs/lab-deployment.md#deployment), [Terraform roots](terraform/README.md#at-a-glance), [why Terraform](docs/reference/architecture-assessment.md#terraform-first-deployment), or the [private deployment runbook](docs/private-deployment.md).
 
 <details>
 <summary><strong>Or deploy stage by stage</strong>, in this order</summary>

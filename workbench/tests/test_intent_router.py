@@ -287,6 +287,30 @@ class IntentRouterUnitTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(busy_decision.reason_code, "triage_budget_busy")
         busy_gateway.classify_intent.assert_not_called()
 
+    async def test_triage_error_fallback_logs_the_error_type_and_status_but_not_the_prompt(self):
+        class UpstreamError(Exception):
+            status_code = 429
+
+        for problem, expected in ((UpstreamError("quota for private-prompt"), {"error_type": "UpstreamError", "status_code": 429}),
+                                  (RuntimeError("private-prompt"), {"error_type": "RuntimeError"})):
+            with self.subTest(error=type(problem).__name__):
+                gateway = AsyncMock()
+                gateway.classify_intent.side_effect = problem
+                with self.assertLogs("uvicorn.error", level="INFO") as logs:
+                    decision = await classify_and_route(
+                        "Triage private-prompt",
+                        registry=self.registry,
+                        settings=self.settings,
+                        gateway=gateway,
+                        budgets=self.budgets,
+                    )
+                self.assertEqual(decision.reason_code, "triage_error")
+                event = json.loads(logs.records[-1].getMessage())
+                self.assertEqual(event["reason_code"], "triage_error")
+                self.assertEqual({key: event.get(key) for key in expected}, expected)
+                self.assertEqual("status_code" in event, "status_code" in expected)
+                self.assertNotIn("private-prompt", " ".join(logs.output))
+
     async def test_classify_and_route_falls_back_to_first_specialist_without_coordinator(self):
         specialists_only = sample_registry(INTAKE_SPECIALIST, ESCALATION_SPECIALIST)
         gateway = AsyncMock()
