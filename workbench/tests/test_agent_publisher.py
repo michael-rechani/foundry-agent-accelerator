@@ -4,6 +4,7 @@ import stat
 import unittest
 from contextlib import asynccontextmanager
 from copy import deepcopy
+from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from zipfile import ZipFile
@@ -155,6 +156,12 @@ class PublisherTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.events[0][0], "uploading")
         self.assertEqual(self.document["status"], "ready")
         self.assertTrue(self.publisher.route_matches(self.agents.endpoint, "1"))
+
+    async def test_hosted_version_sets_the_session_idle_timeout_of_the_deployment_script(self):
+        await self.publisher.create(self.document, self.progress)
+        definition = self.agents.created[0]["definition"]
+        self.assertEqual(definition.session_configuration.idle_timeout_seconds, timedelta(minutes=30))
+        self.assertEqual(definition.as_dict()["session_configuration"], {"idle_timeout_seconds": 1800})
 
     async def test_saved_reasoning_setting_reaches_hosted_sdk_and_owned_metadata(self):
         self.document.update(template_id="customer-support-escalation", include_encrypted_reasoning=True)

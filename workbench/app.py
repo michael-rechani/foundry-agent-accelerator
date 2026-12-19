@@ -69,6 +69,9 @@ LOGGER = logging.getLogger("uvicorn.error")
 MAX_CHARACTERS = 60000
 MAX_HISTORY_TURNS = 10
 MAX_REUSED_SESSIONS = 512
+# Idle time the Lab keeps a hosted session for, counted from its last use. It stays 5 minutes under the 30-minute
+# session idle timeout the agents are published with, so the Lab never hands out a session Foundry already reclaimed.
+DEFAULT_SESSION_REUSE_SECONDS = 25 * 60
 WARM_TIMEOUT_SECONDS = 20
 WARM_JOIN_SECONDS = 6
 SESSION_DELETE_TIMEOUT_SECONDS = 5
@@ -171,7 +174,7 @@ class Settings:
     title: str = "Foundry Agent Lab"
     creation: CreationSettings = field(default_factory=CreationSettings)
     entra_auth: EntraAuthSettings = field(default_factory=EntraAuthSettings)
-    session_reuse_seconds: float = 600
+    session_reuse_seconds: float = DEFAULT_SESSION_REUSE_SECONDS
     session_warm: bool = True
     library_preview: bool = True
     unfinished_agents: bool = False
@@ -261,7 +264,7 @@ class Settings:
                visible_agents=visible_agents, default_agent=os.getenv("WORKBENCH_DEFAULT_AGENT") or None,
                title=os.getenv("WORKBENCH_TITLE", "Foundry Agent Lab"), creation=CreationSettings.from_env(),
                entra_auth=EntraAuthSettings.from_env(),
-               session_reuse_seconds=float(os.getenv("WORKBENCH_SESSION_REUSE_SECONDS", "600")),
+               session_reuse_seconds=float(os.getenv("WORKBENCH_SESSION_REUSE_SECONDS", str(DEFAULT_SESSION_REUSE_SECONDS))),
                session_warm=session_warm == "true",
                library_preview=library_preview == "true", unfinished_agents=unfinished_agents == "true",
                budget_alerts=budget_alerts == "true",
@@ -795,6 +798,9 @@ class FoundryGateway:
             agent_kind=agent.get("agent_kind") or "hosted",
             routing_mode=routing_mode,
         ) as trace_recorder:
+            # The leased session, unless a completed turn puts it back in the cache. Any other end leaves it unused
+            # (failure, cancel, incomplete, replaced), so it is deleted rather than left allocated until it idles out.
+            abandoned = None
             try:
                 # Reuses the cached token and open connections. The per-agent client shares the pool, so closing it would close the pool.
                 client = self._review_project().get_openai_client(
@@ -808,8 +814,8 @@ class FoundryGateway:
                     self._discard_session(key, leased)
                     leased = None
                     reuse = "expired"
+                abandoned = (key, leased) if leased else None
                 LOGGER.info(json.dumps({"event": "workbench_session", "reuse": reuse, "cached_sessions": len(self._sessions)}))
-                started = time.monotonic()
                 had_history = isinstance(prompt, list)
                 options = {"extra_body": {"agent_session_id": leased[0]}} if leased else {}
 
@@ -901,7 +907,10 @@ class FoundryGateway:
 
                 if key and not incomplete:
                     session_id = (getattr(response, "model_extra", None) or {}).get("agent_session_id") or (leased and leased[0])
-                    self._keep_session(key, session_id, leased[1] if leased and session_id == leased[0] else started)
+                    # The window slides: the session was just used, so it counts from now (it is idle only from here).
+                    self._keep_session(key, session_id, time.monotonic())
+                    if leased and session_id == leased[0]:
+                        abandoned = None
                 if isinstance(text, str):
                     cleaned = collapse_duplicate_hosted_reply(text, output)
                     if cleaned != text:
@@ -914,6 +923,9 @@ class FoundryGateway:
             except Exception as problem:
                 trace_recorder.mark_error(_telemetry_error_code(problem))
                 raise
+            finally:
+                if abandoned is not None:
+                    self._discard_session(*abandoned)
 
     async def preview(self, agent, prompt, thread=None, usage=None, admit_model_call=None, instructions=None,
                       model=None, on_event=None, *, routing_mode=None):
@@ -1111,17 +1123,17 @@ class FoundryGateway:
         self._discarding.add(task)
         task.add_done_callback(self._discarding.discard)
 
-    def _keep_session(self, key, session_id, created):
+    def _keep_session(self, key, session_id, last_used):
         now, reuse = time.monotonic(), self.settings.session_reuse_seconds
         if not isinstance(session_id, str) or not session_id:
             return
-        if now - created >= reuse:
-            self._discard_session(key, (session_id, created))
+        if now - last_used >= reuse:
+            self._discard_session(key, (session_id, last_used))
             return
         replaced = self._sessions.get(key)
         if replaced is not None and replaced[0] != session_id:
             self._discard_session(key, replaced)
-        self._sessions[key] = (session_id, created)
+        self._sessions[key] = (session_id, last_used)
         expired = [item for item, (_, since) in self._sessions.items() if now - since >= reuse]
         for stale in expired:
             self._discard_session(stale, self._sessions.pop(stale))

@@ -649,6 +649,15 @@ class WorkbenchTests(CapturedLabLogs, unittest.TestCase):
             {"enabled": True, "id": "auto", "label": "Auto-route", "targets": expected},
         )
 
+    def test_session_reuse_window_defaults_to_25_minutes_and_keeps_env_override_and_bounds(self):
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertEqual(Settings.from_env().session_reuse_seconds, 1500)
+        with patch.dict("os.environ", {"WORKBENCH_SESSION_REUSE_SECONDS": "90"}, clear=True):
+            self.assertEqual(Settings.from_env().session_reuse_seconds, 90)
+        with patch.dict("os.environ", {"WORKBENCH_SESSION_REUSE_SECONDS": "3601"}, clear=True):
+            with self.assertRaisesRegex(ValueError, "Session reuse"):
+                Settings.from_env().validate()
+
     def test_hidden_agents_cannot_be_called_directly(self):
         restricted = TestClient(create_app(replace(self.settings, visible_agents=("customer-support-escalation",)), self.gateway))
         config = restricted.get("/api/config").json()
@@ -1370,6 +1379,7 @@ class FoundryGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             seen_events.append(payload)
 
         with patch.object(gateway, "_review_project", return_value=project), \
+                patch.object(gateway, "_delete_session", new_callable=AsyncMock) as delete_session, \
                 self.assertLogs("uvicorn.error", level="WARNING") as logs:
             status, text, _ = await gateway.review(
                 {"agent": "customer-support-escalation-agent"},
@@ -1378,9 +1388,11 @@ class FoundryGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
                 usage=usage_records,
                 on_event=on_event,
             )
+            await asyncio.gather(*gateway._discarding)
 
         self.assertEqual(status, "completed")
         self.assertEqual(text, "VP Customer Success must approve credits over $500.")
+        delete_session.assert_awaited_once_with("customer-support-escalation-agent", "sess-turn1")
         self.assertEqual(seen_events[0], {"type": "reset"})
         self.assertEqual(seen_events[1], {"type": "delta", "text": "VP Customer Success must approve credits over $500."})
         calls = openai_client.responses.create.await_args_list
@@ -1612,30 +1624,63 @@ class FoundryGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(retry_events[1]["retrying_flattened"], False)
         self.assertEqual(retry_events[1]["incomplete_reason"], "max_output_tokens")
 
-    async def test_reuse_has_absolute_lifetime_even_when_response_omits_session(self):
+    async def test_reuse_window_slides_on_each_use_and_ends_after_idle_time(self):
         gateway, client, modules = self.session_gateway(
             [("completed", "s1"), ("completed", None), ("completed", None), ("completed", "s2")])
         now = [100.0]
         with modules, patch("app.time", SimpleNamespace(monotonic=lambda: now[0])):
-            for moment in (100, 699, 700, 701):
+            agents = self.warm_agents(gateway)
+            for moment in (100, 599, 1098, 1698):
                 now[0] = moment
                 await gateway.review({"agent": "case"}, "Review", thread="chat")
-        self.assertEqual(self.sent_sessions(client), [None, "s1", None, None])
-        self.assertEqual(gateway._sessions[("chat", "case")], ("s2", 701))
+            await asyncio.gather(*gateway._discarding)
+        # s1 is 1,598 s old at the last turn but was last used 600 s earlier, so it ends there and not before.
+        self.assertEqual(self.sent_sessions(client), [None, "s1", "s1", None])
+        self.assertEqual(gateway._sessions[("chat", "case")], ("s2", 1698))
+        agents.delete_session.assert_awaited_once_with("case", "s1")
 
-    async def test_session_finishing_after_its_window_is_not_cached(self):
+    async def test_session_window_counts_from_the_end_of_the_turn(self):
         gateway, client, modules = self.session_gateway([])
         now = [100.0]
 
         async def respond(**kwargs):
-            now[0] += 600
+            now[0] += 500
             return SimpleNamespace(status="completed", output_text="Finding", model_dump=lambda: {"output": []},
                                    model_extra={"agent_session_id": "slow-session"})
 
         client.responses.create.side_effect = respond
         with modules, patch("app.time", SimpleNamespace(monotonic=lambda: now[0])):
             await gateway.review({"agent": "case"}, "Review", thread="chat")
-        self.assertEqual(gateway._sessions, {})
+        self.assertEqual(gateway._sessions[("chat", "case")], ("slow-session", 600.0))
+
+    async def test_a_leased_session_that_is_not_cached_again_is_deleted(self):
+        def reply(status, session):
+            return SimpleNamespace(status=status, output_text="Finding", model_dump=lambda: {"output": []},
+                                   model_extra={"agent_session_id": session})
+
+        cases = {
+            "failed turn": (reply("failed", "s1"), ["s1"], None),
+            "error": (RuntimeError("sensitive dependency message"), ["s1"], None),
+            "cancelled": (asyncio.CancelledError(), ["s1"], None),
+            "new session id": (reply("completed", "s2"), ["s1"], "s2"),
+            "same session": (reply("completed", "s1"), [], "s1"),
+        }
+        for name, (outcome, deleted, cached) in cases.items():
+            with self.subTest(name):
+                gateway, client, modules = self.session_gateway([("completed", "s1")])
+                with modules:
+                    agents = self.warm_agents(gateway)
+                    await gateway.review({"agent": "case"}, "First", thread="chat")
+                    client.responses.create.side_effect = [outcome]
+                    try:
+                        await gateway.review({"agent": "case"}, "Follow up", thread="chat")
+                    except (RuntimeError, asyncio.CancelledError):
+                        pass
+                    await asyncio.gather(*gateway._discarding)
+                self.assertEqual(self.sent_sessions(client), [None, "s1"])
+                self.assertEqual([call.args for call in agents.delete_session.await_args_list],
+                                 [("case", session) for session in deleted])
+                self.assertEqual(gateway._sessions.get(("chat", "case"), (None,))[0], cached)
 
     async def test_eviction_recovers_without_history_loss_and_logs_only_counts(self):
         gateway, client, modules = self.session_gateway([("completed", f"private-session-{i}") for i in range(6)])
