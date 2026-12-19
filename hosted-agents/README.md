@@ -452,9 +452,9 @@ covers those scenarios.
   240. A longer idle window means fewer cold starts, but an unused sandbox
   stays allocated, and billed, for that much longer. The value is stored on the
   version, so changing it needs a new version: republish existing agents to
-  apply it. A client that drops a session before the timeout, such as the Lab's
-  `WORKBENCH_SESSION_REUSE_SECONDS` window, gets no benefit from a longer one
-  (tracked in [#700](https://github.com/michael-rechani/foundry-agent-accelerator/issues/700)).
+  apply it. A client that drops a session before the timeout gets no benefit
+  from a longer one. The Lab keeps a session for 25 minutes after its last use
+  (`WORKBENCH_SESSION_REUSE_SECONDS`, 1500 s), just under the 30-minute timeout.
 - Keep secrets in managed connections or Key Vault, never in source, images, or
   version environment variables.
 - Apply Responsible AI mitigations (see the repository-managed `lab-baseline`
