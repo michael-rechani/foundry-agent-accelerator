@@ -29,7 +29,7 @@ release, use Node 24.
 
 | Tool | What it needs | When you need it |
 | --- | --- | --- |
-| Terraform | **1.16.4 or a later 1.16 patch, not 1.17.** Each root's `required_version` is `~> 1.16.4` ([`terraform/versions.tf`](../terraform/versions.tf)), CI uses 1.16.4, and `deploy.ps1 -Stage preflight` rejects anything else. Provider lockfiles are generated locally and ignored, not committed. | Every deploy stage. [Install it below](#install-terraform-116). |
+| Terraform | **1.16.4 or a later 1.16 patch, not 1.17.** Each root's `required_version` is `~> 1.16.4` ([`terraform/versions.tf`](../terraform/versions.tf)), CI uses 1.16.4, and `deploy.ps1 -Stage preflight` rejects anything else. Provider lockfiles are committed for every Terraform root, with hashes for `linux_amd64`, `windows_amd64`, `darwin_arm64`, and `linux_arm64`. On Windows on Arm, use an `amd64` Terraform build because some providers have no `windows_arm64` build. | Every deploy stage. [Install it below](#install-terraform-116). |
 | PowerShell | 7 (`pwsh`), no patch pinned. Windows PowerShell 5.1 isn't supported (`deploy.ps1` starts with `#Requires -Version 7.0`). | `deploy.ps1` and the repository scripts. |
 | Azure CLI | No minimum pinned. Use an organization-approved current release. | Sign-in, plus the provider and quota checks in preflight. |
 | Python | A working interpreter on `PATH`. Hosted-agent publishing is documented against Python 3.14 ([private deployment](private-deployment.md#1-confirm-prerequisites)). The `verify` and `agents` stages haven't been tested on other versions. | Only the `verify` and `agents` stages. |
@@ -119,9 +119,10 @@ After pulling an update:
 
 1. Recreate or update the affected Python environment.
 2. Rerun `npm ci` when the frontend lock changes.
-3. Initialize each Terraform root. Without a local lockfile, provider versions
-   are selected from its declared constraints. Use `init -upgrade` only for an
-   intentional, reviewed provider or module update.
+3. Initialize each Terraform root. Each root's committed lockfile pins provider
+   versions and hashes. Use `init -upgrade` only for an intentional, reviewed
+   provider or module update, and then refresh the lockfile hashes for every
+   platform ([State](../terraform/README.md#state)).
 4. Review SDK and API compatibility, lockfile and image-digest changes, and the
    [automated checks](../README.md#automated-checks) together.
 

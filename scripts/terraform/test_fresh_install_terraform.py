@@ -368,6 +368,79 @@ run "telemetry_disabled_with_agent_service_and_apim" {
     error_message = "Disabling AVM telemetry must plan cleanly with both Agent Service and API Management enabled."
   }
 }
+
+run "hardening_options_default_to_no_change" {
+  command = plan
+
+  variables {
+    enable_agent_service = true
+  }
+
+  assert {
+    condition = (
+      azapi_resource.platform_logs.body.properties.workspaceCapping.dailyQuotaGb == -1 &&
+      azurerm_subnet.private_endpoints.private_endpoint_network_policies == "Disabled"
+    )
+    error_message = "Without the hardening options, the Log Analytics cap and the private endpoint subnet policy must stay as deployed today."
+  }
+
+  assert {
+    condition = (
+      module.subnet_nsgs.nsg_count == 0 &&
+      module.subnet_nsgs.association_count == 0 &&
+      module.platform_alerts.alert_count == 0 &&
+      module.platform_alerts.budget_count == 0
+    )
+    error_message = "Without the hardening options, no network security group, alert, or budget may be planned."
+  }
+}
+
+run "hardening_options_opt_in" {
+  command = plan
+
+  variables {
+    enable_agent_service                = true
+    log_analytics_daily_quota_gb        = 1
+    enable_jumpbox_subnet_nsg           = true
+    enable_private_endpoints_subnet_nsg = true
+    enable_agent_services_subnet_nsg    = true
+    enable_platform_alerts              = true
+    alert_email_address                 = "owner@example.com"
+    platform_monthly_budget = {
+      amount     = 200
+      start_date = "2026-06-01T00:00:00Z"
+    }
+  }
+
+  assert {
+    condition = (
+      azapi_resource.platform_logs.body.properties.workspaceCapping.dailyQuotaGb == 1 &&
+      azurerm_subnet.private_endpoints.private_endpoint_network_policies == "NetworkSecurityGroupEnabled"
+    )
+    error_message = "The opt-in options must set the Log Analytics cap and let the private endpoint subnet use its network security group."
+  }
+
+  assert {
+    condition = (
+      module.subnet_nsgs.nsg_count == 3 &&
+      module.subnet_nsgs.association_count == 3 &&
+      module.platform_alerts.alert_count == 2 &&
+      module.platform_alerts.budget_count == 1
+    )
+    error_message = "The opt-in options must plan three network security groups, two alerts, and one budget."
+  }
+}
+
+run "hardening_alerts_need_an_email" {
+  command = plan
+
+  variables {
+    enable_agent_service   = true
+    enable_platform_alerts = true
+  }
+
+  expect_failures = [var.enable_platform_alerts]
+}
 """
 
 EXPECTED_RUNS = (
@@ -381,6 +454,9 @@ EXPECTED_RUNS = (
     "single_region_westus3_defaults_with_apim",
     "explicit_northcentralus_lrs_override",
     "telemetry_disabled_with_agent_service_and_apim",
+    "hardening_options_default_to_no_change",
+    "hardening_options_opt_in",
+    "hardening_alerts_need_an_email",
 )
 
 

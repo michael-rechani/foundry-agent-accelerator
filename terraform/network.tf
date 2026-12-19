@@ -32,9 +32,11 @@ resource "azurerm_virtual_network" "this" {
 }
 
 resource "azurerm_subnet" "private_endpoints" {
-  address_prefixes                  = var.private_endpoint_subnet_address_prefixes
-  name                              = "snet-private-endpoints"
-  private_endpoint_network_policies = "Disabled"
+  address_prefixes = var.private_endpoint_subnet_address_prefixes
+  name             = "snet-private-endpoints"
+  # Network security group rules only apply to private endpoints when this is on.
+  # Disabled stays the default so an existing subnet is unchanged.
+  private_endpoint_network_policies = var.enable_private_endpoints_subnet_nsg ? "NetworkSecurityGroupEnabled" : "Disabled"
   resource_group_name               = azurerm_resource_group.this.name
   virtual_network_name              = azurerm_virtual_network.this.name
 }

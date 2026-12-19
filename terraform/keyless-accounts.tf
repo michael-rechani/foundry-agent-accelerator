@@ -8,7 +8,7 @@ resource "azapi_resource" "platform_logs" {
     properties = {
       sku                             = { name = "PerGB2018" }
       retentionInDays                 = 30
-      workspaceCapping                = { dailyQuotaGb = -1 }
+      workspaceCapping                = { dailyQuotaGb = var.log_analytics_daily_quota_gb }
       publicNetworkAccessForIngestion = "Disabled"
       publicNetworkAccessForQuery     = "Disabled"
       features = {

@@ -47,6 +47,7 @@ writes explicit JSON inputs for Basic Search, Model Router (or fixed model via
 - [Knowledge search access](#knowledge-search-access)
 - [API Management gateway](#api-management-gateway)
 - [Foundry safety guardrails](#foundry-safety-guardrails)
+- [Hardening options](#hardening-options)
 - [Local validation](#local-validation)
 - [Deploy](#deploy)
 - [State](#state)
@@ -243,6 +244,85 @@ unguarded fallback. Live `westus3` verification confirmed `model-router` ->
 jailbreaks (`400`, `content_filtered`), while indirect footnote injection stayed
 instruction-resisted ([governance](../docs/governance.md)).
 
+## Hardening options
+
+These options add controls without changing a Lab that is already deployed.
+Every default keeps today's behaviour, so an existing deployment plans no
+change. A fresh install gets the recommended values, because
+`scripts/prepare-fresh-install.ps1` (and the `terraform.tfvars` that
+`./deploy.ps1 -Stage platform` writes when none exists) sets them. Alerts are
+the one exception: they need a real email address, so you turn them on yourself.
+
+| Variable | Default (existing) | Recommended (fresh install) | What it does |
+| --- | --- | --- | --- |
+| `log_analytics_daily_quota_gb` | `-1` (no cap) | `1` | Daily ingestion cap for the platform Log Analytics workspace ([#732](https://github.com/michael-rechani/foundry-agent-accelerator/issues/732)). The smallest Azure cap is `0.023`. At the cap, Azure stops ingesting most log tables until the next daily reset, so logs go dark for the rest of that day. Raise it if you hit it. |
+| `enable_private_endpoints_subnet_nsg` | `false` | `true` | Network security group on `snet-private-endpoints`. Allows TCP from the virtual networks only. Denies internet and all other inbound. Also turns on private endpoint network policies for that subnet, which Azure needs before the rules apply. |
+| `enable_agent_services_subnet_nsg` | `false` | `true` | Network security group on the delegated `snet-agent-services` subnet. One rule: deny inbound from the internet. See [Delegated subnets](#delegated-subnets). |
+| `enable_jumpbox_subnet_nsg` | `false` | `true` | Network security group on `snet-jumpbox`. Allows RDP only from the management network and the Azure platform address that Bastion Developer uses. Denies internet inbound and the other remote-management ports. Has no effect when there is no management network. |
+| `enable_platform_alerts` | `false` | `true`, with an email | Action group plus two Azure Monitor metric alerts on the Foundry account (below). Needs `alert_email_address`. |
+| `alert_email_address` | none | your team mailbox | Receives the alerts. No default. Keep the real address in an ignored tfvars file. |
+| `model_latency_alert_threshold_ms` | `30000` | `30000`, then tune | Average time to last byte over 15 minutes that raises the latency alert. |
+| `model_throttling_alert_threshold` | `5` | `5`, then tune | Number of 429 responses in 5 minutes that raises the throttling alert. |
+| `platform_monthly_budget` | `null` (none) | optional | Monthly Cost Management budget on the platform resource group, with actual (50, 80, 100 percent) and forecast (100 percent) emails to the same action group. Needs `enable_platform_alerts`. |
+
+Example for `terraform.tfvars.json` of an existing deployment, after you review
+the plan:
+
+```json
+{
+  "log_analytics_daily_quota_gb": 1,
+  "enable_private_endpoints_subnet_nsg": true,
+  "enable_platform_alerts": true,
+  "alert_email_address": "platform-team@example.com"
+}
+```
+
+### Alerts
+
+- **High model latency:** metric `AzureOpenAITTLTInMS` (time to last byte),
+  average, on the Foundry account. Time to last byte grows with the length of the
+  answer, so the default threshold is high. Tune it after you see normal values.
+- **Throttling:** metric `AzureOpenAIRequests`, total, filtered to the `StatusCode`
+  dimension value `429`. The metric names come from the Microsoft Learn monitoring
+  reference for Azure OpenAI. The `429` dimension value comes from community
+  guidance, not the reference. After the first apply, open the account in Metrics
+  explorer and confirm that `StatusCode` lists `429`.
+- **Cost:** Azure budgets are monthly, quarterly, or yearly, so there is no daily
+  budget. The optional monthly budget is the closest control. It is an alert only,
+  not a spending cap. The Lab has its own `lab_budget` on the same resource group,
+  so set only one of the two to avoid duplicate emails.
+- The action group only sends email. It adds no paid resource, but Azure may
+  charge a small fee per alert rule and for notifications.
+
+### Delegated subnets
+
+- **`snet-agent-services`** is delegated to Foundry Agent Service. The network
+  security group there only denies inbound from the internet. It adds no outbound
+  rules and no allow list, because Agent Service needs outbound access to
+  dependencies (including Microsoft Entra ID) that this repo does not enumerate,
+  and a wrong rule can break agents. Attaching a network security group to a
+  subnet that is already in use is an in-place change. Check that the plan shows
+  only the new group and its association before you apply.
+- **The Lab's Container Apps subnet** (`workbench/infra`) is not covered. It is
+  managed by the Lab's own Terraform and still has no network security group.
+- **Jumpbox rule to confirm:** the `168.63.129.16` allow rule exists because Azure
+  Bastion Developer connects from the Azure platform address. That address is
+  from Microsoft Q&A, not the official Bastion page. After you apply, confirm that
+  Bastion still connects to the jumpbox. If it does not, set
+  `enable_jumpbox_subnet_nsg` back to `false`, re-apply, and check the rule.
+
+### State account access
+
+`terraform/bootstrap` gives the identity that applies it Storage Blob Data
+Contributor on the whole state account. The variable
+`grant_bootstrap_operator_state_access` (default `true`, no change) turns that off.
+Set it to `false` only after the GitHub runner, or another writer you list in
+`state_contributor_object_ids`, is verified to write state. The root rejects
+`false` when `state_contributor_object_ids` is empty, so nobody can lock state out.
+The narrower role in [`github-state-access`](github-state-access/README.md) is the
+recommended long-term writer. See
+[Permissions](../docs/permissions.md#github-state-access).
+
 ## Local validation
 
 ```powershell
@@ -403,9 +483,19 @@ terraform -chdir=terraform init
 terraform -chdir=terraform init -migrate-state
 ```
 
-Provider lockfiles (`.terraform.lock.hcl`) are generated locally and gitignored
-(see [tool versions](../docs/tool-versions.md)); don't commit one. Run
-`terraform init -upgrade` only for an intentional, reviewed provider update.
+Every Terraform root commits its provider lock file (`.terraform.lock.hcl`) with
+hashes for `linux_amd64` (CI and the runner), `windows_amd64`, `darwin_arm64`, and
+`linux_arm64`, so `terraform init` installs the same provider builds everywhere.
+Don't delete them. Run `terraform init -upgrade` only for an intentional, reviewed
+provider update, then refresh the hashes for every platform:
+
+```powershell
+terraform -chdir=<root> init -backend=false -upgrade
+terraform -chdir=<root> providers lock -platform=linux_amd64 -platform=windows_amd64 -platform=darwin_arm64 -platform=linux_arm64
+```
+
+(see [tool versions](../docs/tool-versions.md)). Windows on Arm has no
+`windows_arm64` build of some providers, so use an `amd64` Terraform there.
 
 ## Outputs
 

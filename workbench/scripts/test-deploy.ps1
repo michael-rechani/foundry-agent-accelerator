@@ -142,6 +142,11 @@ try {
     Assert-Equal 'westus3' (Get-TfvarsValue $overlayPath 'location') 'new platform inputs default to westus3'
     Assert-Equal 'aifnd' (Get-TfvarsValue $overlayPath 'base_name') 'new platform inputs preserve the default base name'
     Assert-Equal 'dev' (Get-TfvarsValue $overlayPath 'environment') 'new platform inputs preserve the default environment'
+    $overlayText = Get-Content -LiteralPath $overlayPath -Raw
+    Assert-Equal $true ($overlayText -match '(?m)^log_analytics_daily_quota_gb = 1$') 'new platform inputs cap Log Analytics ingestion'
+    foreach ($nsgOption in 'enable_jumpbox_subnet_nsg', 'enable_private_endpoints_subnet_nsg', 'enable_agent_services_subnet_nsg') {
+        Assert-Equal $true ($overlayText -match "(?m)^$nsgOption = true$") "new platform inputs turn on $nsgOption"
+    }
     Assert-Equal 0 $script:plannedArguments.Count 'platform uses its ignored inputs without a committed var-file'
     Assert-Equal $true $script:platformInitialized 'platform initialization follows valid inputs'
     Assert-Equal 'platform' $script:plannedLabel 'the platform still uses the reviewed-plan path'

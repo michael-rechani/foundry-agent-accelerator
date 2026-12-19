@@ -36,6 +36,13 @@ Pull request numbers link to the full discussion.
 - **Dry run** option on the Deploy Lab image workflow: it builds and pushes the
   image, then stops before the rollout
   ([#712](https://github.com/michael-rechani/foundry-agent-accelerator/pull/712)).
+- Opt-in Terraform hardening, all off by default so an existing deployment
+  doesn't change: a Log Analytics daily cap, network security groups on three
+  subnets, model latency and 429 alerts with an optional monthly budget, and a
+  bootstrap option to drop the operator's broad state-account role. Fresh
+  installs turn on the cap and the NSGs. Provider lock files are now committed
+  for every Terraform root
+  ([#743](https://github.com/michael-rechani/foundry-agent-accelerator/pull/743)).
 - Lab redeploy runbook and `workbench/scripts/measure-lab-speed.ps1`, a speed
   check to run from the jumpbox
   ([#690](https://github.com/michael-rechani/foundry-agent-accelerator/pull/690)).

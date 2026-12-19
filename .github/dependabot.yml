@@ -88,9 +88,9 @@ updates:
       # Upstream AVM modules (Azure/avm-res-cdn-profile/azurerm,
       # Azure/avm-ptn-aiml-ai-foundry/azurerm, and
       # Azure/avm-res-apimanagement-service/azurerm) still constrain
-      # hashicorp/azurerm to 4.x (< 5.0). Without committed .terraform.lock.hcl
-      # files, update-types: semver-major alone does not filter unlocked
-      # Terraform providers (dependabot-core#6316), so cap >= 5.0.0 explicitly
+      # hashicorp/azurerm to 4.x (< 5.0). Each Terraform root now commits its
+      # .terraform.lock.hcl, but keep this explicit cap so a 5.x provider bump
+      # is never proposed while those modules block it (dependabot-core#6316),
       # while still permitting any 4.x updates.
       - dependency-name: "hashicorp/azurerm"
         versions: [">= 5.0.0"]
