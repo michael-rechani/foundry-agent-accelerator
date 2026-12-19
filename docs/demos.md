@@ -45,7 +45,7 @@ specialist chips.
 
 3. **Set expectations before sending turns:**
    - Agree on billable calls in advance (3 conversation turns for the 10-minute script) and verify **Privacy & billing** under the composer.
-   - Plan for ~30 seconds on the first turn of a new chat while a hosted agent warms up; follow-ups respond in seconds (**Document Assistant** is a native Prompt Agent with no hosted container warm-up).
+   - Plan for typically 15 to 20 seconds on the first turn of a new chat, and up to about 30 when a hosted agent is cold. Follow-ups usually take 9 to 14 seconds. **Document Assistant** is a native Prompt Agent with no hosted container warm-up and answers in about 5 seconds. These are measured medians, not guarantees ([warm-up notes](lab-conversations.md#limits-and-request-behavior)).
    - Toggle **Presenter view** in the header for larger text; environment and sharing notices stay visible.
    - Treat expected findings as checks on meaning and evidence, not exact wording. If a reply invents sources, resolves a conflict without evidence, or claims an external action, call it out and record a failure.
 

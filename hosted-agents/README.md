@@ -89,7 +89,8 @@ the working directory for the staged layout.
 ### 1. Confirm prerequisites
 
 1. Confirm the baseline Terraform apply succeeded.
-2. Confirm local Python 3.14 is available.
+2. Confirm a working Python is on your `PATH`
+   ([tool versions](../docs/tool-versions.md#deploy-to-azure)).
 3. Sign in with an Azure identity that has **Foundry User** at project scope.
    See [Scope and safety boundaries](#scope-and-safety-boundaries).
 4. Confirm private Domain Name System (DNS) and routing to the project.

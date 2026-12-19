@@ -5,7 +5,8 @@
 This runbook publishes a reviewed hosted agent update from an approved machine
 inside the private network. It publishes Python agent code only. It doesn't
 deploy Azure API Management (APIM), rotate credentials, or apply Terraform
-infrastructure.
+infrastructure. To go from an empty subscription to a first reply, start with
+[Zero to first reply](zero-to-first-reply.md).
 
 You need an approved execution environment with Microsoft Foundry private Domain
 Name System (DNS) and routing. Azure CLI connectivity to Azure Resource Manager
@@ -17,7 +18,7 @@ instructions.
 
 | Area | Requirement |
 | --- | --- |
-| Deployment identity | Foundry User at project scope (live-confirmed on 2026-12-08 under #128/#390/#393 for both the Lab and standalone CLI `hosted-agents/deployment.py`; Microsoft Learn lists Foundry Project Manager only when creating role assignments); see [permissions](permissions.md#foundry-user-and-foundry-project-manager). |
+| Deployment identity | Foundry User at project scope (live-confirmed on 2026-12-08 for both the Lab and standalone CLI `hosted-agents/deployment.py`; Microsoft Learn lists Foundry Project Manager only when creating role assignments); see [permissions](permissions.md#foundry-user-and-foundry-project-manager). |
 | Credential model | Authorized managed identity only |
 | Runner | Private-network machine with Foundry DNS and routing |
 | Source transfer | Reviewed source files only |
@@ -37,12 +38,13 @@ instructions.
 
 ## 1. Confirm prerequisites
 
-- Check the [tool versions and upgrade expectations](tool-versions.md).
-  This runner needs Python 3.14 and the staged deployment requirements, not
+- Check the [tool versions and upgrade expectations](tool-versions.md#deploy-to-azure).
+  This runner needs a working Python (these steps are documented against Python
+  3.14) and the staged deployment requirements, not
   Node, Docker, Terraform state, or `azd` just to publish Python source.
 - Confirm the subscription, tenant, project endpoint, intended agent, and change.
 - Grant **Foundry User** at project scope. Live verification on 2026-12-08
-  (#128, #390, #393) confirmed Foundry User alone is sufficient for both the
+  confirmed Foundry User alone is sufficient for both the
   Lab (`workbench/agent_publisher.py`) and standalone CLI deployment
   (`hosted-agents/deployment.py` / `hosted-agents/publish_flagship.py`) without
   Foundry Project Manager (Microsoft Learn's

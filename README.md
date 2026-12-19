@@ -50,8 +50,11 @@
 | Design, remix or publish an agent | [Agent creation](docs/agent-creation.md) · [Portable bundles](hosted-agents/README.md#portable-agent-bundles) |
 | Run offline checks or live evaluations | [Evaluations](evaluations/README.md) |
 | Deploy the platform to Azure | [Deploy to Azure](#deploy-to-azure) |
+| Get to a first reply on Azure | [Zero to first reply](docs/zero-to-first-reply.md) |
+| Upgrade, restore or remove a deployed Lab | [Day 2 operations](docs/day-2.md) · [Upgrade](docs/upgrading.md) |
+| See the threats and gaps | [Threat model](docs/threat-model.md) |
 
-**A real reply, on a deployed Lab:** open **Try an agent** > **Finance & Billing** > **Try example**. Allow about 30 seconds for the first reply while the hosted agent warms up ([demo guide](docs/demos.md)). It checks a sample billing agreement, does the arithmetic with a local calculator, shows the served model in its heading and ends with an `UNSENT DRAFT` for a person to approve.
+**A real reply, on a deployed Lab:** open **Try an agent** > **Finance & Billing** > **Try example**. A first reply typically takes 15 to 20 seconds, up to about 30 when the hosted agent is cold ([timings](docs/lab-conversations.md#limits-and-request-behavior)). It checks a sample billing agreement, does the arithmetic with a local calculator and ends with an `UNSENT DRAFT` for a person to approve.
 
 <a href="https://michael-rechani.github.io/foundry-agent-accelerator/">
   <picture>
@@ -78,7 +81,7 @@ More: [Start from a template](docs/images/screenshots/lab-create-agent-dark.png)
 
 </details>
 
-What each Lab page does: [Lab guide](docs/lab-pages-and-access.md). The screenshots come from browser tests that replace the backend with mocked responses and sample data.
+What each Lab page does: [Lab guide](docs/lab-pages-and-access.md).
 
 ---
 

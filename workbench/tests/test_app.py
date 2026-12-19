@@ -2272,6 +2272,17 @@ class LibraryPreviewTests(CapturedLabLogs, unittest.TestCase):
         self.assertEqual((agent["agent"], thread), ("customer-support-escalation-agent", body["thread"]))
         self.gateway.review.assert_not_awaited()
 
+    def test_warm_endpoint_warms_the_fallback_agent_for_auto_route(self):
+        self.gateway.warm_session = MagicMock(return_value="warming")
+        body = {"agent_id": "auto", "thread": "0f8b6c1e-2a3d-4e5f-8a7b-1c2d3e4f5a6b"}
+        response = self.client.post("/api/warm", json=body, headers=self.headers)
+        self.assertEqual((response.status_code, response.json()), (202, {"status": "warming"}))
+        agent, thread = self.gateway.warm_session.call_args.args
+        self.assertEqual((agent["agent"], thread), ("customer-support-escalation-agent", body["thread"]))
+        self.gateway.warm_session.assert_called_once()
+        self.gateway.review.assert_not_awaited()
+        self.gateway.classify_intent.assert_not_awaited()
+
     def test_warm_endpoint_rejects_bad_requests_before_touching_foundry(self):
         self.gateway.warm_session = MagicMock(return_value="warming")
         thread = "0f8b6c1e-2a3d-4e5f-8a7b-1c2d3e4f5a6b"
@@ -2693,6 +2704,21 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
         )
         rejected = single.post("/api/reviews", json={"agent_id": "auto", "input": "Check this"}, headers=self.headers)
         self.assertEqual((rejected.status_code, rejected.json()["error"]), (400, "invalid_request"))
+
+    def test_warm_endpoint_accepts_auto_route_only_when_it_is_enabled(self):
+        self.gateway.warm_session = MagicMock(return_value="warming")
+        body = {"agent_id": "auto", "thread": "0f8b6c1e-2a3d-4e5f-8a7b-1c2d3e4f5a6b"}
+        single = TestClient(create_app(
+            replace(self.settings, visible_agents=("customer-support-escalation",)), self.gateway
+        ))
+        rejected = single.post("/api/warm", json=body, headers=self.headers)
+        self.assertEqual((rejected.status_code, rejected.json()["error"]), (400, "invalid_request"))
+        self.gateway.warm_session.assert_not_called()
+        accepted = self.client.post("/api/warm", json=body, headers=self.headers)
+        self.assertEqual((accepted.status_code, accepted.json()), (202, {"status": "warming"}))
+        # The fallback agent is the first visible specialist, never a call to triage.
+        self.assertEqual(self.gateway.warm_session.call_args.args[0]["agent"], "customer-support-escalation-agent")
+        self.gateway.classify_intent.assert_not_awaited()
 
     def test_explicit_agent_ids_bypass_triage_with_zero_overhead(self):
         for agent_id, expected_runtime in (

@@ -1,9 +1,14 @@
 import { useEffect, useEffectEvent, useRef } from 'react'
-import { requestWarm, warmKey, warmTarget } from './session-warm'
+import { claimWarmSlot, requestWarm, warmKey, warmTarget } from './session-warm'
 import type { Agent, Config } from './workspace-config'
 
-// Starts the hosted agent's Foundry session once per chat thread, as soon as
-// the agent is on screen, so the first message does not wait for it.
+// Start times of the warm-ups this page started in the last 25 minutes. It is
+// shared by every chat in the page, so switching agents cannot exceed the cap.
+const warmStarts: number[] = []
+
+// Starts the agent's Foundry session once per chat thread, as soon as the agent
+// is on screen, so the first message does not wait for it. A chat is marked
+// before the cap is checked, so a skipped warm-up is never retried.
 export function useSessionWarm(
   config: Config | undefined,
   agent: Agent | undefined,
@@ -18,6 +23,7 @@ export function useSessionWarm(
     const key = warmKey(target)
     if (warmed.current.has(key)) return
     warmed.current.add(key)
+    if (!claimWarmSlot(warmStarts, Date.now())) return
     void requestWarm(target)
   })
 

@@ -76,6 +76,9 @@ null deliberately preserves the legacy platform-owned zone.
 These are rollout instructions, not authorization to create infrastructure.
 Review each saved plan and separately approve any public resource or shared
 egress it proposes. A broad deployment approval does not cover public exposure.
+[Zero to first reply](../../docs/zero-to-first-reply.md) walks the same sequence
+with every command. `bootstrap` is not in `deploy.ps1`'s default stage list; it
+runs only when you pass `-Stage bootstrap`.
 
 1. Run `deploy.ps1 -Stage bootstrap` with the chosen subscription. Don't run
    `-Stage preflight` first: it needs `terraform/terraform.tfvars.json`, which
@@ -88,7 +91,7 @@ egress it proposes. A broad deployment approval does not cover public exposure.
 2. In a clean checkout, run
    [`scripts/prepare-fresh-install.ps1`](../../scripts/prepare-fresh-install.ps1)
    with that zone ID, then `deploy.ps1 -Stage preflight`
-   (see [Fresh-install low-cost profile](../../docs/lab-deployment.md#fresh-install-low-cost-profile)).
+   (see [Fresh install: reduced-size profile](../../docs/lab-deployment.md#fresh-install-reduced-size-profile)).
    If no host can yet reach the backend, run `-Stage platform -LocalState`
    there. New platform inputs reuse bootstrap's zone output. Stop after the
    reviewed platform apply; do not attempt Lab stages or remote state
@@ -113,10 +116,12 @@ egress it proposes. A broad deployment approval does not cover public exposure.
    Azure Monitor blob names resolve through the shared zone to their private
    endpoints. Check actual connectivity and Entra access too; a private IP
    alone is not proof of reachability.
-6. Migrate bootstrap's state as described below, then rerun
-   `deploy.ps1 -Stage platform` **without** `-LocalState`. It creates the
-   platform backend configuration and asks before migrating existing local
-   state. Keep protected recovery copies until remote state is verified.
+6. Migrate bootstrap's state as described below. The platform's local state
+   needs the same move, but `deploy.ps1` refuses to do it ("Automatic migration
+   is forbidden") and this repository has no scripted procedure for it, so treat
+   it as a separately reviewed state-ownership change. Then rerun
+   `deploy.ps1 -Stage platform` **without** `-LocalState`. Keep protected
+   recovery copies until remote state is verified.
 7. Continue from the private host with `-Stage lab-foundation,image,lab,verify`.
    Runner, identity, agent publication and billable smoke calls remain opt-in.
 
@@ -127,9 +132,8 @@ reconciling the current Lab. To adopt its missing backend endpoint while
 keeping the existing shared account and platform-owned zone, use
 [existing backend endpoint adoption](../README.md#adopt-an-existing-backend-private-endpoint).
 
-This is tracked under [#389](https://github.com/michael-rechani/foundry-agent-accelerator/issues/389)
-and [#393](https://github.com/michael-rechani/foundry-agent-accelerator/issues/393).
-**Do not set the shared-zone input and apply.** The old platform zone
+This is an optional DNS ownership migration, **not** a prerequisite for
+reconciling the current Lab. the shared-zone input and apply.** The old platform zone
 would leave Terraform's managed resource set; `prevent_destroy` blocks its
 deletion until ownership is explicitly relinquished. Adoption is a separately approved maintenance operation, with a
 possible DNS interruption, not an automatic `deploy.ps1` stage.

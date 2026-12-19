@@ -11,6 +11,8 @@ says who can reach the Lab and what they share.
 - [Pages](#pages)
 - [Choose one demonstration](#choose-one-demonstration)
 - [Access](#access)
+- [Who can open the Lab and what do they share](#who-can-open-the-lab-and-what-do-they-share)
+- [Turn on Entra sign-in](#turn-on-entra-sign-in)
 
 ## Pages
 
@@ -173,8 +175,8 @@ delete shared agents. Cost confirmation and existing request checks remain.
 **Opt-in Microsoft Entra sign-in (`WORKBENCH_ENTRA_AUTH_ENABLED=true`).**
 Operators can opt in to Container Apps EasyAuth with Microsoft Entra sign-in
 ([agent creation](agent-creation.md#microsoft-entra-sign-in-opt-in), verified
-live in the `westus3` dev Lab under
-[#278](https://github.com/michael-rechani/foundry-agent-accelerator/issues/278)).
+live in the `westus3` dev Lab during the
+[Entra sign-in rollout](https://github.com/michael-rechani/foundry-agent-accelerator/issues/278)).
 When enabled, signed-in users see their account badge, saved chats are scoped
 strictly to the signed-in user's Entra object ID (`owner:<oid>`), allowed
 creators can create, resume, and delete shared agents without an operator key,
@@ -219,8 +221,9 @@ these hold:
 - If the request has an `Origin` header, it matches `WORKBENCH_ORIGINS`.
 
 A request with no `Origin` header is accepted when it passes the first two
-checks. **Decision (#168): keep that.** Requiring `Origin` wouldn't add
-protection, and it would cost something:
+checks. The Lab keeps that rule, and it was a deliberate decision (see the
+[Origin requirement discussion](https://github.com/michael-rechani/foundry-agent-accelerator/issues/168)).
+Requiring `Origin` wouldn't add protection, and it would cost something:
 
 - Browsers omit `Origin` on same-origin reads, so requiring it would break the
   page's own `GET` calls. Requiring `Sec-Fetch-Site: same-origin` instead would
@@ -243,10 +246,107 @@ tests `test_missing_origin_is_accepted_only_with_the_lab_header` in
 `workbench/tests/test_app.py` and `test_reads_and_deletes_without_origin_need_the_lab_header`
 in `workbench/tests/test_history.py` fail if the guard changes.
 
+## Who can open the Lab and what do they share
+
+By default nobody signs in. Anyone who can send traffic from the approved
+network can open the Lab, and everyone sees the same saved chats and
+created-agent setups. Opt-in Microsoft Entra sign-in changes some of that, not
+all of it. This table is the short version. The sections above and the
+[threat model](threat-model.md) have the detail.
+
+| Question | Default (`entra_auth_enabled = false`) | Entra sign-in on |
+| --- | --- | --- |
+| Who can open the Lab | Any host in the allowed source subnet. That's the management (jump box) subnet, plus the AI Gateway MCP subnet and private Front Door ranges only if you enabled them (`workbench/infra/main.tf:704-735`). There's no public access. | The same network rule, plus a Microsoft sign-in. Which users get past it depends on **Assignment required?**; see [Turn on Entra sign-in](#turn-on-entra-sign-in). |
+| Who the Lab knows you are | Nobody. The Lab doesn't identify a person. | Your name, sign-in name, and object ID, read from the sign-in headers (`workbench/entra_auth.py:273`). |
+| Saved chats | One shared partition. Everyone can read, change, and delete them (`workbench/history.py:185`, `workbench/history.py:415`). They expire 30 days after the last update (`workbench/infra/history.tf:35`). | Owner only. Another user's chat returns `404` (`workbench/history.py:323-324`). They still expire after 30 days. |
+| Created-agent setups | Shared. | Still shared. Everyone with Lab access can list and read every setup, whoever created it (`workbench/history.py:207-211`). Each records `created_by`. |
+| Create, resume, and delete agents | Needs the operator key, or nothing if presenter mode is on. | Only users and groups in `allowed_creator_group_ids` or `allowed_creator_principal_ids`. |
+| Chat with ready agents | Everyone. | Everyone who can sign in, creators or not. The creator lists don't limit chat. |
+| Model spend | One shared budget and process-local rate limits for everyone. There are no per-user quotas. | The same. A non-creator can still spend the shared model budget by chatting. |
+| Who Foundry sees | The Lab's managed identity. | The same. Foundry and the agent endpoints see the Lab, not the person. |
+| Voice Live | The WebSocket checks the origin only (`workbench/voice_live.py:647-652`). | The same. |
+
+What this means:
+
+- With no sign-in, treat everyone on that network as the same user. Use sample
+  data only.
+- With sign-in, chat history is private to each user. Created-agent setups,
+  model spend, and the Lab's access to Foundry are still shared. Don't use
+  sensitive data on the assumption that sign-in isolates people from each other.
+- The Lab trusts the sign-in headers that Container Apps adds, which is safe
+  only while ingress stays limited to the approved subnet. Don't widen ingress
+  without reading [Application ingress options](ingress-access.md) first.
+
+### Turn on Entra sign-in
+
+Sign-in is opt-in and off by default. The rollout summary is in
+[agent creation](agent-creation.md#microsoft-entra-sign-in-opt-in). These steps
+add the variable names and the one setting that file doesn't mention.
+
+1. **Register an app in your tenant.** Use the tenant you'll set as
+   `entra_auth_tenant_id`. Add the redirect URI
+   `https://<lab-host>/.auth/login/aad/callback`, where `<lab-host>` is the host
+   in the `private_url` Terraform output. For a secretless setup, enable ID
+   tokens on the registration. To use a client secret instead, store it in Key
+   Vault and set `entra_auth_client_secret_id` and
+   `entra_auth_client_secret_resource_id`.
+2. **Require user assignment on the enterprise application.** In the Microsoft
+   Entra admin center, go to **Enterprise apps**, open the application, select
+   **Properties**, set **Assignment required?** to **Yes** (older portals say
+   **User assignment required?**), and select **Save**. Then open **Users and
+   groups**, select **Add user/group**, and assign the people who should open
+   the Lab.
+   - **Why:** the Lab's sign-in configuration checks the tenant and the app's
+     audience, and nothing else (`workbench/infra/entra-auth.tf:115-155`). It has
+     no allowed-user list. By Microsoft's design, an app without this setting is
+     open to every user in the tenant who can sign in. The creator lists only
+     decide who can create, resume, and delete agents, so they don't keep anyone
+     out.
+   - **Consent:** when assignment is required, users can't consent for
+     themselves, so an administrator must
+     [grant tenant-wide admin consent](https://learn.microsoft.com/entra/identity/enterprise-apps/grant-admin-consent).
+   - **Exception:** Microsoft documents that Global Administrators aren't
+     subject to the requirement. See
+     [Restrict a Microsoft Entra app to a set of users](https://learn.microsoft.com/entra/identity-platform/howto-restrict-your-app-to-a-set-of-users).
+3. **Set the Terraform variables** in your Lab `tfvars` (`workbench/infra`,
+   defined in `workbench/infra/entra-auth.tf`):
+
+   ```hcl
+   entra_auth_enabled              = true
+   entra_auth_tenant_id            = "<tenant-id>"
+   entra_auth_client_id            = "<app-client-id>"
+   allowed_creator_group_ids       = ["<group-object-id>"]
+   enable_creation_key_break_glass = false
+   ```
+
+   - Use `allowed_creator_principal_ids` for individual users. Each list takes
+     up to 50 entries.
+   - If `agent_creation_enabled` is on, set at least one creator entry or
+     `enable_creation_key_break_glass = true`. Terraform refuses the plan
+     otherwise (`workbench/infra/main.tf:645`).
+   - Don't combine sign-in with `private_presenter_mode`. Terraform refuses that
+     too (`workbench/infra/main.tf:641`).
+   - With sign-in on, the shared operator key is retired unless you set
+     `enable_creation_key_break_glass = true`.
+4. **Plan, review, and apply** the Lab Terraform the usual way. See
+   [Lab deployment](lab-deployment.md#deployment). The apply changes the
+   container app's sign-in configuration, so review the plan first.
+5. **Test with three accounts before anyone else uses it:**
+   - An assigned creator can create and delete an agent.
+   - An assigned non-creator sees **Read & chat** and gets `403`
+     (`entra_creator_required`) when creating.
+   - A user who isn't assigned can't sign in.
+   - A chat saved by one account isn't visible to another.
+
+   Unit tests cover the `403` and `404` behavior
+   (`workbench/tests/test_entra_auth.py`). They don't test your tenant, so run
+   the live check yourself.
+
 ## Related content
 
 - [The Lab](../workbench/README.md)
 - [Lab chat, saving, and limits](lab-conversations.md)
 - [Create and try a baseline Microsoft Foundry agent](agent-creation.md)
 - [Application ingress options](ingress-access.md)
+- [Threat model](threat-model.md)
 - [Documentation index](README.md)

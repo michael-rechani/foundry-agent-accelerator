@@ -9,12 +9,11 @@ one subnet in the existing management virtual network (VNet), and the runner VM.
 It reads the VNet and its NAT gateway without taking ownership of them.
 
 > [!IMPORTANT]
-> **The dev runner already exists and has remote state.** Live-state inventory
-> confirmed it. Reconciliation and clean-plan checks remain tracked in
-> [#318](https://github.com/michael-rechani/foundry-agent-accelerator/issues/318)
-> (hand-added registry NSG rule) and
-> [#348](https://github.com/michael-rechani/foundry-agent-accelerator/issues/348)
-> (live VM disk and patch settings differ from the config). Do not recreate it or reimport resources already owned by its
+> **The maintainers' dev runner already exists and has remote state.**
+> Live-state inventory confirmed it, and its Terraform plan is now clean. The
+> [hand-added registry NSG rule](https://github.com/michael-rechani/foundry-agent-accelerator/issues/318)
+> and the [live VM disk and patch settings](https://github.com/michael-rechani/foundry-agent-accelerator/issues/348)
+> that once differed from the config are under Terraform. Do not recreate it or reimport resources already owned by its
 > state. New installations still require explicit approval for shared egress.
 
 > [!WARNING]
@@ -71,7 +70,8 @@ Use the [dedicated GitHub OIDC state identity](../github-state-access/README.md)
 the runner VM identity, for blob authorization. The approval-gated connectivity
 workflow verifies a disposable blob lease, never an actual state write or an
 infrastructure apply. Existing jumpbox access is a separately documented
-maintenance exception, not the normal deployment path. See [#393](https://github.com/michael-rechani/foundry-agent-accelerator/issues/393) (one `deploy.ps1` for every stage).
+maintenance exception, not the normal deployment path. See
+[Zero to first reply](../../docs/zero-to-first-reply.md) for the normal path.
 
 For approval-gated import-only access adoption and a full runner plan, use the
 [ARM-only planning workflow](../runner-plan-access/README.md). It persists
@@ -183,7 +183,7 @@ and Docker need the headroom. Change `vm_size` if you want to try it.
    adds `AllowFoundryPrivateEndpointOutbound` (priority 130, TCP 443 to those
    addresses only) through Terraform. Don't add it by hand: the registry rule
    above was added by hand and had to be brought under Terraform
-   ([#318](https://github.com/michael-rechani/foundry-agent-accelerator/issues/318)). Find the
+   ([registry rule issue](https://github.com/michael-rechani/foundry-agent-accelerator/issues/318)). Find the
    addresses by resolving the account's private endpoint name from the runner.
    For backend access, also preserve the approved
    `state_backend_private_endpoint_ips` input on every runner plan.

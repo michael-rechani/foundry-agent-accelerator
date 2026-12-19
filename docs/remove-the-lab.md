@@ -103,7 +103,7 @@ After each one, check the remaining roots' plans still make sense.
 1. **Add-ons.**
    - Knowledge search: turn retrieval off first, then save a destroy plan and
      run it through `addons/plan_check.py` ([Tear down](../addons/knowledge-search/DEPLOY.md#tear-down)).
-     Its live teardown has not been tested either (tracked on issue #54).
+     Its live teardown has not been tested either.
    - Code interpreter: route traffic back first. It creates no Azure resources
      ([Tear down](../addons/code-interpreter/DEPLOY.md#tear-down)).
 1. **Agents.** Hosted agents and Lab-created agents run on billable runtimes.
