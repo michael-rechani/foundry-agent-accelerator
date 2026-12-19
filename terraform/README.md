@@ -81,7 +81,7 @@ flowchart TD
 
 See [tool versions and upgrades](../docs/tool-versions.md).
 
-- Terraform `1.16.4`+ (`1.16.x`), authenticated Azure CLI, and subscription **Contributor** + **User Access Administrator** (or equivalent).
+- Terraform `1.16.4`+ (`1.16.x`), authenticated Azure CLI, and subscription **Contributor** + **User Access Administrator** (or equivalent). `winget` now installs 1.17.x, which fails the pin; [install 1.16 and check its checksum](../docs/tool-versions.md#install-terraform-116).
 - Model availability and quota in the target region.
 - Private network connectivity (VPN, ExpressRoute, or private runner) for data-plane SDK and private state access.
 - Secured remote state storage account/container with Entra auth (created by [`bootstrap/`](bootstrap/README.md) on a fresh subscription).

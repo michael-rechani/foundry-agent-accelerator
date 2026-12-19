@@ -197,7 +197,9 @@ you start. Agents are published later with `-Stage agents` (billable) and aren't
 needed to deploy the Lab. You do need the items in the
 [Before you start](../README.md#before-you-start) table: authenticated Azure
 access, Terraform 1.16.4, and an approved private-network path to the private
-state backend and workload.
+state backend and workload. `winget install Hashicorp.Terraform` now installs
+1.17.x, which fails the pin; see
+[install Terraform 1.16](tool-versions.md#install-terraform-116).
 
 - **Telemetry deployments:** When `enable_front_door = true` and
   `enable_telemetry = true` (default), `Azure/avm-res-cdn-profile/azurerm`
@@ -225,7 +227,7 @@ state backend and workload.
 ### 2. Configure and initialize
 
 Create or review local `workbench/infra/dev.tfvars` and `backend.hcl` from
-their `.example` templates (never commit them).
+their `.example` templates (never commit them, or a local `backend_override.tf`).
 
 - **Platform state wiring:** Set `platform_state` in `dev.tfvars` (or `{}` for
   the `terraform/bootstrap` defaults) so the Lab reads resource group, VNet,
