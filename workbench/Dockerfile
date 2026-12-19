@@ -15,6 +15,7 @@ COPY *.py *.json ./
 COPY agent_runtime/ ./agent_runtime/
 COPY basic_agent_source/ ./basic_agent_source/
 COPY agent_templates/ ./agent_templates/
+COPY experiment_reports/ ./experiment_reports/
 COPY --from=frontend /build/static ./static
 USER 10001
 EXPOSE 8080

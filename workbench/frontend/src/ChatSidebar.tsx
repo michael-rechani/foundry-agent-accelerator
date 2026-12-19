@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import {
   Activity,
+  FlaskConical,
   History,
   Layers3,
   MessageSquare,
@@ -23,6 +24,7 @@ export type View =
   | 'operations'
   | 'architecture'
   | 'performance'
+  | 'experiments'
   | 'log'
   | 'history'
 
@@ -49,6 +51,7 @@ const sectionOf: Record<View, Section> = {
   history: 'diagnostics',
   operations: 'diagnostics',
   performance: 'diagnostics',
+  experiments: 'diagnostics',
   log: 'diagnostics',
 }
 
@@ -144,6 +147,7 @@ export function ChatSidebar({
       items: [
         { view: 'operations', label: 'Overview', icon: Activity },
         { view: 'performance', label: 'Performance & pricing', icon: Activity },
+        { view: 'experiments', label: 'Experiments', icon: FlaskConical },
         {
           view: 'log',
           label: 'Request log',

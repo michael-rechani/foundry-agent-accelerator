@@ -60,6 +60,18 @@ because ingress is restricted to the approved subnet, so a caller can't reach
 the app and set those headers itself. Don't widen ingress without revisiting
 this.
 
+The Experiments page adds two read-only routes, `GET /api/experiments` and
+`GET /api/experiments/{id}` (`workbench/experiments_api.py:370-409`). They serve
+report files bundled in the image and call no Azure service. They use the same
+request-origin check and a rate limit like the Lab's other read routes, so they
+add no unauthenticated surface. The files are treated as untrusted input: a
+size cap, a field-by-field check that drops unknown fields, and an id that must
+match a strict pattern and is only looked up among files already listed, never
+used as a path (`workbench/experiments_api.py:37`, `:301-361`). Symlinks and
+non-`.json` files are skipped. The page shows every value as text. Anyone who
+can change the image can change the reports, so they carry made-up or
+reviewed data only.
+
 ## Threats
 
 | Threat | OWASP | Status |

@@ -10,7 +10,7 @@ param(
 $ErrorActionPreference = "Stop"
 if ($PSCmdlet.ParameterSetName -eq 'Smoke' -and -not $SmokeOnly) { throw 'SmokeOnly must be true; no deployment target was selected.' }
 if ($Attest -and -not $Private) { throw '-Attest needs -Private. az acr build cannot write SBOM or provenance attestations.' }
-$imageValidation = "import importlib, os; from pathlib import Path; [importlib.import_module(m.stem) for m in sorted(Path('.').glob('*.py'))]; import agent_publisher; assert os.getuid() != 0; assert agent_publisher.runtime_package()[0]; import agent_bundle; assert agent_bundle.agent_package()[0]; assert Path('agents.json').read_text(); assert Path('static/index.html').read_text()"
+$imageValidation = "import importlib, os; from pathlib import Path; [importlib.import_module(m.stem) for m in sorted(Path('.').glob('*.py'))]; import agent_publisher; assert os.getuid() != 0; assert agent_publisher.runtime_package()[0]; import agent_bundle; assert agent_bundle.agent_package()[0]; assert Path('agents.json').read_text(); assert Path('static/index.html').read_text(); from experiments_api import DEFAULT_DIR, ExperimentReports; assert ExperimentReports(DEFAULT_DIR).reports()"
 $workbenchDir = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'image-context.ps1')
 $stage = Join-Path ([IO.Path]::GetTempPath()) ("workbench-build-" + [guid]::NewGuid().ToString("N"))
@@ -30,6 +30,8 @@ try {
     New-Item -ItemType Directory -Path (Join-Path $stage "agent_templates/agents") -Force | Out-Null
     Copy-Item (Join-Path $workbenchDir "agent_templates/*.py") (Join-Path $stage "agent_templates")
     Copy-Item (Join-Path $workbenchDir "agent_templates/agents/*.json") (Join-Path $stage "agent_templates/agents")
+    New-Item -ItemType Directory -Path (Join-Path $stage "experiment_reports") | Out-Null
+    Copy-Item (Join-Path $workbenchDir "experiment_reports/*.json") (Join-Path $stage "experiment_reports")
     foreach ($pattern in @("package.json", "package-lock.json", "index.html", "tsconfig*.json", "vite.config.ts")) {
         Copy-Item (Join-Path $workbenchDir "frontend/$pattern") (Join-Path $stage "frontend")
     }

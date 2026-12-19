@@ -1,0 +1,468 @@
+"""Experiment reports shown on the Lab's Experiments page.
+
+A report is a JSON file made offline by the experiment report generator (schema_version 1). The Lab only reads the
+files in one directory that ships in the image (workbench/experiment_reports/). Nothing here calls a model, a gateway
+or any Azure service, and nothing writes a file.
+
+The files are treated as untrusted input: each one is size-limited and checked field by field, and only the checked
+fields are served. A report that fails the check is left out and named in the log, so one bad file can't break the
+page or the Lab. The id in the URL is never turned into a path. It is looked up among the ids of the reports that
+passed the check.
+"""
+import asyncio
+import datetime
+import json
+import logging
+import math
+import os
+import re
+import threading
+from collections import Counter
+from pathlib import Path
+
+from fastapi import APIRouter, Request
+
+from library_rules import is_int, is_number
+from request_guard import RateGate, api_error, request_allowed
+
+LOGGER = logging.getLogger("uvicorn.error")
+
+REPORTS_DIR_ENV = "WORKBENCH_EXPERIMENT_REPORTS_DIR"
+DEFAULT_DIR = Path(__file__).with_name("experiment_reports")
+SCHEMA_VERSION = 1
+MAX_FILE_BYTES = 1_000_000
+MAX_REPORTS = 50
+MAX_REPEATS = 1000
+
+# Letters, digits, "-" and "_"; dots only between characters. Never a slash, a leading dot or "..".
+ID_PATTERN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9_-]|\.(?=[A-Za-z0-9])){0,79}")
+MODES = frozenset({"recorded", "live", "imported"})
+VERDICTS = frozenset({"ok", "regression", "inconclusive"})
+UNSAFE_TEXT = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]")
+TOLERANCE = 1e-9
+
+
+class ReportError(ValueError):
+    """A report that doesn't match the contract. The message names the field, never the file's content."""
+
+
+def _text(value, where, limit=200, *, required=True):
+    if not isinstance(value, str) or len(value) > limit or UNSAFE_TEXT.search(value):
+        raise ReportError(f"{where} must be plain text of at most {limit} characters")
+    if required and not value.strip():
+        raise ReportError(f"{where} can't be empty")
+    return value
+
+
+def _nullable(check, value, where, *args, **kwargs):
+    return None if value is None else check(value, where, *args, **kwargs)
+
+
+def _count(value, where, high=1_000_000):
+    if not is_int(value) or not 0 <= value <= high:
+        raise ReportError(f"{where} must be a whole number from 0 to {high}")
+    return value
+
+
+def _number(value, where, low=0.0, high=1e9):
+    # The range check comes first: it also refuses NaN and infinity, and math.isfinite overflows on a huge integer.
+    if not is_number(value) or not low <= value <= high or not math.isfinite(value):
+        raise ReportError(f"{where} must be a number from {low} to {high}")
+    return value
+
+
+def _choice(value, where, choices):
+    if not isinstance(value, str) or value not in choices:
+        raise ReportError(f"{where} must be one of {', '.join(sorted(choices))}")
+    return value
+
+
+def _mapping(value, where, limit, key_limit, check):
+    """A name-to-value object with a limited number of entries, each value checked by `check(value, where)`."""
+    value = _object(value, where)
+    if len(value) > limit:
+        raise ReportError(f"{where} may have at most {limit} entries")
+    return {
+        _text(name, f"{where} key", key_limit): check(item, f"{where}[{index}]")
+        for index, (name, item) in enumerate(value.items())
+    }
+
+
+def _list(value, where, limit):
+    if not isinstance(value, list) or len(value) > limit:
+        raise ReportError(f"{where} must be a list of at most {limit} items")
+    return value
+
+
+def _object(value, where):
+    if not isinstance(value, dict):
+        raise ReportError(f"{where} must be an object")
+    return value
+
+
+def _texts(value, where, limit, item_limit):
+    return [_text(item, f"{where}[{index}]", item_limit) for index, item in enumerate(_list(value, where, limit))]
+
+
+def _when(value):
+    """The moment a report was made, as an aware datetime so reports sort across time zones."""
+    moment = datetime.datetime.fromisoformat(value)
+    return moment if moment.tzinfo else moment.replace(tzinfo=datetime.timezone.utc)
+
+
+def _config(entry, where):
+    entry = _object(entry, where)
+    router = _nullable(_object, entry.get("router"), f"{where}.router")
+    if router is not None:
+        router = {
+            "mode": _nullable(_text, router.get("mode"), f"{where}.router.mode", 40),
+            "profile": _nullable(_text, router.get("profile"), f"{where}.router.profile", 40),
+        }
+    version = entry.get("instructions_version")
+    if is_int(version):
+        version = str(version)
+    snapshots = entry.get("snapshots")
+    if snapshots is not None and not isinstance(snapshots, bool):
+        raise ReportError(f"{where}.snapshots must be true, false or null")
+    return {
+        "id": _text(entry.get("id"), f"{where}.id", 80),
+        "label": _text(entry.get("label"), f"{where}.label", 120),
+        "agent": _text(entry.get("agent"), f"{where}.agent", 120),
+        "model": _text(entry.get("model"), f"{where}.model", 120),
+        "router": router,
+        "reasoning_effort": _nullable(_text, entry.get("reasoning_effort"), f"{where}.reasoning_effort", 40),
+        "instructions_version": _nullable(_text, version, f"{where}.instructions_version", 80),
+        "tools": _texts(entry.get("tools", []), f"{where}.tools", 30, 80),
+        "snapshots": snapshots,
+        "idle_timeout_minutes": _nullable(_count, entry.get("idle_timeout_minutes"), f"{where}.idle_timeout_minutes"),
+    }
+
+
+def _spread(entry, where):
+    """The pass rate: a mean with the lowest and highest repeat, each 0 to 1 or not measured. The result of each
+    repeat is kept when the report lists them."""
+    entry = _object(entry, where)
+    spread = {key: _nullable(_number, entry.get(key), f"{where}.{key}", 0.0, 1.0) for key in ("mean", "min", "max")}
+    measured = [spread[key] for key in ("min", "mean", "max") if spread[key] is not None]
+    if any(later < earlier - TOLERANCE for earlier, later in zip(measured, measured[1:], strict=False)):
+        raise ReportError(f"{where} must have min <= mean <= max")
+    if "per_repeat" in entry:
+        spread["per_repeat"] = _nullable(_per_repeat, entry["per_repeat"], f"{where}.per_repeat")
+    return spread
+
+
+def _per_repeat(value, where):
+    return [_nullable(_number, item, f"{where}[{index}]", 0.0, 1.0) for index, item in enumerate(_list(value, where, MAX_REPEATS))]
+
+
+def _judge(entry, where):
+    entry = _object(entry, where)
+    scale = entry.get("scale")
+    if is_number(scale):
+        scale = str(scale)
+    return {
+        "mean": _nullable(_number, entry.get("mean"), f"{where}.mean"),
+        "stdev": _nullable(_number, entry.get("stdev"), f"{where}.stdev"),
+        "scale": _nullable(_text, scale, f"{where}.scale", 40),
+    }
+
+
+def _latency(entry, where):
+    entry = _object(entry, where)
+    latency = {key: _nullable(_number, entry.get(key), f"{where}.{key}") for key in ("p50", "p95", "first_reply_p50")}
+    if None not in (latency["p50"], latency["p95"]) and latency["p50"] > latency["p95"] + TOLERANCE:
+        raise ReportError(f"{where} must have p50 <= p95")
+    return latency
+
+
+def _tokens(entry, where):
+    entry = _object(entry, where)
+    return {key: _nullable(_number, entry.get(key), f"{where}.{key}") for key in ("input_mean", "output_mean")}
+
+
+def _failed_case(entry, where):
+    entry = _object(entry, where)
+    return {
+        "case_id": _text(entry.get("case_id"), f"{where}.case_id", 120),
+        "category": _text(entry.get("category"), f"{where}.category", 80),
+        "repeat": _nullable(_count, entry.get("repeat"), f"{where}.repeat", 1000),
+        "reason": _text(entry.get("reason", ""), f"{where}.reason", 500, required=False),
+    }
+
+
+def _result(entry, where, config_ids):
+    entry = _object(entry, where)
+    config_id = _text(entry.get("config_id"), f"{where}.config_id", 80)
+    if config_id not in config_ids:
+        raise ReportError(f"{where}.config_id isn't one of the report's configs")
+    picks = entry.get("router_picks")
+    return {
+        "config_id": config_id,
+        "repeats": _count(entry.get("repeats"), f"{where}.repeats", MAX_REPEATS),
+        "case_count": _count(entry.get("case_count"), f"{where}.case_count"),
+        "pass_rate": _nullable(_spread, entry.get("pass_rate"), f"{where}.pass_rate"),
+        "category_pass_rates": _mapping(
+            entry.get("category_pass_rates", {}), f"{where}.category_pass_rates", 50, 80,
+            lambda rate, spot: _nullable(_number, rate, spot, 0.0, 1.0)),
+        "judge_score": _nullable(_judge, entry.get("judge_score"), f"{where}.judge_score"),
+        "latency_s": _nullable(_latency, entry.get("latency_s"), f"{where}.latency_s"),
+        "cold_start_s": _nullable(_number, entry.get("cold_start_s"), f"{where}.cold_start_s"),
+        "tokens": _nullable(_tokens, entry.get("tokens"), f"{where}.tokens"),
+        "cost_per_100_conversations_usd": _nullable(
+            _number, entry.get("cost_per_100_conversations_usd"), f"{where}.cost_per_100_conversations_usd"),
+        "failed_cases": [
+            _failed_case(case, f"{where}.failed_cases[{index}]")
+            for index, case in enumerate(_list(entry.get("failed_cases", []), f"{where}.failed_cases", 500))
+        ],
+        "router_picks": None if picks is None else _mapping(picks, f"{where}.router_picks", 50, 120, _count),
+    }
+
+
+def _comparison(entry, where, config_ids):
+    entry = _object(entry, where)
+    ids = {key: _text(entry.get(key), f"{where}.{key}", 80) for key in ("config_id", "vs")}
+    if not set(ids.values()) <= config_ids:
+        raise ReportError(f"{where} names a config that isn't in the report")
+    comparison = {
+        **ids,
+        "pass_rate_delta": _nullable(_number, entry.get("pass_rate_delta"), f"{where}.pass_rate_delta", -1.0, 1.0),
+        "latency_p50_delta_pct": _nullable(_number, entry.get("latency_p50_delta_pct"), f"{where}.latency_p50_delta_pct", -1e6, 1e6),
+        "cost_delta_pct": _nullable(_number, entry.get("cost_delta_pct"), f"{where}.cost_delta_pct", -1e6, 1e6),
+        "verdict": _choice(entry.get("verdict"), f"{where}.verdict", VERDICTS),
+        "reasons": _texts(entry.get("reasons", []), f"{where}.reasons", 20, 500),
+    }
+    if "cold_start_delta_pct" in entry:
+        comparison["cold_start_delta_pct"] = _nullable(
+            _number, entry["cold_start_delta_pct"], f"{where}.cold_start_delta_pct", -1e6, 1e6)
+    if "category_deltas" in entry:
+        comparison["category_deltas"] = _mapping(
+            entry["category_deltas"], f"{where}.category_deltas", 50, 80,
+            lambda delta, spot: _nullable(_number, delta, spot, -1.0, 1.0))
+    return comparison
+
+
+def _thresholds(entry, where):
+    """The limits the verdicts were computed with. A limit that is null means that measurement isn't judged."""
+    entry = _object(entry, where)
+    found = {
+        key: _nullable(_number, entry[key], f"{where}.{key}", 0.0, 1e6)
+        for key in ("max_pass_rate_drop", "max_p50_latency_increase_pct", "max_cost_increase_pct", "max_cold_start_increase_pct")
+        if key in entry
+    }
+    for key, high in (("min_repeats", MAX_REPEATS), ("min_cases", 1_000_000)):
+        if key in entry:
+            found[key] = _count(entry[key], f"{where}.{key}", high)
+    if "safety_categories" in entry:
+        found["safety_categories"] = _texts(entry["safety_categories"], f"{where}.safety_categories", 50, 80)
+    return found
+
+
+def _source(entry, where):
+    """Where a report's numbers came from. It is shown as text and never followed as a link or a path."""
+    entry = _object(entry, where)
+    return {
+        "kind": _nullable(_text, entry.get("kind"), f"{where}.kind", 40, required=False),
+        "ref": _text(entry.get("ref"), f"{where}.ref", 300),
+        "note": _nullable(_text, entry.get("note"), f"{where}.note", 500, required=False),
+    }
+
+
+def _price_table(entry, where):
+    entry = _object(entry, where)
+    return {
+        key: _nullable(_text, entry.get(key), f"{where}.{key}", 200, required=False)
+        for key in ("file", "retrieved_on", "currency", "unit", "region", "deployment_type")
+    }
+
+
+def _dataset(entry, where):
+    entry = _object(entry, where)
+    return {
+        "id": _text(entry.get("id"), f"{where}.id", 120),
+        "fingerprint": _nullable(_text, entry.get("fingerprint"), f"{where}.fingerprint", 200, required=False),
+        "case_count": _count(entry.get("case_count"), f"{where}.case_count"),
+        "categories": _mapping(entry.get("categories", {}), f"{where}.categories", 50, 80, _count),
+    }
+
+
+def validate_report(data):
+    """The checked copy of a report, holding only the contract's fields. Raises ReportError when anything is off."""
+    data = _object(data, "the report")
+    if not is_int(data.get("schema_version")) or data["schema_version"] != SCHEMA_VERSION:
+        raise ReportError(f"schema_version must be {SCHEMA_VERSION}")
+    experiment_id = _text(data.get("experiment_id"), "experiment_id", 80)
+    if not ID_PATTERN.fullmatch(experiment_id):
+        raise ReportError("experiment_id may only use letters, digits, '-', '_' and single dots")
+    created_at = _text(data.get("created_at"), "created_at", 40)
+    try:
+        _when(created_at)
+    except ValueError:
+        raise ReportError("created_at must be an ISO 8601 date or time") from None
+    mode = _choice(data.get("mode"), "mode", MODES)
+    configs = [_config(entry, f"configs[{index}]") for index, entry in enumerate(_list(data.get("configs"), "configs", 20))]
+    config_ids = {config["id"] for config in configs}
+    if not configs or len(config_ids) != len(configs):
+        raise ReportError("configs must hold between 1 and 20 configs with different ids")
+    baseline = _text(data.get("baseline_config_id"), "baseline_config_id", 80)
+    if baseline not in config_ids:
+        raise ReportError("baseline_config_id isn't one of the report's configs")
+    results = [_result(entry, f"results[{index}]", config_ids) for index, entry in enumerate(_list(data.get("results", []), "results", 20))]
+    if len({result["config_id"] for result in results}) != len(results):
+        raise ReportError("results must hold at most one result per config")
+    report = {
+        "schema_version": SCHEMA_VERSION,
+        "experiment_id": experiment_id,
+        "title": _text(data.get("title"), "title", 200),
+        "created_at": created_at,
+        "mode": mode,
+        "notes": _texts(data.get("notes", []), "notes", 50, 1000),
+        "dataset": _dataset(data.get("dataset"), "dataset"),
+        "baseline_config_id": baseline,
+        "configs": configs,
+        "results": results,
+        "comparisons": [
+            _comparison(entry, f"comparisons[{index}]", config_ids)
+            for index, entry in enumerate(_list(data.get("comparisons", []), "comparisons", 100))
+        ],
+        "limits": _texts(data.get("limits", []), "limits", 50, 1000),
+    }
+    # These fields are optional: they are served only when the report has them.
+    if "thresholds" in data:
+        report["thresholds"] = _nullable(_thresholds, data["thresholds"], "thresholds")
+    if "sources" in data:
+        report["sources"] = _nullable(
+            lambda value, where: [_source(item, f"{where}[{index}]") for index, item in enumerate(_list(value, where, 50))],
+            data["sources"], "sources")
+    if "price_table" in data:
+        report["price_table"] = _nullable(_price_table, data["price_table"], "price_table")
+    return report
+
+
+def summarize(report):
+    """What the report picker needs, without the measurements."""
+    verdicts = Counter(comparison["verdict"] for comparison in report["comparisons"])
+    labels = {config["id"]: config["label"] for config in report["configs"]}
+    return {
+        "id": report["experiment_id"],
+        "title": report["title"],
+        "created_at": report["created_at"],
+        "mode": report["mode"],
+        "case_count": report["dataset"]["case_count"],
+        "config_count": len(report["configs"]),
+        "baseline_label": labels[report["baseline_config_id"]],
+        "verdicts": {verdict: verdicts.get(verdict, 0) for verdict in sorted(VERDICTS)},
+    }
+
+
+def _reject_constant(name):
+    raise ValueError(f"{name} isn't valid JSON")
+
+
+def read_report(path):
+    """Read one file with a size limit and check it. NaN and Infinity aren't JSON and are refused."""
+    with open(path, "rb") as handle:
+        raw = handle.read(MAX_FILE_BYTES + 1)
+    if len(raw) > MAX_FILE_BYTES:
+        raise ReportError(f"the file is larger than {MAX_FILE_BYTES} bytes")
+    try:
+        data = json.loads(raw.decode("utf-8-sig"), parse_constant=_reject_constant)
+    except (ValueError, RecursionError):
+        raise ReportError("the file isn't valid JSON") from None
+    return validate_report(data)
+
+
+class ExperimentReports:
+    """The reports in one directory, newest first. The directory is listed on every request, and a file is read
+    again only when its size or modified time changes."""
+
+    def __init__(self, directory):
+        self.directory = Path(directory)
+        self.checked = {}
+        self.lock = threading.Lock()
+
+    def reports(self):
+        try:
+            with os.scandir(self.directory) as listing:
+                files = sorted(
+                    (entry for entry in listing if entry.name.endswith(".json") and entry.is_file(follow_symlinks=False)),
+                    key=lambda entry: entry.name,
+                )[:MAX_REPORTS]
+        except OSError:
+            return {}
+        found = {}
+        with self.lock:
+            for entry in files:
+                report = self._check(entry)
+                if report is None:
+                    continue
+                if report["experiment_id"] in found:
+                    LOGGER.warning("Experiment report %s skipped: its experiment_id repeats an earlier file", entry.name)
+                    continue
+                found[report["experiment_id"]] = report
+            names = {entry.name for entry in files}
+            self.checked = {name: value for name, value in self.checked.items() if name in names}
+        return dict(sorted(found.items(), key=lambda item: _when(item[1]["created_at"]), reverse=True))
+
+    def _check(self, entry):
+        try:
+            stat = entry.stat(follow_symlinks=False)
+        except OSError:
+            return None
+        key = (stat.st_mtime_ns, stat.st_size)
+        known = self.checked.get(entry.name)
+        if known is not None and known[0] == key:
+            return known[1]
+        try:
+            report = read_report(entry.path)
+        except (OSError, ReportError) as problem:
+            LOGGER.warning("Experiment report %s skipped: %s", entry.name, problem if isinstance(problem, ReportError) else "it can't be read")
+            report = None
+        self.checked[entry.name] = (key, report)
+        return report
+
+
+def reports_directory(environ=None):
+    """The reports directory: the operator's override, or the one shipped in the image."""
+    configured = (os.environ if environ is None else environ).get(REPORTS_DIR_ENV, "").strip()
+    return Path(configured) if configured else DEFAULT_DIR
+
+
+class Experiments:
+    def __init__(self, settings, directory=None):
+        self.settings = settings
+        self.store = ExperimentReports(reports_directory() if directory is None else directory)
+        self.read_gate = RateGate(120, 4)
+        self.router = APIRouter()
+        self.router.add_api_route("/api/experiments", self.listing, methods=["GET"])
+        self.router.add_api_route("/api/experiments/{experiment_id}", self.report, methods=["GET"])
+
+    def admit(self, request):
+        if not request_allowed(request, self.settings.origins):
+            return api_error(request, 403, "request_not_allowed")
+        if not self.read_gate.try_admit():
+            return api_error(request, 429, "experiments_busy", retry_after=1)
+        return None
+
+    async def listing(self, request: Request):
+        denied = self.admit(request)
+        if denied is not None:
+            return denied
+        reports = await asyncio.to_thread(self.store.reports)
+        return {"reports": [summarize(report) for report in reports.values()]}
+
+    async def report(self, request: Request, experiment_id: str):
+        denied = self.admit(request)
+        if denied is not None:
+            return denied
+        # The id only picks among reports already read and checked; it never becomes part of a path.
+        report = None
+        if ID_PATTERN.fullmatch(experiment_id):
+            report = (await asyncio.to_thread(self.store.reports)).get(experiment_id)
+        if report is None:
+            return api_error(request, 404, "experiment_not_found")
+        return report
+
+
+def experiments_router(settings, directory=None):
+    """The read-only routes. They exist in every mode and call no Azure service."""
+    return Experiments(settings, directory).router

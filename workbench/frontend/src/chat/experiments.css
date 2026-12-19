@@ -1,0 +1,321 @@
+/* Experiments: one answer first, everything else under Details. */
+.experiments-view > * {
+  max-width: 880px;
+}
+.exp-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  align-items: end;
+  margin-top: 20px;
+}
+.exp-controls label {
+  display: grid;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.exp-controls select {
+  min-width: 260px;
+  max-width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--field-line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+.exp-controls select:focus-visible,
+.exp-retry:focus-visible,
+.exp-details > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.exp-quiet {
+  margin: 16px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.exp-problem {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  margin-top: 24px;
+  padding: 14px 16px;
+  max-width: 560px;
+  border: 1px solid var(--danger-line);
+  border-radius: 8px;
+  background: var(--danger-soft);
+  color: var(--danger-fg);
+  font-size: 13px;
+}
+.exp-problem p {
+  margin: 0;
+}
+.exp-retry {
+  min-height: 36px;
+  padding: 8px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+.exp-retry:hover {
+  background: var(--surface-hover);
+}
+
+/* The answer: a headline, one verdict chip, one line of provenance, three numbers. */
+.exp-answer {
+  margin-top: 28px;
+}
+.exp-headline {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+.exp-provenance {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.exp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px 2px 7px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.exp-chip-ok {
+  background: var(--success-bg);
+  color: var(--success-fg);
+}
+.exp-chip-regression {
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+}
+.exp-chip-inconclusive {
+  background: var(--warning-bg);
+  color: var(--warning-fg);
+}
+.exp-tag {
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  font-size: 11px;
+}
+.exp-answer .exp-table td {
+  font-size: 15px;
+}
+.exp-why {
+  margin: 20px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+.exp-reasons,
+.exp-limits ul,
+.exp-about ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.7;
+}
+.exp-limits {
+  margin: 20px 0 0;
+}
+
+/* Tables. */
+.exp-table.request-table th,
+.exp-table.request-table td {
+  padding: 12px 10px;
+  vertical-align: top;
+  font-variant-numeric: tabular-nums;
+}
+.exp-table.request-table thead th {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.exp-table caption {
+  padding-top: 12px;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+}
+.exp-sub {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+.exp-table-pair {
+  table-layout: fixed;
+}
+.exp-table-pair th:first-child {
+  width: 38%;
+}
+.exp-missing {
+  color: var(--muted);
+}
+.exp-delta {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.exp-delta-good {
+  color: var(--success-fg);
+}
+.exp-delta-bad {
+  color: var(--danger-fg);
+}
+.exp-delta-same {
+  color: var(--muted);
+}
+
+/* Details: one disclosure that holds everything else. */
+.exp-details {
+  margin-top: 24px;
+  border-top: 1px solid var(--line);
+}
+.exp-details > summary {
+  width: fit-content;
+  padding: 14px 0;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.exp-details-body {
+  display: grid;
+  gap: 28px;
+  padding-bottom: 24px;
+}
+.exp-details h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.exp-details h4 {
+  margin: 16px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+.exp-about p {
+  margin: 6px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.7;
+}
+.exp-rules {
+  margin: 6px 0 0;
+  font-size: 12px;
+}
+.exp-rules > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 16px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+.exp-rules dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+/* The one chart. */
+.exp-chart {
+  max-width: 520px;
+  margin: 8px 0 0;
+}
+.exp-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.exp-chart figcaption {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.exp-chart text {
+  fill: var(--muted);
+  font:
+    11px var(--font),
+    sans-serif;
+}
+.exp-chart .exp-point-label {
+  fill: var(--text);
+  font-weight: 600;
+}
+.exp-grid {
+  stroke: var(--line);
+}
+.exp-baseline {
+  fill: var(--text-secondary);
+}
+.exp-selected {
+  fill: var(--accent);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+.exp-other {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.5;
+}
+
+/* Narrow windows: each row becomes a small stack, so nothing scrolls sideways. */
+@media (max-width: 640px) {
+  .exp-headline {
+    font-size: 20px;
+  }
+  .exp-controls select {
+    width: 100%;
+  }
+  .exp-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .exp-table tr {
+    display: block;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .exp-table.request-table th,
+  .exp-table.request-table td {
+    padding: 4px 0;
+    border: 0;
+  }
+  .exp-table.request-table td {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .exp-table.request-table th {
+    display: block;
+  }
+  .exp-table-pair th:first-child {
+    width: auto;
+  }
+  .exp-table td::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-size: 12px;
+  }
+}

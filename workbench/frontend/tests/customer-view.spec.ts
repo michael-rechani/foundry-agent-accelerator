@@ -41,6 +41,7 @@ test('the customer view keeps Troubleshoot visible in primary nav and hides deve
   for (const name of [
     'Overview',
     'Performance & pricing',
+    'Experiments',
     'Request log',
     'Projects',
     'Add-ons',
@@ -57,7 +58,12 @@ test('the customer view keeps Troubleshoot visible in primary nav and hides deve
     workspaceNav(page)
       .getByRole('group', { name: 'Diagnostics' })
       .getByRole('button'),
-  ).toHaveText(['Overview', 'Performance & pricing', /^Request log/])
+  ).toHaveText([
+    'Overview',
+    'Performance & pricing',
+    'Experiments',
+    /^Request log/,
+  ])
 
   await page.reload()
   await expect(hoodSwitch(page)).toBeChecked()

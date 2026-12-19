@@ -47,6 +47,7 @@ from intent_router import (
     auto_route_enabled, classify_and_route, fallback_target, parse_triage_router_models, triage_router_options,
 )
 from library_rules import DEPLOYMENT_NAME
+from experiments_api import experiments_router
 from library_preview import (
     PREVIEW_AGENT, PREVIEW_ID, StreamTooLargeError, consume_response_stream, model_observation,
     preview_agent, run_preview, summarize_usage, usage_record,
@@ -2359,5 +2360,6 @@ def create_app(
     application.include_router(mcp_router(settings, mcp_plane))
     application.include_router(AgentBundles(settings).router)
     application.include_router(recorded_answers_router(settings))
+    application.include_router(experiments_router(settings))
     application.mount("/", StaticFiles(directory=ROOT / "static", html=True, check_dir=False), name="static")
     return application
