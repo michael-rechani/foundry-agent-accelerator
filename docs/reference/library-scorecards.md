@@ -381,7 +381,9 @@ runs the same command on the Lab's private `lab-runner` machines, which reach
 Foundry through the peered VNet.
 
 - Start it by hand from the Actions tab, on `main`. Give it the agent ids and the
-  branch or commit whose instructions to record. It prints the plan first.
+  full commit SHA (all 40 characters) whose instructions to record. A branch or tag
+  name is refused, because it can move between your approval and the checkout. It
+  prints the plan first.
 - The runner VM deallocates itself after 30 idle minutes. The workflow's
   `start-runner` job runs on a GitHub-hosted runner beside the recording job and
   checks GitHub's review history for an explicit approval of the
@@ -390,16 +392,21 @@ Foundry through the peered VNet.
   waits for you. It signs in as the Lab deploy identity, whose **Lab runner
   starter** role can read and start that one VM and nothing else. The recording
   identity has no VM permission. The job waits up to two hours for an approval.
-  If it gives up, or the VM is off for any other reason, start it by hand with
+  If it gives up, or the VM can't be started, the job cancels the run so the
+  recording doesn't sit queued for a runner that never comes online. Dispatch a
+  fresh run, or start the VM by hand with
   `az vm start --resource-group <runner-resource-group> --name <runner-vm-name>`
-  and the recording job takes the runner when it comes online. Starting the VM
+  and then dispatch again. Starting the VM
   costs compute for as long as it runs, about $0.19 an hour.
+- The runner's daily 03:00 UTC backstop shutdown deallocates the VM even while a job
+  is running, so it will stop a recording in progress; don't start a long recording
+  near that time.
 - Dispatch a fresh workflow instead of using **Re-run jobs**. GitHub's review
   history is scoped to the run, not an individual attempt, so automatic wake-up
   fails closed on a rerun rather than reusing an earlier approval.
 - The `library-recording` environment holds a required reviewer, so nothing is
-  sent until the owner approves. Check the `ref` in the approval prompt, because the
-  runner runs the code at that ref.
+  sent until the owner approves. Check the commit SHA in the approval prompt, because the
+  runner runs the code at that commit.
 - It signs in as its own identity, `gh-library-recording`, with no stored secret.
   That identity has one role, Foundry User, on the Lab's Foundry account only,
   and Azure accepts it only from that environment. Terraform creates it,
