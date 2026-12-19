@@ -78,8 +78,8 @@ class Result:
 class FakeEvals:
     """The OpenAI client's evals API. Only the calls this tool needs exist, so any other call fails the test."""
 
-    def __init__(self, verdicts=None, statuses=("in_progress", "completed")):
-        self.verdicts, self.statuses = verdicts or {}, list(statuses)
+    def __init__(self, verdicts=None, statuses=("in_progress", "completed"), reject=None):
+        self.verdicts, self.statuses, self.reject = verdicts or {}, list(statuses), reject
         self.created, self.runs, self.deleted = [], [], []
         self.evals = SimpleNamespace(
             create=self.create, delete=self.delete,
@@ -87,6 +87,8 @@ class FakeEvals:
                                  output_items=SimpleNamespace(list=self.output_items)))
 
     def create(self, **options):
+        if self.reject:
+            raise self.reject
         self.created.append(options)
         return SimpleNamespace(id="eval-1")
 
@@ -283,7 +285,7 @@ class CriteriaTests(unittest.TestCase):
                           "builtin.tool_call_accuracy"])
         for criterion in criteria:
             self.assertEqual(criterion["type"], "azure_ai_evaluator")
-            self.assertEqual(criterion["initialization_parameters"], {"deployment_name": "judge-model"})
+            self.assertEqual(criterion["initialization_parameters"], {"model": "judge-model"})
             self.assertEqual(criterion["data_mapping"]["query"], "{{item.query}}")
             self.assertEqual(criterion["data_mapping"]["response"], "{{item.response}}")
         mapped = {c["name"]: "tool_definitions" in c["data_mapping"] for c in criteria}
@@ -308,7 +310,8 @@ class EvaluationTests(unittest.TestCase):
         args = SimpleNamespace(timeout_seconds=100, poll_seconds=10)
         clock, report = FakeClock(), {}
         evaluators = [fe.EVALUATORS["task_adherence"], fe.EVALUATORS["intent_resolution"]]
-        results = fe.run_evaluation(evals, FLOW, "judge", evaluators, False, rows, args, clock=clock,
+        eval_id = fe.create_evaluation(evals, FLOW, "judge", evaluators, False, report)
+        results = fe.run_evaluation(evals, eval_id, FLOW, evaluators, rows, args, clock=clock,
                                     sleep=clock.wait, report=report)
         return results, report, clock
 
@@ -396,7 +399,7 @@ class CommandTests(Scratch):
         _, _, _, _, evals, _, _ = self.run_yes("--judge-model", "judge-model", "--evaluators", "task_adherence")
         criteria = evals.created[0]["testing_criteria"]
         self.assertEqual([c["name"] for c in criteria], ["task_adherence"])
-        self.assertEqual(criteria[0]["initialization_parameters"], {"deployment_name": "judge-model"})
+        self.assertEqual(criteria[0]["initialization_parameters"], {"model": "judge-model"})
 
     def test_the_default_run_covers_at_most_ten_conversations(self):
         evals = FakeEvals()
@@ -432,10 +435,18 @@ class CommandTests(Scratch):
         code, _, err, output, evals, _, _ = self.run_yes(agent=agent, template=DOC)
         self.assertEqual(code, 1)
         self.assertIn("nothing to evaluate", err)
-        self.assertEqual(evals.created, [])
+        self.assertEqual(evals.runs, [])
+        self.assertEqual(evals.deleted, [{"eval_id": "eval-1"}])  # the empty evaluation is cleaned up
         saved = json.loads(output.read_text(encoding="utf-8"))  # the tokens it spent are still recorded
         self.assertEqual(len(saved["failed_to_answer"]), 2)
         self.assertEqual(saved["cases"], [])
+        self.assertNotIn("eval_id", saved)
+
+    def test_a_rejected_evaluation_stops_before_any_agent_call_is_paid_for(self):
+        code, _, err, output, _, agent, _ = self.run_yes(evals=FakeEvals(reject=RuntimeError("invalid parameters")))
+        self.assertEqual(code, 1)
+        self.assertEqual(agent.calls, [])
+        self.assertFalse(output.exists())
 
 
 class FakeSdk:

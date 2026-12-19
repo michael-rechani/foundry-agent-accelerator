@@ -97,7 +97,9 @@ python evaluations\foundry_evaluators.py --template customer-support-escalation 
 
 - **Nothing is sent without `--yes`.** Without it, you see the plan: how many
   agent and judge calls, and a rough token count.
-- **The cap is 10 conversations per run**, and it won't run in CI.
+- **The cap is 10 conversations per run**, and it won't run in CI. It creates the
+  (free) evaluation first, so a setting Foundry rejects stops the run before any
+  agent call is paid for.
 - **It needs** `FOUNDRY_PROJECT_ENDPOINT` (or `--endpoint`) and a model
   deployment, set the same ways as for `library_runs.py record`. The judge is the
   agent's deployment unless you pass `--judge-model`.

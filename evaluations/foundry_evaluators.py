@@ -211,7 +211,7 @@ def build_criteria(evaluators, judge, has_tools):
         if has_tools and evaluator.key != "intent_resolution":
             mapping["tool_definitions"] = "{{item.tool_definitions}}"
         criteria.append({"type": "azure_ai_evaluator", "name": evaluator.key, "evaluator_name": evaluator.service_name,
-                         "initialization_parameters": {"deployment_name": judge}, "data_mapping": mapping})
+                         "initialization_parameters": {"model": judge}, "data_mapping": mapping})
     return criteria
 
 
@@ -288,22 +288,31 @@ def usage_text(report):
             f"{f'{judge_tokens:,} judge tokens' if judge else 'an unreported number of judge tokens'}.")
 
 
-def run_evaluation(client, template_id, judge, evaluators, has_tools, rows, args, *, clock, sleep, report):
-    metadata = {"purpose": "advisory built-in agent evaluators", "template": template_id}
+def create_evaluation(client, template_id, judge, evaluators, has_tools, report):
+    """Create the evaluation (the criteria and the data shape). It costs nothing and Foundry checks it right away,
+    so a wrong setting fails here, before any agent call is paid for."""
     evaluation = client.evals.create(
-        name=f"builtin-agent-evaluators-{template_id}", metadata=metadata,
+        name=f"builtin-agent-evaluators-{template_id}", metadata=_metadata(template_id),
         data_source_config={"type": "custom", "item_schema": ITEM_SCHEMA, "include_sample_schema": False},
         testing_criteria=build_criteria(evaluators, judge, has_tools))
     report["eval_id"] = evaluation.id
+    return evaluation.id
+
+
+def _metadata(template_id):
+    return {"purpose": "advisory built-in agent evaluators", "template": template_id}
+
+
+def run_evaluation(client, eval_id, template_id, evaluators, rows, args, *, clock, sleep, report):
     run = client.evals.runs.create(
-        eval_id=evaluation.id, name=f"{template_id}-{len(rows)}-conversations", metadata=metadata,
+        eval_id=eval_id, name=f"{template_id}-{len(rows)}-conversations", metadata=_metadata(template_id),
         data_source={"type": "jsonl", "source": {"type": "file_content", "content": [{"item": row["item"]} for row in rows]}})
     report["run_id"] = run.id
-    completed = wait_for_run(client, evaluation.id, run.id, args.timeout_seconds, args.poll_seconds,
+    completed = wait_for_run(client, eval_id, run.id, args.timeout_seconds, args.poll_seconds,
                              clock=clock, sleep=sleep)
     report["counts"] = _dump(getattr(completed, "result_counts", None))
     report["judge_usage"] = [_dump(entry) for entry in getattr(completed, "per_model_usage", None) or []]
-    items = list(client.evals.runs.output_items.list(eval_id=evaluation.id, run_id=run.id))
+    items = list(client.evals.runs.output_items.list(eval_id=eval_id, run_id=run.id))
     return read_results(items, evaluators)
 
 
@@ -404,20 +413,23 @@ def command(args, *, open_client, clock, sleep, wait, now, environ):
               "evaluators": [e.service_name for e in evaluators], "left_out": [e.key for e in skipped],
               "estimate": figures, "agent_tokens": 0, "judge_usage": [], "cases": [], "failed_to_answer": []}
     say("")
-    say(f"Sending {len(cases)} conversations to {template_id} on {model}.")
     try:
         with open_client(endpoint) as (send, client):
+            say(f"Creating the evaluation with {len(evaluators)} evaluators (free; Foundry checks the settings now).")
+            eval_id = create_evaluation(client, template_id, judge, evaluators, bool(definitions), report)
+            say(f"Sending {len(cases)} conversations to {template_id} on {model}.")
             rows, failed = asyncio.run(collect(
                 template_id, model, cases, PacedClient(send, pacer, clock=clock, sleep=sleep, log=say), say))
             report["failed_to_answer"] = failed
             report["agent_tokens"] = sum((entry["tokens"].get("input_tokens") or 0)
                                          + (entry["tokens"].get("output_tokens") or 0) for entry in [*rows, *failed])
             if not rows:
+                client.evals.delete(eval_id=report.pop("eval_id"))
                 raise Stop("No conversation got a usable answer, so there is nothing to evaluate.")
             report["cases"] = [{"case_id": row["item"]["case_id"], "answer": row["answer"], "results": {}}
                                for row in rows]
             say(f"Running {len(evaluators)} evaluators over {len(rows)} conversations with {judge}.")
-            results = run_evaluation(client, template_id, judge, evaluators, bool(definitions), rows, args,
+            results = run_evaluation(client, eval_id, template_id, evaluators, rows, args,
                                      clock=clock, sleep=wait, report=report)
             for entry in report["cases"]:
                 entry["results"] = results.get(entry["case_id"], {})
@@ -456,6 +468,9 @@ def main(argv=None, *, open_client=open_live, clock=time.monotonic, sleep=asynci
     except KeyboardInterrupt:
         say("Interrupted. Anything already sent may still be in your Foundry project.", error=True)
         return 130
+    except Exception as error:  # noqa: BLE001 - a Foundry or network error should end as a plain message
+        say(f"Stopped: Foundry returned an error ({type(error).__name__}): {str(error)[:400]}", error=True)
+        return 1
 
 
 if __name__ == "__main__":
