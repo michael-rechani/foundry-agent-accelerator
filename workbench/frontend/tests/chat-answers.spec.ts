@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
 import { agent, openWorkspace, send } from './helpers/chat-lab'
 
-test('while waiting, Chat says what the agent returns and reassures after a long wait', async ({
+test('while waiting, Chat says what the agent returns and gives a calm time estimate after about 7 seconds', async ({
   page,
 }) => {
   await page.clock.install()
@@ -17,13 +17,20 @@ test('while waiting, Chat says what the agent returns and reassures after a long
   await waiting.getByText('What to expect').click()
   await expect(waiting).toContainText("You'll get:")
   await expect(waiting).toContainText(agent.guidance!.output)
-  await expect(waiting).not.toContainText('Still working')
-  await page.clock.runFor(20001)
-  await expect(waiting).toContainText('Still working')
-  await expect(waiting).toContainText(
-    'the first reply in a new chat takes a little longer',
+  await expect(waiting).toHaveAttribute('aria-live', 'polite')
+  const slow = waiting.locator('.turn-waiting-slow')
+  await expect(slow).toHaveText('')
+  const heightBefore = (await waiting.boundingBox())!.height
+  await page.clock.runFor(5000)
+  await expect(slow).toHaveText('')
+  await page.clock.runFor(3000)
+  await expect(slow).toHaveText(
+    'The first answer from a cold agent usually takes 10 to 20 seconds; follow-ups are faster.',
   )
-  await expect(waiting).toContainText('follow-ups are much faster')
+  // The line was already reserved, so the hint appearing moves nothing.
+  expect((await waiting.boundingBox())!.height).toBe(heightBefore)
+  await page.clock.runFor(25000)
+  await expect(waiting).toContainText('Still working')
   await expect(waiting).toContainText(agent.guidance!.output)
   await expect(
     waiting.locator('[aria-hidden="true"]').filter({ hasText: /^\d+s$/ }),

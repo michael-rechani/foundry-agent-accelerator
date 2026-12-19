@@ -198,6 +198,7 @@ export function ChatMessages({
               label={agent?.label}
               expects={agent?.guidance?.output}
               delegates={!!agent && Object.keys(agent.tools).length > 0}
+              followUp={turns.length > 0}
               activity={waitingActivity}
               routing={streaming?.routing}
               startedAt={streaming?.startedAt ?? turnStartedAt}

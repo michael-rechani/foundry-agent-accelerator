@@ -240,8 +240,8 @@ state_backend_private_endpoint_ips = ["10.44.0.4"]
         New-FreshInstallInputs $temporary
         function Invoke-ForbiddenPreparedStage { $script:preparedStageCommand = $true; throw 'Unexpected stage command' }
         function az { Invoke-ForbiddenPreparedStage }
+        Assert-StageSelection @($Stage)
         foreach ($case in @(
-                @{ Name = 'implicit default'; Stages = @() },
                 @{ Name = 'explicit bootstrap'; Stages = @('bootstrap') },
                 @{ Name = 'mixed stages'; Stages = @('preflight', 'bootstrap') })) {
             $dispatchArguments = @{

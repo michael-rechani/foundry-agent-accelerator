@@ -107,7 +107,7 @@ figure is a list price, not a current quote. See
 [Draft: Front Door limited to your own IP](ingress-access.md#draft-front-door-limited-to-your-own-ip)
 and [#240](https://github.com/michael-rechani/foundry-agent-accelerator/issues/240).
 
-**Measured on the dev Lab (profile created 6 Oct 2026).** Azure Cost Management
+**Measured on the author's reference Lab (profile created 6 Oct 2026).** Azure Cost Management
 billed the Front Door service at about USD 10.65 a day from 8 to 11 Oct, which is
 `330 / 31` and matches the list price. The total from 6 to 12 Oct was USD 60.32,
 with the first and last days partial. Request and data-transfer charges were too
@@ -116,14 +116,13 @@ route took about 20 minutes to start answering, and origin health reached 100%
 within three minutes of allowing Front Door's shared Private Link range. The profile stays billed until
 `enable_front_door = false` is applied.
 
-**Decision (12 Oct 2026).** Front Door stays up on the dev Lab with no end date, so
-the roughly USD 10.65 a day (about USD 320 a month) is accepted. There is no
-scheduled teardown. In the 2026-11-04 31-day Cost Management baseline
-([#76](https://github.com/michael-rechani/foundry-agent-accelerator/issues/76)),
-Front Door Premium (`afd-foundry-workbench`) totaled **USD 298.96**, making it
-the Lab's largest single line item. If that decision changes, set
-`enable_front_door = false` and apply through the approved private CI runner
-workflow (or from an approved private host such as the optional jump box).
+**Decision (12 Oct 2026).** The author's reference Lab keeps Front Door up with no
+end date and accepts roughly USD 10.65 a day (about USD 320 a month). In a 31-day
+Cost Management read that ended on 2026-11-04, Front Door Premium came to
+**USD 298.96**, the largest single line of that Lab. That is the author's choice
+for one environment. Your install has Front Door off. If you turn it on and later
+don't want it, set `enable_front_door = false` and apply through your approved
+private runner or private host.
 
 | Runtime area | Limit |
 | --- | --- |
@@ -135,60 +134,134 @@ workflow (or from an approved private host such as the optional jump box).
 | Created-agent count | At most five nondeleted hosted agents by default, including unconfirmed or failed attempts. Each uses 0.5 CPU / 1 GiB and can incur hosted runtime/build costs as well as model charges. |
 | Uploads and rejections | Every JSON-reading endpoint uses one streamed body reader with a five-second upload deadline. The size limits are 32 KiB for agent setups, 64 KiB for chat turns, and 512 KiB for saved conversations. The reader counts actual bytes, including chunked uploads, before adding each chunk to its buffer or parsing JSON. Oversized uploads return HTTP 413, and slow uploads return HTTP 408. Rate-limit rejections return HTTP 429 with `Retry-After: 60`. A chat request also returns 429 `busy` when the Lab's per-model budget refuses it or the model itself rejects it as over its limit. That response carries a `Retry-After` hint kept between 1 and 60 seconds. Responses are size-bounded. |
 
+### What a fresh install costs
+
+These are **estimates, last checked 2026-12-19**. They are list prices in USD for
+West US 3 (the region [`scripts/prepare-fresh-install.ps1`](../scripts/prepare-fresh-install.ps1)
+writes), for 730 hours a month, before tax, discounts, reservations and Azure
+credits. They aren't a quote or a bill. Rates come from the public
+[Azure Retail Prices API](https://prices.azure.com/api/retail/prices) unless the
+last column says otherwise. Check your own region in the
+[Azure pricing calculator](https://azure.microsoft.com/pricing/calculator/) before
+you budget.
+
+**Created by a default install**
+
+| Item | What the defaults create | Estimate (USD/month) | Source and confidence |
+| --- | --- | ---: | --- |
+| [Azure AI Search](https://azure.microsoft.com/pricing/details/search/) | One replica. `prepare-fresh-install.ps1` writes `ai_search_sku = "basic"`. The Terraform default in `terraform/variables.tf` is `standard`. | Basic about 74; Standard (S1) about 245 | Retail API: USD 0.101 and 0.336 per hour. See [Search tier](#search-tier). |
+| [Container Registry](https://azure.microsoft.com/pricing/details/container-registry/) | Premium, because `private_registry_enabled` defaults to true and a private endpoint needs it. | about 50 | Retail API: USD 1.6666 a day, plus USD 0.10/GB-month of images. |
+| [Container Apps](https://azure.microsoft.com/pricing/details/container-apps/) (the Lab) | One replica of 0.5 vCPU and 1 GiB, always on (`min_replicas = 1`). | about 12 idle to about 39 always busy | Retail API per-second rates for the Consumption plan. Any monthly free grant isn't subtracted. The Lab is mostly idle. |
+| [Cosmos DB](https://azure.microsoft.com/pricing/details/cosmos-db/autoscale-provisioned/), Lab container | 400 RU/s provisioned. | about 23 | Retail API: USD 0.008 per 100 RU/s-hour. Storage and backup are extra but small. |
+| Cosmos DB, Foundry agent state | Containers that Foundry's agent service creates in the same account. | about 52 | The repo's cost model assumes six containers at 100 RU/s autoscale at USD 0.012 per 100 RU/s-hour ([platform rates](../cost-comparison/platform-rates.md)). The container count and the rate weren't re-checked. |
+| [Private endpoints](https://azure.microsoft.com/pricing/details/private-link/) | About eight, for Foundry, Cosmos DB, storage, Search, the registry and monitoring. | about 58, plus USD 0.01 per GB processed | Retail API: USD 0.01 an hour each. The count is the repo's cost-model assumption. |
+| Storage, Log Analytics, private DNS zones, other small meters | State and agent storage, a Log Analytics workspace, private DNS zones. | about 13 | Measured in the reference month below, not calculated from rates. |
+| Foundry account, project and `model-router` deployment | Pay-as-you-go (`GlobalStandard`) deployment. | 0 when idle | Billed on tokens only. See [Model tokens](#model-tokens). |
+
+With Search on Basic, the lines above come to about **USD 280 to 310 a month
+before model tokens**. With Search on Standard they come to about **USD 450 to
+480**. The reference month below had matching lines (excluding tokens) of about
+USD 353, and its Container Apps line also included a hosted agent.
+
+**Off by default.** Each one needs an explicit Terraform switch, and most need an
+explicit approval variable as well.
+
+| Item | Switch | Estimate (USD/month) | Source and confidence |
+| --- | --- | ---: | --- |
+| [Windows jump box](https://azure.microsoft.com/pricing/details/virtual-machines/windows/) | `enable_jumpbox`, size `Standard_B2s`, shuts down at 03:00 UTC daily | up to about 36 if it ran all month, less with auto-shutdown; disk and network card extra | Retail API: USD 0.0496 an hour. |
+| [NAT gateway](https://azure.microsoft.com/pricing/details/azure-nat-gateway/) and static public IP | `enable_management_nat_gateway`; the runner requires it | about 33 plus USD 0.045 per GB processed, and about 4 for the IP | NAT rate from the repo's saved assumptions (not re-checked). IP: Retail API, USD 0.005 an hour. |
+| [Azure Bastion](https://azure.microsoft.com/pricing/details/azure-bastion/) Standard | [`terraform/bastion/`](../terraform/bastion/README.md), `approve_bastion_public_ip = true` | about 212, plus about 4 for the IP | Retail API: USD 0.29 an hour. |
+| [Runner VM](https://azure.microsoft.com/pricing/details/virtual-machines/linux/) | [`terraform/runner/`](../terraform/runner/README.md), `Standard_D4s_v5` Linux with a 128 GB disk; it deallocates itself when idle | about 140 if it ran all month; USD 0.192 for each hour it runs | Retail API. Disk is extra. |
+| Front Door Premium | `enable_front_door` and `approve_public_front_door` | about 330 | See [Front Door](#front-door-optional-off-by-default). |
+| [API Management](https://azure.microsoft.com/pricing/details/api-management/) Standard v2 | `enable_api_management` and `approve_public_api_management` | about 700 | Retail API: USD 0.9589 an hour for one unit. |
+| Hosted agent runtime | Publishing agents from the Lab | Not priced here | Billed while running. No rate was measured. |
+
+#### Search tier
+
+Azure can't change an existing Search service's tier in place, so switching
+`ai_search_sku` later replaces the service and any indexes in it. Pick the tier
+before the first apply.
+
+- **Basic** is the cheaper tier. It allows up to three replicas and costs about
+  USD 74 a month at one replica.
+- **Standard** costs about USD 170 a month more at one replica and allows up to
+  12 replicas. The [Search pricing page](https://azure.microsoft.com/pricing/details/search/)
+  lists each tier's storage and index limits. Choose Standard when you expect to
+  index more than Basic allows.
+- One replica has no availability SLA on either tier. More replicas multiply the
+  cost, because each one bills as a full search unit.
+
+This repo hasn't decided on a default. `prepare-fresh-install.ps1` writes `basic`.
+If you run Terraform without that script, the variable defaults to `standard`, so
+set `ai_search_sku` yourself. The author's reference environment measured USD 351.79
+for 30 days on Standard, more than the one-unit list price above, and USD 73.12
+on Basic. The cause of the gap wasn't investigated, so use the pricing page rather
+than either number.
+
+#### Model tokens
+
+The default deployment is `model-router` with `GlobalStandard`. It has no fixed
+fee while idle. Model Router bills a routing charge on input tokens and then the
+token rates of whichever model it picks, so the cost depends on what you ask. No
+retail-API meter for the router was found here, so there is no estimate. See the
+[Foundry Models pricing page](https://azure.microsoft.com/pricing/details/ai-foundry-models/microsoft/).
+For scale, the reference month below spent USD 9.55 on tokens during light
+testing.
+
+#### One real month for reference
+
+This is one author-owned environment, not a typical customer. A read-only Cost
+Management `ActualCost` query covered 2026-10-05 to 2026-11-04 (31 days) for the
+Lab's resource group. It totaled **USD 899.91**, made of:
+
+| Line | USD |
+| --- | ---: |
+| Front Door Premium (off by default in a fresh install) | 298.96 |
+| Azure Bastion (removed from the core stack on 2026-11-04; now optional) | 100.81 |
+| Container Apps (the Lab and one hosted agent) | 78.32 |
+| Jump box VM (on 11 days) | 75.47 |
+| Cosmos DB | 75.19 |
+| AI Search (Basic) | 73.12 |
+| Virtual network, including private endpoints | 63.32 |
+| Container Registry (Premium) | 50.14 |
+| NAT gateway | 33.54 |
+| Defender for Cloud (subscription-wide plans) | 28.30 |
+| Model tokens | 9.55 |
+| Storage, Monitor, DNS, Log Analytics and other | 13.20 |
+
+The self-hosted runner VM and the managed Container Apps environment sit in other
+resource groups and added USD 37.71 and USD 18.13 over the same period. The full
+table and the planning budget are in
+[Reference-environment budget and rates](../cost-comparison/platform-rates.md) and
+[`scenario.deployed.json`](../cost-comparison/scenario.deployed.json).
+
 ### Dev Lab baseline and cost controls
 
-An approved read-only Cost Management `ActualCost` check on **2026-11-04**
-([#76](https://github.com/michael-rechani/foundry-agent-accelerator/issues/76),
-covering 2026-10-05 to 2026-11-04, 31 days with the final day partial) measured
-the dev Lab resource group (`<dev-resource-group>`) at **USD 899.91**, of which
-**USD 100.81** was Standard Azure Bastion (deleted `2026-11-04`). During the
-steady post-Bastion window (`2026-10-22` to `2026-11-01`, with the jump box off),
-`<dev-resource-group>` ran at roughly **USD 24.4/day (~USD 730/month)**, adding
-about **USD 2.70/day** on days the jump box runs. Model tokens accounted for
-**USD 9.55** (~1% of the resource group total). Two separate resource groups
-outside `<dev-resource-group>` added **USD 18.13** (managed Container Apps
-environment) and **USD 37.71** (self-hosted CI runner VM `<ci-runner-vm>`,
-deallocated when idle, ~USD 0.19/hour) over the same period.
+The reference month above is the dev Lab baseline. The managed Container Apps
+environment and the runner VM sit outside the Lab resource group, so the Lab
+group's budget and cost views don't include them. These controls apply to any
+install.
 
-Current Terraform controls and dev Lab settings:
-
-- **Azure Bastion (opt-in):** Removed from the core stack on `2026-11-04`
-  (`#446`). Deploy [`terraform/bastion/`](../terraform/bastion/README.md) with
-  `approve_bastion_public_ip = true` only when needed (~USD 7/day or ~USD
-  210/month when running).
-- **Azure AI Search:** The dev Lab runs on **Basic** (~USD 73/month, measured at
-  USD 73.12 / USD 2.42 a day in `#76`, down from USD 351.79 for 30 days on
-  Standard). `terraform/variables.tf` still defaults `ai_search_sku` to
-  `standard` (one replica).
-- **Jump box auto-shutdown:** Daily auto-shutdown defaults to `03:00 UTC`
-  (`jumpbox_auto_shutdown` in `terraform/variables.tf`). New Terraform jumpboxes
-  default to `StandardSSD_LRS`; the dev Lab disk-tier decision is paused in
-  `#485`.
-- **Monthly budget alert:** The optional `lab_budget` module
-  ([`workbench/infra/budget.tf`](../workbench/infra/budget.tf), `#74`) is set on
-  the dev Lab to **USD 1,250/month** (`foundry-workbench-monthly`, alerting at
-  50%/80%/100% actual and 100% forecasted). Budget alerts are delayed
-  notifications, not hard spending caps, and cover `<dev-resource-group>` only —
-  excluding the managed Container Apps environment and runner VM resource groups
-  (see [Budget alerts](lab-diagnostics.md#budget-alerts)).
-- **Foundry `lab-baseline` RAI guardrails:**
-  [`terraform/guardrails.tf`](../terraform/guardrails.tf) binds standard
-  deployment content filters (`Microsoft.DefaultV2`, Blocking mode) to the
-  Foundry model deployments at no separate fixed fee.
-
-**Pending / approval-gated items in [#76](https://github.com/michael-rechani/foundry-agent-accelerator/issues/76):**
-
-- Subscription-wide **Defender for Cloud** plan choice for Storage and Cosmos DB
-  (USD 28.30 in the 2026-11-04 read; requires owner decision).
-- Next 30-day post-Bastion **Cost Management baseline check** after
-  **2026-12-04**.
-- Optional **hosted-agent hourly cost measurement**
-  ([#279](https://github.com/michael-rechani/foundry-agent-accelerator/issues/279),
-  consolidated into `#76`), which requires separate billable approval.
-
-See [Reference-environment budget and rates](../cost-comparison/platform-rates.md)
-and [`scenario.deployed.json`](../cost-comparison/scenario.deployed.json) for the
-full line-by-line baseline table and planning budget.
+- **Budget alert.** `prepare-fresh-install.ps1` requires `-MonthlyBudget`,
+  `-BudgetRecipient` and `-BudgetStartDate` and writes them as the Lab's
+  `lab_budget` ([`workbench/infra/budget.tf`](../workbench/infra/budget.tf)). It
+  alerts at 50%, 80% and 100% of actual spend and at 100% of forecast. Alerts are
+  delayed notifications, not spending caps, and cover the Lab resource group only.
+  They exclude the managed Container Apps environment and the runner VM's
+  resource group (see [Budget alerts](lab-diagnostics.md#budget-alerts)).
+- **Jump box auto-shutdown.** `jumpbox_auto_shutdown` in `terraform/variables.tf`
+  defaults to `03:00 UTC`. New jump boxes use `StandardSSD_LRS` disks.
+- **Runner idle shutdown.** The runner VM deallocates itself after
+  `idle_shutdown_minutes` with no job (default 30 in
+  [`terraform/runner/variables.tf`](../terraform/runner/variables.tf)).
+- **Log Analytics has no daily cap.** `dailyQuotaGb` is `-1` in
+  [`terraform/keyless-accounts.tf`](../terraform/keyless-accounts.tf), so a noisy
+  workload can raise the bill. Watch the workspace's ingestion in Cost Management.
+- **Guardrails.** [`terraform/guardrails.tf`](../terraform/guardrails.tf) binds the
+  standard content filters (`Microsoft.DefaultV2`, Blocking mode) to the Foundry
+  model deployments at no separate fixed fee.
+- **Subscription-wide Defender for Cloud plans** aren't managed by this repo.
+  They were USD 28.30 in the reference month. Decide on them separately.
 
 ## Model limits
 
