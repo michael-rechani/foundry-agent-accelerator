@@ -48,7 +48,7 @@
 | Look at the Lab without Azure | [Local development or Codespaces](workbench/README.md#local-development), with the [required tool versions](docs/tool-versions.md) |
 | Present a guided demo with real replies | [Demos and live script](docs/demos.md) (needs a deployed Lab and billable turns) |
 | Design, remix or publish an agent | [Agent creation](docs/agent-creation.md) · [Portable bundles](hosted-agents/README.md#portable-agent-bundles) |
-| Run offline checks or live evaluations | [Evaluations](evaluations/README.md) |
+| Compare models, routing and settings, or run evaluations | [Experiments](docs/experiments.md) · [Evaluations](evaluations/README.md) |
 | Deploy the platform to Azure | [Deploy to Azure](#deploy-to-azure) |
 | Get to a first reply on Azure | [Zero to first reply](docs/zero-to-first-reply.md) |
 | Upgrade, restore or remove a deployed Lab | [Day 2 operations](docs/day-2.md) · [Upgrade](docs/upgrading.md) |
