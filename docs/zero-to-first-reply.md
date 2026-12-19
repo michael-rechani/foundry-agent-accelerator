@@ -269,7 +269,7 @@ The profile it writes:
   `-ModelCapacity` apply. `-Location`, `-BaseName` and `-Environment` are the
   other optional switches.
 
-Details: [Fresh-install low-cost profile](lab-deployment.md#fresh-install-low-cost-profile).
+Details: [Fresh install: reduced-size profile](lab-deployment.md#fresh-install-reduced-size-profile).
 
 ## 3. Run preflight
 

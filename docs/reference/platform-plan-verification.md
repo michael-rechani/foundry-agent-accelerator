@@ -129,8 +129,9 @@ a successful comparison without its inventory.
 Inventory is a snapshot of recorded instances, not a prediction of resources or
 data actions a future plan may evaluate, proof of effective permissions, or
 evidence that a broader plan is safe. Provider refresh behavior, a separate
-plan identity and trust boundary, and the full dependency graph remain subject
-to review in [#534](https://github.com/michael-rechani/foundry-agent-accelerator/issues/534) (fail-closed private platform plan design). The paused disk-tier decision in [#485](https://github.com/michael-rechani/foundry-agent-accelerator/issues/485) is unchanged.
+plan identity and trust boundary, and the full dependency graph still need a
+person's review before you rely on this inventory for a broader plan. No
+fail-closed private platform plan is built yet.
 
 ## Related content
 

@@ -25,8 +25,8 @@ Cosmos DB storage.
 
 ## Local development
 
-Requires Node 24 and Python 3.14. See the
-[tool versions and upgrade expectations](../docs/tool-versions.md).
+Install the tools in [Tool versions](../docs/tool-versions.md#run-the-lab-on-your-computer-preview)
+first.
 These disconnected checks need neither Azure sign-in nor `azd`.
 
 ```powershell
@@ -40,8 +40,9 @@ python -m uvicorn app:create_app --factory --app-dir workbench --host 127.0.0.1 
 
 **No installs?** Use
 [GitHub Codespaces](https://codespaces.new/michael-rechani/foundry-agent-accelerator).
-The [dev container](../.devcontainer/devcontainer.json) installs Node 24,
-Python 3.14 and the Lab's dependencies, then builds the frontend. When it
+The [dev container](../.devcontainer/devcontainer.json) installs the Node.js
+and Python versions that CI uses ([tool versions](../docs/tool-versions.md))
+and the Lab's dependencies, then builds the frontend. When it
 finishes, run the `uvicorn` command above in its terminal. Codespaces forwards
 port 8080 privately to you. Like any local run, it needs no Azure sign-in and
 makes no model calls. Stop the codespace when you're done, since it bills your

@@ -74,7 +74,9 @@ controls or deterministic math:
   - Run `workbench`, `evaluations`, and `workbench/frontend` unit checks to
     confirm templates, fixtures, and demo inputs stay in sync.
   - Run [`.\workbench\scripts\demo-check.ps1`](../workbench/scripts/demo-check.ps1) and plan
-    for the ~30-second first-turn warm-up before participants join.
+    for the first-turn warm-up (typically 15 to 20 seconds, up to about 30 when
+    the hosted agent is cold) before participants join. See the
+    [warm-up notes](lab-conversations.md#limits-and-request-behavior).
 
 <a id="roadmap-voice-live-phase-3-and-legacy-cleanup-phase-4"></a>
 

@@ -120,7 +120,8 @@ rules as these cases. See [Agent creation](../agent-creation.md#test-a-draft-bef
 > [!NOTE]
 > **Five direct runs per case, 2026-09-29 (historical methodology record).**
 > This note documents the original 18-agent / 90-case (450-answer) baseline run
-> before the legacy vertical templates were retired in #618. The five-runs-per-case
+> before the legacy vertical templates were retired in
+> [PR #618](https://github.com/michael-rechani/foundry-agent-accelerator/pull/618). The five-runs-per-case
 > gate, instruction fingerprints, test-context fingerprints, and tool-receipt
 > checks established in that run still govern the current 4-flagship library.
 >

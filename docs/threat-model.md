@@ -329,6 +329,11 @@ deploy job signs in as an identity that can change the Lab.
 - The `lab-deploy` environment has a branch policy but no required reviewer
   (`terraform/identity/github.tf:1-8`), so the only gate is the actor check. Check
   the live setting with `gh api repos/<owner>/<repo>/environments`.
+- The `start-runner` job in `.github/workflows/record-library-answers.yml` also
+  runs in `lab-deploy`. It signs in as the deploy identity and starts the runner
+  VM. A script (`.github/scripts/wait_for_approval.py`) makes it wait for the
+  `library-recording` reviewer first. That wait is inside the job, so the
+  `lab-deploy` environment itself doesn't hold it back.
 - `main` requires the six validation checks but not a pull-request review
   (`gh api repos/<owner>/<repo>/branches/main/protection`). Anyone who can merge
   to `main` can change what the runner runs.

@@ -67,7 +67,7 @@ Check the [toolchain baseline](tool-versions.md) before changing config or crede
 | --- | --- | --- |
 | `AuthorizationFailed` persists on VM runner after role grant | Cached managed identity token | [Lab prerequisites](lab-deployment.md#1-confirm-prerequisites-and-state-ownership) |
 | Lab plan wants to recreate existing resources | Lab state key and ownership | [Lab prerequisites](lab-deployment.md#1-confirm-prerequisites-and-state-ownership) |
-| `deploy.ps1` or `prepare-fresh-install.ps1` stops on backend, quota/Router, or NAT prerequisites | Fresh-install gates and explicit inputs | [Low-cost profile](lab-deployment.md#fresh-install-low-cost-profile), [approval & acceptance gates](lab-deployment.md#fresh-install-approval-and-acceptance-gates) |
+| `deploy.ps1` or `prepare-fresh-install.ps1` stops on backend, quota/Router, or NAT prerequisites | Fresh-install gates and explicit inputs | [Reduced-size profile](lab-deployment.md#fresh-install-reduced-size-profile), [approval & acceptance gates](lab-deployment.md#fresh-install-approval-and-acceptance-gates) |
 | Image build, push, or pull by digest fails | Private ACR access from runner | [Build and select an immutable image](lab-deployment.md#4-build-and-select-an-immutable-image) |
 | Apply succeeds, but private verification fails | Agent, Cosmos, or HTTPS path | [Verify the deployed application](lab-deployment.md#7-verify-the-deployed-application) |
 | Lab app shows `Failed` or `ManagedClusterSuspended`, or `az account show` disagrees with Azure | Subscription suspension or warning | [Recover after a subscription suspension](lab-deployment.md#recover-after-a-subscription-suspension) |

@@ -110,7 +110,8 @@ aren't universal deployment requirements, and they differ from the GPU example's
 region. Region metadata doesn't select or refresh prices. The
 [platform budget](platform-rates.md) documents the recorded rates, usage
 allowances, and offline reconciliation against the verified 2026-11-04 Cost
-Management baseline ([#76](https://github.com/michael-rechani/foundry-agent-accelerator/issues/76)).
+Management baseline from the maintainers' dev Lab. It is one measurement, not
+a clean-install estimate.
 The original comparison example remains incomplete. Itemized reference-budget
 coverage isn't proof of actual spend or a complete bill. The
 `rates_last_reviewed` field applies to GPU, model, and runtime rates,

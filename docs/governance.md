@@ -198,6 +198,14 @@ The same limits appear across the guides. This list collects them.
   touch customer systems.
 - **Sample, not product.** This isn't an official Microsoft product and has no
   support commitment.
+- **Runner wake-up has one gate that is a script.** `deploy-lab.yml` doesn't
+  start the private runner VM. The `start-runner` job in
+  [record-library-answers.yml](../.github/workflows/record-library-answers.yml)
+  does. It runs in the `lab-deploy` environment, which has no required
+  reviewer, and signs in as the deploy identity. A script makes it wait for
+  the `library-recording` reviewer first. See
+  [permissions](permissions.md#grants-made-by-hand) and the
+  [threat model](threat-model.md#6-the-self-hosted-runner).
 
 ## Supply-chain checks
 
@@ -211,16 +219,17 @@ The same limits appear across the guides. This list collects them.
 
 ## Closing gaps
 
-Work that needs a decision, billable calls, or infrastructure is tracked as
-GitHub issues rather than listed here. The main candidates, in order:
+Work that needs a decision, billable calls, or infrastructure is opened as a
+GitHub issue when someone takes it on. The main candidates, in order:
 
 1. Expand live adversarial and indirect-injection testing across
    **Auto-Route**, MCP/retrieval paths, optional custom coordinators, and every
    flagship template beyond the baseline `lab-baseline` probes already verified
-   (see [Foundry safety policy verification](https://github.com/michael-rechani/foundry-agent-accelerator/issues/482)).
+   (the baseline is in the closed
+   [Foundry safety policy verification](https://github.com/michael-rechani/foundry-agent-accelerator/issues/482) issue).
 2. Exercise a separate live non-creator Microsoft Entra account alongside the
-   verified creator rollout (see
-   [Entra sign-in rollout](https://github.com/michael-rechani/foundry-agent-accelerator/issues/278)),
+   verified creator rollout (see the closed
+   [Entra sign-in rollout](https://github.com/michael-rechani/foundry-agent-accelerator/issues/278) issue),
    then add per-agent identities with least-privilege roles.
 3. Decide on a tamper-evident audit record before any confidential data.
 4. Add a per-call tool policy only if agents gain action tools.

@@ -18,7 +18,7 @@ instructions.
 
 | Area | Requirement |
 | --- | --- |
-| Deployment identity | Foundry User at project scope (live-confirmed on 2026-12-08 under #128/#390/#393 for both the Lab and standalone CLI `hosted-agents/deployment.py`; Microsoft Learn lists Foundry Project Manager only when creating role assignments); see [permissions](permissions.md#foundry-user-and-foundry-project-manager). |
+| Deployment identity | Foundry User at project scope (live-confirmed on 2026-12-08 for both the Lab and standalone CLI `hosted-agents/deployment.py`; Microsoft Learn lists Foundry Project Manager only when creating role assignments); see [permissions](permissions.md#foundry-user-and-foundry-project-manager). |
 | Credential model | Authorized managed identity only |
 | Runner | Private-network machine with Foundry DNS and routing |
 | Source transfer | Reviewed source files only |
@@ -44,7 +44,7 @@ instructions.
   Node, Docker, Terraform state, or `azd` just to publish Python source.
 - Confirm the subscription, tenant, project endpoint, intended agent, and change.
 - Grant **Foundry User** at project scope. Live verification on 2026-12-08
-  (#128, #390, #393) confirmed Foundry User alone is sufficient for both the
+  confirmed Foundry User alone is sufficient for both the
   Lab (`workbench/agent_publisher.py`) and standalone CLI deployment
   (`hosted-agents/deployment.py` / `hosted-agents/publish_flagship.py`) without
   Foundry Project Manager (Microsoft Learn's

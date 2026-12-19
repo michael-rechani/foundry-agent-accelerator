@@ -98,7 +98,7 @@ reverified.
 
 Starter prompts fill the composer without submitting. You choose **Send**. In local preview there is no **Send**, because no model is called; **Copy prompt** copies the message so you can use it in a connected Lab.
 
-While a reply is pending, the message box stays editable so you can write the next message. **Stop waiting** replaces **Send**, and pressing Enter doesn't send until the reply arrives. A failed send restores the message only when the box is empty, so it never overwrites something you typed meanwhile. First turns on hosted agents often take 30 to 60 seconds while the Foundry sandbox warms up, whereas **Document Assistant** (a native Foundry Prompt Agent) needs no container warm-up.
+While a reply is pending, the message box stays editable so you can write the next message. **Stop waiting** replaces **Send**, and pressing Enter doesn't send until the reply arrives. A failed send restores the message only when the box is empty, so it never overwrites something you typed meanwhile. First answers on the hosted agents typically take 15 to 20 seconds, and up to about 30 when the hosted agent is cold (the Foundry sandbox is still starting). **Document Assistant** (a native Foundry Prompt Agent) needs no container warm-up and answers in about 5 seconds. The maintainers' Lab measured median first answers of about 14 to 19 seconds for the three hosted agents and about 9 to 14 seconds for follow-ups (Dec 2026, in [`latency-expectations.ts`](../workbench/frontend/src/latency-expectations.ts)). Your times vary with model load and region, so treat these as expectations, not guarantees. The Lab shows a wait hint after 7 seconds. See [agent session warm-up](#limits-and-request-behavior) for what shortens the first wait.
 
 Wide tables in a reply keep whole words in each cell and scroll sideways inside the reply instead of squeezing the columns. The reminder to check an answer appears on each reply except the one to **Help me get started**, which only describes what the agent can do.
 
@@ -118,7 +118,6 @@ specialist chips. Runtime names, tool bindings, and receipt verification remain
 inspectable under **How I got this** and **Execution details**. Agent
 instruction and output-integrity changes take effect only after you publish a
 new agent version. Rebuilding the Lab alone doesn't change deployed agents.
-The deployment and approval follow-up is tracked in [#244](https://github.com/michael-rechani/foundry-agent-accelerator/issues/244) (redeploy the Lab with the polished chat and agent switching).
 
 ### Saving, retention, and receipts
 

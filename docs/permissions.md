@@ -113,14 +113,24 @@ environment may also have two grants made by hand:
 
 **Deploy workflow identity:** `terraform/identity` manages the `lab-deploy` OIDC
 custom role (`Lab runner starter`: read, instance view, and start on one VM) in
-private remote state. The Deploy Lab image workflow no longer starts the runner;
-the recording identity has no VM permission.
+private remote state. Two things can use that role to start the runner VM:
+
+- `.github/workflows/record-library-answers.yml` has a `start-runner` job. It runs
+  in the `lab-deploy` environment, which has a `main` branch policy but no
+  required reviewer. It signs in as the deploy identity and runs `az vm start`.
+  Before it does, a script (`.github/scripts/wait_for_approval.py`) waits until a
+  reviewer has approved the `library-recording` environment for the same run. The
+  recording identity itself has no VM permission.
+- `.github/workflows/start-private-runner.yml` is a one-shot workflow that now
+  refuses every dispatch. See
+  [Private runner wake](lab-deployment.md#check-the-workflow-with-a-dry-run).
+
+The Deploy Lab image workflow (`deploy-lab.yml`) does not start the runner.
 
 #### Original dev environment history
 
 These grants were made on an earlier dev Lab that has been retired. They were
-absent from the clean `westus3` dev Lab verified on 2026-12-08,
-which has `<dev-resource-group>` as its resource group. The dev Lab's manual
+absent from the clean `westus3` dev Lab verified on 2026-12-08. The dev Lab's manual
 knowledge-search grant (2026-10-01) was imported into Terraform state on
 2026-10-04.
 

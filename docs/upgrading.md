@@ -66,15 +66,16 @@ links the detailed procedures instead of copying them.
 
 `deploy.ps1` runs the stages in this order: `preflight`, `bootstrap`,
 `platform`, `runner`, `lab-foundation`, `image`, `lab`, `identity`, `verify`,
-`agents`. The default set is `preflight`, `bootstrap`, `platform`,
-`lab-foundation`, `image`, `lab` and `verify`. Each Terraform stage prints its
-plan and applies only after you type `apply`. `-PlanOnly` stops at the first
-stage that has changes, so run it first.
+`agents`. With no `-Stage`, it runs `preflight`, `platform`, `lab-foundation`,
+`image`, `lab` and `verify`. `bootstrap`, `runner`, `identity` and `agents` are
+opt-in: they run only when you name them. Each Terraform stage prints its plan
+and applies only after you type `apply`. `-PlanOnly` stops at the first stage
+that has changes, so run it first.
 
 | Stage (root) | Safe to run again? | What to check |
 | --- | --- | --- |
 | `preflight` | Yes. Read-only. | It reads only `terraform/terraform.tfvars.json` and refuses `TF_VAR_*`. |
-| `bootstrap` (`terraform/bootstrap`) | Don't. `deploy.ps1` refuses it once the prepared inputs exist. | Touch the state backend only if a CHANGELOG entry says so, and then through a reviewed plan. |
+| `bootstrap` (`terraform/bootstrap`) | Don't. It is opt-in, and `deploy.ps1` refuses it once the prepared inputs exist. | Touch the state backend only if a CHANGELOG entry says so, and then through a reviewed plan. |
 | `platform` (`terraform`) | Yes, from a reviewed plan. | Stop on any destroy or replace. Foundry, Cosmos DB, storage, the private endpoints and DNS zones have `prevent_destroy`, so Terraform errors instead of deleting them. Treat that error as a stop, not as something to remove. Changing `ai_search_sku` replaces the Search service and its indexes. A new module pin means re-reading [permissions](permissions.md#assigned-by-the-pinned-avm-module). |
 | `runner` (`terraform/runner`) | Opt-in. Run it only if its files changed. | It needs the explicit egress approval flags. |
 | `lab-foundation` | Skipped when the Lab app already exists. | `bootstrap_only` must never run against an existing app. |
@@ -103,9 +104,7 @@ Terraform doesn't roll the image, so use one of the two documented paths:
 - [Deploy a new image from GitHub Actions](lab-deployment.md#deploy-a-new-image-from-github-actions).
   It needs a green `Validate`, the recorded current digest and a confirm box, and
   it restores the previous image if the new one fails. It also needs the
-  `lab-deploy` environment variables to point at your subscription
-  ([#692](https://github.com/michael-rechani/foundry-agent-accelerator/issues/692)
-  tracks that for the maintainer's own environment). Try
+  `lab-deploy` environment variables to point at your subscription. Try
   [a dry run](lab-deployment.md#check-the-workflow-with-a-dry-run) first.
 - [Redeploy the image fast from the private runner](lab-deployment.md#redeploy-the-lab-image-fast-from-the-private-runner)
   when the workflow can't run.
