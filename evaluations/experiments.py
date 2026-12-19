@@ -124,7 +124,11 @@ def command_run(args, *, open_client, clock, sleep, environ):
     report = runner.build_report(experiment, cases, dataset_id, tally, prices, created_at=created_at,
                                  definition_name=Path(args.experiment).name)
     er.write_report(report, output, overwrite=args.overwrite)
-    say(f"Wrote {output} (about ${tally.spent:,.2f} spent at list prices).")
+    spent = f"about ${tally.spent:,.2f} spent at list prices"
+    if tally.unpriced_calls():
+        spent = (f"about ${tally.spent:,.2f} spent at list prices on the {tally.priced_calls()} calls that could be "
+                 f"priced; {tally.unpriced_calls()} calls had no price and are not counted")
+    say(f"Wrote {output} ({spent}).")
     return 0
 
 

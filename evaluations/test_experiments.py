@@ -31,6 +31,7 @@ LIBRARY_EVIDENCE = [EVIDENCE / name for name in
 SAMPLE_EXPERIMENT = HERE / "experiments" / "samples" / "sample-experiment.json"
 SAMPLE_REPORT = HERE / "experiments" / "samples" / "sample-report.json"
 SUMMARIES = HERE / "experiments" / "evidence"
+DEFINITIONS = HERE / "experiments" / "definitions"
 REPORTS = sorted((HERE / "experiments" / "reports").glob("*.json"))
 PRICES = er.read_json(scorecards.PRICES)
 TODAY = "2026-12-19"
@@ -564,21 +565,25 @@ class RequestOptionsTests(unittest.TestCase):
 class ModelFoundry(FakeFoundry):
     """A fake Foundry whose answers say which model wrote them, the way a model-router reply does."""
 
+    model = "gpt-4.1-mini-2025-04-14"
+
     def answer(self, options):
         response = super().answer(options)
-        response.model = "gpt-4.1-mini-2025-04-14"
+        response.model = self.model
         return response
 
 
-def fake_live(cap=None, script=()):
+def fake_live(cap=None, script=(), model=None, log=lambda *_: None):
     clock = FakeClock()
     foundry = ModelFoundry(clock, script)
+    if model is not None:
+        foundry.model = model
     client = lr.PacedClient(foundry.send, lr.Pacer({}, clock, clock.sleep), clock=clock, sleep=clock.sleep,
                             log=lambda *_: None)
     experiment = runner.load_experiment(copy.deepcopy(LIVE_EXPERIMENT))
     dataset_id, cases = runner.select_cases(experiment)
     tally = asyncio.run(runner.run_experiment(experiment, cases, PRICES, client, today=TODAY, max_cost_usd=cap,
-                                              log=lambda *_: None))
+                                              log=log))
     return experiment, dataset_id, cases, foundry, tally
 
 
@@ -608,6 +613,36 @@ class ExecutorTests(unittest.TestCase):
             self.assertIsNotNone(result["cost_per_100_conversations_usd"])
             self.assertIsNone(result["judge_score"])
         self.assertTrue(any("No judge scored" in limit for limit in report["limits"]))
+
+    def test_a_setup_with_calls_that_have_no_price_shows_no_cost_and_the_report_says_so(self):
+        experiment, dataset_id, cases, _, tally = fake_live(cap=100, model="gpt-9-unpriced-2026-01-01")
+        report = runner.build_report(experiment, cases, dataset_id, tally, PRICES, created_at="2026-12-19T10:00:00Z",
+                                     definition_name="fake.json")
+        self.assertEqual(er.errors(report), [])
+        plain, router = report["results"]
+        self.assertIsNotNone(plain["cost_per_100_conversations_usd"])
+        self.assertIsNone(router["cost_per_100_conversations_usd"])
+        self.assertEqual(router["router_picks"], {"gpt-9-unpriced": 4})
+        not_measured = [limit for limit in report["limits"] if limit.startswith("Cost was not measured")]
+        self.assertEqual(len(not_measured), 1)
+        self.assertIn("for router:", not_measured[0])
+        self.assertIn("no price for gpt-9-unpriced", not_measured[0])
+        spend = next(note for note in report["notes"] if note.startswith("Live run."))
+        self.assertIn(f"counting only the {tally.priced_calls()} model calls that could be priced", spend)
+        self.assertIn(f"The other {tally.unpriced_calls()} had no price and are not counted", spend)
+        self.assertGreater(tally.unpriced_calls(), 0)
+        self.assertEqual(tally.unpriced_calls("plain"), 0)
+        self.assertFalse(any("left out of the cost average" in note for note in report["notes"]))
+        self.assertEqual(report["comparisons"][0]["verdict"], "inconclusive")
+        self.assertIsNone(report["comparisons"][0]["cost_delta_pct"])
+
+    def test_a_model_without_a_price_is_logged_once_and_not_counted_against_the_cap(self):
+        lines = []
+        *_, tally = fake_live(cap=100, model="gpt-9-unpriced-2026-01-01", log=lines.append)
+        notices = [line for line in lines if "no price for gpt-9-unpriced" in line]
+        self.assertEqual(len(notices), 1)
+        self.assertIn("not counted", notices[0])
+        self.assertEqual(tally.unpriced["router"], {"no price for gpt-9-unpriced": tally.unpriced_calls()})
 
     def test_a_cost_cap_stops_the_run_and_keeps_what_was_finished(self):
         with self.assertRaises(runner.Aborted) as caught:
@@ -781,6 +816,22 @@ class CommittedReportTests(unittest.TestCase):
                 self.assertEqual(path.stem if path != SAMPLE_REPORT else report["experiment_id"], report["experiment_id"])
                 self.assertEqual(verdict.recompute(report)["comparisons"], report["comparisons"])
                 self.assertTrue(report["limits"], "a report must say what it cannot show")
+
+    def test_the_live_report_points_at_a_committed_definition_that_matches_it(self):
+        report = er.load_report(HERE / "experiments" / "reports" / "support-router-vs-gpt-4-1.json")
+        self.assertEqual(report["mode"], "live")
+        (source,) = [s for s in report["sources"] if s["kind"] == "experiment"]
+        experiment = runner.load_experiment(DEFINITIONS / source["ref"])
+        self.assertEqual(experiment["experiment_id"], report["experiment_id"])
+        self.assertEqual([c["id"] for c in experiment["configs"]], [c["id"] for c in report["configs"]])
+        self.assertEqual(experiment["baseline_config_id"], report["baseline_config_id"])
+
+    def test_the_live_report_does_not_claim_a_cost_it_did_not_measure(self):
+        report = er.load_report(HERE / "experiments" / "reports" / "support-router-vs-gpt-4-1.json")
+        self.assertEqual([r["cost_per_100_conversations_usd"] for r in report["results"]], [None, None])
+        self.assertEqual({c["verdict"] for c in report["comparisons"]}, {"inconclusive"})
+        self.assertEqual(sum(limit.startswith("Cost was not measured for") for limit in report["limits"]), 2)
+        self.assertTrue(any("counting only the model calls that could be priced" in note for note in report["notes"]))
 
     def test_the_router_pin_report_keeps_the_conclusions_the_evidence_supports(self):
         report = er.load_report(HERE / "experiments" / "reports" / "hosted-router-pin-706.json")

@@ -23,7 +23,7 @@ FIXTURE = Path(__file__).with_name("fixtures") / "experiment-report.json"
 FRONTEND_FIXTURE = ROOT / "workbench" / "frontend" / "tests" / "fixtures" / "experiment-report.json"
 GENERATED_REPORTS = ROOT / "evaluations" / "experiments" / "reports"
 # Copies of the reports the generator wrote. A test keeps them the same as the originals.
-REAL_REPORTS = ("hosted-memory-snapshot-707", "hosted-router-pin-706", "library-recorded")
+REAL_REPORTS = ("hosted-memory-snapshot-707", "hosted-router-pin-706", "library-recorded", "support-router-vs-gpt-4-1")
 ENDPOINT = "https://fictional.services.ai.azure.com/api/projects/lab"
 SAMPLE_ID = "sample-router-vs-fixed"
 PAGE = "<h1>Lab</h1>"
