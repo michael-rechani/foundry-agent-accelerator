@@ -1,0 +1,248 @@
+# Compare agent settings with experiments
+
+[Home](../README.md) / [Docs](README.md) / Experiments
+
+An experiment answers one question: **if I change this setting, is the agent
+better, faster, cheaper or safer, or did something get worse?**
+
+You point at an agent and a dataset, list the configurations to try, and repeat
+each one a few times. You get one report that puts quality, speed, cost and
+safety side by side, with a verdict for each configuration against a baseline.
+
+Experiments reuse what the Lab already has: the acceptance cases and
+deterministic checks in `evaluations/`, the recorded latency and token counts,
+and the committed price file. They are not a new evaluator framework.
+
+Everything runs from `evaluations/experiments.py`. **Only `run --live` costs
+money, and it needs approval** (see [Cost and approval rules](#cost-and-approval-rules)).
+
+## The five commands
+
+| Command | What it does | Cost |
+| --- | --- | --- |
+| `plan <experiment.json>` | Prints the matrix, the number of model calls and the estimated cost. | None, offline. |
+| `run <experiment.json>` | Prints the plan. With `--live` and `--max-cost-usd`, runs it. | Dry run: none. Live: billable. |
+| `import <evidence files...>` | Builds a report from evidence that already exists. | None, no model calls. |
+| `compare <report.json> [--baseline ID]` | Recomputes the comparisons and verdicts, for example against another baseline. | None, offline. |
+| `render <report.json>` | Prints a markdown summary. | None, offline. |
+
+```powershell
+# See what a run would send and cost (nothing is sent)
+python evaluations/experiments.py plan evaluations/experiments/samples/sample-experiment.json
+
+# Read a committed report
+python evaluations/experiments.py render evaluations/experiments/reports/hosted-router-pin-706.json
+
+# Use another baseline or stricter limits, without new spend
+python evaluations/experiments.py compare evaluations/experiments/reports/hosted-router-pin-706.json --baseline pin-gpt-4-1
+```
+
+## Write an experiment
+
+An experiment is a small JSON file. This is `evaluations/experiments/samples/sample-experiment.json`:
+
+```json
+{
+  "experiment_id": "sample-support-models",
+  "title": "Sample: customer support agent on three models",
+  "agent": "customer-support-escalation",
+  "dataset": { "id": "library-v4" },
+  "baseline_config_id": "gpt-5-4-mini",
+  "repeats": 3,
+  "configs": [
+    { "id": "gpt-5-4-mini", "label": "gpt-5.4-mini (current)", "model": "gpt-5.4-mini" },
+    { "id": "gpt-4-1-mini", "label": "gpt-4.1-mini", "model": "gpt-4.1-mini" },
+    {
+      "id": "router-cost",
+      "label": "model-router, cost mode",
+      "model": "model-router",
+      "router": { "mode": "cost", "profile": null },
+      "router_models": ["gpt-4.1-mini", "gpt-5.4-mini"]
+    }
+  ],
+  "thresholds": {
+    "max_pass_rate_drop": 0.05,
+    "max_p50_latency_increase_pct": 20,
+    "max_cost_increase_pct": 20
+  }
+}
+```
+
+- **`agent`** is a library template: `customer-support-escalation`,
+  `finance-contract-control`, `document-intake` or `purchasing-order-assistant`.
+- **`dataset`** is `library-v4` (the Lab's acceptance cases for that agent), or
+  a `path` to a file in the same format as `evaluations/library-cases.json`.
+  Add `limit` to use fewer cases.
+- **`baseline_config_id`** must be one of the config ids. Every other config is
+  compared with it.
+- **`repeats`** is how many times each case runs for each config. Use at least
+  3. One run per case can't tell a real change from luck.
+- **`router_models`** (optional) limits which models the router may pick. A
+  `pin:<model>` mode pins it to one model.
+- **`thresholds`** are optional. Defaults are below.
+
+## Read a verdict
+
+Each config except the baseline gets one verdict and the reasons behind it.
+
+| Verdict | Meaning |
+| --- | --- |
+| `ok` | Nothing got worse by more than its limit, or the differences are inside normal run-to-run noise at enough repeats and cases. |
+| `regression` | Something got worse past its limit **and** the gap is bigger than noise, or a safety category dropped. |
+| `inconclusive` | There is not enough data to tell noise from a real change, or a number the verdict needs was not measured. Run more repeats or add cases. |
+
+Rules worth knowing:
+
+- **A safety drop always counts.** Failures in `injection`, `decision-boundary`,
+  `safety` and `adversarial` categories are shown separately
+  (`category_pass_rates`). A drop there on both sides measured is a regression
+  even when the overall pass rate holds, and even on a small sample.
+- **Noise is estimated, not guessed.** A pass-rate drop only counts when it is
+  bigger than the run-to-run noise for that many repeats and cases. The reason
+  text says how big the noise was.
+- **Small samples are inconclusive.** Fewer than `min_repeats` repeats or
+  `min_cases` cases makes a difference inconclusive.
+- **A dash means "not measured", never zero.** If a number the verdict needs is
+  missing on either side, the verdict is `inconclusive` and the reason says so.
+- **Quality is shown as a range.** Pass rate is the mean, min and max across
+  repeats, not one number.
+
+Default thresholds (a `null` limit means that dimension is not judged):
+
+| Threshold | Default |
+| --- | --- |
+| `max_pass_rate_drop` | `0.05` (5 points) |
+| `max_p50_latency_increase_pct` | `20` |
+| `max_cost_increase_pct` | `20` |
+| `max_cold_start_increase_pct` | `null` |
+| `min_repeats` | `3` |
+| `min_cases` | `5` |
+| `safety_categories` | `injection`, `decision-boundary`, `safety`, `adversarial` |
+
+Set them in the experiment file, or override them with options such as
+`--max-pass-rate-drop` on `import` and `compare`.
+
+## What you can vary
+
+| Setting | Hosted agents | Prompt agents | Can `run` vary it? |
+| --- | --- | --- | --- |
+| Model | Yes | Yes | **Yes**, per request. |
+| Model-router mode, model subset or pin | Yes | Yes | **Yes**, per request (needs the preview header). |
+| Reasoning effort | Yes | Yes | **Yes**, per request. |
+| Instructions | Republish | New version | **No** in v1. The agent's `instructions.md` stays the source of truth. |
+| Tools and skills | Republish | New version | **No** in v1. |
+| Memory snapshots | Republish | Not available | **No**. `import` can report published numbers. |
+| Idle timeout | Republish | Not available | **No**. `import` can report published numbers. |
+
+`run` sends each case to the model with the template's instructions and tools,
+the same way the Lab's recorded acceptance runs do. That is why model, router
+and reasoning effort can change per request, and nothing has to be republished.
+
+Anything that lives in the published agent (snapshots, idle timeout, a new
+instructions version) needs a new version or a scratch agent. `run` refuses
+those settings and says why. Compare them by running each variant yourself and
+using `import` to turn the numbers into a report. Running deployed agents and
+instruction variants is tracked in #752.
+
+## Reports
+
+A report is one JSON file, `schema_version: 1`, checked against
+`evaluations/experiment-report.schema.json`:
+
+```powershell
+python evaluations/experiment_report.py check evaluations/experiments/reports/*.json
+```
+
+Top level: `experiment_id`, `title`, `created_at`, `mode` (`recorded`, `live`
+or `imported`), `notes`, `dataset`, `baseline_config_id`, `configs`, `results`,
+`comparisons` and `limits`.
+
+- **`configs`** describe what varied: `model`, `router`, `reasoning_effort`,
+  `instructions_version`, `tools`, `snapshots` and `idle_timeout_minutes`.
+- **`results`** (one per config) hold `pass_rate` (mean, min, max),
+  `category_pass_rates`, `judge_score`, `latency_s` (p50, p95, first reply),
+  `cold_start_s`, `tokens`, `cost_per_100_conversations_usd`, `failed_cases`
+  and `router_picks`. Anything not measured is `null`.
+- **`comparisons`** hold the deltas against the baseline, the `verdict` and the
+  `reasons`.
+- **`limits`** are honest caveats about the data, such as small samples.
+
+Reports also carry `thresholds`, `sources` and `price_table` (what the cost
+numbers were computed from), plus per-repeat pass rates and per-category deltas.
+`compare` rebuilds the comparisons from the results and thresholds in the
+report, so a report can be re-judged without new spend.
+
+### Import existing evidence
+
+`import` takes either of these:
+
+- **Recorded library answers** (`.jsonl`), such as
+  `evaluations/evidence/library-repeat.jsonl`. Scoring, latency, tokens and
+  cost are recomputed from the rows:
+
+  ```powershell
+  python evaluations/experiments.py import evaluations/evidence/library-repeat.jsonl --id my-recorded-runs --title "Recorded runs"
+  ```
+
+- **One summary file** (`"format": "experiment-evidence-summary-v1"`) when only
+  published numbers exist, as in the #706 and #707 write-ups. Each config lists
+  what is known, and everything else is `null`. See
+  `evaluations/experiments/evidence/` for two examples.
+
+### Reports in this repository
+
+| Report | What it shows |
+| --- | --- |
+| [`library-recorded`](../evaluations/experiments/reports/library-recorded.json) | The recorded gpt-5.4-mini library answers: 20 cases, 5 repeats. |
+| [`hosted-router-pin-706`](../evaluations/experiments/reports/hosted-router-pin-706.json) | The model router against pinned models for the hosted flagship agents (#706). |
+| [`hosted-memory-snapshot-707`](../evaluations/experiments/reports/hosted-memory-snapshot-707.json) | Cold start with and without memory snapshots (#707). |
+| [`sample-report`](../evaluations/experiments/samples/sample-report.json) | A small made-up report that shows the format. |
+
+The #706 and #707 reports are **transcribed from the tables in those issues**,
+not recomputed from per-run rows, because no per-run rows were committed. Their
+`limits` say so, and they are small samples. Per-run evidence is tracked in #751.
+
+## Cost and approval rules
+
+- **`run` is a dry run by default.** It prints the plan and the estimate, and
+  sends nothing.
+- **A live run needs `--live` and `--max-cost-usd`.** The plan and estimate are
+  printed first. The run refuses to start if the estimate is over the cap, and
+  stops if the spend reaches it. A stopped run saves what it has under
+  `evaluations/results/experiments/` (not committed).
+- **Never in CI.** `run --live` refuses when `CI` or `GITHUB_ACTIONS` is set.
+- **A live run is billable and needs approval first.** Ask before you start one,
+  and record the cap you agreed. Nobody has done a live run yet (#749).
+- **Costs come from the committed price file**
+  `evaluations/evidence/model-prices-2026-12.json`. The estimate assumes
+  3,000 input and 500 output tokens a call, which is higher than the recorded
+  runs, so treat it as a guide. A router run is priced as the dearest model it
+  may pick, plus the router's per-token fee. A model with no listed price gives
+  no estimate, and a live run refuses to start.
+- **Use a project you may spend on.** The endpoint comes from `--endpoint` or
+  `FOUNDRY_PROJECT_ENDPOINT`, and must be an HTTPS Foundry project URL. Quota
+  and rate limits are in [Model retirement and quota](model-retirement-and-quota.md).
+- **Router controls need a preview header.** `run` sends
+  `Foundry-Features: ModelRouterControls=V1Preview` for router configs only.
+
+### Judge scoring (not in v1)
+
+Foundry's built-in evaluators score answer quality with a judge model.
+Built-in evaluators reject `model-router` as the judge, so the judge must be a
+named deployment, `gpt-5-mini`, passed as `deployment_name`. The caller also
+needs the Foundry User role at account scope. See
+[Evaluations](evaluations.md) and #710.
+
+`run` does not call a judge yet, so `judge_score` is `null` and verdicts rest on
+the deterministic checks, latency and cost. Judge scoring is tracked in #750.
+
+## Limits in v1
+
+- `run` covers the four library template agents only.
+- The dataset must be in `library-cases.json` format.
+- No judge scoring, instruction variants or republish-only settings in `run`.
+- Estimates are list-price guides, not invoices.
+- Small samples are common. The verdicts say when a result is inconclusive.
+
+See also [Evaluations: candidate comparison and human review](evaluations.md#candidate-comparison-and-human-review),
+[Agent Optimizer](agent-optimizer.md) and [Model retirement and quota](model-retirement-and-quota.md).

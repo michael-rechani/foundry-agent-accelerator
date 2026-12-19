@@ -12,6 +12,7 @@ Two kinds of evidence:
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from pathlib import Path
 
 import experiment_report as er
@@ -127,7 +128,17 @@ def library_runs(rows, cases, prices, score_record):
         tools.setdefault(model, set()).update(_tools(row))
         if row.get("instructions_sha256"):
             digests.setdefault(model, set()).add(row["instructions_sha256"])
-    return by_model, tools, digests
+    return {model: _dense_repeats(runs) for model, runs in by_model.items()}, tools, digests
+
+
+def _dense_repeats(runs):
+    """Number a model's repeats 1..n in order. Evidence files can hold only some run numbers (a repeat
+    file with runs 2 to 5, say), and a report's repeat must not pass its repeat count."""
+    numbers = sorted({run.repeat for run in runs})
+    if numbers == list(range(1, len(numbers) + 1)):
+        return runs
+    position = {number: index for index, number in enumerate(numbers, 1)}
+    return [replace(run, repeat=position[run.repeat]) for run in runs]
 
 
 def _instructions_version(digests):

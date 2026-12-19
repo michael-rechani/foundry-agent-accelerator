@@ -348,6 +348,13 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(report["comparisons"], [])
         self.assertTrue(any("small sample" in limit for limit in report["limits"]))
 
+    def test_evidence_that_holds_only_some_run_numbers_is_numbered_from_one(self):
+        report = importer.from_library([EVIDENCE / "library-repeat.jsonl"], experiment_id="repeat-only")
+        self.assertEqual(er.errors(report), [])
+        (result,) = report["results"]
+        self.assertEqual(result["repeats"], 4)
+        self.assertTrue(all(1 <= failure["repeat"] <= 4 for failure in result["failed_cases"]))
+
     def test_an_answer_for_an_unknown_case_is_refused(self):
         with tempfile.TemporaryDirectory() as directory:
             path = self.write(directory, "x.jsonl", {"case_id": "not-a-case", "text": "x", "model": "gpt-4.1"})
