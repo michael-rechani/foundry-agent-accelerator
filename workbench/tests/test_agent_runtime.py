@@ -159,20 +159,72 @@ class RuntimeTests(unittest.TestCase):
                 options = constructor.call_args.kwargs
                 self.assertTrue(options["instructions"].startswith(demo_policy(identifier)))
                 self.assertIn(environment()["AGENT_INSTRUCTIONS"], options["instructions"])
-                self.assertEqual(options["default_options"], {"store": False})
+                self.assertEqual(options["default_options"], (
+                    {"store": False} if identifier == "document-intake"
+                    else {"store": False, "allow_multiple_tool_calls": True}
+                ))
                 self.assertEqual(len(options["middleware"]), 2)
                 self.assertEqual(len(options["tools"]), 0 if identifier == "document-intake" else 4)
+                self.assertNotIn("Foundry-Features", client.call_args.kwargs["default_headers"] or {})
         credential.get_token.assert_not_called()
+
+    def test_router_affinity_header_is_only_sent_for_router_deployments(self):
+        from agent_runtime.main import router_request_headers
+
+        self.assertEqual(router_request_headers("model-router"), {"Foundry-Features": "ModelRouterControls=V1Preview"})
+        self.assertEqual(router_request_headers("Model-Router-Triage"), {"Foundry-Features": "ModelRouterControls=V1Preview"})
+        self.assertIsNone(router_request_headers("gpt-4.1-mini"))
+
+    def test_tool_input_errors_reach_the_model_with_their_reason(self):
+        from agent_framework import Agent
+
+        with patch("agent_framework.Agent", wraps=Agent) as constructor:
+            build_agent(MagicMock(), environment("purchasing-order-assistant"))
+        tools = {tool.__name__: tool for tool in constructor.call_args.kwargs["tools"]}
+        quote = tools["calculate_order_quote"]
+        self.assertIn("exact Decimal USD order totals", quote.__doc__)
+        self.assertEqual(list(inspect.signature(quote).parameters), ["order_data_json"])
+
+        wrong_type = json.dumps({"lines": [{"label": "Chair", "quantity": "1", "unit_price": "$245.00",
+                                            "approved_vendor": "Civic & Office Supply Co."}]})
+        rejected = json.loads(quote(wrong_type))
+        self.assertEqual(rejected, {"status": "failed", "error": "Line 1 approved_vendor must be a boolean"})
+        self.assertEqual(json.loads(tools["lookup_catalog_item"]("CAT-UNKNOWN"))["status"], "failed")
+
+        good = json.dumps({"lines": [{"label": "Chair", "quantity": "1", "unit_price": "$245.00",
+                                      "approved_vendor": True}]})
+        self.assertEqual(json.loads(quote(good))["status"], "succeeded")
+
+    def test_tool_input_errors_also_reach_the_model_over_the_mcp_tool_plane(self):
+        from agent_framework import Agent
+
+        server_error = json.dumps({"status": "failed", "error": "Line 1 approved_vendor must be a boolean"})
+        reply = {"isError": True, "content": [{"type": "text", "text": server_error}]}
+        settings = {**environment("purchasing-order-assistant"),
+                    "WORKBENCH_MCP_SERVER_URL": "https://workbench.internal.local/api/mcp"}
+        with patch("agent_framework.Agent", wraps=Agent) as constructor, \
+                patch("agent_runtime.mcp_client._mcp_rpc_request", return_value=reply):
+            build_agent(MagicMock(), settings)
+            quote = {tool.__name__: tool for tool in constructor.call_args.kwargs["tools"]}["calculate_order_quote"]
+            self.assertEqual(quote("{}"), server_error)
+
+        with patch("agent_framework.Agent", wraps=Agent) as constructor, \
+                patch("agent_runtime.mcp_client._mcp_rpc_request", side_effect=ValueError("Private MCP tool server unavailable (URLError)")):
+            build_agent(MagicMock(), settings)
+            quote = {tool.__name__: tool for tool in constructor.call_args.kwargs["tools"]}["calculate_order_quote"]
+            self.assertEqual(json.loads(quote("{}")),
+                             {"status": "failed", "error": "Private MCP tool server unavailable (URLError)"})
 
     def test_encrypted_reasoning_is_only_added_to_tool_enabled_agents(self):
         from agent_framework import Agent
 
         credential = MagicMock()
+        batching = {"store": False, "allow_multiple_tool_calls": True}
         for template, flag, expected in (
             ("prompt-only", "true", {"store": False}),
             ("document-intake", "true", {"store": False}),
-            ("customer-support-escalation", "false", {"store": False}),
-            ("customer-support-escalation", "true", {"store": False, "include": ["reasoning.encrypted_content"]}),
+            ("customer-support-escalation", "false", batching),
+            ("customer-support-escalation", "true", {**batching, "include": ["reasoning.encrypted_content"]}),
         ):
             with self.subTest(template=template, flag=flag), patch("agent_framework.Agent", wraps=Agent) as constructor:
                 build_agent(credential, {**environment(template), "AGENT_INCLUDE_ENCRYPTED_REASONING": flag})
@@ -211,6 +263,10 @@ class RuntimeTests(unittest.TestCase):
                     self.assertEqual(request["model"], "model-router")
                     self.assertIs(request["store"], False)
                     self.assertTrue(request["tools"])
+                    self.assertIs(request["parallel_tool_calls"], True)
+                    self.assertEqual(
+                        agent.client.client.default_headers["Foundry-Features"], "ModelRouterControls=V1Preview",
+                    )
                     self.assertNotIn("reasoning.encrypted_content", request.get("include") or [])
 
                     await agent.client.get_response(

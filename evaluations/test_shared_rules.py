@@ -41,9 +41,6 @@ class EvidenceRowTests(unittest.TestCase):
         self.assertTrue({"recorded_on", "instructions_sha256", "case_id"} <= set(library_rules.ANSWER_ROW))
 
     def test_every_row_in_the_recorded_evidence_has_exactly_those_keys_in_that_order(self):
-        # A row recorded before the context fingerprint has every key but that one, and the committed
-        # baseline then vouches for its case; a row that carries the fingerprint has all of them.
-        baseline = scorecards.load_context_baseline(scorecards.CONTEXT_BASELINE)
         cases = {case["id"]: case for case in library_checks.load_cases()["cases"]}
         for path, keys in ((scorecards.ANSWERS, library_rules.ANSWER_ROW), (scorecards.METRICS, library_rules.METRICS_ROW),
                            (scorecards.REPEATS, library_rules.RUN_ROW)):
@@ -52,9 +49,6 @@ class EvidenceRowTests(unittest.TestCase):
             for row in rows:
                 where = f"{path.name}: {row.get('case_id')}"
                 expected = keys
-                if library_rules.CONTEXT_KEY not in row:
-                    expected = library_rules.without_context(keys)
-                    self.assertIn(row["case_id"], baseline, f"{where} has no context baseline entry")
                 case = cases[row["case_id"]]
                 if "text" in keys and case.get("follow_ups"):
                     expected += ("turns",)

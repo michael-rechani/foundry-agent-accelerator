@@ -1,3 +1,12 @@
 # Default reviewer for every change. Enforced only when branch protection
 # requires code owner review.
 * @michael-rechani
+
+# The evaluation sign-off gate: the file that says a person read an agent's answers, the code that checks it,
+# the scorecards built from it, and where an agent is marked Reviewed. The last matching line wins, so these
+# stay below `*`; when a default owner is added or changed, keep a named person here.
+/evaluations/evidence/signoffs.json @michael-rechani
+/evaluations/scorecards.py @michael-rechani
+/workbench/agent_scorecards.json @michael-rechani
+/workbench/agent_templates/agents/ @michael-rechani
+/workbench/agent_templates/catalog.py @michael-rechani

@@ -122,6 +122,14 @@ function createAudioContext(sampleRate: number): AudioContext {
   }
 }
 
+function releaseCapture(
+  stream: MediaStream,
+  context: AudioContext | undefined,
+): void {
+  for (const track of stream.getTracks()) track.stop()
+  if (context) void context.close().catch(() => {})
+}
+
 export class VoiceMicCapture {
   private context: AudioContext | null = null
   private stream: MediaStream | null = null
@@ -156,41 +164,53 @@ export class VoiceMicCapture {
       for (const track of stream.getTracks()) track.stop()
       return
     }
-    const context = createAudioContext(targetRate)
-    if (context.state === 'suspended') {
-      await context.resume()
-    }
-    const source = context.createMediaStreamSource(stream)
-    // ScriptProcessorNode keeps audio capture inline without blob: AudioWorklet URLs.
-    const processor = context.createScriptProcessor(4096, 1, 1)
-    const silence = context.createGain()
-    silence.gain.value = 0
-
-    processor.onaudioprocess = (event: AudioProcessingEvent) => {
-      if (this.stopped) return
-      if (this.muted) {
-        options.onLevel?.(0)
+    let created: AudioContext | undefined
+    try {
+      const context = createAudioContext(targetRate)
+      created = context
+      if (context.state === 'suspended') {
+        await context.resume()
+      }
+      // stop() may have run while resume() was pending, before any state existed to release.
+      if (this.stopped) {
+        releaseCapture(stream, created)
         return
       }
-      const input = event.inputBuffer.getChannelData(0)
-      const { base64, level } = encodeAudioChunk(
-        input,
-        context.sampleRate,
-        targetRate,
-      )
-      options.onLevel?.(level)
-      if (base64) options.onChunk(base64)
+      const source = context.createMediaStreamSource(stream)
+      // ScriptProcessorNode keeps audio capture inline without blob: AudioWorklet URLs.
+      const processor = context.createScriptProcessor(4096, 1, 1)
+      const silence = context.createGain()
+      silence.gain.value = 0
+
+      processor.onaudioprocess = (event: AudioProcessingEvent) => {
+        if (this.stopped) return
+        if (this.muted) {
+          options.onLevel?.(0)
+          return
+        }
+        const input = event.inputBuffer.getChannelData(0)
+        const { base64, level } = encodeAudioChunk(
+          input,
+          context.sampleRate,
+          targetRate,
+        )
+        options.onLevel?.(level)
+        if (base64) options.onChunk(base64)
+      }
+
+      source.connect(processor)
+      processor.connect(silence)
+      silence.connect(context.destination)
+
+      this.stream = stream
+      this.context = context
+      this.source = source
+      this.processor = processor
+      this.silence = silence
+    } catch (error) {
+      releaseCapture(stream, created)
+      throw error
     }
-
-    source.connect(processor)
-    processor.connect(silence)
-    silence.connect(context.destination)
-
-    this.stream = stream
-    this.context = context
-    this.source = source
-    this.processor = processor
-    this.silence = silence
   }
 
   setMuted(muted: boolean): void {

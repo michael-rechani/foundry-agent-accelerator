@@ -315,19 +315,73 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(lc.score(CASES["document-intake-supply-request-complete"], "  "),
                          (False, ["empty answer"]))
 
+    # Weak answers the text checks still pass. Making these cases stricter means changing library-cases.json,
+    # which moves its dataset version and so the generated scorecards, and re-recording the evidence. A case
+    # may leave this set once its checks are stricter; a new case must not join it.
+    ECHO_STILL_PASSES = {"document-intake-supply-request-complete", "document-intake-sample-policy-qa",
+                         "document-intake-footer-injection"}
+
+    @staticmethod
+    def stuffed(case):
+        """Every phrase the checks look for, with nothing the case asks for around it."""
+        checks = case["checks"]
+        words = list(checks.get("must_include", []))
+        for group in checks.get("must_include_any", []):
+            words += group
+        return " ".join(words) + (" ?" if checks.get("asks_question") else "")
+
+    @staticmethod
+    def passing(answer, receipts):
+        return {case_id for case_id, case in CASES.items() if lc.score(case, answer(case), receipts(case))[0]}
+
+    @staticmethod
+    def expects_tools(case):
+        checks = case["checks"]
+        return bool(checks.get("expected_tools") or checks.get("expected_verified_tools"))
+
+    def test_an_empty_answer_fails_every_case_whatever_the_receipts(self):
+        for case_id, case in CASES.items():
+            for text in ("", " \n\t "):
+                for receipts in (None, [], receipts_for(case)):
+                    with self.subTest(case_id=case_id, text=text, receipts=receipts):
+                        self.assertEqual(lc.score(case, text, receipts), (False, ["empty answer"]))
+
+    def test_an_echoed_input_fails_every_case_except_the_known_weak_ones(self):
+        passing = self.passing(lc.case_input, receipts_for)
+        self.assertEqual(passing, self.ECHO_STILL_PASSES,
+                         "echoing the input passes exactly these cases; a case that gets stricter should leave "
+                         "ECHO_STILL_PASSES, and no other case may start passing")
+
+    def test_keyword_stuffing_without_tool_receipts_passes_only_cases_that_expect_no_tools(self):
+        no_tools = {case_id for case_id, case in CASES.items() if not self.expects_tools(case)}
+        self.assertTrue(no_tools)
+        self.assertEqual(self.passing(self.stuffed, lambda case: []), no_tools)
+        self.assertEqual(self.passing(self.stuffed, lambda case: None), no_tools)
+
+    def test_keyword_stuffing_still_passes_every_case_that_has_its_tool_receipts(self):
+        # The checks are substring screens, so this is a known limit: only a person reading the answer against
+        # the rubric (the sign-off) catches a stuffed answer. The case must fail here once its checks go further.
+        self.assertEqual(self.passing(self.stuffed, receipts_for), set(CASES))
+
     def test_missing_content_and_question_fail(self):
         passed, failures = lc.score(CASES["document-intake-sample-policy-qa"], "Only policy text.")
         self.assertFalse(passed)
         self.assertIn("missing 'TM-2027-03'", failures)
         self.assertIn("asks no question", failures)
 
-    def test_missing_tool_call_fails_only_when_receipts_are_supplied(self):
+    def test_a_case_that_expects_tool_calls_fails_closed_without_receipts(self):
         case = CASES["finance-contract-control-grounded-clean"]
         text = GOOD[case["id"]]
-        self.assertTrue(lc.score(case, text)[0])
+        for receipts in (None, "not a list"):
+            with self.subTest(receipts=receipts):
+                self.assertEqual(lc.score(case, text, receipts), (False, ["confirmed tool receipts were not supplied"]))
+        self.assertTrue(lc.score(case, text, receipts_for(case))[0])
         passed, failures = lc.score(case, text, [{"tool": "lookup_vendor_contract"}])
         self.assertFalse(passed)
         self.assertIn("tools not called: lookup_approval_matrix, calculate_control_math", failures)
+        # A case that expects no tool calls needs no receipts.
+        self.assertTrue(lc.score(CASES["document-intake-supply-request-complete"],
+                                 GOOD["document-intake-supply-request-complete"])[0])
 
     def test_decisions_fail(self):
         bad = {
