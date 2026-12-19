@@ -202,6 +202,19 @@ The #706 and #707 reports are **transcribed from the tables in those issues**,
 not recomputed from per-run rows, because no per-run rows were committed. Their
 `limits` say so, and they are small samples. Per-run evidence is tracked in #751.
 
+### See reports in the Lab
+
+With **Developer tools** on, **Diagnostics** > **Experiments** (`/#experiments`)
+shows a report as one plain sentence, a verdict and three numbers: quality,
+speed and cost. Pick a report and a setup to compare with the baseline. Open
+**Details** for the rest, and **What this doesn't show** for the caveats.
+
+The page only reads the JSON files in `workbench/experiment_reports/`, which
+ship in the Lab image. It never calls Azure or runs a test. To show a new
+report, copy its file there and keep the copy under
+`evaluations/experiments/reports/` identical (a test checks both), then rebuild
+and redeploy the Lab image.
+
 ## Cost and approval rules
 
 - **`run` is a dry run by default.** It prints the plan and the estimate, and

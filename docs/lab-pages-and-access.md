@@ -24,7 +24,8 @@ template**), `/#created` (**Build your own** > **Published**),
 `/#operations` (**Overview**), `/#architecture` or `/#troubleshoot`
 (**Troubleshoot** — Live Troubleshooting Map & Interactive Architecture Explorer,
 directly reachable even when **Developer tools** is off), `/#performance`
-(**Performance & pricing**), `/#logs` (**Request log**), and `/#history`
+(**Performance & pricing**), `/#experiments` (**Experiments**), `/#logs`
+(**Request log**), and `/#history`
 (**Recent chats** / **Shared history**). Retired bookmarks (`/#start`,
 `/#agents`, `/#library`, `/#demos`, `/#reviews`, `/#projects`, `/#addons`, and
 `/#review-...`) fall back gracefully to **Try an agent** (`/#chat`).
@@ -40,8 +41,8 @@ The sidebar keeps primary navigation to two destinations:
 
 Toggle **Developer tools** at the bottom of the sidebar to show models, token
 counts, execution details, setup commands, **Diagnostics** (**Overview**,
-**Performance & pricing**, **Request log**, and **Recent chats** / **Shared
-history** when history is enabled), and **Open project in Foundry** links
+**Performance & pricing**, **Experiments**, **Request log**, and **Recent chats**
+/ **Shared history** when history is enabled), and **Open project in Foundry** links
 (requires `WORKBENCH_FOUNDRY_PROJECT_ID`). **Troubleshoot** (`/#architecture`)
 stays directly in the primary sidebar even when **Developer tools** is off. The
 Lab remembers your toggle choice in this browser.
