@@ -4,6 +4,7 @@ import os
 import re
 from contextlib import asynccontextmanager
 from copy import deepcopy
+from datetime import timedelta
 
 from azure.core.exceptions import ResourceNotFoundError
 
@@ -53,6 +54,10 @@ def encrypted_reasoning_requested(document):
 
 
 AGENT_KINDS = frozenset({"hosted", "prompt"})
+# Minutes a hosted session stays allocated with no requests. A copy of hosted-agents/deployment.py
+# DEFAULT_IDLE_TIMEOUT_MINUTES (the image can't import it; test_rule_copies keeps them equal). The Lab keeps sessions
+# for less than this: see DEFAULT_SESSION_REUSE_SECONDS in app.py.
+SESSION_IDLE_TIMEOUT_MINUTES = 30
 WEB_SEARCH_DOMAIN_PATTERN = re.compile(
     r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$"
 )
@@ -242,7 +247,7 @@ class FoundryPublisher:
     async def create(self, document, progress):
         from azure.ai.projects.models import (
             CodeConfiguration, CodeDependencyResolution, HostedAgentDefinition,
-            PromptAgentDefinition, ProtocolVersionRecord, WebSearchTool, WebSearchToolFilters,
+            PromptAgentDefinition, ProtocolVersionRecord, SessionConfiguration, WebSearchTool, WebSearchToolFilters,
         )
 
         kind = agent_kind_of(document)
@@ -312,6 +317,9 @@ class FoundryPublisher:
                                 "DEMO_TEMPLATE_ID": document["template_id"],
                             },
                             protocol_versions=[ProtocolVersionRecord(protocol="responses", version="2.0.0")],
+                            session_configuration=SessionConfiguration(
+                                idle_timeout_seconds=timedelta(minutes=SESSION_IDLE_TIMEOUT_MINUTES),
+                            ),
                         ),
                         code=code, code_zip_sha256=digest,
                     )

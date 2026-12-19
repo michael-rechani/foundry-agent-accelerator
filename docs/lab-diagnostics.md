@@ -16,6 +16,9 @@ digging into logs.
   - [Agent session reuse](#agent-session-reuse)
   - [Request and dependency diagnostics](#request-and-dependency-diagnostics)
   - [Browser caching](#browser-caching)
+- [Check Lab speed from the jumpbox](#check-lab-speed-from-the-jumpbox)
+  - [What the numbers mean](#what-the-numbers-mean)
+  - [Baseline](#baseline)
 - [Terraform-managed alert delivery](#terraform-managed-alert-delivery)
 - [Budget alerts](#budget-alerts)
 
@@ -30,7 +33,7 @@ Check the [toolchain baseline](tool-versions.md) before changing config or crede
 
 | Symptom | Check | Safe next step |
 | --- | --- | --- |
-| `Unsupported Terraform Core version` | `terraform version` and `required_version` | Use Terraform 1.16.4 (or a later 1.16 patch). Set `TERRAFORM_BIN` or pass `-TerraformCommand`; don't relax the constraint. |
+| `Unsupported Terraform Core version` | `terraform version` and `required_version` | Use Terraform 1.16.4 (or a later 1.16 patch). `winget` installs 1.17.x, so [install 1.16 yourself](tool-versions.md#install-terraform-116). Set `TERRAFORM_BIN` or pass `-TerraformCommand`; don't relax the constraint. |
 | Python imports or SDK attributes differ from CI | `python --version`, `pip --version`, task requirements | Use Python 3.14 with pinned requirements (keep evaluation deps isolated) and run `python -m pip check`. |
 | Vite or Node unit runner fails before tests start | `node --version` and frontend lockfile | Use Node 24 (CI: 24.21.0), then run `npm ci`. Don't regenerate the lockfile for an older runtime. |
 | `npm ci` reports tarball 404, TLS failure, or integrity error | Approved registry/mirror and exact URL/version | Fix or wait for the approved source; never disable TLS/integrity checks or substitute packages. |
@@ -87,6 +90,7 @@ Check the [toolchain baseline](tool-versions.md) before changing config or crede
 | Chat, preview, or draft test fails with `content_filtered` (HTTP 400) | Foundry `lab-baseline` / deployment RAI policy (no auto-retry or unguarded fallback) | [Foundry safety guardrails](../terraform/README.md#foundry-safety-guardrails), [Known limitations](governance.md#known-limitations) |
 | Requests return HTTP 429 | Process-local admission limits or model TPM limit | [Storage and cost](lab-configuration-and-cost.md#storage-and-cost), [Budget alerts](#budget-alerts) |
 | Follow-up starts cold after restart, delay, or overlap | Process-local session lease/cache | [Agent session reuse](#agent-session-reuse) |
+| Replies feel slow, or you want to compare before and after a change | Cold session, slow Auto-route triage, or slow tool calls | [Check Lab speed from the jumpbox](#check-lab-speed-from-the-jumpbox) |
 | `/api/health/dependencies` returns 503 | Foundry, Cosmos DB, or MCP tool plane — click **Run live check** in **Troubleshoot** (`/#architecture`) | [Request and dependency diagnostics](#request-and-dependency-diagnostics) |
 
 ### Monitoring
@@ -128,11 +132,16 @@ Check the [toolchain baseline](tool-versions.md) before changing config or crede
 
 ### Agent session reuse
 
-The process-local cache holds up to 512 idle chat/agent sessions for an
-absolute 10-minute window measured from session creation (follow-ups don't
-extend it; capacity eviction drops the oldest idle entry). Checking out a
-session removes it until completion so overlapping requests for the same chat
-run separate sessions; failures or cancellations discard only that lease.
+The process-local cache holds up to 512 idle chat/agent sessions. Each one is
+kept for 25 minutes (`WORKBENCH_SESSION_REUSE_SECONDS`, default 1500) after its
+last completed turn, so every follow-up extends the window. The default sits 5
+minutes under the 30-minute session idle timeout the agents are published with,
+so the Lab doesn't hand out a session Foundry already reclaimed. Capacity
+eviction drops the oldest idle entry. Checking out a session removes it until
+completion so overlapping requests for the same chat run separate sessions. A
+failed, cancelled or incomplete turn doesn't return its session to the cache,
+and the Lab deletes it in Foundry on a best-effort basis. Expired, evicted and
+replaced sessions are deleted the same way.
 Restart, expiry, or eviction triggers a cold start without losing context
 because every turn sends bounded history with `store=false`. Reuse is a latency
 optimization, never persistence or an authorization boundary.
@@ -229,6 +238,74 @@ probes (`stage`, `token_ms`, `read_ms` populate only for Foundry):
 API responses use `no-store`; HTML revalidates; fingerprinted assets use
 immutable caching; responses over 1 KB gzip-compress. No transcript data is
 written to browser persistent storage.
+
+## Check Lab speed from the jumpbox
+
+Use this to see how long the Lab takes to answer, and to compare before and after
+a change. The Lab only accepts calls from the jumpbox subnet, so run the check
+there. [`measure-lab-speed.ps1`](../workbench/scripts/measure-lab-speed.ps1) sends
+the four demo prompts and the Auto-route agent to the Lab the same way the chat
+page does, then prints one table. It only talks to the Lab and changes nothing.
+
+**It costs a little.** Every row is a real model call (cents). The default run is
+five calls and takes about 1.5 minutes.
+
+```powershell
+$fqdn = az containerapp show -g <lab-rg> -n <lab-app> --query properties.configuration.ingress.fqdn -o tsv
+az vm run-command invoke -g <jumpbox-rg> -n <jumpbox-vm> --command-id RunPowerShellScript `
+  --scripts "@workbench/scripts/measure-lab-speed.ps1" --parameters "Fqdn=$fqdn" `
+  --query "value[0].message" -o tsv
+```
+
+Add parameters to change what it does (each is `Name=value`):
+
+| Parameter | Default | What it does |
+| --- | --- | --- |
+| `Agents` | all five | Comma-separated agent IDs: `document-intake`, `customer-support-escalation`, `finance-contract-control`, `purchasing-order-assistant`, `auto`. |
+| `Runs` | `1` | Repeats each agent. With more than one run it also prints the median total. Use `Runs=3` to compare before and after, because one run varies. |
+| `Turns` | `1` | `2` asks the same question again on the same chat thread to show warm-session timing. |
+
+Example: `--parameters "Fqdn=$fqdn" "Agents=document-intake,auto" "Runs=3" "Turns=2"`.
+Only one run-command can run on a VM at a time (on `Conflict`, wait 30 seconds and
+retry). Keep one run under about 4 minutes by choosing fewer agents or runs.
+
+### What the numbers mean
+
+All times are seconds, measured from the jumpbox.
+
+| Column | Meaning |
+| --- | --- |
+| First tool | How long until the agent started its first lookup. A cold agent session adds to this. `-` means it made no lookup. |
+| First text | How long until the first words of the answer appeared. This is the wait a person feels. |
+| Total | How long until the answer was complete. It includes the network, so it runs slightly above the Lab's own `elapsed_ms`. |
+| Tokens | Total tokens the model reported. More tokens usually means a slower and costlier answer. |
+| Triage | Auto-route only: time spent choosing the specialist. |
+| Specialist | Auto-route only: time the chosen specialist took. Total is about Triage plus Specialist. |
+| Note | `routed to <agent>` for Auto-route, or the failure (`HTTP 429` means the model is busy; try again later). |
+
+With `Turns=2`, turn 1 starts a new agent session and turn 2 reuses it. Turn 2
+should be faster, mainly in First tool. If it isn't, the session wasn't reused;
+see [Agent session reuse](#agent-session-reuse).
+
+### Baseline
+
+Measured from the jumpbox, one run per agent, before the faster Auto-route
+triage and session pre-warming work:
+
+| Agent | Total |
+| --- | --- |
+| `document-intake` | 5.6 s |
+| `customer-support-escalation` | 15.6 s |
+| `finance-contract-control` | 23.2 s |
+| `purchasing-order-assistant` | 20.6 s |
+| `auto` (purchasing prompt) | 26.4 s: 5.5 s triage + about 21 s specialist |
+
+Auto-route is slower than calling the specialist directly by about the triage
+time, so the triage step is the first place to look when it feels slow.
+
+Times move from run to run with model load. Use `Runs=3` and compare the
+medians, not a single run. Check the Note column too: Auto-route can pick a
+different specialist for the same prompt, which changes the specialist time.
 
 ## Terraform-managed alert delivery
 

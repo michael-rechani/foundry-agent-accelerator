@@ -1008,7 +1008,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
           Execution:
             'VM-isolated session sandboxes inside Microsoft Foundry Agent Service (public access OFF)',
           Invocation:
-            'Triggered as Coordinator tool calls (warm session reuse = 600s) — never reply directly to user',
+            'Triggered as Coordinator tool calls (warm session reuse = 25 min after last use) — never reply directly to user',
           Isolation:
             'Receive bounded context + source IDs, query Model Router & Private Data Plane via delegated subnet',
           'Output Contract':
@@ -1370,7 +1370,7 @@ export const ARCH_CONFIGS: Record<ArchMode, ArchConfig> = {
             nodes: ['coordinator', 'workers'],
             badge: 'STEP 2/4',
             proto: 'In-Foundry Tool Call: Full Evidence Forwarded (2×)',
-            desc: 'Coordinator invokes Specialist Agent as a structured tool inside Foundry (warm session reuse = 600s), forwarding full evidence a second time.',
+            desc: 'Coordinator invokes Specialist Agent as a structured tool inside Foundry (warm session reuse = 25 min after last use), forwarding full evidence a second time.',
           },
           {
             edges: [

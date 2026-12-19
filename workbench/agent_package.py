@@ -5,8 +5,8 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 
-RUNTIME_FILES = ("main.py", "demo_tools.py", "mcp_client.py", "requirements.txt")
-OPTIONAL_ARCHIVED_RUNTIME_FILES = frozenset({"mcp_client.py"})
+RUNTIME_FILES = ("main.py", "demo_tools.py", "mcp_client.py", "router_context.py", "requirements.txt")
+OPTIONAL_ARCHIVED_RUNTIME_FILES = frozenset({"mcp_client.py", "router_context.py"})
 RUNTIME_DIRECTORY = Path(__file__).with_name("agent_runtime")
 
 
