@@ -16,6 +16,7 @@ import inspect
 import json
 import os
 import re
+import threading
 from copy import deepcopy
 from urllib import error as urllib_error
 from urllib import parse as urllib_parse
@@ -513,11 +514,38 @@ def _search_curated_corpus(
     return results
 
 
+class _RefuseRedirects(urllib_request.HTTPRedirectHandler):
+    """Never follow a redirect: urllib would re-send the Authorization header to the new location."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_NO_REDIRECT_OPENER = urllib_request.build_opener(_RefuseRedirects)
+
+
+def open_without_redirects(req, timeout=None):
+    """Open a request like `urlopen`, raising HTTPError on a 3xx instead of following it."""
+    return _NO_REDIRECT_OPENER.open(req, timeout=timeout)
+
+
+_DEFAULT_CREDENTIAL = None
+_DEFAULT_CREDENTIAL_LOCK = threading.Lock()
+
+
+def _shared_default_credential():
+    global _DEFAULT_CREDENTIAL
+    with _DEFAULT_CREDENTIAL_LOCK:
+        if _DEFAULT_CREDENTIAL is None:
+            from azure.identity import DefaultAzureCredential
+
+            _DEFAULT_CREDENTIAL = DefaultAzureCredential()
+        return _DEFAULT_CREDENTIAL
+
+
 def _acquire_bearer_token(scope: str, credential=None) -> str:
     if credential is None:
-        from azure.identity import DefaultAzureCredential
-
-        credential = DefaultAzureCredential()
+        credential = _shared_default_credential()
     token = credential.get_token(scope)
     value = getattr(token, "token", None)
     if not isinstance(value, str) or not value:
@@ -559,7 +587,7 @@ def _search_azure_ai_search(
             "Authorization": f"Bearer {token}",
         },
     )
-    open_fn = opener or urllib_request.urlopen
+    open_fn = opener or open_without_redirects
     try:
         with open_fn(req, timeout=timeout) as response:
             raw = response.read(131_072).decode("utf-8", errors="replace")
@@ -786,7 +814,7 @@ def _mcp_rpc_request(
         method="POST",
         headers=headers,
     )
-    open_fn = opener or urllib_request.urlopen
+    open_fn = opener or open_without_redirects
     try:
         with open_fn(req, timeout=timeout) as response:
             raw = response.read(131_072).decode("utf-8", errors="replace")

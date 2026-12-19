@@ -11,6 +11,7 @@ import tempfile
 import time
 from copy import deepcopy
 from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
@@ -24,6 +25,13 @@ OPTIONAL_SOURCE_FILES = ("instructions.md", "configuration.py")
 MAX_FILE_BYTES = 256 * 1024
 MAX_TEXT_BYTES = 32768
 SUPPORTED_ALLOCATIONS = {"0.5": "1Gi", "1": "2Gi", "2": "4Gi"}
+# Session idle timeout on the agent version. The service allows 2-240 minutes and defaults to 15.
+DEFAULT_IDLE_TIMEOUT_MINUTES = 30
+MIN_IDLE_TIMEOUT_MINUTES = 2
+MAX_IDLE_TIMEOUT_MINUTES = 240
+IDLE_TIMEOUT_MESSAGE = (
+    f"idle timeout must be a whole number of minutes from {MIN_IDLE_TIMEOUT_MINUTES} to {MAX_IDLE_TIMEOUT_MINUTES}"
+)
 NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_-]{0,63}")
 MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 RUNTIME = re.compile(r"[a-z][a-z0-9_]{0,63}")
@@ -141,6 +149,19 @@ def positive_number(value: str) -> str:
     return value
 
 
+def check_idle_timeout_minutes(value: object) -> int:
+    if type(value) is not int or not MIN_IDLE_TIMEOUT_MINUTES <= value <= MAX_IDLE_TIMEOUT_MINUTES:
+        raise ValueError(IDLE_TIMEOUT_MESSAGE)
+    return value
+
+
+def idle_timeout_minutes(value: str) -> int:
+    try:
+        return check_idle_timeout_minutes(int(value))
+    except ValueError:
+        raise argparse.ArgumentTypeError(IDLE_TIMEOUT_MESSAGE) from None
+
+
 def valid_project_endpoint(value: str) -> bool:
     """An HTTPS Foundry project URL. test_rule_copies.py checks that every copy of this rule agrees."""
     if not isinstance(value, str):
@@ -207,6 +228,7 @@ def validate_deploy_args(args: argparse.Namespace) -> None:
             "unsupported allocation; use --cpu/--memory as 0.5/1Gi, "
             "1/2Gi, or 2/4Gi"
         )
+    check_idle_timeout_minutes(getattr(args, "idle_timeout_minutes", DEFAULT_IDLE_TIMEOUT_MINUTES))
 
 
 def parse_args(profile: AgentProfile, argv=None) -> argparse.Namespace:
@@ -237,11 +259,27 @@ def parse_args(profile: AgentProfile, argv=None) -> argparse.Namespace:
     parser.add_argument("--cpu", type=positive_number, default="0.5")
     parser.add_argument("--memory", default="1Gi")
     parser.add_argument("--runtime", default="python_3_14")
+    parser.add_argument(
+        "--idle-timeout-minutes",
+        type=idle_timeout_minutes,
+        default=DEFAULT_IDLE_TIMEOUT_MINUTES,
+        help=(
+            f"Minutes a hosted session stays allocated with no requests, from {MIN_IDLE_TIMEOUT_MINUTES} to "
+            f"{MAX_IDLE_TIMEOUT_MINUTES} (default {DEFAULT_IDLE_TIMEOUT_MINUTES}; the service default is 15). "
+            "Longer means fewer cold starts but more idle time billed."
+        ),
+    )
     parser.add_argument("--instructions", default=profile.instructions)
     parser.add_argument(
         "--smoke-test-prompt",
         default=profile.smoke_test_prompt,
         help="Prompt sent after routing the new version (empty to skip).",
+    )
+    parser.add_argument(
+        "--memory-snapshot",
+        dest="enable_memory_snapshot",
+        action="store_true",
+        help="Preview: restore new sessions from a warmed-up snapshot instead of a cold start.",
     )
     parser.add_argument("--poll-seconds", type=int, default=10)
     parser.add_argument("--max-polls", type=int, default=60)
@@ -553,6 +591,19 @@ def report_agent_identity(created) -> None:
         print("No agent instance identity was reported; a legacy agent uses the shared project identity")
 
 
+def report_idle_timeout(created, minutes: int) -> None:
+    """Print the idle timeout the service stored on the new version, and warn if it differs from the request."""
+    session_configuration = getattr(getattr(created, "definition", None), "session_configuration", None)
+    stored = getattr(session_configuration, "idle_timeout_seconds", None)
+    if isinstance(stored, timedelta):
+        stored = stored.total_seconds()
+    if stored == minutes * 60:
+        print(f"Session idle timeout: {minutes} minutes")
+    else:
+        reported = "no value" if stored is None else f"{stored} seconds"
+        print(f"Warning: requested a {minutes}-minute session idle timeout but the service reported {reported}")
+
+
 def deploy(profile: AgentProfile, args: argparse.Namespace) -> None:
     validate_deploy_args(args)
     web_search_domains = validate_profile_web_search(profile)
@@ -568,12 +619,13 @@ def deploy(profile: AgentProfile, args: argparse.Namespace) -> None:
         ProtocolConfiguration,
         ProtocolVersionRecord,
         ResponsesProtocolConfiguration,
+        SessionConfiguration,
         VersionSelector,
     )
     from azure.identity import DefaultAzureCredential
 
     is_prompt_agent = profile.agent_kind == "prompt"
-
+    idle_minutes = getattr(args, "idle_timeout_minutes", DEFAULT_IDLE_TIMEOUT_MINUTES)
     with tempfile.TemporaryDirectory(prefix="foundry-agent-") as temporary:
         package_path = Path(temporary) / "agent.zip"
         digest = ""
@@ -615,6 +667,12 @@ def deploy(profile: AgentProfile, args: argparse.Namespace) -> None:
                 )
                 print(f"Created prompt agent {args.agent_name} version {created.version}")
             else:
+                # Sent only when asked for, so default requests stay exactly as before.
+                snapshot_options = (
+                    {"enable_memory_snapshot": True}
+                    if getattr(args, "enable_memory_snapshot", False)
+                    else {}
+                )
                 with package_path.open("rb") as package:
                     created = client.agents.create_version_from_code(
                         agent_name=args.agent_name,
@@ -644,11 +702,16 @@ def deploy(profile: AgentProfile, args: argparse.Namespace) -> None:
                             protocol_versions=[
                                 ProtocolVersionRecord(protocol="responses", version="2.0.0")
                             ],
+                            session_configuration=SessionConfiguration(
+                                idle_timeout_seconds=timedelta(minutes=idle_minutes),
+                            ),
+                            **snapshot_options,
                         ),
                         code=package,
                         code_zip_sha256=digest,
                     )
                 print(f"Created {args.agent_name} version {created.version}")
+                report_idle_timeout(created, idle_minutes)
             report_agent_identity(created)
 
             attempted_endpoint = None

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   TARGET_SAMPLE_RATE,
+  VoiceMicCapture,
   base64ToPcm16,
   computeRmsLevel,
   encodeAudioChunk,
@@ -400,6 +401,133 @@ describe('PCM16 audio DSP helpers', () => {
     assert.equal(decoded.length, 240)
     assert.equal(computeRmsLevel(new Float32Array(32)), 0)
     assert.ok(encoded.level > 0.4 && encoded.level <= 1)
+  })
+})
+
+describe('VoiceMicCapture setup failures', () => {
+  interface FakeAudio {
+    trackStops: () => number
+    contextCloses: () => number
+    restore: () => void
+  }
+
+  function installFakeAudio(options: {
+    resume?: () => Promise<void>
+    failProcessor?: boolean
+  }): FakeAudio {
+    let trackStops = 0
+    let contextCloses = 0
+    const node = { connect() {}, disconnect() {} }
+    class FakeAudioContext {
+      state = 'suspended'
+      sampleRate = 24000
+      destination = {}
+      resume = options.resume ?? (async () => {})
+      close = async () => {
+        contextCloses += 1
+      }
+      createMediaStreamSource = () => node
+      createGain = () => ({ ...node, gain: { value: 1 } })
+      createScriptProcessor = () => {
+        if (options.failProcessor) throw new Error('no script processor')
+        return { ...node, onaudioprocess: null }
+      }
+    }
+    const stream = {
+      getTracks: () => [
+        {
+          stop: () => {
+            trackStops += 1
+          },
+        },
+      ],
+    }
+    const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
+    const originalNavigator = Object.getOwnPropertyDescriptor(
+      globalThis,
+      'navigator',
+    )
+    Object.defineProperty(globalThis, 'window', {
+      value: { AudioContext: FakeAudioContext },
+      configurable: true,
+      writable: true,
+    })
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { mediaDevices: { getUserMedia: async () => stream } },
+      configurable: true,
+      writable: true,
+    })
+    const reset = (key: string, descriptor?: PropertyDescriptor) => {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+      else Reflect.deleteProperty(globalThis, key)
+    }
+    return {
+      trackStops: () => trackStops,
+      contextCloses: () => contextCloses,
+      restore: () => {
+        reset('window', originalWindow)
+        reset('navigator', originalNavigator)
+      },
+    }
+  }
+
+  const noop = () => {}
+
+  it('stops the microphone tracks and closes the context when setup throws', async () => {
+    const fake = installFakeAudio({ failProcessor: true })
+    try {
+      const capture = new VoiceMicCapture()
+      await assert.rejects(
+        capture.start({ onChunk: noop }),
+        /no script processor/,
+      )
+      assert.equal(fake.trackStops(), 1)
+      assert.equal(fake.contextCloses(), 1)
+    } finally {
+      fake.restore()
+    }
+  })
+
+  it('releases the microphone when stop() runs while the context is resuming', async () => {
+    let resumeStarted!: () => void
+    const started = new Promise<void>((resolve) => {
+      resumeStarted = resolve
+    })
+    let finishResume!: () => void
+    const fake = installFakeAudio({
+      resume: () => {
+        resumeStarted()
+        return new Promise<void>((resolve) => {
+          finishResume = resolve
+        })
+      },
+    })
+    try {
+      const capture = new VoiceMicCapture()
+      const pending = capture.start({ onChunk: noop })
+      await started
+      capture.stop()
+      finishResume()
+      await pending
+      assert.equal(fake.trackStops(), 1)
+      assert.equal(fake.contextCloses(), 1)
+    } finally {
+      fake.restore()
+    }
+  })
+
+  it('keeps the microphone open after a successful start until stop()', async () => {
+    const fake = installFakeAudio({})
+    try {
+      const capture = new VoiceMicCapture()
+      await capture.start({ onChunk: noop })
+      assert.equal(fake.trackStops(), 0)
+      capture.stop()
+      assert.equal(fake.trackStops(), 1)
+      assert.equal(fake.contextCloses(), 1)
+    } finally {
+      fake.restore()
+    }
   })
 })
 

@@ -258,6 +258,16 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('"$AZURE_CLI_IMAGE" az "\\$@"', deploy)
         self.assertNotIn("azure-cli:latest", WORKFLOW)
 
+    def test_container_apps_extension_is_pinned_and_never_installed_dynamically(self):
+        deploy = WORKFLOW.split("\n  deploy:\n", 1)[1]
+        self.assertRegex(deploy, r"(?m)^      CONTAINERAPP_EXTENSION_VERSION: [0-9]+\.[0-9]+\.[0-9]+(?:b[0-9]+)?$")
+        self.assertIn(
+            'az extension add --name containerapp --version "$CONTAINERAPP_EXTENSION_VERSION" --yes',
+            deploy,
+        )
+        self.assertNotIn("AZURE_EXTENSION_USE_DYNAMIC_INSTALL", WORKFLOW)
+        self.assertLess(deploy.index("az extension add --name"), deploy.index("az login"))
+
     def test_manual_main_only_and_no_hosted_vm_start(self):
         self.assertIn("  workflow_dispatch:", WORKFLOW)
         trigger = WORKFLOW.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]

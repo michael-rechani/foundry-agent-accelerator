@@ -30,6 +30,13 @@ broad Foundry data actions; it is not inference-only. Verify the recording
 workflow's project Responses API requirements and other consumers before
 replacing or narrowing that role.
 
+## Terraform version
+
+This root needs Terraform 1.16.4 or a later 1.16 patch. `winget install
+Hashicorp.Terraform` now installs 1.17.x, which fails the pin. Install a 1.16.x
+release from `releases.hashicorp.com` and check its SHA256 checksum first. The
+[steps are in tool versions](../../docs/tool-versions.md#install-terraform-116).
+
 ## Deploy
 
 1. Sign in to Azure with `az login`, and set `GITHUB_TOKEN` for this shell only.
@@ -44,6 +51,16 @@ replacing or narrowing that role.
    `dev.tfvars.example` to an ignored `dev.tfvars`. Fill in your values. Set
    `lab_state`, `runner_state` and `platform_state` so Terraform reads the names
    from those roots' outputs.
+
+   To build `dev.tfvars` from your `az` session instead, run
+   `./scripts/terraform/new-identity-tfvars.ps1`. It only reads from Azure, lists
+   the values it could not find, and will not replace an existing file without
+   `-Force`. It writes the names directly, so it also works when this machine
+   cannot read the other roots' state.
+
+   Never commit a local `backend_override.tf`. It is only for a machine that
+   cannot reach a private state account, and git ignores it.
+
 1. Run from this directory and review the saved plan before applying:
 
    ```powershell
@@ -87,10 +104,45 @@ terraform import -var-file=dev.tfvars azurerm_role_definition.runner_starter "<r
 terraform import -var-file=dev.tfvars 'azurerm_role_assignment.deployer["registry"]' "<role-assignment-id>"
 ```
 
-Do the same for the other role assignments, the recording identity, and the
-GitHub environments and variables (`github_repository_environment` imports as
-`<repository>:<environment>`). Run `terraform plan` afterward. It must show no
-changes, or only the differences you expect.
+Do the same for the other role assignments, the recording identity and the GitHub
+environments (`github_repository_environment` imports as
+`<repository>:<environment>`). For the environment variables, see
+[Moving to a new tenant](#moving-to-a-new-tenant--variables-already-exist). Run
+`terraform plan` afterward. It must show no changes, or only the differences you
+expect.
+
+## Moving to a new tenant / variables already exist
+
+If the `lab-deploy` and `library-recording` environments already hold variables
+from an old tenant, apply fails with `409 ... already exists` on each
+`github_actions_environment_variable`. Import the variables before the first
+apply. The import id is `<repo>:<environment>:<NAME>`, with the repository name
+only, for example `foundry-agent-accelerator:lab-deploy:AZURE_CLIENT_ID`.
+
+| Environment | Variable names (from `github.tf`) | Address in state |
+| --- | --- | --- |
+| `lab-deploy` | `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP`, `LAB_REGISTRY`, `LAB_CONTAINER_APP`, `LAB_RUNNER_VM`, `LAB_RUNNER_RESOURCE_GROUP` | `github_actions_environment_variable.deploy["<NAME>"]` |
+| `library-recording` | `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `FOUNDRY_PROJECT_ENDPOINT` | `github_actions_environment_variable.recording["<NAME>"]` |
+
+```powershell
+terraform import -var-file=dev.tfvars 'github_actions_environment_variable.deploy["AZURE_CLIENT_ID"]' 'foundry-agent-accelerator:lab-deploy:AZURE_CLIENT_ID'
+```
+
+To get every command at once, run the helper from the repository root. It reads
+the names from `github.tf` and only prints by default:
+
+```powershell
+./scripts/terraform/import-identity-github-variables.ps1
+```
+
+Add `-Run` to run the imports from this directory. It skips variables already in
+state. Use `-SkipRecording` if `enable_library_recording` is `false`, and
+`-Repository`, `-DeployEnvironment` or `-RecordingEnvironment` if your names
+differ. Run it where you run the apply, after `terraform init`, with
+`GITHUB_TOKEN` set. Imports change only Terraform state.
+
+Then run `terraform plan`. A variable that holds an old value shows an in-place
+update to the new one. Review that, then apply.
 
 ## Test without Azure or GitHub
 

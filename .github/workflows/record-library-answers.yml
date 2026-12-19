@@ -18,9 +18,8 @@ on:
         required: true
         type: string
       ref:
-        description: Branch or commit whose instructions to record (the reviewer sees this before approving)
+        description: Full commit SHA (40 hex characters) whose instructions to record; the reviewer approves this exact commit
         required: true
-        default: main
         type: string
 
 permissions:
@@ -42,8 +41,9 @@ jobs:
     timeout-minutes: 130
     runs-on: ubuntu-24.04
     environment: lab-deploy
+    # actions: write also covers the review-history reads and lets the last step cancel the run.
     permissions:
-      actions: read
+      actions: write
       contents: read
       id-token: write
     env:
@@ -76,6 +76,14 @@ jobs:
           set -euo pipefail
           az vm start --name "$LAB_RUNNER_VM" --resource-group "$LAB_RUNNER_RESOURCE_GROUP" --output none
           echo "The runner VM is started. The recording starts when its runner comes online."
+      # Without this, a failed wake-up or an approval wait that ran out leaves the record job queued for a
+      # runner that never starts, and it keeps the concurrency group until someone cancels the run.
+      - name: Cancel the run when the runner could not be woken
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh run cancel "$GITHUB_RUN_ID"
 
   record:
     if: github.ref == 'refs/heads/main'
@@ -90,21 +98,31 @@ jobs:
       AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
       FOUNDRY_PROJECT_ENDPOINT: ${{ vars.FOUNDRY_PROJECT_ENDPOINT }}
       TEMPLATES: ${{ inputs.templates }}
+      RECORD_REF: ${{ inputs.ref }}
+      # Multi-arch index digest of python:3.12-slim, so the recorder runs the same image every time. To refresh it, run
+      # `docker buildx imagetools inspect python:3.12-slim`, copy the top-level Digest, and check it against
+      # the registry (Docker Hub: HEAD /v2/library/python/manifests/3.12-slim, header Docker-Content-Digest).
+      PYTHON_IMAGE: python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
     steps:
       - name: Check the agent ids
         run: |
           set -euo pipefail
           [[ "$TEMPLATES" =~ ^[a-z0-9-]+( [a-z0-9-]+)*$ ]] || { echo "::error::Agent ids are lowercase words with hyphens, separated by single spaces."; exit 1; }
+      # A branch name can move between the approval and the checkout, so only a full commit SHA is accepted.
+      - name: Check the commit
+        run: |
+          set -euo pipefail
+          [[ "$RECORD_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::The ref must be a full 40-character lowercase commit SHA, not a branch or tag name."; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ env.RECORD_REF }}
           persist-credentials: false
       # Without --yes the recorder prints the plan and exits 2 ("nothing was sent"); any other failure still stops the job.
       - name: Show the plan, which sends nothing
         run: |
           set -uo pipefail
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e PYTHONPATH=/tmp/deps -v "$PWD:/work" -w /work \
-            python:3.12-slim bash -c 'pip install --quiet --require-hashes --target /tmp/deps -c evaluations/requirements.txt -r evaluations/requirements.lock && python evaluations/library_runs.py record --templates $0 | tee /tmp/plan.txt; test "${PIPESTATUS[0]}" -eq 2 && grep -q "Nothing was sent" /tmp/plan.txt' "$TEMPLATES"
+            "$PYTHON_IMAGE" bash -c 'pip install --quiet --require-hashes --target /tmp/deps -c evaluations/requirements.txt -r evaluations/requirements.lock && python evaluations/library_runs.py record --templates $0 | tee /tmp/plan.txt; test "${PIPESTATUS[0]}" -eq 2 && grep -q "Nothing was sent" /tmp/plan.txt' "$TEMPLATES"
       - name: Record the answers
         run: |
           set -euo pipefail
@@ -112,7 +130,7 @@ jobs:
             -e CI -e GITHUB_ACTIONS -e GITHUB_WORKFLOW -e GITHUB_EVENT_NAME \
             -e ACTIONS_ID_TOKEN_REQUEST_URL -e ACTIONS_ID_TOKEN_REQUEST_TOKEN \
             -e AZURE_CLIENT_ID -e AZURE_TENANT_ID -e FOUNDRY_PROJECT_ENDPOINT \
-            python:3.12-slim bash -c 'pip install --quiet --require-hashes --target /tmp/deps -c evaluations/requirements.txt -r evaluations/requirements.lock && python evaluations/library_runs.py record --templates $0 --yes' "$TEMPLATES"
+            "$PYTHON_IMAGE" bash -c 'pip install --quiet --require-hashes --target /tmp/deps -c evaluations/requirements.txt -r evaluations/requirements.lock && python evaluations/library_runs.py record --templates $0 --yes' "$TEMPLATES"
       - name: Keep the new evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
