@@ -211,7 +211,7 @@ def build_criteria(evaluators, judge, has_tools):
         if has_tools and evaluator.key != "intent_resolution":
             mapping["tool_definitions"] = "{{item.tool_definitions}}"
         criteria.append({"type": "azure_ai_evaluator", "name": evaluator.key, "evaluator_name": evaluator.service_name,
-                         "initialization_parameters": {"model": judge}, "data_mapping": mapping})
+                         "initialization_parameters": {"deployment_name": judge}, "data_mapping": mapping})
     return criteria
 
 
