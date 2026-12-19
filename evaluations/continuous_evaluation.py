@@ -16,7 +16,9 @@ create command below with --yes. Nothing in CI, in Terraform or in the Lab creat
     python continuous_evaluation.py redteam delete --agent NAME           # remove the schedule, results and taxonomy
 
 A continuous evaluation rule scores a small sample of the agent's finished responses with a judge model. It works
-for prompt agents only: Foundry refuses hosted, managed harness and external agents. Sampling is capped at 10% and
+for prompt agents only: Foundry refuses hosted, managed harness and external agents. It also scores only
+conversations sent through the project endpoint with an agent_reference; a response sent through the agent's own
+endpoint fires the rule but the run fails with "Response ... not found". Sampling is capped at 10% and
 the evaluation runs at 20 an hour. A red-team run sends attack prompts at the
 agent and scores the answers. Foundry decides how many attack prompts it makes, so the tool keeps the run small
 (one strategy, one risk category, a few turns), cancels a run that takes too long, and ends a schedule by itself.
@@ -128,7 +130,9 @@ def rule_plan(agent, rule_id, judge, evaluators, sampling_rate, max_hourly_runs,
               f"{money(figures['tokens_per_month'], price)} a month. Real use is far lower: a rule only scores the "
               "responses it samples, and an agent with no traffic costs nothing.",
               "  needs: a prompt agent (Foundry refuses hosted, managed harness and external agents), Application "
-              "Insights connected to the project, and the project's managed identity with the Foundry User role.",
+              "Insights connected to the project, and the project's managed identity with the Foundry User role. "
+              "Foundry can only score conversations sent through the project endpoint with an agent_reference; "
+              "a run for a conversation sent through the agent's own endpoint fails with 'Response ... not found'.",
               f"  {PREVIEW}"]
     return lines
 
