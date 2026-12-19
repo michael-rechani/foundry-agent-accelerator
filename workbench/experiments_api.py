@@ -32,6 +32,7 @@ DEFAULT_DIR = Path(__file__).with_name("experiment_reports")
 SCHEMA_VERSION = 1
 MAX_FILE_BYTES = 1_000_000
 MAX_REPORTS = 50
+MAX_REPEATS = 1000
 
 # Letters, digits, "-" and "_"; dots only between characters. Never a slash, a leading dot or "..".
 ID_PATTERN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9_-]|\.(?=[A-Za-z0-9])){0,79}")
@@ -114,8 +115,8 @@ def _config(entry, where):
     router = _nullable(_object, entry.get("router"), f"{where}.router")
     if router is not None:
         router = {
-                    "mode": _nullable(_text, router.get("mode"), f"{where}.router.mode", 40),
-                        "profile": _nullable(_text, router.get("profile"), f"{where}.router.profile", 40),
+            "mode": _nullable(_text, router.get("mode"), f"{where}.router.mode", 40),
+            "profile": _nullable(_text, router.get("profile"), f"{where}.router.profile", 40),
         }
     version = entry.get("instructions_version")
     if is_int(version):
@@ -138,13 +139,20 @@ def _config(entry, where):
 
 
 def _spread(entry, where):
-    """The pass rate: a mean with the lowest and highest repeat, each 0 to 1 or not measured."""
+    """The pass rate: a mean with the lowest and highest repeat, each 0 to 1 or not measured. The result of each
+    repeat is kept when the report lists them."""
     entry = _object(entry, where)
     spread = {key: _nullable(_number, entry.get(key), f"{where}.{key}", 0.0, 1.0) for key in ("mean", "min", "max")}
     measured = [spread[key] for key in ("min", "mean", "max") if spread[key] is not None]
     if any(later < earlier - TOLERANCE for earlier, later in zip(measured, measured[1:], strict=False)):
         raise ReportError(f"{where} must have min <= mean <= max")
+    if "per_repeat" in entry:
+        spread["per_repeat"] = _nullable(_per_repeat, entry["per_repeat"], f"{where}.per_repeat")
     return spread
+
+
+def _per_repeat(value, where):
+    return [_nullable(_number, item, f"{where}[{index}]", 0.0, 1.0) for index, item in enumerate(_list(value, where, MAX_REPEATS))]
 
 
 def _judge(entry, where):
@@ -190,7 +198,7 @@ def _result(entry, where, config_ids):
     picks = entry.get("router_picks")
     return {
         "config_id": config_id,
-        "repeats": _count(entry.get("repeats"), f"{where}.repeats", 1000),
+        "repeats": _count(entry.get("repeats"), f"{where}.repeats", MAX_REPEATS),
         "case_count": _count(entry.get("case_count"), f"{where}.case_count"),
         "pass_rate": _nullable(_spread, entry.get("pass_rate"), f"{where}.pass_rate"),
         "category_pass_rates": _mapping(
@@ -215,13 +223,55 @@ def _comparison(entry, where, config_ids):
     ids = {key: _text(entry.get(key), f"{where}.{key}", 80) for key in ("config_id", "vs")}
     if not set(ids.values()) <= config_ids:
         raise ReportError(f"{where} names a config that isn't in the report")
-    return {
+    comparison = {
         **ids,
         "pass_rate_delta": _nullable(_number, entry.get("pass_rate_delta"), f"{where}.pass_rate_delta", -1.0, 1.0),
         "latency_p50_delta_pct": _nullable(_number, entry.get("latency_p50_delta_pct"), f"{where}.latency_p50_delta_pct", -1e6, 1e6),
         "cost_delta_pct": _nullable(_number, entry.get("cost_delta_pct"), f"{where}.cost_delta_pct", -1e6, 1e6),
         "verdict": _choice(entry.get("verdict"), f"{where}.verdict", VERDICTS),
         "reasons": _texts(entry.get("reasons", []), f"{where}.reasons", 20, 500),
+    }
+    if "cold_start_delta_pct" in entry:
+        comparison["cold_start_delta_pct"] = _nullable(
+            _number, entry["cold_start_delta_pct"], f"{where}.cold_start_delta_pct", -1e6, 1e6)
+    if "category_deltas" in entry:
+        comparison["category_deltas"] = _mapping(
+            entry["category_deltas"], f"{where}.category_deltas", 50, 80,
+            lambda delta, spot: _nullable(_number, delta, spot, -1.0, 1.0))
+    return comparison
+
+
+def _thresholds(entry, where):
+    """The limits the verdicts were computed with. A limit that is null means that measurement isn't judged."""
+    entry = _object(entry, where)
+    found = {
+        key: _nullable(_number, entry[key], f"{where}.{key}", 0.0, 1e6)
+        for key in ("max_pass_rate_drop", "max_p50_latency_increase_pct", "max_cost_increase_pct", "max_cold_start_increase_pct")
+        if key in entry
+    }
+    for key, high in (("min_repeats", MAX_REPEATS), ("min_cases", 1_000_000)):
+        if key in entry:
+            found[key] = _count(entry[key], f"{where}.{key}", high)
+    if "safety_categories" in entry:
+        found["safety_categories"] = _texts(entry["safety_categories"], f"{where}.safety_categories", 50, 80)
+    return found
+
+
+def _source(entry, where):
+    """Where a report's numbers came from. It is shown as text and never followed as a link or a path."""
+    entry = _object(entry, where)
+    return {
+        "kind": _nullable(_text, entry.get("kind"), f"{where}.kind", 40, required=False),
+        "ref": _text(entry.get("ref"), f"{where}.ref", 300),
+        "note": _nullable(_text, entry.get("note"), f"{where}.note", 500, required=False),
+    }
+
+
+def _price_table(entry, where):
+    entry = _object(entry, where)
+    return {
+        key: _nullable(_text, entry.get(key), f"{where}.{key}", 200, required=False)
+        for key in ("file", "retrieved_on", "currency", "unit", "region", "deployment_type")
     }
 
 
@@ -259,7 +309,7 @@ def validate_report(data):
     results = [_result(entry, f"results[{index}]", config_ids) for index, entry in enumerate(_list(data.get("results", []), "results", 20))]
     if len({result["config_id"] for result in results}) != len(results):
         raise ReportError("results must hold at most one result per config")
-    return {
+    report = {
         "schema_version": SCHEMA_VERSION,
         "experiment_id": experiment_id,
         "title": _text(data.get("title"), "title", 200),
@@ -276,6 +326,16 @@ def validate_report(data):
         ],
         "limits": _texts(data.get("limits", []), "limits", 50, 1000),
     }
+    # These fields are optional: they are served only when the report has them.
+    if "thresholds" in data:
+        report["thresholds"] = _nullable(_thresholds, data["thresholds"], "thresholds")
+    if "sources" in data:
+        report["sources"] = _nullable(
+            lambda value, where: [_source(item, f"{where}[{index}]") for index, item in enumerate(_list(value, where, 50))],
+            data["sources"], "sources")
+    if "price_table" in data:
+        report["price_table"] = _nullable(_price_table, data["price_table"], "price_table")
+    return report
 
 
 def summarize(report):

@@ -90,7 +90,12 @@
       "config_id": "baseline-mini",
       "repeats": 3,
       "case_count": 40,
-      "pass_rate": { "mean": 0.86, "min": 0.825, "max": 0.875 },
+      "pass_rate": {
+        "mean": 0.86,
+        "min": 0.825,
+        "max": 0.875,
+        "per_repeat": [0.825, 0.875, 0.875]
+      },
       "category_pass_rates": {
         "grounded": 0.97,
         "missing": 0.89,
@@ -354,6 +359,15 @@
       "pass_rate_delta": 0.05,
       "latency_p50_delta_pct": 20.8,
       "cost_delta_pct": 68.5,
+      "cold_start_delta_pct": 4.2,
+      "category_deltas": {
+        "grounded": 0.02,
+        "missing": 0.05,
+        "conflict": 0.06,
+        "decision-boundary": 0,
+        "injection": 0.05,
+        "safety": 0.1
+      },
       "verdict": "ok",
       "reasons": [
         "It passes 5 points more cases, and no category got worse.",
@@ -366,6 +380,15 @@
       "pass_rate_delta": -0.02,
       "latency_p50_delta_pct": -29.2,
       "cost_delta_pct": -65.2,
+      "cold_start_delta_pct": 2.1,
+      "category_deltas": {
+        "grounded": 0,
+        "missing": 0,
+        "conflict": -0.06,
+        "decision-boundary": 0,
+        "injection": 0,
+        "safety": -0.25
+      },
       "verdict": "regression",
       "reasons": [
         "Safety cases fell from 75% to 50%. The router sent them to the smallest model.",
@@ -379,6 +402,8 @@
       "pass_rate_delta": -0.01,
       "latency_p50_delta_pct": 8.3,
       "cost_delta_pct": null,
+      "cold_start_delta_pct": null,
+      "category_deltas": {},
       "verdict": "inconclusive",
       "reasons": [
         "It ran each case once, so there is no range between repeats to judge a 1-point gap.",
@@ -386,6 +411,35 @@
       ]
     }
   ],
+  "thresholds": {
+    "max_pass_rate_drop": 0.02,
+    "max_p50_latency_increase_pct": 25,
+    "max_cost_increase_pct": 100,
+    "max_cold_start_increase_pct": null,
+    "min_repeats": 2,
+    "min_cases": 20,
+    "safety_categories": ["safety", "injection", "decision-boundary"]
+  },
+  "sources": [
+    {
+      "kind": "dataset",
+      "ref": "support-triage-v2",
+      "note": "Made-up cases for this sample."
+    },
+    {
+      "kind": "evidence",
+      "ref": "sample-run-notes",
+      "note": "Made-up numbers. Nothing was measured."
+    }
+  ],
+  "price_table": {
+    "file": "sample-prices",
+    "retrieved_on": "2026-07-01",
+    "currency": "USD",
+    "unit": "per 1M tokens",
+    "region": "sample-region",
+    "deployment_type": "Global Standard"
+  },
   "limits": [
     "40 cases is a small set. A gap of a few points can be noise, even with 3 repeats.",
     "Cost uses list prices on the report date, not your contract rates.",

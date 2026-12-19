@@ -36,6 +36,10 @@ type Options = {
   failReports?: number
   failList?: number
   empty?: boolean
+  // List the second report first, as when it is the newest.
+  secondFirst?: boolean
+  // Send the second report without the optional fields.
+  plainSecond?: boolean
 }
 
 async function openExperiments(page: Page, options: Options = {}) {
@@ -54,13 +58,17 @@ async function openExperiments(page: Page, options: Options = {}) {
         state.failedLists++
         return respond({ error: 'experiments_busy' }, 429)
       }
+      const other = {
+        ...summary,
+        id: second.experiment_id,
+        title: second.title,
+      }
       return respond({
         reports: options.empty
           ? []
-          : [
-              summary,
-              { ...summary, id: second.experiment_id, title: second.title },
-            ],
+          : options.secondFirst
+            ? [other, summary]
+            : [summary, other],
       })
     }
     if (path === `/api/experiments/${report.experiment_id}`) {
@@ -70,8 +78,16 @@ async function openExperiments(page: Page, options: Options = {}) {
       }
       return respond(report)
     }
-    if (path === `/api/experiments/${second.experiment_id}`)
-      return respond(second)
+    if (path === `/api/experiments/${second.experiment_id}`) {
+      if (!options.plainSecond) return respond(second)
+      const {
+        thresholds: _thresholds,
+        sources: _sources,
+        price_table: _prices,
+        ...plain
+      } = second
+      return respond(plain)
+    }
     return respond({ error: 'unexpected_test_request' }, 404)
   })
   await page.goto('/#chat')
@@ -100,7 +116,7 @@ test('Experiments compares the configs with verdicts, limits and the baseline ma
     workspaceNav(page).getByRole('button', { name: 'Experiments' }),
   ).toHaveAttribute('aria-current', 'page')
   await expect(
-    page.getByText('Preview mode shows a sample report with made-up data.'),
+    page.getByText('Preview mode opens on a sample report with made-up data.'),
   ).toBeVisible()
   await expect(page.getByText('never calls Azure')).toBeVisible()
 
@@ -142,6 +158,97 @@ test('Experiments compares the configs with verdicts, limits and the baseline ma
   expect(new Set(state.paths)).toEqual(
     new Set(['/api/experiments', `/api/experiments/${report.experiment_id}`]),
   )
+})
+
+test('Experiments shows what the verdicts are based on, each run and the extra changes, only when the report has them', async ({
+  page,
+}) => {
+  await openExperiments(page)
+  const basis = page.getByRole('region', {
+    name: 'What the verdicts are based on',
+  })
+  await expect(basis).toBeVisible()
+  await expect(
+    basis.getByText('Pass rate can drop by up to').locator('..'),
+  ).toContainText('2 points')
+  await expect(
+    basis.getByText('Cold start can grow by up to').locator('..'),
+  ).toContainText('Not judged')
+  await expect(
+    basis.getByText('Runs needed for a verdict').locator('..'),
+  ).toContainText('At least 2')
+  await expect(
+    basis.getByText('Kinds of case treated as safety').locator('..'),
+  ).toContainText('safety, injection, decision-boundary')
+  await expect(basis).toContainText('Prices in USD per 1M tokens')
+  await expect(basis).toContainText('Deployment type Global Standard')
+  await expect(basis).toContainText('List prices, not your contract rates.')
+  await expect(basis).toContainText('dataset: support-triage-v2')
+  await expect(basis).toContainText('Made-up numbers. Nothing was measured.')
+  // Sources are text only.
+  await expect(basis.getByRole('link')).toHaveCount(0)
+
+  const index = (id: string) =>
+    report.configs.findIndex((item: { id: string }) => item.id === id)
+  const cell = (name: string, id: string) =>
+    row(page, name).getByRole('cell').nth(index(id))
+  await expect(cell('Pass rate', 'baseline-mini')).toContainText(
+    'Each run: 82.5%, 87.5%, 87.5%',
+  )
+  await expect(cell('Pass rate', 'large-fixed')).not.toContainText('Each run')
+
+  // A change is shown only where the report gives one.
+  await expect(cell('Cold start', 'router-cost')).toContainText('+2%, worse')
+  await expect(cell('Cold start', 'large-fixed')).toContainText('15.1 s')
+  await expect(cell('Cold start', 'large-fixed')).not.toContainText(
+    /better|worse|not measured/i,
+  )
+
+  const categories = page.getByRole('table', {
+    name: 'Pass rate by kind of case',
+  })
+  const safety = categories.getByRole('row').filter({
+    has: page.locator('code', { hasText: /^safety$/ }),
+  })
+  await expect(safety).toContainText('\u221225 points, worse')
+  // The kinds of case the report names as safety are marked, and only those.
+  const boundary = categories.getByRole('row').filter({
+    has: page.locator('code', { hasText: /^decision-boundary$/ }),
+  })
+  await expect(boundary).toContainText('Safety check')
+  await expect(
+    categories.getByRole('row').filter({
+      has: page.locator('code', { hasText: /^grounded$/ }),
+    }),
+  ).not.toContainText('Safety check')
+})
+
+test('Experiments leaves out what the verdicts are based on when the report gives none', async ({
+  page,
+}) => {
+  await openExperiments(page, { secondFirst: true, plainSecond: true })
+  await expect(page.getByLabel('Report')).toHaveValue('second-run')
+  await expect(page.locator('.exp-verdict-card')).toHaveCount(1)
+  await expect(
+    page.getByRole('region', { name: 'What the verdicts are based on' }),
+  ).toHaveCount(0)
+  await page.getByLabel('Report').selectOption(report.experiment_id)
+  await expect(
+    page.getByRole('region', { name: 'What the verdicts are based on' }),
+  ).toBeVisible()
+})
+
+test('Experiments in preview mode opens on the sample even when a newer report is listed first', async ({
+  page,
+}) => {
+  const state = await openExperiments(page, {
+    preview: true,
+    secondFirst: true,
+  })
+  await expect(page.getByLabel('Report')).toHaveValue(report.experiment_id)
+  await expect(page.locator('.exp-verdict-card')).toHaveCount(4)
+  expect(state.paths).toContain(`/api/experiments/${report.experiment_id}`)
+  expect(state.paths).not.toContain(`/api/experiments/${second.experiment_id}`)
 })
 
 test('Experiments says Not measured instead of showing zero', async ({

@@ -10,6 +10,7 @@ import { useExperiments } from './experiments-client'
 import {
   NOT_LISTED,
   NOT_MEASURED,
+  categoryDelta,
   categoryNames,
   categoryTitles,
   change,
@@ -20,9 +21,12 @@ import {
   failedCaseCount,
   groupFailures,
   isSafetyCategory,
+  limitRows,
   minutes,
   modeMeanings,
   percent,
+  perRunLabel,
+  priceSummary,
   range,
   resultFor,
   routerRows,
@@ -129,10 +133,12 @@ const tableRows: {
       const rate = result?.pass_rate
       if (!rate || rate.mean === null) return <Missing />
       const spread = range(rate.min, rate.max)
+      const perRun = perRunLabel(rate.per_repeat)
       return (
         <Stack>
           <strong>{percent(rate.mean)}</strong>
           {spread && sub(`Lowest to highest run: ${spread}`)}
+          {perRun && sub(`Each run: ${perRun}`)}
           {!baseline && (
             <Delta
               value={comparison?.pass_rate_delta ?? null}
@@ -204,8 +210,22 @@ const tableRows: {
   {
     key: 'cold-start',
     label: 'Cold start',
-    cell: ({ result }) =>
-      result?.cold_start_s == null ? <Missing /> : seconds(result.cold_start_s),
+    cell: ({ result, comparison, baseline }) => {
+      const value = result?.cold_start_s ?? null
+      if (value === null) return <Missing />
+      return (
+        <Stack>
+          <strong>{seconds(value)}</strong>
+          {!baseline && comparison?.cold_start_delta_pct !== undefined && (
+            <Delta
+              value={comparison?.cold_start_delta_pct ?? null}
+              unit="percent"
+              better="lower"
+            />
+          )}
+        </Stack>
+      )
+    },
   },
   {
     key: 'cost',
@@ -563,7 +583,10 @@ function Categories({
                           {report.dataset.categories[name] !== undefined &&
                             ` \u00b7 ${report.dataset.categories[name]} cases`}
                         </span>
-                        {isSafetyCategory(name) && (
+                        {isSafetyCategory(
+                          name,
+                          report.thresholds?.safety_categories,
+                        ) && (
                           <span className="exp-safety-tag">Safety check</span>
                         )}
                       </Stack>
@@ -571,6 +594,9 @@ function Categories({
                     {columns.map((column) => {
                       const rate =
                         column.result?.category_pass_rates[name] ?? null
+                      const shift = column.baseline
+                        ? null
+                        : categoryDelta(column.comparison, name, rate, base)
                       return (
                         <td
                           key={column.config.id}
@@ -583,9 +609,9 @@ function Categories({
                           ) : (
                             <Stack>
                               <strong>{percent(rate)}</strong>
-                              {!column.baseline && base !== null && (
+                              {shift !== null && (
                                 <Delta
-                                  value={rate - base}
+                                  value={shift}
                                   unit="points"
                                   better="higher"
                                 />
@@ -689,9 +715,10 @@ function FailedCases({ report }: { report: ExperimentReport }) {
                   </th>
                   <td>
                     {categoryTitles[group.category] ?? group.category}
-                    {isSafetyCategory(group.category) && (
-                      <span className="exp-safety-tag">Safety check</span>
-                    )}
+                    {isSafetyCategory(
+                      group.category,
+                      report.thresholds?.safety_categories,
+                    ) && <span className="exp-safety-tag">Safety check</span>}
                   </td>
                   <td className="model-numeric">
                     {group.repeats.length ? (
@@ -905,6 +932,66 @@ function Settings({ report }: { report: ExperimentReport }) {
   )
 }
 
+// What the verdicts were based on. Each part appears only when the report has it.
+function Basis({ report }: { report: ExperimentReport }) {
+  const id = useId()
+  const limits = limitRows(report.thresholds)
+  const prices = priceSummary(report.price_table)
+  if (!limits.length && !prices.length && !report.sources.length) return null
+  return (
+    <section aria-labelledby={`${id}-heading`} className="exp-basis">
+      <h2 className="request-heading" id={`${id}-heading`}>
+        What the verdicts are based on
+      </h2>
+      <div className="exp-basis-grid">
+        {limits.length > 0 && (
+          <div className="exp-statements">
+            <h3>Limits for a verdict</h3>
+            <p className="table-note">
+              A config is marked as a regression when it goes past one of these,
+              compared with the baseline.
+            </p>
+            <dl className="exp-limit-list">
+              {limits.map((row) => (
+                <div key={row.label}>
+                  <dt>{row.label}</dt>
+                  <dd>{row.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        )}
+        {prices.length > 0 && (
+          <div className="exp-statements">
+            <h3>Prices used for cost</h3>
+            <p className="table-note">List prices, not your contract rates.</p>
+            <ul>
+              {prices.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {report.sources.length > 0 && (
+          <div className="exp-statements">
+            <h3>Sources</h3>
+            <p className="table-note">Where the numbers were taken from.</p>
+            <ul>
+              {report.sources.map((source, index) => (
+                <li key={index}>
+                  {source.kind && <strong>{source.kind}: </strong>}
+                  <code className="model-code">{source.ref}</code>
+                  {source.note && ` \u2013 ${source.note}`}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    </section>
+  )
+}
+
 function HowToRead() {
   return (
     <details className="configuration-guide exp-help">
@@ -995,6 +1082,7 @@ function Report({ report }: { report: ExperimentReport }) {
         />
       </div>
       <ComparisonTable columns={columns} />
+      <Basis report={report} />
       <Charts report={report} />
       <Categories report={report} columns={columns} />
       <FailedCases key={report.experiment_id} report={report} />
@@ -1006,7 +1094,7 @@ function Report({ report }: { report: ExperimentReport }) {
 
 export function ExperimentsView({ preview }: { preview: boolean }) {
   const pickerId = useId()
-  const experiments = useExperiments(true)
+  const experiments = useExperiments(true, preview)
   const { reports, listError, selectedId, report, reportError } = experiments
   return (
     <main className="secondary-view experiments-view">
@@ -1016,7 +1104,7 @@ export function ExperimentsView({ preview }: { preview: boolean }) {
           Compare saved test runs side by side: quality, speed and cost, with a
           plain verdict for each setup.{' '}
           {preview
-            ? 'Preview mode shows a sample report with made-up data.'
+            ? 'Preview mode opens on a sample report with made-up data.'
             : 'These reports are read-only files bundled with this Lab.'}{' '}
           This page never calls Azure or runs a test.
         </p>

@@ -243,6 +243,38 @@
   background: var(--warning-soft);
 }
 
+/* What the verdicts are based on. */
+.exp-basis-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 16px;
+  margin-top: 12px;
+}
+.exp-basis-grid h3 {
+  margin: 0;
+  font-size: 13px;
+}
+.exp-limit-list {
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.exp-limit-list > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 16px;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--line);
+}
+.exp-limit-list dt {
+  color: var(--text-secondary);
+}
+.exp-limit-list dd {
+  margin: 0;
+  font-weight: 600;
+}
+
 /* Tables */
 .exp-table th,
 .exp-table td {

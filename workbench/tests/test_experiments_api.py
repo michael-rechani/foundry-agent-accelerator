@@ -21,6 +21,9 @@ from request_guard import RateGate
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = Path(__file__).with_name("fixtures") / "experiment-report.json"
 FRONTEND_FIXTURE = ROOT / "workbench" / "frontend" / "tests" / "fixtures" / "experiment-report.json"
+GENERATED_REPORTS = ROOT / "evaluations" / "experiments" / "reports"
+# Copies of the reports the generator wrote. A test keeps them the same as the originals.
+REAL_REPORTS = ("hosted-memory-snapshot-707", "hosted-router-pin-706", "library-recorded")
 ENDPOINT = "https://fictional.services.ai.azure.com/api/projects/lab"
 SAMPLE_ID = "sample-router-vs-fixed"
 PAGE = "<h1>Lab</h1>"
@@ -44,11 +47,29 @@ def with_changes(change):
 
 class ValidationTests(unittest.TestCase):
     def test_the_bundled_sample_and_both_fixtures_are_the_same_valid_report(self):
-        bundled = sorted(DEFAULT_DIR.glob("*.json"))
-        self.assertEqual([path.name for path in bundled], [f"{SAMPLE_ID}.json"])
-        self.assertEqual(bundled[0].read_text(encoding="utf-8"), FIXTURE.read_text(encoding="utf-8"))
+        bundled = DEFAULT_DIR / f"{SAMPLE_ID}.json"
+        self.assertEqual(bundled.read_text(encoding="utf-8"), FIXTURE.read_text(encoding="utf-8"))
         self.assertEqual(FRONTEND_FIXTURE.read_text(encoding="utf-8"), FIXTURE.read_text(encoding="utf-8"))
-        self.assertEqual(read_report(bundled[0])["experiment_id"], SAMPLE_ID)
+        self.assertEqual(read_report(bundled)["experiment_id"], SAMPLE_ID)
+
+    def test_every_bundled_report_is_valid_and_named_after_its_id(self):
+        bundled = sorted(DEFAULT_DIR.glob("*.json"))
+        self.assertEqual(
+            [path.stem for path in bundled], sorted([SAMPLE_ID, *REAL_REPORTS]),
+            "A report was added or removed. Update REAL_REPORTS, and the copy under evaluations/experiments/reports/.",
+        )
+        for path in bundled:
+            with self.subTest(path.name):
+                self.assertEqual(read_report(path)["experiment_id"], path.stem)
+
+    def test_the_bundled_real_reports_are_the_same_as_the_ones_the_generator_wrote(self):
+        for name in REAL_REPORTS:
+            with self.subTest(name):
+                source = GENERATED_REPORTS / f"{name}.json"
+                self.assertEqual(
+                    (DEFAULT_DIR / f"{name}.json").read_text(encoding="utf-8"), source.read_text(encoding="utf-8"),
+                    f"Copy {source} to workbench/experiment_reports/ again.",
+                )
 
     def test_a_valid_report_comes_back_with_only_the_contract_fields(self):
         report = with_changes(lambda data: data.update(secret="x") or data["configs"][0].update(token="y"))
@@ -56,6 +77,67 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual(checked, validate_report(sample()))
         self.assertNotIn("secret", checked)
         self.assertNotIn("token", checked["configs"][0])
+
+    def test_the_optional_fields_of_a_report_are_kept_only_when_it_has_them(self):
+        checked = validate_report(sample())
+        self.assertEqual(checked["thresholds"]["max_pass_rate_drop"], 0.02)
+        self.assertIsNone(checked["thresholds"]["max_cold_start_increase_pct"])
+        self.assertEqual(checked["sources"][0], {"kind": "dataset", "ref": "support-triage-v2", "note": "Made-up cases for this sample."})
+        self.assertEqual(checked["price_table"]["currency"], "USD")
+        self.assertEqual(checked["results"][0]["pass_rate"]["per_repeat"], [0.825, 0.875, 0.875])
+        self.assertNotIn("per_repeat", checked["results"][1]["pass_rate"])
+        by_config = {item["config_id"]: item for item in checked["comparisons"]}
+        self.assertEqual(by_config["router-cost"]["cold_start_delta_pct"], 2.1)
+        self.assertEqual(by_config["router-cost"]["category_deltas"]["safety"], -0.25)
+        self.assertNotIn("cold_start_delta_pct", by_config["large-fixed"])
+        self.assertNotIn("category_deltas", by_config["large-fixed"])
+
+        def strip(data):
+            for key in ("thresholds", "sources", "price_table"):
+                del data[key]
+
+        bare = validate_report(with_changes(strip))
+        self.assertTrue({"thresholds", "sources", "price_table"}.isdisjoint(bare))
+
+    def test_the_optional_fields_may_be_null_and_keep_only_what_the_contract_names(self):
+        def change(data):
+            data["thresholds"] = None
+            data["sources"] = None
+            data["price_table"] = None
+            data["results"][0]["pass_rate"]["per_repeat"] = [0.8, None]
+            data["comparisons"][0]["category_deltas"] = {"safety": None}
+            data["comparisons"][0]["cold_start_delta_pct"] = None
+
+        checked = validate_report(with_changes(change))
+        self.assertIsNone(checked["thresholds"])
+        self.assertIsNone(checked["sources"])
+        self.assertIsNone(checked["price_table"])
+        self.assertEqual(checked["results"][0]["pass_rate"]["per_repeat"], [0.8, None])
+        self.assertEqual(checked["comparisons"][0]["category_deltas"], {"safety": None})
+        self.assertIsNone(checked["comparisons"][0]["cold_start_delta_pct"])
+        padded = with_changes(lambda data: data["thresholds"].update(api_key="x") or data["sources"][0].update(path="/etc"))
+        self.assertEqual(validate_report(padded)["thresholds"], validate_report(sample())["thresholds"])
+        self.assertEqual(validate_report(padded)["sources"], validate_report(sample())["sources"])
+
+    def test_the_optional_fields_that_break_the_contract_are_refused(self):
+        bad = {
+            "a limit that is negative": lambda data: data["thresholds"].update(max_cost_increase_pct=-1),
+            "a limit that is text": lambda data: data["thresholds"].update(min_repeats="two"),
+            "safety categories that aren't a list": lambda data: data["thresholds"].update(safety_categories="safety"),
+            "a source with no reference": lambda data: data["sources"][0].pop("ref"),
+            "a source with hidden characters": lambda data: data["sources"][0].update(note="a\u202eb"),
+            "too many sources": lambda data: data.update(sources=[{"ref": "x"}] * 51),
+            "a price table that isn't an object": lambda data: data.update(price_table=["USD"]),
+            "a price with a long value": lambda data: data["price_table"].update(file="x" * 201),
+            "a repeat that is more than 100%": lambda data: data["results"][0]["pass_rate"].update(per_repeat=[1.5]),
+            "repeats that aren't a list": lambda data: data["results"][0]["pass_rate"].update(per_repeat="0.8"),
+            "a category change over 100 points": lambda data: data["comparisons"][1].update(category_deltas={"safety": 2}),
+            "a category change that isn't an object": lambda data: data["comparisons"][1].update(category_deltas=[0.1]),
+            "a cold start change that isn't a number": lambda data: data["comparisons"][1].update(cold_start_delta_pct="fast"),
+        }
+        for name, change in bad.items():
+            with self.subTest(name), self.assertRaises(ReportError):
+                validate_report(with_changes(change))
 
     def test_a_missing_measurement_stays_empty_instead_of_becoming_zero(self):
         checked = validate_report(sample())

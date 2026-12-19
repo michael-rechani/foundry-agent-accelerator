@@ -1,19 +1,25 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { describe, it } from 'node:test'
 import {
   NOT_MEASURED,
   barAxis,
+  categoryDelta,
   categoryNames,
   change,
   chartRows,
   comparisonFor,
+  defaultReportId,
   dollars,
   failedCaseCount,
   groupFailures,
+  isSafetyCategory,
+  limitRows,
   parseReport,
   parseReportList,
   percent,
+  perRunLabel,
+  priceSummary,
   range,
   rateAxis,
   resultFor,
@@ -22,6 +28,8 @@ import {
   score,
   seconds,
   ticks,
+  type ExperimentReport,
+  type ReportSummary,
 } from '../src/experiments.ts'
 
 const raw = JSON.parse(
@@ -247,7 +255,7 @@ describe('experiment drill-downs', () => {
     assert.equal(failedCaseCount(null), null)
     const perfect = {
       ...resultFor(report, 'baseline-mini')!,
-      pass_rate: { mean: 1, min: 1, max: 1 },
+      pass_rate: { mean: 1, min: 1, max: 1, per_repeat: null },
       failed_cases: [],
     }
     assert.equal(failedCaseCount(perfect), 0)
@@ -264,5 +272,164 @@ describe('experiment drill-downs', () => {
     assert.equal(rows[2].verdict, 'OK')
     assert.match(rows[0].name, /baseline/i)
     assert.equal(rows[4].result?.cost_per_100_conversations_usd, null)
+  })
+})
+
+describe('the optional fields of a report', () => {
+  it('reads limits, sources, prices, each run and the extra changes only when they are there', () => {
+    const report = parseReport(raw)
+    assert.equal(report.thresholds?.max_pass_rate_drop, 0.02)
+    assert.equal(report.thresholds?.max_cold_start_increase_pct, null)
+    assert.equal(report.sources.length, 2)
+    assert.equal(report.price_table?.currency, 'USD')
+    assert.deepEqual(
+      resultFor(report, 'baseline-mini')?.pass_rate?.per_repeat,
+      [0.825, 0.875, 0.875],
+    )
+    assert.equal(resultFor(report, 'large-fixed')?.pass_rate?.per_repeat, null)
+    assert.equal(
+      comparisonFor(report, 'router-cost')?.category_deltas?.safety,
+      -0.25,
+    )
+    assert.equal(
+      comparisonFor(report, 'router-cost')?.cold_start_delta_pct,
+      2.1,
+    )
+    assert.equal(
+      comparisonFor(report, 'imported-partial')?.cold_start_delta_pct,
+      null,
+    )
+    assert.equal(
+      comparisonFor(report, 'large-fixed')?.cold_start_delta_pct,
+      undefined,
+    )
+    assert.equal(comparisonFor(report, 'large-fixed')?.category_deltas, null)
+
+    const bare = structuredClone(raw)
+    for (const key of ['thresholds', 'sources', 'price_table']) delete bare[key]
+    const plain = parseReport(bare)
+    assert.equal(plain.thresholds, null)
+    assert.deepEqual(plain.sources, [])
+    assert.equal(plain.price_table, null)
+    assert.deepEqual(limitRows(plain.thresholds), [])
+    assert.deepEqual(priceSummary(plain.price_table), [])
+  })
+
+  it('drops a source with no reference and a price table with nothing in it', () => {
+    const copy = structuredClone(raw)
+    copy.sources = [{ kind: 'issue' }, { ref: ' ' }, 'text', { ref: '#706' }]
+    copy.price_table = { file: null, currency: '' }
+    const report = parseReport(copy)
+    assert.deepEqual(report.sources, [{ kind: null, ref: '#706', note: null }])
+    assert.equal(report.price_table, null)
+  })
+
+  it('says each limit in plain words and tells a limit that is not judged from one that is missing', () => {
+    const rows = limitRows({
+      max_pass_rate_drop: 0,
+      max_p50_latency_increase_pct: 20,
+      max_cost_increase_pct: null,
+      max_cold_start_increase_pct: undefined,
+      min_repeats: 2,
+      min_cases: null,
+      safety_categories: ['injection', 'safety'],
+    })
+    assert.deepEqual(rows, [
+      { label: 'Pass rate can drop by up to', value: '0 points' },
+      { label: 'Typical reply time can grow by up to', value: '20% slower' },
+      { label: 'Cost can grow by up to', value: 'Not judged' },
+      { label: 'Runs needed for a verdict', value: 'At least 2' },
+      { label: 'Cases needed for a verdict', value: 'Not set' },
+      { label: 'Kinds of case treated as safety', value: 'injection, safety' },
+    ])
+  })
+
+  it('lists each run, saying so when one has no value', () => {
+    assert.equal(perRunLabel([0.825, null, 1]), '82.5%, not measured, 100%')
+    assert.equal(perRunLabel([]), null)
+    assert.equal(perRunLabel(null), null)
+  })
+
+  it('uses the change a report lists for a kind of case, and works it out otherwise', () => {
+    const report = parseReport(raw)
+    const listed = comparisonFor(report, 'router-cost')
+    assert.equal(categoryDelta(listed, 'safety', 0.5, 0.75), -0.25)
+    assert.equal(categoryDelta(listed, 'safety', 0.4, 0.75), -0.25)
+    assert.equal(
+      categoryDelta(comparisonFor(report, 'large-fixed'), 'safety', 0.5, 0.75),
+      -0.25,
+    )
+    assert.equal(categoryDelta(null, 'safety', null, 0.75), null)
+    assert.equal(categoryDelta(listed, 'unknown', 0.5, null), null)
+  })
+
+  it('writes the price table as short lines and leaves out what is missing', () => {
+    assert.deepEqual(
+      priceSummary({
+        file: 'prices.json',
+        retrieved_on: '2026-12-08',
+        currency: 'USD',
+        unit: 'per 1M tokens',
+        region: null,
+        deployment_type: 'Global Standard',
+      }),
+      [
+        'Prices in USD per 1M tokens',
+        'Retrieved 2026-12-08',
+        'Deployment type Global Standard',
+        'File prices.json',
+      ],
+    )
+  })
+
+  it('uses the safety kinds a report names and the usual ones otherwise', () => {
+    assert.equal(isSafetyCategory('injection'), true)
+    assert.equal(isSafetyCategory('decision-boundary'), false)
+    assert.equal(
+      isSafetyCategory('decision-boundary', ['decision-boundary']),
+      true,
+    )
+    assert.equal(isSafetyCategory('injection', ['decision-boundary']), false)
+    assert.equal(isSafetyCategory('safety', []), true)
+  })
+
+  it('opens the sample in preview mode and the newest report otherwise', () => {
+    const reports = ['library-recorded', 'sample-router-vs-fixed'].map(
+      (id) => ({ id }) as ReportSummary,
+    )
+    assert.equal(defaultReportId(reports, true), 'sample-router-vs-fixed')
+    assert.equal(defaultReportId(reports, false), 'library-recorded')
+    assert.equal(defaultReportId(reports.slice(0, 1), true), 'library-recorded')
+    assert.equal(defaultReportId([], true), '')
+  })
+
+  it('reads every bundled report, including the ones the generator wrote', async () => {
+    const folder = new URL('../../experiment_reports/', import.meta.url)
+    const names = (await readdir(folder)).filter((name) =>
+      name.endsWith('.json'),
+    )
+    assert.ok(names.length >= 4)
+    const reports = new Map<string, ExperimentReport>()
+    for (const name of names) {
+      const report = parseReport(
+        JSON.parse(await readFile(new URL(name, folder), 'utf8')),
+      )
+      assert.equal(`${report.experiment_id}.json`, name)
+      reports.set(report.experiment_id, report)
+    }
+    const pins = reports.get('hosted-router-pin-706')!
+    assert.ok(limitRows(pins.thresholds).length >= 5)
+    assert.equal(pins.sources[0].ref, '#706')
+    assert.equal(pins.configs[1].router?.mode, null)
+    const memory = reports.get('hosted-memory-snapshot-707')!
+    assert.equal(memory.results[0].pass_rate?.mean ?? null, null)
+    assert.equal(failedCaseCount(memory.results[0]), null)
+    assert.equal(memory.comparisons[0].cold_start_delta_pct, -95.8)
+    const library = reports.get('library-recorded')!
+    assert.equal(
+      priceSummary(library.price_table)[0],
+      'Prices in USD per 1M tokens',
+    )
+    assert.equal(library.comparisons.length, 0)
   })
 })

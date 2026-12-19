@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { CreationError, creationRequest } from './agent-creation-client'
 import {
+  defaultReportId,
   parseReport,
   parseReportList,
   type ExperimentReport,
@@ -33,7 +34,10 @@ export type ExperimentsState = {
 
 // Loads the list of reports once the page opens, then the report that is picked.
 // The reports are read-only files served by the Lab itself; no model or Azure call is made.
-export function useExperiments(needed: boolean): ExperimentsState {
+export function useExperiments(
+  needed: boolean,
+  preview = false,
+): ExperimentsState {
   const [reports, setReports] = useState<ReportSummary[] | null>(null)
   const [listError, setListError] = useState('')
   const [picked, setPicked] = useState('')
@@ -59,7 +63,7 @@ export function useExperiments(needed: boolean): ExperimentsState {
   const selectedId =
     picked && reports?.some((item) => item.id === picked)
       ? picked
-      : (reports?.[0]?.id ?? '')
+      : defaultReportId(reports ?? [], preview)
 
   useEffect(() => {
     if (!selectedId || loaded?.experiment_id === selectedId) return

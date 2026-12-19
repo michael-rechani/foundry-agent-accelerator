@@ -44,6 +44,8 @@ export type ExperimentResult = {
     mean: number | null
     min: number | null
     max: number | null
+    // The pass rate of each repeat, when the report lists them.
+    per_repeat: (number | null)[] | null
   } | null
   category_pass_rates: Record<string, number | null>
   judge_score: {
@@ -69,8 +71,34 @@ export type Comparison = {
   pass_rate_delta: number | null
   latency_p50_delta_pct: number | null
   cost_delta_pct: number | null
+  // undefined means the report does not have the field; null means it was not measured.
+  cold_start_delta_pct: number | null | undefined
+  category_deltas: Record<string, number | null> | null
   verdict: Verdict
   reasons: string[]
+}
+
+// The limits the verdicts were worked out with. A limit that is null is not judged;
+// one that is undefined was not in the report.
+export type Thresholds = {
+  max_pass_rate_drop: number | null | undefined
+  max_p50_latency_increase_pct: number | null | undefined
+  max_cost_increase_pct: number | null | undefined
+  max_cold_start_increase_pct: number | null | undefined
+  min_repeats: number | null | undefined
+  min_cases: number | null | undefined
+  safety_categories: string[] | null
+}
+
+export type Source = { kind: string | null; ref: string; note: string | null }
+
+export type PriceTable = {
+  file: string | null
+  retrieved_on: string | null
+  currency: string | null
+  unit: string | null
+  region: string | null
+  deployment_type: string | null
 }
 
 export type ExperimentReport = {
@@ -90,6 +118,9 @@ export type ExperimentReport = {
   results: ExperimentResult[]
   comparisons: Comparison[]
   limits: string[]
+  thresholds: Thresholds | null
+  sources: Source[]
+  price_table: PriceTable | null
 }
 
 export const NOT_MEASURED = 'Not measured'
@@ -124,8 +155,9 @@ export const categoryTitles: Record<string, string> = {
 
 const safetyCategories = ['safety', 'injection', 'adversarial']
 
-export const isSafetyCategory = (category: string) =>
-  safetyCategories.includes(category)
+// A report can name its own safety kinds of case. Otherwise the usual ones are used.
+export const isSafetyCategory = (category: string, listed?: string[] | null) =>
+  (listed?.length ? listed : safetyCategories).includes(category)
 
 const verdictKeys: Verdict[] = ['ok', 'regression', 'inconclusive']
 const modeKeys: ReportMode[] = ['recorded', 'live', 'imported']
@@ -227,6 +259,9 @@ function parseResult(value: unknown): ExperimentResult {
           mean: measured(rate.mean),
           min: measured(rate.min),
           max: measured(rate.max),
+          per_repeat: Array.isArray(rate.per_repeat)
+            ? rate.per_repeat.map(measured)
+            : null,
         }
       : null,
     category_pass_rates: numberMap(value.category_pass_rates, measured),
@@ -289,9 +324,63 @@ function parseComparison(value: unknown): Comparison {
     pass_rate_delta: measured(value.pass_rate_delta),
     latency_p50_delta_pct: measured(value.latency_p50_delta_pct),
     cost_delta_pct: measured(value.cost_delta_pct),
+    cold_start_delta_pct:
+      'cold_start_delta_pct' in value
+        ? measured(value.cold_start_delta_pct)
+        : undefined,
+    category_deltas: isObject(value.category_deltas)
+      ? numberMap(value.category_deltas, measured)
+      : null,
     verdict: choice(value.verdict, verdictKeys, 'A verdict'),
     reasons: strings(value.reasons),
   }
+}
+
+// A limit that is missing stays undefined, so "not in the report" differs from "not judged".
+const limit = (value: unknown) =>
+  value === undefined ? undefined : measured(value)
+
+function parseThresholds(value: unknown): Thresholds | null {
+  if (!isObject(value)) return null
+  return {
+    max_pass_rate_drop: limit(value.max_pass_rate_drop),
+    max_p50_latency_increase_pct: limit(value.max_p50_latency_increase_pct),
+    max_cost_increase_pct: limit(value.max_cost_increase_pct),
+    max_cold_start_increase_pct: limit(value.max_cold_start_increase_pct),
+    min_repeats: limit(value.min_repeats),
+    min_cases: limit(value.min_cases),
+    safety_categories: Array.isArray(value.safety_categories)
+      ? strings(value.safety_categories)
+      : null,
+  }
+}
+
+function parseSources(value: unknown): Source[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((item) =>
+    isObject(item) && typeof item.ref === 'string' && item.ref.trim()
+      ? [
+          {
+            kind: optionalText(item.kind),
+            ref: item.ref,
+            note: optionalText(item.note),
+          },
+        ]
+      : [],
+  )
+}
+
+function parsePriceTable(value: unknown): PriceTable | null {
+  if (!isObject(value)) return null
+  const table: PriceTable = {
+    file: optionalText(value.file),
+    retrieved_on: optionalText(value.retrieved_on),
+    currency: optionalText(value.currency),
+    unit: optionalText(value.unit),
+    region: optionalText(value.region),
+    deployment_type: optionalText(value.deployment_type),
+  }
+  return Object.values(table).some(Boolean) ? table : null
 }
 
 export function parseReportList(value: unknown): ReportSummary[] {
@@ -357,6 +446,9 @@ export function parseReport(value: unknown): ExperimentReport {
     results,
     comparisons,
     limits: strings(value.limits),
+    thresholds: parseThresholds(value.thresholds),
+    sources: parseSources(value.sources),
+    price_table: parsePriceTable(value.price_table),
   }
 }
 
@@ -505,6 +597,100 @@ export function groupFailures(
 export type RouterRow = { model: string; count: number; share: number }
 
 export const NOT_LISTED = 'Not listed'
+
+// The pass rate of each run, as written in the report. A run with no value says so.
+export function perRunLabel(values: (number | null)[] | null | undefined) {
+  return values?.length
+    ? values
+        .map((value) => (value === null ? 'not measured' : percent(value)))
+        .join(', ')
+    : null
+}
+
+// The change in a kind of case. A change the report lists is used; otherwise it is worked out.
+export function categoryDelta(
+  comparison: Comparison | null,
+  name: string,
+  rate: number | null,
+  base: number | null,
+) {
+  const listed = comparison?.category_deltas?.[name]
+  if (typeof listed === 'number') return listed
+  return rate !== null && base !== null ? rate - base : null
+}
+
+export type LimitRow = { label: string; value: string }
+
+const notJudged = 'Not judged'
+const notSet = 'Not set'
+
+// The limits behind the verdicts, in plain words. A limit the report left out is not shown.
+export function limitRows(thresholds: Thresholds | null): LimitRow[] {
+  if (!thresholds) return []
+  const rows: LimitRow[] = []
+  const add = (label: string, value: string | undefined) => {
+    if (value !== undefined) rows.push({ label, value })
+  }
+  const points = (value: number | null | undefined) =>
+    value === undefined
+      ? undefined
+      : value === null
+        ? notJudged
+        : `${trim(value * 100, 1)} ${trim(value * 100, 1) === 1 ? 'point' : 'points'}`
+  const slower = (value: number | null | undefined, word: string) =>
+    value === undefined
+      ? undefined
+      : value === null
+        ? notJudged
+        : `${trim(value, 1)}% ${word}`
+  add('Pass rate can drop by up to', points(thresholds.max_pass_rate_drop))
+  add(
+    'Typical reply time can grow by up to',
+    slower(thresholds.max_p50_latency_increase_pct, 'slower'),
+  )
+  add(
+    'Cost can grow by up to',
+    slower(thresholds.max_cost_increase_pct, 'more'),
+  )
+  add(
+    'Cold start can grow by up to',
+    slower(thresholds.max_cold_start_increase_pct, 'slower'),
+  )
+  const atLeast = (value: number | null | undefined) =>
+    value === undefined
+      ? undefined
+      : value === null
+        ? notSet
+        : `At least ${whole(value)}`
+  add('Runs needed for a verdict', atLeast(thresholds.min_repeats))
+  add('Cases needed for a verdict', atLeast(thresholds.min_cases))
+  if (thresholds.safety_categories?.length)
+    add(
+      'Kinds of case treated as safety',
+      thresholds.safety_categories.join(', '),
+    )
+  return rows
+}
+
+export function priceSummary(table: PriceTable | null): string[] {
+  if (!table) return []
+  const unit = [table.currency, table.unit].filter(Boolean).join(' ')
+  return [
+    unit && `Prices in ${unit}`,
+    table.retrieved_on && `Retrieved ${table.retrieved_on}`,
+    table.region && `Region ${table.region}`,
+    table.deployment_type && `Deployment type ${table.deployment_type}`,
+    table.file && `File ${table.file}`,
+  ].filter((part): part is string => !!part)
+}
+
+// Preview mode opens on the sample report, which has made-up data. Otherwise the newest one opens.
+export function defaultReportId(reports: ReportSummary[], preview: boolean) {
+  const sample = preview
+    ? reports.find((item) => item.id.startsWith('sample-'))
+    : undefined
+  return (sample ?? reports[0])?.id ?? ''
+}
 
 // How many cases failed in at least one run. It is null when the report lists no
 // failures but the pass rate is not 100%, because then the detail is simply missing.
