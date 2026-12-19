@@ -1,0 +1,249 @@
+"""Compare agent settings side by side: plan, run, import, compare and render an experiment.
+
+An experiment runs one agent on one set of test cases under several configurations, several times each, and
+produces one report: quality, speed, cost and safety, with a verdict for each configuration against a baseline.
+
+  python evaluations/experiments.py plan experiment.json      what would run and what it would cost (offline)
+  python evaluations/experiments.py run experiment.json       the same plan; add --live --max-cost-usd to spend
+  python evaluations/experiments.py import evidence...        a report from evidence that already exists (free)
+  python evaluations/experiments.py compare report.json       recompute the verdicts, maybe against another baseline
+  python evaluations/experiments.py render report.json        a markdown summary
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import math
+import os
+import sys
+import time
+from pathlib import Path
+
+import experiment_report as er
+import experiments_import as importer
+import experiments_run as runner
+import library_runs
+import scorecards
+from experiments_render import render
+from experiments_verdict import recompute
+
+THRESHOLD_FLAGS = {
+    "max_pass_rate_drop": ("--max-pass-rate-drop", float, "the most the pass rate may fall, as a fraction (0.05 = 5 points)"),
+    "max_p50_latency_increase_pct": ("--max-latency-increase-pct", float, "the most the median latency may rise, in percent"),
+    "max_cost_increase_pct": ("--max-cost-increase-pct", float, "the most the cost may rise, in percent"),
+    "max_cold_start_increase_pct": ("--max-cold-start-increase-pct", float, "the most the cold start may rise, in percent"),
+    "min_repeats": ("--min-repeats", int, "fewer repeats than this makes a difference inconclusive"),
+    "min_cases": ("--min-cases", int, "fewer cases than this makes a difference inconclusive"),
+}
+
+
+def add_threshold_flags(parser):
+    for key, (flag, kind, help_text) in THRESHOLD_FLAGS.items():
+        parser.add_argument(flag, dest=key, type=kind, default=None, metavar="N", help=help_text)
+
+
+def threshold_overrides(args):
+    return {key: getattr(args, key) for key in THRESHOLD_FLAGS if getattr(args, key) is not None}
+
+
+def say(text="", *, error=False):
+    library_runs.say(text, error=error)
+
+
+def load_prices(path=None):
+    return er.read_json(path or scorecards.PRICES)
+
+
+def prepare(path):
+    """The experiment definition, its cases and the plan. No network."""
+    experiment = runner.load_experiment(path)
+    dataset_id, cases = runner.select_cases(experiment)
+    return experiment, dataset_id, cases, runner.build_plan(experiment, cases, load_prices())
+
+
+def command_plan(args):
+    _, _, _, plan = prepare(args.experiment)
+    for line in runner.plan_lines(plan):
+        say(line)
+    return 0
+
+
+def refusals(plan, max_cost_usd, environ):
+    """Reasons `run --live` must not start, in plain words. Empty means it may."""
+    reasons = []
+    if library_runs.in_ci(environ):
+        reasons.append("An experiment calls Foundry and costs money, so it never runs in CI.")
+    reasons += plan["run_problems"]
+    if plan["unpriced"]:
+        reasons.append("These configs have no price in the committed price file, so the cap could not be checked: "
+                       + ", ".join(plan["unpriced"]))
+    elif plan["total"]["cost_likely"] > max_cost_usd:
+        reasons.append(f"The estimate (about ${plan['total']['cost_likely']:,.2f}) is over your cap of ${max_cost_usd:,.2f}. "
+                       "Use fewer configs, cases or repeats, or raise the cap on purpose.")
+    return reasons
+
+
+def valid_cap(value):
+    return value is not None and math.isfinite(value) and value > 0
+
+
+def command_run(args, *, open_client, clock, sleep, environ):
+    experiment, dataset_id, cases, plan = prepare(args.experiment)
+    for line in runner.plan_lines(plan):
+        say(line)
+    if not args.live:
+        say("")
+        say("Dry run: nothing was sent. To run it for real, add --live and --max-cost-usd <dollars>.")
+        return 0
+    if not valid_cap(args.max_cost_usd):
+        raise library_runs.Stop("--live needs --max-cost-usd, a cap in dollars above zero. The run stops when it is reached.", 2)
+    reasons = refusals(plan, args.max_cost_usd, environ)
+    if reasons:
+        say("")
+        for reason in reasons:
+            say(f"Not running: {reason}")
+        return 2
+    endpoint = library_runs.validate_endpoint(args.endpoint or environ.get(library_runs.ENV_ENDPOINT))
+    output = Path(args.output) if args.output else er.report_path(experiment["experiment_id"])
+    if output.exists() and not args.overwrite:
+        raise library_runs.Stop(f"{output} already exists; pass --overwrite to replace it, or --output to write elsewhere.", 2)
+    pacer = library_runs.Pacer(library_runs.parse_limits(args.limits), clock, sleep)
+    say("")
+    say(f"Running {plan['total']['runs']} conversations, stopping at ${args.max_cost_usd:,.2f}.")
+    prices = load_prices()
+    created_at = er.now_utc()
+    try:
+        with open_client(endpoint) as send:
+            client = library_runs.PacedClient(send, pacer, clock=clock, sleep=sleep, log=say)
+            tally = asyncio.run(runner.run_experiment(experiment, cases, prices, client,
+                                                      today=created_at[:10], max_cost_usd=args.max_cost_usd, log=say))
+    except runner.Aborted as stop:
+        saved = runner.save_partial(experiment["experiment_id"], stop.tally)
+        say(f"Finished runs were saved to {saved}.", error=True)
+        raise
+    report = runner.build_report(experiment, cases, dataset_id, tally, prices, created_at=created_at,
+                                 definition_name=Path(args.experiment).name)
+    er.write_report(report, output, overwrite=args.overwrite)
+    say(f"Wrote {output} (about ${tally.spent:,.2f} spent at list prices).")
+    return 0
+
+
+def command_import(args):
+    paths = [Path(path) for path in args.evidence]
+    overrides = threshold_overrides(args)
+    summaries = [importer.is_summary(path) for path in paths]
+    if any(summaries):
+        if len(paths) > 1:
+            raise ValueError("a summary evidence file stands alone; import it without other files")
+        report = importer.from_summary(paths[0], experiment_id=args.id, title=args.title, baseline=args.baseline,
+                                       thresholds=overrides, created_at=args.created_at)
+    else:
+        if not args.id:
+            raise ValueError("--id is required when importing library answers")
+        report = importer.from_library(paths, experiment_id=args.id, title=args.title, baseline=args.baseline,
+                                       thresholds=overrides, created_at=args.created_at)
+    output = Path(args.output) if args.output else er.report_path(report["experiment_id"])
+    er.write_report(report, output, overwrite=args.overwrite)
+    say(f"Wrote {output}")
+    for comparison in report["comparisons"]:
+        say(f"  {comparison['config_id']} vs {comparison['vs']}: {comparison['verdict']}")
+    return 0
+
+
+def command_compare(args):
+    report = er.load_report(args.report)
+    updated = recompute(report, args.baseline, threshold_overrides(args))
+    if args.write:
+        er.write_report(updated, args.output or args.report, overwrite=True)
+        say(f"Wrote {args.output or args.report}")
+    labels = {config["id"]: config["label"] for config in updated["configs"]}
+    say(f"Baseline: {labels[updated['baseline_config_id']]}")
+    for comparison in updated["comparisons"]:
+        say(f"{labels[comparison['config_id']]}: {comparison['verdict']}")
+        for reason in comparison["reasons"]:
+            say(f"  {reason}")
+    changed = [after["config_id"] for before, after in zip(report["comparisons"], updated["comparisons"], strict=False)
+               if before != after]
+    if not args.write and (changed or len(report["comparisons"]) != len(updated["comparisons"])):
+        say("")
+        say("These differ from the stored comparisons. Add --write to save them.")
+    return 0
+
+
+def command_render(args):
+    for line in render(er.load_report(args.report)):
+        print(line)
+    return 0
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
+    commands = parser.add_subparsers(dest="command", required=True)
+    plan = commands.add_parser("plan", allow_abbrev=False, help="show the matrix, the model calls and the cost (offline)")
+    plan.add_argument("experiment", type=Path)
+    run = commands.add_parser("run", allow_abbrev=False,
+                              help="show the plan; with --live and --max-cost-usd, run it (BILLABLE)")
+    run.add_argument("experiment", type=Path)
+    run.add_argument("--live", action="store_true", help="BILLABLE: send the requests to Foundry. Without it, a dry run.")
+    run.add_argument("--max-cost-usd", type=float, metavar="DOLLARS",
+                     help="required with --live: refuse to start above this estimate, and stop when this much is spent")
+    run.add_argument("--endpoint", help=f"Foundry project URL (default: {library_runs.ENV_ENDPOINT})")
+    run.add_argument("--limits", help='JSON per-minute limits for deployments with more quota than the default, '
+                                      'like {"gpt-5.4": {"tokens": 30000, "requests": 30}}')
+    run.add_argument("--output", type=Path, help="where to write the report (default: evaluations/experiments/reports/<id>.json)")
+    run.add_argument("--overwrite", action="store_true", help="replace the report file if it exists")
+    imp = commands.add_parser("import", allow_abbrev=False,
+                              help="build a report from evidence that already exists, with no model calls")
+    imp.add_argument("evidence", nargs="+", type=Path,
+                     help="recorded library answers (.jsonl) or one summary evidence file (.json)")
+    imp.add_argument("--id", help="experiment id (required for library answers)")
+    imp.add_argument("--title")
+    imp.add_argument("--baseline", help="config id to compare the others with")
+    imp.add_argument("--created-at", help="ISO 8601 UTC time to record (default: now)")
+    imp.add_argument("--output", type=Path, help="where to write the report (default: evaluations/experiments/reports/<id>.json)")
+    imp.add_argument("--overwrite", action="store_true", help="replace the report file if it exists")
+    add_threshold_flags(imp)
+    compare = commands.add_parser("compare", allow_abbrev=False,
+                                  help="recompute the comparisons, maybe against another baseline or limits")
+    compare.add_argument("report", type=Path)
+    compare.add_argument("--baseline", help="config id to compare the others with")
+    compare.add_argument("--write", action="store_true", help="save the new comparisons (to --output, or into the report)")
+    compare.add_argument("--output", type=Path)
+    add_threshold_flags(compare)
+    show = commands.add_parser("render", allow_abbrev=False, help="print a markdown summary of a report")
+    show.add_argument("report", type=Path)
+    return parser
+
+
+def main(argv=None, *, open_client=library_runs.open_live_client, clock=time.monotonic, sleep=asyncio.sleep,
+         environ=None):
+    args = build_parser().parse_args(argv)
+    environ = os.environ if environ is None else environ
+    try:
+        if args.command == "plan":
+            return command_plan(args)
+        if args.command == "run":
+            return command_run(args, open_client=open_client, clock=clock, sleep=sleep, environ=environ)
+        if args.command == "import":
+            return command_import(args)
+        if args.command == "compare":
+            return command_compare(args)
+        return command_render(args)
+    except library_runs.Stop as stop:
+        say(f"Stopped: {stop}", error=True)
+        return stop.code
+    except er.ReportError as error:
+        say(f"Error: {error}", error=True)
+        for problem in error.problems[5:]:
+            say(f"  {problem}", error=True)
+        return 2
+    except (ValueError, KeyError) as error:
+        say(f"Error: {error}", error=True)
+        return 2
+    except KeyboardInterrupt:
+        say("Interrupted.", error=True)
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main())
