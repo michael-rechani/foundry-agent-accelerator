@@ -76,8 +76,22 @@ foreach ($expected in 'storage_account_name = "stexample"', 'key                
 }
 
 $defaultStages = @($Stage)
-foreach ($optIn in 'runner', 'identity', 'agents') {
+foreach ($optIn in 'bootstrap', 'runner', 'identity', 'agents') {
     if ($defaultStages -contains $optIn) { throw "$optIn must be opt-in, not a default stage." }
+}
+Assert-Equal 'preflight,platform,lab-foundation,image,lab,verify' ((Get-StageOrder $defaultStages) -join ',') 'the default stages run in the documented order, without bootstrap'
+Assert-Equal 'preflight,bootstrap,platform' ((Get-StageOrder @('platform', 'bootstrap', 'preflight')) -join ',') 'bootstrap stays available when selected explicitly'
+
+# The removed model parameters must fail with a clear message before any stage runs.
+foreach ($removed in @(@{ ModelCapacity = 4 }, @{ ModelQuotaName = 'OpenAI.GlobalStandard.ModelRouter' })) {
+    try { & $script -Subscription $subscription @removed; throw "$($removed.Keys) was accepted" } catch {
+        if ($_.Exception.Message -notmatch 'no longer override deployment inputs') { throw }
+    }
+}
+foreach ($name in 'ModelCapacity', 'ModelQuotaName') {
+    if (-not (Get-Command $script).Parameters[$name].Attributes.Where({ $_ -is [Parameter] -and $_.DontShow })) {
+        throw "-$name must stay hidden: it only exists to explain that it was removed."
+    }
 }
 
 $temporary = Join-Path ([IO.Path]::GetTempPath()) ('deploy-test-' + [guid]::NewGuid().ToString('N'))
@@ -102,6 +116,9 @@ try {
     $platformDir = Join-Path $temporary 'platform'
     $bootstrapDir = Join-Path $temporary 'bootstrap'
     New-Item -ItemType Directory -Path $platformDir, $bootstrapDir | Out-Null
+    try { Get-ExplicitPlatformInputs; throw 'missing terraform.tfvars.json accepted' } catch {
+        if ($_.Exception.Message -notmatch 'fresh clone.*-Stage bootstrap first.*prepare-fresh-install\.ps1.*zero-to-first-reply\.md') { throw }
+    }
     $zoneId = "/subscriptions/$subscription/resourceGroups/rg-state/providers/Microsoft.Network/privateDnsZones/privatelink.blob.core.windows.net"
     function Get-Native([string]$Command, [string[]]$Arguments) {
         if ($Arguments[1] -eq 'show') {
@@ -609,6 +626,41 @@ variable "model_router_deployment" {
     }
 } finally {
     Remove-Item -LiteralPath $temporary -Recurse -Force
+}
+
+# scripts/install-tools.ps1 installs Terraform 1.16.x. These checks never download anything.
+& {
+    $installScript = Join-Path $PSScriptRoot '../../scripts/install-tools.ps1'
+    $installParse = $null
+    [void][Management.Automation.Language.Parser]::ParseFile((Resolve-Path $installScript), [ref]$null, [ref]$installParse)
+    Assert-Equal 0 $installParse.Count 'install-tools.ps1 parses without errors'
+    . $installScript
+
+    foreach ($version in '1.16.4', '1.16.5', '1.16.10') { Assert-Equal $true ([bool](Test-TerraformPin $version)) "Terraform $version is accepted" }
+    foreach ($version in '1.16.3', '1.17.0', '1.17.2', '1.15.9', '1.16.4-beta1', '2.0.0', '') { Assert-Equal $false ([bool](Test-TerraformPin $version)) "Terraform '$version' is rejected" }
+
+    $hash = 'A' * 64
+    $sums = @("$('b' * 64)  terraform_1.16.4_linux_amd64.zip", "$hash  terraform_1.16.4_windows_amd64.zip", "$('c' * 64) *terraform_1.16.4_darwin_arm64.zip")
+    Assert-Equal ('a' * 64) (Get-ExpectedHash $sums 'terraform_1.16.4_windows_amd64.zip') 'the checksum for the named file is returned in lower case'
+    Assert-Equal ('c' * 64) (Get-ExpectedHash $sums 'terraform_1.16.4_darwin_arm64.zip') 'a binary-mode * marker is ignored'
+    try { Get-ExpectedHash $sums 'terraform_1.16.4_windows_arm64.zip' | Out-Null; throw 'a missing checksum entry was accepted' } catch {
+        if ($_.Exception.Message -notmatch 'no entry for terraform_1\.16\.4_windows_arm64\.zip') { throw }
+    }
+    if ((Get-TerraformPlatform) -notmatch '^(windows|linux|darwin)_(amd64|arm64)$') { throw 'Get-TerraformPlatform returned an unexpected value.' }
+
+    $installRoot = Join-Path ([IO.Path]::GetTempPath()) ('install-tools-test-' + [guid]::NewGuid().ToString('N'))
+    try {
+        & $installScript -WhatIf -InstallRoot $installRoot | Out-Null
+        Assert-Equal $false (Test-Path -LiteralPath $installRoot) '-WhatIf creates nothing'
+        foreach ($badVersion in '1.17.2', '1.16.3', '1.16') {
+            try { & $installScript -WhatIf -InstallRoot $installRoot -TerraformVersion $badVersion | Out-Null; throw "install-tools.ps1 accepted $badVersion" } catch {
+                if ($_.Exception.Message -notmatch 'does not match') { throw }
+            }
+        }
+        Assert-Equal $false (Test-Path -LiteralPath $installRoot) 'a rejected version creates nothing'
+    } finally {
+        Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
 
 Write-Host 'deploy.ps1 helper checks passed.'
