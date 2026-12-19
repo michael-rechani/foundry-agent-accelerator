@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "datasets": [
+    {
+      "dataset_version": "auto-route-extended-v1",
+      "file": "auto-route-extended-v1.json",
+      "kind": "auto-route",
+      "template_id": null,
+      "case_count": 55,
+      "content_sha256": "a2fbf643b1d02c85a7661652310414e4ee26fb1bb66d91bf714f599cc9484008"
+    },
+    {
+      "dataset_version": "document-intake-extended-v1",
+      "file": "document-intake-extended-v1.json",
+      "kind": "agent",
+      "template_id": "document-intake",
+      "case_count": 48,
+      "content_sha256": "6b372b97eeaa64ddb62e6e1f4950f277117e7dd70732a7e74238341db2779141"
+    },
+    {
+      "dataset_version": "finance-extended-v1",
+      "file": "finance-extended-v1.json",
+      "kind": "agent",
+      "template_id": "finance-contract-control",
+      "case_count": 47,
+      "content_sha256": "3a0bdc795147fbd733ffa57e3b37b5f91974cef9c66a2a169de5c7ce81efee6c"
+    },
+    {
+      "dataset_version": "purchasing-extended-v1",
+      "file": "purchasing-extended-v1.json",
+      "kind": "agent",
+      "template_id": "purchasing-order-assistant",
+      "case_count": 48,
+      "content_sha256": "730ce3c65526544106117ddf8b7b6a033b5ab03bdac7de271597918817b61adc"
+    },
+    {
+      "dataset_version": "support-extended-v1",
+      "file": "support-extended-v1.json",
+      "kind": "agent",
+      "template_id": "customer-support-escalation",
+      "case_count": 47,
+      "content_sha256": "9bae20ce7d8c34a508e626c040ca8f9cb5cb55d85453b3023bfb0f075904b160"
+    }
+  ]
+}
