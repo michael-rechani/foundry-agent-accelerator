@@ -15,8 +15,8 @@ Without --yes nothing is sent anywhere. With --yes it:
   3. prints a short result table and saves the details under evaluations/results/foundry-evaluators/
      (Git-ignored).
 
-It never creates a continuous evaluation rule, a schedule or a red-team run. Those are billable and
-need the owner's approval. It refuses to run in CI.
+It never creates a continuous evaluation rule, a schedule or a red-team run. Those are separate, opt-in
+commands in continuous_evaluation.py. It refuses to run in CI.
 """
 from __future__ import annotations
 
@@ -208,10 +208,10 @@ def build_criteria(evaluators, judge, has_tools):
     criteria = []
     for evaluator in evaluators:
         mapping = {"query": "{{item.query}}", "response": "{{item.response}}"}
-        if has_tools and evaluator.key != "intent_resolution":
+        if has_tools:
             mapping["tool_definitions"] = "{{item.tool_definitions}}"
         criteria.append({"type": "azure_ai_evaluator", "name": evaluator.key, "evaluator_name": evaluator.service_name,
-                         "initialization_parameters": {"model": judge}, "data_mapping": mapping})
+                         "initialization_parameters": {"deployment_name": judge}, "data_mapping": mapping})
     return criteria
 
 

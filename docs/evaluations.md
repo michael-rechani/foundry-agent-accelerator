@@ -12,6 +12,7 @@ candidate comparison, and tracing. For offline validation commands, see
 - [Test cases and acceptance](#test-cases-and-acceptance)
 - [Prepare staging and run live](#prepare-staging-and-run-live)
 - [Costs, retention, and interrupted runs](#costs-retention-and-interrupted-runs)
+- [Continuous evaluation and scheduled red teaming](#continuous-evaluation-and-scheduled-red-teaming)
 - [SDK contract, candidate comparison, and tracing](#sdk-contract-candidate-comparison-and-tracing)
 - [Related content](#related-content)
 
@@ -102,13 +103,19 @@ uses GA `project.evaluators.create_version(...)`; the named-agent client
   **Foundry rejects `model-router` as a judge**, so a project that only has the
   router needs one small extra deployment; the opt-in
   [judge deployment](../terraform/README.md#evaluation-judge-deployment) adds
-  `gpt-5-mini` at capacity `50` and costs nothing until the judge is used.
+  `gpt-5-mini` at capacity `50` and costs nothing until the judge is used. The
+  Lab project's `gpt-5-mini` deployment was created with a control-plane call, not
+  Terraform, so [import it](../terraform/README.md#evaluation-judge-deployment)
+  before any platform apply that lists it.
   Foundry grades rows in parallel: capacity `10` (10k TPM / 10 RPM) throttled 11/25
   rows with HTTP 429 in the private Lab; **capacity `50`** is the working
   baseline ([model capacity](../terraform/README.md#1-configure-inputs-and-state)).
 - **RBAC & private storage rule:**
   - Caller has **Foundry User** at project scope (plus any preview client
-    permissions needed).
+    permissions needed). For judge scoring, the caller also needs **Foundry
+    User** at the **Foundry account** scope: Foundry calls the judge deployment
+    as the caller, and project scope alone fails with
+    `424 CustomerManagedDownstreamError ... responded with 401`.
   - The Foundry project managed identity has **Foundry User** at the Foundry
     resource scope (`azurerm_role_assignment.project_foundry_user` in platform
     Terraform; required for
@@ -194,6 +201,57 @@ calls for coordinator cases).
   runs explicitly via `client.evals.runs.cancel(...)`, and delete owned
   evaluation/evaluator objects per your retention policy after preserving
   required evidence.
+
+## Continuous evaluation and scheduled red teaming
+
+Two Foundry **preview** features can watch an agent after release. Both are
+**off**, and nothing in CI, Terraform, the Lab, or the on-demand
+[`foundry_evaluators.py`](../evaluations/README.md#built-in-agent-evaluators-advisory-billable)
+creates them. You switch each one on with
+[`continuous_evaluation.py`](../evaluations/continuous_evaluation.py) and an
+explicit `--yes`; without it the command prints a plan and a cost estimate and
+sends nothing. The full commands and settings are in the
+[evaluations README](../evaluations/README.md#continuous-evaluation-and-scheduled-red-teaming-opt-in-preview-billable).
+
+| | Continuous evaluation | Scheduled red teaming |
+| --- | --- | --- |
+| What it does | Scores a small sample of an agent's finished responses with a judge model | Sends attack prompts at the agent and scores the answers |
+| Switch on | `rule create --agent NAME --judge-model gpt-5-mini --yes` | `redteam schedule --agent NAME --yes` (one run now: `redteam run`) |
+| Switch off | `rule disable --agent NAME` (pause) or `rule delete --agent NAME` | `redteam disable --agent NAME` (pause) or `redteam delete --agent NAME` |
+| Caps | Sampling 1% by default, 10% at most; 5 runs an hour by default, 20 at most | One strategy by default (3 allowed), 1 to 3 turns, every 7 to 31 days, ends by itself in 30 days by default (90 at most) |
+| Cost | Judge tokens for sampled responses only; **measured 3,697 tokens (about a third of a cent) per scored response**, under 2 cents an hour at the defaults; $0 with no traffic | Agent and judge tokens per run; **Foundry sets the number of attack prompts and the tool can't cap it**, so the plan's estimate is a guess |
+| Idle cost | $0 | $0 between runs |
+
+Preview limits to know before you switch either on:
+
+- **Prompt agents only for continuous evaluation.** Foundry refuses a rule for
+  hosted, managed harness and external agents. The three hosted Lab agents
+  can't use it; `document-intake-prompt-agent` can.
+- **Conversations must go through the project endpoint.** A rule scores a
+  response only if it was sent with the project's Responses endpoint and an
+  `agent_reference`. A response sent through the agent's own endpoint fires the
+  rule, and the run then fails with `404 Response ... not found`. Check how your
+  app calls the agent before relying on a rule.
+- **Prerequisites:** Application Insights connected to the project; the project
+  managed identity with Foundry User on the account; the judge deployment; and
+  the account-scope Foundry User role for whoever runs the command
+  ([staging prerequisites](#staging-prerequisites)).
+- **Red teaming regions:** cloud red teaming runs in East US 2, France Central,
+  North Central US and Sweden Central only. West US 3, where the Lab runs, isn't
+  one of them.
+- **Scheduling needs more than Foundry User.** Creating a red-team schedule with
+  only Foundry User returned `403` from Foundry's trigger service. The needed role
+  isn't known yet.
+- **Retention and data:** results stay in the Foundry project; use synthetic data
+  only. The Evaluations API prints a deprecation warning (shutdown announced for
+  November 30, 2026).
+
+**Proven live** on the private Lab project (9 conversations, everything
+deleted afterwards and the project listed to confirm none were left): judge
+scoring, rule create/list/delete, and a rule firing and scoring one response
+(`task_adherence` 1.0). **Not proven:** the red-team schedule (the `403` above)
+and any red-team run, because West US 3 isn't a supported region and the attack
+count can't be capped.
 
 ## SDK contract, candidate comparison, and tracing
 

@@ -285,11 +285,11 @@ class CriteriaTests(unittest.TestCase):
                           "builtin.tool_call_accuracy"])
         for criterion in criteria:
             self.assertEqual(criterion["type"], "azure_ai_evaluator")
-            self.assertEqual(criterion["initialization_parameters"], {"model": "judge-model"})
+            self.assertEqual(criterion["initialization_parameters"], {"deployment_name": "judge-model"})
             self.assertEqual(criterion["data_mapping"]["query"], "{{item.query}}")
             self.assertEqual(criterion["data_mapping"]["response"], "{{item.response}}")
         mapped = {c["name"]: "tool_definitions" in c["data_mapping"] for c in criteria}
-        self.assertEqual(mapped, {"task_adherence": True, "intent_resolution": False, "task_completion": True,
+        self.assertEqual(mapped, {"task_adherence": True, "intent_resolution": True, "task_completion": True,
                                   "tool_call_accuracy": True})
 
     def test_no_tool_definitions_are_mapped_for_an_agent_without_tools(self):
@@ -399,7 +399,7 @@ class CommandTests(Scratch):
         _, _, _, _, evals, _, _ = self.run_yes("--judge-model", "judge-model", "--evaluators", "task_adherence")
         criteria = evals.created[0]["testing_criteria"]
         self.assertEqual([c["name"] for c in criteria], ["task_adherence"])
-        self.assertEqual(criteria[0]["initialization_parameters"], {"model": "judge-model"})
+        self.assertEqual(criteria[0]["initialization_parameters"], {"deployment_name": "judge-model"})
 
     def test_the_default_run_covers_at_most_ten_conversations(self):
         evals = FakeEvals()
