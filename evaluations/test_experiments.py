@@ -226,6 +226,17 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(found["verdict"], "inconclusive")
         self.assertIn("inside normal run-to-run noise", " ".join(found["reasons"]))
 
+    def test_a_zero_pass_rate_limit_leaves_the_limit_out_of_the_reason_and_a_real_one_keeps_it(self):
+        noisy = (result_of("c", rate=0.9, repeats=3, cases=5), result_of("base", repeats=3, cases=5))
+        for limit, clause in ((0, False), (0.05, True)):
+            with self.subTest(limit=limit):
+                reasons = " ".join(compare(*noisy, max_pass_rate_drop=limit)["reasons"])
+                self.assertIn("Pass rate fell by 10.0 points (100% to 90%), ", reasons)
+                self.assertEqual("point limit" in reasons, clause)
+        held = compare(result_of("c", rate=0.6), max_pass_rate_drop=0)["reasons"][0]
+        self.assertTrue(held.startswith("Pass rate fell by 40.0 points (100% to 60%), and by more than run-to-run noise"))
+        self.assertNotIn("point limit", held)
+
     def test_few_cases_make_a_clean_result_inconclusive_too(self):
         found = compare(result_of("c", cases=2), result_of("base", cases=2))
         self.assertEqual(found["verdict"], "inconclusive")

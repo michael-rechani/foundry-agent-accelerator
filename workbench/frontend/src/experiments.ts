@@ -684,12 +684,14 @@ export function priceSummary(table: PriceTable | null): string[] {
   ].filter((part): part is string => !!part)
 }
 
-// Preview mode opens on the sample report, which has made-up data. Otherwise the newest one opens.
+// Preview mode opens on the sample report, which has made-up data. Otherwise the newest report that compares
+// two or more setups opens, since a single-setup report has nothing to compare. The list is newest first.
 export function defaultReportId(reports: ReportSummary[], preview: boolean) {
   const sample = preview
     ? reports.find((item) => item.id.startsWith('sample-'))
     : undefined
-  return (sample ?? reports[0])?.id ?? ''
+  const compared = reports.find((item) => item.config_count >= 2)
+  return (sample ?? compared ?? reports[0])?.id ?? ''
 }
 
 export function routerRows(picks: Record<string, number> | null): RouterRow[] {

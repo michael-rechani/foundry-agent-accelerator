@@ -156,8 +156,9 @@ def compare_pair(candidate, baseline, categories, thresholds):
         elif -rate_delta > max_drop + EPSILON:
             noise = noise_half_width(cand_rate, candidate["repeats"] * candidate["case_count"],
                                      base_rate, baseline["repeats"] * baseline["case_count"])
-            text = (f"Pass rate fell by {_points(rate_delta)} points ({_percent(base_rate)} to {_percent(cand_rate)}), "
-                    f"past the {_points(max_drop)} point limit")
+            text = f"Pass rate fell by {_points(rate_delta)} points ({_percent(base_rate)} to {_percent(cand_rate)})"
+            if max_drop > 0:  # a limit of zero reads as nonsense, so only name a real limit
+                text += f", past the {_points(max_drop)} point limit"
             if enough and -rate_delta > noise:
                 held.append(f"{text}, and by more than run-to-run noise (about {_points(noise)} points) explains.")
             elif enough:
