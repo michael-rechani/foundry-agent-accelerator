@@ -7,6 +7,9 @@ $buildTestState = @{
     PublicAccess = 'Disabled'
     PublicMode = $false
     SmokeMode = $false
+    NoSbom = $false
+    NoProvenance = $false
+    FailPulledRun = $false
     Commands = [System.Collections.Generic.List[string]]::new()
 }
 $testDigest = 'example.azurecr.io/workbench@sha256:' + ('a' * 64)
@@ -60,7 +63,7 @@ function az {
 }
 
 function docker {
-    $operation = "docker $($args[0])"
+    $operation = if ($args[0] -eq 'buildx') { "docker buildx $($args[1])" } else { "docker $($args[0])" }
     $buildTestState.Commands.Add($operation)
     $global:LASTEXITCODE = 0
     if ($buildTestState.Failure -eq $operation) {
@@ -88,6 +91,10 @@ function docker {
             if (Compare-Object @(Get-ChildItem -LiteralPath (Join-Path $workbenchDir 'agent_templates/agents') -Filter '*.json' -Name) $agentFiles) { throw 'Unexpected library agent files' }
         }
         'docker run' {
+            if ($buildTestState.FailPulledRun -and $args -contains $testDigest) {
+                $global:LASTEXITCODE = 1
+                return
+            }
             if ($buildTestState.SmokeMode -and ($args -notcontains '--network' -or $args -notcontains 'none')) {
                 throw 'Smoke imports must run without a network'
             }
@@ -103,6 +110,21 @@ function docker {
             }
         }
         'docker push' {}
+        'docker buildx version' {}
+        'docker buildx build' {
+            foreach ($flag in @('--sbom=true', '--provenance=mode=max', '--push')) {
+                if ($args -notcontains $flag) { throw "Attested build is missing $flag" }
+            }
+            if ($args -notcontains 'linux/amd64') { throw 'Attested build must target linux/amd64' }
+        }
+        'docker buildx imagetools' {
+            if ($args[2] -ne 'inspect' -or $args[3] -ne $testDigest) { throw 'Attestations must be read from the pushed digest' }
+            switch ($args[-1]) {
+                '{{ json .SBOM.SPDX }}' { if ($buildTestState.NoSbom) { 'null' } else { '{"SPDXID": "SPDXRef-DOCUMENT"}' } }
+                '{{ json .Provenance.SLSA }}' { if ($buildTestState.NoProvenance) { 'null' } else { '{"buildDefinition": {}}' } }
+                default { throw 'Unexpected attestation query' }
+            }
+        }
         'docker image' {
             $olderDigest = 'example.azurecr.io/workbench@sha256:' + ('b' * 64)
             $digests = @(if ($buildTestState.MismatchedDigest) { $olderDigest } else { $olderDigest, $testDigest })
@@ -167,6 +189,57 @@ foreach ($case in $cases) {
 }
 $global:LASTEXITCODE = 0
 
+$attestCommands = @('docker buildx version', 'az acr show', 'az acr login', 'docker build', 'docker run', 'docker buildx build', 'az acr repository', 'docker pull', 'docker run', 'docker buildx imagetools', 'docker buildx imagetools')
+$attestCases = @(
+    @{ Name = 'attested build succeeds'; Count = 11; Error = $null },
+    @{ Name = 'attested build without docker buildx'; Failure = 'docker buildx version'; Count = 1; Error = '-Attest needs docker buildx. Podman and the classic docker builder cannot write attestations.' },
+    @{ Name = 'attested build local validation failure'; Failure = 'docker run'; Count = 5; Error = 'Image validation failed' },
+    @{ Name = 'attested build and push failure'; Failure = 'docker buildx build'; Count = 6; Error = 'Attested image build and push failed' },
+    @{ Name = 'attested digest lookup failure'; Failure = 'az acr repository'; Count = 7; Error = 'Image digest lookup failed' },
+    @{ Name = 'attested pull failure'; Failure = 'docker pull'; Count = 8; Error = 'Image pull verification failed' },
+    @{ Name = 'pulled image validation failure'; FailPulledRun = $true; Count = 9; Error = 'Pulled image validation failed' },
+    @{ Name = 'missing SBOM attestation'; NoSbom = $true; Count = 10; Error = 'Pushed image has no SBOM attestation' },
+    @{ Name = 'missing provenance attestation'; NoProvenance = $true; Count = 11; Error = 'Pushed image has no provenance attestation' }
+)
+foreach ($case in $attestCases) {
+    $buildTestState.Failure = $case.Failure
+    $buildTestState.InvalidDigest = $false
+    $buildTestState.MismatchedDigest = $false
+    $buildTestState.PushedConfig = $null
+    $buildTestState.NoSbom = $case.NoSbom -eq $true
+    $buildTestState.NoProvenance = $case.NoProvenance -eq $true
+    $buildTestState.FailPulledRun = $case.FailPulledRun -eq $true
+    $buildTestState.Commands.Clear()
+    $output = [System.Collections.Generic.List[string]]::new()
+    $failure = $null
+    try {
+        & (Join-Path $PSScriptRoot 'build.ps1') -Private -Attest -Subscription '00000000-0000-0000-0000-000000000001' -Registry 'example' -Tag 'test-only' |
+            ForEach-Object { $output.Add("$_") }
+    } catch {
+        $failure = $_.Exception.Message
+    }
+    if ($failure -ne $case.Error) { throw "Unexpected failure for $($case.Name): $failure" }
+    if (($buildTestState.Commands -join ',') -ne ($attestCommands[0..($case.Count - 1)] -join ',')) { throw "Unexpected command order for $($case.Name)" }
+    if ($case.Error) {
+        if ($output -contains 'IMAGE_SBOM_AND_PROVENANCE_VERIFIED=True') { throw 'Failed attested build reported success' }
+    } elseif ($output -notcontains $testDigest -or $output -notcontains 'PRIVATE_BUILD_PUSH_AND_PULL_VERIFIED=True' -or $output -notcontains 'IMAGE_SBOM_AND_PROVENANCE_VERIFIED=True') {
+        throw 'Successful attested build did not report its verified digest and attestations'
+    }
+    Write-Output "PASS: $($case.Name)"
+}
+$buildTestState.Failure = $null
+$buildTestState.NoSbom = $false
+$buildTestState.NoProvenance = $false
+$buildTestState.FailPulledRun = $false
+$buildTestState.Commands.Clear()
+$failure = $null
+try { & (Join-Path $PSScriptRoot 'build.ps1') -Attest -Subscription '00000000-0000-0000-0000-000000000001' -Registry 'example' -Tag 'test-only' | Out-Null } catch { $failure = $_.Exception.Message }
+if ($failure -ne '-Attest needs -Private. az acr build cannot write SBOM or provenance attestations.' -or $buildTestState.Commands.Count) {
+    throw 'Attestations must be rejected before any Azure or Docker call when the build is not private'
+}
+Write-Output 'PASS: attestations need a private build'
+$global:LASTEXITCODE = 0
+
 $buildTestState.PublicMode = $true
 $buildTestState.Failure = $null
 foreach ($access in @('Disabled', 'Enabled')) {
@@ -195,6 +268,11 @@ foreach ($name in @('Subscription', 'Registry', 'Tag')) {
     }
 }
 Write-Output 'PASS: build targets are mandatory'
+if (-not $parameters['Attest'] -or $parameters['Attest'].ParameterType -ne [switch] -or
+    @($parameters['Attest'].Attributes | Where-Object { $_ -is [System.Management.Automation.ParameterAttribute] -and $_.Mandatory }).Count) {
+    throw 'Attestations must be an optional switch so the default build is unchanged'
+}
+Write-Output 'PASS: attestations are opt-in'
 
 $buildTestState.SmokeMode = $true
 foreach ($case in @(

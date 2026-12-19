@@ -217,6 +217,9 @@ but the limits are weak.
   digest, and the Lab image installs from a hash-locked file
   (`workbench/Dockerfile:1`, `workbench/Dockerfile:9`, `workbench/Dockerfile:13`).
   It runs as a non-root user.
+- `workbench/scripts/build.ps1 -Private -Attest` can push the image with an SBOM
+  and SLSA provenance, and fails unless both are on the pushed digest. It's off
+  by default and the deploy workflow doesn't use it (see the gap below).
 - Gitleaks, `pip-audit`, CodeQL, Dependabot, and Scorecard run
   ([governance](governance.md#supply-chain-checks)).
 - Deploys require a reviewed commit SHA that equals the dispatched commit and a
@@ -230,10 +233,20 @@ but the limits are weak.
 - Hosted-agent requirements are direct pins without hashes
   (`hosted-agents/basic-responses-agent/requirements.txt`,
   `workbench/agent_runtime/requirements.txt`), and some are release candidates
-  (`agent-framework-foundry-hosting==1.0.0rc1`).
+  (`agent-framework-foundry-hosting==1.0.0rc1`). Foundry installs them at
+  publish time with `remote_build` (`workbench/agent_publisher.py:303`). Its
+  docs describe pinned versions but not `--require-hashes`, so hashes weren't
+  added: an unsupported hash lock could break publishing, and the Lab
+  publisher caps each runtime file at 64 KiB (`workbench/agent_package.py:23`),
+  which a full lock would likely exceed. Any change to these files also forces
+  a republish.
 - No `.terraform.lock.hcl` is committed (`.gitignore:2`), so provider versions
   and hashes aren't pinned by the repository.
-- No SBOM, build-provenance attestation, or image signing.
+- The deployed image has no SBOM or provenance. The deploy workflow builds with
+  the classic `docker build` (`.github/workflows/deploy-lab.yml:155`) and the
+  runner installs only `docker.io` (`terraform/runner/scripts/provision.sh:15`),
+  so it has no `buildx`. `-Attest` is untried against a live registry. Images
+  aren't signed.
 - The repository setting that requires actions to be pinned is off
   (`gh api repos/<owner>/<repo>/actions/permissions`, `sha_pinning_required`).
 - Agent templates and add-ons are checked by manifest, not signed.
@@ -243,9 +256,12 @@ but the limits are weak.
 
 **Recommended control**
 
-- Commit the provider lock file and hash-lock the hosted-agent requirements.
-- Generate an SBOM, attest and sign the image, and verify the signature at
-  deploy.
+- Commit the provider lock file. For the hosted agents, try `bundled`
+  dependency resolution (prebuilt Linux wheels installed with
+  `pip install --require-hashes`) in a test project. It needs a republish, so
+  it's an owner decision.
+- Add `buildx` to the runner, build the deploy image with attestations, then
+  sign it and verify the signature at deploy.
 - Turn on the pinned-actions setting.
 - Move to a stable release of the hosting package when one ships.
 

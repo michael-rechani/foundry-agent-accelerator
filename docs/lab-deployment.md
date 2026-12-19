@@ -311,6 +311,27 @@ via `build.ps1` without `-Private`, validate as non-root with `az acr run`
 by digest (`az acr import --name '<registry>' --registry '<temp-id>' --source 'workbench@<digest>' --image 'workbench:<tag>'`),
 verify from the private host, and delete the temporary registry.
 
+**Optional: SBOM and provenance.** Add `-Attest` to the `-Private` command to
+push the image with an SBOM and build provenance
+(`docker buildx build --sbom=true --provenance=mode=max`). The script pulls the
+image back, re-runs the import check on it, and fails unless both attestations
+are on the pushed digest. It then prints `IMAGE_SBOM_AND_PROVENANCE_VERIFIED=True`.
+
+- It's off by default. `deploy.ps1` and the GitHub Actions deploy don't use it.
+- It needs Docker with `buildx` and either a `docker-container` builder or the
+  containerd image store. Podman and the classic builder can't write
+  attestations. The runner installs only `docker.io`, so it has no `buildx`.
+- The pushed digest is an image index, so it differs from a plain build of the
+  same source. Try it in a test registry before you roll it to the Lab.
+- The SBOM covers the final image stage only.
+
+Read the attestations from the registry with:
+
+```powershell
+docker buildx imagetools inspect '<registry>.azurecr.io/workbench@sha256:<digest>' --format '{{ json .SBOM.SPDX }}'
+docker buildx imagetools inspect '<registry>.azurecr.io/workbench@sha256:<digest>' --format '{{ json .Provenance.SLSA }}'
+```
+
 ### 5. Plan and review the image rollout
 
 ```powershell
