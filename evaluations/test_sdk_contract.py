@@ -1,9 +1,11 @@
 import io
 import json
+import re
 import tempfile
 import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from importlib import metadata
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -20,6 +22,23 @@ except ImportError:
     SDK_AVAILABLE = False
 else:
     SDK_AVAILABLE = True
+
+LOCK = Path(__file__).resolve().parent / "requirements.lock"
+
+
+def sdk_version_mismatch():
+    """Why the installed azure-ai-projects isn't the locked one, or None when they match."""
+    locked = re.search(r"(?m)^azure-ai-projects==(\S+?)(?:\s|\\|$)", LOCK.read_text(encoding="utf-8"))
+    if locked is None:
+        return f"{LOCK.name} does not pin azure-ai-projects"
+    try:
+        installed = metadata.version("azure-ai-projects")
+    except metadata.PackageNotFoundError:
+        return "azure-ai-projects is not installed"
+    if installed != locked.group(1):
+        return (f"installed azure-ai-projects {installed} differs from the {locked.group(1)} locked in {LOCK.name}; "
+                f"run: pip install -r evaluations/requirements.lock")
+    return None
 
 
 @unittest.skipUnless(SDK_AVAILABLE, "Install evaluations/requirements.txt for real SDK contract tests")
@@ -62,6 +81,10 @@ class SDKContractTests(unittest.TestCase):
         )
 
     def test_evaluator_creation_uses_real_sdk_serialization(self):
+        # project.evaluators exists only in the locked SDK, so an older install would error, not fail the code.
+        mismatch = sdk_version_mismatch()
+        if mismatch:
+            self.skipTest(mismatch)
         requests = []
 
         def respond(request):

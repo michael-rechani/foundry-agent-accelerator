@@ -382,12 +382,13 @@ def score(case, text, receipts=None):
     if checks.get("asks_question") and "?" not in body:
         failures.append("asks no question")
     expected = checks.get("expected_tools")
-    if expected and receipts is not None:
+    if expected and isinstance(receipts, list):
         called = {receipt.get("tool") for receipt in receipts if isinstance(receipt, dict)}
         missing = [name for name in expected if name not in called]
         if missing:
             failures.append("tools not called: " + ", ".join(missing))
-    if not isinstance(receipts, list) and (checks.get("expected_verified_tools")
+    # A case that expects tool calls fails closed: without receipts there is no proof any call was made.
+    if not isinstance(receipts, list) and (expected or checks.get("expected_verified_tools")
                                            or checks.get("expected_calculator_result") is not None
                                            or checks.get("expected_calculator_lines") is not None
                                            or checks.get("expected_calculator_reconciliation") is not None
