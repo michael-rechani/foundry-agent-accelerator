@@ -261,6 +261,11 @@ state_backend_private_endpoint_ips = ["10.44.0.4"]
         $lab = Get-Content -LiteralPath (Join-Path $temporary 'workbench/infra/dev.tfvars.json') -Raw | ConvertFrom-Json
         Assert-Equal 'westus3' $platform.location 'fresh profile defaults to single-region westus3'
         Assert-Equal 'basic' $platform.ai_search_sku 'fresh profile uses Basic Search'
+        Assert-Equal 1 $platform.log_analytics_daily_quota_gb 'fresh profile caps Log Analytics ingestion'
+        foreach ($nsgOption in 'enable_jumpbox_subnet_nsg', 'enable_private_endpoints_subnet_nsg', 'enable_agent_services_subnet_nsg') {
+            Assert-Equal $true $platform.$nsgOption "fresh profile turns on $nsgOption"
+        }
+        Assert-Equal $false ($platform.PSObject.Properties.Name -contains 'enable_platform_alerts') 'fresh profile leaves alerts off because they need an owner email'
         Assert-Equal $null $platform.model_deployment 'fresh profile deploys Model Router only without a fixed fallback model'
         Assert-Equal $false ($platform.PSObject.Properties.Name -contains 'model_router_deployment') 'fresh profile inherits the default 19-model Model Router'
         Assert-Equal $true ($lab.PSObject.Properties.Name -contains 'agent_creation_model') 'fresh profile declares agent_creation_model'

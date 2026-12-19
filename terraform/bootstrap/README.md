@@ -204,6 +204,17 @@ copies the existing state. Verify the remote state and locking before removing
 local working copies; retain recovery backups in approved protected storage.
 Never commit state.
 
+## Narrow the operator's state access
+
+By default this root gives the identity that applies it Storage Blob Data
+Contributor on the whole state account. Setting
+`grant_bootstrap_operator_state_access = false` removes that grant. Do it only
+after the GitHub runner, or another writer you list in
+`state_contributor_object_ids`, is verified to write state. The root rejects
+`false` when that list is empty, so state cannot be locked out. Apply the change
+from a host that can still reach the account, and plan it first: the plan must
+show only the removed role assignment.
+
 ## Test without Azure
 
 ```powershell

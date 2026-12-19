@@ -77,6 +77,11 @@ function New-FreshInstallInputs([string]$Root = (Split-Path $PSScriptRoot -Paren
             $null
         }
         additional_model_deployments = @{}
+        # Recommended hardening for new installs (terraform/README.md, "Hardening options").
+        log_analytics_daily_quota_gb = 1
+        enable_jumpbox_subnet_nsg = $true
+        enable_private_endpoints_subnet_nsg = $true
+        enable_agent_services_subnet_nsg = $true
     }
     if ($DisableModelRouter) {
         $platformInputs['model_router_deployment'] = $null

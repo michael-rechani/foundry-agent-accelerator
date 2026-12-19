@@ -103,6 +103,18 @@ variable "state_contributor_object_ids" {
   default     = {}
 }
 
+variable "grant_bootstrap_operator_state_access" {
+  type        = bool
+  description = "Gives the identity that runs this root Storage Blob Data Contributor on the state account. True keeps today's behaviour. Set false only after the GitHub runner (or another identity in state_contributor_object_ids) can write state, because it removes the running identity's own state access."
+  default     = true
+  nullable    = false
+
+  validation {
+    condition     = var.grant_bootstrap_operator_state_access || length(var.state_contributor_object_ids) > 0
+    error_message = "Turning off grant_bootstrap_operator_state_access needs at least one identity in state_contributor_object_ids, or nobody could write the state."
+  }
+}
+
 variable "tags" {
   type        = map(string)
   description = "Tags applied to every resource."

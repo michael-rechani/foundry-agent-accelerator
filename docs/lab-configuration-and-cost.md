@@ -254,9 +254,12 @@ install.
 - **Runner idle shutdown.** The runner VM deallocates itself after
   `idle_shutdown_minutes` with no job (default 30 in
   [`terraform/runner/variables.tf`](../terraform/runner/variables.tf)).
-- **Log Analytics has no daily cap.** `dailyQuotaGb` is `-1` in
-  [`terraform/keyless-accounts.tf`](../terraform/keyless-accounts.tf), so a noisy
-  workload can raise the bill. Watch the workspace's ingestion in Cost Management.
+- **Log Analytics daily cap.** `dailyQuotaGb` comes from the
+  `log_analytics_daily_quota_gb` variable. It defaults to `-1` (no cap) so an
+  existing deployment doesn't change, and fresh installs set `1`. With no cap, a
+  noisy workload can raise the bill, so watch the workspace's ingestion in Cost
+  Management. A cap stops most log ingestion until the next daily reset
+  ([Hardening options](../terraform/README.md#hardening-options)).
 - **Guardrails.** [`terraform/guardrails.tf`](../terraform/guardrails.tf) binds the
   standard content filters (`Microsoft.DefaultV2`, Blocking mode) to the Foundry
   model deployments at no separate fixed fee.

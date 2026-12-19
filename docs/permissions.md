@@ -214,6 +214,12 @@ adoption are covered by the closed issues
 [Bootstrap root: create the private Terraform state backend](https://github.com/michael-rechani/foundry-agent-accelerator/issues/389)
 and [One deploy.ps1 to run every stage](https://github.com/michael-rechani/foundry-agent-accelerator/issues/393).
 
+`terraform/bootstrap` also grants Storage Blob Data Contributor, on the whole
+state account, to the identity that applies it. That is broader than the custom
+role above. The `grant_bootstrap_operator_state_access` variable (default `true`,
+so no change) removes that grant once the runner path is verified; see
+[Hardening options](../terraform/README.md#state-account-access).
+
 ## Not assigned by this repository
 
 | Who | Permission | Scope | Documented in | Needed for |

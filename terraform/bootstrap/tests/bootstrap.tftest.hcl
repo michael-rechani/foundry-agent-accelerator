@@ -139,3 +139,44 @@ run "reject_gzrs_in_non_zrs_display_name" {
 
   expect_failures = [var.storage_replication_type]
 }
+
+run "operator_keeps_state_access_by_default" {
+  command = plan
+
+  variables {
+    state_contributor_object_ids = {
+      writer = "33333333-4444-5555-6666-777777777777"
+    }
+  }
+
+  assert {
+    condition     = join(",", sort(keys(azapi_resource.blob_contributor))) == "current-operator,writer"
+    error_message = "The default must keep the operator's state access so existing deployments plan no change."
+  }
+}
+
+run "operator_state_access_needs_another_writer" {
+  command = plan
+
+  variables {
+    grant_bootstrap_operator_state_access = false
+  }
+
+  expect_failures = [var.grant_bootstrap_operator_state_access]
+}
+
+run "operator_state_access_can_be_removed" {
+  command = plan
+
+  variables {
+    grant_bootstrap_operator_state_access = false
+    state_contributor_object_ids = {
+      writer = "33333333-4444-5555-6666-777777777777"
+    }
+  }
+
+  assert {
+    condition     = join(",", keys(azapi_resource.blob_contributor)) == "writer"
+    error_message = "Turning off grant_bootstrap_operator_state_access must leave only the listed writers."
+  }
+}

@@ -227,6 +227,10 @@ but the limits are weak.
   release check (`.github/workflows/deploy-lab.yml:117`) then confirms that SHA
   is still the tip of `main` and that the live image is the expected digest
   (`.github/scripts/check_lab_image_release.py:76-98`).
+- Provider lock files are committed for every Terraform root
+  (`.terraform.lock.hcl`, with hashes for `linux_amd64`, `windows_amd64`,
+  `darwin_arm64`, and `linux_arm64`), so provider versions and hashes are pinned
+  by the repository.
 
 **Gap**
 
@@ -240,8 +244,6 @@ but the limits are weak.
   publisher caps each runtime file at 64 KiB (`workbench/agent_package.py:23`),
   which a full lock would likely exceed. Any change to these files also forces
   a republish.
-- No `.terraform.lock.hcl` is committed (`.gitignore:2`), so provider versions
-  and hashes aren't pinned by the repository.
 - The deployed image has no SBOM or provenance. The deploy workflow builds with
   the classic `docker build` (`.github/workflows/deploy-lab.yml:155`) and the
   runner installs only `docker.io` (`terraform/runner/scripts/provision.sh:15`),
@@ -256,10 +258,9 @@ but the limits are weak.
 
 **Recommended control**
 
-- Commit the provider lock file. For the hosted agents, try `bundled`
-  dependency resolution (prebuilt Linux wheels installed with
-  `pip install --require-hashes`) in a test project. It needs a republish, so
-  it's an owner decision.
+- For the hosted agents, try `bundled` dependency resolution (prebuilt Linux
+  wheels installed with `pip install --require-hashes`) in a test project. It
+  needs a republish, so it's an owner decision.
 - Add `buildx` to the runner, build the deploy image with attestations, then
   sign it and verify the signature at deploy.
 - Turn on the pinned-actions setting.
@@ -288,12 +289,22 @@ but the limits are weak.
 - Terraform state is writable by the operator who ran the bootstrap and by any
   object IDs listed in `state_contributor_object_ids`
   (`terraform/bootstrap/main.tf:26-29`). The documented rule is that only the
-  GitHub runner writes state unless an exception is written down.
-- Several subnets have no network security group: `snet-jumpbox`
+  GitHub runner writes state unless an exception is written down. The new
+  `grant_bootstrap_operator_state_access` variable can remove the operator's
+  grant, but it defaults to `true` so existing deployments don't change; it is
+  not applied yet.
+- Subnet network security groups are now available but off by default, so an
+  existing deployment still has none on `snet-jumpbox`
   (`terraform/management-network.tf:15-21`), `snet-private-endpoints`
   (`terraform/network.tf:36`), and `snet-agent-services`
-  (`terraform/network.tf:44`). The only groups defined in the Terraform are for
-  the runner and, when API Management is on, its subnet
+  (`terraform/network.tf:46`). They are created only with
+  `enable_jumpbox_subnet_nsg`, `enable_private_endpoints_subnet_nsg`, and
+  `enable_agent_services_subnet_nsg` (`terraform/hardening.tf`,
+  `terraform/modules/subnet-nsgs`); fresh installs turn them on. The delegated
+  agent subnet gets only an internet-inbound deny, because its outbound
+  dependencies aren't safe to restrict. The Lab's own Container Apps subnet
+  (`workbench/infra/main.tf:425`) still has no group. The other groups in the
+  Terraform are for the runner and, when API Management is on, its subnet
   (`terraform/runner/main.tf:69`, `terraform/apim.tf:1`).
 - The optional API Management gateway is public when enabled
   (`terraform/apim.tf:69-72`) and has no per-deployment allowlist
@@ -302,9 +313,11 @@ but the limits are weak.
 **Recommended control**
 
 - Scope the recording identity to the project.
-- Remove standing state-contributor access after bootstrap, or record it as an
-  exception.
-- Add network security groups to the three subnets, with deny-by-default rules.
+- Remove standing state-contributor access after bootstrap (set
+  `grant_bootstrap_operator_state_access = false` once the runner path is
+  verified), or record it as an exception.
+- Turn on the subnet network security groups on existing deployments after
+  reviewing the plan, and add one to the Lab's Container Apps subnet.
 - Give each agent its own identity with only the roles it needs.
 - Before enabling the API Management gateway, get explicit approval for the
   public endpoint and add a deployment allowlist.

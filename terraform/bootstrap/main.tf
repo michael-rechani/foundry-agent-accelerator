@@ -24,7 +24,7 @@ locals {
   blob_contributor_role_id = "ba92f5b4-2d11-453d-a403-e96b0029c9fe"
 
   contributors = merge(
-    { current-operator = data.azapi_client_config.current.object_id },
+    var.grant_bootstrap_operator_state_access ? { current-operator = data.azapi_client_config.current.object_id } : {},
     var.state_contributor_object_ids,
   )
 

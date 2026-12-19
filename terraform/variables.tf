@@ -677,6 +677,108 @@ variable "ai_search_replica_count" {
   }
 }
 
+variable "log_analytics_daily_quota_gb" {
+  type        = number
+  description = "Daily ingestion cap for the platform Log Analytics workspace, in GB per day. -1 means no cap and keeps an existing deployment unchanged. Fresh installs written by scripts/prepare-fresh-install.ps1 use 1. When the cap is reached, Azure stops ingesting most log tables until the next daily reset, so diagnostics go dark for the rest of that day. Azure's smallest cap is 0.023 GB."
+  default     = -1
+  nullable    = false
+
+  validation {
+    condition     = var.log_analytics_daily_quota_gb == -1 || var.log_analytics_daily_quota_gb >= 0.023
+    error_message = "Use -1 for no cap, or a daily cap of at least 0.023 GB."
+  }
+}
+
+variable "enable_jumpbox_subnet_nsg" {
+  type        = bool
+  description = "Creates a network security group for snet-jumpbox and attaches it. Allows RDP only from the management VNet and the Azure platform address that Azure Bastion Developer uses, and denies inbound from the internet and other sources on the remote-management ports. Default false keeps an existing deployment unchanged; fresh installs written by scripts/prepare-fresh-install.ps1 use true. Needs the management network."
+  default     = false
+  nullable    = false
+}
+
+variable "enable_private_endpoints_subnet_nsg" {
+  type        = bool
+  description = "Creates a network security group for snet-private-endpoints, attaches it, and turns on network security group rules for private endpoints in that subnet. Allows TCP from the virtual networks only and denies everything else inbound. Default false keeps an existing deployment unchanged; fresh installs written by scripts/prepare-fresh-install.ps1 use true."
+  default     = false
+  nullable    = false
+}
+
+variable "enable_agent_services_subnet_nsg" {
+  type        = bool
+  description = "Creates a network security group for the delegated snet-agent-services subnet and attaches it. It only adds an explicit deny for inbound from the internet; outbound stays at the Azure defaults because Foundry Agent Service needs outbound dependencies that are not safe to restrict here. Default false keeps an existing deployment unchanged; fresh installs written by scripts/prepare-fresh-install.ps1 use true."
+  default     = false
+  nullable    = false
+}
+
+variable "enable_platform_alerts" {
+  type        = bool
+  description = "Creates an action group and Azure Monitor metric alerts on the Foundry account for high model latency and for 429 (rate limited) responses. Needs alert_email_address. Default false keeps an existing deployment unchanged. Not enabled by the fresh-install tooling because it needs a real email address."
+  default     = false
+  nullable    = false
+
+  validation {
+    condition     = !var.enable_platform_alerts || var.alert_email_address != null
+    error_message = "Set alert_email_address when enable_platform_alerts is true."
+  }
+}
+
+variable "alert_email_address" {
+  type        = string
+  description = "Email address that receives the platform alerts. No default. Keep the real address in an ignored tfvars file, not in the repository."
+  default     = null
+
+  validation {
+    condition     = var.alert_email_address == null || can(regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$", var.alert_email_address))
+    error_message = "alert_email_address must be null or an email address without whitespace."
+  }
+}
+
+variable "model_latency_alert_threshold_ms" {
+  type        = number
+  description = "Average time to last byte, in milliseconds, over 15 minutes that raises the model latency alert. The metric grows with answer length, so the default is generous. Tune it after you see your normal values in Metrics explorer."
+  default     = 30000
+
+  validation {
+    condition     = var.model_latency_alert_threshold_ms > 0
+    error_message = "model_latency_alert_threshold_ms must be greater than zero."
+  }
+}
+
+variable "model_throttling_alert_threshold" {
+  type        = number
+  description = "Number of 429 (rate limited) model responses in 5 minutes that raises the throttling alert."
+  default     = 5
+
+  validation {
+    condition     = var.model_throttling_alert_threshold >= 1 && floor(var.model_throttling_alert_threshold) == var.model_throttling_alert_threshold
+    error_message = "model_throttling_alert_threshold must be a whole number of at least 1."
+  }
+}
+
+variable "platform_monthly_budget" {
+  type = object({
+    amount     = number
+    start_date = string
+  })
+  description = "Optional monthly Cost Management budget on the platform resource group. Null creates no budget. Needs enable_platform_alerts, because it notifies the alert action group. The amount is in the billing currency, and start_date is the first day of a month such as 2026-06-01T00:00:00Z. Azure budgets are monthly, quarterly, or yearly, not daily. The Lab has its own lab_budget on the same resource group, so set only one of the two."
+  default     = null
+
+  validation {
+    condition     = var.platform_monthly_budget == null || try(var.platform_monthly_budget.amount > 0 && var.platform_monthly_budget.amount <= 1000000, false)
+    error_message = "Set a budget amount greater than zero and no more than 1,000,000."
+  }
+
+  validation {
+    condition     = var.platform_monthly_budget == null || can(regex("^[0-9]{4}-(0[1-9]|1[0-2])-01T00:00:00Z$", var.platform_monthly_budget.start_date))
+    error_message = "Start the budget on the first day of a month, for example 2026-06-01T00:00:00Z."
+  }
+
+  validation {
+    condition     = var.platform_monthly_budget == null || var.enable_platform_alerts
+    error_message = "platform_monthly_budget needs enable_platform_alerts = true."
+  }
+}
+
 variable "enable_telemetry" {
   type        = bool
   description = "Enables Azure Verified Modules (AVM) telemetry. Upstream AVM modules emit telemetry via subscription-scope Microsoft.Resources/deployments resources, which require subscription-scope deployment write and delete permissions when true. Set false when deploying with a resource-group-scoped identity."
