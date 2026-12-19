@@ -207,6 +207,11 @@ so the router's adaptive session affinity keeps a conversation on one model whil
 prompt cache is warm, and tool agents allow several independent tool calls in one
 model step (`parallel_tool_calls`). Affinity is a preview feature and best-effort.
 
+When a demo tool rejects its input (for example a wrong type or an unknown ID), the agent
+returns the reason to the model as `{"status": "failed", "error": "..."}` so it can fix the
+input on the next try. Without this, the framework shows only "Error: Function failed." and
+stops the tool loop after three failures in a row.
+
 When you deploy optional fixed models (`model_deployment` or
 `additional_model_deployments`), each deployment has its own requests-per-minute
 and tokens-per-minute limit, and the tokens limit is usually the one that runs
