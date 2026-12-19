@@ -15,8 +15,9 @@ create command below with --yes. Nothing in CI, in Terraform or in the Lab creat
     python continuous_evaluation.py redteam disable --agent NAME          # pause the schedule
     python continuous_evaluation.py redteam delete --agent NAME           # remove the schedule, results and taxonomy
 
-A continuous evaluation rule scores a small sample of the agent's finished responses with a judge model.
-Sampling is capped at 10% and the evaluation runs at 20 an hour. A red-team run sends attack prompts at the
+A continuous evaluation rule scores a small sample of the agent's finished responses with a judge model. It works
+for prompt agents only: Foundry refuses hosted, managed harness and external agents. Sampling is capped at 10% and
+the evaluation runs at 20 an hour. A red-team run sends attack prompts at the
 agent and scores the answers. Foundry decides how many attack prompts it makes, so the tool keeps the run small
 (one strategy, one risk category, a few turns), cancels a run that takes too long, and ends a schedule by itself.
 
@@ -126,8 +127,8 @@ def rule_plan(agent, rule_id, judge, evaluators, sampling_rate, max_hourly_runs,
               f"  at ${price:g} per 1M tokens (--price-per-million): at most {money(figures['tokens_per_hour'], price)} an hour, "
               f"{money(figures['tokens_per_month'], price)} a month. Real use is far lower: a rule only scores the "
               "responses it samples, and an agent with no traffic costs nothing.",
-              "  needs: Application Insights connected to the project, and the project's managed identity with the "
-              "Foundry User role on the project.",
+              "  needs: a prompt agent (Foundry refuses hosted, managed harness and external agents), Application "
+              "Insights connected to the project, and the project's managed identity with the Foundry User role.",
               f"  {PREVIEW}"]
     return lines
 
@@ -274,6 +275,12 @@ def latest_version(project, agent, given):
     return str(version)
 
 
+def agent_kind(project, agent):
+    """The kind of the agent's latest version (prompt, hosted, ...), or None if Foundry doesn't say."""
+    latest = field(field(project.agents.get(agent), "versions"), "latest")
+    return field(field(latest, "definition"), "kind")
+
+
 @contextlib.contextmanager
 def open_live(endpoint):
     """Open the Foundry project and yield (the project client, the OpenAI client that runs evaluations).
@@ -321,6 +328,11 @@ def rule_create(args, deps):
     with deps.open_client(endpoint) as (project, client):
         if find_by_id(project.evaluation_rules.list(), rule_id):
             raise Stop(f"{rule_id} already exists. Delete it first: {one_line('rule', args.agent, 'delete')}", 2)
+        kind = agent_kind(project, args.agent)
+        if kind not in (None, "prompt"):
+            raise Stop(f"{args.agent} is a {kind} agent. Foundry's continuous evaluation (preview) takes prompt agents only; "
+                       "hosted, managed harness and external agents are refused. Score it on demand with "
+                       "evaluations/foundry_evaluators.py instead.", 2)
         say("")
         say("Creating the evaluation group (free; Foundry checks the settings now).")
         evaluation = client.evals.create(

@@ -30,10 +30,10 @@ class FakeClock:
 class World:
     """One Foundry project, as the SDK shows it. A call the tool shouldn't make is an AttributeError."""
 
-    def __init__(self, *, run_statuses=("completed",), schedule_statuses=("Succeeded",), fail=None):
+    def __init__(self, *, run_statuses=("completed",), schedule_statuses=("Succeeded",), fail=None, kind=None):
         self.rules, self.schedules, self.groups, self.taxonomies = [], [], [], []
         self.calls, self.cancelled, self.opened = [], [], []
-        self.run_statuses, self.schedule_statuses, self.fail = list(run_statuses), list(schedule_statuses), fail
+        self.run_statuses, self.schedule_statuses, self.fail, self.kind = list(run_statuses), list(schedule_statuses), fail, kind
         self.project = SimpleNamespace(
             agents=SimpleNamespace(get=self.get_agent),
             evaluation_rules=SimpleNamespace(list=lambda: list(self.rules), create_or_update=self.save_rule, delete=self.delete_rule),
@@ -53,7 +53,8 @@ class World:
 
     def get_agent(self, name):
         self.calls.append(("agent", name))
-        return SimpleNamespace(versions=SimpleNamespace(latest=SimpleNamespace(version="7")))
+        return SimpleNamespace(versions=SimpleNamespace(latest=SimpleNamespace(
+            version="7", definition=SimpleNamespace(kind=self.kind) if self.kind else None)))
 
     def save_rule(self, *, id, evaluation_rule):
         if self.fail == "rule":
@@ -220,6 +221,18 @@ class RuleTests(unittest.TestCase):
                          ({"agentName": AGENT}, "responseCompleted", True))
         self.assertIn(f"rule disable --agent {AGENT}", out)
         self.assertIn(f"rule delete --agent {AGENT}", out)
+
+    def test_a_hosted_agent_is_refused_before_anything_is_created(self):
+        code, _, err, world = run_main([*RULE_ARGV, "--yes"], World(kind="hosted"))
+        self.assertEqual(code, 2)
+        self.assertIn("is a hosted agent", err)
+        self.assertIn("prompt agents only", err)
+        self.assertEqual((world.groups, world.rules, world.of("rule")), ([], [], []))
+
+    def test_a_prompt_agent_is_accepted(self):
+        code, _, _, world = run_main([*RULE_ARGV, "--yes"], World(kind="prompt"))
+        self.assertEqual(code, 0)
+        self.assertEqual(len(world.of("rule")), 1)
 
     def test_create_refuses_when_the_rule_exists(self):
         world = World()
