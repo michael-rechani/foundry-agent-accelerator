@@ -332,7 +332,7 @@ function Get-ExplicitPlatformInputs {
         })
     $environmentOverrides = @(Get-ChildItem Env: | Where-Object { $_.Name -like 'TF_VAR_*' -or $_.Name -like 'TF_CLI_ARGS*' })
     if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or $overrides.Count -or $environmentOverrides.Count) {
-        throw 'Effective inputs and model capacity unresolved: require explicit terraform.tfvars.json without HCL, auto-input, TF_VAR or TF_CLI_ARGS overrides. Preserve existing inputs and         review their full effective plan separately. If terraform/terraform.tfvars.json is missing, run scripts/prepare-fresh-install.ps1 first.'
+        throw 'Effective inputs and model capacity unresolved: require explicit terraform.tfvars.json without HCL, auto-input, TF_VAR or TF_CLI_ARGS overrides. Preserve existing inputs and review their full effective plan separately. If terraform/terraform.tfvars.json is missing, run scripts/prepare-fresh-install.ps1 first.'
     }
     $inputs = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -AsHashtable -NoEnumerate
     if ($inputs -isnot [System.Collections.IDictionary]) { throw 'Effective platform inputs must be a JSON object.' }
