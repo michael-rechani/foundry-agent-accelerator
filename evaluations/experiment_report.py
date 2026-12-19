@@ -253,12 +253,16 @@ def _no_constants(name):
     raise ValueError(f"{name} is not valid JSON")
 
 
+def loads(text):
+    """Parse JSON text strictly: no duplicate keys, no NaN or Infinity. Raises ValueError."""
+    return json.loads(text, object_pairs_hook=_no_duplicate_keys, parse_constant=_no_constants)
+
+
 def read_json(path):
     """Parse a JSON file strictly: no duplicate keys, no NaN or Infinity."""
     path = Path(path)
     try:
-        return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_no_duplicate_keys,
-                          parse_constant=_no_constants)
+        return loads(path.read_text(encoding="utf-8"))
     except OSError as error:
         raise ReportError([f"can't read the file ({error.strerror or error})"], str(path)) from None
     except ValueError as error:
