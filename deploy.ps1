@@ -22,11 +22,16 @@ backend initialization approval are explicit. This helper never migrates state.
 Missing ignored inputs (backend.hcl, terraform.tfvars, dev.tfvars) are created with defaults.
 Existing ones are never overwritten.
 
-.EXAMPLE
-./deploy.ps1 -Subscription 00000000-0000-0000-0000-000000000000 -Stage preflight
+Preflight needs terraform/terraform.tfvars.json, which only scripts/prepare-fresh-install.ps1
+writes. On a new install, run bootstrap first (no preflight) in the working copy that keeps its
+state, run scripts/prepare-fresh-install.ps1 in a clean checkout, then run -Stage preflight there.
+Once the prepared JSON inputs exist, this script refuses -Stage bootstrap.
 
 .EXAMPLE
-./deploy.ps1 -Subscription 00000000-0000-0000-0000-000000000000 -PlanOnly
+./deploy.ps1 -Subscription 00000000-0000-0000-0000-000000000000 -StateAccount <name> -StateContainer <name> -Stage bootstrap
+
+.EXAMPLE
+./deploy.ps1 -Subscription 00000000-0000-0000-0000-000000000000 -Stage preflight
 #>
 [CmdletBinding()]
 param(
@@ -327,7 +332,7 @@ function Get-ExplicitPlatformInputs {
         })
     $environmentOverrides = @(Get-ChildItem Env: | Where-Object { $_.Name -like 'TF_VAR_*' -or $_.Name -like 'TF_CLI_ARGS*' })
     if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or $overrides.Count -or $environmentOverrides.Count) {
-        throw 'Effective inputs and model capacity unresolved: require explicit terraform.tfvars.json without HCL, auto-input, TF_VAR or TF_CLI_ARGS overrides. Preserve existing inputs and review their full effective plan separately.'
+        throw 'Effective inputs and model capacity unresolved: require explicit terraform.tfvars.json without HCL, auto-input, TF_VAR or TF_CLI_ARGS overrides. Preserve existing inputs and         review their full effective plan separately. If terraform/terraform.tfvars.json is missing, run scripts/prepare-fresh-install.ps1 first.'
     }
     $inputs = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -AsHashtable -NoEnumerate
     if ($inputs -isnot [System.Collections.IDictionary]) { throw 'Effective platform inputs must be a JSON object.' }
