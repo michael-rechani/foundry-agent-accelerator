@@ -30,10 +30,11 @@ class FakeClock:
 class World:
     """One Foundry project, as the SDK shows it. A call the tool shouldn't make is an AttributeError."""
 
-    def __init__(self, *, run_statuses=("completed",), schedule_statuses=("Succeeded",), fail=None, kind=None):
+    def __init__(self, *, run_statuses=("completed",), schedule_statuses=("Succeeded",), fail=None, kind=None, lagging=False):
         self.rules, self.schedules, self.groups, self.taxonomies = [], [], [], []
         self.calls, self.cancelled, self.opened = [], [], []
         self.run_statuses, self.schedule_statuses, self.fail, self.kind = list(run_statuses), list(schedule_statuses), fail, kind
+        self.lagging = lagging
         self.project = SimpleNamespace(
             agents=SimpleNamespace(get=self.get_agent),
             evaluation_rules=SimpleNamespace(list=lambda: list(self.rules), create_or_update=self.save_rule, delete=self.delete_rule),
@@ -43,7 +44,7 @@ class World:
                 evaluation_taxonomies=SimpleNamespace(list=lambda: list(self.taxonomies), create=self.create_taxonomy,
                                                       delete=self.delete_taxonomy)))
         self.client = SimpleNamespace(evals=SimpleNamespace(
-            create=self.create_group, list=lambda: list(self.groups), delete=self.delete_group,
+            create=self.create_group, list=self.list_groups, delete=self.delete_group,
             runs=SimpleNamespace(create=self.create_run, retrieve=self.retrieve_run, cancel=self.cancel_run)))
 
     @contextlib.contextmanager
@@ -81,6 +82,7 @@ class World:
         self.schedules = [s for s in self.schedules if s.id != schedule_id]
         if isinstance(schedule, dict):
             self.schedules.append(SimpleNamespace(id=schedule_id, enabled=True, provisioning_status="Creating",
+                                                  task=SimpleNamespace(eval_id=schedule["task"]["evalId"]),
                                                   trigger=SimpleNamespace(interval=schedule["trigger"]["interval"],
                                                                           end_time=schedule["trigger"]["endTime"])))
         else:
@@ -111,8 +113,15 @@ class World:
         self.groups.append(group)
         return group
 
+    def list_groups(self):
+        return [] if self.lagging else list(self.groups)
+
     def delete_group(self, *, eval_id):
         self.calls.append(("delete-group", eval_id))
+        if all(g.id != eval_id for g in self.groups):
+            gone = RuntimeError("not found")
+            gone.status_code = 404
+            raise gone
         self.groups = [g for g in self.groups if g.id != eval_id]
 
     def create_run(self, **options):
@@ -273,6 +282,14 @@ class RuleTests(unittest.TestCase):
         self.assertEqual([g.id for g in world.groups], ["someone-elses"])
         self.assertIn("Rules left from this tool: none.", out)
 
+    def test_delete_still_removes_the_group_when_the_list_lags(self):
+        world = World(lagging=True)
+        run_main([*RULE_ARGV, "--yes"], world)
+        code, out, _, _ = run_main(["rule", "delete", "--agent", AGENT], world)
+        self.assertEqual(code, 0)
+        self.assertEqual((world.rules, world.groups), ([], []))
+        self.assertIn("Deleted 1 evaluation group(s)", out)
+
     def test_delete_can_keep_the_results(self):
         world = World()
         run_main([*RULE_ARGV, "--yes"], world)
@@ -379,6 +396,14 @@ class RedTeamTests(unittest.TestCase):
         self.assertIn("Schedules left from this tool: none.", out)
         _, empty, _, _ = run_main(["redteam", "list"], world)
         self.assertIn("No red-team schedules", empty)
+
+    def test_delete_removes_a_schedule_group_even_when_the_list_lags(self):
+        world = World()
+        run_main([*SCHEDULE_ARGV, "--yes"], world)
+        world.lagging = True
+        code, _, _, _ = run_main(["redteam", "delete", "--agent", AGENT], world)
+        self.assertEqual(code, 0)
+        self.assertEqual((world.schedules, world.groups, world.taxonomies), ([], [], []))
 
     def test_a_foundry_error_ends_as_a_plain_message(self):
         class Broken(World):

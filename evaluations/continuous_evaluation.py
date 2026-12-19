@@ -224,14 +224,25 @@ def find_by_id(items, wanted):
     return next((item for item in items if field(item, "id") == wanted), None)
 
 
-def delete_groups(client, name):
-    """Delete every evaluation group with this exact name (and with it the runs and results). Returns how many."""
-    removed = 0
+def delete_groups(client, name, known_ids=()):
+    """Delete the evaluation groups of this tool (and with them their runs and results). The ids that a rule or schedule
+    names go first, since the list can lag behind a group made a moment ago; then every group with this exact name.
+    Returns how many were deleted."""
+    removed = set()
+    for eval_id in known_ids:
+        try:
+            client.evals.delete(eval_id=eval_id)
+        except Exception as error:  # noqa: BLE001 - a group that is already gone is fine; anything else is not
+            if getattr(error, "status_code", None) != 404:
+                raise
+        else:
+            removed.add(eval_id)
     for group in list(client.evals.list()):
-        if field(group, "name") == name:
-            client.evals.delete(eval_id=field(group, "id"))
-            removed += 1
-    return removed
+        group_id = field(group, "id")
+        if field(group, "name") == name and group_id not in removed:
+            client.evals.delete(eval_id=group_id)
+            removed.add(group_id)
+    return len(removed)
 
 
 def settle(project, schedule_id, deps, timeout=SETTLE_SECONDS):
@@ -387,13 +398,16 @@ def rule_disable(args, deps):
 def rule_delete(args, deps):
     rule_id = rule_id_for(args.agent)
     with deps.open_client(endpoint_for(args, deps)) as (project, client):
-        if find_by_id(project.evaluation_rules.list(), rule_id):
+        rule = find_by_id(project.evaluation_rules.list(), rule_id)
+        known = [field(field(rule, "action"), "eval_id")] if rule is not None else []
+        if rule is not None:
             project.evaluation_rules.delete(id=rule_id)
             say(f"Deleted the rule {rule_id}.")
         else:
             say(f"There is no rule {rule_id} (already gone).")
         if not args.keep_results:
-            say(f"Deleted {delete_groups(client, rule_id)} evaluation group(s) named {rule_id}, with their results.")
+            say(f"Deleted {delete_groups(client, rule_id, [i for i in known if i])} evaluation group(s) named {rule_id}, "
+                "with their results.")
         left = [field(rule, "id") for rule in project.evaluation_rules.list() if str(field(rule, "id", "")).startswith(RULE_PREFIX)]
     say("Rules left from this tool: " + (", ".join(left) if left else "none") + ".")
     return 0
@@ -474,6 +488,7 @@ def redteam_schedule(args, deps):
         except BaseException:
             with contextlib.suppress(Exception):
                 client.evals.delete(eval_id=group_id)
+            with contextlib.suppress(Exception):
                 project.beta.evaluation_taxonomies.delete(redteam_id_for(args.agent))
             raise
         status = settle(project, schedule_id, deps)
@@ -517,12 +532,15 @@ def redteam_disable(args, deps):
 def redteam_delete(args, deps):
     name = redteam_id_for(args.agent)
     with deps.open_client(endpoint_for(args, deps)) as (project, client):
-        if find_by_id(project.beta.schedules.list(), name):
+        schedule = find_by_id(project.beta.schedules.list(), name)
+        known = [field(field(schedule, "task"), "eval_id")] if schedule is not None else []
+        if schedule is not None:
             project.beta.schedules.delete(name)
             say(f"Deleted the schedule {name}. Foundry finishes removing it in the background.")
         else:
             say(f"There is no schedule {name} (already gone).")
-        say(f"Deleted {delete_groups(client, name)} evaluation group(s) named {name}, with their runs and results.")
+        say(f"Deleted {delete_groups(client, name, [i for i in known if i])} evaluation group(s) named {name}, "
+            "with their runs and results.")
         if any(field(t, "name") == name for t in project.beta.evaluation_taxonomies.list()):
             project.beta.evaluation_taxonomies.delete(name)
             say(f"Deleted the taxonomy {name}.")
