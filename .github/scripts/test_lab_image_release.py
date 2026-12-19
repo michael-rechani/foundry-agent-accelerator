@@ -322,6 +322,16 @@ class WorkflowTests(unittest.TestCase):
     def test_image_release_serializes_concurrency(self):
         self.assertRegex(WORKFLOW, r"(?s)concurrency:\s+group: deploy-lab\s+cancel-in-progress: false")
 
+    def test_dry_run_input_is_wired_and_precedes_the_app_update(self):
+        self.assertRegex(
+            WORKFLOW, r"(?m)^      dry_run:\n        description: [^\n]+\n"
+            r"        required: false\n        type: boolean\n        default: false$",
+        )
+        deploy = WORKFLOW.split("\n  deploy:\n", 1)[1]
+        self.assertIn("\n      DRY_RUN: ${{ inputs.dry_run == true && 'true' || 'false' }}\n", deploy)
+        rollout = WORKFLOW.split("- name: Roll the Container App", 1)[1]
+        self.assertLess(rollout.index('"${DRY_RUN:-false}" = true'), rollout.index("az containerapp update"))
+
     def test_live_check_precedes_both_registry_push_and_app_update(self):
         self.assertEqual(WORKFLOW.count("bash .github/scripts/check_lab_live_image.sh"), 6)
         build = WORKFLOW.split("- name: Build, check and push", 1)[1]
@@ -347,7 +357,7 @@ class WorkflowTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("bash"), "bash is required for offline rollout simulation")
 class RolloutSimulationTests(unittest.TestCase):
-    def run_rollout(self, scenario):
+    def run_rollout(self, scenario, dry_run=False):
         body = WORKFLOW.split("      - name: Roll the Container App to the new image\n        run: |\n", 1)[1]
         body = textwrap.dedent(body)
         harness = r"""
@@ -417,10 +427,20 @@ seq() { printf '%s\n' 1 2; }
                 "EXPECTED_CURRENT_IMAGE": IMAGE,
                 "IMAGE_SOURCE": f"{REGISTRY}/workbench@sha256:" + "c" * 64,
             })
+            if dry_run:
+                env["DRY_RUN"] = "true"
             return subprocess.run(
                 [shutil.which("bash"), "-s"], input=harness + body, env=env,
                 text=True, capture_output=True, timeout=30, check=False,
             )
+
+    def test_dry_run_stops_before_the_app_update(self):
+        result = self.run_rollout("forward-success", dry_run=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Dry run: the Lab would roll from", result.stdout)
+        self.assertIn("GUARD", result.stderr)
+        for called in ("UPDATE", "RESTORE", "VERIFY_DEPLOYED"):
+            self.assertNotIn(called, result.stderr)
 
     def test_ambiguous_or_concurrent_rollout_never_restores(self):
         for scenario in ("ambiguous", "concurrent", "missing-attempt"):

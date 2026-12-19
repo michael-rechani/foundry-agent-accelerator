@@ -71,12 +71,15 @@ release from `releases.hashicorp.com` and check its SHA256 checksum first. The
    Remove-Item identity.tfplan
    ```
 
-1. Do not dispatch **Deploy Lab image** merely to test sign-in: it can push and
-   deploy an image. Follow the separately approved
+1. To test sign-in, dispatch **Deploy Lab image** with **Dry run** ticked. It
+   pushes an image to the registry but never changes the Lab. Without that box,
+   a dispatch can deploy an image, so follow the separately approved
    [staged rollout](../../docs/lab-deployment.md#deploy-a-new-image-from-github-actions)
-   and establish an approved private-runner bootstrap first. Inspect the live
-   federated credential and environment branch restriction before a rollout;
-   an environment-based OIDC subject does not itself encode the branch.
+   and establish an approved private-runner bootstrap first. Steps are in
+   [Check the workflow with a dry run](../../docs/lab-deployment.md#check-the-workflow-with-a-dry-run).
+   Inspect the live federated credential and environment branch restriction
+   before a rollout; an environment-based OIDC subject does not itself encode
+   the branch.
 
 The runner-starter role is scoped to one VM, but the **same deploy identity**
 also has Lab deployment and registry-push roles. It is not a start-only
