@@ -126,15 +126,15 @@ export type ExperimentReport = {
 export const NOT_MEASURED = 'Not measured'
 
 export const verdictLabels: Record<Verdict, string> = {
-  ok: 'OK',
-  regression: 'Regression',
-  inconclusive: 'Inconclusive',
+  ok: 'No regression',
+  regression: 'Worse than baseline',
+  inconclusive: 'Not enough data',
 }
 
-export const verdictMeanings: Record<Verdict, string> = {
-  ok: 'Nothing important got worse.',
-  regression: 'Something important got worse.',
-  inconclusive: 'Not enough evidence to say.',
+export const modeWords: Record<ReportMode, string> = {
+  recorded: 'Recorded',
+  live: 'Live',
+  imported: 'Imported',
 }
 
 export const modeMeanings: Record<ReportMode, string> = {
@@ -692,14 +692,6 @@ export function defaultReportId(reports: ReportSummary[], preview: boolean) {
   return (sample ?? reports[0])?.id ?? ''
 }
 
-// How many cases failed in at least one run. It is null when the report lists no
-// failures but the pass rate is not 100%, because then the detail is simply missing.
-export function failedCaseCount(result: ExperimentResult | null) {
-  if (!result) return null
-  const listed = groupFailures(result.failed_cases).length
-  return listed === 0 && result.pass_rate?.mean !== 1 ? null : listed
-}
-
 export function routerRows(picks: Record<string, number> | null): RouterRow[] {
   if (!picks) return []
   const total = Object.values(picks).reduce((sum, item) => sum + item, 0)
@@ -721,64 +713,90 @@ export const scaleTo = (
     ? to[0]
     : to[0] + ((value - from[0]) / (from[1] - from[0])) * (to[1] - to[0])
 
-export type ChartRow = {
+type Clause = { text: string; bad: boolean }
+
+const list = (items: string[]) =>
+  new Intl.ListFormat('en-US', { type: 'conjunction' }).format(items)
+
+// A change smaller than this is called "about the same" in the headline.
+const SMALL_PERCENT = 5
+const SMALL_POINTS = 0.005
+
+// One plain sentence about a setup next to the baseline. Only what was measured is said.
+// A regression the three numbers do not show (such as a safety drop) is still named.
+export function headline(
+  label: string,
+  comparison: Comparison | null,
+  result: ExperimentResult | null,
+): string {
+  if (!comparison) {
+    const rate = result?.pass_rate?.mean ?? null
+    return rate === null
+      ? `${label} has no pass rate in this report.`
+      : `${label} passes ${percent(rate)} of its checks.`
+  }
+  const clauses: Clause[] = []
+  const speed = comparison.latency_p50_delta_pct
+  if (speed !== null) {
+    const size = Math.round(Math.abs(speed))
+    clauses.push(
+      Math.abs(speed) < SMALL_PERCENT
+        ? { text: 'is about as fast', bad: false }
+        : speed < 0
+          ? { text: `is ${size}% faster`, bad: false }
+          : { text: `is ${size}% slower`, bad: true },
+    )
+  }
+  const quality = comparison.pass_rate_delta
+  if (quality !== null) {
+    const size = trim(Math.abs(quality) * 100, 1)
+    clauses.push(
+      Math.abs(quality) < SMALL_POINTS
+        ? { text: 'passes the same checks', bad: false }
+        : quality > 0
+          ? { text: `passes more checks (+${size} points)`, bad: false }
+          : { text: `passes fewer checks (${MINUS}${size} points)`, bad: true },
+    )
+  }
+  const cost = comparison.cost_delta_pct
+  if (cost !== null) {
+    const size = Math.round(Math.abs(cost))
+    clauses.push(
+      Math.abs(cost) < SMALL_PERCENT
+        ? { text: 'costs about the same', bad: false }
+        : cost < 0
+          ? { text: `costs ${size}% less`, bad: false }
+          : { text: `costs ${size}% more`, bad: true },
+    )
+  }
+  if (comparison.verdict === 'regression' && !clauses.some((item) => item.bad))
+    clauses.push({ text: 'did worse on an important check', bad: true })
+  if (!clauses.length)
+    return `${label} has nothing measured to compare with the baseline.`
+  const good = clauses.filter((item) => !item.bad).map((item) => item.text)
+  const bad = clauses.filter((item) => item.bad).map((item) => item.text)
+  const body =
+    good.length && bad.length
+      ? `${list(good)}, but ${list(bad)}`
+      : list(good.length ? good : bad)
+  return `${label} ${body}`
+}
+
+export type ChartPoint = {
   id: string
-  number: number
-  name: string
-  baseline: boolean
-  tone: 'baseline' | Verdict | 'none'
-  verdict: string
-  result: ExperimentResult | null
+  label: string
+  seconds: number
+  rate: number
 }
 
-// One row per config for the charts, in the order of the report.
-export function chartRows(report: ExperimentReport): ChartRow[] {
-  return report.configs.map((config, index) => {
-    const baseline = config.id === report.baseline_config_id
-    const comparison = comparisonFor(report, config.id)
-    return {
-      id: config.id,
-      number: index + 1,
-      name:
-        baseline && !/baseline/i.test(config.label)
-          ? `${config.label} (baseline)`
-          : config.label,
-      baseline,
-      tone: baseline ? 'baseline' : (comparison?.verdict ?? 'none'),
-      verdict: baseline
-        ? 'Baseline'
-        : comparison
-          ? verdictLabels[comparison.verdict]
-          : 'No verdict',
-      result: resultFor(report, config.id),
-    }
+// Setups with both a pass rate and a typical reply time, for the one chart.
+export function chartPoints(report: ExperimentReport): ChartPoint[] {
+  return report.configs.flatMap((config) => {
+    const result = resultFor(report, config.id)
+    const rate = result?.pass_rate?.mean ?? null
+    const typical = result?.latency_s?.p50 ?? null
+    return rate === null || typical === null
+      ? []
+      : [{ id: config.id, label: config.label, seconds: typical, rate }]
   })
-}
-
-// A y-axis for pass rates that starts below the lowest value, in steps of 10 points.
-export function rateAxis(values: number[]): [number, number] {
-  if (!values.length) return [0, 1]
-  const low = Math.max(0, Math.floor((Math.min(...values) - 0.05) * 10) / 10)
-  const high = Math.min(1, Math.ceil((Math.max(...values) + 0.02) * 10) / 10)
-  return [low, high > low ? high : Math.min(1, low + 0.1)]
-}
-
-export function ticks(axis: [number, number], step: number): number[] {
-  const found: number[] = []
-  for (let value = axis[0]; value <= axis[1] + 1e-9; value += step)
-    found.push(trim(value, 4))
-  return found
-}
-
-// A 0-based axis for bar charts: about four round steps that cover the value.
-export function barAxis(value: number): { max: number; step: number } {
-  if (!(value > 0)) return { max: 1, step: 0.25 }
-  const power = Math.floor(Math.log10(value))
-  for (const exponent of [power - 1, power, power + 1])
-    for (const factor of [1, 2, 2.5, 5]) {
-      const step = factor * 10 ** exponent
-      if (step * 4 >= value - 1e-12)
-        return { max: trim(Math.ceil(value / step - 1e-9) * step, 6), step }
-    }
-  return { max: value, step: value / 4 }
 }

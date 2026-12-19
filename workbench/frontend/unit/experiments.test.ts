@@ -3,31 +3,31 @@ import { readdir, readFile } from 'node:fs/promises'
 import { describe, it } from 'node:test'
 import {
   NOT_MEASURED,
-  barAxis,
   categoryDelta,
   categoryNames,
   change,
-  chartRows,
+  chartPoints,
   comparisonFor,
   defaultReportId,
   dollars,
-  failedCaseCount,
   groupFailures,
+  headline,
   isSafetyCategory,
   limitRows,
+  modeWords,
   parseReport,
   parseReportList,
   percent,
   perRunLabel,
   priceSummary,
   range,
-  rateAxis,
   resultFor,
   routerLabel,
   routerRows,
   score,
   seconds,
-  ticks,
+  verdictLabels,
+  type Comparison,
   type ExperimentReport,
   type ReportSummary,
 } from '../src/experiments.ts'
@@ -234,44 +234,113 @@ describe('experiment drill-downs', () => {
     assert.equal(routerRows({ a: 0 })[0].share, 0)
   })
 
-  it('draws the pass-rate axis in steps of ten points around the data', () => {
-    assert.deepEqual(rateAxis([0.84, 0.94]), [0.7, 1])
-    assert.deepEqual(rateAxis([]), [0, 1])
-    assert.deepEqual(ticks([0.7, 1], 0.1), [0.7, 0.8, 0.9, 1])
-  })
-
-  it('draws bar axes from zero in about four round steps', () => {
-    assert.deepEqual(barAxis(14.3), { max: 15, step: 5 })
-    assert.deepEqual(barAxis(0.64), { max: 0.8, step: 0.2 })
-    assert.deepEqual(barAxis(40), { max: 40, step: 10 })
-    assert.deepEqual(barAxis(0), { max: 1, step: 0.25 })
-    assert.deepEqual(ticks([0, 15], 5), [0, 5, 10, 15])
-  })
-
-  it('does not claim zero failures when the report lists none but the pass rate is below 100%', () => {
+  it('draws the quality-against-speed chart only from setups that have both', () => {
     const report = parseReport(raw)
-    assert.equal(failedCaseCount(resultFor(report, 'imported-partial')), null)
-    assert.equal(failedCaseCount(resultFor(report, 'baseline-mini')), 5)
-    assert.equal(failedCaseCount(null), null)
-    const perfect = {
-      ...resultFor(report, 'baseline-mini')!,
-      pass_rate: { mean: 1, min: 1, max: 1, per_repeat: null },
-      failed_cases: [],
-    }
-    assert.equal(failedCaseCount(perfect), 0)
+    assert.deepEqual(
+      chartPoints(report).map((point) => point.id),
+      [
+        'baseline-mini',
+        'large-fixed',
+        'router-balanced',
+        'router-cost',
+        'imported-partial',
+      ],
+    )
+    const gap = {
+      ...report,
+      results: report.results.map((result) =>
+        result.config_id === 'large-fixed'
+          ? { ...result, latency_s: { ...result.latency_s, p50: null } }
+          : result,
+      ),
+    } as ExperimentReport
+    assert.ok(!chartPoints(gap).some((point) => point.id === 'large-fixed'))
   })
 
-  it('builds one chart row per config with the baseline and verdict tone', () => {
-    const rows = chartRows(parseReport(raw))
-    assert.equal(rows.length, 5)
-    assert.deepEqual(
-      rows.map((row) => row.tone),
-      ['baseline', 'regression', 'ok', 'regression', 'inconclusive'],
+  it('names verdicts and report modes in plain words', () => {
+    assert.deepEqual(verdictLabels, {
+      ok: 'No regression',
+      regression: 'Worse than baseline',
+      inconclusive: 'Not enough data',
+    })
+    assert.equal(modeWords.imported, 'Imported')
+  })
+})
+
+describe('the headline', () => {
+  const report = parseReport(raw)
+  const say = (id: string) =>
+    headline(
+      report.configs.find((config) => config.id === id)!.label,
+      comparisonFor(report, id),
+      resultFor(report, id),
     )
-    assert.equal(rows[0].verdict, 'Baseline')
-    assert.equal(rows[2].verdict, 'OK')
-    assert.match(rows[0].name, /baseline/i)
-    assert.equal(rows[4].result?.cost_per_100_conversations_usd, null)
+  const comparison = (patch: Partial<Comparison>): Comparison => ({
+    config_id: 'x',
+    vs: 'y',
+    pass_rate_delta: null,
+    latency_p50_delta_pct: null,
+    cost_delta_pct: null,
+    verdict: 'ok',
+    reasons: [],
+    ...patch,
+  })
+
+  it('puts the good news first and the cost of it after', () => {
+    assert.equal(
+      say('router-balanced'),
+      'Model router, balanced mode passes more checks (+5 points), but is 21% slower and costs 69% more',
+    )
+    assert.equal(
+      headline(
+        'Auto-route',
+        comparison({ pass_rate_delta: 0, latency_p50_delta_pct: -27.4 }),
+        null,
+      ),
+      'Auto-route is 27% faster and passes the same checks',
+    )
+  })
+
+  it('says a small change is about the same and a drop is a drop', () => {
+    assert.equal(
+      headline(
+        'A',
+        comparison({ latency_p50_delta_pct: 3, cost_delta_pct: -2 }),
+        null,
+      ),
+      'A is about as fast and costs about the same',
+    )
+    assert.equal(
+      headline('A', comparison({ pass_rate_delta: -0.1 }), null),
+      'A passes fewer checks (\u221210 points)',
+    )
+  })
+
+  it('still names a regression that the three numbers do not show', () => {
+    assert.equal(
+      headline(
+        'A',
+        comparison({ pass_rate_delta: 0, verdict: 'regression' }),
+        null,
+      ),
+      'A passes the same checks, but did worse on an important check',
+    )
+  })
+
+  it('says only what was measured', () => {
+    assert.equal(
+      headline('A', comparison({ verdict: 'inconclusive' }), null),
+      'A has nothing measured to compare with the baseline.',
+    )
+    const base = resultFor(report, 'baseline-mini')
+    assert.equal(
+      headline('Base', null, base),
+      `Base passes ${percent(base!.pass_rate!.mean!)} of its checks.`,
+    )
+    assert.equal(
+      headline('Base', null, null),
+      'Base has no pass rate in this report.',
+    )
   })
 })
 
@@ -423,7 +492,7 @@ describe('the optional fields of a report', () => {
     assert.equal(pins.configs[1].router?.mode, null)
     const memory = reports.get('hosted-memory-snapshot-707')!
     assert.equal(memory.results[0].pass_rate?.mean ?? null, null)
-    assert.equal(failedCaseCount(memory.results[0]), null)
+    assert.equal(memory.comparisons[0].pass_rate_delta, null)
     assert.equal(memory.comparisons[0].cold_start_delta_pct, -95.8)
     const library = reports.get('library-recorded')!
     assert.equal(

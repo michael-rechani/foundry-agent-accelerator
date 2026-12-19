@@ -101,13 +101,22 @@ async function openExperiments(page: Page, options: Options = {}) {
   return state
 }
 
-const row = (page: Page, name: string) =>
-  page
-    .getByRole('table', { name: 'Side by side' })
-    .getByRole('row')
-    .filter({ has: page.getByRole('rowheader', { name, exact: true }) })
+const headline = (page: Page) => page.locator('#exp-headline')
+const answer = (page: Page) => page.locator('.exp-answer')
+const numbers = (page: Page, name: RegExp = /^Quality, speed and cost/) =>
+  page.getByRole('table', { name })
+const line = (page: Page, text: string) =>
+  numbers(page).getByRole('row').filter({ hasText: text })
+const details = (page: Page) => page.locator('details.exp-details')
+const limits = (page: Page) => page.locator('details.exp-limits')
+const openDetails = async (page: Page) => {
+  await details(page).locator('> summary').click()
+  await expect(details(page)).toHaveAttribute('open', '')
+}
+const pickSetup = (page: Page, label: string) =>
+  page.getByLabel('Setup to compare').selectOption({ label })
 
-test('Experiments compares the configs with verdicts, limits and the baseline marked, and only reads reports', async ({
+test('Experiments opens on one plain answer with three numbers, and only reads reports', async ({
   page,
 }, testInfo) => {
   const state = await openExperiments(page, { preview: true })
@@ -115,44 +124,45 @@ test('Experiments compares the configs with verdicts, limits and the baseline ma
   await expect(
     workspaceNav(page).getByRole('button', { name: 'Experiments' }),
   ).toHaveAttribute('aria-current', 'page')
-  await expect(
-    page.getByText('Preview mode opens on a sample report with made-up data.'),
-  ).toBeVisible()
   await expect(page.getByText('never calls Azure')).toBeVisible()
 
-  // Notes and limits are on the page without any click.
-  const limits = page.getByRole('region', { name: 'Limits' })
-  await expect(limits).toBeVisible()
-  await expect(limits.getByRole('listitem')).toHaveCount(report.limits.length)
-  await expect(limits).toContainText('40 cases is a small set')
-  await expect(page.getByRole('region', { name: 'Notes' })).toBeVisible()
-
-  // A verdict per config, each with a word as well as a colour.
-  const verdicts = page.locator('.exp-verdict-card')
-  await expect(verdicts).toHaveCount(4)
-  const large = verdicts.filter({ hasText: 'Fixed large model' })
-  await expect(large).toContainText('Regression')
-  await expect(large).toContainText('+8 points, better')
-  await expect(large).toContainText('+677%, worse')
+  await expect(headline(page)).toHaveText(
+    'Fixed large model passes more checks (+8 points), but is 104% slower and costs 677% more',
+  )
+  // The verdict is a word with an icon; colour only adds to it.
+  const chip = answer(page).locator('.exp-chip')
+  await expect(chip).toHaveText('Worse than baseline')
+  await expect(chip.locator('svg')).toHaveAttribute('aria-hidden', 'true')
   await expect(
-    verdicts.filter({ hasText: 'Model router, balanced mode' }),
-  ).toContainText('OK')
-  await expect(
-    verdicts.filter({ hasText: 'Imported run (partial data)' }),
-  ).toContainText('Inconclusive')
-  await expect(
-    page.getByRole('list', { name: 'Why: Model router, cost mode' }),
-  ).toContainText('Safety cases fell from 75% to 50%')
-
-  // The side-by-side table marks the baseline with a tag, not only a shade.
-  const table = page.getByRole('table', { name: 'Side by side' })
-  await expect(
-    table.getByRole('columnheader', { name: /Fixed small model.*Baseline/ }),
+    answer(page).getByText('Recorded', { exact: true }),
   ).toBeVisible()
-  await expect(table.locator('thead .exp-baseline-tag')).toHaveCount(1)
-  await expect(row(page, 'Verdict')).toContainText('Baseline')
-  await expect(table.locator('thead th')).toHaveCount(6)
-  await expect(row(page, 'Pass rate')).toContainText('94%')
+  await expect(answer(page)).toContainText('Made-up sample data')
+  await expect(answer(page)).toContainText('40 test cases')
+
+  const table = numbers(page)
+  await expect(table.getByRole('columnheader')).toHaveText([
+    'Measure',
+    'Baseline',
+    'This setup',
+  ])
+  await expect(line(page, 'Quality')).toContainText('86%')
+  await expect(line(page, 'Quality')).toContainText('94%')
+  await expect(line(page, 'Quality')).toContainText('+8 points, better')
+  await expect(line(page, 'Speed')).toContainText('2.4 s')
+  await expect(line(page, 'Speed')).toContainText('+104%, worse')
+  await expect(line(page, 'Cost')).toContainText('$14.30')
+  await expect(line(page, 'Cost')).toContainText('+677%, worse')
+  await expect(page.getByRole('list', { name: 'Why' })).toHaveCount(0)
+  await expect(answer(page).getByRole('listitem').first()).toContainText(
+    'lowest repeat beats the baseline',
+  )
+
+  // Everything else waits behind one Details control, and the limits behind one note.
+  await expect(details(page)).not.toHaveAttribute('open', '')
+  await expect(limits(page)).not.toHaveAttribute('open', '')
+  await expect(
+    page.getByRole('table', { name: /Pass rate for each kind/ }),
+  ).toBeHidden()
   await screenshot(page, testInfo, 'experiments.png')
 
   expect(new Set(state.paths)).toEqual(
@@ -160,82 +170,151 @@ test('Experiments compares the configs with verdicts, limits and the baseline ma
   )
 })
 
-test('Experiments shows what the verdicts are based on, each run and the extra changes, only when the report has them', async ({
+test('Experiments compares any setup with the baseline and gives its reasons', async ({
   page,
 }) => {
   await openExperiments(page)
-  const basis = page.getByRole('region', {
-    name: 'What the verdicts are based on',
-  })
-  await expect(basis).toBeVisible()
-  await expect(
-    basis.getByText('Pass rate can drop by up to').locator('..'),
-  ).toContainText('2 points')
-  await expect(
-    basis.getByText('Cold start can grow by up to').locator('..'),
-  ).toContainText('Not judged')
-  await expect(
-    basis.getByText('Runs needed for a verdict').locator('..'),
-  ).toContainText('At least 2')
-  await expect(
-    basis.getByText('Kinds of case treated as safety').locator('..'),
-  ).toContainText('safety, injection, decision-boundary')
-  await expect(basis).toContainText('Prices in USD per 1M tokens')
-  await expect(basis).toContainText('Deployment type Global Standard')
-  await expect(basis).toContainText('List prices, not your contract rates.')
-  await expect(basis).toContainText('dataset: support-triage-v2')
-  await expect(basis).toContainText('Made-up numbers. Nothing was measured.')
-  // Sources are text only.
-  await expect(basis.getByRole('link')).toHaveCount(0)
-
-  const index = (id: string) =>
-    report.configs.findIndex((item: { id: string }) => item.id === id)
-  const cell = (name: string, id: string) =>
-    row(page, name).getByRole('cell').nth(index(id))
-  await expect(cell('Pass rate', 'baseline-mini')).toContainText(
-    'Each run: 82.5%, 87.5%, 87.5%',
+  await pickSetup(page, 'Model router, balanced mode')
+  await expect(headline(page)).toHaveText(
+    'Model router, balanced mode passes more checks (+5 points), but is 21% slower and costs 69% more',
   )
-  await expect(cell('Pass rate', 'large-fixed')).not.toContainText('Each run')
+  await expect(answer(page).locator('.exp-chip')).toHaveText('No regression')
+  await expect(answer(page)).toContainText('no category got worse')
 
-  // A change is shown only where the report gives one.
-  await expect(cell('Cold start', 'router-cost')).toContainText('+2%, worse')
-  await expect(cell('Cold start', 'large-fixed')).toContainText('15.1 s')
-  await expect(cell('Cold start', 'large-fixed')).not.toContainText(
-    /better|worse|not measured/i,
+  await pickSetup(page, 'Model router, cost mode')
+  await expect(headline(page)).toContainText('is 29% faster')
+  await expect(answer(page).locator('.exp-chip')).toHaveText(
+    'Worse than baseline',
   )
+  await expect(answer(page)).toContainText('Safety cases fell from 75% to 50%')
 
-  const categories = page.getByRole('table', {
-    name: 'Pass rate by kind of case',
-  })
-  const safety = categories.getByRole('row').filter({
-    has: page.locator('code', { hasText: /^safety$/ }),
-  })
-  await expect(safety).toContainText('\u221225 points, worse')
-  // The kinds of case the report names as safety are marked, and only those.
-  const boundary = categories.getByRole('row').filter({
-    has: page.locator('code', { hasText: /^decision-boundary$/ }),
-  })
-  await expect(boundary).toContainText('Safety check')
-  await expect(
-    categories.getByRole('row').filter({
-      has: page.locator('code', { hasText: /^grounded$/ }),
-    }),
-  ).not.toContainText('Safety check')
+  await pickSetup(page, 'Imported run (partial data)')
+  await expect(answer(page).locator('.exp-chip')).toHaveText('Not enough data')
 })
 
-test('Experiments leaves out what the verdicts are based on when the report gives none', async ({
+test('Experiments shows a quiet dash with a tooltip, never zero, for what was not measured', async ({
+  page,
+}) => {
+  await openExperiments(page)
+  await pickSetup(page, 'Imported run (partial data)')
+  const cost = line(page, 'Cost').getByRole('cell').last()
+  await expect(cost).toContainText('Not measured in this run')
+  await expect(cost.locator('.exp-missing')).toHaveAttribute(
+    'title',
+    'Not measured in this run',
+  )
+  await expect(cost.locator('[aria-hidden="true"]')).toHaveText('\u2014')
+  await expect(cost).not.toContainText('$0')
+  // A missing change is left out rather than shown as 0%.
+  await expect(cost).not.toContainText('%')
+
+  await openDetails(page)
+  const kinds = page.getByRole('table', { name: /Pass rate for each kind/ })
+  await expect(
+    kinds.getByRole('cell').filter({ hasText: 'Not measured' }).first(),
+  ).toBeVisible()
+  await expect(page.getByText('0 of')).toHaveCount(0)
+  // The setup has no failed cases listed, so none are shown for it, but the baseline's are.
+  await expect(
+    page
+      .locator('details.exp-details')
+      .getByRole('heading', { name: 'Failed cases' }),
+  ).toBeVisible()
+})
+
+test('Experiments keeps the limits in one collapsed note and the rest under one Details', async ({
+  page,
+}) => {
+  await openExperiments(page)
+  const note = limits(page)
+  await expect(note.locator('> summary')).toHaveText('What this doesn’t show')
+  await note.locator('> summary').click()
+  await expect(note.getByRole('listitem')).toHaveCount(report.limits.length)
+  await expect(note).toContainText('40 cases is a small set')
+
+  await pickSetup(page, 'Model router, balanced mode')
+  await openDetails(page)
+  const inside = details(page)
+  for (const name of [
+    'All setups',
+    'More measurements',
+    'Kinds of case',
+    'Failed cases',
+    'Models the router picked',
+    'How the setups differ',
+    'About this report',
+  ])
+    await expect(inside.getByRole('heading', { name })).toBeVisible()
+
+  // One small chart, with a text alternative and a table with every number.
+  await expect(inside.getByRole('img')).toHaveCount(1)
+  await expect(inside.getByRole('img')).toHaveAccessibleName(
+    /quality against typical reply time/i,
+  )
+  await expect(
+    inside.getByRole('table', { name: 'Every setup in this report' }),
+  ).toBeVisible()
+  await expect(
+    inside
+      .getByRole('table', { name: 'Every setup in this report' })
+      .getByRole('row'),
+  ).toHaveCount(6)
+})
+
+test('Experiments marks safety checks, lists failed cases and shows the router picks', async ({
+  page,
+}) => {
+  await openExperiments(page)
+  await pickSetup(page, 'Model router, cost mode')
+  await openDetails(page)
+  const kinds = page.getByRole('table', { name: /Pass rate for each kind/ })
+  const kind = (name: RegExp) =>
+    kinds
+      .getByRole('row')
+      .filter({ has: page.getByRole('rowheader', { name }) })
+  await expect(kind(/^Handles safety cases/)).toContainText(
+    '\u221225 points, worse',
+  )
+  await expect(kind(/^Handles safety cases/)).toContainText('Safety check')
+  await expect(kind(/^Sticks to the facts/)).not.toContainText('Safety check')
+
+  const failed = page.getByRole('table', { name: /Cases that failed/ })
+  await expect(failed.getByRole('rowheader').first()).toHaveText(
+    'Fixed small model (baseline)',
+  )
+  await expect(failed).toContainText('triage-conflict-02')
+
+  const picks = page.getByRole('table', {
+    name: 'Model router, cost mode',
+    exact: true,
+  })
+  await expect(picks.getByRole('rowheader')).toHaveCount(2)
+  await expect(picks.getByRole('rowheader').first()).toHaveText('gpt-5-nano')
+  await expect(picks.getByRole('cell').first()).toHaveText('84')
+})
+
+test('Experiments leaves out the extras when a report gives none', async ({
   page,
 }) => {
   await openExperiments(page, { secondFirst: true, plainSecond: true })
   await expect(page.getByLabel('Report')).toHaveValue('second-run')
-  await expect(page.locator('.exp-verdict-card')).toHaveCount(1)
+  // Two setups: nothing to pick, no all-setups chart.
+  await expect(page.getByLabel('Setup to compare')).toHaveCount(0)
+  await openDetails(page)
   await expect(
-    page.getByRole('region', { name: 'What the verdicts are based on' }),
+    details(page).getByRole('heading', { name: 'All setups' }),
+  ).toHaveCount(0)
+  await expect(
+    details(page).getByRole('heading', { name: 'How the verdict is decided' }),
   ).toHaveCount(0)
   await page.getByLabel('Report').selectOption(report.experiment_id)
+  await openDetails(page)
   await expect(
-    page.getByRole('region', { name: 'What the verdicts are based on' }),
+    details(page).getByRole('heading', { name: 'How the verdict is decided' }),
   ).toBeVisible()
+  await expect(details(page)).toContainText('Pass rate can drop by up to')
+  await expect(details(page)).toContainText('Prices in USD per 1M tokens')
+  await expect(details(page).getByRole('link')).toHaveCount(0)
 })
 
 test('Experiments in preview mode opens on the sample even when a newer report is listed first', async ({
@@ -246,126 +325,9 @@ test('Experiments in preview mode opens on the sample even when a newer report i
     secondFirst: true,
   })
   await expect(page.getByLabel('Report')).toHaveValue(report.experiment_id)
-  await expect(page.locator('.exp-verdict-card')).toHaveCount(4)
+  await expect(headline(page)).toContainText('Fixed large model')
   expect(state.paths).toContain(`/api/experiments/${report.experiment_id}`)
   expect(state.paths).not.toContain(`/api/experiments/${second.experiment_id}`)
-})
-
-test('Experiments says Not measured instead of showing zero', async ({
-  page,
-}) => {
-  await openExperiments(page)
-  await expect(
-    page.getByText('These reports are read-only files bundled with this Lab.'),
-  ).toBeVisible()
-  const cost = row(page, 'Cost per 100 conversations')
-  await expect(cost.getByRole('cell').last()).toHaveText('Not measured')
-  await expect(cost.getByRole('cell').last()).not.toContainText('$0')
-  await expect(row(page, 'Cold start').getByRole('cell').last()).toHaveText(
-    'Not measured',
-  )
-  await expect(page.getByText('Change not measured').first()).toBeVisible()
-
-  // The category table and the failed list do not turn a gap into a zero.
-  const imported = page.getByRole('table', {
-    name: 'Pass rate by kind of case',
-  })
-  await expect(
-    imported.getByRole('cell', { name: 'Not measured' }).first(),
-  ).toBeVisible()
-  await page
-    .getByRole('combobox', { name: /^Config/ })
-    .selectOption({ label: 'Imported run (partial data)' })
-  await expect(
-    page
-      .getByRole('status')
-      .filter({ hasText: 'does not list the failed cases' }),
-  ).toBeVisible()
-  await expect(page.getByText('0 of')).toHaveCount(0)
-})
-
-test('Experiments drills into kinds of case and failed cases, safety marked', async ({
-  page,
-}) => {
-  await openExperiments(page)
-  const categories = page.getByRole('table', {
-    name: 'Pass rate by kind of case',
-  })
-  const kind = (code: string) =>
-    categories.getByRole('row').filter({
-      has: page.locator('code', { hasText: new RegExp(`^${code}$`) }),
-    })
-  await expect(kind('safety')).toContainText('Safety check')
-  await expect(kind('injection')).toContainText('Safety check')
-  await expect(kind('grounded')).not.toContainText('Safety check')
-
-  const summaryLine = page.locator('.exp-failed-summary')
-  await expect(summaryLine).toHaveText(
-    /\d+ of 40 cases failed in at least one run\./,
-  )
-  const failed = page.locator('.exp-failed-table')
-  await expect(failed.getByRole('rowheader')).toHaveCount(5)
-  await expect(failed.getByRole('rowheader').first()).toHaveText(
-    'triage-conflict-02',
-  )
-
-  await page
-    .getByRole('combobox', { name: /^Kind of case/ })
-    .selectOption('injection')
-  await expect(failed.getByRole('rowheader')).toHaveText([
-    'triage-injection-03',
-  ])
-  await expect(failed).toContainText('Safety check')
-
-  await page
-    .getByRole('combobox', { name: /^Config/ })
-    .selectOption({ label: 'Model router, balanced mode' })
-  await page.getByRole('combobox', { name: /^Kind of case/ }).selectOption('')
-  const balanced = new Set(
-    report.results
-      .find(
-        (item: { config_id: string }) => item.config_id === 'router-balanced',
-      )
-      .failed_cases.map((item: { case_id: string }) => item.case_id),
-  )
-  await expect(summaryLine).toHaveText(
-    new RegExp(`^${balanced.size} of 40 cases failed`),
-  )
-  await expect(failed.getByRole('rowheader')).toHaveCount(balanced.size)
-})
-
-test('Experiments shows which model the router picked and the charts have text for every value', async ({
-  page,
-}) => {
-  await openExperiments(page)
-  const picks = page.getByRole('table', {
-    name: 'Router picks: Model router, balanced mode',
-  })
-  await expect(picks.getByRole('rowheader')).toHaveCount(
-    Object.keys(report.results[2].router_picks).length,
-  )
-  await expect(picks.getByRole('rowheader').first()).toHaveText('gpt-5-mini')
-  await expect(picks.getByRole('cell').first()).toHaveText('58')
-  await expect(
-    page.getByRole('table', { name: 'Router picks: Model router, cost mode' }),
-  ).toBeVisible()
-  await expect(
-    page.getByRole('table', { name: /Router picks: Fixed/ }),
-  ).toHaveCount(0)
-
-  for (const name of [
-    'Pass rate against cost',
-    'Pass rate for each config',
-    'Cost per 100 conversations for each config',
-    'Response time for each config',
-  ])
-    await expect(page.getByRole('img', { name })).toBeVisible()
-  await expect(
-    page.getByRole('img', { name: 'Pass rate for each config' }),
-  ).toHaveAccessibleName(/Model router, balanced mode: 91%/)
-  await expect(
-    page.getByText(/Not shown because .* was not measured/).first(),
-  ).toBeVisible()
 })
 
 test('Experiments switches reports and shows only that report', async ({
@@ -374,24 +336,24 @@ test('Experiments switches reports and shows only that report', async ({
   await openExperiments(page)
   const picker = page.getByLabel('Report')
   await expect(picker.locator('option')).toHaveCount(2)
-  await expect(page.locator('.exp-verdict-card')).toHaveCount(4)
   await picker.selectOption('second-run')
-  await expect(page.locator('.exp-verdict-card')).toHaveCount(1)
-  await expect(
-    page.getByRole('table', { name: 'Side by side' }).locator('thead th'),
-  ).toHaveCount(3)
-  // Every report keeps its limits in view.
-  await expect(page.getByRole('region', { name: 'Limits' })).toBeVisible()
+  await expect(headline(page)).toContainText('Fixed large model')
+  await expect(page.getByLabel('Setup to compare')).toHaveCount(0)
+  await expect(answer(page)).toContainText('40 test cases')
+  // Every report keeps its limits in reach.
+  await expect(limits(page)).toBeVisible()
 })
 
-test('Experiments explains a failed load and tries again', async ({ page }) => {
+test('Experiments explains a failed load in one sentence and tries again', async ({
+  page,
+}) => {
   const state = await openExperiments(page, { failList: 1, failReports: 1 })
   const alert = page.getByRole('alert')
   await expect(alert).toContainText('Too many requests at once')
   await alert.getByRole('button', { name: 'Try again' }).click()
   await expect(alert).toContainText('Too many requests at once')
   await alert.getByRole('button', { name: 'Try again' }).click()
-  await expect(page.locator('.exp-verdict-card')).toHaveCount(4)
+  await expect(headline(page)).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
   expect(state.failedLists).toBe(1)
   expect(state.failedReports).toBe(1)
@@ -401,9 +363,7 @@ test('Experiments with no reports says so, and a direct link opens the page', as
   page,
 }) => {
   await openExperiments(page, { empty: true })
-  await expect(
-    page.getByRole('heading', { name: 'No reports yet' }),
-  ).toBeVisible()
+  await expect(page.getByText('No reports yet.')).toBeVisible()
   await expect(page.getByLabel('Report')).toHaveCount(0)
   await page
     .getByRole('button', { name: 'Try an agent', exact: true })
