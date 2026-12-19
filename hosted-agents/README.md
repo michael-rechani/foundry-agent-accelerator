@@ -453,7 +453,8 @@ covers those scenarios.
   stays allocated, and billed, for that much longer. The value is stored on the
   version, so changing it needs a new version: republish existing agents to
   apply it. A client that drops a session before the timeout, such as the Lab's
-  `WORKBENCH_SESSION_REUSE_SECONDS` window, gets no benefit from a longer one.
+  `WORKBENCH_SESSION_REUSE_SECONDS` window, gets no benefit from a longer one
+  (tracked in [#700](https://github.com/michael-rechani/foundry-agent-accelerator/issues/700)).
 - Keep secrets in managed connections or Key Vault, never in source, images, or
   version environment variables.
 - Apply Responsible AI mitigations (see the repository-managed `lab-baseline`
