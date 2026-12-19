@@ -71,6 +71,7 @@ MAX_HISTORY_TURNS = 10
 MAX_REUSED_SESSIONS = 512
 WARM_TIMEOUT_SECONDS = 20
 WARM_JOIN_SECONDS = 6
+SESSION_DELETE_TIMEOUT_SECONDS = 5
 MAX_WARMING_SESSIONS = 8
 WARM_READY_STATES = {"active", "idle"}
 REPLY_BULLET = re.compile(r"^[ \t]*[-*+][ \t]+(\S[^\r\n]*)", re.MULTILINE)
@@ -704,6 +705,7 @@ class FoundryGateway:
         self._sessions = {}
         self._triage_pin_resume_at = 0.0
         self._warming = {}
+        self._discarding = set()
 
     async def check(self, agents, timings=None):
         """Sign in, then read each agent. `timings` gets the step in progress, durations (ms), and per-agent results."""
@@ -803,6 +805,7 @@ class FoundryGateway:
                 leased = await self._lease_session(key)
                 reuse = "hit" if leased else "miss" if key else "disabled"
                 if leased and time.monotonic() - leased[1] >= self.settings.session_reuse_seconds:
+                    self._discard_session(key, leased)
                     leased = None
                     reuse = "expired"
                 LOGGER.info(json.dumps({"event": "workbench_session", "reuse": reuse, "cached_sessions": len(self._sessions)}))
@@ -1049,7 +1052,7 @@ class FoundryGateway:
 
     async def _warm(self, key, agent):
         """Create the hosted session with no model call and cache it for the thread's first turn. Never raises."""
-        started, outcome, error_type = time.monotonic(), "failed", None
+        started, outcome, error_type, session_id = time.monotonic(), "failed", None, None
         try:
             async with asyncio.timeout(WARM_TIMEOUT_SECONDS):
                 project = self._review_project()
@@ -1072,41 +1075,74 @@ class FoundryGateway:
                     return
                 if self._fresh_session(key):
                     outcome = "superseded"
-                    await project.agents.delete_session(agent["agent"], session_id)
                 else:
                     self._keep_session(key, session_id, started)
                     outcome = "ready"
         except Exception as problem:
             error_type = type(problem).__name__
         finally:
+            elapsed_ms = round((time.monotonic() - started) * 1000)
+            # Only a cached session is reused later; every other created session would idle until Foundry expires it.
+            if outcome != "ready" and isinstance(session_id, str) and session_id:
+                await self._delete_session(agent["agent"], session_id)
             fields = {"event": "workbench_session_warm", "agent": agent.get("agent"), "outcome": outcome,
-                      "elapsed_ms": round((time.monotonic() - started) * 1000)}
+                      "elapsed_ms": elapsed_ms}
             if error_type:
                 fields["error_type"] = error_type
             LOGGER.info(json.dumps(fields))
 
+    async def _delete_session(self, agent_name, session_id):
+        """Best-effort delete of a hosted session this gateway no longer tracks. Logs only the error type."""
+        project = self._project
+        if project is None:
+            return
+        try:
+            async with asyncio.timeout(SESSION_DELETE_TIMEOUT_SECONDS):
+                await project.agents.delete_session(agent_name, session_id)
+        except Exception as problem:
+            LOGGER.info(json.dumps({"event": "workbench_session_delete", "error_type": type(problem).__name__}))
+
+    def _discard_session(self, key, entry):
+        """Delete a dropped cache entry in the background. Without a running loop the session is left to expire."""
+        try:
+            task = asyncio.get_running_loop().create_task(self._delete_session(key[1], entry[0]))
+        except RuntimeError:
+            return
+        self._discarding.add(task)
+        task.add_done_callback(self._discarding.discard)
+
     def _keep_session(self, key, session_id, created):
         now, reuse = time.monotonic(), self.settings.session_reuse_seconds
-        if not isinstance(session_id, str) or not session_id or now - created >= reuse:
+        if not isinstance(session_id, str) or not session_id:
             return
+        if now - created >= reuse:
+            self._discard_session(key, (session_id, created))
+            return
+        replaced = self._sessions.get(key)
+        if replaced is not None and replaced[0] != session_id:
+            self._discard_session(key, replaced)
         self._sessions[key] = (session_id, created)
         expired = [item for item, (_, since) in self._sessions.items() if now - since >= reuse]
         for stale in expired:
-            del self._sessions[stale]
+            self._discard_session(stale, self._sessions.pop(stale))
         evicted = 0
         while len(self._sessions) > MAX_REUSED_SESSIONS:
-            del self._sessions[next(iter(self._sessions))]
+            oldest = next(iter(self._sessions))
+            self._discard_session(oldest, self._sessions.pop(oldest))
             evicted += 1
         if expired or evicted:
             LOGGER.info(json.dumps({"event": "workbench_session_eviction", "expired": len(expired),
                                    "capacity": evicted, "cached_sessions": len(self._sessions)}))
 
     async def close(self):
-        self._sessions = {}
+        cached, self._sessions = list(self._sessions.items()), {}
         warming, self._warming = list(self._warming.values()), {}
         for task in warming:
             task.cancel()
         await asyncio.gather(*warming, return_exceptions=True)
+        for key, entry in cached:
+            self._discard_session(key, entry)
+        await asyncio.gather(*self._discarding, return_exceptions=True)
         http_client, project, credential = self._http_client, self._project, self._credential
         self._credential = self._project = self._http_client = None
         if http_client is not None:
@@ -1241,6 +1277,9 @@ class ChatReviews:
         return agent.get("model")
 
     async def admit(self, request: Request):
+        # Checked before taking a rate slot so forged or cross-site requests cannot use up the global budget.
+        if not request_allowed(request, self.settings.origins):
+            return self.error(request, 403, "request_not_allowed")
         if not self.gate.try_admit():
             return self.busy(request)
         await self.gate.slots.acquire()
@@ -1309,8 +1348,6 @@ class ChatReviews:
         return JSONResponse({"status": warm_session(self.registry[data["agent_id"]], data["thread"])}, status_code=202)
 
     async def execute(self, request: Request, lease=None):
-        if not request_allowed(request, self.settings.origins):
-            return self.error(request, 403, "request_not_allowed")
         data, rejection = await self.read_json(request)
         if rejection is not None:
             return rejection
@@ -1570,9 +1607,13 @@ class ChatReviews:
         succeeded = 0
         first_error = None
         for target, outcome in zip(targets, outcomes, strict=True):
-            if isinstance(outcome, Exception):
+            if isinstance(outcome, BaseException):
+                # gather(return_exceptions=True) also returns a cancelled branch as a result rather than raising it.
+                problem = outcome if isinstance(outcome, Exception) else RuntimeError("specialist_cancelled")
+                LOGGER.warning(json.dumps({"event": "workbench_multi_specialist_failed", "specialist": target["id"],
+                                           "error_type": type(outcome).__name__}))
                 if first_error is None:
-                    first_error = outcome
+                    first_error = problem
                 specialist_timings.append({
                     "id": target["id"],
                     "label": target["label"],
@@ -1585,6 +1626,8 @@ class ChatReviews:
                 continue
             _, deployment, branch_usage, status, text, output, branch_elapsed_ms, branch_error = outcome
             if branch_error is not None:
+                LOGGER.warning(json.dumps({"event": "workbench_multi_specialist_failed", "specialist": target["id"],
+                                           "error_type": type(branch_error).__name__}))
                 if first_error is None:
                     first_error = branch_error
                 specialist_timings.append({

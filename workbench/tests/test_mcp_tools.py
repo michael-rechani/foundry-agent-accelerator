@@ -2,15 +2,19 @@
 
 import hashlib
 import json
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi.testclient import TestClient
 
+from agent_runtime import mcp_client
 from agent_runtime.demo_tools import create_demo_tools, create_knowledge_tools
 from agent_runtime.main import build_agent, read_configuration
 from agent_runtime.mcp_client import (
     MCP_PROTOCOL_VERSION,
+    list_mcp_tools,
     search_policy_guidance_data,
     validate_mcp_server_url,
     validate_search_endpoint,
@@ -536,6 +540,66 @@ class MCPServerAndClientTests(unittest.TestCase):
             self.assertEqual(body["mcp_detail"]["error_type"], "TimeoutError")
             self.assertNotIn("secret", health.text)
 
+
+class OutboundRequestHardeningTests(unittest.TestCase):
+    def serve(self, handler):
+        server = HTTPServer(("127.0.0.1", 0), handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 5)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return server
+
+    def test_authorized_mcp_calls_do_not_follow_redirects_with_the_bearer_token(self):
+        received = []
+
+        class Target(BaseHTTPRequestHandler):
+            def do_GET(self):
+                received.append(self.headers.get("Authorization"))
+                self.send_response(200)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            do_POST = do_GET
+
+            def log_message(self, *_args):
+                pass
+
+        target = self.serve(Target)
+        destination = f"http://127.0.0.1:{target.server_port}/api/mcp"
+
+        class Redirector(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self.send_response(302)
+                self.send_header("Location", destination)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *_args):
+                pass
+
+        origin = self.serve(Redirector)
+        with self.assertRaisesRegex(ValueError, r"unavailable \(HTTPError\)"):
+            list_mcp_tools(
+                f"http://127.0.0.1:{origin.server_port}/api/mcp",
+                bearer_token="secret-token",
+                allow_localhost=True,
+                timeout=5,
+            )
+        self.assertEqual(received, [])
+
+    def test_default_credential_is_created_once_and_reused(self):
+        credential = MagicMock()
+        credential.get_token.return_value = MagicMock(token="shared-token")
+        with patch.object(mcp_client, "_DEFAULT_CREDENTIAL", None), patch(
+            "azure.identity.DefaultAzureCredential", return_value=credential,
+        ) as factory:
+            tokens = [mcp_client._acquire_bearer_token(mcp_client.SEARCH_SCOPE) for _ in range(3)]
+        self.assertEqual(tokens, ["shared-token"] * 3)
+        factory.assert_called_once_with()
+        self.assertEqual(credential.get_token.call_count, 3)
 
 if __name__ == "__main__":
     unittest.main()
