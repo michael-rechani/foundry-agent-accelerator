@@ -114,6 +114,16 @@ class DeploymentSDKTests(unittest.TestCase):
         self.client.deployments.get.assert_called_once_with(name="model")
         self.client.agents.delete_version.assert_not_called()
 
+    def test_memory_snapshot_is_requested_only_when_enabled(self):
+        deploy(self.profile, self.args)
+        default_definition = self.client.agents.create_version_from_code.call_args.kwargs["definition"]
+        self.assertNotIn("enable_memory_snapshot", default_definition.as_dict())
+
+        self.args.enable_memory_snapshot = True
+        deploy(self.profile, self.args)
+        enabled_definition = self.client.agents.create_version_from_code.call_args.kwargs["definition"]
+        self.assertIs(enabled_definition.as_dict()["enable_memory_snapshot"], True)
+
     def test_foundry_client_sets_explicit_timeouts_and_no_retries(self):
         deploy(self.profile, self.args)
         self.project.assert_called_once()

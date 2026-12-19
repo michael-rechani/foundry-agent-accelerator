@@ -275,6 +275,12 @@ def parse_args(profile: AgentProfile, argv=None) -> argparse.Namespace:
         default=profile.smoke_test_prompt,
         help="Prompt sent after routing the new version (empty to skip).",
     )
+    parser.add_argument(
+        "--memory-snapshot",
+        dest="enable_memory_snapshot",
+        action="store_true",
+        help="Preview: restore new sessions from a warmed-up snapshot instead of a cold start.",
+    )
     parser.add_argument("--poll-seconds", type=int, default=10)
     parser.add_argument("--max-polls", type=int, default=60)
     args = parser.parse_args(argv)
@@ -661,6 +667,12 @@ def deploy(profile: AgentProfile, args: argparse.Namespace) -> None:
                 )
                 print(f"Created prompt agent {args.agent_name} version {created.version}")
             else:
+                # Sent only when asked for, so default requests stay exactly as before.
+                snapshot_options = (
+                    {"enable_memory_snapshot": True}
+                    if getattr(args, "enable_memory_snapshot", False)
+                    else {}
+                )
                 with package_path.open("rb") as package:
                     created = client.agents.create_version_from_code(
                         agent_name=args.agent_name,
@@ -693,6 +705,7 @@ def deploy(profile: AgentProfile, args: argparse.Namespace) -> None:
                             session_configuration=SessionConfiguration(
                                 idle_timeout_seconds=timedelta(minutes=idle_minutes),
                             ),
+                            **snapshot_options,
                         ),
                         code=package,
                         code_zip_sha256=digest,

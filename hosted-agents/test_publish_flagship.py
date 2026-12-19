@@ -135,6 +135,19 @@ class PublishFlagshipTests(unittest.TestCase):
                     publish_flagship.main([*base, "--idle-timeout-minutes", minutes])
         self.assertEqual([args.idle_timeout_minutes for args in dispatched], [45])
 
+    def test_memory_snapshot_is_off_unless_the_flag_is_given(self) -> None:
+        dispatched = []
+        base = ["--endpoint", self.ENDPOINT, "--model", "model-router", "--agent", "customer-support-escalation", "--skip-smoke-test"]
+
+        with (
+            patch.object(publish_flagship, "deploy", side_effect=lambda profile, args: dispatched.append(args)),
+            redirect_stdout(io.StringIO()),
+        ):
+            publish_flagship.main(base)
+            publish_flagship.main([*base, "--memory-snapshot"])
+
+        self.assertEqual([args.enable_memory_snapshot for args in dispatched], [False, True])
+
     def test_integration_flags_inject_into_hosted_profiles_only_and_leave_prompt_agent_untouched(self) -> None:
         dispatched = []
 
