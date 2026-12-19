@@ -32,6 +32,11 @@ updates:
       # Release candidates; update by hand and verify with a live agent deployment.
       - dependency-name: agent-framework-foundry-hosting
       - dependency-name: agent-framework-foundry-hosting-responses
+      # azure-monitor-opentelemetry-exporter 1.0.0b61 requires
+      # opentelemetry-sdk ~=1.45.2, so 1.46 cannot be installed with it yet.
+      # Remove this once the exporter allows 1.46.
+      - dependency-name: opentelemetry-sdk
+        versions: [">= 1.46.0"]
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
 
