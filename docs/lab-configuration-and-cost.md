@@ -236,6 +236,11 @@ caps alone, or add entries only for deployments you actually configure (such as
 `"model-router"` or opt-in fixed deployments). Terraform only passes the numbers
 along. It doesn't request or change any Foundry quota.
 
+The optional [evaluation judge deployment](../terraform/README.md#evaluation-judge-deployment)
+(`gpt-5-mini`) is not used by the Lab or by any agent, so it needs no
+`model_limits` entry. It is off by default, costs nothing while idle, and bills
+only the tokens an evaluation run sends to it.
+
 How the Lab counts a model request:
 
 - A request is admitted when the deployment has fewer requests than its limit in the last
