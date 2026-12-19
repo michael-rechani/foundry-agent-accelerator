@@ -102,7 +102,10 @@ python evaluations\foundry_evaluators.py --template customer-support-escalation 
   agent call is paid for.
 - **It needs** `FOUNDRY_PROJECT_ENDPOINT` (or `--endpoint`) and a model
   deployment, set the same ways as for `library_runs.py record`. The judge is the
-  agent's deployment unless you pass `--judge-model`.
+  agent's deployment unless you pass `--judge-model`. **Foundry doesn't accept a
+  `model-router` deployment as a judge**, so a project whose only deployment is
+  the router needs a second, regular chat deployment (for example `gpt-5-mini`)
+  for `--judge-model`. The tool says so if Foundry rejects the judge.
 - **When to run it:** after you change an agent's instructions or tools, or to
   see what the scorecards' checks miss. It isn't needed for every change.
 - **What it costs:** model tokens on your deployments. Each conversation costs

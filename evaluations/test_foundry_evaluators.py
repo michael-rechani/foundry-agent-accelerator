@@ -448,6 +448,14 @@ class CommandTests(Scratch):
         self.assertEqual(agent.calls, [])
         self.assertFalse(output.exists())
 
+    def test_a_judge_that_foundry_rejects_is_explained(self):
+        rejected = RuntimeError("Error code: 400 - Evaluation validation failed: invalid parameters: 'model'.")
+        code, _, err, output, _, agent, _ = self.run_yes(evals=FakeEvals(reject=rejected))
+        self.assertEqual(code, 2)
+        self.assertIn("--judge-model", err)
+        self.assertIn("model-router", err)
+        self.assertEqual(agent.calls, [])
+
 
 class FakeSdk:
     """Stands in for the Azure SDK and notes how it was used."""

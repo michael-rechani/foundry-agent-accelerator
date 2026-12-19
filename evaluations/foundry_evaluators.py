@@ -291,10 +291,17 @@ def usage_text(report):
 def create_evaluation(client, template_id, judge, evaluators, has_tools, report):
     """Create the evaluation (the criteria and the data shape). It costs nothing and Foundry checks it right away,
     so a wrong setting fails here, before any agent call is paid for."""
-    evaluation = client.evals.create(
-        name=f"builtin-agent-evaluators-{template_id}", metadata=_metadata(template_id),
-        data_source_config={"type": "custom", "item_schema": ITEM_SCHEMA, "include_sample_schema": False},
-        testing_criteria=build_criteria(evaluators, judge, has_tools))
+    try:
+        evaluation = client.evals.create(
+            name=f"builtin-agent-evaluators-{template_id}", metadata=_metadata(template_id),
+            data_source_config={"type": "custom", "item_schema": ITEM_SCHEMA, "include_sample_schema": False},
+            testing_criteria=build_criteria(evaluators, judge, has_tools))
+    except Exception as error:
+        if "invalid parameters: 'model'" in str(error):
+            raise Stop(f"Foundry rejected {judge!r} as the judge model. It doesn't accept a model-router deployment as "
+                       "a judge. Pass --judge-model with a deployment of a regular chat model, like gpt-5-mini.",
+                       2) from error
+        raise
     report["eval_id"] = evaluation.id
     return evaluation.id
 
