@@ -2307,6 +2307,15 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
             self.assertEqual(Settings.from_env().triage_model, "model-router-triage")
         with patch.dict("os.environ", {"WORKBENCH_TRIAGE_MODEL": "   "}):
             self.assertEqual(Settings.from_env().triage_model, "")
+        self.assertEqual(Settings.from_env().triage_router_models, ("gpt-4.1-mini",))
+        for raw, expected in (("", ()), ("  ", ()), ("gpt-4.1-nano, gpt-4.1-mini,gpt-4.1-nano", ("gpt-4.1-nano", "gpt-4.1-mini"))):
+            with self.subTest(raw=raw), patch.dict("os.environ", {"WORKBENCH_TRIAGE_ROUTER_MODELS": raw}):
+                self.assertEqual(Settings.from_env().triage_router_models, expected)
+        with patch.dict("os.environ", {"WORKBENCH_TRIAGE_ROUTER_MODELS": "bad model"}), \
+                self.assertRaisesRegex(ValueError, "WORKBENCH_TRIAGE_ROUTER_MODELS"):
+            Settings.from_env()
+        with self.assertRaisesRegex(ValueError, "WORKBENCH_TRIAGE_ROUTER_MODELS"):
+            create_app(replace(self.settings, triage_router_models=("bad model",)), self.gateway)
         for bad in ("bad model", "../secret", "-leading", "a" * 129):
             with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "WORKBENCH_TRIAGE_MODEL"):
                 create_app(replace(self.settings, triage_model=bad), self.gateway)
@@ -3152,6 +3161,7 @@ class IntentGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(recorded_usage[0]["reported_model"], "gpt-4.1-mini-2025-04-14")
         self.assertEqual(recorded_usage[0]["model_status"], "reported")
         project.get_openai_client.assert_called_once_with(timeout=8.0, max_retries=0, http_client=None)
+        # model-router-triage is a router deployment, so the call pins the fast model with router controls.
         openai_client.responses.create.assert_awaited_once_with(
             model="model-router-triage",
             instructions="Classify",
@@ -3159,10 +3169,94 @@ class IntentGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             max_output_tokens=120,
             store=False,
             stream=False,
+            extra_headers={"Foundry-Features": "ModelRouterControls=V1Preview"},
+            extra_body={"routing_config": {
+                "mode": "cost",
+                "models": ["gpt-4.1-mini"],
+                "session_affinity": {"strategy": "none"},
+            }},
         )
 
         openai_client.close.assert_not_called()
         await gateway.close()
+
+    async def _triage_gateway(self, *, deployment="model-router", router_models=("gpt-4.1-mini",), side_effect=None):
+        response = SimpleNamespace(
+            status="completed",
+            model="gpt-4.1-mini-2025-04-14",
+            usage=None,
+            output_text='{"agent_id":"document-intake","confidence":"high","reason":"intake"}',
+        )
+        openai_client = MagicMock()
+        openai_client.responses.create = AsyncMock(side_effect=side_effect or [response] * 4)
+        project = MagicMock()
+        project.get_openai_client.return_value = openai_client
+        settings = Settings(
+            "private",
+            "https://example.services.ai.azure.com/api/projects/test",
+            ("testserver",),
+            ("https://testserver",),
+            triage_model=deployment,
+            triage_router_models=router_models,
+        )
+        gateway = FoundryGateway(settings)
+        patcher = patch.object(gateway, "_review_project", return_value=project)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return gateway, openai_client.responses.create
+
+    async def test_classify_intent_sends_no_router_options_to_plain_deployments_or_when_pin_is_off(self):
+        for deployment, router_models in (("gpt-4.1", ("gpt-4.1-mini",)), ("model-router", ())):
+            with self.subTest(deployment=deployment, router_models=router_models):
+                gateway, create = await self._triage_gateway(deployment=deployment, router_models=router_models)
+                await gateway.classify_intent(deployment, "Classify", "Summarize case notes")
+                self.assertEqual(create.await_count, 1)
+                self.assertEqual(
+                    set(create.await_args.kwargs),
+                    {"model", "instructions", "input", "max_output_tokens", "store", "stream"},
+                )
+
+    async def test_classify_intent_retries_once_without_pin_on_400_and_pauses_the_pin(self):
+        class ModelUnavailable(Exception):
+            status_code = 400
+
+        reply = SimpleNamespace(status="completed", model="grok-4-1-fast-reasoning", usage=None, output_text="{}")
+        gateway, create = await self._triage_gateway(side_effect=[
+            ModelUnavailable("none of the requested models is available"), reply, reply, reply,
+        ])
+        with self.assertLogs("uvicorn.error", level="WARNING") as logs:
+            self.assertEqual(await gateway.classify_intent("model-router", "Classify", "Summarize notes"), "{}")
+        self.assertIn("workbench_triage_router_pin_rejected", "\n".join(logs.output))
+        self.assertEqual(create.await_count, 2)
+        pinned, retried = create.await_args_list
+        self.assertIn("routing_config", pinned.kwargs["extra_body"])
+        self.assertNotIn("extra_body", retried.kwargs)
+        self.assertNotIn("extra_headers", retried.kwargs)
+
+        # The next calls skip the pin instead of failing first and retrying every time.
+        await gateway.classify_intent("model-router", "Classify", "Summarize notes")
+        self.assertEqual(create.await_count, 3)
+        self.assertNotIn("extra_body", create.await_args.kwargs)
+
+        gateway._triage_pin_resume_at = 0.0
+        await gateway.classify_intent("model-router", "Classify", "Summarize notes")
+        self.assertIn("extra_body", create.await_args.kwargs)
+
+    async def test_classify_intent_does_not_retry_other_errors_or_content_filter_blocks(self):
+        class ServerError(Exception):
+            status_code = 500
+
+        class FilteredRequest(Exception):
+            status_code = 400
+            code = "content_filter"
+
+        for problem in (ServerError("boom"), FilteredRequest("blocked")):
+            with self.subTest(problem=type(problem).__name__):
+                gateway, create = await self._triage_gateway(side_effect=[problem])
+                with self.assertRaises(type(problem)):
+                    await gateway.classify_intent("model-router", "Classify", "Summarize notes")
+                self.assertEqual(create.await_count, 1)
+                self.assertEqual(gateway._triage_pin_resume_at, 0.0)
 
     async def test_ai_gateway_routes_direct_model_calls_while_review_stays_on_foundry_project(self):
         import httpx2

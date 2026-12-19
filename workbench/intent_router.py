@@ -20,6 +20,7 @@ import re
 import time
 from dataclasses import dataclass
 
+from library_rules import DEPLOYMENT_NAME
 from model_budget import estimate_input_tokens
 
 AUTO_AGENT_ID = "auto"
@@ -32,6 +33,12 @@ TRIAGE_MAX_OUTPUT_TOKENS = 220
 MIN_LEADIN_BEFORE_ATTACHMENT = 24
 MAX_MULTI_SPECIALISTS = 3
 MAX_CLARIFY_QUESTION_CHARS = 360
+# Triage only picks a specialist, so a small fast model is enough. Pinning it skips the router's
+# reasoning models, which took 5-38 s for the same answer (see docs/lab-configuration-and-cost.md).
+DEFAULT_TRIAGE_ROUTER_MODELS = ("gpt-4.1-mini",)
+MAX_TRIAGE_ROUTER_MODELS = 8
+TRIAGE_PIN_COOLDOWN_SECONDS = 300.0
+ROUTER_CONTROLS_HEADERS = {"Foundry-Features": "ModelRouterControls=V1Preview"}
 
 LOGGER = logging.getLogger("uvicorn.error")
 
@@ -215,6 +222,49 @@ def fallback_target(registry: dict[str, dict]) -> dict:
 def triage_model_for(settings) -> str:
     """Return WORKBENCH_TRIAGE_MODEL if set, falling back to agent_creation_model."""
     return settings.triage_model or settings.creation.model
+
+
+def parse_triage_router_models(raw) -> tuple[str, ...]:
+    """Parse WORKBENCH_TRIAGE_ROUTER_MODELS: unset uses the default, blank turns pinning off."""
+    if raw is None:
+        return DEFAULT_TRIAGE_ROUTER_MODELS
+    if not isinstance(raw, str):
+        raise ValueError("WORKBENCH_TRIAGE_ROUTER_MODELS must be a comma-separated list of model names")
+    models: list[str] = []
+    for part in raw.split(","):
+        name = part.strip()
+        if not name:
+            continue
+        if not DEPLOYMENT_NAME.fullmatch(name):
+            raise ValueError("WORKBENCH_TRIAGE_ROUTER_MODELS must be a comma-separated list of model names")
+        if name not in models:
+            models.append(name)
+    if len(models) > MAX_TRIAGE_ROUTER_MODELS:
+        raise ValueError(f"WORKBENCH_TRIAGE_ROUTER_MODELS accepts at most {MAX_TRIAGE_ROUTER_MODELS} model names")
+    return tuple(models)
+
+
+def is_model_router_deployment(deployment) -> bool:
+    """A Foundry model-router deployment is recognised by "router" in its name, as in the hosted runtime."""
+    return isinstance(deployment, str) and "router" in deployment.casefold()
+
+
+def triage_router_options(deployment, router_models) -> dict:
+    """Extra request options that limit the model router to ``router_models`` for one triage call.
+
+    Per-request router controls are a preview feature: without the Foundry-Features header the router
+    silently ignores ``routing_config``. A plain model deployment gets no extra options.
+    """
+    if not router_models or not is_model_router_deployment(deployment):
+        return {}
+    return {
+        "extra_headers": dict(ROUTER_CONTROLS_HEADERS),
+        "extra_body": {"routing_config": {
+            "mode": "cost",
+            "models": list(router_models),
+            "session_affinity": {"strategy": "none"},
+        }},
+    }
 
 
 def extract_intent_excerpt(prompt, max_chars: int = MAX_EXCERPT_CHARS) -> str:

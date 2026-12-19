@@ -285,7 +285,23 @@ How the Lab counts a model request:
   `model_preview_encrypted_reasoning` omits `"model-router"` by default. Calls
   routed through Model Router are bounded only by the Lab's global caps unless a
   limit is explicitly configured for the Router deployment itself.
-- **Azure reference list prices and Model Router routing fee:** Model Router
+- **Auto-route triage speed:** The triage call is one short classification. When
+  its deployment is a Model Router (the name contains `router`), the Lab pins the
+  router to `gpt-4.1-mini` for that call only. It sends the header
+  `Foundry-Features: ModelRouterControls=V1Preview` and a per-request
+  `routing_config` (`mode: cost`, `models: ["gpt-4.1-mini"]`, no session
+  affinity). Without the pin the router often picked a reasoning model, and triage
+  took about 5.5 s (4.7 s to 38 s). With the pin it takes about 1.5 s. Set
+  `WORKBENCH_TRIAGE_ROUTER_MODELS` to a comma-separated list of model names (up to
+  8, names only, no versions) to change the pin. Set it to an empty value to turn
+  the pin off. A plain model deployment never gets the header or `routing_config`.
+  The pinned models must be in the router deployment's model subset. If Foundry
+  rejects the pin with HTTP 400 (for example, the model is not available), the Lab
+  logs `workbench_triage_router_pin_rejected`, retries once without the pin, and
+  skips the pin for 5 minutes. Auto-route keeps working. The optional 7-model
+  `model-router-triage` subset has no `gpt-4.1-mini`, so on that deployment set
+  `WORKBENCH_TRIAGE_ROUTER_MODELS` to one of its models, or to empty. The
+  specialist call that follows is not affected.- **Azure reference list prices and Model Router routing fee:** Model Router
   adds a `$0.14 / 1M` input-token routing fee (`Model Routers GL 1M Tokens` in
   Azure Retail Prices) on top of the underlying routed model's token rates.
   Saved Global Standard list rates for `westus3` (retrieved `2026-12-08`) live
