@@ -482,6 +482,11 @@ export default function ChatWorkspace() {
     newChat(agentId)
   }
 
+  function showRecordedAnswer(scenario?: DemoScenario) {
+    if (scenario && config?.mode === 'preview')
+      void conversation.showRecorded(scenario.templateId, scenario.input)
+  }
+
   function tryShowcaseExample(target: Agent, scenario?: DemoScenario) {
     if (busy || historyBusy) return
     const input = scenario?.input ?? target.prompts[0]?.text ?? ''
@@ -494,6 +499,7 @@ export default function ChatWorkspace() {
       if (scenario) {
         clearDemoChecks(scenario.id)
         conversation.setActiveDemo(scenario)
+        showRecordedAnswer(scenario)
       }
       setTimeout(() => editor.current?.focus(), 0)
     }
@@ -623,6 +629,7 @@ export default function ChatWorkspace() {
         resetConversation(target.id, scenario.input)
         clearDemoChecks(scenario.id)
         conversation.setActiveDemo(scenario)
+        showRecordedAnswer(scenario)
       },
     )
   }

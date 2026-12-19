@@ -154,6 +154,7 @@ export function ChatConversation({
     activeDemo,
     importedBlueprint,
     attachment,
+    recorded,
     setDraft,
     setTurns,
     setDirty,
@@ -270,7 +271,8 @@ export function ChatConversation({
     : draft === seed
       ? 'example'
       : 'typed'
-  const isEmpty = !turns.length && !pending && !streaming && !activeDemo
+  const isEmpty =
+    !turns.length && !pending && !streaming && !activeDemo && !recorded
   const onRetry =
     agent &&
     (draft.trim() || attachment) &&
@@ -513,6 +515,7 @@ export function ChatConversation({
                 turnStartedAt={turnStartedAt}
                 error={error}
                 activeDemo={activeDemo}
+                recorded={recorded}
                 isDemoInput={draft.trim() === activeDemo?.input.trim()}
                 bottom={bottom}
                 latestAnswer={latestAnswer}

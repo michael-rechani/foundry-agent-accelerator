@@ -53,6 +53,7 @@ from library_preview import (
 )
 from model_budget import ModelBudgetWait, ModelBudgets, estimate_input_tokens, measured_answer_tokens, validate_model_limits
 from mcp_tools import MCPToolPlane, default_mcp_tool_plane, mcp_router
+from recorded_answers import recorded_answers_router
 from request_guard import (
     BodyReadTimeout, ContentFilterBlocked, MAX_REQUEST_BYTES, RateGate, RequestRejected, api_error,
     is_content_filter_error, read_bounded_body, read_json_body, record_request_failure, request_allowed,
@@ -2291,5 +2292,6 @@ def create_app(
     application.include_router(design_loop.router)
     application.include_router(mcp_router(settings, mcp_plane))
     application.include_router(AgentBundles(settings).router)
+    application.include_router(recorded_answers_router(settings))
     application.mount("/", StaticFiles(directory=ROOT / "static", html=True, check_dir=False), name="static")
     return application

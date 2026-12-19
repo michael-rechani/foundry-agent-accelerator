@@ -1,4 +1,4 @@
-import type { RefObject } from 'react'
+import { useEffect, type RefObject } from 'react'
 import type { ChatFailure } from './chat-failure'
 import { ChatError } from './ChatError'
 import { UserMessage } from './UserMessage'
@@ -13,6 +13,7 @@ import { DESIGNER_ID } from './agent-designer'
 import { stripStreamingSpec } from './agent-spec'
 import { liveToolLabel } from './answer-steps'
 import { routingStatusLabel } from './auto-route'
+import type { RecordedState } from './recorded-answer'
 import { StreamingMessage } from './StreamingMessage'
 import type { StreamingState } from './use-conversation'
 import { WaitingIndicator } from './WaitingIndicator'
@@ -34,6 +35,7 @@ export function ChatMessages({
   turnStartedAt = null,
   error,
   activeDemo,
+  recorded = null,
   isDemoInput,
   bottom,
   latestAnswer,
@@ -69,6 +71,8 @@ export function ChatMessages({
   turnStartedAt?: number | null
   error: ChatFailure | null
   activeDemo: DemoScenario | null
+  // The preview's recorded answer for the example on screen, if it has one.
+  recorded?: RecordedState | null
   isDemoInput: boolean
   bottom: RefObject<HTMLDivElement | null>
   latestAnswer: RefObject<HTMLElement | null>
@@ -102,6 +106,19 @@ export function ChatMessages({
     : null
   const showStreaming =
     busy && !!streamed && (streamed.text.length > 0 || streamed.draftingSpec)
+  const recordedTurn =
+    recorded?.status === 'ready' && !turns.length && !pending && !busy
+      ? recorded.turn
+      : null
+  const listed = recordedTurn ? [recordedTurn] : turns
+  const recordedId = recordedTurn?.result.request_id
+  useEffect(() => {
+    if (!recordedId) return
+    const answer = latestAnswer.current
+    ;(answer?.previousElementSibling ?? answer)?.scrollIntoView({
+      block: 'start',
+    })
+  }, [recordedId, latestAnswer])
   const waitingActivity = busy
     ? streaming?.tool
       ? liveToolLabel(streaming.tool)
@@ -123,16 +140,26 @@ export function ChatMessages({
         />
       )}
       {activeDemo && !turns.length && isDemoInput && !pending && (
-        <DemoBrief scenario={activeDemo} showExpected />
+        <DemoBrief
+          scenario={activeDemo}
+          showExpected
+          recordedShown={!!recordedTurn}
+        />
       )}
-      {(turns.length > 0 || !!pending || busy) && (
+      {recorded?.status === 'loading' && !turns.length && (
+        <p className="recorded-loading" role="status">
+          Loading the recorded answer for this example…
+        </p>
+      )}
+      {(listed.length > 0 || !!pending || busy) && (
         <div className="message-list">
-          {turns.map((turn, index) => (
+          {listed.map((turn, index) => (
             <ConversationTurn
               key={`${turn.result.request_id}-${index}`}
               turn={turn}
               demo={
                 index === 0 &&
+                !turn.recorded &&
                 activeDemo &&
                 turn.question.trim() === activeDemo.input.trim()
                   ? activeDemo
@@ -142,8 +169,8 @@ export function ChatMessages({
               agentLabels={agentLabels}
               foundryPortal={isPreview ? null : config?.foundry_portal}
               agentName={turn.result.routing ? turn.result.agent : agent?.agent}
-              answerRef={index === turns.length - 1 ? latestAnswer : undefined}
-              latest={index === turns.length - 1}
+              answerRef={index === listed.length - 1 ? latestAnswer : undefined}
+              latest={index === listed.length - 1}
               plain={plain}
               templates={templates}
               onCreateFromTemplate={onCreateFromTemplate}
@@ -164,20 +191,24 @@ export function ChatMessages({
               onCopy={onCopy}
               onRate={(rating) => onRate(index, rating)}
               onTryAgain={
-                index === turns.length - 1 && !pending ? onTryAgain : undefined
+                index === listed.length - 1 && !pending && !turn.recorded
+                  ? onTryAgain
+                  : undefined
               }
               busy={busy || historyBusy}
               followUps={
-                turn.result.routing?.action === 'clarify'
-                  ? clarifyFollowUps(
-                      config?.agents ?? [],
-                      config?.auto_route?.targets,
-                    )
-                  : followUpsFor(
-                      turn.result.routing
-                        ? turn.result.routing.target_agent_id
-                        : agent?.id,
-                    )
+                turn.recorded
+                  ? []
+                  : turn.result.routing?.action === 'clarify'
+                    ? clarifyFollowUps(
+                        config?.agents ?? [],
+                        config?.auto_route?.targets,
+                      )
+                    : followUpsFor(
+                        turn.result.routing
+                          ? turn.result.routing.target_agent_id
+                          : agent?.id,
+                      )
               }
               onFollowUp={onFollowUp}
             />

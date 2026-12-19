@@ -42,4 +42,7 @@ export type Turn = {
   // Earlier answers to this same question, oldest first, kept after "Try
   // again". Like a rating, they live only in this tab and the exported file.
   earlier?: Result[]
+  // Set only on the answer the local preview shows from a past live run. It is
+  // not a live reply, so it is never saved, rated or asked again.
+  recorded?: { label: string; docsUrl: string }
 }

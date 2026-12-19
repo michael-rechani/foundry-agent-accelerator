@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { parseRoutingInfo, type RoutingStatus } from './auto-route'
 import type { ImportedBlueprint } from './bundle-import'
 import type { ChatFailure } from './chat-failure'
@@ -6,6 +6,14 @@ import type { Turn } from './conversation-types'
 import type { DemoScenario } from './demo-scenarios'
 import type { AttachedDocument } from './file-attachments'
 import { readModelObservation } from './model-observation'
+import { preloadMarkdown } from './markdown-loader'
+import { loadRecordedAnswer } from './recorded-answer-client'
+import {
+  pause,
+  recordedTurn,
+  REVEAL_MS,
+  type RecordedState,
+} from './recorded-answer'
 import { parseSources } from './sources'
 
 export type SavedVersion = { id: string; _etag: string }
@@ -44,8 +52,38 @@ export function useConversation(defaultAgent: string | undefined) {
     useState<ImportedBlueprint | null>(null)
   const [attachment, setAttachment] = useState<AttachedDocument | null>(null)
   const [thread, setThread] = useState(newThread)
+  // The preview's recorded answer for the example on screen; never a live turn.
+  const [recorded, setRecorded] = useState<RecordedState | null>(null)
+  const recordedRun = useRef<AbortController | null>(null)
+  useEffect(() => () => recordedRun.current?.abort(), [])
+
+  function dropRecorded() {
+    recordedRun.current?.abort()
+    recordedRun.current = null
+    setRecorded(null)
+  }
+
+  // Loads the recorded answer, then shows it after a short cosmetic pause. If
+  // none is recorded the example looks exactly as it did before.
+  async function showRecorded(templateId: string, question: string) {
+    dropRecorded()
+    const run = new AbortController()
+    recordedRun.current = run
+    const answer = await loadRecordedAnswer(templateId, run.signal)
+    if (run.signal.aborted || !answer) return
+    setRecorded({ status: 'loading' })
+    // The formatter is fetched during the pause, so the answer opens fully
+    // formed. A slow fetch never holds the answer back past the pause.
+    await Promise.all([
+      pause(REVEAL_MS, run.signal),
+      Promise.race([preloadMarkdown(), pause(REVEAL_MS, run.signal)]),
+    ])
+    if (!run.signal.aborted)
+      setRecorded({ status: 'ready', turn: recordedTurn(answer, question) })
+  }
 
   function reset(agentId: string, initialDraft = '') {
+    dropRecorded()
     setSelected(agentId)
     setThread(newThread())
     setTurns([])
@@ -68,6 +106,7 @@ export function useConversation(defaultAgent: string | undefined) {
   }
 
   function restore(agentId: string, version: SavedVersion, stored: Turn[]) {
+    dropRecorded()
     setSaved(version)
     setSelected(agentId)
     setThread(newThread())
@@ -119,6 +158,7 @@ export function useConversation(defaultAgent: string | undefined) {
     importedBlueprint,
     attachment,
     thread,
+    recorded,
     setDraft,
     setTurns,
     setPending,
@@ -134,6 +174,7 @@ export function useConversation(defaultAgent: string | undefined) {
     reset,
     prefill,
     restore,
+    showRecorded,
   }
 }
 

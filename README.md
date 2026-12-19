@@ -11,7 +11,7 @@
 
 **Foundry Agent Accelerator** is a sample for building, testing and deploying AI agents on Microsoft Foundry inside a private Azure network. Its browser app is the **Foundry Agent Lab** ("the Lab"), and the app's code is in the [`workbench/`](workbench/) folder.
 
-- **In 5 minutes, with no Azure:** open the [Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/), a static GitHub Pages site that shows the private network, the request flows and the Terraform file behind each service. Or run the Lab on your machine or in [GitHub Codespaces](workbench/README.md#github-codespaces); the first install takes several minutes. The local preview makes **no model calls**: **Try example** fills in a sample input and shows what a good reply should cover, not a live answer.
+- **In 5 minutes, with no Azure:** open the [Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/), a static GitHub Pages site that shows the private network, the request flows and the Terraform file behind each service. Or run the Lab on your machine or in [GitHub Codespaces](workbench/README.md#github-codespaces); the first install takes several minutes. The local preview makes **no model calls**: **Try example** fills in a sample input and shows a real answer recorded from an earlier live run, labelled as recorded, plus what a good reply should cover. It is not a live answer.
 - **A real deployment:** Terraform puts the Lab, a Foundry project with models and agents, Cosmos DB, AI Search and private networking into your Azure subscription. **It is not a low-cost starter.** The resources and the model calls are billed while they run, so get cost approval first. See [Lab configuration, storage, and cost](docs/lab-configuration-and-cost.md).
 - **Who it is for:** architects and field engineers who want to show or assess Foundry agents, operators who deploy the Azure resources, and developers who extend the sample agents.
 - **What the agents are:** samples. They use fictional data, they aren't production software, and no person has signed them off (their scorecards say **Waiting for a person**). This isn't an official Microsoft product.
@@ -40,7 +40,7 @@
 | --- | --- | --- | --- |
 | Needs Azure | No | No | Yes |
 | Model calls | None | **None** | Yes, billable |
-| What you see | Architecture, request flows, Terraform per service | The Lab's pages. **Try example** shows a sample input and what a good reply should cover. Publishing, agent calls and Cosmos DB are disabled ([access](docs/lab-pages-and-access.md#access)). | Real agent replies, the served model, trace links, saved chats, Voice Live and, if enabled, publishing. |
+| What you see | Architecture, request flows, Terraform per service | The Lab's pages. **Try example** shows a sample input, a labelled recorded real answer and what a good reply should cover. Publishing, agent calls and Cosmos DB are disabled ([access](docs/lab-pages-and-access.md#access)). | Real agent replies, the served model, trace links, saved chats, Voice Live and, if enabled, publishing. |
 
 | I want to... | Start here |
 | --- | --- |

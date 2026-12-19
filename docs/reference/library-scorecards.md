@@ -440,9 +440,10 @@ Foundry through the peered VNet.
 
 ```powershell
 python scorecards.py write   # rebuild the Lab's copy of the results
+python export_recorded_answers.py write   # rebuild the preview's recorded answers
 ```
 
-A sign-off covers the exact answers a person read and the checks and rubric they
+A sign-off covers
 read them against, so an agent that had one stops
 building ("the answers changed after the sign-off") until a person reads the new
 answers and signs off again. `library_runs.py` never records a sign-off. Until
@@ -458,6 +459,22 @@ recording and 2 when it can't read the evidence or an agent has no cases.
 `record` returns 0 when everything is saved, 1 when a run was cut short (what's
 saved is kept), 2 when nothing was sent (no `--yes`, CI, a bad option or no
 endpoint) and 130 after Ctrl+C.
+
+## Recorded answers for the local preview
+
+The local preview makes no model calls, so **Try example** shows a real answer
+from this evidence instead. [export_recorded_answers.py](../../evaluations/export_recorded_answers.py)
+copies one passing answer for each agent's example case into
+`workbench/recorded_answers.json`: the answer text, agent, case, date and the
+model that served it. It copies no prompts and edits no text. The Lab labels the
+answer as recorded, with its date, and never shows it as live.
+
+```powershell
+python export_recorded_answers.py write   # regenerate workbench/recorded_answers.json
+python export_recorded_answers.py check   # fail if the file is out of date
+```
+
+CI runs `check`. A deployed Lab doesn't serve these answers.
 
 ## Related content
 
