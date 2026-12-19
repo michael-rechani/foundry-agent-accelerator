@@ -289,7 +289,7 @@ class CriteriaTests(unittest.TestCase):
             self.assertEqual(criterion["data_mapping"]["query"], "{{item.query}}")
             self.assertEqual(criterion["data_mapping"]["response"], "{{item.response}}")
         mapped = {c["name"]: "tool_definitions" in c["data_mapping"] for c in criteria}
-        self.assertEqual(mapped, {"task_adherence": True, "intent_resolution": False, "task_completion": True,
+        self.assertEqual(mapped, {"task_adherence": True, "intent_resolution": True, "task_completion": True,
                                   "tool_call_accuracy": True})
 
     def test_no_tool_definitions_are_mapped_for_an_agent_without_tools(self):
