@@ -315,6 +315,17 @@ and optional resources.
   }
   ```
 
+- <a id="evaluation-judge-deployment"></a>**Evaluation judge deployment (opt-in, off by default):** Foundry's built-in agent evaluators need a regular chat deployment as the judge model, and Foundry rejects `model-router` there. Add one small deployment through `additional_model_deployments` (no new variable or module). `gpt-5-mini` `2025-08-07` is a `GlobalStandard` GA model in `westus3` (at the time of writing the project had 2,000 units of quota for it, and `gpt-4.1-mini` was marked Legacy). A judge needs about `capacity = 50`: at `10`, parallel grading was throttled with HTTP 429 ([Foundry evaluations guide](../docs/evaluations.md#staging-prerequisites)).
+
+  `deploy.ps1` reads only `terraform/terraform.tfvars.json`, so set it there (the file is ignored by Git):
+
+  ```json
+  "additional_model_deployments": {
+    "gpt-5-mini": { "name": "gpt-5-mini", "version": "2025-08-07", "sku_name": "GlobalStandard", "capacity": 50 }
+  }
+  ```
+
+  On the manual path, the same entry in HCL is `additional_model_deployments = { "gpt-5-mini" = { name = "gpt-5-mini", version = "2025-08-07", capacity = 50 } }`. Merge it with any extra deployments you already have; the quota preflight counts it. The plan should show one new deployment (`extra-gpt-5-mini`) and no other change. **Cost:** the deployment costs nothing while idle and bills only the tokens the judge reads and writes, at the public `gpt-5-mini` rate (about $0.25 per 1M input and $2 per 1M output tokens; check the Azure pricing page). `capacity` is a speed limit, not a charge. Nothing calls it unless someone runs an evaluator with `--judge-model gpt-5-mini`. To remove it, delete the entry and apply.
 - **Encrypted reasoning & Lab integration:** `model_preview_encrypted_reasoning` marks known `gpt-4.1`/`gpt-4.1-mini` deployments (omits `"model-router"` by default because its routed-model subset includes reasoning models; see [preview reasoning](../docs/agent-creation.md#tool-enabled-previews-and-encrypted-reasoning) and separate opt-in `hosted_agent_encrypted_reasoning`). The Lab reads `platform_state` for Router defaults unless overridden by `agent_creation_model`; update `prebuilt_agent_models` after republishing a hosted agent to match its active deployment for admission budgeting.
 - **Model Router PUT readback caveat (#522):** The module sends custom routing in the documented deployment PUT and runs a strict management-plane readback (ignoring model order, rejecting duplicates/mismatches). Because [azapi#1136](https://github.com/Azure/terraform-provider-azapi/issues/1136) reports PUT routing can be ignored, treat a failed readback as an unsafe partial deployment—do not send traffic until corrected and verified, and allow up to 5 minutes for routing updates to take effect.
 - **AI Search cost & SLA:** Largest fixed cost. Defaults to `ai_search_sku = "standard"` (~$250–350/mo) and `ai_search_replica_count = 1` (no SLA; 2 = read SLA, 3 = read-write SLA, scaled in place). Dev overrides `ai_search_sku = "basic"` (~$73/mo). Changing `ai_search_sku` replaces the Search service and deletes indexes—confirm zero indexes and zero Foundry vector stores first.

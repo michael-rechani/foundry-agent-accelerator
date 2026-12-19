@@ -97,9 +97,13 @@ uses GA `project.evaluators.create_version(...)`; the named-agent client
   [deployment procedure](../hosted-agents/README.md#deployment-walkthrough)
   before running live evaluation. Local edits and `--prompt-version` /
   `--source-revision` flags do not deploy anything.
-- **Judge deployment & quota:** Use an existing chat-completion deployment
-  (`--judge-model`, e.g., `gpt-4.1`) in a supported evaluation region. Foundry
-  grades rows in parallel: capacity `10` (10k TPM / 10 RPM) throttled 11/25
+- **Judge deployment & quota:** Use a regular chat-completion deployment
+  (`--judge-model`, e.g., `gpt-5-mini`) in a supported evaluation region.
+  **Foundry rejects `model-router` as a judge**, so a project that only has the
+  router needs one small extra deployment; the opt-in
+  [judge deployment](../terraform/README.md#evaluation-judge-deployment) adds
+  `gpt-5-mini` at capacity `50` and costs nothing until the judge is used.
+  Foundry grades rows in parallel: capacity `10` (10k TPM / 10 RPM) throttled 11/25
   rows with HTTP 429 in the private Lab; **capacity `50`** is the working
   baseline ([model capacity](../terraform/README.md#1-configure-inputs-and-state)).
 - **RBAC & private storage rule:**
