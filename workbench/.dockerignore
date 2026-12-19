@@ -13,6 +13,7 @@ verify_private.py
 !agents.json
 !agent_scorecards.json
 !recorded_answers.json
+!use_case_library.json
 !agent_runtime/
 agent_runtime/*
 !agent_runtime/main.py

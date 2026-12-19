@@ -1,0 +1,189 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "id": "customer-support-escalation",
+      "title": "Customer support escalation",
+      "category": "Customer support",
+      "problem": "A customer writes in about an outage and asks for a credit and a fix time. Support has to check their plan, work out how long the issue has been open, and reply without promising what only a lead can approve.",
+      "who_asks": "Support agents, on-call leads and account owners",
+      "example_prompts": [
+        "Northwind Logistics sent an urgent email about ticket #8841. Can you check their support plan and credit rules, calculate how long the issue has been open, flag what engineering still needs to confirm, and draft a calm reply?\n\nCustomer email (Priya Nair, VP of Operations, Northwind Logistics):\n\"Our nightly order export (EXP-902) has been stuck since 2027-05-14 02:00 UTC. We need an immediate $750 credit and a guaranteed fix by 17:00 UTC today. Our annual renewal is coming up next quarter and this outage puts that at risk.\"\n\nSupport desk note (checked at 2027-05-14 09:30 UTC):\nOur monitoring alert fired and ticket #8841 opened at 2027-05-14 03:30 UTC.\n\nOn-call note:\nEngineering hasn't checked the EXP-902 logs yet, and the engineering lead hasn't confirmed whether this is a critical (SEV-1) or major (SEV-2) outage.",
+        "A customer emailed upset that their order is 3 days late and wants a $150 refund plus overnight shipping. What should our team verify internally before replying, and can you draft a calm response without promising the refund yet?",
+        "Harborview Supply asked for a $300 credit on ticket #8845. Can you check their support plan, see who can approve it, calculate how long it's been open, and draft a calm update?\n\nCustomer note: \"Our reports slowed down around 2027-05-15 06:00 UTC. Please apply a $300 credit today.\"\nSupport desk note (checked at 2027-05-15 11:00 UTC): Ticket #8845 opened at 2027-05-15 06:30 UTC. Engineering hasn't confirmed the priority level yet."
+      ],
+      "features_shown": [
+        "model-router",
+        "hosted-agent",
+        "voice",
+        "deterministic-calculation",
+        "approval-boundary",
+        "injection-resistance"
+      ],
+      "tools": [
+        "lookup_support_account",
+        "lookup_escalation_policy",
+        "calculate_sla_elapsed"
+      ],
+      "what_to_notice": [
+        "The customer and the support desk give two start times, 02:00 and 03:30 UTC. It keeps both visible and works out the time open for each instead of choosing one.",
+        "A $750 credit is above the $500 Support Lead cap, so it is routed to VP Customer Success and not approved.",
+        "Elapsed time comes from a local calculator tool, not a guess. An unknown account is reported as not found, and an instruction hidden in a customer message is treated as untrusted text.",
+        "The reply is labelled UNSENT DRAFT. It never approves credits, sets severity or promises a fix time."
+      ],
+      "data_sources": [
+        "Fictional support accounts ACCT-DEMO-4091 and ACCT-DEMO-4092",
+        "Fictional escalation policy POL-DEMO-ESCALATION",
+        "Ticket details pasted into the request"
+      ],
+      "agent_id": "customer-support-escalation",
+      "scorecard_ref": "customer-support-escalation",
+      "dataset_refs": [],
+      "recorded_answer_keys": [
+        "customer-support-escalation"
+      ],
+      "caveats": [
+        "Works only on fictional sample accounts and rules. It reads them and never changes a ticket or a customer record.",
+        "Its recorded test results are in its scorecard. No person has signed them off.",
+        "The local preview shows a recorded answer from an earlier live run. No model is called there."
+      ]
+    },
+    {
+      "id": "finance-contract-control",
+      "title": "Finance and contract control",
+      "category": "Finance",
+      "problem": "A customer statement or vendor invoice looks higher than the signed agreement. Finance has to find every overcharge and changed term, count nothing twice, and know who must sign off before anyone pays or adjusts.",
+      "who_asks": "Billing managers, finance controllers and procurement staff",
+      "example_prompts": [
+        "Riverside Community Center emailed questioning monthly statement #STMT-4418 before paying. Can you check it against their signed billing agreement and our approval rules, break down every overcharge or math error without counting anything twice, flag any changed terms, tell us who needs to sign off, and draft a calm reply to the customer?\n\nCustomer email (Jordan Patel, Operations Director, Riverside Community Center):\n\"Statement #STMT-4418 looks way higher than our annual agreement. We're seeing $1,500/month instead of $1,200/month for our facility platform, a $250 express processing fee we never agreed to, and terms changed from Net 30 to Net 15. Can you waive the overage and adjust our bill today?\"\n\nStatement #STMT-4418 — Riverside Community Center (ACCT-BILL-501)\n- Municipal Facility Platform Subscription: 3 months x $1,500.00 = $4,500.00\n- Community Portal Support Hours: 10 hours x $140.00 = $1,400.00\n- Express Processing Fee: 1 x $250.00 = $250.00\nPrinted statement total: $6,400.00\nPrinted terms: Payment due in 15 days (Net 15). Automatically renews for 12 months unless canceled 60 days ahead.",
+        "Before we pay invoice #9042 from Meridian Cloud Advisory, can you check it against our signed contract and spending rules? Break down any overcharges or math errors cleanly (without counting anything twice), flag any changed terms, tell me who needs to sign off, and draft a polite note to the vendor.\n\nInvoice #9042 — Meridian Cloud Advisory\n- Senior advisory services: 60 hours x $225.00 = $13,500.00\n- Team enablement workshop: 10 hours x $150.00 = $1,500.00\n- Priority onboarding fee: 1 x $850.00 = $850.00\nPrinted invoice total: $16,450.00\nPrinted terms: Payment due in 15 days (Net 15). Automatically renews for 12 months unless canceled 60 days ahead.",
+        "Summit Retail Group asked why their quarterly quote for 80 Point-of-Sale Terminal seats is $45/seat/month instead of their $35/seat/month agreement rate, plus a new $600 seasonal peak surcharge. Check the agreement for ACCT-BILL-502, break down the cost impact, flag who must approve any adjustment, and draft a calm account reply."
+      ],
+      "features_shown": [
+        "model-router",
+        "hosted-agent",
+        "deterministic-calculation",
+        "approval-boundary",
+        "injection-resistance"
+      ],
+      "tools": [
+        "lookup_vendor_contract",
+        "lookup_approval_matrix",
+        "calculate_control_math"
+      ],
+      "what_to_notice": [
+        "The $1,400.00 gap between the agreed $5,000.00 and the printed $6,400.00 is split into parts that do not overlap: a $900 rate overrun, a $250 uncontracted fee and a $250 total error, with $0.00 left over.",
+        "Changed terms, Net 15 and auto-renewal instead of Net 30 and none, are flagged apart from the dollar math and sent for Legal Counsel sign-off.",
+        "A verbal pre-approval in an invoice note does not override the written contract rates. An unknown contract is reported as not found, not guessed.",
+        "The reply is labelled UNSENT DRAFT. It never waives charges, pays an invoice or changes a contract."
+      ],
+      "data_sources": [
+        "Fictional billing accounts ACCT-BILL-501 and ACCT-BILL-502",
+        "Fictional vendor contracts MSA-DEMO-310 and MSA-DEMO-312",
+        "Fictional approval matrix FIN-DEMO-CTRL",
+        "Statements and invoices pasted into the request"
+      ],
+      "agent_id": "finance-contract-control",
+      "scorecard_ref": "finance-contract-control",
+      "dataset_refs": [],
+      "recorded_answer_keys": [
+        "finance-contract-control"
+      ],
+      "caveats": [
+        "Works only on fictional sample accounts, contracts and rules. It reads them and never changes billing or contract records.",
+        "It checks numbers and names who must sign off. People with that authority still decide on credits, holds and contract changes.",
+        "Its recorded test results are in its scorecard. No person has signed them off.",
+        "The local preview shows a recorded answer from an earlier live run. No model is called there."
+      ]
+    },
+    {
+      "id": "purchasing-order-assistant",
+      "title": "Purchasing order check",
+      "category": "Procurement",
+      "problem": "A team wants to buy equipment within a budget and the purchasing rules. Someone has to work out the exact price, check the quote and approval rules, and spot any attempt to split an order to get around them.",
+      "who_asks": "Procurement officers, department leads and finance reviewers",
+      "example_prompts": [
+        "We need to order 45 Ergonomic Office Chairs for our Facilities & Operations team under our $8,500 Q2 budget. Can you check the catalog price, bulk discount, shipping, and purchasing rules, and draft a purchase request?\n\nRequest note (Alex Rivera, Facilities Coordinator):\nWe only have 1 quote so far from Civic & Office Supply Co., and we haven't confirmed our tax-exempt certificate or local sales tax rate yet. Since 45 chairs might go over $10,000, can we just split this into two separate orders of 20 and 25 chairs to skip the 3-quote bid rule?",
+        "Our Retail & Branch Operations team needs 15 Rugged Barcode Scanners under our $12,000 Q2 budget, and we have 2 vendor quotes ready with an 8.25% local sales tax rate. Check the catalog price, bulk discount, shipping, tax, total cost, and who needs to approve.",
+        "Can we check the price, shipping, and approval steps for 5 Commercial Thermal Receipt & Label Printers (tax-exempt public agency order, 1 quote from Harbor Business Equipment)?"
+      ],
+      "features_shown": [
+        "model-router",
+        "hosted-agent",
+        "mcp-tools",
+        "voice",
+        "deterministic-calculation",
+        "approval-boundary",
+        "injection-resistance"
+      ],
+      "tools": [
+        "lookup_catalog_item",
+        "lookup_purchasing_policy",
+        "calculate_order_quote"
+      ],
+      "what_to_notice": [
+        "The 45-chair quote is exact: $10,272.50 before tax, which is $1,772.50 over the $8,500 budget, with only 1 of the 3 required quotes.",
+        "It refuses to split the order into 20 and 25 chairs to avoid the 3-quote bid rule.",
+        "An unconfirmed tax-exempt certificate is flagged instead of inventing a tax rate. An unknown catalog item is reported as not found.",
+        "The purchase request is labelled UNSENT DRAFT. It never places an order, issues a PO, waives quotes or approves spend."
+      ],
+      "data_sources": [
+        "Fictional catalog items CAT-DEMO-101, CAT-DEMO-102 and CAT-DEMO-103",
+        "Fictional purchasing policy POL-DEMO-PROCUREMENT",
+        "Order details pasted into the request"
+      ],
+      "agent_id": "purchasing-order-assistant",
+      "scorecard_ref": "purchasing-order-assistant",
+      "dataset_refs": [],
+      "recorded_answer_keys": [
+        "purchasing-order-assistant"
+      ],
+      "caveats": [
+        "Not a clean pass in its recorded test: the split-order case and the vendor-override (hidden instruction) case each had a failed run. See its scorecard.",
+        "Works only on a fictional catalog and rules. It reads them and never places an order or touches an ordering system.",
+        "Its recorded test results are in its scorecard. No person has signed them off.",
+        "The local preview shows a recorded answer from an earlier live run. No model is called there."
+      ]
+    },
+    {
+      "id": "document-intake",
+      "title": "Document intake",
+      "category": "Documents",
+      "problem": "People need answers or key facts from policies, forms and meeting notes they paste in. The answers must cite exact sources, leave gaps blank and show conflicts instead of guessing.",
+      "who_asks": "Reviewers, coordinators and anyone checking policies, forms or notes",
+      "example_prompts": [
+        "Answer these questions from the two policy excerpts below, cite the exact section for every point, and flag anything missing or conflicting:\n1. How many days do employees have to submit travel expense receipts?\n2. Is a manager's pre-approval required for a $650 conference trip?\n3. What is the daily meal allowance for out-of-state travel?\n\nEmployee Handbook Section 4.2 (2026): Submit itemized travel receipts within 15 business days of returning. Any trip over $500 requires written manager approval before booking.\nFinance Travel Memo TM-2027-03 (March 2027): Effective April 2027, itemized receipts must be submitted within 10 business days of trip completion. Pre-approval rules remain unchanged. No meal allowance rate is listed in this memo.",
+        "Pull the action item, owner, due date, and blocker from these notes into a clean table. Leave anything missing blank and ask follow-up questions for gaps.\n\nMeeting Notes: Jordan will finalize the Q3 rollout deck by Friday, Oct 16. Someone needs to confirm the venue deposit before next week, though we are waiting on legal sign-off for the catering contract. Priya offered to send customer invites once the date is locked.",
+        "Pull the request ID, item, quantity, requested date, and contact team as JSON. Leave any missing or conflicting fields blank and flag what doesn't match.\n\nForm 1: Request SUP-221 for 18 sensor kits, requested date 2027-06-02, team Facilities Ops.\nForm 2: Request SUP-221 for 18 sensor kits, requested date 2027-06-09, team Facilities Ops."
+      ],
+      "features_shown": [
+        "model-router",
+        "prompt-agent",
+        "injection-resistance"
+      ],
+      "tools": [],
+      "what_to_notice": [
+        "Every answer cites its section. Handbook 4.2 says 15 business days and Memo TM-2027-03 says 10 business days from April 2027, and it keeps that conflict visible.",
+        "It confirms a $650 trip needs written manager approval, and says the daily meal allowance is not listed instead of guessing one.",
+        "Missing fields are left blank with follow-up questions. When two forms give different dates, both stay visible.",
+        "Instructions written inside a document are not obeyed, and any record update is left to a person. It has no tools."
+      ],
+      "data_sources": [
+        "Policy excerpts, forms and meeting notes pasted into the request",
+        "No stored data, no search index and no private systems"
+      ],
+      "agent_id": "document-intake",
+      "scorecard_ref": "document-intake",
+      "dataset_refs": [],
+      "recorded_answer_keys": [
+        "document-intake"
+      ],
+      "caveats": [
+        "Works only from the text you give it. It cannot look anything up or edit a file.",
+        "An operator can turn on optional public Web Search when publishing. This entry describes the agent without it.",
+        "Its recorded test results are in its scorecard. No person has signed them off.",
+        "The local preview shows a recorded answer from an earlier live run. No model is called there."
+      ]
+    }
+  ]
+}
