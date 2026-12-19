@@ -118,7 +118,7 @@ specialist chips. Runtime names, tool bindings, and receipt verification remain
 inspectable under **How I got this** and **Execution details**. Agent
 instruction and output-integrity changes take effect only after you publish a
 new agent version. Rebuilding the Lab alone doesn't change deployed agents.
-The deployment and approval follow-up is tracked in #244.
+The deployment and approval follow-up is tracked in [#244](https://github.com/michael-rechani/foundry-agent-accelerator/issues/244) (redeploy the Lab with the polished chat and agent switching).
 
 ### Saving, retention, and receipts
 

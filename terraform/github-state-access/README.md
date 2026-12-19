@@ -72,18 +72,18 @@ Use `terraform import` addresses matching `main.tf`, including each
 `github_actions_environment_variable.state` instance. Inventory existing IDs
 privately; do not recreate or duplicate the app/role/environment or publish
 protected inputs and plans. State adoption and the eventual infrastructure
-deployment identity remain acceptance items in #389/#393. A connectivity check
+deployment identity remain acceptance items in [#389](https://github.com/michael-rechani/foundry-agent-accelerator/issues/389) (private Terraform state backend) and [#393](https://github.com/michael-rechani/foundry-agent-accelerator/issues/393). A connectivity check
 alone does not complete either issue.
 
 ## Current Lab rollout
 
 The approved private backend HTTPS rule and the resources in this root were
-configured through management APIs during #389/#393. Private-only DNS and
+configured through management APIs during the [#393](https://github.com/michael-rechani/foundry-agent-accelerator/issues/393) rollout. Private-only DNS and
 certificate-validated HTTPS were verified from the actual Linux runner without
 reading or writing state. No jumpbox startup, disk change, public exception or
 grant to the runner VM identity was involved.
 
-PR #484 merged the connectivity workflow. Its approved main run
+The connectivity workflow ([#484](https://github.com/michael-rechani/foundry-agent-accelerator/issues/484)) is merged. Its approved main run
 [41948909763](https://github.com/michael-rechani/foundry-agent-accelerator/actions/runs/41948909763)
 passed private DNS, OIDC, namespace isolation and disposable-blob lease checks
 on the actual runner. No Terraform state contents were read or changed by it.
@@ -92,5 +92,5 @@ The new access resources are defined in this root but **not yet imported into
 Terraform state**. The runner's next reviewed plan must also retain
 `state_backend_private_endpoint_ips` and the existing registry/Foundry inputs
 so an inline-NSG apply does not remove any live exceptions. Both adoption tasks
-remain tracked in #389/#318. The jumpbox permission-removal condition is not yet
+remain tracked in [#389](https://github.com/michael-rechani/foundry-agent-accelerator/issues/389) and [#318](https://github.com/michael-rechani/foundry-agent-accelerator/issues/318). The jumpbox permission-removal condition is not yet
 met: a connectivity identity is not a verified Terraform infrastructure deployer.

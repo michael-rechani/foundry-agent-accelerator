@@ -190,7 +190,7 @@ prompt-only replies collapse with `workbench_prompt_reply_duplicate_collapsed`.
 
 > [!NOTE]
 > Foundry probes have occasionally stalled for 3–45 minutes while Foundry held
-> reads ~35 s before returning HTTP 408 (issue #126). The 5-second probe read
+> reads ~35 s before returning HTTP 408 ([#126](https://github.com/michael-rechani/foundry-agent-accelerator/issues/126)). The 5-second probe read
 > timeout is deliberate so stalls surface immediately.
 
 Azure Monitor raises alerts for 5 failures/throttles in 5 min, 3 degraded

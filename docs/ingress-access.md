@@ -95,7 +95,7 @@ terraform -chdir="workbench\infra" output -raw internal_ip
 
 ### Who uses the Lab today
 
-**Decision (#103): an operator presents the Lab (or uses an approved single-IP
+**Decision ([#103](https://github.com/michael-rechani/foundry-agent-accelerator/issues/103)): an operator presents the Lab (or uses an approved single-IP
 Front Door path); customers don't use it self-service yet.**
 
 - The environment is internal (`public_network_access = "Disabled"`) with default
@@ -173,12 +173,12 @@ Pattern B via [`Azure/avm-res-cdn-profile/azurerm`](https://registry.terraform.i
 
 **Rollout order (don't skip the 403 check):**
 
-1. Register `Microsoft.Cdn` and approve the public endpoint, Premium cost, and allowed IP in #240.
+1. Register `Microsoft.Cdn` and approve the public endpoint, Premium cost, and allowed IP (this repository records that approval in [#240](https://github.com/michael-rechani/foundry-agent-accelerator/issues/240)).
 2. Plan and apply with `front_door_ingress_allow_cidrs` set to Front Door's shared Private Link range in the same apply; verify only Front Door and Lab ingress/origin settings change.
 3. Before approving Private Link, confirm the WAF is attached and an unlisted IP receives `403`.
 4. Approve the pending Private Link connection(s) on the Container Apps environment (Front Door may emit a duplicate request—approve each matching request). If the first apply failed on the origin (`InternalError`) while pending, re-apply; if the origin is stuck in a failed state, re-save and adopt it with a temporary `import` block (`terraform import` cannot evaluate module `for_each`).
 5. Wait ~20 minutes for route propagation (`404` -> `403` for unlisted IPs) and verify `OriginHealthPercentage` reaches `100%`. Note: a WAF `403` proves blocking, not origin health. If health stays `0%`, check `FrontDoorHealthProbeLog` (`HTTP 403` / `OriginError` means Container Apps ingress is rejecting Front Door's shared Private Link range).
-6. Open the Front Door URL from your approved address and record the result in #240. Tear down by setting `enable_front_door = false` and applying (dev decision on 2026-10-12: keep up; see [Storage and cost](lab-configuration-and-cost.md#storage-and-cost)).
+6. Open the Front Door URL from your approved address and record the result (here, in [#240](https://github.com/michael-rechani/foundry-agent-accelerator/issues/240)). Tear down by setting `enable_front_door = false` and applying (dev decision on 2026-10-12: keep up; see [Storage and cost](lab-configuration-and-cost.md#storage-and-cost)).
 
 #### Operate and recover the draft Front Door
 
@@ -191,7 +191,7 @@ Pattern B via [`Azure/avm-res-cdn-profile/azurerm`](https://registry.terraform.i
   az rest --method patch --url "https://management.azure.com/subscriptions/<subscription_id>/resourceGroups/<resource_group>/providers/Microsoft.Cdn/profiles/<profile>/afdEndpoints/<endpoint>?api-version=2024-02-01" --body '{"properties":{"enabledState":"Enabled"}}'
   ```
 
-- **Logging:** With `enable_front_door = true`, Terraform manages `diag-front-door-240` sending `FrontDoorHealthProbeLog`, `FrontDoorWebApplicationFirewallLog`, and `FrontDoorAccessLog` to the private Log Analytics workspace. Environments with a pre-existing manual setting of that name must `terraform import` it before applying (#256).
+- **Logging:** With `enable_front_door = true`, Terraform manages `diag-front-door-240` sending `FrontDoorHealthProbeLog`, `FrontDoorWebApplicationFirewallLog`, and `FrontDoorAccessLog` to the private Log Analytics workspace. Environments with a pre-existing manual setting of that name must `terraform import` it before applying ([#256](https://github.com/michael-rechani/foundry-agent-accelerator/issues/256), Front Door diagnostic setting under Terraform).
 
 ## Shared application and HTTP requirements
 

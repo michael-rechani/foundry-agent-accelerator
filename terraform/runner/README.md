@@ -10,8 +10,11 @@ It reads the VNet and its NAT gateway without taking ownership of them.
 
 > [!IMPORTANT]
 > **The dev runner already exists and has remote state.** Live-state inventory
-> confirmed it during #389. Reconciliation and clean-plan checks remain tracked
-> in #318/#348. Do not recreate it or reimport resources already owned by its
+> confirmed it. Reconciliation and clean-plan checks remain tracked in
+> [#318](https://github.com/michael-rechani/foundry-agent-accelerator/issues/318)
+> (hand-added registry NSG rule) and
+> [#348](https://github.com/michael-rechani/foundry-agent-accelerator/issues/348)
+> (live VM disk and patch settings differ from the config). Do not recreate it or reimport resources already owned by its
 > state. New installations still require explicit approval for shared egress.
 
 > [!WARNING]
@@ -68,7 +71,7 @@ Use the [dedicated GitHub OIDC state identity](../github-state-access/README.md)
 the runner VM identity, for blob authorization. The approval-gated connectivity
 workflow verifies a disposable blob lease, never an actual state write or an
 infrastructure apply. Existing jumpbox access is a separately documented
-maintenance exception, not the normal deployment path. See #389/#393.
+maintenance exception, not the normal deployment path. See [#393](https://github.com/michael-rechani/foundry-agent-accelerator/issues/393) (one `deploy.ps1` for every stage).
 
 For approval-gated import-only access adoption and a full runner plan, use the
 [ARM-only planning workflow](../runner-plan-access/README.md). It persists
@@ -178,14 +181,16 @@ and Docker need the headroom. Change `vm_size` if you want to try it.
    To let the recording workflow reach the private Foundry account, also set
    `foundry_private_endpoint_ips` to the Foundry private endpoint addresses. This
    adds `AllowFoundryPrivateEndpointOutbound` (priority 130, TCP 443 to those
-   addresses only) through Terraform. Don't add it by hand (see #318). Find the
+   addresses only) through Terraform. Don't add it by hand: the registry rule
+   above was added by hand and had to be brought under Terraform
+   ([#318](https://github.com/michael-rechani/foundry-agent-accelerator/issues/318)). Find the
    addresses by resolving the account's private endpoint name from the runner.
    For backend access, also preserve the approved
    `state_backend_private_endpoint_ips` input on every runner plan.
    The clean `westus3` rollout manages the runner directly in remote Terraform
    state; GitHub is the normal state writer, and any non-GitHub writer needs a
    separately approved and documented exception (the legacy `import-live.ps1`
-   adoption helper was retired under #390/#393). Review the full plan and all
+   adoption helper was retired). Review the full plan and all
    private endpoint inputs before applying.
 3. Copy `backend.hcl.example` to ignored `backend.hcl` and fill in the secured
    state account.
@@ -288,7 +293,7 @@ only deallocates when none of them is busy.
   [`deploy-lab.yml`](../../.github/workflows/deploy-lab.yml) no longer starts
   it: a manual job targeting an offline runner cannot bootstrap itself. The
   runner-only rollout needs a separately approved way to bring a runner online;
-  none is established yet (#522). Do not use a local or jumpbox Azure write,
+  none is established yet. Do not use a local or jumpbox Azure write,
   or the GitHub-hosted starter in
   [`record-library-answers.yml`](../../.github/workflows/record-library-answers.yml),
   as a substitute without specific authorization. The runner service starts

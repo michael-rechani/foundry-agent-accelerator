@@ -43,18 +43,19 @@ in parallel because they touched different folders.
 | 1 | [#155](https://github.com/michael-rechani/foundry-agent-accelerator/issues/155): one source for the Lab module list | Nothing | No |
 | 1 | [#153](https://github.com/michael-rechani/foundry-agent-accelerator/issues/153): `request_id`, exception type and telemetry order in error handling | Nothing | Yes, on purpose |
 | 1 | [#166](https://github.com/michael-rechani/foundry-agent-accelerator/issues/166): validation gaps in the library checks and scorecards | Nothing | Yes, on purpose |
-| 2 | Admission A: `is_json` and `api_error` in `request_guard.py` | #153 | No |
+| 2 | Admission A: `is_json` and `api_error` in `request_guard.py` | [#153](https://github.com/michael-rechani/foundry-agent-accelerator/issues/153) | No |
 | 2 | Start-up A: tests for the three hosted `main.py` files that have none | Nothing | No (tests only) |
 | 3 | Admission B: `RateGate` in `request_guard.py` | Admission A | No |
 | 3 | Start-up B: `hosted-agents/hosted_runtime.py` | Start-up A | No |
-| 3 | Validation A: `workbench/library_rules.py` constants and small checks | #155, #166 | No |
+| 3 | Validation A: `workbench/library_rules.py` constants and small checks | [#155](https://github.com/michael-rechani/foundry-agent-accelerator/issues/155), [#166](https://github.com/michael-rechani/foundry-agent-accelerator/issues/166) | No |
 | 4 | Admission C: `read_json_body` in `request_guard.py` | Admission B | No |
 | 4 | Validation B: evidence row shapes and drift-guard tests | Validation A | No |
 | 5 | Admission D: `cosmos_failure` in `request_guard.py` | Admission C | No |
 | 5 | Metadata: one data file per library agent ([#215](https://github.com/michael-rechani/foundry-agent-accelerator/issues/215)) | [#165](https://github.com/michael-rechani/foundry-agent-accelerator/issues/165), and the `readiness="reviewed"` flips ([#87](https://github.com/michael-rechani/foundry-agent-accelerator/issues/87)) | No |
 
 The admission steps touched `app.py`, `history.py`, and `agent_creation.py`
-(plus the now-retired structured-review router), so they waited for #153 and
+(plus the now-retired structured-review router), so they waited for the `request_id` fix in
+[#153](https://github.com/michael-rechani/foundry-agent-accelerator/issues/153) and
 for the `history.py` change in
 [#152](https://github.com/michael-rechani/foundry-agent-accelerator/issues/152).
 Start-up B edited the package lists in `hosted-agents/deployment.py`, so it
@@ -67,10 +68,10 @@ depended on the timeout change in
 
 | Issue | Original overlap | Planned sequencing |
 | --- | --- | --- |
-| [#153](https://github.com/michael-rechani/foundry-agent-accelerator/issues/153) | It changes the same `error` methods in `agent_creation.py` (and the now-retired structured-review router) that the admission helper replaces. | #153 lands first as a small in-place fix. The helper then copies the already-fixed shape, so the admission pull requests have no behaviour change to carry. |
-| [#155](https://github.com/michael-rechani/foundry-agent-accelerator/issues/155) | A new `workbench/` module has to be added to the `Dockerfile` COPY line, `.dockerignore`, `scripts/test-build.ps1`, `scripts/build.ps1` and CI. | Admission extends the existing `request_guard.py`, so it pays nothing. Only `workbench/library_rules.py` is new, so Validation A waits for #155. This note doesn't touch the module-list problem. |
-| [#165](https://github.com/michael-rechani/foundry-agent-accelerator/issues/165) | It split `workbench/agent_templates.py` into the `workbench/agent_templates/` package and kept the catalog snapshot byte-identical. | The split has landed. The metadata step built on the package and kept the snapshot byte-identical (#215). |
-| [#166](https://github.com/michael-rechani/foundry-agent-accelerator/issues/166) | It fixes gaps in the same checks that Validation A consolidates, for example `identifier.lower()` on a non-string fixture ID in `library_checks.py`, and truthy strings accepted by `agent_scorecards.py`. | #166 lands first in the current files. Validation A then moves the stricter rules without loosening them. |
+| [#153](https://github.com/michael-rechani/foundry-agent-accelerator/issues/153) | It changes the same `error` methods in `agent_creation.py` (and the now-retired structured-review router) that the admission helper replaces. | It lands first as a small in-place fix. The helper then copies the already-fixed shape, so the admission pull requests have no behaviour change to carry. |
+| [#155](https://github.com/michael-rechani/foundry-agent-accelerator/issues/155) | A new `workbench/` module has to be added to the `Dockerfile` COPY line, `.dockerignore`, `scripts/test-build.ps1`, `scripts/build.ps1` and CI. | Admission extends the existing `request_guard.py`, so it pays nothing. Only `workbench/library_rules.py` is new, so Validation A waits for it. This note doesn't touch the module-list problem. |
+| [#165](https://github.com/michael-rechani/foundry-agent-accelerator/issues/165) | It split `workbench/agent_templates.py` into the `workbench/agent_templates/` package and kept the catalog snapshot byte-identical. | The split has landed. The metadata step built on the package and kept the snapshot byte-identical ([#215](https://github.com/michael-rechani/foundry-agent-accelerator/issues/215)). |
+| [#166](https://github.com/michael-rechani/foundry-agent-accelerator/issues/166) | It fixes gaps in the same checks that Validation A consolidates, for example `identifier.lower()` on a non-string fixture ID in `library_checks.py`, and truthy strings accepted by `agent_scorecards.py`. | It lands first in the current files. Validation A then moves the stricter rules without loosening them. |
 
 ## 1. Request admission
 
@@ -219,7 +220,8 @@ The code can only be shared in one direction. The Lab image contains only
 
 It should be a new pure module, not `agent_scorecards.py`. Importing
 `agent_scorecards.py` loads and checks a 93 KB JSON file (18 scorecards), a side
-effect nobody wants just to read a regular expression. #155 is closed, so a new
+effect nobody wants just to read a regular expression. The module list now lives in one
+place ([#155](https://github.com/michael-rechani/foundry-agent-accelerator/issues/155)), so a new
 `workbench/` module needs no edit to the `Dockerfile`, `scripts/build.ps1`, `scripts/test-build.ps1`
 or CI.
 
@@ -234,7 +236,7 @@ def is_profile_map(value, profiles) -> bool  # the one profile -> deployment rul
 ```
 
 `library_checks.py`, `library_runs.py`, `scorecards.py`, `agent_scorecards.py`
-and `agent_creation.py` import these names. The behaviour of #166 stays: a
+and `agent_creation.py` import these names. The stricter rules from [#166](https://github.com/michael-rechani/foundry-agent-accelerator/issues/166) stay: a
 boolean is still not an integer, and a non-string ID is still rejected.
 
 ### Copies that can't be shared
@@ -332,9 +334,10 @@ about ten lines.
 
 ## 4. Per-agent metadata
 
-Status: done. The three other areas were done first, and #164 is closed. This step
+Status: done. The three other areas were done first. This step
 was tracked in [#215](https://github.com/michael-rechani/foundry-agent-accelerator/issues/215).
-It landed before the `readiness="reviewed"` flips in #87, which the issue allows, so
+It landed before the `readiness="reviewed"` flips (a person signs off the recorded test answers,
+[#87](https://github.com/michael-rechani/foundry-agent-accelerator/issues/87)), which the issue allows, so
 those sign-offs are made in the new per-agent files. The sections below keep the
 original design for the record, then "Result" says what changed and what didn't.
 
@@ -351,11 +354,11 @@ The six places in the issue split the same way:
 
 | Place | What it holds | Per agent or per file? |
 | --- | --- | --- |
-| `workbench/agent_templates/` | Before #215, the sector modules (`cross_sector.py`, `private_sector.py`, `public_sector.py`) held `TEMPLATES` and `METADATA` per agent (including `readiness`), `catalog.py` assembled `TEMPLATES`, `LIBRARY_ORDER` and `TEMPLATE_METADATA` from them, and `_shared.py` declared lookup tools with `_tool(...)`. Now `agents/<id>.json` holds all of it for one agent | Per library agent |
+| `workbench/agent_templates/` | Before the per-agent files, the sector modules (`cross_sector.py`, `private_sector.py`, `public_sector.py`) held `TEMPLATES` and `METADATA` per agent (including `readiness`), `catalog.py` assembled `TEMPLATES`, `LIBRARY_ORDER` and `TEMPLATE_METADATA` from them, and `_shared.py` declared lookup tools with `_tool(...)`. Now `agents/<id>.json` holds all of it for one agent | Per library agent |
 | `workbench/agent_runtime/demo_tools.py` | `TEMPLATE_IDS`, the sample records, the lookup functions and the dispatch table | Per library agent. Only 7 of 21 use lookups |
 | `workbench/agent_scorecards.json` | Recorded results | Generated by `evaluations/scorecards.py` from `evaluations/library-cases.json` and the evidence, not edited by hand |
 | `workbench/agents.json` | One entry per prebuilt hosted agent (1 to 16, checked by `load_agents`) | Per prebuilt agent |
-| `workbench/Dockerfile` and `workbench/scripts/build.ps1` | File lists | Per file, not per agent (covered by #155) |
+| `workbench/Dockerfile` and `workbench/scripts/build.ps1` | File lists | Per file, not per agent (covered by [#155](https://github.com/michael-rechani/foundry-agent-accelerator/issues/155)) |
 
 Adding a library agent also means regenerating the frontend's catalog snapshot
 (`workbench/frontend/tests/agent-templates.fixture.json`). Adding a prebuilt agent
@@ -371,7 +374,7 @@ recorded sign-offs. The cost today is the number of edits, not unnoticed errors.
 ### Shared home
 
 - For library agents, use one data file per agent, building on the sector
-  modules that #165 split out of `agent_templates.py`. The file holds that
+  modules that [#165](https://github.com/michael-rechani/foundry-agent-accelerator/issues/165) split out of `agent_templates.py`. The file holds that
   agent's template entry, its metadata and readiness, and its tool declarations,
   plus an `order` number that replaces `LIBRARY_ORDER`. The loader rebuilds
   `TEMPLATES`, `TEMPLATE_METADATA` and `LIBRARY_ORDER` so the served catalog and
@@ -379,7 +382,7 @@ recorded sign-offs. The cost today is the number of edits, not unnoticed errors.
   `test_frontend_catalog_fixture.py` proves it.
 - Sample lookup data stays in `agent_runtime/demo_tools.py`. That file ships
   inside the created agent's package and can't import anything from the Lab. The
-  existing `TEMPLATE_IDS` test remains the guard. (Update, #225: `TEMPLATE_IDS` is
+  existing `TEMPLATE_IDS` test remains the guard. (Update, [#225](https://github.com/michael-rechani/foundry-agent-accelerator/issues/225): `TEMPLATE_IDS` is
   now generated; see the bullet on what a new agent touches under "Result".)
 - For prebuilt hosted agents, keep `agents.json` as the one entry per agent, and
   derive `REVIEW_SAMPLES` and `SAMPLES` from one list in `deployment.py`. YAML
@@ -404,7 +407,7 @@ issue's checkbox to say so.
   or model profile the catalog doesn't know, and says which file. The served
   catalog is unchanged: the snapshot's SHA-256 is the same before and after, and
   `test_frontend_catalog_fixture.py` passes with the snapshot untouched.
-- **`definition_order` is gone (#225).** The catalog used to have two orders: the
+- **`definition_order` is gone.** The catalog used to have two orders: the
   library's display order (`order`) and the order the agents were first written in
   (`definition_order`). Callers iterated `TEMPLATES` and the matchers in the second
   one, and the `template_required` answer listed its `candidates` in it. Now there
@@ -417,7 +420,7 @@ issue's checkbox to say so.
   `python -m agent_templates.runtime_ids`, its cases in
   `evaluations/library-cases.json` and a regenerated frontend snapshot. A lookup
   agent also needs its sample records and functions in `demo_tools.py`.
-  **Update, #225:** `TEMPLATE_IDS` in `demo_tools.py` is now generated from
+  **Update:** `TEMPLATE_IDS` in `demo_tools.py` is now generated from
   `agents/*.json` by that command, not kept by hand. It stays a literal inside
   `demo_tools.py` because that file ships inside the created agent's package and
   can't import the catalog. Its allowlist is what refuses an unknown template id
@@ -437,9 +440,9 @@ unchanged, except for these, which are listed so none is a surprise:
 
 | Change | Where | Handled by |
 | --- | --- | --- |
-| Error bodies from `agent_creation.py` gain `request_id` | Admission | #153, before any helper. It is that issue's change, not this one's |
+| Error bodies from `agent_creation.py` gain `request_id` | Admission | [#153](https://github.com/michael-rechani/foundry-agent-accelerator/issues/153), before any helper. It is that issue's change, not this one's |
 | A content type such as `Application/JSON ; charset=utf-8` is now accepted by `history.py`, which answered 415 before | Admission A | Deliberate, because `is_json` applies the more lenient rule of `app.py` everywhere. A test covers it. If it isn't wanted, `is_json` takes a flag to keep the old test |
-| The strictness rules from #166 (non-string IDs, truthy strings, silent skips) | Validation | #166, before the consolidation |
+| Stricter validation (non-string IDs, truthy strings, silent skips) | Validation | [#166](https://github.com/michael-rechani/foundry-agent-accelerator/issues/166), before the consolidation |
 
 Two things don't change, and a step may only change them with its own
 decision and test:
