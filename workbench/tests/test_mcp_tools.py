@@ -21,6 +21,7 @@ from agent_runtime.mcp_client import (
     wrap_tools_with_mcp,
 )
 from app import Settings, create_app
+from log_capture import CapturedLabLogs
 from mcp_tools import MCPToolPlane
 
 
@@ -228,7 +229,7 @@ class KnowledgeSearchTests(unittest.TestCase):
         self.assertTrue(all(m["classification"] == "Internal" for m in support_res["matches"]))
 
 
-class MCPServerAndClientTests(unittest.TestCase):
+class MCPServerAndClientTests(CapturedLabLogs, unittest.TestCase):
     def setUp(self):
         self.token = "mcp-shared-secret-token-for-unit-tests"
         self.token_sha256 = hashlib.sha256(self.token.encode("utf-8")).hexdigest()

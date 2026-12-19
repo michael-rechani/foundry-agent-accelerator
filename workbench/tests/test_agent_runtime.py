@@ -852,7 +852,13 @@ class RuntimeTests(unittest.TestCase):
             root_logger.setLevel(level)
 
         self.addCleanup(restore_root_logger)
-        with TestClient(ResponsesHostServer(agent)) as client:
+        # The host's startup warning about durable responses does not apply to this scripted, stateless run.
+        host_logger = logging.getLogger("azure.ai.agentserver")
+        self.addCleanup(host_logger.setLevel, host_logger.level)
+        host_logger.setLevel(logging.ERROR)
+        # The default observability setup installs a console OpenTelemetry exporter on the root logger. It stays for the rest of
+        # the process and prints every later log record as a JSON blob, so the host is built without it.
+        with TestClient(ResponsesHostServer(agent, agent_server_kwargs={"configure_observability": None})) as client:
             response = client.post("/responses", json={"model": "m", "input": "hi", "stream": True, "store": False})
         events = []
         for line in response.text.splitlines():
