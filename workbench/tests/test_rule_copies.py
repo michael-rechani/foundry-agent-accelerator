@@ -12,6 +12,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import agent_publisher
 import app
 from agent_runtime import main as runtime
 from agent_runtime import mcp_client
@@ -45,6 +46,7 @@ def load(name, path, *search, stubs=None):
 
 
 bundle = load("rule_copies_bundle", "hosted-agents/bundle.py", "hosted-agents")
+deployment = load("rule_copies_deployment", "hosted-agents/deployment.py", "hosted-agents")
 hosted_runtime = load(
     "rule_copies_hosted_runtime", "hosted-agents/hosted_runtime.py", "hosted-agents", stubs=_sdk_stubs()
 )
@@ -233,6 +235,19 @@ class AiGatewayRuleCopiesTests(unittest.TestCase):
         for label, scope in BAD_TOKEN_SCOPES.items():
             with self.subTest(case=label):
                 self.assertEqual({name for name, check in copies.items() if check(scope)}, set())
+
+
+class SessionIdleTimeoutCopiesTests(unittest.TestCase):
+    def test_lab_publishes_agents_with_the_deployment_script_idle_timeout(self):
+        minutes = agent_publisher.SESSION_IDLE_TIMEOUT_MINUTES
+        self.assertEqual(minutes, deployment.DEFAULT_IDLE_TIMEOUT_MINUTES)
+        self.assertEqual(deployment.check_idle_timeout_minutes(minutes), minutes)
+
+    def test_default_reuse_window_ends_before_the_idle_timeout_of_published_agents(self):
+        idle_seconds = agent_publisher.SESSION_IDLE_TIMEOUT_MINUTES * 60
+        self.assertLessEqual(app.DEFAULT_SESSION_REUSE_SECONDS, idle_seconds - 5 * 60)
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertEqual(app.Settings.from_env().session_reuse_seconds, app.DEFAULT_SESSION_REUSE_SECONDS)
 
 
 if __name__ == "__main__":

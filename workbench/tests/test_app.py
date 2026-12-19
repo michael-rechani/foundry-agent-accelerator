@@ -12,10 +12,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi.testclient import TestClient
 
+import azure.ai.projects.models  # noqa: F401  Loaded before tests replace `openai` in sys.modules.
 from agent_creation import CreationSettings
 from agent_templates import TEMPLATE_METADATA
 from app import (ChatReviews, FoundryGateway, RateGate, Settings, cache_policy, collapse_duplicate_hosted_reply,
-                 create_app, effective_tool_bindings, execution_receipts, load_agents)
+                 create_app, effective_tool_bindings, execution_receipts, load_agents, routed_agent_version)
 from library_preview import StreamTooLargeError
 from log_capture import CapturedLabLogs
 from request_guard import ContentFilterBlocked
@@ -501,9 +502,11 @@ class WorkbenchTests(CapturedLabLogs, unittest.TestCase):
         self.assertNotIn("stage", heartbeat)
 
     def test_rejects_unapproved_browser_requests(self):
-        for headers in ({}, {**self.headers, "Origin": "https://evil.example"},
-                        {**self.headers, "Sec-Fetch-Site": "cross-site"}):
-            self.assertEqual(self.client.post("/api/reviews", json=self.body, headers=headers).status_code, 403)
+        with patch.object(RateGate, "try_admit") as admit:
+            for headers in ({}, {**self.headers, "Origin": "https://evil.example"},
+                            {**self.headers, "Sec-Fetch-Site": "cross-site"}):
+                self.assertEqual(self.client.post("/api/reviews", json=self.body, headers=headers).status_code, 403)
+        admit.assert_not_called()
         self.gateway.review.assert_not_called()
 
     def test_missing_origin_is_accepted_only_with_the_lab_header(self):
@@ -645,6 +648,15 @@ class WorkbenchTests(CapturedLabLogs, unittest.TestCase):
             config["auto_route"],
             {"enabled": True, "id": "auto", "label": "Auto-route", "targets": expected},
         )
+
+    def test_session_reuse_window_defaults_to_25_minutes_and_keeps_env_override_and_bounds(self):
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertEqual(Settings.from_env().session_reuse_seconds, 1500)
+        with patch.dict("os.environ", {"WORKBENCH_SESSION_REUSE_SECONDS": "90"}, clear=True):
+            self.assertEqual(Settings.from_env().session_reuse_seconds, 90)
+        with patch.dict("os.environ", {"WORKBENCH_SESSION_REUSE_SECONDS": "3601"}, clear=True):
+            with self.assertRaisesRegex(ValueError, "Session reuse"):
+                Settings.from_env().validate()
 
     def test_hidden_agents_cannot_be_called_directly(self):
         restricted = TestClient(create_app(replace(self.settings, visible_agents=("customer-support-escalation",)), self.gateway))
@@ -1367,6 +1379,7 @@ class FoundryGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             seen_events.append(payload)
 
         with patch.object(gateway, "_review_project", return_value=project), \
+                patch.object(gateway, "_delete_session", new_callable=AsyncMock) as delete_session, \
                 self.assertLogs("uvicorn.error", level="WARNING") as logs:
             status, text, _ = await gateway.review(
                 {"agent": "customer-support-escalation-agent"},
@@ -1375,9 +1388,11 @@ class FoundryGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
                 usage=usage_records,
                 on_event=on_event,
             )
+            await asyncio.gather(*gateway._discarding)
 
         self.assertEqual(status, "completed")
         self.assertEqual(text, "VP Customer Success must approve credits over $500.")
+        delete_session.assert_awaited_once_with("customer-support-escalation-agent", "sess-turn1")
         self.assertEqual(seen_events[0], {"type": "reset"})
         self.assertEqual(seen_events[1], {"type": "delta", "text": "VP Customer Success must approve credits over $500."})
         calls = openai_client.responses.create.await_args_list
@@ -1609,30 +1624,63 @@ class FoundryGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(retry_events[1]["retrying_flattened"], False)
         self.assertEqual(retry_events[1]["incomplete_reason"], "max_output_tokens")
 
-    async def test_reuse_has_absolute_lifetime_even_when_response_omits_session(self):
+    async def test_reuse_window_slides_on_each_use_and_ends_after_idle_time(self):
         gateway, client, modules = self.session_gateway(
             [("completed", "s1"), ("completed", None), ("completed", None), ("completed", "s2")])
         now = [100.0]
         with modules, patch("app.time", SimpleNamespace(monotonic=lambda: now[0])):
-            for moment in (100, 699, 700, 701):
+            agents = self.warm_agents(gateway)
+            for moment in (100, 599, 1098, 1698):
                 now[0] = moment
                 await gateway.review({"agent": "case"}, "Review", thread="chat")
-        self.assertEqual(self.sent_sessions(client), [None, "s1", None, None])
-        self.assertEqual(gateway._sessions[("chat", "case")], ("s2", 701))
+            await asyncio.gather(*gateway._discarding)
+        # s1 is 1,598 s old at the last turn but was last used 600 s earlier, so it ends there and not before.
+        self.assertEqual(self.sent_sessions(client), [None, "s1", "s1", None])
+        self.assertEqual(gateway._sessions[("chat", "case")], ("s2", 1698))
+        agents.delete_session.assert_awaited_once_with("case", "s1")
 
-    async def test_session_finishing_after_its_window_is_not_cached(self):
+    async def test_session_window_counts_from_the_end_of_the_turn(self):
         gateway, client, modules = self.session_gateway([])
         now = [100.0]
 
         async def respond(**kwargs):
-            now[0] += 600
+            now[0] += 500
             return SimpleNamespace(status="completed", output_text="Finding", model_dump=lambda: {"output": []},
                                    model_extra={"agent_session_id": "slow-session"})
 
         client.responses.create.side_effect = respond
         with modules, patch("app.time", SimpleNamespace(monotonic=lambda: now[0])):
             await gateway.review({"agent": "case"}, "Review", thread="chat")
-        self.assertEqual(gateway._sessions, {})
+        self.assertEqual(gateway._sessions[("chat", "case")], ("slow-session", 600.0))
+
+    async def test_a_leased_session_that_is_not_cached_again_is_deleted(self):
+        def reply(status, session):
+            return SimpleNamespace(status=status, output_text="Finding", model_dump=lambda: {"output": []},
+                                   model_extra={"agent_session_id": session})
+
+        cases = {
+            "failed turn": (reply("failed", "s1"), ["s1"], None),
+            "error": (RuntimeError("sensitive dependency message"), ["s1"], None),
+            "cancelled": (asyncio.CancelledError(), ["s1"], None),
+            "new session id": (reply("completed", "s2"), ["s1"], "s2"),
+            "same session": (reply("completed", "s1"), [], "s1"),
+        }
+        for name, (outcome, deleted, cached) in cases.items():
+            with self.subTest(name):
+                gateway, client, modules = self.session_gateway([("completed", "s1")])
+                with modules:
+                    agents = self.warm_agents(gateway)
+                    await gateway.review({"agent": "case"}, "First", thread="chat")
+                    client.responses.create.side_effect = [outcome]
+                    try:
+                        await gateway.review({"agent": "case"}, "Follow up", thread="chat")
+                    except (RuntimeError, asyncio.CancelledError):
+                        pass
+                    await asyncio.gather(*gateway._discarding)
+                self.assertEqual(self.sent_sessions(client), [None, "s1"])
+                self.assertEqual([call.args for call in agents.delete_session.await_args_list],
+                                 [("case", session) for session in deleted])
+                self.assertEqual(gateway._sessions.get(("chat", "case"), (None,))[0], cached)
 
     async def test_eviction_recovers_without_history_loss_and_logs_only_counts(self):
         gateway, client, modules = self.session_gateway([("completed", f"private-session-{i}") for i in range(6)])
@@ -1661,6 +1709,208 @@ class FoundryGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         for call in client.responses.create.await_args_list:
             self.assertEqual(call.kwargs["input"], prompt)
             self.assertFalse(call.kwargs["store"])
+
+    WARM_THREAD = "0f8b6c1e-2a3d-4e5f-8a7b-1c2d3e4f5a6b"
+
+    @staticmethod
+    def warm_agents(gateway, rules=None, session=None):
+        """Fake the Foundry agents API on the gateway's project; returns it so tests can check the calls."""
+        rules = rules if rules is not None else [{"type": "FixedRatio", "agent_version": "3", "traffic_percentage": 100}]
+        agents = SimpleNamespace(
+            get=AsyncMock(return_value={"agent_endpoint": {"version_selector": {"version_selection_rules": rules}}}),
+            create_session=AsyncMock(return_value=session or {"agent_session_id": "warm-1", "status": "active"}),
+            get_session=AsyncMock(), delete_session=AsyncMock(),
+        )
+        gateway._review_project().agents = agents
+        return agents
+
+    async def test_warm_session_is_picked_up_by_the_first_turn_without_a_model_call(self):
+        gateway, client, modules = self.session_gateway([("completed", "warm-1")])
+        with modules:
+            agents = self.warm_agents(gateway)
+            self.assertEqual(gateway.warm_session({"agent": "case"}, self.WARM_THREAD), "warming")
+            self.assertEqual(gateway.warm_session({"agent": "case"}, self.WARM_THREAD), "warming")
+            await asyncio.gather(*gateway._warming.values())
+            self.assertEqual(gateway.warm_session({"agent": "case"}, self.WARM_THREAD), "ready")
+            client.responses.create.assert_not_awaited()
+            await gateway.review({"agent": "case"}, "Review", thread=self.WARM_THREAD)
+        agents.create_session.assert_awaited_once()
+        self.assertEqual(agents.create_session.await_args.args, ("case",))
+        self.assertEqual(dict(agents.create_session.await_args.kwargs["version_indicator"]),
+                         {"agent_version": "3", "type": "version_ref"})
+        self.assertEqual(self.sent_sessions(client), ["warm-1"])
+        self.assertEqual(list(gateway._sessions), [(self.WARM_THREAD, "case")])
+        await gateway.close()
+
+    async def test_first_turn_waits_for_a_warm_up_that_is_still_running(self):
+        gateway, client, modules = self.session_gateway([("completed", "warm-1")])
+        with modules:
+            agents = self.warm_agents(gateway)
+            release = asyncio.Event()
+
+            async def slow_create(*args, **kwargs):
+                await release.wait()
+                return {"agent_session_id": "warm-1", "status": "active"}
+
+            agents.create_session.side_effect = slow_create
+            gateway.warm_session({"agent": "case"}, self.WARM_THREAD)
+            turn = asyncio.create_task(gateway.review({"agent": "case"}, "Review", thread=self.WARM_THREAD))
+            await asyncio.sleep(0.05)
+            self.assertFalse(turn.done())
+            release.set()
+            await asyncio.wait_for(turn, 1)
+        self.assertEqual(self.sent_sessions(client), ["warm-1"])
+
+    async def test_slow_warm_up_does_not_hold_the_first_turn_forever(self):
+        gateway, client, modules = self.session_gateway([("completed", "cold-1")])
+        with modules, patch("app.WARM_JOIN_SECONDS", 0.05):
+            agents = self.warm_agents(gateway)
+            async def hang(*args, **kwargs):
+                await asyncio.sleep(5)
+
+            agents.create_session.side_effect = hang
+            gateway.warm_session({"agent": "case"}, self.WARM_THREAD)
+            await gateway.review({"agent": "case"}, "Review", thread=self.WARM_THREAD)
+            await gateway.close()
+        self.assertEqual(self.sent_sessions(client), [None])
+
+    async def test_warm_session_skips_what_cannot_reuse_a_session(self):
+        gateway, _, modules = self.session_gateway([])
+        base = gateway.settings
+        with modules:
+            agents = self.warm_agents(gateway)
+            self.assertEqual(gateway.warm_session({"agent": "intake", "agent_kind": "prompt"}, self.WARM_THREAD), "skipped")
+            self.assertEqual(gateway.warm_session({"agent": "case"}, None), "skipped")
+            for change in ({"session_warm": False}, {"session_reuse_seconds": 0}, {"mode": "preview"}):
+                gateway.settings = replace(base, **change)
+                self.assertEqual(gateway.warm_session({"agent": "case"}, self.WARM_THREAD), "skipped", change)
+            gateway.settings = base
+            gateway._keep_session((self.WARM_THREAD, "case"), "cached", time.monotonic())
+            self.assertEqual(gateway.warm_session({"agent": "case"}, self.WARM_THREAD), "ready")
+        agents.get.assert_not_awaited()
+        agents.create_session.assert_not_awaited()
+        self.assertEqual(gateway._warming, {})
+
+    async def test_failed_warm_up_caches_nothing_and_logs_only_the_error_type(self):
+        multiple = [{"agent_version": "2", "traffic_percentage": 50}, {"agent_version": "3", "traffic_percentage": 50}]
+        cases = {
+            "read": lambda agents: setattr(agents.get, "side_effect", RuntimeError("secret detail")),
+            "create": lambda agents: setattr(agents.create_session, "side_effect", RuntimeError("secret detail")),
+            "not_ready": lambda agents: setattr(
+                agents.create_session, "return_value", {"agent_session_id": "bad", "status": "failed"}),
+            "split_traffic": lambda agents: setattr(
+                agents.get, "return_value", {"agent_endpoint": {"version_selector": {"version_selection_rules": multiple}}}),
+        }
+        for name, break_it in cases.items():
+            with self.subTest(name):
+                gateway, client, modules = self.session_gateway([])
+                with modules, self.assertLogs("uvicorn.error", level="INFO") as logs:
+                    break_it(self.warm_agents(gateway))
+                    gateway.warm_session({"agent": "case"}, self.WARM_THREAD)
+                    await asyncio.gather(*gateway._warming.values())
+                self.assertEqual(gateway._sessions, {})
+                self.assertNotIn("secret", " ".join(logs.output))
+                self.assertNotIn("bad", " ".join(logs.output))
+                event = json.loads(logs.records[-1].getMessage())
+                self.assertEqual(event["event"], "workbench_session_warm")
+                self.assertNotEqual(event["outcome"], "ready")
+
+    async def test_warm_up_polls_until_ready_and_drops_a_session_a_turn_already_replaced(self):
+        gateway, _, modules = self.session_gateway([])
+        with modules, patch("app.asyncio.sleep", AsyncMock()):
+            agents = self.warm_agents(gateway, session={"agent_session_id": "warm-1", "status": "creating"})
+            agents.get_session.return_value = {"agent_session_id": "warm-1", "status": "active"}
+            gateway.warm_session({"agent": "case"}, self.WARM_THREAD)
+            await asyncio.gather(*gateway._warming.values())
+            self.assertEqual(gateway._sessions[(self.WARM_THREAD, "case")][0], "warm-1")
+            agents.get_session.assert_awaited_once_with("case", "warm-1")
+
+            agents.create_session.return_value = {"agent_session_id": "warm-2", "status": "active"}
+            gateway._sessions[(self.WARM_THREAD, "case")] = ("turn-1", time.monotonic())
+            gateway._warming.clear()
+            await gateway._warm((self.WARM_THREAD, "case"), {"agent": "case"})
+            agents.delete_session.assert_awaited_once_with("case", "warm-2")
+            self.assertEqual(gateway._sessions[(self.WARM_THREAD, "case")][0], "turn-1")
+
+    async def test_warm_up_deletes_a_session_it_created_but_could_not_cache(self):
+        creating = {"agent_session_id": "stuck", "status": "creating"}
+        never = asyncio.Event()
+
+        async def hang(*args):
+            await never.wait()
+
+        async def fail(*args):
+            raise RuntimeError("secret detail")
+
+        cases = {
+            "not_ready": ({"agent_session_id": "bad", "status": "failed"}, None, "bad"),
+            "timeout": (creating, hang, "stuck"),
+            "error": (creating, fail, "stuck"),
+        }
+        for name, (session, get_session, expected) in cases.items():
+            with self.subTest(name):
+                gateway, _, modules = self.session_gateway([])
+                with modules, patch("app.asyncio.sleep", AsyncMock()), patch("app.WARM_TIMEOUT_SECONDS", 0.05), \
+                        self.assertLogs("uvicorn.error", level="INFO") as logs:
+                    agents = self.warm_agents(gateway, session=session)
+                    agents.get_session.side_effect = get_session
+                    agents.delete_session.side_effect = RuntimeError("secret delete detail")
+                    await gateway._warm((self.WARM_THREAD, "case"), {"agent": "case"})
+                agents.delete_session.assert_awaited_once_with("case", expected)
+                self.assertEqual(gateway._sessions, {})
+                output = " ".join(logs.output)
+                self.assertIn("workbench_session_delete", output)
+                self.assertNotIn("secret", output)
+
+    async def test_close_cancels_a_running_warm_up_and_deletes_its_session(self):
+        gateway, _, modules = self.session_gateway([])
+        with modules, patch("app.asyncio.sleep", AsyncMock()):
+            agents = self.warm_agents(gateway, session={"agent_session_id": "warm-1", "status": "creating"})
+            polled, never = asyncio.Event(), asyncio.Event()
+
+            async def hang(*args):
+                polled.set()
+                await never.wait()
+
+            agents.get_session.side_effect = hang
+            gateway.warm_session({"agent": "case"}, self.WARM_THREAD)
+            await asyncio.wait_for(polled.wait(), 1)
+            await gateway.close()
+        agents.delete_session.assert_awaited_once_with("case", "warm-1")
+
+    async def test_dropped_cache_entries_are_deleted_and_close_deletes_the_rest(self):
+        gateway, _, modules = self.session_gateway([])
+        now = [100.0]
+        with modules, patch("app.time", SimpleNamespace(monotonic=lambda: now[0])), patch("app.MAX_REUSED_SESSIONS", 2):
+            agents = self.warm_agents(gateway)
+
+            async def deleted():
+                await asyncio.gather(*gateway._discarding)
+                return sorted(call.args[1] for call in agents.delete_session.await_args_list)
+
+            for index in range(3):
+                gateway._keep_session((f"chat-{index}", "case"), f"s{index}", now[0])
+            self.assertEqual(await deleted(), ["s0"])
+            gateway._keep_session(("chat-2", "case"), "s2b", now[0])
+            gateway._keep_session(("chat-3", "case"), "late", now[0] - 600)
+            self.assertEqual(await deleted(), ["late", "s0", "s2"])
+            now[0] += 600
+            gateway._keep_session(("chat-4", "case"), "s4", now[0])
+            self.assertEqual(await deleted(), ["late", "s0", "s1", "s2", "s2b"])
+            await gateway.close()
+        self.assertEqual(await deleted(), ["late", "s0", "s1", "s2", "s2b", "s4"])
+
+    def test_routed_agent_version_follows_the_endpoint_rules(self):
+        rule = {"type": "FixedRatio", "agent_version": "7", "traffic_percentage": 100}
+        self.assertEqual(routed_agent_version(
+            {"agent_endpoint": {"version_selector": {"version_selection_rules": [rule]}}, "versions": {"latest": {"version": "9"}}}), "7")
+        self.assertEqual(routed_agent_version({"agent_endpoint": {}, "versions": {"latest": {"version": 9}}}), "9")
+        self.assertIsNone(routed_agent_version(
+            {"agent_endpoint": {"version_selector": {"version_selection_rules": [rule, rule]}}}))
+        self.assertIsNone(routed_agent_version({}))
+        self.assertEqual(routed_agent_version(SimpleNamespace(
+            agent_endpoint=None, versions=SimpleNamespace(latest=SimpleNamespace(version="4")))), "4")
+
 
 class LibraryPreviewTests(CapturedLabLogs, unittest.TestCase):
     def setUp(self):
@@ -1999,6 +2249,57 @@ class LibraryPreviewTests(CapturedLabLogs, unittest.TestCase):
         with patch.dict("os.environ", {"WORKBENCH_BUDGET_ALERTS_ENABLED": "true"}):
             self.assertIs(Settings.from_env().budget_alerts, True)
 
+    def test_session_warm_flag_is_reported_and_parsed(self):
+        self.assertIs(self.client.get("/api/config").json()["session_warm"], True)
+        for change in ({"session_warm": False}, {"session_reuse_seconds": 0}):
+            self.assertIs(TestClient(create_app(replace(self.settings, **change), self.gateway)).get("/api/config")
+                          .json()["session_warm"], False, change)
+        with self.assertRaisesRegex(ValueError, "Session warm-up enablement"):
+            create_app(replace(self.settings, session_warm="yes"), self.gateway)
+        self.assertIs(Settings.from_env().session_warm, True)
+        with patch.dict("os.environ", {"WORKBENCH_SESSION_WARM_ENABLED": "false"}):
+            self.assertIs(Settings.from_env().session_warm, False)
+        with patch.dict("os.environ", {"WORKBENCH_SESSION_WARM_ENABLED": "maybe"}):
+            with self.assertRaisesRegex(ValueError, "WORKBENCH_SESSION_WARM_ENABLED"):
+                Settings.from_env()
+
+    def test_warm_endpoint_starts_a_background_session_for_a_prebuilt_agent(self):
+        self.gateway.warm_session = MagicMock(return_value="warming")
+        body = {"agent_id": "customer-support-escalation", "thread": "0f8b6c1e-2a3d-4e5f-8a7b-1c2d3e4f5a6b"}
+        response = self.client.post("/api/warm", json=body, headers=self.headers)
+        self.assertEqual((response.status_code, response.json()), (202, {"status": "warming"}))
+        agent, thread = self.gateway.warm_session.call_args.args
+        self.assertEqual((agent["agent"], thread), ("customer-support-escalation-agent", body["thread"]))
+        self.gateway.review.assert_not_awaited()
+
+    def test_warm_endpoint_rejects_bad_requests_before_touching_foundry(self):
+        self.gateway.warm_session = MagicMock(return_value="warming")
+        thread = "0f8b6c1e-2a3d-4e5f-8a7b-1c2d3e4f5a6b"
+        good = {"agent_id": "customer-support-escalation", "thread": thread}
+        self.assertEqual(self.client.post("/api/warm", json=good, headers={"X-Workbench-Request": "1", "Origin": "https://evil.example"}).status_code, 403)
+        self.assertEqual(self.client.post("/api/warm", json=good, headers={"Origin": "https://testserver"}).status_code, 403)
+        for body in ({"agent_id": "customer-support-escalation"}, {**good, "input": "x"}, {**good, "thread": "chat"},
+                     {**good, "thread": 5}, {**good, "agent_id": "unknown"}, {**good, "agent_id": "preview-case"},
+                     {**good, "agent_id": 7}, ["customer-support-escalation"]):
+            response = self.client.post("/api/warm", json=body, headers=self.headers)
+            self.assertEqual((response.status_code, response.json()["error"]), (400, "invalid_request"), body)
+        self.assertEqual(self.client.post("/api/warm", content="{", headers={**self.headers, "Content-Type": "application/json"})
+                         .status_code, 400)
+        self.gateway.warm_session.assert_not_called()
+
+    def test_warm_endpoint_does_nothing_when_off_and_is_rate_limited(self):
+        self.gateway.warm_session = MagicMock(return_value="ready")
+        body = {"agent_id": "customer-support-escalation", "thread": "0f8b6c1e-2a3d-4e5f-8a7b-1c2d3e4f5a6b"}
+        preview = replace(self.settings, mode="preview", hosts=("localhost",), origins=("http://localhost",))
+        for settings in (replace(self.settings, session_warm=False), preview):
+            client = TestClient(create_app(settings, self.gateway), base_url=f"http://{settings.hosts[0]}")
+            response = client.post("/api/warm", json=body, headers={"X-Workbench-Request": "1", "Origin": settings.origins[0]})
+            self.assertEqual((response.status_code, response.json()), (202, {"status": "skipped"}))
+        self.gateway.warm_session.assert_not_called()
+        statuses = [self.client.post("/api/warm", json=body, headers=self.headers).status_code for _ in range(11)]
+        self.assertEqual(statuses, [202] * 10 + [429])
+        self.assertEqual(self.gateway.warm_session.call_count, 10)
+
     def test_foundry_portal_link_is_built_from_the_project_resource_id(self):
         self.assertIsNone(self.client.get("/api/config").json()["foundry_portal"])
         project = ("/subscriptions/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/resourceGroups/rg-lab"
@@ -2307,6 +2608,15 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
             self.assertEqual(Settings.from_env().triage_model, "model-router-triage")
         with patch.dict("os.environ", {"WORKBENCH_TRIAGE_MODEL": "   "}):
             self.assertEqual(Settings.from_env().triage_model, "")
+        self.assertEqual(Settings.from_env().triage_router_models, ("gpt-4.1-mini",))
+        for raw, expected in (("", ()), ("  ", ()), ("gpt-4.1-nano, gpt-4.1-mini,gpt-4.1-nano", ("gpt-4.1-nano", "gpt-4.1-mini"))):
+            with self.subTest(raw=raw), patch.dict("os.environ", {"WORKBENCH_TRIAGE_ROUTER_MODELS": raw}):
+                self.assertEqual(Settings.from_env().triage_router_models, expected)
+        with patch.dict("os.environ", {"WORKBENCH_TRIAGE_ROUTER_MODELS": "bad model"}), \
+                self.assertRaisesRegex(ValueError, "WORKBENCH_TRIAGE_ROUTER_MODELS"):
+            Settings.from_env()
+        with self.assertRaisesRegex(ValueError, "WORKBENCH_TRIAGE_ROUTER_MODELS"):
+            create_app(replace(self.settings, triage_router_models=("bad model",)), self.gateway)
         for bad in ("bad model", "../secret", "-leading", "a" * 129):
             with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "WORKBENCH_TRIAGE_MODEL"):
                 create_app(replace(self.settings, triage_model=bad), self.gateway)
@@ -2587,6 +2897,39 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
         self.assertEqual(events[2][1]["action"], "multi")
         self.assertEqual(events[2][1]["agent_ids"], ["document-intake", "finance-contract-control"])
         self.assertEqual(events[-1][1]["routing"]["action"], "multi")
+
+    def test_auto_multi_specialist_partial_failure_is_logged_by_error_type_only(self):
+        self.gateway.classify_intent.return_value = json.dumps({
+            "agent_id": "multi",
+            "agent_ids": ["document-intake", "finance-contract-control"],
+            "confidence": "high",
+            "reason": "form extraction and invoice reconciliation",
+        })
+        for failure in (RuntimeError("secret detail"), asyncio.CancelledError()):
+            with self.subTest(type(failure).__name__):
+                async def branch_review(agent, prompt, thread=None, usage=None, on_event=None, _failure=failure):
+                    if agent["id"] == "document-intake":
+                        raise _failure
+                    return "completed", "Invoice exceeds MSA rate cap by $450.", []
+
+                self.gateway.review.side_effect = branch_review
+                with self.assertLogs("uvicorn.error", level="WARNING") as logs:
+                    response = self.client.post(
+                        "/api/reviews",
+                        json={"agent_id": "auto", "input": "Extract the vendor form and check the invoice variance."},
+                        headers=self.headers,
+                    )
+                self.assertEqual(response.status_code, 200)
+                text = response.json()["text"]
+                self.assertIn("_Unavailable during this turn", text)
+                self.assertIn("Invoice exceeds MSA rate cap by $450.", text)
+                events = [json.loads(record.getMessage()) for record in logs.records]
+                self.assertEqual(
+                    [event for event in events if event["event"] == "workbench_multi_specialist_failed"],
+                    [{"event": "workbench_multi_specialist_failed", "specialist": "document-intake",
+                      "error_type": type(failure).__name__}],
+                )
+                self.assertNotIn("secret", " ".join(logs.output))
 
     def test_auto_clarify_reports_triage_usage_and_model_observation(self):
         async def classify_with_usage(model, instructions, excerpt, *, timeout_seconds=10.0, max_output_tokens=220, usage=None):
@@ -3152,6 +3495,7 @@ class IntentGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(recorded_usage[0]["reported_model"], "gpt-4.1-mini-2025-04-14")
         self.assertEqual(recorded_usage[0]["model_status"], "reported")
         project.get_openai_client.assert_called_once_with(timeout=8.0, max_retries=0, http_client=None)
+        # model-router-triage is a router deployment, so the call pins the fast model with router controls.
         openai_client.responses.create.assert_awaited_once_with(
             model="model-router-triage",
             instructions="Classify",
@@ -3159,10 +3503,94 @@ class IntentGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             max_output_tokens=120,
             store=False,
             stream=False,
+            extra_headers={"Foundry-Features": "ModelRouterControls=V1Preview"},
+            extra_body={"routing_config": {
+                "mode": "cost",
+                "models": ["gpt-4.1-mini"],
+                "session_affinity": {"strategy": "none"},
+            }},
         )
 
         openai_client.close.assert_not_called()
         await gateway.close()
+
+    async def _triage_gateway(self, *, deployment="model-router", router_models=("gpt-4.1-mini",), side_effect=None):
+        response = SimpleNamespace(
+            status="completed",
+            model="gpt-4.1-mini-2025-04-14",
+            usage=None,
+            output_text='{"agent_id":"document-intake","confidence":"high","reason":"intake"}',
+        )
+        openai_client = MagicMock()
+        openai_client.responses.create = AsyncMock(side_effect=side_effect or [response] * 4)
+        project = MagicMock()
+        project.get_openai_client.return_value = openai_client
+        settings = Settings(
+            "private",
+            "https://example.services.ai.azure.com/api/projects/test",
+            ("testserver",),
+            ("https://testserver",),
+            triage_model=deployment,
+            triage_router_models=router_models,
+        )
+        gateway = FoundryGateway(settings)
+        patcher = patch.object(gateway, "_review_project", return_value=project)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return gateway, openai_client.responses.create
+
+    async def test_classify_intent_sends_no_router_options_to_plain_deployments_or_when_pin_is_off(self):
+        for deployment, router_models in (("gpt-4.1", ("gpt-4.1-mini",)), ("model-router", ())):
+            with self.subTest(deployment=deployment, router_models=router_models):
+                gateway, create = await self._triage_gateway(deployment=deployment, router_models=router_models)
+                await gateway.classify_intent(deployment, "Classify", "Summarize case notes")
+                self.assertEqual(create.await_count, 1)
+                self.assertEqual(
+                    set(create.await_args.kwargs),
+                    {"model", "instructions", "input", "max_output_tokens", "store", "stream"},
+                )
+
+    async def test_classify_intent_retries_once_without_pin_on_400_and_pauses_the_pin(self):
+        class ModelUnavailable(Exception):
+            status_code = 400
+
+        reply = SimpleNamespace(status="completed", model="grok-4-1-fast-reasoning", usage=None, output_text="{}")
+        gateway, create = await self._triage_gateway(side_effect=[
+            ModelUnavailable("none of the requested models is available"), reply, reply, reply,
+        ])
+        with self.assertLogs("uvicorn.error", level="WARNING") as logs:
+            self.assertEqual(await gateway.classify_intent("model-router", "Classify", "Summarize notes"), "{}")
+        self.assertIn("workbench_triage_router_pin_rejected", "\n".join(logs.output))
+        self.assertEqual(create.await_count, 2)
+        pinned, retried = create.await_args_list
+        self.assertIn("routing_config", pinned.kwargs["extra_body"])
+        self.assertNotIn("extra_body", retried.kwargs)
+        self.assertNotIn("extra_headers", retried.kwargs)
+
+        # The next calls skip the pin instead of failing first and retrying every time.
+        await gateway.classify_intent("model-router", "Classify", "Summarize notes")
+        self.assertEqual(create.await_count, 3)
+        self.assertNotIn("extra_body", create.await_args.kwargs)
+
+        gateway._triage_pin_resume_at = 0.0
+        await gateway.classify_intent("model-router", "Classify", "Summarize notes")
+        self.assertIn("extra_body", create.await_args.kwargs)
+
+    async def test_classify_intent_does_not_retry_other_errors_or_content_filter_blocks(self):
+        class ServerError(Exception):
+            status_code = 500
+
+        class FilteredRequest(Exception):
+            status_code = 400
+            code = "content_filter"
+
+        for problem in (ServerError("boom"), FilteredRequest("blocked")):
+            with self.subTest(problem=type(problem).__name__):
+                gateway, create = await self._triage_gateway(side_effect=[problem])
+                with self.assertRaises(type(problem)):
+                    await gateway.classify_intent("model-router", "Classify", "Summarize notes")
+                self.assertEqual(create.await_count, 1)
+                self.assertEqual(gateway._triage_pin_resume_at, 0.0)
 
     async def test_ai_gateway_routes_direct_model_calls_while_review_stays_on_foundry_project(self):
         import httpx2

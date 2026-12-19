@@ -5,6 +5,7 @@ import time
 import unittest
 from contextlib import redirect_stdout
 from copy import deepcopy
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -113,6 +114,16 @@ class DeploymentSDKTests(unittest.TestCase):
         self.client.deployments.get.assert_called_once_with(name="model")
         self.client.agents.delete_version.assert_not_called()
 
+    def test_memory_snapshot_is_requested_only_when_enabled(self):
+        deploy(self.profile, self.args)
+        default_definition = self.client.agents.create_version_from_code.call_args.kwargs["definition"]
+        self.assertNotIn("enable_memory_snapshot", default_definition.as_dict())
+
+        self.args.enable_memory_snapshot = True
+        deploy(self.profile, self.args)
+        enabled_definition = self.client.agents.create_version_from_code.call_args.kwargs["definition"]
+        self.assertIs(enabled_definition.as_dict()["enable_memory_snapshot"], True)
+
     def test_foundry_client_sets_explicit_timeouts_and_no_retries(self):
         deploy(self.profile, self.args)
         self.project.assert_called_once()
@@ -122,6 +133,14 @@ class DeploymentSDKTests(unittest.TestCase):
         self.assertEqual(options, {
             "allow_preview": True, "retry_total": 0, "connection_timeout": 30, "read_timeout": 60,
         })
+
+    def test_hosted_version_sets_the_idle_timeout_as_whole_seconds(self):
+        for overrides, seconds in (({}, 1800), ({"idle_timeout_minutes": 2}, 120), ({"idle_timeout_minutes": 240}, 14400)):
+            with self.subTest(overrides=overrides):
+                deploy(self.profile, SimpleNamespace(**{**vars(self.args), **overrides}))
+                definition = self.client.agents.create_version_from_code.call_args.kwargs["definition"]
+                self.assertEqual(definition.session_configuration.idle_timeout_seconds, timedelta(seconds=seconds))
+                self.assertEqual(definition.as_dict()["session_configuration"], {"idle_timeout_seconds": seconds})
 
     def test_first_deployment_pins_default_latest_route(self):
         self.missing = True
@@ -589,6 +608,9 @@ class DeploymentSDKTests(unittest.TestCase):
             {"model": "bad model"},
             {"agent_name": "../bad"},
             {"instructions": "   "},
+            {"idle_timeout_minutes": 1},
+            {"idle_timeout_minutes": 241},
+            {"idle_timeout_minutes": "30"},
         )
         for overrides in invalid_overrides:
             with self.subTest(overrides=overrides):

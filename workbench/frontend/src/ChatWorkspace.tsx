@@ -52,6 +52,7 @@ import {
 import { useConversation } from './use-conversation'
 import { useDependencyHealth } from './use-dependency-health'
 import { useLibraryPreviews } from './use-library-previews'
+import { useSessionWarm } from './use-session-warm'
 
 // A change that would clear the chat on screen, held until the person agrees.
 type PendingChange = {
@@ -308,6 +309,13 @@ export default function ChatWorkspace() {
       : undefined
 
   useUnsavedWarning(unsaved)
+  useSessionWarm(
+    config ?? undefined,
+    agent,
+    conversation.thread,
+    turns.length > 0,
+    view === 'chat',
+  )
   const { bottom, latestAnswer } = useConversationScroll(
     view,
     busy,

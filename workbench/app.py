@@ -42,9 +42,9 @@ from agent_scorecards import SCORECARDS
 from agent_templates import TEMPLATES
 from entra_auth import EntraAuthSettings
 from intent_router import (
-    AUTO_AGENT_ID, MAX_TRIAGE_TIMEOUT_SECONDS, MIN_TRIAGE_TIMEOUT_SECONDS,
-    TRIAGE_MAX_OUTPUT_TOKENS, TRIAGE_TIMEOUT_SECONDS, auto_route_config,
-    auto_route_enabled, classify_and_route,
+    AUTO_AGENT_ID, DEFAULT_TRIAGE_ROUTER_MODELS, MAX_TRIAGE_TIMEOUT_SECONDS, MIN_TRIAGE_TIMEOUT_SECONDS,
+    TRIAGE_MAX_OUTPUT_TOKENS, TRIAGE_PIN_COOLDOWN_SECONDS, TRIAGE_TIMEOUT_SECONDS, auto_route_config,
+    auto_route_enabled, classify_and_route, parse_triage_router_models, triage_router_options,
 )
 from library_rules import DEPLOYMENT_NAME
 from library_preview import (
@@ -69,6 +69,14 @@ LOGGER = logging.getLogger("uvicorn.error")
 MAX_CHARACTERS = 60000
 MAX_HISTORY_TURNS = 10
 MAX_REUSED_SESSIONS = 512
+# Idle time the Lab keeps a hosted session for, counted from its last use. It stays 5 minutes under the 30-minute
+# session idle timeout the agents are published with, so the Lab never hands out a session Foundry already reclaimed.
+DEFAULT_SESSION_REUSE_SECONDS = 25 * 60
+WARM_TIMEOUT_SECONDS = 20
+WARM_JOIN_SECONDS = 6
+SESSION_DELETE_TIMEOUT_SECONDS = 5
+MAX_WARMING_SESSIONS = 8
+WARM_READY_STATES = {"active", "idle"}
 REPLY_BULLET = re.compile(r"^[ \t]*[-*+][ \t]+(\S[^\r\n]*)", re.MULTILINE)
 FOUNDRY_SCOPE = "https://ai.azure.com/.default"
 THREAD = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\Z")
@@ -166,7 +174,8 @@ class Settings:
     title: str = "Foundry Agent Lab"
     creation: CreationSettings = field(default_factory=CreationSettings)
     entra_auth: EntraAuthSettings = field(default_factory=EntraAuthSettings)
-    session_reuse_seconds: float = 600
+    session_reuse_seconds: float = DEFAULT_SESSION_REUSE_SECONDS
+    session_warm: bool = True
     library_preview: bool = True
     unfinished_agents: bool = False
     budget_alerts: bool = False
@@ -175,6 +184,7 @@ class Settings:
     prebuilt_agent_models: dict[str, str] = field(default_factory=dict)
     extra_benchmark_models: tuple[str, ...] = ()
     triage_model: str = ""
+    triage_router_models: tuple[str, ...] = DEFAULT_TRIAGE_ROUTER_MODELS
     triage_timeout: float = TRIAGE_TIMEOUT_SECONDS
     voice_live_enabled: bool = False
     voice_studio_enabled: bool = True
@@ -202,6 +212,9 @@ class Settings:
         library_preview = os.getenv("WORKBENCH_LIBRARY_PREVIEW_ENABLED", "true")
         if library_preview not in {"true", "false"}:
             raise ValueError("WORKBENCH_LIBRARY_PREVIEW_ENABLED must be true or false")
+        session_warm = os.getenv("WORKBENCH_SESSION_WARM_ENABLED", "true")
+        if session_warm not in {"true", "false"}:
+            raise ValueError("WORKBENCH_SESSION_WARM_ENABLED must be true or false")
         unfinished_agents = os.getenv("WORKBENCH_UNFINISHED_AGENTS_ENABLED", "false")
         if unfinished_agents not in {"true", "false"}:
             raise ValueError("WORKBENCH_UNFINISHED_AGENTS_ENABLED must be true or false")
@@ -218,6 +231,7 @@ class Settings:
             raise ValueError("WORKBENCH_PREBUILT_AGENT_MODELS must be a JSON object") from problem
         extra_benchmark_models = parse_benchmark_models(os.getenv("WORKBENCH_BENCHMARK_MODELS", ""))
         triage_model = os.getenv("WORKBENCH_TRIAGE_MODEL", "").strip()
+        triage_router_models = parse_triage_router_models(os.environ.get("WORKBENCH_TRIAGE_ROUTER_MODELS"))
         triage_timeout_raw = os.getenv("WORKBENCH_TRIAGE_TIMEOUT_SECONDS", "").strip()
         if triage_timeout_raw:
             try:
@@ -250,13 +264,15 @@ class Settings:
                visible_agents=visible_agents, default_agent=os.getenv("WORKBENCH_DEFAULT_AGENT") or None,
                title=os.getenv("WORKBENCH_TITLE", "Foundry Agent Lab"), creation=CreationSettings.from_env(),
                entra_auth=EntraAuthSettings.from_env(),
-               session_reuse_seconds=float(os.getenv("WORKBENCH_SESSION_REUSE_SECONDS", "600")),
+               session_reuse_seconds=float(os.getenv("WORKBENCH_SESSION_REUSE_SECONDS", str(DEFAULT_SESSION_REUSE_SECONDS))),
+               session_warm=session_warm == "true",
                library_preview=library_preview == "true", unfinished_agents=unfinished_agents == "true",
                budget_alerts=budget_alerts == "true",
                foundry_project_id=os.getenv("WORKBENCH_FOUNDRY_PROJECT_ID", ""), model_limits=model_limits,
                prebuilt_agent_models=prebuilt_agent_models,
                extra_benchmark_models=extra_benchmark_models,
                triage_model=triage_model,
+               triage_router_models=triage_router_models,
                triage_timeout=triage_timeout,
                voice_live_enabled=voice_live_raw == "true",
                voice_studio_enabled=voice_live_raw != "false",
@@ -288,6 +304,8 @@ class Settings:
             private_presenter_mode=self.creation.private_presenter_mode,
         )
         self.creation.validate(self.mode, entra_enabled=self.entra_auth.enabled)
+        if type(self.session_warm) is not bool:
+            raise ValueError("Session warm-up enablement must be a boolean")
         if type(self.library_preview) is not bool:
             raise ValueError("Library preview enablement must be a boolean")
         if type(self.unfinished_agents) is not bool:
@@ -307,6 +325,9 @@ class Settings:
         if not isinstance(self.triage_model, str) or (
                 self.triage_model and not DEPLOYMENT_NAME.fullmatch(self.triage_model)):
             raise ValueError("WORKBENCH_TRIAGE_MODEL must be a valid model deployment name")
+        if not isinstance(self.triage_router_models, tuple):
+            raise ValueError("WORKBENCH_TRIAGE_ROUTER_MODELS must be a comma-separated list of model names")
+        parse_triage_router_models(",".join(self.triage_router_models))
         if (not isinstance(self.triage_timeout, (int, float))
                 or isinstance(self.triage_timeout, bool)
                 or not math.isfinite(self.triage_timeout)
@@ -638,6 +659,21 @@ def _telemetry_error_code(problem):
     return "backend_unavailable"
 
 
+def _field(value, name):
+    getter = getattr(value, "get", None)
+    return getter(name) if callable(getter) else getattr(value, name, None)
+
+
+def routed_agent_version(record):
+    """Return the agent version that new sessions run on, or None when the endpoint splits traffic."""
+    rules = _field(_field(_field(record, "agent_endpoint"), "version_selector"), "version_selection_rules")
+    if rules:
+        version = _field(rules[0], "agent_version") if len(rules) == 1 else None
+    else:
+        version = _field(_field(_field(record, "versions"), "latest"), "version")
+    return str(version) if version else None
+
+
 class FoundryGateway:
     def __init__(
         self,
@@ -670,6 +706,9 @@ class FoundryGateway:
             raise ValueError("AI_GATEWAY_TOKEN_SCOPE requires AI_GATEWAY_OPENAI_BASE_URL")
         self._credential = self._project = self._http_client = None
         self._sessions = {}
+        self._triage_pin_resume_at = 0.0
+        self._warming = {}
+        self._discarding = set()
 
     async def check(self, agents, timings=None):
         """Sign in, then read each agent. `timings` gets the step in progress, durations (ms), and per-agent results."""
@@ -759,21 +798,24 @@ class FoundryGateway:
             agent_kind=agent.get("agent_kind") or "hosted",
             routing_mode=routing_mode,
         ) as trace_recorder:
+            # The leased session, unless a completed turn puts it back in the cache. Any other end leaves it unused
+            # (failure, cancel, incomplete, replaced), so it is deleted rather than left allocated until it idles out.
+            abandoned = None
             try:
                 # Reuses the cached token and open connections. The per-agent client shares the pool, so closing it would close the pool.
                 client = self._review_project().get_openai_client(
                     agent_name=agent["agent"], timeout=self.settings.timeout, max_retries=0, http_client=self._http_client,
                 )
                 # A chat thread reuses its Foundry session to skip a hosted sandbox cold start. Prompt agents have no sandbox container.
-                is_prompt = agent.get("agent_kind") == "prompt"
-                key = (thread, agent["agent"]) if (not is_prompt and thread and self.settings.session_reuse_seconds > 0) else None
-                leased = self._sessions.pop(key, None) if key else None
+                key = self._session_key(agent, thread)
+                leased = await self._lease_session(key)
                 reuse = "hit" if leased else "miss" if key else "disabled"
                 if leased and time.monotonic() - leased[1] >= self.settings.session_reuse_seconds:
+                    self._discard_session(key, leased)
                     leased = None
                     reuse = "expired"
+                abandoned = (key, leased) if leased else None
                 LOGGER.info(json.dumps({"event": "workbench_session", "reuse": reuse, "cached_sessions": len(self._sessions)}))
-                started = time.monotonic()
                 had_history = isinstance(prompt, list)
                 options = {"extra_body": {"agent_session_id": leased[0]}} if leased else {}
 
@@ -865,7 +907,10 @@ class FoundryGateway:
 
                 if key and not incomplete:
                     session_id = (getattr(response, "model_extra", None) or {}).get("agent_session_id") or (leased and leased[0])
-                    self._keep_session(key, session_id, leased[1] if leased and session_id == leased[0] else started)
+                    # The window slides: the session was just used, so it counts from now (it is idle only from here).
+                    self._keep_session(key, session_id, time.monotonic())
+                    if leased and session_id == leased[0]:
+                        abandoned = None
                 if isinstance(text, str):
                     cleaned = collapse_duplicate_hosted_reply(text, output)
                     if cleaned != text:
@@ -878,6 +923,9 @@ class FoundryGateway:
             except Exception as problem:
                 trace_recorder.mark_error(_telemetry_error_code(problem))
                 raise
+            finally:
+                if abandoned is not None:
+                    self._discard_session(*abandoned)
 
     async def preview(self, agent, prompt, thread=None, usage=None, admit_model_call=None, instructions=None,
                       model=None, on_event=None, *, routing_mode=None):
@@ -931,14 +979,33 @@ class FoundryGateway:
         ) as trace_recorder:
             try:
                 client = self._direct_model_client(timeout=timeout_seconds)
-                response = await client.responses.create(
-                    model=model,
-                    instructions=instructions,
-                    input=excerpt,
-                    max_output_tokens=max_output_tokens,
-                    store=False,
-                    stream=False,
-                )
+                request = {
+                    "model": model,
+                    "instructions": instructions,
+                    "input": excerpt,
+                    "max_output_tokens": max_output_tokens,
+                    "store": False,
+                    "stream": False,
+                }
+                pin = {}
+                if time.monotonic() >= self._triage_pin_resume_at:
+                    pin = triage_router_options(model, getattr(self.settings, "triage_router_models", ()))
+                try:
+                    response = await client.responses.create(**request, **pin)
+                except Exception as problem:
+                    # A 400 with the pin sent usually means none of the pinned models is deployed.
+                    # Retry once with the router's own choice, and skip the pin for a while.
+                    if not pin or getattr(problem, "status_code", None) != 400 or is_content_filter_error(problem):
+                        raise
+                    self._triage_pin_resume_at = time.monotonic() + TRIAGE_PIN_COOLDOWN_SECONDS
+                    LOGGER.warning(json.dumps({
+                        "event": "workbench_triage_router_pin_rejected",
+                        "deployment": model,
+                        "router_models": pin["extra_body"]["routing_config"]["models"],
+                        "retry": "without_routing_config",
+                        "cooldown_seconds": TRIAGE_PIN_COOLDOWN_SECONDS,
+                    }))
+                    response = await client.responses.create(**request)
                 if response_content_filtered(response):
                     raise ContentFilterBlocked("content_filter")
                 if response is not None:
@@ -954,24 +1021,140 @@ class FoundryGateway:
                 trace_recorder.mark_error(_telemetry_error_code(problem))
                 raise
 
-    def _keep_session(self, key, session_id, created):
-        now, reuse = time.monotonic(), self.settings.session_reuse_seconds
-        if not isinstance(session_id, str) or not session_id or now - created >= reuse:
+    def _session_key(self, agent, thread):
+        if agent.get("agent_kind") == "prompt" or not thread or self.settings.session_reuse_seconds <= 0:
+            return None
+        return (thread, agent["agent"])
+
+    def _fresh_session(self, key):
+        cached = self._sessions.get(key)
+        return bool(cached) and time.monotonic() - cached[1] < self.settings.session_reuse_seconds
+
+    async def _lease_session(self, key):
+        """Take the cached session for this key, first waiting briefly for a warm-up that is already running."""
+        if not key:
+            return None
+        warming = self._warming.get(key)
+        if warming is not None and not warming.done():
+            try:
+                await asyncio.wait_for(asyncio.shield(warming), WARM_JOIN_SECONDS)
+            except asyncio.CancelledError:
+                if not warming.cancelled():
+                    raise
+            except Exception as problem:
+                LOGGER.info(json.dumps({"event": "workbench_session_warm_join", "error_type": type(problem).__name__}))
+        return self._sessions.pop(key, None)
+
+    def warm_session(self, agent, thread):
+        """Start creating the thread's hosted session in the background. Returns skipped, ready or warming at once."""
+        key = self._session_key(agent, thread)
+        if key is None or not self.settings.session_warm or self.settings.mode != "private":
+            return "skipped"
+        if self._fresh_session(key):
+            return "ready"
+        task = self._warming.get(key)
+        if task is not None and not task.done():
+            return "warming"
+        if len(self._warming) >= MAX_WARMING_SESSIONS:
+            return "skipped"
+        task = asyncio.create_task(self._warm(key, agent))
+        self._warming[key] = task
+        task.add_done_callback(lambda done: self._warming.get(key) is done and self._warming.pop(key, None))
+        return "warming"
+
+    async def _warm(self, key, agent):
+        """Create the hosted session with no model call and cache it for the thread's first turn. Never raises."""
+        started, outcome, error_type, session_id = time.monotonic(), "failed", None, None
+        try:
+            async with asyncio.timeout(WARM_TIMEOUT_SECONDS):
+                project = self._review_project()
+                version = routed_agent_version(await project.agents.get(agent["agent"]))
+                if version is None:
+                    outcome = "unrouted"
+                    return
+                from azure.ai.projects.models import VersionRefIndicator
+
+                session = await project.agents.create_session(
+                    agent["agent"], version_indicator=VersionRefIndicator(agent_version=version))
+                session_id = _field(session, "agent_session_id")
+                while _field(session, "status") not in WARM_READY_STATES and isinstance(session_id, str):
+                    if _field(session, "status") != "creating":
+                        outcome = "not_ready"
+                        return
+                    await asyncio.sleep(0.5)
+                    session = await project.agents.get_session(agent["agent"], session_id)
+                if not isinstance(session_id, str) or not session_id:
+                    return
+                if self._fresh_session(key):
+                    outcome = "superseded"
+                else:
+                    self._keep_session(key, session_id, started)
+                    outcome = "ready"
+        except Exception as problem:
+            error_type = type(problem).__name__
+        finally:
+            elapsed_ms = round((time.monotonic() - started) * 1000)
+            # Only a cached session is reused later; every other created session would idle until Foundry expires it.
+            if outcome != "ready" and isinstance(session_id, str) and session_id:
+                await self._delete_session(agent["agent"], session_id)
+            fields = {"event": "workbench_session_warm", "agent": agent.get("agent"), "outcome": outcome,
+                      "elapsed_ms": elapsed_ms}
+            if error_type:
+                fields["error_type"] = error_type
+            LOGGER.info(json.dumps(fields))
+
+    async def _delete_session(self, agent_name, session_id):
+        """Best-effort delete of a hosted session this gateway no longer tracks. Logs only the error type."""
+        project = self._project
+        if project is None:
             return
-        self._sessions[key] = (session_id, created)
+        try:
+            async with asyncio.timeout(SESSION_DELETE_TIMEOUT_SECONDS):
+                await project.agents.delete_session(agent_name, session_id)
+        except Exception as problem:
+            LOGGER.info(json.dumps({"event": "workbench_session_delete", "error_type": type(problem).__name__}))
+
+    def _discard_session(self, key, entry):
+        """Delete a dropped cache entry in the background. Without a running loop the session is left to expire."""
+        try:
+            task = asyncio.get_running_loop().create_task(self._delete_session(key[1], entry[0]))
+        except RuntimeError:
+            return
+        self._discarding.add(task)
+        task.add_done_callback(self._discarding.discard)
+
+    def _keep_session(self, key, session_id, last_used):
+        now, reuse = time.monotonic(), self.settings.session_reuse_seconds
+        if not isinstance(session_id, str) or not session_id:
+            return
+        if now - last_used >= reuse:
+            self._discard_session(key, (session_id, last_used))
+            return
+        replaced = self._sessions.get(key)
+        if replaced is not None and replaced[0] != session_id:
+            self._discard_session(key, replaced)
+        self._sessions[key] = (session_id, last_used)
         expired = [item for item, (_, since) in self._sessions.items() if now - since >= reuse]
         for stale in expired:
-            del self._sessions[stale]
+            self._discard_session(stale, self._sessions.pop(stale))
         evicted = 0
         while len(self._sessions) > MAX_REUSED_SESSIONS:
-            del self._sessions[next(iter(self._sessions))]
+            oldest = next(iter(self._sessions))
+            self._discard_session(oldest, self._sessions.pop(oldest))
             evicted += 1
         if expired or evicted:
             LOGGER.info(json.dumps({"event": "workbench_session_eviction", "expired": len(expired),
                                    "capacity": evicted, "cached_sessions": len(self._sessions)}))
 
     async def close(self):
-        self._sessions = {}
+        cached, self._sessions = list(self._sessions.items()), {}
+        warming, self._warming = list(self._warming.values()), {}
+        for task in warming:
+            task.cancel()
+        await asyncio.gather(*warming, return_exceptions=True)
+        for key, entry in cached:
+            self._discard_session(key, entry)
+        await asyncio.gather(*self._discarding, return_exceptions=True)
         http_client, project, credential = self._http_client, self._project, self._credential
         self._credential = self._project = self._http_client = None
         if http_client is not None:
@@ -1096,6 +1279,8 @@ class ChatReviews:
     def __init__(self, settings, registry, gateway, created_agents, gate, budgets):
         self.settings, self.registry, self.gateway = settings, registry, gateway
         self.created_agents, self.gate, self.budgets = created_agents, gate, budgets
+        # Warm-ups make no model call, so they have their own small budget instead of taking chat slots.
+        self.warm_gate = RateGate(per_minute=10, concurrent=1)
 
     def deployment_for(self, agent):
         """The model deployment a turn will use, or None for a prebuilt agent that doesn't declare one in agents.json."""
@@ -1104,6 +1289,9 @@ class ChatReviews:
         return agent.get("model")
 
     async def admit(self, request: Request):
+        # Checked before taking a rate slot so forged or cross-site requests cannot use up the global budget.
+        if not request_allowed(request, self.settings.origins):
+            return self.error(request, 403, "request_not_allowed")
         if not self.gate.try_admit():
             return self.busy(request)
         await self.gate.slots.acquire()
@@ -1153,9 +1341,25 @@ class ChatReviews:
             return None, self.error(request, 503, "agents_unavailable")
         return (agent, None) if agent is not None else (None, self.error(request, 400, "invalid_request"))
 
-    async def execute(self, request: Request, lease=None):
+    async def warm(self, request: Request):
+        """POST /api/warm: start a hosted agent's session in the background so the chat's first turn skips the cold start."""
         if not request_allowed(request, self.settings.origins):
             return self.error(request, 403, "request_not_allowed")
+        data, rejection = await self.read_json(request)
+        if rejection is not None:
+            return rejection
+        if (not isinstance(data, dict) or set(data) != {"agent_id", "thread"}
+                or not isinstance(data["agent_id"], str) or not isinstance(data["thread"], str)
+                or not THREAD.fullmatch(data["thread"]) or data["agent_id"] not in self.registry):
+            return self.error(request, 400, "invalid_request")
+        warm_session = getattr(self.gateway, "warm_session", None)
+        if self.settings.mode != "private" or not self.settings.session_warm or warm_session is None:
+            return JSONResponse({"status": "skipped"}, status_code=202)
+        if not self.warm_gate.try_admit():
+            return self.busy(request, 60)
+        return JSONResponse({"status": warm_session(self.registry[data["agent_id"]], data["thread"])}, status_code=202)
+
+    async def execute(self, request: Request, lease=None):
         data, rejection = await self.read_json(request)
         if rejection is not None:
             return rejection
@@ -1415,9 +1619,13 @@ class ChatReviews:
         succeeded = 0
         first_error = None
         for target, outcome in zip(targets, outcomes, strict=True):
-            if isinstance(outcome, Exception):
+            if isinstance(outcome, BaseException):
+                # gather(return_exceptions=True) also returns a cancelled branch as a result rather than raising it.
+                problem = outcome if isinstance(outcome, Exception) else RuntimeError("specialist_cancelled")
+                LOGGER.warning(json.dumps({"event": "workbench_multi_specialist_failed", "specialist": target["id"],
+                                           "error_type": type(outcome).__name__}))
                 if first_error is None:
-                    first_error = outcome
+                    first_error = problem
                 specialist_timings.append({
                     "id": target["id"],
                     "label": target["label"],
@@ -1430,6 +1638,8 @@ class ChatReviews:
                 continue
             _, deployment, branch_usage, status, text, output, branch_elapsed_ms, branch_error = outcome
             if branch_error is not None:
+                LOGGER.warning(json.dumps({"event": "workbench_multi_specialist_failed", "specialist": target["id"],
+                                           "error_type": type(branch_error).__name__}))
                 if first_error is None:
                     first_error = branch_error
                 specialist_timings.append({
@@ -2015,6 +2225,7 @@ def create_app(
             "user": created_agents.signed_in_user(request),
             "library_preview": settings.library_preview_capability(),
             "budget_alerts": settings.mode == "private" and settings.budget_alerts,
+            "session_warm": settings.mode == "private" and settings.session_warm and settings.session_reuse_seconds > 0,
             "foundry_portal": settings.foundry_portal,
             "observability_url": settings.observability_url,
             "ai_gateway_enabled": bool(settings.ai_gateway_openai_base_url),
@@ -2069,6 +2280,7 @@ def create_app(
                 )
 
     application.add_api_route("/api/reviews", chat.admit, methods=["POST"])
+    application.add_api_route("/api/warm", chat.warm, methods=["POST"])
     application.include_router(history_router(settings, registry, history_store, created_agents))
     application.include_router(created_agents.router)
     application.include_router(design_loop.router)

@@ -87,9 +87,8 @@ a failed first version). Update the ID if the coordinator resource is recreated.
 
 Copy the hosted agent's printed `Agent identity principal ID` into
 `knowledge_search_access.principal_id` (see [Knowledge search access](../terraform/README.md#knowledge-search-access)).
-Create and populate the index separately before enabling. The dev Lab's manual
-grant (2026-10-01) was imported into Terraform state on 2026-10-04; any other
-environment with a manual grant must [import it](#adopt-the-knowledge-search-grant)
+Create and populate the index separately before enabling. Any environment that
+already has a manual grant must [import it](#adopt-the-knowledge-search-grant)
 first.
 
 ### Deployer Key Vault access
@@ -102,22 +101,29 @@ secrets). To read a single secret, grant Key Vault Secrets User at secret scope.
 `jumpbox_key_vault_name` and `jumpbox_admin_password_secret_name` are sensitive
 outputs (`terraform -chdir=terraform output -raw jumpbox_key_vault_name`).
 
-### Grants made by hand in the dev Lab
+### Grants made by hand
 
-Two legacy 2026-09-23 manual grants on the retired earlier dev Lab are no longer
-present in the clean `westus3` dev Lab (`<dev-resource-group>`, verified
-2026-12-08, #128/#390), where `id-foundry-workbench` holds only Terraform-managed
-roles (**Foundry User**, **Cognitive Services User** for Voice Live, **AcrPull**,
-and **Cosmos DB Built-in Data Contributor**):
+In a clean environment, the Lab identity (`id-foundry-workbench`) holds only
+Terraform-managed roles (**Foundry User**, **Cognitive Services User** for Voice
+Live, **AcrPull**, and **Cosmos DB Built-in Data Contributor**). An older
+environment may also have two grants made by hand:
 
 - **Key Vault Secrets User on operator-key verifier secret:** Now optional Terraform (`agent_creation_key_secret_resource_id`); environments with a manual grant must [adopt it](#adopt-the-key-vault-grant).
 - **Foundry Project Manager:** Not in Terraform and not needed; see [Test whether the Lab needs Foundry Project Manager](#test-whether-the-lab-needs-foundry-project-manager).
 
 **Deploy workflow identity:** `terraform/identity` manages the `lab-deploy` OIDC
 custom role (`Lab runner starter`: read, instance view, and start on one VM) in
-private remote state with zero drift (#390). The draft Deploy Lab image workflow
-no longer starts the runner (approved bootstrap tracked in #522); the recording
-identity has no VM permission.
+private remote state. The Deploy Lab image workflow no longer starts the runner
+(approved bootstrap tracked in #522); the recording identity has no VM
+permission.
+
+#### Original dev environment history
+
+These grants were made on an earlier dev Lab that has been retired. They were
+absent from the clean `westus3` dev Lab verified on 2026-12-08 (#128, #390),
+which has `<dev-resource-group>` as its resource group. The dev Lab's manual
+knowledge-search grant (2026-10-01) was imported into Terraform state on
+2026-10-04.
 
 ### Adopt the Key Vault grant
 

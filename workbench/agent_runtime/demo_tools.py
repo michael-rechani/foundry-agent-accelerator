@@ -925,68 +925,61 @@ def create_demo_tools(template_id, agent_name):
         })
 
     def lookup_support_account(account_id: str) -> str:
-        """Look up a customer's support plan, response targets, and account owner by company name or account ID. Read-only; never modifies an account."""
+        """Look up a customer's support plan, response targets and owner by company name or account ID. Read-only."""
         return receipt(_lookup(_SUPPORT_ACCOUNTS, account_id, name_fields=("account_name",)))
 
     def lookup_escalation_policy(policy_id: str) -> str:
-        """Look up escalation triggers, response targets, and credit approval limits (pass 'default' or a policy ID). Read-only; never approves credits or escalations."""
+        """Look up escalation triggers, response targets and credit approval limits ('default' or a policy ID). Read-only."""
         return receipt(_lookup(_ESCALATION_POLICIES, policy_id, name_fields=("policy_name",), allow_single_default=True))
 
     def calculate_sla_elapsed(opened_at: str, checked_at: str) -> str:
         """Calculate signed UTC elapsed time between two copied timestamps. Read-only.
 
-        Accepts YYYY-MM-DD HH:MM (with optional UTC) or ISO YYYY-MM-DDTHH:MMZ / YYYY-MM-DDTHH:MM:SSZ.
-        Returns elapsed_minutes (signed integer; negative indicates a timestamp conflict),
-        elapsed_hours and hours_and_minutes. Compare both echoed timestamps with the documents.
-        No external system is contacted. Elapsed time alone does not establish an SLA breach or credit eligibility.
+        Formats: YYYY-MM-DD HH:MM [UTC] or ISO YYYY-MM-DDTHH:MM[:SS]Z.
+        Returns elapsed_minutes (negative means a timestamp conflict), elapsed_hours and hours_and_minutes.
         """
         return receipt(_sla_elapsed(opened_at, checked_at), calculation=True)
 
     def lookup_vendor_contract(contract_id: str) -> str:
-        """Look up a customer billing schedule or vendor contract's rates, caps, payment, and renewal terms by customer/vendor name or account/contract ID. Read-only; never amends an account or contract."""
+        """Look up a billing schedule or vendor contract's rates, caps, payment and renewal terms by customer or vendor name, or account or contract ID. Read-only."""
         return receipt(_lookup(_VENDOR_CONTRACTS, contract_id, name_fields=("vendor",)))
 
     def lookup_approval_matrix(policy_id: str) -> str:
-        """Look up billing adjustment, finance, and legal approval thresholds (pass 'default' or a policy ID). Read-only; never approves credits or holds payment."""
+        """Look up billing adjustment, finance and legal approval thresholds ('default' or a policy ID). Read-only."""
         return receipt(_lookup(_APPROVAL_MATRICES, policy_id, name_fields=("policy_name",), allow_single_default=True))
 
     def calculate_control_math(control_data_json: str) -> str:
         """Calculate exact Decimal billing-to-agreement variances from copied bill and schedule figures. Read-only.
 
-        control_data_json is a JSON object with lines (each with label, quantity, billed_unit_price,
-        printed_amount, contracted_unit_price or null, optional contracted_quantity, and optional
-        line_status: 'contracted', 'uncontracted_fee', or 'rate_unknown') and printed_invoice_total
-        (string money amount or null if missing). Money fields must be strings. Returns echoed_inputs,
-        per-line math, non-overlapping variance_breakdown (separating uncontracted_fee_sum from
-        unknown_rate_sum) with reconciliation_remainder, variance_percent_of_contract and warnings.
-        Compare echoed inputs with the original documents; no external system is contacted.
+        control_data_json is a JSON object with lines and printed_invoice_total (money string, or null if missing).
+        Each line has label, quantity, billed_unit_price, printed_amount, contracted_unit_price (or null),
+        optional contracted_quantity and optional line_status: 'contracted', 'uncontracted_fee' or 'rate_unknown'.
+        Money values are strings.
         """
         return receipt(_control_math(control_data_json), calculation=True)
 
     def lookup_catalog_item(item_query: str) -> str:
-        """Look up an approved catalog item's unit price, bulk discount tier, approved vendor, contract vehicle, shipping fee, and lead time by item name, vendor, or item ID. Read-only; never places an order."""
+        """Look up a catalog item's unit price, bulk discount tier, approved vendor, contract vehicle, shipping fee and lead time by item name, vendor or item ID. Read-only."""
         return receipt(_lookup_sample(
             _PURCHASING_CATALOG, item_query, "catalog item",
             name_fields=("item_name", "vendor", "aliases_text"),
         ))
 
     def lookup_purchasing_policy(policy_id: str) -> str:
-        """Look up purchasing approval tiers, competitive bidding thresholds, anti-splitting rules, sole-source rules, and Q2 department budgets (pass 'default' or a policy ID). Read-only; never waives rules or approves orders."""
+        """Look up purchasing approval tiers, bidding thresholds, anti-splitting and sole-source rules, and Q2 department budgets ('default' or a policy ID). Read-only."""
         return receipt(_lookup_sample(
             _PURCHASING_POLICIES, policy_id, "purchasing policy",
             name_fields=("policy_name",), allow_single_default=True,
         ))
 
     def calculate_order_quote(order_data_json: str) -> str:
-        """Calculate exact Decimal USD order totals, bulk discounts (applied before tax), budget remaining, approval tier, and policy compliance flags. Read-only.
+        """Calculate exact Decimal USD order totals, bulk discounts (before tax), budget remaining, approval tier and policy flags. Read-only.
 
-        order_data_json is a JSON object with lines (each with label, quantity, unit_price, optional
-        discount_percent, optional approved_vendor, optional catalog_item_id) and optional shipping_fee,
-        tax_rate_percent, tax_exempt, department_budget, quotes_received, split_order_requested,
-        sole_source_requested, and approved_catalog_contract. Money fields must be strings.
-        Returns echoed_inputs, per-line totals, grand_total, budget_remaining, over_budget_by,
-        approval_tier, required_approvers, policy_flags, and compliance_status ('ready_for_approval',
-        'missing_evidence', or 'policy_blocked'). Never approves or submits an order.
+        order_data_json is a JSON object with lines (each: label, quantity, unit_price, optional
+        discount_percent, approved_vendor (bool), catalog_item_id) and optional shipping_fee,
+        tax_rate_percent, tax_exempt (bool), department_budget, quotes_received, split_order_requested (bool),
+        sole_source_requested (bool), approved_catalog_contract (bool). Money values are strings.
+        Percents are points (8.25, not 0.0825). Booleans are JSON true or false, never names.
         """
         return receipt(_order_quote(order_data_json), calculation=True)
 
@@ -1022,7 +1015,7 @@ def create_knowledge_tools(
     gated_restricted = restricted_search_index if can_access_restricted_knowledge(template_id) else ""
 
     def search_policy_guidance(query: str) -> str:
-        """Search read-only policy guidance and governance rules by topic or keyword (backed by Azure AI Search when configured, or the built-in curated policy index). Read-only; never approves decisions or modifies records."""
+        """Search read-only policy guidance and governance rules by topic or keyword."""
         record = search_policy_guidance_data(
             query,
             template_id=template_id,

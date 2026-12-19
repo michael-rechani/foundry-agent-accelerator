@@ -27,6 +27,35 @@ PowerShell helpers accept `-TerraformCommand`.
 
 Don't lower a pin to make an older local tool pass.
 
+## Install Terraform 1.16
+
+`winget install Hashicorp.Terraform` now installs 1.17.x, which fails the
+`~> 1.16.4` pin. Install a 1.16 release from `releases.hashicorp.com` instead,
+and check its SHA256 checksum before you use it. This example uses Windows
+PowerShell 7. Pick any 1.16 patch from 1.16.4 up.
+
+```powershell
+$version = '1.16.4'
+$zip = "terraform_${version}_windows_amd64.zip"
+$base = "https://releases.hashicorp.com/terraform/$version"
+Invoke-WebRequest "$base/$zip" -OutFile $zip
+Invoke-WebRequest "$base/terraform_${version}_SHA256SUMS" -OutFile "terraform_${version}_SHA256SUMS"
+
+$expected = ((Get-Content "terraform_${version}_SHA256SUMS" | Where-Object { $_ -like "*  $zip" }) -split '\s+')[0]
+$actual = (Get-FileHash $zip -Algorithm SHA256).Hash
+if (-not $expected -or $actual -ne $expected) { throw 'Checksum does not match. Do not use this file.' }
+
+Expand-Archive $zip -DestinationPath '<folder-for-terraform-1.16>'
+```
+
+Stop if the check fails and download again. HashiCorp also publishes a signature
+for the checksum file (`terraform_<version>_SHA256SUMS.sig`) if you want to
+verify that too.
+
+Then put that folder first on your `PATH`, or remove the 1.17 install. You can
+also pass its full path (`TERRAFORM_BIN`, or `-TerraformCommand` on the
+PowerShell helpers). Run `terraform version` and confirm it shows 1.16.x.
+
 ## Upgrade
 
 After pulling an update:
