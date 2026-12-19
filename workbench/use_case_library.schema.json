@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "use_case_library.schema.json",
+  "title": "Use-case library",
+  "description": "The built flagship agents, described for browsing. The cross-file checks (real agent, real prompts, real tools, real scorecard) are in use_case_library.py.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "entries"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "entries": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/entry" }
+    }
+  },
+  "$defs": {
+    "line": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^\\S(?:.*\\S)?$"
+    },
+    "slug": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id", "title", "category", "problem", "who_asks", "example_prompts", "features_shown", "tools",
+        "what_to_notice", "data_sources", "agent_id", "scorecard_ref", "dataset_refs", "recorded_answer_keys",
+        "caveats"
+      ],
+      "properties": {
+        "id": {
+          "description": "Stable id of the entry. The UI can use it in a link.",
+          "allOf": [{ "$ref": "#/$defs/slug" }],
+          "maxLength": 63
+        },
+        "title": {
+          "description": "Short name of the use case.",
+          "allOf": [{ "$ref": "#/$defs/line" }],
+          "maxLength": 60
+        },
+        "category": {
+          "description": "The kind of work, for grouping.",
+          "allOf": [{ "$ref": "#/$defs/line" }],
+          "maxLength": 40
+        },
+        "problem": {
+          "description": "One or two plain sentences on the problem it solves.",
+          "allOf": [{ "$ref": "#/$defs/line" }],
+          "maxLength": 300
+        },
+        "who_asks": {
+          "description": "Who would ask for this.",
+          "allOf": [{ "$ref": "#/$defs/line" }],
+          "maxLength": 160
+        },
+        "example_prompts": {
+          "description": "Real prompts of the agent from agents.json, word for word. Try it can fill one into Chat.",
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1, "maxLength": 1500 }
+        },
+        "features_shown": {
+          "description": "Foundry features the agent shows. Shown as chips.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "model-router",
+              "hosted-agent",
+              "prompt-agent",
+              "mcp-tools",
+              "voice",
+              "deterministic-calculation",
+              "approval-boundary",
+              "injection-resistance"
+            ]
+          }
+        },
+        "tools": {
+          "description": "The tools the agent has, exactly as agent_runtime/demo_tools.py gives them. Empty for a prompt agent.",
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }
+        },
+        "what_to_notice": {
+          "description": "Interesting behaviour that is already documented in the repo.",
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": { "allOf": [{ "$ref": "#/$defs/line" }], "maxLength": 240 }
+        },
+        "data_sources": {
+          "description": "The fictional data the agent uses.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": { "allOf": [{ "$ref": "#/$defs/line" }], "maxLength": 160 }
+        },
+        "agent_id": {
+          "description": "The agent in agents.json. Try it opens Chat with this agent.",
+          "allOf": [{ "$ref": "#/$defs/slug" }]
+        },
+        "scorecard_ref": {
+          "description": "The agent id whose scorecard holds its recorded test results, or null.",
+          "oneOf": [{ "$ref": "#/$defs/slug" }, { "type": "null" }]
+        },
+        "dataset_refs": {
+          "description": "Experiments dataset ids for Test it. May be empty until a dataset exists.",
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/slug" }
+        },
+        "recorded_answer_keys": {
+          "description": "Ids the local preview can use to show a recorded answer (/api/recorded-answers/{id}). May be empty.",
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/slug" }
+        },
+        "caveats": {
+          "description": "Honest limits of the agent and of its tests.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": { "allOf": [{ "$ref": "#/$defs/line" }], "maxLength": 280 }
+        }
+      }
+    }
+  }
+}
