@@ -168,15 +168,6 @@ class RuntimeTests(unittest.TestCase):
                 self.assertNotIn("Foundry-Features", client.call_args.kwargs["default_headers"] or {})
         credential.get_token.assert_not_called()
 
-    def test_tool_agents_get_the_concise_batching_rule_and_prompt_agents_do_not(self):
-        for identifier in ("customer-support-escalation", "finance-contract-control", "purchasing-order-assistant"):
-            with self.subTest(identifier=identifier):
-                policy = demo_policy(identifier)
-                self.assertIn("Be concise", policy)
-                self.assertIn("Request independent lookups together in one step", policy)
-        self.assertNotIn("Request independent lookups", demo_policy("document-intake"))
-        self.assertNotIn("Request independent lookups", demo_policy("prompt-only"))
-
     def test_router_affinity_header_is_only_sent_for_router_deployments(self):
         from agent_runtime.main import router_request_headers
 
@@ -299,7 +290,7 @@ class RuntimeTests(unittest.TestCase):
                 self.assertIn("local read-only lookup and arithmetic tools", policy)
                 self.assertIn("do not lecture the user about sample data", policy)
                 # Keep per-template policy concise without duplicating multi-sentence task instructions.
-                self.assertLess(len(policy) - len(DEMO_POLICY), 500)
+                self.assertLess(len(policy) - len(DEMO_POLICY), 400)
         support_policy = demo_policy("customer-support-escalation")
         self.assertIn("calculate_sla_elapsed", support_policy)
         self.assertIn("conflicts", support_policy)

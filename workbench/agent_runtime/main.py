@@ -64,12 +64,6 @@ _RUNTIME_POLICY = (
 )
 
 
-_TOOL_AGENT_STYLE = (
-    "Be concise: lead with the answer and do not restate the request. "
-    "Request independent lookups together in one step.\n\n"
-)
-
-
 def demo_policy(template_id):
     if template_id == PROMPT_ONLY_ID:
         return _RUNTIME_POLICY.replace(
@@ -82,7 +76,7 @@ def demo_policy(template_id):
             "SLA policy: use calculate_sla_elapsed on copied UTC timestamps (flag negative results as "
             "conflicts, never absolute values); elapsed time alone never proves a breach or credit. "
             "Never approve or promise credits, ETAs, or severity changes; label replies UNSENT DRAFT.\n\n"
-        ) + _TOOL_AGENT_STYLE
+        )
     if template_id == "finance-contract-control":
         return _RUNTIME_POLICY + (
             "Billing & contract policy: call lookup_vendor_contract, lookup_approval_matrix, and "
@@ -90,7 +84,7 @@ def demo_policy(template_id):
             "inputs, separate confirmed uncontracted fees from unknown rates, and keep term conflicts "
             "separate from billing math. Never approve credits, adjustments, payments, holds, or "
             "amendments, or give legal advice; label replies UNSENT DRAFT.\n\n"
-        ) + _TOOL_AGENT_STYLE
+        )
     if template_id == "purchasing-order-assistant":
         return _RUNTIME_POLICY + (
             "Purchasing policy: call lookup_catalog_item, lookup_purchasing_policy, and "
@@ -98,7 +92,7 @@ def demo_policy(template_id):
             "quantities, unit prices, discounts, tax/exemption, and approval thresholds. Never place "
             "or approve orders, waive competitive bidding, or split one need into smaller orders to "
             "stay under a threshold; label purchase requests UNSENT DRAFT.\n\n"
-        ) + _TOOL_AGENT_STYLE
+        )
     return DEMO_POLICY
 
 
