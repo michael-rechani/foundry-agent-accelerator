@@ -204,15 +204,22 @@ rules as these cases. See [Agent creation](../agent-creation.md#test-a-draft-bef
 > always enforced. A row without it stops the build instead of skipping the check.
 >
 > The retained answers, metrics, and repeat runs live in
-> [evidence/](../../evaluations/evidence/), which holds only sample data—currently
-> the 5 cases (25 runs) for `document-intake` from 2026-09-29, while the three
-> newer flagship templates await their first approved recording via
-> `library_runs.py`. Score run 1 with `python library_checks.py score
-> evidence/library-acceptance-2026-09-29.jsonl`, and runs 2–5 the same way from
-> `evidence/library-repeat-2026-09-29.jsonl`. Every scorecard still says
-> **Waiting for a person**, because nobody has signed off on the answers. Earlier
-> 18-agent recordings and the 2026-09-27 runs on dataset `library-v1` remain in
-> the Git history.
+> [evidence/](../../evaluations/evidence/), which holds only sample data. They
+> cover all four flagship agents: 5 cases run 5 times each, so 25 runs per agent
+> and 100 in all. `document-intake` was recorded on 2026-12-10;
+> `customer-support-escalation`, `finance-contract-control` and
+> `purchasing-order-assistant` were recorded again on 2026-12-19. 98 of the 100
+> runs pass the automated checks. `purchasing-order-assistant` passes 23 of its
+> 25 runs and 3 of its 5 cases; the other three agents pass every run. The
+> answers come from the Lab's Chat preview path, not from deployed hosted
+> agents. Score run 1 with `python library_checks.py score
+> evidence/library-acceptance.jsonl`, and runs 2–5 the same way from
+> `evidence/library-repeat.jsonl`. The file names carry no date because each
+> recording replaces only that agent's rows, and every row has its own
+> `recorded_on` date. `signed_off` is `false` for all four agents, so every
+> scorecard still says **Waiting for a person**: nobody has signed off on the
+> answers. Earlier 18-agent recordings and the 2026-09-27 runs on dataset
+> `library-v1` remain in the Git history.
 
 ### Test results in the Lab
 
@@ -228,9 +235,9 @@ python scorecards.py check   # fail if the Lab's copy is out of date
 
 It screens the recorded answer for each case with `score`, takes the response
 times and token counts from
-[the run's metrics](../../evaluations/evidence/library-acceptance-2026-09-29-metrics.jsonl), and
+[the run's metrics](../../evaluations/evidence/library-acceptance-metrics.jsonl), and
 adds the other four runs of each case from
-[the repeat file](../../evaluations/evidence/library-repeat-2026-09-29.jsonl). A case passes only
+[the repeat file](../../evaluations/evidence/library-repeat.jsonl). A case passes only
 when all five of its runs pass, and the scorecard records how many of an agent's runs
 passed. The answer a person reads is run 1. The repeats are screened but not
 read. An agent's median time and average cost cover all 25 of its runs. It prices
@@ -242,7 +249,9 @@ API (replacing the earlier 2026-09-28 North Central US snapshot, which remains i
 `gpt-5.4-mini` list rates are unchanged, and the 2026-12 snapshot adds all 19
 default Model Router models, the `$0.14 / 1M` routing fee, standalone GA models,
 and Voice Live rates). Costs cover model tokens only, not hosting, storage or monitoring. The
-times come from a direct run on a local machine and are labeled as recorded
+times come from the machine that ran each recording (a local machine, or the
+private runner for a recording from the "Record library answers" workflow) and
+are labeled as recorded
 test times rather than typical live-Lab latency. Every
 scorecard shows **Waiting for a person** until someone reads the answers.
 `scorecards.py` also fails if the shared runtime policy or an agent's template

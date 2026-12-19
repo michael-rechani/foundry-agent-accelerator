@@ -52,14 +52,14 @@ HERE = Path(__file__).resolve().parent
 EVIDENCE = HERE / "evidence"
 OUTPUT = HERE.parent / "workbench" / "agent_scorecards.json"
 ANSWERS_DATASET = "library-v4"
-ANSWERS = EVIDENCE / "library-acceptance-2026-09-29.jsonl"
+ANSWERS = EVIDENCE / "library-acceptance.jsonl"
 # Later runs replace earlier answers for the same case. The direct run sent each case with the
 # template's current instructions straight to the Lab's Foundry project and timed it from the
 # machine that ran it, so its times can differ from live Lab latency.
 RUNS = (("direct", ANSWERS),)
-METRICS = EVIDENCE / "library-acceptance-2026-09-29-metrics.jsonl"
+METRICS = EVIDENCE / "library-acceptance-metrics.jsonl"
 # Runs 2 and up of the same cases, each row carrying its own answer and metrics.
-REPEATS = EVIDENCE / "library-repeat-2026-09-29.jsonl"
+REPEATS = EVIDENCE / "library-repeat.jsonl"
 PRICES = EVIDENCE / "model-prices-2026-12.json"
 SIGNOFFS = EVIDENCE / "signoffs.json"
 _SHA256 = re.compile(r"[0-9a-f]{64}")
