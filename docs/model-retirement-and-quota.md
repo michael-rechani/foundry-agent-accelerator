@@ -1,0 +1,167 @@
+# Model retirement and quota
+
+[Home](../README.md) / [Docs](README.md) / [Day 2](day-2.md) / Model retirement and quota
+
+> [!NOTE]
+> **Status:** this runbook is written from the code (Terraform variables, the
+> Lab settings, the hosted-agent and evaluation tooling) and from Microsoft
+> Learn. It has not been exercised on a live environment yet. The repo has no
+> check that warns you about a retiring model version. You learn about it from
+> Azure, not from this repo.
+
+This page covers two events: a model version your deployment uses is being
+retired, and quota for a model drops or runs out. Nothing here is billable until
+you apply, publish, or record, and each of those needs owner approval.
+
+## What the deployment uses
+
+| Setting | What it deploys | Where |
+| --- | --- | --- |
+| `model_router_deployment` (default on) | The `model-router` deployment. Its own version is fixed in code to `2025-11-18` with `versionUpgradeOption = "OnceNewDefaultVersionAvailable"`. It routes among a list of models, each with an explicit version. | [`terraform/variables.tf`](../terraform/variables.tf), [`modules/model-router/main.tf`](../terraform/modules/model-router/main.tf) |
+| `model_router_triage_deployment` (opt-in) | A second, cost-mode router for the Lab's Auto-route classifier. | `terraform/variables.tf` |
+| `model_deployment` (opt-in) | One fixed model: `deployment_name`, `format`, `name`, `version`, `sku_name`, `capacity`. | `terraform/variables.tf` |
+| `additional_model_deployments` (opt-in) | Extra fixed models keyed by name, such as the evaluation judge (`extra-gpt-5-mini`). | `terraform/variables.tf` |
+| `agent_creation_model`, `agent_creation_models`, `triage_model`, `voice_live_model` | Which deployment the Lab uses for each job. Null means the platform's router output. | [`workbench/infra/main.tf`](../workbench/infra/main.tf) |
+| `prebuilt_agent_models`, `model_limits` | Admission budgeting only. They don't change which model runs or request any quota. | `workbench/infra/main.tf`, [Model limits](lab-configuration-and-cost.md#model-limits) |
+
+Hosted agents are different: each one stores its deployment **name** in
+`FOUNDRY_MODEL_NAME` when you publish it. A Lab rebuild or a Terraform apply
+doesn't change that. Moving an agent to another deployment name means
+publishing it again ([Upgrade](upgrading.md#5-decide-whether-to-publish-the-agents-again)).
+
+## How you find out
+
+The notice comes from Azure. Microsoft Learn says GA models get at least 60 days'
+notice before retirement, preview models at least 15 days, and that retired
+models answer `410 Gone` ([Foundry Models lifecycle and support policy](https://learn.microsoft.com/azure/foundry/openai/concepts/model-retirements);
+dates are on the [retirement schedule](https://learn.microsoft.com/azure/foundry/openai/concepts/model-retirement-schedule)).
+Check both against your own deployments from time to time. The repo doesn't
+schedule that check, and you may want to add one.
+
+What you see in this deployment:
+
+| Symptom | Meaning | Where to look |
+| --- | --- | --- |
+| Lab replies `busy` (HTTP 429, `Retry-After` 1–60 s) and logs `workbench_model_busy` | A per-model budget or Foundry throttling. This points at quota or limits, not retirement. | [Lab diagnostics](lab-diagnostics.md#symptom-to-fix-index) |
+| Create agent fails with `model_unavailable` | The configured deployment doesn't exist in Foundry. Nothing was uploaded. | [Agent creation troubleshooting](agent-creation.md#troubleshooting) |
+| `terraform apply` fails on capacity or availability | Region, quota or model availability. | [Region preference](../terraform/README.md#region-preference) |
+| `content_filtered` (HTTP 400) | The guardrail policy. Not a model problem. | [Lab diagnostics](lab-diagnostics.md#symptom-to-fix-index) |
+| Calls to a retired deployment fail | Learn says `410 Gone`. How that shows up in the Lab isn't documented here. | **Run live check** (`/api/health/dependencies`, no model calls) shows dependency state ([diagnostics](lab-diagnostics.md#request-and-dependency-diagnostics)). |
+
+Azure alerts the repo defines fire on repeated failures or throttles
+([alerts](lab-diagnostics.md#terraform-managed-alert-delivery)). Don't wait for
+them if you already have a retirement notice.
+
+## What Azure may do for you
+
+Learn says Global Standard, Data Zone Standard and Standard deployments are
+**automatically upgraded** to a replacement version on a published, rolling
+schedule, and provisioned deployments aren't. This repo's fixed and extra
+deployments default to `GlobalStandard`, so an upgrade can happen behind the
+same deployment name. The repo doesn't set a version upgrade option for them
+(the platform AVM module does what it does). Read the deployment's real
+setting in Azure before you rely on either behaviour.
+
+An upgrade behind the same name changes the model without changing anything the
+repo fingerprints. See [Evaluation fingerprints](#evaluation-fingerprints-and-scorecards).
+
+## When a model is retired
+
+Choose the case that matches.
+
+**A model inside the Router's list.** Edit `model_router_deployment.models` to
+drop or replace the entry (the default list is in `terraform/variables.tf`; the
+Terraform README's production list says to pin versions). The module sends
+the routing in the deployment PUT and then reads it back strictly, so a bad
+readback means an unsafe partial deployment: don't send traffic, and allow up to
+5 minutes for the change to apply
+([Terraform README](../terraform/README.md)). If you need to leave the Router, use
+the [Model Router rollback](lab-deployment.md#prepare-a-model-router-rollback).
+
+**The Router's own version.** It's a constant in `modules/model-router/main.tf`, not
+a variable. Changing it is a code change that needs review and a plan.
+
+**A fixed deployment** (`model_deployment` or an `additional_model_deployments`
+entry). Add the replacement as a **new** deployment next to the old one. Don't
+edit `version` in place and hope: an in-place change swaps the model under every
+consumer at once and leaves no old deployment to go back to.
+
+**The evaluation judge.** It must be a regular deployment, not `model-router`
+([Evaluation judge deployment](../terraform/README.md#evaluation-judge-deployment)).
+Keep it at the same capacity (50) and compare candidates with the same judge
+([Candidate comparison](evaluations.md#candidate-comparison-and-human-review)).
+
+## When quota drops or runs out
+
+1. **Confirm what dropped.** Check the quota for the model and region in Foundry
+   (read-only). `model_limits` and the Lab's caps don't create or change Foundry
+   quota ([Model limits](lab-configuration-and-cost.md#model-limits)).
+1. **Lower or move the demand.** Options, cheapest first:
+   - Reduce `capacity` on a deployment you can spare (for example, the judge or
+     the triage router). Check the plan shows only that change.
+   - Add `model_limits` entries so the Lab refuses with `busy` before a model call,
+     instead of hitting the deployment's limit.
+   - Add a second deployment of the same model if the quota is for the model, not the
+     deployment, then move some consumers to it.
+   - Ask for more quota (an Azure request that needs the owner).
+   - Use a different region. Quota is per region, and changing region is a
+     platform plan with a real cost ([Region preference](../terraform/README.md#region-preference)).
+1. **Keep the preflight honest.** `deploy.ps1`'s quota preflight reads only
+   `terraform/terraform.tfvars.json`. It rejects `*.auto.tfvars`, an HCL
+   `terraform.tfvars`, `TF_VAR_*` and `TF_CLI_ARGS*`, so put the new capacity in
+   the JSON file or the preflight and the plan will disagree. Don't use the old
+   `-ModelCapacity` and `-ModelQuotaName` parameters. They now throw an error.
+
+## Safe order for a model change
+
+Each step needs approval where it says so. Stop at the first surprise.
+
+1. **Record the current state privately**, as the Router rollback lists: routes,
+   versions and models of every hosted and Lab-created agent,
+   `agent_creation_model(s)`, reasoning settings, `prebuilt_agent_models`, and the
+   running image digest ([checklist](lab-deployment.md#prepare-a-model-router-rollback)).
+1. **Check quota and availability** for the new model and version in your region.
+1. **Add the new deployment** (`additional_model_deployments`, or a new fixed
+   `model_deployment` if you moved to a fixed model). The reviewed plan must show
+   one new deployment and no other change. Apply it from the approved host.
+1. **Switch the Lab** by setting `agent_creation_model`, `agent_creation_models`,
+   `triage_model`, the reasoning maps and `model_limits` in the Lab root. Plan
+   and apply. Environment settings change on the Container App, so check the new
+   revision, `demo-check.ps1` and the live check afterwards
+   ([Check the new revision](lab-deployment.md#4-check-the-new-revision)).
+1. **Publish the hosted agents again** with the new deployment name
+   (`./deploy.ps1 -Stage agents -Agent <name> -AgentModel <deployment>`, or
+   `--model` on the per-agent scripts). Billable, needs approval. Publish
+   specialists before coordinators, as the Router rollback does. Then set
+   `prebuilt_agent_models` to match what is now live.
+1. **Update already-published Lab-created agents** one by one. A Lab rebuild
+   doesn't move them.
+1. **Check the evidence.** Run `python library_runs.py status` and
+   `python scorecards.py check` from `evaluations/` (offline, free). Both can pass
+   after a model change, so see the next section. Recording again and live
+   evaluation are billable and need approval.
+1. **Wait before you remove the old deployment** until every consumer has moved
+   and a fresh route read shows nothing uses it. Then remove it through a
+   reviewed plan.
+
+## Evaluation fingerprints and scorecards
+
+| Evidence | What it covers | Effect of a model change |
+| --- | --- | --- |
+| Live evaluation receipts (`evaluations/run.py`) | `configuration_sha256` over `FOUNDRY_MODEL_NAME`, instructions and related settings, plus `model_identity` (deployment name, model name, **version** and publisher read from Foundry). | A new deployment name changes the hash. A new version behind the same name changes `model_identity`. Compare candidates with the judge, dataset and other settings held fixed ([Evaluations](evaluations.md#candidate-comparison-and-human-review)). Check null versions yourself. |
+| Library scorecards (`evaluations/scorecards.py`, `library_runs.py`) | Per-row `instructions_sha256` and `context_sha256` (input, fixtures, the model **profile** name such as `reasoning`, and tool context). Each recorded row also keeps the deployment **name** it ran on. | Moving a profile to another deployment doesn't change either fingerprint, because the profile name is what is hashed, not the deployment. `library_runs.py status` still reports the agent as current. It flags a mix of models only when rows from different deployments sit in one agent's set. Recorded answers stay valid on paper while describing the old model. |
+
+The second row is a gap in the repo. Neither scorecard fingerprint covers the
+deployment or its version, so after a model change nothing fails by itself. Treat
+the recorded library answers as stale by hand, and record the affected agents
+again on the new deployment (`library_runs.py record --templates <id> --model <deployment>`,
+offline plan first, `--yes` is billable;
+[how](reference/library-scorecards.md#record-an-agents-test-answers-again)). The
+library scorecards doc says only `document-intake` has recorded evidence so
+far, so the practical effect today is small.
+
+## Related content
+
+- [Day 2 operations](day-2.md) · [Upgrade](upgrading.md) · [Deploy the Lab](lab-deployment.md)
+- [Lab configuration, storage, and cost](lab-configuration-and-cost.md) · [Evaluations](evaluations.md) · [Terraform infrastructure](../terraform/README.md)
+- Microsoft Learn: [Foundry Models lifecycle and support policy](https://learn.microsoft.com/azure/foundry/openai/concepts/model-retirements), [Model migration](https://learn.microsoft.com/azure/foundry/foundry-models/concepts/model-migration)
