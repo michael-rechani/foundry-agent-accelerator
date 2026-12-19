@@ -603,7 +603,7 @@ def created_agent(project, number, updated_at, *, kind="created-agent", status="
     }
 
 
-class CreatedAgentQueryTests(unittest.IsolatedAsyncioTestCase):
+class CreatedAgentQueryTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.rows = [
             created_agent(MINE, 1, "2026-01-01T00:00:00+00:00"),

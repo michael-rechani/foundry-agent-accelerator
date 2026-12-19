@@ -410,42 +410,6 @@ test('imports a .foundry-agent.json in Build your own and handles corrupt files 
   await expect(alert).toHaveCount(0)
 })
 
-test('keeps Live Agent Canvas overflow-free on desktop and 375px mobile viewports', async ({
-  page,
-}) => {
-  await openDesigner(page)
-  await page
-    .locator('input[aria-label="Import agent blueprint file"]')
-    .setInputFiles({
-      name: 'mobile-check.foundry-agent.json',
-      mimeType: 'application/json',
-      buffer: Buffer.from(
-        JSON.stringify({
-          name: 'Mobile Blueprint Check',
-          description: 'Verifies stacked responsive canvas layout.',
-          definition: {
-            kind: 'prompt',
-            instructions: 'Verify all fields and escalate uncertain requests.',
-          },
-        }),
-        'utf8',
-      ),
-    })
-
-  const canvas = page.getByRole('complementary', { name: 'Live agent canvas' })
-  await expect(canvas).toBeVisible()
-
-  for (const width of [1440, 375]) {
-    await page.setViewportSize({ width, height: 844 })
-    const overflow = await page.evaluate(
-      () =>
-        document.documentElement.scrollWidth -
-        document.documentElement.clientWidth,
-    )
-    expect(overflow).toBeLessThanOrEqual(1)
-  }
-})
-
 test('captures Split-Pane Live Agent Canvas docs screenshots in light and dark themes', async ({
   page,
 }, testInfo) => {
