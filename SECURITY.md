@@ -51,6 +51,12 @@ These documented design limits aren't vulnerabilities on their own:
 See the [agent governance and risk map](docs/governance.md) for the full list
 of controls, gaps, and limitations.
 
+This is a sample with known security gaps, listed with their recommended
+controls in the [threat model](docs/threat-model.md). Read it before you put
+real data, real users, or a production budget on a Lab. Those documented gaps
+aren't vulnerabilities on their own, but a way to exploit one that the threat
+model doesn't describe is worth a private report.
+
 Anything that lets someone reach the Lab or its data from outside the approved
 private network, or obtain credentials or elevated Azure access, is in scope.
 See [Scope and limitations](README.md#scope-and-limitations) and the

@@ -62,9 +62,9 @@ handles three scoped Reader grants). The Lab app never assigns roles itself.
 | Coordinator agent identity (`coordinator_agent_access.principal_id`) | Foundry Agent Consumer | Each specialist `<project ID>/agents/<name>` | [`terraform/agent-access.tf`](../terraform/agent-access.tf): `coordinator_agent_consumer` (opt-in) | Per Learn, agent-to-agent interaction needs `endpoints/interact/action` ([agent interaction](https://learn.microsoft.com/azure/foundry/agents/concepts/hosted-agent-permissions#agent-interaction)). See [Coordinator agent access](#coordinator-agent-access). |
 | Retrieval hosted agent identity (`knowledge_search_access.principal_id`) | Search Index Data Reader | One index (default `lab-sample-policy-guidance`) | [`terraform/agent-access.tf`](../terraform/agent-access.tf): `knowledge_search_reader` (opt-in) | [Knowledge-search](knowledge-retrieval.md#identity-and-rbac) queries fail closed. |
 | Lab user-assigned identity (`id-<name>`) | AcrPull | Lab container registry | [`workbench/infra/main.tf`](../workbench/infra/main.tf): `pull` | Container App cannot pull images (admin user is disabled). |
-| Lab user-assigned identity | Foundry User | Foundry project | [`workbench/infra/main.tf`](../workbench/infra/main.tf): `foundry` | Chat, dependency checks, and created-agent publication (`operator_permissions_required`) fail. Live-verified (#128, #390) without Foundry Project Manager. |
+| Lab user-assigned identity | Foundry User | Foundry project | [`workbench/infra/main.tf`](../workbench/infra/main.tf): `foundry` | Chat, dependency checks, and created-agent publication (`operator_permissions_required`) fail. Live-verified without Foundry Project Manager ([details](#foundry-user-and-foundry-project-manager)). |
 | Lab user-assigned identity (opt-in) | Key Vault Secrets User | One operator-key verifier secret | [`workbench/infra/main.tf`](../workbench/infra/main.tf): `creation_key_verifier` (`agent_creation_key_secret_resource_id`) | Container App cannot resolve `agent-creation-key-verifier` Key Vault reference. Precondition enforces same vault/secret as `agent_creation_key_secret_id`. |
-| Lab user-assigned identity (opt-in) | Key Vault Secrets User | One Entra sign-in client secret | [`workbench/infra/entra-auth.tf`](../workbench/infra/entra-auth.tf): `entra_auth_client_secret` (`entra_auth_enabled` + `entra_auth_client_secret_resource_id`) | EasyAuth cannot read `microsoft-provider-authentication-secret`. Not needed with secretless Entra OIDC (#278). |
+| Lab user-assigned identity (opt-in) | Key Vault Secrets User | One Entra sign-in client secret | [`workbench/infra/entra-auth.tf`](../workbench/infra/entra-auth.tf): `entra_auth_client_secret` (`entra_auth_enabled` + `entra_auth_client_secret_resource_id`) | EasyAuth cannot read `microsoft-provider-authentication-secret`. Not needed with secretless Entra OIDC. |
 | Lab user-assigned identity | Cosmos DB Built-in Data Contributor | `workbench/conversations` container only | [`workbench/infra/history.tf`](../workbench/infra/history.tf): `history` | Saved chats and created-agent metadata fail. With `WORKBENCH_ENTRA_AUTH_ENABLED=true`, app enforces per-owner (`owner:<oid>`) partitions in this same container. |
 | Foundry project system-assigned identity | Monitoring Metrics Publisher | Monitoring Application Insights | [`terraform/monitoring/main.tf`](../terraform/monitoring/main.tf): `publisher["project"]` | Project-connected traces fail (`DisableLocalAuth = true`). |
 | Each listed hosted agent (`agent_principal_ids`) | Monitoring Metrics Publisher | Same Application Insights | [`terraform/monitoring/main.tf`](../terraform/monitoring/main.tf): `publisher[<agent>]` | That agent's SDK exporter cannot publish traces. |
@@ -113,14 +113,13 @@ environment may also have two grants made by hand:
 
 **Deploy workflow identity:** `terraform/identity` manages the `lab-deploy` OIDC
 custom role (`Lab runner starter`: read, instance view, and start on one VM) in
-private remote state. The Deploy Lab image workflow no longer starts the runner
-(approved bootstrap tracked in #522); the recording identity has no VM
-permission.
+private remote state. The Deploy Lab image workflow no longer starts the runner;
+the recording identity has no VM permission.
 
 #### Original dev environment history
 
 These grants were made on an earlier dev Lab that has been retired. They were
-absent from the clean `westus3` dev Lab verified on 2026-12-08 (#128, #390),
+absent from the clean `westus3` dev Lab verified on 2026-12-08,
 which has `<dev-resource-group>` as its resource group. The dev Lab's manual
 knowledge-search grant (2026-10-01) was imported into Terraform state on
 2026-10-04.
@@ -201,7 +200,9 @@ defines the secretless OIDC app, custom role `Lab Terraform state blob operator`
 (blob read/write/delete/add + container metadata read only—no infra deploy or
 RBAC writes), container-scoped ABAC restricted to `ai-foundry/`, and the
 reviewed `main`-only `terraform-state` environment. Live verification and state
-adoption are tracked in #389/#393.
+adoption are covered by the closed issues
+[Bootstrap root: create the private Terraform state backend](https://github.com/michael-rechani/foundry-agent-accelerator/issues/389)
+and [One deploy.ps1 to run every stage](https://github.com/michael-rechani/foundry-agent-accelerator/issues/393).
 
 ## Not assigned by this repository
 
@@ -212,7 +213,7 @@ adoption are tracked in #389/#393.
 | Lab Terraform identity | `Microsoft.App/containerApps/listSecrets/action` | Target Container App | [Terraform access](credentials.md#terraform-access) | AzureRM provider refresh of the Container App. |
 | Lab Terraform identity | Resource, RBAC, and state-container access | Platform RG (plus secret scope if `agent_creation_key_secret_resource_id` is set, and subscription deployments if Front Door `enable_telemetry = true`) | [Lab prerequisites](lab-deployment.md#1-confirm-prerequisites-and-state-ownership) | Creating Lab resources, role assignments, and optional Front Door telemetry. |
 | Platform deployer (`jumpbox_admin_secret` set) | Key Vault Secrets User | That Key Vault secret | [VM credentials](credentials.md#optional-virtual-machine-credentials) | Ephemeral read in `terraform/jumpbox-credentials.tf`. |
-| Hosted-agent publisher (CLI user or private runner) | Foundry User (live-verified 2026-12-08, #393; Learn also mentions Foundry Project Manager when creating RBAC) | Foundry project | [Hosted agents](../hosted-agents/README.md#1-confirm-prerequisites), [Private deployment](private-deployment.md#1-confirm-prerequisites) | Creating versions and updating endpoint routing. |
+| Hosted-agent publisher (CLI user or private runner) | Foundry User (live-verified 2026-12-08; Learn also mentions Foundry Project Manager when creating RBAC) | Foundry project | [Hosted agents](../hosted-agents/README.md#1-confirm-prerequisites), [Private deployment](private-deployment.md#1-confirm-prerequisites) | Creating versions and updating endpoint routing. |
 | Lab image build runner | Registry push and pull | Lab container registry | [Build the Lab image](lab-deployment.md#4-build-and-select-an-immutable-image) | Pushing images and verifying digest pulls. |
 | Lab user-assigned identity (manual secret grant) | Key Vault Secrets User | Operator-key verifier secret (when `agent_creation_key_secret_resource_id` is unset) | [Enable publication](agent-creation.md#enable-publication) | Container App Key Vault reference resolution. |
 | Hosted agent runtime identity | Model invocation & session storage | Foundry project | [Hosted agents](../hosted-agents/README.md#scope-and-safety-boundaries) | Provided by Foundry by default; grant extra least-privilege roles explicitly. |
@@ -222,16 +223,16 @@ adoption are tracked in #389/#393.
 | Bastion Terraform identity | Manage Bastion host, subnet, and public IP | Platform RG / management VNet | [Bastion](../terraform/bastion/README.md#existing-host-upgrade) | Creating or adopting Bastion resources. |
 | Live evaluation runner | Foundry User (+ any preview feature requirement) | Foundry project | [Evaluation environment](evaluations.md#prepare-an-isolated-evaluation-environment) | Reading inventory, invoking agents/models, managing evaluators and runs. |
 | Review API callers | Delegated/app permission + consent + caller/client allowlists | Entra API registration | [Publication prerequisites](reference/apim-review-api.md#publication-prerequisites) | Obtaining APIM-accepted Entra tokens. |
-| Lab Entra sign-in operator (`entra_auth_enabled = true`) | Entra app registration, Key Vault client secret (if not secretless OIDC), creator security group membership | Entra tenant & target Key Vault secret | [Microsoft Entra sign-in](agent-creation.md#microsoft-entra-sign-in-opt-in) | Configuring EasyAuth and creator allowlists (#278). |
+| Lab Entra sign-in operator (`entra_auth_enabled = true`) | Entra app registration, **Assignment required?** set to Yes on the enterprise application with users or groups assigned ([steps](lab-pages-and-access.md#turn-on-entra-sign-in)), Key Vault client secret (if not secretless OIDC), creator security group membership | Entra tenant & target Key Vault secret | [Microsoft Entra sign-in](agent-creation.md#microsoft-entra-sign-in-opt-in) | Configuring EasyAuth and creator allowlists. |
 
 ## Foundry User and Foundry Project Manager
 
-**Confirmed live on 2026-12-08 (#128, #390, #393):** Both publishing paths in
+**Confirmed live on 2026-12-08:** Both publishing paths in
 this repository succeed with **Foundry User** alone at Foundry project scope—no
 **Foundry Project Manager** assignment is required:
 
-- **Lab authoring (`workbench/agent_publisher.py`, #128/#390):** `id-foundry-workbench` with only Foundry User created, provisioned (`ready`), invoked (`200 completed`), and deleted a live test agent (`0` remaining).
-- **Standalone CLI (`hosted-agents/deployment.py` / `publish_flagship.py`, #393):** A private runner managed identity with only Foundry User created, provisioned, and promoted all four flagship agents to `active` (`100%` routing).
+- **Lab authoring (`workbench/agent_publisher.py`):** `id-foundry-workbench` with only Foundry User created, provisioned (`ready`), invoked (`200 completed`), and deleted a live test agent (`0` remaining).
+- **Standalone CLI (`hosted-agents/deployment.py` / `publish_flagship.py`):** A private runner managed identity with only Foundry User created, provisioned, and promoted all four flagship agents to `active` (`100%` routing).
 
 Both built-in roles share identical `Microsoft.CognitiveServices/*` data actions
 (with the same three exclusions); Foundry Project Manager adds only control-plane
@@ -241,9 +242,10 @@ identities, which this repository's publishers never do.
 
 ### Test whether the Lab needs Foundry Project Manager
 
-**Status: Confirmed unnecessary on 2026-12-08 (#128, #390).** Keep
+**Status: Confirmed unnecessary on 2026-12-08.** Keep
 `azurerm_role_assignment.foundry` (`Foundry User`) in `workbench/infra/main.tf`
-and do not add Foundry Project Manager.
+and do not add Foundry Project Manager. The background is in the closed issue
+[Record the Lab identity's two hand-made access grants and check it needs Foundry Project Manager](https://github.com/michael-rechani/foundry-agent-accelerator/issues/128).
 
 To re-verify after an SDK or Foundry service change (with environment-owner
 approval, since created agents bill until deleted):
