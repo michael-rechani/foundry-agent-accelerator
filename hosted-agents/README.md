@@ -445,10 +445,16 @@ covers those scenarios.
 - Use immutable agent versions, and promote a tested version on purpose.
 - Choose the smallest sandbox, 0.5 vCPU/1 GiB initially, and right-size from
   Application Insights data.
-- Set the shortest practical idle timeout because idle time is billable until
-  the sandbox is deprovisioned. Every call without an `agent_session_id` starts
-  a new session and sandbox. Reusing a session for related calls avoids that
-  cold start and leaves fewer sandboxes idle.
+- Pick the idle timeout on purpose. Every call without an `agent_session_id`
+  starts a new session and sandbox, and reusing a session avoids that cold
+  start. The publisher sets a 30-minute idle timeout on each new version (the
+  service default is 15). Use `--idle-timeout-minutes` to change it, from 2 to
+  240. A longer idle window means fewer cold starts, but an unused sandbox
+  stays allocated, and billed, for that much longer. The value is stored on the
+  version, so changing it needs a new version: republish existing agents to
+  apply it. A client that drops a session before the timeout, such as the Lab's
+  `WORKBENCH_SESSION_REUSE_SECONDS` window, gets no benefit from a longer one
+  (tracked in [#700](https://github.com/michael-rechani/foundry-agent-accelerator/issues/700)).
 - Keep secrets in managed connections or Key Vault, never in source, images, or
   version environment variables.
 - Apply Responsible AI mitigations (see the repository-managed `lab-baseline`

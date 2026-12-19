@@ -6,13 +6,14 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from copy import deepcopy
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from zipfile import ZipFile
 
 from deployment import (
-    MAX_FILE_BYTES, AgentProfile, cleanup_failed_version, create_package, parse_args,
+    MAX_FILE_BYTES, AgentProfile, cleanup_failed_version, create_package, parse_args, report_idle_timeout,
     smoke_test, verify_delegation, verify_specialist_endpoints, concrete_route,
     verify_recovery_targets, verify_route, wait_until_active,
 )
@@ -148,6 +149,37 @@ class DeploymentArgsTests(unittest.TestCase):
             for argv in bad_argvs:
                 with self.subTest(argv=argv), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                     parse_args(self.profile, argv)
+
+    def test_idle_timeout_defaults_to_30_minutes_and_must_be_within_the_service_range(self) -> None:
+        base = ["--endpoint", self.ENDPOINT, "--model", "model-router"]
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(parse_args(self.profile, base).idle_timeout_minutes, 30)
+            for minutes in ("2", "45", "240"):
+                with self.subTest(minutes=minutes):
+                    args = parse_args(self.profile, [*base, "--idle-timeout-minutes", minutes])
+                    self.assertEqual(args.idle_timeout_minutes, int(minutes))
+            for minutes in ("1", "0", "-5", "241", "30.5", "soon"):
+                with self.subTest(minutes=minutes), redirect_stderr(io.StringIO()) as error:
+                    with self.assertRaises(SystemExit):
+                        parse_args(self.profile, [*base, "--idle-timeout-minutes", minutes])
+                    self.assertIn("whole number of minutes from 2 to 240", error.getvalue())
+
+    def test_idle_timeout_report_confirms_the_service_value_and_warns_on_a_mismatch(self) -> None:
+        def created(stored):
+            return SimpleNamespace(definition=SimpleNamespace(
+                session_configuration=SimpleNamespace(idle_timeout_seconds=stored),
+            ))
+
+        for created_version, expected in (
+            (created(timedelta(minutes=2)), "Session idle timeout: 2 minutes"),
+            (created(120), "Session idle timeout: 2 minutes"),
+            (created(timedelta(minutes=15)), "Warning: requested a 2-minute session idle timeout but the service reported 900.0 seconds"),
+            (created(None), "Warning: requested a 2-minute session idle timeout but the service reported no value"),
+            (SimpleNamespace(), "Warning: requested a 2-minute session idle timeout but the service reported no value"),
+        ):
+            with self.subTest(expected=expected), redirect_stdout(io.StringIO()) as output:
+                report_idle_timeout(created_version, 2)
+                self.assertEqual(output.getvalue().strip(), expected)
 
 
 class WaitUntilActiveTests(unittest.TestCase):
