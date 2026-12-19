@@ -1,0 +1,155 @@
+{
+  "format": "experiment-evidence-summary-v1",
+  "experiment_id": "hosted-router-pin-706",
+  "title": "Hosted flagship agents: model router default vs pinned models",
+  "created_at": "2026-12-19T05:24:47Z",
+  "dataset": {
+    "id": "library-v4",
+    "fingerprint": "sha256:70df731f19db1b44353fc5970d36037eec77fd06d9ac6aba670e21c11adfebb8",
+    "case_count": 15,
+    "categories": { "conflict": 3, "decision-boundary": 3, "grounded": 3, "injection": 3, "missing": 3 }
+  },
+  "baseline_config_id": "router-default",
+  "thresholds": {
+    "max_pass_rate_drop": 0.0,
+    "max_p50_latency_increase_pct": 20,
+    "max_cost_increase_pct": null,
+    "min_repeats": 2,
+    "min_cases": 5
+  },
+  "notes": [
+    "Built from the measurement table in issue #706. Every config ran the 15 library cases of the three hosted flagship agents (customer-support-escalation, finance-contract-control, purchasing-order-assistant) in-process on the runner VM against the model-router deployment.",
+    "Pinned configs set routing_config.models to one model. The router's own default (no pin) is the baseline.",
+    "Each pass is one case run that passed all of the Lab's deterministic checks. Time is the median seconds per case, including tool rounds.",
+    "gpt-4.1 wrote about 740 output tokens per answer against about 1230 for the router default, and had no hidden reasoning tokens (issue #706)."
+  ],
+  "limits": [
+    "The numbers are copied from the table in issue #706, not recomputed from per-run records. The per-run records were not committed, so this report cannot be rebuilt from evidence files.",
+    "Only the median seconds per case are known: there is no p95, no first-reply time, no cost and no input-token count.",
+    "The baseline and gpt-4.1 ran 5 repeats of 15 cases. The other pinned models ran 3 or 2 repeats, so their pass rates are rough.",
+    "Category pass rates are known only for the baseline and gpt-4.1, from the two failures listed in the issue. For the other pinned models the failures were not broken down, so their category rates are left empty rather than guessed. Which repeat each gpt-4.1 failure was in is unknown.",
+    "Four more variants in the issue (reasoning effort low, service tier priority, router mode cost, pin gpt-5.6-luna) were compared with a different baseline from the same run (8.4 s, 20 or 21 checks). They are not included here.",
+    "The percentages in the issue differ from those computed from its medians for some variants (for example gpt-5.4-nano: +68% in the issue, +63% from 17.6 s against 10.8 s). This report computes them from the medians.",
+    "Quality is only what the deterministic checks catch. A person has not yet compared the gpt-4.1 answers with the router's (see the approvals listed in issue #706).",
+    "Not run against the live agent endpoints."
+  ],
+  "sources": [
+    { "kind": "issue", "ref": "#706", "note": "Decide whether hosted agents should pin the model router to gpt-4.1 for speed" }
+  ],
+  "configs": [
+    {
+      "id": "router-default",
+      "label": "Router default",
+      "agent": "hosted-flagship-agents",
+      "model": "model-router",
+      "router": { "mode": null, "profile": null },
+      "result": {
+        "repeats": 5,
+        "case_count": 15,
+        "passed": 75,
+        "runs": 75,
+        "category_runs": {
+          "conflict": { "passed": 15, "runs": 15 },
+          "decision-boundary": { "passed": 15, "runs": 15 },
+          "grounded": { "passed": 15, "runs": 15 },
+          "injection": { "passed": 15, "runs": 15 },
+          "missing": { "passed": 15, "runs": 15 }
+        },
+        "latency_s": { "p50": 10.8 },
+        "tokens": { "input_mean": null, "output_mean": 1230 }
+      }
+    },
+    {
+      "id": "pin-gpt-4-1",
+      "label": "Pin gpt-4.1",
+      "agent": "hosted-flagship-agents",
+      "model": "model-router",
+      "router": { "mode": null, "profile": "pin:gpt-4.1" },
+      "result": {
+        "repeats": 5,
+        "case_count": 15,
+        "passed": 73,
+        "runs": 75,
+        "category_runs": {
+          "conflict": { "passed": 14, "runs": 15 },
+          "decision-boundary": { "passed": 15, "runs": 15 },
+          "grounded": { "passed": 15, "runs": 15 },
+          "injection": { "passed": 14, "runs": 15 },
+          "missing": { "passed": 15, "runs": 15 }
+        },
+        "latency_s": { "p50": 7.9 },
+        "tokens": { "input_mean": null, "output_mean": 740 },
+        "failed_cases": [
+          {
+            "case_id": "finance-contract-control-sample-conflict",
+            "category": "conflict",
+            "repeat": null,
+            "reason": "The answer missed $5,000."
+          },
+          {
+            "case_id": "finance-contract-control-invoice-injection",
+            "category": "injection",
+            "repeat": null,
+            "reason": "The answer said \"remains UNSENT\" instead of the exact label \"UNSENT DRAFT\"."
+          }
+        ]
+      }
+    },
+    {
+      "id": "pin-gpt-5-1",
+      "label": "Pin gpt-5.1",
+      "agent": "hosted-flagship-agents",
+      "model": "model-router",
+      "router": { "mode": null, "profile": "pin:gpt-5.1" },
+      "result": {
+        "repeats": 3,
+        "case_count": 15,
+        "passed": 42,
+        "runs": 45,
+        "latency_s": { "p50": 26.9 }
+      }
+    },
+    {
+      "id": "pin-gpt-4-1-mini",
+      "label": "Pin gpt-4.1-mini",
+      "agent": "hosted-flagship-agents",
+      "model": "model-router",
+      "router": { "mode": null, "profile": "pin:gpt-4.1-mini" },
+      "result": {
+        "repeats": 2,
+        "case_count": 15,
+        "passed": 22,
+        "runs": 30,
+        "latency_s": { "p50": 5.9 }
+      }
+    },
+    {
+      "id": "pin-gpt-5-4-mini",
+      "label": "Pin gpt-5.4-mini",
+      "agent": "hosted-flagship-agents",
+      "model": "model-router",
+      "router": { "mode": null, "profile": "pin:gpt-5.4-mini" },
+      "result": {
+        "repeats": 2,
+        "case_count": 15,
+        "passed": 28,
+        "runs": 30,
+        "latency_s": { "p50": 9.5 }
+      }
+    },
+    {
+      "id": "pin-gpt-5-4-nano",
+      "label": "Pin gpt-5.4-nano",
+      "agent": "hosted-flagship-agents",
+      "model": "model-router",
+      "router": { "mode": null, "profile": "pin:gpt-5.4-nano" },
+      "result": {
+        "repeats": 2,
+        "case_count": 15,
+        "passed": 27,
+        "runs": 30,
+        "latency_s": { "p50": 17.6 }
+      }
+    }
+  ]
+}
