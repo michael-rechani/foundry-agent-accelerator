@@ -132,11 +132,16 @@ Check the [toolchain baseline](tool-versions.md) before changing config or crede
 
 ### Agent session reuse
 
-The process-local cache holds up to 512 idle chat/agent sessions for an
-absolute 10-minute window measured from session creation (follow-ups don't
-extend it; capacity eviction drops the oldest idle entry). Checking out a
-session removes it until completion so overlapping requests for the same chat
-run separate sessions; failures or cancellations discard only that lease.
+The process-local cache holds up to 512 idle chat/agent sessions. Each one is
+kept for 25 minutes (`WORKBENCH_SESSION_REUSE_SECONDS`, default 1500) after its
+last completed turn, so every follow-up extends the window. The default sits 5
+minutes under the 30-minute session idle timeout the agents are published with,
+so the Lab doesn't hand out a session Foundry already reclaimed. Capacity
+eviction drops the oldest idle entry. Checking out a session removes it until
+completion so overlapping requests for the same chat run separate sessions. A
+failed, cancelled or incomplete turn doesn't return its session to the cache,
+and the Lab deletes it in Foundry on a best-effort basis. Expired, evicted and
+replaced sessions are deleted the same way.
 Restart, expiry, or eviction triggers a cold start without losing context
 because every turn sends bounded history with `store=false`. Reuse is a latency
 optimization, never persistence or an authorization boundary.
