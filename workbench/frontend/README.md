@@ -9,7 +9,9 @@ backend, private access, Cosmos retention, and deployment instructions, see the
 
 ## Run local checks
 
-Use [Node 24 and the committed lockfile](../../docs/tool-versions.md).
+Install the Node.js version in
+[tool versions](../../docs/tool-versions.md#run-the-lab-on-your-computer-preview)
+and use the committed lockfile.
 The toolchain guide also covers upgrades and unavailable package mirrors.
 
 From this directory:

@@ -17,11 +17,9 @@ add-on, a deployment package: a runbook, an acceptance case, a Terraform module
 > access, admin users, or public IP addresses. See
 > [Fixed guardrails](#fixed-guardrails).
 
-The roadmap for add-ons is in
-[#54](https://github.com/michael-rechani/foundry-agent-accelerator/issues/54).
-The work to build and deploy one from the repository is in
-[#121](https://github.com/michael-rechani/foundry-agent-accelerator/issues/121).
-For how an add-on fits with the rest of the platform, see
+The add-on roadmap and the work to build and deploy one from the repository were
+tracked in two issues. Both are now closed as not planned, so treat the gaps
+below as open limits. For how an add-on fits with the rest of the platform, see
 [Optional integrations](optional-integrations.md).
 
 ## In this guide
@@ -265,5 +263,5 @@ A new add-on needs no edit to a list in the frontend or in CI.
 - An Azure Policy that denies public access as a backstop isn't written.
 - The Lab has no button that deploys an add-on. A person deploys one from a
   saved, reviewed plan, outside the Lab.
-- Tracked in
-  [#121](https://github.com/michael-rechani/foundry-agent-accelerator/issues/121).
+- Nobody has tested these gaps against a live deployment, and no open issue
+  tracks them.

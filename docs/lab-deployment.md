@@ -5,7 +5,10 @@
 This page is part of the [Lab guide](../workbench/README.md). It's the runbook
 for deploying the Lab with the Terraform root in `workbench/infra`. To run the
 Lab on your own machine without Azure, use
-[Local development](../workbench/README.md#local-development) instead.
+[Local development](../workbench/README.md#local-development) instead. For the
+whole path from an empty subscription to a first reply, start with
+[Zero to first reply](zero-to-first-reply.md). After the Lab is running, see
+[Day 2 operations](day-2.md).
 
 ## In this guide
 
@@ -33,7 +36,10 @@ Lab on your own machine without Azure, use
 ## Deployment
 
 `deploy.ps1` orchestrates preflight checks, state backend, platform, Lab
-foundation, private image build, Lab rollout, and verification. Each Terraform
+foundation, private image build, Lab rollout, and verification. With no
+`-Stage`, it runs `preflight`, `platform`, `lab-foundation`, `image`, `lab` and
+`verify`. `bootstrap`, `runner`, `identity` and `agents` run only when you name
+them. Each Terraform
 stage prints its plan and applies only after you type `apply`; `-PlanOnly`
 stops at the first stage with changes and skips image builds, runtime checks,
 and agent publication. Because the state account is private, run all stages
@@ -52,7 +58,7 @@ So the order is:
 1. In a **retained working copy**, run `-Stage bootstrap` (no preflight).
    Record bootstrap's `blob_private_dns_zone_id` output.
 2. In a **clean checkout**, run `scripts/prepare-fresh-install.ps1` with that
-   zone ID (see [Fresh-install low-cost profile](#fresh-install-low-cost-profile)).
+   zone ID (see [Fresh install: reduced-size profile](#fresh-install-reduced-size-profile)).
 3. In that clean checkout, run `-Stage preflight`, then the later stages. If no
    host can reach the private state backend yet, run `-Stage platform -LocalState`
    first, as in [bootstrap's private-access sequence](../terraform/bootstrap/README.md#fresh-subscription-staged-private-access).
@@ -93,7 +99,7 @@ private DNS is in place, and no conflicting `backend.hcl` or local state exists.
 Confirm unused state keys separately; `-ApproveBackendInitialization` only
 acknowledges state access.
 
-Three stages are opt-in:
+Three more stages are opt-in, like `bootstrap`:
 
 ```powershell
 # Runner needs explicit backend flags plus reviewed NAT and RFC1918 endpoint allowlists.
@@ -110,8 +116,11 @@ Three stages are opt-in:
 Entra app/RBAC rights and `GITHUB_TOKEN` or signed-in `gh` repo admin. `verify`
 skips billable model calls unless `-IncludeAgentCall` is passed.
 
-### Fresh-install low-cost profile
+### Fresh install: reduced-size profile
 
+This profile picks smaller sizes where the code allows it. It is not a
+low-cost option: the private Container Registry and the platform services still
+have fixed monthly costs ([cost guide](lab-configuration-and-cost.md)).
 [`prepare-fresh-install.ps1`](../scripts/prepare-fresh-install.ps1) is an
 offline input writer for verified **new** installations only. It refuses
 existing local inputs, backend files, or initialized roots, and requires a
@@ -133,9 +142,9 @@ reviewed bootstrap-owned blob Private DNS zone ID:
 
 4. In that checkout, run `-Stage preflight` (it needs the
    `terraform/terraform.tfvars.json` this script wrote), then the later stages
-   explicitly. Never run the default stage set or `-Stage bootstrap` in the
-   profile checkout (enforced by `deploy.ps1` whenever the prepared JSON inputs
-   exist).
+   explicitly. The default stage set doesn't include `bootstrap`. Never name
+   `-Stage bootstrap` in this checkout: `deploy.ps1` refuses it whenever the
+   prepared JSON inputs exist.
 
 By default, `terraform/terraform.tfvars.json` selects single-region `westus3`,
 Basic Search (1 replica, the `ai_search_sku = "basic"` override), `model_deployment = null`,
@@ -448,7 +457,10 @@ OIDC through `.github/workflows/start-private-runner.yml`. That workflow runs
 only for one pinned run number and attempt, and that run has been used, so it
 now refuses every dispatch. Another wake needs a reviewed change to the
 workflow guard (and its test). Retiring older one-shot workflow files does not
-reset the guard. As an alternative, the operator can start the runner VM with
+reset the guard. The library-recording workflow is the one exception. Its
+`start-runner` job starts the VM as the `lab-deploy` identity, but only after
+the `library-recording` reviewer approves (see
+[Permissions](permissions.md#grants-made-by-hand)). As an alternative, the operator can start the runner VM with
 `az vm start` after privately reviewing its ARM ID fingerprint.
 
 When the runner is online, `deploy-lab.yml`:
@@ -697,6 +709,7 @@ Keep private backups of ignored files (`dev.tfvars`, `backend.hcl`,
 ## Related content
 
 - [The Lab](../workbench/README.md)
+- [Zero to first reply](zero-to-first-reply.md) · [Day 2 operations](day-2.md) · [Tool versions](tool-versions.md)
 - [Lab configuration, storage, and cost](lab-configuration-and-cost.md)
 - [Lab diagnostics, alerts, and caching](lab-diagnostics.md)
 - [Private deployment runbook](private-deployment.md)

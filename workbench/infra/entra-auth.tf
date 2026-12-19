@@ -1,6 +1,6 @@
 # Optional Microsoft Entra ID sign-in via Azure Container Apps built-in authentication (EasyAuth).
 # Everything is off by default so existing live Lab deployments do not change until explicitly
-# opted in and approved (Issue #278). Nothing here creates an Entra app registration or opens
+# opted in and approved. Nothing here creates an Entra app registration or opens
 # public network access.
 
 variable "entra_auth_enabled" {

@@ -91,7 +91,7 @@ runs only when you pass `-Stage bootstrap`.
 2. In a clean checkout, run
    [`scripts/prepare-fresh-install.ps1`](../../scripts/prepare-fresh-install.ps1)
    with that zone ID, then `deploy.ps1 -Stage preflight`
-   (see [Fresh-install low-cost profile](../../docs/lab-deployment.md#fresh-install-low-cost-profile)).
+   (see [Fresh install: reduced-size profile](../../docs/lab-deployment.md#fresh-install-reduced-size-profile)).
    If no host can yet reach the backend, run `-Stage platform -LocalState`
    there. New platform inputs reuse bootstrap's zone output. Stop after the
    reviewed platform apply; do not attempt Lab stages or remote state
@@ -132,9 +132,8 @@ reconciling the current Lab. To adopt its missing backend endpoint while
 keeping the existing shared account and platform-owned zone, use
 [existing backend endpoint adoption](../README.md#adopt-an-existing-backend-private-endpoint).
 
-This is tracked under [#389](https://github.com/michael-rechani/foundry-agent-accelerator/issues/389)
-and [#393](https://github.com/michael-rechani/foundry-agent-accelerator/issues/393).
-**Do not set the shared-zone input and apply.** The old platform zone
+This is an optional DNS ownership migration, **not** a prerequisite for
+reconciling the current Lab. the shared-zone input and apply.** The old platform zone
 would leave Terraform's managed resource set; `prevent_destroy` blocks its
 deletion until ownership is explicitly relinquished. Adoption is a separately approved maintenance operation, with a
 possible DNS interruption, not an automatic `deploy.ps1` stage.
