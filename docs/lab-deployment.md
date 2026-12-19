@@ -18,6 +18,8 @@ Lab on your own machine without Azure, use
 - [7. Verify the deployed application](#7-verify-the-deployed-application)
 - [Prepare a Model Router rollback](#prepare-a-model-router-rollback)
 - [Deploy a new image from GitHub Actions](#deploy-a-new-image-from-github-actions)
+  - [Which path to use](#which-path-to-use)
+  - [Check the workflow with a dry run](#check-the-workflow-with-a-dry-run)
 - [Redeploy the Lab image fast from the private runner](#redeploy-the-lab-image-fast-from-the-private-runner)
   - [Before you start](#before-you-start)
   - [1. Record the running image](#1-record-the-running-image)
@@ -390,7 +392,55 @@ or a remedy for post-deploy regressions.
 `.github/workflows/deploy-lab.yml` (**Deploy Lab image**) performs a
 single-operator, owner-authorized release on `main` after `Validate` succeeds
 for the exact commit SHA. The manual dispatch requires the reviewed source SHA,
-recorded current immutable image digest, and confirmation checkbox.
+recorded current immutable image digest, and confirmation checkbox. An optional
+**Dry run** checkbox stops before the Lab is changed (see
+[Check the workflow with a dry run](#check-the-workflow-with-a-dry-run)).
+
+### Which path to use
+
+| Situation | Use |
+| --- | --- |
+| A normal Lab release of a `main` commit that passed `Validate`. | The workflow. It signs in without secrets, uses only the narrow **Lab image deployer** role, and restores the previous image if the new one fails. |
+| You moved to a new tenant or subscription, or want to check the workflow works. | The workflow with **Dry run** ticked. |
+| The workflow can't run: the `lab-deploy` variables are stale, `terraform/identity` isn't applied, the runner can't be started, or the change isn't on `main` yet. | The [manual runbook](#redeploy-the-lab-image-fast-from-the-private-runner). |
+
+The workflow signs in as the `lab-deploy` deploy app, not as the runner's
+managed identity. So the runner's identity needs no registry or Container Apps
+role for the workflow. Only the manual runbook needs those temporary roles.
+
+### Check the workflow with a dry run
+
+Run a dry run after `terraform/identity` is applied in a tenant, and before the
+first real release there. It signs in, confirms the running Lab image matches
+`expected_current_image`, builds and checks the image on the runner, pushes it
+to the private registry, and stops at the rollout step. It never runs
+`az containerapp update`, so the Lab keeps its current image and revision. The
+run summary shows the image that a real run would deploy.
+
+1. Start the runner VM and wait for the `lab-runner` runner to show as online:
+
+   ```powershell
+   az vm start -g <runner-rg> -n <runner-vm>
+   gh api repos/<owner>/<repo>/actions/runners --jq '.runners[] | {name, status, labels: [.labels[].name]}'
+   ```
+
+1. Record the running image ([step 1 of the manual runbook](#1-record-the-running-image))
+   and pick the latest `main` commit that passed `Validate`.
+1. Dispatch from `main` with **Dry run** ticked:
+
+   ```powershell
+   gh workflow run deploy-lab.yml --ref main `
+     -f reviewed_source_sha=<main-commit-sha> `
+     -f expected_current_image=<registry>.azurecr.io/workbench@sha256:<running-digest> `
+     -f confirm_rollout=true -f dry_run=true
+   ```
+
+1. When the run finishes, check that the **Roll the Container App to the new image**
+   step printed `Dry run: the Lab would roll from ...`, and that the Lab still
+   runs the digest you recorded.
+
+The dry run leaves one extra image tag in the registry. It is harmless; delete it
+if you want a tidy registry.
 
 **Private runner wake:** `deploy-lab.yml` does not start the runner VM. Waking
 the runner is a separate owner-authorized operation using main-only `lab-deploy`
@@ -464,7 +514,8 @@ the self-hosted runner.
 ## Redeploy the Lab image fast from the private runner
 
 Use this when you need new Lab code running quickly and the
-[GitHub Actions workflow](#deploy-a-new-image-from-github-actions) can't run. The
+[GitHub Actions workflow](#deploy-a-new-image-from-github-actions) can't run (see
+[Which path to use](#which-path-to-use)). The
 workflow needs the `lab-deploy` GitHub environment (variables such as
 `AZURE_SUBSCRIPTION_ID` and `LAB_REGISTRY`) to point at this subscription. If it
 still points at an old one, re-run [`terraform/identity`](../terraform/identity/README.md)
