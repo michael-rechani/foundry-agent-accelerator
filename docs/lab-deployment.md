@@ -18,6 +18,14 @@ Lab on your own machine without Azure, use
 - [7. Verify the deployed application](#7-verify-the-deployed-application)
 - [Prepare a Model Router rollback](#prepare-a-model-router-rollback)
 - [Deploy a new image from GitHub Actions](#deploy-a-new-image-from-github-actions)
+- [Redeploy the Lab image fast from the private runner](#redeploy-the-lab-image-fast-from-the-private-runner)
+  - [Before you start](#before-you-start)
+  - [1. Record the running image](#1-record-the-running-image)
+  - [2. Build and push on the runner](#2-build-and-push-on-the-runner)
+  - [3. Roll the Container App to the new image](#3-roll-the-container-app-to-the-new-image)
+  - [4. Check the new revision](#4-check-the-new-revision)
+  - [Roll back](#roll-back)
+  - [What causes Terraform drift](#what-causes-terraform-drift)
 - [Recover after a subscription suspension](#recover-after-a-subscription-suspension)
 
 ## Deployment
@@ -383,6 +391,152 @@ Existing script-created identities can be adopted via import
 Keep `registry_private_endpoint_ips` in `terraform/runner` restricted to the
 ACR registry/data endpoints on TCP 443, and never run pull-request workflows on
 the self-hosted runner.
+
+## Redeploy the Lab image fast from the private runner
+
+Use this when you need new Lab code running quickly and the
+[GitHub Actions workflow](#deploy-a-new-image-from-github-actions) can't run. The
+workflow needs the `lab-deploy` GitHub environment (variables such as
+`AZURE_SUBSCRIPTION_ID` and `LAB_REGISTRY`) to point at this subscription. If it
+still points at an old one, re-run [`terraform/identity`](../terraform/identity/README.md)
+first, or use this page. The result is the same: a new image digest on the
+running Container App. About 10 minutes, and it writes no Terraform state.
+
+The registry is private, so `az acr build` (ACR Tasks) does not work. Build on
+the runner, which reaches the registry over its private endpoint. The Lab
+accepts calls only from the jumpbox subnet, so check the result from the
+jumpbox, not from the runner or your laptop.
+
+### Before you start
+
+- Build only a commit whose `Validate` run passed:
+  `gh run list --workflow Validate --commit <sha> --json status,conclusion`.
+- The runner needs its repo checkout on `main` (`/opt/foundry-install` on the
+  current runner), Docker, PowerShell, and Azure CLI signed in as its managed
+  identity. See [Private runner](../terraform/runner/README.md).
+- The runner's identity can only read and deallocate itself. Grant these
+  temporary roles **before you start the runner** (the identity caches tokens
+  for up to 24 hours; see [step 1](#1-confirm-prerequisites-and-state-ownership)),
+  and remove them when you finish:
+
+  | Role | Scope | Why |
+  | --- | --- | --- |
+  | `AcrPush` | The Lab registry | Push and verify the image. |
+  | `Contributor` | The Lab resource group | Update the Container App. The custom **Lab image deployer** role from `terraform/identity` is the narrower choice once that stage is applied. |
+
+- The runner deallocates itself after 30 idle minutes. Run the steps back to back.
+
+### 1. Record the running image
+
+This is your rollback point. Run it from any machine with Azure access:
+
+```powershell
+az containerapp show -g <lab-rg> -n <lab-app> --query "{image:properties.template.containers[0].image, revision:properties.latestReadyRevisionName}" -o json
+```
+
+Save the full `...workbench@sha256:<digest>` value. Don't delete that digest from
+the registry.
+
+### 2. Build and push on the runner
+
+Run this on the runner (for example with
+`az vm run-command invoke -g <runner-rg> -n <runner-vm> --command-id RunShellScript --scripts "@build-lab.sh"`):
+
+```bash
+cd /opt/foundry-install
+git fetch -q origin main && git checkout -q -f main && git reset -q --hard origin/main
+sha=$(git rev-parse --short=12 HEAD)
+pwsh -NoProfile -File workbench/scripts/build.ps1 -Private \
+  -Subscription <subscription-id> -Registry <registry> -Tag "deploy-$sha-$(date -u +%Y%m%d%H%M)"
+```
+
+Putting the commit in the tag means the next person can tell which code an image
+holds. The script builds, checks the imports as a non-root user, pushes, and
+pulls the image back by digest. Copy the last lines:
+`<registry>.azurecr.io/workbench@sha256:<new-digest>` and
+`PRIVATE_BUILD_PUSH_AND_PULL_VERIFIED=True`. If the second line is missing,
+stop.
+
+### 3. Roll the Container App to the new image
+
+Run this on the runner or any machine with the roles above. Use the digest, never a tag:
+
+```powershell
+az containerapp update -g <lab-rg> -n <lab-app> `
+  --image <registry>.azurecr.io/workbench@sha256:<new-digest> `
+  --query properties.latestRevisionName -o tsv
+```
+
+The app runs one revision at a time. Azure starts the new revision, waits for its
+`/healthz` probe, then moves traffic and retires the old one. Nothing else
+changes.
+
+### 4. Check the new revision
+
+Wait until the new revision is ready (usually 1 to 2 minutes):
+
+```powershell
+az containerapp revision list -g <lab-rg> -n <lab-app> --query "[].{name:name, active:properties.active, health:properties.healthState, running:properties.runningState, image:properties.template.containers[0].image}" -o table
+az containerapp show -g <lab-rg> -n <lab-app> --query "{latestReady:properties.latestReadyRevisionName, latest:properties.latestRevisionName}" -o json
+```
+
+You want `latestReady` equal to the new revision name, `health` `Healthy`,
+`running` `Running` (or `RunningAtMaxScale` when min and max replicas are both 1),
+and the image ending in `<new-digest>`.
+
+Then check the Lab itself from the jumpbox. [`demo-check.ps1`](../workbench/scripts/demo-check.ps1)
+only reads: it makes no model calls and costs nothing. It checks `/healthz`, the
+agent list, the agent library, and `/api/health/dependencies`:
+
+```powershell
+$fqdn = az containerapp show -g <lab-rg> -n <lab-app> --query properties.configuration.ingress.fqdn -o tsv
+az vm run-command invoke -g <jumpbox-rg> -n <jumpbox-vm> --command-id RunPowerShellScript `
+  --scripts "@workbench/scripts/demo-check.ps1" --parameters "BaseUrl=https://$fqdn" `
+  --query "value[0].message" -o tsv
+```
+
+Read the output top to bottom: no line should say `FAIL`, and it ends with
+`Ready to present.` Run only one
+run-command at a time per VM; on a `Conflict` error wait 30 seconds and retry.
+To also see how fast it answers, run
+[Check Lab speed from the jumpbox](lab-diagnostics.md#check-lab-speed-from-the-jumpbox).
+When you are done, remove the temporary roles from the runner identity.
+
+### Roll back
+
+Point the app back at the digest you saved in [step 1](#1-record-the-running-image),
+then repeat [step 4](#4-check-the-new-revision):
+
+```powershell
+az containerapp update -g <lab-rg> -n <lab-app> `
+  --image <registry>.azurecr.io/workbench@sha256:<previous-digest> `
+  --query properties.latestRevisionName -o tsv
+```
+
+This is the same call the GitHub workflow uses to restore the previous image, and
+it needs only the `Contributor` role (no build). Rolling back doesn't undo
+anything in Cosmos DB or in the agents.
+
+### What causes Terraform drift
+
+`az containerapp update --image` does **not** cause drift. In
+`workbench/infra/main.tf` the Container App ignores changes to its image
+(`lifecycle.ignore_changes`) and reads `image_digest` only when it first creates
+the app. So a later `terraform apply` never rolls the image back or forward, and
+`./deploy.ps1 -Stage lab` doesn't change the running image.
+
+Drift appears when you change anything else Terraform sets on the app, from the
+CLI or the portal:
+
+- Environment variables (`--set-env-vars`, `--replace-env-vars`) and secrets.
+- CPU, memory, and the minimum and maximum replica count.
+- Ingress, the IP allow-list, and health probes.
+- Tags, registry settings, and the managed identity.
+
+The next `terraform plan` shows these as changes, and `apply` puts them back. Make
+those edits in `workbench/infra` and apply them with Terraform instead.
+`./deploy.ps1 -Stage image` rewrites the local `image.auto.tfvars`; that is
+harmless because Terraform ignores it after creation.
 
 ## Recover after a subscription suspension
 
