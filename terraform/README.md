@@ -57,7 +57,8 @@ writes explicit JSON inputs for Basic Search, Model Router (or fixed model via
 ## Deployment order
 
 Deploy each root from its own directory with its own state key (or run `./deploy.ps1`;
-see [Deploy the Lab](../docs/lab-deployment.md#deployment)):
+see [Deploy the Lab](../docs/lab-deployment.md#deployment), or
+[Zero to first reply](../docs/zero-to-first-reply.md) for the whole sequence with commands):
 
 ```mermaid
 flowchart TD
@@ -71,7 +72,7 @@ flowchart TD
     F --> G
 ```
 
-1. **New subscription only:** deploy `terraform/bootstrap/` once for the private state backend and shared blob DNS zone.
+1. **New subscription only:** deploy `terraform/bootstrap/` once for the private state backend and shared blob DNS zone. With `deploy.ps1` this is `-Stage bootstrap`, which isn't in the default stage list and runs first, before `scripts/prepare-fresh-install.ps1` and `-Stage preflight`.
 2. Deploy `terraform/` with `blob_private_dns_zone_id` from bootstrap (use [staged private access](bootstrap/README.md#fresh-subscription-staged-private-access) on a fresh subscription; existing platforms follow [explicit adoption](bootstrap/README.md#adopt-an-existing-platform)).
 3. Publish prebuilt agents from `hosted-agents/`.
 4. Deploy the Lab from `workbench/infra/`.
@@ -81,8 +82,8 @@ flowchart TD
 
 See [tool versions and upgrades](../docs/tool-versions.md).
 
-- Terraform `1.16.4`+ (`1.16.x`), authenticated Azure CLI, and subscription **Contributor** + **User Access Administrator** (or equivalent). `winget` now installs 1.17.x, which fails the pin; [install 1.16 and check its checksum](../docs/tool-versions.md#install-terraform-116).
-- Model availability and quota in the target region.
+- Terraform `1.16.4`+ (`1.16.x`, not 1.17; see [install Terraform 1.16](../docs/tool-versions.md#install-terraform-116)), authenticated Azure CLI, and subscription **Contributor** + **User Access Administrator** (or equivalent).
+- Model availability and quota in the target region. [Zero to first reply](../docs/zero-to-first-reply.md#before-you-start) has commands that check providers, roles and quota.
 - Private network connectivity (VPN, ExpressRoute, or private runner) for data-plane SDK and private state access.
 - Secured remote state storage account/container with Entra auth (created by [`bootstrap/`](bootstrap/README.md) on a fresh subscription).
 
@@ -277,8 +278,10 @@ and validate upgrades with offline tests and a reviewed plan.
 >   you. Its preflight reads only `terraform/terraform.tfvars.json`, which
 >   [`scripts/prepare-fresh-install.ps1`](../scripts/prepare-fresh-install.ps1)
 >   writes, and refuses an HCL `terraform.tfvars`, `*.auto.tfvars`, `TF_VAR_*` and
->   `TF_CLI_ARGS*`. Follow the
->   [stage order](../docs/lab-deployment.md#stage-order-on-a-fresh-clone).
+>   `TF_CLI_ARGS*`. The default stage list is `preflight, platform, lab-foundation,
+>   image, lab, verify`; `bootstrap` isn't in it, so run `-Stage bootstrap` by itself first. Follow the
+>   [stage order](../docs/lab-deployment.md#stage-order-on-a-fresh-clone) or
+>   [Zero to first reply](../docs/zero-to-first-reply.md).
 > - **Manual Terraform:** the steps below, where you create `terraform.tfvars`
 >   (HCL) and `backend.tf` yourself. Don't create those two files in a checkout
 >   you also use with `deploy.ps1`.
@@ -328,7 +331,7 @@ and optional resources.
   On the manual path, the same entry in HCL is `additional_model_deployments = { "gpt-5-mini" = { name = "gpt-5-mini", version = "2025-08-07", capacity = 50 } }`. Merge it with any extra deployments you already have; the quota preflight counts it. The plan should show one new deployment (`extra-gpt-5-mini`) and no other change. **Cost:** the deployment costs nothing while idle and bills only the tokens the judge reads and writes, at the public `gpt-5-mini` rate (about $0.25 per 1M input and $2 per 1M output tokens; check the Azure pricing page). `capacity` is a speed limit, not a charge. Nothing calls it unless someone runs an evaluator with `--judge-model gpt-5-mini`. To remove it, delete the entry and apply.
 - **Encrypted reasoning & Lab integration:** `model_preview_encrypted_reasoning` marks known `gpt-4.1`/`gpt-4.1-mini` deployments (omits `"model-router"` by default because its routed-model subset includes reasoning models; see [preview reasoning](../docs/agent-creation.md#tool-enabled-previews-and-encrypted-reasoning) and separate opt-in `hosted_agent_encrypted_reasoning`). The Lab reads `platform_state` for Router defaults unless overridden by `agent_creation_model`; update `prebuilt_agent_models` after republishing a hosted agent to match its active deployment for admission budgeting.
 - **Model Router PUT readback caveat (#522):** The module sends custom routing in the documented deployment PUT and runs a strict management-plane readback (ignoring model order, rejecting duplicates/mismatches). Because [azapi#1136](https://github.com/Azure/terraform-provider-azapi/issues/1136) reports PUT routing can be ignored, treat a failed readback as an unsafe partial deployment—do not send traffic until corrected and verified, and allow up to 5 minutes for routing updates to take effect.
-- **AI Search cost & SLA:** Largest fixed cost. Defaults to `ai_search_sku = "standard"` (~$250–350/mo) and `ai_search_replica_count = 1` (no SLA; 2 = read SLA, 3 = read-write SLA, scaled in place). Dev overrides `ai_search_sku = "basic"` (~$73/mo). Changing `ai_search_sku` replaces the Search service and deletes indexes—confirm zero indexes and zero Foundry vector stores first.
+- **AI Search cost & SLA:** Largest fixed cost. Defaults to `ai_search_sku = "standard"` (~$250–350/mo) and `ai_search_replica_count = 1` (no SLA; 2 = read SLA, 3 = read-write SLA, scaled in place). Dev overrides `ai_search_sku = "basic"` (~$73/mo), which is what `prepare-fresh-install.ps1` writes. Changing `ai_search_sku` replaces the Search service and deletes indexes—confirm zero indexes and zero Foundry vector stores first. See [Search tier](../docs/lab-configuration-and-cost.md#search-tier) for the trade-off.
 
 ### 2. Initialize and validate
 

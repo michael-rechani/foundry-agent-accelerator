@@ -76,6 +76,9 @@ null deliberately preserves the legacy platform-owned zone.
 These are rollout instructions, not authorization to create infrastructure.
 Review each saved plan and separately approve any public resource or shared
 egress it proposes. A broad deployment approval does not cover public exposure.
+[Zero to first reply](../../docs/zero-to-first-reply.md) walks the same sequence
+with every command. `bootstrap` is not in `deploy.ps1`'s default stage list; it
+runs only when you pass `-Stage bootstrap`.
 
 1. Run `deploy.ps1 -Stage bootstrap` with the chosen subscription. Don't run
    `-Stage preflight` first: it needs `terraform/terraform.tfvars.json`, which
@@ -113,10 +116,12 @@ egress it proposes. A broad deployment approval does not cover public exposure.
    Azure Monitor blob names resolve through the shared zone to their private
    endpoints. Check actual connectivity and Entra access too; a private IP
    alone is not proof of reachability.
-6. Migrate bootstrap's state as described below, then rerun
-   `deploy.ps1 -Stage platform` **without** `-LocalState`. It creates the
-   platform backend configuration and asks before migrating existing local
-   state. Keep protected recovery copies until remote state is verified.
+6. Migrate bootstrap's state as described below. The platform's local state
+   needs the same move, but `deploy.ps1` refuses to do it ("Automatic migration
+   is forbidden") and this repository has no scripted procedure for it, so treat
+   it as a separately reviewed state-ownership change. Then rerun
+   `deploy.ps1 -Stage platform` **without** `-LocalState`. Keep protected
+   recovery copies until remote state is verified.
 7. Continue from the private host with `-Stage lab-foundation,image,lab,verify`.
    Runner, identity, agent publication and billable smoke calls remain opt-in.
 

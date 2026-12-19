@@ -4,13 +4,16 @@
 One entry point that deploys the Lab and its platform from a subscription and this repo.
 
 .DESCRIPTION
-Runs each stage in order: preflight, bootstrap (state backend), platform, lab-foundation
-(registry and network only), image (private build), lab, verify. Three stages are opt-in and
-never run by default: runner (the private CI VM; needs -ApproveSharedEgress and an SSH public key),
-identity (Entra apps, roles and GitHub environments; needs rights to create them and a GitHub
-token), and agents (billable). Every Terraform stage shows its plan and applies only after you
-type "apply". Nothing is applied without an approved plan. Public exposure needs separate,
-specific approval; reviewing a deployment plan does not authorize public resources.
+Runs the stages you select, always in this order: preflight, bootstrap (state backend), platform,
+runner, lab-foundation (registry and network only), image (private build), lab, identity, verify,
+agents. With no -Stage, it runs preflight, platform, lab-foundation, image, lab and verify.
+Four stages are opt-in and never run by default: bootstrap (the private state backend; run it
+once, first, in the working copy that keeps its state), runner (the private CI VM; needs
+-ApproveSharedEgress and an SSH public key), identity (Entra apps, roles and GitHub
+environments; needs rights to create them and a GitHub token), and agents (billable). Every
+Terraform stage shows its plan and applies only after you type "apply". Nothing is applied
+without an approved plan. Public exposure needs separate, specific approval; reviewing a
+deployment plan does not authorize public resources.
 
 Terraform defaults supply the Lab's title and visible agents. Ignored input files hold your
 subscription, platform naming, and the Lab's platform-state connection.
@@ -23,21 +26,25 @@ Missing ignored inputs (backend.hcl, terraform.tfvars, dev.tfvars) are created w
 Existing ones are never overwritten.
 
 Preflight needs terraform/terraform.tfvars.json, which only scripts/prepare-fresh-install.ps1
-writes. On a new install, run bootstrap first (no preflight) in the working copy that keeps its
-state, run scripts/prepare-fresh-install.ps1 in a clean checkout, then run -Stage preflight there.
-Once the prepared JSON inputs exist, this script refuses -Stage bootstrap.
+writes. On a new install, run -Stage bootstrap first (no preflight) in the working copy that keeps
+its state, run scripts/prepare-fresh-install.ps1 in a clean checkout, then run the default stages
+there, starting with preflight. Once the prepared JSON inputs exist, this script refuses
+-Stage bootstrap. See docs/zero-to-first-reply.md for the full path.
 
 .EXAMPLE
 ./deploy.ps1 -Subscription 00000000-0000-0000-0000-000000000000 -StateAccount <name> -StateContainer <name> -Stage bootstrap
 
 .EXAMPLE
 ./deploy.ps1 -Subscription 00000000-0000-0000-0000-000000000000 -Stage preflight
+
+.EXAMPLE
+./deploy.ps1 -Subscription 00000000-0000-0000-0000-000000000000 -StateAccount <name> -StateContainer <name> -ApproveBackendInitialization -Stage lab-foundation, image, lab, verify
 #>
 [CmdletBinding()]
 param(
     [ValidatePattern('^[0-9a-fA-F-]{36}$')][string]$Subscription,
     [ValidateSet('preflight', 'bootstrap', 'platform', 'runner', 'lab-foundation', 'image', 'lab', 'identity', 'verify', 'agents')]
-    [string[]]$Stage = @('preflight', 'bootstrap', 'platform', 'lab-foundation', 'image', 'lab', 'verify'),
+    [string[]]$Stage = @('preflight', 'platform', 'lab-foundation', 'image', 'lab', 'verify'),
     [ValidatePattern('^[a-z0-9]{2,10}$')][string]$Environment = 'dev',
     [ValidatePattern('^[a-z0-9][a-z0-9-]{1,5}[a-z0-9]$')][string]$BaseName = 'aifnd',
     [string]$Location = 'westus3',
@@ -49,8 +56,9 @@ param(
     [string]$Tag,
     [string[]]$Agent,
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$')][string]$AgentModel,
-    [string]$ModelQuotaName = 'OpenAI.GlobalStandard.ModelRouter',
-    [int]$ModelCapacity = 10,
+    # Removed. Kept hidden only so an old command line gets a clear error instead of a generic one.
+    [Parameter(DontShow)][string]$ModelQuotaName,
+    [Parameter(DontShow)][int]$ModelCapacity,
     [string]$GitHubRepository,
     [string[]]$RecordingReviewerId,
     [string]$RunnerSshPublicKeyPath,
@@ -87,7 +95,7 @@ function Assert-StageSelection([string[]]$Requested) {
     if ($Requested -contains 'bootstrap' -and
         (Test-Path -LiteralPath (Join-Path $platformDir 'terraform.tfvars.json')) -and
         (Test-Path -LiteralPath (Join-Path $labDir 'dev.tfvars.json'))) {
-        throw 'Prepared JSON platform/Lab inputs forbid the bootstrap stage, including the default stage set. Select later stages explicitly and retain bootstrap ownership in its original working copy.'
+        throw 'Prepared JSON platform/Lab inputs forbid the bootstrap stage. Select later stages explicitly and retain bootstrap ownership in its original working copy.'
     }
 }
 
@@ -332,7 +340,7 @@ function Get-ExplicitPlatformInputs {
         })
     $environmentOverrides = @(Get-ChildItem Env: | Where-Object { $_.Name -like 'TF_VAR_*' -or $_.Name -like 'TF_CLI_ARGS*' })
     if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or $overrides.Count -or $environmentOverrides.Count) {
-        throw 'Effective inputs and model capacity unresolved: require explicit terraform.tfvars.json without HCL, auto-input, TF_VAR or TF_CLI_ARGS overrides. Preserve existing inputs and review their full effective plan separately. If terraform/terraform.tfvars.json is missing, run scripts/prepare-fresh-install.ps1 first.'
+        throw 'Effective inputs and model capacity unresolved: require explicit terraform.tfvars.json without HCL, auto-input, TF_VAR or TF_CLI_ARGS overrides. Preserve existing inputs and review their full effective plan separately. If terraform/terraform.tfvars.json is missing, this is a fresh clone: run -Stage bootstrap first in the working copy that keeps its state, then scripts/prepare-fresh-install.ps1 in a clean checkout (see docs/zero-to-first-reply.md).'
     }
     $inputs = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -AsHashtable -NoEnumerate
     if ($inputs -isnot [System.Collections.IDictionary]) { throw 'Effective platform inputs must be a JSON object.' }
@@ -975,7 +983,7 @@ function Invoke-BootstrapStage {
     Invoke-Native $TerraformCommand @("-chdir=$bootstrapDir", 'init', '-input=false')
     Invoke-ReviewedApply $bootstrapDir 'bootstrap' @('-var-file=dev.tfvars')
     if (-not $script:PlanOnlyStopped) {
-        Write-Host "State backend ready. Continue only from an approved private host (peered_virtual_network_ids in terraform/bootstrap/dev.tfvars). Any local-state exception or migration requires separate ownership review."
+        Write-Host "State backend ready. Next: record the zone ID with 'terraform -chdir=terraform/bootstrap output -raw blob_private_dns_zone_id', then run scripts/prepare-fresh-install.ps1 in a clean checkout and ./deploy.ps1 -Stage preflight there (docs/zero-to-first-reply.md). Continue only from an approved private host (peered_virtual_network_ids in terraform/bootstrap/dev.tfvars). Any local-state exception or migration requires separate ownership review."
     }
 }
 
