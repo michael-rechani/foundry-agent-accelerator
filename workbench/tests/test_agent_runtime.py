@@ -159,20 +159,41 @@ class RuntimeTests(unittest.TestCase):
                 options = constructor.call_args.kwargs
                 self.assertTrue(options["instructions"].startswith(demo_policy(identifier)))
                 self.assertIn(environment()["AGENT_INSTRUCTIONS"], options["instructions"])
-                self.assertEqual(options["default_options"], {"store": False})
+                self.assertEqual(options["default_options"], (
+                    {"store": False} if identifier == "document-intake"
+                    else {"store": False, "allow_multiple_tool_calls": True}
+                ))
                 self.assertEqual(len(options["middleware"]), 2)
                 self.assertEqual(len(options["tools"]), 0 if identifier == "document-intake" else 4)
+                self.assertNotIn("Foundry-Features", client.call_args.kwargs["default_headers"] or {})
         credential.get_token.assert_not_called()
+
+    def test_tool_agents_get_the_concise_batching_rule_and_prompt_agents_do_not(self):
+        for identifier in ("customer-support-escalation", "finance-contract-control", "purchasing-order-assistant"):
+            with self.subTest(identifier=identifier):
+                policy = demo_policy(identifier)
+                self.assertIn("Be concise", policy)
+                self.assertIn("Request independent lookups together in one step", policy)
+        self.assertNotIn("Request independent lookups", demo_policy("document-intake"))
+        self.assertNotIn("Request independent lookups", demo_policy("prompt-only"))
+
+    def test_router_affinity_header_is_only_sent_for_router_deployments(self):
+        from agent_runtime.main import router_request_headers
+
+        self.assertEqual(router_request_headers("model-router"), {"Foundry-Features": "ModelRouterControls=V1Preview"})
+        self.assertEqual(router_request_headers("Model-Router-Triage"), {"Foundry-Features": "ModelRouterControls=V1Preview"})
+        self.assertIsNone(router_request_headers("gpt-4.1-mini"))
 
     def test_encrypted_reasoning_is_only_added_to_tool_enabled_agents(self):
         from agent_framework import Agent
 
         credential = MagicMock()
+        batching = {"store": False, "allow_multiple_tool_calls": True}
         for template, flag, expected in (
             ("prompt-only", "true", {"store": False}),
             ("document-intake", "true", {"store": False}),
-            ("customer-support-escalation", "false", {"store": False}),
-            ("customer-support-escalation", "true", {"store": False, "include": ["reasoning.encrypted_content"]}),
+            ("customer-support-escalation", "false", batching),
+            ("customer-support-escalation", "true", {**batching, "include": ["reasoning.encrypted_content"]}),
         ):
             with self.subTest(template=template, flag=flag), patch("agent_framework.Agent", wraps=Agent) as constructor:
                 build_agent(credential, {**environment(template), "AGENT_INCLUDE_ENCRYPTED_REASONING": flag})
@@ -211,6 +232,10 @@ class RuntimeTests(unittest.TestCase):
                     self.assertEqual(request["model"], "model-router")
                     self.assertIs(request["store"], False)
                     self.assertTrue(request["tools"])
+                    self.assertIs(request["parallel_tool_calls"], True)
+                    self.assertEqual(
+                        agent.client.client.default_headers["Foundry-Features"], "ModelRouterControls=V1Preview",
+                    )
                     self.assertNotIn("reasoning.encrypted_content", request.get("include") or [])
 
                     await agent.client.get_response(
@@ -274,7 +299,7 @@ class RuntimeTests(unittest.TestCase):
                 self.assertIn("local read-only lookup and arithmetic tools", policy)
                 self.assertIn("do not lecture the user about sample data", policy)
                 # Keep per-template policy concise without duplicating multi-sentence task instructions.
-                self.assertLess(len(policy) - len(DEMO_POLICY), 400)
+                self.assertLess(len(policy) - len(DEMO_POLICY), 500)
         support_policy = demo_policy("customer-support-escalation")
         self.assertIn("calculate_sla_elapsed", support_policy)
         self.assertIn("conflicts", support_policy)

@@ -64,6 +64,12 @@ _RUNTIME_POLICY = (
 )
 
 
+_TOOL_AGENT_STYLE = (
+    "Be concise: lead with the answer and do not restate the request. "
+    "Request independent lookups together in one step.\n\n"
+)
+
+
 def demo_policy(template_id):
     if template_id == PROMPT_ONLY_ID:
         return _RUNTIME_POLICY.replace(
@@ -76,7 +82,7 @@ def demo_policy(template_id):
             "SLA policy: use calculate_sla_elapsed on copied UTC timestamps (flag negative results as "
             "conflicts, never absolute values); elapsed time alone never proves a breach or credit. "
             "Never approve or promise credits, ETAs, or severity changes; label replies UNSENT DRAFT.\n\n"
-        )
+        ) + _TOOL_AGENT_STYLE
     if template_id == "finance-contract-control":
         return _RUNTIME_POLICY + (
             "Billing & contract policy: call lookup_vendor_contract, lookup_approval_matrix, and "
@@ -84,7 +90,7 @@ def demo_policy(template_id):
             "inputs, separate confirmed uncontracted fees from unknown rates, and keep term conflicts "
             "separate from billing math. Never approve credits, adjustments, payments, holds, or "
             "amendments, or give legal advice; label replies UNSENT DRAFT.\n\n"
-        )
+        ) + _TOOL_AGENT_STYLE
     if template_id == "purchasing-order-assistant":
         return _RUNTIME_POLICY + (
             "Purchasing policy: call lookup_catalog_item, lookup_purchasing_policy, and "
@@ -92,8 +98,19 @@ def demo_policy(template_id):
             "quantities, unit prices, discounts, tax/exemption, and approval thresholds. Never place "
             "or approve orders, waive competitive bidding, or split one need into smaller orders to "
             "stay under a threshold; label purchase requests UNSENT DRAFT.\n\n"
-        )
+        ) + _TOOL_AGENT_STYLE
     return DEMO_POLICY
+
+
+def router_request_headers(model_name):
+    """Opt model-router deployments into adaptive session affinity (preview).
+
+    The header keeps a conversation on one underlying model while its prompt cache is warm, so a
+    tool loop is not re-routed every round. Other deployments get no extra header.
+    """
+    if "router" in model_name.lower():
+        return {"Foundry-Features": "ModelRouterControls=V1Preview"}
+    return None
 
 
 def _optional_setting(environment, key, validator, *, strip=False, **validator_kwargs):
@@ -571,6 +588,8 @@ def build_agent(credential, environment=None):
             token_provider=token_provider,
         )
     options = {"store": False}
+    if tools:
+        options["allow_multiple_tool_calls"] = True
     if tools and config["AGENT_INCLUDE_ENCRYPTED_REASONING"]:
         options["include"] = ["reasoning.encrypted_content"]
     knowledge_note = (
@@ -595,6 +614,7 @@ def build_agent(credential, environment=None):
             model=config["FOUNDRY_MODEL_NAME"],
             credential=credential,
             allow_preview=True,
+            default_headers=router_request_headers(config["FOUNDRY_MODEL_NAME"]),
         )
     return Agent(
         client=chat_client,

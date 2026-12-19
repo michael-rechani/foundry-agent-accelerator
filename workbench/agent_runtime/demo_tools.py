@@ -937,8 +937,7 @@ def create_demo_tools(template_id, agent_name):
 
         Accepts YYYY-MM-DD HH:MM (with optional UTC) or ISO YYYY-MM-DDTHH:MMZ / YYYY-MM-DDTHH:MM:SSZ.
         Returns elapsed_minutes (signed integer; negative indicates a timestamp conflict),
-        elapsed_hours and hours_and_minutes. Compare both echoed timestamps with the documents.
-        No external system is contacted. Elapsed time alone does not establish an SLA breach or credit eligibility.
+        elapsed_hours and hours_and_minutes.
         """
         return receipt(_sla_elapsed(opened_at, checked_at), calculation=True)
 
@@ -959,19 +958,18 @@ def create_demo_tools(template_id, agent_name):
         (string money amount or null if missing). Money fields must be strings. Returns echoed_inputs,
         per-line math, non-overlapping variance_breakdown (separating uncontracted_fee_sum from
         unknown_rate_sum) with reconciliation_remainder, variance_percent_of_contract and warnings.
-        Compare echoed inputs with the original documents; no external system is contacted.
         """
         return receipt(_control_math(control_data_json), calculation=True)
 
     def lookup_catalog_item(item_query: str) -> str:
-        """Look up an approved catalog item's unit price, bulk discount tier, approved vendor, contract vehicle, shipping fee, and lead time by item name, vendor, or item ID. Read-only; never places an order."""
+        """Look up a catalog item's unit price, bulk discount tier, vendor, shipping fee, and lead time by item name, vendor, or item ID. Read-only; never places an order."""
         return receipt(_lookup_sample(
             _PURCHASING_CATALOG, item_query, "catalog item",
             name_fields=("item_name", "vendor", "aliases_text"),
         ))
 
     def lookup_purchasing_policy(policy_id: str) -> str:
-        """Look up purchasing approval tiers, competitive bidding thresholds, anti-splitting rules, sole-source rules, and Q2 department budgets (pass 'default' or a policy ID). Read-only; never waives rules or approves orders."""
+        """Look up approval tiers, bidding thresholds, anti-splitting and sole-source rules, and department budgets (pass 'default' or a policy ID). Read-only; never waives rules or approves orders."""
         return receipt(_lookup_sample(
             _PURCHASING_POLICIES, policy_id, "purchasing policy",
             name_fields=("policy_name",), allow_single_default=True,
@@ -986,7 +984,7 @@ def create_demo_tools(template_id, agent_name):
         sole_source_requested, and approved_catalog_contract. Money fields must be strings.
         Returns echoed_inputs, per-line totals, grand_total, budget_remaining, over_budget_by,
         approval_tier, required_approvers, policy_flags, and compliance_status ('ready_for_approval',
-        'missing_evidence', or 'policy_blocked'). Never approves or submits an order.
+        'missing_evidence', or 'policy_blocked').
         """
         return receipt(_order_quote(order_data_json), calculation=True)
 
