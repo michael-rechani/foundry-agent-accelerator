@@ -36,6 +36,13 @@ default_agent        = "customer-support-escalation"
 #   "gpt-5.4" = { requests_per_minute = 100, tokens_per_minute = 10000 }
 # }
 
+# Optional: daily limits on model turns, counted in memory and reset at 00:00 UTC. The defaults are 200 per caller
+# and 1000 for the whole Lab; 0 means unlimited. Each replica counts on its own. lab_paused = true makes the Lab refuse
+# new model turns and voice sessions while its pages and saved chats still open.
+# daily_turns_per_caller = 200
+# daily_turns_per_lab    = 1000
+# lab_paused             = false
+
 # Optional: Azure Front Door Premium in front of the Lab, limited to your own public IP. Off by default, public, and
 # billed per profile (see docs/lab-configuration-and-cost.md). Keep your real address in ignored deployment inputs.
 # enable_front_door                = true

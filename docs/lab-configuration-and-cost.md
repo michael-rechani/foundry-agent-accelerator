@@ -10,6 +10,7 @@ covers what the Lab stores, the limits it enforces, and what it costs to run.
 
 - [Workspace configuration](#workspace-configuration)
 - [Storage and cost](#storage-and-cost)
+- [Daily limits and the pause switch](#daily-limits-and-the-pause-switch)
 - [Model limits](#model-limits)
 
 ## Workspace configuration
@@ -58,6 +59,8 @@ map aligned with the deployed profile. It isn't a second runtime tool registry.
 | Optional `observability_url` (`WORKBENCH_OBSERVABILITY_URL`) | Optional `https://`-only dashboard URL (for example an Azure Managed Grafana dashboard from `azure-ai-observability`) that surfaces an **Open Observatory** link in the Lab's **Troubleshoot** view. Must include a valid host and no embedded credentials (`@` in the authority), whitespace, control characters, or backslashes. Leaving it unset (`null` or `""`) omits `WORKBENCH_OBSERVABILITY_URL`, keeps the link hidden, and creates zero extra Azure resources. See [Observability integration](observability-integration.md). |
 | Optional `application_insights_id` and `telemetry_skip_hosted_agent_spans` | Optional ARM ID of the private, Entra-only Application Insights component from `terraform/monitoring`. When set, Terraform grants **Monitoring Metrics Publisher** on that component, mounts its connection string via a Container App secret (`APPLICATIONINSIGHTS_CONNECTION_STRING`), and sets metadata-only Entra OpenTelemetry environment variables. Set `telemetry_skip_hosted_agent_spans = true` when hosted agents also publish server-side `invoke_agent` spans directly via `agent_principal_ids`. Leaving `application_insights_id = null` omits all telemetry resources and variables with zero drift. See [Observability integration](observability-integration.md). |
 | Optional `ai_gateway_openai_base_url` and `ai_gateway_token_scope` | Optional HTTPS APIM AI Gateway OpenAI v1 base URL (`https://<apim>.azure-api.net/ai-gateway/openai/v1`, injected as `AI_GATEWAY_OPENAI_BASE_URL`) and optional Entra v2 `.default` scope (`AI_GATEWAY_TOKEN_SCOPE`). When set, Lab direct model calls (`preview()` and Auto-Route `classify_intent()`) route through APIM using the Lab managed identity while `review()` stays directly on Microsoft Foundry Agent Service. `GET /api/config` exposes only `"ai_gateway_enabled": true\|false`. Leaving `ai_gateway_openai_base_url = null` omits both env vars with zero drift. See [APIM AI Gateway inference and MCP routing](ai-gateway.md). |
+| `daily_turns_per_caller` (`WORKBENCH_DAILY_TURNS_PER_CALLER`) and `daily_turns_per_lab` (`WORKBENCH_DAILY_TURNS_PER_LAB`) | The most model turns one caller, and the whole Lab, can use in a UTC day. Unset uses the default: 200 per caller and 1,000 per Lab. `0` means unlimited. Use a whole number from 0 to 1,000,000. Terraform always sets both, so its defaults are the same. See [Daily limits and the pause switch](#daily-limits-and-the-pause-switch). |
+| `lab_paused` (`WORKBENCH_PAUSED`) | `true` pauses the Lab: it refuses new model turns and voice sessions and still serves its pages and saved chats. Unset or `false` leaves the Lab running. Any other value stops the Lab from starting. See [Daily limits and the pause switch](#daily-limits-and-the-pause-switch). |
 
 Rebuild the image after registry changes. Terraform title, default, and
 visibility changes update the container environment settings through the
@@ -129,6 +132,7 @@ private runner or private host.
 | Container Apps runtime | One warm 0.5-vCPU/1-GiB replica for responsiveness. Uvicorn limits connection/task concurrency to 32. |
 | Agent execution | At most four concurrent requests and 20 requests/minute, including rejected input. Admission happens before the Lab reads bodies or calls dependencies. Agent execution keeps its 180-second deadline. |
 | Per-model chat budget | Before a chat turn calls its model, the Lab checks that deployment's own limit. It answers 429 `busy` if the run would pass it. The Lab counts requests and estimated tokens over a sliding minute. Each deployment has its own count, so a busy `gpt-5.4` doesn't block `gpt-4.1`. A prebuilt agent joins in when `agents.json` declares its `model`. The limits come from the `model_limits` Terraform variable ([Model limits](#model-limits)). |
+| Daily turn budget | Each caller gets 200 model turns a UTC day and the whole Lab gets 1,000. A turn over its limit gets 429 `daily_limit_caller` or `daily_limit_lab`, with a `Retry-After` for the next midnight UTC, and no model call. See [Daily limits and the pause switch](#daily-limits-and-the-pause-switch). |
 | History operations | Four concurrent requests and 60 requests/minute. History operations, including uploads and SDK retries, have a 35-second server deadline. Uploads also have a five-second deadline. The browser waits up to 45 seconds. |
 | Created-agent APIs | Four concurrent requests and 120 requests/minute. New publication and deletion run one at a time. |
 | Created-agent count | At most five nondeleted hosted agents by default, including unconfirmed or failed attempts. Each uses 0.5 CPU / 1 GiB and can incur hosted runtime/build costs as well as model charges. |
@@ -265,6 +269,66 @@ install.
   model deployments at no separate fixed fee.
 - **Subscription-wide Defender for Cloud plans** aren't managed by this repo.
   They were USD 28.30 in the reference month. Decide on them separately.
+
+## Daily limits and the pause switch
+
+Without sign-in, anyone who can open the Lab spends the owner's model money. The
+Lab has two protections for that: a daily turn budget and a pause switch. Both
+live in the Lab process. They're a safety net, not a billing cap.
+
+**Daily turn budget.** Each model turn counts once, after the Lab has checked the
+request. Auto-Route counts as one turn. The agent test, test-run, revision and
+prompt-agent try calls count too, because they call a model. Voice sessions and
+document text extraction don't count. A turn that gets a `busy` answer (the
+Lab's own, or the model's) is given back.
+
+| Setting | Terraform variable | Environment setting | Default |
+| --- | --- | --- | --- |
+| Turns per caller per day | `daily_turns_per_caller` | `WORKBENCH_DAILY_TURNS_PER_CALLER` | 200 |
+| Turns for the whole Lab per day | `daily_turns_per_lab` | `WORKBENCH_DAILY_TURNS_PER_LAB` | 1,000 |
+| Pause the Lab | `lab_paused` | `WORKBENCH_PAUSED` | `false` |
+
+- **Unset** uses the default above. **`0`** means unlimited, so use it only for a
+  trusted demo. Use a whole number from 0 to 1,000,000. Anything else (a negative
+  number, text, or a larger number) stops the Lab from starting, so a typo can't
+  quietly remove the limit.
+- The defaults fit a presenter-led demo: 200 turns is far more than one person
+  uses in a day, and 1,000 stops a runaway script. Raise them for a workshop and
+  lower them for a customer Lab.
+- **Who is a caller.** With Entra sign-in on, the caller is the signed-in user's
+  object ID. With sign-in off, the Lab can't tell people apart, and it doesn't
+  trust any header the browser sends, so every caller shares one `anonymous`
+  bucket. Then the per-caller limit acts as a second Lab-wide limit. Turn on
+  [Entra sign-in](lab-pages-and-access.md#turn-on-entra-sign-in) to give each
+  person their own budget.
+- **When it resets.** The count starts over at 00:00 UTC. A refused turn gets
+  429 with `daily_limit_caller` or `daily_limit_lab`, and a `Retry-After` for the
+  seconds until then. The browser shows a plain message and no retry countdown.
+
+**Counters are in memory, per replica.** Each replica counts on its own, so with
+more than one replica the real cap is **replicas times the limit**. Today
+`max_replicas` is 1, so you get one times the limit (200 per caller and 1,000
+for the Lab). Restarting the Lab, or making a new revision (including changing a
+setting here), resets the counts to zero. The Lab doesn't keep them in Cosmos DB,
+so there's no shared counter to fail open or closed.
+
+**Pause switch.** When `WORKBENCH_PAUSED` is `true`, the Lab answers new model
+turns with 503 "The Lab is paused by its owner" and closes new voice sessions.
+It still serves its pages, `/api/config` and saved chats, and the warm-up call
+quietly does nothing. It doesn't stop agent creation or agents that already
+exist. For those, see [Stop everything fast](governance.md#stop-everything-fast).
+
+You can flip it without a rebuild, but not instantly. In Azure Container Apps an
+environment variable change makes a new revision, which takes about a minute to
+start:
+
+```powershell
+az containerapp update -g <lab-rg> -n <lab-app> --set-env-vars WORKBENCH_PAUSED=true
+```
+
+Set it back to `false` to resume. Terraform owns this setting, so the next apply
+puts back whatever `lab_paused` says. To make a pause last, set
+`lab_paused = true` in your tfvars and apply `workbench/infra`.
 
 ## Model limits
 

@@ -44,6 +44,8 @@ export async function openWorkspace(
     busyOnce?: boolean
     // Busy only for this one send (1 = first), so later sends succeed.
     busyOn?: number
+    // The owner's spending protections: a daily turn limit, or the Lab paused.
+    limitReview?: 'daily_limit_caller' | 'daily_limit_lab' | 'lab_paused'
     gatewayError?: boolean
     // A Front Door block: no body, only the x-azure-ref header.
     blockedReview?: boolean
@@ -135,6 +137,12 @@ export async function openWorkspace(
           status: 403,
           headers: { 'x-azure-ref': 'azure-ref-123' },
           body: '',
+        })
+      if (options.limitReview)
+        return route.fulfill({
+          status: options.limitReview === 'lab_paused' ? 503 : 429,
+          headers: { 'Retry-After': '3600' },
+          json: { error: options.limitReview, request_id: 'request-limit' },
         })
       if (options.gatewayError)
         return route.fulfill({

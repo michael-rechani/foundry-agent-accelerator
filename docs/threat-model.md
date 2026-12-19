@@ -171,43 +171,71 @@ passage, or a tool result, and the user never sees them.
 
 ### 3. Denial of wallet
 
-Anyone with a way into the Lab can spend model money. The Lab limits the rate,
-but the limits are weak.
+Anyone with a way into the Lab can spend model money. The Lab now caps model
+turns per day and has a pause switch. The caps are in memory, so they're a
+safety net, not a hard billing limit.
 
 **Today**
 
-- Rate gates: model calls `RateGate(20, 4)` (`workbench/app.py:2120`), document
-  extraction `RateGate(per_minute=30, concurrent=4)` (`workbench/app.py:2246`), MCP tools
+- Daily turn budgets: 200 per caller and 1,000 for the whole Lab, counted per
+  UTC day (`workbench/usage_limits.py:68`, `workbench/app.py:1353`). A turn that
+  hits a limit gets 429 with `Retry-After` and no model call. A busy answer
+  gives the turn back. Unset means these defaults, and `0` means unlimited
+  ([settings](lab-configuration-and-cost.md#daily-limits-and-the-pause-switch)).
+- Caller: the Entra object ID when sign-in is on, otherwise one shared
+  `anonymous` bucket. Client headers are never used to pick the bucket
+  (`workbench/usage_limits.py:42`).
+- Pause switch: `lab_paused = true` (`WORKBENCH_PAUSED`) makes the Lab answer
+  503 "The Lab is paused by its owner" to model turns, test runs and voice
+  sessions. Pages, configuration and saved chats still work
+  (`workbench/app.py:1321`, `workbench/app.py:2313`).
+- Size caps: chat requests over 64 KiB are refused (`workbench/request_guard.py:14`),
+  and a reply over 100,000 characters is replaced with a "too large" error
+  (`workbench/app.py:1525`).
+- Rate gates: model calls `RateGate(20, 4)` (`workbench/app.py:2184`), document
+  extraction `RateGate(per_minute=30, concurrent=4)` (`workbench/app.py:2318`), MCP tools
   `RateGate(120, 16)` (`workbench/mcp_tools.py:453`), saved chats `RateGate(60, 4)`
   (`workbench/history.py:248`).
 - Per-model request and token budgets apply to deployments that have limits
-  configured (`workbench/model_budget.py:76`, [model limits](lab-configuration-and-cost.md)).
+  configured (`workbench/model_budget.py:63`, [model limits](lab-configuration-and-cost.md)).
 - One replica (`workbench/infra/main.tf:739-740`) and bounded deadlines.
 - An optional subscription budget raises alerts (`workbench/infra/budget.tf`).
 
 **Gap**
 
-- All gates are in-process and global, not per user. One user can use the whole
+- Without sign-in, every caller shares the `anonymous` bucket, so the
+  per-caller cap is really a second Lab-wide cap. One user can use the whole
   allowance.
-- Token counts in budgets are estimates, and deployments without limits aren't
+- Counters live in memory in each replica. With more replicas the cap is
+  replicas times the limit. A restart or a new revision resets them to zero.
+- A turn count isn't a cost. A long turn costs more than a short one. Token
+  counts in budgets are estimates, and deployments without limits aren't
   checked.
+- Voice sessions and agent creation aren't counted in the daily budget, and the
+  pause switch doesn't stop agent creation. Use `agent_creation_enabled = false`
+  and `voice_live_enabled = false` for those.
 - `lab_budget` is optional and defaults to unset. A budget alert doesn't stop
   spending.
-- Log Analytics has no daily cap (`dailyQuotaGb = -1`,
+- The Log Analytics daily cap is opt-in. It defaults to no cap, so existing
+  deployments have none (`log_analytics_daily_quota_gb`,
   `terraform/keyless-accounts.tf:11`).
 - Hosted-agent runtime and build costs continue after a browser closes or
   creation is turned off ([agent creation](agent-creation.md)).
-- There's no automatic shutdown.
+- There's no automatic shutdown. The pause switch is manual.
 
 **Recommended control**
 
+- Turn on Entra sign-in so each person gets their own daily budget.
+- Keep the default turn limits, or lower them for a customer Lab. Don't set
+  `0` (unlimited) outside a trusted demo.
+- Expect the real cap to be replicas times the limit. Today the Lab runs one
+  replica.
 - Set `lab_budget` with contacts, and set `model_limits` on every deployment.
 - Set a Foundry token-per-minute quota on each deployment as a hard cap that
   doesn't depend on the Lab.
-- Set a Log Analytics daily cap.
-- Put per-user limits in front of model calls (needs sign-in first).
+- Set `log_analytics_daily_quota_gb` on existing deployments.
 - Know the [stop-everything steps](governance.md#stop-everything-fast) before
-  the first customer session.
+  the first customer session, starting with the pause switch.
 
 ### 4. Supply chain
 
@@ -439,6 +467,8 @@ The sample isn't ready for confidential or customer data until, at least:
 2. The indirect-attack filter is on and measured, and the injection probes are
    repeated.
 3. Spending has hard caps: `lab_budget`, `model_limits`, and deployment quotas.
+   The Lab's daily turn limits and pause switch help, but they're in memory per
+   replica and aren't a billing cap.
 4. The runner is ephemeral and `lab-deploy` has a required reviewer.
 5. Retention, `created_by`, and tamper-evident audit are decided.
 

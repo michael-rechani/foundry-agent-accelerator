@@ -88,6 +88,43 @@ describe('requestJson', () => {
       assert.equal(failure.retryAfter, undefined)
       assert.match(failure.details, /HTTP 400/)
     })
+
+    it('explains daily limits and a paused Lab without a retry countdown', () => {
+      const cases = [
+        {
+          error: 'daily_limit_caller',
+          status: 429,
+          text: /used your turns for today/,
+        },
+        {
+          error: 'daily_limit_lab',
+          status: 429,
+          text: /Lab has used all of its turns/,
+        },
+        { error: 'lab_paused', status: 503, text: /paused by its owner/ },
+      ]
+      for (const { error, status, text } of cases) {
+        const failure = failureFromResponse(
+          new Response('', {
+            status,
+            headers: { 'Retry-After': '3600', 'X-Correlation-ID': 'limit-ref' },
+          }),
+          { error, request_id: 'limit-ref' },
+        )
+        assert.match(failure.message, text)
+        assert.doesNotMatch(failure.message, /countdown|busy/i)
+        assert.equal(failure.code, error)
+        assert.equal(failure.retryAfter, undefined)
+        assert.equal(failure.reference, 'limit-ref')
+        assert.match(failure.details, new RegExp(`HTTP ${status}`))
+      }
+      assert.match(
+        failureFromResponse(new Response('', { status: 429 }), {
+          error: 'daily_limit_caller',
+        }).message,
+        /midnight UTC/,
+      )
+    })
   })
 
   it('returns an empty body for unreadable error responses', async () => {

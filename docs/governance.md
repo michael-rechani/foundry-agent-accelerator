@@ -86,13 +86,28 @@ Placeholders come from Terraform outputs:
 
 - Lab (`workbench/infra`): `resource_group_name` (`<lab-rg>`),
   `container_app_name` (`<lab-app>`), and `managed_identity_principal_id`
-  (`<lab-principal-id>`) (`workbench/infra/main.tf:885-891`).
+  (`<lab-principal-id>`) (`workbench/infra/main.tf:886-892`).
 - Platform (`terraform/`): `resource_group_name` (`<foundry-rg>`),
   `foundry_account_name` (`<foundry-account>`), `foundry_project_id`
   (`<foundry-project-id>`), and `model_deployment_names`
   (`terraform/outputs.tf`).
 
 Run `terraform -chdir=<root> output` to read them.
+
+**Quickest first move: pause the Lab.** This keeps the Lab's pages and saved
+chats up but makes it refuse new model turns and voice sessions ("The Lab is
+paused by its owner"):
+
+```powershell
+az containerapp update -g <lab-rg> -n <lab-app> --set-env-vars WORKBENCH_PAUSED=true
+```
+
+That makes a new revision, so it takes about a minute. It needs no image rebuild
+and no Terraform. Set it back to `false` to resume. The next `terraform apply`
+puts back whatever `lab_paused` says, so set `lab_paused = true` in the Lab tfvars
+to make it last. It doesn't stop agent creation or agents that already exist, so
+keep going with the steps below. See
+[Daily limits and the pause switch](lab-configuration-and-cost.md#daily-limits-and-the-pause-switch).
 
 1. **Stop the Lab taking requests.** This turns off its ingress, so nobody can
    reach it:

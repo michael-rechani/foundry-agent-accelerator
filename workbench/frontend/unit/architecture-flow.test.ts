@@ -752,6 +752,21 @@ describe('live troubleshooting diagnostics', () => {
     assert.equal(filterDiag.faultNodeId, 'router')
     assert.equal(filterDiag.status, 'warning')
 
+    for (const [errorCode, httpStatus, status, badge] of [
+      ['daily_limit_caller', 429, 'warning', 'LAB DAILY LIMIT (429)'],
+      ['daily_limit_lab', 429, 'warning', 'LAB DAILY LIMIT (429)'],
+      ['lab_paused', 503, 'error', 'LAB PAUSED (503)'],
+    ] as const) {
+      const limitDiag = diagnoseMeasurement(
+        makeMeasurement({ outcome: 'failed', httpStatus, errorCode }),
+        'streamlined',
+      )
+      assert.equal(limitDiag.badge, badge)
+      assert.equal(limitDiag.status, status)
+      assert.equal(limitDiag.faultNodeId, 'aca')
+      assert.doesNotMatch(limitDiag.headline, /concurrency|busy/i)
+    }
+
     const toolWarn = makeMeasurement({
       outcome: 'completed',
       toolCount: 2,
