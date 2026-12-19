@@ -222,16 +222,19 @@ and redeploy the Lab image.
 ## First live result
 
 The first live run (#749, capped at $1) sent 30 real conversations: the customer
-support agent, 5 cases x 3 repeats x 2 setups. The report is
+support agent, 5 cases x 3 repeats x 2 setups. It could not price the tool-call
+rounds, so it showed no cost. After that was fixed (#760) the same experiment was
+run again, and this report holds the measured result. The report is
 [`support-router-vs-gpt-4-1`](../evaluations/experiments/reports/support-router-vs-gpt-4-1.json),
 and the experiment file that made it is in
 [`evaluations/experiments/definitions/`](../evaluations/experiments/definitions/live-support-router-vs-gpt41.json).
 
-- Both setups passed every conversation (15 of 15 each), in all five kinds of case.
-- The router pinned to gpt-4.1 was about 24% faster at the median (5.6 s against 7.4 s).
-- The router left on its defaults picked `gpt-5.6-luna` every time.
-- **Cost was not measured.** Some model calls could not be priced, so the report shows no cost and the verdict is "not enough data". About $0.12 was spent on the calls that could be priced. Calls with no price are not counted.
-- It is a small sample, with offline checks only and no judge score. It does not show that either setup is better overall.
+- **Quality: no difference.** Both setups passed every conversation (15 of 15 each), in all five kinds of case.
+- **`router-default`** (the router on its defaults): median 7.5 s, slowest 1 in 20 about 12.0 s (p95 11.99 s), about $0.194 per 100 conversations. The router picked `gpt-5.6-luna` every time.
+- **`pin-gpt-4-1`** (the router pinned to gpt-4.1): median 5.2 s, which is 30.7% faster. The slowest 1 in 20 was about 12.1 s (p95), so there was no gain at the slow end. It cost about $0.8913 per 100 conversations, which is 359.4% more.
+- **Verdict: `regression`.** The runner flags it because cost rose past the 20% limit. In plain words: pinning the older, faster model buys speed at about 4.6 times the cost, and the router's cheaper pick was just as correct on these cases.
+- The run itself cost about $0.16 at list prices. The estimate before the run was $0.79 and the hard cap was $1.00.
+- **Limits.** This is a small sample (5 cases x 3 repeats), with offline checks only and no judge score, so it cannot show small differences or that either setup is better overall. Costs use list prices. The tool-call rounds are priced at the model that wrote the final answer: exact for the pinned model, an estimate when the router chooses.
 
 ## Cost and approval rules
 
