@@ -1,7 +1,7 @@
 export const underTheHoodKey = 'ai-foundry-lab-under-the-hood'
 
 // Views that only make sense with technical details on.
-export const hoodViews = ['performance', 'log'] as const
+export const hoodViews = ['performance', 'experiments', 'log'] as const
 
 export function loadUnderTheHood(): boolean {
   try {

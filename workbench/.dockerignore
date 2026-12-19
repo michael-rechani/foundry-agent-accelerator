@@ -35,6 +35,10 @@ agent_templates/*
 !agent_templates/agents/
 agent_templates/agents/*
 !agent_templates/agents/*.json
+# experiment_reports/ holds one JSON report per experiment, so a new report needs no edit here.
+!experiment_reports/
+experiment_reports/*
+!experiment_reports/*.json
 !frontend/
 !frontend/**
 frontend/node_modules/

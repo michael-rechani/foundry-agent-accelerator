@@ -22,6 +22,7 @@ import { ChatConversation } from './ChatConversation'
 import { ChatToast, type ToastTone } from './ChatToast'
 import { HistoryView, type SavedChat } from './HistoryView'
 import { PerformanceView } from './PerformanceView'
+import { ExperimentsView } from './ExperimentsView'
 import type { Measurement } from './performance-stats'
 import { RequestLog } from './RequestLog'
 import { OperationsView } from './OperationsView'
@@ -891,6 +892,8 @@ export default function ChatWorkspace() {
             }
             onMore={() => void listHistory(true)}
           />
+        ) : view === 'experiments' ? (
+          <ExperimentsView preview={config?.mode !== 'private'} />
         ) : view === 'chat' || view === 'build' ? null : (
           <PerformanceView
             measurements={measurements}
