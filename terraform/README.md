@@ -81,7 +81,7 @@ flowchart TD
 
 See [tool versions and upgrades](../docs/tool-versions.md).
 
-- Terraform `1.16.4`+ (`1.16.x`), authenticated Azure CLI, and subscription **Contributor** + **User Access Administrator** (or equivalent).
+- Terraform `1.16.4`+ (`1.16.x`), authenticated Azure CLI, and subscription **Contributor** + **User Access Administrator** (or equivalent). `winget` now installs 1.17.x, which fails the pin; [install 1.16 and check its checksum](../docs/tool-versions.md#install-terraform-116).
 - Model availability and quota in the target region.
 - Private network connectivity (VPN, ExpressRoute, or private runner) for data-plane SDK and private state access.
 - Secured remote state storage account/container with Entra auth (created by [`bootstrap/`](bootstrap/README.md) on a fresh subscription).
@@ -270,6 +270,23 @@ and validate upgrades with offline tests and a reviewed plan.
 
 ## Deploy
 
+> [!NOTE]
+> There are two ways to deploy, and they use different input files.
+>
+> - **`deploy.ps1` (recommended):** it writes `backend.hcl` and `backend.tf` for
+>   you. Its preflight reads only `terraform/terraform.tfvars.json`, which
+>   [`scripts/prepare-fresh-install.ps1`](../scripts/prepare-fresh-install.ps1)
+>   writes, and refuses an HCL `terraform.tfvars`, `*.auto.tfvars`, `TF_VAR_*` and
+>   `TF_CLI_ARGS*`. Follow the
+>   [stage order](../docs/lab-deployment.md#stage-order-on-a-fresh-clone).
+> - **Manual Terraform:** the steps below, where you create `terraform.tfvars`
+>   (HCL) and `backend.tf` yourself. Don't create those two files in a checkout
+>   you also use with `deploy.ps1`.
+>
+> The dev override `ai_search_sku = "basic"` isn't in any committed file. The
+> fresh-install script writes it to `terraform.tfvars.json`; on the manual path,
+> add it to your own `terraform.tfvars`.
+
 Run from the repo root in one PowerShell session after confirming
 [prerequisites](#prerequisites).
 
@@ -289,7 +306,7 @@ Leave all `approve_*` switches `false` unless explicitly approving that public
 resource. Review [`variables.tf`](variables.tf) for network ranges, capacity,
 and optional resources.
 
-- **Model Router default:** Deploys `model-router` `2025-11-18` (`balanced` across 21 cost-controlled models at or below `gpt-4.1` pricing, `capacity = 250` = 250k TPM / 250 RPM; `model_deployment = null`). Fixed models are opt-in via `model_deployment` or `additional_model_deployments` (`GlobalStandard` bills per token; raise capacity above `10` for tool loops or live evals):
+- **Model Router default:** Deploys `model-router` `2025-11-18` (`balanced` across the cost-controlled models listed in `model_router_deployment` in [`variables.tf`](variables.tf), at or below `gpt-4.1` pricing, default `capacity = 250` = 250k TPM / 250 RPM; `model_deployment = null`). Fixed models are opt-in via `model_deployment` or `additional_model_deployments` (`GlobalStandard` bills per token; raise capacity above `10` for tool loops or live evals):
 
   ```hcl
   additional_model_deployments = {
@@ -298,7 +315,7 @@ and optional resources.
   }
   ```
 
-- **Encrypted reasoning & Lab integration:** `model_preview_encrypted_reasoning` marks known `gpt-4.1`/`gpt-4.1-mini` deployments (omits `"model-router"` by default because its 21-model subset includes reasoning models; see [preview reasoning](../docs/agent-creation.md#tool-enabled-previews-and-encrypted-reasoning) and separate opt-in `hosted_agent_encrypted_reasoning`). The Lab reads `platform_state` for Router defaults unless overridden by `agent_creation_model`; update `prebuilt_agent_models` after republishing a hosted agent to match its active deployment for admission budgeting.
+- **Encrypted reasoning & Lab integration:** `model_preview_encrypted_reasoning` marks known `gpt-4.1`/`gpt-4.1-mini` deployments (omits `"model-router"` by default because its routed-model subset includes reasoning models; see [preview reasoning](../docs/agent-creation.md#tool-enabled-previews-and-encrypted-reasoning) and separate opt-in `hosted_agent_encrypted_reasoning`). The Lab reads `platform_state` for Router defaults unless overridden by `agent_creation_model`; update `prebuilt_agent_models` after republishing a hosted agent to match its active deployment for admission budgeting.
 - **Model Router PUT readback caveat (#522):** The module sends custom routing in the documented deployment PUT and runs a strict management-plane readback (ignoring model order, rejecting duplicates/mismatches). Because [azapi#1136](https://github.com/Azure/terraform-provider-azapi/issues/1136) reports PUT routing can be ignored, treat a failed readback as an unsafe partial deployment—do not send traffic until corrected and verified, and allow up to 5 minutes for routing updates to take effect.
 - **AI Search cost & SLA:** Largest fixed cost. Defaults to `ai_search_sku = "standard"` (~$250–350/mo) and `ai_search_replica_count = 1` (no SLA; 2 = read SLA, 3 = read-write SLA, scaled in place). Dev overrides `ai_search_sku = "basic"` (~$73/mo). Changing `ai_search_sku` replaces the Search service and deletes indexes—confirm zero indexes and zero Foundry vector stores first.
 
@@ -364,8 +381,9 @@ terraform -chdir=terraform init
 terraform -chdir=terraform init -migrate-state
 ```
 
-Keep `.terraform.lock.hcl` committed and refresh it deliberately with
-`terraform init -upgrade`.
+Provider lockfiles (`.terraform.lock.hcl`) are generated locally and gitignored
+(see [tool versions](../docs/tool-versions.md)); don't commit one. Run
+`terraform init -upgrade` only for an intentional, reviewed provider update.
 
 ## Outputs
 

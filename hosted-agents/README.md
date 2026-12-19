@@ -218,6 +218,34 @@ rollback above. Inspect the route before you rerun the deployment.
 Run `python deploy.py --help` to override the agent name, supported runtime
 allocation, instructions, smoke-test prompt, or polling timeout.
 
+### Faster first reply with memory snapshots (preview, off by default)
+
+Add `--memory-snapshot` to `deploy.py` or `publish_flagship.py` to ask Foundry
+to keep a snapshot of the started agent. New sessions then restore from that
+snapshot instead of starting the container from scratch. In a test with the
+customer-support-escalation agent (8 fresh sessions per variant), the first
+reply began after a median of 1.3 s instead of 4.6 s and the first tool call
+after 4.1 s instead of 7.7 s. The whole first answer took 10.5 s instead of
+14.1 s, because the model and tool time is unchanged. Later turns in the
+session took the same time, and the tool calls and answers matched.
+
+Before you turn it on, know the limits:
+
+- It only affects sessions started after the new version is active. Existing
+  sessions and other versions are unchanged. The flag needs a new version, so
+  turning it on means a republish.
+- Foundry takes the snapshot in the background. If it fails, the version fails
+  to activate. There's no quiet fallback to a cold start.
+- Sessions don't keep `$HOME`, local files, or process memory while idle. The
+  Lab agents keep no local state, so this is safe for them. Check this for any
+  agent you add.
+- Every restored session starts with the same random-number state. Request and
+  session IDs are still unique (the tests checked), but OpenTelemetry trace IDs
+  can repeat until the runtime reseeds after a restore. Add that reseed step
+  before you use snapshots on agents that report traces.
+- It's a preview without an SLA, and Microsoft doesn't publish a snapshot
+  price yet.
+
 Hosted-agent code deployment currently uses the documented `python_3_14`
 remote-build runtime. This is independent of the local Python version used to
 run the deployment client. The hosting package is still a beta dependency, so
@@ -445,10 +473,16 @@ covers those scenarios.
 - Use immutable agent versions, and promote a tested version on purpose.
 - Choose the smallest sandbox, 0.5 vCPU/1 GiB initially, and right-size from
   Application Insights data.
-- Set the shortest practical idle timeout because idle time is billable until
-  the sandbox is deprovisioned. Every call without an `agent_session_id` starts
-  a new session and sandbox. Reusing a session for related calls avoids that
-  cold start and leaves fewer sandboxes idle.
+- Pick the idle timeout on purpose. Every call without an `agent_session_id`
+  starts a new session and sandbox, and reusing a session avoids that cold
+  start. The publisher sets a 30-minute idle timeout on each new version (the
+  service default is 15). Use `--idle-timeout-minutes` to change it, from 2 to
+  240. A longer idle window means fewer cold starts, but an unused sandbox
+  stays allocated, and billed, for that much longer. The value is stored on the
+  version, so changing it needs a new version: republish existing agents to
+  apply it. A client that drops a session before the timeout gets no benefit
+  from a longer one. The Lab keeps a session for 25 minutes after its last use
+  (`WORKBENCH_SESSION_REUSE_SECONDS`, 1500 s), just under the 30-minute timeout.
 - Keep secrets in managed connections or Key Vault, never in source, images, or
   version environment variables.
 - Apply Responsible AI mitigations (see the repository-managed `lab-baseline`

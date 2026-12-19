@@ -36,7 +36,7 @@ MAX_README_BYTES = 64 * 1024
 # Every file a prebuilt package may hold. Lab-created packages have a separate allowlist.
 PACKAGE_FILES = {"main.py", "requirements.txt", "instructions.md", "configuration.py", *SHARED_FILES}
 REQUIRED_LAB_RUNTIME_FILES = {"main.py", "requirements.txt", "demo_tools.py"}
-LAB_RUNTIME_FILES = REQUIRED_LAB_RUNTIME_FILES | {"mcp_client.py"}
+LAB_RUNTIME_FILES = REQUIRED_LAB_RUNTIME_FILES | {"mcp_client.py", "router_context.py"}
 REQUIRED_BUNDLE_FILES = {"manifest.json", "agent.zip"}
 ALLOWED_BUNDLE_FILES = REQUIRED_BUNDLE_FILES | {"README.md"}
 SHA256 = re.compile(r"[a-f0-9]{64}")

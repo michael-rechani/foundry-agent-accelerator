@@ -35,7 +35,11 @@ jobs:
             echo "code=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          files=$(gh api "repos/$REPOSITORY/pulls/$PR_NUMBER/files" --paginate --jq '.[].filename')
+          files=$(gh api "repos/$REPOSITORY/pulls/$PR_NUMBER/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)') || {
+            echo "::error::Could not list the changed files, so the scope is unknown. The python check fails until this job succeeds."
+            exit 1
+          }
+          # A renamed file counts under its old path too, so moving a code file into docs/ still runs the code jobs.
           # Only prose and pictures qualify. Tests read docs/demo-inputs and the agents' instructions.md, so those still run everything.
           if [ -z "$files" ] || printf '%s\n' "$files" | grep -qvE '(^docs/[^/]+\.md$|^docs/images/[^/]+\.(png|svg)$|^[^/]+\.md$)'; then
             echo "code=true" >> "$GITHUB_OUTPUT"
@@ -130,17 +134,25 @@ jobs:
           python -c "from agent_framework import Agent;
           from agent_framework.foundry import FoundryChatClient, ResponsesHostServer"
 
+  # Skipped jobs satisfy the required checks, so this one also fails unless the scope job itself succeeded. Otherwise a failed
+  # scope job would skip every code job and still pass.
   python:
-    needs: python-tests
+    needs: [changes, python-tests]
     if: ${{ always() }}
     timeout-minutes: 5
     runs-on: ubuntu-24.04
     steps:
       - name: Require every Python version to pass
         env:
+          SCOPE_RESULT: ${{ needs.changes.result }}
+          CODE_CHANGED: ${{ needs.changes.outputs.code }}
           MATRIX_RESULT: ${{ needs.python-tests.result }}
         run: |
-          if [ "$MATRIX_RESULT" != "success" ] && [ "$MATRIX_RESULT" != "skipped" ]; then
+          if [ "$SCOPE_RESULT" != "success" ]; then
+            echo "The change scope check did not succeed: $SCOPE_RESULT"
+            exit 1
+          fi
+          if [ "$MATRIX_RESULT" != "success" ] && { [ "$MATRIX_RESULT" != "skipped" ] || [ "$CODE_CHANGED" != "false" ]; }; then
             echo "Python matrix did not succeed: $MATRIX_RESULT"
             exit 1
           fi

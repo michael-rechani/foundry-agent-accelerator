@@ -101,8 +101,10 @@ silently delegating to prebuilt specialists).
 - **Streamlined Auto-Route (active):** With **Let the Lab choose**
   (`agent_id: "auto"`), Container Apps sends a bounded excerpt (`<= 400` chars)
   to `WORKBENCH_TRIAGE_MODEL` (opt-in `cost`-mode `model-router-triage`, default
-  timeout `20s` via `WORKBENCH_TRIAGE_TIMEOUT_SECONDS`) and enforces a strict
-  allowlisted JSON decision:
+  timeout `20s` via `WORKBENCH_TRIAGE_TIMEOUT_SECONDS`). On a Model Router the call
+  is pinned to `gpt-4.1-mini` (`WORKBENCH_TRIAGE_ROUTER_MODELS`; empty turns it off)
+  so triage is fast. See [Lab configuration and cost](lab-configuration-and-cost.md).
+  The model returns a strict allowlisted JSON decision:
   - `direct` — dispatches full prompt/evidence to one specialist over Private Endpoint via live SSE (zero Coordinator hop, 1× evidence tokens).
   - `multi` — invokes 2–3 specialists concurrently with domain-scoped directives, merges verified tool receipts, and returns attributed `### <Specialist>` sections.
   - `clarify` — replies conversationally without invoking a specialist, showing one-tap specialist chips.
@@ -203,7 +205,7 @@ Steps 1–6 handle one chat turn; steps 7–8 run only on explicit save:
 
 1. Browser posts catalog ID (or `auto`), new message, bounded history, and chat ID to `POST /api/reviews` with `Accept: text/event-stream` (JSON fallback when declined). FastAPI runs origin, auth, input, catalog, budget, and admission-slot checks before streaming starts.
 2. Backend calls Foundry over Private Endpoint with managed identity, `store=false`, and no automatic retry—either directly to the chosen specialist or via **Auto-Route** (`direct`, parallel `multi`, `clarify`, or deterministic `fallback`). The lower diagram band shows the optional retired Coordinator reference path.
-3. Follow-ups reuse the chat's Foundry agent session for up to 10 minutes to skip Hosted Agent sandbox cold starts (**Document Assistant**, a native Prompt Agent, has no container warm-up).
+3. Follow-ups reuse the chat's Foundry agent session for up to 25 minutes after the last use to skip Hosted Agent sandbox cold starts (**Document Assistant**, a native Prompt Agent, has no container warm-up).
 4. Step 6 sets `Cache-Control: no-cache, no-store, no-transform` and `X-Accel-Buffering: no`, enforces `MAX_STREAMED_CHARS`, sends `: keepalive` every 15s, and streams `start`/`status`/`delta`/`reset`/`done`/`error` events without saving to Cosmos DB. Client disconnect cancels the worker and releases the slot lease (remote Foundry work may still finish).
 5. Chat reports receipt verification flags without requiring a specialist call on every turn. Explicit saves use `POST /api/conversations` and `PUT /api/conversations/{id}` (`If-Match`); reopened chat receipts are marked unverified because transcripts come from the client.
 

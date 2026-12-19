@@ -20,6 +20,7 @@ from entra_auth import EntraAuthSettings
 from history import CosmosHistory
 from library_preview import DESIGNER_ID, MAX_TOOL_ROUNDS, PREVIEW_AGENT
 from log_capture import CapturedLabLogs
+from request_guard import RateGate
 from .test_entra_auth import ALLOWED_USER_OID, CREATOR_GROUP, KEY_HASH, OPERATOR_KEY, READER_OID, easyauth_headers
 
 CREATED_AGENT_FIELDS = {
@@ -346,11 +347,27 @@ class HistoryTests(CapturedLabLogs, unittest.TestCase):
         self.assertEqual(restricted.get(path, headers=self.headers).status_code, 404)
 
     def test_cross_origin_invalid_and_oversize_are_rejected(self):
-        self.assertEqual(self.client.post("/api/conversations", json=self.body).status_code, 403)
+        with patch.object(RateGate, "try_admit") as admit:
+            self.assertEqual(self.client.post("/api/conversations", json=self.body).status_code, 403)
+            self.assertEqual(self.client.get("/api/conversations").status_code, 403)
+        admit.assert_not_called()
         self.assertEqual(self.client.post("/api/conversations", json={**self.body, "agent_id": "finance-contract-control"}, headers=self.headers).status_code, 400)
         oversize = self.client.post("/api/conversations", content="x" * 524289, headers={**self.headers, "Content-Type": "application/json"})
         self.assertEqual((oversize.status_code, oversize.json()["error"]), (413, "conversation_too_large"))
         self.store.create.assert_not_called()
+
+    def test_blank_questions_are_rejected_instead_of_saving_an_empty_title(self):
+        for question in (" ", "\n\t "):
+            with self.subTest(question=question):
+                body = deepcopy(self.body)
+                body["turns"][0]["question"] = question
+                response = self.client.post("/api/conversations", json=body, headers=self.headers)
+                self.assertEqual((response.status_code, response.json()["error"]), (400, "invalid_conversation"))
+        self.store.create.assert_not_called()
+        body = deepcopy(self.body)
+        body["turns"][0]["question"] = "  Padded question  "
+        self.assertEqual(self.client.post("/api/conversations", json=body, headers=self.headers).status_code, 200)
+        self.assertEqual(self.store.create.call_args.args[0]["title"], "Padded question")
 
     def test_json_content_type_matches_the_other_routers(self):
         content = json.dumps(self.body)

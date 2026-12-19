@@ -28,9 +28,13 @@ from agent_runtime.mcp_client import (  # noqa: E402
     validate_token_scope,
 )
 from deployment import (  # noqa: E402
+    DEFAULT_IDLE_TIMEOUT_MINUTES,
+    MAX_IDLE_TIMEOUT_MINUTES,
+    MIN_IDLE_TIMEOUT_MINUTES,
     AgentProfile,
     _env_nonempty,
     deploy,
+    idle_timeout_minutes,
     normalize_web_search_domains,
     positive_number,
     validate_deploy_args,
@@ -291,6 +295,22 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--memory", default="1Gi")
     parser.add_argument("--runtime", default="python_3_14")
     parser.add_argument(
+        "--idle-timeout-minutes",
+        type=idle_timeout_minutes,
+        default=DEFAULT_IDLE_TIMEOUT_MINUTES,
+        help=(
+            f"Minutes a hosted session stays allocated with no requests, from {MIN_IDLE_TIMEOUT_MINUTES} to "
+            f"{MAX_IDLE_TIMEOUT_MINUTES} (default {DEFAULT_IDLE_TIMEOUT_MINUTES}; the service default is 15). "
+            "Longer means fewer cold starts but more idle time billed. Hosted agents only."
+        ),
+    )
+    parser.add_argument(
+        "--memory-snapshot",
+        dest="enable_memory_snapshot",
+        action="store_true",
+        help="Preview: restore new sessions of hosted agents from a warmed-up snapshot instead of a cold start.",
+    )
+    parser.add_argument(
         "--skip-smoke-test",
         action="store_true",
         help="Skip the post-promotion smoke prompt (reduces billable model tokens).",
@@ -424,6 +444,8 @@ def build_deploy_namespace(args: argparse.Namespace, profile: AgentProfile) -> a
         cpu=args.cpu,
         memory=args.memory,
         runtime=args.runtime,
+        idle_timeout_minutes=args.idle_timeout_minutes,
+        enable_memory_snapshot=args.enable_memory_snapshot,
         instructions=profile.instructions,
         smoke_test_prompt="" if args.skip_smoke_test else profile.smoke_test_prompt,
         poll_seconds=args.poll_seconds,

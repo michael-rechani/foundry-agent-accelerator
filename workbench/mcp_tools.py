@@ -38,6 +38,7 @@ from agent_runtime.mcp_client import (
     SEARCH_SCOPE,
     _acquire_bearer_token,
     can_access_restricted_knowledge,
+    open_without_redirects,
     validate_search_endpoint,
     validate_search_index,
 )
@@ -216,7 +217,7 @@ class MCPToolPlane:
                 "Authorization": f"Bearer {token}",
             },
         )
-        open_fn = self._search_opener or urllib_request.urlopen
+        open_fn = self._search_opener or open_without_redirects
         with open_fn(req, timeout=timeout) as response:
             raw = response.read(16_384).decode("utf-8", errors="replace")
         body = json.loads(raw)
