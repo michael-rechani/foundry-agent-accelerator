@@ -19,6 +19,7 @@ if __package__:
         validate_token_scope,
         wrap_tools_with_mcp,
     )
+    from .router_context import router_chat_middleware
 else:
     from demo_tools import PROMPT_ONLY_ID, TEMPLATE_IDS, create_demo_tools, create_knowledge_tools
     from mcp_client import (
@@ -33,6 +34,7 @@ else:
         validate_token_scope,
         wrap_tools_with_mcp,
     )
+    from router_context import router_chat_middleware
 
 
 # Portable bundles use this marker to identify runtimes that honor the setting.
@@ -647,6 +649,7 @@ def build_agent(credential, environment=None):
         middleware=[
             _separate_round_text_middleware(),
             _stateless_reasoning_compaction_middleware(),
+            *router_chat_middleware(config["FOUNDRY_MODEL_NAME"]),
         ],
     )
 
