@@ -156,7 +156,7 @@ locals {
 module "front_door" {
   count   = var.enable_front_door ? 1 : 0
   source  = "Azure/avm-res-cdn-profile/azurerm"
-  version = "0.3.0"
+  version = "0.3.1"
 
   name                = "afd-${var.name}"
   resource_group_name = local.resource_group_name
