@@ -175,6 +175,46 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(router_request_headers("Model-Router-Triage"), {"Foundry-Features": "ModelRouterControls=V1Preview"})
         self.assertIsNone(router_request_headers("gpt-4.1-mini"))
 
+    def test_tool_input_errors_reach_the_model_with_their_reason(self):
+        from agent_framework import Agent
+
+        with patch("agent_framework.Agent", wraps=Agent) as constructor:
+            build_agent(MagicMock(), environment("purchasing-order-assistant"))
+        tools = {tool.__name__: tool for tool in constructor.call_args.kwargs["tools"]}
+        quote = tools["calculate_order_quote"]
+        self.assertIn("exact Decimal USD order totals", quote.__doc__)
+        self.assertEqual(list(inspect.signature(quote).parameters), ["order_data_json"])
+
+        wrong_type = json.dumps({"lines": [{"label": "Chair", "quantity": "1", "unit_price": "$245.00",
+                                            "approved_vendor": "Civic & Office Supply Co."}]})
+        rejected = json.loads(quote(wrong_type))
+        self.assertEqual(rejected, {"status": "failed", "error": "Line 1 approved_vendor must be a boolean"})
+        self.assertEqual(json.loads(tools["lookup_catalog_item"]("CAT-UNKNOWN"))["status"], "failed")
+
+        good = json.dumps({"lines": [{"label": "Chair", "quantity": "1", "unit_price": "$245.00",
+                                      "approved_vendor": True}]})
+        self.assertEqual(json.loads(quote(good))["status"], "succeeded")
+
+    def test_tool_input_errors_also_reach_the_model_over_the_mcp_tool_plane(self):
+        from agent_framework import Agent
+
+        server_error = json.dumps({"status": "failed", "error": "Line 1 approved_vendor must be a boolean"})
+        reply = {"isError": True, "content": [{"type": "text", "text": server_error}]}
+        settings = {**environment("purchasing-order-assistant"),
+                    "WORKBENCH_MCP_SERVER_URL": "https://workbench.internal.local/api/mcp"}
+        with patch("agent_framework.Agent", wraps=Agent) as constructor, \
+                patch("agent_runtime.mcp_client._mcp_rpc_request", return_value=reply):
+            build_agent(MagicMock(), settings)
+            quote = {tool.__name__: tool for tool in constructor.call_args.kwargs["tools"]}["calculate_order_quote"]
+            self.assertEqual(quote("{}"), server_error)
+
+        with patch("agent_framework.Agent", wraps=Agent) as constructor, \
+                patch("agent_runtime.mcp_client._mcp_rpc_request", side_effect=ValueError("Private MCP tool server unavailable (URLError)")):
+            build_agent(MagicMock(), settings)
+            quote = {tool.__name__: tool for tool in constructor.call_args.kwargs["tools"]}["calculate_order_quote"]
+            self.assertEqual(json.loads(quote("{}")),
+                             {"status": "failed", "error": "Private MCP tool server unavailable (URLError)"})
+
     def test_encrypted_reasoning_is_only_added_to_tool_enabled_agents(self):
         from agent_framework import Agent
 

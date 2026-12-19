@@ -1,4 +1,6 @@
 import asyncio
+import functools
+import json
 import os
 import re
 from urllib.parse import urlparse
@@ -105,6 +107,31 @@ def router_request_headers(model_name):
     if "router" in model_name.lower():
         return {"Foundry-Features": "ModelRouterControls=V1Preview"}
     return None
+
+
+def report_input_errors(tools):
+    """Show the model why a tool rejected its input.
+
+    The framework turns any tool exception into "Error: Function failed.", so the model retries the
+    same mistake blindly until the loop stops after three errors in a row. The tools raise ValueError
+    with a short message about the caller's input; returning it as a result, in the same
+    {"status": "failed", "error": ...} shape the MCP tool server uses, lets the model fix the input
+    on the next try.
+    """
+    def guard(tool):
+        @functools.wraps(tool)
+        def guarded(*args, **kwargs):
+            try:
+                return tool(*args, **kwargs)
+            except ValueError as problem:
+                message = str(problem)
+                if message.startswith("{"):
+                    return message
+                return json.dumps({"status": "failed", "error": message})
+
+        return guarded
+
+    return [guard(tool) for tool in tools]
 
 
 def _optional_setting(environment, key, validator, *, strip=False, **validator_kwargs):
@@ -581,6 +608,7 @@ def build_agent(credential, environment=None):
             template_id=config["DEMO_TEMPLATE_ID"],
             token_provider=token_provider,
         )
+    tools = report_input_errors(tools)
     options = {"store": False}
     if tools:
         options["allow_multiple_tool_calls"] = True
