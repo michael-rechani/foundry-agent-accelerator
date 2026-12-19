@@ -84,7 +84,7 @@ $python = Join-Path $PWD 'evaluations\.venv\Scripts\python.exe'
 & $python -m unittest discover -s evaluations -p 'test_*.py' -v
 ```
 
-This isolated environment pins `azure-ai-projects==2.11.0` and `openai==3.63.0`
+This isolated environment pins `azure-ai-projects==2.12.0` and `openai==3.71.0`
 (`httpx2` uses the OS TLS trust store, not `certifi`). Custom rubric creation
 uses GA `project.evaluators.create_version(...)`; the named-agent client
 (`project.get_openai_client(agent_name=...)`) still requires
@@ -202,7 +202,7 @@ calls for coordinator cases).
 ### Offline SDK contract
 
 [`evaluations/test_sdk_contract.py`](../evaluations/test_sdk_contract.py)
-tests the pinned Projects `2.11.0` and OpenAI `3.63.0` clients against
+tests the pinned Projects `2.12.0` and OpenAI `3.71.0` clients against
 synthetic HTTP responses: GA `project.evaluators.create_version(...)`, inline
 eval/run payloads, pagination, wire deserialization (`modelName`/`modelVersion`/
 `modelPublisher`, `run_model_name`, `_request_id` from `x-request-id`), and
