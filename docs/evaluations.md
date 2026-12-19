@@ -211,7 +211,7 @@ creates them. You switch each one on with
 [`continuous_evaluation.py`](../evaluations/continuous_evaluation.py) and an
 explicit `--yes`; without it the command prints a plan and a cost estimate and
 sends nothing. The full commands and settings are in the
-[evaluations README](../evaluations/README.md#continuous-evaluation-and-scheduled-red-teaming).
+[evaluations README](../evaluations/README.md#continuous-evaluation-and-scheduled-red-teaming-opt-in-preview-billable).
 
 | | Continuous evaluation | Scheduled red teaming |
 | --- | --- | --- |
