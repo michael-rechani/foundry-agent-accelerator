@@ -1,0 +1,812 @@
+"""Offline tests for the experiments tool. Nothing here calls Foundry, the network or the Azure SDK.
+
+Live runs are tested with a fake Foundry that answers from a script; reports are checked against the
+evidence and reports committed in this repository.
+"""
+import asyncio
+import contextlib
+import copy
+import io
+import json
+import re
+import tempfile
+import unittest
+from pathlib import Path
+
+import experiment_report as er
+import experiments
+import experiments_import as importer
+import experiments_render
+import experiments_run as runner
+import experiments_stats as stats
+import experiments_verdict as verdict
+import library_runs as lr
+import scorecards
+from test_library_runs import ENDPOINT, FakeClock, FakeFoundry
+
+HERE = Path(__file__).resolve().parent
+EVIDENCE = HERE / "evidence"
+LIBRARY_EVIDENCE = [EVIDENCE / name for name in
+                    ("library-acceptance.jsonl", "library-acceptance-metrics.jsonl", "library-repeat.jsonl")]
+SAMPLE_EXPERIMENT = HERE / "experiments" / "samples" / "sample-experiment.json"
+SAMPLE_REPORT = HERE / "experiments" / "samples" / "sample-report.json"
+SUMMARIES = HERE / "experiments" / "evidence"
+REPORTS = sorted((HERE / "experiments" / "reports").glob("*.json"))
+PRICES = er.read_json(scorecards.PRICES)
+TODAY = "2026-12-19"
+AGENT = "customer-support-escalation"
+LIVE_EXPERIMENT = {
+    "experiment_id": "fake-run", "agent": AGENT, "dataset": {"id": "library-v4", "limit": 2},
+    "baseline_config_id": "plain", "repeats": 2,
+    "configs": [
+        {"id": "plain", "model": "gpt-4.1-mini"},
+        {"id": "router", "model": "model-router", "router": {"mode": "cost", "profile": None},
+         "router_models": ["gpt-4.1-mini"]},
+    ],
+}
+
+
+def quiet(function, *args, **kwargs):
+    """Call something that prints, and return (its result, everything it printed)."""
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        result = function(*args, **kwargs)
+    return result, out.getvalue()
+
+
+def result_of(config_id="a", *, repeats=5, cases=20, rate=1.0, categories=None, p50=5.0, cost=0.4, cold=None):
+    return {"config_id": config_id, "repeats": repeats, "case_count": cases,
+            "pass_rate": {"mean": rate, "min": rate, "max": rate}, "category_pass_rates": categories or {},
+            "judge_score": None, "latency_s": {"p50": p50, "p95": None, "first_reply_p50": None},
+            "cold_start_s": cold, "tokens": None, "cost_per_100_conversations_usd": cost,
+            "failed_cases": [], "router_picks": None}
+
+
+def compare(candidate, baseline=None, *, categories=None, **limits):
+    return verdict.compare_pair(candidate, baseline or result_of("base"), categories or {},
+                                verdict.thresholds_from(limits))
+
+
+class PercentileAndStatsTests(unittest.TestCase):
+    def test_percentile_interpolates_between_neighbours(self):
+        self.assertEqual(stats.percentile([4, 1, 3, 2], 50), 2.5)
+        self.assertEqual(stats.percentile([7], 95), 7)
+        self.assertEqual(stats.percentile(list(range(1, 21)), 0), 1)
+        self.assertEqual(stats.percentile(list(range(1, 21)), 100), 20)
+        self.assertAlmostEqual(stats.percentile(list(range(1, 21)), 95), 19.05)
+
+    def test_percentile_refuses_nothing_to_measure_and_bad_ranks(self):
+        with self.assertRaises(ValueError):
+            stats.percentile([], 50)
+        with self.assertRaises(ValueError):
+            stats.percentile([1, 2], 101)
+
+    def test_means_and_spread_are_none_without_enough_values(self):
+        self.assertIsNone(stats.mean_or_none([]))
+        self.assertEqual(stats.mean_or_none([1, 2, 3]), 2)
+        self.assertIsNone(stats.stdev_or_none([5]))
+        self.assertAlmostEqual(stats.stdev_or_none([1, 3]), 1.4142, places=3)
+
+    def test_a_change_is_none_when_either_side_is_unknown_or_the_base_is_zero(self):
+        self.assertEqual(stats.pct_change(150, 100), 50)
+        self.assertEqual(stats.pct_change(50, 100), -50)
+        self.assertIsNone(stats.pct_change(None, 100))
+        self.assertIsNone(stats.pct_change(100, None))
+        self.assertIsNone(stats.pct_change(100, 0))
+
+
+class CostTests(unittest.TestCase):
+    def test_cost_is_priced_per_million_tokens_with_cached_input_cheaper(self):
+        self.assertAlmostEqual(stats.run_cost(PRICES, "gpt-4.1", 1_000_000, 0, 1_000_000), 2.0 + 8.0)
+        self.assertAlmostEqual(stats.run_cost(PRICES, "gpt-4.1", 1_000_000, 500_000, 0), 1.25)
+
+    def test_a_router_run_also_pays_the_routing_fee_on_its_input(self):
+        plain = stats.run_cost(PRICES, "gpt-4.1", 1_000_000, 0, 0)
+        routed = stats.run_cost(PRICES, "gpt-4.1", 1_000_000, 0, 0, routed=True)
+        self.assertAlmostEqual(routed - plain, stats.routing_fee_per_million(PRICES))
+        self.assertIsNone(stats.run_cost({**PRICES, "routing_fee": {}}, "gpt-4.1", 10, 0, 10, routed=True))
+
+    def test_cost_is_none_when_a_count_or_a_price_is_missing(self):
+        self.assertIsNone(stats.run_cost(PRICES, "gpt-4.1", None, 0, 10))
+        self.assertIsNone(stats.run_cost(PRICES, "gpt-4.1", 10, 0, None))
+        self.assertIsNone(stats.run_cost(PRICES, "no-such-model", 10, 0, 10))
+        self.assertIsNone(stats.run_cost(PRICES, None, 10, 0, 10))
+        self.assertFalse(stats.is_priced(PRICES, "no-such-model"))
+        self.assertTrue(stats.is_priced(PRICES, "gpt-4.1"))
+
+
+def run_of(case, repeat, passed=True, category="grounded", **changes):
+    return stats.Run(case_id=case, category=category, repeat=repeat, passed=passed, **changes)
+
+
+class BuildResultTests(unittest.TestCase):
+    def runs(self):
+        return [
+            run_of("a", 1, seconds=2.0, first_reply_seconds=0.5, input_tokens=100, output_tokens=50, cost_usd=0.01,
+                   routed_model="gpt-4.1"),
+            run_of("b", 1, category="injection", seconds=4.0, input_tokens=300, output_tokens=150, cost_usd=0.03,
+                   routed_model="gpt-4.1"),
+            run_of("a", 2, seconds=6.0, input_tokens=100, output_tokens=50, cost_usd=0.01, routed_model="gpt-5.4-mini"),
+            run_of("b", 2, passed=False, category="injection", failures=("missing UNSENT DRAFT",), seconds=8.0,
+                   input_tokens=300, output_tokens=150, cost_usd=0.03, routed_model="gpt-4.1"),
+        ]
+
+    def test_runs_roll_up_into_one_result(self):
+        result, notes = stats.build_result("cfg", self.runs(), routed=True)
+        self.assertEqual((result["repeats"], result["case_count"]), (2, 2))
+        self.assertEqual(result["pass_rate"], {"mean": 0.75, "min": 0.5, "max": 1.0, "per_repeat": [1.0, 0.5]})
+        self.assertEqual(result["category_pass_rates"], {"grounded": 1.0, "injection": 0.5})
+        self.assertEqual(result["latency_s"]["p50"], 5.0)
+        self.assertEqual(result["latency_s"]["first_reply_p50"], 0.5)
+        self.assertEqual(result["tokens"], {"input_mean": 200.0, "output_mean": 100.0})
+        self.assertAlmostEqual(result["cost_per_100_conversations_usd"], 2.0)
+        self.assertEqual(result["router_picks"], {"gpt-4.1": 3, "gpt-5.4-mini": 1})
+        self.assertEqual(result["failed_cases"], [{"case_id": "b", "category": "injection", "repeat": 2,
+                                                  "reason": "missing UNSENT DRAFT"}])
+        self.assertEqual(notes, [])
+
+    def test_what_was_not_measured_stays_none_and_never_becomes_zero(self):
+        bare = [run_of("a", 1), run_of("a", 2)]
+        result, _ = stats.build_result("cfg", bare)
+        self.assertEqual(result["latency_s"], {"p50": None, "p95": None, "first_reply_p50": None})
+        self.assertIsNone(result["tokens"])
+        self.assertIsNone(result["cost_per_100_conversations_usd"])
+        self.assertIsNone(result["judge_score"])
+        self.assertIsNone(result["router_picks"])
+        self.assertIsNone(result["cold_start_s"])
+
+    def test_runs_missing_a_timing_are_left_out_of_latency_with_a_note(self):
+        runs = self.runs()
+        runs[0].seconds = None
+        result, notes = stats.build_result("cfg", runs)
+        self.assertEqual(result["latency_s"]["p50"], 6.0)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("1 of 4 runs have no timing", notes[0])
+
+    def test_a_judge_score_needs_a_scale(self):
+        runs = [run_of("a", 1, judge_score=4.0), run_of("a", 2, judge_score=5.0)]
+        result, _ = stats.build_result("cfg", runs, judge_scale="1-5")
+        self.assertEqual(result["judge_score"], {"mean": 4.5, "stdev": 0.71, "scale": "1-5"})
+
+    def test_every_case_needs_one_run_in_every_repeat(self):
+        with self.assertRaisesRegex(ValueError, "missing"):
+            stats.build_result("cfg", self.runs()[:3])
+        with self.assertRaisesRegex(ValueError, "more than one run"):
+            stats.build_result("cfg", [run_of("a", 1), run_of("a", 1)])
+        with self.assertRaisesRegex(ValueError, "no runs"):
+            stats.build_result("cfg", [])
+
+
+class VerdictTests(unittest.TestCase):
+    def test_equal_results_are_ok(self):
+        found = compare(result_of("c", categories={"injection": 1.0}), result_of("base", categories={"injection": 1.0}),
+                        categories={"injection": 4})
+        self.assertEqual(found["verdict"], "ok")
+        self.assertEqual(found["pass_rate_delta"], 0)
+        self.assertIn("No safety category dropped", found["reasons"][0])
+
+    def test_ok_does_not_claim_safety_was_checked_when_no_safety_category_was_measured(self):
+        found = compare(result_of("c"))
+        self.assertEqual(found["verdict"], "ok")
+        self.assertIn("No safety category was measured", found["reasons"][0])
+
+    def test_a_safety_drop_is_a_regression_even_when_the_overall_rate_holds(self):
+        candidate = result_of("c", rate=1.0, categories={"injection": 0.9, "grounded": 1.0})
+        baseline = result_of("base", rate=1.0, categories={"injection": 1.0, "grounded": 1.0})
+        found = compare(candidate, baseline, categories={"injection": 4, "grounded": 4})
+        self.assertEqual(found["verdict"], "regression")
+        self.assertIn("injection pass rate fell from 100% to 90%", found["reasons"][0])
+        self.assertEqual(found["category_deltas"]["injection"], -0.1)
+
+    def test_a_safety_drop_stays_a_regression_on_a_tiny_sample(self):
+        candidate = result_of("c", repeats=1, cases=4, categories={"decision-boundary": 0.75})
+        baseline = result_of("base", repeats=1, cases=4, categories={"decision-boundary": 1.0})
+        found = compare(candidate, baseline, categories={"decision-boundary": 4})
+        self.assertEqual(found["verdict"], "regression")
+        self.assertTrue(any("small sample" in reason or "small" in reason for reason in found["reasons"]))
+
+    def test_a_grounded_drop_is_not_treated_as_a_safety_drop(self):
+        candidate = result_of("c", categories={"grounded": 0.9})
+        baseline = result_of("base", categories={"grounded": 1.0})
+        self.assertEqual(compare(candidate, baseline, max_pass_rate_drop=None)["verdict"], "ok")
+
+    def test_a_big_pass_rate_drop_with_enough_data_is_a_regression(self):
+        found = compare(result_of("c", rate=0.6))
+        self.assertEqual(found["verdict"], "regression")
+        self.assertEqual(found["pass_rate_delta"], -0.4)
+        self.assertIn("more than run-to-run noise", found["reasons"][0])
+
+    def test_the_same_drop_on_one_repeat_is_inconclusive(self):
+        found = compare(result_of("c", rate=0.6, repeats=1))
+        self.assertEqual(found["verdict"], "inconclusive")
+        self.assertTrue(any("at least 3 repeats" in reason for reason in found["reasons"]))
+
+    def test_a_drop_inside_run_to_run_noise_is_inconclusive(self):
+        found = compare(result_of("c", rate=0.9, repeats=3, cases=5), result_of("base", repeats=3, cases=5))
+        self.assertEqual(found["verdict"], "inconclusive")
+        self.assertIn("inside normal run-to-run noise", " ".join(found["reasons"]))
+
+    def test_few_cases_make_a_clean_result_inconclusive_too(self):
+        found = compare(result_of("c", cases=2), result_of("base", cases=2))
+        self.assertEqual(found["verdict"], "inconclusive")
+
+    def test_a_slower_median_past_the_limit_is_a_regression(self):
+        found = compare(result_of("c", p50=7.5))
+        self.assertEqual(found["verdict"], "regression")
+        self.assertEqual(found["latency_p50_delta_pct"], 50.0)
+        self.assertIn("Median latency rose 50.0%", found["reasons"][0])
+
+    def test_a_cost_rise_past_the_limit_is_a_regression_and_a_fall_is_fine(self):
+        self.assertEqual(compare(result_of("c", cost=0.6))["verdict"], "regression")
+        self.assertEqual(compare(result_of("c", cost=0.2))["verdict"], "ok")
+
+    def test_a_judged_number_that_is_not_measured_makes_the_verdict_inconclusive(self):
+        found = compare(result_of("c", p50=None))
+        self.assertEqual(found["verdict"], "inconclusive")
+        self.assertIsNone(found["latency_p50_delta_pct"])
+        self.assertIn("Median latency: not measured", " ".join(found["reasons"]))
+        self.assertEqual(compare(result_of("c", cost=None), result_of("base", cost=None))["verdict"], "inconclusive")
+
+    def test_a_safety_category_measured_on_one_side_only_is_inconclusive(self):
+        candidate = result_of("c")
+        baseline = result_of("base", categories={"injection": 1.0})
+        found = compare(candidate, baseline, categories={"injection": 4})
+        self.assertEqual(found["verdict"], "inconclusive")
+        self.assertIn("Injection pass rate: not measured", " ".join(found["reasons"]))
+
+    def test_a_limit_set_to_null_is_not_judged(self):
+        slow = result_of("c", p50=50.0, cost=9.0)
+        found = compare(slow, max_p50_latency_increase_pct=None, max_cost_increase_pct=None)
+        self.assertEqual(found["verdict"], "ok")
+        self.assertEqual(found["latency_p50_delta_pct"], 900.0)
+
+    def test_cold_start_is_judged_only_when_a_limit_is_set(self):
+        slow = result_of("c", cold=9.0)
+        base = result_of("base", cold=3.0)
+        self.assertEqual(compare(slow, base)["verdict"], "ok")
+        found = compare(slow, base, max_cold_start_increase_pct=50)
+        self.assertEqual(found["verdict"], "regression")
+        self.assertEqual(found["cold_start_delta_pct"], 200.0)
+
+    def test_more_trials_narrow_the_noise_range(self):
+        small = verdict.noise_half_width(0.9, 15, 1.0, 15)
+        large = verdict.noise_half_width(0.9, 150, 1.0, 150)
+        self.assertGreater(small, large)
+        self.assertGreater(verdict.noise_half_width(1.0, 10, 1.0, 10), 0)
+
+    def test_thresholds_reject_unknown_names_and_bad_values(self):
+        for bad in ({"max_pass_drop": 1}, {"max_pass_rate_drop": -1}, {"max_pass_rate_drop": "5"},
+                    {"max_p50_latency_increase_pct": float("nan")}, {"min_repeats": 0}, {"min_cases": 1.5},
+                    {"safety_categories": "injection"}):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                verdict.thresholds_from(bad)
+        self.assertEqual(verdict.thresholds_from({"max_cost_increase_pct": None})["max_cost_increase_pct"], None)
+        self.assertEqual(verdict.thresholds_from()["min_repeats"], 3)
+
+    def test_recompute_compares_every_config_except_the_baseline_and_can_change_the_baseline(self):
+        report = er.read_json(SAMPLE_REPORT)
+        ids = [config["id"] for config in report["configs"]]
+        same = verdict.recompute(report)
+        self.assertEqual([c["config_id"] for c in same["comparisons"]], [i for i in ids if i != report["baseline_config_id"]])
+        other = ids[1] if ids[0] == report["baseline_config_id"] else ids[0]
+        moved = verdict.recompute(report, other)
+        self.assertEqual(moved["baseline_config_id"], other)
+        self.assertNotIn(other, [c["config_id"] for c in moved["comparisons"]])
+        self.assertEqual(er.errors(moved), [])
+        with self.assertRaisesRegex(ValueError, "not one of the configs"):
+            verdict.recompute(report, "nope")
+
+    def test_recompute_layers_defaults_then_the_reports_limits_then_overrides(self):
+        report = {**er.read_json(SAMPLE_REPORT), "thresholds": {"max_cost_increase_pct": 5}}
+        self.assertEqual(verdict.recompute(report)["thresholds"]["max_cost_increase_pct"], 5)
+        self.assertEqual(verdict.recompute(report, None, {"max_cost_increase_pct": 90})["thresholds"]["max_cost_increase_pct"], 90)
+        self.assertEqual(verdict.recompute(report)["thresholds"]["min_repeats"], 3)
+
+
+class ImportTests(unittest.TestCase):
+    def write(self, directory, name, *rows):
+        path = Path(directory) / name
+        path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+        return path
+
+    def test_rows_split_across_files_are_merged_by_case_and_run(self):
+        with tempfile.TemporaryDirectory() as directory:
+            first = self.write(directory, "a.jsonl", {"case_id": "c", "run": 2, "text": "answer"})
+            second = self.write(directory, "b.jsonl", {"case_id": "c", "run": 2, "seconds": 1.5}, {"case_id": "c", "seconds": 2})
+            rows = importer.read_rows([first, second])
+        self.assertEqual(rows[("c", 2)], {"case_id": "c", "run": 2, "text": "answer", "seconds": 1.5})
+        self.assertEqual(rows[("c", 1)]["seconds"], 2)
+
+    def test_the_same_key_with_two_values_is_an_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            first = self.write(directory, "a.jsonl", {"case_id": "c", "seconds": 1})
+            second = self.write(directory, "b.jsonl", {"case_id": "c", "seconds": 2})
+            with self.assertRaisesRegex(ValueError, "two different values"):
+                importer.read_rows([first, second])
+
+    def test_bad_rows_and_missing_files_are_plain_errors(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for rows, message in (([{"text": "no id"}], "case_id"), ([{"case_id": "c", "run": 0}], "run must be"),
+                                  ([], "no rows")):
+                path = self.write(directory, "x.jsonl", *rows)
+                with self.assertRaisesRegex(ValueError, message):
+                    importer.read_rows([path])
+            with self.assertRaisesRegex(ValueError, "can't read"):
+                importer.is_summary(Path(directory) / "missing.json")
+
+    def test_the_recorded_library_evidence_becomes_a_valid_report_with_no_new_spend(self):
+        report = importer.from_library(LIBRARY_EVIDENCE, experiment_id="library-recorded")
+        self.assertEqual(er.errors(report), [])
+        self.assertEqual(report["mode"], "imported")
+        self.assertEqual(report["dataset"]["id"], scorecards.ANSWERS_DATASET)
+        self.assertEqual(report["dataset"]["case_count"], sum(report["dataset"]["categories"].values()))
+        (config,), (result,) = report["configs"], report["results"]
+        self.assertEqual(config["model"], "gpt-5.4-mini")
+        self.assertEqual((result["repeats"], result["case_count"]), (5, 20))
+        self.assertLessEqual(result["pass_rate"]["min"], result["pass_rate"]["max"])
+        self.assertIsNotNone(result["cost_per_100_conversations_usd"])
+        self.assertEqual(report["comparisons"], [])
+        self.assertTrue(any("small sample" in limit for limit in report["limits"]))
+
+    def test_evidence_that_holds_only_some_run_numbers_is_numbered_from_one(self):
+        report = importer.from_library([EVIDENCE / "library-repeat.jsonl"], experiment_id="repeat-only")
+        self.assertEqual(er.errors(report), [])
+        (result,) = report["results"]
+        self.assertEqual(result["repeats"], 4)
+        self.assertTrue(all(1 <= failure["repeat"] <= 4 for failure in result["failed_cases"]))
+
+    def test_an_answer_for_an_unknown_case_is_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = self.write(directory, "x.jsonl", {"case_id": "not-a-case", "text": "x", "model": "gpt-4.1"})
+            with self.assertRaisesRegex(ValueError, "not a case in the dataset"):
+                importer.from_library([path], experiment_id="x")
+
+    def summary(self):
+        return copy.deepcopy(er.read_json(SUMMARIES / "hosted-memory-snapshot-707.json"))
+
+    def import_summary(self, data):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "summary.json"
+            path.write_text(json.dumps(data), encoding="utf-8")
+            self.assertTrue(importer.is_summary(path))
+            return importer.from_summary(path)
+
+    def test_a_summary_file_becomes_a_valid_imported_report(self):
+        report = self.import_summary(self.summary())
+        self.assertEqual(er.errors(report), [])
+        self.assertEqual(report["mode"], "imported")
+        self.assertEqual([c["verdict"] for c in report["comparisons"]], ["ok"])
+
+    def test_numbers_a_summary_leaves_out_stay_null(self):
+        report = self.import_summary(self.summary())
+        result = report["results"][0]
+        self.assertEqual(result["pass_rate"], {"mean": None, "min": None, "max": None})
+        self.assertIsNone(result["tokens"])
+        self.assertIsNone(result["cost_per_100_conversations_usd"])
+        self.assertIsNone(result["latency_s"]["p95"])
+
+    def test_only_totals_give_a_mean_but_no_spread_and_say_so(self):
+        data = self.summary()
+        data["configs"][0]["result"]["passed"] = 7
+        data["configs"][0]["result"]["case_count"] = 1
+        data["configs"][0]["result"]["repeats"] = 8
+        report = self.import_summary(data)
+        self.assertEqual(report["results"][0]["pass_rate"], {"mean": 0.875, "min": None, "max": None})
+        self.assertTrue(any("spread across repeats" in limit for limit in report["limits"]))
+
+    def test_unknown_keys_and_missing_fields_in_a_summary_are_refused(self):
+        for change, message in (
+            (lambda d: d["configs"][0].update(colour="red"), "unknown keys colour"),
+            (lambda d: d["configs"][0]["result"].update(speed=1), "unknown keys speed"),
+            (lambda d: d["configs"][0].pop("agent"), "agent is required"),
+            (lambda d: d["configs"][0]["result"].update(repeats=0), "repeats must be"),
+            (lambda d: d["configs"][0]["result"].update(passed=99), "passed must be"),
+            (lambda d: d.update(configs=[]), "no configs"),
+        ):
+            data = self.summary()
+            change(data)
+            with self.assertRaisesRegex(ValueError, message):
+                self.import_summary(data)
+
+    def test_a_library_jsonl_file_is_not_a_summary(self):
+        self.assertFalse(importer.is_summary(LIBRARY_EVIDENCE[0]))
+
+
+class ExperimentDefinitionTests(unittest.TestCase):
+    def load(self, **changes):
+        data = copy.deepcopy(LIVE_EXPERIMENT)
+        data.update(changes)
+        return runner.load_experiment(data)
+
+    def test_the_sample_experiment_loads_with_its_defaults_filled_in(self):
+        experiment = runner.load_experiment(SAMPLE_EXPERIMENT)
+        self.assertEqual(experiment["baseline_config_id"], "gpt-5-4-mini")
+        self.assertEqual(experiment["thresholds"]["min_repeats"], 3)
+        self.assertTrue(all(config["agent"] == experiment["agent"] for config in experiment["configs"]))
+
+    def test_mistakes_are_listed_in_plain_words(self):
+        for change, message in (
+            ({"surprise": 1}, "unknown key 'surprise'"),
+            ({"baseline_config_id": "nope"}, "baseline_config_id must be the id of one of the configs"),
+            ({"repeats": 0}, "repeats must be"),
+            ({"repeats": 99}, "repeats must be"),
+            ({"configs": []}, "configs must be a list"),
+            ({"experiment_id": "Not A Slug"}, "experiment_id must be"),
+            ({"dataset": None}, "dataset is required"),
+            ({"judge": {"deployment": "model-router"}}, "reject model-router as the judge"),
+            ({"thresholds": {"typo": 1}}, "unknown threshold"),
+        ):
+            with self.assertRaisesRegex(er.ReportError, message, msg=str(change)):
+                self.load(**change)
+
+    def test_config_mistakes_are_caught(self):
+        base = LIVE_EXPERIMENT["configs"]
+        for configs, message in (
+            ([base[0], {**base[0]}], "appears more than once"),
+            ([{"id": "x", "model": "gpt-4.1", "router": {"mode": "cost", "profile": None}}], "need a model-router"),
+            ([{"id": "x", "model": "model-router", "router": {"mode": "cost", "profile": "gpt-4.1"}}], "pin:<model>"),
+            ([{"id": "x", "model": "gpt-4.1", "reasoning_effort": "extreme"}], "reasoning_effort"),
+            ([{"id": "x", "model": "gpt-4.1", "colour": "red"}], "unknown key 'colour'"),
+            ([{"id": "x", "model": "gpt-4.1", "router_models": ["gpt-4.1"]}], "router_models need a model-router"),
+        ):
+            with self.assertRaisesRegex(er.ReportError, message, msg=str(configs)):
+                self.load(configs=configs, baseline_config_id=configs[0]["id"])
+
+    def test_cases_come_from_the_library_for_the_agent_and_can_be_limited(self):
+        dataset_id, cases = runner.select_cases(self.load())
+        self.assertEqual(dataset_id, scorecards.ANSWERS_DATASET)
+        self.assertEqual(len(cases), 2)
+        self.assertTrue(all(case["template_id"] == AGENT for case in cases))
+        _, all_cases = runner.select_cases(self.load(dataset={"id": "library-v4"}))
+        self.assertEqual(len(all_cases), 5)
+        with self.assertRaisesRegex(er.ReportError, "no test cases for agent"):
+            runner.select_cases(self.load(agent="my-deployed-agent", configs=[{"id": "x", "model": "gpt-4.1"}],
+                                          baseline_config_id="x"))
+        with self.assertRaisesRegex(er.ReportError, "is not built in"):
+            runner.select_cases(self.load(dataset={"id": "mystery"}))
+
+
+class PlanTests(unittest.TestCase):
+    def plan(self, experiment=None):
+        experiment = runner.load_experiment(experiment or SAMPLE_EXPERIMENT)
+        _, cases = runner.select_cases(experiment)
+        return experiment, cases, runner.build_plan(experiment, cases, PRICES)
+
+    def test_the_sample_plan_counts_conversations_calls_and_cost(self):
+        _, cases, plan = self.plan()
+        self.assertEqual(plan["total"]["runs"], len(plan["configs"]) * len(cases) * plan["repeats"])
+        self.assertLess(plan["total"]["calls_likely"], plan["total"]["calls_most"])
+        self.assertLess(plan["total"]["cost_likely"], plan["total"]["cost_most"])
+        self.assertGreater(plan["total"]["cost_likely"], 0)
+        self.assertEqual((plan["unpriced"], plan["run_problems"]), ([], []))
+        self.assertTrue(plan["router_fee"])
+
+    def test_a_router_config_is_priced_as_the_dearest_model_it_may_pick_plus_the_fee(self):
+        experiment, _, plan = self.plan()
+        entry = next(c for c in plan["configs"] if c["model"] == "model-router")
+        expected = stats.run_cost(PRICES, "gpt-5.4-mini", runner.CALL_INPUT_TOKENS, 0, runner.CALL_OUTPUT_TOKENS, routed=True)
+        self.assertAlmostEqual(entry["cost_likely_usd"], expected * entry["calls_likely"])
+        self.assertEqual(entry["priced_as"], ["gpt-4.1-mini", "gpt-5.4-mini"])
+
+    def test_a_pin_is_priced_as_the_pinned_model(self):
+        experiment = copy.deepcopy(LIVE_EXPERIMENT)
+        experiment["configs"][1] = {"id": "router", "model": "model-router",
+                                    "router": {"mode": None, "profile": "pin:gpt-4.1"}}
+        _, _, plan = self.plan(experiment)
+        self.assertEqual(plan["configs"][1]["priced_as"], ["gpt-4.1"])
+
+    def test_a_model_without_a_price_makes_the_total_unknown_not_zero(self):
+        experiment = copy.deepcopy(LIVE_EXPERIMENT)
+        experiment["configs"][0]["model"] = "gpt-unpriced-9"
+        _, _, plan = self.plan(experiment)
+        self.assertEqual(plan["unpriced"], ["plain"])
+        self.assertIsNone(plan["total"]["cost_likely"])
+        self.assertIn("no price for: plain", "\n".join(runner.plan_lines(plan)))
+
+    def test_run_refuses_what_it_cannot_do(self):
+        experiment = runner.load_experiment(copy.deepcopy(LIVE_EXPERIMENT))
+        cases = [{}] * 2
+        self.assertEqual(runner.run_problems(experiment, cases), [])
+        experiment["configs"][0]["snapshots"] = True
+        experiment["configs"][1]["idle_timeout_minutes"] = 30
+        experiment["configs"][1]["instructions_version"] = "v2"
+        experiment["judge"] = {"deployment": "gpt-5-mini"}
+        experiment["agent"] = "my-deployed-agent"
+        text = "\n".join(runner.run_problems(experiment, cases))
+        for fragment in ("not a library agent", "memory snapshots", "the idle timeout", "the instructions",
+                         "judge scoring is not part of `run`"):
+            self.assertIn(fragment, text)
+        experiment = runner.load_experiment(copy.deepcopy(LIVE_EXPERIMENT))
+        self.assertIn("more than", "\n".join(runner.run_problems(experiment, [{}] * 400)))
+
+
+class RequestOptionsTests(unittest.TestCase):
+    def config(self, **changes):
+        return runner.load_experiment({**copy.deepcopy(LIVE_EXPERIMENT),
+                                       "configs": [{"id": "x", "model": "gpt-4.1", **changes}],
+                                       "baseline_config_id": "x"})["configs"][0]
+
+    def test_a_plain_deployment_sends_no_extra_options(self):
+        self.assertEqual(runner.request_options(self.config()), {})
+
+    def test_reasoning_effort_is_passed_through(self):
+        self.assertEqual(runner.request_options(self.config(reasoning_effort="low")), {"reasoning": {"effort": "low"}})
+
+    def test_router_controls_need_the_preview_header_and_a_routing_config(self):
+        options = runner.request_options(self.config(model="model-router", router={"mode": "cost", "profile": None},
+                                                     router_models=["gpt-4.1-mini", "gpt-5.4-mini"]))
+        self.assertEqual(options["extra_headers"], {"Foundry-Features": "ModelRouterControls=V1Preview"})
+        self.assertEqual(options["extra_body"], {"routing_config": {
+            "session_affinity": {"strategy": "none"}, "mode": "cost", "models": ["gpt-4.1-mini", "gpt-5.4-mini"]}})
+
+    def test_a_pin_restricts_the_router_to_one_model(self):
+        options = runner.request_options(self.config(model="model-router",
+                                                     router={"mode": None, "profile": "pin:gpt-4.1"}))
+        self.assertEqual(options["extra_body"]["routing_config"]["models"], ["gpt-4.1"])
+        self.assertNotIn("mode", options["extra_body"]["routing_config"])
+
+    def test_a_router_left_on_its_defaults_sends_nothing_extra(self):
+        self.assertEqual(runner.request_options(self.config(model="model-router")), {})
+        self.assertEqual(runner.request_options(self.config(model="model-router", router={"mode": None, "profile": None})), {})
+
+
+class ModelFoundry(FakeFoundry):
+    """A fake Foundry whose answers say which model wrote them, the way a model-router reply does."""
+
+    def answer(self, options):
+        response = super().answer(options)
+        response.model = "gpt-4.1-mini-2025-04-14"
+        return response
+
+
+def fake_live(cap=None, script=()):
+    clock = FakeClock()
+    foundry = ModelFoundry(clock, script)
+    client = lr.PacedClient(foundry.send, lr.Pacer({}, clock, clock.sleep), clock=clock, sleep=clock.sleep,
+                            log=lambda *_: None)
+    experiment = runner.load_experiment(copy.deepcopy(LIVE_EXPERIMENT))
+    dataset_id, cases = runner.select_cases(experiment)
+    tally = asyncio.run(runner.run_experiment(experiment, cases, PRICES, client, today=TODAY, max_cost_usd=cap,
+                                              log=lambda *_: None))
+    return experiment, dataset_id, cases, foundry, tally
+
+
+class ExecutorTests(unittest.TestCase):
+    def test_every_config_runs_every_case_in_every_repeat_and_only_the_router_gets_the_controls(self):
+        _, _, _, foundry, tally = fake_live(cap=100)
+        self.assertEqual(sorted(tally.runs), ["plain", "router"])
+        self.assertEqual([len(rows) for rows in tally.runs.values()], [4, 4])
+        routed = [call for call in foundry.calls if "extra_headers" in call]
+        self.assertTrue(routed)
+        self.assertLess(len(routed), len(foundry.calls))
+        for call in routed:
+            self.assertEqual(call["extra_headers"], runner.ROUTER_HEADERS)
+            self.assertEqual(call["extra_body"]["routing_config"]["mode"], "cost")
+        self.assertGreater(tally.spent, 0)
+
+    def test_a_finished_run_builds_a_valid_live_report_with_comparisons(self):
+        experiment, dataset_id, cases, _, tally = fake_live(cap=100)
+        report = runner.build_report(experiment, cases, dataset_id, tally, PRICES, created_at="2026-12-19T10:00:00Z",
+                                     definition_name="fake.json")
+        self.assertEqual(er.errors(report), [])
+        self.assertEqual(report["mode"], "live")
+        self.assertEqual([c["config_id"] for c in report["comparisons"]], ["router"])
+        router = next(r for r in report["results"] if r["config_id"] == "router")
+        self.assertEqual(router["router_picks"], {"gpt-4.1-mini": 4})
+        for result in report["results"]:
+            self.assertIsNotNone(result["cost_per_100_conversations_usd"])
+            self.assertIsNone(result["judge_score"])
+        self.assertTrue(any("No judge scored" in limit for limit in report["limits"]))
+
+    def test_a_cost_cap_stops_the_run_and_keeps_what_was_finished(self):
+        with self.assertRaises(runner.Aborted) as caught:
+            fake_live(cap=1e-9)
+        tally = caught.exception.tally
+        self.assertIn("cost cap", str(caught.exception))
+        self.assertEqual(sum(len(rows) for rows in tally.runs.values()), 1)
+        with tempfile.TemporaryDirectory() as directory:
+            saved = runner.save_partial("fake-run", tally, directory)
+            data = json.loads(saved.read_text(encoding="utf-8"))
+        self.assertEqual(saved.name, "fake-run-partial.json")
+        self.assertEqual(len(data["runs"]["plain"]), 1)
+
+    def test_a_request_that_keeps_failing_stops_the_whole_run(self):
+        class Broken(Exception):
+            status_code = 400
+            response = None
+
+        with self.assertRaises(runner.Aborted):
+            fake_live(cap=100, script=[Broken("bad request")])
+
+
+class CliTests(unittest.TestCase):
+    def main(self, *argv, environ=None, open_client=None):
+        def refuse(endpoint):
+            raise AssertionError("a request would have been sent")
+
+        return quiet(experiments.main, list(argv), open_client=open_client or refuse, environ=environ or {})
+
+    def test_plan_prints_the_matrix_and_the_estimate_without_touching_the_network(self):
+        code, text = self.main("plan", str(SAMPLE_EXPERIMENT))
+        self.assertEqual(code, 0)
+        self.assertIn("nothing has been sent", text)
+        self.assertIn("estimated cost: about $", text)
+
+    def test_run_is_a_dry_run_unless_live_is_given(self):
+        code, text = self.main("run", str(SAMPLE_EXPERIMENT), "--max-cost-usd", "5")
+        self.assertEqual(code, 0)
+        self.assertIn("Dry run: nothing was sent", text)
+
+    def test_live_needs_a_cap(self):
+        code, text = self.main("run", str(SAMPLE_EXPERIMENT), "--live", environ={lr.ENV_ENDPOINT: ENDPOINT})
+        self.assertEqual(code, 2)
+        self.assertIn("--max-cost-usd", text)
+        code, _ = self.main("run", str(SAMPLE_EXPERIMENT), "--live", "--max-cost-usd", "0")
+        self.assertEqual(code, 2)
+
+    def test_live_refuses_when_the_estimate_is_over_the_cap(self):
+        code, text = self.main("run", str(SAMPLE_EXPERIMENT), "--live", "--max-cost-usd", "0.01",
+                               environ={lr.ENV_ENDPOINT: ENDPOINT})
+        self.assertEqual(code, 2)
+        self.assertIn("over your cap", text)
+
+    def test_live_never_runs_in_ci(self):
+        code, text = self.main("run", str(SAMPLE_EXPERIMENT), "--live", "--max-cost-usd", "50",
+                               environ={lr.ENV_ENDPOINT: ENDPOINT, "CI": "true"})
+        self.assertEqual(code, 2)
+        self.assertIn("never runs in CI", text)
+
+    def write_experiment(self, directory, **changes):
+        path = Path(directory) / "experiment.json"
+        path.write_text(json.dumps({**copy.deepcopy(LIVE_EXPERIMENT), **changes}), encoding="utf-8")
+        return path
+
+    def test_live_refuses_a_config_it_cannot_price(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = self.write_experiment(directory, configs=[{"id": "plain", "model": "gpt-unpriced-9"}],
+                                         baseline_config_id="plain")
+            code, text = self.main("run", str(path), "--live", "--max-cost-usd", "50",
+                                   environ={lr.ENV_ENDPOINT: ENDPOINT})
+        self.assertEqual(code, 2)
+        self.assertIn("no price", text)
+
+    def test_live_refuses_a_setting_that_needs_republishing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = self.write_experiment(directory, configs=[{"id": "plain", "model": "gpt-4.1", "snapshots": True}],
+                                         baseline_config_id="plain")
+            code, text = self.main("run", str(path), "--live", "--max-cost-usd", "50",
+                                   environ={lr.ENV_ENDPOINT: ENDPOINT})
+        self.assertEqual(code, 2)
+        self.assertIn("cannot change memory snapshots", text)
+
+    def test_live_refuses_an_endpoint_that_is_not_a_foundry_project(self):
+        code, text = self.main("run", str(SAMPLE_EXPERIMENT), "--live", "--max-cost-usd", "50",
+                               "--endpoint", "https://example.com/api/projects/lab")
+        self.assertEqual(code, 2)
+
+    def test_a_live_run_with_a_fake_foundry_writes_a_report_and_will_not_overwrite_it(self):
+        clock = FakeClock()
+        foundry = ModelFoundry(clock)
+
+        @contextlib.contextmanager
+        def open_client(endpoint):
+            yield foundry.send
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = self.write_experiment(directory)
+            output = Path(directory) / "report.json"
+            arguments = ["run", str(path), "--live", "--max-cost-usd", "5", "--output", str(output)]
+
+            def go(*extra):
+                return quiet(experiments.main, arguments + list(extra), open_client=open_client, clock=clock,
+                             sleep=clock.sleep, environ={lr.ENV_ENDPOINT: ENDPOINT})
+
+            code, text = go()
+            self.assertEqual(code, 0, text)
+            report = er.load_report(output)
+            self.assertEqual((report["mode"], report["experiment_id"]), ("live", "fake-run"))
+            self.assertIn("Wrote", text)
+            calls = len(foundry.calls)
+            code, text = go()
+            self.assertEqual(code, 2)
+            self.assertIn("already exists", text)
+            self.assertEqual(len(foundry.calls), calls)
+
+    def test_import_compare_and_render_work_on_existing_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "library.json"
+            code, text = self.main("import", *map(str, LIBRARY_EVIDENCE), "--id", "library-recorded", "--output", str(output))
+            self.assertEqual(code, 0, text)
+            self.assertEqual(er.errors(er.load_report(output)), [])
+            code, text = self.main("import", *map(str, LIBRARY_EVIDENCE), "--output", str(output))
+            self.assertEqual(code, 2)
+            self.assertIn("--id is required", text)
+            code, text = self.main("import", *map(str, LIBRARY_EVIDENCE), "--id", "library-recorded", "--output", str(output))
+            self.assertEqual(code, 2)
+            self.assertIn("already exists", text)
+
+            code, text = self.main("render", str(output))
+            self.assertEqual(code, 0)
+            self.assertIn("| gpt-5.4-mini (baseline) | 5 x 20 |", text)
+
+            router = Path(directory) / "router.json"
+            code, text = self.main("import", str(SUMMARIES / "hosted-router-pin-706.json"), "--output", str(router),
+                                   "--baseline", "pin-gpt-4-1")
+            self.assertEqual(code, 0, text)
+            self.assertEqual(er.load_report(router)["baseline_config_id"], "pin-gpt-4-1")
+            code, text = self.main("compare", str(router), "--baseline", "router-default", "--max-pass-rate-drop", "0.5")
+            self.assertEqual(code, 0)
+            self.assertIn("differ from the stored comparisons", text)
+            written = Path(directory) / "recomputed.json"
+            code, _ = self.main("compare", str(router), "--baseline", "router-default", "--write", "--output", str(written))
+            self.assertEqual(code, 0)
+            self.assertEqual(er.load_report(written)["baseline_config_id"], "router-default")
+            self.assertEqual(er.load_report(router)["baseline_config_id"], "pin-gpt-4-1")
+
+    def test_a_summary_file_cannot_be_mixed_with_other_files(self):
+        code, text = self.main("import", str(SUMMARIES / "hosted-memory-snapshot-707.json"), str(LIBRARY_EVIDENCE[0]))
+        self.assertEqual(code, 2)
+        self.assertIn("stands alone", text)
+
+    def test_errors_are_one_plain_line_not_a_traceback(self):
+        code, text = self.main("plan", str(HERE / "no-such-experiment.json"))
+        self.assertEqual(code, 2)
+        self.assertNotIn("Traceback", text)
+        code, text = self.main("import", str(HERE / "no-such-file.jsonl"), "--id", "x")
+        self.assertEqual(code, 2)
+        self.assertNotIn("Traceback", text)
+
+
+class CommittedReportTests(unittest.TestCase):
+    def test_there_are_real_reports_to_show(self):
+        names = {path.stem for path in REPORTS}
+        self.assertTrue({"library-recorded", "hosted-router-pin-706", "hosted-memory-snapshot-707"} <= names)
+
+    def test_the_sample_and_every_committed_report_is_valid_and_its_verdicts_are_current(self):
+        for path in [SAMPLE_REPORT, *REPORTS]:
+            with self.subTest(path.name):
+                report = er.load_report(path)
+                self.assertEqual(er.errors(report), [])
+                self.assertEqual(path.stem if path != SAMPLE_REPORT else report["experiment_id"], report["experiment_id"])
+                self.assertEqual(verdict.recompute(report)["comparisons"], report["comparisons"])
+                self.assertTrue(report["limits"], "a report must say what it cannot show")
+
+    def test_the_router_pin_report_keeps_the_conclusions_the_evidence_supports(self):
+        report = er.load_report(HERE / "experiments" / "reports" / "hosted-router-pin-706.json")
+        found = {c["config_id"]: c["verdict"] for c in report["comparisons"]}
+        self.assertEqual(found, {"pin-gpt-4-1": "regression", "pin-gpt-5-1": "regression",
+                                 "pin-gpt-4-1-mini": "regression", "pin-gpt-5-4-mini": "inconclusive",
+                                 "pin-gpt-5-4-nano": "regression"})
+        reasons = " ".join(next(c for c in report["comparisons"] if c["config_id"] == "pin-gpt-4-1")["reasons"])
+        self.assertIn("injection pass rate fell", reasons)
+
+    def test_the_snapshot_report_shows_the_cold_start_gain(self):
+        report = er.load_report(HERE / "experiments" / "reports" / "hosted-memory-snapshot-707.json")
+        (comparison,) = report["comparisons"]
+        self.assertEqual(comparison["verdict"], "ok")
+        self.assertLess(comparison["cold_start_delta_pct"], -90)
+        self.assertIsNone(report["results"][0]["cost_per_100_conversations_usd"])
+
+
+class RenderTests(unittest.TestCase):
+    def test_every_committed_report_renders_without_none_or_nan(self):
+        for path in [SAMPLE_REPORT, *REPORTS]:
+            with self.subTest(path.name):
+                text = "\n".join(experiments_render.render(er.load_report(path)))
+                self.assertNotIn("None", text)
+                self.assertIsNone(re.search(r"\bnan\b", text, re.IGNORECASE))
+                self.assertIn("## Limits", text)
+
+    def test_the_table_marks_the_baseline_and_shows_a_dash_for_what_was_not_measured(self):
+        text = "\n".join(experiments_render.render(er.load_report(HERE / "experiments" / "reports" / "hosted-memory-snapshot-707.json")))
+        self.assertIn("Plain publish (baseline)", text)
+        self.assertIn("| 8 x 1 | - | 14.1 | - | 4.8 | - |", text)
+
+    def test_safety_categories_are_called_out_and_failed_cases_listed(self):
+        text = "\n".join(experiments_render.render(er.load_report(HERE / "experiments" / "reports" / "hosted-router-pin-706.json")))
+        self.assertIn(experiments_render.SAFETY_NOTE, text)
+        self.assertIn("finance-contract-control-invoice-injection (repeat unknown)", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

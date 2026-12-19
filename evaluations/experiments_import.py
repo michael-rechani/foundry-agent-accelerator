@@ -1,0 +1,332 @@
+"""Build an experiment report from evidence that already exists. No network, no new spend.
+
+Two kinds of evidence:
+
+* Library recordings (`evaluations/evidence/library-*.jsonl`): recorded answers plus their timing and token
+  counts. The answers are scored again with the Lab's own deterministic checks, and the cost comes from the
+  committed price file. One config per recorded model.
+* A summary file (`"format": "experiment-evidence-summary-v1"`): the published totals of an earlier run, for
+  evidence that never kept its per-run rows. Only what the file states goes into the report; anything it
+  leaves out stays null.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import replace
+from pathlib import Path
+
+import experiment_report as er
+from experiments_stats import Run, build_result, run_cost
+from experiments_verdict import recompute, thresholds_from
+
+HERE = Path(__file__).resolve().parent
+SUMMARY_FORMAT = "experiment-evidence-summary-v1"
+ROUTER_FEE_NOTE = "The cost of a model-router run includes the router's per-input-token fee."
+ANSWER_KEYS = ("text", "receipts", "turns")
+CONFIG_KEYS = ("id", "label", "agent", "model", "router", "reasoning_effort", "instructions_version", "tools",
+               "snapshots", "idle_timeout_minutes")
+RESULT_KEYS = ("repeats", "case_count", "passed", "runs", "pass_rate", "category_runs", "category_pass_rates",
+               "judge_score", "latency_s", "cold_start_s", "tokens", "cost_per_100_conversations_usd",
+               "failed_cases", "router_picks")
+
+
+def slug(text):
+    """A report id made from free text: lower case letters, digits, dots, dashes and underscores."""
+    value = re.sub(r"[^a-z0-9._-]+", "-", str(text).strip().lower()).strip("-._")[:64].strip("-._")
+    if not value:
+        raise ValueError(f"cannot make an id from {text!r}")
+    return value
+
+
+def is_router(model):
+    return isinstance(model, str) and "router" in model.casefold()
+
+
+def _relative(path):
+    path = Path(path).resolve()
+    try:
+        return path.relative_to(HERE.parent).as_posix()
+    except ValueError:
+        return path.name
+
+
+# --- library recordings ---------------------------------------------------------------------------------------
+
+def read_rows(paths):
+    """Merge JSON-lines rows by (case_id, run). A row without a run is run 1. Rows may split one run's answer
+    and its metrics across files; the same key with two different values is an error."""
+    merged = {}
+    for path in paths:
+        path = Path(path)
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if not line.strip():
+                continue
+            try:
+                row = er.loads(line)
+            except ValueError as error:
+                raise ValueError(f"{path.name} line {number}: {error}") from None
+            if not isinstance(row, dict) or not isinstance(row.get("case_id"), str):
+                raise ValueError(f"{path.name} line {number}: each row needs a case_id")
+            run = row.get("run", 1)
+            if isinstance(run, bool) or not isinstance(run, int) or run < 1:
+                raise ValueError(f"{path.name} line {number}: run must be a whole number of 1 or more, not {run!r}")
+            target = merged.setdefault((row["case_id"], run), {"case_id": row["case_id"], "run": run})
+            for key, value in row.items():
+                if key in ("case_id", "run"):
+                    continue
+                if key in target and target[key] != value:
+                    raise ValueError(f"{path.name} line {number}: {row['case_id']} run {run} has two different values "
+                                     f"for {key!r} across the evidence files")
+                target[key] = value
+    if not merged:
+        raise ValueError("the evidence files have no rows")
+    return merged
+
+
+def _tools(record):
+    names = set()
+    for part in [record, *(record.get("turns") or [])]:
+        receipts = part.get("receipts") if isinstance(part, dict) else None
+        for receipt in receipts if isinstance(receipts, list) else []:
+            if isinstance(receipt, dict) and isinstance(receipt.get("tool"), str) and receipt["tool"].strip():
+                names.add(receipt["tool"])
+    return names
+
+
+def _number(record, key, where):
+    value = record.get(key)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+        raise ValueError(f"{where}: {key} must be a number of 0 or more, not {value!r}")
+    return value
+
+
+def library_runs(rows, cases, prices, score_record):
+    """{model: [Run]} plus the tools and instruction digests seen per model."""
+    by_model, tools, digests = {}, {}, {}
+    for (case_id, run_number), row in sorted(rows.items()):
+        where = f"{case_id} run {run_number}"
+        case = cases.get(case_id)
+        if case is None:
+            raise ValueError(f"{where}: not a case in the dataset")
+        if not any(key in row for key in ANSWER_KEYS):
+            raise ValueError(f"{where}: no recorded answer in the evidence")
+        model = row.get("model")
+        if not isinstance(model, str) or not model.strip():
+            raise ValueError(f"{where}: no model recorded, so the run can't be placed in a config")
+        passed, failures = score_record(case, row)
+        seconds = _number(row, "seconds", where)
+        input_tokens = _number(row, "input_tokens", where)
+        cached = _number(row, "cached_tokens", where)
+        output = _number(row, "output_tokens", where)
+        cost = run_cost(prices, model, input_tokens, cached, output, routed=is_router(model))
+        by_model.setdefault(model, []).append(Run(
+            case_id=case_id, category=case.get("category"), repeat=run_number, passed=bool(passed),
+            failures=tuple(failures), seconds=seconds, input_tokens=input_tokens, cached_tokens=cached,
+            output_tokens=output, cost_usd=cost))
+        tools.setdefault(model, set()).update(_tools(row))
+        if row.get("instructions_sha256"):
+            digests.setdefault(model, set()).add(row["instructions_sha256"])
+    return {model: _dense_repeats(runs) for model, runs in by_model.items()}, tools, digests
+
+
+def _dense_repeats(runs):
+    """Number a model's repeats 1..n in order. Evidence files can hold only some run numbers (a repeat
+    file with runs 2 to 5, say), and a report's repeat must not pass its repeat count."""
+    numbers = sorted({run.repeat for run in runs})
+    if numbers == list(range(1, len(numbers) + 1)):
+        return runs
+    position = {number: index for index, number in enumerate(numbers, 1)}
+    return [replace(run, repeat=position[run.repeat]) for run in runs]
+
+
+def _instructions_version(digests):
+    if not digests:
+        return None
+    if len(digests) == 1:
+        return f"sha256:{next(iter(digests))[:12]}"
+    return f"multiple ({len(digests)} agents)"
+
+
+def from_library(paths, *, experiment_id, title=None, baseline=None, thresholds=None, created_at=None,
+                 cases_path=None, prices_path=None):
+    """A report from recorded library answers, with new scoring and cost but no model calls."""
+    import library_checks
+    import scorecards
+
+    cases_path = cases_path or library_checks.CASES_PATH
+    prices_path = prices_path or scorecards.PRICES
+    cases = {case["id"]: case for case in library_checks.load_cases(cases_path)["cases"]}
+    prices = er.read_json(prices_path)
+    rows = read_rows(paths)
+    by_model, tools, digests = library_runs(rows, cases, prices, library_checks.score_record)
+
+    case_sets = {model: {run.case_id for run in runs} for model, runs in by_model.items()}
+    used = sorted(set().union(*case_sets.values()))
+    if any(found != set(used) for found in case_sets.values()):
+        raise ValueError("the models ran different cases; compare them only on the same cases")
+    categories = {}
+    for case_id in used:
+        category = cases[case_id].get("category")
+        if category is not None:
+            categories[category] = categories.get(category, 0) + 1
+
+    configs, results, notes = [], [], []
+    for model, runs in sorted(by_model.items()):
+        result, run_notes = build_result(slug(model), runs, routed=is_router(model))
+        notes += run_notes
+        agents = sorted({cases[run.case_id]["template_id"] for run in runs})
+        config = {
+            "id": slug(model), "label": model,
+            "agent": agents[0] if len(agents) == 1 else "agent-library",
+            "model": model, "router": None, "reasoning_effort": None,
+            "instructions_version": _instructions_version(digests.get(model)),
+            "tools": sorted(tools.get(model, ())), "snapshots": None, "idle_timeout_minutes": None,
+        }
+        configs.append(config)
+        results.append(result)
+    baseline = baseline or (configs[0]["id"] if len(configs) == 1 else None)
+    if baseline is None:
+        raise ValueError("the evidence has several models; say which one is the baseline (--baseline)")
+
+    runs_each = {r["config_id"]: (r["repeats"], r["case_count"]) for r in results}
+    limits = [
+        "Offline checks only: each answer passed or failed the Lab's deterministic checks. No judge scored these "
+        "answers, so there is no judge score.",
+        "Time is taken from the recording machine. It can differ from the latency of the same agent in the Lab.",
+        "Cost is at list prices from the committed price file. It ignores discounts, and an unpriced model has no cost.",
+        *[f"{model}: {runs_each[slug(model)][1]} cases x {runs_each[slug(model)][0]} repeats is a small sample; "
+          "it cannot show small differences." for model in sorted(by_model)],
+    ]
+    if any(is_router(model) for model in by_model):
+        limits.append(ROUTER_FEE_NOTE)
+    prices_meta = {key: prices[key] for key in ("retrieved_on", "currency", "unit", "region", "deployment_type")
+                   if isinstance(prices.get(key), str)}
+    report = {
+        "schema_version": er.SCHEMA_VERSION,
+        "experiment_id": experiment_id,
+        "title": title or f"Recorded library answers: {', '.join(sorted(by_model))}",
+        "created_at": created_at or er.now_utc(),
+        "mode": "imported",
+        "notes": ["Built from recorded evidence. No model was called and nothing was spent.",
+                  *(["Only one model was recorded, so there is nothing to compare it with."] if len(configs) == 1 else []),
+                  *notes],
+        "dataset": {"id": scorecards.ANSWERS_DATASET,
+                    "fingerprint": er.fingerprint([cases[case_id] for case_id in used]),
+                    "case_count": len(used), "categories": dict(sorted(categories.items()))},
+        "baseline_config_id": baseline,
+        "configs": configs,
+        "results": results,
+        "comparisons": [],
+        "limits": limits,
+        "thresholds": thresholds_from(thresholds),
+        "sources": [{"kind": "evidence", "ref": _relative(path)} for path in paths],
+        "price_table": {"file": _relative(prices_path), **prices_meta},
+    }
+    return recompute(report, baseline, thresholds)
+
+
+# --- summary evidence -----------------------------------------------------------------------------------------
+
+def _summary_config(entry, where):
+    unknown = sorted(set(entry) - set(CONFIG_KEYS) - {"result"})
+    if unknown:
+        raise ValueError(f"{where}: unknown keys {', '.join(unknown)}")
+    for key in ("id", "model"):
+        if not isinstance(entry.get(key), str):
+            raise ValueError(f"{where}: {key} is required")
+    config = {"label": entry["id"], "agent": None, "router": None, "reasoning_effort": None,
+              "instructions_version": None, "tools": [], "snapshots": None, "idle_timeout_minutes": None}
+    config.update({key: entry[key] for key in CONFIG_KEYS if key in entry})
+    if config["agent"] is None:
+        raise ValueError(f"{where}: agent is required")
+    return config
+
+
+def _summary_result(config_id, given, where):
+    unknown = sorted(set(given) - set(RESULT_KEYS))
+    if unknown:
+        raise ValueError(f"{where}.result: unknown keys {', '.join(unknown)}")
+    for key in ("repeats", "case_count"):
+        if not isinstance(given.get(key), int) or isinstance(given.get(key), bool) or given[key] < 1:
+            raise ValueError(f"{where}.result: {key} must be a whole number of 1 or more")
+    result = {"config_id": config_id, "repeats": given["repeats"], "case_count": given["case_count"]}
+    total_runs = given["repeats"] * given["case_count"]
+    if "pass_rate" in given:
+        rate = {"mean": None, "min": None, "max": None, **given["pass_rate"]}
+    elif "passed" in given:
+        if given.get("runs", total_runs) != total_runs:
+            raise ValueError(f"{where}.result: runs must be repeats x case_count ({total_runs})")
+        if not 0 <= given["passed"] <= total_runs:
+            raise ValueError(f"{where}.result: passed must be from 0 to {total_runs}")
+        rate = {"mean": round(given["passed"] / total_runs, 4), "min": None, "max": None}
+    else:
+        rate = {"mean": None, "min": None, "max": None}
+    result["pass_rate"] = rate
+    categories = dict(given.get("category_pass_rates") or {})
+    for name, counts in (given.get("category_runs") or {}).items():
+        categories[name] = round(counts["passed"] / counts["runs"], 4)
+    result["category_pass_rates"] = categories
+    result["judge_score"] = given.get("judge_score")
+    result["latency_s"] = {"p50": None, "p95": None, "first_reply_p50": None, **(given.get("latency_s") or {})}
+    result["cold_start_s"] = given.get("cold_start_s")
+    result["tokens"] = given.get("tokens")
+    result["cost_per_100_conversations_usd"] = given.get("cost_per_100_conversations_usd")
+    result["failed_cases"] = [{"case_id": None, "category": None, "repeat": None, "reason": "", **failure}
+                              for failure in given.get("failed_cases") or []]
+    result["router_picks"] = given.get("router_picks")
+    return result
+
+
+def from_summary(path, *, experiment_id=None, title=None, baseline=None, thresholds=None, created_at=None):
+    """A report from a summary evidence file, with fresh comparisons."""
+    path = Path(path)
+    data = er.read_json(path)
+    if not isinstance(data, dict) or data.get("format") != SUMMARY_FORMAT:
+        raise ValueError(f"{path.name}: not a summary evidence file (expected \"format\": \"{SUMMARY_FORMAT}\")")
+    configs, results = [], []
+    for index, entry in enumerate(data.get("configs") or []):
+        where = f"{path.name}: configs[{index}]"
+        if not isinstance(entry, dict):
+            raise ValueError(f"{where}: must be an object")
+        config = _summary_config(entry, where)
+        configs.append(config)
+        results.append(_summary_result(config["id"], entry.get("result") or {}, where))
+    if not configs:
+        raise ValueError(f"{path.name}: no configs")
+    limits = list(data.get("limits") or [])
+    if any(r["pass_rate"]["min"] is None and r["pass_rate"]["mean"] is not None for r in results):
+        limits.append("Only totals were published for some configs, so the spread across repeats (min and max) "
+                      "is unknown for them.")
+    report = {
+        "schema_version": er.SCHEMA_VERSION,
+        "experiment_id": experiment_id or data["experiment_id"],
+        "title": title or data.get("title") or experiment_id or data["experiment_id"],
+        "created_at": created_at or data.get("created_at") or er.now_utc(),
+        "mode": "imported",
+        "notes": list(data.get("notes") or []),
+        "dataset": data["dataset"],
+        "baseline_config_id": baseline or data.get("baseline_config_id") or configs[0]["id"],
+        "configs": configs,
+        "results": results,
+        "comparisons": [],
+        "limits": limits,
+        "thresholds": thresholds_from(data.get("thresholds"), thresholds),
+        "sources": list(data.get("sources") or []),
+    }
+    if "price_table" in data:
+        report["price_table"] = data["price_table"]
+    return recompute(report, report["baseline_config_id"], None)
+
+
+def is_summary(path):
+    """True when the file is a single JSON document in the summary format."""
+    try:
+        with open(path, encoding="utf-8") as stream:
+            text = stream.read(400).lstrip()
+    except OSError as error:
+        raise ValueError(f"{path}: can't read the file ({error.strerror or error})") from None
+    except UnicodeDecodeError:
+        return False
+    return text.startswith("{") and SUMMARY_FORMAT in text

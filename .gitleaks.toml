@@ -16,3 +16,9 @@ description = "SHA-256 context digests in the scorecard context baseline"
 condition = "AND"
 paths = ['''^evaluations/evidence/context-baseline\.json$''']
 regexes = ['''^[0-9a-f]{64}$''']
+
+# "tokens" followed by the experiment report key cost_per_100_conversations_usd looks like a
+# generic API key. It is a field name in the report schema, not a credential.
+[[allowlists]]
+description = "Experiment report field name next to the tokens key"
+regexes = ['''^cost_per_100_conversations_usd$''']

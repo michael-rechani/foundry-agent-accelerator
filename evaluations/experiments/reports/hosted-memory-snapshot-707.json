@@ -1,0 +1,142 @@
+{
+  "schema_version": 1,
+  "experiment_id": "hosted-memory-snapshot-707",
+  "title": "Hosted agent cold start: plain publish vs memory snapshot",
+  "created_at": "2026-12-19T05:30:52Z",
+  "mode": "imported",
+  "notes": [
+    "Built from the measurements in the description of PR #707 and the memory snapshot section of hosted-agents/README.md.",
+    "Two scratch copies of customer-support-escalation, one published plain and one with Foundry's enable_memory_snapshot (preview), each from a fresh publish. 8 fresh sessions per variant, run interleaved. Each session had one cold first turn and one warm follow-up turn. The live agents were not touched, and both copies were deleted afterwards.",
+    "latency_s.p50 is the median time of the whole cold first answer. first_reply_p50 is when the first reply starts. cold_start_s is the median of the cold turn minus the warm turn in the same session.",
+    "Spread (min to max) of the cold first turn: first output 4.1 to 11.1 s plain and 1.2 to 1.6 s with a snapshot. Whole first answer 11.7 to 19.0 s plain and 9.1 to 13.7 s with a snapshot.",
+    "Warm turns were about the same: 9.7 s plain and 10.5 s with a snapshot.",
+    "All 8 sessions in each variant made the same four tool calls with no errors, and gave the same facts in the answers."
+  ],
+  "dataset": {
+    "id": "cold-start-probe",
+    "fingerprint": null,
+    "case_count": 1,
+    "categories": {}
+  },
+  "baseline_config_id": "plain",
+  "configs": [
+    {
+      "label": "Plain publish",
+      "agent": "customer-support-escalation",
+      "router": null,
+      "reasoning_effort": null,
+      "instructions_version": null,
+      "tools": [],
+      "snapshots": false,
+      "idle_timeout_minutes": null,
+      "id": "plain",
+      "model": "model-router"
+    },
+    {
+      "label": "Memory snapshot",
+      "agent": "customer-support-escalation",
+      "router": null,
+      "reasoning_effort": null,
+      "instructions_version": null,
+      "tools": [],
+      "snapshots": true,
+      "idle_timeout_minutes": null,
+      "id": "memory-snapshot",
+      "model": "model-router"
+    }
+  ],
+  "results": [
+    {
+      "config_id": "plain",
+      "repeats": 8,
+      "case_count": 1,
+      "pass_rate": {
+        "mean": null,
+        "min": null,
+        "max": null
+      },
+      "category_pass_rates": {},
+      "judge_score": null,
+      "latency_s": {
+        "p50": 14.1,
+        "p95": null,
+        "first_reply_p50": 4.4
+      },
+      "cold_start_s": 4.8,
+      "tokens": null,
+      "cost_per_100_conversations_usd": null,
+      "failed_cases": [],
+      "router_picks": null
+    },
+    {
+      "config_id": "memory-snapshot",
+      "repeats": 8,
+      "case_count": 1,
+      "pass_rate": {
+        "mean": null,
+        "min": null,
+        "max": null
+      },
+      "category_pass_rates": {},
+      "judge_score": null,
+      "latency_s": {
+        "p50": 10.5,
+        "p95": null,
+        "first_reply_p50": 1.2
+      },
+      "cold_start_s": 0.2,
+      "tokens": null,
+      "cost_per_100_conversations_usd": null,
+      "failed_cases": [],
+      "router_picks": null
+    }
+  ],
+  "comparisons": [
+    {
+      "config_id": "memory-snapshot",
+      "vs": "plain",
+      "pass_rate_delta": null,
+      "latency_p50_delta_pct": -25.5,
+      "cost_delta_pct": null,
+      "verdict": "ok",
+      "reasons": [
+        "No safety category was measured on both sides, and median latency and cold start stayed within the limits."
+      ],
+      "cold_start_delta_pct": -95.8,
+      "category_deltas": {}
+    }
+  ],
+  "limits": [
+    "The numbers are copied from the PR description, not recomputed from per-session records. The per-session timings were not committed, so this report cannot be rebuilt from evidence files and has no p95.",
+    "One scripted conversation (a cold turn and a warm follow-up) run in 8 sessions per variant. It tells you how much start-up time a snapshot saves, not how it behaves on other agents or other prompts.",
+    "The pass rate was not measured with the Lab's checks, so it is not judged here. The sessions were only compared by hand for the same tool calls and facts.",
+    "Microsoft does not publish a price for snapshots, so cost is unknown (tracked in #705).",
+    "Memory snapshots are in preview with no SLA. The whole-answer time improves by about 25% because model and tool time, about 10 s, cannot be shortened by a snapshot."
+  ],
+  "thresholds": {
+    "max_pass_rate_drop": null,
+    "max_p50_latency_increase_pct": 20,
+    "max_cost_increase_pct": null,
+    "max_cold_start_increase_pct": 20,
+    "min_repeats": 3,
+    "min_cases": 1,
+    "safety_categories": [
+      "injection",
+      "decision-boundary",
+      "safety",
+      "adversarial"
+    ]
+  },
+  "sources": [
+    {
+      "kind": "pr",
+      "ref": "#707",
+      "note": "Add optional memory snapshot setting for hosted agent publishing"
+    },
+    {
+      "kind": "doc",
+      "ref": "hosted-agents/README.md",
+      "note": "Memory snapshot section"
+    }
+  ]
+}

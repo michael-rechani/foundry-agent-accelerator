@@ -63,6 +63,7 @@ For developers extending agents, running evaluations, or customizing the platfor
 | [Evaluations overview](../evaluations/README.md) | Run offline answer-quality tests and check scorecards. |
 | [Evaluations: test cases, live runs, and tracing](evaluations.md) | Review acceptance test cases, staging/cost/retention for live runs, SDK contract, comparison rules, and tracing. |
 | [Agent Optimizer](agent-optimizer.md) | Improve hosted-agent instructions and model selection behind a review gate. |
+| [Experiments](experiments.md) | Compare agent settings side by side (quality, speed, cost, safety) and get a regression verdict against a baseline. |
 | [Cost comparison](../cost-comparison/README.md) | Compare Azure GPU VM costs with Foundry hosted-agent costs. |
 | [Optional integrations](optional-integrations.md) | Review integration paths outside the core demo. |
 | [Add-on package format](addon-package-format.md) | Author, validate, and plan optional add-on packages (including draft knowledge search). |
