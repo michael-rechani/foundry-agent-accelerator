@@ -66,8 +66,10 @@ The generated agent identity can invoke project models and use session storage
 by default.
 
 The deploying identity needs **Foundry User** at project scope to create
-versions and update endpoint routing (live-verified on 2026-12-08 under #393
-for standalone CLI deployment, and #128/#390 for the Lab). Microsoft Learn's
+versions and update endpoint routing (live-verified on 2026-12-08 for
+standalone CLI deployment in [#393](https://github.com/michael-rechani/foundry-agent-accelerator/issues/393),
+and for the Lab in [#128](https://github.com/michael-rechani/foundry-agent-accelerator/issues/128)
+and [#390](https://github.com/michael-rechani/foundry-agent-accelerator/issues/390)). Microsoft Learn's
 [deployment guide](https://learn.microsoft.com/azure/foundry/agents/how-to/deploy-hosted-agent#required-permissions)
 mentions Foundry Project Manager for cases that also create role assignments
 for the generated agent identity, which this repository's publishers never do.

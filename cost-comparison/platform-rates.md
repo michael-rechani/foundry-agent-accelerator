@@ -102,12 +102,12 @@ reconciled offline against the verified `2026-11-04` baseline
 ([#76](https://github.com/michael-rechani/foundry-agent-accelerator/issues/76)):
 
 - **APIM disabled** (`enable_api_management = false`): zero capacity hours (`$0.00`).
-- **Azure Bastion deleted** (`2026-11-04`, `#76`, `#446`): zero capacity (`$0.00`).
+- **Azure Bastion deleted** (`2026-11-04`): zero capacity (`$0.00`).
   Restoring Bastion via [`terraform/bastion/`](../terraform/bastion/README.md)
   requires `approve_bastion_public_ip = true` and adds about `$7/day` (`~$210/month`).
-- **Azure Front Door Premium kept** (`2026-10-12` decision, `#76`, `#240`):
+- **Azure Front Door Premium kept** (`2026-10-12` decision, [#240](https://github.com/michael-rechani/foundry-agent-accelerator/issues/240) for the design):
   `$330.00/month` list base fee; set `enable_front_door = false` to remove it.
-- **Azure AI Search on Basic** (switched from Standard on `2026-09-29`, `#76`):
+- **Azure AI Search on Basic** (switched from Standard on `2026-09-29`):
   budgeted at the verified 31-day Cost Management actual of `$73.12` (`$2.42/day`,
   down from `$351.79` for 30 days on Standard). `terraform/variables.tf` still
   defaults `ai_search_sku` to `standard` (one replica).
@@ -118,7 +118,7 @@ reconciled offline against the verified `2026-11-04` baseline
   defaults to `03:00 UTC` daily. The budget keeps the 20-hour compute estimate
   and the saved September 2026 S10 HDD placeholder (`$5.888/month`); new
   Terraform jumpboxes default to `StandardSSD_LRS`, and the dev Lab disk-tier
-  decision is paused in `#485`.
+  decision is paused in [#485](https://github.com/michael-rechani/foundry-agent-accelerator/issues/485) (reconcile the platform jump box disk inputs).
 
 Under these assumptions, the hosted-agent budget total in
 [scenario.deployed.json](scenario.deployed.json) is **$1,497.32/month**
@@ -133,7 +133,7 @@ follows live deployment changes.
 | Azure Bastion Standard (deleted 2026-11-04) | Opt-in via `terraform/bastion/` | 0 ($0.00; ~$210/month if enabled) |
 | Azure Front Door Premium base fee | $330.00/month list price | 1 profile (dev Lab opt-in; off by default) |
 | Jumpbox Windows B2s compute | $0.0576/instance-hour | 20 hours (daily auto-shutdown 03:00 UTC) |
-| Standard HDD S10 (disk placeholder) | $5.888/month | One 127-GiB disk (`StandardSSD_LRS` default; #485 paused) |
+| Standard HDD S10 (disk placeholder) | $5.888/month | One 127-GiB disk (`StandardSSD_LRS` default; [#485](https://github.com/michael-rechani/foundry-agent-accelerator/issues/485) paused) |
 | NAT gateway, Global | $0.045/hour plus $0.045/GB | 730 hours, 100 GB |
 | Standard IPv4 public IP | $0.005/hour | 730 hours |
 | Private endpoints, Global | $0.01/hour plus $0.01/GB first tier | Eight endpoints, 100 GB total processed |
@@ -170,7 +170,7 @@ post-Bastion Azure steady-state run rate below. No measured review count,
 invoice total, or equivalent-IaaS savings is claimed.
 
 The dev Lab also configures the optional `foundry-workbench-monthly` budget
-([`workbench/infra/budget.tf`](../workbench/infra/budget.tf), `#74`) at
+([`workbench/infra/budget.tf`](../workbench/infra/budget.tf)) at
 **$1,250/month** on the project resource group only (alerting at 50%, 80%, and
 100% actual and 100% forecasted). Budget alerts are delayed notifications, not
 hard spending caps, and do not include separate resource groups such as the
@@ -182,13 +182,17 @@ python cost-comparison/calculator.py cost-comparison/scenario.deployed.json
 
 ## Actual cost reconciliation
 
+This section is one measurement from the maintainers' dev Lab. It shows where the
+money went in that window, not what a clean install will cost: your quantities,
+region and agreement will differ.
+
 An earlier MonthToDate Cost Management query returned HTTP 429. On **2026-11-04**,
 an approved read-only Cost Management `ActualCost` query succeeded for the dev
-Lab resource group `<dev-resource-group>` covering **2026-10-05 to 2026-11-04**
+Lab resource group covering **2026-10-05 to 2026-11-04**
 (31 days, last day partial, USD; tracked in
 [#76](https://github.com/michael-rechani/foundry-agent-accelerator/issues/76)):
 
-| Service / line (`<dev-resource-group>`) | 31-day ActualCost (USD) | Notes |
+| Service / line (dev Lab resource group) | 31-day ActualCost (USD) | Notes |
 | --- | ---: | --- |
 | Azure Front Door Premium (`afd-foundry-workbench`) | $298.96 | $10.65/day since 6 Oct; kept per 2026-10-12 decision (`enable_front_door = false` to remove) |
 | Azure Bastion | $100.81 | Billed 5–18 Oct and 2–4 Nov; **deleted 2026-11-04** ($0 afterward) |
@@ -202,18 +206,18 @@ Lab resource group `<dev-resource-group>` covering **2026-10-05 to 2026-11-04**
 | Defender for Cloud | $28.30 | Subscription-wide plans; pending owner decision |
 | Model tokens (Foundry Models and Tools) | $9.55 | ~1% of total |
 | Storage, Monitor, DNS, Log Analytics, other | $13.20 | Remaining platform meters |
-| **Lab resource group total (`<dev-resource-group>`)** | **$899.91** | Includes $100.81 from now-deleted Bastion |
+| **Lab resource group total** | **$899.91** | Includes $100.81 from now-deleted Bastion |
 
 Two separate resource groups also incurred costs for running the dev Lab in the
-same 31-day window and are **outside** the `<dev-resource-group>` total and its
+same 31-day window and are **outside** the dev Lab resource group total and its
 `$1,250` monthly budget:
 
 - **Managed Container Apps environment RG:** **$18.13**
-- **Self-hosted CI runner VM (`<ci-runner-vm>`, `terraform/runner/`):**
+- **Self-hosted CI runner VM (`terraform/runner/`):**
   **$37.71** (deallocated unless a deploy or recording starts it, ~$0.19/hour)
 
 **Post-Bastion steady-state run rate:** During the steady `2026-10-22` to
-`2026-11-01` period (Bastion absent, jump box off), `<dev-resource-group>` ran at
+`2026-11-01` period (Bastion absent, jump box off), the dev Lab resource group ran at
 about **$24.4/day (~$730/month)**, adding about **$2.70/day** on days the jump
 box runs.
 
@@ -227,7 +231,7 @@ box runs.
   figures exist yet).
 - **Optional hosted-agent hourly cost measurement
   ([#279](https://github.com/michael-rechani/foundry-agent-accelerator/issues/279),
-  consolidated into `#76`):** Measuring actual running hosted-agent hourly cost
+  consolidated into [#76](https://github.com/michael-rechani/foundry-agent-accelerator/issues/76)):** Measuring actual running hosted-agent hourly cost
   from Cost Management requires separate approval for billable runtime windows.
 
 ## Cleanup candidates
@@ -245,7 +249,7 @@ resource inventory. Get a fresh inventory and specific approval before acting.
   the `2026-11-04` read; `$330/month` list). The owner decided on `2026-10-12` to
   keep it; set `enable_front_door = false` to remove it if that changes.
 - **Defender for Cloud** (`$28.30`) and the dev Lab **jump box OS disk tier**
-  (`#485`) await explicit owner decisions; do not alter subscription-wide plans
+  ([#485](https://github.com/michael-rechani/foundry-agent-accelerator/issues/485)) await explicit owner decisions; do not alter subscription-wide plans
   or live disks without approval.
 - Inventory retained agent versions and the separate profile coordinator before
   deciding what to retire. Preserve recovery targets. This documentation edit

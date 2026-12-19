@@ -8,7 +8,7 @@ running it against a dataset and scoring each candidate. This page covers the
 hosted-agent optimizer harness used with `hosted-agents/basic-responses-agent`
 and Lab-created flagship agents.
 Everything the repository ships is offline. **The optimizer run itself is
-billable and needs approval** (tracked in #275).
+billable and needs approval** (tracked in [#275](https://github.com/michael-rechani/foundry-agent-accelerator/issues/275)).
 
 ## What is already set up
 
@@ -91,7 +91,7 @@ on every task.
    the task text for you to accept or discard. See
    [Agent creation](agent-creation.md#test-a-draft-before-you-create-it).
 6. Deploy with the sample's own `deploy.py`, as in the walkthrough.
-7. Record the measured token usage and scores in #275.
+7. Record the measured token usage and scores in [#275](https://github.com/michael-rechani/foundry-agent-accelerator/issues/275).
 
 A candidate that changes the model also changes the cost. Compare cost against
 [Lab configuration and cost](lab-configuration-and-cost.md) before adopting it.

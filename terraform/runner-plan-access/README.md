@@ -11,7 +11,7 @@ identity itself. Its state is `ai-foundry/runner-plan-access-dev.tfstate`.
 
 The separate root avoids requiring tenant/repository administration credentials
 for an ordinary Azure plan. Adoption of the original Entra/GitHub/blob-role
-resources remains in `terraform/github-state-access` and is tracked in #389.
+resources remains in `terraform/github-state-access` and is tracked in [#389](https://github.com/michael-rechani/foundry-agent-accelerator/issues/389) (private Terraform state backend).
 
 ## Approved initial setup
 
@@ -37,11 +37,11 @@ reviewed rollout runs recorded under [Lab evidence](#lab-evidence) below.
 These grants cover **planning and guarded state-only writes**, not permission
 to deploy infrastructure. They do not start a VM, touch the platform root,
 or revoke the jumpbox exception. The broader deployment permission design and
-administrative-root adoption remain in #393.
+administrative-root adoption remain in [#393](https://github.com/michael-rechani/foundry-agent-accelerator/issues/393) (one `deploy.ps1` for every stage).
 
 ## Lab evidence
 
-The approved first main run after #486 imported the three Reader assignments,
+The approved first main run after [#486](https://github.com/michael-rechani/foundry-agent-accelerator/issues/486) (guarded private-runner state reconciliation) imported the three Reader assignments,
 verified three persisted instances and passed a fresh no-change plan. Its full
 runner plan rejected a format-only backend NSG difference without applying it.
 The source now matches Azure's single-address representation while retaining
@@ -50,5 +50,6 @@ masked because GitHub automatically logs ordinary step-environment variables;
 the first run's unmasked configuration-only log was removed.
 
 Latest full-runner verification and remaining acceptance are recorded in
-#389/#318. The original Entra/GitHub/blob-role root is still a separate adoption
+[#389](https://github.com/michael-rechani/foundry-agent-accelerator/issues/389) and
+[#318](https://github.com/michael-rechani/foundry-agent-accelerator/issues/318). The original Entra/GitHub/blob-role root is still a separate adoption
 task; these Reader imports do not silently adopt it or grant deployer rights.
