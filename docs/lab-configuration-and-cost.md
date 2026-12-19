@@ -235,7 +235,12 @@ table and the planning budget are in
 [Reference-environment budget and rates](../cost-comparison/platform-rates.md) and
 [`scenario.deployed.json`](../cost-comparison/scenario.deployed.json).
 
-### Cost controls
+### Dev Lab baseline and cost controls
+
+The reference month above is the dev Lab baseline. The managed Container Apps
+environment and the runner VM sit outside the Lab resource group, so the Lab
+group's budget and cost views don't include them. These controls apply to any
+install.
 
 - **Budget alert.** `prepare-fresh-install.ps1` requires `-MonthlyBudget`,
   `-BudgetRecipient` and `-BudgetStartDate` and writes them as the Lab's
