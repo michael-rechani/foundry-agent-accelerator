@@ -15,8 +15,8 @@ Without --yes nothing is sent anywhere. With --yes it:
   3. prints a short result table and saves the details under evaluations/results/foundry-evaluators/
      (Git-ignored).
 
-It never creates a continuous evaluation rule, a schedule or a red-team run. Those are billable and
-need the owner's approval. It refuses to run in CI.
+It never creates a continuous evaluation rule, a schedule or a red-team run. Those are separate, opt-in
+commands in continuous_evaluation.py. It refuses to run in CI.
 """
 from __future__ import annotations
 
