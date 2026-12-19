@@ -201,6 +201,12 @@ internal routed-model choice, so calls to `model-router` stay bounded only by
 the Lab's global caps unless you add an explicit `"model-router"` entry to
 `model_limits` for the Router deployment itself.
 
+Hosted agents on `model-router` send the
+`Foundry-Features: ModelRouterControls=V1Preview` header (router deployments only)
+so the router's adaptive session affinity keeps a conversation on one model while its
+prompt cache is warm, and tool agents allow several independent tool calls in one
+model step (`parallel_tool_calls`). Affinity is a preview feature and best-effort.
+
 When you deploy optional fixed models (`model_deployment` or
 `additional_model_deployments`), each deployment has its own requests-per-minute
 and tokens-per-minute limit, and the tokens limit is usually the one that runs

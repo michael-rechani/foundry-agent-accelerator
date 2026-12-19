@@ -96,6 +96,17 @@ def demo_policy(template_id):
     return DEMO_POLICY
 
 
+def router_request_headers(model_name):
+    """Opt model-router deployments into adaptive session affinity (preview).
+
+    The header keeps a conversation on one underlying model while its prompt cache is warm, so a
+    tool loop is not re-routed every round. Other deployments get no extra header.
+    """
+    if "router" in model_name.lower():
+        return {"Foundry-Features": "ModelRouterControls=V1Preview"}
+    return None
+
+
 def _optional_setting(environment, key, validator, *, strip=False, **validator_kwargs):
     """Return a validated optional string setting, or "" when it is absent or blank."""
     raw = environment.get(key, "")
@@ -571,6 +582,8 @@ def build_agent(credential, environment=None):
             token_provider=token_provider,
         )
     options = {"store": False}
+    if tools:
+        options["allow_multiple_tool_calls"] = True
     if tools and config["AGENT_INCLUDE_ENCRYPTED_REASONING"]:
         options["include"] = ["reasoning.encrypted_content"]
     knowledge_note = (
@@ -595,6 +608,7 @@ def build_agent(credential, environment=None):
             model=config["FOUNDRY_MODEL_NAME"],
             credential=credential,
             allow_preview=True,
+            default_headers=router_request_headers(config["FOUNDRY_MODEL_NAME"]),
         )
     return Agent(
         client=chat_client,
