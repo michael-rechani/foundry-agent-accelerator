@@ -566,18 +566,21 @@ class ModelFoundry(FakeFoundry):
     """A fake Foundry whose answers say which model wrote them, the way a model-router reply does."""
 
     model = "gpt-4.1-mini-2025-04-14"
+    tool_round_model = None  # what a reply that carries tool calls reports, when it differs from the answer's
 
     def answer(self, options):
         response = super().answer(options)
-        response.model = self.model
+        calls_tools = any(item.get("type") == "function_call" for item in response.output)
+        response.model = self.tool_round_model if calls_tools and self.tool_round_model else self.model
         return response
 
 
-def fake_live(cap=None, script=(), model=None, log=lambda *_: None):
+def fake_live(cap=None, script=(), model=None, log=lambda *_: None, tool_round_model=None):
     clock = FakeClock()
     foundry = ModelFoundry(clock, script)
     if model is not None:
         foundry.model = model
+    foundry.tool_round_model = tool_round_model
     client = lr.PacedClient(foundry.send, lr.Pacer({}, clock, clock.sleep), clock=clock, sleep=clock.sleep,
                             log=lambda *_: None)
     experiment = runner.load_experiment(copy.deepcopy(LIVE_EXPERIMENT))
@@ -643,6 +646,58 @@ class ExecutorTests(unittest.TestCase):
         self.assertEqual(len(notices), 1)
         self.assertIn("not counted", notices[0])
         self.assertEqual(tally.unpriced["router"], {"no price for gpt-9-unpriced": tally.unpriced_calls()})
+
+    def test_a_tool_call_round_that_names_only_the_router_is_priced_at_the_model_that_answered(self):
+        *_, baseline = fake_live(cap=100)
+        experiment, dataset_id, cases, _, tally = fake_live(cap=100, tool_round_model="model-router")
+        self.assertEqual(baseline.substituted, {})
+        self.assertEqual(tally.unpriced, {})
+        self.assertGreater(tally.substituted["router"], 0)
+        # The same tokens at the same model cost the same, whatever name the tool-call round reported.
+        self.assertAlmostEqual(tally.spent, baseline.spent)
+        self.assertEqual([run.cost_usd for run in tally.runs["router"]],
+                         [run.cost_usd for run in baseline.runs["router"]])
+        self.assertTrue(all(run.cost_usd for run in tally.runs["router"]))
+        report = runner.build_report(experiment, cases, dataset_id, tally, PRICES, created_at="2026-12-19T10:00:00Z",
+                                     definition_name="fake.json")
+        self.assertEqual(er.errors(report), [])
+        self.assertIsNotNone(report["results"][1]["cost_per_100_conversations_usd"])
+        self.assertEqual(report["limits"].count(runner.TOOL_ROUND_NOTE), 1)
+        # Counted in the spend, so counted against the cap.
+        with self.assertRaises(runner.Aborted):
+            fake_live(cap=baseline.spent * 0.99, tool_round_model="model-router")
+
+    def test_the_tool_round_sentence_is_left_out_when_no_call_was_priced_that_way(self):
+        experiment, dataset_id, cases, _, tally = fake_live(cap=100)
+        report = runner.build_report(experiment, cases, dataset_id, tally, PRICES, created_at="2026-12-19T10:00:00Z",
+                                     definition_name="fake.json")
+        self.assertNotIn(runner.TOOL_ROUND_NOTE, report["limits"])
+        self.assertIn(importer.ROUTER_FEE_NOTE, report["limits"])
+
+    def test_a_routed_run_that_only_names_the_router_stays_unpriced_with_a_reason(self):
+        lines = []
+        experiment, dataset_id, cases, _, tally = fake_live(cap=100, model="model-router", log=lines.append)
+        reason = "only the router's name was reported"
+        self.assertEqual(tally.unpriced["router"], {reason: tally.unpriced_calls()})
+        self.assertEqual(tally.substituted, {})
+        self.assertEqual(len([line for line in lines if reason in line]), 1)
+        self.assertTrue(all(run.cost_usd is None for run in tally.runs["router"]))
+        report = runner.build_report(experiment, cases, dataset_id, tally, PRICES, created_at="2026-12-19T10:00:00Z",
+                                     definition_name="fake.json")
+        self.assertIsNone(report["results"][1]["cost_per_100_conversations_usd"])
+        self.assertTrue(any(limit.startswith("Cost was not measured for router") and reason in limit
+                            for limit in report["limits"]))
+        self.assertNotIn(runner.TOOL_ROUND_NOTE, report["limits"])
+
+    def test_the_answering_model_is_the_last_reported_model_that_is_not_a_router_name(self):
+        def calls(*names):
+            return [{"reported_model": name} for name in names]
+
+        self.assertEqual(runner.answering_model(calls("model-router", "gpt-5.6-luna-2026-07-09")),
+                         "gpt-5.6-luna-2026-07-09")
+        self.assertEqual(runner.answering_model(calls("gpt-4.1", "model-router-2025-11-18", None)), "gpt-4.1")
+        self.assertIsNone(runner.answering_model(calls("model-router", None)))
+        self.assertIsNone(runner.answering_model([]))
 
     def test_a_cost_cap_stops_the_run_and_keeps_what_was_finished(self):
         with self.assertRaises(runner.Aborted) as caught:

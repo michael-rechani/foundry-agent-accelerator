@@ -48,6 +48,9 @@ EXPERIMENT_FIELDS = ("experiment_id", "title", "agent", "dataset", "baseline_con
 MODEL_DATE = re.compile(r"-20\d{2}-\d{2}-\d{2}$")
 ROUTER_HEADERS = {"Foundry-Features": "ModelRouterControls=V1Preview"}
 PIN = re.compile(r"pin:([A-Za-z0-9][A-Za-z0-9_.-]{0,127})")
+TOOL_ROUND_NOTE = ("Tool-call rounds report only the router's name, so they are priced at the model that wrote the "
+                   "final answer in the same run. For a pinned model this is exact; when the router chooses, it is "
+                   "an estimate.")
 
 
 class Aborted(library_runs.Stop):
@@ -318,21 +321,46 @@ class ConfiguredClient:
         return response
 
 
-def _call_cost(prices, config, call):
-    reported = call["reported_model"] if is_router(config["model"]) else config["model"]
-    return run_cost(prices, reported, call["input_tokens"], call["cached_tokens"] or 0, call["output_tokens"],
+def answering_model(calls):
+    """The model that wrote a run's final answer: the last call whose reported model is not a router name."""
+    return next((call["reported_model"] for call in reversed(calls)
+                 if call["reported_model"] and not is_router(call["reported_model"])), None)
+
+
+def _priced_as(config, call, answering):
+    """The model a call is priced at, and whether that stands in for the router's own name.
+
+    A routed call that returns tool calls reports the router's name, not the model it picked, so it is priced
+    at the model that answered in the same run.
+    """
+    if not is_router(config["model"]):
+        return config["model"], False
+    reported = call["reported_model"]
+    if is_router(reported) and answering:
+        return answering, True
+    return reported, False
+
+
+def _call_cost(prices, config, call, answering=None):
+    model, _ = _priced_as(config, call, answering)
+    return run_cost(prices, model, call["input_tokens"], call["cached_tokens"] or 0, call["output_tokens"],
                     routed=is_router(config["model"]))
 
 
-def unpriced_reason(prices, config, call):
-    """Why a model call could not be priced, in a few words, or None when it could."""
-    if _call_cost(prices, config, call) is not None:
+def unpriced_reason(prices, config, call, answering=None):
+    """Why a model call could not be priced, in a few words, or None when it could.
+
+    `answering` is `answering_model` for the run the call belongs to.
+    """
+    if _call_cost(prices, config, call, answering) is not None:
         return None
     if call["input_tokens"] is None or call["output_tokens"] is None:
         return "no token counts reported"
-    reported = call["reported_model"] if is_router(config["model"]) else config["model"]
+    reported, _ = _priced_as(config, call, answering)
     if reported is None:
         return "no model name reported"
+    if is_router(reported):
+        return "only the router's name was reported"
     if is_priced(prices, reported):
         return "no router fee in the price file"
     return f"no price for {MODEL_DATE.sub('', reported)}"
@@ -351,17 +379,20 @@ class Tally:
     """The finished runs of each config and the dollars they cost so far, kept even if the run stops early.
 
     `spent` counts only the model calls that could be priced. `priced` and `unpriced` count the calls of each
-    config, so the report can say how much of the spend it really measured.
+    config, so the report can say how much of the spend it really measured. `substituted` counts the priced
+    calls that reported the router's name and were priced at the model that answered.
     """
 
     def __init__(self, cap):
         self.runs, self.spent, self.cap = {}, 0.0, cap
-        self.priced, self.unpriced = {}, {}
+        self.priced, self.unpriced, self.substituted = {}, {}, {}
 
-    def record_call(self, config_id, reason):
+    def record_call(self, config_id, reason, substituted=False):
         """Count one model call. True when this is the first call of the config with that reason for no price."""
         if reason is None:
             self.priced[config_id] = self.priced.get(config_id, 0) + 1
+            if substituted:
+                self.substituted[config_id] = self.substituted.get(config_id, 0) + 1
             return False
         reasons = self.unpriced.setdefault(config_id, {})
         reasons[reason] = reasons.get(reason, 0) + 1
@@ -403,12 +434,13 @@ async def run_config(config, experiment, cases, prices, client, *, today, tally,
                                                                          row["output_tokens"])
                 run.routed_model = _picked(wrapped.calls) if routed else None
                 finished = True
-            costs = [_call_cost(prices, config, call) for call in wrapped.calls]
+            answering = answering_model(wrapped.calls) if routed else None
+            costs = [_call_cost(prices, config, call, answering) for call in wrapped.calls]
             if finished:
                 run.cost_usd = None if not costs or None in costs else sum(costs)
             for call in wrapped.calls:
-                reason = unpriced_reason(prices, config, call)
-                if tally.record_call(config["id"], reason):
+                reason = unpriced_reason(prices, config, call, answering)
+                if tally.record_call(config["id"], reason, _priced_as(config, call, answering)[1]):
                     log(f"  {config['id']}: {reason}. Calls like this are not counted in the spend or against the cap.")
             runs.append(run)
             tally.spent += sum(cost for cost in costs if cost is not None)
@@ -490,6 +522,8 @@ def build_report(experiment, cases, dataset_id, tally, prices, *, created_at, de
     ]
     if any(is_router(c["model"]) for c in experiment["configs"]):
         limits.append(ROUTER_FEE_NOTE)
+        if any(tally.substituted.get(c["id"]) for c in experiment["configs"] if is_router(c["model"])):
+            limits.append(TOOL_ROUND_NOTE)
     report = {
         "schema_version": er.SCHEMA_VERSION,
         "experiment_id": experiment["experiment_id"], "title": experiment["title"], "created_at": created_at,
