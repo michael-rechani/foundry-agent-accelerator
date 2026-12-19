@@ -256,6 +256,14 @@ and the experiment file that made it is in
   doesn't count toward the cap or the spend. The report shows no cost for that
   setup, names what could not be priced in its limits, and says in its notes how
   many calls were counted. The real spend is then higher than the number shown.
+- **Tool-call rounds are priced at the model that answered.** When the router
+  replies with tool calls, the service reports the router's own name, not the
+  model it picked. A router call that reports only that name is priced at the
+  model that wrote the final answer in the same run, plus the router fee, and
+  counts toward the spend and the cap. The report's limits say so. For a pinned
+  model this is exact; when the router chooses, it is an estimate. If a run has
+  no call that names a model, its router calls stay unpriced, with the reason
+  "only the router's name was reported".
 - **Use a project you may spend on.** The endpoint comes from `--endpoint` or
   `FOUNDRY_PROJECT_ENDPOINT`, and must be an HTTPS Foundry project URL. Quota
   and rate limits are in [Model retirement and quota](model-retirement-and-quota.md).
