@@ -3,7 +3,11 @@
 [Home](../README.md) / Docs
 
 All repository guides grouped by task, plus shared terms and flagship agent
-names. New here? Start with [Demos](demos.md).
+names. New here? Start with the [README](../README.md), then [Demos](demos.md).
+
+**Names used in these guides:** the repository is **Foundry Agent Accelerator**.
+Its browser app is the **Foundry Agent Lab** ("the Lab"). The app's code is in
+the [`workbench/`](../workbench/) folder.
 
 ## Find a guide
 
@@ -28,7 +32,7 @@ For operators deploying Azure infrastructure and running the Lab.
 | [Infrastructure](../terraform/README.md) | Deploy platform Terraform, configure Model Router/guardrails, and manage remote state. |
 | [The Lab](../workbench/README.md) | Run the Lab locally and find Lab reference docs. |
 | [Deploy the Lab](lab-deployment.md) | Follow the staged fresh-install, Terraform, image build, release, and rollback runbook. |
-| [Lab configuration, storage, and cost](lab-configuration-and-cost.md) | Inspect Lab settings, Cosmos DB storage, model limits, and cost baselines. |
+| [Lab configuration, storage, and cost](lab-configuration-and-cost.md) | Check what a deployment costs, then inspect Lab settings, Cosmos DB storage and model limits. |
 | [Lab diagnostics, troubleshooting, and alerts](lab-diagnostics.md) | Use the symptom-to-fix table, live `/#architecture` map, logs, budget alerts, and cache checks. |
 | [Hosted agents](../hosted-agents/README.md) | Publish, test, and roll back prebuilt hosted agents. |
 | [Private deployment runbook](private-deployment.md) | Publish agent updates from a private-network machine. |
@@ -71,7 +75,7 @@ Design rationale, optional/retired patterns, scorecards, and verification record
 | [Extension guide](reference/architecture-assessment.md) | Add new agent examples and compare native Foundry capabilities. |
 | [Shared plumbing design](reference/shared-plumbing-design.md) | Find shared runtime helpers, metadata sources, and migration history. |
 | [Coordinator profiles](reference/agent-profiles.md) | Configure an optional hosted coordinator agent (reference pattern; retired in live Lab). |
-| [Agent library scorecards](reference/library-scorecards.md) | Inspect offline acceptance cases, 5×5 scorecards (`GET /api/agent-scorecards`), and human sign-off. |
+| [Agent library scorecards](reference/library-scorecards.md) | Inspect offline acceptance cases, template scorecards (`GET /api/agent-scorecards`), and human sign-off. These are samples, not proof of production quality. |
 | [Governed review API](reference/apim-review-api.md) | Publish the optional coordinator review API through APIM with Entra allowlists. |
 | [Platform plan verification](reference/platform-plan-verification.md) | Review the platform Terraform plan-verification baseline. |
 
@@ -82,7 +86,7 @@ Design rationale, optional/retired patterns, scorecards, and verification record
 | **Microsoft Foundry** | Azure service hosting models and agents (shortened to **Foundry**). |
 | **Foundry project** | Workspace (`hosted-agents-<environment>`) holding agents, deployments, and connections; not an agent itself. |
 | **Hosted agent** | Custom agent code packaged and run by Foundry Agent Service; each publish creates an immutable **version** selected by an **endpoint route**. |
-| **The Lab** | Browser app in [`workbench/`](../workbench/) titled **Foundry Agent Lab**. |
+| **The Lab** | The **Foundry Agent Lab**: the browser app in [`workbench/`](../workbench/). The repository as a whole is **Foundry Agent Accelerator**. |
 | **Prebuilt agents** | Flagship/baseline agents published from [`hosted-agents/`](../hosted-agents/) (see [agent names](#agent-names)). |
 | **Created agents** | Custom agents published from **Build your own** (`/#build`), listed under **Build your own** > **Published** (`/#created`). |
 | **Auto-Route** | Default routing (**Let the Lab choose**): dispatches `direct` to one specialist, fans out `multi` across 2–3 specialists, or asks a `clarify` question with chips. |
