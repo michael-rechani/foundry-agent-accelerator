@@ -44,7 +44,7 @@ from entra_auth import EntraAuthSettings
 from intent_router import (
     AUTO_AGENT_ID, DEFAULT_TRIAGE_ROUTER_MODELS, MAX_TRIAGE_TIMEOUT_SECONDS, MIN_TRIAGE_TIMEOUT_SECONDS,
     TRIAGE_MAX_OUTPUT_TOKENS, TRIAGE_PIN_COOLDOWN_SECONDS, TRIAGE_TIMEOUT_SECONDS, auto_route_config,
-    auto_route_enabled, classify_and_route, parse_triage_router_models, triage_router_options,
+    auto_route_enabled, classify_and_route, fallback_target, parse_triage_router_models, triage_router_options,
 )
 from library_rules import DEPLOYMENT_NAME
 from library_preview import (
@@ -1350,14 +1350,19 @@ class ChatReviews:
             return rejection
         if (not isinstance(data, dict) or set(data) != {"agent_id", "thread"}
                 or not isinstance(data["agent_id"], str) or not isinstance(data["thread"], str)
-                or not THREAD.fullmatch(data["thread"]) or data["agent_id"] not in self.registry):
+                or not THREAD.fullmatch(data["thread"])):
+            return self.error(request, 400, "invalid_request")
+        # Triage picks the specialist per question, so Auto-route warms its fallback agent, the usual first target.
+        auto = data["agent_id"] == AUTO_AGENT_ID and auto_route_enabled(self.registry)
+        if not auto and data["agent_id"] not in self.registry:
             return self.error(request, 400, "invalid_request")
         warm_session = getattr(self.gateway, "warm_session", None)
         if self.settings.mode != "private" or not self.settings.session_warm or warm_session is None:
             return JSONResponse({"status": "skipped"}, status_code=202)
         if not self.warm_gate.try_admit():
             return self.busy(request, 60)
-        return JSONResponse({"status": warm_session(self.registry[data["agent_id"]], data["thread"])}, status_code=202)
+        target = fallback_target(self.registry) if auto else self.registry[data["agent_id"]]
+        return JSONResponse({"status": warm_session(target, data["thread"])}, status_code=202)
 
     async def execute(self, request: Request, lease=None):
         data, rejection = await self.read_json(request)

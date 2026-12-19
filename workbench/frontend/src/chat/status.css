@@ -34,6 +34,8 @@
 }
 .turn-waiting-slow {
   margin: 2px 0 0;
+  /* One line is always reserved so the hint does not push content down. */
+  min-height: 1.5em;
   font-size: 11.5px;
   line-height: 1.5;
   color: var(--muted);
