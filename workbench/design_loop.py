@@ -29,6 +29,7 @@ from request_guard import (
     MAX_SETUP_BYTES, RequestRejected, api_error, is_content_filter_error, read_json_body,
     record_request_failure, request_allowed,
 )
+from usage_limits import PAUSED_CODE, Denial, UsageLimits, caller_key
 
 LOGGER = logging.getLogger("uvicorn.error")
 # Up to five failed answers travel with the instructions, so this route reads more than a setup does.
@@ -105,9 +106,10 @@ class RevisionInput(Instructions):
 class DesignLoop:
     """POST /api/agent-test-cases writes cases, /api/agent-test-runs runs and screens one, and /api/agent-test-revisions revises."""
 
-    def __init__(self, settings, gateway, receipts, retry_after_seconds, gate, budgets):
+    def __init__(self, settings, gateway, receipts, retry_after_seconds, gate, budgets, limits=None):
         self.settings, self.gateway, self.receipts = settings, gateway, receipts
         self.retry_after_seconds, self.gate, self.budgets = retry_after_seconds, gate, budgets
+        self.limits = limits or UsageLimits(settings.daily_turns_per_caller, settings.daily_turns_per_lab)
         self.router = APIRouter()
         self.router.add_api_route("/api/agent-test-cases", self.draft_cases, methods=["POST"])
         self.router.add_api_route("/api/agent-test-runs", self.run_case, methods=["POST"])
@@ -121,8 +123,14 @@ class DesignLoop:
     async def admitted(self, request, handler, model, limit=MAX_SETUP_BYTES):
         if not request_allowed(request, self.settings.origins):
             return self.error(request, 403, "request_not_allowed")
+        if self.settings.paused:
+            return self.error(request, 503, PAUSED_CODE)
         if not self.settings.library_preview_enabled:
             return self.error(request, 503, "library_preview_disabled")
+        caller = caller_key(self.settings.entra_auth, request)
+        denial = self.limits.check(caller)
+        if denial is not None:
+            return self.error(request, 429, denial.code, denial.retry_after)
         if not self.gate.try_admit():
             return self.error(request, 429, "busy", 60)
         async with self.gate.slots:
@@ -133,7 +141,14 @@ class DesignLoop:
                 return self.error(request, problem.status, problem.code)
             except ValidationError:
                 return self.error(request, 400, "invalid_setup")
-            return await handler(request, data)
+            charge = self.limits.try_charge(caller)
+            if isinstance(charge, Denial):
+                return self.error(request, 429, charge.code, charge.retry_after)
+            response = await handler(request, data)
+            # A busy answer means no model call ran, so the turn goes back to the day's budget.
+            if getattr(response, "status_code", None) == 429:
+                self.limits.refund(charge)
+            return response
 
     def template_agent(self, template_id):
         """The preview binding for a finished library template, or None."""

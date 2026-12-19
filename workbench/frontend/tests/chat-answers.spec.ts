@@ -246,6 +246,30 @@ test('Send clears the box, a failure restores it, and Retry resends it', async (
   expect(state.requests[1].history).toEqual([])
 })
 
+for (const [reason, text] of [
+  ['daily_limit_caller', 'You’ve used your turns for today'],
+  ['daily_limit_lab', 'The Lab has used all of its turns for today'],
+  ['lab_paused', 'The Lab is paused by its owner'],
+] as const) {
+  test(`a ${reason} reply says so plainly, with no busy countdown`, async ({
+    page,
+  }) => {
+    const state = await openWorkspace(page, { limitReview: reason })
+    const box = page.getByRole('textbox', { name: 'Message' })
+    await box.fill('Synthetic request')
+    await page.getByRole('button', { name: 'Send message' }).click()
+    const alert = page.getByRole('alert')
+    await expect(alert).toContainText(text)
+    await expect(alert).not.toContainText('The Lab is busy right now')
+    await expect(alert.getByRole('button', { name: 'Retry' })).toBeEnabled()
+    await expect(
+      alert.getByRole('button', { name: 'Retry' }),
+    ).not.toContainText(/\d+s/)
+    await expect(box).toHaveValue('Synthetic request')
+    expect(state.requests).toHaveLength(1)
+  })
+}
+
 test('non-JSON gateway errors say what happened without exposing parsing details', async ({
   page,
 }) => {

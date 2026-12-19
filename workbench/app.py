@@ -61,6 +61,10 @@ from request_guard import (
 )
 from telemetry import LabTelemetry
 from tool_receipts import execution_receipts, extract_sources, merge_sources
+from usage_limits import (
+    DEFAULT_TURNS_PER_CALLER_PER_DAY, DEFAULT_TURNS_PER_LAB_PER_DAY, PAUSED_CODE, Denial, UsageLimits, caller_key,
+    parse_daily_limit, validate_daily_limit,
+)
 from voice_live import DEFAULT_API_VERSION, VoiceLiveService
 
 
@@ -200,6 +204,9 @@ class Settings:
     ai_gateway_openai_base_url: str = ""
     ai_gateway_token_scope: str = ""
     observability_url: str | None = None
+    daily_turns_per_caller: int = DEFAULT_TURNS_PER_CALLER_PER_DAY
+    daily_turns_per_lab: int = DEFAULT_TURNS_PER_LAB_PER_DAY
+    paused: bool = False
 
     @classmethod
     def from_env(cls):
@@ -261,6 +268,15 @@ class Settings:
         ai_gateway_openai_base_url = os.getenv("AI_GATEWAY_OPENAI_BASE_URL", "").strip()
         ai_gateway_token_scope = os.getenv("AI_GATEWAY_TOKEN_SCOPE", "").strip()
         observability_url = parse_observability_url(os.getenv("WORKBENCH_OBSERVABILITY_URL", ""))
+        daily_turns_per_caller = parse_daily_limit(
+            os.getenv("WORKBENCH_DAILY_TURNS_PER_CALLER"), "WORKBENCH_DAILY_TURNS_PER_CALLER",
+            DEFAULT_TURNS_PER_CALLER_PER_DAY)
+        daily_turns_per_lab = parse_daily_limit(
+            os.getenv("WORKBENCH_DAILY_TURNS_PER_LAB"), "WORKBENCH_DAILY_TURNS_PER_LAB",
+            DEFAULT_TURNS_PER_LAB_PER_DAY)
+        paused = os.getenv("WORKBENCH_PAUSED", "false")
+        if paused not in {"true", "false"}:
+            raise ValueError("WORKBENCH_PAUSED must be true or false")
         return cls(mode, endpoint, hosts, origins, Path(os.getenv("WORKBENCH_AGENTS_FILE", ROOT / "agents.json")),
                visible_agents=visible_agents, default_agent=os.getenv("WORKBENCH_DEFAULT_AGENT") or None,
                title=os.getenv("WORKBENCH_TITLE", "Foundry Agent Lab"), creation=CreationSettings.from_env(),
@@ -287,7 +303,10 @@ class Settings:
                mcp_token_sha256=mcp_token_sha256,
                ai_gateway_openai_base_url=ai_gateway_openai_base_url,
                ai_gateway_token_scope=ai_gateway_token_scope,
-               observability_url=observability_url)
+               observability_url=observability_url,
+               daily_turns_per_caller=daily_turns_per_caller,
+               daily_turns_per_lab=daily_turns_per_lab,
+               paused=paused == "true")
 
     def validate(self):
         if not isinstance(self.title, str) or not self.title.strip() or len(self.title) > 80 or any(ord(char) < 32 for char in self.title):
@@ -313,6 +332,10 @@ class Settings:
             raise ValueError("Unfinished agent enablement must be a boolean")
         if type(self.budget_alerts) is not bool:
             raise ValueError("Budget alert status must be a boolean")
+        validate_daily_limit(self.daily_turns_per_caller, "WORKBENCH_DAILY_TURNS_PER_CALLER")
+        validate_daily_limit(self.daily_turns_per_lab, "WORKBENCH_DAILY_TURNS_PER_LAB")
+        if type(self.paused) is not bool:
+            raise ValueError("Pause status must be a boolean")
         validate_model_limits(self.model_limits)
         if not isinstance(self.prebuilt_agent_models, dict) or any(
                 not isinstance(agent_id, str) or not NAME.fullmatch(agent_id)
@@ -1277,9 +1300,10 @@ class ChatReviews:
 
     STREAM_KEEPALIVE_SECONDS = 15.0
 
-    def __init__(self, settings, registry, gateway, created_agents, gate, budgets):
+    def __init__(self, settings, registry, gateway, created_agents, gate, budgets, limits=None):
         self.settings, self.registry, self.gateway = settings, registry, gateway
         self.created_agents, self.gate, self.budgets = created_agents, gate, budgets
+        self.limits = limits or UsageLimits(settings.daily_turns_per_caller, settings.daily_turns_per_lab)
         # Warm-ups make no model call, so they have their own small budget instead of taking chat slots.
         self.warm_gate = RateGate(per_minute=10, concurrent=1)
 
@@ -1293,6 +1317,12 @@ class ChatReviews:
         # Checked before taking a rate slot so forged or cross-site requests cannot use up the global budget.
         if not request_allowed(request, self.settings.origins):
             return self.error(request, 403, "request_not_allowed")
+        # Paused or out of daily turns: refuse before the rate gate so a refused caller doesn't use up its window.
+        if self.settings.paused:
+            return self.error(request, 503, PAUSED_CODE)
+        denial = self.limits.check(caller_key(self.settings.entra_auth, request))
+        if denial is not None:
+            return self.limit_error(request, denial)
         if not self.gate.try_admit():
             return self.busy(request)
         await self.gate.slots.acquire()
@@ -1308,11 +1338,33 @@ class ChatReviews:
 
     @staticmethod
     def busy(request, retry_after=60):
+        # A busy answer means no model call ran, so the turn goes back to the day's budget.
+        ChatReviews.refund_turn(request)
         return api_error(request, 429, "busy", retry_after=retry_after)
 
     @staticmethod
     def error(request, status, code):
         return api_error(request, status, code)
+
+    @staticmethod
+    def limit_error(request, denial):
+        return api_error(request, 429, denial.code, retry_after=denial.retry_after)
+
+    def charge_turn(self, request):
+        """Count this turn in the daily budget after it passed validation. Returns a refusal response, or None."""
+        charge = self.limits.try_charge(caller_key(self.settings.entra_auth, request))
+        if isinstance(charge, Denial):
+            return self.limit_error(request, charge)
+        request.state.turn_charge = (self.limits, charge)
+        return None
+
+    @staticmethod
+    def refund_turn(request):
+        held = getattr(getattr(request, "state", None), "turn_charge", None)
+        if isinstance(held, tuple):
+            request.state.turn_charge = None
+            limits, charge = held
+            limits.refund(charge)
 
     async def read_json(self, request):
         """Return (data, None) for a bounded JSON body, or (None, error response)."""
@@ -1358,7 +1410,7 @@ class ChatReviews:
         if not auto and data["agent_id"] not in self.registry:
             return self.error(request, 400, "invalid_request")
         warm_session = getattr(self.gateway, "warm_session", None)
-        if self.settings.mode != "private" or not self.settings.session_warm or warm_session is None:
+        if self.settings.mode != "private" or not self.settings.session_warm or warm_session is None or self.settings.paused:
             return JSONResponse({"status": "skipped"}, status_code=202)
         if not self.warm_gate.try_admit():
             return self.busy(request, 60)
@@ -1377,6 +1429,8 @@ class ChatReviews:
         if data["agent_id"] == AUTO_AGENT_ID:
             if data.get("model") is not None:
                 return self.error(request, 400, "invalid_request")
+            if (refusal := self.charge_turn(request)) is not None:
+                return refusal
             if wants_event_stream(request):
                 request_id = request.state.request_id
                 return StreamingResponse(
@@ -1393,6 +1447,8 @@ class ChatReviews:
         if requested_model is not None and (
                 not agent.get("preview") or requested_model not in self.settings.benchmark_models):
             return self.error(request, 400, "invalid_request")
+        if (refusal := self.charge_turn(request)) is not None:
+            return refusal
         deployment, template_id = self.deployment_for(agent), agent.get("template_id")
         if not agent.get("preview"):
             wait = self.budgets.try_admit(deployment, template_id, input_tokens=estimate_input_tokens(prompt))
@@ -1503,6 +1559,7 @@ class ChatReviews:
     @staticmethod
     def _classify_failure(request, problem):
         if isinstance(problem, ModelBudgetWait):
+            ChatReviews.refund_turn(request)
             return 429, "busy", problem.retry_after
         if isinstance(problem, StreamTooLargeError):
             return 502, "response_too_large", None
@@ -1513,6 +1570,7 @@ class ChatReviews:
         if is_content_filter_error(problem):
             return 400, "content_filtered", None
         if getattr(problem, "status_code", None) == 429:
+            ChatReviews.refund_turn(request)
             return 429, "busy", retry_after_seconds(problem)
         return 502, "backend_unavailable", None
 
@@ -2125,13 +2183,18 @@ def create_app(
     )
     model_gate = RateGate(20, 4)
     model_budgets = ModelBudgets(settings.model_limits, measured_answer_tokens(SCORECARDS))
+    usage_limits = UsageLimits(settings.daily_turns_per_caller, settings.daily_turns_per_lab)
+    LOGGER.info(json.dumps({"event": "workbench_usage_limits", "paused": settings.paused,
+                            "daily_turns_per_caller": settings.daily_turns_per_caller,
+                            "daily_turns_per_lab": settings.daily_turns_per_lab}))
     cosmos_endpoint = os.getenv("WORKBENCH_COSMOS_ENDPOINT")
     if settings.mode == "private" and cosmos_endpoint and history_store is None:
         history_store = CosmosHistory(cosmos_endpoint)
 
     created_agents = AgentCreations(settings, history_store, publisher)
-    chat = ChatReviews(settings, registry, gateway, created_agents, model_gate, model_budgets)
-    design_loop = DesignLoop(settings, gateway, execution_receipts, retry_after_seconds, model_gate, model_budgets)
+    chat = ChatReviews(settings, registry, gateway, created_agents, model_gate, model_budgets, usage_limits)
+    design_loop = DesignLoop(settings, gateway, execution_receipts, retry_after_seconds, model_gate, model_budgets,
+                             usage_limits)
     voice_live = voice_live or VoiceLiveService(settings, budgets=model_budgets, mcp_plane=mcp_plane)
     dependencies = DependencyMonitor(settings, gateway, agents, history_store, mcp_plane)
 
@@ -2247,6 +2310,9 @@ def create_app(
 
     @application.websocket("/api/voice/session")
     async def voice_session(websocket: WebSocket):
+        if settings.paused:
+            await websocket.close(code=1013)
+            return
         await voice_live.handle_websocket(websocket)
 
     extract_gate = RateGate(per_minute=30, concurrent=4)

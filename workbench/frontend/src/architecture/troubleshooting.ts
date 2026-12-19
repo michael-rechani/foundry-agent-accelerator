@@ -662,6 +662,42 @@ export function diagnoseMeasurement(
     }
   }
 
+  // The owner's spending protections: a daily turn limit or a pause. These are not the busy gate, so they
+  // are matched first and never shown as "LAB BUSY".
+  if (
+    code === 'daily_limit_caller' ||
+    code === 'daily_limit_lab' ||
+    code === 'lab_paused'
+  ) {
+    const paused = code === 'lab_paused'
+    return {
+      ...base,
+      status: paused ? 'error' : 'warning',
+      badge: paused ? 'LAB PAUSED (503)' : 'LAB DAILY LIMIT (429)',
+      headline: paused
+        ? 'The Lab owner has paused new model turns'
+        : code === 'daily_limit_lab'
+          ? 'The Lab has used all of its daily model turns'
+          : 'This caller has used its daily model turns',
+      detail:
+        measurement.message ||
+        'The Lab refused the turn before calling any model, to protect spending.',
+      faultNodeId: 'aca',
+      activeNodes: ['client', 'frontdoor', 'aca'],
+      activeEdges: ['e-client-afd', 'e-afd-aca'],
+      waves: [['e-client-afd'], ['e-afd-aca']],
+      checks: paused
+        ? [
+            'Ask the Lab owner to resume the Lab. They do this by setting WORKBENCH_PAUSED back to false.',
+            'Pages and saved chats still work while the Lab is paused.',
+          ]
+        : [
+            'The count restarts at midnight UTC. Try again then.',
+            'To allow more turns today, the Lab owner can raise WORKBENCH_DAILY_TURNS_PER_CALLER or WORKBENCH_DAILY_TURNS_PER_LAB.',
+          ],
+    }
+  }
+
   // Lab concurrency / input / gateway failures at Container Apps
   if (
     code === 'busy' ||

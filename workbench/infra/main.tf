@@ -779,6 +779,7 @@ resource "azurerm_container_app" "this" {
           length(var.model_limits) == 0 ? {} : {
             WORKBENCH_MODEL_LIMITS = jsonencode(var.model_limits)
           },
+          local.usage_limit_env,
           var.lab_budget == null ? {} : {
             WORKBENCH_BUDGET_ALERTS_ENABLED = "true"
           },

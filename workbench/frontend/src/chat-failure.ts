@@ -34,6 +34,12 @@ export const failureMessages: Record<string, string> = {
   request_not_allowed: 'This browser origin isn’t allowed to call the Lab.',
   library_preview_disabled:
     'Library previews are turned off here. Pick a ready agent, or create your own copy from the Library.',
+  daily_limit_caller:
+    'You’ve used your turns for today. The count restarts at midnight UTC. If you need more today, ask the Lab owner.',
+  daily_limit_lab:
+    'The Lab has used all of its turns for today. The count restarts at midnight UTC. If you need more today, ask the Lab owner.',
+  lab_paused:
+    'The Lab is paused by its owner, so it isn’t answering new messages. Pages and saved chats still open. Ask the Lab owner when it will be back.',
 }
 
 const busyWithCountdown =
