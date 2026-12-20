@@ -30,11 +30,12 @@ from fastapi.responses import JSONResponse
 
 from agent_templates import TEMPLATES
 from case_scoring import score
-from experiments_api import ExperimentReports, ReportError, validate_report
+from experiments_api import ExperimentReports, ReportError, reports_directory, validate_report
 from library_preview import MAX_TOOL_ROUNDS
 from model_budget import ModelBudgetWait
 from request_guard import RateGate, RequestRejected, is_content_filter_error, read_json_body, request_allowed
 from usage_limits import Denial, caller_key
+import evaluate_trends
 
 LOGGER = logging.getLogger("uvicorn.error")
 
@@ -449,14 +450,20 @@ class LabEvaluations:
     """
 
     def __init__(self, settings, *, list_agents, resolve_agent, turn, deployment_for, uses_tools, limits,
-                 directory=None, sleep=asyncio.sleep):
+                 directory=None, sleep=asyncio.sleep, telemetry=None, reference_directory=None, trend_log=None):
         self.settings = settings
         self.list_agents, self.resolve_agent, self.turn = list_agents, resolve_agent, turn
         self.deployment_for, self.uses_tools, self.limits, self.sleep = deployment_for, uses_tools, limits, sleep
+        self.telemetry = telemetry
         self.cases_file = load_json(CASES_PATH)
         self.prices = load_json(PRICES_PATH)
         self.directory = runs_directory(settings, directory)
         self.reports = ExperimentReports(self.directory / "reports")
+        self.trends_service = evaluate_trends.TrendService(
+            evaluate_trends.ReportTrendSource(self.reports, "lab", self.describe_saved_run),
+            evaluate_trends.ReportTrendSource(
+                ExperimentReports(reports_directory() if reference_directory is None else reference_directory), "reference"),
+            trend_log if trend_log is not None else evaluate_trends.log_source_from_env())
         self.runs = {}
         self.write_gate = RateGate(10, 1)
         self.router = APIRouter()
@@ -464,6 +471,7 @@ class LabEvaluations:
             ("/api/evaluate/status", self.status, ["GET"]),
             ("/api/evaluate/agents", self.agents, ["GET"]),
             ("/api/evaluate/test-sets", self.test_sets, ["GET"]),
+            ("/api/evaluate/trends", self.trends, ["GET"]),
             ("/api/evaluate/runs", self.start, ["POST"]),
             ("/api/evaluate/runs", self.listing, ["GET"]),
             ("/api/evaluate/runs/{run_id}", self.detail, ["GET"]),
@@ -532,6 +540,22 @@ class LabEvaluations:
         return result
 
     # Start ------------------------------------------------------------------------------------------------------
+
+    def describe_saved_run(self, report):
+        """The Lab agent and test set a saved run was made with, so a point names them as telemetry does."""
+        run = self.runs.get(report["experiment_id"])
+        meta = self.meta(run) if run else self.saved_metas().get(report["experiment_id"])
+        return {"agent": meta["agent"], "test_set": meta["testSetId"]} if meta else None
+
+    async def trends(self, request: Request, agent: str = "", days: str = str(evaluate_trends.DEFAULT_DAYS)):
+        if (denied := self.allowed(request)) is not None:
+            return denied
+        parsed = evaluate_trends.parse_params(agent, days)
+        if parsed is None:
+            return self.fail(request, 400, "invalid", message=(
+                f"Choose a number of days from 1 to {evaluate_trends.MAX_DAYS} and an agent id of at most "
+                f"{evaluate_trends.MAX_AGENT_CHARACTERS} characters."))
+        return await asyncio.to_thread(self.trends_service.collect, *parsed)
 
     @staticmethod
     def valid_questions(value):
@@ -707,6 +731,7 @@ class LabEvaluations:
             run.state, run.error = "failed", {"code": "report_invalid", "message": "The report could not be made."}
         if run.report is not None:
             self.save(run)
+            self.announce(run)
         LOGGER.info(json.dumps({"event": "workbench_lab_evaluation_finished", "run_id": run.run_id, "state": run.state,
                                 "stop_reason": run.stop_reason, "asked": len(run.outcomes),
                                 "passed": sum(o.passed for o in run.outcomes), "blocked": sum(o.blocked for o in run.outcomes)}))
@@ -716,6 +741,22 @@ class LabEvaluations:
             self.runs.pop(old.run_id, None)
 
     # Saved runs -------------------------------------------------------------------------------------------------
+
+    def announce(self, run):
+        """Send the finished run's numbers to telemetry when it is on: ids, counts, timings and cost, nothing else."""
+        if self.telemetry is None:
+            return
+        try:
+            for point in evaluate_trends.points_from_report(
+                    run.report, "lab", agent=run.agent["id"], test_set=run.test_set.id):
+                self.telemetry.record_evaluation_run(
+                    run_id=point.run_id, agent=point.agent, test_set=point.test_set, cases=point.cases,
+                    pass_rate=point.pass_rate, typical_reply_ms=point.typical_reply_ms,
+                    slow_reply_ms=point.slow_reply_ms, cost_per_100=point.cost_per_100, blocked=point.blocked,
+                    finished_at=run.finished_at, outcome=run.state)
+        except Exception as problem:
+            LOGGER.warning(json.dumps({"event": "workbench_lab_evaluation_telemetry_failed", "run_id": run.run_id,
+                                       "error_type": type(problem).__name__}))
 
     def meta(self, run):
         return {"runId": run.run_id, "agent": run.agent["id"], "label": run.label, "testSetId": run.test_set.id,

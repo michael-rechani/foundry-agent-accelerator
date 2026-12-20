@@ -57,6 +57,7 @@ All routes need the `X-Workbench-Request: 1` header. Errors look like `{"error":
 | `GET /api/evaluate/runs/{runId}` | `{runId, agent, testSetId, state, progress: {done, total}, spentUsd, capUsd, startedAt, finishedAt?, stopReason?, message?, report?, error?}`. `state` is `queued`, `running`, `done`, `stopped` or `failed`. `stopReason` is `user`, `cost_cap`, `daily_budget`, `busy` or `unavailable`. |
 | `POST /api/evaluate/runs/{runId}/stop` | `{state}`. Only the person who started the run can stop it. The report covers the questions answered so far. |
 | `GET /api/evaluate/runs` | `[{runId, agent, label, state, finishedAt, headline}]`, newest first. |
+| `GET /api/evaluate/trends?agent=<id>&days=<1-365>` | `{source, asOf, agents, points}`. See [Trends](#trends). |
 
 `GET /api/config` also reports `lab_evaluations: {enabled, cap_usd}`.
 
@@ -70,3 +71,31 @@ configuration `this-agent`, and has no comparisons.
 A finished run opens as the same agent scorecard the Evaluate page uses: a header with a plain readiness statement,
 three tiles (quality, speed and cost), the cases that did not pass, results by kind of test, and a closed
 **Method and limits** panel. A case the platform content filter blocked is labelled **Blocked**, not failed.
+
+## Trends
+
+`GET /api/evaluate/trends` returns one point per finished run, oldest first, so the Evaluate page can show how quality,
+speed and cost move over time. `agent` is optional and `days` defaults to 30 (1 to 365). Bad values return
+`400 invalid`.
+
+Each point is `{runId, finishedAt, agent, testSet, origin, cases, passRate, typicalReplyMs, slowReplyMs, costPer100,
+blocked}`. `origin` is `lab` for a saved Lab run and `reference` for a committed report. The numbers come from the
+same readers as the scorecard, so they match it. A value that a run does not have is `null`; nothing is estimated or
+filled in. `agents` lists every agent with a point in the window, ignoring the `agent` filter. `source` is `lab`
+unless the optional log reader below answered, when it is `telemetry`.
+
+### Optional telemetry events
+
+When Application Insights is already turned on (`APPLICATIONINSIGHTS_CONNECTION_STRING`), each finished Lab run
+sends one `evaluate.run.completed` event. It holds only the run id, agent id, test set id, case count, pass rate,
+typical and slow reply times, cost per 100 conversations, blocked count, outcome and finish time. It never holds
+questions, replies, names, emails or tokens. The same switch also sends a run counter and histograms of reply time and
+cost, labelled only by agent, test set and outcome. Nothing is sent when telemetry is off, and no new setting is needed.
+
+### Optional log reader
+
+Set `WORKBENCH_TRENDS_LOG_ANALYTICS_WORKSPACE_ID` to the Log Analytics workspace that receives those events and the
+trends route also reads past runs from it. It needs the `azure-monitor-query` package and a managed identity that can
+read the workspace; neither is installed or granted by default. The read has a short timeout. If the package, the
+setting or the query is unavailable, the route answers from saved Lab runs and `source` stays `lab`. Logged and saved
+runs are merged by `runId`, so a run is never counted twice and a run that has not reached the log yet still appears.
