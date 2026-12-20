@@ -1,0 +1,302 @@
+"""Trends for the Evaluate page: one point per finished run or reference report, oldest to newest.
+
+Points come from sources that share one small protocol (`TrendSource`):
+
+* the runs saved in this Lab (origin "lab") and the committed reference reports (origin "reference"). Both are
+  read with the same checked reader the report pages use, so a number here is the number on the scorecard;
+* optionally, the `evaluate.run.completed` events the Lab sends to telemetry (see telemetry.py), read back from a
+  Log Analytics workspace. That reader is on only when WORKBENCH_TRENDS_LOG_ANALYTICS_WORKSPACE_ID is set. It has
+  a short timeout, and when it fails the answer falls back to the Lab's own runs and says so in `source`.
+
+A value that does not exist is null. Nothing is guessed, filled in or averaged across runs. This module calls no
+model and writes nothing. The telemetry events hold counts, timings and ids only, never prompts or replies.
+"""
+import concurrent.futures
+import datetime
+import json
+import logging
+import math
+import os
+import re
+import time
+from dataclasses import dataclass
+from typing import Protocol
+
+LOGGER = logging.getLogger("uvicorn.error")
+
+WORKSPACE_ENV = "WORKBENCH_TRENDS_LOG_ANALYTICS_WORKSPACE_ID"
+EVENT_NAME = "evaluate.run.completed"
+DEFAULT_DAYS, MAX_DAYS = 30, 365
+MAX_AGENT_CHARACTERS = 120
+LOG_TIMEOUT_SECONDS = 8
+LOG_CACHE_SECONDS = 60
+MAX_LOGGED_RUNS = 1000
+
+WORKSPACE_ID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\Z")
+RUN_ID = re.compile(r"lab-run-[0-9]{14}-[0-9a-f]{6}\Z")
+TEST_SET_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,39}\Z")
+AGENT_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}\Z")
+BLOCKED_REASON = re.compile(r"blocked by the platform content filter", re.IGNORECASE)
+CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+
+# Properties holds the span attributes written by LabTelemetry.record_evaluation_run.
+LOG_QUERY = f"""
+AppDependencies
+| where Name == "{EVENT_NAME}"
+| extend p = todynamic(Properties)
+| project TimeGenerated,
+    RunId = tostring(p["evaluate.run.id"]),
+    Agent = tostring(p["gen_ai.agent.name"]),
+    TestSet = tostring(p["evaluate.test_set.id"]),
+    Cases = toint(p["evaluate.cases"]),
+    PassRate = todouble(p["evaluate.pass_rate"]),
+    TypicalMs = todouble(p["evaluate.reply.typical_ms"]),
+    SlowMs = todouble(p["evaluate.reply.slow_ms"]),
+    CostPer100 = todouble(p["evaluate.cost_per_100_usd"]),
+    Blocked = toint(p["evaluate.blocked"]),
+    FinishedAt = todatetime(p["evaluate.finished_at"])
+| summarize arg_max(TimeGenerated, *) by RunId
+| order by FinishedAt desc
+| take {MAX_LOGGED_RUNS}
+"""
+
+
+class TrendSourceUnavailable(Exception):
+    """A source could not be read. The message never holds log or request content."""
+
+
+@dataclass(frozen=True)
+class TrendPoint:
+    run_id: str
+    finished_at: datetime.datetime
+    agent: str
+    test_set: str
+    origin: str
+    cases: int
+    pass_rate: float | None = None
+    typical_reply_ms: float | None = None
+    slow_reply_ms: float | None = None
+    cost_per_100: float | None = None
+    blocked: int = 0
+
+    def as_json(self):
+        return {
+            "runId": self.run_id,
+            "finishedAt": self.finished_at.isoformat(timespec="seconds"),
+            "agent": self.agent,
+            "testSet": self.test_set,
+            "origin": self.origin,
+            "cases": self.cases,
+            "passRate": self.pass_rate,
+            "typicalReplyMs": self.typical_reply_ms,
+            "slowReplyMs": self.slow_reply_ms,
+            "costPer100": self.cost_per_100,
+            "blocked": self.blocked,
+        }
+
+
+class TrendSource(Protocol):
+    """Anything that can list points. `days` is the widest window asked for; the caller filters exactly."""
+
+    def points(self, days: int) -> list[TrendPoint]: ...
+
+
+def aware(value):
+    """An aware UTC datetime from an ISO 8601 string or a datetime. A time without a zone is read as UTC."""
+    moment = value if isinstance(value, datetime.datetime) else datetime.datetime.fromisoformat(value)
+    return (moment if moment.tzinfo else moment.replace(tzinfo=datetime.timezone.utc)).astimezone(datetime.timezone.utc)
+
+
+def milliseconds(seconds):
+    return None if seconds is None else round(seconds * 1000, 3)
+
+
+# Reports ---------------------------------------------------------------------------------------------------------
+
+def points_from_report(report, origin, *, agent=None, test_set=None):
+    """The trend points of one checked report: one per result. `agent` and `test_set` override what the report names."""
+    configs = {config["id"]: config for config in report["configs"]}
+    found = []
+    for result in report["results"]:
+        config = configs[result["config_id"]]
+        spread, latency = result["pass_rate"], result["latency_s"]
+        run_id = report["experiment_id"]
+        if len(report["results"]) > 1:
+            run_id = f"{run_id}:{result['config_id']}"
+        found.append(TrendPoint(
+            run_id=run_id,
+            finished_at=aware(report["created_at"]),
+            agent=agent or config["agent"],
+            test_set=test_set or report["dataset"]["id"],
+            origin=origin,
+            cases=result["case_count"],
+            pass_rate=None if spread is None else spread["mean"],
+            typical_reply_ms=milliseconds(None if latency is None else latency["p50"]),
+            slow_reply_ms=milliseconds(None if latency is None else latency["p95"]),
+            cost_per_100=result["cost_per_100_conversations_usd"],
+            blocked=sum(1 for case in result["failed_cases"] if BLOCKED_REASON.match(case["reason"].strip())),
+        ))
+    return found
+
+
+class ReportTrendSource:
+    """The points of the reports in one checked store. `describe(report)` may name the agent and test set to use."""
+
+    def __init__(self, store, origin, describe=None):
+        self.store, self.origin, self.describe = store, origin, describe
+
+    def points(self, days):
+        found = []
+        for report in self.store.reports().values():
+            named = (self.describe(report) if self.describe else None) or {}
+            found.extend(points_from_report(report, self.origin, **named))
+        return found
+
+
+# Telemetry --------------------------------------------------------------------------------------------------------
+
+def _number(value, high):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 <= value <= high:
+        return None
+    return float(value)
+
+
+def _count(value):
+    number = _number(value, 1_000_000)
+    return None if number is None or number != int(number) else int(number)
+
+
+def logged_point(row):
+    """A point from one log row, or None when the row is not a well-formed event. The log is not trusted."""
+    run_id, agent, test_set = row.get("RunId"), row.get("Agent"), row.get("TestSet")
+    if not (isinstance(run_id, str) and RUN_ID.fullmatch(run_id) and isinstance(agent, str)
+            and AGENT_ID.fullmatch(agent) and isinstance(test_set, str) and TEST_SET_ID.fullmatch(test_set)):
+        return None
+    try:
+        finished = aware(row.get("FinishedAt"))
+    except (TypeError, ValueError):
+        return None
+    return TrendPoint(
+        run_id=run_id, finished_at=finished, agent=agent, test_set=test_set, origin="lab",
+        cases=_count(row.get("Cases")) or 0,
+        pass_rate=_number(row.get("PassRate"), 1.0),
+        typical_reply_ms=_number(row.get("TypicalMs"), 1e9),
+        slow_reply_ms=_number(row.get("SlowMs"), 1e9),
+        cost_per_100=_number(row.get("CostPer100"), 1e9),
+        blocked=_count(row.get("Blocked")) or 0,
+    )
+
+
+class LogAnalyticsTrendSource:
+    """Reads the Lab's `evaluate.run.completed` events from a Log Analytics workspace.
+
+    The query client (azure-monitor-query) is imported only when first needed and is replaceable, so nothing is
+    installed or required unless the workspace setting is on. It signs in with the Lab's managed identity.
+    """
+
+    def __init__(self, workspace_id, *, client=None, timeout_seconds=LOG_TIMEOUT_SECONDS):
+        self.workspace_id, self.client, self.timeout_seconds = workspace_id, client, timeout_seconds
+
+    def make_client(self):
+        try:
+            from azure.identity import DefaultAzureCredential, ManagedIdentityCredential
+            from azure.monitor.query import LogsQueryClient
+        except ImportError as problem:
+            raise TrendSourceUnavailable("the log query client is not installed") from problem
+        client_id = (os.getenv("AZURE_CLIENT_ID") or "").strip()
+        return LogsQueryClient(ManagedIdentityCredential(client_id=client_id) if client_id else DefaultAzureCredential())
+
+    def query(self, days):
+        if self.client is None:
+            self.client = self.make_client()
+        return self.client.query_workspace(
+            self.workspace_id, LOG_QUERY, timespan=datetime.timedelta(days=days), server_timeout=self.timeout_seconds)
+
+    def points(self, days):
+        # The thread bounds the wait even when the client's own timeout does not hold.
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        try:
+            result = pool.submit(self.query, days).result(timeout=self.timeout_seconds + 2)
+        except concurrent.futures.TimeoutError as problem:
+            raise TrendSourceUnavailable("the log query timed out") from problem
+        except TrendSourceUnavailable:
+            raise
+        except Exception as problem:
+            raise TrendSourceUnavailable(f"the log query failed: {type(problem).__name__}") from problem
+        finally:
+            pool.shutdown(wait=False)
+        tables = getattr(result, "tables", None) or getattr(result, "partial_data", None) or []
+        found = []
+        for table in tables:
+            names = [getattr(column, "name", column) for column in table.columns]
+            for row in table.rows:
+                point = logged_point(dict(zip(names, row, strict=False)))
+                if point is not None:
+                    found.append(point)
+        return found
+
+
+def log_source_from_env(environ=None, client=None):
+    """The log reader when its workspace setting is on, otherwise None. A malformed setting is ignored and named in the log."""
+    configured = (os.environ if environ is None else environ).get(WORKSPACE_ENV, "").strip()
+    if not configured:
+        return None
+    if not WORKSPACE_ID.fullmatch(configured):
+        LOGGER.warning(json.dumps({"event": "workbench_trends_log_setting_invalid", "setting": WORKSPACE_ENV}))
+        return None
+    return LogAnalyticsTrendSource(configured, client=client)
+
+
+# The answer -------------------------------------------------------------------------------------------------------
+
+def parse_params(agent, days):
+    """(agent or None, days), or None when a parameter is not allowed."""
+    if not isinstance(days, str) or not re.fullmatch(r"[0-9]{1,3}", days) or not 1 <= int(days) <= MAX_DAYS:
+        return None
+    if not isinstance(agent, str) or len(agent) > MAX_AGENT_CHARACTERS or CONTROL.search(agent):
+        return None
+    return agent or None, int(days)
+
+
+class TrendService:
+    """Puts the sources together. The Lab's runs and the reference reports are always read; the log reader is optional."""
+
+    def __init__(self, lab, reference, logged=None, *, clock=None, monotonic=time.monotonic):
+        self.lab, self.reference, self.logged = lab, reference, logged
+        self.clock = clock or (lambda: datetime.datetime.now(datetime.timezone.utc))
+        self.monotonic = monotonic
+        self.cache = None
+
+    def read_log(self, days):
+        """The logged points, or None when the log is unavailable. The outcome is kept briefly so a down workspace is not hit on every page view."""
+        cached = self.cache
+        if cached is not None and cached[0] == days and self.monotonic() - cached[1] < LOG_CACHE_SECONDS:
+            return cached[2]
+        try:
+            points = self.logged.points(days)
+        except TrendSourceUnavailable as problem:
+            LOGGER.warning(json.dumps({"event": "workbench_trends_log_unavailable", "reason": str(problem)}))
+            points = None
+        self.cache = (days, self.monotonic(), points)
+        return points
+
+    def collect(self, agent, days):
+        now = self.clock()
+        since = now - datetime.timedelta(days=days)
+        # A run is counted once: the Lab's own copy of a run wins over its logged copy, and a run the log
+        # has not received yet still appears from the Lab.
+        by_run = {point.run_id: point for point in self.lab.points(days)}
+        source = "lab"
+        if self.logged is not None:
+            logged = self.read_log(days)
+            if logged is not None:
+                source = "telemetry"
+                for point in logged:
+                    by_run.setdefault(point.run_id, point)
+        points = [point for point in (*by_run.values(), *self.reference.points(days)) if point.finished_at >= since]
+        agents = sorted({point.agent for point in points})
+        if agent:
+            points = [point for point in points if point.agent == agent]
+        points.sort(key=lambda point: (point.finished_at, point.run_id))
+        return {"source": source, "asOf": now.isoformat(timespec="seconds"), "agents": agents,
+                "points": [point.as_json() for point in points]}

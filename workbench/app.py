@@ -2266,7 +2266,7 @@ def create_app(
     lab_evaluations = LabEvaluations(
         settings, list_agents=evaluable_agents, resolve_agent=chat.evaluation_agent, turn=chat.evaluation_turn,
         deployment_for=chat.deployment_for, uses_tools=lambda agent: bool(effective_tool_bindings(agent)),
-        limits=usage_limits)
+        limits=usage_limits, telemetry=telemetry)
     dependencies = DependencyMonitor(settings, gateway, agents, history_store, mcp_plane)
 
     @asynccontextmanager

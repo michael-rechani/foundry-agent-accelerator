@@ -1,0 +1,384 @@
+import asyncio
+import datetime
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+import evaluate_trends as trends
+import lab_evaluations as lab
+from app import Settings
+from log_capture import CapturedLabLogs
+from telemetry import LabTelemetry
+from tests.test_lab_evaluations import AGENT, ENDPOINT, HEADERS, MARKER, OTHER, QUESTION, reply
+from usage_limits import UsageLimits
+
+NOW = datetime.datetime(2030, 6, 15, 12, 0, tzinfo=datetime.timezone.utc)
+WORKSPACE = "00000000-0000-0000-0000-000000000000"
+
+
+def run_id(day, suffix="abcdef"):
+    return f"lab-run-2030{day}120000-{suffix}"
+
+
+def report(experiment_id, created_at, *, agent="document-intake", rate=0.8, p50=1.5, p95=4.0, cost=0.5,
+           cases=5, failed=(), configs=("this-agent",)):
+    results = [{
+        "config_id": config, "repeats": 1, "case_count": cases,
+        "pass_rate": None if rate is None else {"mean": rate, "min": rate, "max": rate},
+        "category_pass_rates": {}, "judge_score": None,
+        "latency_s": None if p50 is None else {"p50": p50, "p95": p95, "first_reply_p50": None},
+        "cold_start_s": None, "tokens": None, "cost_per_100_conversations_usd": cost,
+        "failed_cases": [{"case_id": f"case-{n}", "category": "x", "repeat": 1, "reason": reason}
+                         for n, reason in enumerate(failed)],
+        "router_picks": None,
+    } for config in configs]
+    return {
+        "schema_version": 1, "experiment_id": experiment_id, "title": "A run", "created_at": created_at,
+        "mode": "live", "notes": [], "dataset": {"id": "ref-set", "fingerprint": None, "case_count": cases, "categories": {}},
+        "baseline_config_id": configs[0],
+        "configs": [{"id": config, "label": config, "agent": agent, "model": "m", "router": None,
+                     "reasoning_effort": None, "instructions_version": None, "tools": [], "snapshots": None,
+                     "idle_timeout_minutes": None} for config in configs],
+        "results": results, "comparisons": [], "limits": [],
+    }
+
+
+def write(folder, name, document):
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / name).write_text(json.dumps(document), encoding="utf-8")
+
+
+class FakeLogSource:
+    def __init__(self, points=None, error=None):
+        self.found, self.error, self.calls = points or [], error, 0
+
+    def points(self, days):
+        self.calls += 1
+        if self.error:
+            raise self.error
+        return self.found
+
+
+def logged(identifier, finished, *, agent="document-intake", rate=0.9):
+    return trends.TrendPoint(identifier, trends.aware(finished), agent, "standard", "lab", 5, pass_rate=rate)
+
+
+class Harness(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.lab_dir = Path(self.folder.name) / "lab"
+        self.reference_dir = Path(self.folder.name) / "reference"
+
+    def add_lab_run(self, identifier, created_at, *, agent=AGENT["id"], test_set="standard", **numbers):
+        write(self.lab_dir / "reports", f"{identifier}.json",
+              report(identifier, created_at, agent="foundry-side-name", **numbers))
+        write(self.lab_dir / "runs", f"{identifier}.json", {"runId": identifier, "agent": agent, "testSetId": test_set,
+                                                            "state": "done", "progress": {"done": 5, "total": 5}})
+
+    def build(self, *, trend_log=None, clock=NOW):
+        settings = Settings("private", ENDPOINT, ("testserver",), ("https://testserver",), lab_evaluations_enabled=True)
+
+        async def nothing(*args):
+            return None
+
+        self.evaluations = lab.LabEvaluations(
+            settings, list_agents=nothing, resolve_agent=nothing, turn=nothing, deployment_for=lambda agent: "m",
+            uses_tools=lambda agent: False, limits=UsageLimits(200, 1000), directory=self.lab_dir,
+            reference_directory=self.reference_dir, trend_log=trend_log)
+        self.evaluations.trends_service.clock = lambda: clock
+        application = FastAPI()
+
+        @application.middleware("http")
+        async def request_ids(request, call_next):
+            request.state.request_id = "test-request"
+            return await call_next(request)
+
+        application.include_router(self.evaluations.router)
+        client = AsyncClient(transport=ASGITransport(app=application), base_url="https://testserver", headers=HEADERS)
+        self.addAsyncCleanup(client.aclose)
+        return client
+
+
+class RouteTests(Harness):
+    async def test_nothing_saved_is_an_empty_answer_from_the_lab(self):
+        body = (await self.build().get("/api/evaluate/trends")).json()
+        self.assertEqual(body, {"source": "lab", "asOf": "2030-06-15T12:00:00+00:00", "agents": [], "points": []})
+
+    async def test_the_lab_header_is_required(self):
+        response = await self.build().get("/api/evaluate/trends", headers={"X-Workbench-Request": ""})
+        self.assertEqual(response.status_code, 403)
+
+    async def test_bad_parameters_are_refused_in_the_usual_error_shape(self):
+        client = self.build()
+        for params in ({"days": "0"}, {"days": "366"}, {"days": "-3"}, {"days": "abc"}, {"days": "1.5"}, {"days": ""},
+                       {"agent": "x" * 121}, {"agent": "bad\nname"}):
+            response = await client.get("/api/evaluate/trends", params=params)
+            self.assertEqual(response.status_code, 400, params)
+            self.assertEqual(response.json()["error"]["code"], "invalid")
+            self.assertEqual(response.json()["request_id"], "test-request")
+        for days in ("1", "365"):
+            self.assertEqual((await client.get("/api/evaluate/trends", params={"days": days})).status_code, 200)
+
+    async def test_points_are_oldest_first_and_carry_the_scorecard_numbers(self):
+        self.add_lab_run(run_id("0613"), "2030-06-13T12:00:00+00:00", rate=0.6, p50=2.0, p95=5.5, cost=1.25,
+                         failed=["blocked by the platform content filter; the agent did not answer", "broke a rule"])
+        self.add_lab_run(run_id("0610", "000001"), "2030-06-10T12:00:00+00:00")
+        write(self.reference_dir, "ref.json", report("ref-report", "2030-06-12T08:00:00", agent="document-intake-agent"))
+        body = (await self.build().get("/api/evaluate/trends")).json()
+        self.assertEqual([(p["runId"], p["origin"]) for p in body["points"]], [
+            (run_id("0610", "000001"), "lab"), ("ref-report", "reference"), (run_id("0613"), "lab")])
+        self.assertEqual(body["agents"], ["document-intake", "document-intake-agent"])
+        newest = body["points"][2]
+        self.assertEqual(newest, {
+            "runId": run_id("0613"), "finishedAt": "2030-06-13T12:00:00+00:00", "agent": "document-intake",
+            "testSet": "standard", "origin": "lab", "cases": 5, "passRate": 0.6, "typicalReplyMs": 2000.0,
+            "slowReplyMs": 5500.0, "costPer100": 1.25, "blocked": 1})
+        self.assertEqual(body["points"][1]["testSet"], "ref-set")
+        self.assertEqual(body["points"][1]["finishedAt"], "2030-06-12T08:00:00+00:00")
+
+    async def test_missing_measurements_are_null_not_filled_in(self):
+        self.add_lab_run(run_id("0613"), "2030-06-13T12:00:00+00:00", rate=None, p50=None, cost=None)
+        point = (await self.build().get("/api/evaluate/trends")).json()["points"][0]
+        self.assertEqual((point["passRate"], point["typicalReplyMs"], point["slowReplyMs"], point["costPer100"]),
+                         (None, None, None, None))
+        self.assertEqual((point["cases"], point["blocked"]), (5, 0))
+
+    async def test_days_and_agent_filter_the_points_but_not_the_agent_list(self):
+        self.add_lab_run(run_id("0614"), "2030-06-14T12:00:00+00:00")
+        self.add_lab_run(run_id("0601", "000002"), "2030-06-01T12:00:00+00:00")
+        self.add_lab_run(run_id("0613", "000003"), "2030-06-13T12:00:00+00:00", agent="other-agent")
+        client = self.build()
+        week = (await client.get("/api/evaluate/trends", params={"days": "7"})).json()
+        self.assertEqual([p["runId"] for p in week["points"]], [run_id("0613", "000003"), run_id("0614")])
+        one = (await client.get("/api/evaluate/trends", params={"days": "7", "agent": "other-agent"})).json()
+        self.assertEqual([p["runId"] for p in one["points"]], [run_id("0613", "000003")])
+        self.assertEqual(one["agents"], ["document-intake", "other-agent"])
+        self.assertEqual((await client.get("/api/evaluate/trends", params={"agent": "nobody"})).json()["points"], [])
+        self.assertEqual(len((await client.get("/api/evaluate/trends")).json()["points"]), 3)
+
+    async def test_a_reference_report_with_several_setups_gives_one_point_each(self):
+        write(self.reference_dir, "ref.json", report("ref-report", "2030-06-12T08:00:00+00:00", configs=("a", "b")))
+        body = (await self.build().get("/api/evaluate/trends")).json()
+        self.assertEqual([p["runId"] for p in body["points"]], ["ref-report:a", "ref-report:b"])
+
+    async def test_an_unreadable_report_is_left_out(self):
+        self.add_lab_run(run_id("0613"), "2030-06-13T12:00:00+00:00")
+        (self.lab_dir / "reports" / "lab-run-20300612120000-badbad.json").write_text("{not json", encoding="utf-8")
+        body = (await self.build().get("/api/evaluate/trends")).json()
+        self.assertEqual(len(body["points"]), 1)
+
+
+class MergeTests(Harness):
+    async def test_the_log_and_the_lab_are_merged_by_run_id(self):
+        self.add_lab_run(run_id("0613"), "2030-06-13T12:00:00+00:00", rate=0.6)
+        self.add_lab_run(run_id("0615", "000009"), "2030-06-15T11:59:00+00:00")
+        source = FakeLogSource([
+            logged(run_id("0613"), "2030-06-13T12:00:00+00:00", rate=0.99),
+            logged(run_id("0611", "000004"), "2030-06-11T12:00:00+00:00", agent="older-agent")])
+        body = (await self.build(trend_log=source).get("/api/evaluate/trends")).json()
+        self.assertEqual(body["source"], "telemetry")
+        self.assertEqual([(p["runId"], p["passRate"]) for p in body["points"]], [
+            (run_id("0611", "000004"), 0.9), (run_id("0613"), 0.6), (run_id("0615", "000009"), 0.8)])
+        self.assertEqual(body["agents"], ["document-intake", "older-agent"])
+
+    async def test_a_failing_log_falls_back_to_the_lab_and_is_not_asked_again_at_once(self):
+        self.add_lab_run(run_id("0613"), "2030-06-13T12:00:00+00:00")
+        source = FakeLogSource(error=trends.TrendSourceUnavailable("the log query timed out"))
+        client = self.build(trend_log=source)
+        with self.assertLogs("uvicorn.error", level="WARNING"):
+            body = (await client.get("/api/evaluate/trends")).json()
+        self.assertEqual((body["source"], len(body["points"])), ("lab", 1))
+        await client.get("/api/evaluate/trends")
+        self.assertEqual(source.calls, 1)
+
+    async def test_the_workspace_setting_turns_the_reader_on_only_when_it_is_valid(self):
+        self.assertIsNone(trends.log_source_from_env({}))
+        with self.assertLogs("uvicorn.error", level="WARNING") as captured:
+            self.assertIsNone(trends.log_source_from_env({trends.WORKSPACE_ENV: "not-a-workspace"}))
+        self.assertNotIn("not-a-workspace", "".join(captured.output))
+        self.assertEqual(trends.log_source_from_env({trends.WORKSPACE_ENV: f" {WORKSPACE} "}).workspace_id, WORKSPACE)
+
+
+class FakeTable:
+    def __init__(self, columns, rows):
+        self.columns, self.rows = columns, rows
+
+
+class FakeClient:
+    def __init__(self, tables=None, error=None):
+        self.tables, self.error, self.queries = tables or [], error, []
+
+    def query_workspace(self, workspace_id, query, **options):
+        self.queries.append((workspace_id, query, options))
+        if self.error:
+            raise self.error
+        return type("Result", (), {"tables": self.tables})()
+
+
+COLUMNS = ["RunId", "Agent", "TestSet", "Cases", "PassRate", "TypicalMs", "SlowMs", "CostPer100", "Blocked", "FinishedAt"]
+
+
+class ReaderTests(unittest.TestCase):
+    def test_rows_become_points_and_bad_rows_are_dropped(self):
+        finished = datetime.datetime(2030, 6, 14, 9, 30, tzinfo=datetime.timezone.utc)
+        client = FakeClient([FakeTable(COLUMNS, [
+            [run_id("0614"), "document-intake", "standard", 5, 0.8, 1500.0, 4000.0, 0.5, 1, finished],
+            [run_id("0613", "000001"), "document-intake", "custom", 2, None, None, None, None, 0, "2030-06-13T08:00:00Z"],
+            ["not-a-run", "document-intake", "standard", 5, 0.8, 1, 1, 1, 0, finished],
+            [run_id("0612", "000002"), "bad agent!", "standard", 5, 0.8, 1, 1, 1, 0, finished],
+            [run_id("0611", "000003"), "document-intake", "standard", 5, 7.0, -1.0, float("nan"), 1, -2, finished],
+            [run_id("0610", "000004"), "document-intake", "standard", 5, 0.8, 1, 1, 1, 0, None],
+        ])])
+        found = trends.LogAnalyticsTrendSource(WORKSPACE, client=client).points(30)
+        self.assertEqual([point.run_id for point in found],
+                         [run_id("0614"), run_id("0613", "000001"), run_id("0611", "000003")])
+        self.assertEqual(found[0].as_json(), {
+            "runId": run_id("0614"), "finishedAt": "2030-06-14T09:30:00+00:00", "agent": "document-intake",
+            "testSet": "standard", "origin": "lab", "cases": 5, "passRate": 0.8, "typicalReplyMs": 1500.0,
+            "slowReplyMs": 4000.0, "costPer100": 0.5, "blocked": 1})
+        self.assertEqual((found[1].pass_rate, found[1].typical_reply_ms, found[1].cost_per_100), (None, None, None))
+        self.assertEqual((found[2].pass_rate, found[2].typical_reply_ms, found[2].slow_reply_ms, found[2].blocked),
+                         (None, None, None, 0))
+        workspace, query, options = client.queries[0]
+        self.assertEqual((workspace, options["timespan"], options["server_timeout"]),
+                         (WORKSPACE, datetime.timedelta(days=30), trends.LOG_TIMEOUT_SECONDS))
+        self.assertIn(trends.EVENT_NAME, query)
+
+    def test_a_failing_client_is_reported_without_its_message(self):
+        client = FakeClient(error=RuntimeError("SECRET-DETAIL"))
+        with self.assertRaises(trends.TrendSourceUnavailable) as caught:
+            trends.LogAnalyticsTrendSource(WORKSPACE, client=client).points(30)
+        self.assertNotIn("SECRET-DETAIL", str(caught.exception))
+
+    def test_a_missing_query_package_is_a_quiet_fallback(self):
+        import sys
+        from unittest.mock import patch
+        with patch.dict(sys.modules, {"azure.monitor.query": None}):
+            with self.assertRaises(trends.TrendSourceUnavailable):
+                trends.LogAnalyticsTrendSource(WORKSPACE).points(30)
+
+
+class SlowClient:
+    def query_workspace(self, *args, **options):
+        import time
+        time.sleep(1)
+        return type("Result", (), {"tables": []})()
+
+
+class ReaderTimeoutTests(unittest.TestCase):
+    def test_a_slow_query_gives_up(self):
+        reader = trends.LogAnalyticsTrendSource(WORKSPACE, client=SlowClient(), timeout_seconds=-1.5)
+        with self.assertRaises(trends.TrendSourceUnavailable):
+            reader.points(1)
+
+
+class EventTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
+    """A finished run sends one metadata-only event, and only when telemetry is on."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.exporter = InMemorySpanExporter()
+        self.reader = InMemoryMetricReader()
+        self.telemetry = LabTelemetry.from_span_processor(SimpleSpanProcessor(self.exporter), metric_reader=self.reader)
+        self.addCleanup(self.telemetry.shutdown)
+
+    def evaluations(self, telemetry, turn):
+        settings = Settings("private", ENDPOINT, ("testserver",), ("https://testserver",), lab_evaluations_enabled=True)
+
+        async def resolve(identifier):
+            return OTHER if identifier == OTHER["id"] else None
+
+        async def agents():
+            return [OTHER]
+
+        return lab.LabEvaluations(
+            settings, list_agents=agents, resolve_agent=resolve, turn=turn, deployment_for=lambda agent: "gpt-4.1-mini",
+            uses_tools=lambda agent: False, limits=UsageLimits(200, 1000), directory=self.folder.name,
+            reference_directory=Path(self.folder.name) / "none", telemetry=telemetry, sleep=lambda seconds: asyncio.sleep(0))
+
+    async def run_to_the_end(self, telemetry, test_set="samples", **extra):
+        async def turn(agent, prompt):
+            return reply("an answer " + MARKER)
+
+        service = self.evaluations(telemetry, turn)
+        application = FastAPI()
+
+        @application.middleware("http")
+        async def request_ids(request, call_next):
+            request.state.request_id = "r"
+            return await call_next(request)
+
+        application.include_router(service.router)
+        async with AsyncClient(transport=ASGITransport(app=application), base_url="https://testserver",
+                               headers=HEADERS) as client:
+            started = await client.post("/api/evaluate/runs", json={"agent": OTHER["id"], "testSetId": test_set, **extra})
+            identifier = started.json()["runId"]
+            for _ in range(400):
+                if (await client.get(f"/api/evaluate/runs/{identifier}")).json()["state"] not in ("queued", "running"):
+                    break
+                await asyncio.sleep(0.01)
+        return identifier
+
+    async def test_one_event_per_finished_run_with_ids_counts_and_timings_only(self):
+        identifier = await self.run_to_the_end(self.telemetry)
+        spans = [span for span in self.exporter.get_finished_spans() if span.name == "evaluate.run.completed"]
+        self.assertEqual(len(spans), 1)
+        attributes = dict(spans[0].attributes)
+        self.assertEqual(attributes, {
+            "evaluate.run.id": identifier, "gen_ai.agent.name": OTHER["id"], "evaluate.test_set.id": "samples",
+            "evaluate.run.outcome": "done", "evaluate.cases": 1, "evaluate.pass_rate": 1.0,
+            "evaluate.reply.typical_ms": 1500.0, "evaluate.reply.slow_ms": 1500.0,
+            "evaluate.cost_per_100_usd": attributes["evaluate.cost_per_100_usd"], "evaluate.blocked": 0,
+            "evaluate.finished_at": attributes["evaluate.finished_at"]})
+        self.assertNotIn(MARKER, repr(spans[0].to_json()))
+
+    async def test_a_custom_question_and_the_reply_never_reach_telemetry(self):
+        await self.run_to_the_end(self.telemetry, test_set="custom", customQuestions=[QUESTION])
+        spans = self.exporter.get_finished_spans()
+        data = self.reader.get_metrics_data()
+        everything = "".join(span.to_json() for span in spans) + (data.to_json() if data else "")
+        for secret in (QUESTION, MARKER, "an answer"):
+            self.assertNotIn(secret, everything)
+
+    async def test_metrics_use_only_agent_test_set_and_outcome_labels(self):
+        await self.run_to_the_end(self.telemetry)
+        metrics = {metric.name: metric for scope in self.reader.get_metrics_data().resource_metrics
+                   for part in scope.scope_metrics for metric in part.metrics}
+        self.assertEqual(set(metrics), {"evaluate.runs", "evaluate.reply.duration", "evaluate.cost.per_100_conversations"})
+        for metric in metrics.values():
+            for point in metric.data.data_points:
+                self.assertLessEqual(set(point.attributes), {
+                    "gen_ai.agent.name", "evaluate.test_set.id", "evaluate.run.outcome", "evaluate.reply.kind"})
+        self.assertEqual(metrics["evaluate.runs"].data.data_points[0].value, 1)
+
+    async def test_nothing_is_sent_when_telemetry_is_off(self):
+        await self.run_to_the_end(LabTelemetry.disabled())
+        await self.run_to_the_end(None)
+        self.assertEqual(self.exporter.get_finished_spans(), ())
+
+    def test_the_event_only_accepts_fixed_shapes(self):
+        self.telemetry.record_evaluation_run(
+            run_id="a question the person typed", agent="x", test_set="standard", cases=1, pass_rate=1.0,
+            typical_reply_ms=1.0, slow_reply_ms=1.0, cost_per_100=1.0, blocked=0, finished_at="now", outcome="done")
+        self.assertEqual(self.exporter.get_finished_spans(), ())
+        self.telemetry.record_evaluation_run(
+            run_id=run_id("0613"), agent="Jane Doe jane@example.com", test_set="Why is the sky blue?", cases=True,
+            pass_rate=float("nan"), typical_reply_ms="1500", slow_reply_ms=-1, cost_per_100=None, blocked=2.5,
+            finished_at="yesterday", outcome="the reply text")
+        attributes = dict(self.exporter.get_finished_spans()[0].attributes)
+        self.assertEqual(attributes, {
+            "evaluate.run.id": run_id("0613"), "gen_ai.agent.name": "unknown", "evaluate.test_set.id": "unknown",
+            "evaluate.run.outcome": "unknown"})
+
+
+if __name__ == "__main__":
+    unittest.main()
