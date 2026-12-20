@@ -8,12 +8,19 @@ import {
   confidenceFor,
   isBlockedReason,
   kindRows,
+  latencyRows,
   listReadiness,
+  modelSegments,
+  passRateLimit,
+  pillFor,
   readinessFor,
   readinessLabels,
+  repeatSeries,
   runsSentence,
+  setupRows,
   subjectOf,
   tiles,
+  verdictSegments,
 } from '../src/evaluate-report/report-model.ts'
 
 const raw = JSON.parse(
@@ -229,5 +236,121 @@ describe('confidence', () => {
     const confidence = confidenceFor(open, result)
     assert.equal(confidence.small, false)
     assert.ok(confidence.lines.some((line) => line.includes('no minimum')))
+  })
+})
+
+describe('chart data', () => {
+  it('turns a change into a signed pill and reads speed and cost as lower is better', () => {
+    assert.deepEqual(pillFor(0.25, 'points', 'higher'), {
+      text: '+25 pts',
+      tone: 'good',
+      direction: 'up',
+    })
+    assert.equal(pillFor(104, 'percent', 'lower')?.tone, 'bad')
+    assert.equal(pillFor(-31, 'percent', 'lower')?.tone, 'good')
+    assert.equal(pillFor(0, 'percent', 'lower')?.tone, 'neutral')
+    assert.equal(pillFor(null, 'percent', 'lower'), null)
+  })
+
+  it('lists only the repeats the report measured and counts the gaps', () => {
+    const rows = report()
+    const measured = repeatSeries(
+      subjectOf(rows, 'large-fixed').referenceResult,
+    )
+    assert.deepEqual(
+      measured.points.map((point) => point.value),
+      [0.825, 0.875, 0.875],
+    )
+    assert.equal(measured.points[0].label, 'Repeat 1')
+    assert.equal(measured.unmeasured, 0)
+    const gaps = structuredClone(raw)
+    const target = gaps.results.find(
+      (item: { config_id: string }) => item.config_id === 'baseline-mini',
+    )
+    target.pass_rate.per_repeat = [0.8, null, 0.9]
+    const partial = repeatSeries(
+      subjectOf(parseReport(gaps), 'large-fixed').referenceResult,
+    )
+    assert.equal(partial.points.length, 2)
+    assert.equal(partial.unmeasured, 1)
+    assert.deepEqual(repeatSeries(null), { points: [], unmeasured: 0 })
+  })
+
+  it('only sends the quality tile a repeat series, and only when every repeat was measured', () => {
+    const withRepeats = structuredClone(raw)
+    const target = withRepeats.results.find(
+      (item: { config_id: string }) => item.config_id === 'large-fixed',
+    )
+    target.pass_rate.per_repeat = [0.9, 0.95, 0.97]
+    const measured = subjectOf(parseReport(withRepeats), 'large-fixed')
+    const [quality, speed, cost] = tiles(measured.result, measured.comparison)
+    assert.equal(quality.series.length, 3)
+    assert.deepEqual([speed.series, cost.series], [[], []])
+    target.pass_rate.per_repeat = [0.9, null, 0.97]
+    const gap = subjectOf(parseReport(withRepeats), 'large-fixed')
+    assert.equal(tiles(gap.result, gap.comparison)[0].series.length, 0)
+    assert.equal(tiles(gap.result, gap.comparison)[0].pill?.tone, 'good')
+  })
+
+  it('sets the accepted pass rate from the reference setup and the allowed drop', () => {
+    const rows = report()
+    const reference = subjectOf(rows, 'large-fixed').referenceResult
+    assert.deepEqual(passRateLimit(rows, reference), {
+      value: 0.84,
+      label: 'Lowest accepted',
+    })
+    assert.equal(passRateLimit(rows, null), null)
+    rows.thresholds = null
+    assert.equal(passRateLimit(rows, reference), null)
+  })
+
+  it('keeps reply time figures as measured, with a gap left as a gap', () => {
+    const subject = subjectOf(report(), 'large-fixed')
+    const rows = latencyRows(subject.result, subject.referenceResult)
+    assert.deepEqual(
+      rows.map((row) => row.key),
+      ['first', 'typical', 'slow'],
+    )
+    assert.equal(rows[1].value, subject.result?.latency_s?.p50)
+    assert.equal(rows[1].reference, subject.referenceResult?.latency_s?.p50)
+    for (const row of latencyRows(null, null)) {
+      assert.equal(row.value, null)
+      assert.equal(row.reference, null)
+    }
+  })
+
+  it('shows the models that answered only when the report has router picks', () => {
+    const rows = report()
+    const picks = modelSegments(subjectOf(rows, 'router-balanced').result)
+    assert.equal(
+      picks.reduce((sum, item) => sum + item.value, 0),
+      58 + 38 + 24,
+    )
+    assert.equal(picks[0].label, 'gpt-5-mini')
+    assert.deepEqual(modelSegments(subjectOf(rows, 'large-fixed').result), [])
+  })
+
+  it('names each verdict in neutral words', () => {
+    const parts = verdictSegments({
+      ok: 2,
+      improvement: 1,
+      inconclusive: 0,
+      regression: 1,
+    })
+    assert.deepEqual(
+      parts.map((part) => part.label),
+      ['within limits', 'improved', 'unclear', 'past a limit'],
+    )
+    assert.equal(parts[3].tone, 'red')
+  })
+
+  it('lists every setup once with the reference marked', () => {
+    const rows = setupRows(report())
+    assert.equal(rows.length, 5)
+    assert.deepEqual(
+      rows.filter((row) => row.reference).map((row) => row.id),
+      ['baseline-mini'],
+    )
+    assert.ok(rows.every((row) => row.passRate === null || row.passRate > 0))
   })
 })

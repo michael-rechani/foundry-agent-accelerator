@@ -6,17 +6,34 @@ import {
   isSampleReport,
   modeWords,
   percent,
+  seconds,
   type ExperimentReport,
 } from '../experiments'
+import {
+  BarList,
+  ChartCard,
+  ChartLowData,
+  DeltaPill,
+  KpiRow,
+  KpiTile,
+  LineChart,
+  MIN_TREND_POINTS,
+  Sparkline,
+  StackedBar,
+} from './charts'
 import { ConfidenceBadge } from './ConfidenceBadge'
 import {
   agentName,
   caseOutcomes,
   confidenceFor,
+  latencyRows,
+  modelSegments,
   originLabels,
+  passRateLimit,
   readinessFor,
   readinessLabels,
   readinessSentence,
+  repeatSeries,
   runsSentence,
   statusLabels,
   tiles,
@@ -119,26 +136,54 @@ function Tiles({ subject }: { subject: Subject }) {
   const partial = list.some((item) => item.value === null)
   return (
     <section aria-label="Quality, speed and cost">
-      <ul className="ev-tiles">
+      <KpiRow>
         {list.map((item) => (
-          <li key={item.key} className="ev-tile">
-            <p className="ev-tile-label">{item.label}</p>
-            <p className="ev-tile-value">
-              {item.value ?? (
+          <KpiTile
+            key={item.key}
+            icon={
+              item.key === 'quality'
+                ? 'quality'
+                : item.key === 'speed'
+                  ? 'speed'
+                  : 'cost'
+            }
+            label={item.label}
+            value={
+              item.value ?? (
                 <span
                   className="ev-missing"
                   title="This report has no value for it"
                 >
                   {NOT_MEASURED}
                 </span>
-              )}
-            </p>
-            <p className="ev-tile-unit">{item.unit}</p>
-            {item.note && <p className="ev-tile-note">{item.note}</p>}
-            {item.delta && <p className="ev-tile-delta">{item.delta}</p>}
-          </li>
+              )
+            }
+            unit={item.unit}
+            note={item.note}
+            caption={item.delta}
+            pill={
+              item.pill && (
+                <DeltaPill
+                  text={item.pill.text}
+                  tone={item.pill.tone}
+                  direction={item.pill.direction}
+                  srContext="compared with the reference setup"
+                />
+              )
+            }
+            spark={
+              item.series.length >= MIN_TREND_POINTS && (
+                <Sparkline
+                  label="Pass rate by repeat"
+                  points={item.series}
+                  format={percent}
+                  clamp={[0, 1]}
+                />
+              )
+            }
+          />
         ))}
-      </ul>
+      </KpiRow>
       {partial && (
         <p className="ev-banner" role="note">
           {subject.result
@@ -150,77 +195,159 @@ function Tiles({ subject }: { subject: Subject }) {
   )
 }
 
-function Bar({ rate }: { rate: number | null }) {
-  if (rate === null) return <span className="ev-missing">{NOT_MEASURED}</span>
-  const width = Math.max(0, Math.min(100, rate * 100))
+function PassRateTrend({
+  report,
+  subject,
+}: {
+  report: ExperimentReport
+  subject: Subject
+}) {
+  const { points, unmeasured } = repeatSeries(subject.result)
+  const limit = subject.comparison
+    ? passRateLimit(report, subject.referenceResult)
+    : null
+  const title = 'Pass rate of each repeat'
+  const notes = [
+    unmeasured > 0
+      ? `${unmeasured} ${unmeasured === 1 ? 'repeat was' : 'repeats were'} not measured, so no line is drawn.`
+      : null,
+    limit ? `${limit.label}: ${percent(limit.value)}.` : null,
+  ].filter(Boolean)
   return (
-    <span className="ev-bar-cell">
-      <svg
-        className="ev-bar"
-        viewBox="0 0 100 8"
-        preserveAspectRatio="none"
-        aria-hidden="true"
-      >
-        <rect className="ev-bar-track" width="100" height="8" rx="2" />
-        <rect className="ev-bar-fill" width={width} height="8" rx="2" />
-      </svg>
-      <span className="ev-bar-value">{percent(rate)}</span>
-    </span>
+    <ChartCard title={title} hint="Each repeat answers the whole test set once">
+      {unmeasured === 0 && points.length >= MIN_TREND_POINTS ? (
+        <LineChart
+          title={title}
+          points={points}
+          format={percent}
+          clamp={[0, 1]}
+          threshold={limit}
+        />
+      ) : (
+        <ChartLowData
+          title={title}
+          points={points}
+          format={percent}
+          note={notes.join(' ') || undefined}
+        />
+      )}
+    </ChartCard>
   )
 }
 
-function Kinds({ rows, compared }: { rows: KindRow[]; compared: boolean }) {
+function ReplyTime({ subject }: { subject: Subject }) {
+  const rows = latencyRows(subject.result, subject.referenceResult)
+  const compared = subject.comparison !== null
+  const hasReference = compared && rows.some((row) => row.reference !== null)
+  return (
+    <ChartCard
+      title="Reply time"
+      hint={
+        hasReference
+          ? 'Tick marks show the reference setup'
+          : 'How long a reply takes, in seconds'
+      }
+    >
+      <BarList
+        label="Reply time"
+        tone="blue"
+        items={rows.map((row) => ({
+          key: row.key,
+          label: row.label,
+          detail: row.detail,
+          value: row.value,
+          valueText: seconds(row.value),
+          marker:
+            compared && row.reference !== null
+              ? {
+                  value: row.reference,
+                  label: 'Reference setup',
+                  text: seconds(row.reference),
+                }
+              : null,
+        }))}
+      />
+    </ChartCard>
+  )
+}
+
+function ModelsAnswered({ subject }: { subject: Subject }) {
+  const segments = modelSegments(subject.result)
+  if (!segments.length) return null
+  return (
+    <ChartCard
+      title="Models the router picked"
+      hint="Cases each model answered"
+    >
+      <StackedBar label="Cases each model answered" segments={segments} mono />
+    </ChartCard>
+  )
+}
+
+function Kinds({
+  rows,
+  compared,
+  wide,
+}: {
+  rows: KindRow[]
+  compared: boolean
+  wide: boolean
+}) {
   if (!rows.length) return null
   return (
-    <section aria-labelledby="ev-kinds">
-      <h3 id="ev-kinds">Results by kind of test</h3>
-      <div className="ev-table-wrap">
-        <table className="ev-table ev-kinds">
-          <caption className="visually-hidden">
-            Pass rate for each kind of test
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col">Kind of test</th>
-              <th scope="col">Pass rate</th>
-              {compared && (
-                <th scope="col" className="ev-num">
-                  Compared with reference
-                </th>
+    <ChartCard
+      title="Results by kind of test"
+      hint={
+        compared
+          ? 'Pass rate for each kind of test. Tick marks show the reference setup'
+          : 'Pass rate for each kind of test'
+      }
+      wide={wide}
+    >
+      <BarList
+        label="Pass rate for each kind of test"
+        max={1}
+        items={rows.map((row) => ({
+          key: row.name,
+          label: (
+            <>
+              {row.title}
+              {row.safety && (
+                <span className="ev-tag ev-tag-quiet">Safety check</span>
               )}
-              <th scope="col" className="ev-num">
-                Cases not passed
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.name}>
-                <th scope="row">
-                  <span className="ev-kind-name">{row.title}</span>
-                  <span className="ev-kind-meta">
-                    {row.cases !== null &&
-                      `${row.cases} ${row.cases === 1 ? 'case' : 'cases'}`}
-                    {row.safety && (
-                      <span className="ev-tag ev-tag-quiet">Safety check</span>
-                    )}
-                  </span>
-                </th>
-                <td>
-                  <Bar rate={row.rate} />
-                </td>
-                {compared && (
-                  <td className="ev-num">
-                    {row.delta ?? <span className="ev-missing">&ndash;</span>}
-                  </td>
-                )}
-                <td className="ev-num">{row.failedCases || '\u2013'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
+            </>
+          ),
+          detail: (
+            <>
+              {row.cases !== null && (
+                <span>{`${row.cases} ${row.cases === 1 ? 'case' : 'cases'}`}</span>
+              )}
+              {row.failedCases > 0 && (
+                <span>{`${row.failedCases} not passed`}</span>
+              )}
+            </>
+          ),
+          value: row.rate,
+          valueText: percent(row.rate),
+          marker:
+            compared && row.reference !== null
+              ? {
+                  value: row.reference,
+                  label: 'Reference setup',
+                  text: percent(row.reference),
+                }
+              : null,
+          trailing: row.pill && (
+            <DeltaPill
+              text={row.pill.text}
+              tone={row.pill.tone}
+              direction={row.pill.direction}
+              srContext="compared with the reference setup"
+            />
+          ),
+        }))}
+      />
+    </ChartCard>
   )
 }
 
@@ -325,6 +452,7 @@ export function Scorecard({
     subject.referenceResult,
     subject.comparison,
   )
+  const hasModels = modelSegments(subject.result).length > 0
   return (
     <article className="ev-scorecard" aria-labelledby="ev-scorecard-title">
       <Header
@@ -337,8 +465,17 @@ export function Scorecard({
         onSetup={onSetup}
       />
       <Tiles subject={subject} />
+      <section className="ev-charts" aria-label="Charts">
+        <PassRateTrend report={report} subject={subject} />
+        <ReplyTime subject={subject} />
+        <Kinds
+          rows={kinds}
+          compared={subject.comparison !== null}
+          wide={!hasModels}
+        />
+        <ModelsAnswered subject={subject} />
+      </section>
       <Cases subject={subject} />
-      <Kinds rows={kinds} compared={subject.comparison !== null} />
       <ReportPanels report={report} subject={subject} kinds={kinds} />
     </article>
   )

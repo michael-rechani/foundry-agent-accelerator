@@ -15,7 +15,6 @@ import {
   range,
   resultFor,
   routerLabel,
-  routerRows,
   score,
   seconds,
   whole,
@@ -23,10 +22,13 @@ import {
   type ExperimentReport,
   type ExperimentResult,
 } from '../experiments'
+import { BarList } from './charts'
 import {
   readinessFor,
   readinessLabels,
+  setupRows,
   type KindRow,
+  type SetupRow,
   type Subject,
 } from './report-model'
 
@@ -149,11 +151,56 @@ function CompareWithReference({
   ]
   const others = report.configs.length > 2
   const points = chartPoints(report)
+  const setups = setupRows(report)
+  const setupBars = [
+    {
+      key: 'pass',
+      title: 'Pass rate',
+      pick: (row: SetupRow) => row.passRate,
+      text: (value: number | null) => percent(value),
+      max: 1,
+    },
+    {
+      key: 'typical',
+      title: 'Typical reply',
+      pick: (row: SetupRow) => row.typical,
+      text: (value: number | null) => seconds(value),
+    },
+    {
+      key: 'cost',
+      title: 'Cost per 100 conversations',
+      pick: (row: SetupRow) => row.cost,
+      text: (value: number | null) => dollars(value),
+    },
+  ]
   return (
     <Panel
       title="Compare with the reference setup"
       hint={`${setup.label} against ${reference.label}`}
     >
+      <div className="ev-setup-charts">
+        {setupBars.map((bars) => (
+          <div key={bars.key} className="ev-setup-chart">
+            <h4>{bars.title}</h4>
+            <BarList
+              label={`${bars.title} for each setup`}
+              max={bars.max}
+              items={setups.map((row) => ({
+                key: row.id,
+                label: row.label,
+                detail: row.reference
+                  ? 'Reference'
+                  : row.id === setup.id
+                    ? 'Shown above'
+                    : null,
+                value: bars.pick(row),
+                valueText: bars.text(bars.pick(row)),
+                tone: row.id === setup.id ? 'teal' : 'blue',
+              }))}
+            />
+          </div>
+        ))}
+      </div>
       <Grid
         caption="This setup next to the reference setup"
         columns={['Measure', reference.label, setup.label, 'Difference']}
@@ -287,7 +334,6 @@ function measurements(result: ExperimentResult): [string, string | null][] {
 function MoreMeasurements({ subject }: { subject: Subject }) {
   const { setup, result } = subject
   const rows = result ? measurements(result) : []
-  const picks = routerRows(result?.router_picks ?? null)
   return (
     <Panel title="More measurements and setup" hint={setup.label}>
       {rows.length > 0 && (
@@ -318,25 +364,6 @@ function MoreMeasurements({ subject }: { subject: Subject }) {
           )
         })}
       </dl>
-      {picks.length > 0 && (
-        <>
-          <h4>Models the router picked</h4>
-          <Grid
-            caption="Models the router picked"
-            columns={['Model', 'Cases', 'Share']}
-            rows={picks.map((row) => ({
-              key: row.model,
-              cells: [
-                <code key="m" className="model-code">
-                  {row.model}
-                </code>,
-                whole(row.count),
-                percent(row.share),
-              ],
-            }))}
-          />
-        </>
-      )}
     </Panel>
   )
 }

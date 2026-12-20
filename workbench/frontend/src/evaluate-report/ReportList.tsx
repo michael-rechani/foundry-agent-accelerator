@@ -1,8 +1,10 @@
 import { useId, useState } from 'react'
 import { dateLabel, type ReportSummary } from '../experiments'
+import { StackedBar } from './charts'
 import {
   listReadiness,
   listReadinessLabels,
+  verdictSegments,
   type ListReadiness,
 } from './report-model'
 
@@ -10,6 +12,17 @@ export function ReadinessChip({ readiness }: { readiness: ListReadiness }) {
   return (
     <span className={`ev-chip ev-chip-${readiness}`}>
       {listReadinessLabels[readiness]}
+    </span>
+  )
+}
+
+// How the setups in a report were judged, as one small bar. It draws nothing when no setup was judged.
+function VerdictBar({ verdicts }: { verdicts: ReportSummary['verdicts'] }) {
+  const segments = verdictSegments(verdicts)
+  if (!segments.some((segment) => segment.value > 0)) return null
+  return (
+    <span className="ev-card-trend">
+      <StackedBar label="Setups checked" segments={segments} compact />
     </span>
   )
 }
@@ -114,6 +127,7 @@ export function ReportList({
                   <span className="ev-card-tags">
                     <ReadinessChip readiness={listReadiness(item.verdicts)} />
                   </span>
+                  <VerdictBar verdicts={item.verdicts} />
                 </button>
               </li>
             )

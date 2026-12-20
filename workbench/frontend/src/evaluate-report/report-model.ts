@@ -3,6 +3,12 @@
 // Nothing here makes up a score. Readiness comes from the report's own verdicts, and a value that
 // was not measured stays empty so the page can say so.
 import {
+  deltaTone,
+  type DeltaTone,
+  type LinePoint,
+  type Segment,
+} from './charts/geometry.ts'
+import {
   categoryDelta,
   categoryNames,
   categoryTitles,
@@ -13,6 +19,7 @@ import {
   percent,
   range,
   resultFor,
+  routerRows,
   seconds,
   type Comparison,
   type ExperimentConfig,
@@ -159,6 +166,58 @@ export function confidenceFor(
   }
 }
 
+export type Pill = {
+  text: string
+  tone: DeltaTone
+  direction: 'up' | 'down' | 'flat'
+}
+
+// The size of a change as a short signed pill. Which direction is good depends on the measure, so the caller says.
+export function pillFor(
+  delta: number | null | undefined,
+  unit: 'points' | 'percent',
+  better: 'higher' | 'lower',
+): Pill | null {
+  if (delta === null || delta === undefined) return null
+  const moved = change(delta, unit, better)
+  if (!moved) return null
+  if (moved.tone === 'same')
+    return { text: 'No change', tone: 'neutral', direction: 'flat' }
+  return {
+    text: moved.text.replace(/ points?$/, ' pts'),
+    tone: deltaTone(delta, better),
+    direction: delta > 0 ? 'up' : 'down',
+  }
+}
+
+export type RepeatSeries = {
+  // Each repeat the report measured, in order.
+  points: LinePoint[]
+  // How many repeats the report left unmeasured. A line is never drawn across a gap.
+  unmeasured: number
+}
+
+// The pass rate of each repeat, as the report lists them.
+export function repeatSeries(result: ExperimentResult | null): RepeatSeries {
+  const list = result?.pass_rate?.per_repeat ?? []
+  const points: LinePoint[] = []
+  list.forEach((value, index) => {
+    if (value !== null) points.push({ label: `Repeat ${index + 1}`, value })
+  })
+  return { points, unmeasured: list.length - points.length }
+}
+
+// The lowest pass rate the report accepts: the reference setup's pass rate less the drop the report allows.
+export function passRateLimit(
+  report: ExperimentReport,
+  reference: ExperimentResult | null,
+) {
+  const mean = reference?.pass_rate?.mean
+  const drop = report.thresholds?.max_pass_rate_drop
+  if (typeof mean !== 'number' || typeof drop !== 'number') return null
+  return { value: trim(Math.max(0, mean - drop), 4), label: 'Lowest accepted' }
+}
+
 export type Tile = {
   key: 'quality' | 'speed' | 'cost'
   label: string
@@ -166,6 +225,9 @@ export type Tile = {
   unit: string
   note: string | null
   delta: string | null
+  pill: Pill | null
+  // The pass rate of each repeat, on the quality tile only.
+  series: LinePoint[]
 }
 
 const REFERENCE = 'the reference setup'
@@ -197,6 +259,7 @@ export function tiles(
   const latency = result?.latency_s ?? null
   const cost = result?.cost_per_100_conversations_usd ?? null
   const spread = rate ? range(rate.min, rate.max) : null
+  const repeats = repeatSeries(result)
   return [
     {
       key: 'quality',
@@ -205,6 +268,10 @@ export function tiles(
       unit: 'of checks passed',
       note: spread ? `Runs ranged from ${spread}` : null,
       delta: comparison ? pointsText(comparison.pass_rate_delta) : null,
+      pill: comparison
+        ? pillFor(comparison.pass_rate_delta, 'points', 'higher')
+        : null,
+      series: repeats.unmeasured === 0 ? repeats.points : [],
     },
     {
       key: 'speed',
@@ -218,6 +285,10 @@ export function tiles(
       delta: comparison
         ? percentText(comparison.latency_p50_delta_pct, 'slower', 'faster')
         : null,
+      pill: comparison
+        ? pillFor(comparison.latency_p50_delta_pct, 'percent', 'lower')
+        : null,
+      series: [],
     },
     {
       key: 'cost',
@@ -228,8 +299,114 @@ export function tiles(
       delta: comparison
         ? percentText(comparison.cost_delta_pct, 'higher', 'lower')
         : null,
+      pill: comparison
+        ? pillFor(comparison.cost_delta_pct, 'percent', 'lower')
+        : null,
+      series: [],
     },
   ]
+}
+
+export type LatencyRow = {
+  key: 'first' | 'typical' | 'slow'
+  label: string
+  detail: string
+  value: number | null
+  reference: number | null
+}
+
+// How long replies take: the first words, a typical reply and a slow one, each next to the reference setup's figure.
+export function latencyRows(
+  result: ExperimentResult | null,
+  reference: ExperimentResult | null,
+): LatencyRow[] {
+  const pick = (
+    from: ExperimentResult | null,
+    key: 'first_reply_p50' | 'p50' | 'p95',
+  ) => from?.latency_s?.[key] ?? null
+  return [
+    {
+      key: 'first',
+      label: 'First words',
+      detail: 'Typical time to the start of a reply',
+      value: pick(result, 'first_reply_p50'),
+      reference: pick(reference, 'first_reply_p50'),
+    },
+    {
+      key: 'typical',
+      label: 'Typical reply',
+      detail: 'Half of replies are faster',
+      value: pick(result, 'p50'),
+      reference: pick(reference, 'p50'),
+    },
+    {
+      key: 'slow',
+      label: 'Slow reply',
+      detail: 'Nine in ten replies are faster',
+      value: pick(result, 'p95'),
+      reference: pick(reference, 'p95'),
+    },
+  ]
+}
+
+// Which models answered and how many cases each took, most first. Empty when the report has no router picks.
+export function modelSegments(result: ExperimentResult | null): Segment[] {
+  return routerRows(result?.router_picks ?? null).map((row) => ({
+    key: row.model,
+    label: row.model,
+    value: row.count,
+  }))
+}
+
+// The count of each verdict in a report, as parts of one bar.
+export function verdictSegments(
+  verdicts: ReportSummary['verdicts'],
+): Segment[] {
+  return [
+    { key: 'ok', label: 'within limits', value: verdicts.ok, tone: 'teal' },
+    {
+      key: 'improvement',
+      label: 'improved',
+      value: verdicts.improvement,
+      tone: 'lime',
+    },
+    {
+      key: 'inconclusive',
+      label: 'unclear',
+      value: verdicts.inconclusive,
+      tone: 'amber',
+    },
+    {
+      key: 'regression',
+      label: 'past a limit',
+      value: verdicts.regression,
+      tone: 'red',
+    },
+  ]
+}
+
+export type SetupRow = {
+  id: string
+  label: string
+  reference: boolean
+  passRate: number | null
+  typical: number | null
+  cost: number | null
+}
+
+// Every setup in a report with the three headline numbers, as measured.
+export function setupRows(report: ExperimentReport): SetupRow[] {
+  return report.configs.map((config) => {
+    const result = resultFor(report, config.id)
+    return {
+      id: config.id,
+      label: config.label,
+      reference: config.id === report.baseline_config_id,
+      passRate: result?.pass_rate?.mean ?? null,
+      typical: result?.latency_s?.p50 ?? null,
+      cost: result?.cost_per_100_conversations_usd ?? null,
+    }
+  })
 }
 
 export type KindRow = {
@@ -238,7 +415,9 @@ export type KindRow = {
   safety: boolean
   cases: number | null
   rate: number | null
+  reference: number | null
   delta: string | null
+  pill: Pill | null
   failedCases: number
 }
 
@@ -257,25 +436,23 @@ export function kindRows(
   }
   return categoryNames(report).map((name): KindRow => {
     const rate = result?.category_pass_rates[name] ?? null
-    const move = comparison
-      ? change(
-          categoryDelta(
-            comparison,
-            name,
-            rate,
-            reference?.category_pass_rates[name] ?? null,
-          ),
-          'points',
-          'higher',
-        )
+    const referenceRate = reference?.category_pass_rates[name] ?? null
+    const kindDelta = comparison
+      ? categoryDelta(comparison, name, rate, referenceRate)
       : null
+    const move = comparison ? change(kindDelta, 'points', 'higher') : null
     return {
       name,
       title: categoryTitles[name] ?? name,
       safety: isSafetyCategory(name, report.thresholds?.safety_categories),
       cases: report.dataset.categories[name] ?? null,
       rate,
+      reference: comparison ? referenceRate : null,
       delta: move && move.word !== 'no change' ? move.text : null,
+      pill:
+        move && move.word !== 'no change'
+          ? pillFor(kindDelta, 'points', 'higher')
+          : null,
       failedCases: failed.get(name)?.size ?? 0,
     }
   })

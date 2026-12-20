@@ -47,6 +47,8 @@ type Options = {
   secondAgent?: string
   // Add a case the content filter stopped to the cost-mode setup of the sample.
   blockedCase?: boolean
+  // Give the large-fixed setup a pass rate for each repeat.
+  repeats?: (number | null)[]
 }
 
 async function openEvaluate(page: Page, options: Options = {}) {
@@ -65,6 +67,10 @@ async function openEvaluate(page: Page, options: Options = {}) {
         repeat: 1,
         reason: BLOCKED,
       })
+  if (options.repeats)
+    sample.results.find(
+      (item: { config_id: string }) => item.config_id === 'large-fixed',
+    ).pass_rate.per_repeat = options.repeats
   await mockApi(page, async ({ path, request, respond }) => {
     if (path === '/api/config') return respond(config)
     state.paths.push(path)
@@ -261,18 +267,87 @@ test('Evaluate lists the results by kind of test and marks safety checks', async
 }) => {
   await openEvaluate(page)
   await pickSetup(page, 'Model router, cost mode')
-  const kinds = page.getByRole('table', {
+  const kinds = page.getByRole('list', {
     name: 'Pass rate for each kind of test',
   })
   const kind = (name: string) =>
-    kinds.getByRole('row').filter({ hasText: name })
+    kinds.getByRole('listitem').filter({ hasText: name })
   await expect(kind('Handles safety cases')).toContainText('Safety check')
-  await expect(kind('Handles safety cases')).toContainText('25 points')
+  await expect(kind('Handles safety cases')).toContainText('25 pts')
   await expect(kinds.getByText('Safety check')).toHaveCount(3)
-  await expect(kinds.locator('tbody tr')).toHaveCount(6)
-  await expect(kinds.locator('svg.ev-bar').first()).toHaveAttribute(
+  await expect(kinds.getByRole('listitem')).toHaveCount(6)
+  await expect(kinds.locator('svg.ev-bars-svg').first()).toHaveAttribute(
     'aria-hidden',
     'true',
+  )
+})
+
+test('Evaluate draws the pass rate of each repeat with its limit, a text alternative and keyboard points', async ({
+  page,
+}) => {
+  await openEvaluate(page, { repeats: [0.9, 0.95, 0.925] })
+  const chart = page.getByRole('figure', { name: 'Pass rate of each repeat' })
+  await expect(chart.getByRole('group').first()).toHaveAttribute(
+    'aria-label',
+    /Pass rate of each repeat: 3 values\..*Lowest accepted: 84%\./,
+  )
+  await expect(chart.locator('.ev-lc-limit')).toContainText('Lowest accepted')
+  await expect(chart.locator('.ev-lc-point')).toHaveCount(3)
+  await expect(
+    chart.getByRole('table', { name: 'Pass rate of each repeat' }),
+  ).toContainText('Repeat 2')
+  await chart.locator('.ev-lc-point[tabindex="0"]').focus()
+  await expect(chart.locator('.ev-lc-tip')).toContainText('Repeat 1')
+  await page.keyboard.press('ArrowRight')
+  await expect(chart.locator('.ev-lc-tip')).toContainText('95%')
+  await page.keyboard.press('End')
+  await expect(chart.locator('.ev-lc-tip')).toContainText('Repeat 3')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.ev-page [style]')).toHaveCount(0)
+  await expect(tile(page, 'Quality').getByRole('img').first()).toBeVisible()
+})
+
+test('Evaluate shows a single labelled value, not a trend, when there are too few repeats', async ({
+  page,
+}) => {
+  await openEvaluate(page)
+  const lowData = page.getByRole('group', { name: 'Pass rate of each repeat' })
+  await expect(lowData).toBeVisible()
+  await expect(page.locator('.ev-lc-line')).toHaveCount(0)
+  await expect(tile(page, 'Quality').locator('.ev-spark')).toHaveCount(0)
+})
+
+test('Evaluate names unmeasured repeats and draws no line across them', async ({
+  page,
+}) => {
+  await openEvaluate(page, { repeats: [0.9, null, 0.95] })
+  await expect(
+    page.getByRole('group', { name: 'Pass rate of each repeat' }),
+  ).toContainText('1 repeat was not measured, so no line is drawn.')
+  await expect(page.locator('.ev-lc-line')).toHaveCount(0)
+})
+
+test('Evaluate shows reply time, the models the router picked and a setup comparison as text-backed charts', async ({
+  page,
+}) => {
+  await openEvaluate(page)
+  const reply = page.getByRole('list', { name: 'Reply time' })
+  await expect(reply.getByRole('listitem')).toHaveCount(3)
+  await expect(reply).toContainText('Typical reply')
+  await expect(reply).toContainText('Reference setup:')
+  await expect(page.getByText('Models the router picked')).toHaveCount(0)
+
+  await pickSetup(page, 'Model router, balanced mode')
+  const models = page.getByRole('list', { name: 'Cases each model answered' })
+  await expect(models).toContainText('gpt-5-mini')
+  await expect(models).toContainText('58')
+
+  await open(page, 'Compare with the reference setup')
+  await expect(
+    page.getByRole('list', { name: 'Pass rate for each setup' }),
+  ).toBeVisible()
+  await expect(page.locator('.ev-page')).not.toContainText(
+    /winner|loser|contest|regression/i,
   )
 })
 
@@ -365,6 +440,9 @@ test('Evaluate lists reports as cards, opens on the real report first and select
   await expect(sample).toContainText('Mixed results')
   await expect(sample).toContainText('40 cases')
   await expect(real).toContainText('Not ready')
+  await expect(
+    sample.getByRole('img', { name: /Setups checked: .*within limits/ }),
+  ).toBeVisible()
   expect(state.paths).not.toContain(`/api/experiments/${report.experiment_id}`)
 
   await sample.focus()

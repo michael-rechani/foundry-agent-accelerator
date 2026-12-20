@@ -1,4 +1,6 @@
 /* The Evaluate page: a report list on the left and the scorecard of one agent on the right. */
+@import './charts/charts.css';
+
 .ev-page > * {
   max-width: 1120px;
 }
@@ -189,9 +191,9 @@
   gap: 5px;
   width: 100%;
   padding: 11px 12px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--chart-card-line);
   border-radius: 8px;
-  background: var(--surface);
+  background: var(--chart-card);
   color: var(--text);
   font: inherit;
   text-align: left;
@@ -354,10 +356,10 @@
   display: grid;
   gap: 3px;
   align-content: start;
-  padding: 16px;
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  background: var(--surface);
+  padding: 16px 18px;
+  border: 1px solid var(--chart-card-line);
+  border-radius: 10px;
+  background: var(--chart-card);
 }
 .ev-tile-label {
   color: var(--text-secondary);
@@ -400,7 +402,7 @@
 .ev-table-wrap {
   margin-top: 12px;
   overflow-x: auto;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--chart-card-line);
   border-radius: 8px;
 }
 .ev-table {
@@ -432,51 +434,15 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.ev-kind-name {
-  display: block;
-  font-size: 13px;
-}
-.ev-kind-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 2px;
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 400;
-}
-.ev-bar-cell {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 190px;
-}
-.ev-bar {
-  flex: 1;
-  height: 8px;
-  min-width: 90px;
-}
-.ev-bar-track {
-  fill: var(--surface-sunken);
-}
-.ev-bar-fill {
-  fill: var(--accent);
-}
-.ev-bar-value {
-  width: 48px;
-  text-align: right;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
 /* Cases that did not pass */
 .ev-cases {
   display: grid;
   margin-top: 12px;
   padding: 0;
   list-style: none;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--chart-card-line);
   border-radius: 8px;
+  background: var(--chart-card);
   overflow: hidden;
 }
 .ev-cases > li + li {
@@ -538,9 +504,9 @@
   gap: 10px;
 }
 .ev-panel {
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  background: var(--surface);
+  border: 1px solid var(--chart-card-line);
+  border-radius: 10px;
+  background: var(--chart-card);
 }
 .ev-panel > summary {
   display: flex;
