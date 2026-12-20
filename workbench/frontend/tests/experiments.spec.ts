@@ -21,7 +21,6 @@ const summary = {
   baseline_label: report.configs[0].label,
   agents: ['support-triage'],
   verdicts: { ok: 1, regression: 2, inconclusive: 1 },
-  origin: 'reference',
 }
 const second = {
   ...report,
@@ -80,7 +79,6 @@ async function openEvaluate(page: Page, options: Options = {}) {
         ...summary,
         id: second.experiment_id,
         title: second.title,
-        origin: 'lab',
         verdicts: { ok: 0, regression: 1, inconclusive: 0 },
         agents: [options.secondAgent ?? 'support-triage'],
       }
@@ -126,7 +124,9 @@ async function openEvaluate(page: Page, options: Options = {}) {
 const rail = (page: Page) =>
   page.getByRole('navigation', { name: 'Evaluation reports' })
 const card = (page: Page, title: string) =>
-  rail(page).getByRole('button', { name: new RegExp(title) })
+  rail(page).getByRole('button', {
+    name: new RegExp(title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+  })
 const scorecard = (page: Page) => page.locator('article.ev-scorecard')
 const readiness = (page: Page) => page.locator('.ev-readiness-label')
 const tile = (page: Page, name: string) =>
@@ -138,7 +138,7 @@ const panel = (page: Page, title: string) =>
 const open = (page: Page, title: string) =>
   panel(page, title).locator('> summary').click()
 const pickSetup = (page: Page, label: string) =>
-  page.getByLabel('Setup', { exact: true }).selectOption({ label })
+  page.locator('.ev-setup-pick select').selectOption({ label })
 const notice = (page: Page) =>
   page.getByRole('status').filter({ hasText: /Showing the scorecard|Loading/ })
 
@@ -180,7 +180,7 @@ test('Evaluate opens on an agent scorecard with readiness and three numbers, and
   await expect(
     page.getByRole('columnheader', { name: /baseline/i }),
   ).toHaveCount(0)
-  await expect(page.locator('main')).not.toContainText(
+  await expect(page.locator('.ev-page')).not.toContainText(
     /winner|loser|contest|regression/i,
   )
 
@@ -249,7 +249,7 @@ test('Evaluate has a sample-size badge that explains itself and closes with Esca
   await expect(badge).toBeFocused()
 
   await pickSetup(page, 'Imported run (partial data)')
-  await expect(badge).toContainText('40 cases')
+  await expect(badge).toContainText('40 runs')
   await badge.click()
   await expect(note).toBeVisible()
   await page.getByRole('heading', { level: 1 }).click()
@@ -264,13 +264,12 @@ test('Evaluate lists the results by kind of test and marks safety checks', async
   const kinds = page.getByRole('table', {
     name: 'Pass rate for each kind of test',
   })
-  const kind = (name: RegExp) =>
-    kinds
-      .getByRole('row')
-      .filter({ has: page.getByRole('rowheader', { name }) })
-  await expect(kind(/safety/i)).toContainText('Safety check')
-  await expect(kind(/safety/i)).toContainText('25 points')
-  await expect(kinds.getByText('Safety check')).toHaveCount(1)
+  const kind = (name: string) =>
+    kinds.getByRole('row').filter({ hasText: name })
+  await expect(kind('Handles safety cases')).toContainText('Safety check')
+  await expect(kind('Handles safety cases')).toContainText('25 points')
+  await expect(kinds.getByText('Safety check')).toHaveCount(3)
+  await expect(kinds.locator('tbody tr')).toHaveCount(6)
   await expect(kinds.locator('svg.ev-bar').first()).toHaveAttribute(
     'aria-hidden',
     'true',
@@ -344,7 +343,7 @@ test('Evaluate leaves out the extras when a report gives none', async ({
   await openEvaluate(page, { plainSecond: true, stayOnDefault: true })
   await expect(card(page, second.title)).toHaveAttribute('aria-current', 'true')
   // Two setups: nothing to pick, and no table of every setup.
-  await expect(page.getByLabel('Setup', { exact: true })).toHaveCount(0)
+  await expect(page.locator('.ev-setup-pick')).toHaveCount(0)
   await open(page, 'Compare with the reference setup')
   await expect(
     page.getByRole('table', { name: 'Every setup in this report' }),
@@ -355,25 +354,25 @@ test('Evaluate leaves out the extras when a report gives none', async ({
   ).toHaveCount(0)
 })
 
-test('Evaluate lists reports as cards, opens on the first and selects with the keyboard', async ({
+test('Evaluate lists reports as cards, opens on the real report first and selects with the keyboard', async ({
   page,
 }) => {
   const state = await openEvaluate(page, { stayOnDefault: true })
-  const first = card(page, report.title)
-  await expect(first).toHaveAttribute('aria-current', 'true')
-  await expect(first).toContainText('Reference report')
-  await expect(first).toContainText('Mixed results')
-  await expect(first).toContainText('40 cases')
-  await expect(card(page, second.title)).toContainText('Run in this Lab')
-  await expect(card(page, second.title)).toContainText('Not ready')
-  expect(state.paths).toContain(`/api/experiments/${report.experiment_id}`)
-
-  await card(page, second.title).focus()
-  await page.keyboard.press('Enter')
-  await expect(card(page, second.title)).toHaveAttribute('aria-current', 'true')
-  await expect(first).not.toHaveAttribute('aria-current', 'true')
+  const sample = card(page, report.title)
+  const real = card(page, second.title)
+  await expect(real).toHaveAttribute('aria-current', 'true')
   await expect(page.locator('.ev-scorecard')).not.toContainText('Sample data')
-  await expect(notice(page)).toContainText(second.title)
+  await expect(sample).toContainText('Mixed results')
+  await expect(sample).toContainText('40 cases')
+  await expect(real).toContainText('Not ready')
+  expect(state.paths).not.toContain(`/api/experiments/${report.experiment_id}`)
+
+  await sample.focus()
+  await page.keyboard.press('Enter')
+  await expect(sample).toHaveAttribute('aria-current', 'true')
+  await expect(real).not.toHaveAttribute('aria-current', 'true')
+  await expect(page.locator('.ev-scorecard')).toContainText('Sample data')
+  await expect(notice(page)).toContainText(report.title)
 })
 
 test('Evaluate narrows the reports to one agent when more than one agent has reports', async ({
@@ -428,4 +427,19 @@ test('Evaluate with no reports says so, and a direct link opens the page', async
   await expect(
     page.getByRole('heading', { level: 1, name: 'Evaluate' }),
   ).toBeVisible()
+})
+
+test('Evaluate scorecard stays readable in the dark theme', async ({
+  page,
+}, testInfo) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await openEvaluate(page)
+  await pickSetup(page, 'Model router, cost mode')
+  await expect(readiness(page)).toBeVisible()
+  const text = await page
+    .locator('.ev-scorecard h2')
+    .first()
+    .evaluate((node) => getComputedStyle(node).color)
+  expect(text).not.toBe('rgb(0, 0, 0)')
+  await screenshot(page, testInfo, 'experiments-dark.png')
 })

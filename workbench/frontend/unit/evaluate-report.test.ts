@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { describe, it } from 'node:test'
-import { parseReport, type ReportSummary } from '../src/experiments.ts'
+import { parseReport } from '../src/experiments.ts'
 import {
   agentName,
   caseOutcomes,
@@ -13,7 +13,6 @@ import {
   readinessLabels,
   runsSentence,
   subjectOf,
-  summaryOrigin,
   tiles,
 } from '../src/evaluate-report/report-model.ts'
 
@@ -52,15 +51,6 @@ describe('readiness', () => {
     assert.equal(listReadiness(counts(1, 0, 0, 1)), 'attention')
     assert.equal(listReadiness(counts(0, 0, 2, 0)), 'not-ready')
     assert.equal(listReadiness(counts(1, 0, 1, 1)), 'mixed')
-  })
-
-  it('reads the origin only when the list gives a known one', () => {
-    const item = (origin: unknown) =>
-      ({ id: 'a', origin }) as unknown as ReportSummary
-    assert.equal(summaryOrigin(item('lab')), 'lab')
-    assert.equal(summaryOrigin(item('reference')), 'reference')
-    assert.equal(summaryOrigin(item('other')), null)
-    assert.equal(summaryOrigin(item(undefined)), null)
   })
 })
 

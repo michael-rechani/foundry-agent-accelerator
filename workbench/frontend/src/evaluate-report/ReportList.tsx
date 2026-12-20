@@ -3,8 +3,6 @@ import { dateLabel, type ReportSummary } from '../experiments'
 import {
   listReadiness,
   listReadinessLabels,
-  originLabels,
-  summaryOrigin,
   type ListReadiness,
 } from './report-model'
 
@@ -93,7 +91,6 @@ export function ReportList({
       {shown.length ? (
         <ul className="ev-cards">
           {shown.map((item) => {
-            const origin = summaryOrigin(item)
             const names = item.agents.map((slug) => agentLabels[slug] ?? slug)
             const selected = item.id === selectedId
             return (
@@ -116,9 +113,6 @@ export function ReportList({
                   </span>
                   <span className="ev-card-tags">
                     <ReadinessChip readiness={listReadiness(item.verdicts)} />
-                    {origin && (
-                      <span className="ev-tag">{originLabels[origin]}</span>
-                    )}
                   </span>
                 </button>
               </li>

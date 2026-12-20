@@ -66,3 +66,7 @@ All routes need the `X-Workbench-Request: 1` header. Errors look like `{"error":
 `origin: "lab"`; committed reports have `origin: "reference"`. Committed reports are never changed, and a committed id
 always wins over a Lab run with the same id. A Lab report names itself as a run made in this Lab, has the single
 configuration `this-agent`, and has no comparisons.
+
+A finished run opens as the same agent scorecard the Evaluate page uses: a header with a plain readiness statement,
+three tiles (quality, speed and cost), the cases that did not pass, results by kind of test, and a closed
+**Method and limits** panel. A case the platform content filter blocked is labelled **Blocked**, not failed.

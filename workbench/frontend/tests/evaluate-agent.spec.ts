@@ -279,12 +279,18 @@ test('a finished run opens as a report labelled Run in this Lab, with failed cas
       'Saved in this Lab. It is not one of the reference reports.',
     ),
   ).toBeVisible()
-  await expect(page.locator('#exp-headline')).toBeVisible()
+  await expect(page.locator('.ev-readiness-label')).toBeVisible()
+  await expect(page.locator('.ev-tile')).toHaveCount(3)
   await expect(
-    page.getByRole('heading', { level: 2, name: 'Failed cases' }),
+    page.getByRole('heading', { level: 3, name: /^Cases that did not pass/ }),
   ).toBeVisible()
-  await expect(page.getByText(blockedByFilter).first()).toBeVisible()
-  await expect(page.getByText('Limits and method')).toBeVisible()
+  const blocked = page
+    .locator('.ev-case')
+    .filter({ has: page.locator('.ev-status', { hasText: 'Blocked' }) })
+    .first()
+  await blocked.locator('summary').click()
+  await expect(blocked.getByText(blockedByFilter)).toBeVisible()
+  await expect(page.getByText('Method and limits')).toBeVisible()
   await shot(page, testInfo, '06-finished-report')
 
   await page.getByRole('button', { name: 'Back to Evaluate' }).click()

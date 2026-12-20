@@ -22,6 +22,7 @@ import {
   tiles,
   kindRows,
   type KindRow,
+  subjectOf,
   type ReportOrigin,
   type Subject,
 } from './report-model'
@@ -33,6 +34,7 @@ function Header({
   report,
   subject,
   origin,
+  originNote,
   agentLabels,
   setups,
   onSetup,
@@ -40,6 +42,7 @@ function Header({
   report: ExperimentReport
   subject: Subject
   origin: ReportOrigin | null
+  originNote?: string
   agentLabels: Record<string, string>
   setups: Subject['setup'][]
   onSetup: (id: string) => void
@@ -76,6 +79,7 @@ function Header({
           )}
           <ConfidenceBadge confidence={confidence} />
         </div>
+        {originNote && <p className="ev-quiet">{originNote}</p>}
         {setups.length > 1 && (
           <label htmlFor={setupId} className="ev-field ev-setup-pick">
             Setup
@@ -294,20 +298,24 @@ function Cases({ subject }: { subject: Subject }) {
   )
 }
 
-// The scorecard of one agent setup: readiness, the three numbers, results by kind of test and the cases that did not pass.
+// The scorecard of one agent setup: readiness, the three numbers, the cases that did not pass, results by kind of test and the closed panels.
 export function Scorecard({
   report,
-  subject,
+  setupId = '',
   origin,
-  agentLabels,
+  originNote,
+  agentLabels = {},
   onSetup,
 }: {
   report: ExperimentReport
-  subject: Subject
+  // The setup to show; an empty or unknown id shows the first one with a verdict.
+  setupId?: string
   origin: ReportOrigin | null
-  agentLabels: Record<string, string>
+  originNote?: string
+  agentLabels?: Record<string, string>
   onSetup: (id: string) => void
 }) {
+  const subject = subjectOf(report, setupId)
   const setups = report.configs.filter(
     (config) => config.id !== subject.reference.id,
   )
@@ -323,13 +331,14 @@ export function Scorecard({
         report={report}
         subject={subject}
         origin={origin}
+        originNote={originNote}
         agentLabels={agentLabels}
         setups={setups}
         onSetup={onSetup}
       />
       <Tiles subject={subject} />
-      <Kinds rows={kinds} compared={subject.comparison !== null} />
       <Cases subject={subject} />
+      <Kinds rows={kinds} compared={subject.comparison !== null} />
       <ReportPanels report={report} subject={subject} kinds={kinds} />
     </article>
   )

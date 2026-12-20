@@ -5,7 +5,6 @@ import {
   type ReportList as ReportListSource,
 } from '../experiments-client'
 import { ReportList } from './ReportList'
-import { subjectOf, summaryOrigin } from './report-model'
 import { Scorecard } from './Scorecard'
 
 function Skeleton({ label }: { label: string }) {
@@ -54,7 +53,6 @@ export function EvaluateReportPage({
       : report
         ? `Showing the scorecard for ${report.title}`
         : 'No reports yet'
-  const origin = summaryOrigin(visible.find((item) => item.id === selectedId))
 
   return (
     <main className="secondary-view experiments-view ev-page">
@@ -109,8 +107,8 @@ export function EvaluateReportPage({
               <Scorecard
                 key={report.experiment_id}
                 report={report}
-                subject={subjectOf(report, pickedSetup)}
-                origin={origin}
+                setupId={pickedSetup}
+                origin="reference"
                 agentLabels={agentLabels}
                 onSetup={setPickedSetup}
               />

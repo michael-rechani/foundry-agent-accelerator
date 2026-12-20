@@ -89,14 +89,6 @@ export const originLabels: Record<ReportOrigin, string> = {
   reference: 'Reference report',
 }
 
-// A report the Lab ran itself says so; a committed one is a reference. A list that says neither shows no origin.
-export function summaryOrigin(
-  item: { origin?: unknown } | undefined,
-): ReportOrigin | null {
-  const origin = item?.origin
-  return origin === 'lab' || origin === 'reference' ? origin : null
-}
-
 const words = (slug: string) => {
   const spaced = slug.replace(/[-_]+/g, ' ').trim()
   return spaced ? spaced[0].toUpperCase() + spaced.slice(1) : slug

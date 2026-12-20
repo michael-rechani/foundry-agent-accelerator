@@ -293,22 +293,6 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-.eval-origin {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 10px;
-  margin: 8px 0 0;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--accent-strong);
-}
-.eval-origin-note {
-  color: var(--muted);
-  font-weight: 400;
-}
 
 /* Saved runs. */
 .eval-saved {

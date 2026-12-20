@@ -7,7 +7,13 @@
 .ev-page h4,
 .ev-page p,
 .ev-page ul,
-.ev-page dl {
+.ev-page dl,
+.ev-scorecard h2,
+.ev-scorecard h3,
+.ev-scorecard h4,
+.ev-scorecard p,
+.ev-scorecard ul,
+.ev-scorecard dl {
   margin: 0;
 }
 .ev-layout {
@@ -20,7 +26,7 @@
 .ev-main {
   min-width: 0;
 }
-.ev-page code {
+.ev-scorecard code {
   font-family: var(--mono);
   font-size: 0.92em;
 }
