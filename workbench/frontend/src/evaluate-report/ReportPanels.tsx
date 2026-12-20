@@ -1,0 +1,427 @@
+import type { ReactNode } from 'react'
+import { ExperimentChart } from '../ExperimentChart'
+import {
+  NOT_MEASURED,
+  chartPoints,
+  change,
+  comparisonFor,
+  dollars,
+  limitRows,
+  minutes,
+  modeMeanings,
+  percent,
+  perRunLabel,
+  priceSummary,
+  range,
+  resultFor,
+  routerLabel,
+  routerRows,
+  score,
+  seconds,
+  whole,
+  type ExperimentConfig,
+  type ExperimentReport,
+  type ExperimentResult,
+} from '../experiments'
+import {
+  readinessFor,
+  readinessLabels,
+  type KindRow,
+  type Subject,
+} from './report-model'
+
+const Missing = () => <span className="ev-missing">{NOT_MEASURED}</span>
+const value = (text: string | null | undefined): ReactNode =>
+  text == null || text === NOT_MEASURED ? <Missing /> : text
+
+function Panel({
+  title,
+  hint,
+  children,
+}: {
+  title: string
+  hint?: string
+  children: ReactNode
+}) {
+  return (
+    <details className="ev-panel">
+      <summary>
+        <span className="ev-panel-title">{title}</span>
+        {hint && <span className="ev-panel-hint">{hint}</span>}
+      </summary>
+      <div className="ev-panel-body">{children}</div>
+    </details>
+  )
+}
+
+function Grid({
+  caption,
+  columns,
+  rows,
+}: {
+  caption: string
+  columns: string[]
+  rows: { key: string; cells: ReactNode[] }[]
+}) {
+  return (
+    <div className="ev-table-wrap">
+      <table className="ev-table">
+        <caption className="visually-hidden">{caption}</caption>
+        <thead>
+          <tr>
+            {columns.map((name, index) => (
+              <th key={name} scope="col" className={index ? 'ev-num' : ''}>
+                {name}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.key}>
+              {row.cells.map((cell, index) =>
+                index === 0 ? (
+                  <th key={index} scope="row">
+                    {cell}
+                  </th>
+                ) : (
+                  <td key={index} className="ev-num">
+                    {cell}
+                  </td>
+                ),
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+const changeText = (
+  delta: number | null | undefined,
+  unit: 'points' | 'percent',
+) => (delta == null ? null : (change(delta, unit, 'higher')?.text ?? null))
+
+// The reference setup and this one side by side, for anyone who wants the full comparison.
+function CompareWithReference({
+  report,
+  subject,
+  kinds,
+}: {
+  report: ExperimentReport
+  subject: Subject
+  kinds: KindRow[]
+}) {
+  const { reference, setup, referenceResult: ref, result: own } = subject
+  const comparison = subject.comparison!
+  const pairs: {
+    label: string
+    pick: (result: ExperimentResult) => string | null
+    delta: string | null
+  }[] = [
+    {
+      label: 'Pass rate',
+      pick: (result) => percent(result.pass_rate?.mean ?? null),
+      delta: changeText(comparison.pass_rate_delta, 'points'),
+    },
+    {
+      label: 'Typical reply',
+      pick: (result) => seconds(result.latency_s?.p50 ?? null),
+      delta: changeText(comparison.latency_p50_delta_pct, 'percent'),
+    },
+    {
+      label: 'Slow replies',
+      pick: (result) => seconds(result.latency_s?.p95 ?? null),
+      delta: null,
+    },
+    {
+      label: 'Cost per 100 conversations',
+      pick: (result) => dollars(result.cost_per_100_conversations_usd),
+      delta: changeText(comparison.cost_delta_pct, 'percent'),
+    },
+    ...kinds.map((kind) => ({
+      label: `${kind.title} pass rate`,
+      pick: (result: ExperimentResult) =>
+        percent(result.category_pass_rates[kind.name] ?? null),
+      delta: kind.delta,
+    })),
+  ]
+  const others = report.configs.length > 2
+  const points = chartPoints(report)
+  return (
+    <Panel
+      title="Compare with the reference setup"
+      hint={`${setup.label} against ${reference.label}`}
+    >
+      <Grid
+        caption="This setup next to the reference setup"
+        columns={['Measure', reference.label, setup.label, 'Difference']}
+        rows={pairs.map((pair) => ({
+          key: pair.label,
+          cells: [
+            pair.label,
+            ref ? value(pair.pick(ref)) : <Missing key="ref" />,
+            own ? value(pair.pick(own)) : <Missing key="own" />,
+            pair.delta ?? (
+              <span key="delta" className="ev-missing">
+                &ndash;
+              </span>
+            ),
+          ],
+        }))}
+      />
+      {others && (
+        <>
+          <h4>All setups in this report</h4>
+          <Grid
+            caption="Every setup in this report"
+            columns={[
+              'Setup',
+              'Pass rate',
+              'Typical reply',
+              'Cost',
+              'Readiness',
+            ]}
+            rows={report.configs.map((config) => {
+              const result = resultFor(report, config.id)
+              const verdict = comparisonFor(report, config.id)?.verdict
+              return {
+                key: config.id,
+                cells: [
+                  config.id === reference.id
+                    ? `${config.label} (reference)`
+                    : config.label,
+                  value(percent(result?.pass_rate?.mean ?? null)),
+                  value(seconds(result?.latency_s?.p50 ?? null)),
+                  value(
+                    dollars(result?.cost_per_100_conversations_usd ?? null),
+                  ),
+                  config.id === reference.id
+                    ? 'Reference'
+                    : readinessLabels[readinessFor(verdict)],
+                ],
+              }
+            })}
+          />
+        </>
+      )}
+      {points.length >= 3 && (
+        <>
+          <h4>Quality and speed</h4>
+          <ExperimentChart
+            points={points}
+            baselineId={report.baseline_config_id}
+            selectedId={setup.id}
+          />
+        </>
+      )}
+    </Panel>
+  )
+}
+
+const facts: { label: string; get: (c: ExperimentConfig) => ReactNode }[] = [
+  {
+    label: 'Model',
+    get: (c) =>
+      c.model ? <code className="model-code">{c.model}</code> : null,
+  },
+  {
+    label: 'Router',
+    get: (c) => (c.router ? routerLabel(c.router) : 'Not used'),
+  },
+  { label: 'Thinking effort', get: (c) => c.reasoning_effort },
+  { label: 'Instructions version', get: (c) => c.instructions_version },
+  {
+    label: 'Tools',
+    get: (c) => (c.tools.length ? c.tools.join(', ') : 'None'),
+  },
+  {
+    label: 'Snapshots',
+    get: (c) =>
+      typeof c.snapshots === 'boolean' ? (c.snapshots ? 'On' : 'Off') : null,
+  },
+  {
+    label: 'Idle timeout',
+    get: (c) =>
+      c.idle_timeout_minutes == null ? null : minutes(c.idle_timeout_minutes),
+  },
+]
+
+function measurements(result: ExperimentResult): [string, string | null][] {
+  const judge = result.judge_score
+  const shown = judge && judge.mean !== null ? score(judge) : null
+  const tokens = result.tokens
+  const parts = [
+    tokens?.input_mean != null ? `${whole(tokens.input_mean)} in` : null,
+    tokens?.output_mean != null ? `${whole(tokens.output_mean)} out` : null,
+  ].filter((part) => part !== null)
+  return [
+    [
+      'First reply',
+      result.latency_s?.first_reply_p50 == null
+        ? null
+        : seconds(result.latency_s.first_reply_p50),
+    ],
+    [
+      'Cold start',
+      result.cold_start_s == null ? null : seconds(result.cold_start_s),
+    ],
+    [
+      'Judge score',
+      shown
+        ? shown.detail
+          ? `${shown.value} (${shown.detail})`
+          : shown.value
+        : null,
+    ],
+    ['Tokens per case', parts.length ? parts.join(', ') : null],
+    [
+      'Lowest to highest run',
+      range(result.pass_rate?.min ?? null, result.pass_rate?.max ?? null),
+    ],
+    ['Pass rate of each run', perRunLabel(result.pass_rate?.per_repeat)],
+  ]
+}
+
+function MoreMeasurements({ subject }: { subject: Subject }) {
+  const { setup, result } = subject
+  const rows = result ? measurements(result) : []
+  const picks = routerRows(result?.router_picks ?? null)
+  return (
+    <Panel title="More measurements and setup" hint={setup.label}>
+      {rows.length > 0 && (
+        <dl className="ev-facts">
+          {rows.map(([label, text]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value(text)}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <h4>Setup</h4>
+      <dl className="ev-facts">
+        {facts.map(({ label, get }) => {
+          const shown = get(setup)
+          return (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>
+                {shown == null || shown === '' ? (
+                  <span className="ev-missing">Not reported</span>
+                ) : (
+                  shown
+                )}
+              </dd>
+            </div>
+          )
+        })}
+      </dl>
+      {picks.length > 0 && (
+        <>
+          <h4>Models the router picked</h4>
+          <Grid
+            caption="Models the router picked"
+            columns={['Model', 'Cases', 'Share']}
+            rows={picks.map((row) => ({
+              key: row.model,
+              cells: [
+                <code key="m" className="model-code">
+                  {row.model}
+                </code>,
+                whole(row.count),
+                percent(row.share),
+              ],
+            }))}
+          />
+        </>
+      )}
+    </Panel>
+  )
+}
+
+function MethodAndLimits({ report }: { report: ExperimentReport }) {
+  const rules = limitRows(report.thresholds)
+  const prices = priceSummary(report.price_table)
+  return (
+    <Panel
+      title="Method and limits"
+      hint="What this report does not show and how readiness is decided"
+    >
+      <h4>What this report does not show</h4>
+      {report.limits.length ? (
+        <ul className="ev-list">
+          {report.limits.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+      ) : (
+        <p>This report lists no limits. That does not mean there are none.</p>
+      )}
+      {rules.length > 0 && (
+        <>
+          <h4>How readiness is decided</h4>
+          <dl className="ev-facts">
+            {rules.map((rule) => (
+              <div key={rule.label}>
+                <dt>{rule.label}</dt>
+                <dd>{rule.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </>
+      )}
+      <h4>Where the numbers came from</h4>
+      <p>{modeMeanings[report.mode]}</p>
+      {report.notes.length > 0 && (
+        <ul className="ev-list">
+          {report.notes.map((note) => (
+            <li key={note}>{note}</li>
+          ))}
+        </ul>
+      )}
+      {prices.length > 0 && <p>{prices.join('. ')}.</p>}
+      {report.sources.length > 0 && (
+        <ul className="ev-list">
+          {report.sources.map((source) => (
+            <li key={`${source.kind}/${source.ref}`}>
+              {source.kind && `${source.kind}: `}
+              {source.ref}
+              {source.note && ` \u2013 ${source.note}`}
+            </li>
+          ))}
+        </ul>
+      )}
+      <h4>Run your own evaluation</h4>
+      <p>
+        Preview the plan and its cost offline with{' '}
+        <code>
+          python evaluations/experiments.py plan {'<experiment file>'}
+        </code>
+        . Nothing is sent. A live run costs money and needs approval. The steps
+        are in <code>docs/experiments.md</code>.
+      </p>
+    </Panel>
+  )
+}
+
+export function ReportPanels({
+  report,
+  subject,
+  kinds,
+}: {
+  report: ExperimentReport
+  subject: Subject
+  kinds: KindRow[]
+}) {
+  return (
+    <div className="ev-panels">
+      {subject.comparison && (
+        <CompareWithReference report={report} subject={subject} kinds={kinds} />
+      )}
+      <MoreMeasurements subject={subject} />
+      <MethodAndLimits report={report} />
+    </div>
+  )
+}
