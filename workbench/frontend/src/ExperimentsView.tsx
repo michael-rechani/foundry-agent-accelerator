@@ -23,6 +23,7 @@ import {
   perRunLabel,
   priceSummary,
   range,
+  reportAgents,
   resultFor,
   routerLabel,
   routerRows,
@@ -726,14 +727,24 @@ function Report({
 export function ExperimentsView({
   list,
   requestedReport = '',
+  requestedAgent = '',
+  agentLabels = {},
 }: {
   list: ReportList
   requestedReport?: string
+  requestedAgent?: string
+  // Display names for agent slugs; a slug with no name is shown as it is.
+  agentLabels?: Record<string, string>
 }) {
   const reportId = useId()
   const setupId = useId()
-  const experiments = useExperiments(list, requestedReport)
-  const { reports, listError, selectedId, report, reportError } = experiments
+  const agentId = useId()
+  const [pickedAgent, setPickedAgent] = useState(requestedAgent)
+  const agents = reportAgents(list.reports ?? [])
+  const agent = agents.includes(pickedAgent) ? pickedAgent : ''
+  const experiments = useExperiments(list, requestedReport, agent)
+  const { reports, visible, listError, selectedId, report, reportError } =
+    experiments
   const [pickedSetup, setPickedSetup] = useState('')
   const candidates =
     report?.configs.filter(
@@ -770,9 +781,27 @@ export function ExperimentsView({
         <p className="exp-quiet">
           No reports yet. They appear here once they are added to the Lab image.
         </p>
-      ) : reports.length > 1 || candidates.length > 1 ? (
+      ) : agents.length > 1 || visible.length > 1 || candidates.length > 1 ? (
         <div className="exp-controls">
-          {reports.length > 1 && (
+          {agents.length > 1 && (
+            <label htmlFor={agentId}>
+              Agent
+              <select
+                id={agentId}
+                aria-label="Agent"
+                value={agent}
+                onChange={(event) => setPickedAgent(event.target.value)}
+              >
+                <option value="">All agents</option>
+                {agents.map((slug) => (
+                  <option key={slug} value={slug}>
+                    {agentLabels[slug] ?? slug}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {visible.length > 1 && (
             <label htmlFor={reportId}>
               Report
               <select
@@ -780,7 +809,7 @@ export function ExperimentsView({
                 value={selectedId}
                 onChange={(event) => experiments.select(event.target.value)}
               >
-                {reports.map((item) => (
+                {visible.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.title} ({dateLabel(item.created_at)})
                   </option>

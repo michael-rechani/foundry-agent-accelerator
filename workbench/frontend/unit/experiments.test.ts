@@ -9,7 +9,9 @@ import {
   chartPoints,
   comparisonFor,
   defaultReportId,
+  reportAgents,
   reportForAgent,
+  reportsForAgent,
   dollars,
   groupFailures,
   headline,
@@ -489,6 +491,24 @@ describe('the optional fields of a report', () => {
     )
     assert.equal(reportForAgent(reports, 'finance-billing'), '')
     assert.equal(reportForAgent(null, 'finance-billing'), '')
+  })
+
+  it('narrows the reports to one agent and lists the agents that have reports', () => {
+    const summary = (id: string, agents: string[]) =>
+      ({ id, mode: 'recorded', config_count: 2, agents }) as ReportSummary
+    const reports = [
+      summary('both', ['support', 'intake']),
+      summary('intake-only', ['intake']),
+      summary('none', []),
+    ]
+    assert.deepEqual(reportAgents(reports), ['intake', 'support'])
+    assert.deepEqual(reportAgents([summary('none', [])]), [])
+    assert.deepEqual(
+      reportsForAgent(reports, 'intake').map((item) => item.id),
+      ['both', 'intake-only'],
+    )
+    assert.equal(reportsForAgent(reports, '').length, 3)
+    assert.equal(reportForAgent(reports, 'support'), 'both')
   })
 
   it('names the baseline and says what was not measured', () => {

@@ -715,11 +715,21 @@ export function defaultReportId(reports: ReportSummary[]) {
   )
 }
 
-// The first report that tests this agent, which is the one the library's Evaluate action opens.
-// The sample is skipped, since it is not a real result.
+// The reports that include this agent. An empty agent means every report.
+export function reportsForAgent(reports: ReportSummary[], agent: string) {
+  return agent ? reports.filter((item) => item.agents.includes(agent)) : reports
+}
+
+// The agents that any report covers, in name order. Reports are keyed by setup, so this is read from each
+// report's list of agents.
+export function reportAgents(reports: ReportSummary[]) {
+  return [...new Set(reports.flatMap((item) => item.agents))].sort()
+}
+
+// The report the library's Evaluate action opens for this agent: the same pick the Evaluate page makes
+// once it is narrowed to that agent. It is empty when no report includes the agent.
 export function reportForAgent(reports: ReportSummary[] | null, agent: string) {
-  const found = reports?.filter((item) => item.agents.includes(agent)) ?? []
-  return (found.find((item) => !isSampleReport(item.id)) ?? found[0])?.id ?? ''
+  return defaultReportId(reportsForAgent(reports ?? [], agent))
 }
 
 export function routerRows(picks: Record<string, number> | null): RouterRow[] {

@@ -211,7 +211,9 @@ not recomputed from per-run rows, because no per-run rows were committed. Their
 **Evaluate** (`/#experiments`) is always in the sidebar. **Experiments** shows
 a report as one plain sentence, a verdict and three numbers: quality, speed and
 cost. **Performance & pricing** is a separate tab. The page opens on the newest
-live report. Pick a report and a setup to compare with the baseline. Open **Limits
+live report. Pick a report and a setup to compare with the baseline. When more
+than one agent has reports, an **Agent** picker narrows the list to one agent;
+the library's **Evaluate** action sets it for you. Open **Limits
 and method** for the caveats and the rules behind a verdict, and **Details** for
 the rest. The runner does not emit the `improvement` verdict yet; the page is
 ready for it.

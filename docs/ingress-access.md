@@ -117,6 +117,14 @@ Front Door path); customers don't use it self-service yet.**
 | Opt-in Microsoft Entra sign-in (`entra_auth_enabled = true`) | Container Apps EasyAuth (secretless OIDC or Key Vault client secret), creator allowlists, `created_by` attribution, and per-owner (`owner:<oid>`) saved chats. Verified live in `westus3` dev Lab ([#278](https://github.com/michael-rechani/foundry-agent-accelerator/issues/278)); created-agent setups stay shared. |
 | Confidential multi-user production | Adds per-agent least-privilege identities, tamper-evident auditing, and customer-data governance beyond the sample Lab. |
 
+> [!NOTE]
+> IP allow-lists don't work well for people behind Global Secure Access or any
+> network whose outbound IPs change. Their address isn't stable, so you'd block
+> the right people or have to open a wide range. Use Entra sign-in as the lock
+> instead (see [Turn on Entra sign-in](lab-pages-and-access.md#turn-on-entra-sign-in)).
+> In a customer tenant, an admin of that tenant must grant consent for the app
+> once before anyone can sign in.
+
 ## Pattern A: Application Gateway WAF v2
 
 ```text

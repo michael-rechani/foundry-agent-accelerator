@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="930" viewBox="0 0 1600 930" role="img" aria-labelledby="title desc" style="max-width:100%;height:auto">
   <title id="title">How the Lab handles a request</title>
-  <desc id="desc">A browser on an approved network, such as through Azure Front Door with Microsoft Entra ID sign-in or an approved IP allow-list, sends an HTTPS request to the Lab with no Azure keys in the browser (step 1). The Lab is a React web app and FastAPI API in an internal Azure Container Apps environment. It offers Foundry Agent Lab Try an agent (Chat and Voice Live), Build your own (Design in plain English with downloadable .agent-bundle.zip packages, Start from a template, and Published agents), Recent chats, and Developer tools, accepts only the configured catalog, and signs in to Azure services with managed identity. The Lab calls Microsoft Foundry Agent Service through a private endpoint using the configured model deployment (model-router by default) (step 2), and the agent result returns to the Lab (step 3). The Lab returns the response to the browser (step 4). Separately, only when a record is saved, the Lab writes Azure Cosmos DB records: chats only when requested and created-agent metadata; this is not an automatic transcript save (step 5). Azure API Management is optional, outside the default flow, not deployed by default, and not required by the Lab. Caveats: use fictional data only; Microsoft Entra ID sign-in is opt-in and off by default, so saved records are shared until Entra sign-in is enabled for owner-scoped history.</desc>
+  <desc id="desc">A browser on an approved network, such as through Azure Front Door with Microsoft Entra ID sign-in or an approved IP allow-list, sends an HTTPS request to the Lab with no Azure keys in the browser (step 1). The Lab is a React web app and FastAPI API in an internal Azure Container Apps environment. It offers Foundry Agent Lab Evaluate (Experiments and Performance &amp; pricing), Agent library (Chat and Voice Live, plus New agent with Design in plain English and downloadable .agent-bundle.zip packages, Start from a template, and Published agents), Troubleshoot, Recent chats, and Developer tools, accepts only the configured catalog, and signs in to Azure services with managed identity. The Lab calls Microsoft Foundry Agent Service through a private endpoint using the configured model deployment (model-router by default) (step 2), and the agent result returns to the Lab (step 3). The Lab returns the response to the browser (step 4). Separately, only when a record is saved, the Lab writes Azure Cosmos DB records: chats only when requested and created-agent metadata; this is not an automatic transcript save (step 5). Azure API Management is optional, outside the default flow, not deployed by default, and not required by the Lab. Caveats: use fictional data only; Microsoft Entra ID sign-in is opt-in and off by default, so saved records are shared until Entra sign-in is enabled for owner-scoped history.</desc>
   <defs>
     <marker id="blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
       <path d="M0 0L10 5L0 10z" fill="#0078d4"/>
@@ -60,10 +60,10 @@
   <text x="556" y="334" class="detail">No browser Azure credentials</text>
   <rect x="540" y="382" width="428" height="176" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
   <text x="556" y="418" class="name">What people do in the Lab</text>
-  <text x="556" y="450" class="detail">Try flagship Chat &amp; Voice Live agents</text>
-  <text x="556" y="476" class="detail">Design, customize, or export .agent-bundle.zip</text>
-  <text x="556" y="502" class="detail">Start from a template &amp; publish to Foundry</text>
-  <text x="556" y="528" class="detail">Reopen Recent chats &amp; Developer tools</text>
+  <text x="556" y="450" class="detail">Evaluate agent setups on quality and cost</text>
+  <text x="556" y="476" class="detail">Chat or talk to library agents</text>
+  <text x="556" y="502" class="detail">Design or use a template, then publish</text>
+  <text x="556" y="528" class="detail">Troubleshoot &amp; reopen Recent chats</text>
   <rect x="540" y="584" width="428" height="84" rx="10" fill="#fff" stroke="#aebdcb" stroke-width="1.5"/>
   <image href="azure-icons/managed-identity.svg" x="552" y="596" width="34" height="34"/>
   <text x="596" y="620" class="name">Managed identity</text>

@@ -4,6 +4,7 @@ import {
   defaultReportId,
   parseReport,
   parseReportList,
+  reportsForAgent,
   type ExperimentReport,
   type ReportSummary,
 } from './experiments'
@@ -24,6 +25,8 @@ export function experimentProblem(problem: unknown, fallback: string) {
 
 export type ExperimentsState = {
   reports: ReportSummary[] | null
+  // The reports that match the agent filter.
+  visible: ReportSummary[]
   listError: string
   selectedId: string
   select: (id: string) => void
@@ -67,10 +70,11 @@ export function useReportList(needed: boolean): ReportList {
 }
 
 // Loads the report that is picked. It opens on `requestedId` when the list has it, and on the best default
-// otherwise.
+// otherwise, among the reports that include `agent` (all of them when it is empty).
 export function useExperiments(
   list: ReportList,
   requestedId = '',
+  agent = '',
 ): ExperimentsState {
   const { reports, error: listError } = list
   const [picked, setPicked] = useState(requestedId)
@@ -79,10 +83,11 @@ export function useExperiments(
   const [attempt, setAttempt] = useState(0)
   const seen = useRef(new Map<string, ExperimentReport>())
 
+  const visible = reportsForAgent(reports ?? [], agent)
   const selectedId =
-    picked && reports?.some((item) => item.id === picked)
+    picked && visible.some((item) => item.id === picked)
       ? picked
-      : defaultReportId(reports ?? [])
+      : defaultReportId(visible)
 
   useEffect(() => {
     if (!selectedId || loaded?.experiment_id === selectedId) return
@@ -118,6 +123,7 @@ export function useExperiments(
 
   return {
     reports,
+    visible,
     listError,
     selectedId,
     select,
