@@ -1,19 +1,20 @@
 /* Evaluate an agent: a short guided form, a live run, and saved runs. */
 .eval-view .section-heading p {
-  max-width: 560px;
+  max-width: none;
 }
 .eval-form {
   display: grid;
-  gap: 14px;
-  margin-top: 24px;
+  gap: 12px;
+  margin-top: 4px;
 }
 .eval-step {
   display: grid;
   gap: 12px;
-  padding: 18px 20px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface);
+  padding: 16px 18px;
+  border: 1px solid var(--ev-card-line);
+  border-radius: var(--ev-radius);
+  background: var(--ev-card-bg);
+  box-shadow: var(--ev-shadow);
 }
 .eval-step h2,
 .eval-saved h2 {
@@ -21,17 +22,19 @@
   align-items: center;
   gap: 10px;
   margin: 0;
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 650;
 }
 .eval-number {
   display: inline-grid;
   place-items: center;
   width: 22px;
   height: 22px;
-  border-radius: 50%;
-  background: var(--accent-soft);
+  border: 1px solid var(--ev-info-line);
+  border-radius: 7px;
+  background: var(--ev-info-soft);
   color: var(--accent-strong);
+  font-family: var(--mono);
   font-size: 12px;
   font-weight: 600;
 }
@@ -47,9 +50,9 @@
 .eval-field textarea {
   max-width: 100%;
   padding: 9px 11px;
-  border: 1px solid var(--field-line);
-  border-radius: 6px;
-  background: var(--bg);
+  border: 1px solid var(--ev-card-line);
+  border-radius: 8px;
+  background: var(--ev-inset);
   color: var(--text);
   font: inherit;
   font-size: 13px;
@@ -103,17 +106,18 @@
   align-items: flex-start;
   gap: 12px;
   padding: 12px 14px;
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  background: var(--bg);
+  border: 1px solid var(--ev-card-line);
+  border-radius: 10px;
+  background: var(--ev-inset);
   cursor: pointer;
+  transition: border-color 0.12s ease-out;
 }
 .eval-set:hover {
-  background: var(--surface-hover);
+  border-color: var(--ev-info-line);
 }
 .eval-set-on {
   border-color: var(--accent);
-  background: var(--accent-tint);
+  background: var(--ev-info-soft);
   box-shadow: 0 0 0 1px var(--accent);
 }
 .eval-set:has(input:focus-visible) {
@@ -148,17 +152,21 @@
 }
 .eval-figures div {
   padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface-subtle);
+  border: 1px solid var(--ev-card-line);
+  border-radius: 10px;
+  background: var(--ev-inset);
 }
 .eval-figures dt {
-  color: var(--muted);
+  color: var(--text-secondary);
   font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 .eval-figures dd {
   margin: 4px 0 0;
-  font-size: 17px;
+  font-family: var(--mono);
+  font-size: 20px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -196,12 +204,13 @@
   background: var(--accent-fill-hover);
 }
 .eval-secondary {
-  border: 1px solid var(--line-strong);
-  background: var(--surface);
+  border: 1px solid var(--ev-card-line);
+  background: var(--ev-card);
   color: var(--text);
 }
 .eval-secondary:hover:not(:disabled) {
-  background: var(--surface-hover);
+  border-color: var(--ev-info-line);
+  background: var(--ev-info-soft);
 }
 .eval-primary:disabled,
 .eval-secondary:disabled {
@@ -224,12 +233,13 @@
 .eval-run {
   display: grid;
   gap: 14px;
-  margin-top: 24px;
+  margin-top: 4px;
 }
 .eval-run h2 {
   margin: 0;
-  font-size: 20px;
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
 }
 .eval-run h2:focus {
   outline: none;
@@ -268,10 +278,11 @@
 .eval-progress {
   display: grid;
   gap: 12px;
-  padding: 18px 20px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface);
+  padding: 16px 18px;
+  border: 1px solid var(--ev-card-line);
+  border-radius: var(--ev-radius);
+  background: var(--ev-card-bg);
+  box-shadow: var(--ev-shadow);
 }
 .eval-progress progress,
 .eval-spend meter {
@@ -298,9 +309,9 @@
 .eval-saved {
   display: grid;
   gap: 10px;
-  margin-top: 32px;
-  padding-top: 24px;
-  border-top: 1px solid var(--line);
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--ev-card-line);
 }
 .eval-saved .exp-quiet {
   margin-top: 0;
@@ -318,9 +329,10 @@
   justify-content: space-between;
   gap: 16px;
   padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface);
+  border: 1px solid var(--ev-card-line);
+  border-radius: 10px;
+  background: var(--ev-card-bg);
+  box-shadow: var(--ev-shadow);
 }
 .eval-saved-text {
   display: grid;

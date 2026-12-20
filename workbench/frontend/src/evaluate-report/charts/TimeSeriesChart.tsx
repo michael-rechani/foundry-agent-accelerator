@@ -1,5 +1,5 @@
-import { useRef, useState, type KeyboardEvent } from 'react'
-import type { LineBox } from './geometry'
+import { useId, useRef, useState, type KeyboardEvent } from 'react'
+import { statusWords, type LineBox, type Threshold } from './geometry'
 import {
   MIN_SERIES_POINTS,
   axisLabel,
@@ -10,6 +10,7 @@ import {
   type TimeSeries,
 } from './timeseries'
 import { ChartLowData } from './LineChart'
+import { LimitLine } from './LimitLine'
 
 export type TimeSeriesChartProps = {
   // The name of the chart. It is also what a screen reader hears first.
@@ -20,7 +21,7 @@ export type TimeSeriesChartProps = {
   series: TimeSeries[]
   format: (value: number) => string
   // A dashed limit line, for example the readiness limit.
-  threshold?: { value: number; label: string } | null
+  threshold?: Threshold | null
   clamp?: [number, number]
   // Called with the moment's key when a point is clicked, or when Enter or Space is pressed on it.
   onSelect?: (key: string) => void
@@ -65,6 +66,7 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
     wide = false,
   } = props
   const BOX = wide ? WIDE_BOX : NARROW_BOX
+  const gradientBase = `ev-ts-${useId().replace(/[^a-zA-Z0-9]/g, '')}`
   const [shown, setShown] = useState<number | null>(null)
   const [roving, setRoving] = useState(0)
   const markers = useRef<(SVGGElement | null)[]>([])
@@ -79,6 +81,8 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
               {
                 label: `${item.name} \u00b7 ${moments[index].when}`,
                 value,
+                tone: item.tone,
+                status: item.status?.(value),
               },
             ],
       ),
@@ -91,6 +95,9 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
         note={note}
         explain={props.lowDataText}
         emptyText={props.emptyText}
+        threshold={threshold}
+        clamp={clamp}
+        tone={series[0]?.tone}
       />
     )
   }
@@ -113,11 +120,12 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
     .filter((index) => series.some((item) => item.values[index] !== null))
   const textFor = (index: number) =>
     series
-      .map((item) =>
-        item.values[index] === null
-          ? `${item.name} not measured`
-          : `${item.name} ${format(item.values[index] as number)}`,
-      )
+      .map((item) => {
+        const value = item.values[index]
+        if (value === null) return `${item.name} not measured`
+        const rated = item.status?.(value)
+        return `${item.name} ${format(value)}${rated ? ` (${statusWords[rated].toLowerCase()})` : ''}`
+      })
       .join(', ')
 
   const move = (position: number) => {
@@ -156,14 +164,15 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
     const lines = [
       moment.title,
       moment.when,
-      ...series.map((item) =>
-        item.values[tipIndex] === null
-          ? `${item.name}: not measured`
-          : `${item.name}: ${format(item.values[tipIndex] as number)}`,
-      ),
+      ...series.map((item) => {
+        const value = item.values[tipIndex]
+        if (value === null) return `${item.name}: not measured`
+        const rated = item.status?.(value)
+        return `${item.name}: ${format(value)}${rated ? ` \u00b7 ${statusWords[rated]}` : ''}`
+      }),
       ...(moment.detail ? [moment.detail] : []),
     ]
-    const width = Math.max(...lines.map((line) => line.length)) * CHAR + 22
+    const width = Math.max(...lines.map((line) => line.length)) * CHAR + 34
     const height = lines.length * LINE + 10
     const x = layout.xs[tipIndex]
     const ys = layout.series.flatMap((item) =>
@@ -192,6 +201,27 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
         role="group"
         aria-label={summary}
       >
+        <defs>
+          {series.map((item) => (
+            <linearGradient
+              key={item.id}
+              id={`${gradientBase}-${item.id}`}
+              x1="0"
+              y1="0"
+              x2="0"
+              y2="1"
+            >
+              <stop
+                className={`ev-lc-stop-top ev-tone-${item.tone}`}
+                offset="0%"
+              />
+              <stop
+                className={`ev-lc-stop-bottom ev-tone-${item.tone}`}
+                offset="100%"
+              />
+            </linearGradient>
+          ))}
+        </defs>
         {layout.ticks.map((tick) => (
           <g key={tick.value}>
             <line
@@ -231,25 +261,15 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
           </text>
         ))}
         {threshold && layout.thresholdY !== null && (
-          <g className="ev-lc-limit">
-            <line
-              x1={BOX.left}
-              x2={right}
-              y1={layout.thresholdY}
-              y2={layout.thresholdY}
-            />
-            <text
-              x={right}
-              y={
-                layout.thresholdY - 7 < BOX.top
-                  ? layout.thresholdY + 14
-                  : layout.thresholdY - 7
-              }
-              textAnchor="end"
-            >
-              {`${threshold.label} ${format(threshold.value)}`}
-            </text>
-          </g>
+          <LimitLine
+            threshold={threshold}
+            y={layout.thresholdY}
+            left={BOX.left}
+            right={right}
+            top={BOX.top}
+            floor={floor}
+            text={`${threshold.label} ${format(threshold.value)}`}
+          />
         )}
         {tip && (
           <line
@@ -262,25 +282,41 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
         )}
         {series.map((item, position) => {
           const drawn = layout.series[position]
+          const latest = drawn.dots[drawn.dots.length - 1]
           return (
             <g key={item.id} className={`ev-ts-series ev-tone-${item.tone}`}>
-              {!several && drawn.area && (
-                <path className="ev-ts-area" d={drawn.area} />
+              {drawn.area && (
+                <path
+                  className="ev-ts-area"
+                  d={drawn.area}
+                  fill={`url(#${gradientBase}-${item.id})`}
+                />
               )}
               <path
                 className={`ev-lc-line${position > 0 ? ' ev-ts-second' : ''}`}
                 d={drawn.line}
                 pathLength="1"
               />
-              {drawn.dots.map((dot) => (
+              {latest && (
                 <circle
-                  key={dot.index}
-                  className="ev-lc-dot ev-ts-dot"
-                  cx={dot.x}
-                  cy={dot.y}
-                  r={dense ? 2.2 : 3.2}
+                  className="ev-lc-halo"
+                  cx={latest.x}
+                  cy={latest.y}
+                  r={dense ? 7 : 9}
                 />
-              ))}
+              )}
+              {drawn.dots.map((dot) => {
+                const rated = item.status?.(dot.value)
+                return (
+                  <circle
+                    key={dot.index}
+                    className={`ev-lc-dot ev-ts-dot${rated ? ` ev-st-${rated}` : ''}`}
+                    cx={dot.x}
+                    cy={dot.y}
+                    r={dense ? 2.2 : 3.4}
+                  />
+                )
+              })}
             </g>
           )
         })}
@@ -335,38 +371,54 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
               y={tip.y}
               width={tip.width}
               height={tip.height}
-              rx="6"
+              rx="8"
             />
-            {tip.lines.map((line, index) => (
-              <text
-                key={line + index}
-                x={tip.x + 10}
-                y={tip.y + 17 + index * LINE}
-                className={
-                  index === 0
-                    ? 'ev-lc-tip-value'
-                    : index === 1
-                      ? 'ev-lc-tip-label'
-                      : 'ev-ts-tip-line'
-                }
-              >
-                {line}
-              </text>
-            ))}
+            {tip.lines.map((line, index) => {
+              const seriesIndex = index - 2
+              const coloured = seriesIndex >= 0 && seriesIndex < series.length
+              return (
+                <g key={line + index}>
+                  {coloured && (
+                    <circle
+                      className={`ev-lc-tip-dot ev-tone-${series[seriesIndex].tone}`}
+                      cx={tip.x + 15}
+                      cy={tip.y + 13.5 + index * LINE}
+                      r="3.5"
+                    />
+                  )}
+                  <text
+                    x={tip.x + (coloured ? 25 : 12)}
+                    y={tip.y + 17 + index * LINE}
+                    className={
+                      index === 0
+                        ? 'ev-lc-tip-value'
+                        : index === 1
+                          ? 'ev-lc-tip-label'
+                          : 'ev-ts-tip-line'
+                    }
+                  >
+                    {line}
+                  </text>
+                </g>
+              )
+            })}
           </g>
         )}
       </svg>
-      {several && (
+      {(several || threshold) && (
         <ul className="ev-ts-legend" aria-label="Lines">
-          {series.map((item, position) => (
+          {series.map((item) => (
             <li key={item.id} className={`ev-tone-${item.tone}`}>
-              <span
-                className={`ev-ts-swatch${position > 0 ? ' ev-ts-swatch-second' : ''}`}
-                aria-hidden="true"
-              />
+              <span className="ev-ts-swatch" aria-hidden="true" />
               {item.name}
             </li>
           ))}
+          {threshold && (
+            <li className="ev-ts-limit-key">
+              <span className="ev-ts-swatch-limit" aria-hidden="true" />
+              {`${threshold.label} ${format(threshold.value)}`}
+            </li>
+          )}
         </ul>
       )}
       <table className="visually-hidden">
@@ -387,13 +439,17 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
             <tr key={moment.key}>
               <th scope="row">{moment.title}</th>
               <td>{moment.when}</td>
-              {series.map((item) => (
-                <td key={item.id}>
-                  {item.values[index] === null
-                    ? 'Not measured'
-                    : format(item.values[index] as number)}
-                </td>
-              ))}
+              {series.map((item) => {
+                const value = item.values[index]
+                if (value === null) return <td key={item.id}>Not measured</td>
+                const rated = item.status?.(value)
+                return (
+                  <td key={item.id}>
+                    {format(value)}
+                    {rated ? ` (${statusWords[rated]})` : ''}
+                  </td>
+                )
+              })}
             </tr>
           ))}
         </tbody>

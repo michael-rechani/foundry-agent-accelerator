@@ -5,7 +5,10 @@ import {
   KpiRow,
   KpiTile,
   SeriesSparkline,
+  Sparkbars,
   TimeSeriesChart,
+  statusAgainst,
+  statusWords,
   type KpiTileProps,
 } from '../charts'
 import { useTrends } from './use-trends'
@@ -43,16 +46,23 @@ const origins: { id: OriginFilter; label: string }[] = [
 
 function Skeleton() {
   return (
-    <div className="ev-skeleton" aria-busy="true" aria-label="Loading trends">
-      <span className="ev-skeleton-line ev-skeleton-wide" />
+    <div
+      className="ev-skeleton tr-skeleton"
+      aria-busy="true"
+      aria-label="Loading trends"
+    >
+      <span className="ev-skeleton-line tr-skeleton-bar" />
       <div className="ev-skeleton-tiles tr-skeleton-tiles">
         <span className="ev-skeleton-block" />
         <span className="ev-skeleton-block" />
         <span className="ev-skeleton-block" />
         <span className="ev-skeleton-block" />
       </div>
-      <span className="ev-skeleton-line ev-skeleton-wide" />
-      <span className="ev-skeleton-line" />
+      <span className="ev-skeleton-block tr-skeleton-chart" />
+      <div className="tr-skeleton-pair">
+        <span className="ev-skeleton-block tr-skeleton-chart-small" />
+        <span className="ev-skeleton-block tr-skeleton-chart-small" />
+      </div>
     </div>
   )
 }
@@ -115,6 +125,7 @@ function tile(
   return (
     <KpiTile
       {...rest}
+      tone={tone}
       value={
         kpi.value === null ? (
           <span className="ev-missing">Not measured</span>
@@ -180,6 +191,10 @@ function Charts({
     ...filters,
     agent: agentLabel,
   })
+  const latestRate =
+    [...series.passRate].reverse().find((v) => v !== null) ?? null
+  const latestStatus =
+    latestRate === null ? null : statusAgainst(latestRate, data.readinessLimit)
 
   if (!points.length)
     return (
@@ -209,6 +224,10 @@ function Charts({
           sparkLabel: 'Pass rate over the range',
           tone: 'teal',
           clamp: [0, 1],
+          meter:
+            kpis.passRate.value === null
+              ? null
+              : { fraction: kpis.passRate.value, marker: data.readinessLimit },
         })}
         {tile({
           label: 'Typical reply',
@@ -235,6 +254,7 @@ function Charts({
         <KpiTile
           label="Runs"
           icon="kinds"
+          tone="violet"
           value={kpis.runs.value.toLocaleString('en-US')}
           unit={`in the last ${filters.days} days`}
           pill={
@@ -244,12 +264,34 @@ function Charts({
             />
           }
           caption={kpis.runs.caption}
+          spark={
+            <Sparkbars
+              label="Runs in each part of the range"
+              values={kpis.runs.buckets}
+              tone="violet"
+            />
+          }
         />
       </KpiRow>
       <div className="ev-charts">
         <ChartCard
           title="Quality"
           hint="Share of test cases passed, run by run."
+          meta={
+            latestRate === null ? undefined : (
+              <>
+                <span className="ev-chart-number ev-mono">
+                  {formatPercent(latestRate)}
+                </span>
+                <span className={`ev-chart-pill ev-st-${latestStatus}`}>
+                  {statusWords[latestStatus ?? 'pass']}
+                </span>
+                <span className="ev-chart-pill ev-mono">
+                  {`${rows.length} ${grouped ? 'day' : 'run'}${rows.length === 1 ? '' : 's'}`}
+                </span>
+              </>
+            )
+          }
           wide
         >
           <TimeSeriesChart
@@ -262,11 +304,16 @@ function Charts({
                 name: 'Pass rate',
                 tone: 'teal',
                 values: series.passRate,
+                status: (value) => statusAgainst(value, data.readinessLimit),
               },
             ]}
             format={formatPercent}
             clamp={[0, 1]}
-            threshold={{ value: data.readinessLimit, label: 'Readiness limit' }}
+            threshold={{
+              value: data.readinessLimit,
+              label: 'Readiness limit',
+              better: 'above',
+            }}
           />
         </ChartCard>
         <ChartCard title="Speed" hint="Time to reply, run by run.">

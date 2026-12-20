@@ -2,15 +2,47 @@
 // Uses erasable TypeScript only so `node --test` can import it directly.
 // Nothing here smooths, rounds away or makes up a value. Every drawn point is one the caller passed in.
 
-export type ChartTone = 'teal' | 'blue' | 'amber' | 'lime' | 'red'
+// `green` is the pass colour: use it for a result that meets its limit. The other tones are for plain series.
+export type ChartTone =
+  'teal' | 'blue' | 'amber' | 'lime' | 'red' | 'green' | 'violet' | 'orange'
 
 // The order the palette is handed out in when a chart has several unnamed series.
 export const toneOrder: ChartTone[] = ['teal', 'blue', 'amber', 'lime', 'red']
+
+// How one value sits against a limit: green, amber or red. The words go with the colour so it is never the only cue.
+export type PointStatus = 'pass' | 'watch' | 'fail'
+
+export const statusWords: Record<PointStatus, string> = {
+  pass: 'Meets the limit',
+  watch: 'Close to the limit',
+  fail: 'Below the limit',
+}
+
+// For a measure where higher is better, such as a pass rate. `margin` is how far under the limit still counts as close.
+export function statusAgainst(
+  value: number,
+  limit: number,
+  margin = 0.05,
+): PointStatus {
+  if (value >= limit) return 'pass'
+  return value >= limit - margin ? 'watch' : 'fail'
+}
+
+// A dashed limit line. `better` shades the side of the line that counts as good.
+export type Threshold = {
+  value: number
+  label: string
+  better?: 'above' | 'below'
+}
 
 export type LinePoint = {
   // The text under the point on the x axis and in its tooltip, for example "Repeat 2".
   label: string
   value: number
+  // Colours the marker and adds a word to the text alternative. Only set it when there is a limit to compare with.
+  status?: PointStatus
+  // Overrides the colour of this point, for a list of values from different series.
+  tone?: ChartTone
 }
 
 // A line needs at least this many points to be called a trend.
@@ -139,6 +171,26 @@ export function lineLayout(
   }
 }
 
+// Like lineLayout, but the points sit in the middle of equal slots, so one or two values still look placed rather than pushed to an edge.
+export function stripLayout(
+  points: readonly LinePoint[],
+  box: LineBox,
+  options: {
+    threshold?: number | null
+    clamp?: readonly [number, number]
+  } = {},
+): LineLayout {
+  const base = lineLayout(points, box, options)
+  const slot = (box.width - box.right - box.left) / Math.max(points.length, 1)
+  return {
+    ...base,
+    dots: base.dots.map((dot, index) => ({
+      ...dot,
+      x: trim(box.left + slot * (index + 0.5), 2),
+    })),
+  }
+}
+
 // Which x labels to print so they never touch: all of them when there are few, otherwise about `most` of them, always including the first and last.
 export function labelIndexes(count: number, most = 7): number[] {
   if (count <= most) return Array.from({ length: count }, (_, index) => index)
@@ -229,5 +281,6 @@ export function lineSummary(
       `Lowest ${format(low.value)} at ${low.label}, highest ${format(high.value)} at ${high.label}.`,
     )
   if (threshold) parts.push(`${threshold.label}: ${format(threshold.value)}.`)
+  if (last.status) parts.push(`Latest: ${statusWords[last.status]}.`)
   return parts.join(' ')
 }

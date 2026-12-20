@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import type { ChartTone } from './geometry'
 
 export type KpiIconName = 'quality' | 'speed' | 'cost' | 'models' | 'kinds'
 
@@ -54,6 +55,8 @@ export function KpiIcon({ name }: { name: KpiIconName }) {
 export type KpiTileProps = {
   label: string
   icon?: KpiIconName
+  // Colours the icon chip and the meter.
+  tone?: ChartTone
   // The big number, or a note that it was not measured.
   value: ReactNode
   // What the number counts, for example "typical reply".
@@ -66,6 +69,8 @@ export type KpiTileProps = {
   caption?: string | null
   // A Sparkline beside the number.
   spark?: ReactNode
+  // A thin bar under the number. `fraction` runs from 0 to 1; `marker` is a limit drawn across it.
+  meter?: { fraction: number; marker?: number } | null
 }
 
 // One headline number with an icon, a label and, when there is something to compare with, a small change in the corner.
@@ -73,18 +78,24 @@ export type KpiTileProps = {
 export function KpiTile({
   label,
   icon,
+  tone = 'blue',
   value,
   unit,
   note,
   pill,
   caption,
   spark,
+  meter,
 }: KpiTileProps) {
   return (
-    <li className="ev-tile ev-kpi">
+    <li className={`ev-tile ev-kpi ev-tone-${tone}`}>
       <div className="ev-kpi-head">
         <p className="ev-tile-label">
-          {icon && <KpiIcon name={icon} />}
+          {icon && (
+            <span className="ev-kpi-chip">
+              <KpiIcon name={icon} />
+            </span>
+          )}
           {label}
         </p>
         {pill}
@@ -94,6 +105,30 @@ export function KpiTile({
         {spark}
       </div>
       <p className="ev-tile-unit">{unit}</p>
+      {meter && (
+        <svg
+          className="ev-meter"
+          viewBox="0 0 100 6"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <rect className="ev-meter-track" width="100" height="6" rx="3" />
+          <rect
+            className="ev-meter-fill"
+            width={Math.max(0, Math.min(1, meter.fraction)) * 100}
+            height="6"
+            rx="3"
+          />
+          {meter.marker !== undefined && (
+            <rect
+              className="ev-meter-marker"
+              x={Math.max(0, Math.min(1, meter.marker)) * 100 - 0.5}
+              width="1"
+              height="6"
+            />
+          )}
+        </svg>
+      )}
       {note && <p className="ev-tile-note">{note}</p>}
       {caption && <p className="ev-tile-delta">{caption}</p>}
     </li>
