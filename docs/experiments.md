@@ -213,13 +213,24 @@ not recomputed from per-run rows, because no per-run rows were committed. Their
 ### See reports in the Lab
 
 **Evaluate** (`/#experiments`) is always in the sidebar. **Experiments** shows
-a report as one plain sentence, a verdict and three numbers: quality, speed and
-cost. **Performance & pricing** is a separate tab. The page opens on the newest
-live report. Pick a report and a setup to compare with the baseline. When more
-than one agent has reports, an **Agent** picker narrows the list to one agent;
-the library's **Evaluate** action sets it for you. Open **Limits
-and method** for the caveats and the rules behind a verdict, and **Details** for
-the rest. The runner does not emit the `improvement` verdict yet; the page is
+a report as an agent scorecard. The header names the agent, the test set
+(cases and repeats), the date and where the report came from, with a plain
+readiness statement taken from the existing verdict rules: ready to ship, needs
+attention or not ready. Three tiles show quality (pass rate), speed (typical
+and slow replies) and cost per 100 conversations. Below them come the cases
+that did not pass (a case the platform content filter blocked is labelled
+**Blocked**), then the pass rate for each kind of test. A small sample-size
+badge explains how much data stands behind the numbers.
+
+Reports are listed as cards on the left; the page opens on the newest live
+report. When a report has more than one setup, pick one, and the tiles show a
+small line comparing it with the reference setup. **Compare with the reference
+setup** holds the side-by-side numbers, **More measurements and setup** holds
+the rest, and **Method and limits** holds the caveats and the rules behind a
+verdict. All three are closed until opened. When more than one agent has
+reports, an **Agent** picker narrows the list to one agent; the library's
+**Evaluate** action sets it for you. **Performance & pricing** is a separate
+tab. The runner does not emit the `improvement` verdict yet; the page is
 ready for it.
 
 The page only reads the JSON files in `workbench/experiment_reports/`, which

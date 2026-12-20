@@ -23,7 +23,7 @@ import { ChatConversation } from './ChatConversation'
 import { ChatToast, type ToastTone } from './ChatToast'
 import { HistoryView, type SavedChat } from './HistoryView'
 import { PerformanceView } from './PerformanceView'
-import { ExperimentsView } from './ExperimentsView'
+import { EvaluateReportPage } from './evaluate-report/EvaluateReportPage'
 import { EvaluateAgentView } from './EvaluateAgentView'
 import { useReportList } from './experiments-client'
 import { reportForAgent } from './experiments'
@@ -977,7 +977,7 @@ export default function ChatWorkspace() {
             onOpenChat={(agentId) => newChat(agentId, true)}
           />
         ) : view === 'experiments' ? (
-          <ExperimentsView
+          <EvaluateReportPage
             list={reportList}
             requestedReport={evaluateReportId}
             requestedAgent={evaluateAgent}

@@ -4,13 +4,12 @@ import {
   CircleAlert,
   CircleCheck,
   CircleDashed,
-  FlaskConical,
   LoaderCircle,
   MessageSquare,
   Play,
   Square,
 } from 'lucide-react'
-import { LabRunReport } from './ExperimentsView'
+import { LabRunReport } from './evaluate-report/LabRunReport'
 import {
   EvaluateError,
   problemText,
@@ -207,14 +206,10 @@ function RunPanel({
       )}
       {run?.report && (
         <div className="eval-report">
-          <p className="eval-origin">
-            <FlaskConical size={14} aria-hidden="true" />
-            <span>Run in this Lab</span>
-            <span className="eval-origin-note">
-              Saved in this Lab. It is not one of the reference reports.
-            </span>
-          </p>
-          <LabRunReport report={run.report} />
+          <LabRunReport
+            report={run.report}
+            agentLabels={{ [run.agent]: name }}
+          />
         </div>
       )}
     </section>
