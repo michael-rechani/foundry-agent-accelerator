@@ -115,6 +115,22 @@ test.describe('Trends', () => {
     await screenshot(page, testInfo, 'trends-normal.png')
   })
 
+  test('fits a 1000px window without scrolling sideways', async ({ page }) => {
+    await page.setViewportSize({ width: 1000, height: 900 })
+    await openTrends(page, { body: fixtureTrends() })
+    await expect(tile(page, 'Runs')).toBeVisible()
+    await expect(chart(page, 'Pass rate')).toContainText('Readiness limit')
+    const widths = await page.evaluate(() => {
+      const root = document.scrollingElement
+      const view = document.querySelector('.secondary-view')
+      return {
+        root: root ? root.scrollWidth - root.clientWidth : -1,
+        view: view ? view.scrollWidth - view.clientWidth : -1,
+      }
+    })
+    expect(widths).toEqual({ root: 0, view: 0 })
+  })
+
   test('can be reached from the Evaluate tabs', async ({ page }) => {
     await openTrends(page, { body: fixtureTrends() })
     await openExperiments(page)

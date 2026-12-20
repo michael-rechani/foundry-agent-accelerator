@@ -1,5 +1,8 @@
 import type { Threshold } from './geometry'
 
+// About the width of one character of the 11 px label, in chart units.
+const LIMIT_CHAR = 6.6
+
 type Props = {
   threshold: Threshold
   // Where the limit sits on the y axis, in the chart's own units.
@@ -22,6 +25,8 @@ export function LimitLine({
   text,
 }: Props) {
   const above = threshold.better === 'above'
+  // The label hangs from the right end of the line; one too long for the line starts at the left end instead, so it stays inside the chart.
+  const fits = text.length * LIMIT_CHAR <= right - left
   const zone =
     threshold.better === undefined
       ? null
@@ -40,7 +45,11 @@ export function LimitLine({
         />
       )}
       <line x1={left} x2={right} y1={y} y2={y} />
-      <text x={right} y={y - 7 < top ? y + 14 : y - 7} textAnchor="end">
+      <text
+        x={fits ? right : left}
+        y={y - 7 < top ? y + 14 : y - 7}
+        textAnchor={fits ? 'end' : 'start'}
+      >
         {text}
       </text>
     </g>

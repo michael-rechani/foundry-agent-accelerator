@@ -1,6 +1,8 @@
 /* The Trends tab: a sticky filter bar, the four-tile row and the notes around the charts */
 .tr-page {
   display: grid;
+  /* One column that can shrink, so a wide chart never stretches the page */
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   align-content: start;
 }
@@ -103,7 +105,13 @@
   font-family: var(--mono);
 }
 .tr-page .ev-tiles {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+/* Four tiles in a row only when the page is wide enough to keep each number and its sparkline on one line */
+@container (min-width: 960px) {
+  .tr-page .ev-tiles {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 /* Loading: the same shape as the page that is coming */
@@ -113,7 +121,12 @@
   border-radius: 9px;
 }
 .tr-skeleton-tiles {
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@container (min-width: 960px) {
+  .tr-skeleton-tiles {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 .tr-skeleton-tiles .ev-skeleton-block {
   height: 104px;
