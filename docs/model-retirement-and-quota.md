@@ -63,7 +63,8 @@ same deployment name. The repo doesn't set a version upgrade option for them
 setting in Azure before you rely on either behaviour.
 
 An upgrade behind the same name changes the model without changing anything the
-repo fingerprints. See [Evaluation fingerprints](#evaluation-fingerprints-and-scorecards).
+repo fingerprints. See [Evaluation fingerprints](#evaluation-fingerprints-and-scorecards)
+for what the offline checks warn about and what to do.
 
 ## When a model is retired
 
@@ -137,9 +138,10 @@ Each step needs approval where it says so. Stop at the first surprise.
 1. **Update already-published Lab-created agents** one by one. A Lab rebuild
    doesn't move them.
 1. **Check the evidence.** Run `python library_runs.py status` and
-   `python scorecards.py check` from `evaluations/` (offline, free). Both can pass
-   after a model change, so see the next section. Recording again and live
-   evaluation are billable and need approval.
+   `python scorecards.py check` from `evaluations/` (offline, free). Both pass
+   after a model change but print `WARN` lines, so read them and follow
+   [When Azure moves a version](#when-azure-moves-a-version). Recording again and
+   live evaluation are billable and need approval.
 1. **Wait before you remove the old deployment** until every consumer has moved
    and a fresh route read shows nothing uses it. Then remove it through a
    reviewed plan.
@@ -149,16 +151,40 @@ Each step needs approval where it says so. Stop at the first surprise.
 | Evidence | What it covers | Effect of a model change |
 | --- | --- | --- |
 | Live evaluation receipts (`evaluations/run.py`) | `configuration_sha256` over `FOUNDRY_MODEL_NAME`, instructions and related settings, plus `model_identity` (deployment name, model name, **version** and publisher read from Foundry). | A new deployment name changes the hash. A new version behind the same name changes `model_identity`. Compare candidates with the judge, dataset and other settings held fixed ([Evaluations](evaluations.md#candidate-comparison-and-human-review)). Check null versions yourself. |
-| Library scorecards (`evaluations/scorecards.py`, `library_runs.py`) | Per-row `instructions_sha256` and `context_sha256` (input, fixtures, the model **profile** name such as `reasoning`, and tool context). Each recorded row also keeps the deployment **name** it ran on. | Moving a profile to another deployment doesn't change either fingerprint, because the profile name is what is hashed, not the deployment. `library_runs.py status` still reports the agent as current. It flags a mix of models only when rows from different deployments sit in one agent's set. Recorded answers stay valid on paper while describing the old model. |
+| Library scorecards (`evaluations/scorecards.py`, `library_runs.py`) | Per-row `instructions_sha256` and `context_sha256` (input, fixtures, the model **profile** name such as `reasoning`, and tool context). Each recorded row also keeps the deployment **name** it ran on, and newer rows keep `served_model`, the model name and version the service reported (optional, so earlier rows stay valid). | Moving a profile to another deployment doesn't change either fingerprint, because the profile name is what is hashed, not the deployment. The rows stay valid, because the answers are still what the old model said, but `scorecards.py check` and `library_runs.py status` print `WARN` lines (and still exit 0) when a row has no `served_model`, when an agent's rows were served by different versions, or when the Lab's settings name another deployment from the one the answers were recorded on. |
 
-The second row is a gap in the repo. Neither scorecard fingerprint covers the
-deployment or its version, so after a model change nothing fails by itself. Treat
-the recorded library answers as stale by hand, and record the affected agents
-again on the new deployment (`library_runs.py record --templates <id> --model <deployment>`,
-offline plan first, `--yes` is billable;
-[how](reference/library-scorecards.md#record-an-agents-test-answers-again)). The
-library scorecards doc says only `document-intake` has recorded evidence so
-far, so the practical effect today is small.
+A model change never fails the offline checks by itself, so read the warnings.
+They can't tell you Azure upgraded a version behind the same deployment name
+unless the rows already carry `served_model`. The rows recorded before the
+field existed don't, and warn for that reason until they're recorded again.
+
+### When Azure moves a version
+
+Use this when Azure retires a model version, upgrades a deployment to a
+replacement version, or you move an agent's profile to another deployment.
+
+1. **Read the warnings.** `python library_runs.py status` and
+   `python scorecards.py check`, from `evaluations/`. To compare with the Lab's
+   current deployments, set `WORKBENCH_AGENT_CREATION_MODELS` or
+   `WORKBENCH_AGENT_CREATION_MODEL` in your shell to the Lab's values first.
+   Both are offline and free.
+1. **Decide whether the recorded answers still describe the agent.** If the
+   version changed, treat the recorded test results, and any sign-off that rests
+   on them, as describing the old model. If only a warning about a missing
+   version shows and nothing moved, the answers are still the best evidence
+   you have; record them again when you next need to.
+1. **Record the affected agents again on the new deployment.**
+   `python library_runs.py record --templates <id> --model <deployment>` shows the
+   plan and sends nothing. Adding `--yes` is billable and needs the owner's
+   approval ([how](reference/library-scorecards.md#record-an-agents-test-answers-again)).
+   The new rows carry `served_model`.
+1. **Sign off again.** Recording changes the answers, so each agent's sign-off
+   stops matching and `scorecards.py write` fails with "the answers changed after
+   the sign-off". A person must read the new answers and run
+   `python scorecards.py signoff --reviewer "Name" <id>`. Never copy an old
+   sign-off forward. Until then, keep the agent's readiness at `sample`.
+1. **Rebuild and deploy.** `python scorecards.py write`, commit the evidence and
+   the Lab's copy, and the Lab shows the new results after the next deploy.
 
 ## Related content
 

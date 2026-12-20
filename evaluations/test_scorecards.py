@@ -911,5 +911,49 @@ class ScorecardTests(unittest.TestCase):
         self.assertIn("mai-transcribe-2", PRICES["voice_live"])
 
 
+class ModelIdentityTests(unittest.TestCase):
+    ROW = {"model": "gpt-5.4", "served_model": "gpt-5.4-2026-03-05"}
+
+    def test_rows_with_one_version_and_a_matching_config_have_no_warnings(self):
+        self.assertEqual(scorecards.model_notes([self.ROW, self.ROW], "gpt-5.4"), [])
+        self.assertEqual(scorecards.model_notes([]), [])
+
+    def test_rows_with_no_version_warn_and_say_what_to_do(self):
+        notes = scorecards.model_notes([self.ROW, {"model": "gpt-5.4"}])
+        self.assertEqual(len(notes), 1)
+        self.assertIn("1 of 2 recorded rows name no model version", notes[0])
+        self.assertIn("record the answers again", notes[0])
+
+    def test_a_config_that_names_another_deployment_warns(self):
+        notes = scorecards.model_notes([self.ROW], "gpt-5.5")
+        self.assertEqual(len(notes), 1)
+        self.assertIn("name the deployment gpt-5.5, but the answers were recorded on gpt-5.4", notes[0])
+
+    def test_the_config_is_read_like_the_lab_reads_it(self):
+        read = scorecards.configured_deployment
+        self.assertIsNone(read({}, "reasoning"))
+        self.assertEqual(read({scorecards.ENV_MODEL: " gpt-5.4 "}, "reasoning"), "gpt-5.4")
+        both = {scorecards.ENV_MODEL: "gpt-5.4", scorecards.ENV_MODELS: '{"reasoning": "gpt-5.5"}'}
+        self.assertEqual(read(both, "reasoning"), "gpt-5.5")
+        self.assertEqual(read(both, "extraction"), "gpt-5.4")
+        self.assertIsNone(read({scorecards.ENV_MODELS: "not json"}, "reasoning"))
+
+    def test_a_row_may_leave_the_version_out_but_not_write_a_bad_one(self):
+        base = {"model": "gpt-5.4", "seconds": 1.0, "input_tokens": 10, "cached_tokens": 0, "output_tokens": 5}
+        scorecards._measured(base, "row")
+        scorecards._measured({**base, "served_model": "gpt-5.4-2026-03-05"}, "row")
+        for bad in ("", "two words", 5):
+            with self.assertRaisesRegex(ValueError, "served_model must be a model name and version"):
+                scorecards._measured({**base, "served_model": bad}, "row")
+
+    def test_the_committed_evidence_warns_without_failing_the_check(self):
+        with (mock.patch.object(scorecards, "model_warnings", return_value={"agent-one": ["a note"]}),
+              contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err):
+            code = scorecards.main(["check"], environ={})
+        self.assertEqual(code, 0)
+        self.assertIn("Scorecards are up to date.", out.getvalue())
+        self.assertEqual(err.getvalue(), "WARN: agent-one: a note\n")
+
+
 if __name__ == "__main__":
     unittest.main()
