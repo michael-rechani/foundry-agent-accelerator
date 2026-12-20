@@ -1,0 +1,479 @@
+import asyncio
+import json
+import os
+import tempfile
+import unittest
+from dataclasses import replace
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+
+import lab_evaluations as lab
+from app import Settings, create_app
+from experiments_api import experiments_router, validate_report
+from log_capture import CapturedLabLogs
+from model_budget import ModelBudgetWait
+from usage_limits import UsageLimits
+
+ROOT = Path(__file__).resolve().parents[2]
+ENDPOINT = "https://example.services.ai.azure.com/api/projects/test"
+HEADERS = {"X-Workbench-Request": "1", "Origin": "https://testserver"}
+MARKER = "REPLY-TEXT-THAT-MUST-NOT-BE-SAVED"
+QUESTION = "A question the person typed that must not be saved"
+AGENT = {"id": "document-intake", "label": "Document intake", "tools": {}, "prompts": [{"label": "Try", "text": "Hi"}]}
+OWN = {"id": "created-0123456789ab", "label": "My agent", "template_id": "document-intake", "own": True, "tools": {},
+       "prompts": [{"label": "Try", "text": "Hi"}]}
+OTHER = {"id": "made-up-agent", "label": "Other", "tools": {}, "prompts": [{"label": "Try", "text": "Hello there"}]}
+CASES = json.loads((ROOT / "evaluations" / "library-cases.json").read_text(encoding="utf-8"))
+
+
+def reply(text="ok", tokens=(1000, 200), deployment="gpt-4.1-mini"):
+    return {"text": text, "receipts": [], "elapsed_s": 1.5, "deployment": deployment,
+            "usage": [{"input_tokens": tokens[0], "output_tokens": tokens[1], "reported_model": deployment}]}
+
+
+def answer_for(prompt):
+    """A reply that satisfies the case whose input is `prompt`, so the checks pass."""
+    for case in CASES["cases"]:
+        if prompt in (case.get("input"), lab.TEMPLATES[case["template_id"]]["sample_input"]):
+            return " ".join(case["checks"].get("must_include", [])) or "answer"
+    return "answer"
+
+
+def saved_text(folder):
+    return "".join(path.read_text(encoding="utf-8") for path in Path(folder).rglob("*.json"))
+
+
+class Harness(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.agents = [AGENT, OWN, OTHER]
+        self.limits = UsageLimits(200, 1000)
+        self.calls = []
+
+    def build(self, *, turn=None, enabled=True, paused=False, cap=1.0, limits=None, sleep=None):
+        settings = Settings("private", ENDPOINT, ("testserver",), ("https://testserver",), paused=paused,
+                            lab_evaluations_enabled=enabled, lab_evaluation_cap_usd=cap)
+
+        async def default_turn(agent, prompt):
+            self.calls.append(prompt)
+            return reply(answer_for(prompt) + " " + MARKER)
+
+        async def list_agents():
+            return self.agents
+
+        async def resolve_agent(identifier):
+            return next((agent for agent in self.agents if agent["id"] == identifier), None)
+
+        self.evaluations = lab.LabEvaluations(
+            settings, list_agents=list_agents, resolve_agent=resolve_agent, turn=turn or default_turn,
+            deployment_for=lambda agent: "gpt-4.1-mini", uses_tools=lambda agent: bool(agent.get("tools")),
+            limits=limits or self.limits, directory=self.folder.name, sleep=sleep or (lambda seconds: asyncio.sleep(0)))
+        application = FastAPI()
+
+        @application.middleware("http")
+        async def request_ids(request, call_next):
+            request.state.request_id = "test-request"
+            return await call_next(request)
+
+        application.include_router(self.evaluations.router)
+        application.include_router(experiments_router(settings, self.folder.name + "-none",
+                                                      lab_reports=self.evaluations.reports))
+        client = AsyncClient(transport=ASGITransport(app=application), base_url="https://testserver", headers=HEADERS)
+        self.addAsyncCleanup(client.aclose)
+        return client
+
+    async def start(self, client, agent="document-intake", test_set="standard", **extra):
+        return await client.post("/api/evaluate/runs", json={"agent": agent, "testSetId": test_set, **extra})
+
+    async def finished(self, client, run_id):
+        for _ in range(400):
+            body = (await client.get(f"/api/evaluate/runs/{run_id}")).json()
+            if body["state"] not in ("queued", "running"):
+                return body
+            await asyncio.sleep(0.01)
+        self.fail("the run did not finish")
+
+
+class ReadTests(Harness):
+    async def test_agents_test_sets_and_status(self):
+        client = self.build()
+        agents = (await client.get("/api/evaluate/agents")).json()
+        self.assertEqual([(item["id"], item["kind"], item["testSetIds"]) for item in agents], [
+            ("document-intake", "library", ["standard", "custom"]),
+            ("created-0123456789ab", "own", ["standard", "custom"]),
+            ("made-up-agent", "library", ["samples", "custom"])])
+        sets = (await client.get("/api/evaluate/test-sets", params={"agent": "document-intake"})).json()
+        standard, custom = sets
+        self.assertEqual((standard["id"], standard["caseCount"]), ("standard", 5))
+        self.assertEqual(standard["estimate"]["calls"], 5)
+        self.assertGreaterEqual(standard["estimate"]["usdAtMost"], standard["estimate"]["usdLikely"])
+        self.assertEqual((custom["maxQuestions"], custom["caseCount"]), (lab.MAX_CUSTOM_QUESTIONS, 0))
+        samples = (await client.get("/api/evaluate/test-sets", params={"agent": "made-up-agent"})).json()
+        self.assertEqual([(item["id"], item["caseCount"]) for item in samples], [("samples", 1), ("custom", 0)])
+        self.assertEqual((await client.get("/api/evaluate/test-sets", params={"agent": "nope"})).status_code, 400)
+        status = (await client.get("/api/evaluate/status")).json()
+        self.assertEqual((status["enabled"], status["paused"], status["budget"]), (True, False, {"remainingTurns": 200}))
+
+    async def test_status_says_why_running_is_off(self):
+        off = (await self.build(enabled=False).get("/api/evaluate/status")).json()
+        self.assertEqual((off["enabled"], off["paused"]), (False, False))
+        self.assertIn("admin", off["reason"])
+        paused = (await self.build(paused=True).get("/api/evaluate/status")).json()
+        self.assertEqual((paused["enabled"], paused["paused"]), (False, True))
+        self.assertTrue(paused["reason"])
+
+    async def test_a_request_without_the_lab_header_is_refused(self):
+        client = self.build()
+        for method, path in (("get", "/api/evaluate/status"), ("get", "/api/evaluate/agents"),
+                             ("post", "/api/evaluate/runs")):
+            response = await getattr(client, method)(path, headers={"X-Workbench-Request": ""})
+            self.assertEqual(response.status_code, 403, path)
+
+
+class GuardTests(Harness):
+    async def test_start_is_refused_when_running_is_not_enabled_or_the_lab_is_paused(self):
+        for options, status, code in (({"enabled": False}, 409, "not_enabled"), ({"paused": True}, 409, "paused")):
+            client = self.build(**options)
+            response = await self.start(client)
+            self.assertEqual((response.status_code, response.json()["error"]["code"]), (status, code))
+            self.assertTrue(response.json()["error"]["message"])
+        self.assertEqual(self.calls, [])
+
+    async def test_bad_requests_are_invalid(self):
+        client = self.build()
+        bodies = [
+            {}, {"agent": "document-intake"}, {"agent": 5, "testSetId": "standard"},
+            {"agent": "unknown", "testSetId": "standard"}, {"agent": "document-intake", "testSetId": "nope"},
+            {"agent": "document-intake", "testSetId": "standard", "customQuestions": ["x"]},
+            {"agent": "document-intake", "testSetId": "custom"},
+            {"agent": "document-intake", "testSetId": "custom", "customQuestions": []},
+            {"agent": "document-intake", "testSetId": "custom", "customQuestions": ["a"] * 6},
+            {"agent": "document-intake", "testSetId": "custom", "customQuestions": ["  "]},
+            {"agent": "document-intake", "testSetId": "custom", "customQuestions": ["x" * 1001]},
+            {"agent": "document-intake", "testSetId": "custom", "customQuestions": [3]},
+            {"agent": "document-intake", "testSetId": "custom", "customQuestions": ["bad\x00"]},
+            {"agent": "document-intake", "testSetId": "standard", "extra": 1},
+        ]
+        for body in bodies:
+            with self.subTest(body=body):
+                response = await client.post("/api/evaluate/runs", json=body)
+                self.assertEqual((response.status_code, response.json()["error"]["code"]), (400, "invalid"))
+        for raw in (b"not json", b"[]"):
+            response = await client.post("/api/evaluate/runs", content=raw, headers={"Content-Type": "application/json"})
+            self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.calls, [])
+
+    async def test_a_run_whose_worst_case_is_over_the_cap_is_refused_before_any_call(self):
+        client = self.build(cap=0.0001)
+        response = await self.start(client)
+        self.assertEqual((response.status_code, response.json()["error"]["code"]), (429, "over_budget"))
+        self.assertIn("cap", response.json()["error"]["message"])
+        self.assertEqual(self.calls, [])
+
+    async def test_a_run_that_does_not_fit_in_the_daily_turns_is_refused(self):
+        client = self.build(limits=UsageLimits(4, 1000))
+        response = await self.start(client)
+        self.assertEqual((response.status_code, response.json()["error"]["code"]), (429, "over_budget"))
+        spent = UsageLimits(2, 1000)
+        spent.try_charge("anonymous"), spent.try_charge("anonymous")
+        client = self.build(limits=spent)
+        response = await self.start(client, test_set="samples", agent="made-up-agent")
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(self.calls, [])
+
+    async def test_only_one_run_is_active_in_the_lab(self):
+        release = asyncio.Event()
+
+        async def slow(agent, prompt):
+            await release.wait()
+            return reply("answer")
+
+        client = self.build(turn=slow)
+        first = await self.start(client)
+        self.assertEqual(first.status_code, 202)
+        second = await self.start(client, agent="made-up-agent", test_set="samples")
+        self.assertEqual((second.status_code, second.json()["error"]["code"]), (409, "busy"))
+        release.set()
+        await self.finished(client, first.json()["runId"])
+        self.assertEqual((await self.start(client, agent="made-up-agent", test_set="samples")).status_code, 202)
+
+
+class RunTests(Harness):
+    async def test_a_run_finishes_and_saves_a_valid_report_the_evaluate_page_serves(self):
+        client = self.build()
+        response = await self.start(client)
+        self.assertEqual(response.status_code, 202)
+        run_id = response.json()["runId"]
+        body = await self.finished(client, run_id)
+        self.assertEqual((body["state"], body["progress"], body["agent"], body["testSetId"]),
+                         ("done", {"done": 5, "total": 5}, "document-intake", "standard"))
+        self.assertGreater(body["spentUsd"], 0)
+        self.assertEqual(body["capUsd"], 1.0)
+        report = validate_report(body["report"])
+        self.assertEqual(report["experiment_id"], run_id)
+        self.assertEqual(report["mode"], "live")
+        self.assertIn("this Lab", json.dumps(report))
+        listing = (await client.get("/api/evaluate/runs")).json()
+        self.assertEqual([(item["runId"], item["state"], item["agent"]) for item in listing],
+                         [(run_id, "done", "document-intake")])
+        self.assertTrue(listing[0]["finishedAt"] and listing[0]["headline"])
+        evaluate_page = (await client.get("/api/experiments")).json()["reports"]
+        self.assertEqual([(item["id"], item["origin"]) for item in evaluate_page], [(run_id, "lab")])
+        served = (await client.get(f"/api/experiments/{run_id}")).json()
+        self.assertEqual((served["origin"], served["experiment_id"]), ("lab", run_id))
+        self.assertEqual(len(self.calls), 5)
+        self.assertEqual(self.limits.remaining("anonymous"), 195)
+
+    async def test_a_saved_run_can_be_reopened_after_a_restart(self):
+        client = self.build()
+        run_id = (await self.start(client)).json()["runId"]
+        await self.finished(client, run_id)
+        reopened = self.build()
+        body = (await reopened.get(f"/api/evaluate/runs/{run_id}")).json()
+        self.assertEqual((body["state"], body["report"]["experiment_id"]), ("done", run_id))
+        self.assertEqual([item["runId"] for item in (await reopened.get("/api/evaluate/runs")).json()], [run_id])
+        self.assertEqual((await reopened.get("/api/evaluate/runs/lab-run-20990101000000-abcdef")).status_code, 404)
+        self.assertEqual((await reopened.get("/api/evaluate/runs/..%2Fsecret")).status_code, 404)
+
+    async def test_nothing_the_agent_said_or_the_person_typed_is_saved_or_logged(self):
+        client = self.build()
+        with self.assertLogs("uvicorn.error", level="DEBUG") as logged:
+            run_id = (await self.start(client, agent="created-0123456789ab", test_set="custom",
+                                       customQuestions=[QUESTION])).json()["runId"]
+            body = await self.finished(client, run_id)
+        self.assertEqual(body["state"], "done")
+        self.assertEqual(self.calls, [QUESTION])
+        saved = saved_text(self.folder.name) + json.dumps(body) + json.dumps((await client.get("/api/evaluate/runs")).json())
+        for text in (MARKER, QUESTION):
+            self.assertNotIn(text, saved)
+            self.assertNotIn(text, "\n".join(logged.output))
+
+    async def test_failed_cases_get_plain_reasons_that_quote_nothing(self):
+        async def wrong(agent, prompt):
+            return reply("This reply says " + MARKER)
+
+        client = self.build(turn=wrong)
+        body = await self.finished(client, (await self.start(client)).json()["runId"])
+        failed = body["report"]["results"][0]["failed_cases"]
+        self.assertEqual(len(failed), 5)
+        self.assertTrue(all(case["reason"].startswith("left out") for case in failed))
+        self.assertNotIn(MARKER, json.dumps(body))
+
+    async def test_a_content_filter_rejection_is_recorded_as_blocked(self):
+        class Filtered(Exception):
+            status_code, code = 400, "content_filter"
+
+        async def blocked(agent, prompt):
+            raise Filtered("the prompt text must not be kept")
+
+        client = self.build(turn=blocked)
+        body = await self.finished(client, (await self.start(client)).json()["runId"])
+        self.assertEqual(body["state"], "done")
+        failed = body["report"]["results"][0]["failed_cases"]
+        self.assertEqual(len(failed), 5)
+        self.assertTrue(all(case["reason"] == lab.BLOCKED_REASON for case in failed))
+        self.assertIn("content filter", json.dumps(body["report"]["limits"]))
+        self.assertNotIn("must not be kept", json.dumps(body))
+
+    async def test_two_unreachable_calls_in_a_row_stop_the_run_with_a_plain_message(self):
+        async def down(agent, prompt):
+            raise ConnectionError("secret detail")
+
+        client = self.build(turn=down)
+        body = await self.finished(client, (await self.start(client)).json()["runId"])
+        self.assertEqual((body["state"], body["stopReason"], body["progress"]["done"]), ("stopped", "unavailable", 2))
+        self.assertTrue(body["message"])
+        self.assertNotIn("secret detail", json.dumps(body))
+
+    async def test_the_run_stops_at_the_cost_cap(self):
+        async def costly(agent, prompt):
+            return reply("answer", tokens=(450_000, 1000))
+
+        client = self.build(turn=costly, cap=0.5)
+        body = await self.finished(client, (await self.start(client)).json()["runId"])
+        self.assertEqual((body["state"], body["stopReason"]), ("stopped", "cost_cap"))
+        self.assertLess(body["progress"]["done"], 5)
+        self.assertGreaterEqual(body["spentUsd"], 0.5 - 0.3)
+        validate_report(body["report"])
+
+    async def test_a_busy_model_is_retried_then_the_turn_is_given_back(self):
+        waits = []
+
+        async def sleep(seconds):
+            waits.append(seconds)
+
+        async def busy(agent, prompt):
+            raise ModelBudgetWait(2)
+
+        client = self.build(turn=busy, sleep=sleep)
+        body = await self.finished(client, (await self.start(client)).json()["runId"])
+        self.assertEqual((body["state"], body["stopReason"], body["progress"]["done"]), ("stopped", "busy", 0))
+        self.assertEqual(waits, [2, 2, 2])
+        self.assertEqual(self.limits.remaining("anonymous"), 200)
+
+    async def test_the_daily_budget_ending_mid_run_stops_it(self):
+        limits = UsageLimits(0, 6)
+
+        async def drain(agent, prompt):
+            for _ in range(5):
+                limits.try_charge("someone else")
+            return reply("answer")
+
+        client = self.build(turn=drain, limits=limits)
+        body = await self.finished(client, (await self.start(client)).json()["runId"])
+        self.assertEqual((body["state"], body["stopReason"], body["progress"]["done"]), ("stopped", "daily_budget", 1))
+        self.assertTrue(body["message"])
+
+    async def test_stop_ends_the_run_and_keeps_what_was_done(self):
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def slow(agent, prompt):
+            if self.calls:
+                started.set()
+                await release.wait()
+            self.calls.append(prompt)
+            return reply("answer")
+
+        client = self.build(turn=slow)
+        run_id = (await self.start(client)).json()["runId"]
+        await asyncio.wait_for(started.wait(), 5)
+        stopped = await client.post(f"/api/evaluate/runs/{run_id}/stop")
+        self.assertEqual((stopped.status_code, stopped.json()), (200, {"state": "stopped"}))
+        body = (await client.get(f"/api/evaluate/runs/{run_id}")).json()
+        self.assertEqual((body["state"], body["stopReason"], body["progress"]["done"]), ("stopped", "user", 1))
+        validate_report(body["report"])
+        self.assertEqual((await client.post(f"/api/evaluate/runs/{run_id}/stop")).json(), {"state": "stopped"})
+        self.assertEqual((await client.post("/api/evaluate/runs/lab-run-20990101000000-abcdef/stop")).status_code, 404)
+
+
+class UnitTests(unittest.TestCase):
+    def test_estimates_are_a_range_and_unpriced_models_have_no_dollars(self):
+        prices = lab.load_json(lab.PRICES_PATH)
+        plain = lab.estimate(prices, "gpt-4.1-mini", 5, False)
+        self.assertEqual((plain["calls"], plain["callsAtMost"]), (5, 5))
+        self.assertGreater(plain["usdLikely"], 0)
+        tools = lab.estimate(prices, "gpt-4.1-mini", 5, True)
+        self.assertGreater(tools["callsAtMost"], tools["calls"])
+        self.assertGreater(tools["usdAtMost"], tools["usdLikely"])
+        router = lab.estimate(prices, "model-router", 5, False)
+        self.assertGreater(router["usdAtMost"], plain["usdAtMost"])
+        unknown = lab.estimate(prices, "unlisted-model", 5, False)
+        self.assertEqual((unknown["usdLikely"], unknown["usdAtMost"], unknown["calls"]), (None, None, 5))
+
+    def test_cost_counts_every_call_and_is_unknown_without_usage(self):
+        prices = lab.load_json(lab.PRICES_PATH)
+        one = {"input_tokens": 1_000_000, "output_tokens": 0, "reported_model": "gpt-4.1-mini"}
+        self.assertAlmostEqual(lab.run_cost(prices, "gpt-4.1-mini", [one]), 0.4)
+        self.assertAlmostEqual(lab.run_cost(prices, "gpt-4.1-mini", [one, one]), 0.8)
+        self.assertAlmostEqual(lab.run_cost(prices, "model-router", [one]), 0.4 + 0.14)
+        self.assertIsNone(lab.run_cost(prices, "gpt-4.1-mini", []))
+        self.assertIsNone(lab.run_cost(prices, "gpt-4.1-mini", [{"input_tokens": None, "output_tokens": 1}]))
+        self.assertIsNone(lab.run_cost(prices, "unlisted-model", [{**one, "reported_model": "unlisted-model"}]))
+
+    def test_failure_reasons_come_from_a_fixed_list_and_never_quote_text(self):
+        self.assertEqual(lab.plain_reason("missing any of ['a']"), "left out one of ['a']")
+        self.assertEqual(lab.plain_reason("empty answer"), "the answer was empty")
+        self.assertEqual(lab.plain_reason("contains forbidden text: " + MARKER), lab.GENERIC_REASON)
+        self.assertNotIn(MARKER, lab.plain_reasons(["contains forbidden text: " + MARKER, "empty answer"]))
+
+    def test_test_sets_reuse_library_cases_and_fall_back_to_the_agents_examples(self):
+        library = lab.load_json(lab.CASES_PATH)
+        ids = [item.id for item in lab.test_sets_for(AGENT, library)]
+        self.assertEqual(ids, ["standard", "custom"])
+        self.assertEqual([item.id for item in lab.test_sets_for(OWN, library)], ["standard", "custom"])
+        self.assertEqual([item.id for item in lab.test_sets_for(OTHER, library)], ["samples", "custom"])
+        self.assertEqual([item.id for item in lab.test_sets_for({"id": "x", "label": "x"}, library)], ["custom"])
+        self.assertTrue(all(not case.get("follow_ups") for case in lab.standard_cases(library, "document-intake")))
+
+    def test_the_bundled_copies_match_the_evaluation_sources(self):
+        self.assertEqual(lab.load_json(lab.CASES_PATH), CASES)
+        self.assertEqual(lab.load_json(lab.PRICES_PATH),
+                         json.loads((ROOT / "evaluations" / "evidence" / "model-prices-2026-12.json").read_text("utf-8")))
+
+    def test_remaining_turns_are_the_lower_of_the_callers_and_the_labs(self):
+        limits = UsageLimits(5, 8)
+        self.assertEqual(limits.remaining("a"), 5)
+        for _ in range(3):
+            limits.try_charge("b")
+        self.assertEqual((limits.remaining("a"), limits.remaining("b")), (5, 2))
+        self.assertEqual(UsageLimits(0, 0).remaining("a"), None)
+        self.assertEqual(UsageLimits(0, 2).remaining("a"), 2)
+
+    def test_settings_read_the_switch_the_cap_and_the_folder_from_the_environment(self):
+        base = {"WORKBENCH_MODE": "preview"}
+        with patch.dict(os.environ, base, clear=True):
+            settings = Settings.from_env()
+        self.assertEqual((settings.lab_evaluations_enabled, settings.lab_evaluation_cap_usd), (False, lab.DEFAULT_RUN_CAP_USD))
+        env = {**base, "WORKBENCH_LAB_EVALUATIONS_ENABLED": "true", "WORKBENCH_LAB_EVALUATION_CAP_USD": "2.5",
+               "WORKBENCH_LAB_EVALUATION_RUNS_DIR": " /data/runs "}
+        with patch.dict(os.environ, env, clear=True):
+            settings = Settings.from_env()
+        self.assertEqual((settings.lab_evaluations_enabled, settings.lab_evaluation_cap_usd,
+                          settings.lab_evaluation_runs_dir), (True, 2.5, "/data/runs"))
+        for name, value in (("WORKBENCH_LAB_EVALUATIONS_ENABLED", "yes"), ("WORKBENCH_LAB_EVALUATIONS_ENABLED", "1"),
+                            ("WORKBENCH_LAB_EVALUATION_CAP_USD", "lots"), ("WORKBENCH_LAB_EVALUATION_CAP_USD", "0"),
+                            ("WORKBENCH_LAB_EVALUATION_CAP_USD", "-1"), ("WORKBENCH_LAB_EVALUATION_CAP_USD", "nan"),
+                            ("WORKBENCH_LAB_EVALUATION_CAP_USD", "1000")):
+            with self.subTest(name=name, value=value), patch.dict(os.environ, {**base, name: value}, clear=True):
+                with self.assertRaisesRegex(ValueError, name):
+                    Settings.from_env()
+        with self.assertRaises(ValueError):
+            replace(settings, lab_evaluation_cap_usd=0).validate()
+
+
+class AppWiringTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.gateway = AsyncMock()
+        self.settings = Settings("private", ENDPOINT, ("testserver",), ("https://testserver",), unfinished_agents=True,
+                                 lab_evaluations_enabled=True, lab_evaluation_runs_dir=self.folder.name)
+
+    def client(self, settings):
+        return AsyncClient(transport=ASGITransport(app=create_app(settings, self.gateway)),
+                           base_url="https://testserver", headers=HEADERS)
+
+    async def test_the_real_app_lists_library_agents_and_runs_one_through_the_gateway(self):
+        async def review(agent, prompt, **options):
+            options["usage"].append({"input_tokens": 500, "output_tokens": 100, "reported_model": "gpt-4.1-mini"})
+            return "completed", MARKER, []
+
+        self.gateway.review.side_effect = review
+        self.gateway.preview.side_effect = review
+        async with self.client(self.settings) as client:
+            config = (await client.get("/api/config")).json()
+            self.assertEqual(config["lab_evaluations"], {"enabled": True, "cap_usd": lab.DEFAULT_RUN_CAP_USD})
+            agents = (await client.get("/api/evaluate/agents")).json()
+            self.assertIn("document-intake", [item["id"] for item in agents])
+            self.assertTrue(all(item["kind"] == "library" for item in agents))
+            response = await client.post("/api/evaluate/runs", json={
+                "agent": "document-intake", "testSetId": "custom", "customQuestions": [QUESTION]})
+            self.assertEqual(response.status_code, 202, response.text)
+            run_id = response.json()["runId"]
+            for _ in range(300):
+                body = (await client.get(f"/api/evaluate/runs/{run_id}")).json()
+                if body["state"] not in ("queued", "running"):
+                    break
+                await asyncio.sleep(0.02)
+            self.assertEqual((body["state"], body["progress"]), ("done", {"done": 1, "total": 1}), body)
+            self.assertEqual((await client.get(f"/api/experiments/{run_id}")).json()["origin"], "lab")
+        self.assertEqual(self.gateway.review.await_count + self.gateway.preview.await_count, 1)
+        self.assertNotIn(QUESTION, saved_text(self.folder.name))
+
+    async def test_the_pause_switch_and_the_default_off_state_refuse_a_start_in_the_real_app(self):
+        for settings, code in ((replace(self.settings, paused=True), "paused"),
+                               (replace(self.settings, lab_evaluations_enabled=False), "not_enabled")):
+            async with self.client(settings) as client:
+                response = await client.post("/api/evaluate/runs", json={
+                    "agent": "document-intake", "testSetId": "standard"})
+                self.assertEqual((response.status_code, response.json()["error"]["code"]), (409, code))
+        self.gateway.review.assert_not_called()
+        self.gateway.preview.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

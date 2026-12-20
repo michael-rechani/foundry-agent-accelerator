@@ -1,0 +1,474 @@
+{
+  "currency": "USD",
+  "unit": "per 1M tokens",
+  "retrieved_on": "2026-12-08",
+  "source": "https://prices.azure.com/api/retail/prices",
+  "region": "westus3",
+  "deployment_type": "Global Standard",
+  "routing_fee": {
+    "model": "model-router",
+    "version": "2025-11-18",
+    "per_million_input_tokens_usd": 0.14,
+    "meter": "Model Routers GL 1M Tokens",
+    "service": "Foundry Tools",
+    "product": "Model Tools",
+    "note": "Charged on Model Router input tokens in addition to the underlying routed model's token rates."
+  },
+  "models": {
+    "gpt-4o-mini": {
+      "input": 0.15,
+      "cached_input": 0.075,
+      "output": 0.6,
+      "version": "2024-07-18",
+      "lifecycle": "Deprecating",
+      "deprecation_date": "2027-04-14",
+      "routed_by_default": true,
+      "meters": [
+        "gpt-4o-mini-0718-Inp-glbl Tokens",
+        "gpt-4o-mini-0718-CdInp-glbl Tokens",
+        "gpt-4o-mini-0718-Outp-glbl Tokens"
+      ]
+    },
+    "gpt-4.1-nano": {
+      "input": 0.1,
+      "cached_input": 0.025,
+      "output": 0.4,
+      "version": "2025-04-14",
+      "lifecycle": "Legacy",
+      "deprecation_date": "2027-04-14",
+      "routed_by_default": true,
+      "meters": [
+        "gpt 4.1 nano inp glbl Tokens",
+        "gpt 4.1 nano cchd inp glbl Tokens",
+        "gpt 4.1 nano outp glbl Tokens"
+      ]
+    },
+    "gpt-4.1-mini": {
+      "input": 0.4,
+      "cached_input": 0.1,
+      "output": 1.6,
+      "version": "2025-04-14",
+      "lifecycle": "Legacy",
+      "deprecation_date": "2027-04-14",
+      "routed_by_default": true,
+      "meters": [
+        "gpt 4.1 mini inp glbl Tokens",
+        "gpt 4.1 mini cchd inp glbl Tokens",
+        "gpt 4.1 mini outp glbl Tokens"
+      ]
+    },
+    "gpt-4.1": {
+      "input": 2.0,
+      "cached_input": 0.5,
+      "output": 8.0,
+      "version": "2025-04-14",
+      "lifecycle": "Legacy",
+      "deprecation_date": "2027-04-14",
+      "routed_by_default": true,
+      "meters": [
+        "gpt 4.1 inp glbl Tokens",
+        "gpt 4.1 cchd inp glbl Tokens",
+        "gpt 4.1 outp glbl Tokens"
+      ]
+    },
+    "gpt-5-nano": {
+      "input": 0.05,
+      "cached_input": 0.005,
+      "output": 0.4,
+      "version": "2025-08-07",
+      "lifecycle": "GenerallyAvailable",
+      "deprecation_date": "2027-02-09",
+      "routed_by_default": true,
+      "meters": [
+        "GPT 5 Nano Inp Glbl 1M Tokens",
+        "GPT 5 Nano Cd Inp Glbl 1M Tokens",
+        "GPT 5 Nano Outp Glbl 1M Tokens"
+      ]
+    },
+    "gpt-5-mini": {
+      "input": 0.25,
+      "cached_input": 0.025,
+      "output": 2.0,
+      "version": "2025-08-07",
+      "lifecycle": "GenerallyAvailable",
+      "deprecation_date": "2027-07-13",
+      "routed_by_default": true,
+      "meters": [
+        "GPT 5 Mini Inp Glbl 1M Tokens",
+        "GPT 5 Mini Cd Inp Glbl 1M Tokens",
+        "GPT 5 Mini Outp Glbl 1M Tokens"
+      ]
+    },
+    "gpt-5": {
+      "input": 1.25,
+      "cached_input": 0.125,
+      "output": 10.0,
+      "version": "2025-08-07",
+      "lifecycle": "GenerallyAvailable",
+      "deprecation_date": "2027-02-09",
+      "routed_by_default": true,
+      "meters": [
+        "GPT 5 Inp Glbl 1M Tokens",
+        "GPT 5 Cd Inp Glbl 1M Tokens",
+        "GPT 5 Outp Glbl 1M Tokens"
+      ]
+    },
+    "gpt-5.1": {
+      "input": 1.25,
+      "cached_input": 0.125,
+      "output": 10.0,
+      "version": "2025-11-13",
+      "lifecycle": "GenerallyAvailable",
+      "deprecation_date": "2027-07-13",
+      "routed_by_default": true,
+      "meters": [
+        "GPT 5.1 Inp Glbl 1M Tokens",
+        "GPT 5.1 Cd Inp Glbl 1M Tokens",
+        "GPT 5.1 Outp Glbl 1M Tokens"
+      ]
+    },
+    "gpt-5.2": {
+      "input": 1.75,
+      "cached_input": 0.175,
+      "output": 14.0,
+      "version": "2025-12-11",
+      "lifecycle": "GenerallyAvailable",
+      "deprecation_date": "2027-06-08",
+      "routed_by_default": false,
+      "meters": [
+        "GPT 5.2 Inp Glbl 1M Tokens",
+        "GPT 5.2 Cd Inp Glbl 1M Tokens",
+        "GPT 5.2 Outp Glbl 1M Tokens"
+      ]
+    },
+    "gpt-5.4-nano": {
+      "input": 0.2,
+      "cached_input": 0.02,
+      "output": 1.25,
+      "version": "2026-03-17",
+      "lifecycle": "GenerallyAvailable",
+      "deprecation_date": "2027-09-21",
+      "routed_by_default": true,
+      "meters": [
+        "5.4 nano Inp Gl 1M Tokens",
+        "5.4 nano Cd Inp Gl 1M Tokens",
+        "5.4 nano Outp Gl 1M Tokens"
+      ]
+    },
+    "gpt-5.4-mini": {
+      "input": 0.75,
+      "cached_input": 0.075,
+      "output": 4.5,
+      "version": "2026-03-17",
+      "lifecycle": "GenerallyAvailable",
+      "deprecation_date": "2027-09-21",
+      "routed_by_default": true,
+      "meters": [
+        "5.4 mini Inp Gl 1M Tokens",
+        "5.4 mini Cd Inp Gl 1M Tokens",
+        "5.4 mini Outp Gl 1M Tokens"
+      ]
+    },
+    "gpt-5.4": {
+      "input": 2.5,
+      "cached_input": 0.25,
+      "output": 15.0,
+      "version": "2026-03-05",
+      "lifecycle": "GenerallyAvailable",
+      "deprecation_date": "2027-09-02",
+      "routed_by_default": false,
+      "meters": [
+        "5.4 Inp Gl 1M Tokens",
+        "5.4 Cd Inp Gl 1M Tokens",
+        "5.4 Outp Gl 1M Tokens"
+      ]
+    },
+    "gpt-5.5": {
+      "input": 5.0,
+      "cached_input": 0.5,
+      "output": 30.0,
+      "version": "2026-04-24",
+      "lifecycle": "GenerallyAvailable",
+      "deprecation_date": "2027-10-26",
+      "routed_by_default": false,
+      "meters": [
+        "5.5 ShortCo Inp Std Gl 1M Tokens",
+        "5.5 ShortCo Cd Inp Std Gl 1M Tokens",
+        "5.5 ShortCo Outp Std Gl 1M Tokens"
+      ]
+    },
+    "gpt-5.6-luna": {
+      "input": 0.2,
+      "cached_input": 0.02,
+      "output": 1.2,
+      "version": "2026-07-09",
+      "lifecycle": "GenerallyAvailable",
+      "deprecation_date": "2028-01-11",
+      "routed_by_default": true,
+      "meters": [
+        "5.6 luna ShortCo Inp Std Gl 1M Tokens",
+        "5.6 luna ShortCo Cd Inp Std Gl 1M Tokens",
+        "5.6 luna ShortCo Outp Std Gl 1M Tokens"
+      ]
+    },
+    "gpt-5.6-terra": {
+      "input": 2.0,
+      "cached_input": 0.2,
+      "output": 12.0,
+      "version": "2026-07-09",
+      "lifecycle": "GenerallyAvailable",
+      "deprecation_date": "2028-01-11",
+      "routed_by_default": false,
+      "meters": [
+        "5.6 terra ShortCo Inp Std Gl 1M Tokens",
+        "5.6 terra ShortCo Cd Inp Std Gl 1M Tokens",
+        "5.6 terra ShortCo Outp Std Gl 1M Tokens"
+      ]
+    },
+    "gpt-5.6-sol": {
+      "input": 4.0,
+      "cached_input": 0.4,
+      "output": 20.0,
+      "version": "2026-07-09",
+      "lifecycle": "GenerallyAvailable",
+      "deprecation_date": "2028-01-11",
+      "routed_by_default": false,
+      "meters": [
+        "5.6 sol ShortCo Inp Std Gl 1M Tokens",
+        "5.6 sol ShortCo Cd Inp Std Gl 1M Tokens",
+        "5.6 sol ShortCo Outp Std Gl 1M Tokens"
+      ]
+    },
+    "gpt-6-luna": {
+      "input": 0.1,
+      "cached_input": 0.01,
+      "output": 0.5,
+      "version": "2026-09-22",
+      "lifecycle": "GenerallyAvailable",
+      "deprecation_date": "2028-03-11",
+      "routed_by_default": true,
+      "meters": [
+        "6-luna ShortCo Inp Std Gl 1M Tokens",
+        "6-luna ShortCo Cd Inp Std Gl 1M Tokens",
+        "6-luna ShortCo Outp Std Gl 1M Tokens"
+      ]
+    },
+    "gpt-6-sol": {
+      "input": 2.0,
+      "cached_input": 0.2,
+      "output": 10.0,
+      "version": "2026-09-22",
+      "lifecycle": "GenerallyAvailable",
+      "deprecation_date": "2028-03-11",
+      "routed_by_default": true,
+      "meters": [
+        "6-sol ShortCo Inp Std Gl 1M Tokens",
+        "6-sol ShortCo Cd Inp Std Gl 1M Tokens",
+        "6-sol ShortCo Outp Std Gl 1M Tokens"
+      ]
+    },
+    "gpt-6-astra": {
+      "input": 10.0,
+      "cached_input": 1.0,
+      "output": 50.0,
+      "version": "2026-09-03",
+      "lifecycle": "GenerallyAvailable",
+      "deprecation_date": "2028-01-11",
+      "routed_by_default": false,
+      "meters": [
+        "6-astra ShortCo Inp Std Gl 1M Tokens",
+        "6-astra ShortCo Cd Inp Std Gl 1M Tokens",
+        "6-astra ShortCo Outp Std Gl 1M Tokens"
+      ]
+    },
+    "gpt-6.1-terra": {
+      "input": 1.0,
+      "cached_input": 0.05,
+      "output": 5.0,
+      "version": "2026-10-26",
+      "lifecycle": "GenerallyAvailable",
+      "deprecation_date": "2027-10-26",
+      "routed_by_default": true,
+      "meters": [
+        "61 terra ShortCo Inp Std Gl 1M Tokens",
+        "61 terra ShortCo Cd Inp Std Gl 1M Tokens",
+        "61 terra ShortCo Outp Std Gl 1M Tokens"
+      ]
+    },
+    "gpt-6.1-sol": {
+      "input": 2.0,
+      "cached_input": 0.1,
+      "output": 10.0,
+      "version": "2026-09-29",
+      "lifecycle": "GenerallyAvailable",
+      "deprecation_date": "2028-03-11",
+      "routed_by_default": true,
+      "meters": [
+        "6.1-sol ShortCo Inp Std Gl 1M Tokens",
+        "6.1-sol ShortCo Cd Inp Std Gl 1M Tokens",
+        "6.1-sol ShortCo Outp Std Gl 1M Tokens"
+      ]
+    },
+    "gpt-6.2-sol": {
+      "input": 2.0,
+      "cached_input": 0.1,
+      "output": 10.0,
+      "version": "2026-11-17",
+      "lifecycle": "GenerallyAvailable",
+      "deprecation_date": null,
+      "routed_by_default": false,
+      "meters": [
+        "6.2-sol ShortCo Inp Std Gl 1M Tokens",
+        "6.2-sol ShortCo Cd Inp Std Gl 1M Tokens",
+        "6.2-sol ShortCo Outp Std Gl 1M Tokens"
+      ]
+    },
+    "gpt-6.2-astra": {
+      "input": 8.0,
+      "cached_input": 0.4,
+      "output": 40.0,
+      "version": "2026-11-17",
+      "lifecycle": "GenerallyAvailable",
+      "deprecation_date": null,
+      "routed_by_default": false,
+      "meters": [
+        "6.2-astra ShortCo Inp Std Gl 1M Tokens",
+        "6.2-astra ShortCo Cd Inp Std Gl 1M Tokens",
+        "6.2-astra ShortCo Outp Std Gl 1M Tokens"
+      ]
+    },
+    "gpt-oss-120b": {
+      "input": 0.15,
+      "cached_input": null,
+      "output": 0.6,
+      "version": "1",
+      "lifecycle": "GenerallyAvailable",
+      "deprecation_date": "2027-09-15",
+      "routed_by_default": true,
+      "meters": [
+        "gpt-oss-120B Inp glbl Tokens",
+        "gpt-oss-120B Outp glbl Tokens"
+      ]
+    },
+    "Llama-4-Maverick-17B-128E-Instruct-FP8": {
+      "input": 0.25,
+      "cached_input": null,
+      "output": 1.0,
+      "version": "1",
+      "lifecycle": "GenerallyAvailable",
+      "deprecation_date": "2099-06-03",
+      "routed_by_default": true,
+      "meters": [
+        "Llama 4 Maverick 17B Inp glbl Tokens",
+        "Llama 4 Maverick 17B Outp glbl Tokens"
+      ]
+    },
+    "DeepSeek-V3.2": {
+      "input": 0.58,
+      "cached_input": null,
+      "output": 1.68,
+      "version": "1",
+      "lifecycle": "GenerallyAvailable",
+      "deprecation_date": "2027-11-02",
+      "routed_by_default": true,
+      "meters": [
+        "V3.2 Inp glbl Tokens",
+        "V3.2 Outp glbl Tokens"
+      ]
+    },
+    "DeepSeek-V4-Flash": {
+      "input": 0.19,
+      "cached_input": 0.028,
+      "output": 0.51,
+      "version": "2026-04-23",
+      "lifecycle": "GenerallyAvailable",
+      "deprecation_date": null,
+      "routed_by_default": false,
+      "meters": [
+        "DS V4 Fl Inp Gl 1M Tokens",
+        "DS V4 Fl Cd Inp Gl 1M Tokens",
+        "DS V4 Fl Outp Gl 1M Tokens"
+      ]
+    },
+    "DeepSeek-V4-Pro": {
+      "input": 1.74,
+      "cached_input": 0.145,
+      "output": 3.48,
+      "version": "2026-04-23",
+      "lifecycle": "GenerallyAvailable",
+      "deprecation_date": null,
+      "routed_by_default": false,
+      "meters": [
+        "DS V4 Pro Inp Gl 1M Tokens",
+        "DS V4 Pro Cd Inp Gl 1M Tokens",
+        "DS V4 Pro Outp Gl 1M Tokens"
+      ]
+    },
+    "grok-4-1-fast-reasoning": {
+      "input": 0.2,
+      "cached_input": null,
+      "output": 0.5,
+      "version": "1",
+      "lifecycle": "GenerallyAvailable",
+      "deprecation_date": "2099-12-31",
+      "routed_by_default": true,
+      "meters": [
+        "Grok 4.1 Inp Glbl Tokens",
+        "Grok 4.1 Outp Glbl Tokens"
+      ]
+    },
+    "grok-4.7": {
+      "input": 2.0,
+      "cached_input": 0.5,
+      "output": 6.0,
+      "version": "1",
+      "lifecycle": "GenerallyAvailable",
+      "deprecation_date": null,
+      "routed_by_default": false,
+      "meters": [
+        "Grok 4.7 Short Inp Gl 1M Tokens",
+        "Grok 4.7 Short Cd Inp Gl 1M Tokens",
+        "Grok 4.7 Short Outp Gl 1M Tokens"
+      ]
+    }
+  },
+  "voice_live": {
+    "gpt-realtime-2.1": {
+      "version": "2026-07-07",
+      "api_version": "2026-07-15",
+      "lifecycle": "GenerallyAvailable",
+      "deprecation_date": "2027-07-31",
+      "text_input": 4.0,
+      "text_cached_input": 0.4,
+      "text_output": 24.0,
+      "audio_input": 32.0,
+      "audio_cached_input": 0.4,
+      "audio_output": 64.0,
+      "image_input": 5.0,
+      "image_cached_input": 0.5,
+      "product": "Azure OpenAI Media"
+    },
+    "gpt-realtime-2.1-mini": {
+      "version": "2026-07-07",
+      "api_version": "2026-07-15",
+      "lifecycle": "GenerallyAvailable",
+      "deprecation_date": "2027-07-31",
+      "text_input": 0.6,
+      "text_cached_input": 0.06,
+      "text_output": 2.4,
+      "audio_input": 10.0,
+      "audio_cached_input": 0.3,
+      "audio_output": 20.0,
+      "image_input": 0.8,
+      "image_cached_input": 0.08,
+      "product": "Azure OpenAI Media"
+    },
+    "mai-transcribe-2": {
+      "api_version": "2026-07-15",
+      "lifecycle": "GenerallyAvailable",
+      "audio_per_hour_usd": 0.54,
+      "meter": "MAI-Transcribe-2 ADM Audio",
+      "product": "Azure Speech"
+    }
+  }
+}

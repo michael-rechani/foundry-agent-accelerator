@@ -6,6 +6,8 @@ setups are supported. The settings that need a republish are not.
 Everything below works in `plan` and in a dry run without any Azure access. A live run is still capped
 (`--max-cost-usd`), never runs in CI, and needs your approval first because it spends money.
 
+For a quick, capped check from the Lab's own pages, see [Evaluate an agent from the Lab](lab-evaluations.md).
+
 ## A deployed agent
 
 Name the agent in the definition. `run` calls it by reference through the project endpoint, so it answers with

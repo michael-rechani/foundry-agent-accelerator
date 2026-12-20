@@ -103,6 +103,18 @@ class UsageLimits:
             self._roll(now)
             return self._denial(now, caller)
 
+    def remaining(self, caller):
+        """Turns this caller may still take today (the lower of the caller's and the Lab's), or None when both are unlimited."""
+        now = self._now()
+        with self._lock:
+            self._roll(now)
+            left = []
+            if self.per_lab:
+                left.append(self.per_lab - self._lab_count)
+            if self.per_caller:
+                left.append(self.per_caller - self._callers.get(self._bucket(caller), 0))
+            return max(0, min(left)) if left else None
+
     def try_charge(self, caller):
         """Count one turn for the caller and the Lab together, or return a Denial and count nothing."""
         now = self._now()

@@ -330,6 +330,9 @@ Set it back to `false` to resume. Terraform owns this setting, so the next apply
 puts back whatever `lab_paused` says. To make a pause last, set
 `lab_paused = true` in your tfvars and apply `workbench/infra`.
 
+The pause switch also refuses new runs from [Evaluate an agent from the Lab](lab-evaluations.md), and each question
+of such a run counts as one turn in these daily limits.
+
 ## Model limits
 
 By default, the platform deploys **Model Router** (`model-router` `2025-11-18`,

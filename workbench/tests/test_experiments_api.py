@@ -403,10 +403,11 @@ class RouteTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
                 async with self.client(settings, gateway) as client:
                     listing = await client.get("/api/experiments")
                     self.assertEqual(listing.status_code, 200, listing.text)
-                    self.assertEqual(listing.json(), {"reports": [summarize(validate_report(sample()))]})
+                    self.assertEqual(listing.json(),
+                                     {"reports": [{**summarize(validate_report(sample())), "origin": "reference"}]})
                     report = await client.get(f"/api/experiments/{SAMPLE_ID}")
                     self.assertEqual(report.status_code, 200, report.text)
-                    self.assertEqual(report.json(), validate_report(sample()))
+                    self.assertEqual(report.json(), {**validate_report(sample()), "origin": "reference"})
                     self.assertEqual(report.headers["cache-control"], "no-store")
                 self.assertEqual([call for call in gateway.mock_calls if not call[0].startswith("__")], [])
 
