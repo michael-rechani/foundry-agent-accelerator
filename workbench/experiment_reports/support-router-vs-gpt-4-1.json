@@ -2,10 +2,10 @@
   "schema_version": 1,
   "experiment_id": "support-router-vs-gpt-4-1",
   "title": "Customer support agent: router default vs pinned to gpt-4.1",
-  "created_at": "2026-12-19T20:30:54Z",
+  "created_at": "2026-12-19T21:32:40Z",
   "mode": "live",
   "notes": [
-    "Live run. About $0.12 at list prices, counting only the model calls that could be priced. The calls with no price are not counted, so the real spend is higher. This report did not record how many calls that was."
+    "Live run. About $0.16 of model calls at list prices."
   ],
   "dataset": {
     "id": "library-v4",
@@ -81,16 +81,16 @@
       },
       "judge_score": null,
       "latency_s": {
-        "p50": 7.4,
-        "p95": 12.28,
+        "p50": 7.5,
+        "p95": 11.99,
         "first_reply_p50": null
       },
       "cold_start_s": null,
       "tokens": {
-        "input_mean": 4594.8,
-        "output_mean": 898.5
+        "input_mean": 4618.4,
+        "output_mean": 915.4
       },
-      "cost_per_100_conversations_usd": null,
+      "cost_per_100_conversations_usd": 0.194,
       "failed_cases": [],
       "router_picks": {
         "gpt-5.6-luna": 15
@@ -119,16 +119,16 @@
       },
       "judge_score": null,
       "latency_s": {
-        "p50": 5.6,
-        "p95": 9.93,
+        "p50": 5.2,
+        "p95": 12.1,
         "first_reply_p50": null
       },
       "cold_start_s": null,
       "tokens": {
-        "input_mean": 4407.1,
-        "output_mean": 654.8
+        "input_mean": 4409.1,
+        "output_mean": 661.7
       },
-      "cost_per_100_conversations_usd": null,
+      "cost_per_100_conversations_usd": 0.8913,
       "failed_cases": [],
       "router_picks": {
         "gpt-4.1": 15
@@ -140,11 +140,11 @@
       "config_id": "pin-gpt-4-1",
       "vs": "router-default",
       "pass_rate_delta": 0.0,
-      "latency_p50_delta_pct": -24.3,
-      "cost_delta_pct": null,
-      "verdict": "inconclusive",
+      "latency_p50_delta_pct": -30.7,
+      "cost_delta_pct": 359.4,
+      "verdict": "regression",
       "reasons": [
-        "Cost: not measured for one of the two configs, so it could not be judged."
+        "Cost per 100 conversations rose 359.4% ($0.194 to $0.8913), past the 20% limit."
       ],
       "cold_start_delta_pct": null,
       "category_deltas": {
@@ -160,12 +160,11 @@
     "Offline checks only: each answer passed or failed the Lab's deterministic checks. No judge scored these answers, so there is no judge score.",
     "Time is the sum of the model requests on the machine that ran the experiment, without waiting for pacing. It can differ from latency in the Lab.",
     "Cost is at list prices from the committed price file. It ignores discounts.",
-    "Cost was not measured for router-default: some model calls in every conversation could not be priced, so no cost is shown for it. This report did not record which models had no price.",
-    "Cost was not measured for pin-gpt-4-1: some model calls in every conversation could not be priced, so no cost is shown for it. This report did not record which models had no price.",
     "5 cases x 3 repeats is a small sample; it cannot show small differences.",
     "router_picks counts the model that wrote each answer, not every model the router called.",
     "A reply that was incomplete or blocked by the content filter counts as a failed run and has no timing.",
-    "The cost of a model-router run includes the router's per-input-token fee."
+    "The cost of a model-router run includes the router's per-input-token fee.",
+    "Tool-call rounds report only the router's name, so they are priced at the model that wrote the final answer in the same run. For a pinned model this is exact; when the router chooses, it is an estimate."
   ],
   "thresholds": {
     "max_pass_rate_drop": 0.05,
