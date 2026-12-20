@@ -1,0 +1,355 @@
+// Types, parsing and plain-language wording for "Evaluate this agent": the runs a person starts in the Lab.
+// Uses erasable TypeScript only so `node --test` can import it directly.
+import { parseReport, type ExperimentReport } from './experiments.ts'
+
+export type EvaluateAgent = {
+  id: string
+  label: string
+  kind: 'library' | 'own'
+  testSetIds: string[]
+}
+
+// Dollars are null when the model has no list price.
+export type Estimate = {
+  calls: number
+  callsAtMost: number | null
+  usdLikely: number | null
+  usdAtMost: number | null
+}
+
+// Present on the set where a person writes the questions.
+export type OwnQuestions = {
+  max: number
+  maxCharacters: number
+  perQuestion: Estimate
+}
+
+export type TestSet = {
+  id: string
+  label: string
+  description: string
+  caseCount: number
+  estimate: Estimate
+  own: OwnQuestions | null
+}
+
+export type RunState = 'queued' | 'running' | 'done' | 'stopped' | 'failed'
+
+export type EvaluateRun = {
+  runId: string
+  agent: string
+  testSetId: string
+  state: RunState
+  progress: { done: number; total: number }
+  spentUsd: number
+  capUsd: number
+  startedAt: string
+  report: ExperimentReport | null
+  error: string
+  // The plain sentence for why a run ended early, from the Lab.
+  stopNote: string
+}
+
+export type SavedRun = {
+  runId: string
+  agent: string
+  label: string
+  state: RunState
+  finishedAt: string | null
+  headline: string
+}
+
+export type EvaluateStatus = {
+  enabled: boolean
+  paused: boolean
+  reason: string
+  perRunCapUsd: number | null
+  remainingTurns: number | null
+}
+
+export type StartProblem =
+  'paused' | 'over_budget' | 'not_enabled' | 'busy' | 'invalid'
+
+export const MAX_OWN_QUESTIONS = 5
+export const MAX_QUESTION_CHARACTERS = 1000
+
+const states: RunState[] = ['queued', 'running', 'done', 'stopped', 'failed']
+
+type Obj = Record<string, unknown>
+
+const isObject = (value: unknown): value is Obj =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+function fail(what: string): never {
+  throw new Error(`${what} came back in a form this page cannot read.`)
+}
+
+const text = (value: unknown, what: string) =>
+  typeof value === 'string' && value.trim() ? value : fail(what)
+
+const optionalText = (value: unknown) =>
+  typeof value === 'string' ? value : ''
+
+const amount = (value: unknown, what: string) =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0
+    ? value
+    : fail(what)
+
+const optionalAmount = (value: unknown) =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0
+    ? value
+    : null
+
+function list(value: unknown, what: string): unknown[] {
+  if (!Array.isArray(value)) fail(what)
+  return value
+}
+
+export function parseEvaluateAgents(value: unknown): EvaluateAgent[] {
+  return list(value, 'The list of agents').map((item) => {
+    if (!isObject(item)) fail('An agent')
+    return {
+      id: text(item.id, 'An agent id'),
+      label: text(item.label, 'An agent name'),
+      kind: item.kind === 'own' ? 'own' : 'library',
+      testSetIds: Array.isArray(item.testSetIds)
+        ? item.testSetIds.filter((id): id is string => typeof id === 'string')
+        : [],
+    }
+  })
+}
+
+function parseEstimate(value: unknown): Estimate {
+  if (!isObject(value)) fail('An estimate')
+  const calls = Math.round(amount(value.calls, 'An estimate'))
+  const atMost = optionalAmount(value.callsAtMost)
+  return {
+    calls,
+    callsAtMost: atMost === null ? null : Math.round(atMost),
+    usdLikely: optionalAmount(value.usdLikely),
+    usdAtMost: optionalAmount(value.usdAtMost),
+  }
+}
+
+export function parseTestSets(value: unknown): TestSet[] {
+  return list(value, 'The list of test sets').map((item) => {
+    if (!isObject(item)) fail('A test set')
+    const max = optionalAmount(item.maxQuestions)
+    return {
+      id: text(item.id, 'A test set id'),
+      label: text(item.label, 'A test set name'),
+      description: optionalText(item.description),
+      caseCount: Math.round(amount(item.caseCount, 'A test set size')),
+      estimate: parseEstimate(item.estimate),
+      own:
+        max === null || max < 1
+          ? null
+          : {
+              max: Math.round(max),
+              maxCharacters:
+                optionalAmount(item.maxQuestionCharacters) ??
+                MAX_QUESTION_CHARACTERS,
+              perQuestion: parseEstimate(item.perQuestion ?? item.estimate),
+            },
+    }
+  })
+}
+
+// A run's error is `{code, message}`; older shapes send plain text.
+function errorText(value: unknown): string {
+  if (typeof value === 'string') return value
+  return isObject(value) ? optionalText(value.message) : ''
+}
+
+const runState = (value: unknown): RunState =>
+  states.find((state) => state === value) ?? fail('The run state')
+
+export function parseRun(value: unknown): EvaluateRun {
+  if (!isObject(value)) fail('The run')
+  const progress = isObject(value.progress) ? value.progress : {}
+  return {
+    runId: text(value.runId, 'The run id'),
+    agent: text(value.agent, 'The run agent'),
+    testSetId: optionalText(value.testSetId),
+    state: runState(value.state),
+    progress: {
+      done: Math.round(optionalAmount(progress.done) ?? 0),
+      total: Math.round(optionalAmount(progress.total) ?? 0),
+    },
+    spentUsd: optionalAmount(value.spentUsd) ?? 0,
+    capUsd: optionalAmount(value.capUsd) ?? 0,
+    startedAt: optionalText(value.startedAt),
+    report: value.report ? parseReport(value.report) : null,
+    error: errorText(value.error),
+    stopNote: optionalText(value.message),
+  }
+}
+
+export function parseSavedRuns(value: unknown): SavedRun[] {
+  return list(value, 'The list of runs').map((item) => {
+    if (!isObject(item)) fail('A saved run')
+    return {
+      runId: text(item.runId, 'A run id'),
+      agent: text(item.agent, 'A run agent'),
+      label: optionalText(item.label),
+      state: runState(item.state),
+      finishedAt: optionalText(item.finishedAt) || null,
+      headline: optionalText(item.headline),
+    }
+  })
+}
+
+export function parseStatus(value: unknown): EvaluateStatus {
+  if (!isObject(value)) fail('The status')
+  const budget = isObject(value.budget) ? value.budget : {}
+  return {
+    enabled: value.enabled === true,
+    paused: value.paused === true,
+    reason: optionalText(value.reason),
+    perRunCapUsd: optionalAmount(value.perRunCapUsd),
+    remainingTurns: optionalAmount(budget.remainingTurns),
+  }
+}
+
+export function parseRunStarted(value: unknown): string {
+  if (!isObject(value)) fail('The new run')
+  return text(value.runId, 'The new run id')
+}
+
+// The plain words for a start that was turned down. Nothing was run and nothing was charged.
+export const startProblems: Record<StartProblem, string> = {
+  paused:
+    'Running evaluations is paused for now. A Lab admin can resume it. Nothing was run.',
+  over_budget:
+    'This run could cost more than the Lab allows, or more than it has left today. Pick a smaller test set, or try again later. Nothing was run.',
+  not_enabled:
+    'Running evaluations is not turned on in this Lab. A Lab admin enables running. Nothing was run.',
+  busy: 'Another evaluation is running. Wait for it to finish, then start this one. Nothing was run.',
+  invalid:
+    'The Lab could not accept that request. Check the agent, the test set and your questions, then try again.',
+}
+
+export const knownProblem = (code: string): StartProblem | null =>
+  code in startProblems ? (code as StartProblem) : null
+
+// The code of an error answer, in either of the two shapes a server may use.
+export function problemCode(body: unknown): string {
+  if (!isObject(body)) return ''
+  const error = body.error
+  if (typeof error === 'string') return error
+  return isObject(error) && typeof error.code === 'string' ? error.code : ''
+}
+
+export function problemMessage(body: unknown): string {
+  if (!isObject(body) || !isObject(body.error)) return ''
+  return typeof body.error.message === 'string' ? body.error.message : ''
+}
+
+// The questions a person typed, one per line. Blank lines and repeats are dropped.
+export function ownQuestions(input: string): string[] {
+  const seen = new Set<string>()
+  const questions: string[] = []
+  for (const line of input.split(/\r?\n/)) {
+    const question = line.trim()
+    if (!question || seen.has(question.toLowerCase())) continue
+    seen.add(question.toLowerCase())
+    questions.push(question)
+  }
+  return questions
+}
+
+export function questionsProblem(
+  questions: string[],
+  own: OwnQuestions | null,
+): string {
+  if (!own) return ''
+  if (questions.length > own.max)
+    return `Add up to ${own.max} questions. You have ${questions.length}.`
+  const long = questions.findIndex(
+    (question) => question.length > own.maxCharacters,
+  )
+  return long < 0
+    ? ''
+    : `Question ${long + 1} is longer than ${own.maxCharacters} characters.`
+}
+
+// The estimate for what will run: the set as listed, or the person's questions at the per-question price.
+export function estimateFor(set: TestSet, questionCount: number): Estimate {
+  if (!set.own) return set.estimate
+  const { perQuestion } = set.own
+  const times = (value: number | null) =>
+    value === null ? null : value * questionCount
+  return {
+    calls: perQuestion.calls * questionCount,
+    callsAtMost: times(perQuestion.callsAtMost),
+    usdLikely: times(perQuestion.usdLikely),
+    usdAtMost: times(perQuestion.usdAtMost),
+  }
+}
+
+export function usd(value: number): string {
+  if (value === 0) return '$0.00'
+  if (value < 0.01) return 'less than $0.01'
+  return `$${value.toFixed(value < 10 ? 2 : 0)}`
+}
+
+// A price that may be missing because the model has no list price.
+export const usdOrUnknown = (value: number | null) =>
+  value === null ? 'not available' : usd(value)
+
+export const callsLabel = (calls: number) =>
+  `${calls.toLocaleString('en-US')} ${calls === 1 ? 'call' : 'calls'}`
+
+export type Block = { problem: StartProblem; text: string } | null
+
+// Why Start cannot be pressed yet, in plain words, or null when it can.
+export function blockedStart(
+  status: EvaluateStatus | null,
+  estimate: Estimate | null,
+): Block {
+  if (!status) return null
+  if (status.paused)
+    return {
+      problem: 'paused',
+      text: status.reason
+        ? `${startProblems.paused} (${status.reason})`
+        : startProblems.paused,
+    }
+  if (!status.enabled)
+    return { problem: 'not_enabled', text: startProblems.not_enabled }
+  if (
+    estimate &&
+    ((status.remainingTurns !== null &&
+      status.remainingTurns < estimate.calls) ||
+      (status.perRunCapUsd !== null &&
+        estimate.usdAtMost !== null &&
+        estimate.usdAtMost > status.perRunCapUsd))
+  )
+    return { problem: 'over_budget', text: startProblems.over_budget }
+  return null
+}
+
+export const stateWords: Record<RunState, string> = {
+  queued: 'Waiting to start',
+  running: 'Running',
+  done: 'Finished',
+  stopped: 'Stopped',
+  failed: 'Did not finish',
+}
+
+export const isFinal = (state: RunState) =>
+  state === 'done' || state === 'stopped' || state === 'failed'
+
+export function progressSentence(run: EvaluateRun): string {
+  const { done, total } = run.progress
+  if (run.state === 'queued') return 'Waiting for a free slot to start.'
+  const cases = total
+    ? `${done} of ${total} test ${total === 1 ? 'case' : 'cases'} checked`
+    : 'Starting'
+  return `${cases}. Spent ${usd(run.spentUsd)} of ${usd(run.capUsd)}.`
+}
+
+export const percentDone = (run: EvaluateRun) =>
+  run.progress.total
+    ? Math.min(100, Math.round((run.progress.done / run.progress.total) * 100))
+    : 0

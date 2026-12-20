@@ -24,6 +24,7 @@ import { ChatToast, type ToastTone } from './ChatToast'
 import { HistoryView, type SavedChat } from './HistoryView'
 import { PerformanceView } from './PerformanceView'
 import { ExperimentsView } from './ExperimentsView'
+import { EvaluateAgentView } from './EvaluateAgentView'
 import { useReportList } from './experiments-client'
 import { reportForAgent } from './experiments'
 import type { Measurement } from './performance-stats'
@@ -73,7 +74,9 @@ export default function ChatWorkspace() {
     retry: retryConfig,
   } = useWorkspaceConfig()
   const { view, setView } = useChatView(config)
-  const reportList = useReportList(view === 'library' || view === 'experiments')
+  const reportList = useReportList(
+    view === 'library' || view === 'experiments' || view === 'evaluate',
+  )
   const [evaluateReportId, setEvaluateReportId] = useState('')
   const [evaluateAgent, setEvaluateAgent] = useState('')
   const firstView = useRef(true)
@@ -790,6 +793,19 @@ export default function ChatWorkspace() {
           onExport={exportChat}
           onCreateThis={createThis}
           onAboutOpen={() => setScorecardsRequested(true)}
+          onEvaluate={
+            view === 'chat' &&
+            agent &&
+            !designing &&
+            !isPreview &&
+            agent.id !== autoRouteAgent?.id
+              ? () => {
+                  setEvaluateReportId('')
+                  setEvaluateAgent(agent.id)
+                  setView('evaluate')
+                }
+              : undefined
+          }
         />
 
         {config && (view === 'chat' || view === 'voice') && (
@@ -932,13 +948,10 @@ export default function ChatWorkspace() {
             publishedCount={
               config?.agent_creation ? createdAgents.records.length : undefined
             }
-            evaluateTarget={(item) =>
-              reportForAgent(reportList.reports, item.id)
-            }
-            onEvaluate={(id, agentId) => {
-              setEvaluateReportId(id)
+            onEvaluate={(agentId) => {
+              setEvaluateReportId('')
               setEvaluateAgent(agentId)
-              setView('experiments')
+              setView('evaluate')
             }}
             onOpenPublished={() => {
               setView('created')
@@ -949,6 +962,19 @@ export default function ChatWorkspace() {
                 ? () => openBuild()
                 : undefined
             }
+          />
+        ) : view === 'evaluate' ? (
+          <EvaluateAgentView
+            initialAgent={evaluateAgent}
+            referenceReportFor={(agentId) =>
+              reportForAgent(reportList.reports, agentId) || undefined
+            }
+            onOpenReference={(reportId, agentId) => {
+              setEvaluateReportId(reportId)
+              setEvaluateAgent(agentId)
+              setView('experiments')
+            }}
+            onOpenChat={(agentId) => newChat(agentId, true)}
           />
         ) : view === 'experiments' ? (
           <ExperimentsView

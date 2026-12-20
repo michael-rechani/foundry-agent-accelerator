@@ -29,7 +29,6 @@ export function AgentLibrary({
   loading,
   disabled,
   publishedCount,
-  evaluateTarget,
   onChat,
   onVoice,
   onEvaluate,
@@ -42,11 +41,10 @@ export function AgentLibrary({
   loading: boolean
   disabled: boolean
   publishedCount?: number
-  // The report that includes this agent, or undefined when no report does.
-  evaluateTarget: (agent: Agent) => string | undefined
   onChat: (agent: Agent) => void
   onVoice: (templateId: string) => void
-  onEvaluate: (reportId: string, agentId: string) => void
+  // Opens Evaluate with this agent already chosen.
+  onEvaluate: (agentId: string) => void
   onNewAgent?: () => void
   onOpenPublished?: () => void
 }) {
@@ -82,7 +80,7 @@ export function AgentLibrary({
       <div className="section-heading agent-library-heading">
         <div>
           <h1>Agent library</h1>
-          <p>Chat with an agent, or evaluate it in an experiment.</p>
+          <p>Chat with an agent, or evaluate how well it performs.</p>
         </div>
         <div className="library-header-actions">
           {onOpenPublished && publishedCount !== undefined && (
@@ -120,8 +118,6 @@ export function AgentLibrary({
         <ul className="library-list" aria-label="Agents">
           {rows.map((row) => {
             const Icon = row.icon
-            const reportId =
-              row.id === autoRoute?.id ? undefined : evaluateTarget(row.agent)
             return (
               <li key={row.id} className="library-row">
                 <span className="showcase-tile-icon" aria-hidden="true">
@@ -165,12 +161,12 @@ export function AgentLibrary({
                       <span>Voice</span>
                     </button>
                   )}
-                  {reportId && (
+                  {row.id !== autoRoute?.id && (
                     <button
                       type="button"
-                      className="showcase-action try-card-action-voice"
-                      aria-label={`Evaluate ${row.label} in an experiment`}
-                      onClick={() => onEvaluate(reportId, row.id)}
+                      className="showcase-action try-card-action-evaluate"
+                      aria-label={`Evaluate ${row.label}`}
+                      onClick={() => onEvaluate(row.id)}
                     >
                       <FlaskConical size={13} aria-hidden="true" />
                       <span>Evaluate</span>

@@ -2,6 +2,7 @@ import {
   ArrowDownToLine,
   CheckCircle2,
   ChevronRight,
+  FlaskConical,
   Info,
   LoaderCircle,
   LogOut,
@@ -73,6 +74,7 @@ export function ChatTopbar({
   onExport,
   onCreateThis,
   onAboutOpen,
+  onEvaluate,
 }: {
   view: View
   detail?: string
@@ -113,6 +115,8 @@ export function ChatTopbar({
   // the place of Save, which a preview never offers.
   onCreateThis?: () => void
   onAboutOpen?: () => void
+  // Offered for a real agent in a chat, never for Auto-Route or a preview.
+  onEvaluate?: () => void
 }) {
   const tokens = totalUsage(turns.map((turn) => turn.result.usage ?? null))
   const last = turns.length ? turns[turns.length - 1].result : null
@@ -362,6 +366,17 @@ export function ChatTopbar({
               {config ? 'Local preview' : 'Connecting'}
             </span>
           </span>
+        )}
+        {onEvaluate && view === 'chat' && agent && (
+          <button
+            className="topbar-button topbar-evaluate"
+            title="Run tests on this agent and see its quality, speed and cost"
+            aria-label={`Evaluate ${agent.label}`}
+            onClick={onEvaluate}
+          >
+            <FlaskConical size={16} aria-hidden="true" />
+            <span>Evaluate this agent</span>
+          </button>
         )}
         {showChatActions &&
           (onCreateThis ? (

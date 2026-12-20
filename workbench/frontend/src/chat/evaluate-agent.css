@@ -1,0 +1,370 @@
+/* Evaluate an agent: a short guided form, a live run, and saved runs. */
+.eval-view .section-heading p {
+  max-width: 560px;
+}
+.eval-form {
+  display: grid;
+  gap: 14px;
+  margin-top: 24px;
+}
+.eval-step {
+  display: grid;
+  gap: 12px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.eval-step h2,
+.eval-saved h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.eval-number {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-weight: 600;
+}
+.eval-field {
+  display: grid;
+  gap: 6px;
+}
+.eval-field label {
+  font-size: 12px;
+  color: var(--muted);
+}
+.eval-field select,
+.eval-field textarea {
+  max-width: 100%;
+  padding: 9px 11px;
+  border: 1px solid var(--field-line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+.eval-field select {
+  width: min(100%, 360px);
+}
+.eval-field textarea {
+  width: 100%;
+  resize: vertical;
+  line-height: 1.5;
+}
+.eval-field textarea:disabled {
+  opacity: 0.6;
+}
+.eval-field textarea[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+.eval-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.eval-hint-bad {
+  color: var(--danger-fg);
+}
+.eval-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0;
+}
+.eval-links .inline-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* Test sets are a radio group drawn as cards. */
+.eval-sets {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.eval-set {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--bg);
+  cursor: pointer;
+}
+.eval-set:hover {
+  background: var(--surface-hover);
+}
+.eval-set-on {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.eval-set:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.eval-set input {
+  margin: 3px 0 0;
+  accent-color: var(--accent-fill);
+}
+.eval-set-text {
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+.eval-set-text strong {
+  color: var(--text);
+  font-size: 13px;
+}
+.eval-set-meta {
+  color: var(--muted);
+}
+
+/* The cost panel. */
+.eval-figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+.eval-figures div {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-subtle);
+}
+.eval-figures dt {
+  color: var(--muted);
+  font-size: 11px;
+}
+.eval-figures dd {
+  margin: 4px 0 0;
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.eval-notice {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.eval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.eval-primary,
+.eval-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 8px 16px;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.eval-primary {
+  border: 1px solid var(--accent-fill);
+  background: var(--accent-fill);
+  color: var(--on-accent);
+}
+.eval-primary:hover:not(:disabled) {
+  background: var(--accent-fill-hover);
+}
+.eval-secondary {
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--text);
+}
+.eval-secondary:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+.eval-primary:disabled,
+.eval-secondary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.eval-primary:focus-visible,
+.eval-secondary:focus-visible,
+.eval-back:focus-visible,
+.eval-field select:focus-visible,
+.eval-field textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.eval-problem {
+  margin-top: 0;
+}
+
+/* A run in progress, or finished. */
+.eval-run {
+  display: grid;
+  gap: 14px;
+  margin-top: 24px;
+}
+.eval-run h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+.eval-run h2:focus {
+  outline: none;
+}
+.eval-back {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.eval-back:hover {
+  color: var(--accent-hover);
+  text-decoration: underline;
+}
+.eval-run-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.eval-chip-active {
+  border: 1px solid var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.eval-progress {
+  display: grid;
+  gap: 12px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.eval-progress progress,
+.eval-spend meter {
+  width: 100%;
+  height: 10px;
+  accent-color: var(--accent-fill);
+}
+.eval-progress-text {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.eval-spend {
+  display: grid;
+  gap: 6px;
+}
+.eval-spend-label {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.eval-origin {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 8px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-strong);
+}
+.eval-origin-note {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+/* Saved runs. */
+.eval-saved {
+  display: grid;
+  gap: 10px;
+  margin-top: 32px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+.eval-saved .exp-quiet {
+  margin-top: 0;
+}
+.eval-saved-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.eval-saved-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.eval-saved-text {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.eval-saved-text strong {
+  color: var(--text);
+}
+.eval-saved-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* The same cue on the chat top bar. */
+.topbar-evaluate {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+.topbar-evaluate:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
