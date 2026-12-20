@@ -881,12 +881,14 @@ class CommittedReportTests(unittest.TestCase):
         self.assertEqual([c["id"] for c in experiment["configs"]], [c["id"] for c in report["configs"]])
         self.assertEqual(experiment["baseline_config_id"], report["baseline_config_id"])
 
-    def test_the_live_report_does_not_claim_a_cost_it_did_not_measure(self):
+    def test_the_live_report_states_the_measured_cost_and_its_regression_verdict(self):
         report = er.load_report(HERE / "experiments" / "reports" / "support-router-vs-gpt-4-1.json")
-        self.assertEqual([r["cost_per_100_conversations_usd"] for r in report["results"]], [None, None])
-        self.assertEqual({c["verdict"] for c in report["comparisons"]}, {"inconclusive"})
-        self.assertEqual(sum(limit.startswith("Cost was not measured for") for limit in report["limits"]), 2)
-        self.assertTrue(any("counting only the model calls that could be priced" in note for note in report["notes"]))
+        self.assertEqual([r["cost_per_100_conversations_usd"] for r in report["results"]], [0.194, 0.8913])
+        (comparison,) = report["comparisons"]
+        self.assertEqual(comparison["verdict"], "regression")
+        self.assertEqual(comparison["cost_delta_pct"], 359.4)
+        self.assertTrue(any(limit.startswith("Tool-call rounds report only the router's name") for limit in report["limits"]))
+        self.assertTrue(any("No judge scored" in limit for limit in report["limits"]))
 
     def test_the_router_pin_report_keeps_the_conclusions_the_evidence_supports(self):
         report = er.load_report(HERE / "experiments" / "reports" / "hosted-router-pin-706.json")

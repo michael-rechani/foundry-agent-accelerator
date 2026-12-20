@@ -513,14 +513,11 @@ describe('the optional fields of a report', () => {
     const live = reports.get('support-router-vs-gpt-4-1')!
     assert.deepEqual(
       live.results.map((result) => result.cost_per_100_conversations_usd),
-      [null, null],
+      [0.194, 0.8913],
     )
-    assert.equal(live.comparisons[0].verdict, 'inconclusive')
-    assert.equal(live.comparisons[0].cost_delta_pct, null)
-    assert.equal(
-      dollars(live.results[0].cost_per_100_conversations_usd),
-      NOT_MEASURED,
-    )
+    assert.equal(live.comparisons[0].verdict, 'regression')
+    assert.equal(live.comparisons[0].cost_delta_pct, 359.4)
+    assert.equal(live.comparisons[0].latency_p50_delta_pct, -30.7)
     assert.deepEqual(routerRows(live.results[0].router_picks), [
       { model: 'gpt-5.6-luna', count: 15, share: 1 },
     ])
@@ -530,12 +527,7 @@ describe('the optional fields of a report', () => {
         comparisonFor(live, 'pin-gpt-4-1'),
         resultFor(live, 'pin-gpt-4-1'),
       ),
-      'model-router pinned to gpt-4.1 is 24% faster and passes the same checks',
-    )
-    assert.equal(
-      live.limits.filter((limit) => limit.startsWith('Cost was not measured'))
-        .length,
-      2,
+      'model-router pinned to gpt-4.1 is 31% faster and passes the same checks, but costs 359% more',
     )
   })
 })
