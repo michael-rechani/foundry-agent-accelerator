@@ -25,6 +25,7 @@ import { HistoryView, type SavedChat } from './HistoryView'
 import { PerformanceView } from './PerformanceView'
 import { EvaluateReportPage } from './evaluate-report/EvaluateReportPage'
 import { TrendsView } from './evaluate-report/trends/TrendsView'
+import { reportIdOf } from './evaluate-report/trends/trends-model'
 import { EvaluateAgentView } from './EvaluateAgentView'
 import { useReportList } from './experiments-client'
 import { reportForAgent } from './experiments'
@@ -1001,7 +1002,7 @@ export default function ChatWorkspace() {
             onOpenRun={({ runId, origin, agent: runAgent }) => {
               setEvaluateAgent(runAgent)
               if (origin === 'reference') {
-                setEvaluateReportId(runId)
+                setEvaluateReportId(reportIdOf(runId))
                 setView('experiments')
               } else {
                 setEvaluateRunId(runId)

@@ -8,8 +8,10 @@ import {
   parseTrends,
   pointsDelta,
   relativeDelta,
+  reportIdOf,
   selectPoints,
   settle,
+  shortRun,
   testSetsOf,
   toRows,
   toSeries,
@@ -29,6 +31,35 @@ const filters: TrendFilters = {
   origin: 'both',
 }
 const DAY = 86_400_000
+
+describe('run ids', () => {
+  it('opens the report before the first colon of a reference run', () => {
+    assert.equal(reportIdOf('exp-2025-06-01:large-fixed'), 'exp-2025-06-01')
+    assert.equal(
+      reportIdOf('lab-run-20250601120000-0a1b2c'),
+      'lab-run-20250601120000-0a1b2c',
+    )
+  })
+
+  it('keeps the setup of a reference id and the tail of a Lab id when shortened', () => {
+    assert.equal(shortRun('exp-1:cost'), 'exp-1:cost')
+    assert.equal(
+      shortRun('support-report-001:large-fixed'),
+      'suppor\u2026:large-fixed',
+    )
+    assert.equal(
+      shortRun('lab-run-20250601120000-0a1b2c'),
+      'lab-run-\u20260a1b2c',
+    )
+  })
+
+  it('keeps the full run id as the key and label of each row', () => {
+    const [row] = toRows(fixturePoints({ runs: 1 }), UTC).rows
+    assert.match(row.runId, /^support-agent-report-001:large-fixed$/)
+    assert.equal(reportIdOf(row.runId), 'support-agent-report-001')
+    assert.ok(row.key.endsWith(row.runId))
+  })
+})
 
 describe('parseTrends', () => {
   it('sorts points from oldest to newest and keeps equal times in order', () => {

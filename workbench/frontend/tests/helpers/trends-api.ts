@@ -35,7 +35,14 @@ type Options = {
   spanDays?: number
   // Runs at these positions (0 is the oldest) leave every measure empty except the case count.
   unmeasured?: number[]
-  idPrefix?: string
+}
+
+// Reference runs are <experiment id>:<setup id>; Lab runs are lab-run-<14 digits>-<6 hex>.
+function runIdFor(origin: 'lab' | 'reference', agent: string, index: number) {
+  if (origin === 'reference')
+    return `${agent}-report-${String(index + 1).padStart(3, '0')}:large-fixed`
+  const stamp = `202506${String(index + 1).padStart(2, '0')}120000`
+  return `lab-run-${stamp}-${index.toString(16).padStart(6, '0')}`
 }
 
 // A slow, gentle improvement with a little repeatable wobble, so charts have something to show.
@@ -47,7 +54,6 @@ export function fixturePoints(options: Options = {}): FixturePoint[] {
     runs = 12,
     spanDays = 28,
     unmeasured = [],
-    idPrefix = origin === 'lab' ? 'lab' : 'ref',
   } = options
   const end = Date.parse(FIXTURE_NOW) - DAY
   return Array.from({ length: runs }, (_, index) => {
@@ -58,7 +64,7 @@ export function fixturePoints(options: Options = {}): FixturePoint[] {
     const wobble = ((index * 7) % 5) - 2
     const empty = unmeasured.includes(index)
     return {
-      runId: `${idPrefix}-${agent}-${String(index + 1).padStart(3, '0')}`,
+      runId: runIdFor(origin, agent, index),
       finishedAt: new Date(at).toISOString(),
       agent,
       testSet,

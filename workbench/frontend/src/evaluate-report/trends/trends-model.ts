@@ -231,9 +231,17 @@ const mean = (values: number[]) =>
 const present = (values: (number | null)[]) =>
   values.filter((value): value is number => value !== null)
 
-// A long run id is shortened in the middle so a tooltip stays narrow. The whole id is still in the label for assistive technology.
-export const shortRun = (runId: string) =>
-  runId.length > 16 ? `${runId.slice(0, 8)}\u2026${runId.slice(-4)}` : runId
+// A reference run id is `<experiment id>:<setup id>`; the report to open is the part before the first colon.
+export const reportIdOf = (runId: string) => runId.split(':', 1)[0]
+
+// A long run id is shortened in the middle so a tooltip stays narrow, keeping the setup after the colon of a reference id and the last characters of a Lab id. The whole id is still in the label for assistive technology.
+export const shortRun = (runId: string) => {
+  if (runId.length <= 16) return runId
+  const colon = runId.indexOf(':')
+  return colon > 0
+    ? `${runId.slice(0, 6)}\u2026${runId.slice(colon)}`
+    : `${runId.slice(0, 8)}\u2026${runId.slice(-6)}`
+}
 
 const plural = (n: number, one: string, many = `${one}s`) =>
   `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`

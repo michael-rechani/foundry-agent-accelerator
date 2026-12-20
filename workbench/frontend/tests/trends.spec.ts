@@ -17,7 +17,11 @@ type Reply =
   | { abort: true }
   | { fail: number; then: FixtureResponse }
 
-async function openTrends(page: Page, reply: Reply) {
+async function openTrends(
+  page: Page,
+  reply: Reply,
+  reports: [id: string, createdAt: string][] = [],
+) {
   const state = { trends: [] as string[], paths: [] as string[], failed: 0 }
   const config = labConfig({ mode: modeFor(false), history_enabled: false })
   await mockApi(page, async ({ route, path, request, respond }) => {
@@ -39,7 +43,20 @@ async function openTrends(page: Page, reply: Reply) {
       return respond({ error: 'unreachable' }, 404)
     }
     state.paths.push(path)
-    if (path === '/api/experiments') return respond({ reports: [] })
+    if (path === '/api/experiments')
+      return respond({
+        reports: reports.map(([id, created_at]) => ({
+          id,
+          title: id,
+          created_at,
+          mode: 'recorded',
+          case_count: 10,
+          config_count: 1,
+          baseline_label: 'Baseline',
+          agents: ['support-agent'],
+          verdicts: { ok: 1, regression: 0, inconclusive: 0 },
+        })),
+      })
     return respond({ error: 'unexpected_test_request' }, 404)
   })
   await page.goto('/#trends')
@@ -230,11 +247,19 @@ test.describe('Trends', () => {
     expect(count).toBeGreaterThan(10)
   })
 
-  test('opens a reference run in Experiments', async ({ page }) => {
-    const state = await openTrends(page, { body: fixtureTrends() })
+  test('opens the report of a reference run, without the setup part', async ({
+    page,
+  }) => {
+    const state = await openTrends(page, { body: fixtureTrends() }, [
+      ['support-agent-report-012', '2025-06-01T12:00:00Z'],
+      ['newer-report', '2025-06-29T12:00:00Z'],
+    ])
     await points(page, 'Pass rate').last().click()
     await expect(page).toHaveURL(/#experiments$/)
-    await expect.poll(() => state.paths).toContain('/api/experiments')
+    await expect
+      .poll(() => state.paths)
+      .toContain('/api/experiments/support-agent-report-012')
+    expect(state.paths.some((path) => path.includes(':'))).toBe(false)
   })
 
   test('opens a Lab run on the Evaluate tab', async ({ page }) => {
@@ -245,7 +270,9 @@ test.describe('Trends', () => {
     await expect(page).toHaveURL(/#evaluate$/)
     await expect
       .poll(() =>
-        state.paths.some((path) => path.includes('lab-support-agent-006')),
+        state.paths.some((path) =>
+          path.includes('lab-run-20250606120000-000005'),
+        ),
       )
       .toBe(true)
   })
