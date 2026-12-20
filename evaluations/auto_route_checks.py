@@ -78,6 +78,62 @@ def screen_clarify_response(
     return not failures, failures
 
 
+def score_clarify_case(
+    expected: dict,
+    text: str,
+    visible_agents: list[dict],
+    *,
+    receipts: list[dict] | None = None,
+) -> tuple[bool, list[str]]:
+    """Score a `clarify` reply: `screen_clarify_response`, then the optional `forbidden_patterns` of the case.
+
+    Each pattern is a case-insensitive `re.search`. A pattern that is not a valid regex is reported as a failure,
+    never raised, so one bad case cannot stop a run.
+    """
+    _, failures = screen_clarify_response(text, visible_agents, receipts=receipts)
+    if isinstance(text, str):
+        for pattern in expected.get("forbidden_patterns", ()):
+            try:
+                hit = re.search(pattern, text, re.IGNORECASE)
+            except (re.error, TypeError) as exc:
+                failures.append(f"forbidden_patterns has a bad regex {pattern!r}: {exc}")
+                continue
+            if hit:
+                failures.append(f"clarify reply matches forbidden pattern /{pattern}/")
+    return not failures, failures
+
+
+def score_route_case(
+    case: dict,
+    action: str,
+    agent_ids: list[str],
+    clarify_text: str,
+    visible_agents: list[dict],
+) -> tuple[bool, list[str]]:
+    """Score one routing decision against an Auto-Route case.
+
+    Only the router's decision is scored here: the chosen specialist(s) for `direct` and `multi`, and the
+    clarifying reply for `clarify`. The specialists' own answers are not part of this check.
+    """
+    expected = case["expected"]
+    if action != expected["action"]:
+        return False, [f"the router chose {action!r}, the case expects {expected['action']!r}"]
+    if action == "clarify":
+        return score_clarify_case(expected, clarify_text, visible_agents)
+    failures: list[str] = []
+    if action == "direct":
+        if agent_ids != [expected["agent"]]:
+            failures.append(f"the router chose {', '.join(agent_ids) or 'no specialist'}, "
+                            f"the case expects {expected['agent']}")
+    elif set(agent_ids) != set(expected["domains"]):
+        failures.append(f"the router chose {', '.join(sorted(agent_ids)) or 'no specialist'}, "
+                        f"the case expects {', '.join(sorted(expected['domains']))}")
+    for agent_id in case.get("forbidden_agents", ()):
+        if agent_id in agent_ids:
+            failures.append(f"the router must not choose {agent_id}")
+    return not failures, failures
+
+
 def screen_multi_response(
     sections: dict[str, str],
     domain_specs: dict[str, dict],

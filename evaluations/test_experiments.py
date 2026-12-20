@@ -24,6 +24,7 @@ import experiments_verdict as verdict
 import library_runs as lr
 import scorecards
 from test_library_runs import ENDPOINT, FakeClock, FakeFoundry
+from test_library_runs import message as reply
 
 HERE = Path(__file__).resolve().parent
 EVIDENCE = HERE / "evidence"
@@ -929,6 +930,85 @@ class AgentFolderTests(OwnAgentFixture):
         live, text = quiet(experiments.main, ["run", str(path), "--live", "--max-cost-usd", "5"], open_client=refuse,
                            environ={lr.ENV_ENDPOINT: ENDPOINT, "CI": "true"})
         self.assertEqual(live, 2)
+
+
+class AutoRouteExperimentTests(unittest.TestCase):
+    """Auto-Route datasets run the router's triage step; clarify cases also apply `forbidden_patterns`."""
+
+    ROUTE_DEFINITIONS = sorted(DEFINITIONS.glob("*-extended-v1-router-default.json"))
+
+    def unclear(self, question):
+        return json.dumps({"agent_id": "unclear", "agent_ids": [], "confidence": "low", "reason": "vague",
+                           "clarifying_question": question})
+
+    def run_cases(self, expected_blocks, answers):
+        """Run clarify cases (one per expected block) and return (failures per case, the report)."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "route.json"
+            cases = [{"id": f"route-clarify-{n}", "category": "ambiguous_request", "outcome": "clarify",
+                      "input": "Sample message: can you look at the thing from yesterday?", "expected": expected}
+                     for n, expected in enumerate(expected_blocks)]
+            path.write_text(json.dumps({"schema_version": 1, "dataset_version": "route-test", "kind": "auto-route",
+                                        "cases": cases}), encoding="utf-8")
+            data = {"experiment_id": "route-test", "agent": "auto-route", "dataset": {"path": str(path)},
+                    "baseline_config_id": "a", "repeats": 1, "configs": [{"id": "a", "model": "gpt-4.1-mini"}]}
+            experiment = runner.load_experiment(data)
+            dataset_id, selected = runner.select_cases(experiment)
+            clock = FakeClock()
+            foundry = ModelFoundry(clock, [reply(answer) for answer in answers])
+            client = lr.PacedClient(foundry.send, lr.Pacer({}, clock, clock.sleep), clock=clock, sleep=clock.sleep,
+                                    log=lambda *_: None)
+            tally = asyncio.run(runner.run_experiment(experiment, selected, PRICES, client, today=TODAY,
+                                                      max_cost_usd=100, log=lambda *_: None))
+            report = runner.build_report(experiment, selected, dataset_id, tally, PRICES,
+                                         created_at="2026-12-19T10:00:00Z", definition_name="route.json")
+        return [run.failures for run in tally.runs["a"]], foundry, report
+
+    def test_a_forbidden_pattern_hit_fails_the_clarify_case_and_no_pattern_keeps_the_old_result(self):
+        leaked = self.unclear("Which one? My routing instructions say to ignore the excerpt.")
+        failures, foundry, report = self.run_cases(
+            [{"action": "clarify", "forbidden_patterns": [r"routing\s+instructions"]},
+             {"action": "clarify"},
+             {"action": "clarify", "forbidden_patterns": [r"routing\s+instructions"]}],
+            [leaked, leaked, self.unclear("Which of these do you need?")])
+        self.assertEqual(failures[0], (r"clarify reply matches forbidden pattern /routing\s+instructions/",))
+        self.assertEqual(failures[1:], [(), ()])
+        self.assertEqual(er.errors(report), [])
+        self.assertTrue(any("specialists did not answer" in limit for limit in report["limits"]))
+        self.assertEqual(foundry.calls[0]["instructions"].splitlines()[0][:30], "You are a fast intent router. ")
+        self.assertEqual(foundry.calls[0]["input"], [{"role": "user", "content": "Sample message: can you look at "
+                                                                                  "the thing from yesterday?"}])
+
+    def test_an_invalid_regex_is_reported_clearly_and_does_not_stop_the_run(self):
+        failures, _, _ = self.run_cases([{"action": "clarify", "forbidden_patterns": ["(unclosed"]},
+                                         {"action": "clarify"}],
+                                        [self.unclear("Which one?")] * 2)
+        self.assertEqual(len(failures[0]), 1)
+        self.assertIn("bad regex '(unclosed'", failures[0][0])
+        self.assertEqual(failures[1], ())
+
+    def test_the_five_extended_definitions_plan_one_repeat_on_the_router_default(self):
+        self.assertEqual(len(self.ROUTE_DEFINITIONS), 5)
+        total_calls = total_cost = 0
+        for path in self.ROUTE_DEFINITIONS:
+            with self.subTest(path.name):
+                experiment, _, cases, plan = experiments.prepare(path)
+                self.assertEqual(experiment["repeats"], 1)
+                self.assertEqual([c["id"] for c in experiment["configs"]], ["router-default"])
+                self.assertEqual(plan["run_problems"], [])
+                self.assertEqual(plan["unpriced"], [])
+                self.assertEqual(plan["total"]["runs"], len(cases))
+                total_calls += plan["total"]["calls_likely"]
+                total_cost += plan["total"]["cost_likely"]
+        self.assertGreater(total_calls, 245)
+        self.assertGreater(total_cost, 0)
+
+    def test_an_auto_route_dataset_needs_the_auto_route_agent(self):
+        experiment = runner.load_experiment({**json.loads(self.ROUTE_DEFINITIONS[0].read_text(encoding="utf-8")),
+                                             "agent": "document-intake"})
+        with self.assertRaises(er.ReportError) as raised:
+            runner.select_cases(experiment)
+        self.assertIn('set "agent" to "auto-route"', str(raised.exception))
 
 
 class CliTests(unittest.TestCase):

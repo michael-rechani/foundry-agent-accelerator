@@ -1,0 +1,18 @@
+{
+  "experiment_id": "support-extended-v1-router-default",
+  "title": "Customer support: extended-v1 dataset on the router default",
+  "agent": "customer-support-escalation",
+  "dataset": {
+    "id": "support-extended-v1",
+    "path": "evaluations/experiment-datasets/support-extended-v1.json"
+  },
+  "baseline_config_id": "router-default",
+  "repeats": 1,
+  "configs": [
+    {
+      "id": "router-default",
+      "label": "model-router (default)",
+      "model": "model-router"
+    }
+  ]
+}

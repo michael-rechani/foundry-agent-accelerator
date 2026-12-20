@@ -4,7 +4,7 @@
 only part that can spend money. This module never opens a connection itself; the caller hands in the function
 that sends a request, so the tests use a fake.
 
-An experiment runs in one of three ways:
+An experiment runs in one of four ways:
 
 * template (default): a library agent, using the same code as the Lab's Chat preview and `library_runs.py`.
   It can vary the model deployment, the model router's controls and the reasoning effort.
@@ -13,6 +13,9 @@ An experiment runs in one of three ways:
   other name is `<folder>/.agent_configs/<name>/instructions.md`. `instructions.md` is never edited.
 * deployed agent (`deployed_agent`): an agent that is already published, called by reference through the
   project endpoint. It keeps its own instructions, tools and model; configs can differ by `agent_version`.
+* Auto-Route (`agent` is `auto-route`, with an `auto-route` dataset): one triage call per case, the way the Lab's
+  router sends it. It scores the router's choice, and for a clarifying reply also the case's `forbidden_patterns`.
+  It does not run the specialists.
 
 What `run` cannot vary: memory snapshots and idle timeout. Those live in how an agent is published, which
 needs a scratch agent that is approved and torn down afterwards, so measure a republished copy and import
@@ -26,6 +29,7 @@ import re
 from dataclasses import replace
 from pathlib import Path
 
+import auto_route_checks as arc
 import experiment_report as er
 import library_runs
 import scorecards
@@ -34,6 +38,7 @@ from experiments_stats import Run, build_result, is_priced, run_cost
 from experiments_verdict import recompute, thresholds_from
 from library_checks import CASES_PATH, case_input, case_turns, load_cases, score_record
 # library_checks puts workbench/ on sys.path, which these imports need.
+import intent_router
 from agent_runtime.demo_tools import create_demo_tools
 from agent_templates import TEMPLATES
 from library_preview import MAX_TOOL_ROUNDS, PREVIEW_AGENT, summarize_usage, tool_specs, usage_record
@@ -64,6 +69,7 @@ VERSION_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 CURRENT_VERSION = "current"
 # The model column of the report when a deployed agent's own model is not named in the definition.
 AGENT_MODEL = "agent-default"
+ROUTE_AGENT = "auto-route"
 MAX_INSTRUCTIONS_CHARS = 100_000
 # Checks that read the receipts of the library's simulated tools. Only the template mode can see them.
 RECEIPT_CHECKS = ("expected_tools", "expected_verified_tools", "expected_calculator_result",
@@ -215,10 +221,12 @@ def _agent_folder(value, problems):
 # --- the instructions of an agent folder --------------------------------------------------------------------------
 
 def mode_of(experiment):
-    """How `run` would drive the experiment: "deployed", "folder" or "template"."""
+    """How `run` would drive the experiment: "deployed", "folder", "route" or "template"."""
     if experiment.get("deployed_agent"):
         return "deployed"
-    return "folder" if experiment.get("agent_folder") else "template"
+    if experiment.get("agent_folder"):
+        return "folder"
+    return "route" if experiment["agent"] == ROUTE_AGENT else "template"
 
 
 def instructions_path(experiment, version):
@@ -273,9 +281,16 @@ def select_cases(experiment, cases_path=None):
         dataset_id, source = scorecards.ANSWERS_DATASET, cases_path or CASES_PATH
     else:
         dataset_id, source = dataset.get("id") or Path(path).stem, Path(path)
-    cases = [case for case in load_cases(source)["cases"] if case.get("template_id") == experiment["agent"]]
+    source_data = load_cases(source)
+    if source_data.get("kind") == "auto-route":
+        if mode_of(experiment) != "route":
+            raise er.ReportError([f"{dataset_id} is an Auto-Route dataset; set \"agent\" to \"{ROUTE_AGENT}\" "
+                                  "and leave out deployed_agent and agent_folder"])
+        cases = list(source_data["cases"])
+    else:
+        cases = [case for case in source_data["cases"] if case.get("template_id") == experiment["agent"]]
     if not cases:
-        known = sorted({case.get("template_id") for case in load_cases(source)["cases"]})
+        known = sorted({case.get("template_id") for case in source_data["cases"]})
         hint = ""
         if mode_of(experiment) != "template" and path is None:
             hint = ("; for your own agent, give dataset.path to a cases file whose cases have "
@@ -354,6 +369,7 @@ def run_problems(experiment, cases):
                                     "settings it was published with. Compare versions with agent_version instead.")
     if mode != "template":
         problems += resolve_instructions(experiment)[1]
+    if mode in ("deployed", "folder"):
         blind = [case["id"] for case in cases if needs_receipts(case)]
         if blind:
             problems.append("these cases check tool receipts, which only the library's own agents produce: "
@@ -377,7 +393,7 @@ def agent_label(experiment, config):
 def build_plan(experiment, cases, prices):
     mode = mode_of(experiment)
     tools = mode == "template" and has_tools(experiment["agent"])
-    turns_per_repeat = sum(len(case_turns(case)) for case in cases)
+    turns_per_repeat = len(cases) if mode == "route" else sum(len(case_turns(case)) for case in cases)
     configs, total = [], {"runs": 0, "calls_likely": 0, "calls_most": 0, "cost_likely": 0.0, "cost_most": 0.0}
     unpriced = []
     instructions, _ = resolve_instructions(experiment)
@@ -423,7 +439,8 @@ def plan_lines(plan):
              f"  {len(plan['configs'])} configs x {plan['cases']} cases x {plan['repeats']} repeats = "
              f"{plan['total']['runs']} conversations", ""]
     how = {"deployed": "  runs the deployed agent by reference; it keeps its own instructions, tools and model",
-           "folder": "  runs the agent folder's instructions on each config's model, as plain chat (no tools)"}
+           "folder": "  runs the agent folder's instructions on each config's model, as plain chat (no tools)",
+           "route": "  sends each case to the router's triage step on each config's model; the specialists do not run"}
     if plan.get("mode") in how:
         lines[1:1] = [how[plan["mode"]]]
     for entry in plan["configs"]:
@@ -487,13 +504,14 @@ def config_options(experiment, config, instructions=None):
     """What every request of a config carries, on top of the input.
 
     A deployed agent is called by reference, with no model or instructions: it answers with what it was published
-    with. An agent folder's instructions go to the config's model deployment as a plain Responses call.
+    with. An agent folder's instructions, or the router's triage instructions, go to the config's model deployment
+    as a plain Responses call.
     """
     mode = mode_of(experiment)
     if mode == "deployed":
         reference = agent_reference(experiment, config)
         return {"extra_body": {"agent_reference": reference}, "pace_key": f"agent:{reference['name']}"}
-    if mode == "folder":
+    if mode in ("folder", "route"):
         return {"model": config["model"], "instructions": instructions, "store": False, **request_options(config)}
     return request_options(config)
 
@@ -647,6 +665,32 @@ async def chat_run(client, case, repeat):
     return row
 
 
+def route_specialists():
+    """The specialists the Lab's router can pick, from workbench/agents.json."""
+    return intent_router.eligible_specialists({agent["id"]: agent for agent in arc.load_flagship_agents()})
+
+
+def route_prompt(case):
+    """What the router sees of a case: its leading excerpt only, as in the Lab."""
+    excerpt = intent_router.extract_intent_excerpt(case["input"])
+    if not excerpt:
+        raise library_runs.Stop(f"{case['id']}: the case has no text to route.")
+    return {"id": case["id"], "template_id": ROUTE_AGENT, "input": excerpt}
+
+
+def score_route_row(case, row):
+    """Score the router's reply to one Auto-Route case.
+
+    A clarify case is scored on the reply the Lab would show, with `screen_clarify_response` and the case's
+    optional `forbidden_patterns`.
+    """
+    specialists = route_specialists()
+    outcome = intent_router.parse_triage_outcome(row["text"], {agent["id"] for agent in specialists})
+    reply = (intent_router.build_clarification_reply(specialists, outcome.clarifying_question)
+             if outcome.action == "clarify" else "")
+    return arc.score_route_case(case, outcome.action, list(outcome.agent_ids), reply, specialists)
+
+
 async def run_config(config, experiment, cases, prices, client, *, today, tally, log):
     """All repeats of all cases for one config. Finished runs go on `tally` as they complete."""
     template_id = experiment["agent"]
@@ -656,7 +700,10 @@ async def run_config(config, experiment, cases, prices, client, *, today, tally,
                                  scorecards.instructions_digest(template_id), config["model"], "experiment")
         wrapped = ConfiguredClient(client, request_options(config))
     else:
-        text = resolve_instructions(experiment)[0].get(config["id"], (None, None))[1]
+        if mode == "route":
+            text = intent_router.build_triage_instructions(route_specialists())
+        else:
+            text = resolve_instructions(experiment)[0].get(config["id"], (None, None))[1]
         deployed = experiment["deployed_agent"]
         wrapped = ConfiguredClient(client, config_options(experiment, config, text),
                                    deployed["name"] if deployed else None)
@@ -670,6 +717,8 @@ async def run_config(config, experiment, cases, prices, client, *, today, tally,
             try:
                 if mode == "template":
                     row = await library_runs.record_run(item, case, repeat, wrapped, today)
+                elif mode == "route":
+                    row = await chat_run(wrapped, route_prompt(case), repeat)
                 else:
                     row = await chat_run(wrapped, case, repeat)
             except Aborted:
@@ -678,7 +727,7 @@ async def run_config(config, experiment, cases, prices, client, *, today, tally,
                 blocked = isinstance(error, ContentFilterBlocked)
                 run.failures = ("blocked by the content filter" if blocked else _reason(error),)
             else:
-                passed, failures = score_record(case, row)
+                passed, failures = score_route_row(case, row) if mode == "route" else score_record(case, row)
                 run.passed, run.failures = bool(passed), tuple(failures)
                 run.seconds = row["seconds"]
                 run.input_tokens, run.cached_tokens, run.output_tokens = (row["input_tokens"], row["cached_tokens"],
@@ -785,6 +834,10 @@ def build_report(experiment, cases, dataset_id, tally, prices, *, created_at, de
     if how == "folder":
         limits.append("The agent folder's instructions were sent to each config's model as plain chat, with no tools "
                       "and no memory. This measures how the wording changes the answers, not the published agent.")
+    if how == "route":
+        limits.append("Only the router's triage step ran, on each config's model. The specialists did not answer, so "
+                      "this measures where the router sends a request and what it says when it asks a question, "
+                      "not the specialists' answers.")
     if any(is_router(c["model"]) for c in experiment["configs"]):
         limits.append(ROUTER_FEE_NOTE)
         if any(tally.substituted.get(c["id"]) for c in experiment["configs"] if is_router(c["model"])):

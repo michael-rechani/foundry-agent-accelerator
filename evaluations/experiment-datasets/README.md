@@ -92,7 +92,7 @@ once in every dataset.
 
 | `outcome` | `expected` |
 | --- | --- |
-| `clarify` | `{"action": "clarify"}`. The reply must pass `auto_route_checks.screen_clarify_response` (a question, every specialist named, no actions or amounts). Optional **additive** `forbidden_patterns`: regexes that must not match the reply (for example leaked router prompt text). A runner applies them with `re.search` and `re.IGNORECASE`. |
+| `clarify` | `{"action": "clarify"}`. The reply must pass `auto_route_checks.screen_clarify_response` (a question, every specialist named, no actions or amounts). Optional **additive** `forbidden_patterns`: regexes that must not match the reply (for example leaked router prompt text). A runner applies them with `re.search` and `re.IGNORECASE`. `experiments_run.py` does, through `auto_route_checks.score_clarify_case`. |
 | `direct` | `{"action": "direct", "agent": "<agent id>", "checks": {...}}` with the same checks as an agent case for that agent. |
 | `multi` | `{"action": "multi", "domains": {"<agent id>": {"checks": {...}, "forbidden_cross_domain": ["..."], "forbidden_patterns": [...]}}}` for two or three agents. `forbidden_cross_domain` is required and lists identifiers that must not leak from another domain. |
 
