@@ -1,23 +1,62 @@
-/* Styles for the chart parts of the Evaluate page. No inline styles are used anywhere: colour comes from these tokens. */
+/* Styles for the chart parts of the Evaluate page. No inline styles are used anywhere: colour comes from these tokens.
+   The --ev-* tokens are for the Evaluate area only. They are built from the shared tokens, so every look and theme still applies. */
 :root {
   --chart-teal: light-dark(#0b7f78, #3cc8bb);
   --chart-blue: light-dark(#1f64c2, #6aa8ff);
   --chart-amber: light-dark(#a35f00, #f2b441);
   --chart-lime: light-dark(#4f7d08, #a6e05a);
+  --chart-violet: light-dark(#6a45c9, #b79cff);
+  --chart-orange: light-dark(#b24a00, #ff9d5c);
   --chart-red: var(--danger-fg);
-  --chart-grid: light-dark(#d9dde3, #ffffff1f);
-  --chart-axis: light-dark(#5a6270, #a9b3c4);
-  --chart-track: light-dark(#eceef2, #ffffff12);
-  --chart-card: light-dark(
-    var(--surface),
-    color-mix(in srgb, var(--surface) 80%, #0a1c3c)
-  );
-  --chart-card-line: light-dark(
-    var(--line),
-    color-mix(in srgb, var(--line) 80%, #4a6ca8)
-  );
-  --chart-tip: light-dark(#14213a, #0a1426);
+  --chart-grid: light-dark(#dfe3ea, #ffffff17);
+  --chart-axis: light-dark(#566072, #9fabc2);
+  --chart-track: light-dark(#eceff4, #ffffff12);
+  --chart-tip: light-dark(#14213a, #0a1020);
   --chart-tip-text: #f3f6fb;
+
+  /* Surfaces: a blue-tinted page and cards that sit one step above it */
+  --ev-page: light-dark(
+    color-mix(in srgb, var(--bg) 95%, #4f74c4),
+    color-mix(in srgb, var(--bg) 35%, #0b1020)
+  );
+  --ev-card: light-dark(
+    var(--surface),
+    color-mix(in srgb, var(--ev-page) 90%, #7f9cff)
+  );
+  --ev-card-line: light-dark(
+    color-mix(in srgb, var(--line) 85%, #4f74c4),
+    color-mix(in srgb, var(--ev-page) 78%, #9db4ff)
+  );
+  --ev-card-bg: linear-gradient(
+    180deg,
+    light-dark(#ffffff, color-mix(in srgb, var(--ev-card) 90%, #ffffff)) 0%,
+    var(--ev-card) 100%
+  );
+  --ev-inset: light-dark(
+    color-mix(in srgb, var(--ev-card) 94%, #4f74c4),
+    color-mix(in srgb, var(--ev-card) 82%, #000000)
+  );
+  --ev-shadow:
+    0 1px 2px light-dark(#0f172a14, #0000005c),
+    0 8px 20px -12px light-dark(#0f172a2e, #00000099),
+    inset 0 1px 0 light-dark(#ffffff, #ffffff0f);
+  --ev-radius: 12px;
+  --chart-card: var(--ev-card);
+  --chart-card-line: var(--ev-card-line);
+
+  /* The colour language: pass, watch, fail and accent, each with a soft tint and a line */
+  --ev-pass: var(--success-fg);
+  --ev-watch: var(--chart-amber);
+  --ev-fail: var(--danger-fg);
+  --ev-info: var(--accent);
+  --ev-pass-soft: color-mix(in srgb, var(--ev-pass) 14%, transparent);
+  --ev-watch-soft: color-mix(in srgb, var(--ev-watch) 14%, transparent);
+  --ev-fail-soft: color-mix(in srgb, var(--ev-fail) 14%, transparent);
+  --ev-info-soft: color-mix(in srgb, var(--ev-info) 14%, transparent);
+  --ev-pass-line: color-mix(in srgb, var(--ev-pass) 40%, transparent);
+  --ev-watch-line: color-mix(in srgb, var(--ev-watch) 40%, transparent);
+  --ev-fail-line: color-mix(in srgb, var(--ev-fail) 40%, transparent);
+  --ev-info-line: color-mix(in srgb, var(--ev-info) 40%, transparent);
 }
 
 .ev-tone-teal {
@@ -35,6 +74,29 @@
 .ev-tone-red {
   --tone: var(--chart-red);
 }
+.ev-tone-green {
+  --tone: var(--ev-pass);
+}
+.ev-tone-violet {
+  --tone: var(--chart-violet);
+}
+.ev-tone-orange {
+  --tone: var(--chart-orange);
+}
+
+/* A value rated against a limit. --st colours the marker; the word always goes with it. */
+.ev-st-pass {
+  --st: var(--ev-pass);
+  --st-stroke: var(--chart-card);
+}
+.ev-st-watch {
+  --st: var(--ev-watch);
+  --st-stroke: var(--chart-card);
+}
+.ev-st-fail {
+  --st: var(--ev-fail);
+  --st-stroke: var(--chart-card);
+}
 
 .ev-mono {
   font-family: var(--mono);
@@ -45,53 +107,131 @@
 .ev-charts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
-  gap: 12px;
+  gap: 14px;
 }
 .ev-chart-card {
   display: grid;
   align-content: start;
   gap: 14px;
   min-width: 0;
-  padding: 16px 18px 18px;
-  border: 1px solid var(--chart-card-line);
-  border-radius: 10px;
-  background: var(--chart-card);
+  padding: 16px 18px 16px;
+  border: 1px solid var(--ev-card-line);
+  border-radius: var(--ev-radius);
+  background: var(--ev-card-bg);
+  box-shadow: var(--ev-shadow);
 }
 .ev-chart-wide {
   grid-column: 1 / -1;
 }
 .ev-chart-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ev-chart-titles {
   display: grid;
   gap: 2px;
+  min-width: 0;
 }
 .ev-chart-head h3 {
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.005em;
 }
 .ev-chart-hint {
   color: var(--muted);
   font-size: 12px;
 }
+.ev-chart-meta {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.ev-chart-number {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+.ev-chart-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+  padding: 1px 8px;
+  border: 1px solid var(--ev-card-line);
+  border-radius: 999px;
+  background: var(--ev-inset);
+  color: var(--text-secondary);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.ev-chart-pill.ev-st-pass {
+  border-color: var(--ev-pass-line);
+  background: var(--ev-pass-soft);
+  color: var(--ev-pass);
+}
+.ev-chart-pill.ev-st-watch {
+  border-color: var(--ev-watch-line);
+  background: var(--ev-watch-soft);
+  color: var(--ev-watch);
+}
+.ev-chart-pill.ev-st-fail {
+  border-color: var(--ev-fail-line);
+  background: var(--ev-fail-soft);
+  color: var(--ev-fail);
+}
+.ev-chart-pill::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--st, var(--chart-axis));
+}
 
 /* KPI tiles */
 .ev-kpi-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 .ev-tile-label {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.ev-kpi-chip {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid color-mix(in srgb, var(--tone) 32%, transparent);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--tone) 14%, transparent);
+  color: var(--tone);
 }
 .ev-kpi-icon {
   flex: none;
   color: var(--chart-axis);
   stroke: currentColor;
-  stroke-width: 1.4;
+  stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+.ev-kpi-chip .ev-kpi-icon {
+  width: 14px;
+  height: 14px;
+  color: inherit;
 }
 .ev-kpi-main {
   display: flex;
@@ -102,6 +242,23 @@
 .ev-kpi-main .ev-tile-value {
   margin-top: 8px;
 }
+.ev-meter {
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin-top: 8px;
+  overflow: hidden;
+}
+.ev-meter-track {
+  fill: var(--chart-track);
+}
+.ev-meter-fill {
+  fill: var(--tone);
+}
+.ev-meter-marker {
+  fill: var(--text);
+  opacity: 0.75;
+}
 
 /* Delta pill */
 .ev-delta {
@@ -109,11 +266,12 @@
   align-items: center;
   gap: 4px;
   min-height: 20px;
-  padding: 1px 7px 1px 6px;
-  border: 1px solid var(--line);
+  padding: 1px 8px 1px 6px;
+  border: 1px solid var(--ev-card-line);
   border-radius: 999px;
-  background: var(--chart-track);
+  background: var(--ev-inset);
   color: var(--text-secondary);
+  font-family: var(--mono);
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
@@ -128,17 +286,17 @@
   stroke-linecap: round;
 }
 .ev-delta-good {
-  border-color: color-mix(in srgb, var(--success-fg) 40%, transparent);
-  background: color-mix(in srgb, var(--success-fg) 13%, transparent);
-  color: var(--success-fg);
+  border-color: var(--ev-pass-line);
+  background: var(--ev-pass-soft);
+  color: var(--ev-pass);
 }
 .ev-delta-bad {
-  border-color: color-mix(in srgb, var(--danger-fg) 40%, transparent);
-  background: color-mix(in srgb, var(--danger-fg) 13%, transparent);
-  color: var(--danger-fg);
+  border-color: var(--ev-fail-line);
+  background: var(--ev-fail-soft);
+  color: var(--ev-fail);
 }
 
-/* Sparkline */
+/* Sparkline and small bars */
 .ev-spark {
   flex: none;
   width: 104px;
@@ -148,12 +306,19 @@
 .ev-spark-line {
   fill: none;
   stroke: var(--tone);
-  stroke-width: 2;
+  stroke-width: 1.75;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 .ev-spark-dot {
   fill: var(--tone);
+}
+.ev-sparkbar {
+  fill: var(--tone);
+  opacity: 0.85;
+}
+.ev-sparkbar-empty {
+  opacity: 0.3;
 }
 
 /* Line chart */
@@ -169,17 +334,17 @@
 .ev-lc-grid {
   stroke: var(--chart-grid);
   stroke-width: 1;
-  stroke-dasharray: 1 4;
+  stroke-dasharray: 2 5;
   stroke-linecap: round;
 }
 .ev-lc-tick {
   fill: var(--chart-axis);
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: 11px;
 }
 .ev-lc-stop-top {
   stop-color: var(--tone);
-  stop-opacity: 0.3;
+  stop-opacity: 0.34;
 }
 .ev-lc-stop-bottom {
   stop-color: var(--tone);
@@ -191,16 +356,35 @@
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
+  filter: drop-shadow(
+    0 0 4px
+      light-dark(
+        color-mix(in srgb, var(--tone) 20%, transparent),
+        color-mix(in srgb, var(--tone) 55%, transparent)
+      )
+  );
+}
+.ev-lc-halo {
+  fill: var(--tone);
+  opacity: 0.2;
+  pointer-events: none;
 }
 .ev-lc-limit line {
-  stroke: var(--chart-amber);
+  stroke: var(--ev-fail);
   stroke-width: 1.25;
   stroke-dasharray: 5 4;
 }
 .ev-lc-limit text {
-  fill: var(--chart-amber);
+  fill: var(--ev-fail);
+  stroke: var(--chart-card);
+  stroke-width: 3px;
+  paint-order: stroke;
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: 11px;
+}
+.ev-lc-zone {
+  fill: var(--ev-pass-soft);
+  opacity: 0.55;
 }
 .ev-lc-point {
   outline: none;
@@ -210,66 +394,117 @@
   fill: transparent;
 }
 .ev-lc-dot {
-  fill: var(--chart-card);
-  stroke: var(--tone);
+  fill: var(--st, var(--chart-card));
+  stroke: var(--st-stroke, var(--tone));
   stroke-width: 2;
 }
 .ev-lc-ring {
   fill: none;
-  stroke: var(--tone);
+  stroke: var(--st, var(--tone));
   stroke-width: 1.5;
   opacity: 0;
 }
 .ev-lc-point:hover .ev-lc-ring,
 .ev-lc-point:focus-visible .ev-lc-ring {
-  opacity: 0.55;
+  opacity: 0.6;
 }
 .ev-lc-point:focus-visible .ev-lc-dot {
-  fill: var(--tone);
+  fill: var(--st, var(--tone));
 }
 .ev-lc-tip {
   pointer-events: none;
+  filter: drop-shadow(0 6px 10px #00000052);
 }
 .ev-lc-tip rect {
   fill: var(--chart-tip);
-  stroke: #ffffff26;
+  stroke: #ffffff29;
+}
+.ev-lc-tip-dot {
+  fill: var(--st, var(--tone));
 }
 .ev-lc-tip-label {
   fill: #c3ccdc;
-  font-size: 11.5px;
+  font-size: 11px;
 }
 .ev-lc-tip-value {
   fill: var(--chart-tip-text);
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
 }
 .ev-lc figcaption {
   margin-top: 8px;
 }
 
-/* A chart with too few values to be a trend */
+/* A chart with too few values to be a trend: the values as markers on stems, and the runs listed below */
 .ev-lowdata {
   display: grid;
-  gap: 10px;
-  padding: 12px 14px;
-  border: 1px dashed var(--chart-card-line);
-  border-radius: 8px;
-  background: var(--chart-track);
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--ev-card-line);
+  border-radius: 10px;
+  background: var(--ev-inset);
+}
+.ev-strip-svg {
+  display: block;
+  width: 100%;
+  max-width: 560px;
+  height: auto;
+  overflow: visible;
+}
+.ev-strip-base {
+  stroke: var(--chart-grid);
+  stroke-width: 1;
+}
+.ev-strip-dot line {
+  stroke: var(--tone);
+  stroke-width: 2;
+  stroke-linecap: round;
+  opacity: 0.4;
+}
+.ev-strip-dot circle {
+  fill: var(--st, var(--tone));
+}
+.ev-strip-dot .ev-strip-halo {
+  opacity: 0.18;
+}
+.ev-strip-dot text {
+  fill: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+}
+.ev-strip-ghost line,
+.ev-strip-ghost path {
+  fill: none;
+  stroke: var(--chart-grid);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .ev-lowdata-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 24px;
+  gap: 8px;
   padding: 0;
   list-style: none;
 }
 .ev-lowdata-list li {
-  display: grid;
-  gap: 1px;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 10px;
+  border: 1px solid var(--ev-card-line);
+  border-radius: 8px;
+  background: var(--ev-card);
+}
+.ev-lowdata-list .ev-dot {
+  align-self: center;
+  background: var(--st, var(--tone));
 }
 .ev-lowdata-value {
-  font-size: 20px;
+  font-size: 15px;
   font-weight: 600;
 }
 .ev-lowdata-label,
@@ -277,6 +512,11 @@
   color: var(--muted);
   font-size: 12px;
   line-height: 1.5;
+}
+.ev-lowdata-status {
+  color: var(--st, var(--muted));
+  font-size: 11px;
+  font-weight: 600;
 }
 
 /* Bar list */
@@ -359,7 +599,7 @@
 .ev-stack-svg {
   display: block;
   width: 100%;
-  border-radius: 4px;
+  border-radius: 5px;
   background: var(--chart-track);
 }
 .ev-stack-seg {
@@ -429,48 +669,12 @@
   grid-template-columns: minmax(80px, 1fr) minmax(60px, 1fr) auto;
 }
 
-/* Quiet entrance: only when the person has not asked for less motion */
-@media (prefers-reduced-motion: no-preference) {
-  .ev-lc-line,
-  .ev-spark-line {
-    stroke-dasharray: 1;
-    animation: ev-draw 0.7s ease-out both;
-  }
-  .ev-lc-area {
-    animation: ev-fade 0.7s ease-out both;
-  }
-  .ev-bars-fill,
-  .ev-stack-seg {
-    animation: ev-fade 0.5s ease-out both;
-  }
-  .ev-lc-ring {
-    transition: opacity 0.12s ease-out;
-  }
-}
-@keyframes ev-draw {
-  from {
-    stroke-dashoffset: 1;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-@keyframes ev-fade {
-  from {
-    opacity: 0;
-  }
-}
-
 /* Time-series chart: several lines on one time axis, with gaps where a value was not measured */
-.ev-ts-area {
-  fill: var(--tone);
-  opacity: 0.12;
-}
 .ev-ts-second {
-  stroke-width: 1.5;
+  stroke-width: 1.75;
 }
 .ev-ts-dot {
-  stroke-width: 1.5;
+  stroke-width: 1.75;
 }
 .ev-ts-point {
   cursor: default;
@@ -481,12 +685,13 @@
 .ev-ts-guide {
   stroke: var(--chart-axis);
   stroke-width: 1;
-  opacity: 0.5;
+  stroke-dasharray: 3 3;
+  opacity: 0.55;
 }
 .ev-ts-tip-line {
   fill: var(--chart-tip-text);
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: 11px;
 }
 .ev-ts-point:focus-visible .ev-lc-ring {
   stroke-width: 2;
@@ -507,11 +712,78 @@
   gap: 7px;
 }
 .ev-ts-swatch {
-  width: 16px;
-  height: 2px;
-  border-radius: 1px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
   background: var(--tone);
 }
-.ev-ts-swatch-second {
-  height: 1.5px;
+.ev-ts-swatch-limit {
+  width: 16px;
+  height: 0;
+  border-top: 1.5px dashed var(--ev-fail);
+}
+
+/* Quiet entrance: only when the person has not asked for less motion */
+@media (prefers-reduced-motion: no-preference) {
+  .ev-lc-line,
+  .ev-spark-line {
+    stroke-dasharray: 1;
+    animation: ev-draw 0.5s ease-out both;
+  }
+  .ev-lc-area,
+  .ev-ts-area,
+  .ev-spark-area,
+  .ev-lc-halo {
+    animation: ev-fade 0.5s ease-out both;
+  }
+  .ev-bars-fill,
+  .ev-stack-seg,
+  .ev-sparkbar {
+    animation: ev-fade 0.4s ease-out both;
+  }
+  .ev-chart-card,
+  .ev-tile,
+  .ev-lowdata {
+    animation: ev-rise 0.18s ease-out backwards;
+  }
+  .ev-tiles > :nth-child(2),
+  .ev-charts > :nth-child(2) {
+    animation-delay: 30ms;
+  }
+  .ev-tiles > :nth-child(3),
+  .ev-charts > :nth-child(3) {
+    animation-delay: 60ms;
+  }
+  .ev-tiles > :nth-child(4) {
+    animation-delay: 90ms;
+  }
+  .ev-chart-card,
+  .ev-tile,
+  .ev-delta {
+    transition:
+      border-color 0.12s ease-out,
+      box-shadow 0.12s ease-out;
+  }
+  .ev-lc-ring {
+    transition: opacity 0.12s ease-out;
+  }
+}
+@keyframes ev-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes ev-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes ev-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
 }

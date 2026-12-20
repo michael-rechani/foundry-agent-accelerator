@@ -20,6 +20,7 @@ import {
   MIN_TREND_POINTS,
   Sparkline,
   StackedBar,
+  statusAgainst,
 } from './charts'
 import { ConfidenceBadge } from './ConfidenceBadge'
 import {
@@ -148,6 +149,13 @@ function Tiles({ subject }: { subject: Subject }) {
                   : 'cost'
             }
             label={item.label}
+            tone={
+              item.key === 'quality'
+                ? 'teal'
+                : item.key === 'speed'
+                  ? 'blue'
+                  : 'lime'
+            }
             value={
               item.value ?? (
                 <span
@@ -178,6 +186,7 @@ function Tiles({ subject }: { subject: Subject }) {
                   points={item.series}
                   format={percent}
                   clamp={[0, 1]}
+                  tone="teal"
                 />
               )
             }
@@ -202,10 +211,16 @@ function PassRateTrend({
   report: ExperimentReport
   subject: Subject
 }) {
-  const { points, unmeasured } = repeatSeries(subject.result)
+  const { points: measured, unmeasured } = repeatSeries(subject.result)
   const limit = subject.comparison
     ? passRateLimit(report, subject.referenceResult)
     : null
+  const points = limit
+    ? measured.map((point) => ({
+        ...point,
+        status: statusAgainst(point.value, limit.value),
+      }))
+    : measured
   const title = 'Pass rate of each repeat'
   const notes = [
     unmeasured > 0
@@ -221,13 +236,15 @@ function PassRateTrend({
           points={points}
           format={percent}
           clamp={[0, 1]}
-          threshold={limit}
+          threshold={limit ? { ...limit, better: 'above' } : null}
         />
       ) : (
         <ChartLowData
           title={title}
           points={points}
           format={percent}
+          threshold={limit ? { ...limit, better: 'above' } : null}
+          clamp={[0, 1]}
           note={notes.join(' ') || undefined}
         />
       )}

@@ -442,8 +442,38 @@ export type Kpis = {
   passRate: Kpi
   typicalReplyMs: Kpi
   costPer100: Kpi
-  runs: { value: number; delta: Delta | null; caption: string; before: number }
+  runs: {
+    value: number
+    delta: Delta | null
+    caption: string
+    before: number
+    // How many runs fell in each equal slice of the range, oldest first.
+    buckets: number[]
+  }
 }
+
+// Counts the times that fall in each of `slices` equal parts of the range `(from, to]`.
+export function bucketCounts(
+  times: readonly number[],
+  from: number,
+  to: number,
+  slices: number,
+): number[] {
+  const counts = new Array<number>(slices).fill(0)
+  const span = to - from
+  if (!(span > 0) || slices < 1) return counts
+  for (const time of times) {
+    if (time <= from || time > to) continue
+    const slot = Math.min(
+      slices - 1,
+      Math.floor(((time - from) / span) * slices),
+    )
+    counts[slot] += 1
+  }
+  return counts
+}
+
+const SLICES: Record<RangeDays, number> = { 7: 7, 30: 10, 90: 9 }
 
 type Measure = 'passRate' | 'typicalReplyMs' | 'costPer100'
 
@@ -500,6 +530,12 @@ export function computeKpis(
     runs: {
       value: current.length,
       before: previous.length,
+      buckets: bucketCounts(
+        current.map((point) => point.time),
+        anchorOf(data) - days * DAY,
+        anchorOf(data),
+        SLICES[days],
+      ),
       delta: previous.length
         ? countDelta(current.length, previous.length)
         : null,

@@ -2,6 +2,41 @@
 @import './charts/charts.css';
 @import './trends/trends.css';
 
+/* The page: a blue-tinted ground, and a short heading so data starts higher up */
+.secondary-view.ev-page,
+.secondary-view.eval-view {
+  background: var(--ev-page);
+  padding-top: 0;
+}
+.ev-page .section-heading,
+.eval-view .section-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 14px;
+  padding: 16px 0 12px;
+}
+.ev-page .section-heading h1,
+.eval-view .section-heading h1 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.ev-page .section-heading p,
+.eval-view .section-heading p {
+  max-width: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ev-page > :not(.section-heading),
+  .eval-view > :not(.section-heading) {
+    animation: ev-rise 0.16s ease-out backwards;
+  }
+}
+
 .ev-page > * {
   max-width: 1120px;
 }
@@ -105,20 +140,20 @@
   background: currentColor;
 }
 .ev-chip-ready {
-  border-color: var(--success-line);
-  background: var(--success-bg);
-  color: var(--success-fg);
+  border-color: var(--ev-pass-line);
+  background: var(--ev-pass-soft);
+  color: var(--ev-pass);
 }
 .ev-chip-attention,
 .ev-chip-mixed {
-  border-color: var(--warning-line);
-  background: var(--warning-bg);
-  color: var(--warning-fg);
+  border-color: var(--ev-watch-line);
+  background: var(--ev-watch-soft);
+  color: var(--ev-watch);
 }
 .ev-chip-not-ready {
-  border-color: var(--danger-line);
-  background: var(--danger-bg);
-  color: var(--danger-fg);
+  border-color: var(--ev-fail-line);
+  background: var(--ev-fail-soft);
+  color: var(--ev-fail);
 }
 .ev-button {
   min-height: 34px;
@@ -178,8 +213,11 @@
   align-items: baseline;
 }
 .ev-rail-head h2 {
-  font-size: 13px;
-  font-weight: 600;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 .ev-cards {
   display: grid;
@@ -192,20 +230,21 @@
   gap: 5px;
   width: 100%;
   padding: 11px 12px;
-  border: 1px solid var(--chart-card-line);
-  border-radius: 8px;
-  background: var(--chart-card);
+  border: 1px solid var(--ev-card-line);
+  border-radius: 10px;
+  background: var(--ev-card-bg);
+  box-shadow: var(--ev-shadow);
   color: var(--text);
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
 .ev-card:hover {
-  background: var(--surface-hover);
+  border-color: var(--ev-info-line);
 }
 .ev-card[aria-current='true'] {
   border-color: var(--accent);
-  background: var(--accent-soft);
+  background: var(--ev-info-soft);
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 .ev-card-title {
@@ -242,7 +281,14 @@
 }
 .ev-scorecard h3 {
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 650;
+}
+.ev-scorecard > section > h3,
+.ev-panels > h3 {
+  color: var(--text-secondary);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 .ev-header {
   display: grid;
@@ -308,24 +354,25 @@
   gap: 6px;
   padding: 14px 16px;
   border: 1px solid var(--line-strong);
-  border-radius: 8px;
+  border-radius: var(--ev-radius);
   background: var(--neutral-bg);
+  box-shadow: var(--ev-shadow);
   color: var(--neutral-fg);
 }
 .ev-readiness-ready {
-  border-color: var(--success-line);
-  background: var(--success-bg);
-  color: var(--success-fg);
+  border-color: var(--ev-pass-line);
+  background: var(--ev-pass-soft);
+  color: var(--ev-pass);
 }
 .ev-readiness-attention {
-  border-color: var(--warning-line);
-  background: var(--warning-bg);
-  color: var(--warning-fg);
+  border-color: var(--ev-watch-line);
+  background: var(--ev-watch-soft);
+  color: var(--ev-watch);
 }
 .ev-readiness-not-ready {
-  border-color: var(--danger-line);
-  background: var(--danger-bg);
-  color: var(--danger-fg);
+  border-color: var(--ev-fail-line);
+  background: var(--ev-fail-soft);
+  color: var(--ev-fail);
 }
 .ev-readiness-label {
   font-size: 16px;
@@ -345,7 +392,7 @@
   line-height: 1.5;
 }
 
-/* Three quiet tiles */
+/* Tiles */
 .ev-tiles {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -355,27 +402,32 @@
 }
 .ev-tile {
   display: grid;
-  gap: 3px;
+  gap: 2px;
   align-content: start;
-  padding: 16px 18px;
-  border: 1px solid var(--chart-card-line);
-  border-radius: 10px;
-  background: var(--chart-card);
+  padding: 12px 14px 12px;
+  border: 1px solid var(--ev-card-line);
+  border-radius: var(--ev-radius);
+  background: var(--ev-card-bg);
+  box-shadow: var(--ev-shadow);
 }
 .ev-tile-label {
   color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 650;
 }
 .ev-tile-value {
   margin-top: 4px;
-  font-size: 28px;
+  font-family: var(--mono);
+  font-size: 26px;
   font-weight: 600;
-  line-height: 1.15;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
 }
 .ev-tile-value .ev-missing {
-  font-size: 16px;
+  font-family: inherit;
+  font-size: 14px;
+  letter-spacing: 0;
 }
 .ev-tile-unit,
 .ev-tile-note {
@@ -385,9 +437,9 @@
 .ev-tile-delta {
   margin-top: 8px;
   padding-top: 8px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--ev-card-line);
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: 11px;
 }
 .ev-banner {
   margin-top: 12px;
@@ -403,8 +455,9 @@
 .ev-table-wrap {
   margin-top: 12px;
   overflow-x: auto;
-  border: 1px solid var(--chart-card-line);
-  border-radius: 8px;
+  border: 1px solid var(--ev-card-line);
+  border-radius: 10px;
+  background: var(--ev-card);
 }
 .ev-table {
   width: 100%;
@@ -413,16 +466,18 @@
 }
 .ev-table th,
 .ev-table td {
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--line);
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--ev-card-line);
   text-align: left;
   vertical-align: middle;
 }
 .ev-table thead th {
-  background: var(--surface-subtle);
-  color: var(--muted);
+  background: var(--ev-inset);
+  color: var(--text-secondary);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 650;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
 }
 .ev-table tbody tr:last-child > * {
   border-bottom: 0;
@@ -441,13 +496,14 @@
   margin-top: 12px;
   padding: 0;
   list-style: none;
-  border: 1px solid var(--chart-card-line);
-  border-radius: 8px;
-  background: var(--chart-card);
+  border: 1px solid var(--ev-card-line);
+  border-radius: 10px;
+  background: var(--ev-card-bg);
+  box-shadow: var(--ev-shadow);
   overflow: hidden;
 }
 .ev-cases > li + li {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--ev-card-line);
 }
 .ev-scorecard section > .ev-button {
   margin-top: 12px;
@@ -477,9 +533,9 @@
   min-width: 56px;
   padding: 1px 8px;
   border-radius: 999px;
-  border: 1px solid var(--danger-line);
-  background: var(--danger-bg);
-  color: var(--danger-fg);
+  border: 1px solid var(--ev-fail-line);
+  background: var(--ev-fail-soft);
+  color: var(--ev-fail);
   font-size: 11px;
   font-weight: 600;
   text-align: center;
@@ -505,9 +561,10 @@
   gap: 10px;
 }
 .ev-panel {
-  border: 1px solid var(--chart-card-line);
-  border-radius: 10px;
-  background: var(--chart-card);
+  border: 1px solid var(--ev-card-line);
+  border-radius: var(--ev-radius);
+  background: var(--ev-card-bg);
+  box-shadow: var(--ev-shadow);
 }
 .ev-panel > summary {
   display: flex;
@@ -561,7 +618,7 @@
   justify-content: space-between;
   gap: 16px;
   padding: 7px 0;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--ev-card-line);
 }
 .ev-facts dt {
   color: var(--muted);
@@ -569,6 +626,8 @@
 .ev-facts dd {
   margin: 0;
   color: var(--text);
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
   text-align: right;
 }
 
@@ -576,14 +635,21 @@
 .ev-skeleton {
   display: grid;
   gap: 14px;
-  max-width: 760px;
-  margin-top: 24px;
+  max-width: 1120px;
+  margin-top: 8px;
 }
 .ev-skeleton-line,
 .ev-skeleton-block {
   display: block;
-  border-radius: 6px;
-  background: var(--surface-sunken);
+  border: 1px solid var(--ev-card-line);
+  border-radius: var(--ev-radius);
+  background: linear-gradient(
+    100deg,
+    var(--ev-inset) 30%,
+    var(--ev-card) 50%,
+    var(--ev-inset) 70%
+  );
+  background-size: 300% 100%;
 }
 .ev-skeleton-line {
   width: 55%;
@@ -605,14 +671,15 @@
   display: grid;
   gap: 8px;
   max-width: 560px;
-  margin-top: 32px;
+  margin-top: 24px;
   padding: 20px;
-  border: 1px dashed var(--line-strong);
-  border-radius: 8px;
+  border: 1px dashed var(--ev-card-line);
+  border-radius: var(--ev-radius);
+  background: var(--ev-inset);
 }
 .ev-empty h2 {
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 650;
 }
 .ev-empty p {
   color: var(--muted);
@@ -626,21 +693,21 @@
   max-width: 560px;
   margin-top: 24px;
   padding: 14px 16px;
-  border: 1px solid var(--danger-line);
-  border-radius: 8px;
-  background: var(--danger-soft);
-  color: var(--danger-fg);
+  border: 1px solid var(--ev-fail-line);
+  border-radius: var(--ev-radius);
+  background: var(--ev-fail-soft);
+  color: var(--ev-fail);
   font-size: 13px;
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .ev-skeleton-line,
   .ev-skeleton-block {
-    animation: ev-pulse 1.6s ease-in-out infinite;
+    animation: ev-shimmer 1.4s linear infinite;
   }
 }
-@keyframes ev-pulse {
-  50% {
-    opacity: 0.55;
+@keyframes ev-shimmer {
+  to {
+    background-position: -300% 0;
   }
 }

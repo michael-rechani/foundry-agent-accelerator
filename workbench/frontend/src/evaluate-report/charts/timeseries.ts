@@ -4,9 +4,11 @@
 import {
   niceTicks,
   scaleLinear,
+  statusWords,
   valueDomain,
   type ChartTone,
   type LineBox,
+  type PointStatus,
 } from './geometry.ts'
 
 export type TimeSeries = {
@@ -15,6 +17,8 @@ export type TimeSeries = {
   tone: ChartTone
   // One value per moment, in the same order. null means not measured.
   values: (number | null)[]
+  // Rates a value against a limit. It colours the point and adds a word to the text alternative.
+  status?: (value: number) => PointStatus
 }
 
 export type TimeMoment = {
@@ -199,7 +203,7 @@ export function seriesSummary(
     const low = taken.reduce((a, b) => (b.value < a.value ? b : a))
     const high = taken.reduce((a, b) => (b.value > a.value ? b : a))
     const text = [
-      `${item.name}: latest ${format(latest.value)} at ${moments[latest.index].when}.`,
+      `${item.name}: latest ${format(latest.value)} at ${moments[latest.index].when}${item.status ? ` (${statusWords[item.status(latest.value)].toLowerCase()})` : ''}.`,
     ]
     if (low.value !== high.value)
       text.push(

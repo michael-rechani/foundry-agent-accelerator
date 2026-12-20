@@ -11,7 +11,9 @@ export {
   type KpiTileProps,
 } from './KpiTile'
 export { ChartLowData, LineChart, type LineChartProps } from './LineChart'
+export { LimitLine } from './LimitLine'
 export { SeriesSparkline, type SeriesSparklineProps } from './SeriesSparkline'
+export { Sparkbars, type SparkbarsProps } from './Sparkbars'
 export { Sparkline, type SparklineProps } from './Sparkline'
 export { StackedBar, type StackedBarProps } from './StackedBar'
 export { TimeSeriesChart, type TimeSeriesChartProps } from './TimeSeriesChart'
@@ -26,8 +28,12 @@ export {
   MIN_TREND_POINTS,
   deltaTone,
   isTrend,
+  statusAgainst,
+  statusWords,
   type ChartTone,
   type DeltaTone,
   type LinePoint,
+  type PointStatus,
   type Segment,
+  type Threshold,
 } from './geometry'

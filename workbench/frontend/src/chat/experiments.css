@@ -16,10 +16,10 @@
   margin-top: 24px;
   padding: 14px 16px;
   max-width: 560px;
-  border: 1px solid var(--danger-line);
-  border-radius: 8px;
-  background: var(--danger-soft);
-  color: var(--danger-fg);
+  border: 1px solid var(--ev-fail-line);
+  border-radius: var(--ev-radius);
+  background: var(--ev-fail-soft);
+  color: var(--ev-fail);
   font-size: 13px;
 }
 .exp-problem p {
@@ -28,14 +28,15 @@
 .exp-retry {
   min-height: 36px;
   padding: 8px 14px;
-  border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  background: var(--surface);
+  border: 1px solid var(--ev-card-line);
+  border-radius: 8px;
+  background: var(--ev-card);
   color: var(--text);
   cursor: pointer;
 }
 .exp-retry:hover {
-  background: var(--surface-hover);
+  border-color: var(--ev-info-line);
+  background: var(--ev-info-soft);
 }
 
 .exp-chip {
@@ -50,27 +51,27 @@
 }
 .exp-chip-ok,
 .exp-chip-improvement {
-  border: 1px solid var(--success-line);
-  background: var(--success-bg);
-  color: var(--success-fg);
+  border: 1px solid var(--ev-pass-line);
+  background: var(--ev-pass-soft);
+  color: var(--ev-pass);
 }
 .exp-chip-regression {
-  border: 1px solid var(--danger-line);
-  background: var(--danger-bg);
-  color: var(--danger-fg);
+  border: 1px solid var(--ev-fail-line);
+  background: var(--ev-fail-soft);
+  color: var(--ev-fail);
 }
 .exp-chip-inconclusive {
-  border: 1px solid var(--warning-line);
-  background: var(--warning-bg);
-  color: var(--warning-fg);
+  border: 1px solid var(--ev-watch-line);
+  background: var(--ev-watch-soft);
+  color: var(--ev-watch);
 }
 .exp-notice {
   margin: 12px 0 0;
   padding: 8px 12px;
-  border: 1px solid var(--warning-line);
-  border-radius: 6px;
-  background: var(--warning-bg);
-  color: var(--warning-fg);
+  border: 1px solid var(--ev-watch-line);
+  border-radius: 8px;
+  background: var(--ev-watch-soft);
+  color: var(--ev-watch);
   font-size: 12px;
 }
 /* The one chart. */

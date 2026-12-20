@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 import {
   ALL_TEST_SETS,
   GROUP_ABOVE,
+  bucketCounts,
   computeKpis,
   defaultAgent,
   parseTrends,
@@ -32,6 +33,16 @@ const filters: TrendFilters = {
 }
 const DAY = 86_400_000
 
+describe('run counts per slice', () => {
+  it('counts runs in equal slices and ignores times outside the range', () => {
+    const counts = bucketCounts([1, 2, 5, 9, 10, 11, 0], 0, 10, 5)
+    assert.deepEqual(counts, [1, 1, 1, 0, 2])
+  })
+
+  it('returns empty slices for an empty range', () => {
+    assert.deepEqual(bucketCounts([1], 5, 5, 3), [0, 0, 0])
+  })
+})
 describe('run ids', () => {
   it('opens the report before the first colon of a reference run', () => {
     assert.equal(reportIdOf('exp-2025-06-01:large-fixed'), 'exp-2025-06-01')

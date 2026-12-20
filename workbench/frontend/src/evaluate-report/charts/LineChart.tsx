@@ -5,10 +5,14 @@ import {
   labelIndexes,
   lineLayout,
   lineSummary,
+  statusWords,
+  stripLayout,
   type ChartTone,
   type LineBox,
   type LinePoint,
+  type Threshold,
 } from './geometry'
+import { LimitLine } from './LimitLine'
 
 export type LineChartProps = {
   // The name of the chart. It is also what a screen reader hears first.
@@ -18,7 +22,7 @@ export type LineChartProps = {
   // Writes a value as text, for the axis, the tooltip and the text alternative.
   format: (value: number) => string
   // A dashed limit line, for example the readiness limit of a report.
-  threshold?: { value: number; label: string } | null
+  threshold?: Threshold | null
   tone?: ChartTone
   // The y axis never leaves this range, for example [0, 1] for a share.
   clamp?: [number, number]
@@ -34,9 +38,20 @@ const BOX: LineBox = {
   top: 18,
   bottom: 32,
 }
+const STRIP: LineBox = {
+  width: 400,
+  height: 116,
+  left: 24,
+  right: 24,
+  top: 26,
+  bottom: 16,
+}
 const CHAR = 7
 
-// What stands in for a trend when there are too few points: the values themselves, named, with no line between them.
+const statusClass = (point: LinePoint) =>
+  point.status ? ` ev-st-${point.status}` : ''
+
+// What stands in for a trend when there are too few points: each value as a marker on a stem, no line between them, and the values named below.
 export function ChartLowData({
   title,
   points,
@@ -44,13 +59,86 @@ export function ChartLowData({
   note,
   explain,
   emptyText,
-}: Pick<LineChartProps, 'title' | 'points' | 'format' | 'note'> & {
+  threshold = null,
+  clamp,
+  tone = 'teal',
+}: Pick<
+  LineChartProps,
+  'title' | 'points' | 'format' | 'note' | 'threshold' | 'clamp' | 'tone'
+> & {
   // Replaces the standard sentence about why no line is drawn, for charts that are not about one report.
   explain?: string
   emptyText?: string
 }) {
+  const layout = points.length
+    ? stripLayout(points, STRIP, {
+        threshold: threshold?.value ?? null,
+        clamp,
+      })
+    : null
+  const floor = STRIP.height - STRIP.bottom
+  const right = STRIP.width - STRIP.right
   return (
     <div className="ev-chart ev-lowdata" role="group" aria-label={title}>
+      <svg
+        className="ev-strip-svg"
+        viewBox={`0 0 ${STRIP.width} ${STRIP.height}`}
+        aria-hidden="true"
+      >
+        <line
+          className="ev-strip-base"
+          x1={STRIP.left}
+          x2={right}
+          y1={floor}
+          y2={floor}
+        />
+        {layout ? (
+          <>
+            {threshold && layout.thresholdY !== null && (
+              <LimitLine
+                threshold={threshold}
+                y={layout.thresholdY}
+                left={STRIP.left}
+                right={right}
+                top={STRIP.top}
+                floor={floor}
+                text={`${threshold.label} ${format(threshold.value)}`}
+              />
+            )}
+            {layout.dots.map((dot, index) => (
+              <g
+                key={`${index}-${dot.label}`}
+                className={`ev-strip-dot ev-tone-${points[index].tone ?? tone}${statusClass(points[index])}`}
+              >
+                <line x1={dot.x} x2={dot.x} y1={floor} y2={dot.y} />
+                <circle className="ev-strip-halo" cx={dot.x} cy={dot.y} r="9" />
+                <circle cx={dot.x} cy={dot.y} r="4.5" />
+                <text x={dot.x} y={dot.y - 14} textAnchor="middle">
+                  {format(dot.value)}
+                </text>
+              </g>
+            ))}
+          </>
+        ) : (
+          <g className="ev-strip-ghost">
+            <line
+              x1={STRIP.left}
+              x2={right}
+              y1={STRIP.top + 20}
+              y2={STRIP.top + 20}
+            />
+            <line
+              x1={STRIP.left}
+              x2={right}
+              y1={STRIP.top + 52}
+              y2={STRIP.top + 52}
+            />
+            <path
+              d={`M${STRIP.left + 10} ${floor - 12} L${STRIP.width * 0.32} ${floor - 34} L${STRIP.width * 0.52} ${floor - 22} L${STRIP.width * 0.72} ${floor - 48} L${right - 10} ${floor - 38}`}
+            />
+          </g>
+        )}
+      </svg>
       {points.length === 0 ? (
         <p className="ev-lowdata-text">
           {emptyText ?? 'No values in this report.'}
@@ -58,11 +146,20 @@ export function ChartLowData({
       ) : (
         <ul className="ev-lowdata-list">
           {points.map((point, index) => (
-            <li key={`${index}-${point.label}`}>
+            <li
+              key={`${index}-${point.label}`}
+              className={`ev-tone-${point.tone ?? tone}${statusClass(point)}`}
+            >
+              <span className="ev-dot" aria-hidden="true" />
               <span className="ev-lowdata-value ev-mono">
                 {format(point.value)}
               </span>
               <span className="ev-lowdata-label">{point.label}</span>
+              {point.status && (
+                <span className="ev-lowdata-status">
+                  {statusWords[point.status]}
+                </span>
+              )}
             </li>
           ))}
         </ul>
@@ -104,6 +201,7 @@ export function LineChart(props: LineChartProps) {
   const right = BOX.width - BOX.right
   const labelled = new Set(labelIndexes(points.length))
   const summary = lineSummary(title, points, format, threshold)
+  const lastIndex = points.length - 1
 
   const move = (index: number) => {
     const next = Math.max(0, Math.min(points.length - 1, index))
@@ -123,13 +221,21 @@ export function LineChart(props: LineChartProps) {
   }
 
   const tip = shown === null ? null : layout.dots[shown]
-  const tipLines = tip ? [tip.label, format(tip.value)] : []
-  const tipWidth = Math.max(...tipLines.map((line) => line.length)) * CHAR + 20
+  const tipStatus = shown === null ? undefined : points[shown].status
+  const tipLines = tip
+    ? [
+        tip.label,
+        format(tip.value),
+        ...(tipStatus ? [statusWords[tipStatus]] : []),
+      ]
+    : []
+  const tipWidth = Math.max(...tipLines.map((line) => line.length)) * CHAR + 30
+  const tipHeight = 24 + tipLines.length * 14
   const tipX = tip
     ? Math.max(BOX.left, Math.min(right - tipWidth, tip.x - tipWidth / 2))
     : 0
-  const tipAbove = tip ? tip.y - 52 >= 0 : true
-  const tipY = tip ? (tipAbove ? tip.y - 50 : tip.y + 12) : 0
+  const tipAbove = tip ? tip.y - tipHeight - 14 >= 0 : true
+  const tipY = tip ? (tipAbove ? tip.y - tipHeight - 12 : tip.y + 14) : 0
 
   return (
     <figure className={`ev-chart ev-lc ev-tone-${tone}`} aria-label={title}>
@@ -184,43 +290,48 @@ export function LineChart(props: LineChartProps) {
               </text>
             ),
         )}
+        {threshold && layout.thresholdY !== null && (
+          <LimitLine
+            threshold={threshold}
+            y={layout.thresholdY}
+            left={BOX.left}
+            right={right}
+            top={BOX.top}
+            floor={floor}
+            text={`${threshold.label} ${format(threshold.value)}`}
+          />
+        )}
         <path
           className="ev-lc-area"
           d={layout.area}
           fill={`url(#${gradient})`}
         />
-        {threshold && layout.thresholdY !== null && (
-          <g className="ev-lc-limit">
-            <line
-              x1={BOX.left}
-              x2={right}
-              y1={layout.thresholdY}
-              y2={layout.thresholdY}
-            />
-            <text
-              x={right}
-              y={
-                layout.thresholdY - 7 < BOX.top
-                  ? layout.thresholdY + 14
-                  : layout.thresholdY - 7
-              }
-              textAnchor="end"
-            >
-              {`${threshold.label} ${format(threshold.value)}`}
-            </text>
-          </g>
+        {tip && (
+          <line
+            className="ev-ts-guide"
+            x1={tip.x}
+            x2={tip.x}
+            y1={BOX.top}
+            y2={floor}
+          />
         )}
         <path className="ev-lc-line" d={layout.line} pathLength="1" />
+        <circle
+          className="ev-lc-halo"
+          cx={layout.dots[lastIndex].x}
+          cy={layout.dots[lastIndex].y}
+          r="9"
+        />
         {layout.dots.map((dot, index) => (
           <g
             key={dot.label}
             ref={(node) => {
               markers.current[index] = node
             }}
-            className="ev-lc-point"
+            className={`ev-lc-point${statusClass(points[index])}`}
             tabIndex={roving === index ? 0 : -1}
             role="img"
-            aria-label={`${dot.label}: ${format(dot.value)}`}
+            aria-label={`${dot.label}: ${format(dot.value)}${points[index].status ? ` (${statusWords[points[index].status].toLowerCase()})` : ''}`}
             onMouseEnter={() => setShown(index)}
             onMouseLeave={() => setShown(null)}
             onFocus={() => {
@@ -236,14 +347,34 @@ export function LineChart(props: LineChartProps) {
           </g>
         ))}
         {tip && (
-          <g className="ev-lc-tip" aria-hidden="true">
-            <rect x={tipX} y={tipY} width={tipWidth} height="38" rx="6" />
-            <text x={tipX + 10} y={tipY + 15} className="ev-lc-tip-label">
+          <g
+            className={`ev-lc-tip${tipStatus ? ` ev-st-${tipStatus}` : ''}`}
+            aria-hidden="true"
+          >
+            <rect
+              x={tipX}
+              y={tipY}
+              width={tipWidth}
+              height={tipHeight}
+              rx="8"
+            />
+            <text x={tipX + 12} y={tipY + 17} className="ev-lc-tip-label">
               {tipLines[0]}
             </text>
-            <text x={tipX + 10} y={tipY + 30} className="ev-lc-tip-value">
+            <circle
+              className="ev-lc-tip-dot"
+              cx={tipX + 15}
+              cy={tipY + 31}
+              r="3.5"
+            />
+            <text x={tipX + 24} y={tipY + 35} className="ev-lc-tip-value">
               {tipLines[1]}
             </text>
+            {tipLines[2] && (
+              <text x={tipX + 12} y={tipY + 51} className="ev-lc-tip-label">
+                {tipLines[2]}
+              </text>
+            )}
           </g>
         )}
       </svg>
@@ -253,6 +384,9 @@ export function LineChart(props: LineChartProps) {
           <tr>
             <th scope="col">Point</th>
             <th scope="col">Value</th>
+            {points.some((point) => point.status) && (
+              <th scope="col">Status</th>
+            )}
           </tr>
         </thead>
         <tbody>
@@ -260,6 +394,9 @@ export function LineChart(props: LineChartProps) {
             <tr key={point.label}>
               <th scope="row">{point.label}</th>
               <td>{format(point.value)}</td>
+              {points.some((item) => item.status) && (
+                <td>{point.status ? statusWords[point.status] : ''}</td>
+              )}
             </tr>
           ))}
         </tbody>

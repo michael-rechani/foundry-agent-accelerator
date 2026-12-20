@@ -11,6 +11,8 @@ import {
   scaleLinear,
   segmentShares,
   signedText,
+  statusAgainst,
+  stripLayout,
   valueDomain,
 } from '../src/evaluate-report/charts/geometry.ts'
 
@@ -152,5 +154,42 @@ describe('change pills', () => {
     assert.equal(deltaTone(5, 'lower'), 'bad')
     assert.equal(deltaTone(-5, 'lower'), 'good')
     assert.equal(deltaTone(0, 'lower'), 'neutral')
+  })
+})
+
+describe('status against a limit', () => {
+  it('rates a value that is higher-is-better', () => {
+    assert.equal(statusAgainst(0.9, 0.85), 'pass')
+    assert.equal(statusAgainst(0.85, 0.85), 'pass')
+    assert.equal(statusAgainst(0.82, 0.85), 'watch')
+    assert.equal(statusAgainst(0.7, 0.85), 'fail')
+  })
+
+  it('adds the rating of the latest point to the text alternative', () => {
+    const text = lineSummary(
+      'Pass rate',
+      [
+        { label: 'A', value: 0.9, status: 'pass' },
+        { label: 'B', value: 0.7, status: 'fail' },
+      ],
+      percent,
+    )
+    assert.match(text, /Latest: Below the limit\./)
+  })
+})
+
+describe('strip layout', () => {
+  it('puts each point in the middle of its own slot', () => {
+    const layout = stripLayout(
+      [
+        { label: 'A', value: 0.5 },
+        { label: 'B', value: 0.7 },
+      ],
+      box,
+      { clamp: [0, 1] },
+    )
+    const slot = (box.width - box.left - box.right) / 2
+    assert.equal(layout.dots[0].x, box.left + slot / 2)
+    assert.equal(layout.dots[1].x, box.left + slot * 1.5)
   })
 })
