@@ -24,6 +24,7 @@ import { ChatToast, type ToastTone } from './ChatToast'
 import { HistoryView, type SavedChat } from './HistoryView'
 import { PerformanceView } from './PerformanceView'
 import { EvaluateReportPage } from './evaluate-report/EvaluateReportPage'
+import { TrendsView } from './evaluate-report/trends/TrendsView'
 import { EvaluateAgentView } from './EvaluateAgentView'
 import { useReportList } from './experiments-client'
 import { reportForAgent } from './experiments'
@@ -79,6 +80,12 @@ export default function ChatWorkspace() {
   )
   const [evaluateReportId, setEvaluateReportId] = useState('')
   const [evaluateAgent, setEvaluateAgent] = useState('')
+  const [evaluateRunId, setEvaluateRunId] = useState('')
+  const [seenView, setSeenView] = useState(view)
+  if (seenView !== view) {
+    setSeenView(view)
+    if (view !== 'evaluate') setEvaluateRunId('')
+  }
   const firstView = useRef(true)
   useEffect(() => {
     const [section, page] = crumbs[view]
@@ -966,6 +973,7 @@ export default function ChatWorkspace() {
         ) : view === 'evaluate' ? (
           <EvaluateAgentView
             initialAgent={evaluateAgent}
+            initialRunId={evaluateRunId}
             referenceReportFor={(agentId) =>
               reportForAgent(reportList.reports, agentId) || undefined
             }
@@ -984,6 +992,22 @@ export default function ChatWorkspace() {
             agentLabels={Object.fromEntries(
               availableAgents.map((item) => [item.id, item.label]),
             )}
+          />
+        ) : view === 'trends' ? (
+          <TrendsView
+            agentLabels={Object.fromEntries(
+              availableAgents.map((item) => [item.id, item.label]),
+            )}
+            onOpenRun={({ runId, origin, agent: runAgent }) => {
+              setEvaluateAgent(runAgent)
+              if (origin === 'reference') {
+                setEvaluateReportId(runId)
+                setView('experiments')
+              } else {
+                setEvaluateRunId(runId)
+                setView('evaluate')
+              }
+            }}
           />
         ) : view === 'chat' || view === 'build' ? null : (
           <PerformanceView

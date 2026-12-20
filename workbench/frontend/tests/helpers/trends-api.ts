@@ -1,0 +1,91 @@
+// A deterministic response for `GET /api/evaluate/trends`, for unit tests and for Playwright route mocks.
+// It has no browser or test-runner imports so both can use it.
+
+export const FIXTURE_NOW = '2025-06-30T12:00:00.000Z'
+const HOUR = 3_600_000
+const DAY = 24 * HOUR
+
+export type FixturePoint = {
+  runId: string
+  finishedAt: string
+  agent: string
+  testSet: string
+  origin: 'lab' | 'reference'
+  cases: number
+  passRate: number | null
+  typicalReplyMs: number | null
+  slowReplyMs: number | null
+  costPer100: number | null
+  blocked: number
+}
+
+export type FixtureResponse = {
+  source: 'lab' | 'telemetry'
+  asOf: string
+  agents: string[]
+  points: FixturePoint[]
+}
+
+type Options = {
+  agent?: string
+  testSet?: string
+  origin?: 'lab' | 'reference'
+  // How many runs, spread evenly over `spanDays` ending a day before the anchor.
+  runs?: number
+  spanDays?: number
+  // Runs at these positions (0 is the oldest) leave every measure empty except the case count.
+  unmeasured?: number[]
+  idPrefix?: string
+}
+
+// A slow, gentle improvement with a little repeatable wobble, so charts have something to show.
+export function fixturePoints(options: Options = {}): FixturePoint[] {
+  const {
+    agent = 'support-agent',
+    testSet = 'everyday-questions',
+    origin = 'reference',
+    runs = 12,
+    spanDays = 28,
+    unmeasured = [],
+    idPrefix = origin === 'lab' ? 'lab' : 'ref',
+  } = options
+  const end = Date.parse(FIXTURE_NOW) - DAY
+  return Array.from({ length: runs }, (_, index) => {
+    const at =
+      runs === 1
+        ? end
+        : end - ((runs - 1 - index) / (runs - 1)) * spanDays * DAY
+    const wobble = ((index * 7) % 5) - 2
+    const empty = unmeasured.includes(index)
+    return {
+      runId: `${idPrefix}-${agent}-${String(index + 1).padStart(3, '0')}`,
+      finishedAt: new Date(at).toISOString(),
+      agent,
+      testSet,
+      origin,
+      cases: 40,
+      passRate: empty
+        ? null
+        : Math.min(1, 0.86 + index * 0.006 + wobble * 0.004),
+      typicalReplyMs: empty ? null : 1400 - index * 18 + wobble * 30,
+      slowReplyMs: empty ? null : 3800 - index * 40 + wobble * 90,
+      costPer100: empty ? null : 1.9 - index * 0.012 + wobble * 0.02,
+      blocked: empty ? 0 : index % 4 === 0 ? 1 : 0,
+    }
+  })
+}
+
+export function fixtureTrends(
+  points: FixturePoint[] = fixturePoints(),
+  source: 'lab' | 'telemetry' = 'lab',
+): FixtureResponse {
+  const sorted = [...points].sort((a, b) =>
+    a.finishedAt.localeCompare(b.finishedAt),
+  )
+  return {
+    source,
+    asOf: FIXTURE_NOW,
+    agents: [...new Set(sorted.map((point) => point.agent))],
+    points: sorted,
+  }
+}

@@ -1,5 +1,6 @@
 /* The Evaluate page: a report list on the left and the scorecard of one agent on the right. */
 @import './charts/charts.css';
+@import './trends/trends.css';
 
 .ev-page > * {
   max-width: 1120px;

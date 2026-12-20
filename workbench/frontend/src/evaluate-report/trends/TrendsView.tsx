@@ -1,0 +1,451 @@
+import { useMemo, useState } from 'react'
+import {
+  ChartCard,
+  DeltaPill,
+  KpiRow,
+  KpiTile,
+  SeriesSparkline,
+  TimeSeriesChart,
+  type KpiTileProps,
+} from '../charts'
+import { useTrends } from './use-trends'
+import {
+  ALL_TEST_SETS,
+  DEFAULT_RANGE,
+  RANGES,
+  computeKpis,
+  defaultAgent,
+  describeRange,
+  formatCost,
+  formatPercent,
+  formatReply,
+  selectPoints,
+  settle,
+  testSetsOf,
+  toRows,
+  toSeries,
+  type Delta,
+  type Kpi,
+  type OriginFilter,
+  type RangeDays,
+  type TrendFilters,
+  type TrendOrigin,
+  type TrendsData,
+} from './trends-model'
+
+export type OpenRun = { runId: string; origin: TrendOrigin; agent: string }
+
+const origins: { id: OriginFilter; label: string }[] = [
+  { id: 'reference', label: 'Reference' },
+  { id: 'lab', label: 'Lab' },
+  { id: 'both', label: 'Both' },
+]
+
+function Skeleton() {
+  return (
+    <div className="ev-skeleton" aria-busy="true" aria-label="Loading trends">
+      <span className="ev-skeleton-line ev-skeleton-wide" />
+      <div className="ev-skeleton-tiles tr-skeleton-tiles">
+        <span className="ev-skeleton-block" />
+        <span className="ev-skeleton-block" />
+        <span className="ev-skeleton-block" />
+        <span className="ev-skeleton-block" />
+      </div>
+      <span className="ev-skeleton-line ev-skeleton-wide" />
+      <span className="ev-skeleton-line" />
+    </div>
+  )
+}
+
+function Pill({ delta, context }: { delta: Delta | null; context: string }) {
+  return delta ? (
+    <DeltaPill
+      text={delta.text}
+      tone={delta.tone}
+      direction={delta.direction}
+      srContext={context}
+    />
+  ) : undefined
+}
+
+function Segmented<T extends string | number>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string
+  value: T
+  options: { id: T; label: string }[]
+  onChange: (value: T) => void
+}) {
+  return (
+    <div className="tr-group" role="group" aria-label={label}>
+      <span className="tr-group-label" aria-hidden="true">
+        {label}
+      </span>
+      <div className="tr-segments">
+        {options.map((option) => (
+          <button
+            key={option.id}
+            type="button"
+            className="tr-segment"
+            aria-pressed={value === option.id}
+            onClick={() => onChange(option.id)}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function tile(
+  props: Omit<KpiTileProps, 'value' | 'spark' | 'pill' | 'caption'> & {
+    kpi: Kpi
+    format: (value: number) => string
+    context: string
+    sparkLabel: string
+    tone: 'teal' | 'blue' | 'lime'
+    clamp?: [number, number]
+  },
+) {
+  const { kpi, format, context, sparkLabel, tone, clamp, ...rest } = props
+  return (
+    <KpiTile
+      {...rest}
+      value={
+        kpi.value === null ? (
+          <span className="ev-missing">Not measured</span>
+        ) : (
+          format(kpi.value)
+        )
+      }
+      pill={<Pill delta={kpi.delta} context={context} />}
+      caption={kpi.caption}
+      spark={
+        <SeriesSparkline
+          label={sparkLabel}
+          times={kpi.spark.times}
+          values={kpi.spark.values}
+          format={format}
+          tone={tone}
+          clamp={clamp}
+        />
+      }
+    />
+  )
+}
+
+function Charts({
+  data,
+  filters,
+  agentLabel,
+  onOpenRun,
+}: {
+  data: TrendsData
+  filters: TrendFilters
+  agentLabel: string
+  onOpenRun: (run: OpenRun) => void
+}) {
+  const points = useMemo(() => selectPoints(data, filters), [data, filters])
+  const { rows, grouped } = useMemo(() => toRows(points), [points])
+  const series = useMemo(() => toSeries(rows), [rows])
+  const kpis = useMemo(() => computeKpis(data, filters), [data, filters])
+  const moments = rows.map((row) => ({
+    key: row.key,
+    time: row.time,
+    title: row.title,
+    when: row.when,
+    detail: row.detail,
+  }))
+  const open = (key: string) => {
+    const row = rows.find((candidate) => candidate.key === key)
+    if (row)
+      onOpenRun({ runId: row.runId, origin: row.origin, agent: row.agent })
+  }
+  const note = grouped
+    ? 'One point per day. Pass rate is weighted by cases; reply times and cost are daily averages. Select a point to open that day’s latest run.'
+    : undefined
+  const common = {
+    moments,
+    onSelect: open,
+    selectLabel: 'Open the report',
+    note,
+    lowDataText: 'A trend needs at least 3 measured runs, so no line is drawn.',
+    emptyText: 'No run in this range measured this.',
+  }
+  const summary = describeRange(rows, points.length, grouped, {
+    ...filters,
+    agent: agentLabel,
+  })
+
+  if (!points.length)
+    return (
+      <div className="ev-empty">
+        <h2>No runs match these filters</h2>
+        <p>
+          Try a longer range, a different test set, or both reference and Lab
+          runs.
+        </p>
+      </div>
+    )
+
+  return (
+    <>
+      <p className="tr-summary" data-testid="trends-summary">
+        {summary}
+      </p>
+      <KpiRow label="Latest results">
+        {tile({
+          label: 'Pass rate',
+          icon: 'quality',
+          unit: 'latest run',
+          note: kpis.passRate.when,
+          kpi: kpis.passRate,
+          format: formatPercent,
+          context: 'compared with the previous period',
+          sparkLabel: 'Pass rate over the range',
+          tone: 'teal',
+          clamp: [0, 1],
+        })}
+        {tile({
+          label: 'Typical reply',
+          icon: 'speed',
+          unit: 'latest run',
+          note: kpis.typicalReplyMs.when,
+          kpi: kpis.typicalReplyMs,
+          format: formatReply,
+          context: 'compared with the previous period',
+          sparkLabel: 'Typical reply over the range',
+          tone: 'blue',
+        })}
+        {tile({
+          label: 'Cost per 100',
+          icon: 'cost',
+          unit: 'conversations, latest run',
+          note: kpis.costPer100.when,
+          kpi: kpis.costPer100,
+          format: formatCost,
+          context: 'compared with the previous period',
+          sparkLabel: 'Cost per 100 conversations over the range',
+          tone: 'lime',
+        })}
+        <KpiTile
+          label="Runs"
+          icon="kinds"
+          value={kpis.runs.value.toLocaleString('en-US')}
+          unit={`in the last ${filters.days} days`}
+          pill={
+            <Pill
+              delta={kpis.runs.delta}
+              context="compared with the previous period"
+            />
+          }
+          caption={kpis.runs.caption}
+        />
+      </KpiRow>
+      <div className="ev-charts">
+        <ChartCard
+          title="Quality"
+          hint="Share of test cases passed, run by run."
+          wide
+        >
+          <TimeSeriesChart
+            {...common}
+            wide
+            title="Pass rate"
+            series={[
+              {
+                id: 'pass',
+                name: 'Pass rate',
+                tone: 'teal',
+                values: series.passRate,
+              },
+            ]}
+            format={formatPercent}
+            clamp={[0, 1]}
+            threshold={{ value: data.readinessLimit, label: 'Readiness limit' }}
+          />
+        </ChartCard>
+        <ChartCard title="Speed" hint="Time to reply, run by run.">
+          <TimeSeriesChart
+            {...common}
+            title="Reply time"
+            series={[
+              {
+                id: 'typical',
+                name: 'Typical reply',
+                tone: 'blue',
+                values: series.typicalReplyMs,
+              },
+              {
+                id: 'slow',
+                name: 'Slow reply',
+                tone: 'amber',
+                values: series.slowReplyMs,
+              },
+            ]}
+            format={formatReply}
+          />
+        </ChartCard>
+        <ChartCard title="Cost" hint="Cost per 100 conversations, run by run.">
+          <TimeSeriesChart
+            {...common}
+            title="Cost per 100 conversations"
+            series={[
+              {
+                id: 'cost',
+                name: 'Cost per 100',
+                tone: 'lime',
+                values: series.costPer100,
+              },
+            ]}
+            format={formatCost}
+          />
+        </ChartCard>
+      </div>
+    </>
+  )
+}
+
+// The Trends tab: how an agent's quality, speed and cost change from run to run.
+export function TrendsView({
+  onOpenRun,
+  agentLabels = {},
+}: {
+  onOpenRun: (run: OpenRun) => void
+  // Display names for agent slugs; a slug with no name is shown as it is.
+  agentLabels?: Record<string, string>
+}) {
+  const trends = useTrends()
+  const [picked, setPicked] = useState<TrendFilters>({
+    agent: '',
+    days: DEFAULT_RANGE,
+    testSet: ALL_TEST_SETS,
+    origin: 'both',
+  })
+
+  const ready = trends.status === 'ready' ? trends.result : null
+  const data = ready?.kind === 'ok' ? ready.data : null
+  const filters = data ? settle(data, picked) : picked
+  const label = (id: string) => agentLabels[id] ?? id
+  const empty = !!data && data.points.length === 0
+
+  const change = (next: Partial<TrendFilters>) =>
+    setPicked((current) => {
+      const merged = { ...(data ? settle(data, current) : current), ...next }
+      return data ? settle(data, merged) : merged
+    })
+
+  return (
+    <main className="secondary-view experiments-view ev-page tr-page">
+      <div className="section-heading">
+        <h1>Evaluate</h1>
+        <p>
+          See how an agent’s quality, speed and cost change from run to run.
+        </p>
+      </div>
+      <h2 className="visually-hidden">Trends</h2>
+      <p role="status" className="visually-hidden">
+        {trends.status === 'loading' ? 'Loading trends' : ''}
+      </p>
+      {trends.status === 'loading' ? (
+        <Skeleton />
+      ) : trends.status === 'error' ? (
+        <div role="alert" className="ev-problem">
+          <p>{trends.message}</p>
+          <button type="button" className="ev-button" onClick={trends.retry}>
+            Try again
+          </button>
+        </div>
+      ) : !data ? (
+        <div className="ev-empty" role="status">
+          <h2>Trends are not available yet</h2>
+          <p>
+            Trends appear here once this Lab can report how an agent changes
+            across runs. Nothing is wrong with your agents.
+          </p>
+          <button type="button" className="ev-button" onClick={trends.retry}>
+            Check again
+          </button>
+        </div>
+      ) : empty ? (
+        <div className="ev-empty">
+          <h2>No runs yet</h2>
+          <p>
+            Once an agent has been evaluated on a test set, or a reference
+            report is added, its quality, speed and cost show up here over time.
+          </p>
+        </div>
+      ) : (
+        <>
+          <div className="tr-filters" role="search" aria-label="Trend filters">
+            <label className="ev-field">
+              Agent
+              <select
+                value={filters.agent}
+                onChange={(event) =>
+                  change({ agent: event.target.value, testSet: ALL_TEST_SETS })
+                }
+              >
+                {data.agents.map((id) => (
+                  <option key={id} value={id}>
+                    {label(id)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Segmented<RangeDays>
+              label="Range"
+              value={filters.days}
+              options={RANGES.map((days) => ({
+                id: days,
+                label: `${days} days`,
+              }))}
+              onChange={(days) => change({ days })}
+            />
+            <label className="ev-field">
+              Test set
+              <select
+                value={filters.testSet}
+                onChange={(event) => change({ testSet: event.target.value })}
+              >
+                <option value={ALL_TEST_SETS}>All test sets</option>
+                {testSetsOf(data, filters.agent, filters.origin).map((set) => (
+                  <option key={set} value={set}>
+                    {set}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Segmented<OriginFilter>
+              label="Origin"
+              value={filters.origin}
+              options={origins}
+              onChange={(origin) => change({ origin })}
+            />
+          </div>
+          {data.source === 'telemetry' && data.asOf && (
+            <p className="tr-asof ev-quiet">
+              {`Data as of ${new Date(data.asOf).toLocaleString('en-US', {
+                month: 'short',
+                day: 'numeric',
+                hour: 'numeric',
+                minute: '2-digit',
+              })} (a few minutes behind)`}
+            </p>
+          )}
+          <Charts
+            key={filters.agent || defaultAgent(data)}
+            data={data}
+            filters={filters}
+            agentLabel={label(filters.agent)}
+            onOpenRun={onOpenRun}
+          />
+        </>
+      )}
+    </main>
+  )
+}

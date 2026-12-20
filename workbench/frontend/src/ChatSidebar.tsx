@@ -25,6 +25,7 @@ export type View =
   | 'architecture'
   | 'performance'
   | 'experiments'
+  | 'trends'
   | 'evaluate'
   | 'log'
   | 'history'
@@ -54,6 +55,7 @@ const sectionOf: Record<View, Section> = {
   operations: 'diagnostics',
   performance: 'primary',
   experiments: 'primary',
+  trends: 'primary',
   evaluate: 'primary',
   log: 'diagnostics',
 }

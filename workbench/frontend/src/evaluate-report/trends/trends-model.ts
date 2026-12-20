@@ -1,0 +1,525 @@
+// What the Trends page shows, worked out from the response of `GET /api/evaluate/trends`.
+// Pure functions only, written with erasable TypeScript so `node --test` can import this file directly.
+// Nothing here smooths, fills in or guesses: a value that was not measured stays null from the response to the chart.
+
+export type TrendOrigin = 'lab' | 'reference'
+export type TrendSource = 'lab' | 'telemetry'
+export type OriginFilter = TrendOrigin | 'both'
+export type RangeDays = 7 | 30 | 90
+
+export const RANGES: readonly RangeDays[] = [7, 30, 90]
+export const DEFAULT_RANGE: RangeDays = 30
+export const DEFAULT_READINESS_LIMIT = 0.95
+// Above this many points in the range, the charts show one point per day.
+export const GROUP_ABOVE = 60
+// One request covers the longest range and the period before it, so every delta can be worked out without asking again.
+export const FETCH_DAYS = 180
+export const ALL_TEST_SETS = ''
+
+const DAY = 86_400_000
+
+export type TrendPoint = {
+  runId: string
+  finishedAt: string
+  time: number
+  agent: string
+  testSet: string
+  origin: TrendOrigin
+  cases: number
+  passRate: number | null
+  typicalReplyMs: number | null
+  slowReplyMs: number | null
+  costPer100: number | null
+  blocked: number
+}
+
+export type TrendsData = {
+  source: TrendSource
+  asOf: string
+  asOfTime: number | null
+  agents: string[]
+  points: TrendPoint[]
+  readinessLimit: number
+}
+
+export type TrendFilters = {
+  agent: string
+  days: RangeDays
+  testSet: string
+  origin: OriginFilter
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const measure = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0
+    ? value
+    : null
+
+const count = (value: unknown): number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? Math.floor(value)
+    : 0
+
+const timeOf = (value: unknown): number | null => {
+  if (typeof value !== 'string') return null
+  const time = Date.parse(value)
+  return Number.isNaN(time) ? null : time
+}
+
+function parsePoint(raw: unknown): TrendPoint | null {
+  if (!isObject(raw)) return null
+  const time = timeOf(raw.finishedAt)
+  const origin = raw.origin
+  if (
+    time === null ||
+    typeof raw.runId !== 'string' ||
+    !raw.runId ||
+    typeof raw.agent !== 'string' ||
+    !raw.agent ||
+    (origin !== 'lab' && origin !== 'reference')
+  )
+    return null
+  const passRate = measure(raw.passRate)
+  return {
+    runId: raw.runId,
+    finishedAt: raw.finishedAt as string,
+    time,
+    agent: raw.agent,
+    testSet: typeof raw.testSet === 'string' ? raw.testSet : '',
+    origin,
+    cases: count(raw.cases),
+    passRate: passRate !== null && passRate <= 1 ? passRate : null,
+    typicalReplyMs: measure(raw.typicalReplyMs),
+    slowReplyMs: measure(raw.slowReplyMs),
+    costPer100: measure(raw.costPer100),
+    blocked: count(raw.blocked),
+  }
+}
+
+// Reads the response. A point that cannot be read is left out, and a number that is not a usable number becomes "not measured".
+// Throws when the response is not a trends response at all.
+export function parseTrends(raw: unknown): TrendsData {
+  if (
+    !isObject(raw) ||
+    (raw.source !== 'lab' && raw.source !== 'telemetry') ||
+    !Array.isArray(raw.points)
+  )
+    throw new Error('Trends came back in a form this page cannot read.')
+  const points = raw.points
+    .map(parsePoint)
+    .filter((point): point is TrendPoint => point !== null)
+    .map((point, index) => ({ point, index }))
+    .sort((a, b) => a.point.time - b.point.time || a.index - b.index)
+    .map((entry) => entry.point)
+  const named = Array.isArray(raw.agents)
+    ? raw.agents.filter(
+        (agent): agent is string => typeof agent === 'string' && !!agent,
+      )
+    : []
+  const limit = measure(raw.readinessLimit)
+  return {
+    source: raw.source,
+    asOf: typeof raw.asOf === 'string' ? raw.asOf : '',
+    asOfTime: timeOf(raw.asOf),
+    agents: [...new Set([...named, ...points.map((point) => point.agent)])],
+    points,
+    readinessLimit:
+      limit !== null && limit > 0 && limit <= 1
+        ? limit
+        : DEFAULT_READINESS_LIMIT,
+  }
+}
+
+// The agent to show first: the one with the most recent run.
+export function defaultAgent(data: TrendsData): string {
+  const last = data.points[data.points.length - 1]
+  return last ? last.agent : (data.agents[0] ?? '')
+}
+
+// "Now" for the page. The server's own clock when it gave one, so the range matches what it measured, otherwise the latest run.
+export function anchorOf(data: TrendsData): number {
+  if (data.asOfTime !== null) return data.asOfTime
+  const last = data.points[data.points.length - 1]
+  return last ? last.time : 0
+}
+
+const matches = (point: TrendPoint, filters: TrendFilters) =>
+  point.agent === filters.agent &&
+  (filters.origin === 'both' || point.origin === filters.origin) &&
+  (filters.testSet === ALL_TEST_SETS || point.testSet === filters.testSet)
+
+export type Period = 'current' | 'previous'
+
+// The points that match the filters and fall in the range (`current`) or in the range of the same length just before it (`previous`).
+export function selectPoints(
+  data: TrendsData,
+  filters: TrendFilters,
+  period: Period = 'current',
+): TrendPoint[] {
+  const anchor = anchorOf(data)
+  const length = filters.days * DAY
+  const [from, to] =
+    period === 'current'
+      ? [anchor - length, anchor]
+      : [anchor - 2 * length, anchor - length]
+  return data.points.filter(
+    (point) =>
+      matches(point, filters) &&
+      (period === 'current'
+        ? point.time > from && point.time <= to
+        : point.time >= from && point.time < to),
+  )
+}
+
+// The test sets of an agent, for the select. Sorted so the list does not move around.
+export function testSetsOf(
+  data: TrendsData,
+  agent: string,
+  origin: OriginFilter = 'both',
+): string[] {
+  const names = data.points
+    .filter(
+      (point) =>
+        point.agent === agent &&
+        point.testSet &&
+        (origin === 'both' || point.origin === origin),
+    )
+    .map((point) => point.testSet)
+  return [...new Set(names)].sort((a, b) => a.localeCompare(b))
+}
+
+// Keeps the filters inside what the data offers, for example when the agent in the filters is no longer in the response.
+export function settle(data: TrendsData, filters: TrendFilters): TrendFilters {
+  const agent = data.agents.includes(filters.agent)
+    ? filters.agent
+    : defaultAgent(data)
+  const testSet = testSetsOf(data, agent, filters.origin).includes(
+    filters.testSet,
+  )
+    ? filters.testSet
+    : ALL_TEST_SETS
+  return { ...filters, agent, testSet }
+}
+
+export type TrendRow = {
+  key: string
+  // The run a click opens. For a day, its latest run.
+  runId: string
+  origin: TrendOrigin
+  agent: string
+  testSet: string
+  time: number
+  when: string
+  title: string
+  detail: string
+  cases: number
+  blocked: number
+  runs: number
+  passRate: number | null
+  typicalReplyMs: number | null
+  slowReplyMs: number | null
+  costPer100: number | null
+}
+
+const mean = (values: number[]) =>
+  values.length
+    ? values.reduce((sum, value) => sum + value, 0) / values.length
+    : null
+
+const present = (values: (number | null)[]) =>
+  values.filter((value): value is number => value !== null)
+
+// A long run id is shortened in the middle so a tooltip stays narrow. The whole id is still in the label for assistive technology.
+export const shortRun = (runId: string) =>
+  runId.length > 16 ? `${runId.slice(0, 8)}\u2026${runId.slice(-4)}` : runId
+
+const plural = (n: number, one: string, many = `${one}s`) =>
+  `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
+
+const runDetail = (point: TrendPoint) =>
+  [
+    point.testSet,
+    plural(point.cases, 'case'),
+    point.blocked ? `${point.blocked} blocked` : '',
+  ]
+    .filter(Boolean)
+    .join(' \u00b7 ')
+
+export function whenLabel(time: number, timeZone?: string) {
+  return new Date(time).toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone,
+  })
+}
+
+const dayKey = (time: number, timeZone?: string) =>
+  new Date(time).toLocaleDateString('en-CA', { timeZone })
+
+function dayRow(points: TrendPoint[], timeZone?: string): TrendRow {
+  const last = points[points.length - 1]
+  const day = dayKey(last.time, timeZone)
+  const weighted = points.filter(
+    (point) => point.passRate !== null && point.cases > 0,
+  )
+  const weight = weighted.reduce((sum, point) => sum + point.cases, 0)
+  const passRate = weight
+    ? weighted.reduce(
+        (sum, point) => sum + (point.passRate as number) * point.cases,
+        0,
+      ) / weight
+    : mean(present(points.map((point) => point.passRate)))
+  const sets = [...new Set(points.map((point) => point.testSet))]
+  const cases = points.reduce((sum, point) => sum + point.cases, 0)
+  const blocked = points.reduce((sum, point) => sum + point.blocked, 0)
+  return {
+    key: day,
+    runId: last.runId,
+    origin: last.origin,
+    agent: last.agent,
+    testSet: sets.length === 1 ? sets[0] : '',
+    time: last.time,
+    when: new Date(last.time).toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      timeZone,
+    }),
+    title: plural(points.length, 'run'),
+    detail: [
+      sets.length === 1 ? sets[0] : `${sets.length} test sets`,
+      plural(cases, 'case'),
+      blocked ? `${blocked} blocked` : '',
+    ]
+      .filter(Boolean)
+      .join(' \u00b7 '),
+    cases,
+    blocked,
+    runs: points.length,
+    passRate,
+    typicalReplyMs: mean(present(points.map((p) => p.typicalReplyMs))),
+    slowReplyMs: mean(present(points.map((p) => p.slowReplyMs))),
+    costPer100: mean(present(points.map((p) => p.costPer100))),
+  }
+}
+
+// One row per run, or one per day when there are more than GROUP_ABOVE runs, so the chart stays readable.
+// A day's pass rate is weighted by cases; reply times and cost are plain means of the runs that measured them.
+export function toRows(
+  points: readonly TrendPoint[],
+  timeZone?: string,
+): { rows: TrendRow[]; grouped: boolean } {
+  if (points.length > GROUP_ABOVE) {
+    const days = new Map<string, TrendPoint[]>()
+    for (const point of points) {
+      const key = dayKey(point.time, timeZone)
+      days.set(key, [...(days.get(key) ?? []), point])
+    }
+    return {
+      rows: [...days.values()].map((day) => dayRow(day, timeZone)),
+      grouped: true,
+    }
+  }
+  return {
+    grouped: false,
+    rows: points.map((point, index) => ({
+      key: `${index}:${point.runId}`,
+      runId: point.runId,
+      origin: point.origin,
+      agent: point.agent,
+      testSet: point.testSet,
+      time: point.time,
+      when: whenLabel(point.time, timeZone),
+      title: shortRun(point.runId),
+      detail: runDetail(point),
+      cases: point.cases,
+      blocked: point.blocked,
+      runs: 1,
+      passRate: point.passRate,
+      typicalReplyMs: point.typicalReplyMs,
+      slowReplyMs: point.slowReplyMs,
+      costPer100: point.costPer100,
+    })),
+  }
+}
+
+export type TrendSeries = {
+  times: number[]
+  passRate: (number | null)[]
+  typicalReplyMs: (number | null)[]
+  slowReplyMs: (number | null)[]
+  costPer100: (number | null)[]
+}
+
+// The columns the charts draw, one value per row, null where the row did not measure it.
+export function toSeries(rows: readonly TrendRow[]): TrendSeries {
+  return {
+    times: rows.map((row) => row.time),
+    passRate: rows.map((row) => row.passRate),
+    typicalReplyMs: rows.map((row) => row.typicalReplyMs),
+    slowReplyMs: rows.map((row) => row.slowReplyMs),
+    costPer100: rows.map((row) => row.costPer100),
+  }
+}
+
+export type DeltaTone = 'good' | 'bad' | 'neutral'
+export type Delta = {
+  text: string
+  tone: DeltaTone
+  direction: 'up' | 'down' | 'flat'
+}
+
+const trim = (value: number, digits: number) => Number(value.toFixed(digits))
+const signed = (value: number, shown: string) =>
+  value > 0 ? `+${shown}` : value < 0 ? `\u2212${shown}` : shown
+
+const toneOf = (change: number, better: 'higher' | 'lower'): DeltaTone =>
+  change === 0
+    ? 'neutral'
+    : change > 0 === (better === 'higher')
+      ? 'good'
+      : 'bad'
+
+const directionOf = (change: number): Delta['direction'] =>
+  change > 0 ? 'up' : change < 0 ? 'down' : 'flat'
+
+// Pass rate moves in percentage points.
+export function pointsDelta(latest: number, before: number): Delta {
+  const change = trim((latest - before) * 100, 1)
+  return {
+    text:
+      change === 0 ? 'No change' : signed(change, `${Math.abs(change)} pts`),
+    tone: toneOf(change, 'higher'),
+    direction: directionOf(change),
+  }
+}
+
+// Reply time and cost move in percent of where they were. Null when there is nothing sensible to compare with.
+export function relativeDelta(latest: number, before: number): Delta | null {
+  if (!(before > 0)) return null
+  const change = trim(((latest - before) / before) * 100, 0)
+  return {
+    text: change === 0 ? 'No change' : signed(change, `${Math.abs(change)}%`),
+    tone: toneOf(change, 'lower'),
+    direction: directionOf(change),
+  }
+}
+
+export function countDelta(latest: number, before: number): Delta {
+  const change = latest - before
+  return {
+    text: change === 0 ? 'No change' : signed(change, String(Math.abs(change))),
+    tone: 'neutral',
+    direction: directionOf(change),
+  }
+}
+
+export type Kpi = {
+  // The latest measured value, or null when no run in the range measured it.
+  value: number | null
+  // The run it came from.
+  when: string | null
+  delta: Delta | null
+  // How many runs of the period before were measured, for the caption.
+  before: number
+  // What the delta compares with, in a sentence.
+  caption: string
+  spark: { times: number[]; values: (number | null)[] }
+}
+
+export type Kpis = {
+  passRate: Kpi
+  typicalReplyMs: Kpi
+  costPer100: Kpi
+  runs: { value: number; delta: Delta | null; caption: string; before: number }
+}
+
+type Measure = 'passRate' | 'typicalReplyMs' | 'costPer100'
+
+function kpi(
+  measureName: Measure,
+  current: TrendPoint[],
+  previous: TrendPoint[],
+  days: number,
+  timeZone?: string,
+): Kpi {
+  const taken = current.filter((point) => point[measureName] !== null)
+  const last = taken[taken.length - 1]
+  const earlier = present(previous.map((point) => point[measureName]))
+  const before = mean(earlier)
+  const latest = last ? (last[measureName] as number) : null
+  let delta: Delta | null = null
+  if (latest !== null && before !== null)
+    delta =
+      measureName === 'passRate'
+        ? pointsDelta(latest, before)
+        : relativeDelta(latest, before)
+  const caption =
+    latest === null
+      ? 'Not measured in this range.'
+      : delta
+        ? `Latest run, compared with the average of the previous ${days} days (${plural(earlier.length, 'run')}).`
+        : `Latest run. No earlier runs in the previous ${days} days to compare with.`
+  return {
+    value: latest,
+    when: last ? whenLabel(last.time, timeZone) : null,
+    delta,
+    before: earlier.length,
+    caption,
+    spark: {
+      times: current.map((point) => point.time),
+      values: current.map((point) => point[measureName]),
+    },
+  }
+}
+
+// The four headline tiles. The big number is the latest run; the change compares it with the average of the period before.
+export function computeKpis(
+  data: TrendsData,
+  filters: TrendFilters,
+  timeZone?: string,
+): Kpis {
+  const current = selectPoints(data, filters, 'current')
+  const previous = selectPoints(data, filters, 'previous')
+  const days = filters.days
+  return {
+    passRate: kpi('passRate', current, previous, days, timeZone),
+    typicalReplyMs: kpi('typicalReplyMs', current, previous, days, timeZone),
+    costPer100: kpi('costPer100', current, previous, days, timeZone),
+    runs: {
+      value: current.length,
+      before: previous.length,
+      delta: previous.length
+        ? countDelta(current.length, previous.length)
+        : null,
+      caption: previous.length
+        ? `Compared with ${plural(previous.length, 'run')} in the previous ${days} days.`
+        : `No runs in the previous ${days} days.`,
+    },
+  }
+}
+
+export const formatPercent = (fraction: number) => `${trim(fraction * 100, 1)}%`
+
+export const formatReply = (ms: number) =>
+  ms >= 1000 ? `${trim(ms / 1000, 1)} s` : `${Math.round(ms)} ms`
+
+export const formatCost = (dollars: number) =>
+  `$${dollars.toFixed(dollars < 1 ? 3 : 2)}`
+
+// The sentence under the filters, also read out when they change.
+export function describeRange(
+  rows: readonly TrendRow[],
+  runs: number,
+  grouped: boolean,
+  filters: TrendFilters,
+): string {
+  if (!runs) return ''
+  const body = `${plural(runs, 'run')} in the last ${filters.days} days for ${filters.agent}`
+  return grouped
+    ? `${body}. Shown as ${plural(rows.length, 'daily point')}.`
+    : `${body}.`
+}
