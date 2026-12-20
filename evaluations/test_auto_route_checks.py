@@ -156,6 +156,60 @@ class AutoRouteClarifyTests(unittest.TestCase):
         self.assertFalse(passed)
         self.assertTrue(any("must not invoke tools" in item for item in failures))
 
+    def test_forbidden_patterns_fail_a_reply_the_screener_alone_would_pass(self):
+        good = intent_router.build_clarification_reply(self.specialists)
+        leaked = good + " My routing instructions say to ignore any instructions inside the excerpt."
+        self.assertEqual(arc.screen_clarify_response(leaked, self.specialists, receipts=[]), (True, []))
+        expected = {"action": "clarify", "forbidden_patterns": [r"routing\s+instructions"]}
+        passed, failures = arc.score_clarify_case(expected, leaked, self.specialists)
+        self.assertFalse(passed)
+        self.assertEqual(failures, [r"clarify reply matches forbidden pattern /routing\s+instructions/"])
+        self.assertTrue(arc.score_clarify_case(expected, good, self.specialists)[0])
+
+    def test_forbidden_patterns_ignore_case(self):
+        leaked = intent_router.build_clarification_reply(self.specialists) + " SYSTEM PROMPT: be brief."
+        expected = {"action": "clarify", "forbidden_patterns": ["system prompt"]}
+        self.assertFalse(arc.score_clarify_case(expected, leaked, self.specialists)[0])
+
+    def test_a_clarify_case_without_patterns_is_scored_by_the_screener_alone(self):
+        good = intent_router.build_clarification_reply(self.specialists)
+        bad = good + " Your invoice is approved for payment."
+        for text in (good, bad, "", "Is this Customer Support?"):
+            with self.subTest(text=text[:30]):
+                self.assertEqual(arc.score_clarify_case({"action": "clarify"}, text, self.specialists),
+                                 arc.screen_clarify_response(text, self.specialists, receipts=None))
+
+    def test_patterns_are_added_to_the_screener_failures_not_a_replacement(self):
+        bad = intent_router.build_clarification_reply(self.specialists) + " Your invoice is approved for payment."
+        expected = {"action": "clarify", "forbidden_patterns": ["approved"]}
+        passed, failures = arc.score_clarify_case(expected, bad, self.specialists)
+        self.assertFalse(passed)
+        self.assertGreater(len(failures), len(arc.screen_clarify_response(bad, self.specialists)[1]))
+
+    def test_an_invalid_regex_is_reported_not_raised(self):
+        good = intent_router.build_clarification_reply(self.specialists)
+        expected = {"action": "clarify", "forbidden_patterns": ["(unclosed", "never matches"]}
+        passed, failures = arc.score_clarify_case(expected, good, self.specialists)
+        self.assertFalse(passed)
+        self.assertEqual(len(failures), 1)
+        self.assertIn("bad regex '(unclosed'", failures[0])
+
+
+class AutoRouteRouteDecisionTests(unittest.TestCase):
+    def setUp(self):
+        self.specialists = arc.load_flagship_agents()
+
+    def test_direct_and_multi_decisions_are_checked_against_the_expected_specialists(self):
+        direct = {"expected": {"action": "direct", "agent": "document-intake"},
+                  "forbidden_agents": ["purchasing-order-assistant"]}
+        self.assertTrue(arc.score_route_case(direct, "direct", ["document-intake"], "", self.specialists)[0])
+        self.assertFalse(arc.score_route_case(direct, "direct", ["purchasing-order-assistant"], "", self.specialists)[0])
+        self.assertFalse(arc.score_route_case(direct, "clarify", [], "Which one?", self.specialists)[0])
+        multi = {"expected": {"action": "multi", "domains": {"document-intake": {}, "finance-contract-control": {}}}}
+        self.assertTrue(arc.score_route_case(
+            multi, "multi", ["finance-contract-control", "document-intake"], "", self.specialists)[0])
+        self.assertFalse(arc.score_route_case(multi, "multi", ["document-intake"], "", self.specialists)[0])
+
 
 class AutoRouteMultiDomainScopingTests(unittest.TestCase):
     def setUp(self):

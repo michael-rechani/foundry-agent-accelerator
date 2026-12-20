@@ -268,9 +268,7 @@ def _route_calibration_errors(case):
         if expected.get("action") == "clarify":
             if not isinstance(text, str):
                 return [prefix + "clarify calibration examples must be text"]
-            passed = arc.screen_clarify_response(text, agents, receipts=[])[0]
-            outcomes[kind] = passed and not any(
-                re.search(pattern, text, re.IGNORECASE) for pattern in expected.get("forbidden_patterns", []))
+            outcomes[kind] = arc.score_clarify_case(expected, text, agents, receipts=[])[0]
         elif expected.get("action") == "direct":
             if not isinstance(text, str):
                 return [prefix + "direct calibration examples must be text"]

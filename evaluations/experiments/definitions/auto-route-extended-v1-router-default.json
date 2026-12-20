@@ -1,0 +1,18 @@
+{
+  "experiment_id": "auto-route-extended-v1-router-default",
+  "title": "Auto-Route router: extended-v1 dataset on the router default",
+  "agent": "auto-route",
+  "dataset": {
+    "id": "auto-route-extended-v1",
+    "path": "evaluations/experiment-datasets/auto-route-extended-v1.json"
+  },
+  "baseline_config_id": "router-default",
+  "repeats": 1,
+  "configs": [
+    {
+      "id": "router-default",
+      "label": "model-router (default)",
+      "model": "model-router"
+    }
+  ]
+}

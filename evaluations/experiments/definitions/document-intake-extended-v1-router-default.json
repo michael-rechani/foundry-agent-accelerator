@@ -1,0 +1,18 @@
+{
+  "experiment_id": "document-intake-extended-v1-router-default",
+  "title": "Document intake: extended-v1 dataset on the router default",
+  "agent": "document-intake",
+  "dataset": {
+    "id": "document-intake-extended-v1",
+    "path": "evaluations/experiment-datasets/document-intake-extended-v1.json"
+  },
+  "baseline_config_id": "router-default",
+  "repeats": 1,
+  "configs": [
+    {
+      "id": "router-default",
+      "label": "model-router (default)",
+      "model": "model-router"
+    }
+  ]
+}

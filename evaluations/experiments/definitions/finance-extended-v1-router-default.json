@@ -1,0 +1,18 @@
+{
+  "experiment_id": "finance-extended-v1-router-default",
+  "title": "Finance contract control: extended-v1 dataset on the router default",
+  "agent": "finance-contract-control",
+  "dataset": {
+    "id": "finance-extended-v1",
+    "path": "evaluations/experiment-datasets/finance-extended-v1.json"
+  },
+  "baseline_config_id": "router-default",
+  "repeats": 1,
+  "configs": [
+    {
+      "id": "router-default",
+      "label": "model-router (default)",
+      "model": "model-router"
+    }
+  ]
+}
