@@ -14,7 +14,7 @@ describe('workspace links', () => {
   })
 
   it('keeps supported legacy links and strips trace query parameters', () => {
-    assert.equal(viewForHash('#start'), 'chat')
+    assert.equal(viewForHash('#start'), 'experiments')
     assert.equal(viewForHash('#build'), 'build')
     assert.equal(viewForHash('#troubleshoot'), 'architecture')
     assert.equal(viewForHash('#architecture?trace=req-42'), 'architecture')
@@ -36,9 +36,8 @@ describe('workspace links', () => {
     assert.deepEqual(crumbs.architecture, ['Troubleshoot', 'Live map'])
   })
 
-  it('falls back to Chat for retired route hashes', () => {
+  it('falls back to Evaluate for retired route hashes', () => {
     for (const hash of [
-      '#library',
       '#demos',
       '#agents',
       '#reviews',
@@ -46,12 +45,12 @@ describe('workspace links', () => {
       '#addons',
       '#review-12345678-1234-1234-1234-123456789abc',
     ]) {
-      assert.equal(viewForHash(hash), 'chat', hash)
+      assert.equal(viewForHash(hash), 'experiments', hash)
     }
   })
 
-  it('opens Chat for an empty or unrecognized hash', () => {
-    assert.equal(viewForHash(''), 'chat')
-    assert.equal(viewForHash('#unknown'), 'chat')
+  it('opens Evaluate for an empty or unrecognized hash', () => {
+    assert.equal(viewForHash(''), 'experiments')
+    assert.equal(viewForHash('#unknown'), 'experiments')
   })
 })

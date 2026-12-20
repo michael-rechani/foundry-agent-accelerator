@@ -134,7 +134,7 @@ keep going with the steps below. See
    Agents that already exist keep running and billing until you delete them.
 
 3. **Stop the agents.** There's no script that stops all of them.
-   - Agents created in the Lab: delete each from **Build your own** >
+   - Agents created in the Lab: delete each from **Agent library** >
      **Published**. That needs the creation gate, and it calls
      `agents.delete(..., force=True)` (`workbench/agent_publisher.py:354`).
    - Flagship and hosted agents: delete the version in the Foundry portal, or

@@ -130,7 +130,7 @@ async function openSpecCard(page: Page, supported = true) {
     designerAnswer,
   })
   await expect(page.locator('.chat-welcome h1')).toHaveText(
-    'Build your own agent',
+    'Design a new agent',
   )
   await page
     .getByRole('textbox', { name: 'Message', exact: true })
@@ -292,7 +292,7 @@ test('automatic external action request is flagged honestly as Connected + human
   // Downstream Create agent action carries the confirmed instruction edit.
   await card
     .getByRole('button', {
-      name: /Start from Document Assistant in Build your own/,
+      name: /Start from Document Assistant in the Agent library/,
     })
     .click()
   await expect(

@@ -6,6 +6,7 @@ import { mockApi } from './helpers/mock-api'
 import {
   hoodSwitch,
   openChat,
+  openPerformance,
   waitForLab,
   workspaceNav,
 } from './helpers/navigation'
@@ -32,57 +33,45 @@ test('the customer view keeps Troubleshoot visible in primary nav and hides deve
   await openCustomerView(page)
   await expect(hoodSwitch(page)).not.toBeChecked()
   await expect(workspaceNav(page).locator('.nav-section-label')).toHaveCount(0)
-  await expect(
-    workspaceNav(page).getByRole('button', {
-      name: 'Troubleshoot',
-      exact: true,
-    }),
-  ).toBeVisible()
-  for (const name of [
-    'Overview',
-    'Performance & pricing',
-    'Experiments',
-    'Request log',
-    'Projects',
-    'Add-ons',
+  await expect(workspaceNav(page).getByRole('button')).toContainText([
+    'Evaluate',
+    'Agent library',
+    'Troubleshoot',
   ])
+  for (const name of ['Overview', 'Request log', 'Projects', 'Add-ons'])
     await expect(workspaceNav(page).getByRole('button', { name })).toHaveCount(
       0,
     )
 
   await hoodSwitch(page).check()
   await expect(workspaceNav(page).locator('.nav-section-label')).toHaveText([
-    'Diagnostics',
+    'Developer tools',
   ])
   await expect(
     workspaceNav(page)
-      .getByRole('group', { name: 'Diagnostics' })
+      .getByRole('group', { name: 'Developer tools' })
       .getByRole('button'),
-  ).toHaveText([
-    'Overview',
-    'Performance & pricing',
-    'Experiments',
-    /^Request log/,
-  ])
+  ).toHaveText(['Overview', /^Request log/])
 
   await page.reload()
   await expect(hoodSwitch(page)).toBeChecked()
 
-  await workspaceNav(page)
-    .getByRole('button', { name: 'Performance & pricing', exact: true })
-    .click()
+  await openPerformance(page)
   await expect(
     page.getByRole('navigation', { name: 'Breadcrumb' }),
-  ).toContainText(/Developer tools\s*Performance & pricing/)
+  ).toContainText(/Evaluate\s*Performance & pricing/)
+  await workspaceNav(page)
+    .getByRole('button', { name: /^Request log/ })
+    .click()
   await hoodSwitch(page).uncheck()
   await expect(
     workspaceNav(page).getByRole('button', {
-      name: 'Try an agent',
+      name: 'Evaluate',
       exact: true,
     }),
   ).toHaveAttribute('aria-current', 'page')
   await expect(
-    workspaceNav(page).getByRole('button', { name: 'Performance & pricing' }),
+    workspaceNav(page).getByRole('button', { name: 'Request log' }),
   ).toHaveCount(0)
   expect(
     await page.evaluate(() =>
@@ -105,9 +94,7 @@ test('Foundry setup links appear under the hood while agent trace links stay vis
   await expect(projectLink).toHaveAttribute('target', '_blank')
   await expect(projectLink).toHaveAttribute('rel', 'noopener noreferrer')
 
-  await workspaceNav(page)
-    .getByRole('button', { name: 'Performance & pricing', exact: true })
-    .click()
+  await openPerformance(page)
   await expect(page.locator('.foundry-note').getByRole('link')).toHaveAttribute(
     'href',
     foundryPortal,

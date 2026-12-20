@@ -112,6 +112,9 @@
 .chat-sidebar nav button[aria-current] > svg {
   color: var(--accent);
 }
+.chat-sidebar nav button:focus-visible {
+  outline-offset: -2px;
+}
 .chat-sidebar nav small {
   margin-left: auto;
   font: 10px var(--mono);

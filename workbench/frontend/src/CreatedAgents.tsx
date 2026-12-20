@@ -83,11 +83,11 @@ export function CreatedAgentList({
   ) : (
     !error && (
       <div className="creation-empty">
-        <h2>Nothing made in this Lab yet</h2>
+        <h2>No published agents yet</h2>
         <p>
           {canCreate
-            ? 'Agents you create from a library template appear here, with their status. Once one is ready, it also shows up under Try an agent.'
-            : 'Agents created in this Lab appear here with their status. Once one is ready, it also shows up under Try an agent.'}
+            ? 'Agents you create from a library template appear here, with their status. Once one is ready, it also shows up in the Agent library.'
+            : 'Agents created in this Lab appear here with their status. Once one is ready, it also shows up in the Agent library.'}
         </p>
         {canCreate && (
           <button className="creation-primary" onClick={onCreate}>

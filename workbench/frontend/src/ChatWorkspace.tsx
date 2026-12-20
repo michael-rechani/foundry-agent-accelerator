@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import './chat.css'
 import {
   resolveBenchmarkModels,
@@ -12,8 +12,9 @@ import { ContinueDialog } from './ContinueDialog'
 import { AgentCreationWorkspace } from './AgentCreationWorkspace'
 import { useCreatedAgents } from './agent-creation-client'
 import { ChatSidebar, type View } from './ChatSidebar'
-import { buildViews, traceIdForHash } from './navigation'
-import { BuildModeBar, TryModeBar } from './TryShowcase'
+import { buildViews, crumbs, evaluateViews, traceIdForHash } from './navigation'
+import { BuildModeBar, EvaluateModeBar, TryModeBar } from './TryShowcase'
+import { AgentLibrary } from './AgentLibrary'
 import { ChatTopbar } from './ChatTopbar'
 import { useScorecards } from './scorecards-client'
 import { ChatConfigStatus } from './ChatConfigStatus'
@@ -23,6 +24,8 @@ import { ChatToast, type ToastTone } from './ChatToast'
 import { HistoryView, type SavedChat } from './HistoryView'
 import { PerformanceView } from './PerformanceView'
 import { ExperimentsView } from './ExperimentsView'
+import { useReportList } from './experiments-client'
+import { reportForAgent } from './experiments'
 import type { Measurement } from './performance-stats'
 import { RequestLog } from './RequestLog'
 import { OperationsView } from './OperationsView'
@@ -70,6 +73,29 @@ export default function ChatWorkspace() {
     retry: retryConfig,
   } = useWorkspaceConfig()
   const { view, setView } = useChatView(config)
+  const reportList = useReportList(view === 'library' || view === 'experiments')
+  const [evaluateReportId, setEvaluateReportId] = useState('')
+  const firstView = useRef(true)
+  useEffect(() => {
+    const [section, page] = crumbs[view]
+    document.title = `${page} · ${section} · ${config?.title || 'Foundry Agent Lab'}`
+  }, [view, config?.title])
+  useEffect(() => {
+    if (firstView.current) {
+      firstView.current = false
+      return
+    }
+    // Move focus to the new page so keyboard and screen reader users land on it.
+    const frame = requestAnimationFrame(() => {
+      const target =
+        document.querySelector<HTMLElement>('main h1') ??
+        document.querySelector<HTMLElement>('main')
+      if (!target) return
+      target.tabIndex = -1
+      target.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [view])
   const {
     library,
     previewCapability,
@@ -445,8 +471,8 @@ export default function ChatWorkspace() {
     }
     confirmClear(
       'Leave agent builder?',
-      'Switch to Try an agent',
-      'Switching to Try an agent clears your unsaved design chat.',
+      'Switch to chat',
+      'Switching to chat clears your unsaved design chat.',
       () => resetConversation(target, '', 'chat'),
       designer?.label,
     )
@@ -470,7 +496,7 @@ export default function ChatWorkspace() {
       return
     }
     confirmClear(
-      'Open Build your own?',
+      'Design a new agent?',
       'Start designing',
       'Opening the plain-English builder starts a fresh design chat.',
       () => resetConversation(designer.id, '', 'build'),
@@ -539,9 +565,9 @@ export default function ChatWorkspace() {
         setTimeout(() => editor.current?.focus(), 0)
       }
       confirmClear(
-        `Customize ${target.label} in Build your own?`,
+        `Customize ${target.label} in the designer?`,
         'Customize agent',
-        'Opening Build your own loads this flagship blueprint in the Live Agent Canvas.',
+        'Opening the designer loads this flagship blueprint in the Live Agent Canvas.',
         load,
         agentLabel(selected),
       )
@@ -682,9 +708,6 @@ export default function ChatWorkspace() {
         ownerScoped={ownerScopedHistory}
         busy={busy}
         historyBusy={historyBusy}
-        createdCount={
-          config?.agent_creation ? createdAgents.records.length : undefined
-        }
         historyCount={historyLoaded ? savedChats.length : undefined}
         requestCount={measurements.length}
         troubleshootAlertCount={troubleshootAlertCount}
@@ -701,10 +724,9 @@ export default function ChatWorkspace() {
             true,
           )
         }
-        onTry={openTry}
-        onBuild={() => openBuild()}
         onView={(next) => {
           setTraceTarget((prev) => (prev.id ? { ...prev, id: null } : prev))
+          setEvaluateReportId('')
           setView(next)
         }}
         onHistory={() => void listHistory()}
@@ -717,7 +739,7 @@ export default function ChatWorkspace() {
               view === 'operations' ||
               view === 'history')
           )
-            setView('chat')
+            setView('experiments')
         }}
       />
 
@@ -774,6 +796,9 @@ export default function ChatWorkspace() {
             onView={(next) => (next === 'chat' ? openTry() : setView('voice'))}
           />
         )}
+        {config && evaluateViews.includes(view) && (
+          <EvaluateModeBar view={view} onView={setView} />
+        )}
         {config && buildViews.includes(view) && (
           <BuildModeBar
             view={view}
@@ -782,7 +807,9 @@ export default function ChatWorkspace() {
             publishedCount={
               config.agent_creation ? createdAgents.records.length : undefined
             }
-            onView={(next) => openBuild(next)}
+            onView={(next) =>
+              next === 'library' ? setView('library') : openBuild(next)
+            }
             onOpenPublished={() => {
               setView('created')
               void createdAgents.refresh()
@@ -892,8 +919,39 @@ export default function ChatWorkspace() {
             }
             onMore={() => void listHistory(true)}
           />
+        ) : view === 'library' ? (
+          <AgentLibrary
+            agents={availableAgents}
+            autoRoute={autoRouteAgent}
+            loading={!config}
+            disabled={busy || historyBusy}
+            onChat={(item) => newChat(item.id, true)}
+            onVoice={openVoiceFor}
+            publishedCount={
+              config?.agent_creation ? createdAgents.records.length : undefined
+            }
+            evaluateTarget={(item) =>
+              reportForAgent(reportList.reports, item.id)
+            }
+            onEvaluate={(id) => {
+              setEvaluateReportId(id)
+              setView('experiments')
+            }}
+            onOpenPublished={() => {
+              setView('created')
+              void createdAgents.refresh()
+            }}
+            onNewAgent={
+              designer || (config?.agent_creation && !readOnlyEntra)
+                ? () => openBuild()
+                : undefined
+            }
+          />
         ) : view === 'experiments' ? (
-          <ExperimentsView preview={config?.mode !== 'private'} />
+          <ExperimentsView
+            list={reportList}
+            requestedReport={evaluateReportId}
+          />
         ) : view === 'chat' || view === 'build' ? null : (
           <PerformanceView
             measurements={measurements}

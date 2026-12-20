@@ -66,18 +66,21 @@ export function ArchitectureRecentRequests({
         </div>
         <div className="arch-stat-box">
           <div className="arch-stat-num">
-            {avgLatencyMs === null
-              ? '—'
-              : `${(avgLatencyMs / 1000).toFixed(1)}s`}
+            {avgLatencyMs === null ? (
+              <>
+                <span aria-hidden="true">{'\u2014'}</span>
+                <span className="visually-hidden">Not reported</span>
+              </>
+            ) : (
+              `${(avgLatencyMs / 1000).toFixed(1)}s`
+            )}
           </div>
           <div className="arch-stat-lbl">Avg time</div>
         </div>
       </div>
       {recentRequests.length === 0 ? (
         <div className="arch-trace-empty">
-          <p>
-            Send a message in Try an agent to trace live hops and timings here.
-          </p>
+          <p>Send a message in Chat to trace live hops and timings here.</p>
           {onTryAgent && (
             <button
               type="button"
@@ -85,7 +88,7 @@ export function ArchitectureRecentRequests({
               onClick={onTryAgent}
             >
               <MessageSquare size={12} aria-hidden="true" />
-              <span>Try an agent to capture a real trace</span>
+              <span>Open Chat to capture a real trace</span>
             </button>
           )}
         </div>

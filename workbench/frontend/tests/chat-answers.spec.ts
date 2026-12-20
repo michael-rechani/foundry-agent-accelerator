@@ -2,6 +2,7 @@ import { type Locator, type Page, expect, test } from '@playwright/test'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
 import { agent, openWorkspace, send } from './helpers/chat-lab'
+import { openPerformance } from './helpers/navigation'
 
 test('while waiting, Chat says what the agent returns and gives a calm time estimate after about 7 seconds', async ({
   page,
@@ -318,9 +319,7 @@ test('review deadline is distinct from Stop and does not retry', async ({
   await page.clock.runFor(5001)
   await expect(page.getByRole('alert')).toContainText('Request timed out')
   await expect(page.getByRole('button', { name: 'Send message' })).toBeEnabled()
-  await page
-    .getByRole('button', { name: 'Performance & pricing', exact: true })
-    .click()
+  await openPerformance(page)
   await expect(
     page.getByRole('cell', { name: 'timed-out', exact: true }),
   ).toBeVisible()

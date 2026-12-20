@@ -27,7 +27,7 @@ nothing is approved, waived, paid, ordered, or sent automatically.
 | 3 | **Document Assistant** (`document-intake`) | Native Foundry Prompt Agent (`document-intake-prompt-agent`, `PromptAgentDefinition`, no container) | [document-intake.txt](demo-inputs/document-intake.txt) | **Chat / Docs** | Zero external tools — grounded policy/document Q&A and structured extraction with exact citations and explicit blank (`null`) missing fields | Reviewers confirm superseding policies, supply missing values, and decide downstream updates; never guesses or submits. |
 | 4 | **Purchasing & Orders** (`purchasing-order-assistant`) | Hosted Agent, MCP-backed (`purchasing-order-assistant-agent`) | [purchasing-order-assistant.txt](demo-inputs/purchasing-order-assistant.txt) | **Chat + Voice Live** | `lookup_catalog_item`, `lookup_purchasing_policy`, `calculate_order_quote` (exact `Decimal` discount, tax-before-shipping, budget, and split-order check) via private MCP / packaged runtime | Procurement officers, department leads, and finance approve orders, issue POs, and waive quotes; refuses split-order circumvention and labels requests `UNSENT DRAFT`. |
 
-In **Try an agent**, the four flagship specialists are paired with **Let the
+In the **Agent library**, the four flagship specialists are paired with **Let the
 Lab choose** (**Auto-Route**), which replaced the retired hosted Coordinator
 agent. Auto-Route dispatches `direct` to the matching specialist, fans out in
 parallel with domain-scoped `multi` directives across 2–3 specialists when a

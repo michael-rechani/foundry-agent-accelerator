@@ -61,7 +61,7 @@ owner-scoped saved chats while keeping published agent setups shared.
   calls) in **Voice Live Studio** (`#voice`) over `WS /api/voice/session` with
   live barge-in, verified tool receipts, and copyable `UNSENT DRAFT` handoff
   cards.
-- Co-design, remix, and test agents in **Build your own** (`#build`) with the
+- Co-design, remix, and test agents from the **Agent library** (`#build`) with the
   collapsible Split-Pane Live Agent Canvas across revisions (`Imported`, `v1`,
   `v2`, ...) with field- and line-level diffs, plus local `.agent-bundle.zip`
   and `.foundry-agent.json` import, remix, and export without publishing.

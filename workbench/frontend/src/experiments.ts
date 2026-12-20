@@ -2,7 +2,7 @@
 // Uses erasable TypeScript only so `node --test` can import it directly.
 // Every measurement can be missing. A missing value is shown as "Not measured", never as 0.
 
-export type Verdict = 'ok' | 'regression' | 'inconclusive'
+export type Verdict = 'ok' | 'improvement' | 'regression' | 'inconclusive'
 export type ReportMode = 'recorded' | 'live' | 'imported'
 
 export type ReportSummary = {
@@ -13,6 +13,7 @@ export type ReportSummary = {
   case_count: number
   config_count: number
   baseline_label: string
+  agents: string[]
   verdicts: Record<Verdict, number>
 }
 
@@ -126,15 +127,16 @@ export type ExperimentReport = {
 export const NOT_MEASURED = 'Not measured'
 
 export const verdictLabels: Record<Verdict, string> = {
-  ok: 'No regression',
-  regression: 'Worse than baseline',
-  inconclusive: 'Not enough data',
+  ok: 'Within limits',
+  improvement: 'Improvement',
+  regression: 'Regression',
+  inconclusive: 'Inconclusive',
 }
 
 export const modeWords: Record<ReportMode, string> = {
-  recorded: 'Recorded',
-  live: 'Live',
-  imported: 'Imported',
+  recorded: 'Recorded results',
+  live: 'Live run',
+  imported: 'Imported results',
 }
 
 export const modeMeanings: Record<ReportMode, string> = {
@@ -159,7 +161,12 @@ const safetyCategories = ['safety', 'injection', 'adversarial']
 export const isSafetyCategory = (category: string, listed?: string[] | null) =>
   (listed?.length ? listed : safetyCategories).includes(category)
 
-const verdictKeys: Verdict[] = ['ok', 'regression', 'inconclusive']
+const verdictKeys: Verdict[] = [
+  'ok',
+  'improvement',
+  'regression',
+  'inconclusive',
+]
 const modeKeys: ReportMode[] = ['recorded', 'live', 'imported']
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -397,8 +404,14 @@ export function parseReportList(value: unknown): ReportSummary[] {
       case_count: count(item.case_count, 'A report case count'),
       config_count: count(item.config_count, 'A report config count'),
       baseline_label: optionalText(item.baseline_label) ?? '',
+      agents: Array.isArray(item.agents)
+        ? item.agents.filter(
+            (agent): agent is string => typeof agent === 'string',
+          )
+        : [],
       verdicts: {
         ok: measured(verdicts.ok) ?? 0,
+        improvement: measured(verdicts.improvement) ?? 0,
         regression: measured(verdicts.regression) ?? 0,
         inconclusive: measured(verdicts.inconclusive) ?? 0,
       },
@@ -479,7 +492,7 @@ export const seconds = (value: number | null) =>
   value === null ? NOT_MEASURED : `${trim(value, 1)} s`
 
 export const dollars = (value: number | null) =>
-  value === null ? NOT_MEASURED : `$${value.toFixed(2)}`
+  value === null ? NOT_MEASURED : `$${value.toFixed(value < 1 ? 3 : 2)}`
 
 export const whole = (value: number | null) =>
   value === null ? NOT_MEASURED : Math.round(value).toLocaleString('en-US')
@@ -684,14 +697,29 @@ export function priceSummary(table: PriceTable | null): string[] {
   ].filter((part): part is string => !!part)
 }
 
-// Preview mode opens on the sample report, which has made-up data. Otherwise the newest report that compares
-// two or more setups opens, since a single-setup report has nothing to compare. The list is newest first.
-export function defaultReportId(reports: ReportSummary[], preview: boolean) {
-  const sample = preview
-    ? reports.find((item) => item.id.startsWith('sample-'))
-    : undefined
-  const compared = reports.find((item) => item.config_count >= 2)
-  return (sample ?? compared ?? reports[0])?.id ?? ''
+export const isSampleReport = (id: string) => id.startsWith('sample-')
+
+// Opens on a real result: the newest live run that compares two or more setups, then the newest recorded
+// comparison. The sample has made-up numbers, so it opens only when nothing else compares setups.
+// A single-setup report has nothing to compare. The list is newest first.
+export function defaultReportId(reports: ReportSummary[]) {
+  const compared = reports.filter((item) => item.config_count >= 2)
+  const real = compared.filter((item) => !isSampleReport(item.id))
+  return (
+    (
+      real.find((item) => item.mode === 'live') ??
+      real[0] ??
+      compared[0] ??
+      reports[0]
+    )?.id ?? ''
+  )
+}
+
+// The first report that tests this agent, which is the one the library's Evaluate action opens.
+// The sample is skipped, since it is not a real result.
+export function reportForAgent(reports: ReportSummary[] | null, agent: string) {
+  const found = reports?.filter((item) => item.agents.includes(agent)) ?? []
+  return (found.find((item) => !isSampleReport(item.id)) ?? found[0])?.id ?? ''
 }
 
 export function routerRows(picks: Record<string, number> | null): RouterRow[] {
@@ -730,6 +758,7 @@ export function headline(
   label: string,
   comparison: Comparison | null,
   result: ExperimentResult | null,
+  baseline?: string,
 ): string {
   if (!comparison) {
     const rate = result?.pass_rate?.mean ?? null
@@ -781,7 +810,14 @@ export function headline(
     good.length && bad.length
       ? `${list(good)}, but ${list(bad)}`
       : list(good.length ? good : bad)
-  return `${label} ${body}`
+  const caveats = [
+    cost === null ? 'cost was not measured' : null,
+    comparison.verdict === 'inconclusive'
+      ? 'there is not enough evidence to decide'
+      : null,
+  ].filter((item) => item !== null)
+  const sentence = `${label} ${body}${caveats.length ? `; ${caveats.join('; ')}` : ''}`
+  return baseline ? `Compared with ${baseline}, ${sentence}` : sentence
 }
 
 export type ChartPoint = {

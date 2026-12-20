@@ -89,7 +89,7 @@ test('local preview rejects a keyless presenter capability', async ({
       }),
     ),
   )
-  await page.goto('/')
+  await page.goto('/#chat')
   await expect(page.getByRole('alert')).toContainText(
     'configuration unavailable or invalid',
   )
@@ -137,19 +137,14 @@ test('creation is the entry point with four flagship jobs and usable navigation'
   await expect(
     page.getByRole('button', { name: 'Review setup', exact: true }),
   ).toBeDisabled()
-  for (const label of [
-    'Try an agent',
-    'Build your own',
-    'Shared history',
-    'Performance & pricing',
-  ]) {
+  for (const label of ['Evaluate', 'Agent library', 'Shared history']) {
     await expect(
       workspaceNav(page).getByRole('button', { name: label, exact: true }),
     ).toBeVisible()
   }
   await expect(
     workspaceNav(page).getByRole('button', {
-      name: 'Build your own',
+      name: 'Agent library',
       exact: true,
     }),
   ).toHaveAttribute('aria-current', 'page')

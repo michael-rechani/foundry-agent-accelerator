@@ -60,7 +60,7 @@ test('configured title, default agent, prompts and character limits drive the UI
       max_characters: 6,
     },
   })
-  await expect(page).toHaveTitle('Foundry Agent Test Lab')
+  await expect(page).toHaveTitle(/ · Foundry Agent Test Lab$/)
   await page.getByRole('button', { name: 'Check a date' }).click()
   const editor = page.getByRole('textbox', { name: 'Message', exact: true })
   await expect(editor).toHaveValue('CASE-1')

@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { guidedReview, registry } from './fixtures'
 import { openWorkspace, send } from './helpers/chat-lab'
 import { creationCapability } from './helpers/lab-config'
-import { hoodSwitch, openBuild, openChat } from './helpers/navigation'
+import { hoodSwitch, openBuild, openChat, tryNav } from './helpers/navigation'
 
 const caseHelper = registry.find(
   (item) => item.id === 'finance-contract-control',
@@ -36,20 +36,20 @@ async function openDesigner(
   await expect(page.locator('.try-showcase')).toBeVisible()
   await openBuild(page)
   await expect(page.locator('.chat-welcome h1')).toHaveText(
-    'Build your own agent',
+    'Design a new agent',
   )
   return state
 }
 
-test('landing opens the Try an agent showcase cleanly and Build your own opens the clean Agent Designer, sending nothing', async ({
+test('chat opens the agent showcase cleanly and New agent opens the clean Agent Designer, sending nothing', async ({
   page,
 }) => {
   const state = await openWorkspace(page, {
     config: withDesigner,
     startup: true,
   })
-  // Default landing (/) opens the Try an agent showcase cleanly without sending requests.
-  await page.goto('/')
+  // Chat (#chat) opens the agent showcase cleanly without sending requests.
+  await page.goto('/#chat')
   await expect(page.locator('.chat-welcome h1')).toHaveText(
     'Try Microsoft Foundry agents',
   )
@@ -72,11 +72,11 @@ test('landing opens the Try an agent showcase cleanly and Build your own opens t
   ).toHaveCount(0)
   expect(state.requests).toEqual([])
 
-  // Build your own (#build) opens the clean Agent Designer with 3 starter chips.
+  // The designer (#build) opens the clean Agent Designer with 3 starter chips.
   await openBuild(page)
   await expect(page).toHaveURL(/#build$/)
   await expect(page.locator('.chat-welcome h1')).toHaveText(
-    'Build your own agent',
+    'Design a new agent',
   )
   await expect(page.locator('.conversation-view.is-empty')).toBeVisible()
   await expect(page.locator('.composer-area.centered')).toBeVisible()
@@ -112,7 +112,7 @@ test('landing opens the Try an agent showcase cleanly and Build your own opens t
   expect(state.requests).toEqual([])
 })
 
-test('picking a specific agent in Try an agent switches out of Agent Designer, New chat resets Try an agent, and Build your own returns to the designer', async ({
+test('picking a specific agent in the Agent library switches out of Agent Designer, New chat resets the chat, and the designer returns to the designer', async ({
   page,
 }) => {
   await openDesigner(page)
@@ -136,7 +136,7 @@ test('picking a specific agent in Try an agent switches out of Agent Designer, N
   await expect(page.locator('.agent-picker')).toContainText(guidedReview.label)
   await openBuild(page)
   await expect(page.locator('.chat-welcome h1')).toHaveText(
-    'Build your own agent',
+    'Design a new agent',
   )
   await expect(page.locator('.agent-picker')).toHaveCount(0)
 })
@@ -251,7 +251,7 @@ test('the Agent designer can end with a downloadable agent spec', async ({
     '"instructions"',
   )
   await expect(
-    card.getByRole('button', { name: /Build your own|Create agent/ }),
+    card.getByRole('button', { name: /Design a new agent|Create agent/ }),
   ).toHaveCount(0)
   await expect(card).toContainText(
     'Not publishable in this Lab — download below to run in your own Foundry project.',
@@ -507,7 +507,7 @@ test('designer export stays available when shared history is disabled', async ({
   expect(state.saves).toEqual([])
 })
 
-test('from the Agent designer the person can move to a real agent via Try an agent', async ({
+test('from the Agent designer the person can move to a real agent via Chat', async ({
   page,
 }) => {
   const state = await openDesigner(page)
@@ -515,7 +515,8 @@ test('from the Agent designer the person can move to a real agent via Try an age
   await page.getByRole('button', { name: 'Send message' }).click()
   await expect(page.locator('.assistant-message')).toBeVisible()
   await openChat(page)
-  await page.getByRole('button', { name: 'Switch to Try an agent' }).click()
+  await tryNav(page).getByRole('button', { name: 'Chat', exact: true }).click()
+  await page.getByRole('button', { name: 'Switch to chat' }).click()
   await expect(page.locator('.try-showcase')).toBeVisible()
   await page
     .locator('.showcase-tile-main', { hasText: caseHelper.label })

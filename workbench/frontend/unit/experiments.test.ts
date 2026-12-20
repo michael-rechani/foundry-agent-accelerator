@@ -9,6 +9,7 @@ import {
   chartPoints,
   comparisonFor,
   defaultReportId,
+  reportForAgent,
   dollars,
   groupFailures,
   headline,
@@ -259,11 +260,12 @@ describe('experiment drill-downs', () => {
 
   it('names verdicts and report modes in plain words', () => {
     assert.deepEqual(verdictLabels, {
-      ok: 'No regression',
-      regression: 'Worse than baseline',
-      inconclusive: 'Not enough data',
+      ok: 'Within limits',
+      regression: 'Regression',
+      inconclusive: 'Inconclusive',
+      improvement: 'Improvement',
     })
-    assert.equal(modeWords.imported, 'Imported')
+    assert.equal(modeWords.imported, 'Imported results')
   })
 })
 
@@ -297,7 +299,7 @@ describe('the headline', () => {
         comparison({ pass_rate_delta: 0, latency_p50_delta_pct: -27.4 }),
         null,
       ),
-      'Auto-route is 27% faster and passes the same checks',
+      'Auto-route is 27% faster and passes the same checks; cost was not measured',
     )
   })
 
@@ -312,7 +314,7 @@ describe('the headline', () => {
     )
     assert.equal(
       headline('A', comparison({ pass_rate_delta: -0.1 }), null),
-      'A passes fewer checks (\u221210 points)',
+      'A passes fewer checks (\u221210 points); cost was not measured',
     )
   })
 
@@ -323,7 +325,7 @@ describe('the headline', () => {
         comparison({ pass_rate_delta: 0, verdict: 'regression' }),
         null,
       ),
-      'A passes the same checks, but did worse on an important check',
+      'A passes the same checks, but did worse on an important check; cost was not measured',
     )
   })
 
@@ -462,25 +464,54 @@ describe('the optional fields of a report', () => {
     assert.equal(isSafetyCategory('safety', []), true)
   })
 
-  it('opens the sample in preview mode and the newest comparison otherwise', () => {
+  it('opens the newest live comparison, then any real one, and the sample last', () => {
+    const summary = (patch: Partial<ReportSummary>) =>
+      ({ mode: 'recorded', agents: [], ...patch }) as ReportSummary
     const reports = [
-      { id: 'library-recorded', config_count: 1 },
-      { id: 'hosted-router-pin', config_count: 3 },
-      { id: 'sample-router-vs-fixed', config_count: 3 },
-    ].map((item) => item as ReportSummary)
-    assert.equal(defaultReportId(reports, true), 'sample-router-vs-fixed')
-    assert.equal(defaultReportId(reports, false), 'hosted-router-pin')
+      summary({ id: 'sample-router-vs-fixed', config_count: 3 }),
+      summary({ id: 'library-recorded', config_count: 1 }),
+      summary({ id: 'hosted-router-pin', config_count: 3, mode: 'imported' }),
+      summary({
+        id: 'support-router-vs-gpt-4-1',
+        config_count: 2,
+        mode: 'live',
+        agents: ['customer-support-escalation'],
+      }),
+    ]
+    assert.equal(defaultReportId(reports), 'support-router-vs-gpt-4-1')
+    assert.equal(defaultReportId(reports.slice(0, 3)), 'hosted-router-pin')
+    assert.equal(defaultReportId(reports.slice(0, 2)), 'sample-router-vs-fixed')
+    assert.equal(defaultReportId(reports.slice(1, 2)), 'library-recorded')
+    assert.equal(defaultReportId([]), '')
     assert.equal(
-      defaultReportId(reports.slice(0, 2), true),
-      'hosted-router-pin',
+      reportForAgent(reports, 'customer-support-escalation'),
+      'support-router-vs-gpt-4-1',
     )
-    assert.equal(
-      defaultReportId(reports.slice(0, 1), false),
-      'library-recorded',
-    )
-    assert.equal(defaultReportId([], true), '')
+    assert.equal(reportForAgent(reports, 'finance-billing'), '')
+    assert.equal(reportForAgent(null, 'finance-billing'), '')
   })
 
+  it('names the baseline and says what was not measured', () => {
+    const lead = {
+      config_id: 'x',
+      vs: 'y',
+      pass_rate_delta: 0,
+      latency_p50_delta_pct: -30.7,
+      cost_delta_pct: 359.4,
+      verdict: 'regression',
+      reasons: [],
+    } as Comparison
+    assert.equal(
+      headline('Pinned', lead, null, 'model-router (default)'),
+      'Compared with model-router (default), Pinned is 31% faster and passes the same checks, but costs 359% more',
+    )
+    assert.equal(
+      headline('A', { ...lead, verdict: 'inconclusive' }, null, 'B'),
+      'Compared with B, A is 31% faster and passes the same checks, but costs 359% more; there is not enough evidence to decide',
+    )
+    assert.equal(dollars(0.194), '$0.194')
+    assert.equal(dollars(4.6), '$4.60')
+  })
   it('reads every bundled report, including the ones the generator wrote', async () => {
     const folder = new URL('../../experiment_reports/', import.meta.url)
     const names = (await readdir(folder)).filter((name) =>

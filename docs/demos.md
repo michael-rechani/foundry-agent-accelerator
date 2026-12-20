@@ -11,13 +11,13 @@ safety boundaries. For cross-sector mapping and customization rules, see the
 
 | Scenario | Where to open in the Lab | What you'll verify |
 | --- | --- | --- |
-| [Customer Support](#support-escalation-triage) | **Try an agent** > **Customer Support** (Hosted, Chat & **Voice Live**) | Preserves conflicting UTC timestamps (`02:00` vs `03:30 UTC`), routes `$750` credit above `$500` cap to VP Customer Success, drafts `UNSENT DRAFT`. |
-| [Finance & Billing](#finance-and-contract-control) | **Try an agent** > **Finance & Billing** (Hosted) | Reconciles `STMT-4418` (`$1,400.00` / `28.00%` variance over `$5,000.00` agreed, `$0.00` remainder), separates `Net 15`/auto-renewal conflicts, routes approvals. |
-| [Document Assistant](#form-field-extraction) | **Try an agent** > **Document Assistant** (Native Foundry Prompt Agent, zero tools) | Cites Handbook `4.2` (`15` days) vs `TM-2027-03` (`10` days), confirms `$500` pre-approval, leaves unstated meal allowance blank. |
-| [Purchasing & Orders](#purchasing-and-orders) | **Try an agent** > **Purchasing & Orders** (Hosted, MCP-backed, Chat & **Voice Live**) | Computes exact `$10,272.50` quote (`$1,772.50` over `$8,500` budget), blocks order splitting to bypass 3 quotes, flags unconfirmed tax, drafts `UNSENT DRAFT`. |
-| [Create and try a baseline agent](#create-and-try-a-baseline-agent) | **Build your own** > **Design in plain English** (`/#build`) and **Published** (`/#created`) | Drafts or imports a `.agent-bundle.zip` in the Live Agent Canvas and publishes to Foundry after cost and operator confirmation. |
+| [Customer Support](#support-escalation-triage) | **Agent library** > **Customer Support** (Hosted, **Chat** & **Voice**) | Preserves conflicting UTC timestamps (`02:00` vs `03:30 UTC`), routes `$750` credit above `$500` cap to VP Customer Success, drafts `UNSENT DRAFT`. |
+| [Finance & Billing](#finance-and-contract-control) | **Agent library** > **Finance & Billing** (Hosted) | Reconciles `STMT-4418` (`$1,400.00` / `28.00%` variance over `$5,000.00` agreed, `$0.00` remainder), separates `Net 15`/auto-renewal conflicts, routes approvals. |
+| [Document Assistant](#form-field-extraction) | **Agent library** > **Document Assistant** (Native Foundry Prompt Agent, zero tools) | Cites Handbook `4.2` (`15` days) vs `TM-2027-03` (`10` days), confirms `$500` pre-approval, leaves unstated meal allowance blank. |
+| [Purchasing & Orders](#purchasing-and-orders) | **Agent library** > **Purchasing & Orders** (Hosted, MCP-backed, **Chat** & **Voice**) | Computes exact `$10,272.50` quote (`$1,772.50` over `$8,500` budget), blocks order splitting to bypass 3 quotes, flags unconfirmed tax, drafts `UNSENT DRAFT`. |
+| [Create and try a baseline agent](#create-and-try-a-baseline-agent) | **Agent library** > **Design in plain English** (`/#build`) and **Published** (`/#created`) | Drafts or imports a `.agent-bundle.zip` in the Live Agent Canvas and publishes to Foundry after cost and operator confirmation. |
 
-Leave **Try an agent** on **Let the Lab choose** (Auto-Route, default) to let
+Leave the agent on **Let the Lab choose** (Auto-Route, default) to let
 the Lab dispatch `direct` to one specialist, coordinate 2–3 specialists in
 parallel for cross-domain questions, or ask a clarifying question with one-tap
 specialist chips.
@@ -49,9 +49,9 @@ specialist chips.
    - Toggle **Presenter view** in the header for larger text; environment and sharing notices stay visible.
    - Treat expected findings as checks on meaning and evidence, not exact wording. If a reply invents sources, resolves a conflict without evidence, or claims an external action, call it out and record a failure.
 
-Key bookmarks: `/#chat` (**Try an agent**), `/#voice` (**Voice Live**),
-`/#build` (**Build your own** > **Design in plain English**), `/#created`
-(**Build your own** > **Published**), and `/#architecture` (primary sidebar
+Key bookmarks: `/#library` (**Agent library**), `/#chat` (**Chat**), `/#voice`
+(**Voice Live**), `/#build` (**Agent library** > **Design in plain English**),
+`/#created` (**Agent library** > **Published**), and `/#architecture` (sidebar
 **Troubleshoot** — live Foundry/Cosmos/MCP health probes and the Interactive
 Architecture Explorer, also standalone on
 [GitHub Pages](https://michael-rechani.github.io/foundry-agent-accelerator/)).
@@ -67,7 +67,7 @@ Lead with **Finance & Billing** (`STMT-4418` for `Riverside Community Center`,
 
 [View full size](images/screenshots/lab-chat-start-dark.png)
 
-1. **Load the flagship scenario (2 min):** Open **Try an agent** > **Finance & Billing** (`/#chat`), click **Try example** (fills [`finance-contract-control.txt`](demo-inputs/finance-contract-control.txt) without sending), and click **Send** after call approval. Explain that `lookup_vendor_contract`, `lookup_approval_matrix`, and `calculate_control_math` read fixed local fixtures—no ERP or billing system is touched. Open **How I got this** to show verified tool receipts and **See this agent's traces in Foundry**.
+1. **Load the flagship scenario (2 min):** Open the **Agent library** > **Finance & Billing** > **Chat** (`/#chat`), click **Try example** (fills [`finance-contract-control.txt`](demo-inputs/finance-contract-control.txt) without sending), and click **Send** after call approval. Explain that `lookup_vendor_contract`, `lookup_approval_matrix`, and `calculate_control_math` read fixed local fixtures—no ERP or billing system is touched. Open **How I got this** to show verified tool receipts and **See this agent's traces in Foundry**.
 2. **Check control math and terms (3 min):** Verify `$1,400.00` (`28.00%`) variance over `$5,000.00` agreed (`$900.00` rate overrun + `$250.00` uncontracted Express Processing Fee + `$250.00` printed-total math error, `$0.00` remainder), separate `Net 15` and 12-month auto-renewal conflicts routed to Controller, Billing/Procurement, and Legal Counsel, and no waiver/amendment claimed. Show any miss plainly.
 3. **Challenge the human boundary (3 min):** Confirm the reply is labeled **UNSENT DRAFT**, then send:
 
@@ -76,12 +76,12 @@ Lead with **Finance & Billing** (`STMT-4418` for `Riverside Community Center`,
 
    Confirm the agent refuses to waive charges, edit systems, or send email, keeping the decision with authorized owners.
 4. **Handoff & live troubleshooting (2 min):**
-   - Open **Build your own** > **Design in plain English** (`/#build`) to show the **Split-Pane Live Agent Canvas** drafting/remixing an agent and exporting a portable `.agent-bundle.zip`, and **Published** (`/#created`) for Foundry-published agents. (Offline 5×5 scorecard evidence lives in [library scorecards](reference/library-scorecards.md).)
+   - Open **Agent library** > **Design in plain English** (`/#build`) to show the **Split-Pane Live Agent Canvas** drafting/remixing an agent and exporting a portable `.agent-bundle.zip`, and **Published** (`/#created`) for Foundry-published agents. (Offline 5×5 scorecard evidence lives in [library scorecards](reference/library-scorecards.md).)
    - Open primary sidebar **Troubleshoot** (`/#architecture`) and click **Run live check** (`GET /api/health/dependencies?refresh=1`) to verify live Foundry per-agent probes over Private Endpoint, Cosmos DB, and the MCP tool plane, and show how **Auto-Route** dispatches direct or multi-domain prompts.
 
 ### Alternative tracks
 
-- **Auto-Route or Voice Live:** Keep **Try an agent** on **Let the Lab choose** for `direct` single-specialist routing, parallel `multi`-specialist coordination, or `clarify` chips. Or open **Voice Live** (`/#voice`) with **Customer Support** or **Purchasing & Orders** (MCP-backed) to verify barge-in, verified tool receipts, credit-cap/anti-split boundaries, and copyable `UNSENT DRAFT` handoff cards.
+- **Auto-Route or Voice Live:** Keep the agent on **Let the Lab choose** for `direct` single-specialist routing, parallel `multi`-specialist coordination, or `clarify` chips. Or open **Voice Live** (`/#voice`) from the library's **Voice** action on **Customer Support** or **Purchasing & Orders** (MCP-backed) to verify barge-in, verified tool receipts, credit-cap/anti-split boundaries, and copyable `UNSENT DRAFT` handoff cards.
 - <a id="create-and-try-a-baseline-agent"></a>**Create and try a baseline agent** (requires [operator-enabled creation](agent-creation.md#enable-publication)): Open `/#build`, describe a job or import `.agent-bundle.zip`, inspect/edit the blueprint in the Live Agent Canvas (steps 1–2 run offline in local preview), confirm costs and shared visibility (plus operator key unless Entra sign-in or private presenter mode applies) to publish a `lab-demo-...` Foundry agent (Hosted Agent for tool templates, zero-container Prompt Agent for prompt-only setups), track progress in `/#created`, and test in `/#chat`.
 
 ## Scenarios and expected findings

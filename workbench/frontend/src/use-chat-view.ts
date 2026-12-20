@@ -3,7 +3,7 @@ import type { View } from './ChatSidebar'
 import { viewForHash, viewHashes } from './navigation'
 import type { Config } from './workspace-config'
 
-// The page being shown. It follows the URL hash and opens on Chat when there is
+// The page being shown. It follows the URL hash and opens on Evaluate when there is
 // none. Publish/Published fall back to Design in plain English (or Try) when
 // agent creation isn't enabled.
 export function useChatView(config: Config | null) {

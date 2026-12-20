@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { screenshot } from './fixtures'
 import { agent, openWorkspace, send } from './helpers/chat-lab'
 import { useNarrowLayout } from './helpers/layout'
-import { hoodSwitch, openChat, workspaceNav } from './helpers/navigation'
+import { hoodSwitch, openChat, openPerformance } from './helpers/navigation'
 
 test('agent guidance remains inspectable without reconfiguring the runtime', async ({
   page,
@@ -46,7 +46,6 @@ test('on a wide screen Chat stays focused and keeps agent details in About this 
   const state = await openWorkspace(page, {
     usage: { input_tokens: 1200, output_tokens: 300, total_tokens: 1500 },
   })
-  const nav = workspaceNav(page)
   const aboutSummary = page.locator('.agent-about > summary')
   const infoPanel = page.getByRole('complementary', {
     name: 'Selected agent guide',
@@ -98,9 +97,7 @@ test('on a wide screen Chat stays focused and keeps agent details in About this 
   await aboutSummary.click()
   await expect(infoPanel).toBeHidden()
 
-  await nav
-    .getByRole('button', { name: 'Performance & pricing', exact: true })
-    .click()
+  await openPerformance(page)
   await expect(aboutSummary).toHaveCount(0)
   await openChat(page)
   await expect(aboutSummary).toBeVisible()

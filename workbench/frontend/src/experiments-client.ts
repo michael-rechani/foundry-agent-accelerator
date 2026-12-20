@@ -32,22 +32,21 @@ export type ExperimentsState = {
   retry: () => void
 }
 
-// Loads the list of reports once the page opens, then the report that is picked.
-// The reports are read-only files served by the Lab itself; no model or Azure call is made.
-export function useExperiments(
-  needed: boolean,
-  preview = false,
-): ExperimentsState {
+export type ReportList = {
+  reports: ReportSummary[] | null
+  error: string
+  retry: () => void
+}
+
+// Loads the list of reports once the page needs it. The reports are read-only files served by the Lab itself;
+// no model or Azure call is made.
+export function useReportList(needed: boolean): ReportList {
   const [reports, setReports] = useState<ReportSummary[] | null>(null)
-  const [listError, setListError] = useState('')
-  const [picked, setPicked] = useState('')
-  const [loaded, setLoaded] = useState<ExperimentReport | null>(null)
-  const [reportError, setReportError] = useState('')
+  const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
-  const seen = useRef(new Map<string, ExperimentReport>())
 
   useEffect(() => {
-    if (!needed || reports || listError) return
+    if (!needed || reports || error) return
     const abort = new AbortController()
     void creationRequest('experiments', {}, abort.signal)
       .then((value) => {
@@ -55,15 +54,35 @@ export function useExperiments(
       })
       .catch((problem) => {
         if (!abort.signal.aborted)
-          setListError(experimentProblem(problem, 'The reports did not load.'))
+          setError(experimentProblem(problem, 'The reports did not load.'))
       })
     return () => abort.abort()
-  }, [needed, reports, listError, attempt])
+  }, [needed, reports, error, attempt])
+
+  const retry = useCallback(() => {
+    setError('')
+    setAttempt((value) => value + 1)
+  }, [])
+  return { reports, error, retry }
+}
+
+// Loads the report that is picked. It opens on `requestedId` when the list has it, and on the best default
+// otherwise.
+export function useExperiments(
+  list: ReportList,
+  requestedId = '',
+): ExperimentsState {
+  const { reports, error: listError } = list
+  const [picked, setPicked] = useState(requestedId)
+  const [loaded, setLoaded] = useState<ExperimentReport | null>(null)
+  const [reportError, setReportError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  const seen = useRef(new Map<string, ExperimentReport>())
 
   const selectedId =
     picked && reports?.some((item) => item.id === picked)
       ? picked
-      : defaultReportId(reports ?? [], preview)
+      : defaultReportId(reports ?? [])
 
   useEffect(() => {
     if (!selectedId || loaded?.experiment_id === selectedId) return
@@ -105,7 +124,7 @@ export function useExperiments(
     report: loaded?.experiment_id === selectedId ? loaded : null,
     reportError,
     retry: () => {
-      setListError('')
+      if (listError) list.retry()
       setReportError('')
       setAttempt((value) => value + 1)
     },

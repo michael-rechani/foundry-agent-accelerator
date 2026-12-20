@@ -1,6 +1,7 @@
 import type { View } from './ChatSidebar'
 
 export const viewHashes: Record<View, string> = {
+  library: '#library',
   chat: '#chat',
   voice: '#voice',
   build: '#build',
@@ -16,12 +17,12 @@ export const viewHashes: Record<View, string> = {
 
 export function viewForHash(hash: string): View {
   const base = hash.split('?')[0] ?? ''
-  if (base === '#start') return 'chat'
+  if (base === '#start') return 'experiments'
   if (base === '#troubleshoot') return 'architecture'
   return (
     (Object.keys(viewHashes) as View[]).find(
       (view) => viewHashes[view] === base,
-    ) ?? 'chat'
+    ) ?? 'experiments'
   )
 }
 
@@ -35,21 +36,25 @@ export function traceIdForHash(hash: string): string | null {
   return value ? value : null
 }
 
-// Primary destinations in the customer showcase.
+// Evaluate holds measurement: experiments first, then live performance.
+export const evaluateViews: View[] = ['experiments', 'performance']
 export const tryViews: View[] = ['chat', 'voice']
 export const buildViews: View[] = ['build', 'create', 'created']
+// Everything that belongs to the Agent library destination.
+export const libraryViews: View[] = ['library', ...tryViews, ...buildViews]
 
 // Breadcrumb trail for the top bar: section, then page.
 export const crumbs: Record<View, [string, string]> = {
-  chat: ['Try an agent', 'Chat'],
-  voice: ['Try an agent', 'Voice Live'],
-  history: ['Developer tools', 'Recent chats'],
-  build: ['Build your own', 'Design in plain English'],
-  create: ['Build your own', 'Start from a template'],
-  created: ['Build your own', 'Published agents'],
-  operations: ['Developer tools', 'Overview'],
+  experiments: ['Evaluate', 'Experiments'],
+  performance: ['Evaluate', 'Performance & pricing'],
+  library: ['Agent library', 'Agents'],
+  chat: ['Agent library', 'Chat'],
+  voice: ['Agent library', 'Voice Live'],
+  build: ['Agent library', 'Design in plain English'],
+  create: ['Agent library', 'Start from a template'],
+  created: ['Agent library', 'Published agents'],
   architecture: ['Troubleshoot', 'Live map'],
-  performance: ['Developer tools', 'Performance & pricing'],
-  experiments: ['Developer tools', 'Experiments'],
+  history: ['Developer tools', 'Recent chats'],
+  operations: ['Developer tools', 'Overview'],
   log: ['Developer tools', 'Request log'],
 }

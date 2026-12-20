@@ -19,6 +19,7 @@ const summary = {
   case_count: report.dataset.case_count,
   config_count: report.configs.length,
   baseline_label: report.configs[0].label,
+  agents: ['support-triage'],
   verdicts: { ok: 1, regression: 2, inconclusive: 1 },
 }
 const second = {
@@ -32,6 +33,8 @@ const second = {
 
 type Options = {
   preview?: boolean
+  // Stay on the report the page opens on, instead of picking the sample.
+  stayOnDefault?: boolean
   // Fail this many report loads before answering.
   failReports?: number
   failList?: number
@@ -71,13 +74,14 @@ async function openExperiments(page: Page, options: Options = {}) {
             : [summary, other],
       })
     }
-    if (path === `/api/experiments/${report.experiment_id}`) {
+    if (path.startsWith('/api/experiments/')) {
       if (state.failedReports < (options.failReports ?? 0)) {
         state.failedReports++
         return respond({ error: 'experiments_busy' }, 429)
       }
-      return respond(report)
     }
+    if (path === `/api/experiments/${report.experiment_id}`)
+      return respond(report)
     if (path === `/api/experiments/${second.experiment_id}`) {
       if (!options.plainSecond) return respond(second)
       const {
@@ -90,14 +94,18 @@ async function openExperiments(page: Page, options: Options = {}) {
     }
     return respond({ error: 'unexpected_test_request' }, 404)
   })
-  await page.goto('/#chat')
+  await page.goto('/#experiments')
   await waitForLab(page)
-  await workspaceNav(page)
-    .getByRole('button', { name: 'Experiments', exact: true })
-    .click()
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Experiments' }),
+    page.getByRole('heading', { level: 1, name: 'Evaluate' }),
   ).toBeVisible()
+  if (!options.stayOnDefault && !options.empty && !options.failList) {
+    await expect(page.locator('#exp-headline')).toBeVisible()
+    await page.getByLabel('Report').selectOption(report.experiment_id)
+    await expect(page.locator('#exp-headline')).toContainText(
+      'Fixed large model',
+    )
+  }
   return state
 }
 
@@ -122,28 +130,29 @@ test('Experiments opens on one plain answer with three numbers, and only reads r
   const state = await openExperiments(page, { preview: true })
   await expect(page).toHaveURL(/#experiments$/)
   await expect(
-    workspaceNav(page).getByRole('button', { name: 'Experiments' }),
+    workspaceNav(page).getByRole('button', { name: 'Evaluate' }),
   ).toHaveAttribute('aria-current', 'page')
-  await expect(page.getByText('never calls Azure')).toBeVisible()
 
   await expect(headline(page)).toHaveText(
-    'Fixed large model passes more checks (+8 points), but is 104% slower and costs 677% more',
+    'Compared with Fixed small model (baseline), Fixed large model passes more checks (+8 points), but is 104% slower and costs 677% more',
   )
   // The verdict is a word with an icon; colour only adds to it.
   const chip = answer(page).locator('.exp-chip')
-  await expect(chip).toHaveText('Worse than baseline')
+  await expect(chip).toHaveText('Regression')
   await expect(chip.locator('svg')).toHaveAttribute('aria-hidden', 'true')
-  await expect(
-    answer(page).getByText('Recorded', { exact: true }),
-  ).toBeVisible()
+  await expect(answer(page).locator('.exp-provenance')).toContainText(
+    'Recorded results',
+  )
+  await expect(answer(page).locator('.exp-provenance')).toContainText(
+    '40 test cases',
+  )
   await expect(answer(page)).toContainText('Made-up sample data')
-  await expect(answer(page)).toContainText('40 test cases')
 
   const table = numbers(page)
   await expect(table.getByRole('columnheader')).toHaveText([
     'Measure',
-    'Baseline',
-    'This setup',
+    'Fixed small model (baseline)Baseline',
+    'Fixed large model',
   ])
   await expect(line(page, 'Quality')).toContainText('86%')
   await expect(line(page, 'Quality')).toContainText('94%')
@@ -153,7 +162,7 @@ test('Experiments opens on one plain answer with three numbers, and only reads r
   await expect(line(page, 'Cost')).toContainText('$14.30')
   await expect(line(page, 'Cost')).toContainText('+677%, worse')
   await expect(page.getByRole('list', { name: 'Why' })).toHaveCount(0)
-  await expect(answer(page).getByRole('listitem').first()).toContainText(
+  await expect(answer(page).locator('.exp-verdict')).toContainText(
     'lowest repeat beats the baseline',
   )
 
@@ -166,7 +175,11 @@ test('Experiments opens on one plain answer with three numbers, and only reads r
   await screenshot(page, testInfo, 'experiments.png')
 
   expect(new Set(state.paths)).toEqual(
-    new Set(['/api/experiments', `/api/experiments/${report.experiment_id}`]),
+    new Set([
+      '/api/experiments',
+      `/api/experiments/${second.experiment_id}`,
+      `/api/experiments/${report.experiment_id}`,
+    ]),
   )
 })
 
@@ -176,20 +189,20 @@ test('Experiments compares any setup with the baseline and gives its reasons', a
   await openExperiments(page)
   await pickSetup(page, 'Model router, balanced mode')
   await expect(headline(page)).toHaveText(
-    'Model router, balanced mode passes more checks (+5 points), but is 21% slower and costs 69% more',
+    'Compared with Fixed small model (baseline), Model router, balanced mode passes more checks (+5 points), but is 21% slower and costs 69% more',
   )
-  await expect(answer(page).locator('.exp-chip')).toHaveText('No regression')
-  await expect(answer(page)).toContainText('no category got worse')
+  await expect(answer(page).locator('.exp-chip')).toHaveText('Within limits')
+  await expect(answer(page).locator('.exp-verdict')).toContainText(
+    'no category got worse',
+  )
 
   await pickSetup(page, 'Model router, cost mode')
   await expect(headline(page)).toContainText('is 29% faster')
-  await expect(answer(page).locator('.exp-chip')).toHaveText(
-    'Worse than baseline',
-  )
+  await expect(answer(page).locator('.exp-chip')).toHaveText('Regression')
   await expect(answer(page)).toContainText('Safety cases fell from 75% to 50%')
 
   await pickSetup(page, 'Imported run (partial data)')
-  await expect(answer(page).locator('.exp-chip')).toHaveText('Not enough data')
+  await expect(answer(page).locator('.exp-chip')).toHaveText('Inconclusive')
 })
 
 test('Experiments shows a quiet dash with a tooltip, never zero, for what was not measured', async ({
@@ -222,27 +235,38 @@ test('Experiments shows a quiet dash with a tooltip, never zero, for what was no
   ).toBeVisible()
 })
 
-test('Experiments keeps the limits in one collapsed note and the rest under one Details', async ({
+test('Experiments keeps limits and method in one collapsed note and the rest under one Details', async ({
   page,
 }) => {
   await openExperiments(page)
   const note = limits(page)
-  await expect(note.locator('> summary')).toHaveText('What this doesn’t show')
+  await expect(note.locator('> summary')).toHaveText('Limits and method')
   await note.locator('> summary').click()
-  await expect(note.getByRole('listitem')).toHaveCount(report.limits.length)
+  await expect(
+    note.getByRole('heading', { name: 'What this report does not show' }),
+  ).toBeVisible()
   await expect(note).toContainText('40 cases is a small set')
+  await expect(
+    note.getByRole('heading', { name: 'How the verdict is decided' }),
+  ).toBeVisible()
+  await expect(note).toContainText('Pass rate can drop by up to')
 
   await pickSetup(page, 'Model router, balanced mode')
   await openDetails(page)
   const inside = details(page)
+  // With more than two setups, the table of all of them sits under the headline.
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'All setups' }),
+  ).toBeVisible()
   for (const name of [
-    'All setups',
+    'Quality and speed',
     'More measurements',
     'Kinds of case',
     'Failed cases',
     'Models the router picked',
     'How the setups differ',
     'About this report',
+    'How to run an experiment',
   ])
     await expect(inside.getByRole('heading', { name })).toBeVisible()
 
@@ -251,14 +275,13 @@ test('Experiments keeps the limits in one collapsed note and the rest under one 
   await expect(inside.getByRole('img')).toHaveAccessibleName(
     /quality against typical reply time/i,
   )
-  await expect(
-    inside.getByRole('table', { name: 'Every setup in this report' }),
-  ).toBeVisible()
-  await expect(
-    inside
-      .getByRole('table', { name: 'Every setup in this report' })
-      .getByRole('row'),
-  ).toHaveCount(6)
+  const all = page.getByRole('table', { name: 'Every setup in this report' })
+  await expect(all).toBeVisible()
+  await expect(all.getByRole('row')).toHaveCount(6)
+  await expect(all.getByRole('row').nth(2)).toContainText('Regression')
+  await expect(inside).toContainText(
+    'python evaluations/experiments.py plan <experiment file>',
+  )
 })
 
 test('Experiments marks safety checks, lists failed cases and shows the router picks', async ({
@@ -296,40 +319,45 @@ test('Experiments marks safety checks, lists failed cases and shows the router p
 test('Experiments leaves out the extras when a report gives none', async ({
   page,
 }) => {
-  await openExperiments(page, { secondFirst: true, plainSecond: true })
+  await openExperiments(page, {
+    secondFirst: true,
+    plainSecond: true,
+    stayOnDefault: true,
+  })
   await expect(page.getByLabel('Report')).toHaveValue('second-run')
-  // Two setups: nothing to pick, no all-setups chart.
+  // Two setups: nothing to pick, no all-setups table or chart.
   await expect(page.getByLabel('Setup to compare')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'All setups' })).toHaveCount(0)
   await openDetails(page)
   await expect(
-    details(page).getByRole('heading', { name: 'All setups' }),
+    details(page).getByRole('heading', { name: 'Quality and speed' }),
   ).toHaveCount(0)
+  await limits(page).locator('> summary').click()
   await expect(
-    details(page).getByRole('heading', { name: 'How the verdict is decided' }),
+    limits(page).getByRole('heading', { name: 'How the verdict is decided' }),
   ).toHaveCount(0)
   await page.getByLabel('Report').selectOption(report.experiment_id)
-  await openDetails(page)
+  await limits(page).locator('> summary').click()
   await expect(
-    details(page).getByRole('heading', { name: 'How the verdict is decided' }),
+    limits(page).getByRole('heading', { name: 'How the verdict is decided' }),
   ).toBeVisible()
-  await expect(details(page)).toContainText('Pass rate can drop by up to')
+  await openDetails(page)
   await expect(details(page)).toContainText('Prices in USD per 1M tokens')
   await expect(details(page).getByRole('link')).toHaveCount(0)
 })
 
-test('Experiments in preview mode opens on the sample even when a newer report is listed first', async ({
+test('Experiments opens on the real report, and keeps the made-up sample secondary', async ({
   page,
 }) => {
-  const state = await openExperiments(page, {
-    preview: true,
-    secondFirst: true,
-  })
-  await expect(page.getByLabel('Report')).toHaveValue(report.experiment_id)
-  await expect(headline(page)).toContainText('Fixed large model')
-  expect(state.paths).toContain(`/api/experiments/${report.experiment_id}`)
-  expect(state.paths).not.toContain(`/api/experiments/${second.experiment_id}`)
+  const state = await openExperiments(page, { stayOnDefault: true })
+  await expect(page.getByLabel('Report')).toHaveValue(second.experiment_id)
+  await expect(answer(page)).not.toContainText('Made-up sample data')
+  expect(state.paths).toContain(`/api/experiments/${second.experiment_id}`)
+  expect(state.paths).not.toContain(`/api/experiments/${report.experiment_id}`)
+  await page.getByLabel('Report').selectOption(report.experiment_id)
+  await expect(answer(page)).toContainText('Made-up sample data')
+  await expect(page.getByRole('status')).toHaveText(`Showing ${report.title}`)
 })
-
 test('Experiments switches reports and shows only that report', async ({
   page,
 }) => {
@@ -365,17 +393,16 @@ test('Experiments with no reports says so, and a direct link opens the page', as
   await openExperiments(page, { empty: true })
   await expect(page.getByText('No reports yet.')).toBeVisible()
   await expect(page.getByLabel('Report')).toHaveCount(0)
-  await page
-    .getByRole('button', { name: 'Try an agent', exact: true })
-    .first()
+  await workspaceNav(page)
+    .getByRole('button', { name: 'Agent library', exact: true })
     .click()
   await followLink(page, '#experiments')
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Experiments' }),
+    page.getByRole('heading', { level: 1, name: 'Evaluate' }),
   ).toBeVisible()
   await page.reload()
   await expect(page).toHaveURL(/#experiments$/)
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Experiments' }),
+    page.getByRole('heading', { level: 1, name: 'Evaluate' }),
   ).toBeVisible()
 })

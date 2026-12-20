@@ -54,7 +54,7 @@
 | Upgrade, restore or remove a deployed Lab | [Day 2 operations](docs/day-2.md) · [Upgrade](docs/upgrading.md) |
 | See the threats and gaps | [Threat model](docs/threat-model.md) |
 
-**A real reply, on a deployed Lab:** open **Try an agent** > **Finance & Billing** > **Try example**. A first reply typically takes 15 to 20 seconds, up to about 30 when the hosted agent is cold ([timings](docs/lab-conversations.md#limits-and-request-behavior)). It checks a sample billing agreement, does the arithmetic with a local calculator and ends with an `UNSENT DRAFT` for a person to approve.
+**A real reply, on a deployed Lab:** open the **Agent library** > **Finance & Billing** > **Chat** > **Try example**. A first reply typically takes 15 to 20 seconds, up to about 30 when the hosted agent is cold ([timings](docs/lab-conversations.md#limits-and-request-behavior)). It checks a sample billing agreement, does the arithmetic with a local calculator and ends with an `UNSENT DRAFT` for a person to approve.
 
 <a href="https://michael-rechani.github.io/foundry-agent-accelerator/">
   <picture>
@@ -63,7 +63,7 @@
   </picture>
 </a>
 
-<a href="docs/images/screenshots/lab-chat-start-dark.png"><img alt="The Lab's Try an agent welcome view with the four sample agent cards." src="docs/images/screenshots/lab-chat-start-dark.png"></a>
+<a href="docs/images/screenshots/lab-chat-start-dark.png"><img alt="The Lab's chat welcome view with the four sample agent cards." src="docs/images/screenshots/lab-chat-start-dark.png"></a>
 
 <a id="take-a-tour"></a>
 <a id="foundry-voice-live-studio"></a>

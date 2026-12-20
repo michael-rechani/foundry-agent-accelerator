@@ -1,7 +1,7 @@
 import { Fragment, useId, useState, type ReactNode } from 'react'
 import { CircleAlert, CircleCheck, CircleDashed } from 'lucide-react'
 import { ExperimentChart } from './ExperimentChart'
-import { useExperiments } from './experiments-client'
+import { useExperiments, type ReportList } from './experiments-client'
 import {
   categoryDelta,
   categoryNames,
@@ -14,6 +14,7 @@ import {
   groupFailures,
   headline,
   isSafetyCategory,
+  isSampleReport,
   limitRows,
   minutes,
   modeMeanings,
@@ -38,6 +39,7 @@ import {
 
 const verdictIcons = {
   ok: CircleCheck,
+  improvement: CircleCheck,
   regression: CircleAlert,
   inconclusive: CircleDashed,
 }
@@ -76,11 +78,13 @@ type TableRow = { key: string; cells: ReactNode[] }
 // name so a narrow window can stack each row.
 function DataTable({
   columns,
+  subs,
   rows,
   caption,
   hideCaption = false,
 }: {
   columns: string[]
+  subs?: (string | undefined)[]
   rows: TableRow[]
   caption: string
   hideCaption?: boolean
@@ -98,6 +102,9 @@ function DataTable({
             {columns.map((name, index) => (
               <th key={index} scope="col">
                 {name || <span className="visually-hidden">Measure</span>}
+                {subs?.[index] && (
+                  <span className="exp-sub">{subs[index]}</span>
+                )}
               </th>
             ))}
           </tr>
@@ -210,9 +217,10 @@ function Measures<T>({
     <DataTable
       columns={[
         '',
-        ctx.candidate ? 'Baseline' : 'Result',
-        ...(ctx.candidate ? ['This setup'] : []),
+        ctx.baseline.label,
+        ...(ctx.candidate ? [ctx.candidate.label] : []),
       ]}
+      subs={['', 'Baseline', ...(ctx.candidate ? [''] : [])]}
       rows={rows}
       caption={caption}
       hideCaption
@@ -238,6 +246,11 @@ const threeNumbers: Measure<ExperimentResult>[] = [
     },
   },
   {
+    label: 'Slow replies',
+    sub: '95th percentile',
+    get: (result) => measured(result.latency_s?.p95, seconds),
+  },
+  {
     label: 'Cost',
     sub: 'Per 100 conversations',
     get: (result) => measured(result.cost_per_100_conversations_usd, dollars),
@@ -246,11 +259,6 @@ const threeNumbers: Measure<ExperimentResult>[] = [
 ]
 
 const moreMeasures: Measure<ExperimentResult>[] = [
-  {
-    label: 'Slow replies',
-    sub: '95th percentile',
-    get: (result) => measured(result.latency_s?.p95, seconds),
-  },
   {
     label: 'First reply',
     get: (result) => measured(result.latency_s?.first_reply_p50, seconds),
@@ -329,37 +337,49 @@ const setupFacts: Measure<ExperimentConfig>[] = [
   },
 ]
 
-function AllSetups({ ctx, selectedId }: { ctx: Ctx; selectedId: string }) {
+const firstReason = (comparison: Comparison | null | undefined) =>
+  comparison?.reasons[0] ?? null
+
+function AllSetups({ ctx }: { ctx: Ctx }) {
   const { report } = ctx
-  const points = chartPoints(report)
   return (
-    <section>
-      <h3>All setups</h3>
-      {points.length >= 3 && (
-        <ExperimentChart
-          points={points}
-          baselineId={report.baseline_config_id}
-          selectedId={selectedId}
-        />
-      )}
+    <section className="exp-all">
+      <h2>All setups</h2>
       <DataTable
-        columns={['Setup', 'Quality', 'Speed', 'Cost', 'Result']}
+        columns={[
+          'Setup',
+          'Pass rate',
+          'Median',
+          'Slow replies (p95)',
+          'Cost per 100',
+          'Verdict',
+        ]}
         caption="Every setup in this report"
         hideCaption
         rows={report.configs.map((config) => {
           const result = resultFor(report, config.id)
-          const verdict = comparisonFor(report, config.id)?.verdict
+          const comparison = comparisonFor(report, config.id)
+          const reason = firstReason(comparison)
           return {
             key: config.id,
             cells: [
-              config.label,
+              <Fragment key="setup">
+                {config.label}
+                {config.id === report.baseline_config_id && (
+                  <span className="exp-sub">Baseline</span>
+                )}
+              </Fragment>,
               cell(measured(result?.pass_rate?.mean, percent)),
               cell(measured(result?.latency_s?.p50, seconds)),
+              cell(measured(result?.latency_s?.p95, seconds)),
               cell(measured(result?.cost_per_100_conversations_usd, dollars)),
               config.id === report.baseline_config_id ? (
-                'Baseline'
-              ) : verdict ? (
-                <VerdictChip key="verdict" verdict={verdict} />
+                <Missing key="verdict" text="The baseline has no verdict" />
+              ) : comparison ? (
+                <Fragment key="verdict">
+                  <VerdictChip verdict={comparison.verdict} />
+                  {reason && <span className="exp-sub">{reason}</span>}
+                </Fragment>
               ) : (
                 <Missing key="verdict" text="No verdict in this report" />
               ),
@@ -371,6 +391,26 @@ function AllSetups({ ctx, selectedId }: { ctx: Ctx; selectedId: string }) {
   )
 }
 
+function SetupChart({
+  report,
+  selectedId,
+}: {
+  report: ExperimentReport
+  selectedId: string
+}) {
+  const points = chartPoints(report)
+  if (points.length < 3) return null
+  return (
+    <section>
+      <h2>Quality and speed</h2>
+      <ExperimentChart
+        points={points}
+        baselineId={report.baseline_config_id}
+        selectedId={selectedId}
+      />
+    </section>
+  )
+}
 function Failures({ ctx }: { ctx: Ctx }) {
   const rows = [
     { config: ctx.baseline, result: ctx.base },
@@ -401,7 +441,7 @@ function Failures({ ctx }: { ctx: Ctx }) {
   )
   return (
     <section>
-      <h3>Failed cases</h3>
+      <h2>Failed cases</h2>
       {rows.length ? (
         <DataTable
           columns={['Setup', 'Case', 'Runs that failed', 'Why']}
@@ -424,7 +464,7 @@ function RouterPicks({ ctx }: { ctx: Ctx }) {
   if (!sides.length) return null
   return (
     <section>
-      <h3>Models the router picked</h3>
+      <h2>Models the router picked</h2>
       {sides.map(({ config, result }) => (
         <DataTable
           key={config.id}
@@ -446,12 +486,69 @@ function RouterPicks({ ctx }: { ctx: Ctx }) {
   )
 }
 
-function About({ report }: { report: ExperimentReport }) {
+// What the numbers cannot show, and the rules behind a verdict, in one place.
+function LimitsAndMethod({ report }: { report: ExperimentReport }) {
   const rules = limitRows(report.thresholds)
+  return (
+    <details className="configuration-guide exp-limits">
+      <summary>Limits and method</summary>
+      <h3>What this report does not show</h3>
+      {report.limits.length ? (
+        <ul>
+          {report.limits.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+      ) : (
+        <p>This report lists no limits. That does not mean there are none.</p>
+      )}
+      {rules.length > 0 && (
+        <>
+          <h3>How the verdict is decided</h3>
+          <dl className="exp-rules">
+            {rules.map((rule) => (
+              <div key={rule.label}>
+                <dt>{rule.label}</dt>
+                <dd>{rule.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </>
+      )}
+    </details>
+  )
+}
+
+function HowToRun() {
+  return (
+    <section>
+      <h2>How to run an experiment</h2>
+      <ul className="exp-steps">
+        <li>
+          An experiment runs several setups of an agent on the same test cases,
+          then compares each one with a baseline.
+        </li>
+        <li>
+          Preview the plan and its cost offline with{' '}
+          <code>
+            python evaluations/experiments.py plan {'<experiment file>'}
+          </code>
+          . Nothing is sent.
+        </li>
+        <li>
+          A live run costs money and needs approval. The steps are in{' '}
+          <code>docs/experiments.md</code>.
+        </li>
+      </ul>
+    </section>
+  )
+}
+
+function About({ report }: { report: ExperimentReport }) {
   const prices = priceSummary(report.price_table)
   return (
     <section className="exp-about">
-      <h3>About this report</h3>
+      <h2>About this report</h2>
       <p>
         {modeMeanings[report.mode]} Test set: <code>{report.dataset.id}</code>,
         with {report.dataset.case_count} cases.
@@ -463,23 +560,10 @@ function About({ report }: { report: ExperimentReport }) {
           ))}
         </ul>
       )}
-      {rules.length > 0 && (
-        <>
-          <h4>How the verdict is decided</h4>
-          <dl className="exp-rules">
-            {rules.map((rule) => (
-              <div key={rule.label}>
-                <dt>{rule.label}</dt>
-                <dd>{rule.value}</dd>
-              </div>
-            ))}
-          </dl>
-        </>
-      )}
-      {prices.length > 0 && <p>Prices: {prices.join('. ')}.</p>}
+      {prices.length > 0 && <p>{prices.join('. ')}.</p>}
       {report.sources.length > 0 && (
         <>
-          <h4>Where the numbers came from</h4>
+          <h3>Where the numbers came from</h3>
           <ul>
             {report.sources.map((source) => (
               <li key={`${source.kind}/${source.ref}`}>
@@ -537,34 +621,48 @@ function Report({
       },
     }),
   )
+  const reasons = comparison?.reasons ?? []
   return (
     <>
       <section className="exp-answer" aria-labelledby="exp-headline">
         <h2 id="exp-headline" className="exp-headline">
-          {headline(shown.label, comparison, own ?? base)}
+          {headline(
+            shown.label,
+            comparison,
+            own ?? base,
+            candidate ? baseline.label : undefined,
+          )}
         </h2>
-        <p className="exp-provenance">
+        <div className="exp-verdict">
           {comparison ? (
             <VerdictChip verdict={comparison.verdict} />
           ) : (
-            <span>
+            <span className="exp-quiet-inline">
               {candidate
                 ? 'No verdict in this report.'
                 : 'Only one setup, so nothing to compare.'}
             </span>
           )}
-          <span className="exp-tag" title={modeMeanings[report.mode]}>
-            {modeWords[report.mode]}
-          </span>
-          {report.experiment_id.startsWith('sample-') && (
-            <span className="exp-tag">Made-up sample data</span>
-          )}
-          <span>
-            {cases} {cases === 1 ? 'test case' : 'test cases'}
-            {runs > 0 && ` \u00b7 ${runs} ${runs === 1 ? 'run' : 'runs'} each`}
-            {` \u00b7 ${dateLabel(report.created_at)}`}
-          </span>
+          {reasons[0] && <span>{reasons[0]}</span>}
+        </div>
+        {reasons.length > 1 && (
+          <ul className="exp-reasons">
+            {reasons.slice(1).map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+        )}
+        <p className="exp-provenance">
+          {modeWords[report.mode]}
+          {` \u00b7 ${cases} ${cases === 1 ? 'test case' : 'test cases'}`}
+          {runs > 0 && ` \u00b7 ${runs} ${runs === 1 ? 'run' : 'runs'} each`}
+          {` \u00b7 ${dateLabel(report.created_at)}`}
         </p>
+        {isSampleReport(report.experiment_id) && (
+          <p className="exp-notice">
+            Made-up sample data. These numbers do not describe a real run.
+          </p>
+        )}
         <Measures
           measures={threeNumbers}
           base={base}
@@ -572,37 +670,15 @@ function Report({
           ctx={ctx}
           caption={`Quality, speed and cost for ${shown.label}`}
         />
-        {comparison && comparison.reasons.length > 0 && (
-          <>
-            <h3 className="exp-why">Why</h3>
-            <ul className="exp-reasons">
-              {comparison.reasons.map((reason) => (
-                <li key={reason}>{reason}</li>
-              ))}
-            </ul>
-          </>
-        )}
       </section>
-      <details className="configuration-guide exp-limits">
-        <summary>What this doesn&rsquo;t show</summary>
-        {report.limits.length ? (
-          <ul>
-            {report.limits.map((item) => (
-              <li key={item}>{item}</li>
-            ))}
-          </ul>
-        ) : (
-          <p>This report lists no limits. That does not mean there are none.</p>
-        )}
-      </details>
+      {report.configs.length > 2 && <AllSetups ctx={ctx} />}
+      <LimitsAndMethod report={report} />
       <details className="exp-details">
         <summary>Details</summary>
         <div className="exp-details-body">
-          {report.configs.length > 2 && (
-            <AllSetups ctx={ctx} selectedId={shown.id} />
-          )}
+          <SetupChart report={report} selectedId={shown.id} />
           <section>
-            <h3>More measurements</h3>
+            <h2>More measurements</h2>
             <Measures
               measures={moreMeasures}
               base={base}
@@ -614,7 +690,7 @@ function Report({
           </section>
           {kinds.length > 0 && (
             <section>
-              <h3>Kinds of case</h3>
+              <h2>Kinds of case</h2>
               <Measures
                 measures={kinds}
                 base={base}
@@ -628,7 +704,7 @@ function Report({
           <Failures ctx={ctx} />
           <RouterPicks ctx={ctx} />
           <section>
-            <h3>How the setups differ</h3>
+            <h2>How the setups differ</h2>
             <Measures
               measures={setupFacts}
               base={baseline}
@@ -640,16 +716,23 @@ function Report({
             />
           </section>
           <About report={report} />
+          <HowToRun />
         </div>
       </details>
     </>
   )
 }
 
-export function ExperimentsView({ preview }: { preview: boolean }) {
+export function ExperimentsView({
+  list,
+  requestedReport = '',
+}: {
+  list: ReportList
+  requestedReport?: string
+}) {
   const reportId = useId()
   const setupId = useId()
-  const experiments = useExperiments(true, preview)
+  const experiments = useExperiments(list, requestedReport)
   const { reports, listError, selectedId, report, reportError } = experiments
   const [pickedSetup, setPickedSetup] = useState('')
   const candidates =
@@ -662,39 +745,49 @@ export function ExperimentsView({ preview }: { preview: boolean }) {
     candidates[0] ??
     null
   const problem = listError || reportError
+  const announcement = problem
+    ? ''
+    : !reports || (reports.length > 0 && !report)
+      ? 'Loading reports'
+      : report
+        ? `Showing ${report.title}`
+        : 'No reports yet'
   return (
     <main className="secondary-view experiments-view">
       <div className="section-heading">
-        <h1>Experiments</h1>
+        <h1>Evaluate</h1>
         <p>
-          Compare saved test runs side by side. This page only reads saved
-          reports; it never calls Azure or runs a test.
+          Compare agent setups on quality, speed and cost, using saved test
+          runs.
         </p>
       </div>
+      <p role="status" className="visually-hidden">
+        {announcement}
+      </p>
       {listError ? null : !reports ? (
-        <p role="status" className="exp-quiet">
-          Loading reports&hellip;
-        </p>
+        <p className="exp-quiet">Loading reports&hellip;</p>
       ) : !reports.length ? (
         <p className="exp-quiet">
           No reports yet. They appear here once they are added to the Lab image.
         </p>
-      ) : (
+      ) : reports.length > 1 || candidates.length > 1 ? (
         <div className="exp-controls">
-          <label htmlFor={reportId}>
-            Report
-            <select
-              id={reportId}
-              value={selectedId}
-              onChange={(event) => experiments.select(event.target.value)}
-            >
-              {reports.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.title} ({dateLabel(item.created_at)})
-                </option>
-              ))}
-            </select>
-          </label>
+          {reports.length > 1 && (
+            <label htmlFor={reportId}>
+              Report
+              <select
+                id={reportId}
+                value={selectedId}
+                onChange={(event) => experiments.select(event.target.value)}
+              >
+                {reports.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.title} ({dateLabel(item.created_at)})
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {candidates.length > 1 && (
             <label htmlFor={setupId}>
               Setup to compare
@@ -712,7 +805,7 @@ export function ExperimentsView({ preview }: { preview: boolean }) {
             </label>
           )}
         </div>
-      )}
+      ) : null}
       {problem ? (
         <div role="alert" className="exp-problem">
           <p>{problem}</p>
@@ -728,9 +821,7 @@ export function ExperimentsView({ preview }: { preview: boolean }) {
         <Report report={report} candidate={candidate} />
       ) : (
         !!reports?.length && (
-          <p role="status" className="exp-quiet">
-            Loading the report&hellip;
-          </p>
+          <p className="exp-quiet">Loading the report&hellip;</p>
         )
       )}
     </main>

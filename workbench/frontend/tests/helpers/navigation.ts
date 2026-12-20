@@ -4,10 +4,10 @@ export const workspaceNav = (page: Page) =>
   page.getByRole('navigation', { name: 'Workspace' })
 
 export const tryNav = (page: Page) =>
-  page.getByRole('navigation', { name: 'Try an agent' })
+  page.getByRole('navigation', { name: 'Chat or voice' })
 
 export const buildNav = (page: Page) =>
-  page.getByRole('navigation', { name: 'Build your own' })
+  page.getByRole('navigation', { name: 'Agent library' })
 
 export const hoodSwitch = (page: Page) =>
   page.getByRole('switch', { name: /Developer tools/ })
@@ -15,20 +15,30 @@ export const hoodSwitch = (page: Page) =>
 export const waitForLab = (page: Page) =>
   expect(workspaceNav(page)).toBeVisible()
 
-export const openChat = (page: Page) =>
+export const openEvaluate = (page: Page) =>
   workspaceNav(page)
-    .getByRole('button', { name: 'Try an agent', exact: true })
+    .getByRole('button', { name: 'Evaluate', exact: true })
     .click()
 
-export const openBuild = (page: Page) =>
+export const openAgentLibrary = (page: Page) =>
   workspaceNav(page)
-    .getByRole('button', { name: /^Build your own/ })
+    .getByRole('button', { name: 'Agent library', exact: true })
     .click()
 
-// Published agents live under "Build your own" -> "Published".
+// Returns to the chat page the way a saved link would, keeping the conversation.
+export const openChat = (page: Page) => followLink(page, '#chat')
+
+// "New agent" opens the plain-English designer, or the template page without one.
+export async function openBuild(page: Page) {
+  await openAgentLibrary(page)
+  await page.getByRole('button', { name: 'New agent', exact: true }).click()
+}
+
+// Published agents live in the Agent library -> "Published".
 export async function openMadeInLab(page: Page) {
-  await openBuild(page)
-  await buildNav(page)
+  await openAgentLibrary(page)
+  await page
+    .getByRole('main')
     .getByRole('button', { name: /^Published/ })
     .click()
 }
@@ -38,3 +48,16 @@ export const followLink = (page: Page, hash: string) =>
   page.evaluate((link) => {
     window.location.hash = link
   }, hash)
+
+// Performance & pricing is a tab on the Evaluate page.
+export async function openPerformance(page: Page) {
+  const tabs = page.getByRole('navigation', { name: 'Evaluate' })
+  if (!(await tabs.isVisible())) await openEvaluate(page)
+  await tabs.getByRole('button', { name: 'Performance & pricing' }).click()
+}
+
+export const openExperiments = async (page: Page) => {
+  const tabs = page.getByRole('navigation', { name: 'Evaluate' })
+  if (!(await tabs.isVisible())) await openEvaluate(page)
+  await tabs.getByRole('button', { name: 'Experiments' }).click()
+}

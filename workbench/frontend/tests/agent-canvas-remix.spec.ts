@@ -26,7 +26,7 @@ async function openDesigner(page: Page) {
   await expect(page.locator('.try-showcase')).toBeVisible()
   await openBuild(page)
   await expect(page.locator('.chat-welcome h1')).toHaveText(
-    'Build your own agent',
+    'Design a new agent',
   )
 }
 
@@ -351,12 +351,12 @@ test('imports a .agent-bundle.zip in Chat, grounds remix history, diffs vs Impor
   )
 })
 
-test('imports a .foundry-agent.json in Build your own and handles corrupt files safely', async ({
+test('imports a .foundry-agent.json in the designer and handles corrupt files safely', async ({
   page,
 }) => {
   await openDesigner(page)
 
-  // Import a Foundry prompt-agent JSON file directly in Build your own.
+  // Import a Foundry prompt-agent JSON file directly in the designer.
   await page
     .locator('input[aria-label="Import agent blueprint file"]')
     .setInputFiles({
@@ -380,7 +380,7 @@ test('imports a .foundry-agent.json in Build your own and handles corrupt files 
       ),
     })
 
-  // Switches to Build your own with the Foundry JSON blueprint docked in the canvas.
+  // Switches to the designer with the Foundry JSON blueprint docked in the canvas.
   const canvas = page.getByRole('complementary', { name: 'Live agent canvas' })
   await expect(canvas).toBeVisible()
   await expect(canvas).toContainText('Foundry JSON')
@@ -392,7 +392,7 @@ test('imports a .foundry-agent.json in Build your own and handles corrupt files 
   await canvas.getByRole('button', { name: 'Clear' }).click()
   await expect(canvas).toHaveCount(0)
   await expect(page.locator('.chat-welcome h1')).toHaveText(
-    'Build your own agent',
+    'Design a new agent',
   )
 
   // Uploading a corrupt file displays a dismissible alert without crashing.

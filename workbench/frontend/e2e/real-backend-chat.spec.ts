@@ -15,7 +15,7 @@ test('one chat turn streams a reply through the real backend without logging tex
       failedCalls.push(`${response.status()} ${response.url()}`)
   })
 
-  await page.goto('/')
+  await page.goto('/#chat')
   const message = page.getByRole('textbox', { name: 'Message' })
   await expect(message).toBeVisible()
 

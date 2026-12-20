@@ -208,10 +208,13 @@ not recomputed from per-run rows, because no per-run rows were committed. Their
 
 ### See reports in the Lab
 
-With **Developer tools** on, **Diagnostics** > **Experiments** (`/#experiments`)
-shows a report as one plain sentence, a verdict and three numbers: quality,
-speed and cost. Pick a report and a setup to compare with the baseline. Open
-**Details** for the rest, and **What this doesn't show** for the caveats.
+**Evaluate** (`/#experiments`) is always in the sidebar. **Experiments** shows
+a report as one plain sentence, a verdict and three numbers: quality, speed and
+cost. **Performance & pricing** is a separate tab. The page opens on the newest
+live report. Pick a report and a setup to compare with the baseline. Open **Limits
+and method** for the caveats and the rules behind a verdict, and **Details** for
+the rest. The runner does not emit the `improvement` verdict yet; the page is
+ready for it.
 
 The page only reads the JSON files in `workbench/experiment_reports/`, which
 ship in the Lab image. It never calls Azure or runs a test. To show a new

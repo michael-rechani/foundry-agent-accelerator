@@ -97,17 +97,58 @@
   font-weight: 600;
   white-space: nowrap;
 }
-.exp-chip-ok {
+.exp-chip-ok,
+.exp-chip-improvement {
+  border: 1px solid var(--success-line);
   background: var(--success-bg);
   color: var(--success-fg);
 }
 .exp-chip-regression {
+  border: 1px solid var(--danger-line);
   background: var(--danger-bg);
   color: var(--danger-fg);
 }
 .exp-chip-inconclusive {
+  border: 1px solid var(--warning-line);
   background: var(--warning-bg);
   color: var(--warning-fg);
+}
+.exp-verdict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin: 14px 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.exp-quiet-inline {
+  color: var(--muted);
+}
+.exp-notice {
+  margin: 12px 0 0;
+  padding: 8px 12px;
+  border: 1px solid var(--warning-line);
+  border-radius: 6px;
+  background: var(--warning-bg);
+  color: var(--warning-fg);
+  font-size: 12px;
+}
+.exp-all {
+  margin-top: 28px;
+}
+.exp-all h2,
+.exp-details h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.exp-steps {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.7;
 }
 .exp-tag {
   padding: 0 6px;
@@ -117,11 +158,6 @@
 }
 .exp-answer .exp-table td {
   font-size: 15px;
-}
-.exp-why {
-  margin: 20px 0 0;
-  font-size: 12px;
-  font-weight: 600;
 }
 .exp-reasons,
 .exp-limits ul,
@@ -134,6 +170,9 @@
 }
 .exp-limits {
   margin: 20px 0 0;
+}
+.exp-limits > summary {
+  font-weight: 600;
 }
 
 /* Tables. */
@@ -202,12 +241,8 @@
   gap: 28px;
   padding-bottom: 24px;
 }
-.exp-details h3 {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-}
-.exp-details h4 {
+.exp-details h3,
+.exp-limits h3 {
   margin: 16px 0 0;
   font-size: 12px;
   font-weight: 600;

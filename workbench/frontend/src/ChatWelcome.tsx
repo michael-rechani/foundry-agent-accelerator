@@ -62,7 +62,7 @@ export function ChatWelcome({
   if (isDesigner) {
     return (
       <div className="chat-welcome simple">
-        <h1>Build your own agent</h1>
+        <h1>Design a new agent</h1>
         <p className="welcome-subtitle">
           Describe what you want in plain English — we&apos;ll shape the
           instructions together, test it live, and get it ready for Microsoft

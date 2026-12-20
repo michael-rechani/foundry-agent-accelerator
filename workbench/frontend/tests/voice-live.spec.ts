@@ -67,7 +67,7 @@ async function openVoiceStudio(
   await waitForLab(page)
 }
 
-test('opens Voice Live from Try an agent, switches agents, and fits desktop viewport', async ({
+test('opens Voice Live from the Agent library, switches agents, and fits desktop viewport', async ({
   page,
 }) => {
   await openVoiceStudio(page, { hash: '#chat' })

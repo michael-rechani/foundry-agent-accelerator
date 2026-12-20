@@ -161,10 +161,10 @@ test('hides agent-spec JSON while streaming in Agent Designer and shows the blue
   await expect(page.locator('.try-showcase')).toBeVisible()
   await openBuild(page)
   await expect(page.locator('.chat-welcome h1')).toHaveText(
-    'Build your own agent',
+    'Design a new agent',
   )
 
-  // Build your own opens in Agent Designer mode (no specialist selected).
+  // The designer opens in Agent Designer mode (no specialist selected).
   await page
     .getByRole('textbox', { name: 'Message' })
     .fill('Design a renewal checklist helper')
