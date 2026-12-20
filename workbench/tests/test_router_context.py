@@ -70,6 +70,25 @@ class RoutingSummaryTests(unittest.TestCase):
         self.assertEqual(routing_summary(odd), {"attempts": ["m:None"]})
 
 
+class LabRoutingLogTests(unittest.TestCase):
+    def test_routed_response_is_logged_on_the_lab_log_with_no_session_key(self):
+        with self.assertLogs("uvicorn.error", level="INFO") as logs:
+            summary = router_context.log_lab_routing(response_body())
+        self.assertEqual(len(logs.output), 1)
+        logged = json.loads(logs.output[0].split("router_turn ", 1)[1])
+        self.assertEqual(logged, summary)
+        self.assertEqual(logged["model"], "gpt-fictional-b-2026-01-01")
+        self.assertEqual(logged["attempts"], ["gpt-fictional-a:429", "gpt-fictional-b:200"])
+        self.assertNotIn("session_key", logged)
+        for text in ("Reply text", "private text"):
+            self.assertNotIn(text, logs.output[0])
+
+    def test_unrouted_or_odd_responses_log_nothing_and_never_raise(self):
+        for response in (None, {}, {"model": "gpt-fictional-b", "usage": {"input_tokens": 3}}, object()):
+            with self.subTest(response=response), self.assertNoLogs("uvicorn.error", level="INFO"):
+                self.assertIsNone(router_context.log_lab_routing(response))
+
+
 class RouterMiddlewareTests(unittest.TestCase):
     def test_only_router_deployments_get_the_middleware(self):
         self.assertEqual(len(router_context.router_chat_middleware("model-router")), 1)
