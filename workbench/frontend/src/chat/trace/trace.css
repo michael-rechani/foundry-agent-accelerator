@@ -1,0 +1,434 @@
+/* Trace of one answer: a step tree on a shared time axis beside a detail
+   panel. Accent colours are tokens so the view follows the theme and look. */
+/* The button sits on the answer's activity line, so it adds no height while
+   the trace is closed. With the activity details open it drops below them. */
+.trace-drawer.is-open {
+  margin: 0 0 12px;
+}
+.trace-open {
+  display: inline-flex;
+  float: right;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  margin-top: -36px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary, var(--muted));
+  font: 11.5px/1.5 var(--mono);
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.answer-details[open] + .trace-drawer .trace-open {
+  float: none;
+  margin-top: 0;
+}
+.answer-details:not([open]):has(+ .trace-drawer) > summary {
+  padding-right: 96px;
+}
+.trace-open:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.trace-open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.trace-open[aria-expanded='true'] {
+  background: var(--surface-sunken);
+  color: var(--text);
+}
+
+.trace-view {
+  --trace-teal: light-dark(#0b766b, #3fc4b3);
+  --trace-blue: light-dark(#1d6fb8, #6cb6ff);
+  --trace-amber: light-dark(#b86e00, #f0b429);
+  --trace-red: light-dark(#c42b1c, #ff7a70);
+  --trace-neutral: var(--muted);
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-sunken);
+  color: var(--text);
+  font-size: 12px;
+}
+.trace-view .is-mono,
+.trace-dur,
+.trace-chip,
+.trace-tile-value,
+.trace-axis-tick {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.trace-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.5fr);
+  border-bottom: 1px solid var(--line);
+}
+.trace-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-right: 1px solid var(--line);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.trace-tile:last-child {
+  border-right: 0;
+}
+.trace-tile-label {
+  color: var(--muted);
+  font-size: 11px;
+}
+.trace-tile-value {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trace-tile-note {
+  color: var(--muted);
+  font: 11px var(--mono);
+}
+.trace-tile.is-action {
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.trace-tile.is-action:hover {
+  background: var(--surface-hover);
+}
+.trace-tile.is-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.trace-tile.tone-slow {
+  background: color-mix(in srgb, var(--trace-amber) 10%, transparent);
+}
+.trace-tile.tone-slow .trace-tile-value,
+.trace-tile.tone-slow .trace-tile-note {
+  color: var(--warning-fg);
+}
+
+.trace-panes {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+}
+.trace-tree-pane {
+  min-width: 0;
+  border-right: 1px solid var(--line);
+}
+.trace-axis {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-sunken);
+}
+.trace-axis-scale {
+  display: block;
+  width: 100%;
+}
+.trace-axis-tick {
+  fill: var(--muted);
+  font-size: 10px;
+}
+.trace-tree {
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.trace-row {
+  padding: 6px 8px 7px;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.trace-row:last-child {
+  border-bottom: 0;
+}
+.trace-row:hover {
+  background: var(--surface-hover);
+}
+.trace-row.is-selected {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+.trace-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.trace-row-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 18px;
+}
+.trace-depth-1 {
+  padding-left: 14px;
+}
+.trace-depth-2 {
+  padding-left: 28px;
+}
+.trace-depth-3 {
+  padding-left: 42px;
+}
+.trace-depth-4 {
+  padding-left: 56px;
+}
+.trace-twisty {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+.trace-twisty svg {
+  transition: transform 0.15s ease;
+}
+.trace-twisty.is-open svg {
+  transform: rotate(90deg);
+}
+.trace-icon {
+  flex: none;
+  color: var(--trace-neutral);
+}
+.kind-routing .trace-icon,
+.kind-tool .trace-icon,
+.kind-handoff .trace-icon {
+  color: var(--trace-blue);
+}
+.kind-agent .trace-icon,
+.kind-specialist .trace-icon,
+.kind-model .trace-icon {
+  color: var(--trace-teal);
+}
+.trace-name {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trace-chip {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 120px;
+  overflow: hidden;
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--text-secondary, var(--muted));
+  font-size: 10.5px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trace-dur {
+  flex: none;
+  margin-left: auto;
+  min-width: 54px;
+  color: var(--text-secondary, var(--muted));
+  font-size: 11.5px;
+  text-align: right;
+}
+.status-slow .trace-dur {
+  color: var(--warning-fg);
+}
+.status-error .trace-dur,
+.status-blocked .trace-dur {
+  color: var(--danger-fg);
+}
+
+.trace-dot {
+  display: inline-block;
+  flex: none;
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--trace-teal);
+}
+.trace-dot.status-slow {
+  background: var(--trace-amber);
+}
+.trace-dot.status-unverified {
+  border: 1.5px solid var(--trace-amber);
+  background: transparent;
+}
+.trace-dot.status-error {
+  background: var(--trace-red);
+}
+.trace-dot.status-blocked {
+  border-radius: 1px;
+  background: var(--trace-red);
+  transform: rotate(45deg);
+}
+
+.trace-bar {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+}
+.trace-bar-grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.trace-bar-fill {
+  fill: var(--trace-neutral);
+  stroke: transparent;
+}
+.kind-routing .trace-bar-fill,
+.kind-tool .trace-bar-fill,
+.kind-handoff .trace-bar-fill {
+  fill: var(--trace-blue);
+  stroke-width: 0;
+}
+.kind-agent .trace-bar-fill,
+.kind-specialist .trace-bar-fill,
+.kind-model .trace-bar-fill {
+  fill: var(--trace-teal);
+}
+.kind-turn .trace-bar-fill {
+  fill: var(--trace-neutral);
+  fill-opacity: 0.45;
+}
+.status-slow .trace-bar-fill {
+  fill: var(--trace-amber);
+}
+.status-unverified .trace-bar-fill {
+  fill: var(--trace-amber);
+}
+.status-error .trace-bar-fill,
+.status-blocked .trace-bar-fill {
+  fill: var(--trace-red);
+}
+/* A start worked out from other timings is drawn lighter. */
+.trace-bar-fill.basis-derived {
+  fill-opacity: 0.7;
+}
+.trace-bar-fill.basis-none {
+  fill-opacity: 0.4;
+}
+.trace-bar-mark {
+  stroke: var(--text-secondary, var(--muted));
+  stroke-width: 2;
+}
+
+.trace-detail {
+  min-width: 0;
+  padding: 10px 12px;
+}
+.trace-detail-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text);
+}
+.trace-detail-head h4 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trace-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  color: var(--text-secondary, var(--muted));
+  font-size: 11px;
+}
+.trace-detail-note {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+.trace-section {
+  margin-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.trace-section > summary {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  color: var(--text-secondary, var(--muted));
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+.trace-section > summary::-webkit-details-marker {
+  display: none;
+}
+.trace-section > summary::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.15s ease;
+}
+.trace-section[open] > summary::before {
+  transform: rotate(45deg);
+}
+.trace-section > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.trace-kv {
+  display: grid;
+  gap: 4px;
+  margin: 2px 0 4px;
+}
+.trace-kv-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+.trace-kv dt {
+  flex: none;
+  color: var(--muted);
+}
+.trace-kv dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+.trace-kv dd.is-mono {
+  font-size: 11.5px;
+}
+.trace-notes {
+  margin: 0;
+  padding: 8px 12px 8px 26px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trace-open,
+  .trace-row,
+  .trace-tile.is-action,
+  .trace-twisty svg,
+  .trace-section > summary::before {
+    transition: none;
+  }
+}

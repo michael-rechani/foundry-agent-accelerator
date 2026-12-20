@@ -43,6 +43,7 @@ import {
   type Usage,
 } from './token-usage'
 import type { FollowUp } from './follow-ups'
+import { TraceDrawer } from './chat/trace/TraceDrawer'
 import { UserMessage } from './UserMessage'
 import { DemoBrief } from './DemoBrief'
 import type { DemoScenario } from './demo-scenarios'
@@ -636,6 +637,9 @@ export function ConversationTurn({
               )}
             </details>
           </details>
+        )}
+        {!plain && !turn.recorded && (
+          <TraceDrawer turn={turn} agentLabels={agentLabels} />
         )}
         {demo && (
           <>
