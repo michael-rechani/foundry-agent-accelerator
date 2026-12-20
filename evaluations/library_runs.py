@@ -318,7 +318,10 @@ def describe(error):
 
 class PacedClient:
     """Stands in for the Responses client: paces each request, retries what can be retried, and
-    times what succeeds. `seconds` adds up the successful requests since it was last reset."""
+    times what succeeds. `seconds` adds up the successful requests since it was last reset.
+
+    A request that names no model (one addressed to a deployed agent) passes `pace_key` instead: the name
+    its limits are tracked under. The key is not sent."""
 
     def __init__(self, send, pacer, *, clock, sleep, log):
         self.responses = self
@@ -326,7 +329,7 @@ class PacedClient:
         self.seconds = 0.0
 
     async def create(self, **options):
-        model, attempt = options["model"], 0
+        model, attempt = options.pop("pace_key", None) or options["model"], 0
         while True:
             attempt += 1
             entry = await self.pacer.acquire(model)

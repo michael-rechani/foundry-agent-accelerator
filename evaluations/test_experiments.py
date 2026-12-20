@@ -12,6 +12,7 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import experiment_report as er
 import experiments
@@ -525,7 +526,7 @@ class PlanTests(unittest.TestCase):
         experiment["judge"] = {"deployment": "gpt-5-mini"}
         experiment["agent"] = "my-deployed-agent"
         text = "\n".join(runner.run_problems(experiment, cases))
-        for fragment in ("not a library agent", "memory snapshots", "the idle timeout", "the instructions",
+        for fragment in ("not a library agent", "memory snapshots", "the idle timeout", "needs agent_folder",
                          "judge scoring is not part of `run`"):
             self.assertIn(fragment, text)
         experiment = runner.load_experiment(copy.deepcopy(LIVE_EXPERIMENT))
@@ -718,6 +719,216 @@ class ExecutorTests(unittest.TestCase):
 
         with self.assertRaises(runner.Aborted):
             fake_live(cap=100, script=[Broken("bad request")])
+
+
+class OwnAgentFixture(unittest.TestCase):
+    """A deployed agent or an agent folder, with two small cases of its own, all in a temporary directory."""
+
+    CASES = {"schema_version": 1, "cases": [
+        {"id": "greets", "template_id": "my-agent", "category": "basic", "input": "Say hello.",
+         "checks": {"must_include": ["Answer"]}},
+        {"id": "two-turns", "template_id": "my-agent", "category": "basic", "input": "Start.",
+         "checks": {"must_include": ["Answer"]},
+         "follow_ups": [{"input": "Go on.", "checks": {"must_include": ["Answer"]}}]},
+    ]}
+    VERSIONS = {"instructions.md": "Be brief.\n", ".agent_configs/baseline/instructions.md": "Be thorough.\n"}
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.root = Path(self.directory.name)
+        self.cases_path = self.root / "cases.json"
+        self.CASES = copy.deepcopy(OwnAgentFixture.CASES)
+        self.cases_path.write_text(json.dumps(self.CASES), encoding="utf-8")
+        folder = self.root / "agents" / "my-agent"
+        for name, text in self.VERSIONS.items():
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            (folder / name).write_text(text, encoding="utf-8")
+        patch = mock.patch.object(runner, "REPO_ROOT", self.root)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def definition(self, **changes):
+        base = {"experiment_id": "own-agent", "dataset": {"path": str(self.cases_path)}, "repeats": 2,
+                "baseline_config_id": "a", "configs": [{"id": "a", "model": "gpt-4.1-mini"},
+                                                       {"id": "b", "model": "gpt-4.1-mini"}]}
+        return {**base, **changes}
+
+    def deployed(self, **changes):
+        configs = [{"id": "a", "agent_version": "1"}, {"id": "b", "agent_version": "2", "model": "gpt-4.1-mini"}]
+        return self.definition(deployed_agent={"name": "my-agent"}, configs=configs, **changes)
+
+    def folder(self, **changes):
+        configs = [{"id": "a", "model": "gpt-4.1-mini"},
+                   {"id": "b", "model": "gpt-4.1-mini", "instructions_version": "baseline"}]
+        return self.definition(agent="my-agent", agent_folder="agents/my-agent", configs=configs, **changes)
+
+    def run_fake(self, data):
+        clock = FakeClock()
+        foundry = ModelFoundry(clock)
+        client = lr.PacedClient(foundry.send, lr.Pacer({}, clock, clock.sleep), clock=clock, sleep=clock.sleep,
+                                log=lambda *_: None)
+        experiment = runner.load_experiment(data)
+        dataset_id, cases = runner.select_cases(experiment)
+        tally = asyncio.run(runner.run_experiment(experiment, cases, PRICES, client, today=TODAY, max_cost_usd=100,
+                                                  log=lambda *_: None))
+        report = runner.build_report(experiment, cases, dataset_id, tally, PRICES, created_at="2026-12-19T10:00:00Z",
+                                     definition_name="own.json")
+        return experiment, foundry, tally, report
+
+
+class DeployedAgentTests(OwnAgentFixture):
+    def test_a_deployed_agent_is_named_by_reference_and_its_name_is_the_default_agent(self):
+        experiment = runner.load_experiment(self.deployed())
+        self.assertEqual(experiment["agent"], "my-agent")
+        self.assertEqual(runner.mode_of(experiment), "deployed")
+        self.assertEqual(experiment["configs"][0]["model"], None)
+
+    def test_a_bad_reference_or_folder_is_refused_when_the_definition_loads(self):
+        for changes, fragment in (({"deployed_agent": {"name": "bad name!"}}, "deployed_agent.name"),
+                                  ({"deployed_agent": {"name": "x", "url": "y"}}, "unknown key 'url'"),
+                                  ({"deployed_agent": "x"}, "must be an object"),
+                                  ({"agent": "x", "agent_folder": "../elsewhere"}, "agent_folder must be a folder"),
+                                  ({"agent": "x", "agent_folder": "/etc"}, "agent_folder must be a folder")):
+            with self.assertRaises(er.ReportError, msg=changes) as caught:
+                runner.load_experiment(self.definition(**changes))
+            self.assertIn(fragment, "\n".join(caught.exception.problems))
+        with self.assertRaises(er.ReportError) as caught:
+            runner.load_experiment(self.definition(configs=[{"id": "a", "model": "gpt-4.1-mini"}], baseline_config_id="a"))
+        self.assertIn("agent is required", "\n".join(caught.exception.problems))
+
+    def test_the_plan_is_one_call_a_turn_and_says_it_runs_by_reference(self):
+        experiment = runner.load_experiment(self.deployed())
+        _, cases = runner.select_cases(experiment)
+        plan = runner.build_plan(experiment, cases, PRICES)
+        self.assertEqual(plan["mode"], "deployed")
+        self.assertEqual(plan["run_problems"], [])
+        self.assertEqual([c["calls_likely"] for c in plan["configs"]], [6, 6])  # 2 cases, 3 turns, 2 repeats
+        self.assertEqual([c["agent"] for c in plan["configs"]], ["my-agent@1", "my-agent@2"])
+        self.assertEqual(plan["unpriced"], ["a"])  # no model named, so no price
+        self.assertEqual(plan["configs"][0]["model"], runner.AGENT_MODEL)
+        text = "\n".join(runner.plan_lines(plan))
+        self.assertIn("by reference", text)
+        self.assertIn("agent my-agent@2", text)
+
+    def test_run_refuses_what_a_deployed_agent_cannot_take(self):
+        data = self.deployed()
+        data["configs"][0].update(reasoning_effort="low", instructions_version="baseline", snapshots=True)
+        data["configs"][1].update(model="model-router", router={"mode": "cost", "profile": None})
+        experiment = runner.load_experiment(data)
+        _, cases = runner.select_cases(experiment)
+        text = "\n".join(runner.run_problems(experiment, cases))
+        for fragment in ("the reasoning effort", "needs agent_folder", "cannot change memory snapshots",
+                         "the model router's controls"):
+            self.assertIn(fragment, text)
+
+    def test_cases_that_need_tool_receipts_are_refused(self):
+        self.CASES["cases"][0]["checks"]["expected_tools"] = ["lookup_account"]
+        self.cases_path.write_text(json.dumps(self.CASES), encoding="utf-8")
+        experiment = runner.load_experiment(self.deployed())
+        _, cases = runner.select_cases(experiment)
+        self.assertIn("check tool receipts, which only the library's own agents produce: greets", "\n".join(runner.run_problems(experiment, cases)))
+
+    def test_agent_version_needs_a_deployed_agent(self):
+        data = self.folder()
+        data["configs"][0]["agent_version"] = "3"
+        experiment = runner.load_experiment(data)
+        _, cases = runner.select_cases(experiment)
+        self.assertIn("agent_version needs deployed_agent", "\n".join(runner.run_problems(experiment, cases)))
+
+    def test_requests_go_by_reference_with_no_model_and_no_instructions(self):
+        _, foundry, tally, report = self.run_fake(self.deployed())
+        self.assertEqual(len(foundry.calls), 12)  # 2 configs x 2 repeats x 3 turns
+        for call in foundry.calls:
+            self.assertEqual(set(call), {"input", "extra_body"})
+            self.assertEqual(call["extra_body"]["agent_reference"]["type"], "agent_reference")
+        versions = [call["extra_body"]["agent_reference"].get("version") for call in foundry.calls]
+        self.assertEqual(versions, ["1"] * 6 + ["2"] * 6)
+        self.assertEqual({call["extra_body"]["agent_reference"]["name"] for call in foundry.calls}, {"my-agent"})
+        # A follow-up carries the conversation so far.
+        self.assertEqual([m["role"] for m in foundry.calls[2]["input"]], ["user", "assistant", "user"])
+        self.assertEqual(len(tally.runs["a"]), 4)
+
+    def test_the_report_names_the_agent_and_version_and_stays_valid(self):
+        _, _, _, report = self.run_fake(self.deployed())
+        self.assertEqual(er.errors(report), [])
+        self.assertEqual([c["agent"] for c in report["configs"]], ["my-agent@1", "my-agent@2"])
+        self.assertEqual([c["model"] for c in report["configs"]], [runner.AGENT_MODEL, "gpt-4.1-mini"])
+        self.assertTrue(all(c["instructions_version"] is None and c["tools"] == [] for c in report["configs"]))
+        self.assertEqual({s["kind"] for s in report["sources"]}, {"experiment", "deployed-agent"})
+        self.assertTrue(any("called by reference" in limit for limit in report["limits"]))
+        self.assertNotIn("agent_version", report["configs"][0])
+        # The reported model prices the run even when the definition names none.
+        self.assertIsNotNone(report["results"][0]["cost_per_100_conversations_usd"])
+
+
+class AgentFolderTests(OwnAgentFixture):
+    def test_current_is_instructions_md_and_a_named_version_is_read_from_agent_configs(self):
+        experiment = runner.load_experiment(self.folder())
+        found, problems = runner.resolve_instructions(experiment)
+        self.assertEqual(problems, [])
+        self.assertTrue(found["a"][0].startswith("current@sha256:"))
+        self.assertTrue(found["b"][0].startswith("baseline@sha256:"))
+        self.assertEqual((found["a"][1], found["b"][1]), ("Be brief.\n", "Be thorough.\n"))
+        self.assertNotEqual(found["a"][0], found["b"][0])
+
+    def test_a_missing_or_empty_version_is_a_plain_run_problem(self):
+        data = self.folder()
+        data["configs"][1]["instructions_version"] = "v9"
+        (self.root / "agents" / "my-agent" / ".agent_configs" / "baseline" / "instructions.md").write_text(" \n")
+        data["configs"].append({"id": "c", "model": "gpt-4.1-mini", "instructions_version": "baseline"})
+        experiment = runner.load_experiment(data)
+        _, cases = runner.select_cases(experiment)
+        text = "\n".join(runner.run_problems(experiment, cases))
+        self.assertIn("b: instructions version 'v9': can't read agents/my-agent/.agent_configs/v9/instructions.md", text)
+        self.assertIn("c: instructions version 'baseline': agents/my-agent/.agent_configs/baseline/instructions.md is empty", text)
+
+    def test_the_plan_shows_each_digest_and_runs_as_plain_chat(self):
+        experiment = runner.load_experiment(self.folder())
+        _, cases = runner.select_cases(experiment)
+        plan = runner.build_plan(experiment, cases, PRICES)
+        self.assertEqual(plan["run_problems"], [])
+        self.assertEqual(plan["unpriced"], [])
+        text = "\n".join(runner.plan_lines(plan))
+        self.assertIn("instructions baseline@sha256:", text)
+        self.assertIn("plain chat", text)
+
+    def test_each_config_sends_its_own_instructions_to_its_model_and_nothing_is_edited(self):
+        before = (self.root / "agents" / "my-agent" / "instructions.md").read_bytes()
+        _, foundry, _, report = self.run_fake(self.folder())
+        self.assertEqual({call["instructions"] for call in foundry.calls[:6]}, {"Be brief.\n"})
+        self.assertEqual({call["instructions"] for call in foundry.calls[6:]}, {"Be thorough.\n"})
+        for call in foundry.calls:
+            self.assertEqual((call["model"], call["store"]), ("gpt-4.1-mini", False))
+            self.assertNotIn("tools", call)
+            self.assertNotIn("extra_body", call)
+        self.assertEqual((self.root / "agents" / "my-agent" / "instructions.md").read_bytes(), before)
+        self.assertEqual(er.errors(report), [])
+        digests = [c["instructions_version"] for c in report["configs"]]
+        self.assertTrue(digests[0].startswith("current@sha256:") and digests[1].startswith("baseline@sha256:"))
+        self.assertEqual([c["agent"] for c in report["configs"]], ["my-agent", "my-agent"])
+        self.assertEqual({s["kind"] for s in report["sources"]}, {"experiment", "agent-folder"})
+        self.assertEqual(report["comparisons"][0]["config_id"], "b")
+
+    def test_a_deployed_agent_and_a_folder_cannot_be_combined(self):
+        data = self.deployed(agent_folder="agents/my-agent")
+        experiment = runner.load_experiment(data)
+        _, cases = runner.select_cases(experiment)
+        self.assertIn("can't be used together", "\n".join(runner.run_problems(experiment, cases)))
+
+    def test_the_cli_plans_and_dry_runs_both_modes_without_sending_anything(self):
+        def refuse(endpoint):
+            raise AssertionError("a request would have been sent")
+
+        for data in (self.deployed(), self.folder()):
+            path = self.root / "experiment.json"
+            path.write_text(json.dumps(data), encoding="utf-8")
+            for command in (["plan", str(path)], ["run", str(path), "--max-cost-usd", "5"]):
+                code, text = quiet(experiments.main, command, open_client=refuse, environ={})
+                self.assertEqual(code, 0, text)
+        live, text = quiet(experiments.main, ["run", str(path), "--live", "--max-cost-usd", "5"], open_client=refuse,
+                           environ={lr.ENV_ENDPOINT: ENDPOINT, "CI": "true"})
+        self.assertEqual(live, 2)
 
 
 class CliTests(unittest.TestCase):
