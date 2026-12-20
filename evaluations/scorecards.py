@@ -20,6 +20,12 @@ profile, and what the agent's tools returned (their descriptions, sample records
 build fails if a row has no valid fingerprint, or if a case's context changes after its rows were recorded.
 Each answer must also carry its tool-call receipts, and a case that expects tool calls fails without them.
 
+A row records the model deployment it ran on, and newer rows also the model name and version the service
+reported (`served_model`, optional). A model change can't make a row fail, because the answers are still what
+that model said; `write` and `check` print a WARN line, and still succeed, for rows that name no version,
+for rows served by different versions, and when the settings the Lab reads (WORKBENCH_AGENT_CREATION_MODELS
+or WORKBENCH_AGENT_CREATION_MODEL) name another deployment. See docs/model-retirement-and-quota.md.
+
     python scorecards.py write   # regenerate the Lab's copy
     python scorecards.py check   # fail if the Lab's copy is out of date
     python scorecards.py signoff --reviewer "Name" --all   # record that a person read the answers
@@ -38,6 +44,7 @@ import datetime
 import hashlib
 import inspect
 import json
+import os
 import re
 import statistics
 import sys
@@ -45,7 +52,9 @@ from pathlib import Path
 
 from library_checks import CASES_PATH, TEMPLATES, case_input, case_turns, load_cases, score_record
 from demo_tools import create_demo_tools  # library_checks puts workbench/agent_runtime on sys.path
-from library_rules import CONTEXT_KEY, METRIC_KEYS, is_int, is_number, valid_date
+from library_rules import (
+    CONTEXT_KEY, METRIC_KEYS, MODEL_IDENTITY_KEY, REPORTED_MODEL_NAME, is_int, is_number, valid_date,
+)
 from agent_runtime.main import demo_policy
 
 HERE = Path(__file__).resolve().parent
@@ -64,6 +73,9 @@ PRICES = EVIDENCE / "model-prices-2026-12.json"
 SIGNOFFS = EVIDENCE / "signoffs.json"
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _MODEL_DATE_SUFFIX = re.compile(r"-(?:20\d{2}-\d{2}-\d{2}|\d{4})$")
+# The deployment settings the Lab reads, one per model profile or one for all; the same names library_runs.py uses.
+ENV_MODEL = "WORKBENCH_AGENT_CREATION_MODEL"
+ENV_MODELS = "WORKBENCH_AGENT_CREATION_MODELS"
 
 
 def _lines(path):
@@ -131,6 +143,10 @@ def _measured(record, where):
     """The model and metrics of one run, checked so a bad row can't silently skew the averages."""
     if not str(record.get("model", "")).strip():
         raise ValueError(f"{where}: no model recorded")
+    served = record.get(MODEL_IDENTITY_KEY)
+    if served is not None and not (isinstance(served, str) and REPORTED_MODEL_NAME.fullmatch(served)):
+        raise ValueError(f"{where}: {MODEL_IDENTITY_KEY} must be a model name and version like gpt-5.4-2026-03-05, "
+                         f"not {served!r}; leave it out when the service reported none")
     for key in METRIC_KEYS:
         value = record.get(key)
         if not is_number(value) or value < 0:
@@ -260,9 +276,13 @@ def _load_runs(cases, runs, metrics_path, repeats_path):
 
 
 def _read(record):
-    """What a person reads in one recorded run, with the fingerprints it was recorded under."""
-    return {"answer": record.get("turns", record.get("text", "")), "receipts": record.get("receipts"),
+    """What a person reads in one recorded run, with the fingerprints it was recorded under. A model identity
+    is included only when the row has one, so rows recorded without it keep their sign-offs."""
+    read = {"answer": record.get("turns", record.get("text", "")), "receipts": record.get("receipts"),
             "instructions_sha256": record.get("instructions_sha256"), CONTEXT_KEY: record.get(CONTEXT_KEY)}
+    if MODEL_IDENTITY_KEY in record:
+        read[MODEL_IDENTITY_KEY] = record[MODEL_IDENTITY_KEY]
+    return read
 
 
 def template_digests(cases, answers, repeats=None, metrics=None):
@@ -274,6 +294,8 @@ def template_digests(cases, answers, repeats=None, metrics=None):
     for case_id, (_, record) in answers.items():
         runs = [(1, _read(record))] + [(number, _read(row)) for number, row in sorted(repeats.get(case_id, {}).items())]
         stamps = {key: metrics.get(case_id, {}).get(key) for key in ("instructions_sha256", CONTEXT_KEY)}
+        if MODEL_IDENTITY_KEY in metrics.get(case_id, {}):
+            stamps[MODEL_IDENTITY_KEY] = metrics[case_id][MODEL_IDENTITY_KEY]
         items.setdefault(cases[case_id]["template_id"], []).append((case_id, runs, stamps))
     return {template_id: _digest(sorted(rows, key=lambda row: row[0])) for template_id, rows in items.items()}
 
@@ -359,6 +381,54 @@ def record_signoff(reviewer, reviewed_on, template_ids, path=SIGNOFFS, cases_pat
               "signoffs": [existing[key] for key in sorted(existing)]}
     path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8", newline="\n")
     return sorted(template_ids)
+
+
+def configured_deployment(environ, profile):
+    """The deployment the current settings name for a model profile, the way the Lab picks it, or None when no
+    setting is present or readable."""
+    try:
+        by_profile = json.loads((environ.get(ENV_MODELS) or "").strip() or "{}")
+    except ValueError:
+        by_profile = {}
+    named = by_profile.get(profile) if isinstance(by_profile, dict) else None
+    name = named if isinstance(named, str) and named.strip() else (environ.get(ENV_MODEL) or "").strip()
+    return name or None
+
+
+def model_notes(rows, configured=None):
+    """Warnings, never errors, about the model behind one agent's recorded rows: rows that name no model
+    version, rows served by different versions, and a current config that names another deployment. Rows
+    recorded before the version was kept stay valid; the warning says to record them again."""
+    rows = list(rows)
+    if not rows:
+        return []
+    deployments = sorted({str(row.get("model")) for row in rows})
+    notes = []
+    unnamed = sum(not row.get(MODEL_IDENTITY_KEY) for row in rows)
+    if unnamed:
+        notes.append(f"{unnamed} of {len(rows)} recorded rows name no model version, so a version change behind "
+                     f"{', '.join(deployments)} would go unseen; record the answers again to add it")
+    versions = sorted({row[MODEL_IDENTITY_KEY] for row in rows if row.get(MODEL_IDENTITY_KEY)})
+    if len(versions) > 1:
+        notes.append("the rows were served by different model versions: " + ", ".join(versions))
+    if configured and deployments != [configured]:
+        notes.append(f"the current settings name the deployment {configured}, but the answers were recorded on "
+                     f"{', '.join(deployments)}; record them again, or change the settings back")
+    return notes
+
+
+def model_warnings(cases_path=CASES_PATH, runs=RUNS, metrics_path=METRICS, repeats_path=REPEATS, environ=None):
+    """{agent: [warning, ...]} for every agent with recorded answers. `environ` is the current settings; leave
+    it out to skip the comparison with the config."""
+    cases = {case["id"]: case for case in load_cases(cases_path)["cases"]}
+    answers, metrics, repeats = _load_runs(cases, runs, metrics_path, repeats_path)
+    rows = {}
+    for case_id in answers:
+        mine = [metrics[case_id], *repeats.get(case_id, {}).values()]
+        rows.setdefault(cases[case_id]["template_id"], []).extend(mine)
+    return {template_id: model_notes(
+        template_rows, configured_deployment(environ, TEMPLATES[template_id]["model_profile"]) if environ else None)
+        for template_id, template_rows in sorted(rows.items())}
 
 
 def build(cases_path=CASES_PATH, runs=RUNS, metrics_path=METRICS, prices_path=PRICES, signoffs_path=SIGNOFFS,
@@ -485,7 +555,15 @@ def render(result):
     return json.dumps(result, indent=2, ensure_ascii=False) + "\n"
 
 
-def main(argv=None):
+def print_model_warnings(environ):
+    """Warn, without failing, about recorded rows whose model can't be tied to the current one."""
+    for template_id, notes in model_warnings(environ=environ).items():
+        for note in notes:
+            print(f"WARN: {template_id}: {note}", file=sys.stderr)
+
+
+def main(argv=None, environ=None):
+    environ = os.environ if environ is None else environ
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", choices=("write", "check", "signoff"))
     parser.add_argument("agents", nargs="*", help="agent IDs to sign off (signoff only)")
@@ -517,12 +595,14 @@ def main(argv=None):
     if args.command == "write":
         OUTPUT.write_text(text, encoding="utf-8", newline="\n")
         print(f"Wrote {OUTPUT.relative_to(HERE.parent)}")
+        print_model_warnings(environ)
         return 0
     current = OUTPUT.read_text(encoding="utf-8") if OUTPUT.exists() else ""
     if current != text:
         print(f"{OUTPUT.relative_to(HERE.parent)} is out of date. Run: python scorecards.py write", file=sys.stderr)
         return 1
     print("Scorecards are up to date.")
+    print_model_warnings(environ)
     return 0
 
 

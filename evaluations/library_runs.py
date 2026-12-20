@@ -24,6 +24,11 @@ recording at a time.
 
 Recording changes the answers, so an agent's sign-off stops matching. A person must read the new
 answers and sign off again; this never records a sign-off.
+
+Each new row also keeps the model name and version the service reported for its calls (`served_model`),
+when every call reported the same one. `status` prints a WARN line, without failing, for an agent whose rows
+name no version or more than one, or whose deployment in WORKBENCH_AGENT_CREATION_MODELS or
+WORKBENCH_AGENT_CREATION_MODEL differs from the one its answers were recorded on.
 """
 from __future__ import annotations
 
@@ -39,7 +44,7 @@ import sys
 import time
 import urllib.request
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -49,7 +54,8 @@ from library_checks import CASES_PATH, case_input, case_turns, load_cases
 from agent_templates import MODEL_PROFILES, TEMPLATE_METADATA, TEMPLATES
 from library_preview import PREVIEW_AGENT, run_preview, summarize_usage, usage_record
 from library_rules import (
-    ANSWER_ROW, COUNT_KEYS, DEPLOYMENT_NAME, METRICS_ROW, RUN_ROW, is_int, is_number, is_profile_map, valid_date,
+    ANSWER_ROW, COUNT_KEYS, DEPLOYMENT_NAME, METRICS_ROW, MODEL_IDENTITY_KEY, REPORTED_MODEL_NAME, RUN_ROW, is_int,
+    is_number, is_profile_map, valid_date,
 )
 from tool_receipts import execution_receipts
 
@@ -57,8 +63,8 @@ HERE = Path(__file__).resolve().parent
 JOURNALS = HERE / "results" / "library-runs"
 RUNS_PER_CASE = 5
 ENV_ENDPOINT = "FOUNDRY_PROJECT_ENDPOINT"
-ENV_MODEL = "WORKBENCH_AGENT_CREATION_MODEL"
-ENV_MODELS = "WORKBENCH_AGENT_CREATION_MODELS"
+ENV_MODEL = scorecards.ENV_MODEL
+ENV_MODELS = scorecards.ENV_MODELS
 
 # A capacity-10 deployment allows 10,000 tokens and 10 requests a minute (see README.md). Pass
 # --limits for a deployment with more.
@@ -119,6 +125,7 @@ class Assessment:
     reasons: list
     model: str | None
     recorded_on: str | None
+    warnings: list = field(default_factory=list)
 
 
 def dump(row):
@@ -129,7 +136,12 @@ def dump(row):
 
 
 def project(row, keys):
-    projected = {key: row[key] for key in keys}
+    """The keys of one evidence file's row. A model version, when the run has one, goes right after the model."""
+    projected = {}
+    for key in keys:
+        projected[key] = row[key]
+        if key == "model" and row.get(MODEL_IDENTITY_KEY):
+            projected[MODEL_IDENTITY_KEY] = row[MODEL_IDENTITY_KEY]
     if "text" in keys and "turns" in row:
         projected["turns"] = row["turns"]
     return projected
@@ -377,9 +389,10 @@ def _dated(row):
     return value if isinstance(value, str) and valid_date(value) else None
 
 
-def assess(template_id, cases, evidence):
+def assess(template_id, cases, evidence, configured=None):
     """Say whether an agent's recorded answers are current, stale (recorded on other instructions, test
-    inputs or tools), incomplete, or missing."""
+    inputs or tools), incomplete, or missing. `configured` is the deployment the current settings name for
+    it. Model warnings never change the state."""
     ids = [case["id"] for case in cases]
     mine = {kind: [row for row in evidence[kind] if row.get("case_id") in ids]
             for kind in ("answers", "metrics", "repeats")}
@@ -412,12 +425,16 @@ def assess(template_id, cases, evidence):
                + problems)
     state = "stale" if old or moved else "incomplete" if problems else "current"
     model = models[0] if len(models) == 1 else "mixed" if models else None
-    return Assessment(state, reasons, model, max(filter(None, map(_dated, every)), default=None))
+    warnings = scorecards.model_notes(mine["metrics"] + mine["repeats"], configured)
+    return Assessment(state, reasons, model, max(filter(None, map(_dated, every)), default=None), warnings)
 
 
 def usable(row, contexts, digest, model):
     """Whether a journal row is a whole, well-formed run of these cases on these instructions and inputs."""
-    if not isinstance(row, dict) or set(row) - {"turns"} != set(RUN_ROW):
+    if not isinstance(row, dict) or set(row) - {"turns", MODEL_IDENTITY_KEY} != set(RUN_ROW):
+        return False
+    if MODEL_IDENTITY_KEY in row and not (
+            isinstance(row[MODEL_IDENTITY_KEY], str) and REPORTED_MODEL_NAME.fullmatch(row[MODEL_IDENTITY_KEY])):
         return False
     if "turns" in row:
         turns = row["turns"]
@@ -612,6 +629,10 @@ async def record_run(item, case, run, client, today):
     row.update(text=turns[0]["text"], receipts=turns[0]["receipts"],
                input_tokens=total["input_tokens"], cached_tokens=total["cached_tokens"] or 0,
                output_tokens=total["output_tokens"], seconds=round(client.seconds, 1))
+    served = {record["reported_model"] for record in usage}
+    # Kept only when every call reported the same model; a mix (a router) or a silent call says nothing sure.
+    if len(served) == 1 and None not in served:
+        row[MODEL_IDENTITY_KEY] = served.pop()
     if case.get("follow_ups"):
         row["turns"] = turns
     return row
@@ -764,24 +785,31 @@ def command_record(args, files, *, open_client, clock, sleep, today, environ):
     return 0
 
 
-def command_status(args, files):
+def command_status(args, files, environ=None):
     grouped = cases_by_template(files)
     chosen = pick_templates(grouped, args.templates)
     evidence = load_evidence(files)
+    environ = {} if environ is None else environ
     width = max(map(len, chosen), default=5)
     say(f"{'Agent':<{width}}  {'State':<10}  {'Recorded':<10}  Model")
-    behind = []
+    behind, warned = [], 0
     for template_id in chosen:
-        result = assess(template_id, grouped[template_id], evidence)
+        configured = scorecards.configured_deployment(environ, TEMPLATES[template_id]["model_profile"])
+        result = assess(template_id, grouped[template_id], evidence, configured)
         say(f"{template_id:<{width}}  {result.state:<10}  {result.recorded_on or '-':<10}  {result.model or '-'}")
-        if result.state == "current":
-            continue
-        behind.append(template_id)
-        notes = result.reasons[:3] + ([f"and {len(result.reasons) - 3} more"] if len(result.reasons) > 3 else [])
-        for note in notes + [saved_note(files, template_id, grouped[template_id])]:
-            if note:
-                say(f"{'':<{width}}    {note}")
+        warned += bool(result.warnings)
+        if result.state != "current":
+            behind.append(template_id)
+            notes = result.reasons[:3] + ([f"and {len(result.reasons) - 3} more"] if len(result.reasons) > 3 else [])
+            for note in notes + [saved_note(files, template_id, grouped[template_id])]:
+                if note:
+                    say(f"{'':<{width}}    {note}")
+        for note in result.warnings:
+            say(f"{'':<{width}}    WARN: {note}")
     say("")
+    if warned:
+        say(f"WARN: {warned} of {len(chosen)} agents have model notes above. They don't change the exit code; see "
+            "docs/model-retirement-and-quota.md.")
     if not behind:
         say(f"All {len(chosen)} agents' recorded answers match their instructions.")
         return 0
@@ -906,7 +934,7 @@ def main(argv=None, *, files=None, open_client=open_live_client, clock=time.mono
     today = today or datetime.datetime.now(datetime.timezone.utc).date().isoformat()
     try:
         if args.command == "status":
-            return command_status(args, files)
+            return command_status(args, files, environ)
         return command_record(args, files, open_client=open_client, clock=clock, sleep=sleep, today=today,
                               environ=environ)
     except Stop as stop:

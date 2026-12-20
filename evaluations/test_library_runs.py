@@ -1493,6 +1493,96 @@ class LiveClientTests(Scratch):
         self.assertIn("pip install -r evaluations/requirements.txt", reason)
 
 
+def served_by(text, model):
+    """A Foundry reply that names the model version that served it, the way the Responses API does."""
+    response = message(text)
+    response.model = model
+    return response
+
+
+class ModelIdentityTests(Recording):
+    VERSION = "gpt-5.4-2026-03-05"
+
+    def versioned_rows(self, template_id, version=VERSION):
+        runs = [run_row(template_id, case_id, run, served_model=version)
+                for case_id in CASE_IDS[template_id] for run in range(1, 6)]
+        return ([lr.project(row, lr.ANSWER_ROW) for row in runs if row["run"] == 1],
+                [lr.project(row, lr.METRICS_ROW) for row in runs if row["run"] == 1],
+                [lr.project(row, lr.RUN_ROW) for row in runs if row["run"] > 1])
+
+    def test_a_recording_keeps_the_version_the_service_reported_next_to_the_model(self):
+        script = [served_by(f"Answer {n}", self.VERSION) for n in range(1, 11)]
+        result = self.record(foundry=self.foundry(script))
+        self.assertEqual((result.code, result.err), (0, ""))
+        answers, metrics, repeats = (self.rows(path, DOC) for path in self.evidence_paths)
+        for row in metrics + repeats:
+            self.assertEqual((row["model"], row["served_model"]), ("gpt-5.4", self.VERSION))
+            self.assertEqual(list(row).index("served_model"), list(row).index("model") + 1)
+        self.assertTrue(all("served_model" not in row for row in answers))
+        self.assertEqual(self.run_main("status", "--templates", DOC).code, 0)
+
+    def test_each_run_keeps_the_version_that_served_it(self):
+        script = [served_by(f"Answer {n}", self.VERSION if n % 2 else "gpt-5.4-2026-04-01") for n in range(1, 11)]
+        self.record(foundry=self.foundry(script))
+        versions = {row["served_model"] for path in self.evidence_paths[1:] for row in self.rows(path, DOC)}
+        self.assertEqual(versions, {self.VERSION, "gpt-5.4-2026-04-01"})
+        self.assertIn("served by different model versions", self.run_main("status").out)
+
+    def test_a_reply_that_names_no_model_leaves_the_version_out(self):
+        self.record()
+        self.assertTrue(all("served_model" not in row for path in self.evidence_paths[1:]
+                            for row in self.rows(path, DOC)))
+
+    def test_rows_with_no_version_stay_current_but_warn(self):
+        result = self.run_main("status")
+        self.assertEqual((result.code, result.err), (0, ""))
+        self.assertRegex(result.out, rf"(?m)^{DOC} +current ")
+        self.assertIn("WARN: 10 of 10 recorded rows name no model version, so a version change behind gpt-5.4 "
+                      "would go unseen", result.out)
+        self.assertIn("WARN: 2 of 2 agents have model notes above.", result.out)
+        self.assertIn("All 2 agents' recorded answers match their instructions.", result.out)
+
+    def test_rows_with_a_version_do_not_warn(self):
+        self.write_evidence(replace={agent: self.versioned_rows(agent) for agent in CASE_IDS})
+        result = self.run_main("status")
+        self.assertEqual((result.code, result.err), (0, ""))
+        self.assertNotIn("WARN", result.out)
+
+    def test_a_config_that_names_another_deployment_warns_without_failing(self):
+        self.write_evidence(replace={agent: self.versioned_rows(agent) for agent in CASE_IDS})
+        result = self.run_main("status", environ={**ENV, lr.ENV_MODELS: json.dumps({
+            TEMPLATES[DOC]["model_profile"]: "gpt-5.5"})})
+        self.assertEqual((result.code, result.err), (0, ""))
+        self.assertRegex(result.out, rf"(?m)^{DOC} +current ")
+        self.assertIn("WARN: the current settings name the deployment gpt-5.5, but the answers were recorded on "
+                      "gpt-5.4; record them again", result.out)
+
+    def test_rows_served_by_different_versions_warn(self):
+        answers, metrics, repeats = self.versioned_rows(DOC)
+        repeats[0]["served_model"] = "gpt-5.4-2026-04-01"
+        self.write_evidence(replace={DOC: (answers, metrics, repeats)})
+        result = self.run_main("status", "--templates", DOC)
+        self.assertEqual(result.code, 0)
+        self.assertIn("WARN: the rows were served by different model versions: gpt-5.4-2026-03-05, "
+                      "gpt-5.4-2026-04-01", result.out)
+
+    def test_a_saved_run_with_a_version_is_usable_and_a_bad_version_is_not(self):
+        item = self.item(DOC)
+        good = run_row(DOC, CASE_IDS[DOC][0], 1, served_model=self.VERSION)
+        args = (item.contexts, item.digest, item.model)
+        self.assertTrue(lr.usable(good, *args))
+        self.assertFalse(lr.usable({**good, "served_model": "two words"}, *args))
+        self.assertFalse(lr.usable({**good, "served_model": 5}, *args))
+        self.assertFalse(lr.usable({**good, "other_key": 1}, *args))
+
+    def test_a_version_is_part_of_what_a_sign_off_covers_only_when_a_row_has_one(self):
+        self.sign_off(DOC)
+        self.assertEqual(len(self.build()["scorecards"]), 2)
+        self.write_evidence(replace={DOC: self.versioned_rows(DOC)})
+        with self.assertRaisesRegex(ValueError, "answers changed after the sign-off"):
+            self.build()
+
+
 class RepositoryTests(unittest.TestCase):
     def test_every_recorded_agent_has_answers_that_match_its_instructions(self):
         out, err = io.StringIO(), io.StringIO()

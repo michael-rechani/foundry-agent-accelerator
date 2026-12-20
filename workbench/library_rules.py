@@ -24,6 +24,9 @@ METRICS_ROW = ("case_id", "model", *METRIC_KEYS, "instructions_sha256", "context
 RUN_ROW = ("case_id", "run", "text", "receipts", "model", *METRIC_KEYS, "instructions_sha256", "context_sha256",
            "recorded_on")
 CONTEXT_KEY = "context_sha256"
+# Optional on metrics and repeat rows: the model name and version the service reported for the calls of that run
+# (for example gpt-5.4-2026-03-05). Rows recorded before it existed stay valid without it.
+MODEL_IDENTITY_KEY = "served_model"
 
 
 def without_context(keys):

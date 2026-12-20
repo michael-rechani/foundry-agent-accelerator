@@ -200,6 +200,19 @@ rules as these cases. See [Agent creation](../agent-creation.md#test-a-draft-bef
 > [context-baseline.json](../../evaluations/evidence/context-baseline.json) is no
 > longer read and can be deleted.
 >
+> **Model identity.** Each metrics and repeat row names the deployment it ran on
+> (`model`). Rows recorded since the optional `served_model` field was added
+> also keep the model name and version the service reported for that run, for
+> example `gpt-5.4-2026-03-05`. The field is optional so earlier rows stay valid,
+> and it is left out when the reply names no model. A model change never makes a
+> row fail the build, because the answers are still what that model said.
+> `scorecards.py write` and `check`, and `library_runs.py status`, print a `WARN`
+> line and still exit 0 when rows name no version, when an agent's rows were
+> served by different versions, or when the settings the Lab reads
+> (`WORKBENCH_AGENT_CREATION_MODELS`, `WORKBENCH_AGENT_CREATION_MODEL`) name a
+> different deployment from the one the answers were recorded on. What to do is in
+> [Model retirement and quota](../model-retirement-and-quota.md#evaluation-fingerprints-and-scorecards).
+>
 > **Tool receipts.** Every recorded answer must carry `receipts`, the list of
 > `{"tool": name}` calls the agent made, so a case's `expected_tools` check is
 > always enforced. A row without it stops the build instead of skipping the check.
@@ -329,7 +342,8 @@ python library_runs.py record --templates customer-support-escalation --yes  # b
 - `status` lists each agent as **current**, **stale** (its rows came from other
   instructions, or from a different test input, fixtures, model profile or tools),
   **incomplete** or **missing**, and exits 0 only when all are current. It needs
-  no network, and stops with exit code 2 if it can't read the evidence.
+  no network, and stops with exit code 2 if it can't read the evidence. Model
+  warnings (see **Model identity** above) don't change the exit code.
 - `record` without `--yes` prints the plan and sends nothing: the runs, the
   model for each agent, the tokens, cost and time its last recording took, and
   the pacing.
