@@ -125,7 +125,8 @@ export default function ChatWorkspace() {
   const conversation = useConversation(
     initialBuild && designer ? designer.id : defaultTryAgent,
   )
-  const { selected, draft, seed, turns, busy, dirty, activeDemo } = conversation
+  const { selected, draft, seed, turns, busy, dirty, activeDemo, saved } =
+    conversation
   const [scorecardsRequested, setScorecardsRequested] = useState(false)
   const scorecardsState = useScorecards(Boolean(config && scorecardsRequested))
   const [voiceTemplateId, setVoiceTemplateId] = useState<string | undefined>(
@@ -229,6 +230,7 @@ export default function ChatWorkspace() {
     historyLoaded,
     cursor,
     listHistory,
+    loadRecent,
     saveChat,
     openChat,
     deleteChat,
@@ -262,6 +264,10 @@ export default function ChatWorkspace() {
   useEffect(() => {
     if (view === 'history' && config?.history_enabled) loadLinkedHistory()
   }, [view, config?.history_enabled])
+  const loadSidebarRecent = useEffectEvent(() => void loadRecent())
+  useEffect(() => {
+    if (config?.history_enabled && view !== 'history') loadSidebarRecent()
+  }, [config?.history_enabled, view])
   const isPreview = isPreviewId(selected)
   const designing = isDesignerId(selected)
   const previewTemplate = designing ? undefined : previewTemplateId(selected)
@@ -721,12 +727,21 @@ export default function ChatWorkspace() {
         busy={busy}
         historyBusy={historyBusy}
         historyCount={historyLoaded ? savedChats.length : undefined}
+        recentChats={config?.history_enabled ? savedChats : []}
+        activeChatId={view === 'chat' ? saved?.id : undefined}
         requestCount={measurements.length}
         troubleshootAlertCount={troubleshootAlertCount}
         hood={hood}
         foundryPortal={config?.foundry_portal}
         mobileOpen={mobileNavOpen}
         onCloseMobile={() => setMobileNavOpen(false)}
+        onChat={() => {
+          setTraceTarget((prev) => (prev.id ? { ...prev, id: null } : prev))
+          setEvaluateReportId('')
+          setEvaluateAgent('')
+          openTry()
+        }}
+        onOpenRecent={openSaved}
         onNewChat={() =>
           newChat(
             buildViews.includes(view) && designer

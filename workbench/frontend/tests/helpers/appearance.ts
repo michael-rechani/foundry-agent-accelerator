@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 
 export const themeKey = 'ai-foundry-lab-theme'
 export const lightSurface = 'rgb(255, 255, 255)'
-export const darkSurface = 'rgb(41, 41, 41)'
+export const darkSurface = 'rgb(22, 27, 37)'
 
 // Saves an appearance before the app loads, as a returning visitor would have.
 // A string is stored as written so tests can seed unreadable values.

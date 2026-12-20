@@ -5,11 +5,12 @@ import { mockEvaluate } from './helpers/evaluate-api'
 import {
   followLink,
   openAgentLibrary,
+  primaryNavItems,
   waitForLab,
   workspaceNav,
 } from './helpers/navigation'
 
-test('the Lab opens on Evaluate, with Evaluate, Agent library and Troubleshoot in the sidebar', async ({
+test('the Lab opens on Evaluate, with Chat, Evaluate, Agent library and Troubleshoot in the sidebar', async ({
   page,
 }) => {
   await openWorkspace(page)
@@ -19,7 +20,8 @@ test('the Lab opens on Evaluate, with Evaluate, Agent library and Troubleshoot i
   await expect(
     page.getByRole('heading', { level: 1, name: 'Evaluate' }),
   ).toBeVisible()
-  await expect(workspaceNav(page).getByRole('button')).toContainText([
+  await expect(primaryNavItems(page)).toContainText([
+    'Chat',
     'Evaluate',
     'Agent library',
     'Troubleshoot',

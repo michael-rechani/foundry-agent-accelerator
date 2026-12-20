@@ -8,6 +8,40 @@
   align-items: center;
   text-align: center;
 }
+.chat-welcome > .welcome-art {
+  width: 112px;
+  height: auto;
+  margin-bottom: 12px;
+}
+@media (max-height: 820px) {
+  .chat-welcome > .welcome-art {
+    display: none;
+  }
+}
+.art-halo {
+  fill: var(--accent-glow);
+}
+.art-bubble {
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+.art-bubble-a {
+  fill: var(--surface);
+  stroke: var(--line-strong);
+}
+.art-bubble-b {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+}
+.art-line {
+  fill: var(--line-strong);
+}
+.art-dot {
+  fill: var(--accent);
+}
+.art-spark {
+  fill: var(--accent);
+}
 .chat-welcome h1 {
   max-width: 28ch;
   margin-bottom: 8px;

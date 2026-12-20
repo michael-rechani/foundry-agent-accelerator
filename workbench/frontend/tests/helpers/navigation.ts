@@ -12,6 +12,12 @@ export const buildNav = (page: Page) =>
 export const hoodSwitch = (page: Page) =>
   page.getByRole('switch', { name: /Developer tools/ })
 
+// The Chat, Evaluate, Agent library and Troubleshoot items, in sidebar order.
+export const primaryNavItems = (page: Page) =>
+  workspaceNav(page).locator(
+    '.nav-chat-row > button:first-child, .nav-section:first-child > button',
+  )
+
 export const waitForLab = (page: Page) =>
   expect(workspaceNav(page)).toBeVisible()
 

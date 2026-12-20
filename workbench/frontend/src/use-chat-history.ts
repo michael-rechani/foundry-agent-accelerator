@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   creationRequest,
   parseCreatedAgent,
@@ -33,11 +33,26 @@ export function useChatHistory({
   const [savedChats, setSavedChats] = useState<SavedChat[]>([])
   const [historyLoaded, setHistoryLoaded] = useState(false)
   const [cursor, setCursor] = useState<string | null>(null)
+  const recentTried = useRef(false)
   const ownerScoped = config?.history_scope === 'owner'
   const historyRequest = useHistoryClient(
     config?.history_timeout_ms,
     ownerScoped,
   )
+
+  // Fills the sidebar's recent chats without opening the history page. A
+  // failure leaves the list as it was.
+  async function loadRecent(force = false) {
+    if (!force && (recentTried.current || historyLoaded)) return
+    recentTried.current = true
+    try {
+      const data = await historyRequest('')
+      setSavedChats(data.items)
+      setCursor(data.cursor)
+    } catch {
+      // The history page reports problems when it is opened.
+    }
+  }
 
   async function listHistory(more = false) {
     if (historyBusy) return
@@ -83,6 +98,7 @@ export function useChatHistory({
       })
       setSaved(data)
       setDirty(false)
+      void loadRecent(true)
       setNotice(
         ownerScoped
           ? `Completed replies and your ratings saved to your history for ${config?.retention_days} days. Drafts are not saved.`
@@ -161,6 +177,7 @@ export function useChatHistory({
     historyLoaded,
     cursor,
     listHistory,
+    loadRecent,
     saveChat,
     openChat,
     deleteChat,
