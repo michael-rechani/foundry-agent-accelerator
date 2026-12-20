@@ -105,6 +105,10 @@ class Run:
     routed_model: str | None = None
     judge_score: float | None = None
     cost_usd: float | None = None
+    blocked: bool = False
+
+
+BLOCKED_REASON = "blocked by the platform content filter; the agent did not answer"
 
 
 def _check_rectangle(runs):
@@ -146,6 +150,11 @@ def build_result(config_id, runs, *, cold_start_s=None, judge_scale=None, routed
         notes.append(f"{config_id}: {len(runs) - len(seconds)} of {len(runs)} runs have no timing and are left out of latency.")
     if costs and len(costs) < len(runs):
         notes.append(f"{config_id}: {len(runs) - len(costs)} of {len(runs)} runs have no cost and are left out of the cost average.")
+    blocked = sum(r.blocked for r in runs)
+    if blocked:
+        notes.append(f"{config_id}: {blocked} of {len(runs)} runs were blocked by the platform content filter, so the "
+                     "agent did not answer them. They are not passes and are counted as not passed in the pass rate, "
+                     "but they are not agent failures.")
     picks = {}
     if routed:
         for run in runs:

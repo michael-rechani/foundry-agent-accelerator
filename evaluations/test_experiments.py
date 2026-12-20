@@ -721,6 +721,51 @@ class ExecutorTests(unittest.TestCase):
         with self.assertRaises(runner.Aborted):
             fake_live(cap=100, script=[Broken("bad request")])
 
+    def test_a_content_filter_rejection_is_a_blocked_run_and_the_run_carries_on(self):
+        class Rejected(Exception):
+            status_code = 400
+            response = None
+            code = "content_filter"
+
+        lines = []
+        experiment, dataset_id, cases, foundry, tally = fake_live(cap=100, script=[Rejected(
+            "The response was filtered due to the prompt triggering Azure OpenAI's content management policy.")],
+            log=lines.append)
+        self.assertEqual([len(rows) for rows in tally.runs.values()], [4, 4])
+        first = tally.runs["plain"][0]
+        self.assertEqual((first.passed, first.blocked, first.failures), (False, True, (stats.BLOCKED_REASON,)))
+        self.assertIsNone(first.cost_usd)
+        self.assertEqual(tally.blocked_runs(), 1)
+        self.assertEqual(sum(run.blocked for run in tally.runs["router"]), 0)
+        self.assertTrue(all(run.cost_usd for run in tally.runs["plain"][1:]))
+        self.assertEqual(len(foundry.calls), tally.priced_calls() + 1)  # the rejected request is the only one with no usage
+        self.assertTrue(any("BLOCKED" in line and "plain" in line for line in lines))
+        report = runner.build_report(experiment, cases, dataset_id, tally, PRICES, created_at="2026-12-19T10:00:00Z",
+                                     definition_name="fake.json")
+        self.assertEqual(er.errors(report), [])
+        plain = report["results"][0]
+        reasons = [case["reason"] for case in plain["failed_cases"]]
+        self.assertEqual(reasons.count(stats.BLOCKED_REASON), 1)
+        self.assertLess(plain["pass_rate"]["mean"], 1)
+        self.assertTrue(any("1 of 4 runs were blocked by the platform content filter" in note
+                            and "agent did not answer" in note for note in report["notes"]))
+        self.assertIn(runner.BLOCKED_LIMIT, report["limits"])
+
+    def test_the_blocked_limit_is_left_out_when_nothing_was_blocked(self):
+        experiment, dataset_id, cases, _, tally = fake_live(cap=100)
+        report = runner.build_report(experiment, cases, dataset_id, tally, PRICES, created_at="2026-12-19T10:00:00Z",
+                                     definition_name="fake.json")
+        self.assertNotIn(runner.BLOCKED_LIMIT, report["limits"])
+        self.assertFalse(any("content filter" in note for note in report["notes"]))
+
+    def test_a_filter_message_on_any_other_status_still_stops_the_run(self):
+        class Unavailable(Exception):
+            status_code = 403
+            response = None
+
+        with self.assertRaises(runner.Aborted):
+            fake_live(cap=100, script=[Unavailable("content management policy")])
+
 
 class OwnAgentFixture(unittest.TestCase):
     """A deployed agent or an agent folder, with two small cases of its own, all in a temporary directory."""
@@ -764,9 +809,9 @@ class OwnAgentFixture(unittest.TestCase):
                    {"id": "b", "model": "gpt-4.1-mini", "instructions_version": "baseline"}]
         return self.definition(agent="my-agent", agent_folder="agents/my-agent", configs=configs, **changes)
 
-    def run_fake(self, data):
+    def run_fake(self, data, script=()):
         clock = FakeClock()
-        foundry = ModelFoundry(clock)
+        foundry = ModelFoundry(clock, script)
         client = lr.PacedClient(foundry.send, lr.Pacer({}, clock, clock.sleep), clock=clock, sleep=clock.sleep,
                                 log=lambda *_: None)
         experiment = runner.load_experiment(data)
@@ -797,6 +842,20 @@ class DeployedAgentTests(OwnAgentFixture):
         with self.assertRaises(er.ReportError) as caught:
             runner.load_experiment(self.definition(configs=[{"id": "a", "model": "gpt-4.1-mini"}], baseline_config_id="a"))
         self.assertIn("agent is required", "\n".join(caught.exception.problems))
+
+    def test_a_filter_rejection_in_a_multi_turn_chat_case_is_blocked_and_the_run_continues(self):
+        class Rejected(Exception):
+            status_code = 400
+            response = None
+
+        message = "The response was filtered due to the prompt triggering Azure OpenAI's content management policy."
+        _, _, tally, report = self.run_fake(self.deployed(), script=[Rejected(message)])
+        first = tally.runs["a"][0]
+        self.assertEqual((first.passed, first.blocked), (False, True))
+        self.assertEqual(tally.blocked_runs(), 1)
+        self.assertEqual([len(rows) for rows in tally.runs.values()], [4, 4])
+        self.assertEqual(er.errors(report), [])
+        self.assertIn(runner.BLOCKED_LIMIT, report["limits"])
 
     def test_the_plan_is_one_call_a_turn_and_says_it_runs_by_reference(self):
         experiment = runner.load_experiment(self.deployed())

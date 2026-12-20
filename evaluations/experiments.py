@@ -129,6 +129,9 @@ def command_run(args, *, open_client, clock, sleep, environ):
         spent = (f"about ${tally.spent:,.2f} spent at list prices on the {tally.priced_calls()} calls that could be "
                  f"priced; {tally.unpriced_calls()} calls had no price and are not counted")
     say(f"Wrote {output} ({spent}).")
+    if tally.blocked_runs():
+        say(f"{tally.blocked_runs()} runs were blocked by the platform content filter, so the agent did not answer "
+            "them. They are listed as blocked and count as not passed.")
     return 0
 
 

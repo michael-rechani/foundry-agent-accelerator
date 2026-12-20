@@ -57,6 +57,7 @@ from library_rules import (
     ANSWER_ROW, COUNT_KEYS, DEPLOYMENT_NAME, METRICS_ROW, MODEL_IDENTITY_KEY, REPORTED_MODEL_NAME, RUN_ROW, is_int,
     is_number, is_profile_map, valid_date,
 )
+from safety_errors import is_content_filter_error
 from tool_receipts import execution_receipts
 
 HERE = Path(__file__).resolve().parent
@@ -84,6 +85,17 @@ class Stop(Exception):
     def __init__(self, message, code=1):
         super().__init__(message)
         self.code = code
+
+
+class FilterRejected(Stop):
+    """Azure's content filter rejected one request (HTTP 400). Nothing was generated and nothing is billed."""
+
+
+def is_filter_rejection(error):
+    """True for an HTTP 400 that says the prompt tripped the platform's content filter. Any other error is not."""
+    if getattr(error, "status_code", None) != 400:
+        return False
+    return is_content_filter_error(error) or "content management policy" in str(error).lower()
 
 
 @dataclass(frozen=True)
@@ -349,6 +361,8 @@ class PacedClient:
             try:
                 response = await self.send(options)
             except Exception as error:
+                if is_filter_rejection(error):
+                    raise FilterRejected(f"Foundry request was rejected by the content filter: {describe(error)}") from None
                 delay = retry_delay(error, attempt)
                 if delay is None or attempt >= MAX_ATTEMPTS:
                     raise Stop(f"Foundry request failed after {attempt} "
