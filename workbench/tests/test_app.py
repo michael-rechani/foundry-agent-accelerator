@@ -3576,6 +3576,47 @@ class IntentGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
                     {"model", "instructions", "input", "max_output_tokens", "store", "stream"},
                 )
 
+    async def test_classify_intent_logs_the_router_choice_without_the_excerpt_or_reply(self):
+        reply = SimpleNamespace(
+            status="completed", model="gpt-fictional-a", usage=None, output_text="Private reply text",
+            model_selection_details={"model_router_details": {"mode": "cost"}},
+        )
+        gateway, _ = await self._triage_gateway(side_effect=[reply])
+        with self.assertLogs("uvicorn.error", level="INFO") as logs:
+            await gateway.classify_intent("model-router", "Classify", "Private excerpt text")
+        lines = [line for line in logs.output if "router_turn" in line]
+        self.assertEqual(len(lines), 1)
+        logged = json.loads(lines[0].split("router_turn ", 1)[1])
+        self.assertEqual((logged["model"], logged["mode"]), ("gpt-fictional-a", "cost"))
+        for text in ("Private excerpt text", "Private reply text"):
+            self.assertNotIn(text, "\n".join(logs.output))
+
+    async def test_review_logs_the_router_choice_for_prompt_agents_only(self):
+        def reply():
+            return SimpleNamespace(
+                status="completed", output_text="Finding", model="gpt-fictional-a", usage=None,
+                model_selection_details={"model_router_details": {"mode": "cost"}},
+                model_dump=lambda: {"output": []},
+            )
+
+        for kind, expected in (("prompt", 1), ("hosted", 0)):
+            with self.subTest(kind=kind):
+                openai_client = MagicMock()
+                openai_client.responses.create = AsyncMock(return_value=reply())
+                project = MagicMock()
+                project.get_openai_client.return_value = openai_client
+                gateway = FoundryGateway(Settings(
+                    "private", "https://example.services.ai.azure.com/api/projects/test",
+                    ("testserver",), ("https://testserver",),
+                ))
+                with patch.object(gateway, "_review_project", return_value=project), \
+                        self.assertLogs("uvicorn.error", level="INFO") as logs:
+                    await gateway.review({"agent": "fictional-agent", "agent_kind": kind}, "Private prompt text")
+                lines = [line for line in logs.output if "router_turn" in line]
+                self.assertEqual(len(lines), expected)
+                self.assertNotIn("Private prompt text", "\n".join(logs.output))
+                self.assertNotIn("Finding", "\n".join(lines))
+
     async def test_classify_intent_retries_once_without_pin_on_400_and_pauses_the_pin(self):
         class ModelUnavailable(Exception):
             status_code = 400

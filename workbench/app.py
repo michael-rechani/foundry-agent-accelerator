@@ -32,6 +32,7 @@ from document_extract import (
 from agent_bundle import AgentBundles
 from agent_creation import CREATED_ID, AgentCreations, CreationSettings
 from agent_runtime.demo_tools import PROMPT_ONLY_ID
+from agent_runtime.router_context import log_lab_routing
 from agent_runtime.mcp_client import (
     AI_GATEWAY_DEFAULT_SCOPE,
     build_async_bearer_token_provider,
@@ -855,6 +856,9 @@ class FoundryGateway:
                     else:
                         response = await client.responses.create(input=input_payload, store=False, stream=False, **call_options)
                     output = response.model_dump().get("output", []) if response is not None else []
+                    if agent.get("agent_kind") == "prompt":
+                        # Hosted agents log their own routing choice inside the runtime.
+                        log_lab_routing(response)
                     text = _response_text(response, output)
                     return response, output, text, saw_text, diagnostics.get("error_code")
 
@@ -1038,6 +1042,7 @@ class FoundryGateway:
                     if usage is not None:
                         usage.append(usage_entry)
                     trace_recorder.record_usage([usage_entry])
+                    log_lab_routing(response)
                 response_status = getattr(response, "status", None)
                 if response is None or (response_status is not None and response_status != "completed"):
                     trace_recorder.mark_error("incomplete_response")
