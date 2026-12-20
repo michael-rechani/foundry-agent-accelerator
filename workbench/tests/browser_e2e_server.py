@@ -106,17 +106,22 @@ def main():
     project.get_openai_client.return_value = openai_client
 
     # Warming creates a hosted session on the project, which this fake project does not have.
-    settings = Settings(
-        "private", "https://example.services.ai.azure.com/api/projects/test", (HOST,), (origin,), session_warm=False,
-    )
-    gateway = GatewayWithoutAzureProbe(settings)
-    with patch.object(gateway, "_review_project", return_value=project), tempfile.TemporaryDirectory() as folder:
-        cert_file, key_file = write_certificate(Path(folder))
-        config = uvicorn.Config(
-            create_app(settings, gateway), host=HOST, port=port, log_config=None, ssl_certfile=str(cert_file),
-            ssl_keyfile=str(key_file), limit_concurrency=32, timeout_keep_alive=5,
+    # The in-Lab evaluation is off unless a test turns it on, as in the deployed Lab. Its saved runs stay in the
+    # temporary folder below.
+    with tempfile.TemporaryDirectory() as folder:
+        settings = Settings(
+            "private", "https://example.services.ai.azure.com/api/projects/test", (HOST,), (origin,), session_warm=False,
+            lab_evaluations_enabled=os.environ.get("E2E_LAB_EVALUATIONS_ENABLED") == "true",
+            lab_evaluation_runs_dir=str(Path(folder) / "evaluations"),
         )
-        uvicorn.Server(config).run()
+        gateway = GatewayWithoutAzureProbe(settings)
+        with patch.object(gateway, "_review_project", return_value=project):
+            cert_file, key_file = write_certificate(Path(folder))
+            config = uvicorn.Config(
+                create_app(settings, gateway), host=HOST, port=port, log_config=None, ssl_certfile=str(cert_file),
+                ssl_keyfile=str(key_file), limit_concurrency=32, timeout_keep_alive=5,
+            )
+            uvicorn.Server(config).run()
 
 
 if __name__ == "__main__":

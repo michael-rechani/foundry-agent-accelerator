@@ -16,6 +16,10 @@ and the committed price file. They are not a new evaluator framework.
 Everything runs from `evaluations/experiments.py`. **Only `run --live` costs
 money, and it needs approval** (see [Cost and approval rules](#cost-and-approval-rules)).
 
+To check one agent from the Lab itself, with no command line, see
+[Evaluate an agent from the Lab](lab-evaluations.md). Those runs appear beside the committed reports,
+labelled as made in this Lab.
+
 ## The five commands
 
 | Command | What it does | Cost |

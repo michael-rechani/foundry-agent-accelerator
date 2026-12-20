@@ -1,8 +1,9 @@
 """Experiment reports shown on the Lab's Experiments page.
 
-A report is a JSON file made offline by the experiment report generator (schema_version 1). The Lab only reads the
-files in one directory that ships in the image (workbench/experiment_reports/). Nothing here calls a model, a gateway
-or any Azure service, and nothing writes a file.
+A report is a JSON file made offline by the experiment report generator (schema_version 1). The Lab reads the
+files in one directory that ships in the image (workbench/experiment_reports/) and, apart from those, the runs a
+person started from the Lab itself (see lab_evaluations.py), which it serves with origin "lab". Nothing here calls
+a model, a gateway or any Azure service, and nothing here writes a file.
 
 The files are treated as untrusted input: each one is size-limited and checked field by field, and only the checked
 fields are served. A report that fails the check is left out and named in the log, so one bad file can't break the
@@ -429,9 +430,12 @@ def reports_directory(environ=None):
 
 
 class Experiments:
-    def __init__(self, settings, directory=None):
+    def __init__(self, settings, directory=None, lab_reports=None):
         self.settings = settings
         self.store = ExperimentReports(reports_directory() if directory is None else directory)
+        # Runs made in this Lab are written at run time by lab_evaluations.py. They are read here the same
+        # checked way as the committed reports and kept apart from them: a committed id is never replaced.
+        self.lab_store = lab_reports
         self.read_gate = RateGate(120, 4)
         self.router = APIRouter()
         self.router.add_api_route("/api/experiments", self.listing, methods=["GET"])
@@ -444,12 +448,20 @@ class Experiments:
             return api_error(request, 429, "experiments_busy", retry_after=1)
         return None
 
+    def all_reports(self):
+        """Every report with its origin: "reference" for a committed one, "lab" for a run made in this Lab. Newest first."""
+        found = {key: {**report, "origin": "reference"} for key, report in self.store.reports().items()}
+        if self.lab_store is not None:
+            for key, report in self.lab_store.reports().items():
+                found.setdefault(key, {**report, "origin": "lab"})
+        return dict(sorted(found.items(), key=lambda item: _when(item[1]["created_at"]), reverse=True))
+
     async def listing(self, request: Request):
         denied = self.admit(request)
         if denied is not None:
             return denied
-        reports = await asyncio.to_thread(self.store.reports)
-        return {"reports": [summarize(report) for report in reports.values()]}
+        reports = await asyncio.to_thread(self.all_reports)
+        return {"reports": [{**summarize(report), "origin": report["origin"]} for report in reports.values()]}
 
     async def report(self, request: Request, experiment_id: str):
         denied = self.admit(request)
@@ -458,12 +470,12 @@ class Experiments:
         # The id only picks among reports already read and checked; it never becomes part of a path.
         report = None
         if ID_PATTERN.fullmatch(experiment_id):
-            report = (await asyncio.to_thread(self.store.reports)).get(experiment_id)
+            report = (await asyncio.to_thread(self.all_reports)).get(experiment_id)
         if report is None:
             return api_error(request, 404, "experiment_not_found")
         return report
 
 
-def experiments_router(settings, directory=None):
+def experiments_router(settings, directory=None, lab_reports=None):
     """The read-only routes. They exist in every mode and call no Azure service."""
-    return Experiments(settings, directory).router
+    return Experiments(settings, directory, lab_reports).router

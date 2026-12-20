@@ -49,6 +49,7 @@ from intent_router import (
 )
 from library_rules import DEPLOYMENT_NAME
 from experiments_api import experiments_router
+from lab_evaluations import DEFAULT_RUN_CAP_USD, EvaluationTurnFailed, LabEvaluations, parse_run_cap, validate_run_cap
 from library_preview import (
     PREVIEW_AGENT, PREVIEW_ID, StreamTooLargeError, consume_response_stream, model_observation,
     preview_agent, run_preview, summarize_usage, usage_record,
@@ -209,6 +210,9 @@ class Settings:
     daily_turns_per_caller: int = DEFAULT_TURNS_PER_CALLER_PER_DAY
     daily_turns_per_lab: int = DEFAULT_TURNS_PER_LAB_PER_DAY
     paused: bool = False
+    lab_evaluations_enabled: bool = False
+    lab_evaluation_cap_usd: float = DEFAULT_RUN_CAP_USD
+    lab_evaluation_runs_dir: str = ""
 
     @classmethod
     def from_env(cls):
@@ -279,6 +283,9 @@ class Settings:
         paused = os.getenv("WORKBENCH_PAUSED", "false")
         if paused not in {"true", "false"}:
             raise ValueError("WORKBENCH_PAUSED must be true or false")
+        lab_evaluations = os.getenv("WORKBENCH_LAB_EVALUATIONS_ENABLED", "false")
+        if lab_evaluations not in {"true", "false"}:
+            raise ValueError("WORKBENCH_LAB_EVALUATIONS_ENABLED must be true or false")
         return cls(mode, endpoint, hosts, origins, Path(os.getenv("WORKBENCH_AGENTS_FILE", ROOT / "agents.json")),
                visible_agents=visible_agents, default_agent=os.getenv("WORKBENCH_DEFAULT_AGENT") or None,
                title=os.getenv("WORKBENCH_TITLE", "Foundry Agent Lab"), creation=CreationSettings.from_env(),
@@ -308,7 +315,10 @@ class Settings:
                observability_url=observability_url,
                daily_turns_per_caller=daily_turns_per_caller,
                daily_turns_per_lab=daily_turns_per_lab,
-               paused=paused == "true")
+               paused=paused == "true",
+               lab_evaluations_enabled=lab_evaluations == "true",
+               lab_evaluation_cap_usd=parse_run_cap(os.getenv("WORKBENCH_LAB_EVALUATION_CAP_USD")),
+               lab_evaluation_runs_dir=os.getenv("WORKBENCH_LAB_EVALUATION_RUNS_DIR", "").strip())
 
     def validate(self):
         if not isinstance(self.title, str) or not self.title.strip() or len(self.title) > 80 or any(ord(char) < 32 for char in self.title):
@@ -338,6 +348,11 @@ class Settings:
         validate_daily_limit(self.daily_turns_per_lab, "WORKBENCH_DAILY_TURNS_PER_LAB")
         if type(self.paused) is not bool:
             raise ValueError("Pause status must be a boolean")
+        if type(self.lab_evaluations_enabled) is not bool:
+            raise ValueError("Lab evaluation enablement must be a boolean")
+        validate_run_cap(self.lab_evaluation_cap_usd)
+        if not isinstance(self.lab_evaluation_runs_dir, str):
+            raise ValueError("WORKBENCH_LAB_EVALUATION_RUNS_DIR must be a path")
         validate_model_limits(self.model_limits)
         if not isinstance(self.prebuilt_agent_models, dict) or any(
                 not isinstance(agent_id, str) or not NAME.fullmatch(agent_id)
@@ -1836,6 +1851,37 @@ class ChatReviews:
             routing=decision.public_payload(), started=started, triage_ms=decision.elapsed_ms,
         )
 
+    async def evaluation_agent(self, agent_id):
+        """The configured or ready created agent a Lab evaluation may call, or None. Auto-route is not an agent."""
+        agent = self.registry.get(agent_id)
+        if agent is not None:
+            return agent
+        try:
+            return await self.created_agents.resolve_agent(agent_id)
+        except Exception:
+            return None
+
+    async def evaluation_turn(self, agent, prompt):
+        """One fresh single-turn call for a Lab evaluation. Returns the reply and its usage records.
+
+        The model-busy check runs first (a ModelBudgetWait means no call was made). Failures other than
+        ModelBudgetWait are raised as they are; the caller classifies them and never logs their text.
+        """
+        deployment = self.deployment_for(agent)
+        if not agent.get("preview"):
+            wait = self.budgets.try_admit(deployment, agent.get("template_id"), input_tokens=estimate_input_tokens(prompt))
+            if wait:
+                raise ModelBudgetWait(wait)
+        usage, started = [], time.monotonic()
+        async with asyncio.timeout(self.settings.timeout):
+            call = self.gateway.preview if agent.get("preview") else self.gateway.review
+            status, text, output = await call(agent, prompt, **self._call_options(agent, deployment, None, usage, routing_mode="single"))
+        result, error_code = self._finalize_result("evaluation", started, agent, deployment, usage, status, text, output)
+        if error_code is not None:
+            raise EvaluationTurnFailed(error_code)
+        return {"text": result["text"], "receipts": result["receipts"], "elapsed_s": result["elapsed_ms"] / 1000,
+                "usage": usage, "deployment": deployment}
+
     async def respond(
         self, request, agent, prompt, thread=None, model=None,
         *, routing=None, started=None, triage_ms=None,
@@ -2202,6 +2248,25 @@ def create_app(
     design_loop = DesignLoop(settings, gateway, execution_receipts, retry_after_seconds, model_gate, model_budgets,
                              usage_limits)
     voice_live = voice_live or VoiceLiveService(settings, budgets=model_budgets, mcp_plane=mcp_plane)
+
+    async def evaluable_agents():
+        listed = [{**agent, "own": False} for agent in registry.values()]
+        try:
+            records = await created_agents.records()
+        except Exception as problem:
+            LOGGER.warning(json.dumps({"event": "workbench_lab_evaluation_agents_unavailable",
+                                       "error_type": type(problem).__name__}))
+            return listed
+        return listed + [
+            {**created_agents.catalog_agent(document), "model": document.get("model"),
+             "template_id": document.get("template_id"), "own": True}
+            for document in records if document["status"] == "ready"
+        ]
+
+    lab_evaluations = LabEvaluations(
+        settings, list_agents=evaluable_agents, resolve_agent=chat.evaluation_agent, turn=chat.evaluation_turn,
+        deployment_for=chat.deployment_for, uses_tools=lambda agent: bool(effective_tool_bindings(agent)),
+        limits=usage_limits)
     dependencies = DependencyMonitor(settings, gateway, agents, history_store, mcp_plane)
 
     @asynccontextmanager
@@ -2299,6 +2364,8 @@ def create_app(
             "agent_creation": created_agents.capabilities(request),
             "user": created_agents.signed_in_user(request),
             "library_preview": settings.library_preview_capability(),
+            "lab_evaluations": {"enabled": settings.lab_evaluations_enabled and not settings.paused,
+                                "cap_usd": settings.lab_evaluation_cap_usd},
             "budget_alerts": settings.mode == "private" and settings.budget_alerts,
             "session_warm": settings.mode == "private" and settings.session_warm and settings.session_reuse_seconds > 0,
             "foundry_portal": settings.foundry_portal,
@@ -2365,6 +2432,7 @@ def create_app(
     application.include_router(mcp_router(settings, mcp_plane))
     application.include_router(AgentBundles(settings).router)
     application.include_router(recorded_answers_router(settings))
-    application.include_router(experiments_router(settings))
+    application.include_router(lab_evaluations.router)
+    application.include_router(experiments_router(settings, lab_reports=lab_evaluations.reports))
     application.mount("/", StaticFiles(directory=ROOT / "static", html=True, check_dir=False), name="static")
     return application
