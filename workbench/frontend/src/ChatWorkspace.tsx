@@ -75,6 +75,7 @@ export default function ChatWorkspace() {
   const { view, setView } = useChatView(config)
   const reportList = useReportList(view === 'library' || view === 'experiments')
   const [evaluateReportId, setEvaluateReportId] = useState('')
+  const [evaluateAgent, setEvaluateAgent] = useState('')
   const firstView = useRef(true)
   useEffect(() => {
     const [section, page] = crumbs[view]
@@ -727,6 +728,7 @@ export default function ChatWorkspace() {
         onView={(next) => {
           setTraceTarget((prev) => (prev.id ? { ...prev, id: null } : prev))
           setEvaluateReportId('')
+          setEvaluateAgent('')
           setView(next)
         }}
         onHistory={() => void listHistory()}
@@ -933,8 +935,9 @@ export default function ChatWorkspace() {
             evaluateTarget={(item) =>
               reportForAgent(reportList.reports, item.id)
             }
-            onEvaluate={(id) => {
+            onEvaluate={(id, agentId) => {
               setEvaluateReportId(id)
+              setEvaluateAgent(agentId)
               setView('experiments')
             }}
             onOpenPublished={() => {
@@ -951,6 +954,10 @@ export default function ChatWorkspace() {
           <ExperimentsView
             list={reportList}
             requestedReport={evaluateReportId}
+            requestedAgent={evaluateAgent}
+            agentLabels={Object.fromEntries(
+              availableAgents.map((item) => [item.id, item.label]),
+            )}
           />
         ) : view === 'chat' || view === 'build' ? null : (
           <PerformanceView

@@ -98,12 +98,18 @@ test('the Agent library lists each agent as a catalog row, with Evaluate only wh
   expect(state.requests).toEqual([])
 })
 
-test('the Evaluate action opens the first report that includes that agent', async ({
+test('the Evaluate action opens the first report that includes that agent, filtered to it', async ({
   page,
 }) => {
   await openWorkspace(page)
+  const other = {
+    ...savedReport,
+    id: 'other-agent-run',
+    title: 'Another agent',
+    agents: ['other-agent'],
+  }
   await page.route('**/api/experiments', (route) =>
-    route.fulfill({ json: { reports: [savedReport] } }),
+    route.fulfill({ json: { reports: [other, savedReport] } }),
   )
   const requested: string[] = []
   await page.route('**/api/experiments/*', (route) => {
@@ -120,6 +126,10 @@ test('the Evaluate action opens the first report that includes that agent', asyn
     page.getByRole('heading', { level: 1, name: 'Evaluate' }),
   ).toBeFocused()
   expect(requested).toContain(`/api/experiments/${savedReport.id}`)
+  expect(requested).not.toContain(`/api/experiments/${other.id}`)
+  await expect(page.getByLabel('Agent', { exact: true })).toHaveValue(
+    guidedReview.id,
+  )
   await expect(page.getByRole('navigation', { name: 'Evaluate' })).toBeVisible()
 })
 

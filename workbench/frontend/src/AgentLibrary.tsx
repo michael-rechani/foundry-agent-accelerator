@@ -46,7 +46,7 @@ export function AgentLibrary({
   evaluateTarget: (agent: Agent) => string | undefined
   onChat: (agent: Agent) => void
   onVoice: (templateId: string) => void
-  onEvaluate: (reportId: string) => void
+  onEvaluate: (reportId: string, agentId: string) => void
   onNewAgent?: () => void
   onOpenPublished?: () => void
 }) {
@@ -170,7 +170,7 @@ export function AgentLibrary({
                       type="button"
                       className="showcase-action try-card-action-voice"
                       aria-label={`Evaluate ${row.label} in an experiment`}
-                      onClick={() => onEvaluate(reportId)}
+                      onClick={() => onEvaluate(reportId, row.id)}
                     >
                       <FlaskConical size={13} aria-hidden="true" />
                       <span>Evaluate</span>

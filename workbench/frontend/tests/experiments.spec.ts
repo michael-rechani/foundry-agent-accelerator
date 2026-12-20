@@ -43,6 +43,8 @@ type Options = {
   secondFirst?: boolean
   // Send the second report without the optional fields.
   plainSecond?: boolean
+  // Give the second report its own agent, so there is more than one agent to pick.
+  secondAgent?: string
 }
 
 async function openExperiments(page: Page, options: Options = {}) {
@@ -65,6 +67,7 @@ async function openExperiments(page: Page, options: Options = {}) {
         ...summary,
         id: second.experiment_id,
         title: second.title,
+        agents: [options.secondAgent ?? 'support-triage'],
       }
       return respond({
         reports: options.empty
@@ -367,9 +370,32 @@ test('Experiments switches reports and shows only that report', async ({
   await picker.selectOption('second-run')
   await expect(headline(page)).toContainText('Fixed large model')
   await expect(page.getByLabel('Setup to compare')).toHaveCount(0)
+  await expect(page.getByLabel('Agent', { exact: true })).toHaveCount(0)
   await expect(answer(page)).toContainText('40 test cases')
   // Every report keeps its limits in reach.
   await expect(limits(page)).toBeVisible()
+})
+
+test('Experiments narrows the reports to one agent when more than one agent has reports', async ({
+  page,
+}) => {
+  await openExperiments(page, {
+    secondAgent: 'document-intake',
+    stayOnDefault: true,
+  })
+  const agent = page.getByLabel('Agent', { exact: true })
+  await expect(agent.locator('option')).toHaveText([
+    'All agents',
+    'document-intake',
+    'support-triage',
+  ])
+  await expect(page.getByLabel('Report').locator('option')).toHaveCount(2)
+  await agent.selectOption('support-triage')
+  // One report is left, so there is nothing to pick between.
+  await expect(page.getByLabel('Report')).toHaveCount(0)
+  await expect(page.getByRole('status')).toHaveText(`Showing ${report.title}`)
+  await agent.selectOption('')
+  await expect(page.getByLabel('Report').locator('option')).toHaveCount(2)
 })
 
 test('Experiments explains a failed load in one sentence and tries again', async ({
