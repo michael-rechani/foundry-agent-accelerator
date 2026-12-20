@@ -4,18 +4,18 @@ import {
   FlaskConical,
   History,
   Layers3,
-  MessageSquare,
+  Library,
   Network,
   Plus,
   ScrollText,
-  Wand2,
   X,
   type LucideIcon,
 } from 'lucide-react'
 import { FoundryLink } from './FoundryLink'
-import { buildViews, tryViews } from './navigation'
+import { evaluateViews, libraryViews } from './navigation'
 
 export type View =
+  | 'library'
   | 'chat'
   | 'voice'
   | 'build'
@@ -42,6 +42,7 @@ type Item = {
 }
 
 const sectionOf: Record<View, Section> = {
+  library: 'primary',
   chat: 'primary',
   voice: 'primary',
   build: 'primary',
@@ -50,8 +51,8 @@ const sectionOf: Record<View, Section> = {
   architecture: 'primary',
   history: 'diagnostics',
   operations: 'diagnostics',
-  performance: 'diagnostics',
-  experiments: 'diagnostics',
+  performance: 'primary',
+  experiments: 'primary',
   log: 'diagnostics',
 }
 
@@ -62,7 +63,6 @@ export function ChatSidebar({
   ownerScoped = false,
   busy,
   historyBusy,
-  createdCount,
   historyCount,
   requestCount,
   troubleshootAlertCount = 0,
@@ -71,8 +71,6 @@ export function ChatSidebar({
   mobileOpen = false,
   onCloseMobile,
   onNewChat,
-  onTry,
-  onBuild,
   onView,
   onHistory,
   onHood,
@@ -83,7 +81,6 @@ export function ChatSidebar({
   ownerScoped?: boolean
   busy: boolean
   historyBusy: boolean
-  createdCount?: number
   historyCount?: number
   requestCount: number
   troubleshootAlertCount?: number
@@ -92,8 +89,6 @@ export function ChatSidebar({
   mobileOpen?: boolean
   onCloseMobile?: () => void
   onNewChat: () => void
-  onTry: () => void
-  onBuild: () => void
   onView: (view: View) => void
   onHistory: () => void
   onHood: (on: boolean) => void
@@ -117,19 +112,16 @@ export function ChatSidebar({
       id: 'primary',
       items: [
         {
-          view: 'chat',
-          label: 'Try an agent',
-          icon: MessageSquare,
-          current: tryViews.includes(view),
-          onSelect: onTry,
+          view: 'experiments',
+          label: 'Evaluate',
+          icon: FlaskConical,
+          current: evaluateViews.includes(view),
         },
         {
-          view: 'build',
-          label: 'Build your own',
-          icon: Wand2,
-          count: createdCount && createdCount > 0 ? createdCount : undefined,
-          current: buildViews.includes(view),
-          onSelect: onBuild,
+          view: 'library',
+          label: 'Agent library',
+          icon: Library,
+          current: libraryViews.includes(view),
         },
         {
           view: 'architecture',
@@ -146,8 +138,6 @@ export function ChatSidebar({
       hood: true,
       items: [
         { view: 'operations', label: 'Overview', icon: Activity },
-        { view: 'performance', label: 'Performance & pricing', icon: Activity },
-        { view: 'experiments', label: 'Experiments', icon: FlaskConical },
         {
           view: 'log',
           label: 'Request log',
@@ -281,7 +271,9 @@ export function ChatSidebar({
             <span>
               Developer tools
               <small>
-                {hood ? 'Overview, pricing & logs' : 'Hidden in showcase view'}
+                {hood
+                  ? 'Overview, request log & history'
+                  : 'Hidden in showcase view'}
               </small>
             </span>
             <input

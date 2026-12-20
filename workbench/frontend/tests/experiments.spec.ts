@@ -90,13 +90,10 @@ async function openExperiments(page: Page, options: Options = {}) {
     }
     return respond({ error: 'unexpected_test_request' }, 404)
   })
-  await page.goto('/#chat')
+  await page.goto('/#experiments')
   await waitForLab(page)
-  await workspaceNav(page)
-    .getByRole('button', { name: 'Experiments', exact: true })
-    .click()
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Experiments' }),
+    page.getByRole('heading', { level: 1, name: 'Evaluate' }),
   ).toBeVisible()
   return state
 }
@@ -122,7 +119,7 @@ test('Experiments opens on one plain answer with three numbers, and only reads r
   const state = await openExperiments(page, { preview: true })
   await expect(page).toHaveURL(/#experiments$/)
   await expect(
-    workspaceNav(page).getByRole('button', { name: 'Experiments' }),
+    workspaceNav(page).getByRole('button', { name: 'Evaluate' }),
   ).toHaveAttribute('aria-current', 'page')
   await expect(page.getByText('never calls Azure')).toBeVisible()
 
@@ -365,17 +362,16 @@ test('Experiments with no reports says so, and a direct link opens the page', as
   await openExperiments(page, { empty: true })
   await expect(page.getByText('No reports yet.')).toBeVisible()
   await expect(page.getByLabel('Report')).toHaveCount(0)
-  await page
-    .getByRole('button', { name: 'Try an agent', exact: true })
-    .first()
+  await workspaceNav(page)
+    .getByRole('button', { name: 'Agent library', exact: true })
     .click()
   await followLink(page, '#experiments')
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Experiments' }),
+    page.getByRole('heading', { level: 1, name: 'Evaluate' }),
   ).toBeVisible()
   await page.reload()
   await expect(page).toHaveURL(/#experiments$/)
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Experiments' }),
+    page.getByRole('heading', { level: 1, name: 'Evaluate' }),
   ).toBeVisible()
 })

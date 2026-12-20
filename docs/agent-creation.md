@@ -45,7 +45,7 @@ agent in Foundry, then test it in **Chat**.
   stores one origin-scoped receipt (`request_id` + fingerprint of name and
   instructions — never secrets or text) locked across tabs via Web Locks. If an
   outcome is uncertain, reopen a no-template spec to check or retry the exact
-  same name/instructions with that ID, or inspect **Build your own** >
+  same name/instructions with that ID, or inspect **Agent library** >
   **Published** (`/#created`) to resume. Select **Finish tracking this request**
   only after confirming a ready or deleted state.
 - **Draft & bundle handoffs:** **Download agent spec** exports a draft JSON
@@ -69,7 +69,7 @@ header):
   `vs Imported`), preserving per-revision test results and publication state in
   the tab.
 - **Round-trip `.agent-bundle.zip` import and remix:** Drop a `.agent-bundle.zip`
-  or `.foundry-agent.json` onto **Build your own** > **Design in plain
+  or `.foundry-agent.json` onto **Agent library** > **Design in plain
   English** (`/#build`) or **Chat** (or click **Import**). The browser parses
   stored/deflate entries locally (no upload or model call), opens it as
   `Imported`, grounds remix edits against it, and re-exports via
@@ -137,8 +137,8 @@ with `workbench/case_scoring.py`, gated by the per-deployment budget):
 ### Flagship templates and simulated tools
 
 The Lab ships four flagship templates under
-`workbench/agent_templates/agents/` (surfaced under **Try an agent** and
-**Build your own** > **Design in plain English**, `/#build`; see
+`workbench/agent_templates/agents/` (surfaced in the **Agent library** and
+**Agent library** > **Design in plain English**, `/#build`; see
 [flagship agent lineup](flagship-agent-lineup.md) and
 [library scorecards](reference/library-scorecards.md)):
 

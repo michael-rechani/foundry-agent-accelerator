@@ -50,12 +50,13 @@ setup there rather than copying it into a spec.
 
 ## App structure
 
-`src/ChatWorkspace.tsx` owns conversation and view state for **Try an agent**
-(Chat & Voice Live), **Build your own** (**Design in plain English**, **Start
-from a template**, **Published agents**), and **Diagnostics** (**Overview**,
-**Troubleshoot**, **Performance**, **Request log**, and **Recent chats** /
-**Shared history**). `ChatSidebar.tsx` renders the two primary destinations
-(**Try an agent**, **Build your own**), a **Recent chats** list, and a
+`src/ChatWorkspace.tsx` owns conversation and view state for **Evaluate**
+(**Experiments**, **Performance & pricing**), the **Agent library** (the agent
+list, **Chat** & **Voice Live**, **Design in plain English**, **Start from a
+template**, **Published agents**), **Troubleshoot**, and **Diagnostics**
+(**Overview**, **Request log**, and **Recent chats** / **Shared history**).
+`ChatSidebar.tsx` renders the three always-visible destinations (**Evaluate**,
+**Agent library**, **Troubleshoot**), a **Recent chats** list, and a
 **Developer tools** switch (`under-the-hood.ts`) that reveals **Diagnostics**
 and `hood-only` technical metadata. `LabGuide.tsx` surfaces real add-on
 packages from `add-on-catalog.json`, which
@@ -87,9 +88,9 @@ values and callbacks as props.
 | File                                                     | Role                                                                                                                                                                                                                                                                |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ChatSidebar.tsx`, `ChatTopbar.tsx`                      | Render the view navigation and the Chat header, agent picker, and save/export actions.                                                                                                                                                                              |
-| `ChatWelcome.tsx`, `TryShowcase.tsx`, `ChatComposer.tsx` | Render the **Try an agent** showcase tiles (with **Try example**, **Customize**, and **Voice Live**), the clean **Design in plain English** welcome, and the message composer with its conversation limits and **Dictate message** microphone.                      |
+| `ChatWelcome.tsx`, `TryShowcase.tsx`, `ChatComposer.tsx` | Render the **Agent library** showcase tiles (with **Try example**, **Customize**, and **Voice Live**), the clean **Design in plain English** welcome, and the message composer with its conversation limits and **Dictate message** microphone.                     |
 | `use-voice-input.ts`, `voice-input.ts`                   | Dictation. The hook wraps the browser's speech recognition and fills the draft without sending it. Typing, sending, or loading an example ends a session. `voice-input.ts` holds the testable helpers and wording and is hidden when the browser lacks recognition. |
-| `agent-designer.ts`                                      | Describes the tool-free **Agent designer** chat that **Build your own** (`#build`) opens when library previews are on. The server owns its instructions (`library_preview.py`).                                                                                     |
+| `agent-designer.ts`                                      | Describes the tool-free **Agent designer** chat that **Design in plain English** (`#build`) opens when library previews are on. The server owns its instructions (`library_preview.py`).                                                                            |
 | `HistoryView.tsx`, `PerformanceView.tsx`                 | Render the **Recent chats / Shared history** and **Performance** views.                                                                                                                                                                                             |
 | `library-catalog.ts`, `use-library-previews.ts`          | Strictly validate `/api/agent-templates` (`schema_version` 1) and supply template metadata for **Start from a template**, **Design in plain English** draft testing, and **Library previews** in the Chat agent switcher.                                           |
 | `scorecards.ts`, `scorecards-client.ts`                  | Strictly validate `/api/agent-scorecards` (`schema_version` 1) and format recorded test times and costs in plain language for the Chat **About this agent** panel.                                                                                                  |
@@ -105,7 +106,7 @@ values and callbacks as props.
 | `use-modal-dialog.ts`                                    | Shows a dialog as a modal and hands focus back to what opened it, or to a fallback when that has gone.                                                                                                                                                              |
 | `AgentGuide.tsx`                                         | Uses optional `guidance` from the configured agent registry for the Chat **About this agent** panel.                                                                                                                                                                |
 | `theme.ts`, `ThemePicker.tsx`                            | Load, validate, save, and apply the **Appearance** choice (theme, accent, and look), and render its header menu.                                                                                                                                                    |
-| `DemoBrief.tsx`, `demo-scenarios.ts`, `showcase.css`     | Render the flagship scenario briefs, readiness-aware sample loading, and the presenter **Demo guide** in **Try an agent**. The workspace owns guarded conversation replacement.                                                                                     |
+| `DemoBrief.tsx`, `demo-scenarios.ts`, `showcase.css`     | Render the flagship scenario briefs, readiness-aware sample loading, and the presenter **Demo guide** in **Chat**. The workspace owns guarded conversation replacement.                                                                                             |
 
 Keep purpose, input, output, how-it-works, and limits in the registry, not
 hard-coded by agent ID in React. **Developer setup details** distinguishes the
@@ -168,11 +169,12 @@ Publication uses an idempotency UUID retained across uncertain retries. GET
 polling never submits another creation. Setup, publication, ready routing, and
 live answer quality remain distinct.
 
-The Lab opens on **Try an agent** (`/#chat`). Active entry links are `/#chat`,
-`/#voice`, `/#build`, `/#create`, `/#created`, `/#operations`, `/#architecture`
-(or `/#troubleshoot`), `/#performance`, `/#logs`, and `/#history`. Retired
-hashes (`/#start`, `/#library`, `/#agents`, `/#demos`, `/#reviews`,
-`/#projects`, `/#addons`, and `/#review-...`) fall back gracefully to `/#chat`.
+The Lab opens on **Evaluate** (`/#experiments`); a bare URL and `/#start` open it
+too. Active entry links are `/#experiments`, `/#performance`, `/#library`,
+`/#chat`, `/#voice`, `/#build`, `/#create`, `/#created`, `/#operations`,
+`/#architecture` (or `/#troubleshoot`), `/#logs`, and `/#history`. Unknown
+hashes (`/#agents`, `/#demos`, `/#reviews`, `/#projects`, `/#addons`, and
+`/#review-...`) fall back gracefully to `/#experiments`.
 Creation still requires its advertised capability.
 
 The model and tools aren't editable here. Operator keys are password fields
@@ -234,10 +236,10 @@ existing appearance storage key is unchanged by the rebrand.
 
 ## Retired standalone views
 
-The standalone `/#library`, `/#demos`, `/#agents`, `/#reviews`, `/#projects`,
-and `/#addons` browser views and their components have been pruned from
+The standalone `/#demos`, `/#agents`, `/#reviews`, `/#projects`, and `/#addons`
+browser views and their components have been pruned from
 `workbench/frontend/src/`. Unrecognized or retired hash links gracefully land on
-`/#chat`.
+`/#experiments` (**Evaluate**).
 
 ## Boundaries and fixtures
 

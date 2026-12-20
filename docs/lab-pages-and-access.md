@@ -17,53 +17,62 @@ says who can reach the Lab and what they share.
 ## Pages
 
 Workspace navigation updates the URL, so reloading, copying a page link, and
-browser Back/Forward follow the page you selected. Page links include `/#chat`
-(**Try an agent**), `/#voice` (**Voice Live**), `/#build` (**Build your own** >
-**Design in plain English**), `/#create` (**Build your own** > **Start from a
-template**), `/#created` (**Build your own** > **Published**),
-`/#operations` (**Overview**), `/#architecture` or `/#troubleshoot`
+browser Back/Forward follow the page you selected. The Lab opens on
+**Evaluate** (`/#experiments`); a bare URL and `/#start` open it too. Page links
+include `/#experiments` (**Evaluate** > **Experiments**), `/#performance`
+(**Evaluate** > **Performance & pricing**), `/#library` (**Agent library**),
+`/#chat` (**Chat**, opened from the library), `/#voice` (**Voice Live**, opened
+from the library), `/#build` (**Agent library** > **Design in plain English**),
+`/#create` (**Agent library** > **Start from a template**), `/#created`
+(**Agent library** > **Published**), `/#architecture` or `/#troubleshoot`
 (**Troubleshoot** — Live Troubleshooting Map & Interactive Architecture Explorer,
-directly reachable even when **Developer tools** is off), `/#performance`
-(**Performance & pricing**), `/#experiments` (**Experiments**), `/#logs`
-(**Request log**), and `/#history`
-(**Recent chats** / **Shared history**). Retired bookmarks (`/#start`,
-`/#agents`, `/#library`, `/#demos`, `/#reviews`, `/#projects`, `/#addons`, and
-`/#review-...`) fall back gracefully to **Try an agent** (`/#chat`).
+directly reachable even when **Developer tools** is off), `/#operations`
+(**Overview**), `/#logs` (**Request log**), and `/#history`
+(**Recent chats** / **Shared history**). Older bookmarks keep working. Unknown
+bookmarks (`/#agents`, `/#demos`, `/#reviews`, `/#projects`, `/#addons`, and
+`/#review-...`) fall back gracefully to **Evaluate** (`/#experiments`).
 
-The sidebar keeps primary navigation to two destinations:
+The sidebar always shows three destinations, in this order:
 
-- **Try an agent:** **Chat** (four cross-sector flagship specialists + **Let the
-  Lab choose** Auto-Route + any ready custom published agents) and **Voice
-  Live** (**Customer Support** and **Purchasing & Orders**).
-- **Build your own:** **Design in plain English** (`/#build`, Agent designer +
-  Split-Pane Live Agent Canvas), **Start from a template** (`/#create`, when
-  creation is on), and **Published** (`/#created`, when creation is on).
+- **Evaluate:** **Experiments** and **Performance & pricing** tabs.
+- **Agent library:** the four flagship specialists, **Let the Lab choose**
+  (Auto-Route), and any published agents, each with its purpose, kind (Hosted or
+  Prompt), and **Chat**, **Voice** (**Customer Support** and **Purchasing &
+  Orders** only), and **Evaluate** actions. **New agent** opens **Design in
+  plain English**. Tabs: **Agents**, **Design in plain English** (`/#build`,
+  Agent designer + Split-Pane Live Agent Canvas), **Start from a template**
+  (`/#create`, when creation is on), and **Published** (`/#created`, when
+  creation is on). **Chat** and **Voice Live** show an **Agent library**
+  breadcrumb and a **Chat** | **Voice Live** switch.
+- **Troubleshoot:** the Live Troubleshooting Map.
 
 Toggle **Developer tools** at the bottom of the sidebar to show models, token
-counts, execution details, setup commands, **Diagnostics** (**Overview**,
-**Performance & pricing**, **Experiments**, **Request log**, and **Recent chats**
-/ **Shared history** when history is enabled), and **Open project in Foundry** links
-(requires `WORKBENCH_FOUNDRY_PROJECT_ID`). **Troubleshoot** (`/#architecture`)
-stays directly in the primary sidebar even when **Developer tools** is off. The
+counts, execution details, setup commands, a **Diagnostics** group (**Overview**,
+**Request log**, and **Recent chats** / **Shared history** when history is
+enabled), and **Open project in Foundry** links (requires
+`WORKBENCH_FOUNDRY_PROJECT_ID`). **Evaluate**, **Agent library**, and
+**Troubleshoot** stay in the sidebar even when **Developer tools** is off. The
 Lab remembers your toggle choice in this browser.
 
 | Section | Page | What you do there |
 | --- | --- | --- |
-| Try an agent | **Chat** (`/#chat`) | Chat with any of the four flagship specialists — **Customer Support** (hosted), **Finance & Billing** (hosted), **Document Assistant** (native Foundry Prompt Agent), and **Purchasing & Orders** (hosted, MCP-backed) — any ready created agents, or **Let the Lab choose** (**Auto-route**, the default when at least two specialists are visible). Auto-Route replaces the retired hosted Coordinator agent with lightweight intent triage over a bounded excerpt (`<= 400` chars): `direct` single-specialist dispatch over live SSE, parallel domain-scoped `multi` coordination across 2–3 specialists with merged receipts, or a conversational `clarify` reply with one-tap specialist chips. Click **Try example** to fill the composer without sending, inspect **How I got this** (verified tool receipts and direct Foundry trace links), rate answers with thumbs, or explicitly **Save** / **Export**. |
-| Try an agent | **Voice Live** (`/#voice`) | Bidirectional 24 kHz PCM16 speech-to-speech over `WS /api/voice/session`—or zero-credential simulated calls—with **Customer Support** and **Purchasing & Orders**, live barge-in, verified tool receipts, and copyable `UNSENT DRAFT — Human confirmation required` handoff cards. |
-| Build your own | **Design in plain English** (`/#build`) | Free-form **Agent designer** studio (**What do you want to build?**) paired with the [Split-Pane Live Agent Canvas](agent-creation.md#split-pane-live-agent-canvas-and-bundle-remix). Draft blueprints or drag-and-drop / **Import** an exported `.agent-bundle.zip` or `.foundry-agent.json` to inspect revisions (`Imported`, `v1`, `v2`, …), view field/line diffs, test template-matched drafts on sample cases, publish directly to Foundry (Hosted Agent or zero-container native Foundry Prompt Agent), or re-export. |
-| Build your own | **Start from a template** (`/#create`) | Choose one of the flagship templates, describe a task, review the prepared setup and model selection, and publish after operator and cost confirmation. |
-| Build your own | **Published** (`/#created`) | Inspect real `lab-demo-...` Foundry agents published from this Lab, track live upload/provisioning/routing status, resume interrupted setups, open ready agents in **Try an agent**, or delete them after confirmation. |
+| Evaluate | **Experiments** (`/#experiments`) | The default landing page (page title **Evaluate**). Compare models, routing, and settings, or run evaluations. See [Experiments](experiments.md). |
+| Evaluate | **Performance & pricing** (`/#performance`) | Second tab on **Evaluate**. Browser-session latency (avg / p90), request counts, reported token totals, and optional per-1M-token cost estimates (rates stay in this browser). |
+| Agent library | **Agents** (`/#library`) | One list of the four flagship specialists, **Let the Lab choose** (Auto-Route), and published agents. Each row shows the name, a one-line purpose, the kind (Hosted or Prompt), and **Chat**, **Voice** (**Customer Support** and **Purchasing & Orders** only), and **Evaluate** actions. **New agent** opens **Design in plain English**. |
+| Agent library | **Chat** (`/#chat`) | Chat with any of the four flagship specialists — **Customer Support** (hosted), **Finance & Billing** (hosted), **Document Assistant** (native Foundry Prompt Agent), and **Purchasing & Orders** (hosted, MCP-backed) — any ready created agents, or **Let the Lab choose** (**Auto-route**, the default when at least two specialists are visible). Auto-Route replaces the retired hosted Coordinator agent with lightweight intent triage over a bounded excerpt (`<= 400` chars): `direct` single-specialist dispatch over live SSE, parallel domain-scoped `multi` coordination across 2–3 specialists with merged receipts, or a conversational `clarify` reply with one-tap specialist chips. Click **Try example** to fill the composer without sending, inspect **How I got this** (verified tool receipts and direct Foundry trace links), rate answers with thumbs, or explicitly **Save** / **Export**. |
+| Agent library | **Voice Live** (`/#voice`) | Bidirectional 24 kHz PCM16 speech-to-speech over `WS /api/voice/session`—or zero-credential simulated calls—with **Customer Support** and **Purchasing & Orders**, live barge-in, verified tool receipts, and copyable `UNSENT DRAFT — Human confirmation required` handoff cards. |
+| Agent library | **Design in plain English** (`/#build`) | Free-form **Agent designer** studio (**What do you want to build?**) paired with the [Split-Pane Live Agent Canvas](agent-creation.md#split-pane-live-agent-canvas-and-bundle-remix). Draft blueprints or drag-and-drop / **Import** an exported `.agent-bundle.zip` or `.foundry-agent.json` to inspect revisions (`Imported`, `v1`, `v2`, …), view field/line diffs, test template-matched drafts on sample cases, publish directly to Foundry (Hosted Agent or zero-container native Foundry Prompt Agent), or re-export. |
+| Agent library | **Start from a template** (`/#create`) | Choose one of the flagship templates, describe a task, review the prepared setup and model selection, and publish after operator and cost confirmation. |
+| Agent library | **Published** (`/#created`) | Inspect real `lab-demo-...` Foundry agents published from this Lab, track live upload/provisioning/routing status, resume interrupted setups, open ready agents in **Chat**, or delete them after confirmation. |
 | Diagnostics (Developer tools) | **Overview** (`/#operations`) | Live and cached service health (**Foundry** per-agent probes over Private Endpoint, **Cosmos DB**, and the **MCP tool plane**) with **Run live check** (`GET /api/health/dependencies?refresh=1`), agent counts, current-tab request/token counters, and a jump card to **Troubleshoot** (`/#architecture`). |
-| Primary sidebar | **Troubleshoot** (`/#architecture` or `/#troubleshoot`) | **Live Troubleshooting Map** combining live service health chips and **Run live check** (`GET /api/health/dependencies?refresh=1`), current-tab recent-request fault tracing, and the focused 9-node live runtime path. The standalone [GitHub Pages Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/) adds the 15-node runtime and platform topology with **Default Auto-Route** vs reference **Coordinator** comparison across 6 scenarios, Component Inspector, and Live Wire Stream. |
-| Diagnostics (Developer tools) | **Performance & pricing** (`/#performance`) | Browser-session latency (avg / p90), request counts, reported token totals, and optional per-1M-token cost estimates (rates stay in this browser). |
+| Sidebar | **Troubleshoot** (`/#architecture` or `/#troubleshoot`) | **Live Troubleshooting Map** combining live service health chips and **Run live check** (`GET /api/health/dependencies?refresh=1`), current-tab recent-request fault tracing, and the focused 9-node live runtime path. The standalone [GitHub Pages Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/) adds the 15-node runtime and platform topology with **Default Auto-Route** vs reference **Coordinator** comparison across 6 scenarios, Component Inspector, and Live Wire Stream. |
 | Diagnostics (Developer tools) | **Request log** (`/#logs`) | Live requests from this browser tab with outcome, elapsed time, reported tokens, and copyable server `request_id` references. |
 | Diagnostics (Developer tools) | **Recent chats / Shared history** (`/#history`) | Reopen or delete saved chats (30-day TTL). Shared across Lab users by default (`entra_auth_enabled = false`, labeled **Shared history**); scoped per signed-in user when opt-in Microsoft Entra sign-in is enabled (labeled **Recent chats**). |
 
 **Chat** can't change an agent's instructions, tools, or model. That's a
 [developer or operator task](lab-configuration-and-cost.md#workspace-configuration).
 
-Preparing a setup in **Build your own** doesn't create Azure resources.
+Preparing a setup in the **Agent library** doesn't create Azure resources.
 Publishing is opt-in, costs money, and needs the
 [operator setup](agent-creation.md#enable-publication).
 
@@ -106,9 +115,9 @@ instead of demonstrating them all.
 | [Purchasing & Orders](demos.md#purchasing-and-orders) | **Available** | `purchasing-order-assistant` (Hosted Agent, MCP-backed, Chat & **Voice Live** at `/#voice`): catalog pricing, bulk discounts, budget overruns, anti-split-order refusal, 3-quote bid checks, and `UNSENT DRAFT` purchase request. |
 
 For hands-free spoken demonstrations (or zero-credential simulated calls), open
-**Try an agent** > **Voice Live** (`/#voice`) with **Customer Support** or
+**Agent library** > **Voice** (`/#voice`) on **Customer Support** or
 **Purchasing & Orders**. To check live service health or walk through private
-Azure networking and traffic flows with zero model calls, open primary sidebar
+Azure networking and traffic flows with zero model calls, open sidebar
 **Troubleshoot** (`/#architecture`).
 
 All four flagship templates sit in the **Cross-sector** (`cross-sector`) group
@@ -131,8 +140,8 @@ Live model execution still incurs charges. See [Storage and cost](lab-configurat
 
 The frontend uses React 19, TypeScript, Vite, Lucide icons, and custom
 Fluent-inspired CSS, not the Fluent UI component library. Neutral surfaces and
-blue actions are shared across **Try an agent**, **Build your own**,
-**Overview**, **Troubleshoot**, performance, history, and the request log.
+blue actions are shared across **Evaluate**, **Agent library**,
+**Overview**, **Troubleshoot**, history, and the request log.
 Playwright covers desktop workflows. The Python backend uses FastAPI,
 Pydantic validation, and async Azure SDKs for Foundry and Cosmos DB. To build or
 test the UI, see the [frontend guide](../workbench/frontend/README.md).

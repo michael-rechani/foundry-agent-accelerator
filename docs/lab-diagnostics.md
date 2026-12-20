@@ -344,7 +344,7 @@ lab_budget = {
 Alerts fire at 50%, 80%, and 100% actual spend plus 100% forecasted spend,
 notifying operational action groups plus any `contact_emails` (planning fails
 without a recipient) and setting `WORKBENCH_BUDGET_ALERTS_ENABLED=true` so the
-Lab's **Performance & pricing** page shows budget status. Budgets are free,
+Lab's **Performance & pricing** tab on **Evaluate** shows budget status. Budgets are free,
 warn only (never stop resources or calls), lag spend by 8–24 hours, and cover
 only the Lab resource group — Foundry, Cosmos DB, and network resource groups
 need separate budgets. Leave `lab_budget` unset (default) to create no budget.

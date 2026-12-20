@@ -75,9 +75,7 @@ export function ArchitectureRecentRequests({
       </div>
       {recentRequests.length === 0 ? (
         <div className="arch-trace-empty">
-          <p>
-            Send a message in Try an agent to trace live hops and timings here.
-          </p>
+          <p>Send a message in Chat to trace live hops and timings here.</p>
           {onTryAgent && (
             <button
               type="button"
@@ -85,7 +83,7 @@ export function ArchitectureRecentRequests({
               onClick={onTryAgent}
             >
               <MessageSquare size={12} aria-hidden="true" />
-              <span>Try an agent to capture a real trace</span>
+              <span>Open Chat to capture a real trace</span>
             </button>
           )}
         </div>

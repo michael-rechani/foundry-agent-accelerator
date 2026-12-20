@@ -208,7 +208,7 @@ not recomputed from per-run rows, because no per-run rows were committed. Their
 
 ### See reports in the Lab
 
-With **Developer tools** on, **Diagnostics** > **Experiments** (`/#experiments`)
+**Evaluate** (`/#experiments`) is always visible in the sidebar, and **Performance & pricing** is a tab on it. It
 shows a report as one plain sentence, a verdict and three numbers: quality,
 speed and cost. Pick a report and a setup to compare with the baseline. Open
 **Details** for the rest, and **What this doesn't show** for the caveats.

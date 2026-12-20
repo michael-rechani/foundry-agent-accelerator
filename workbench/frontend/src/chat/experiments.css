@@ -97,7 +97,8 @@
   font-weight: 600;
   white-space: nowrap;
 }
-.exp-chip-ok {
+.exp-chip-ok,
+.exp-chip-improvement {
   background: var(--success-bg);
   color: var(--success-fg);
 }

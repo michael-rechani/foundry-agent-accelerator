@@ -2,6 +2,9 @@ import {
   ArrowRight,
   AudioLines,
   Check,
+  FlaskConical,
+  Gauge,
+  Library,
   MessageSquare,
   Plus,
   SlidersHorizontal,
@@ -12,44 +15,9 @@ import { agentIcons, fallbackAgentIcon } from './agent-icons'
 import { isAutoRouteId } from './auto-route'
 import type { View } from './ChatSidebar'
 import { demoScenarios, type DemoScenario } from './demo-scenarios'
+import { VOICE_TEMPLATE_IDS, describeShowcaseRuntime } from './agent-runtime'
 import type { Agent } from './workspace-config'
 import './chat/showcase-polish.css'
-
-const VOICE_TEMPLATE_IDS = new Set([
-  'customer-support-escalation',
-  'purchasing-order-assistant',
-])
-
-type ShowcaseRuntimeMeta = {
-  kind: 'hosted' | 'prompt'
-  label: string
-}
-
-function describeShowcaseRuntime(agent: Agent): ShowcaseRuntimeMeta | null {
-  const toolCount = Object.keys(agent.tools).length
-  if (agent.agent_kind === 'prompt') {
-    return {
-      kind: 'prompt',
-      label:
-        toolCount > 0
-          ? `Prompt \u00b7 ${toolCount} ${toolCount === 1 ? 'tool' : 'tools'}`
-          : 'Prompt \u00b7 Zero container',
-    }
-  }
-  if (toolCount > 0) {
-    return {
-      kind: 'hosted',
-      label: `Hosted \u00b7 ${toolCount} ${toolCount === 1 ? 'tool' : 'tools'}`,
-    }
-  }
-  if (agent.agent_kind === 'hosted') {
-    return {
-      kind: 'hosted',
-      label: 'Hosted \u00b7 Container runtime',
-    }
-  }
-  return null
-}
 
 export function TryModeBar({
   view,
@@ -59,7 +27,7 @@ export function TryModeBar({
   onView: (view: 'chat' | 'voice') => void
 }) {
   return (
-    <nav className="mode-subbar" aria-label="Try an agent">
+    <nav className="mode-subbar" aria-label="Chat or voice">
       <div className="mode-subbar-tabs">
         <button
           type="button"
@@ -94,12 +62,21 @@ export function BuildModeBar({
   hasDesigner: boolean
   canCreate: boolean
   publishedCount?: number
-  onView: (view: 'build' | 'create') => void
+  onView: (view: 'library' | 'build' | 'create') => void
   onOpenPublished: () => void
 }) {
+  if (!hasDesigner && !canCreate && publishedCount === undefined) return null
   return (
-    <nav className="mode-subbar" aria-label="Build your own">
+    <nav className="mode-subbar" aria-label="Agent library">
       <div className="mode-subbar-tabs">
+        <button
+          type="button"
+          aria-current={view === 'library' ? 'page' : undefined}
+          onClick={() => onView('library')}
+        >
+          <Library size={15} aria-hidden="true" />
+          <span>Agents</span>
+        </button>
         {hasDesigner && (
           <button
             type="button"
@@ -130,6 +107,37 @@ export function BuildModeBar({
             <small>{publishedCount}</small>
           </button>
         )}
+      </div>
+    </nav>
+  )
+}
+
+export function EvaluateModeBar({
+  view,
+  onView,
+}: {
+  view: View
+  onView: (view: 'experiments' | 'performance') => void
+}) {
+  return (
+    <nav className="mode-subbar" aria-label="Evaluate">
+      <div className="mode-subbar-tabs">
+        <button
+          type="button"
+          aria-current={view === 'experiments' ? 'page' : undefined}
+          onClick={() => onView('experiments')}
+        >
+          <FlaskConical size={15} aria-hidden="true" />
+          <span>Experiments</span>
+        </button>
+        <button
+          type="button"
+          aria-current={view === 'performance' ? 'page' : undefined}
+          onClick={() => onView('performance')}
+        >
+          <Gauge size={15} aria-hidden="true" />
+          <span>Performance & pricing</span>
+        </button>
       </div>
     </nav>
   )

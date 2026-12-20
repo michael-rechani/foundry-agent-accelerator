@@ -38,6 +38,7 @@ import {
 
 const verdictIcons = {
   ok: CircleCheck,
+  improvement: CircleCheck,
   regression: CircleAlert,
   inconclusive: CircleDashed,
 }
@@ -238,6 +239,11 @@ const threeNumbers: Measure<ExperimentResult>[] = [
     },
   },
   {
+    label: 'Slow replies',
+    sub: '95th percentile',
+    get: (result) => measured(result.latency_s?.p95, seconds),
+  },
+  {
     label: 'Cost',
     sub: 'Per 100 conversations',
     get: (result) => measured(result.cost_per_100_conversations_usd, dollars),
@@ -246,11 +252,6 @@ const threeNumbers: Measure<ExperimentResult>[] = [
 ]
 
 const moreMeasures: Measure<ExperimentResult>[] = [
-  {
-    label: 'Slow replies',
-    sub: '95th percentile',
-    get: (result) => measured(result.latency_s?.p95, seconds),
-  },
   {
     label: 'First reply',
     get: (result) => measured(result.latency_s?.first_reply_p50, seconds),
@@ -665,12 +666,31 @@ export function ExperimentsView({ preview }: { preview: boolean }) {
   return (
     <main className="secondary-view experiments-view">
       <div className="section-heading">
-        <h1>Experiments</h1>
+        <h1>Evaluate</h1>
         <p>
-          Compare saved test runs side by side. This page only reads saved
-          reports; it never calls Azure or runs a test.
+          Compare setups and measure quality, speed and cost, with evidence from
+          saved test runs. This page only reads reports; it never calls Azure or
+          runs a test.
         </p>
       </div>
+      <details className="configuration-guide exp-how">
+        <summary>How it works and how to run one</summary>
+        <ul>
+          <li>
+            An experiment runs several setups of an agent on the same test
+            cases, then compares each one with a baseline.
+          </li>
+          <li>
+            Preview the plan and its cost offline with{' '}
+            <code>python evaluations/experiments.py plan</code>. Nothing is
+            sent.
+          </li>
+          <li>
+            A live run costs money and needs approval. The steps are in{' '}
+            <code>docs/experiments.md</code>.
+          </li>
+        </ul>
+      </details>
       {listError ? null : !reports ? (
         <p role="status" className="exp-quiet">
           Loading reports&hellip;

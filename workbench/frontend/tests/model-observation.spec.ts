@@ -3,7 +3,7 @@ import { docsScreenshot } from './fixtures'
 import { openDetails, openWorkspace, send } from './helpers/chat-lab'
 import { support } from './helpers/catalog'
 import { openLibrary, openPreviewInChat } from './helpers/library-lab'
-import { openBuild, openChat, workspaceNav } from './helpers/navigation'
+import { openBuild, openChat, openPerformance } from './helpers/navigation'
 
 test.use({ storageState: { cookies: [], origins: [] } })
 
@@ -167,9 +167,7 @@ test('hosted answers record valid model observations in details, history, and Pe
     hostedObserved,
   )
 
-  await workspaceNav(page)
-    .getByRole('button', { name: 'Performance & pricing', exact: true })
-    .click()
+  await openPerformance(page)
   const breakdown = page.getByRole('table', { name: 'Models & routing' })
   await expect(breakdown.locator('tbody tr')).toHaveCount(1)
   await expect(breakdown.locator('tbody tr').first()).toContainText(
@@ -331,9 +329,7 @@ test('benchmark model selector switches models and Performance breaks down routi
   expect(state.chat[2].model).toBe('gpt-4.1')
 
   // Switching to a hosted/ready agent hides the benchmark selector and omits `model`.
-  await workspaceNav(page)
-    .getByRole('button', { name: 'Performance & pricing', exact: true })
-    .click()
+  await openPerformance(page)
 
   const breakdown = page.getByRole('table', { name: 'Models & routing' })
   await expect(breakdown).toBeVisible()
@@ -394,9 +390,7 @@ test('hosted chat hides benchmark selector even when preview benchmark_models ex
   expect('model' in state.requests[0]).toBe(false)
 
   await page.getByRole('switch', { name: /Developer tools/ }).check()
-  await workspaceNav(page)
-    .getByRole('button', { name: 'Performance & pricing', exact: true })
-    .click()
+  await openPerformance(page)
   await expect(
     page.getByRole('region', { name: 'Models & routing' }),
   ).toContainText(
@@ -467,9 +461,7 @@ test('Performance reference prices estimate routed GA models, flag unpriced prev
   await page.getByRole('button', { name: 'Send message' }).click()
   await expect(page.locator('.assistant-message')).toHaveCount(1)
 
-  await workspaceNav(page)
-    .getByRole('button', { name: 'Performance & pricing', exact: true })
-    .click()
+  await openPerformance(page)
 
   const cost = page.getByRole('region', { name: 'Token usage and cost' })
   // Manual rates remain empty until the user explicitly applies them.

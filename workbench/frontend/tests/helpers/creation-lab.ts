@@ -503,10 +503,7 @@ export async function navigate(page: Page, name: string) {
     return followLink(page, '#create')
   }
   if (name === 'Chat') {
-    await workspaceNav(page)
-      .getByRole('button', { name: 'Try an agent', exact: true })
-      .click()
-    return
+    return followLink(page, '#chat')
   }
   await workspaceNav(page).getByRole('button', { name, exact: true }).click()
 }

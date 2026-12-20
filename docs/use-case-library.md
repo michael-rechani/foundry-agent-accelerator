@@ -27,7 +27,7 @@ checked by `workbench/use_case_library.py`.
 
 - **Try it:** open Chat (`/#chat`) with `agent_id` and offer `example_prompts`.
 - **Test it:** use `dataset_refs` for an experiment and `scorecard_ref` for the recorded results.
-- **Make your own:** link to Build your own (`/#build`). Nothing is prefilled. See [agent creation](agent-creation.md).
+- **Make your own:** link to **Agent library** > **Design in plain English** (`/#build`). Nothing is prefilled. See [agent creation](agent-creation.md).
 
 ## Change the library
 

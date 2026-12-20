@@ -231,7 +231,7 @@ for something the agent can do, or `support` (**Supports the agent**) for
 something it runs on, such as memory, storage, or a cache. The **What can I
 build?** guide (`LabGuide.tsx`) reads the same file, so a newly built add-on
 package appears there with no other change. (The retired standalone `/#addons`
-tab now falls back gracefully to `/#chat`, and the seven unbuilt manifest-only
+tab now falls back gracefully to `/#experiments`, and the seven unbuilt manifest-only
 stubs were pruned so `addons/` holds only real packages: `knowledge-search` and
 `code-interpreter`.)
 

@@ -294,7 +294,7 @@ test('Lab Troubleshoot opens via #architecture and Operations Overview with focu
   ).toHaveCount(0)
   await expect(page.locator('.arch-explorer')).not.toContainText('Illustrative')
   await expect(page.locator('.arch-trace-empty')).toContainText(
-    'Send a message in Try an agent to trace live hops and timings here.',
+    'Send a message in Chat to trace live hops and timings here.',
   )
 
   // 4) Zero inline style attributes anywhere in the explorer (strict CSP)
@@ -1077,11 +1077,11 @@ test('Guided Fault & Flow Walkthrough, live probe latency pills, Replay wave, Co
   )
   await expect(page.locator('g[data-latency-node="aca"]')).toContainText('14ms')
 
-  // Cold empty state shows Guided Walkthrough strip and Try an agent CTA
+  // Cold empty state shows Guided Walkthrough strip and Open Chat CTA
   const walkthroughBar = page.locator('.arch-walkthrough-bar')
   await expect(walkthroughBar).toBeVisible()
   await expect(
-    page.getByRole('button', { name: /Try an agent to capture a real trace/ }),
+    page.getByRole('button', { name: /Open Chat to capture a real trace/ }),
   ).toBeVisible()
 
   const healthyBtn = walkthroughBar.getByRole('button', {
@@ -1180,9 +1180,9 @@ test('Guided Fault & Flow Walkthrough, live probe latency pills, Replay wave, Co
   await expect(walkthroughBar).not.toHaveClass(/is-simulating/)
   await expect(page.locator('.arch-sim-badge')).toHaveCount(0)
 
-  // Empty-state CTA returns cleanly to Try an agent (#chat)
+  // Empty-state CTA returns cleanly to Chat (#chat)
   await page
-    .getByRole('button', { name: /Try an agent to capture a real trace/ })
+    .getByRole('button', { name: /Open Chat to capture a real trace/ })
     .click()
   await expect(
     page.getByRole('textbox', { name: 'Message', exact: true }),
@@ -1308,9 +1308,7 @@ test('One-click Trace live hops, Diagnose on live map, and RequestLog Trace deep
   await expect(page.locator('.arch-sim-badge')).toHaveCount(0)
 
   // Clicking the same Trace live hops button a second time still re-triggers cleanly
-  await workspaceNav(page)
-    .getByRole('button', { name: 'Try an agent', exact: true })
-    .click()
+  await followLink(page, '#chat')
   await page.getByRole('button', { name: 'Trace live hops' }).click()
   await expect(page.locator('.arch-hud')).toContainText(
     'Healthy end-to-end reply',
@@ -1320,9 +1318,7 @@ test('One-click Trace live hops, Diagnose on live map, and RequestLog Trace deep
   ).toHaveAttribute('title', /req-ok-trace-1/)
 
   // 2. Return to chat, trigger a 429 error, and click "Diagnose on live map"
-  await workspaceNav(page)
-    .getByRole('button', { name: 'Try an agent', exact: true })
-    .click()
+  await followLink(page, '#chat')
   await page
     .getByRole('textbox', { name: 'Message', exact: true })
     .fill('Run second check under quota pressure')

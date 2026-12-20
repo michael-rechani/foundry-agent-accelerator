@@ -58,7 +58,7 @@ export function PerformanceView({
   return (
     <main className="secondary-view">
       <div className="section-heading">
-        <h1>Performance</h1>
+        <h1>Performance &amp; pricing</h1>
         <p>
           Live response times and token usage for this browser tab (resets on
           reload).
@@ -237,10 +237,8 @@ export function PerformanceView({
         </div>
       )}
       <p className="table-note">
-        Want to compare agents? Pick a specialist in{' '}
-        <strong>Try an agent</strong> or open a template under{' '}
-        <strong>Build your own</strong> to check <strong>Test results</strong>{' '}
-        for recorded accuracy, latency, and cost.
+        Want to compare agents? Open <strong>Experiments</strong> for recorded
+        quality, speed and cost across setups.
       </p>
     </main>
   )

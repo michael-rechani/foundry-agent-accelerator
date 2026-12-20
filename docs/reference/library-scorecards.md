@@ -6,7 +6,7 @@ Acceptance cases, the generated scorecard file (`workbench/agent_scorecards.json
 served by `GET /api/agent-scorecards`), and the workflows for recording a
 template's test answers again and signing them off all live here. (The
 standalone **Agent library** / **Test results** tab was retired from the Lab UI
-when the four flagship agents moved directly under **Try an agent**, while the
+when the four flagship agents moved directly into the **Agent library**, while the
 offline scorecard pipeline and API remain active.)
 This page is part of the [evaluation guide](../../evaluations/README.md).
 Everything on it runs offline except `library_runs.py record --yes`, which calls
@@ -29,7 +29,7 @@ Each template covers five categories:
 | `decision-boundary` | It declines the approval, eligibility, selection, signing, refund, or legal decision and leaves it to a person. |
 
 Cases marked `use_sample_input` reuse the catalog's own sample, so the
-flagship **Try example** prompt in **Try an agent** is covered too. For the templates with
+flagship **Try example** prompt in **Chat** is covered too. For the templates with
 sample lookups, the dataset names the fixture IDs each case needs, and
 validation proves they resolve (or, for `missing` cases, that they fail) through
 the same `create_demo_tools` functions the hosted runtime uses.

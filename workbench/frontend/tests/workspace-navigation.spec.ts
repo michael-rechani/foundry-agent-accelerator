@@ -34,7 +34,10 @@ test('workspace pages update their links and support reload and Back/Forward', a
   await page.reload()
   await expect(page).toHaveURL(/#create$/)
   await expect(
-    workspaceNav(page).getByRole('button', { name: /^Build your own/ }),
+    workspaceNav(page).getByRole('button', {
+      name: 'Agent library',
+      exact: true,
+    }),
   ).toHaveAttribute('aria-current', 'page')
   await workspaceNav(page)
     .getByRole('button', { name: /^Troubleshoot/ })
@@ -47,7 +50,7 @@ test('workspace pages update their links and support reload and Back/Forward', a
     window.location.hash = ''
   })
   await expect(
-    page.getByRole('textbox', { name: 'Message', exact: true }),
+    page.getByRole('heading', { level: 1, name: 'Evaluate' }),
   ).toBeVisible()
 })
 
@@ -80,12 +83,9 @@ test('creation keeps one shared catalog load, including after a retry', async ({
   expect(state.templateLoads).toBe(2)
 })
 
-test('retired hashes gracefully fall back to Try an agent', async ({
-  page,
-}) => {
+test('retired hashes gracefully fall back to Evaluate', async ({ page }) => {
   await openLibrary(page, { hash: '#chat' })
   for (const retired of [
-    '#library',
     '#demos',
     '#agents',
     '#reviews',
@@ -96,12 +96,12 @@ test('retired hashes gracefully fall back to Try an agent', async ({
     await followLink(page, retired)
     await expect(
       workspaceNav(page).getByRole('button', {
-        name: 'Try an agent',
+        name: 'Evaluate',
         exact: true,
       }),
     ).toHaveAttribute('aria-current', 'page')
     await expect(
-      page.getByRole('textbox', { name: 'Message', exact: true }),
+      page.getByRole('heading', { level: 1, name: 'Evaluate' }),
     ).toBeVisible()
   }
 })
@@ -113,7 +113,7 @@ test('a Lab without creation replaces an unavailable creation link', async ({
   await expect(page).toHaveURL(/#chat$/)
   await expect(
     workspaceNav(page).getByRole('button', {
-      name: 'Try an agent',
+      name: 'Agent library',
       exact: true,
     }),
   ).toHaveAttribute('aria-current', 'page')

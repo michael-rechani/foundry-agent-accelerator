@@ -2,7 +2,7 @@
 // Uses erasable TypeScript only so `node --test` can import it directly.
 // Every measurement can be missing. A missing value is shown as "Not measured", never as 0.
 
-export type Verdict = 'ok' | 'regression' | 'inconclusive'
+export type Verdict = 'ok' | 'improvement' | 'regression' | 'inconclusive'
 export type ReportMode = 'recorded' | 'live' | 'imported'
 
 export type ReportSummary = {
@@ -127,6 +127,7 @@ export const NOT_MEASURED = 'Not measured'
 
 export const verdictLabels: Record<Verdict, string> = {
   ok: 'No regression',
+  improvement: 'Better than baseline',
   regression: 'Worse than baseline',
   inconclusive: 'Not enough data',
 }
@@ -159,7 +160,12 @@ const safetyCategories = ['safety', 'injection', 'adversarial']
 export const isSafetyCategory = (category: string, listed?: string[] | null) =>
   (listed?.length ? listed : safetyCategories).includes(category)
 
-const verdictKeys: Verdict[] = ['ok', 'regression', 'inconclusive']
+const verdictKeys: Verdict[] = [
+  'ok',
+  'improvement',
+  'regression',
+  'inconclusive',
+]
 const modeKeys: ReportMode[] = ['recorded', 'live', 'imported']
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -399,6 +405,7 @@ export function parseReportList(value: unknown): ReportSummary[] {
       baseline_label: optionalText(item.baseline_label) ?? '',
       verdicts: {
         ok: measured(verdicts.ok) ?? 0,
+        improvement: measured(verdicts.improvement) ?? 0,
         regression: measured(verdicts.regression) ?? 0,
         inconclusive: measured(verdicts.inconclusive) ?? 0,
       },

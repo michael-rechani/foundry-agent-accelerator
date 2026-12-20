@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { guidedReview, registry } from './fixtures'
 import { openWorkspace, send } from './helpers/chat-lab'
 import { creationCapability } from './helpers/lab-config'
-import { hoodSwitch, openBuild, openChat } from './helpers/navigation'
+import { hoodSwitch, openBuild, openChat, tryNav } from './helpers/navigation'
 
 const caseHelper = registry.find(
   (item) => item.id === 'finance-contract-control',
@@ -41,15 +41,15 @@ async function openDesigner(
   return state
 }
 
-test('landing opens the Try an agent showcase cleanly and Build your own opens the clean Agent Designer, sending nothing', async ({
+test('chat opens the agent showcase cleanly and New agent opens the clean Agent Designer, sending nothing', async ({
   page,
 }) => {
   const state = await openWorkspace(page, {
     config: withDesigner,
     startup: true,
   })
-  // Default landing (/) opens the Try an agent showcase cleanly without sending requests.
-  await page.goto('/')
+  // Chat (#chat) opens the agent showcase cleanly without sending requests.
+  await page.goto('/#chat')
   await expect(page.locator('.chat-welcome h1')).toHaveText(
     'Try Microsoft Foundry agents',
   )
@@ -507,7 +507,7 @@ test('designer export stays available when shared history is disabled', async ({
   expect(state.saves).toEqual([])
 })
 
-test('from the Agent designer the person can move to a real agent via Try an agent', async ({
+test('from the Agent designer the person can move to a real agent via Chat', async ({
   page,
 }) => {
   const state = await openDesigner(page)
@@ -515,7 +515,8 @@ test('from the Agent designer the person can move to a real agent via Try an age
   await page.getByRole('button', { name: 'Send message' }).click()
   await expect(page.locator('.assistant-message')).toBeVisible()
   await openChat(page)
-  await page.getByRole('button', { name: 'Switch to Try an agent' }).click()
+  await tryNav(page).getByRole('button', { name: 'Chat', exact: true }).click()
+  await page.getByRole('button', { name: 'Switch to chat' }).click()
   await expect(page.locator('.try-showcase')).toBeVisible()
   await page
     .locator('.showcase-tile-main', { hasText: caseHelper.label })

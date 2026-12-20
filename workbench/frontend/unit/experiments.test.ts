@@ -262,6 +262,7 @@ describe('experiment drill-downs', () => {
       ok: 'No regression',
       regression: 'Worse than baseline',
       inconclusive: 'Not enough data',
+      improvement: 'Better than baseline',
     })
     assert.equal(modeWords.imported, 'Imported')
   })
