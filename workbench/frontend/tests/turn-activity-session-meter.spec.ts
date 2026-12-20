@@ -222,7 +222,7 @@ test('session meter stays visible without Under the hood, formats tokens and cac
   // Navigate to Performance via Set rates, configure input + output + cached input rates, and return to Chat.
   await meter.getByRole('button', { name: 'Set rates' }).click()
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Performance' }),
+    page.getByRole('heading', { level: 1, name: 'Performance & pricing' }),
   ).toBeVisible()
   await page.getByLabel('Input rate per 1M tokens', { exact: true }).fill('2')
   await page.getByLabel('Output rate per 1M tokens').fill('10')

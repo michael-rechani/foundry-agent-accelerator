@@ -8,7 +8,7 @@ service, and it imports nothing from the Lab, so it is safe to run anywhere.
 An entry links to the Lab like this:
   Try it        open Chat (/#chat) with agent_id, and offer example_prompts
   Test it       dataset_refs (Experiments datasets) and scorecard_ref (the recorded test results)
-  Make your own the existing Build your own page (/#build); nothing is prefilled
+  Make your own Agent library > Design in plain English page (/#build); nothing is prefilled
 """
 import json
 import re

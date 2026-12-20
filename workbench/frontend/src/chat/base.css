@@ -46,3 +46,7 @@ h2,
 p {
   margin: 0;
 }
+
+main [tabindex='-1']:focus {
+  outline: none;
+}

@@ -350,6 +350,7 @@ def summarize(report):
         "case_count": report["dataset"]["case_count"],
         "config_count": len(report["configs"]),
         "baseline_label": labels[report["baseline_config_id"]],
+        "agents": sorted({config["agent"] for config in report["configs"]}),
         "verdicts": {verdict: verdicts.get(verdict, 0) for verdict in sorted(VERDICTS)},
     }
 

@@ -523,8 +523,7 @@ export function SpecTestPanel({
               ) : (
                 <p className="agent-spec-note">
                   {MAX_REVISIONS} revisions is the limit here. Read the failed
-                  answers and change the instructions yourself in Build your
-                  own.
+                  answers and change the instructions yourself in the designer.
                 </p>
               )}
             </div>

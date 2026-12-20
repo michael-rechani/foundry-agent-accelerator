@@ -240,7 +240,7 @@ export function TryShowcase({
                   <button
                     type="button"
                     className="showcase-action showcase-action-customize try-card-action-remix"
-                    aria-label={`Customize ${item.label} in Build your own`}
+                    aria-label={`Customize ${item.label} in the designer`}
                     disabled={disabled}
                     onClick={() => onCustomize(item)}
                   >

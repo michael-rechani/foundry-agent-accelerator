@@ -211,7 +211,7 @@ export function ChatTopbar({
                   className="agent-info-panel"
                   aria-label="Selected agent guide"
                 >
-                  <h2>{agent.label}</h2>
+                  <p className="agent-info-title">{agent.label}</p>
                   {ownerDetail(agent.created_by) && (
                     <p className="agent-owner-note">
                       Created by {ownerDetail(agent.created_by)}

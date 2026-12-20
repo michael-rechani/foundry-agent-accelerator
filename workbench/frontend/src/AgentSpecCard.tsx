@@ -226,7 +226,7 @@ export function AgentSpecCard({
               className="library-secondary"
               onClick={onCreateFromTemplate}
             >
-              Start from {templateLabel} in Build your own{' '}
+              Start from {templateLabel} in the Agent library{' '}
               <ArrowRight size={16} aria-hidden="true" />
             </button>
           </div>

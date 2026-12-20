@@ -66,9 +66,14 @@ export function ArchitectureRecentRequests({
         </div>
         <div className="arch-stat-box">
           <div className="arch-stat-num">
-            {avgLatencyMs === null
-              ? '—'
-              : `${(avgLatencyMs / 1000).toFixed(1)}s`}
+            {avgLatencyMs === null ? (
+              <>
+                <span aria-hidden="true">{'\u2014'}</span>
+                <span className="visually-hidden">Not reported</span>
+              </>
+            ) : (
+              `${(avgLatencyMs / 1000).toFixed(1)}s`
+            )}
           </div>
           <div className="arch-stat-lbl">Avg time</div>
         </div>

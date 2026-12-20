@@ -41,6 +41,10 @@
     border-color 0.15s;
 }
 
+.mode-subbar-tabs button:focus-visible {
+  outline-offset: -2px;
+}
+
 .mode-subbar-tabs button:hover {
   color: var(--text);
 }

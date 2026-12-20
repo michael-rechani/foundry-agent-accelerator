@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import './chat.css'
 import {
   resolveBenchmarkModels,
@@ -12,7 +12,7 @@ import { ContinueDialog } from './ContinueDialog'
 import { AgentCreationWorkspace } from './AgentCreationWorkspace'
 import { useCreatedAgents } from './agent-creation-client'
 import { ChatSidebar, type View } from './ChatSidebar'
-import { buildViews, evaluateViews, traceIdForHash } from './navigation'
+import { buildViews, crumbs, evaluateViews, traceIdForHash } from './navigation'
 import { BuildModeBar, EvaluateModeBar, TryModeBar } from './TryShowcase'
 import { AgentLibrary } from './AgentLibrary'
 import { ChatTopbar } from './ChatTopbar'
@@ -24,6 +24,8 @@ import { ChatToast, type ToastTone } from './ChatToast'
 import { HistoryView, type SavedChat } from './HistoryView'
 import { PerformanceView } from './PerformanceView'
 import { ExperimentsView } from './ExperimentsView'
+import { useReportList } from './experiments-client'
+import { reportForAgent } from './experiments'
 import type { Measurement } from './performance-stats'
 import { RequestLog } from './RequestLog'
 import { OperationsView } from './OperationsView'
@@ -71,6 +73,29 @@ export default function ChatWorkspace() {
     retry: retryConfig,
   } = useWorkspaceConfig()
   const { view, setView } = useChatView(config)
+  const reportList = useReportList(view === 'library' || view === 'experiments')
+  const [evaluateReportId, setEvaluateReportId] = useState('')
+  const firstView = useRef(true)
+  useEffect(() => {
+    const [section, page] = crumbs[view]
+    document.title = `${page} · ${section} · ${config?.title || 'Foundry Agent Lab'}`
+  }, [view, config?.title])
+  useEffect(() => {
+    if (firstView.current) {
+      firstView.current = false
+      return
+    }
+    // Move focus to the new page so keyboard and screen reader users land on it.
+    const frame = requestAnimationFrame(() => {
+      const target =
+        document.querySelector<HTMLElement>('main h1') ??
+        document.querySelector<HTMLElement>('main')
+      if (!target) return
+      target.tabIndex = -1
+      target.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [view])
   const {
     library,
     previewCapability,
@@ -540,9 +565,9 @@ export default function ChatWorkspace() {
         setTimeout(() => editor.current?.focus(), 0)
       }
       confirmClear(
-        `Customize ${target.label} in Build your own?`,
+        `Customize ${target.label} in the designer?`,
         'Customize agent',
-        'Opening Build your own loads this flagship blueprint in the Live Agent Canvas.',
+        'Opening the designer loads this flagship blueprint in the Live Agent Canvas.',
         load,
         agentLabel(selected),
       )
@@ -701,6 +726,7 @@ export default function ChatWorkspace() {
         }
         onView={(next) => {
           setTraceTarget((prev) => (prev.id ? { ...prev, id: null } : prev))
+          setEvaluateReportId('')
           setView(next)
         }}
         onHistory={() => void listHistory()}
@@ -773,7 +799,7 @@ export default function ChatWorkspace() {
         {config && evaluateViews.includes(view) && (
           <EvaluateModeBar view={view} onView={setView} />
         )}
-        {config && (view === 'library' || buildViews.includes(view)) && (
+        {config && buildViews.includes(view) && (
           <BuildModeBar
             view={view}
             hasDesigner={!!designer}
@@ -901,7 +927,20 @@ export default function ChatWorkspace() {
             disabled={busy || historyBusy}
             onChat={(item) => newChat(item.id, true)}
             onVoice={openVoiceFor}
-            onEvaluate={() => setView('experiments')}
+            publishedCount={
+              config?.agent_creation ? createdAgents.records.length : undefined
+            }
+            evaluateTarget={(item) =>
+              reportForAgent(reportList.reports, item.id)
+            }
+            onEvaluate={(id) => {
+              setEvaluateReportId(id)
+              setView('experiments')
+            }}
+            onOpenPublished={() => {
+              setView('created')
+              void createdAgents.refresh()
+            }}
             onNewAgent={
               designer || (config?.agent_creation && !readOnlyEntra)
                 ? () => openBuild()
@@ -909,7 +948,10 @@ export default function ChatWorkspace() {
             }
           />
         ) : view === 'experiments' ? (
-          <ExperimentsView preview={config?.mode !== 'private'} />
+          <ExperimentsView
+            list={reportList}
+            requestedReport={evaluateReportId}
+          />
         ) : view === 'chat' || view === 'build' ? null : (
           <PerformanceView
             measurements={measurements}

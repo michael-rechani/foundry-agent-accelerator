@@ -157,7 +157,7 @@ test('bundled fictional inputs stay aligned with the downloadable demo sources',
   }
 })
 
-test('flagship Customize opens Build your own with the Live Agent Canvas preloaded and sends nothing', async ({
+test('flagship Customize opens the designer with the Live Agent Canvas preloaded and sends nothing', async ({
   page,
 }) => {
   const state = await openWorkspace(page, {
@@ -176,21 +176,21 @@ test('flagship Customize opens Build your own with the Live Agent Canvas preload
   for (const agent of registry) {
     await expect(
       page.getByRole('button', {
-        name: `Customize ${agent.label} in Build your own`,
+        name: `Customize ${agent.label} in the designer`,
       }),
     ).toBeVisible()
   }
 
-  // Typing a draft triggers confirmation before leaving to Build your own.
+  // Typing a draft triggers confirmation before leaving to the designer.
   const editor = page.getByRole('textbox', { name: 'Message', exact: true })
   await editor.fill('Unsent draft before customizing')
   await page
     .getByRole('button', {
-      name: 'Customize Finance & Billing in Build your own',
+      name: 'Customize Finance & Billing in the designer',
     })
     .click()
   const dialog = page.getByRole('dialog', {
-    name: 'Customize Finance & Billing in Build your own?',
+    name: 'Customize Finance & Billing in the designer?',
   })
   await expect(dialog).toBeVisible()
   await dialog.getByRole('button', { name: 'Cancel' }).click()
@@ -201,7 +201,7 @@ test('flagship Customize opens Build your own with the Live Agent Canvas preload
   // Confirming switches to #build with the Live Agent Canvas preloaded and composer empty.
   await page
     .getByRole('button', {
-      name: 'Customize Finance & Billing in Build your own',
+      name: 'Customize Finance & Billing in the designer',
     })
     .click()
   await dialog.getByRole('button', { name: 'Customize agent' }).click()
@@ -262,7 +262,7 @@ test('flagship Customize falls back to Create agent when designer is off', async
 
   await page
     .getByRole('button', {
-      name: 'Customize Document Assistant in Build your own',
+      name: 'Customize Document Assistant in the designer',
     })
     .click()
   await expect(page).toHaveURL(/#create$/)

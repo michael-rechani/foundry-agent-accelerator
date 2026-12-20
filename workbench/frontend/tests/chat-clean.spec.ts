@@ -36,7 +36,7 @@ async function openDesigner(
   await expect(page.locator('.try-showcase')).toBeVisible()
   await openBuild(page)
   await expect(page.locator('.chat-welcome h1')).toHaveText(
-    'Build your own agent',
+    'Design a new agent',
   )
   return state
 }
@@ -72,11 +72,11 @@ test('chat opens the agent showcase cleanly and New agent opens the clean Agent 
   ).toHaveCount(0)
   expect(state.requests).toEqual([])
 
-  // Build your own (#build) opens the clean Agent Designer with 3 starter chips.
+  // The designer (#build) opens the clean Agent Designer with 3 starter chips.
   await openBuild(page)
   await expect(page).toHaveURL(/#build$/)
   await expect(page.locator('.chat-welcome h1')).toHaveText(
-    'Build your own agent',
+    'Design a new agent',
   )
   await expect(page.locator('.conversation-view.is-empty')).toBeVisible()
   await expect(page.locator('.composer-area.centered')).toBeVisible()
@@ -112,7 +112,7 @@ test('chat opens the agent showcase cleanly and New agent opens the clean Agent 
   expect(state.requests).toEqual([])
 })
 
-test('picking a specific agent in Try an agent switches out of Agent Designer, New chat resets Try an agent, and Build your own returns to the designer', async ({
+test('picking a specific agent in the Agent library switches out of Agent Designer, New chat resets the chat, and the designer returns to the designer', async ({
   page,
 }) => {
   await openDesigner(page)
@@ -136,7 +136,7 @@ test('picking a specific agent in Try an agent switches out of Agent Designer, N
   await expect(page.locator('.agent-picker')).toContainText(guidedReview.label)
   await openBuild(page)
   await expect(page.locator('.chat-welcome h1')).toHaveText(
-    'Build your own agent',
+    'Design a new agent',
   )
   await expect(page.locator('.agent-picker')).toHaveCount(0)
 })
@@ -251,7 +251,7 @@ test('the Agent designer can end with a downloadable agent spec', async ({
     '"instructions"',
   )
   await expect(
-    card.getByRole('button', { name: /Build your own|Create agent/ }),
+    card.getByRole('button', { name: /Design a new agent|Create agent/ }),
   ).toHaveCount(0)
   await expect(card).toContainText(
     'Not publishable in this Lab — download below to run in your own Foundry project.',

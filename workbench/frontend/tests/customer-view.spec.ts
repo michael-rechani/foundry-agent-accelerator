@@ -45,11 +45,11 @@ test('the customer view keeps Troubleshoot visible in primary nav and hides deve
 
   await hoodSwitch(page).check()
   await expect(workspaceNav(page).locator('.nav-section-label')).toHaveText([
-    'Diagnostics',
+    'Developer tools',
   ])
   await expect(
     workspaceNav(page)
-      .getByRole('group', { name: 'Diagnostics' })
+      .getByRole('group', { name: 'Developer tools' })
       .getByRole('button'),
   ).toHaveText(['Overview', /^Request log/])
 

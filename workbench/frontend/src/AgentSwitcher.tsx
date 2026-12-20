@@ -210,7 +210,7 @@ export function AgentSwitcher({
               onBrowse()
             }}
           >
-            <Wand2 size={15} aria-hidden="true" /> Build your own agent
+            <Wand2 size={15} aria-hidden="true" /> New agent
           </button>
         </div>
       )}

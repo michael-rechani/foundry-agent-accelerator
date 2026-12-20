@@ -152,7 +152,7 @@ test('the test panel, a proposed revision and the accepted text in Create agent,
   })
 
   await expect(page.locator('.chat-welcome h1')).toHaveText(
-    'Build your own agent',
+    'Design a new agent',
   )
   await page
     .getByRole('textbox', { name: 'Message', exact: true })

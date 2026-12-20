@@ -37,7 +37,8 @@ export async function openBuild(page: Page) {
 // Published agents live in the Agent library -> "Published".
 export async function openMadeInLab(page: Page) {
   await openAgentLibrary(page)
-  await buildNav(page)
+  await page
+    .getByRole('main')
     .getByRole('button', { name: /^Published/ })
     .click()
 }

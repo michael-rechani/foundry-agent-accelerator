@@ -134,7 +134,7 @@ export function ChatSidebar({
     },
     {
       id: 'diagnostics',
-      label: 'Diagnostics',
+      label: 'Developer tools',
       hood: true,
       items: [
         { view: 'operations', label: 'Overview', icon: Activity },
@@ -246,11 +246,11 @@ export function ChatSidebar({
                       <Icon size={18} />
                       <span>{item.label}</span>
                       {item.alertCount !== undefined && item.alertCount > 0 ? (
-                        <span
-                          className="nav-alert-badge"
-                          aria-label={`${item.alertCount} ${item.alertCount === 1 ? 'alert' : 'alerts'}`}
-                        >
-                          {item.alertCount}
+                        <span className="nav-alert-badge">
+                          <span aria-hidden="true">{item.alertCount}</span>
+                          <span className="visually-hidden">
+                            {`${item.alertCount} ${item.alertCount === 1 ? 'alert' : 'alerts'}`}
+                          </span>
                         </span>
                       ) : item.count !== undefined ? (
                         <small>{item.count}</small>
@@ -270,11 +270,7 @@ export function ChatSidebar({
           <label className="hood-switch">
             <span>
               Developer tools
-              <small>
-                {hood
-                  ? 'Overview, request log & history'
-                  : 'Hidden in showcase view'}
-              </small>
+              <small>{hood ? 'Overview, request log & history' : 'Off'}</small>
             </span>
             <input
               type="checkbox"

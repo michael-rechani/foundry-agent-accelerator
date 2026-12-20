@@ -799,7 +799,9 @@ test('Live Troubleshooting Map reconciles healthy probes with earlier tab issues
     liveBar.getByRole('button', { name: /Foundry & Models/ }),
   ).toHaveAttribute('data-health', 'healthy')
   // Alert badge appears on the primary Troubleshoot nav item when an issue is present
-  await expect(workspaceNav(page).locator('.nav-alert-badge')).toHaveText('1')
+  await expect(
+    workspaceNav(page).locator('.nav-alert-badge .visually-hidden'),
+  ).toHaveText('1 alert')
   // Observatory link stays hidden when observability_url is unset
   await expect(
     page.getByRole('link', { name: /Open Observatory/ }),

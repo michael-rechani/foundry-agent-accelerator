@@ -24,7 +24,14 @@ const modelTokens = (row: ModelSummary) =>
   row.outputTokens !== null &&
   row.totalTokens !== null
     ? `${formatTokens(row.inputTokens)} / ${formatTokens(row.outputTokens)} / ${formatTokens(row.totalTokens)}`
-    : '—'
+    : null
+
+const NotReported = () => (
+  <>
+    <span aria-hidden="true">{'\u2014'}</span>
+    <span className="visually-hidden">Not reported</span>
+  </>
+)
 
 export function PerformanceView({
   measurements,
@@ -73,35 +80,55 @@ export function PerformanceView({
           .
         </p>
       )}
-      <div className="metric-strip metric-strip-4">
+      <dl className="metric-strip metric-strip-4">
         <div>
-          <MessageSquare size={18} />
-          <span>Completed</span>
-          <strong>{completed.length}</strong>
+          <dt>
+            <MessageSquare size={18} aria-hidden="true" />
+            <span>Completed</span>
+          </dt>
+          <dd>
+            <strong>{completed.length}</strong>
+          </dd>
         </div>
         <div>
-          <Clock3 size={18} />
-          <span>Average response</span>
-          <strong>
-            {average === null ? 'Not available' : seconds(average)}
-          </strong>
+          <dt>
+            <Clock3 size={18} aria-hidden="true" />
+            <span>Average response</span>
+          </dt>
+          <dd>
+            <strong>
+              {average === null ? 'Not available' : seconds(average)}
+            </strong>
+          </dd>
         </div>
         <div>
-          <Gauge size={18} />
-          <span>90th percentile</span>
-          <strong>{p90 === null ? 'Not available' : seconds(p90)}</strong>
+          <dt>
+            <Gauge size={18} aria-hidden="true" />
+            <span>Slowest 10% (p90)</span>
+          </dt>
+          <dd>
+            <strong>{p90 === null ? 'Not available' : seconds(p90)}</strong>
+          </dd>
         </div>
         <div>
-          <CircleAlert size={18} />
-          <span>Failed / timed out / stopped</span>
-          <strong>
-            {measurements.filter((item) => item.outcome === 'failed').length} /{' '}
-            {measurements.filter((item) => item.outcome === 'timed-out').length}
-            {' / '}
-            {measurements.filter((item) => item.outcome === 'stopped').length}
-          </strong>
+          <dt>
+            <CircleAlert size={18} aria-hidden="true" />
+            <span>Failed / timed out / stopped</span>
+          </dt>
+          <dd>
+            <strong>
+              {measurements.filter((item) => item.outcome === 'failed').length}{' '}
+              /{' '}
+              {
+                measurements.filter((item) => item.outcome === 'timed-out')
+                  .length
+              }
+              {' / '}
+              {measurements.filter((item) => item.outcome === 'stopped').length}
+            </strong>
+          </dd>
         </div>
-      </div>
+      </dl>
       <section className="model-breakdown" aria-labelledby="models-heading">
         <h2 className="request-heading" id="models-heading">
           Models &amp; routing
@@ -119,7 +146,7 @@ export function PerformanceView({
                     <th scope="col">Underlying model</th>
                     <th scope="col">Requests</th>
                     <th scope="col">Avg response</th>
-                    <th scope="col">P90</th>
+                    <th scope="col">Slowest 10% (p90)</th>
                     <th scope="col">Tokens (in / out / total)</th>
                   </tr>
                 </thead>
@@ -150,7 +177,9 @@ export function PerformanceView({
                         {seconds(row.averageMs)}
                       </td>
                       <td className="model-numeric">{seconds(row.p90Ms)}</td>
-                      <td className="model-numeric">{modelTokens(row)}</td>
+                      <td className="model-numeric">
+                        {modelTokens(row) ?? <NotReported />}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -207,7 +236,9 @@ export function PerformanceView({
                       <td>{item.agent}</td>
                       <td>
                         {modelLabel === '—' ? (
-                          <span className="model-muted">—</span>
+                          <span className="model-muted">
+                            <NotReported />
+                          </span>
                         ) : (
                           <code className="model-code">{modelLabel}</code>
                         )}
@@ -228,7 +259,7 @@ export function PerformanceView({
       ) : (
         <div className="metrics-empty">
           <Activity size={30} strokeWidth={1.2} />
-          <h2>No live requests yet</h2>
+          <strong>No live requests yet</strong>
           <span>
             {preview
               ? 'Local preview makes no model calls, so nothing is measured.'
@@ -236,10 +267,6 @@ export function PerformanceView({
           </span>
         </div>
       )}
-      <p className="table-note">
-        Want to compare agents? Open <strong>Experiments</strong> for recorded
-        quality, speed and cost across setups.
-      </p>
     </main>
   )
 }

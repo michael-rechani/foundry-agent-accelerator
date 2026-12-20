@@ -199,7 +199,7 @@ async function openPanel(
   // Registered last so these routes win over the catch-all in openCreation.
   const tests = await mockTests(page, options.tests)
   await expect(page.locator('.chat-welcome h1')).toHaveText(
-    'Build your own agent',
+    'Design a new agent',
   )
   await page
     .getByRole('textbox', { name: 'Message', exact: true })
@@ -509,7 +509,7 @@ test('revisions stop at the limit and the rest is left to the person', async ({
   expect(tests.revisions).toHaveLength(2)
   await expect(panel.getByRole('button', { name: propose })).toHaveCount(0)
   await expect(panel).toContainText(
-    '2 revisions is the limit here. Read the failed answers and change the instructions yourself in Build your own.',
+    '2 revisions is the limit here. Read the failed answers and change the instructions yourself in the designer.',
   )
 })
 

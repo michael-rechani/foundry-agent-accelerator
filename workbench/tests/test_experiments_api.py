@@ -252,6 +252,7 @@ class ValidationTests(unittest.TestCase):
             "case_count": 40,
             "config_count": 5,
             "baseline_label": "Fixed small model (baseline)",
+            "agents": ["support-triage"],
             "verdicts": {"inconclusive": 1, "ok": 1, "regression": 2},
         })
 

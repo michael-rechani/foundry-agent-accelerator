@@ -2,6 +2,14 @@
 .metric-strip-4 {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
+dl.metric-strip dt,
+dl.metric-strip dd {
+  margin: 0;
+}
+dl.metric-strip dt {
+  display: grid;
+  gap: 12px;
+}
 .request-table tbody th {
   font-size: 12px;
   font-weight: 650;
