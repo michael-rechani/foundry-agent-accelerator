@@ -5,6 +5,7 @@ import {
   History,
   Layers3,
   Library,
+  MessageSquare,
   Network,
   Plus,
   ScrollText,
@@ -12,7 +13,11 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { FoundryLink } from './FoundryLink'
+import type { SavedChat } from './HistoryView'
 import { evaluateViews, libraryViews } from './navigation'
+
+// How many saved chats show under Chat.
+const recentChatLimit = 3
 
 export type View =
   | 'library'
@@ -73,8 +78,12 @@ export function ChatSidebar({
   hood,
   foundryPortal,
   mobileOpen = false,
+  recentChats = [],
+  activeChatId,
   onCloseMobile,
   onNewChat,
+  onChat,
+  onOpenRecent,
   onView,
   onHistory,
   onHood,
@@ -91,8 +100,13 @@ export function ChatSidebar({
   hood: boolean
   foundryPortal?: string | null
   mobileOpen?: boolean
+  // Saved chats, newest first. Only shown when the Lab already keeps history.
+  recentChats?: SavedChat[]
+  activeChatId?: string
   onCloseMobile?: () => void
   onNewChat: () => void
+  onChat: () => void
+  onOpenRecent: (chat: SavedChat) => void
   onView: (view: View) => void
   onHistory: () => void
   onHood: (on: boolean) => void
@@ -116,6 +130,12 @@ export function ChatSidebar({
       id: 'primary',
       items: [
         {
+          view: 'chat',
+          label: 'Chat',
+          icon: MessageSquare,
+          onSelect: onChat,
+        },
+        {
           view: 'evaluate',
           label: 'Evaluate',
           icon: FlaskConical,
@@ -125,7 +145,7 @@ export function ChatSidebar({
           view: 'library',
           label: 'Agent library',
           icon: Library,
-          current: libraryViews.includes(view),
+          current: libraryViews.includes(view) && view !== 'chat',
         },
         {
           view: 'architecture',
@@ -199,15 +219,6 @@ export function ChatSidebar({
             </button>
           )}
         </div>
-        <button
-          className="new-chat"
-          disabled={busy || historyBusy}
-          onClick={() => choose(onNewChat)}
-          title="Start a new chat"
-        >
-          <Plus size={18} />
-          <span>New chat</span>
-        </button>
         <nav aria-label="Workspace">
           {sections
             .filter(
@@ -233,7 +244,7 @@ export function ChatSidebar({
                 )}
                 {section.items.map((item) => {
                   const Icon = item.icon
-                  return (
+                  const button = (
                     <button
                       key={item.view}
                       disabled={item.enabled === false}
@@ -247,7 +258,9 @@ export function ChatSidebar({
                       }
                       title={item.label}
                     >
-                      <Icon size={18} />
+                      <span className="nav-icon" aria-hidden="true">
+                        <Icon size={16} />
+                      </span>
                       <span>{item.label}</span>
                       {item.alertCount !== undefined && item.alertCount > 0 ? (
                         <span className="nav-alert-badge">
@@ -260,6 +273,45 @@ export function ChatSidebar({
                         <small>{item.count}</small>
                       ) : null}
                     </button>
+                  )
+                  if (item.view !== 'chat') return button
+                  const recents = recentChats.slice(0, recentChatLimit)
+                  return (
+                    <div key={item.view} className="nav-chat-group">
+                      <div className="nav-chat-row">
+                        {button}
+                        <button
+                          type="button"
+                          className="nav-new-chat"
+                          disabled={busy || historyBusy}
+                          onClick={() => choose(onNewChat)}
+                          title="Start a new chat"
+                          aria-label="New chat"
+                        >
+                          <Plus size={16} aria-hidden="true" />
+                        </button>
+                      </div>
+                      {recents.length > 0 && (
+                        <ul className="nav-recents" aria-label="Recent chats">
+                          {recents.map((chat) => (
+                            <li key={chat.id}>
+                              <button
+                                type="button"
+                                className="nav-recent"
+                                disabled={busy || historyBusy}
+                                aria-current={
+                                  chat.id === activeChatId ? 'true' : undefined
+                                }
+                                title={chat.title}
+                                onClick={() => choose(() => onOpenRecent(chat))}
+                              >
+                                <span>{chat.title}</span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
                   )
                 })}
               </div>

@@ -7,6 +7,7 @@ import {
   hoodSwitch,
   openChat,
   openPerformance,
+  primaryNavItems,
   waitForLab,
   workspaceNav,
 } from './helpers/navigation'
@@ -33,7 +34,8 @@ test('the customer view keeps Troubleshoot visible in primary nav and hides deve
   await openCustomerView(page)
   await expect(hoodSwitch(page)).not.toBeChecked()
   await expect(workspaceNav(page).locator('.nav-section-label')).toHaveCount(0)
-  await expect(workspaceNav(page).getByRole('button')).toContainText([
+  await expect(primaryNavItems(page)).toContainText([
+    'Chat',
     'Evaluate',
     'Agent library',
     'Troubleshoot',

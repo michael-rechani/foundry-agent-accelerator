@@ -113,6 +113,30 @@ test('disconnected preview does not claim connected shared storage', async ({
   ).toHaveCount(0)
 })
 
+test('Chat leads the sidebar, starts a new chat and lists the latest saved chat', async ({
+  page,
+}) => {
+  await openWorkspace(page)
+  const nav = page.getByRole('navigation', { name: 'Workspace' })
+  await expect(
+    nav.getByRole('button', { name: 'Chat', exact: true }),
+  ).toHaveAttribute('aria-current', 'page')
+  await expect(nav.getByRole('list', { name: 'Recent chats' })).toHaveCount(0)
+  await send(page, 'Review synthetic APP-9')
+  await page.getByRole('button', { name: 'Save to shared history' }).click()
+  const recent = nav
+    .getByRole('list', { name: 'Recent chats' })
+    .getByRole('button')
+  await expect(recent).toHaveText(['Review synthetic APP-9'])
+  await expect(recent).toHaveAttribute('aria-current', 'true')
+  await nav.getByRole('button', { name: 'New chat', exact: true }).click()
+  await expect(page.locator('.chat-welcome')).toBeVisible()
+  await expect(recent).not.toHaveAttribute('aria-current', 'true')
+  await recent.click()
+  await expect(page.getByText('Review synthetic APP-9').first()).toBeVisible()
+  await expect(recent).toHaveAttribute('aria-current', 'true')
+})
+
 test('save, reopen, follow up, update and delete shared history', async ({
   page,
 }) => {

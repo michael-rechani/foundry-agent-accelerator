@@ -9,12 +9,13 @@
 .environment-badge {
   display: flex;
   align-items: center;
-  gap: 7px;
-  font-size: 11px;
+  gap: 8px;
+  font-size: 12px;
   color: var(--muted);
   background: var(--surface-subtle);
-  padding: 6px 8px;
-  border-radius: 4px;
+  border: 1px solid var(--line);
+  padding: 4px 11px 4px 9px;
+  border-radius: 999px;
   white-space: nowrap;
 }
 .environment-badge .status-dot {
@@ -23,15 +24,18 @@
 .signed-in-badge {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  color: var(--ink);
+  gap: 7px;
+  font-size: 12px;
+  color: var(--text);
   background: var(--surface-subtle);
   border: 1px solid var(--line);
-  padding: 5px 9px;
-  border-radius: 4px;
+  padding: 4px 11px 4px 9px;
+  border-radius: 999px;
   white-space: nowrap;
   max-width: 240px;
+}
+.signed-in-badge > svg {
+  color: var(--accent);
 }
 .signed-in-name {
   overflow: hidden;
@@ -39,8 +43,8 @@
 }
 .signed-in-role {
   color: var(--muted);
-  border-left: 1px solid var(--line);
-  padding-left: 6px;
+  border-left: 1px solid var(--line-strong);
+  padding-left: 7px;
 }
 .chat-icon {
   width: 32px;
@@ -49,10 +53,13 @@
   align-items: center;
   justify-content: center;
   padding: 0;
-  border-radius: 4px;
+  border-radius: 8px;
   background: transparent;
   color: var(--muted);
   flex-shrink: 0;
+  transition:
+    background var(--dur-ui) var(--ease-ui),
+    color var(--dur-ui) var(--ease-ui);
 }
 .chat-icon:hover {
   background: var(--surface-subtle);

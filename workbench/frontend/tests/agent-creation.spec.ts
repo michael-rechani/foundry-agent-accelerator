@@ -362,6 +362,7 @@ test('publishes reviewed setup, uses its real ID in chat, saves and restores his
   await page.reload()
   await navigate(page, 'Shared history')
   await page
+    .getByRole('main')
     .getByRole('button', { name: new RegExp('^' + sample.slice(0, 12)) })
     .click()
   await expect(page.locator('.agent-picker')).toContainText(

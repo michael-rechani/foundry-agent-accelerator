@@ -32,6 +32,46 @@ const outcome = (text: string) => {
   return flat.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? flat
 }
 
+// A simple inline picture for the start screen: two chat bubbles and a spark.
+function WelcomeArt() {
+  return (
+    <svg
+      className="welcome-art"
+      viewBox="0 0 160 112"
+      width="160"
+      height="112"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <ellipse className="art-halo" cx="80" cy="60" rx="70" ry="46" />
+      <rect
+        className="art-bubble art-bubble-a"
+        x="18"
+        y="22"
+        width="84"
+        height="44"
+        rx="12"
+      />
+      <path className="art-bubble art-bubble-a" d="M34 66l-2 14 16-14z" />
+      <rect className="art-line" x="30" y="36" width="52" height="5" rx="2.5" />
+      <rect className="art-line" x="30" y="48" width="36" height="5" rx="2.5" />
+      <rect
+        className="art-bubble art-bubble-b"
+        x="66"
+        y="54"
+        width="76"
+        height="38"
+        rx="12"
+      />
+      <path className="art-bubble art-bubble-b" d="M126 92l2 12-14-12z" />
+      <circle className="art-dot" cx="86" cy="73" r="3" />
+      <circle className="art-dot" cx="98" cy="73" r="3" />
+      <circle className="art-dot" cx="110" cy="73" r="3" />
+      <path className="art-spark" d="M128 12l3 8 8 3-8 3-3 8-3-8-8-3 8-3z" />
+    </svg>
+  )
+}
+
 export function ChatWelcome({
   agent,
   isPreview,
@@ -75,6 +115,7 @@ export function ChatWelcome({
   if (showShowcase) {
     return (
       <div className="chat-welcome">
+        <WelcomeArt />
         <h1>Try Microsoft Foundry agents</h1>
         <p className="welcome-subtitle">
           Pick a workflow below to chat or talk live. Not sure which agent? Let
@@ -90,6 +131,7 @@ export function ChatWelcome({
 
   return (
     <div className="chat-welcome">
+      <WelcomeArt />
       {agent && isPreview && (
         <div className="welcome-tags">
           <span className="welcome-kind preview" title={previewBlurb}>

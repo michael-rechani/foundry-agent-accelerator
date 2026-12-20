@@ -65,8 +65,9 @@ setup there rather than copying it into a spec.
 list, **Chat** & **Voice Live**, **Design in plain English**, **Start from a
 template**, **Published agents**), **Troubleshoot**, and **Diagnostics**
 (**Overview**, **Request log**, and **Recent chats** / **Shared history**).
-`ChatSidebar.tsx` renders the three always-visible destinations (**Evaluate**,
-**Agent library**, **Troubleshoot**), a **Recent chats** list, and a
+`ChatSidebar.tsx` renders the four always-visible destinations (**Chat**,
+**Evaluate**, **Agent library**, **Troubleshoot**), a **New chat** button and
+the three latest saved chats under **Chat** (only when history is on), and a
 **Developer tools** switch (`under-the-hood.ts`) that reveals **Diagnostics**
 and `hood-only` technical metadata. `LabGuide.tsx` surfaces real add-on
 packages from `add-on-catalog.json`, which

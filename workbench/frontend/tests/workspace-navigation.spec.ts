@@ -113,7 +113,7 @@ test('a Lab without creation replaces an unavailable creation link', async ({
   await expect(page).toHaveURL(/#chat$/)
   await expect(
     workspaceNav(page).getByRole('button', {
-      name: 'Agent library',
+      name: 'Chat',
       exact: true,
     }),
   ).toHaveAttribute('aria-current', 'page')
