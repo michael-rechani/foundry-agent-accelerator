@@ -1,0 +1,287 @@
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import { parseReportList } from '../src/experiments.ts'
+import {
+  blockedStart,
+  estimateFor,
+  ownQuestions,
+  parseEvaluateAgents,
+  parseRun,
+  parseSavedRuns,
+  parseStatus,
+  parseTestSets,
+  percentDone,
+  problemCode,
+  progressSentence,
+  questionsProblem,
+  usd,
+  usdOrUnknown,
+  type EvaluateStatus,
+  type OwnQuestions,
+  type TestSet,
+} from '../src/evaluate.ts'
+
+const estimate = { calls: 20, callsAtMost: 24, usdLikely: 0.4, usdAtMost: 1 }
+
+const own: OwnQuestions = {
+  max: 5,
+  maxCharacters: 1000,
+  perQuestion: { calls: 2, callsAtMost: 3, usdLikely: 0.02, usdAtMost: 0.1 },
+}
+
+const set: TestSet = {
+  id: 'standard',
+  label: 'Standard',
+  description: '',
+  caseCount: 10,
+  estimate,
+  own: null,
+}
+
+const custom: TestSet = {
+  id: 'custom',
+  label: 'Your questions',
+  description: '',
+  caseCount: 0,
+  estimate: { ...estimate, calls: 10, usdLikely: 0.1, usdAtMost: 0.5 },
+  own,
+}
+
+const open: EvaluateStatus = {
+  enabled: true,
+  paused: false,
+  reason: '',
+  perRunCapUsd: null,
+  remainingTurns: null,
+}
+
+describe('evaluate parsing', () => {
+  it('reads agents, test sets and saved runs', () => {
+    assert.deepEqual(
+      parseEvaluateAgents([
+        { id: 'a', label: 'A', kind: 'own', testSetIds: ['quick', 4] },
+        { id: 'b', label: 'B', kind: 'other' },
+      ]),
+      [
+        { id: 'a', label: 'A', kind: 'own', testSetIds: ['quick'] },
+        { id: 'b', label: 'B', kind: 'library', testSetIds: [] },
+      ],
+    )
+    assert.equal(
+      parseTestSets([
+        { id: 'standard', label: 'Standard', caseCount: 10, estimate },
+      ])[0]?.estimate.calls,
+      20,
+    )
+    assert.equal(
+      parseSavedRuns([
+        { runId: 'r1', agent: 'a', label: 'A', state: 'done', headline: 'ok' },
+      ])[0]?.finishedAt,
+      null,
+    )
+  })
+
+  it('reads the set where people write their own questions, and missing prices', () => {
+    const [read] = parseTestSets([
+      {
+        id: 'custom',
+        label: 'Your questions',
+        caseCount: 0,
+        maxQuestions: 5,
+        maxQuestionCharacters: 1000,
+        perQuestion: { calls: 2, usdLikely: null, usdAtMost: null },
+        estimate: {
+          calls: 10,
+          callsAtMost: 15,
+          usdLikely: null,
+          usdAtMost: null,
+        },
+      },
+    ])
+    assert.equal(read?.own?.max, 5)
+    assert.equal(read?.own?.perQuestion.usdLikely, null)
+    assert.equal(read?.estimate.callsAtMost, 15)
+  })
+
+  it('keeps Lab runs out of the list of reference reports', () => {
+    const base = {
+      id: 'r',
+      title: 'T',
+      created_at: '2026-12-19T09:00:00Z',
+      mode: 'live',
+      case_count: 1,
+      config_count: 1,
+    }
+    const list = parseReportList({
+      reports: [
+        { ...base, id: 'lab-run', origin: 'lab' },
+        { ...base, origin: 'reference' },
+        base,
+      ],
+    })
+    assert.deepEqual(
+      list.map((item) => item.id),
+      ['r', 'r'],
+    )
+  })
+
+  it('refuses an answer it cannot read', () => {
+    assert.throws(() => parseEvaluateAgents({}), /cannot read/)
+    assert.throws(() => parseTestSets([{ id: 'x', label: 'X' }]), /cannot read/)
+    assert.throws(
+      () => parseRun({ runId: 'r', agent: 'a', state: 'sleeping' }),
+      /cannot read/,
+    )
+  })
+
+  it('reads a run without a report and fills in quiet defaults', () => {
+    const run = parseRun({ runId: 'r', agent: 'a', state: 'running' })
+    assert.equal(run.report, null)
+    assert.deepEqual(run.progress, { done: 0, total: 0 })
+    assert.equal(run.spentUsd, 0)
+    assert.equal(run.error, '')
+  })
+
+  it('reads the error and the stop note the Lab sends', () => {
+    const run = parseRun({
+      runId: 'r',
+      agent: 'a',
+      state: 'failed',
+      error: { code: 'run_failed', message: 'It could not be completed.' },
+      message: 'Stopped.',
+    })
+    assert.equal(run.error, 'It could not be completed.')
+    assert.equal(run.stopNote, 'Stopped.')
+  })
+
+  it('reads the status and the per-run cap', () => {
+    assert.deepEqual(
+      parseStatus({
+        enabled: false,
+        paused: true,
+        reason: 'Budget check',
+        perRunCapUsd: 1,
+        budget: { remainingTurns: 40 },
+      }),
+      {
+        enabled: false,
+        paused: true,
+        reason: 'Budget check',
+        perRunCapUsd: 1,
+        remainingTurns: 40,
+      },
+    )
+  })
+})
+
+describe('evaluate errors', () => {
+  it('reads the code from either error shape', () => {
+    assert.equal(problemCode({ error: { code: 'busy', message: 'x' } }), 'busy')
+    assert.equal(problemCode({ error: 'paused' }), 'paused')
+    assert.equal(problemCode(null), '')
+  })
+})
+
+describe('own questions', () => {
+  it('splits by line and drops blanks and repeats', () => {
+    assert.deepEqual(ownQuestions(' One?\r\n\nTwo?\none?\n'), ['One?', 'Two?'])
+  })
+
+  it('limits the count and the length from what the Lab allows', () => {
+    const many = Array.from({ length: 6 }, (_, i) => `q${i}`)
+    assert.match(questionsProblem(many, own), /up to 5/i)
+    assert.match(questionsProblem(['x'.repeat(1001)], own), /Question 1/)
+    assert.equal(questionsProblem(['ok'], own), '')
+    assert.equal(questionsProblem(many, null), '')
+  })
+
+  it('prices written questions one by one', () => {
+    assert.deepEqual(estimateFor(set, 3), estimate)
+    const three = estimateFor(custom, 3)
+    assert.equal(three.calls, 6)
+    assert.equal(three.callsAtMost, 9)
+    assert.ok(Math.abs((three.usdLikely ?? 0) - 0.06) < 1e-9)
+    assert.ok(Math.abs((three.usdAtMost ?? 0) - 0.3) < 1e-9)
+  })
+
+  it('keeps a missing price missing', () => {
+    const unpriced: TestSet = {
+      ...custom,
+      own: {
+        ...own,
+        perQuestion: {
+          calls: 2,
+          callsAtMost: 3,
+          usdLikely: null,
+          usdAtMost: null,
+        },
+      },
+    }
+    assert.equal(estimateFor(unpriced, 2).usdAtMost, null)
+    assert.equal(usdOrUnknown(null), 'not available')
+  })
+})
+
+describe('start gating', () => {
+  it('lets a run start when running is on and the budget covers it', () => {
+    assert.equal(blockedStart(open, set.estimate), null)
+    assert.equal(blockedStart(null, set.estimate), null)
+  })
+
+  it('explains each reason in plain words', () => {
+    assert.equal(
+      blockedStart({ ...open, enabled: false }, set.estimate)?.problem,
+      'not_enabled',
+    )
+    assert.match(
+      blockedStart({ ...open, enabled: false }, set.estimate)?.text ?? '',
+      /Lab admin enables running/,
+    )
+    assert.equal(
+      blockedStart({ ...open, remainingTurns: 5 }, set.estimate)?.problem,
+      'over_budget',
+    )
+    assert.equal(
+      blockedStart({ ...open, perRunCapUsd: 0.5 }, set.estimate)?.problem,
+      'over_budget',
+    )
+    assert.equal(
+      blockedStart(
+        { ...open, perRunCapUsd: 0.5 },
+        { ...estimate, usdAtMost: null },
+      ),
+      null,
+    )
+  })
+
+  it('shows paused even though the Lab also reports it as not enabled', () => {
+    const paused = blockedStart(
+      { ...open, enabled: false, paused: true, reason: 'Budget check' },
+      set.estimate,
+    )
+    assert.equal(paused?.problem, 'paused')
+    assert.match(paused?.text ?? '', /Budget check/)
+  })
+})
+
+describe('run wording', () => {
+  it('formats money and progress', () => {
+    assert.equal(usd(0), '$0.00')
+    assert.equal(usd(0.004), 'less than $0.01')
+    assert.equal(usd(0.4), '$0.40')
+    assert.equal(usd(12.4), '$12')
+    const run = parseRun({
+      runId: 'r',
+      agent: 'a',
+      state: 'running',
+      progress: { done: 3, total: 12 },
+      spentUsd: 0.2,
+      capUsd: 1,
+    })
+    assert.equal(
+      progressSentence(run),
+      '3 of 12 test cases checked. Spent $0.20 of $1.00.',
+    )
+    assert.equal(percentDone(run), 25)
+  })
+})

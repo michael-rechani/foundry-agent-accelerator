@@ -6,6 +6,7 @@ import {
   Gauge,
   Library,
   MessageSquare,
+  Play,
   Plus,
   SlidersHorizontal,
   Sparkles,
@@ -117,11 +118,19 @@ export function EvaluateModeBar({
   onView,
 }: {
   view: View
-  onView: (view: 'experiments' | 'performance') => void
+  onView: (view: 'evaluate' | 'experiments' | 'performance') => void
 }) {
   return (
     <nav className="mode-subbar" aria-label="Evaluate">
       <div className="mode-subbar-tabs">
+        <button
+          type="button"
+          aria-current={view === 'evaluate' ? 'page' : undefined}
+          onClick={() => onView('evaluate')}
+        >
+          <Play size={15} aria-hidden="true" />
+          <span>Evaluate an agent</span>
+        </button>
         <button
           type="button"
           aria-current={view === 'experiments' ? 'page' : undefined}

@@ -1,0 +1,455 @@
+import { expect, test, type Page, type TestInfo } from '@playwright/test'
+import { guidedReview } from './fixtures'
+import { openWorkspace } from './helpers/chat-lab'
+import {
+  blockedByFilter,
+  labReport,
+  mockEvaluate,
+  openStatus,
+  run,
+  type EvaluateMock,
+} from './helpers/evaluate-api'
+import {
+  followLink,
+  openAgentLibrary,
+  openEvaluate,
+  openExperiments,
+  waitForLab,
+} from './helpers/navigation'
+
+// Set EVALUATE_SHOTS to a folder outside the repo to keep real screenshots of each state.
+async function shot(page: Page, testInfo: TestInfo, name: string) {
+  const folder = process.env.EVALUATE_SHOTS
+  if (!folder) return
+  await page.screenshot({
+    path: `${folder}/${name}.png`,
+    fullPage: true,
+  })
+  void testInfo
+}
+
+async function openEvaluateView(page: Page, options: EvaluateMock = {}) {
+  await openWorkspace(page)
+  const mock = await mockEvaluate(page, options)
+  await openEvaluate(page)
+  await expect(page).toHaveURL(/#evaluate$/)
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Evaluate' }),
+  ).toBeVisible()
+  return mock
+}
+
+const start = (page: Page) =>
+  page.getByRole('button', { name: 'Start evaluation' })
+
+test('Evaluate opens on a short guided form with a plain estimate', async ({
+  page,
+}, testInfo) => {
+  await openEvaluateView(page)
+  const tabs = page.getByRole('navigation', { name: 'Evaluate' })
+  await expect(
+    tabs.getByRole('button', { name: 'Evaluate an agent' }),
+  ).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByLabel('Agent', { exact: true })).toHaveValue(
+    guidedReview.id,
+  )
+  await expect(
+    page.getByRole('heading', { level: 2, name: /Choose a test set/ }),
+  ).toBeVisible()
+  const standard = page.getByRole('radio', { name: /Standard check/ })
+  await expect(standard).toBeChecked()
+  await expect(page.getByText('About 10 calls').first()).toBeVisible()
+  await expect(page.getByText('About $0.05').first()).toBeVisible()
+  await expect(page.getByText('Most it could cost')).toBeVisible()
+  await expect(page.getByText('$0.20', { exact: true })).toBeVisible()
+  await expect(
+    page.getByText('A run stops by itself before it spends more than $1.00.'),
+  ).toBeVisible()
+  await expect(page.getByLabel('Your own test questions')).toHaveCount(0)
+  await expect(start(page)).toBeEnabled()
+  await shot(page, testInfo, '01-setup')
+
+  await page.getByRole('radio', { name: /Example prompts/ }).check()
+  await expect(page.getByText('About 40 calls').first()).toBeVisible()
+  await expect(page.getByText('$0.80', { exact: true })).toBeVisible()
+})
+
+test('agents you brought are listed apart from library agents', async ({
+  page,
+}) => {
+  const mock = await openEvaluateView(page)
+  const select = page.getByLabel('Agent', { exact: true })
+  await expect(select.locator('optgroup')).toHaveCount(2)
+  await expect(
+    select.locator('optgroup[label="Your agents"] option'),
+  ).toHaveText(['My own agent'])
+  await select.selectOption('created-my-agent')
+  await expect(
+    page.getByRole('radio', { name: /Example prompts/ }),
+  ).toBeChecked()
+  await expect.poll(() => mock.testSetRequests).toContain('created-my-agent')
+})
+
+test('your own questions are priced one by one and sent with the run', async ({
+  page,
+}, testInfo) => {
+  const mock = await openEvaluateView(page, {
+    polls: [run({ state: 'running', testSetId: 'custom' })],
+  })
+  await page.getByRole('radio', { name: /Your own questions/ }).check()
+  const box = page.getByLabel('Your own test questions')
+  await expect(page.getByText('0 added')).toBeVisible()
+  await expect(start(page)).toBeDisabled()
+  await box.fill(
+    'Can I get a refund?\n\nCan I get a refund?\nWhere is my order?',
+  )
+  await expect(page.getByText('2 added')).toBeVisible()
+  await expect(page.getByText('About 4 calls').first()).toBeVisible()
+  await expect(page.getByText('About $0.04')).toBeVisible()
+  await expect(page.getByText('$0.20', { exact: true })).toBeVisible()
+  await shot(page, testInfo, '01b-own-questions')
+  await start(page).click()
+  await expect.poll(() => mock.starts.length).toBe(1)
+  expect(mock.starts[0]).toEqual({
+    agent: guidedReview.id,
+    testSetId: 'custom',
+    customQuestions: ['Can I get a refund?', 'Where is my order?'],
+  })
+})
+
+test('too many own questions stop Start with a plain reason', async ({
+  page,
+}) => {
+  await openEvaluateView(page)
+  await page.getByRole('radio', { name: /Your own questions/ }).check()
+  await page
+    .getByLabel('Your own test questions')
+    .fill(['a', 'b', 'c', 'd', 'e', 'f'].join('\n'))
+  await expect(
+    page.getByText('Add up to 5 questions. You have 6.'),
+  ).toBeVisible()
+  await expect(start(page)).toBeDisabled()
+})
+
+const blocked: [string, EvaluateMock, RegExp][] = [
+  [
+    'not enabled',
+    {
+      status: {
+        enabled: false,
+        paused: false,
+        reason: 'Not enabled',
+        perRunCapUsd: 1,
+        budget: {},
+      },
+    },
+    /A Lab admin enables running/,
+  ],
+  [
+    'paused',
+    {
+      status: {
+        enabled: false,
+        paused: true,
+        reason: 'Budget review',
+        perRunCapUsd: 1,
+        budget: {},
+      },
+    },
+    /paused for now/,
+  ],
+  [
+    'over budget',
+    { status: { ...openStatus, budget: { remainingTurns: 4 } } },
+    /could cost more than the Lab allows/,
+  ],
+]
+
+for (const [name, options, words] of blocked) {
+  test(`Start is turned off politely when running is ${name}`, async ({
+    page,
+  }, testInfo) => {
+    await openEvaluateView(page, options)
+    const note = page.getByRole('status').filter({ hasText: words })
+    await expect(note).toBeVisible()
+    await expect(note).toContainText('Nothing was run')
+    await expect(start(page)).toBeDisabled()
+    await expect(start(page)).toHaveAccessibleDescription(words)
+    await shot(page, testInfo, `02-blocked-${name.replace(' ', '-')}`)
+  })
+}
+
+test('a busy answer from the Lab is shown in plain words, and Start stays available', async ({
+  page,
+}, testInfo) => {
+  await openEvaluateView(page, {
+    start: {
+      status: 409,
+      body: { error: { code: 'busy', message: 'One at a time.' } },
+    },
+  })
+  await start(page).click()
+  const alert = page.getByRole('alert')
+  await expect(alert).toContainText('Another evaluation is running')
+  await expect(alert).toContainText('Nothing was run')
+  await expect(start(page)).toBeEnabled()
+  await shot(page, testInfo, '03-busy')
+})
+
+for (const [code, status, words] of [
+  ['over_budget', 429, /more than the Lab allows/],
+  ['paused', 409, /paused for now/],
+  ['not_enabled', 409, /Lab admin enables running/],
+  ['invalid', 400, /Question 2 is not allowed\./],
+] as const) {
+  test(`a refused start (${code}) has a plain message and nothing runs`, async ({
+    page,
+  }) => {
+    await openEvaluateView(page, {
+      start: {
+        status,
+        body: { error: { code, message: 'Question 2 is not allowed.' } },
+      },
+    })
+    await start(page).click()
+    await expect(page.getByRole('alert')).toContainText(words)
+    await expect(
+      page.getByRole('heading', { name: /^Evaluating / }),
+    ).toHaveCount(0)
+  })
+}
+
+test('a run shows live progress with spend against its cap, and can be stopped', async ({
+  page,
+}, testInfo) => {
+  const mock = await openEvaluateView(page, {
+    polls: [run({ state: 'running' })],
+    stopState: 'stopped',
+  })
+  await start(page).click()
+  const title = page.getByRole('heading', { level: 2, name: /^Evaluating / })
+  await expect(title).toBeFocused()
+  await expect(page.getByRole('progressbar')).toHaveAttribute('value', '2')
+  const live = page.getByRole('status').filter({ hasText: '2 of 5 test cases' })
+  await expect(live).toContainText('Spent $0.04 of $0.20')
+  await expect(page.getByText('Spent $0.04 of $0.20 (20%)')).toBeVisible()
+  await shot(page, testInfo, '04-progress')
+
+  await page.route('**/api/evaluate/runs/run-1', (route) =>
+    route.fulfill({
+      json: run({
+        state: 'stopped',
+        progress: { done: 2, total: 5 },
+        spentUsd: 0.04,
+      }),
+    }),
+  )
+  await page.getByRole('button', { name: 'Stop' }).click()
+  await expect.poll(() => mock.stops).toBe(1)
+  await expect(
+    page.getByText(/Stopped early after spending \$0\.04/),
+  ).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Stop' })).toHaveCount(0)
+  await expect(
+    page.getByRole('heading', { level: 2, name: /^Run for / }),
+  ).toBeFocused()
+  await shot(page, testInfo, '05-stopped')
+})
+
+test('a finished run opens as a report labelled Run in this Lab, with failed cases up front', async ({
+  page,
+}, testInfo) => {
+  await openEvaluateView(page, {
+    polls: [
+      run({ state: 'running' }),
+      run({
+        state: 'done',
+        progress: { done: 5, total: 5 },
+        spentUsd: 0.12,
+        report: labReport(),
+      }),
+    ],
+  })
+  await start(page).click()
+  await expect(page.getByText('Run in this Lab')).toBeVisible({
+    timeout: 15_000,
+  })
+  await expect(
+    page.getByText(
+      'Saved in this Lab. It is not one of the reference reports.',
+    ),
+  ).toBeVisible()
+  await expect(page.locator('#exp-headline')).toBeVisible()
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Failed cases' }),
+  ).toBeVisible()
+  await expect(page.getByText(blockedByFilter).first()).toBeVisible()
+  await expect(page.getByText('Limits and method')).toBeVisible()
+  await shot(page, testInfo, '06-finished-report')
+
+  await page.getByRole('button', { name: 'Back to Evaluate' }).click()
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Evaluate' }),
+  ).toBeFocused()
+})
+
+test('a run that did not finish says so and offers a way back', async ({
+  page,
+}, testInfo) => {
+  await openEvaluateView(page, {
+    polls: [
+      run({
+        state: 'failed',
+        error: {
+          code: 'run_failed',
+          message: 'The agent could not be reached.',
+        },
+      }),
+    ],
+  })
+  await start(page).click()
+  await expect(page.getByRole('alert')).toContainText(
+    'The agent could not be reached.',
+  )
+  await expect(page.getByText('Did not finish')).toBeVisible()
+  await shot(page, testInfo, '07-failed')
+  await page.getByRole('button', { name: 'Back to Evaluate' }).first().click()
+  await expect(start(page)).toBeVisible()
+})
+
+test('saved Lab runs are listed apart from the reference reports and reopen', async ({
+  page,
+}, testInfo) => {
+  await openEvaluateView(page, {
+    saved: [
+      {
+        runId: 'run-9',
+        agent: guidedReview.id,
+        label: guidedReview.label,
+        state: 'done',
+        finishedAt: '2026-12-19T10:30:00Z',
+        headline: 'Passed 4 of 5 test cases.',
+      },
+    ],
+    polls: [
+      run({
+        runId: 'run-9',
+        state: 'done',
+        progress: { done: 5, total: 5 },
+        report: labReport(),
+      }),
+    ],
+  })
+  const saved = page.getByRole('list', { name: 'Saved Lab runs' })
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Runs in this Lab' }),
+  ).toBeVisible()
+  await expect(saved).toContainText('Passed 4 of 5 test cases.')
+  await expect(
+    page.getByText('The reference reports under Experiments are separate'),
+  ).toBeVisible()
+  await page
+    .getByText('The reference reports under Experiments are separate')
+    .scrollIntoViewIfNeeded()
+  await shot(page, testInfo, '08-saved-runs')
+  await saved.getByRole('button', { name: /^Open the run for / }).click()
+  await expect(page.getByText('Run in this Lab')).toBeVisible()
+})
+
+test('an empty list of saved runs invites a first run', async ({ page }) => {
+  await openEvaluateView(page)
+  await expect(page.getByText('No runs yet.')).toBeVisible()
+})
+
+test('the reference reports stay on the Experiments tab', async ({ page }) => {
+  await openEvaluateView(page)
+  await page.route('**/api/experiments', (route) =>
+    route.fulfill({ json: { reports: [] } }),
+  )
+  await openExperiments(page)
+  await expect(page).toHaveURL(/#experiments$/)
+  await expect(page.getByText('Run in this Lab')).toHaveCount(0)
+})
+
+test('a chat with an agent offers Evaluate this agent', async ({
+  page,
+}, testInfo) => {
+  await openWorkspace(page)
+  const mock = await mockEvaluate(page)
+  const button = page.getByRole('button', {
+    name: `Evaluate ${guidedReview.label}`,
+  })
+  await expect(button).toBeVisible()
+  await expect(button).toContainText('Evaluate this agent')
+  await shot(page, testInfo, '09-chat-button')
+  await button.click()
+  await expect(page).toHaveURL(/#evaluate$/)
+  await expect(page.getByLabel('Agent', { exact: true })).toHaveValue(
+    guidedReview.id,
+  )
+  await expect.poll(() => mock.testSetRequests).toContain(guidedReview.id)
+})
+
+test('every Agent library card offers Evaluate and opens it with that agent chosen', async ({
+  page,
+}, testInfo) => {
+  await openWorkspace(page)
+  const mock = await mockEvaluate(page)
+  await page.route('**/api/experiments', (route) =>
+    route.fulfill({ json: { reports: [] } }),
+  )
+  await openAgentLibrary(page)
+  await expect(
+    page.getByText('Chat with an agent, or evaluate how well it performs.'),
+  ).toBeVisible()
+  const row = page
+    .getByRole('list', { name: 'Agents' })
+    .getByRole('listitem')
+    .filter({ hasText: guidedReview.label })
+  await shot(page, testInfo, '10-library')
+  await row
+    .getByRole('button', { name: `Evaluate ${guidedReview.label}` })
+    .click()
+  await expect(page).toHaveURL(/#evaluate$/)
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Evaluate' }),
+  ).toBeFocused()
+  await expect(page.getByLabel('Agent', { exact: true })).toHaveValue(
+    guidedReview.id,
+  )
+  expect(mock.starts).toEqual([])
+})
+
+test('the whole flow works from the keyboard', async ({ page }) => {
+  await openEvaluateView(page, { polls: [run({ state: 'running' })] })
+  await page.getByLabel('Agent', { exact: true }).focus()
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: /^Chat with / })).toBeFocused()
+  await page.getByRole('radio', { name: /Standard check/ }).focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(
+    page.getByRole('radio', { name: /Example prompts/ }),
+  ).toBeChecked()
+  await start(page).focus()
+  await page.keyboard.press('Enter')
+  await expect(
+    page.getByRole('heading', { level: 2, name: /^Evaluating / }),
+  ).toBeFocused()
+})
+
+test('Evaluate looks right in the dark theme', async ({ page }, testInfo) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await openEvaluateView(page)
+  await expect(start(page)).toBeEnabled()
+  await shot(page, testInfo, '11-setup-dark')
+  await followLink(page, '#evaluate')
+  await waitForLab(page)
+})
+
+test('a list of agents that will not load offers Try again', async ({
+  page,
+}) => {
+  await openEvaluateView(page, { failAgents: true })
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
+})

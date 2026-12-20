@@ -1,0 +1,171 @@
+import { readFile } from 'node:fs/promises'
+import type { Page } from '@playwright/test'
+import { guidedReview } from '../fixtures'
+
+export const reportFixture = JSON.parse(
+  await readFile(
+    new URL('../fixtures/experiment-report.json', import.meta.url),
+    'utf8',
+  ),
+)
+
+export const agents = [
+  {
+    id: guidedReview.id,
+    label: guidedReview.label,
+    kind: 'library',
+    testSetIds: ['standard', 'samples', 'custom'],
+  },
+  {
+    id: 'created-my-agent',
+    label: 'My own agent',
+    kind: 'own',
+    testSetIds: ['samples', 'custom'],
+  },
+]
+
+export const testSets = [
+  {
+    id: 'standard',
+    label: 'Standard check',
+    description: 'The reviewed test questions for this kind of agent.',
+    caseCount: 5,
+    estimate: { calls: 10, callsAtMost: 12, usdLikely: 0.05, usdAtMost: 0.2 },
+  },
+  {
+    id: 'samples',
+    label: 'Example prompts',
+    description: 'The agent’s own example prompts, checked for an answer.',
+    caseCount: 20,
+    estimate: { calls: 40, callsAtMost: 48, usdLikely: 0.2, usdAtMost: 0.8 },
+  },
+  {
+    id: 'custom',
+    label: 'Your own questions',
+    description: 'Write a few questions of your own.',
+    caseCount: 0,
+    estimate: { calls: 10, callsAtMost: 12, usdLikely: 0.1, usdAtMost: 0.5 },
+    maxQuestions: 5,
+    maxQuestionCharacters: 1000,
+    perQuestion: { calls: 2, callsAtMost: 3, usdLikely: 0.02, usdAtMost: 0.1 },
+  },
+]
+
+export const openStatus = {
+  enabled: true,
+  paused: false,
+  perRunCapUsd: 1,
+  budget: { remainingTurns: 200 },
+}
+
+export const blockedByFilter =
+  'blocked by the platform content filter; the agent did not answer'
+
+// What the Lab saves: one setup, named this-agent, with no comparisons. One failed case is
+// blocked by the content filter.
+export function labReport() {
+  const copy = JSON.parse(JSON.stringify(reportFixture))
+  const config = { ...copy.configs[0], id: 'this-agent', label: 'This agent' }
+  const result = { ...copy.results[0], config_id: 'this-agent' }
+  result.failed_cases[0].reason = blockedByFilter
+  return {
+    ...copy,
+    experiment_id: 'lab-run',
+    title: 'Customer Support',
+    mode: 'live',
+    configs: [config],
+    results: [result],
+    baseline_config_id: 'this-agent',
+    comparisons: [],
+  }
+}
+
+export type RunBody = {
+  runId: string
+  agent: string
+  testSetId: string
+  state: 'queued' | 'running' | 'done' | 'stopped' | 'failed'
+  progress: { done: number; total: number }
+  spentUsd: number
+  capUsd: number
+  startedAt: string
+  finishedAt?: string
+  stopReason?: string
+  message?: string
+  report?: unknown
+  error?: { code: string; message: string } | null
+}
+
+export const run = (overrides: Partial<RunBody> = {}): RunBody => ({
+  runId: 'run-1',
+  agent: guidedReview.id,
+  testSetId: 'standard',
+  state: 'running',
+  progress: { done: 2, total: 5 },
+  spentUsd: 0.04,
+  capUsd: 0.2,
+  startedAt: '2026-12-20T09:00:00Z',
+  ...overrides,
+})
+
+export type EvaluateMock = {
+  agents?: unknown
+  testSets?: unknown
+  status?: unknown
+  saved?: unknown
+  // What POST /runs answers.
+  start?: { status: number; body: unknown }
+  // Successive answers for GET /runs/{id}; the last one repeats.
+  polls?: RunBody[]
+  stopState?: string
+  failAgents?: boolean
+}
+
+// Answers every /api/evaluate/ call from the page, so tests never leave the machine.
+export async function mockEvaluate(page: Page, options: EvaluateMock = {}) {
+  const state = {
+    starts: [] as unknown[],
+    stops: 0,
+    testSetRequests: [] as string[],
+    polled: 0,
+  }
+  await page.route('**/api/evaluate/**', async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const path = url.pathname.replace('/api/evaluate', '')
+    const method = request.method()
+    const json = (body: unknown, status = 200) =>
+      route.fulfill({ json: body, status })
+    if (path === '/agents')
+      return options.failAgents
+        ? json({ error: { code: 'busy', message: 'x' } }, 503)
+        : json(options.agents ?? agents)
+    if (path === '/status') return json(options.status ?? openStatus)
+    if (path === '/test-sets') {
+      state.testSetRequests.push(url.searchParams.get('agent') ?? '')
+      const ids = agents.find(
+        (item) => item.id === url.searchParams.get('agent'),
+      )?.testSetIds
+      const all = options.testSets ?? testSets
+      return json(ids ? all.filter((item) => ids.includes(item.id)) : all)
+    }
+    if (path === '/runs' && method === 'POST') {
+      state.starts.push(request.postDataJSON())
+      const start = options.start ?? { status: 202, body: { runId: 'run-1' } }
+      return json(start.body, start.status)
+    }
+    if (path === '/runs') return json(options.saved ?? [])
+    if (path.endsWith('/stop')) {
+      state.stops++
+      return json({ state: options.stopState ?? 'stopped' })
+    }
+    if (path.startsWith('/runs/')) {
+      const polls = options.polls ?? [run()]
+      const next = polls[Math.min(state.polled, polls.length - 1)]
+      state.polled++
+      return json(next)
+    }
+    return json({ error: { code: 'invalid', message: 'unexpected' } }, 404)
+  })
+  return state
+}

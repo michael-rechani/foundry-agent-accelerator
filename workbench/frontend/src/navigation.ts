@@ -11,18 +11,19 @@ export const viewHashes: Record<View, string> = {
   architecture: '#architecture',
   performance: '#performance',
   experiments: '#experiments',
+  evaluate: '#evaluate',
   log: '#logs',
   history: '#history',
 }
 
 export function viewForHash(hash: string): View {
   const base = hash.split('?')[0] ?? ''
-  if (base === '#start') return 'experiments'
+  if (base === '#start') return 'evaluate'
   if (base === '#troubleshoot') return 'architecture'
   return (
     (Object.keys(viewHashes) as View[]).find(
       (view) => viewHashes[view] === base,
-    ) ?? 'experiments'
+    ) ?? 'evaluate'
   )
 }
 
@@ -36,8 +37,8 @@ export function traceIdForHash(hash: string): string | null {
   return value ? value : null
 }
 
-// Evaluate holds measurement: experiments first, then live performance.
-export const evaluateViews: View[] = ['experiments', 'performance']
+// Evaluate holds measurement: evaluate an agent, reference experiments, then live performance.
+export const evaluateViews: View[] = ['evaluate', 'experiments', 'performance']
 export const tryViews: View[] = ['chat', 'voice']
 export const buildViews: View[] = ['build', 'create', 'created']
 // Everything that belongs to the Agent library destination.
@@ -45,6 +46,7 @@ export const libraryViews: View[] = ['library', ...tryViews, ...buildViews]
 
 // Breadcrumb trail for the top bar: section, then page.
 export const crumbs: Record<View, [string, string]> = {
+  evaluate: ['Evaluate', 'Evaluate an agent'],
   experiments: ['Evaluate', 'Experiments'],
   performance: ['Evaluate', 'Performance & pricing'],
   library: ['Agent library', 'Agents'],

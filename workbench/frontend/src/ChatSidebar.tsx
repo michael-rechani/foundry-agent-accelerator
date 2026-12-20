@@ -25,6 +25,7 @@ export type View =
   | 'architecture'
   | 'performance'
   | 'experiments'
+  | 'evaluate'
   | 'log'
   | 'history'
 
@@ -53,6 +54,7 @@ const sectionOf: Record<View, Section> = {
   operations: 'diagnostics',
   performance: 'primary',
   experiments: 'primary',
+  evaluate: 'primary',
   log: 'diagnostics',
 }
 
@@ -112,7 +114,7 @@ export function ChatSidebar({
       id: 'primary',
       items: [
         {
-          view: 'experiments',
+          view: 'evaluate',
           label: 'Evaluate',
           icon: FlaskConical,
           current: evaluateViews.includes(view),

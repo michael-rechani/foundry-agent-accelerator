@@ -583,9 +583,12 @@ function About({ report }: { report: ExperimentReport }) {
 function Report({
   report,
   candidate,
+  failuresFirst = false,
 }: {
   report: ExperimentReport
   candidate: ExperimentConfig | null
+  // Show the failed cases beside the answer instead of under Details.
+  failuresFirst?: boolean
 }) {
   const baseline =
     report.configs.find((config) => config.id === report.baseline_config_id) ??
@@ -673,6 +676,7 @@ function Report({
         />
       </section>
       {report.configs.length > 2 && <AllSetups ctx={ctx} />}
+      {failuresFirst && <Failures ctx={ctx} />}
       <LimitsAndMethod report={report} />
       <details className="exp-details">
         <summary>Details</summary>
@@ -702,7 +706,7 @@ function Report({
               />
             </section>
           )}
-          <Failures ctx={ctx} />
+          {!failuresFirst && <Failures ctx={ctx} />}
           <RouterPicks ctx={ctx} />
           <section>
             <h2>How the setups differ</h2>
@@ -722,6 +726,18 @@ function Report({
       </details>
     </>
   )
+}
+
+// A report from a run in this Lab, shown with the same parts as a committed report.
+export function LabRunReport({ report }: { report: ExperimentReport }) {
+  const candidates = report.configs.filter(
+    (config) => config.id !== report.baseline_config_id,
+  )
+  const candidate =
+    candidates.find((config) => comparisonFor(report, config.id)) ??
+    candidates[0] ??
+    null
+  return <Report report={report} candidate={candidate} failuresFirst />
 }
 
 export function ExperimentsView({

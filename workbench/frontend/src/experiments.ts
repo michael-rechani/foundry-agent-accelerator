@@ -393,30 +393,32 @@ function parsePriceTable(value: unknown): PriceTable | null {
 export function parseReportList(value: unknown): ReportSummary[] {
   if (!isObject(value) || !Array.isArray(value.reports))
     fail('The list of reports')
-  return value.reports.map((item): ReportSummary => {
-    if (!isObject(item)) fail('A report summary')
-    const verdicts = isObject(item.verdicts) ? item.verdicts : {}
-    return {
-      id: text(item.id, 'A report id'),
-      title: text(item.title, 'A report title'),
-      created_at: text(item.created_at, 'A report date'),
-      mode: choice(item.mode, modeKeys, 'A report mode'),
-      case_count: count(item.case_count, 'A report case count'),
-      config_count: count(item.config_count, 'A report config count'),
-      baseline_label: optionalText(item.baseline_label) ?? '',
-      agents: Array.isArray(item.agents)
-        ? item.agents.filter(
-            (agent): agent is string => typeof agent === 'string',
-          )
-        : [],
-      verdicts: {
-        ok: measured(verdicts.ok) ?? 0,
-        improvement: measured(verdicts.improvement) ?? 0,
-        regression: measured(verdicts.regression) ?? 0,
-        inconclusive: measured(verdicts.inconclusive) ?? 0,
-      },
-    }
-  })
+  return value.reports
+    .filter((item) => !(isObject(item) && item.origin === 'lab'))
+    .map((item): ReportSummary => {
+      if (!isObject(item)) fail('A report summary')
+      const verdicts = isObject(item.verdicts) ? item.verdicts : {}
+      return {
+        id: text(item.id, 'A report id'),
+        title: text(item.title, 'A report title'),
+        created_at: text(item.created_at, 'A report date'),
+        mode: choice(item.mode, modeKeys, 'A report mode'),
+        case_count: count(item.case_count, 'A report case count'),
+        config_count: count(item.config_count, 'A report config count'),
+        baseline_label: optionalText(item.baseline_label) ?? '',
+        agents: Array.isArray(item.agents)
+          ? item.agents.filter(
+              (agent): agent is string => typeof agent === 'string',
+            )
+          : [],
+        verdicts: {
+          ok: measured(verdicts.ok) ?? 0,
+          improvement: measured(verdicts.improvement) ?? 0,
+          regression: measured(verdicts.regression) ?? 0,
+          inconclusive: measured(verdicts.inconclusive) ?? 0,
+        },
+      }
+    })
 }
 
 export function parseReport(value: unknown): ExperimentReport {

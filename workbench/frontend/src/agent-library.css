@@ -115,6 +115,16 @@
   background: var(--accent-strong);
   border-color: var(--accent-strong);
 }
+.library-actions .showcase-action.try-card-action-evaluate {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+.library-actions
+  .showcase-action.try-card-action-evaluate:hover:not(:disabled) {
+  border-color: var(--accent);
+}
 .library-actions {
   display: flex;
   align-items: center;

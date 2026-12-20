@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { guidedReview } from './fixtures'
 import { openWorkspace } from './helpers/chat-lab'
+import { mockEvaluate } from './helpers/evaluate-api'
 import {
   followLink,
   openAgentLibrary,
@@ -12,6 +13,7 @@ test('the Lab opens on Evaluate, with Evaluate, Agent library and Troubleshoot i
   page,
 }) => {
   await openWorkspace(page)
+  await mockEvaluate(page)
   await page.goto('/')
   await waitForLab(page)
   await expect(
@@ -47,50 +49,31 @@ test('Evaluate has Experiments and Performance & pricing tabs', async ({
   ).toBeVisible()
 })
 
-const savedReport = {
-  id: 'support-router-vs-gpt-4-1',
-  title: 'Router or a pinned model?',
-  created_at: '2026-12-19T09:00:00Z',
-  mode: 'live',
-  case_count: 5,
-  config_count: 2,
-  baseline_label: 'model-router (default)',
-  verdicts: { regression: 1 },
-  agents: [guidedReview.id],
-}
-
-test('the Agent library lists each agent as a catalog row, with Evaluate only where a report exists', async ({
+test('the Agent library lists each agent as a catalog row, with Evaluate on every agent but Auto-Route', async ({
   page,
 }) => {
   const state = await openWorkspace(page)
-  await page.route('**/api/experiments', (route) =>
-    route.fulfill({ json: { reports: [savedReport] } }),
-  )
-  await page.route('**/api/experiments/*', (route) => route.abort('failed'))
   await openAgentLibrary(page)
   await expect(page).toHaveURL(/#library$/)
   await expect(
     page.getByRole('heading', { level: 1, name: 'Agent library' }),
   ).toBeVisible()
   await expect(
-    page.getByText('Chat with an agent, or evaluate it in an experiment.'),
+    page.getByText('Chat with an agent, or evaluate how well it performs.'),
   ).toBeVisible()
-  const rows = page.getByRole('list', { name: 'Agents' }).getByRole('listitem')
-  const row = rows.filter({ hasText: guidedReview.label })
+  const list = page.getByRole('list', { name: 'Agents' })
+  const row = list.getByRole('listitem').filter({ hasText: guidedReview.label })
   await expect(row).toBeVisible()
   await expect(row.locator('.library-kind')).toContainText(
     /Hosted agent|Prompt agent/,
   )
   await expect(
-    row.getByRole('button', {
-      name: `Evaluate ${guidedReview.label} in an experiment`,
-    }),
+    row.getByRole('button', { name: `Evaluate ${guidedReview.label}` }),
   ).toBeVisible()
-  // An agent that no report tests has no Evaluate button, and neither does Auto-Route.
-  const evaluate = page
-    .getByRole('list', { name: 'Agents' })
-    .getByRole('button', { name: /^Evaluate / })
-  await expect(evaluate).toHaveCount(1)
+  const autoRoute = list.getByRole('listitem').filter({ hasText: 'Auto-Route' })
+  await expect(
+    autoRoute.getByRole('button', { name: /^Evaluate / }),
+  ).toHaveCount(0)
 
   await row.getByRole('button', { name: /^Chat with / }).click()
   await expect(page).toHaveURL(/#chat$/)
@@ -98,51 +81,21 @@ test('the Agent library lists each agent as a catalog row, with Evaluate only wh
   expect(state.requests).toEqual([])
 })
 
-test('the Evaluate action opens the first report that includes that agent, filtered to it', async ({
+test('the Evaluate action opens the guided Evaluate screen with that agent chosen', async ({
   page,
 }) => {
   await openWorkspace(page)
-  const other = {
-    ...savedReport,
-    id: 'other-agent-run',
-    title: 'Another agent',
-    agents: ['other-agent'],
-  }
-  await page.route('**/api/experiments', (route) =>
-    route.fulfill({ json: { reports: [other, savedReport] } }),
-  )
-  const requested: string[] = []
-  await page.route('**/api/experiments/*', (route) => {
-    requested.push(new URL(route.request().url()).pathname)
-    return route.abort('failed')
-  })
+  await mockEvaluate(page)
   await openAgentLibrary(page)
   await page
     .getByRole('list', { name: 'Agents' })
-    .getByRole('button', { name: /^Evaluate / })
+    .getByRole('button', { name: `Evaluate ${guidedReview.label}` })
     .click()
-  await expect(page).toHaveURL(/#experiments$/)
+  await expect(page).toHaveURL(/#evaluate$/)
   await expect(
     page.getByRole('heading', { level: 1, name: 'Evaluate' }),
   ).toBeFocused()
-  expect(requested).toContain(`/api/experiments/${savedReport.id}`)
-  expect(requested).not.toContain(`/api/experiments/${other.id}`)
   await expect(page.getByLabel('Agent', { exact: true })).toHaveValue(
     guidedReview.id,
   )
-  await expect(page.getByRole('navigation', { name: 'Evaluate' })).toBeVisible()
-})
-
-test('the Agent library hides Evaluate when there are no reports', async ({
-  page,
-}) => {
-  await openWorkspace(page)
-  await page.route('**/api/experiments', (route) =>
-    route.fulfill({ json: { reports: [] } }),
-  )
-  await openAgentLibrary(page)
-  await expect(
-    page.getByRole('list', { name: 'Agents' }).getByRole('listitem'),
-  ).not.toHaveCount(0)
-  await expect(page.getByRole('button', { name: /^Evaluate / })).toHaveCount(0)
 })

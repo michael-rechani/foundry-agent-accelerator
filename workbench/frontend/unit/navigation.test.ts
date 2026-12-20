@@ -14,7 +14,7 @@ describe('workspace links', () => {
   })
 
   it('keeps supported legacy links and strips trace query parameters', () => {
-    assert.equal(viewForHash('#start'), 'experiments')
+    assert.equal(viewForHash('#start'), 'evaluate')
     assert.equal(viewForHash('#build'), 'build')
     assert.equal(viewForHash('#troubleshoot'), 'architecture')
     assert.equal(viewForHash('#architecture?trace=req-42'), 'architecture')
@@ -45,12 +45,12 @@ describe('workspace links', () => {
       '#addons',
       '#review-12345678-1234-1234-1234-123456789abc',
     ]) {
-      assert.equal(viewForHash(hash), 'experiments', hash)
+      assert.equal(viewForHash(hash), 'evaluate', hash)
     }
   })
 
   it('opens Evaluate for an empty or unrecognized hash', () => {
-    assert.equal(viewForHash(''), 'experiments')
-    assert.equal(viewForHash('#unknown'), 'experiments')
+    assert.equal(viewForHash(''), 'evaluate')
+    assert.equal(viewForHash('#unknown'), 'evaluate')
   })
 })

@@ -1,0 +1,225 @@
+import { useCallback, useEffect, useState } from 'react'
+import { requestJson } from './request'
+import {
+  isFinal,
+  knownProblem,
+  parseEvaluateAgents,
+  parseRun,
+  parseRunStarted,
+  parseSavedRuns,
+  parseStatus,
+  parseTestSets,
+  problemCode,
+  problemMessage,
+  startProblems,
+  type EvaluateAgent,
+  type EvaluateRun,
+  type EvaluateStatus,
+  type SavedRun,
+  type StartProblem,
+  type TestSet,
+} from './evaluate'
+
+export class EvaluateError extends Error {
+  readonly problem: StartProblem | null
+  readonly status: number
+
+  constructor(message: string, problem: StartProblem | null, status: number) {
+    super(message)
+    this.problem = problem
+    this.status = status
+  }
+}
+
+const POLL_MS = 2000
+
+async function evaluateRequest(
+  path: string,
+  options: RequestInit = {},
+  signal?: AbortSignal,
+): Promise<unknown> {
+  const controller = new AbortController()
+  const timer = window.setTimeout(() => controller.abort(), 30000)
+  const cancel = () => controller.abort()
+  signal?.addEventListener('abort', cancel, { once: true })
+  if (signal?.aborted) controller.abort()
+  try {
+    const headers = new Headers(options.headers)
+    headers.set('X-Workbench-Request', '1')
+    if (options.body) headers.set('Content-Type', 'application/json')
+    const { response, data } = await requestJson(
+      `/api/evaluate/${path}`,
+      { ...options, headers },
+      controller.signal,
+    )
+    if (!response.ok) {
+      const problem = knownProblem(problemCode(data))
+      const said = problemMessage(data)
+      // The Lab's own plain words for a refused start; "invalid" keeps the Lab's more specific reason.
+      const message =
+        problem && (problem !== 'invalid' || !said)
+          ? startProblems[problem]
+          : said || 'The Lab could not do that. Try again.'
+      throw new EvaluateError(message, problem, response.status)
+    }
+    return data
+  } finally {
+    window.clearTimeout(timer)
+    signal?.removeEventListener('abort', cancel)
+  }
+}
+
+export const problemText = (problem: unknown, fallback: string) =>
+  problem instanceof Error && problem.name !== 'AbortError'
+    ? problem.message
+    : fallback
+
+type Loaded<T> = {
+  value: T | null
+  error: string
+  retry: () => void
+}
+
+// Loads one read-only answer when `key` is set, and again on retry or when the key changes.
+function useLoaded<T>(
+  key: string | null,
+  path: string,
+  parse: (value: unknown) => T,
+  fallback: string,
+): Loaded<T> {
+  const [state, setState] = useState<{
+    key: string | null
+    value: T | null
+    error: string
+  }>({ key: null, value: null, error: '' })
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    if (key === null) return
+    const abort = new AbortController()
+    void evaluateRequest(path, {}, abort.signal)
+      .then((data) => {
+        if (!abort.signal.aborted)
+          setState({ key, value: parse(data), error: '' })
+      })
+      .catch((problem) => {
+        if (!abort.signal.aborted)
+          setState({ key, value: null, error: problemText(problem, fallback) })
+      })
+    return () => abort.abort()
+    // `parse` and `fallback` are constants of the caller.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, path, attempt])
+  const current = state.key === key
+  const retry = useCallback(() => {
+    setState({ key: null, value: null, error: '' })
+    setAttempt((value) => value + 1)
+  }, [])
+  return {
+    value: current ? state.value : null,
+    error: current ? state.error : '',
+    retry,
+  }
+}
+
+export const useEvaluateAgents = (needed: boolean): Loaded<EvaluateAgent[]> =>
+  useLoaded(
+    needed ? 'agents' : null,
+    'agents',
+    parseEvaluateAgents,
+    'The agents did not load.',
+  )
+
+export const useEvaluateStatus = (needed: boolean): Loaded<EvaluateStatus> =>
+  useLoaded(
+    needed ? 'status' : null,
+    'status',
+    parseStatus,
+    'The Lab could not say whether running is on.',
+  )
+
+export const useTestSets = (agent: string): Loaded<TestSet[]> =>
+  useLoaded(
+    agent || null,
+    `test-sets?agent=${encodeURIComponent(agent)}`,
+    parseTestSets,
+    'The test sets did not load.',
+  )
+
+export function useSavedRuns(needed: boolean, refreshKey: string) {
+  return useLoaded<SavedRun[]>(
+    needed ? `runs/${refreshKey}` : null,
+    'runs',
+    parseSavedRuns,
+    'The saved runs did not load.',
+  )
+}
+
+export async function startRun(
+  agent: string,
+  testSetId: string,
+  customQuestions: string[],
+): Promise<string> {
+  const data = await evaluateRequest('runs', {
+    method: 'POST',
+    body: JSON.stringify({
+      agent,
+      testSetId,
+      ...(customQuestions.length ? { customQuestions } : {}),
+    }),
+  })
+  return parseRunStarted(data)
+}
+
+export async function stopRun(runId: string): Promise<void> {
+  await evaluateRequest(`runs/${encodeURIComponent(runId)}/stop`, {
+    method: 'POST',
+  })
+}
+
+// Follows one run until it is finished. A failed poll is shown, and the next poll tries again.
+export function useEvaluateRun(runId: string | null) {
+  const [run, setRun] = useState<EvaluateRun | null>(null)
+  const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    if (!runId) return
+    const abort = new AbortController()
+    let timer = 0
+    const poll = () => {
+      void evaluateRequest(
+        `runs/${encodeURIComponent(runId)}`,
+        {},
+        abort.signal,
+      )
+        .then((data) => {
+          if (abort.signal.aborted) return
+          const next = parseRun(data)
+          setRun(next)
+          setError('')
+          if (!isFinal(next.state)) timer = window.setTimeout(poll, POLL_MS)
+        })
+        .catch((problem) => {
+          if (abort.signal.aborted) return
+          setError(problemText(problem, 'The run did not load.'))
+          if (
+            !(problem instanceof EvaluateError) ||
+            problem.status >= 500 ||
+            problem.status === 429
+          )
+            timer = window.setTimeout(poll, POLL_MS * 2)
+        })
+    }
+    poll()
+    return () => {
+      abort.abort()
+      window.clearTimeout(timer)
+    }
+  }, [runId, attempt])
+  const current = run?.runId === runId ? run : null
+  const retry = useCallback(() => {
+    setError('')
+    setAttempt((value) => value + 1)
+  }, [])
+  const settle = useCallback(() => setAttempt((value) => value + 1), [])
+  return { run: current, error: runId ? error : '', retry, settle }
+}
