@@ -211,7 +211,7 @@ Start with the [documentation index](docs/README.md), which also has a glossary.
 
 ## Automated checks
 
-Every PR and push to `main` validates Python, TypeScript (`fast-check` fuzzing and a strict `style-src 'self'` CSP), Terraform (`terraform test`), desktop Playwright flows, an offline Docker smoke build (`workbench/scripts/build.ps1 -SmokeOnly`), SVG template drift and all Markdown links and anchors. **Gitleaks** ([`.gitleaks.toml`](.gitleaks.toml)), **Dependabot** ([`.github/dependabot.yml`](.github/dependabot.yml)), **CodeQL** and a weekly **OpenSSF Scorecard** ([`scorecard.yml`](.github/workflows/scorecard.yml)) cover secrets and supply chain ([governance](docs/governance.md), [tool versions](docs/tool-versions.md)). CI uses mocks and never changes Azure, so verify Docker and Terraform changes in an approved test environment first.
+Every PR and push to `main` validates Python, TypeScript (`fast-check` fuzzing and a strict `style-src 'self'` CSP), Terraform (`terraform test`), desktop Playwright flows, a browser test against the real backend with a fake model, an offline Docker smoke build (`workbench/scripts/build.ps1 -SmokeOnly`), SVG template drift and all Markdown links and anchors. **Gitleaks** ([`.gitleaks.toml`](.gitleaks.toml)), **Dependabot** ([`.github/dependabot.yml`](.github/dependabot.yml)), **CodeQL** and a weekly **OpenSSF Scorecard** ([`scorecard.yml`](.github/workflows/scorecard.yml)) cover secrets and supply chain ([governance](docs/governance.md), [tool versions](docs/tool-versions.md)). CI uses mocks and never changes Azure, so verify Docker and Terraform changes in an approved test environment first.
 
 ## License and sharing
 
