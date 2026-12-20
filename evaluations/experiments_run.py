@@ -34,7 +34,7 @@ import experiment_report as er
 import library_runs
 import scorecards
 from experiments_import import ROUTER_FEE_NOTE, is_router, slug
-from experiments_stats import Run, build_result, is_priced, run_cost
+from experiments_stats import BLOCKED_REASON, Run, build_result, is_priced, run_cost
 from experiments_verdict import recompute, thresholds_from
 from library_checks import CASES_PATH, case_input, case_turns, load_cases, score_record
 # library_checks puts workbench/ on sys.path, which these imports need.
@@ -75,6 +75,9 @@ MAX_INSTRUCTIONS_CHARS = 100_000
 RECEIPT_CHECKS = ("expected_tools", "expected_verified_tools", "expected_calculator_result",
                   "expected_calculator_lines", "expected_calculator_reconciliation", "expected_quote_result")
 MODEL_DATE = re.compile(r"-20\d{2}-\d{2}-\d{2}$")
+BLOCKED_LIMIT = ("A case the platform's content filter rejected is not a pass and not an agent failure: the agent "
+                 "never answered it. It is listed in the failed cases as blocked and counts as not passed in the "
+                 "pass rate, so read the pass rate with that in mind.")
 ROUTER_HEADERS = {"Foundry-Features": "ModelRouterControls=V1Preview"}
 PIN = re.compile(r"pin:([A-Za-z0-9][A-Za-z0-9_.-]{0,127})")
 TOOL_ROUND_NOTE = ("Tool-call rounds report only the router's name, so they are priced at the model that wrote the "
@@ -534,6 +537,8 @@ class ConfiguredClient:
     async def create(self, **options):
         try:
             response = await self.inner.create(**{**options, **self.options})
+        except library_runs.FilterRejected:
+            raise ContentFilterBlocked("content_filter") from None
         except library_runs.Stop as stop:
             raise Aborted(str(stop), stop.code) from None
         self.calls.append(usage_record(response, agent_name=self.agent_name))
@@ -626,6 +631,10 @@ class Tally:
     def unpriced_calls(self, config_id=None):
         ids = list(self.unpriced) if config_id is None else [config_id]
         return sum(sum(self.unpriced.get(each, {}).values()) for each in ids)
+
+    def blocked_runs(self):
+        """How many runs the platform's content filter rejected before the agent answered."""
+        return sum(run.blocked for rows in self.runs.values() for run in rows)
 
 
 async def chat_run(client, case, repeat):
@@ -724,8 +733,8 @@ async def run_config(config, experiment, cases, prices, client, *, today, tally,
             except Aborted:
                 raise
             except (library_runs.Stop, ContentFilterBlocked) as error:
-                blocked = isinstance(error, ContentFilterBlocked)
-                run.failures = ("blocked by the content filter" if blocked else _reason(error),)
+                run.blocked = isinstance(error, ContentFilterBlocked)
+                run.failures = (BLOCKED_REASON,) if run.blocked else (_reason(error),)
             else:
                 passed, failures = score_route_row(case, row) if mode == "route" else score_record(case, row)
                 run.passed, run.failures = bool(passed), tuple(failures)
@@ -744,7 +753,8 @@ async def run_config(config, experiment, cases, prices, client, *, today, tally,
                     log(f"  {config['id']}: {reason}. Calls like this are not counted in the spend or against the cap.")
             runs.append(run)
             tally.spent += sum(cost for cost in costs if cost is not None)
-            log(f"  {config['id']}: repeat {repeat}, {case['id']}: {'pass' if run.passed else 'FAIL'}")
+            outcome = "BLOCKED by the content filter" if run.blocked else "pass" if run.passed else "FAIL"
+            log(f"  {config['id']}: repeat {repeat}, {case['id']}: {outcome}")
             if tally.cap is not None and tally.spent > tally.cap:
                 raise Aborted(f"The cost cap of ${tally.cap:,.2f} was reached (about ${tally.spent:,.2f} spent). "
                               "The runs finished so far were saved.")
@@ -826,6 +836,7 @@ def build_report(experiment, cases, dataset_id, tally, prices, *, created_at, de
         f"{len(cases)} cases x {experiment['repeats']} repeats is a small sample; it cannot show small differences.",
         "router_picks counts the model that wrote each answer, not every model the router called.",
         "A reply that was incomplete or blocked by the content filter counts as a failed run and has no timing.",
+        *([BLOCKED_LIMIT] if any(run.blocked for rows in tally.runs.values() for run in rows) else []),
     ]
     if how == "deployed":
         limits.append("The deployed agent was called by reference through the project endpoint. It answered with the "

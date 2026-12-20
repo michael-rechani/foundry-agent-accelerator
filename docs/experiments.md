@@ -249,6 +249,12 @@ and the experiment file that made it is in
   printed first. The run refuses to start if the estimate is over the cap, and
   stops if the spend reaches it. A stopped run saves what it has under
   `evaluations/results/experiments/` (not committed).
+- **A case the platform's content filter rejects does not stop the run.** Azure
+  can refuse a prompt, mostly on adversarial cases. That case is recorded as
+  blocked, the run goes on, and nothing is billed for the rejected request. The
+  agent never answered it, so it is not a pass and not an agent failure; the
+  report lists it as blocked, counts it as not passed in the pass rate and says
+  so in its notes. Any other error (sign-in, network, quota) still stops the run.
 - **Never in CI.** `run --live` refuses when `CI` or `GITHUB_ACTIONS` is set.
 - **A live run is billable and needs approval first.** Ask before you start one,
   and record the cap you agreed. The first live run is in
