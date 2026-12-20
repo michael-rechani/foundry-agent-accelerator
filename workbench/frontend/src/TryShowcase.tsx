@@ -10,6 +10,7 @@ import {
   Plus,
   SlidersHorizontal,
   Sparkles,
+  TrendingUp,
   Wand2,
 } from 'lucide-react'
 import { agentIcons, fallbackAgentIcon } from './agent-icons'
@@ -118,7 +119,7 @@ export function EvaluateModeBar({
   onView,
 }: {
   view: View
-  onView: (view: 'evaluate' | 'experiments' | 'performance') => void
+  onView: (view: 'evaluate' | 'experiments' | 'trends' | 'performance') => void
 }) {
   return (
     <nav className="mode-subbar" aria-label="Evaluate">
@@ -138,6 +139,14 @@ export function EvaluateModeBar({
         >
           <FlaskConical size={15} aria-hidden="true" />
           <span>Experiments</span>
+        </button>
+        <button
+          type="button"
+          aria-current={view === 'trends' ? 'page' : undefined}
+          onClick={() => onView('trends')}
+        >
+          <TrendingUp size={15} aria-hidden="true" />
+          <span>Trends</span>
         </button>
         <button
           type="button"

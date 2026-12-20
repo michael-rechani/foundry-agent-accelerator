@@ -1,0 +1,409 @@
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import {
+  ALL_TEST_SETS,
+  GROUP_ABOVE,
+  computeKpis,
+  defaultAgent,
+  parseTrends,
+  pointsDelta,
+  relativeDelta,
+  reportIdOf,
+  selectPoints,
+  settle,
+  shortRun,
+  testSetsOf,
+  toRows,
+  toSeries,
+  type TrendFilters,
+} from '../src/evaluate-report/trends/trends-model.ts'
+import {
+  FIXTURE_NOW,
+  fixturePoints,
+  fixtureTrends,
+} from '../tests/helpers/trends-api.ts'
+
+const UTC = 'UTC'
+const filters: TrendFilters = {
+  agent: 'support-agent',
+  days: 30,
+  testSet: ALL_TEST_SETS,
+  origin: 'both',
+}
+const DAY = 86_400_000
+
+describe('run ids', () => {
+  it('opens the report before the first colon of a reference run', () => {
+    assert.equal(reportIdOf('exp-2025-06-01:large-fixed'), 'exp-2025-06-01')
+    assert.equal(
+      reportIdOf('lab-run-20250601120000-0a1b2c'),
+      'lab-run-20250601120000-0a1b2c',
+    )
+  })
+
+  it('keeps the setup of a reference id and the tail of a Lab id when shortened', () => {
+    assert.equal(shortRun('exp-1:cost'), 'exp-1:cost')
+    assert.equal(
+      shortRun('support-report-001:large-fixed'),
+      'suppor\u2026:large-fixed',
+    )
+    assert.equal(
+      shortRun('lab-run-20250601120000-0a1b2c'),
+      'lab-run-\u20260a1b2c',
+    )
+  })
+
+  it('keeps the full run id as the key and label of each row', () => {
+    const [row] = toRows(fixturePoints({ runs: 1 }), UTC).rows
+    assert.match(row.runId, /^support-agent-report-001:large-fixed$/)
+    assert.equal(reportIdOf(row.runId), 'support-agent-report-001')
+    assert.ok(row.key.endsWith(row.runId))
+  })
+})
+
+describe('parseTrends', () => {
+  it('sorts points from oldest to newest and keeps equal times in order', () => {
+    const points = fixturePoints({ runs: 4 }).reverse()
+    points[0].finishedAt = points[1].finishedAt
+    const data = parseTrends(fixtureTrends(points))
+    const times = data.points.map((point) => point.time)
+    assert.deepEqual(
+      times,
+      [...times].sort((a, b) => a - b),
+    )
+  })
+
+  it('keeps unmeasured values as null and never turns them into zero', () => {
+    const points = fixturePoints({ runs: 3, unmeasured: [1] })
+    const data = parseTrends(fixtureTrends(points))
+    assert.equal(data.points[1].passRate, null)
+    assert.equal(data.points[1].typicalReplyMs, null)
+    assert.equal(data.points[1].costPer100, null)
+  })
+
+  it('treats values that are not usable numbers as not measured', () => {
+    const [point] = fixturePoints({ runs: 1 })
+    const data = parseTrends({
+      ...fixtureTrends([point]),
+      points: [
+        {
+          ...point,
+          passRate: 1.4,
+          typicalReplyMs: 'fast',
+          slowReplyMs: -3,
+          costPer100: Number.NaN,
+        },
+      ],
+    })
+    const [read] = data.points
+    assert.equal(read.passRate, null)
+    assert.equal(read.typicalReplyMs, null)
+    assert.equal(read.slowReplyMs, null)
+    assert.equal(read.costPer100, null)
+  })
+
+  it('leaves out points it cannot place', () => {
+    const [point] = fixturePoints({ runs: 1 })
+    const data = parseTrends({
+      ...fixtureTrends([point]),
+      points: [
+        point,
+        { ...point, runId: '' },
+        { ...point, finishedAt: 'yesterday' },
+        { ...point, origin: 'elsewhere' },
+        null,
+      ],
+    })
+    assert.equal(data.points.length, 1)
+  })
+
+  it('uses the readiness limit from the data, and 95% otherwise', () => {
+    assert.equal(parseTrends(fixtureTrends()).readinessLimit, 0.95)
+    assert.equal(
+      parseTrends({ ...fixtureTrends(), readinessLimit: 0.9 }).readinessLimit,
+      0.9,
+    )
+    assert.equal(
+      parseTrends({ ...fixtureTrends(), readinessLimit: 7 }).readinessLimit,
+      0.95,
+    )
+  })
+
+  it('rejects a response that is not a trends response', () => {
+    assert.throws(() => parseTrends({ points: [] }))
+    assert.throws(() => parseTrends({ source: 'other', points: [] }))
+    assert.throws(() => parseTrends('nope'))
+  })
+
+  it('adds agents seen in points to the agents it was told about', () => {
+    const data = parseTrends({
+      ...fixtureTrends(fixturePoints({ agent: 'b' })),
+      agents: ['a'],
+    })
+    assert.deepEqual(data.agents, ['a', 'b'])
+  })
+})
+
+describe('filters and ranges', () => {
+  const both = [
+    ...fixturePoints({ agent: 'support-agent', origin: 'reference', runs: 6 }),
+    ...fixturePoints({
+      agent: 'support-agent',
+      origin: 'lab',
+      testSet: 'hard-questions',
+      runs: 4,
+    }),
+    ...fixturePoints({ agent: 'billing-agent', runs: 5 }),
+  ]
+  const data = parseTrends(fixtureTrends(both))
+
+  it('starts on the agent with the latest run', () => {
+    const later = parseTrends(
+      fixtureTrends([
+        ...fixturePoints({ agent: 'a', runs: 3 }),
+        ...fixturePoints({ agent: 'z', runs: 3, spanDays: 2 }),
+      ]),
+    )
+    assert.equal(defaultAgent(later), 'z')
+  })
+
+  it('filters by agent, origin and test set', () => {
+    assert.equal(selectPoints(data, filters).length, 10)
+    assert.equal(selectPoints(data, { ...filters, origin: 'lab' }).length, 4)
+    assert.equal(
+      selectPoints(data, { ...filters, testSet: 'hard-questions' }).length,
+      4,
+    )
+    assert.equal(
+      selectPoints(data, { ...filters, agent: 'billing-agent' }).length,
+      5,
+    )
+  })
+
+  it('keeps only the runs inside the range', () => {
+    const week = selectPoints(data, { ...filters, days: 7 })
+    const anchor = Date.parse(FIXTURE_NOW)
+    assert.ok(week.length > 0 && week.length < 10)
+    assert.ok(week.every((point) => point.time > anchor - 7 * DAY))
+  })
+
+  it('puts the period before the range in `previous`', () => {
+    const anchor = Date.parse(FIXTURE_NOW)
+    const before = selectPoints(data, { ...filters, days: 7 }, 'previous')
+    assert.ok(before.length > 0)
+    assert.ok(
+      before.every(
+        (point) =>
+          point.time >= anchor - 14 * DAY && point.time < anchor - 7 * DAY,
+      ),
+    )
+  })
+
+  it('lists the test sets of an agent for the origin chosen', () => {
+    assert.deepEqual(testSetsOf(data, 'support-agent'), [
+      'everyday-questions',
+      'hard-questions',
+    ])
+    assert.deepEqual(testSetsOf(data, 'support-agent', 'lab'), [
+      'hard-questions',
+    ])
+  })
+
+  it('settles filters that point at something that is gone', () => {
+    const settled = settle(data, {
+      ...filters,
+      agent: 'gone',
+      testSet: 'also-gone',
+    })
+    assert.equal(settled.agent, defaultAgent(data))
+    assert.equal(settled.testSet, ALL_TEST_SETS)
+  })
+})
+
+describe('rows', () => {
+  it('gives one row per run up to the limit, in order, with gaps kept', () => {
+    const data = parseTrends(
+      fixtureTrends(fixturePoints({ runs: 5, unmeasured: [2] })),
+    )
+    const { rows, grouped } = toRows(data.points, UTC)
+    assert.equal(grouped, false)
+    assert.equal(rows.length, 5)
+    const series = toSeries(rows)
+    assert.equal(series.passRate[2], null)
+    assert.equal(series.costPer100[2], null)
+    assert.ok(series.passRate[1] !== null && series.passRate[3] !== null)
+    assert.deepEqual(
+      series.times,
+      [...series.times].sort((a, b) => a - b),
+    )
+  })
+
+  it('does not group at the limit and groups by day above it', () => {
+    const at = (runs: number) =>
+      parseTrends(fixtureTrends(fixturePoints({ runs, spanDays: 10 }))).points
+    assert.equal(toRows(at(GROUP_ABOVE), UTC).grouped, false)
+    const over = toRows(at(GROUP_ABOVE + 1), UTC)
+    assert.equal(over.grouped, true)
+    assert.ok(over.rows.length <= 11)
+    assert.equal(
+      over.rows.reduce((sum, row) => sum + row.runs, 0),
+      GROUP_ABOVE + 1,
+    )
+  })
+
+  it('weights a day by cases and averages only what was measured', () => {
+    const base = fixturePoints({ runs: 1 })[0]
+    const stamp = '2025-06-20T'
+    const day = [
+      {
+        ...base,
+        runId: 'a',
+        finishedAt: `${stamp}08:00:00Z`,
+        cases: 10,
+        passRate: 0.5,
+        typicalReplyMs: 1000,
+        costPer100: null,
+      },
+      {
+        ...base,
+        runId: 'b',
+        finishedAt: `${stamp}09:00:00Z`,
+        cases: 30,
+        passRate: 0.9,
+        typicalReplyMs: null,
+        costPer100: 2,
+      },
+    ]
+    const filler = fixturePoints({ runs: GROUP_ABOVE, spanDays: 20 }).map(
+      (point, index) => ({ ...point, runId: `f${index}` }),
+    )
+    const data = parseTrends(fixtureTrends([...filler, ...day]))
+    const { rows } = toRows(data.points, UTC)
+    const row = rows.find((candidate) => candidate.key === '2025-06-20')
+    assert.ok(row)
+    assert.ok(row.runs >= 2)
+    assert.equal(row.runId.length > 0, true)
+    const onlyDay = toRows(
+      parseTrends(
+        fixtureTrends([
+          ...fixturePoints({ runs: GROUP_ABOVE - 1, spanDays: 20 }).map(
+            (p, i) => ({
+              ...p,
+              runId: `g${i}`,
+              finishedAt: new Date(
+                Date.parse(p.finishedAt) - 40 * DAY,
+              ).toISOString(),
+            }),
+          ),
+          ...day,
+          {
+            ...day[0],
+            runId: 'c',
+            finishedAt: `${stamp}10:00:00Z`,
+            passRate: null,
+            typicalReplyMs: null,
+            costPer100: null,
+          },
+        ]),
+      ).points,
+      UTC,
+    ).rows.find((candidate) => candidate.key === '2025-06-20')
+    assert.ok(onlyDay)
+    assert.equal(onlyDay.runs, 3)
+    assert.ok(Math.abs((onlyDay.passRate as number) - 0.8) < 1e-9)
+    assert.equal(onlyDay.typicalReplyMs, 1000)
+    assert.equal(onlyDay.costPer100, 2)
+    assert.equal(onlyDay.cases, 50)
+  })
+
+  it('leaves a day empty when none of its runs measured a value', () => {
+    const base = fixturePoints({ runs: 1 })[0]
+    const quiet = Array.from({ length: GROUP_ABOVE + 1 }, (_, index) => ({
+      ...base,
+      runId: `q${index}`,
+      finishedAt: new Date(
+        Date.parse(FIXTURE_NOW) - 3 * DAY + index * 60_000,
+      ).toISOString(),
+      passRate: null,
+      costPer100: null,
+    }))
+    const { rows } = toRows(parseTrends(fixtureTrends(quiet)).points, UTC)
+    assert.equal(rows.length, 1)
+    assert.equal(rows[0].passRate, null)
+    assert.equal(rows[0].costPer100, null)
+  })
+})
+
+describe('deltas', () => {
+  it('writes pass rate change in points, higher being better', () => {
+    assert.deepEqual(pointsDelta(0.95, 0.9), {
+      text: '+5 pts',
+      tone: 'good',
+      direction: 'up',
+    })
+    assert.deepEqual(pointsDelta(0.88, 0.9), {
+      text: '\u22122 pts',
+      tone: 'bad',
+      direction: 'down',
+    })
+    assert.equal(pointsDelta(0.9, 0.9).text, 'No change')
+    assert.equal(pointsDelta(0.9, 0.9).tone, 'neutral')
+  })
+
+  it('writes reply and cost change in percent, lower being better', () => {
+    assert.deepEqual(relativeDelta(900, 1000), {
+      text: '\u221210%',
+      tone: 'good',
+      direction: 'down',
+    })
+    assert.equal(relativeDelta(1100, 1000)?.tone, 'bad')
+    assert.equal(relativeDelta(5, 0), null)
+  })
+
+  it('compares the latest run with the average of the period before', () => {
+    const base = fixturePoints({ runs: 1 })[0]
+    const anchor = Date.parse(FIXTURE_NOW)
+    const run = (id: string, daysAgo: number, passRate: number | null) => ({
+      ...base,
+      runId: id,
+      finishedAt: new Date(anchor - daysAgo * DAY).toISOString(),
+      passRate,
+    })
+    const data = parseTrends(
+      fixtureTrends([
+        run('old-1', 50, 0.8),
+        run('old-2', 40, 0.9),
+        run('new-1', 10, 0.5),
+        run('new-2', 2, 0.95),
+        run('new-3', 1, null),
+      ]),
+    )
+    const kpis = computeKpis(data, filters, UTC)
+    assert.equal(kpis.passRate.value, 0.95)
+    assert.equal(kpis.passRate.delta?.text, '+10 pts')
+    assert.equal(kpis.passRate.before, 2)
+    assert.equal(kpis.runs.value, 3)
+    assert.equal(kpis.runs.delta?.text, '+1')
+    assert.equal(kpis.runs.delta?.tone, 'neutral')
+  })
+
+  it('shows no change when there is nothing earlier to compare with', () => {
+    const data = parseTrends(
+      fixtureTrends(fixturePoints({ runs: 4, spanDays: 6 })),
+    )
+    const kpis = computeKpis(data, { ...filters, days: 7 }, UTC)
+    assert.equal(kpis.passRate.delta, null)
+    assert.match(kpis.passRate.caption, /No earlier runs/)
+    assert.equal(kpis.runs.delta, null)
+  })
+
+  it('reports a measure that no run in range has as not measured', () => {
+    const data = parseTrends(
+      fixtureTrends(fixturePoints({ runs: 3, unmeasured: [0, 1, 2] })),
+    )
+    const kpis = computeKpis(data, filters, UTC)
+    assert.equal(kpis.passRate.value, null)
+    assert.equal(kpis.costPer100.value, null)
+    assert.equal(kpis.runs.value, 3)
+  })
+})

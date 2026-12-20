@@ -1,0 +1,309 @@
+import { expect, test, type Page } from '@playwright/test'
+import { screenshot } from './fixtures'
+import { labConfig, modeFor } from './helpers/lab-config'
+import { mockApi } from './helpers/mock-api'
+import { openExperiments, waitForLab, workspaceNav } from './helpers/navigation'
+import {
+  fixturePoints,
+  fixtureTrends,
+  type FixtureResponse,
+} from './helpers/trends-api'
+
+test.use({ timezoneId: 'UTC' })
+
+type Reply =
+  | { body: FixtureResponse }
+  | { status: number }
+  | { abort: true }
+  | { fail: number; then: FixtureResponse }
+
+async function openTrends(
+  page: Page,
+  reply: Reply,
+  reports: [id: string, createdAt: string][] = [],
+) {
+  const state = { trends: [] as string[], paths: [] as string[], failed: 0 }
+  const config = labConfig({ mode: modeFor(false), history_enabled: false })
+  await mockApi(page, async ({ route, path, request, respond }) => {
+    if (path === '/api/config') return respond(config)
+    if (path === '/api/evaluate/trends') {
+      state.trends.push(request.url())
+      expect(request.method()).toBe('GET')
+      expect(request.headers()['x-workbench-request']).toBe('1')
+      if ('abort' in reply) return route.abort()
+      if ('body' in reply) return respond(reply.body)
+      if ('status' in reply) return respond({ error: 'trends' }, reply.status)
+      if ('fail' in reply) {
+        if (state.failed < reply.fail) {
+          state.failed++
+          return respond({ error: 'busy' }, 503)
+        }
+        return respond(reply.then)
+      }
+      return respond({ error: 'unreachable' }, 404)
+    }
+    state.paths.push(path)
+    if (path === '/api/experiments')
+      return respond({
+        reports: reports.map(([id, created_at]) => ({
+          id,
+          title: id,
+          created_at,
+          mode: 'recorded',
+          case_count: 10,
+          config_count: 1,
+          baseline_label: 'Baseline',
+          agents: ['support-agent'],
+          verdicts: { ok: 1, regression: 0, inconclusive: 0 },
+        })),
+      })
+    return respond({ error: 'unexpected_test_request' }, 404)
+  })
+  await page.goto('/#trends')
+  await waitForLab(page)
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Evaluate' }),
+  ).toBeVisible()
+  return state
+}
+
+const tabs = (page: Page) => page.getByRole('navigation', { name: 'Evaluate' })
+const tile = (page: Page, name: string) =>
+  page
+    .locator('.ev-tile')
+    .filter({ has: page.getByText(name, { exact: true }) })
+const chart = (page: Page, name: string) =>
+  page.locator('figure.ev-ts').filter({ has: page.getByLabel(name) })
+const points = (page: Page, name: string) =>
+  chart(page, name).locator('.ev-ts-point')
+const filters = (page: Page) =>
+  page.getByRole('search', { name: 'Trend filters' })
+const summary = (page: Page) => page.getByTestId('trends-summary')
+
+const twoAgents = () =>
+  fixtureTrends([
+    ...fixturePoints({ agent: 'support-agent', runs: 12 }),
+    ...fixturePoints({
+      agent: 'sales-agent',
+      runs: 5,
+      testSet: 'pricing',
+      origin: 'lab',
+    }),
+  ])
+
+test.describe('Trends', () => {
+  test('is a tab next to Experiments and shows the charts', async ({
+    page,
+  }, testInfo) => {
+    await openTrends(page, { body: fixtureTrends() })
+    await expect(
+      tabs(page).getByRole('button', { name: 'Trends' }),
+    ).toHaveAttribute('aria-current', 'page')
+    await expect(tile(page, 'Pass rate')).toBeVisible()
+    await expect(tile(page, 'Typical reply')).toBeVisible()
+    await expect(tile(page, 'Cost per 100')).toBeVisible()
+    await expect(tile(page, 'Runs')).toContainText('12')
+    await expect(points(page, 'Pass rate')).toHaveCount(12)
+    await expect(chart(page, 'Reply time').locator('.ev-lc-line')).toHaveCount(
+      2,
+    )
+    await expect(points(page, 'Cost per 100 conversations')).toHaveCount(12)
+    await expect(chart(page, 'Pass rate')).toContainText('Readiness limit')
+    await expect(summary(page)).toContainText('12 runs')
+    await expect(page.locator('.ev-page [style]')).toHaveCount(0)
+    await expect(page.getByText('Data as of')).toHaveCount(0)
+    await screenshot(page, testInfo, 'trends-normal.png')
+  })
+
+  test('can be reached from the Evaluate tabs', async ({ page }) => {
+    await openTrends(page, { body: fixtureTrends() })
+    await openExperiments(page)
+    await expect(page).toHaveURL(/#experiments$/)
+    await tabs(page).getByRole('button', { name: 'Trends' }).click()
+    await expect(page).toHaveURL(/#trends$/)
+    await expect(workspaceNav(page)).toBeVisible()
+    await expect(tile(page, 'Runs')).toBeVisible()
+  })
+
+  test('says so plainly when no run has been recorded', async ({ page }) => {
+    await openTrends(page, { body: fixtureTrends([]) })
+    await expect(
+      page.getByRole('heading', { name: 'No runs yet' }),
+    ).toBeVisible()
+    await expect(filters(page)).toHaveCount(0)
+  })
+
+  test('shows a labelled single value, not a line, with fewer than 3 points', async ({
+    page,
+  }) => {
+    await openTrends(page, {
+      body: fixtureTrends(fixturePoints({ runs: 2, spanDays: 5 })),
+    })
+    await expect(tile(page, 'Runs')).toContainText('2')
+    await expect(chart(page, 'Pass rate').locator('.ev-lc-line')).toHaveCount(0)
+    await expect(page.locator('.ev-lowdata-value').first()).toBeVisible()
+    await expect(
+      page.getByText('A trend needs at least 3 measured runs').first(),
+    ).toBeVisible()
+  })
+
+  test('leaves gaps for runs that measured nothing', async ({ page }) => {
+    await openTrends(page, {
+      body: fixtureTrends(fixturePoints({ runs: 9, unmeasured: [4] })),
+    })
+    const quality = chart(page, 'Pass rate')
+    await expect(points(page, 'Pass rate')).toHaveCount(8)
+    await expect(quality.locator('.ev-ts-dot')).toHaveCount(8)
+    const table = quality.locator('table')
+    await expect(table).toContainText('Not measured')
+    await expect(table).not.toContainText('0%')
+  })
+
+  for (const [name, reply] of [
+    ['404', { status: 404 }],
+    ['a network error', { abort: true }],
+  ] as const) {
+    test(`shows a calm empty state on ${name}`, async ({ page }) => {
+      const errors: string[] = []
+      page.on('pageerror', (error) => errors.push(error.message))
+      await openTrends(page, reply)
+      await expect(
+        page.getByRole('heading', { name: 'Trends are not available yet' }),
+      ).toBeVisible()
+      await expect(page.getByRole('alert')).toHaveCount(0)
+      await expect(
+        page.getByRole('button', { name: 'Check again' }),
+      ).toBeVisible()
+      expect(errors).toEqual([])
+    })
+  }
+
+  test('offers a retry when loading fails', async ({ page }) => {
+    const state = await openTrends(page, {
+      fail: 1,
+      then: fixtureTrends(),
+    })
+    await expect(page.getByRole('alert')).toContainText(
+      'Trends could not be loaded',
+    )
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(tile(page, 'Runs')).toContainText('12')
+    expect(state.trends).toHaveLength(2)
+  })
+
+  test('notes how recent telemetry data is, only for telemetry', async ({
+    page,
+  }) => {
+    await openTrends(page, {
+      body: fixtureTrends(fixturePoints(), 'telemetry'),
+    })
+    await expect(
+      page.getByText(/Data as of .*a few minutes behind/),
+    ).toBeVisible()
+  })
+
+  test('filters by agent, range, test set and origin', async ({ page }) => {
+    await openTrends(page, { body: twoAgents() })
+    const bar = filters(page)
+    const agent = bar.getByLabel('Agent')
+
+    await agent.selectOption('support-agent')
+    await expect(tile(page, 'Runs')).toContainText('12')
+
+    await bar.getByRole('button', { name: '7 days' }).click()
+    await expect(bar.getByRole('button', { name: '7 days' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await expect(points(page, 'Pass rate')).toHaveCount(3)
+    await bar.getByRole('button', { name: '90 days' }).click()
+    await expect(points(page, 'Pass rate')).toHaveCount(12)
+
+    await bar.getByRole('button', { name: 'Lab', exact: true }).click()
+    await expect(
+      page.getByRole('heading', { name: 'No runs match these filters' }),
+    ).toBeVisible()
+    await bar.getByRole('button', { name: 'Both' }).click()
+    await expect(points(page, 'Pass rate')).toHaveCount(12)
+
+    await agent.selectOption('sales-agent')
+    await expect(points(page, 'Pass rate')).toHaveCount(5)
+    await expect(bar.getByLabel('Test set')).toHaveValue('')
+    await bar.getByLabel('Test set').selectOption('pricing')
+    await expect(points(page, 'Pass rate')).toHaveCount(5)
+    await bar.getByRole('button', { name: 'Reference' }).click()
+    await expect(
+      page.getByRole('heading', { name: 'No runs match these filters' }),
+    ).toBeVisible()
+  })
+
+  test('groups by day above 60 points and says so', async ({ page }) => {
+    await openTrends(page, {
+      body: fixtureTrends(fixturePoints({ runs: 80, spanDays: 20 })),
+    })
+    await expect(page.getByText('One point per day').first()).toBeVisible()
+    const count = await points(page, 'Pass rate').count()
+    expect(count).toBeLessThanOrEqual(21)
+    expect(count).toBeGreaterThan(10)
+  })
+
+  test('opens the report of a reference run, without the setup part', async ({
+    page,
+  }) => {
+    const state = await openTrends(page, { body: fixtureTrends() }, [
+      ['support-agent-report-012', '2025-06-01T12:00:00Z'],
+      ['newer-report', '2025-06-29T12:00:00Z'],
+    ])
+    await points(page, 'Pass rate').last().click()
+    await expect(page).toHaveURL(/#experiments$/)
+    await expect
+      .poll(() => state.paths)
+      .toContain('/api/experiments/support-agent-report-012')
+    expect(state.paths.some((path) => path.includes(':'))).toBe(false)
+  })
+
+  test('opens a Lab run on the Evaluate tab', async ({ page }) => {
+    const state = await openTrends(page, {
+      body: fixtureTrends(fixturePoints({ origin: 'lab', runs: 6 })),
+    })
+    await points(page, 'Pass rate').last().click()
+    await expect(page).toHaveURL(/#evaluate$/)
+    await expect
+      .poll(() =>
+        state.paths.some((path) =>
+          path.includes('lab-run-20250606120000-000005'),
+        ),
+      )
+      .toBe(true)
+  })
+
+  test('points are reachable and operable from the keyboard', async ({
+    page,
+  }) => {
+    const state = await openTrends(page, { body: fixtureTrends() })
+    const all = points(page, 'Pass rate')
+    await all.first().focus()
+    await expect(all.first()).toBeFocused()
+    await page.keyboard.press('ArrowRight')
+    await expect(all.nth(1)).toBeFocused()
+    await page.keyboard.press('End')
+    await expect(all.last()).toBeFocused()
+    await expect(all.last()).toHaveAttribute('aria-label', /Pass rate|%/)
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(/#experiments$/)
+    expect(state.trends.length).toBeGreaterThan(0)
+  })
+
+  test('shows run, date and value on hover', async ({ page }) => {
+    await openTrends(page, { body: fixtureTrends() })
+    await points(page, 'Pass rate').nth(4).hover()
+    await expect(chart(page, 'Pass rate').locator('.ev-lc-tip')).toBeVisible()
+  })
+
+  test('works in the dark theme', async ({ page }, testInfo) => {
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await openTrends(page, { body: twoAgents() })
+    await expect(tile(page, 'Pass rate')).toBeVisible()
+    await screenshot(page, testInfo, 'trends-dark.png')
+  })
+})

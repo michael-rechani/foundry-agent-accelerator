@@ -42,15 +42,23 @@ export function ChartLowData({
   points,
   format,
   note,
-}: Pick<LineChartProps, 'title' | 'points' | 'format' | 'note'>) {
+  explain,
+  emptyText,
+}: Pick<LineChartProps, 'title' | 'points' | 'format' | 'note'> & {
+  // Replaces the standard sentence about why no line is drawn, for charts that are not about one report.
+  explain?: string
+  emptyText?: string
+}) {
   return (
     <div className="ev-chart ev-lowdata" role="group" aria-label={title}>
       {points.length === 0 ? (
-        <p className="ev-lowdata-text">No values in this report.</p>
+        <p className="ev-lowdata-text">
+          {emptyText ?? 'No values in this report.'}
+        </p>
       ) : (
         <ul className="ev-lowdata-list">
-          {points.map((point) => (
-            <li key={point.label}>
+          {points.map((point, index) => (
+            <li key={`${index}-${point.label}`}>
               <span className="ev-lowdata-value ev-mono">
                 {format(point.value)}
               </span>
@@ -61,7 +69,8 @@ export function ChartLowData({
       )}
       {points.length > 0 && (
         <p className="ev-lowdata-text">
-          {`A trend needs at least ${MIN_TREND_POINTS} values. This report has ${points.length}, so no line is drawn.`}
+          {explain ??
+            `A trend needs at least ${MIN_TREND_POINTS} values. This report has ${points.length}, so no line is drawn.`}
         </p>
       )}
       {note && <p className="ev-lowdata-text">{note}</p>}

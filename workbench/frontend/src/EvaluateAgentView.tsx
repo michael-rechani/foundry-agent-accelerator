@@ -249,11 +249,14 @@ function setMeta(item: TestSet): string {
 
 export function EvaluateAgentView({
   initialAgent = '',
+  initialRunId = null,
   referenceReportFor,
   onOpenReference,
   onOpenChat,
 }: {
   initialAgent?: string
+  // Opens straight onto this run's report, for example from a point on the Trends tab.
+  initialRunId?: string | null
   // The committed report that includes this agent, if any.
   referenceReportFor: (agentId: string) => string | undefined
   onOpenReference: (reportId: string, agentId: string) => void
@@ -266,7 +269,7 @@ export function EvaluateAgentView({
   const [pickedAgent, setPickedAgent] = useState(initialAgent)
   const [pickedSet, setPickedSet] = useState('')
   const [questionText, setQuestionText] = useState('')
-  const [runId, setRunId] = useState<string | null>(null)
+  const [runId, setRunId] = useState<string | null>(initialRunId || null)
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState('')
   const [savedKey, setSavedKey] = useState(0)

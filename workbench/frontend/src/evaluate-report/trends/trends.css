@@ -1,0 +1,78 @@
+/* The Trends tab: filters, the four-tile row and the notes around the charts */
+.tr-page {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+}
+.tr-page > * {
+  margin: 0;
+}
+.tr-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px 20px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.tr-filters .ev-field {
+  min-width: 180px;
+}
+.tr-group {
+  display: grid;
+  gap: 5px;
+}
+.tr-group-label {
+  color: var(--muted);
+  font-size: 11px;
+}
+.tr-segments {
+  display: inline-flex;
+  border: 1px solid var(--field-line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.tr-segment {
+  min-height: 32px;
+  padding: 5px 12px;
+  border: 0;
+  border-left: 1px solid var(--field-line);
+  background: var(--bg);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.tr-segment:first-child {
+  border-left: 0;
+}
+.tr-segment:hover {
+  background: var(--surface-hover);
+}
+.tr-segment[aria-pressed='true'] {
+  background: var(--surface-hover);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.tr-segment:focus-visible {
+  position: relative;
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.tr-summary,
+.tr-asof {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.tr-asof {
+  font-family: var(--mono);
+}
+.tr-page .ev-tiles {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.tr-skeleton-tiles {
+  grid-template-columns: repeat(4, 1fr);
+}

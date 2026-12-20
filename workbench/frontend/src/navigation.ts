@@ -11,6 +11,7 @@ export const viewHashes: Record<View, string> = {
   architecture: '#architecture',
   performance: '#performance',
   experiments: '#experiments',
+  trends: '#trends',
   evaluate: '#evaluate',
   log: '#logs',
   history: '#history',
@@ -37,8 +38,13 @@ export function traceIdForHash(hash: string): string | null {
   return value ? value : null
 }
 
-// Evaluate holds measurement: evaluate an agent, reference experiments, then live performance.
-export const evaluateViews: View[] = ['evaluate', 'experiments', 'performance']
+// Evaluate holds measurement: evaluate an agent, reference experiments, trends over runs, then live performance.
+export const evaluateViews: View[] = [
+  'evaluate',
+  'experiments',
+  'trends',
+  'performance',
+]
 export const tryViews: View[] = ['chat', 'voice']
 export const buildViews: View[] = ['build', 'create', 'created']
 // Everything that belongs to the Agent library destination.
@@ -48,6 +54,7 @@ export const libraryViews: View[] = ['library', ...tryViews, ...buildViews]
 export const crumbs: Record<View, [string, string]> = {
   evaluate: ['Evaluate', 'Evaluate an agent'],
   experiments: ['Evaluate', 'Experiments'],
+  trends: ['Evaluate', 'Trends'],
   performance: ['Evaluate', 'Performance & pricing'],
   library: ['Agent library', 'Agents'],
   chat: ['Agent library', 'Chat'],
