@@ -9,7 +9,9 @@ reference budget, refresh prices, or reconcile it with an approved scope.
 > [!IMPORTANT]
 > These are saved assumptions and operational notes for one reference
 > environment: the maintainers' dev Lab. They are one measurement from that
-> Lab, not a clean-install estimate. They aren't a live inventory or
+> Lab, not a clean-install estimate. For a new install, see
+> [What a fresh install costs](../docs/lab-configuration-and-cost.md#what-a-fresh-install-costs).
+> They aren't a live inventory or
 > requirements for every deployment. They don't establish current prices or
 > actual spend. Verify quantities, rates, and resource usage before using this
 > budget.

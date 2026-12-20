@@ -178,7 +178,7 @@ Pattern B via [`Azure/avm-res-cdn-profile/azurerm`](https://registry.terraform.i
 3. Before approving Private Link, confirm the WAF is attached and an unlisted IP receives `403`.
 4. Approve the pending Private Link connection(s) on the Container Apps environment (Front Door may emit a duplicate request—approve each matching request). If the first apply failed on the origin (`InternalError`) while pending, re-apply; if the origin is stuck in a failed state, re-save and adopt it with a temporary `import` block (`terraform import` cannot evaluate module `for_each`).
 5. Wait ~20 minutes for route propagation (`404` -> `403` for unlisted IPs) and verify `OriginHealthPercentage` reaches `100%`. Note: a WAF `403` proves blocking, not origin health. If health stays `0%`, check `FrontDoorHealthProbeLog` (`HTTP 403` / `OriginError` means Container Apps ingress is rejecting Front Door's shared Private Link range).
-6. Open the Front Door URL from your approved address and record the result (here, in [#240](https://github.com/michael-rechani/foundry-agent-accelerator/issues/240)). Tear down by setting `enable_front_door = false` and applying (dev decision on 2026-10-12: keep up; see [Storage and cost](lab-configuration-and-cost.md#storage-and-cost)).
+6. Open the Front Door URL from your approved address and record the result (here, in [#240](https://github.com/michael-rechani/foundry-agent-accelerator/issues/240)). Tear down by setting `enable_front_door = false` and applying (see [Front Door cost](lab-configuration-and-cost.md#front-door-optional-off-by-default)).
 
 #### Operate and recover the draft Front Door
 

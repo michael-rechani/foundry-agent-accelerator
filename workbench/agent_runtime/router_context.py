@@ -14,6 +14,7 @@ import logging
 import os
 
 LOGGER = logging.getLogger("agent_runtime.router")
+LAB_LOGGER = "uvicorn.error"
 MAX_TEXT = 64
 
 
@@ -84,13 +85,13 @@ def routing_summary(response):
     return summary or None
 
 
-def log_routing(response, key):
+def log_routing(response, key, logger=None):
     summary = routing_summary(response)
     if summary is None:
         return None
     if key:
         summary["session_key"] = key
-    LOGGER.info("router_turn %s", json.dumps(summary, sort_keys=True))
+    (logger or LOGGER).info("router_turn %s", json.dumps(summary, sort_keys=True))
     with contextlib.suppress(Exception):
         from opentelemetry import trace
 
@@ -100,6 +101,19 @@ def log_routing(response, key):
                 name: json.dumps(value) if isinstance(value, list) else value for name, value in summary.items()
             })
     return summary
+
+
+def log_lab_routing(response):
+    """Log the router's choice for a model call the Lab makes itself, on the Lab's own log.
+
+    Responses that carry no model_selection_details (not routed) are skipped. Never raises.
+    """
+    try:
+        if _field(response, "model_selection_details") is None:
+            return None
+        return log_routing(response, None, logging.getLogger(LAB_LOGGER))
+    except Exception:
+        return None
 
 
 def router_chat_middleware(model_name):

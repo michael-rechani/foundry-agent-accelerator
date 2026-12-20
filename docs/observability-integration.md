@@ -14,6 +14,8 @@ duplicating dashboards, alert rules, or telemetry storage in this repository.
 - [Overview and architecture](#overview-and-architecture)
 - [Telemetry contract and privacy](#telemetry-contract-and-privacy)
 - [Step-by-step setup](#step-by-step-setup)
+- [Private networking: verified and still to test](#private-networking-verified-and-still-to-test)
+- [KQL and dashboards to check](#kql-and-dashboards-to-check)
 - [Cost and security notes](#cost-and-security-notes)
 - [Related content](#related-content)
 
@@ -259,6 +261,46 @@ Container App starts exporting spans.
 3. Open primary sidebar **Troubleshoot** (`/#architecture`)
    in the Lab and verify the **Open Observatory** button opens your Grafana
    `foundry_agents` dashboard.
+
+## Private networking: verified and still to test
+
+Grafana's managed identity must read Log Analytics while the workspace and
+Application Insights block public query. This is the part that is not proven
+end to end yet.
+
+| Item | Status | Evidence |
+| --- | --- | --- |
+| `terraform/monitoring` creates a private, Entra-only Application Insights component attached to the existing AMPLS. | Verified offline | `terraform/monitoring/tests/monitoring.tftest.hcl` (`terraform test`). |
+| `observability_inputs` carries the workspace ID, AMPLS ID, Foundry account ID, and Application Insights ID, and has no secrets. | Verified offline | Output definition and `terraform test`. |
+| `observability_url` and the Application Insights variables add nothing to a plan when unset. | Verified offline | `workbench/infra/tests` (`terraform test`). |
+| The dev workspace and component already sit behind the AMPLS with public ingestion and query disabled. | Read-only audit, recorded in #655 | Not re-checked in this change. |
+| Grafana's managed private endpoint to the AMPLS can be created and approved. | **Not tested** | Needs an approved `azure-ai-observability` apply and a manual approval of the pending connection. |
+| Grafana can run a KQL query against the workspace through that endpoint, with **Log Analytics Reader** only. | **Not tested** | Needs a live check after the endpoint shows **Approved**. |
+| The AMPLS access mode (`Open` or `PrivateOnly`) and private DNS zones allow Grafana's queries without opening public query. | **Not tested** | Check the AMPLS query access mode and DNS in the target subscription. |
+| Hosted-agent and Prompt Agent turns land in `AppRequests` and `AppDependencies` with the `gen_ai.*` attributes the queries expect. | **Not tested** | Needs synthetic turns and the queries below. |
+
+Do not turn public query access on to get around a failure here. If the
+private path does not work, stop and ask the environment owner.
+
+## KQL and dashboards to check
+
+After the live deployment, confirm these in
+[`azure-ai-observability`](https://github.com/michael-rechani/azure-ai-observability).
+
+- **Dashboard:** `foundry-agents` (the `foundry_agents` key in the
+  `dashboard_urls` output). This is the URL for `observability_url`.
+  `foundry-overview` is the fleet-level view.
+- **Queries to run first:**
+  - `telemetry-coverage.kql`: spans and attributes are present, and
+    `AppGenAIContent` has no content.
+  - `telemetry-freshness.kql`: new turns arrive within a few minutes.
+  - `agent-latency.kql`, `tool-performance.kql`, `agent-failure-rate.kql`,
+    `agent-runs.kql`, and `model-tokens.kql`: the panels show the synthetic
+    turns, with real token counts.
+- **Attributes the queries use:** `gen_ai.operation.name` (`invoke_agent`,
+  `execute_tool`), `gen_ai.agent.name`, `gen_ai.tool.name`,
+  `gen_ai.response.model`, `gen_ai.usage.input_tokens`, and
+  `gen_ai.usage.output_tokens`.
 
 ## Cost and security notes
 

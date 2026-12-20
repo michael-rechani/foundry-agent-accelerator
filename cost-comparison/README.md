@@ -11,7 +11,9 @@ adapt before a scoped architecture or cost discussion.
 > This is advanced, optional architecture analysis. Start with [one Foundry
 > demonstration](../docs/demos.md) and its quality findings, not a savings claim.
 > The calculator doesn't measure model quality, demonstrate a customer
-> implementation, or prove complete spend. Cost recommendations are
+> implementation, or prove complete spend. To see what a new install of this
+> repository costs, read [What a fresh install costs](../docs/lab-configuration-and-cost.md#what-a-fresh-install-costs)
+> instead. Cost recommendations are
 > scope-dependent, missing telemetry stays unavailable instead of zero, and the
 > reference budget makes no savings claim against IaaS because equivalent IaaS
 > dependencies haven't been sized.

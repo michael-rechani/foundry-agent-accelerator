@@ -10,6 +10,7 @@ import re
 
 from agent_runtime.demo_tools import PROMPT_ONLY_ID, TEMPLATE_IDS, create_demo_tools
 from agent_runtime.main import demo_policy
+from agent_runtime.router_context import log_lab_routing
 from agent_templates import TEMPLATES, is_available
 from library_rules import REPORTED_MODEL_NAME
 from safety_errors import CONTENT_FILTER_CODES, ContentFilterBlocked, response_content_filtered
@@ -359,6 +360,7 @@ async def run_preview(client, *, template_id, model, prompt, reasoning=False, us
             response = await client.responses.create(input=items, **options)
         if usage is not None:
             usage.append(usage_record(response))
+        log_lab_routing(response)
         if response_content_filtered(response):
             raise ContentFilterBlocked("content_filter")
         output = response.model_dump(exclude_none=True).get("output", [])

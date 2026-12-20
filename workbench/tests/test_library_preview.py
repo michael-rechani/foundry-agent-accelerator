@@ -280,6 +280,28 @@ class LibraryPreviewTests(unittest.TestCase):
         })
         self.assertEqual([call["model"] for call in client.calls], ["model-router", "model-router"])
 
+    def test_each_routed_preview_round_logs_the_router_choice_but_no_prompt_or_reply_text(self):
+        call = {"type": "function_call", "call_id": "call-1", "name": "lookup_support_account",
+                "arguments": json.dumps({"account_id": "ACCT-DEMO-4091"})}
+
+        def routed(model):
+            return {"model_router_details": {"mode": "balanced", "routing_trace": [
+                {"attempts": [{"model": model, "result": {"status": 200}}]}]}}
+
+        first = Response([call], model="gpt-fictional-a")
+        first.model_selection_details = routed("gpt-fictional-a")
+        second = Response([{"type": "message"}], text="Private reply text", model="gpt-fictional-b")
+        second.model_selection_details = routed("gpt-fictional-b")
+        client = FakeClient([first, second])
+        with self.assertLogs("uvicorn.error", level="INFO") as logs:
+            asyncio.run(run_preview(client, template_id="customer-support-escalation", model="model-router",
+                                    prompt="Private prompt text"))
+        lines = [line for line in logs.output if "router_turn" in line]
+        self.assertEqual([json.loads(line.split("router_turn ", 1)[1])["attempts"] for line in lines],
+                         [["gpt-fictional-a:200"], ["gpt-fictional-b:200"]])
+        for text in ("Private prompt text", "Private reply text"):
+            self.assertNotIn(text, "\n".join(logs.output))
+
     def test_content_filtered_preview_stops_immediately_without_continuing_tools(self):
         call = {"type": "function_call", "call_id": "call-1", "name": "lookup_support_account",
                 "arguments": json.dumps({"account_id": "ACCT-DEMO-4091"})}
