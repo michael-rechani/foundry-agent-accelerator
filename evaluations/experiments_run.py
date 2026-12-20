@@ -1,16 +1,26 @@
 """Plan and run an experiment: a matrix of configurations x test cases x repeats.
 
 `plan` is offline: it counts the model calls and prices them from the committed price file. `run` is the
-only part that can spend money, and only for the Lab's library agents, using the same code as the Lab's Chat
-preview and `library_runs.py`. This module never opens a connection itself; the caller hands in the function
+only part that can spend money. This module never opens a connection itself; the caller hands in the function
 that sends a request, so the tests use a fake.
 
-What `run` can vary: the model deployment, the model router's controls (mode, a pinned model, a model list)
-and the reasoning effort. What it cannot vary: memory snapshots, idle timeout and instructions. Those live
-in how an agent is published, so measure a republished copy and import those numbers instead.
+An experiment runs in one of three ways:
+
+* template (default): a library agent, using the same code as the Lab's Chat preview and `library_runs.py`.
+  It can vary the model deployment, the model router's controls and the reasoning effort.
+* agent folder (`agent_folder`): the folder's instructions on each config's model deployment, as plain chat.
+  A config's `instructions_version` picks the text: `current` (or null) is `<folder>/instructions.md`, any
+  other name is `<folder>/.agent_configs/<name>/instructions.md`. `instructions.md` is never edited.
+* deployed agent (`deployed_agent`): an agent that is already published, called by reference through the
+  project endpoint. It keeps its own instructions, tools and model; configs can differ by `agent_version`.
+
+What `run` cannot vary: memory snapshots and idle timeout. Those live in how an agent is published, which
+needs a scratch agent that is approved and torn down afterwards, so measure a republished copy and import
+those numbers instead.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from dataclasses import replace
@@ -22,15 +32,16 @@ import scorecards
 from experiments_import import ROUTER_FEE_NOTE, is_router, slug
 from experiments_stats import Run, build_result, is_priced, run_cost
 from experiments_verdict import recompute, thresholds_from
-from library_checks import CASES_PATH, case_turns, load_cases, score_record
+from library_checks import CASES_PATH, case_input, case_turns, load_cases, score_record
 # library_checks puts workbench/ on sys.path, which these imports need.
 from agent_runtime.demo_tools import create_demo_tools
 from agent_templates import TEMPLATES
-from library_preview import MAX_TOOL_ROUNDS, PREVIEW_AGENT, tool_specs, usage_record
+from library_preview import MAX_TOOL_ROUNDS, PREVIEW_AGENT, summarize_usage, tool_specs, usage_record
 from library_rules import DEPLOYMENT_NAME
-from safety_errors import ContentFilterBlocked
+from safety_errors import ContentFilterBlocked, response_content_filtered
 
 HERE = Path(__file__).resolve().parent
+REPO_ROOT = HERE.parent
 PARTIAL_DIR = HERE / "results" / "experiments"
 MAX_REPEATS = 10
 MAX_CONFIGS = 10
@@ -42,9 +53,21 @@ CALL_OUTPUT_TOKENS = 500
 MAX_CALLS_PER_TURN = MAX_TOOL_ROUNDS + 1
 EFFORTS = (None, "minimal", "low", "medium", "high")
 CONFIG_FIELDS = ("id", "label", "agent", "model", "router", "reasoning_effort", "instructions_version", "tools",
-                 "snapshots", "idle_timeout_minutes", "router_models")
+                 "snapshots", "idle_timeout_minutes", "router_models", "agent_version")
+# The keys of a config in the report. The rest of CONFIG_FIELDS only steer the run.
+REPORT_CONFIG_FIELDS = tuple(key for key in CONFIG_FIELDS if key not in ("router_models", "agent_version"))
 EXPERIMENT_FIELDS = ("experiment_id", "title", "agent", "dataset", "baseline_config_id", "repeats", "configs",
-                     "thresholds", "judge", "notes")
+                     "thresholds", "judge", "notes", "deployed_agent", "agent_folder")
+DEPLOYED_FIELDS = ("name", "version")
+AGENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,62}")
+VERSION_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+CURRENT_VERSION = "current"
+# The model column of the report when a deployed agent's own model is not named in the definition.
+AGENT_MODEL = "agent-default"
+MAX_INSTRUCTIONS_CHARS = 100_000
+# Checks that read the receipts of the library's simulated tools. Only the template mode can see them.
+RECEIPT_CHECKS = ("expected_tools", "expected_verified_tools", "expected_calculator_result",
+                  "expected_calculator_lines", "expected_calculator_reconciliation", "expected_quote_result")
 MODEL_DATE = re.compile(r"-20\d{2}-\d{2}-\d{2}$")
 ROUTER_HEADERS = {"Foundry-Features": "ModelRouterControls=V1Preview"}
 PIN = re.compile(r"pin:([A-Za-z0-9][A-Za-z0-9_.-]{0,127})")
@@ -59,7 +82,7 @@ class Aborted(library_runs.Stop):
 
 # --- the experiment definition -----------------------------------------------------------------------------------
 
-def _config(entry, index, default_agent, problems):
+def _config(entry, index, default_agent, problems, deployed):
     where = f"configs[{index}]"
     if not isinstance(entry, dict):
         problems.append(f"{where}: must be an object")
@@ -68,15 +91,24 @@ def _config(entry, index, default_agent, problems):
         problems.append(f"{where}: unknown key {key!r}")
     config = {"id": entry.get("id"), "label": None, "agent": default_agent, "model": entry.get("model"),
               "router": None, "reasoning_effort": None, "instructions_version": None, "tools": [],
-              "snapshots": None, "idle_timeout_minutes": None, "router_models": []}
+              "snapshots": None, "idle_timeout_minutes": None, "router_models": [], "agent_version": None}
     config.update({key: entry[key] for key in CONFIG_FIELDS if key in entry})
+    config["deployed"] = deployed
     if not isinstance(config["id"], str) or not er.SLUG.fullmatch(config["id"]):
         problems.append(f"{where}: id must be lowercase letters, digits, '.', '_' or '-'")
     config["label"] = config["label"] or config["id"]
-    if not isinstance(config["model"], str) or not DEPLOYMENT_NAME.fullmatch(config["model"]):
+    if config["model"] is None and deployed:
+        pass  # a deployed agent has its own model; naming it only lets the plan price the run
+    elif not isinstance(config["model"], str) or not DEPLOYMENT_NAME.fullmatch(config["model"]):
         problems.append(f"{where}: model must be a deployment name")
     if config["reasoning_effort"] not in EFFORTS:
         problems.append(f"{where}: reasoning_effort must be one of {', '.join(str(e) for e in EFFORTS)}")
+    version = config["agent_version"]
+    if version is not None and (not isinstance(version, str) or not VERSION_NAME.fullmatch(version)):
+        problems.append(f"{where}: agent_version must be a version name such as 3")
+    instructions = config["instructions_version"]
+    if instructions is not None and (not isinstance(instructions, str) or not VERSION_NAME.fullmatch(instructions)):
+        problems.append(f"{where}: instructions_version must be 'current' or the name of a folder in .agent_configs")
     router = config["router"]
     if router is not None:
         if not isinstance(router, dict) or set(router) - {"mode", "profile"}:
@@ -108,8 +140,13 @@ def load_experiment(source):
     if not isinstance(experiment_id, str) or not er.SLUG.fullmatch(experiment_id):
         problems.append("experiment_id must be lowercase letters, digits, '.', '_' or '-'")
     agent = data.get("agent")
+    deployed = _deployed_agent(data.get("deployed_agent"), problems)
+    if agent is None and deployed:
+        agent = deployed["name"]
     if not isinstance(agent, str) or not agent.strip():
-        problems.append("agent is required (a library agent id such as customer-support-escalation)")
+        problems.append("agent is required (a library agent id such as customer-support-escalation, or the "
+                        "name of the cases' agent when deployed_agent is given)")
+    folder = _agent_folder(data.get("agent_folder"), problems)
     dataset = data.get("dataset") if isinstance(data.get("dataset"), dict) else {}
     if not isinstance(data.get("dataset"), dict):
         problems.append("dataset is required, like {\"id\": \"library-v4\"}")
@@ -121,7 +158,8 @@ def load_experiment(source):
     if not isinstance(raw_configs, list) or not 1 <= len(raw_configs) <= MAX_CONFIGS:
         problems.append(f"configs must be a list of 1 to {MAX_CONFIGS} configurations")
     else:
-        configs = [c for c in (_config(entry, i, agent, problems) for i, entry in enumerate(raw_configs)) if c]
+        configs = [c for c in (_config(entry, i, agent, problems, deployed is not None)
+                               for i, entry in enumerate(raw_configs)) if c]
     ids = [config["id"] for config in configs]
     for duplicate in sorted({i for i in ids if ids.count(i) > 1}, key=str):
         problems.append(f"configs: id {duplicate!r} appears more than once")
@@ -141,8 +179,87 @@ def load_experiment(source):
     if problems:
         raise er.ReportError(problems, where)
     return {"experiment_id": experiment_id, "title": data.get("title") or experiment_id, "agent": agent,
+            "deployed_agent": deployed, "agent_folder": folder,
             "dataset": dataset, "baseline_config_id": data["baseline_config_id"], "repeats": repeats,
             "configs": configs, "thresholds": limits, "judge": judge, "notes": list(data.get("notes") or [])}
+
+
+def _deployed_agent(value, problems):
+    """The checked `deployed_agent` reference: {"name", "version"}, or None when the experiment has none."""
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        problems.append("deployed_agent must be an object like {\"name\": \"my-agent\"}")
+        return None
+    for key in sorted(set(value) - set(DEPLOYED_FIELDS)):
+        problems.append(f"deployed_agent: unknown key {key!r}")
+    name, version = value.get("name"), value.get("version")
+    if not isinstance(name, str) or not AGENT_NAME.fullmatch(name):
+        problems.append("deployed_agent.name must be the agent's name: letters, digits, '-' or '_'")
+    if version is not None and (not isinstance(version, str) or not VERSION_NAME.fullmatch(version)):
+        problems.append("deployed_agent.version must be a version name such as 3, or left out for the latest")
+    return {"name": name, "version": version}
+
+
+def _agent_folder(value, problems):
+    """The checked `agent_folder`: a path inside the repository, written with forward slashes."""
+    if value is None:
+        return None
+    parts = value.replace("\\", "/").split("/") if isinstance(value, str) else []
+    if not parts or not all(part and part not in (".", "..") and ":" not in part for part in parts) or value.startswith(("/", "\\")):
+        problems.append("agent_folder must be a folder inside this repository, like hosted-agents/my-agent")
+        return None
+    return "/".join(parts)
+
+
+# --- the instructions of an agent folder --------------------------------------------------------------------------
+
+def mode_of(experiment):
+    """How `run` would drive the experiment: "deployed", "folder" or "template"."""
+    if experiment.get("deployed_agent"):
+        return "deployed"
+    return "folder" if experiment.get("agent_folder") else "template"
+
+
+def instructions_path(experiment, version):
+    """Where a version's instructions live in the agent folder. `current` is instructions.md itself."""
+    folder = REPO_ROOT / experiment["agent_folder"]
+    if version in (None, CURRENT_VERSION):
+        return folder / "instructions.md"
+    return folder / ".agent_configs" / version / "instructions.md"
+
+
+def read_instructions(experiment, version):
+    """(label, text) for one instruction version, or raise ValueError saying what is wrong, in plain words.
+
+    The label is what the report records: the version and the first 12 characters of the text's digest.
+    """
+    name = version or CURRENT_VERSION
+    path = instructions_path(experiment, version)
+    where = path.relative_to(REPO_ROOT).as_posix() if path.is_relative_to(REPO_ROOT) else path.name
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        raise ValueError(f"instructions version {name!r}: can't read {where}") from None
+    if not text.strip():
+        raise ValueError(f"instructions version {name!r}: {where} is empty")
+    if len(text) > MAX_INSTRUCTIONS_CHARS:
+        raise ValueError(f"instructions version {name!r}: {where} is over {MAX_INSTRUCTIONS_CHARS:,} characters")
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    return f"{name}@sha256:{digest[:12]}", text
+
+
+def resolve_instructions(experiment):
+    """({config id: (label, text)}, problems) for an agent-folder experiment. Reads files only."""
+    found, problems = {}, []
+    if mode_of(experiment) != "folder":
+        return found, problems
+    for config in experiment["configs"]:
+        try:
+            found[config["id"]] = read_instructions(experiment, config["instructions_version"])
+        except ValueError as error:
+            problems.append(f"{config['id']}: {error}")
+    return found, problems
 
 
 def select_cases(experiment, cases_path=None):
@@ -159,8 +276,12 @@ def select_cases(experiment, cases_path=None):
     cases = [case for case in load_cases(source)["cases"] if case.get("template_id") == experiment["agent"]]
     if not cases:
         known = sorted({case.get("template_id") for case in load_cases(source)["cases"]})
+        hint = ""
+        if mode_of(experiment) != "template" and path is None:
+            hint = ("; for your own agent, give dataset.path to a cases file whose cases have "
+                    f"\"template_id\": \"{experiment['agent']}\"")
         raise er.ReportError([f"no test cases for agent {experiment['agent']!r}; agents with cases: "
-                              + ", ".join(str(k) for k in known)])
+                              + ", ".join(str(k) for k in known) + hint])
     limit = dataset.get("limit")
     if limit is not None:
         if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
@@ -177,6 +298,8 @@ def has_tools(template_id):
 
 def candidate_models(config, prices):
     """The models a config might be answered by, for pricing: itself, or what the router could pick."""
+    if not config["model"]:
+        return []
     if not is_router(config["model"]):
         return [config["model"]]
     pin = PIN.fullmatch(str((config["router"] or {}).get("profile") or ""))
@@ -194,18 +317,47 @@ def per_call_cost(config, prices):
     return None if not costs or None in costs else max(costs)
 
 
+def needs_receipts(case):
+    """True when a case checks the receipts of the library's simulated tools."""
+    return any((turn.get("checks") or {}).get(key) not in (None, [], "") for turn in case_turns(case)
+               for key in RECEIPT_CHECKS)
+
+
+REPUBLISH = ("they are set when an agent is published, and measuring them means a scratch copy of the agent that "
+             "has to be approved and torn down afterwards. Measure a republished copy and import its numbers.")
+
+
 def run_problems(experiment, cases):
     """Why `run` would refuse this experiment, in plain words. An empty list means it can go ahead."""
     problems = []
-    if experiment["agent"] not in TEMPLATES:
-        problems.append(f"{experiment['agent']!r} is not a library agent. `run` only drives the Lab's library agents; "
-                        "a deployed Foundry agent has to be measured outside this tool and imported.")
+    mode = mode_of(experiment)
+    if mode == "template" and experiment["agent"] not in TEMPLATES:
+        problems.append(f"{experiment['agent']!r} is not a library agent. Without `deployed_agent` or `agent_folder`, "
+                        "`run` only drives the Lab's library agents.")
+    if mode == "deployed" and experiment.get("agent_folder"):
+        problems.append("agent_folder and deployed_agent can't be used together: a deployed agent runs the "
+                        "instructions it was published with.")
     for config in experiment["configs"]:
-        for field, why in (("snapshots", "memory snapshots"), ("idle_timeout_minutes", "the idle timeout"),
-                           ("instructions_version", "the instructions")):
+        for field, why in (("snapshots", "memory snapshots"), ("idle_timeout_minutes", "the idle timeout")):
             if config[field] is not None:
-                problems.append(f"{config['id']}: `run` cannot change {why}; they are set when an agent is published. "
-                                "Measure a republished copy and import its numbers.")
+                problems.append(f"{config['id']}: `run` cannot change {why}; {REPUBLISH}")
+        if mode != "folder" and config["instructions_version"] is not None:
+            problems.append(f"{config['id']}: instructions_version needs agent_folder, the agent's folder with "
+                            "instructions.md. `run` never edits instructions.md.")
+        if mode != "deployed" and config["agent_version"] is not None:
+            problems.append(f"{config['id']}: agent_version needs deployed_agent.")
+        if mode == "deployed":
+            for field, why in (("router", "the model router's controls"), ("reasoning_effort", "the reasoning effort"),
+                               ("router_models", "the router's model list")):
+                if config[field]:
+                    problems.append(f"{config['id']}: `run` cannot change {why} of a deployed agent; it keeps the "
+                                    "settings it was published with. Compare versions with agent_version instead.")
+    if mode != "template":
+        problems += resolve_instructions(experiment)[1]
+        blind = [case["id"] for case in cases if needs_receipts(case)]
+        if blind:
+            problems.append("these cases check tool receipts, which only the library's own agents produce: "
+                            + ", ".join(blind))
     if experiment.get("judge"):
         problems.append("judge scoring is not part of `run` yet, so judge_score would stay null; remove \"judge\" to run")
     if len(cases) * experiment["repeats"] * len(experiment["configs"]) > MAX_RUNS:
@@ -213,21 +365,36 @@ def run_problems(experiment, cases):
     return problems
 
 
+def agent_label(experiment, config):
+    """The agent named in the report: the library agent, or the deployed agent with its version."""
+    deployed = experiment.get("deployed_agent")
+    if not deployed:
+        return experiment["agent"]
+    version = config["agent_version"] or deployed["version"]
+    return f"{deployed['name']}@{version}" if version else deployed["name"]
+
+
 def build_plan(experiment, cases, prices):
-    tools = has_tools(experiment["agent"])
+    mode = mode_of(experiment)
+    tools = mode == "template" and has_tools(experiment["agent"])
     turns_per_repeat = sum(len(case_turns(case)) for case in cases)
     configs, total = [], {"runs": 0, "calls_likely": 0, "calls_most": 0, "cost_likely": 0.0, "cost_most": 0.0}
     unpriced = []
+    instructions, _ = resolve_instructions(experiment)
     for config in experiment["configs"]:
         runs = len(cases) * experiment["repeats"]
         turns = turns_per_repeat * experiment["repeats"]
         calls_likely, calls_most = turns * (2 if tools else 1), turns * (MAX_CALLS_PER_TURN if tools else 1)
         each = per_call_cost(config, prices)
-        entry = {"id": config["id"], "label": config["label"], "model": config["model"], "runs": runs, "turns": turns,
-                 "calls_likely": calls_likely, "calls_most": calls_most,
+        entry = {"id": config["id"], "label": config["label"], "model": config["model"] or AGENT_MODEL, "runs": runs,
+                 "turns": turns, "calls_likely": calls_likely, "calls_most": calls_most,
                  "cost_likely_usd": None if each is None else each * calls_likely,
                  "cost_most_usd": None if each is None else each * calls_most,
                  "priced_as": candidate_models(config, prices)}
+        if mode == "deployed":
+            entry["agent"] = agent_label(experiment, config)
+        if config["id"] in instructions:
+            entry["instructions"] = instructions[config["id"]][0]
         configs.append(entry)
         total["runs"] += runs
         total["calls_likely"] += calls_likely
@@ -239,7 +406,8 @@ def build_plan(experiment, cases, prices):
             total["cost_most"] += entry["cost_most_usd"]
     if unpriced:
         total["cost_likely"] = total["cost_most"] = None
-    return {"experiment_id": experiment["experiment_id"], "agent": experiment["agent"], "cases": len(cases),
+    return {"experiment_id": experiment["experiment_id"], "agent": experiment["agent"], "mode": mode,
+            "cases": len(cases),
             "repeats": experiment["repeats"], "configs": configs, "total": total, "unpriced": unpriced,
             "prices": {key: prices.get(key) for key in ("retrieved_on", "region", "deployment_type")},
             "router_fee": any(is_router(c["model"]) for c in experiment["configs"]),
@@ -254,11 +422,19 @@ def plan_lines(plan):
     lines = [f"Plan for experiment {plan['experiment_id']} on {plan['agent']} (nothing has been sent):", "",
              f"  {len(plan['configs'])} configs x {plan['cases']} cases x {plan['repeats']} repeats = "
              f"{plan['total']['runs']} conversations", ""]
+    how = {"deployed": "  runs the deployed agent by reference; it keeps its own instructions, tools and model",
+           "folder": "  runs the agent folder's instructions on each config's model, as plain chat (no tools)"}
+    if plan.get("mode") in how:
+        lines[1:1] = [how[plan["mode"]]]
     for entry in plan["configs"]:
         priced = ", ".join(entry["priced_as"]) if len(entry["priced_as"]) < 4 else f"the dearest of {len(entry['priced_as'])} models"
         lines.append(f"  {entry['id']:<28} {entry['model']:<18} {entry['runs']:>4} runs, {entry['calls_likely']:>5} model calls "
                      f"(up to {entry['calls_most']}), about {_usd(entry['cost_likely_usd'])} "
-                     f"(up to {_usd(entry['cost_most_usd'])}; priced as {priced})")
+                     f"(up to {_usd(entry['cost_most_usd'])}; priced as {priced or 'nothing'})")
+        if "agent" in entry:
+            lines.append(f"    agent {entry['agent']}")
+        if "instructions" in entry:
+            lines.append(f"    instructions {entry['instructions']}")
     total = plan["total"]
     lines += ["", f"  model calls: about {total['calls_likely']}, at most {total['calls_most']}",
               f"  estimated cost: about {_usd(total['cost_likely'])}, at most {_usd(total['cost_most'])}"]
@@ -297,12 +473,37 @@ def request_options(config):
     return options
 
 
+def agent_reference(experiment, config):
+    """The reference that makes a request go to the deployed agent: its name, and a version when one is set."""
+    deployed = experiment["deployed_agent"]
+    reference = {"name": deployed["name"], "type": "agent_reference"}
+    version = config["agent_version"] or deployed["version"]
+    if version:
+        reference["version"] = version
+    return reference
+
+
+def config_options(experiment, config, instructions=None):
+    """What every request of a config carries, on top of the input.
+
+    A deployed agent is called by reference, with no model or instructions: it answers with what it was published
+    with. An agent folder's instructions go to the config's model deployment as a plain Responses call.
+    """
+    mode = mode_of(experiment)
+    if mode == "deployed":
+        reference = agent_reference(experiment, config)
+        return {"extra_body": {"agent_reference": reference}, "pace_key": f"agent:{reference['name']}"}
+    if mode == "folder":
+        return {"model": config["model"], "instructions": instructions, "store": False, **request_options(config)}
+    return request_options(config)
+
+
 class ConfiguredClient:
     """Wraps the paced client so every request carries one config's settings, and remembers what it was told."""
 
-    def __init__(self, inner, options):
+    def __init__(self, inner, options, agent_name=None):
         self.responses = self
-        self.inner, self.options, self.calls = inner, options, []
+        self.inner, self.options, self.calls, self.agent_name = inner, options, [], agent_name
 
     @property
     def seconds(self):
@@ -317,7 +518,7 @@ class ConfiguredClient:
             response = await self.inner.create(**{**options, **self.options})
         except library_runs.Stop as stop:
             raise Aborted(str(stop), stop.code) from None
-        self.calls.append(usage_record(response))
+        self.calls.append(usage_record(response, agent_name=self.agent_name))
         return response
 
 
@@ -331,8 +532,11 @@ def _priced_as(config, call, answering):
     """The model a call is priced at, and whether that stands in for the router's own name.
 
     A routed call that returns tool calls reports the router's name, not the model it picked, so it is priced
-    at the model that answered in the same run.
+    at the model that answered in the same run. A deployed agent is priced at the model it reported, or else at
+    the model the definition says it uses.
     """
+    if config["deployed"]:
+        return call["reported_model"] or config["model"], False
     if not is_router(config["model"]):
         return config["model"], False
     reported = call["reported_model"]
@@ -406,12 +610,56 @@ class Tally:
         return sum(sum(self.unpriced.get(each, {}).values()) for each in ids)
 
 
+async def chat_run(client, case, repeat):
+    """One run of one case as plain Responses calls: no tools, so no receipts. Returns the row to score.
+
+    It keeps the same stop rules as the library's own runs: a blocked, incomplete or empty reply, or a reply with
+    no token counts, ends the run as a failure instead of being scored.
+    """
+    client.seconds = 0.0
+    messages, turns, usage = [], [], []
+    for turn_case in case_turns(case):
+        prompt = case_input(turn_case)
+        messages.append({"role": "user", "content": prompt})
+        before = len(client.calls)
+        response = await client.responses.create(input=[dict(message) for message in messages])
+        if response_content_filtered(response):
+            raise ContentFilterBlocked("content_filter")
+        text = getattr(response, "output_text", None)
+        where = f"{case['id']} run {repeat}"
+        if getattr(response, "status", None) != "completed" or not isinstance(text, str) or not text.strip():
+            raise library_runs.Stop(f"{where}: the model's reply was {getattr(response, 'status', None)!r}, so it "
+                                    "wasn't saved. Run the same command again to retry.")
+        usage.extend(client.calls[before:])
+        total = summarize_usage(client.calls[before:])
+        if total is None or total["input_tokens"] is None or total["output_tokens"] is None:
+            raise library_runs.Stop(f"{where}: Foundry didn't report token counts, so its cost can't be recorded.")
+        turns.append({"input": prompt, "text": text, "receipts": []})
+        messages.append({"role": "assistant", "content": text})
+    total = summarize_usage(usage)
+    cached = total["cached_tokens"] or 0
+    if cached > total["input_tokens"]:
+        raise library_runs.Stop(f"{case['id']} run {repeat}: Foundry reported more cached tokens than input tokens.")
+    row = {"text": turns[0]["text"], "receipts": [], "input_tokens": total["input_tokens"], "cached_tokens": cached,
+           "output_tokens": total["output_tokens"], "seconds": round(client.seconds, 1)}
+    if case.get("follow_ups"):
+        row["turns"] = turns
+    return row
+
+
 async def run_config(config, experiment, cases, prices, client, *, today, tally, log):
     """All repeats of all cases for one config. Finished runs go on `tally` as they complete."""
     template_id = experiment["agent"]
-    item = library_runs.Item(template_id, TEMPLATES[template_id]["model_profile"], cases,
-                             scorecards.instructions_digest(template_id), config["model"], "experiment")
-    wrapped = ConfiguredClient(client, request_options(config))
+    mode = mode_of(experiment)
+    if mode == "template":
+        item = library_runs.Item(template_id, TEMPLATES[template_id]["model_profile"], cases,
+                                 scorecards.instructions_digest(template_id), config["model"], "experiment")
+        wrapped = ConfiguredClient(client, request_options(config))
+    else:
+        text = resolve_instructions(experiment)[0].get(config["id"], (None, None))[1]
+        deployed = experiment["deployed_agent"]
+        wrapped = ConfiguredClient(client, config_options(experiment, config, text),
+                                   deployed["name"] if deployed else None)
     routed = is_router(config["model"])
     runs = tally.runs.setdefault(config["id"], [])
     for repeat in range(1, experiment["repeats"] + 1):
@@ -420,7 +668,10 @@ async def run_config(config, experiment, cases, prices, client, *, today, tally,
             run = Run(case_id=case["id"], category=case.get("category"), repeat=repeat, passed=False)
             finished = False
             try:
-                row = await library_runs.record_run(item, case, repeat, wrapped, today)
+                if mode == "template":
+                    row = await library_runs.record_run(item, case, repeat, wrapped, today)
+                else:
+                    row = await chat_run(wrapped, case, repeat)
             except Aborted:
                 raise
             except (library_runs.Stop, ContentFilterBlocked) as error:
@@ -455,7 +706,7 @@ async def run_experiment(experiment, cases, prices, client, *, today, max_cost_u
     tally = Tally(max_cost_usd)
     try:
         for config in experiment["configs"]:
-            log(f"Running {config['id']} ({config['model']})")
+            log(f"Running {config['id']} ({config['model'] or agent_label(experiment, config)})")
             await run_config(config, experiment, cases, prices, client, today=today, tally=tally, log=log)
     except Aborted as stop:
         stop.tally = tally
@@ -491,7 +742,9 @@ def build_report(experiment, cases, dataset_id, tally, prices, *, created_at, de
     that had a price would look measured and be wrong.
     """
     configs, results, notes, cost_limits = [], [], [], []
-    digest = scorecards.instructions_digest(experiment["agent"])
+    how = mode_of(experiment)
+    digest = scorecards.instructions_digest(experiment["agent"]) if how == "template" else None
+    instructions = resolve_instructions(experiment)[0]
     categories = {}
     for case in cases:
         if case.get("category") is not None:
@@ -507,8 +760,13 @@ def build_report(experiment, cases, dataset_id, tally, prices, *, created_at, de
         if config["router_models"]:
             notes.append(f"{config['id']}: the router could choose only from {', '.join(config['router_models'])}.")
         results.append(result)
-        configs.append({**{key: config[key] for key in CONFIG_FIELDS if key != "router_models"},
-                        "instructions_version": f"sha256:{digest[:12]}", "tools": agent_tools(experiment["agent"])})
+        entry = {key: config[key] for key in REPORT_CONFIG_FIELDS}
+        if how == "template":
+            entry.update(instructions_version=f"sha256:{digest[:12]}", tools=agent_tools(experiment["agent"]))
+        else:
+            entry.update(agent=agent_label(experiment, config), model=config["model"] or AGENT_MODEL, tools=[],
+                         instructions_version=instructions[config["id"]][0] if config["id"] in instructions else None)
+        configs.append(entry)
     limits = [
         "Offline checks only: each answer passed or failed the Lab's deterministic checks. No judge scored these "
         "answers, so there is no judge score.",
@@ -520,10 +778,25 @@ def build_report(experiment, cases, dataset_id, tally, prices, *, created_at, de
         "router_picks counts the model that wrote each answer, not every model the router called.",
         "A reply that was incomplete or blocked by the content filter counts as a failed run and has no timing.",
     ]
+    if how == "deployed":
+        limits.append("The deployed agent was called by reference through the project endpoint. It answered with the "
+                      "instructions, tools and model it was published with, which this run cannot read or change, and "
+                      "its tool receipts are not visible, so checks that need them are not part of this experiment.")
+    if how == "folder":
+        limits.append("The agent folder's instructions were sent to each config's model as plain chat, with no tools "
+                      "and no memory. This measures how the wording changes the answers, not the published agent.")
     if any(is_router(c["model"]) for c in experiment["configs"]):
         limits.append(ROUTER_FEE_NOTE)
         if any(tally.substituted.get(c["id"]) for c in experiment["configs"] if is_router(c["model"])):
             limits.append(TOOL_ROUND_NOTE)
+    sources = [{"kind": "experiment", "ref": definition_name}]
+    if how == "deployed":
+        sources.append({"kind": "deployed-agent", "ref": experiment["deployed_agent"]["name"],
+                        "note": "called by reference; versions: " + ", ".join(
+                            sorted({agent_label(experiment, c) for c in experiment["configs"]}))})
+    if how == "folder":
+        sources.append({"kind": "agent-folder", "ref": experiment["agent_folder"],
+                        "note": "instructions: " + ", ".join(label for label, _ in instructions.values())})
     report = {
         "schema_version": er.SCHEMA_VERSION,
         "experiment_id": experiment["experiment_id"], "title": experiment["title"], "created_at": created_at,
@@ -534,7 +807,7 @@ def build_report(experiment, cases, dataset_id, tally, prices, *, created_at, de
         "baseline_config_id": experiment["baseline_config_id"],
         "configs": configs, "results": results, "comparisons": [], "limits": limits,
         "thresholds": experiment["thresholds"],
-        "sources": [{"kind": "experiment", "ref": definition_name}],
+        "sources": sources,
         "price_table": {"file": "evaluations/evidence/model-prices-2026-12.json",
                         **{key: prices[key] for key in ("retrieved_on", "currency", "unit", "region", "deployment_type")
                            if isinstance(prices.get(key), str)}},
