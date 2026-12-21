@@ -990,6 +990,7 @@ export default function ChatWorkspace() {
           <EvaluateAgentView
             initialAgent={evaluateAgent}
             initialRunId={evaluateRunId}
+            importedBlueprint={conversation.importedBlueprint}
             referenceReportFor={(agentId) =>
               reportForAgent(reportList.reports, agentId) || undefined
             }

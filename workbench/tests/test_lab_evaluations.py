@@ -99,6 +99,12 @@ class Harness(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
 
 
 class ReadTests(Harness):
+    async def test_imported_simulation_offers_only_custom_questions(self):
+        client = self.build()
+        sets = (await client.get("/api/evaluate/test-sets", params={"agent": lab.IMPORTED})).json()
+        self.assertEqual([item["id"] for item in sets], ["custom"])
+        self.assertEqual(self.calls, [])
+
     async def test_agents_test_sets_and_status(self):
         client = self.build()
         agents = (await client.get("/api/evaluate/agents")).json()
@@ -162,7 +168,18 @@ class GuardTests(Harness):
             {"agent": "document-intake", "testSetId": "custom", "customQuestions": ["x" * 1001]},
             {"agent": "document-intake", "testSetId": "custom", "customQuestions": [3]},
             {"agent": "document-intake", "testSetId": "custom", "customQuestions": ["bad\x00"]},
+            {"agent": "document-intake", "testSetId": "custom", "customQuestions": [{"question": "x", "expectedPoint": 1}]},
+            {"agent": "document-intake", "testSetId": "custom", "customQuestions": [{"question": "x", "expectedPoint": "x" * 1001}]},
+            {"agent": "document-intake", "testSetId": "custom", "customQuestions": [{"question": "x", "expectedPoint": "\x00"}]},
+            {"agent": "document-intake", "testSetId": "custom", "customQuestions": [{"question": "x", "extra": 1}]},
             {"agent": "document-intake", "testSetId": "standard", "extra": 1},
+            {"agent": "document-intake", "testSetId": "custom", "customQuestions": ["x"],
+             "agentSource": {"name": "x", "instructions": "instructions"}},
+            {"agent": lab.IMPORTED, "testSetId": "custom", "customQuestions": ["x"]},
+            {"agent": lab.IMPORTED, "testSetId": "custom", "customQuestions": ["x"],
+             "agentSource": {"name": "x", "instructions": "short"}},
+            {"agent": lab.IMPORTED, "testSetId": "custom", "customQuestions": ["x"],
+             "agentSource": {"name": "x", "instructions": "valid instructions", "extra": True}},
         ]
         for body in bodies:
             with self.subTest(body=body):
@@ -209,6 +226,49 @@ class GuardTests(Harness):
 
 
 class RunTests(Harness):
+    async def test_imported_simulation_is_labeled_and_never_saves_instructions(self):
+        seen = []
+
+        async def turn(agent, prompt):
+            seen.append((dict(agent), prompt))
+            return reply("an answer")
+
+        client = self.build(turn=turn)
+        instructions = "PRIVATE INSTRUCTIONS for the imported agent"
+        response = await self.start(client, agent=lab.IMPORTED, test_set="custom",
+                                    customQuestions=[QUESTION],
+                                    agentSource={"name": "A" * 80, "instructions": instructions})
+        self.assertEqual(response.status_code, 202)
+        body = await self.finished(client, response.json()["runId"])
+        self.assertEqual(body["state"], "done")
+        self.assertEqual(seen[0][0]["instructions"], instructions)
+        self.assertTrue(seen[0][0]["simulation"])
+        self.assertIn("original runtime and tools did not run", " ".join(body["report"]["notes"]))
+        self.assertIn("no original runtime/tools", body["report"]["configs"][0]["label"])
+        self.assertIn("no original runtime/tools", saved_text(self.folder.name))
+        self.assertNotIn(instructions, saved_text(self.folder.name))
+        self.assertNotIn(QUESTION, saved_text(self.folder.name))
+        finished_run = self.evaluations.runs[response.json()["runId"]]
+        self.assertNotIn("instructions", finished_run.agent)
+        self.assertNotIn("prompt", finished_run.cases[0])
+
+    async def test_expected_points_are_literal_case_insensitive_and_not_saved(self):
+        turn = AsyncMock(side_effect=[reply("Contains NEEDLE"), reply("a different answer"), reply("anything")])
+        client = self.build(turn=turn)
+        response = await self.start(client, agent=OTHER["id"], test_set="custom", customQuestions=[
+            {"question": QUESTION, "expectedPoint": "needle"},
+            {"question": "Second question", "expectedPoint": "private expected point"},
+            "Third question",
+        ])
+        self.assertEqual(response.status_code, 202)
+        body = await self.finished(client, response.json()["runId"])
+        report = body["report"]
+        self.assertAlmostEqual(report["results"][0]["pass_rate"]["mean"], 2 / 3)
+        self.assertEqual(report["results"][0]["failed_cases"][0]["reason"], "the expected point was not found")
+        self.assertIn("Checks used: expected-point text matches: 2; answer-only checks: 1.", report["notes"])
+        self.assertNotIn(QUESTION, json.dumps(report) + saved_text(self.folder.name))
+        self.assertNotIn("private expected point", json.dumps(report) + saved_text(self.folder.name))
+
     async def test_questions_with_tools_still_charge_one_daily_turn_each(self):
         self.agents = [{**AGENT, "tools": {"lookup": {}}}]
         client = self.build(limits=UsageLimits(5, 5))
@@ -504,6 +564,34 @@ class AppWiringTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
     def client(self, settings):
         return AsyncClient(transport=ASGITransport(app=create_app(settings, self.gateway)),
                            base_url="https://testserver", headers=HEADERS)
+
+    async def test_imported_simulation_uses_only_mocked_prompt_preview(self):
+        async def preview(agent, prompt, **options):
+            options["usage"].append({"input_tokens": 500, "output_tokens": 100, "total_tokens": 600,
+                                     "cached_tokens": 0, "reasoning_tokens": 0, "reported_model": "gpt-4.1-mini",
+                                     "model_status": "reported"})
+            return "completed", "needle", []
+
+        self.gateway.preview.side_effect = preview
+        async with self.client(self.settings) as client:
+            response = await client.post("/api/evaluate/runs", json={
+                "agent": lab.IMPORTED, "testSetId": "custom",
+                "agentSource": {"name": "Imported", "instructions": "Follow the imported instructions."},
+                "customQuestions": [{"question": QUESTION, "expectedPoint": "NEEDLE"}],
+            })
+            self.assertEqual(response.status_code, 202, response.text)
+            for _ in range(300):
+                body = (await client.get(f"/api/evaluate/runs/{response.json()['runId']}")).json()
+                if body["state"] not in ("queued", "running"):
+                    break
+                await asyncio.sleep(0.02)
+            self.assertEqual(body["state"], "done", body)
+            self.assertEqual(body["report"]["results"][0]["pass_rate"]["mean"], 1, body)
+        self.gateway.preview.assert_awaited_once()
+        self.gateway.review.assert_not_called()
+        kwargs = self.gateway.preview.await_args.kwargs
+        self.assertIn("Follow the imported instructions.", kwargs["instructions"])
+        self.assertNotIn("Follow the imported instructions.", saved_text(self.folder.name))
 
     async def test_the_real_app_lists_library_agents_and_runs_one_through_the_gateway(self):
         async def review(agent, prompt, **options):

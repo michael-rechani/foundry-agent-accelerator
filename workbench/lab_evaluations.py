@@ -28,6 +28,8 @@ from pathlib import Path
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
+from agent_creation import PROMPT_ONLY_PROFILE
+from agent_runtime.demo_tools import PROMPT_ONLY_ID
 from agent_templates import TEMPLATES
 from case_scoring import score
 from experiments_api import ExperimentReports, ReportError, reports_directory, validate_report
@@ -49,7 +51,7 @@ MAX_CUSTOM_QUESTIONS = 5
 MAX_QUESTION_CHARACTERS = 1000
 MAX_SAMPLES = 5
 MAX_SAVED_RUNS = 20
-MAX_BODY_BYTES = 16384
+MAX_BODY_BYTES = 131072
 # The estimate assumes a typical call. The measured cost, not this guess, is what the cap stops on.
 CALL_INPUT_TOKENS = 3000
 CALL_OUTPUT_TOKENS = 500
@@ -60,6 +62,7 @@ MAX_BUSY_WAIT_SECONDS = 20
 MAX_UNREACHED_IN_A_ROW = 2
 
 STANDARD, SAMPLES, CUSTOM = "standard", "samples", "custom"
+IMPORTED = "imported-blueprint"
 RUN_ID = re.compile(r"lab-run-[0-9]{14}-[0-9a-f]{6}\Z")
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]")
 DATE_SUFFIX = re.compile(r"-\d{4}-\d{2}-\d{2}\Z")
@@ -205,8 +208,18 @@ def template_of(agent):
     return agent.get("template_id") or agent["id"]
 
 
+def imported_agent(name, instructions):
+    return {"id": IMPORTED, "agent": IMPORTED, "label": f"{name} (simulation; no original runtime/tools)",
+            "preview": True, "simulation": True, "template_id": PROMPT_ONLY_ID,
+            "model_profile": PROMPT_ONLY_PROFILE, "tools": {}, "instructions": instructions}
+
+
 def test_sets_for(agent, cases_file):
     sets = []
+    if agent.get("simulation"):
+        return [TestSet(CUSTOM, "Your own questions",
+                        f"Up to {MAX_CUSTOM_QUESTIONS} questions you write, with an optional expected point.",
+                        needs_questions=True)]
     standard = standard_cases(cases_file, template_of(agent))
     if standard:
         sets.append(TestSet(STANDARD, "Standard checks",
@@ -218,14 +231,15 @@ def test_sets_for(agent, cases_file):
             sets.append(TestSet(SAMPLES, "The agent's examples",
                                 "The example questions the agent comes with. Each is checked only for an answer.", samples))
     sets.append(TestSet(CUSTOM, "Your own questions",
-                        f"Up to {MAX_CUSTOM_QUESTIONS} questions you write. Each is checked only for an answer.",
+                        f"Up to {MAX_CUSTOM_QUESTIONS} questions you write, with an optional expected point.",
                         needs_questions=True))
     return sets
 
 
 def custom_cases(questions):
-    return tuple({"id": f"your-question-{number}", "category": "your questions", "prompt": text, "checks": None}
-                 for number, text in enumerate(questions, 1))
+    return tuple({"id": f"your-question-{number}", "category": "your questions",
+                  "prompt": item["question"], "expected_point": item["expectedPoint"], "checks": None}
+                 for number, item in enumerate(questions, 1))
 
 
 # Plain wording ----------------------------------------------------------------------------------------------------
@@ -238,6 +252,7 @@ PLAIN_PREFIXES = (
 )
 PLAIN_WHOLE = {
     "empty answer": "the answer was empty",
+    "expected point not found": "the expected point was not found",
     "asks no question": "did not ask a question when it should have",
     "confirmed tool receipts were not supplied": "there was no proof the agent used its tools",
     "no confirmed quote calculation matches the supplied order values": "the quote did not match the order",
@@ -367,6 +382,8 @@ def build_report(run, prices, dataset_version):
     ]
     if run.stop_reason:
         notes.append(stop_message(run.stop_reason))
+    if run.agent.get("simulation"):
+        notes.append("Simulation of imported instructions only. The uploaded agent's original runtime and tools did not run.")
     if blocked:
         notes.append(
             f"{blocked} of {attempted} questions were blocked by the platform content filter, so the agent did not "
@@ -379,6 +396,21 @@ def build_report(run, prices, dataset_version):
         "Cost is at list prices and ignores any discount. It counts tokens only.",
         f"{attempted} conversations is a small sample, so a few answers can move the pass rate a lot.",
     ]
+    answered_cases = {outcome.case_id for outcome in answered}
+    if run.test_set.id == CUSTOM:
+        points = sum(bool(case.get("expected_point")) for case in run.cases if case["id"] in answered_cases)
+        notes.append(f"Checks used: expected-point text matches: {points}; answer-only checks: {len(answered) - points}.")
+        if points:
+            limits[0] = ("Expected points use case-insensitive literal text matches, not a check of meaning or "
+                         "correctness. Questions without an expected point are checked only for an answer.")
+    elif run.test_set.id == SAMPLES:
+        notes.append(f"Checks used: {len(answered)} answer-only checks.")
+    else:
+        notes.append(f"Checks used: fixed checks on {len(answered)} answers.")
+    if len(answered) < attempted:
+        notes.append(f"{attempted - len(answered)} questions had no answer to check.")
+    if not answered:
+        limits[0] = "No answers were available to check."
     if any(cost is None for cost in costs) or not answered:
         limits.append("The cost could not be worked out for every answer, so cost per 100 conversations is not shown.")
     if blocked:
@@ -525,7 +557,8 @@ class LabEvaluations:
     async def test_sets(self, request: Request, agent: str = ""):
         if (denied := self.allowed(request)) is not None:
             return denied
-        found = await self.resolve_agent(agent) if agent else None
+        found = imported_agent("Imported agent", "Preview instructions") if agent == IMPORTED else (
+            await self.resolve_agent(agent) if agent else None)
         if found is None:
             return self.fail(request, 400, "invalid")
         result = []
@@ -563,10 +596,16 @@ class LabEvaluations:
             return None
         cleaned = []
         for item in value:
-            if not isinstance(item, str) or CONTROL.search(item) or not item.strip() \
-                    or len(item.strip()) > MAX_QUESTION_CHARACTERS:
+            if isinstance(item, str):
+                item = {"question": item}
+            if not isinstance(item, dict) or not {"question"} <= set(item) <= {"question", "expectedPoint"}:
                 return None
-            cleaned.append(item.strip())
+            question, point = item["question"], item.get("expectedPoint", "")
+            if (not isinstance(question, str) or CONTROL.search(question) or not question.strip()
+                    or len(question.strip()) > MAX_QUESTION_CHARACTERS or not isinstance(point, str)
+                    or CONTROL.search(point) or len(point.strip()) > MAX_QUESTION_CHARACTERS):
+                return None
+            cleaned.append({"question": question.strip(), "expectedPoint": point.strip()})
         return cleaned
 
     def active_run(self):
@@ -585,10 +624,22 @@ class LabEvaluations:
             return self.fail(request, 400, "invalid")
         except (ValueError, UnicodeError):
             return self.fail(request, 400, "invalid")
-        if (not isinstance(data, dict) or not {"agent", "testSetId"} <= set(data) <= {"agent", "testSetId", "customQuestions"}
+        if (not isinstance(data, dict) or not {"agent", "testSetId"} <= set(data) <= {"agent", "testSetId", "customQuestions", "agentSource"}
                 or not isinstance(data["agent"], str) or not isinstance(data["testSetId"], str)):
             return self.fail(request, 400, "invalid")
-        agent = await self.resolve_agent(data["agent"])
+        if data["agent"] == IMPORTED:
+            source = data.get("agentSource")
+            if (not isinstance(source, dict) or set(source) != {"name", "instructions"}
+                    or not isinstance(source["name"], str) or not source["name"].strip()
+                    or len(source["name"].strip()) > 80 or CONTROL.search(source["name"])
+                    or not isinstance(source["instructions"], str) or len(source["instructions"].strip()) < 10
+                    or len(source["instructions"].strip()) > 4000 or CONTROL.search(source["instructions"])):
+                return self.fail(request, 400, "invalid")
+            agent = imported_agent(source["name"].strip(), source["instructions"].strip())
+        else:
+            if "agentSource" in data:
+                return self.fail(request, 400, "invalid")
+            agent = await self.resolve_agent(data["agent"])
         chosen = next((item for item in test_sets_for(agent, self.cases_file) if item.id == data["testSetId"]), None) \
             if agent else None
         if chosen is None:
@@ -642,7 +693,10 @@ class LabEvaluations:
 
     def judge(self, run, case, reply):
         text = reply["text"]
-        if case["checks"] is None:
+        if case.get("expected_point"):
+            passed = bool(text.strip()) and case["expected_point"].casefold() in text.casefold()
+            failures = [] if passed else ["empty answer" if not text.strip() else "expected point not found"]
+        elif case["checks"] is None:
             passed, failures = (True, []) if text.strip() else (False, ["empty answer"])
         else:
             passed, failures = score(case, text, reply["receipts"])
@@ -732,6 +786,12 @@ class LabEvaluations:
         if run.report is not None:
             self.save(run)
             self.announce(run)
+        if run.agent.get("simulation"):
+            run.agent.pop("instructions", None)
+        if run.test_set.id == CUSTOM:
+            for case in run.cases:
+                case.pop("prompt", None)
+                case.pop("expected_point", None)
         LOGGER.info(json.dumps({"event": "workbench_lab_evaluation_finished", "run_id": run.run_id, "state": run.state,
                                 "stop_reason": run.stop_reason, "asked": len(run.outcomes),
                                 "passed": sum(o.passed for o in run.outcomes), "blocked": sum(o.blocked for o in run.outcomes)}))
@@ -744,7 +804,7 @@ class LabEvaluations:
 
     def announce(self, run):
         """Send the finished run's numbers to telemetry when it is on: ids, counts, timings and cost, nothing else."""
-        if self.telemetry is None:
+        if self.telemetry is None or run.agent.get("simulation"):
             return
         try:
             for point in evaluate_trends.points_from_report(

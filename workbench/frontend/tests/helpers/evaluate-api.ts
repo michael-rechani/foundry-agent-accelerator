@@ -143,9 +143,11 @@ export async function mockEvaluate(page: Page, options: EvaluateMock = {}) {
     if (path === '/status') return json(options.status ?? openStatus)
     if (path === '/test-sets') {
       state.testSetRequests.push(url.searchParams.get('agent') ?? '')
-      const ids = agents.find(
-        (item) => item.id === url.searchParams.get('agent'),
-      )?.testSetIds
+      const id = url.searchParams.get('agent')
+      const ids =
+        id === 'imported-blueprint'
+          ? ['custom']
+          : agents.find((item) => item.id === id)?.testSetIds
       const all = options.testSets ?? testSets
       return json(ids ? all.filter((item) => ids.includes(item.id)) : all)
     }
