@@ -3,8 +3,11 @@ import {
   CircleAlert,
   Clock3,
   Gauge,
+  Layers,
+  ListChecks,
   MessageSquare,
 } from 'lucide-react'
+import type { ReactNode } from 'react'
 
 import {
   NOT_REPORTED_MODEL,
@@ -33,18 +36,79 @@ const NotReported = () => (
   </>
 )
 
+const NotAvailable = () => (
+  <>
+    <span aria-hidden="true">{'\u2014'}</span>
+    <span className="visually-hidden">Not available</span>
+  </>
+)
+
+function Kpi({
+  icon,
+  label,
+  note,
+  children,
+}: {
+  icon: ReactNode
+  label: string
+  note?: string
+  children: ReactNode
+}) {
+  return (
+    <div>
+      <dt>
+        <span className="pf-chip" aria-hidden="true">
+          {icon}
+        </span>
+        <span className="pf-label">{label}</span>
+      </dt>
+      <dd>
+        <strong>{children}</strong>
+        {note && <span className="pf-note">{note}</span>}
+      </dd>
+    </div>
+  )
+}
+
+function EmptyState({
+  title,
+  text,
+  onOpenChat,
+  action,
+}: {
+  title: string
+  text: string
+  onOpenChat: () => void
+  action: string
+}) {
+  return (
+    <div className="pf-empty">
+      <span className="pf-empty-icon" aria-hidden="true">
+        <Activity size={20} />
+      </span>
+      <strong>{title}</strong>
+      <p>{text}</p>
+      <button type="button" className="pf-primary" onClick={onOpenChat}>
+        {action}
+      </button>
+    </div>
+  )
+}
+
 export function PerformanceView({
   measurements,
   preview,
   budgetAlerts = false,
   foundryPortal,
   onLog,
+  onOpenChat,
 }: {
   measurements: Measurement[]
   preview: boolean
   budgetAlerts?: boolean
   foundryPortal?: string | null
   onLog: () => void
+  onOpenChat: () => void
 }) {
   const completed = measurements.filter((item) => item.outcome === 'completed')
   const average = completed.length
@@ -62,8 +126,9 @@ export function PerformanceView({
     (sum, row) => sum + row.missingUsageCount,
     0,
   )
+  const chatAction = preview ? 'Open Chat' : 'Send a message in Chat'
   return (
-    <main className="secondary-view">
+    <main className="secondary-view experiments-view ev-page pf-page">
       <div className="section-heading">
         <h1>Performance &amp; pricing</h1>
         <p>
@@ -72,7 +137,7 @@ export function PerformanceView({
         </p>
       </div>
       {foundryPortal && (
-        <p className="foundry-note">
+        <p className="foundry-note pf-banner">
           For monitoring across every session and user,{' '}
           <FoundryLink href={foundryPortal}>
             open the project in Foundry
@@ -81,61 +146,46 @@ export function PerformanceView({
         </p>
       )}
       <dl className="metric-strip metric-strip-4">
-        <div>
-          <dt>
-            <MessageSquare size={18} aria-hidden="true" />
-            <span>Completed</span>
-          </dt>
-          <dd>
-            <strong>{completed.length}</strong>
-          </dd>
-        </div>
-        <div>
-          <dt>
-            <Clock3 size={18} aria-hidden="true" />
-            <span>Average response</span>
-          </dt>
-          <dd>
-            <strong>
-              {average === null ? 'Not available' : seconds(average)}
-            </strong>
-          </dd>
-        </div>
-        <div>
-          <dt>
-            <Gauge size={18} aria-hidden="true" />
-            <span>Slowest 10% (p90)</span>
-          </dt>
-          <dd>
-            <strong>{p90 === null ? 'Not available' : seconds(p90)}</strong>
-          </dd>
-        </div>
-        <div>
-          <dt>
-            <CircleAlert size={18} aria-hidden="true" />
-            <span>Failed / timed out / stopped</span>
-          </dt>
-          <dd>
-            <strong>
-              {measurements.filter((item) => item.outcome === 'failed').length}{' '}
-              /{' '}
-              {
-                measurements.filter((item) => item.outcome === 'timed-out')
-                  .length
-              }
-              {' / '}
-              {measurements.filter((item) => item.outcome === 'stopped').length}
-            </strong>
-          </dd>
-        </div>
+        <Kpi icon={<MessageSquare size={16} />} label="Completed">
+          {completed.length}
+        </Kpi>
+        <Kpi
+          icon={<Clock3 size={16} />}
+          label="Average response"
+          note={average === null ? 'After the first reply' : undefined}
+        >
+          {average === null ? <NotAvailable /> : seconds(average)}
+        </Kpi>
+        <Kpi
+          icon={<Gauge size={16} />}
+          label="Slowest 10% (p90)"
+          note={p90 === null ? 'After the first reply' : undefined}
+        >
+          {p90 === null ? <NotAvailable /> : seconds(p90)}
+        </Kpi>
+        <Kpi
+          icon={<CircleAlert size={16} />}
+          label="Failed / timed out / stopped"
+        >
+          {measurements.filter((item) => item.outcome === 'failed').length} /{' '}
+          {measurements.filter((item) => item.outcome === 'timed-out').length}
+          {' / '}
+          {measurements.filter((item) => item.outcome === 'stopped').length}
+        </Kpi>
       </dl>
-      <section className="model-breakdown" aria-labelledby="models-heading">
-        <h2 className="request-heading" id="models-heading">
-          Models &amp; routing
-        </h2>
+      <section
+        className="model-breakdown pf-card"
+        aria-labelledby="models-heading"
+      >
+        <div className="pf-card-head">
+          <span className="pf-chip" aria-hidden="true">
+            <Layers size={16} />
+          </span>
+          <h2 id="models-heading">Models &amp; routing</h2>
+        </div>
         {modelRows.length ? (
           <>
-            <div className="request-table-wrap">
+            <div className="request-table-wrap pf-table-wrap">
               <table
                 className="request-table model-breakdown-table"
                 aria-labelledby="models-heading"
@@ -211,62 +261,70 @@ export function PerformanceView({
         measurements={completed}
         budgetAlerts={budgetAlerts}
       />
-      <h2 className="request-heading" id="recent-heading">
-        Recent requests
-      </h2>
-      {measurements.length ? (
-        <div className="request-table-wrap">
-          <table className="request-table" aria-labelledby="recent-heading">
-            <thead>
-              <tr>
-                <th scope="col">Agent</th>
-                <th scope="col">Model</th>
-                <th scope="col">Outcome</th>
-                <th scope="col">Elapsed</th>
-              </tr>
-            </thead>
-            <tbody>
-              {measurements
-                .slice(-20)
-                .reverse()
-                .map((item) => {
-                  const modelLabel = formatMeasurementModel(item)
-                  return (
-                    <tr key={item.id}>
-                      <td>{item.agent}</td>
-                      <td>
-                        {modelLabel === '—' ? (
-                          <span className="model-muted">
-                            <NotReported />
-                          </span>
-                        ) : (
-                          <code className="model-code">{modelLabel}</code>
-                        )}
-                      </td>
-                      <td>{item.outcome}</td>
-                      <td className="model-numeric">
-                        {seconds(item.duration)}
-                      </td>
-                    </tr>
-                  )
-                })}
-            </tbody>
-          </table>
-          <button type="button" className="inline-link" onClick={onLog}>
-            See references and errors in the request log
-          </button>
-        </div>
-      ) : (
-        <div className="metrics-empty">
-          <Activity size={30} strokeWidth={1.2} />
-          <strong>No live requests yet</strong>
-          <span>
-            {preview
-              ? 'Local preview makes no model calls, so nothing is measured.'
-              : 'Send a message in Chat to start measuring.'}
+      <section className="pf-card" aria-labelledby="recent-heading">
+        <div className="pf-card-head">
+          <span className="pf-chip" aria-hidden="true">
+            <ListChecks size={16} />
           </span>
+          <h2 id="recent-heading">Recent requests</h2>
         </div>
-      )}
+        {measurements.length ? (
+          <>
+            <div className="request-table-wrap pf-table-wrap">
+              <table className="request-table" aria-labelledby="recent-heading">
+                <thead>
+                  <tr>
+                    <th scope="col">Agent</th>
+                    <th scope="col">Model</th>
+                    <th scope="col">Outcome</th>
+                    <th scope="col">Elapsed</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {measurements
+                    .slice(-20)
+                    .reverse()
+                    .map((item) => {
+                      const modelLabel = formatMeasurementModel(item)
+                      return (
+                        <tr key={item.id}>
+                          <td>{item.agent}</td>
+                          <td>
+                            {modelLabel === '—' ? (
+                              <span className="model-muted">
+                                <NotReported />
+                              </span>
+                            ) : (
+                              <code className="model-code">{modelLabel}</code>
+                            )}
+                          </td>
+                          <td>{item.outcome}</td>
+                          <td className="model-numeric">
+                            {seconds(item.duration)}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                </tbody>
+              </table>
+            </div>
+            <button type="button" className="inline-link" onClick={onLog}>
+              See references and errors in the request log
+            </button>
+          </>
+        ) : (
+          <EmptyState
+            title="No live requests yet"
+            text={
+              preview
+                ? 'Local preview makes no model calls, so nothing is measured.'
+                : 'Send a message to an agent and its response time, model and token use show up here.'
+            }
+            action={chatAction}
+            onOpenChat={onOpenChat}
+          />
+        )}
+      </section>
     </main>
   )
 }

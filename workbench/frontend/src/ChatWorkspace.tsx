@@ -1032,6 +1032,7 @@ export default function ChatWorkspace() {
             budgetAlerts={config?.budget_alerts === true}
             foundryPortal={config?.foundry_portal}
             onLog={() => setView('log')}
+            onOpenChat={openTry}
           />
         )}
         <ChatConversation

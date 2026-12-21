@@ -528,6 +528,35 @@
 .ev-scorecard section > .ev-quiet {
   margin-top: 8px;
 }
+/* Cards keep their natural height instead of stretching to the tallest neighbour */
+.ev-scorecard .ev-charts {
+  align-items: start;
+}
+.ev-allclear {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--ev-pass-line);
+  border-radius: var(--ev-radius);
+  background: var(--ev-pass-soft);
+  color: var(--ev-pass);
+}
+.ev-allclear > svg {
+  flex: none;
+  margin-top: 1px;
+}
+.ev-allclear strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 650;
+}
+.ev-allclear p {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.5;
+}
 .ev-case > summary {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;

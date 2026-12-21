@@ -95,5 +95,31 @@ test.describe('no sideways scroll', () => {
       await expect(page.locator('.ev-tile').first()).toBeVisible()
       await expectNoSidewaysScroll(page)
     })
+
+    test(`Performance & pricing at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 })
+      await openWorkspace(page, {
+        config: autoConfig,
+        usage: { input_tokens: 1000, output_tokens: 500, total_tokens: 1500 },
+        elapsedMs: 1000,
+        answer: 'Result.',
+      })
+      const heading = page.getByRole('heading', {
+        level: 1,
+        name: 'Performance & pricing',
+      })
+      await page.goto('/#performance')
+      await expect(heading).toBeVisible()
+      await expect(
+        page.getByRole('button', { name: /Chat/ }).last(),
+      ).toBeVisible()
+      await expectNoSidewaysScroll(page)
+
+      await page.goto('/#chat')
+      await send(page)
+      await page.goto('/#performance')
+      await expect(heading).toBeVisible()
+      await expectNoSidewaysScroll(page)
+    })
   }
 })

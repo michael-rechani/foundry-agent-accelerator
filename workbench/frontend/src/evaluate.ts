@@ -293,6 +293,10 @@ export function usd(value: number): string {
   return `$${value.toFixed(value < 10 ? 2 : 0)}`
 }
 
+// An estimate in words: "about $2.40", or "under $0.01" for a tiny amount.
+export const usdApprox = (value: number) =>
+  value > 0 && value < 0.01 ? 'under $0.01' : `about ${usd(value)}`
+
 // A price that may be missing because the model has no list price.
 export const usdOrUnknown = (value: number | null) =>
   value === null ? 'not available' : usd(value)
