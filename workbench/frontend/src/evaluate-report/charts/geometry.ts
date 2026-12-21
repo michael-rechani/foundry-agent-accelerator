@@ -191,6 +191,17 @@ export function stripLayout(
   }
 }
 
+// The strip's box for a measured container width, so it is drawn at 1:1 and fills the card at any size.
+// Before a width is known (or when it is not a usable number) the box keeps its own width.
+export function fitBox(
+  box: LineBox,
+  measured: number | null | undefined,
+  minimum = 320,
+): LineBox {
+  if (!measured || !Number.isFinite(measured)) return box
+  return { ...box, width: Math.max(minimum, Math.round(measured)) }
+}
+
 // Which x labels to print so they never touch: all of them when there are few, otherwise about `most` of them, always including the first and last.
 export function labelIndexes(count: number, most = 7): number[] {
   if (count <= most) return Array.from({ length: count }, (_, index) => index)

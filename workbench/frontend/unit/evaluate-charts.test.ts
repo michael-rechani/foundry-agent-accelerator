@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 import {
   barPercent,
   deltaTone,
+  fitBox,
   isTrend,
   labelIndexes,
   lineLayout,
@@ -191,5 +192,22 @@ describe('strip layout', () => {
     const slot = (box.width - box.left - box.right) / 2
     assert.equal(layout.dots[0].x, box.left + slot / 2)
     assert.equal(layout.dots[1].x, box.left + slot * 1.5)
+  })
+
+  it('fits the box to a measured width and keeps the default until one is known', () => {
+    assert.equal(fitBox(box, 1600).width, 1600)
+    assert.equal(fitBox(box, 100).width, 320)
+    assert.equal(fitBox(box, null), box)
+    assert.equal(fitBox(box, Number.NaN), box)
+    const wide = stripLayout(
+      [
+        { label: 'A', value: 0.5 },
+        { label: 'B', value: 0.7 },
+      ],
+      fitBox(box, 1600),
+      { clamp: [0, 1] },
+    )
+    const slot = (1600 - box.left - box.right) / 2
+    assert.equal(wide.dots[1].x, box.left + slot * 1.5)
   })
 })
