@@ -1,8 +1,11 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { openWorkspace } from './helpers/chat-lab'
-import { screenshot } from './fixtures'
+import { tryExampleWithAgent } from './helpers/navigation'
+import { guidedReview, screenshot } from './fixtures'
 import { demoScenarios } from '../src/demo-scenarios'
+
+const demoAgentLabel = guidedReview.label
 
 const data = JSON.parse(
   await readFile(
@@ -33,11 +36,7 @@ async function serveRecordedAnswers(page: Page) {
 }
 
 const tryFirstExample = (page: Page) =>
-  page
-    .locator('.showcase-tile')
-    .first()
-    .getByRole('button', { name: 'Try example' })
-    .click()
+  tryExampleWithAgent(page, demoAgentLabel)
 
 test('local preview shows a labelled recorded answer for Try example and calls no model', async ({
   page,

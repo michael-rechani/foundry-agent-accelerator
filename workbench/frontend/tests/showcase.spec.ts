@@ -1,15 +1,23 @@
-import { expect, test } from '@playwright/test'
+import { type Page, expect, test } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { guidedReview, registry, screenshot } from './fixtures'
 import { catalog } from './helpers/catalog'
-import { openWorkspace } from './helpers/chat-lab'
+import { openWorkspace, send } from './helpers/chat-lab'
 import { creationCapability, labConfig } from './helpers/lab-config'
 import { expectFitsViewport } from './helpers/layout'
 import { mockApi } from './helpers/mock-api'
+import {
+  landingActions,
+  openAgentLibrary,
+  openChat,
+  tryExampleWithAgent,
+} from './helpers/navigation'
 import { demoScenarios } from '../src/demo-scenarios'
-import type { Agent } from '../src/workspace-config'
 
-test('desktop entry puts the editable prompt and suggestions before workflow discovery', async ({
+const customizeButton = (page: Page, label: string) =>
+  page.getByRole('button', { name: `Customize ${label} in the designer` })
+
+test('desktop entry puts the editable prompt first, with sample and import entries after it', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1432, height: 776 })
@@ -19,14 +27,17 @@ test('desktop entry puts the editable prompt and suggestions before workflow dis
   const editor = page.getByRole('textbox', { name: 'Message', exact: true })
   await expect(editor).toBeInViewport({ ratio: 1 })
   await expect(page.locator('.prompt-options')).toBeInViewport({ ratio: 1 })
-  await expect(page.locator('.showcase-tile')).toHaveCount(registry.length)
-  const beforeDiscovery = await editor.evaluate((node) =>
-    Boolean(
-      node.compareDocumentPosition(document.querySelector('.try-showcase')!) &
-      Node.DOCUMENT_POSITION_FOLLOWING,
-    ),
-  )
-  expect(beforeDiscovery).toBe(true)
+  await expect(landingActions(page)).toBeInViewport({ ratio: 1 })
+  // The chat page lists no agent cards; agents live in the Agent library.
+  await expect(page.locator('.showcase-tile')).toHaveCount(0)
+  await expect(page.locator('.try-showcase')).toHaveCount(0)
+  const beforeEntries = await editor.evaluate((node, selector) => {
+    const entries = document.querySelector(selector)!
+    return Boolean(
+      node.compareDocumentPosition(entries) & Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+  }, '.landing-actions')
+  expect(beforeEntries).toBe(true)
   await editor.focus()
   await page.keyboard.type('Review this fictional request.')
   await expect(editor).toBeFocused()
@@ -41,6 +52,60 @@ test('desktop entry puts the editable prompt and suggestions before workflow dis
   expect(state.requests).toEqual([])
 })
 
+test('the sample agent tile opens the Agent library, which lists every agent', async ({
+  page,
+}) => {
+  const state = await openWorkspace(page, {
+    config: { agents: registry, default_agent: registry[0].id },
+  })
+  const tile = landingActions(page).getByRole('button', {
+    name: /Try a sample agent/,
+  })
+  await expect(tile).toContainText('Browse ready-made agents')
+  await tile.focus()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/#library$/)
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Agent library' }),
+  ).toBeVisible()
+  await expect(page.locator('.library-row')).toHaveCount(registry.length)
+  for (const item of registry) {
+    await expect(
+      page.getByRole('button', { name: new RegExp(`Chat with ${item.label}`) }),
+    ).toBeVisible()
+  }
+  expect(state.requests).toEqual([])
+})
+
+test('after the first turn the start entries step aside and the conversation carries on', async ({
+  page,
+}) => {
+  const state = await openWorkspace(page, {
+    config: { agents: registry, default_agent: registry[0].id },
+  })
+  await expect(landingActions(page)).toBeVisible()
+  await send(page, 'Review this fictional request.')
+  await expect(landingActions(page)).toHaveCount(0)
+  await expect(page.locator('.chat-welcome')).toHaveCount(0)
+  await expect(page.locator('.user-message')).toHaveCount(1)
+  await expect(page.locator('.assistant-message')).toHaveCount(1)
+  expect(state.requests).toHaveLength(1)
+
+  // A follow-up still goes to the same agent, with the history so far.
+  await send(page, 'And a follow-up.')
+  await expect(page.locator('.assistant-message')).toHaveCount(2)
+  expect(state.requests).toHaveLength(2)
+  expect(state.requests[1]).toMatchObject({
+    agent_id: registry[0].id,
+    input: 'And a follow-up.',
+  })
+
+  // A new chat brings the calm start screen back.
+  await page.getByRole('button', { name: 'New chat', exact: true }).click()
+  await page.getByRole('button', { name: 'Start new chat' }).click()
+  await expect(landingActions(page)).toBeVisible()
+})
+
 test('loading a demo preserves unsaved work until confirmed and never auto-sends', async ({
   page,
 }) => {
@@ -50,22 +115,16 @@ test('loading a demo preserves unsaved work until confirmed and never auto-sends
   const confirm = page.getByRole('dialog', {
     name: 'Open this example in a new chat?',
   })
-  await page
-    .locator('.showcase-tile')
-    .first()
-    .getByRole('button', { name: 'Try example' })
-    .click()
+  await tryExampleWithAgent(page, guidedReview.label)
   await expect(confirm).toContainText('Your unsaved draft will be cleared.')
   await confirm.getByRole('button', { name: 'Cancel' }).click()
   await expect(confirm).toHaveCount(0)
+  await openChat(page)
   await expect(editor).toHaveValue('Keep my existing draft')
 
-  await page
-    .locator('.showcase-tile')
-    .first()
-    .getByRole('button', { name: 'Try example' })
-    .click()
+  await tryExampleWithAgent(page, guidedReview.label)
   await confirm.getByRole('button', { name: 'Open example' }).click()
+  await expect(page).toHaveURL(/#chat$|^[^#]*\/$/)
   await expect(editor).toHaveValue(demoScenarios[0].input)
   await expect(page.locator('.demo-run-guide')).toContainText(
     'Expected findings, not a live result',
@@ -88,11 +147,7 @@ test('demo test path loads prompts without sending and keeps pass marks in the t
 }) => {
   const state = await openWorkspace(page)
   const scenario = demoScenarios[0]
-  await page
-    .locator('.showcase-tile')
-    .first()
-    .getByRole('button', { name: 'Try example' })
-    .click()
+  await tryExampleWithAgent(page, guidedReview.label)
   const guide = page.locator('.demo-run-guide')
   await guide.locator('summary').click()
   const total = scenario.steps.reduce(
@@ -141,11 +196,7 @@ test('presenter controls keep sharing details accessible', async ({
   page,
 }, testInfo) => {
   const state = await openWorkspace(page)
-  await page
-    .locator('.showcase-tile')
-    .first()
-    .getByRole('button', { name: 'Try example' })
-    .click()
+  await tryExampleWithAgent(page, guidedReview.label)
   const presenter = page.getByRole('button', { name: 'Presenter view' })
   await presenter.click()
   await expect(presenter).toHaveAttribute('aria-pressed', 'true')
@@ -189,7 +240,7 @@ test('bundled fictional inputs stay aligned with the downloadable demo sources',
   }
 })
 
-test('flagship Customize opens the designer with the Live Agent Canvas preloaded and sends nothing', async ({
+test('library Customize opens the designer with the Live Agent Canvas preloaded and sends nothing', async ({
   page,
 }) => {
   const state = await openWorkspace(page, {
@@ -204,38 +255,31 @@ test('flagship Customize opens the designer with the Live Agent Canvas preloaded
     },
   })
 
-  await expect(page.locator('.showcase-tile')).toHaveCount(4)
+  await openAgentLibrary(page)
+  await expect(page.locator('.library-row')).toHaveCount(4)
   for (const agent of registry) {
-    await expect(
-      page.getByRole('button', {
-        name: `Customize ${agent.label} in the designer`,
-      }),
-    ).toBeVisible()
+    await expect(customizeButton(page, agent.label)).toBeVisible()
   }
 
   // Typing a draft triggers confirmation before leaving to the designer.
+  await openChat(page)
   const editor = page.getByRole('textbox', { name: 'Message', exact: true })
   await editor.fill('Unsent draft before customizing')
-  await page
-    .getByRole('button', {
-      name: 'Customize Finance & Billing in the designer',
-    })
-    .click()
+  await openAgentLibrary(page)
+  await customizeButton(page, 'Finance & Billing').click()
   const dialog = page.getByRole('dialog', {
     name: 'Customize Finance & Billing in the designer?',
   })
   await expect(dialog).toBeVisible()
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect(dialog).toHaveCount(0)
-  await expect(page).toHaveURL(/#chat$|^[^#]*\/$/)
+  await expect(page).toHaveURL(/#library$/)
+  await openChat(page)
   await expect(editor).toHaveValue('Unsent draft before customizing')
 
   // Confirming switches to #build with the Live Agent Canvas preloaded and composer empty.
-  await page
-    .getByRole('button', {
-      name: 'Customize Finance & Billing in the designer',
-    })
-    .click()
+  await openAgentLibrary(page)
+  await customizeButton(page, 'Finance & Billing').click()
   await dialog.getByRole('button', { name: 'Customize agent' }).click()
 
   await expect(page).toHaveURL(/#build$/)
@@ -259,7 +303,7 @@ test('flagship Customize opens the designer with the Live Agent Canvas preloaded
   await expectFitsViewport(page)
 })
 
-test('flagship Customize falls back to Create agent when designer is off', async ({
+test('library Customize falls back to Create agent when designer is off', async ({
   page,
 }) => {
   // Fallback: library_preview disabled, agent_creation enabled -> opens #create with template preselected.
@@ -290,13 +334,12 @@ test('flagship Customize falls back to Create agent when designer is off', async
     return respond({ error: 'unexpected_test_request' }, 404)
   })
   await page.goto('/#chat')
-  await expect(page.locator('.showcase-tile')).toHaveCount(4)
+  await expect(landingActions(page)).toBeVisible()
+  // Import needs the designer, so only the sample entry is offered.
+  await expect(landingActions(page).getByRole('button')).toHaveCount(1)
 
-  await page
-    .getByRole('button', {
-      name: 'Customize Document Assistant in the designer',
-    })
-    .click()
+  await openAgentLibrary(page)
+  await customizeButton(page, 'Document Assistant').click()
   await expect(page).toHaveURL(/#create$/)
   await expect(
     page
@@ -306,7 +349,7 @@ test('flagship Customize falls back to Create agent when designer is off', async
   expect(chatRequests).toEqual([])
 })
 
-test('flagship Customize is hidden when neither designer nor agent creation is enabled', async ({
+test('library Customize is hidden when neither designer nor agent creation is enabled', async ({
   page,
 }) => {
   await openWorkspace(page, {
@@ -320,37 +363,21 @@ test('flagship Customize is hidden when neither designer nor agent creation is e
       },
     },
   })
-  await expect(page.locator('.showcase-tile')).toHaveCount(4)
-  await expect(page.locator('.showcase-action-customize')).toHaveCount(0)
+  await expect(
+    landingActions(page).getByRole('button', { name: /Import an agent/ }),
+  ).toHaveCount(0)
+  await openAgentLibrary(page)
+  await expect(page.locator('.library-row')).toHaveCount(4)
+  await expect(page.locator('.try-card-action-remix')).toHaveCount(0)
 })
 
-test('flagship showcase cards show truthful runtime metadata and a 3-tier action hierarchy across looks', async ({
+test('library actions keep a clear hierarchy and readable contrast across looks', async ({
   page,
 }) => {
-  const customAgents: Agent[] = registry.map((item) => {
-    if (item.id === 'customer-support-escalation') {
-      return {
-        ...item,
-        tools: {
-          lookup_ticket: 'ticket-service',
-          check_sla: 'sla-policy',
-          escalate_case: 'escalation-desk',
-        },
-      }
-    }
-    if (item.id === 'finance-contract-control') {
-      return {
-        ...item,
-        tools: { verify_invoice: 'billing-ledger' },
-      }
-    }
-    return item
-  })
-
   await openWorkspace(page, {
     config: {
-      agents: customAgents,
-      default_agent: customAgents[0].id,
+      agents: registry,
+      default_agent: registry[0].id,
       library_preview: {
         enabled: true,
         reason: null,
@@ -358,42 +385,29 @@ test('flagship showcase cards show truthful runtime metadata and a 3-tier action
       },
     },
   })
+  await openAgentLibrary(page)
 
-  const tiles = page.locator('.showcase-tile')
-  await expect(tiles).toHaveCount(4)
+  const rows = page.locator('.library-row')
+  await expect(rows).toHaveCount(4)
 
-  await expect(tiles.nth(0).locator('.showcase-tile-runtime')).toHaveText(
-    'Hosted · 3 tools',
-  )
-  await expect(tiles.nth(0).locator('.showcase-tile-runtime')).toHaveAttribute(
-    'data-runtime-kind',
-    'hosted',
-  )
-  await expect(tiles.nth(1).locator('.showcase-tile-runtime')).toHaveText(
-    'Hosted · 1 tool',
-  )
-  await expect(tiles.nth(2).locator('.showcase-tile-runtime')).toHaveText(
-    'Prompt · Zero container',
-  )
-  await expect(tiles.nth(2).locator('.showcase-tile-runtime')).toHaveAttribute(
-    'data-runtime-kind',
-    'prompt',
-  )
-  await expect(tiles.nth(3).locator('.showcase-tile-runtime')).toHaveText(
-    'Hosted · Container runtime',
-  )
-
-  // Three distinct action tiers exist on Voice Live flagship cards.
-  const firstActions = tiles.nth(0).locator('.showcase-tile-actions')
-  await expect(firstActions.locator('.try-card-action-primary')).toHaveText(
+  // Chat, Try example, Voice, Evaluate and Customize, in that order, on a Voice-ready agent.
+  const firstActions = rows.nth(0).locator('.library-actions button')
+  await expect(firstActions).toHaveText([
+    'Chat',
     'Try example',
-  )
-  await expect(firstActions.locator('.try-card-action-voice')).toHaveText(
-    'Voice Live',
-  )
-  await expect(firstActions.locator('.try-card-action-remix')).toHaveText(
+    'Voice',
+    'Evaluate',
     'Customize',
-  )
+  ])
+  await expect(
+    rows.nth(0).locator('.library-actions .try-card-action-primary'),
+  ).toHaveText('Chat')
+  await expect(
+    rows.nth(0).locator('.library-actions .try-card-action-example'),
+  ).toHaveText('Try example')
+  await expect(
+    rows.nth(0).locator('.library-actions .try-card-action-remix'),
+  ).toHaveText('Customize')
 
   const looksToCheck: Array<{ look: string; theme: 'light' | 'dark' }> = [
     { look: 'classic', theme: 'light' },
@@ -474,7 +488,6 @@ test('flagship showcase cards show truthful runtime metadata and a 3-tier action
         primaryBg: getComputedStyle(primary).backgroundColor,
         voiceBg: getComputedStyle(voice).backgroundColor,
         remixBg: getComputedStyle(remix).backgroundColor,
-        runtimeContrast: minContrast('.showcase-tile-runtime'),
         primaryContrast: minContrast('.try-card-action-primary'),
         voiceContrast: minContrast('.try-card-action-voice'),
         remixContrast: minContrast('.try-card-action-remix'),
@@ -484,29 +497,8 @@ test('flagship showcase cards show truthful runtime metadata and a 3-tier action
     expect(audit.primaryBg).not.toBe('rgba(0, 0, 0, 0)')
     expect(audit.remixBg).toBe('rgba(0, 0, 0, 0)')
     expect(audit.primaryBg).not.toBe(audit.voiceBg)
-    expect(audit.runtimeContrast).toBeGreaterThanOrEqual(4.5)
     expect(audit.primaryContrast).toBeGreaterThanOrEqual(4.5)
     expect(audit.voiceContrast).toBeGreaterThanOrEqual(4.5)
     expect(audit.remixContrast).toBeGreaterThanOrEqual(4.5)
   }
-})
-
-test('flagship showcase cards omit runtime metadata when an agent has neither tools nor agent_kind', async ({
-  page,
-}) => {
-  const minimalAgents: Agent[] = registry.map((item) => {
-    const copy = { ...item, tools: {} }
-    delete copy.agent_kind
-    return copy
-  })
-
-  await openWorkspace(page, {
-    config: {
-      agents: minimalAgents,
-      default_agent: minimalAgents[0].id,
-    },
-  })
-
-  await expect(page.locator('.showcase-tile')).toHaveCount(4)
-  await expect(page.locator('.showcase-tile-runtime')).toHaveCount(0)
 })

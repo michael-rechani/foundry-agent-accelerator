@@ -1,15 +1,19 @@
 import {
+  ArrowRight,
   AudioLines,
   FlaskConical,
   MessageSquare,
   Plus,
   Search,
+  SlidersHorizontal,
   Sparkles,
 } from 'lucide-react'
 import { useState } from 'react'
 import { agentIcons, fallbackAgentIcon } from './agent-icons'
 import { VOICE_TEMPLATE_IDS, describeShowcaseRuntime } from './agent-runtime'
+import { demoScenarios, type DemoScenario } from './demo-scenarios'
 import type { Agent } from './workspace-config'
+import './chat/showcase-polish.css'
 import './agent-library.css'
 
 type Row = {
@@ -19,6 +23,8 @@ type Row = {
   kind: string
   icon: typeof Sparkles
   voice: boolean
+  // Flagship agents can open a fictional example or be remixed in the designer.
+  flagship: boolean
   agent: Agent
 }
 
@@ -33,6 +39,8 @@ export function AgentLibrary({
   publishedCount,
   onChat,
   onVoice,
+  onTryExample,
+  onCustomize,
   onEvaluate,
   onNewAgent,
   onOpenPublished,
@@ -45,6 +53,9 @@ export function AgentLibrary({
   publishedCount?: number
   onChat: (agent: Agent) => void
   onVoice: (templateId: string) => void
+  // Opens a chat with a fictional example loaded, without sending it.
+  onTryExample?: (agent: Agent, scenario?: DemoScenario) => void
+  onCustomize?: (agent: Agent) => void
   // Opens Evaluate with this agent already chosen.
   onEvaluate: (agentId: string) => void
   onNewAgent?: () => void
@@ -61,6 +72,7 @@ export function AgentLibrary({
             kind: 'Auto-Route',
             icon: Sparkles,
             voice: false,
+            flagship: false,
             agent: autoRoute,
           },
         ]
@@ -74,6 +86,7 @@ export function AgentLibrary({
         kind: kind ? (kindLabels[kind as keyof typeof kindLabels] ?? '') : '',
         icon: agentIcons[item.id] ?? fallbackAgentIcon,
         voice: VOICE_TEMPLATE_IDS.has(item.id),
+        flagship: !item.id.startsWith('created-'),
         agent: item,
       }
     }),
@@ -200,6 +213,25 @@ export function AgentLibrary({
                     <MessageSquare size={13} aria-hidden="true" />
                     <span>{current ? 'Continue' : 'Chat'}</span>
                   </button>
+                  {row.flagship && onTryExample && (
+                    <button
+                      type="button"
+                      className="showcase-action try-card-action-example"
+                      aria-label={`Try an example with ${row.label}`}
+                      disabled={disabled}
+                      onClick={() =>
+                        onTryExample(
+                          row.agent,
+                          demoScenarios.find(
+                            (entry) => entry.templateId === row.id,
+                          ),
+                        )
+                      }
+                    >
+                      <span>Try example</span>
+                      <ArrowRight size={13} aria-hidden="true" />
+                    </button>
+                  )}
                   {row.voice && (
                     <button
                       type="button"
@@ -221,6 +253,18 @@ export function AgentLibrary({
                     >
                       <FlaskConical size={13} aria-hidden="true" />
                       <span>Evaluate</span>
+                    </button>
+                  )}
+                  {row.flagship && onCustomize && (
+                    <button
+                      type="button"
+                      className="showcase-action try-card-action-remix"
+                      aria-label={`Customize ${row.label} in the designer`}
+                      disabled={disabled}
+                      onClick={() => onCustomize(row.agent)}
+                    >
+                      <SlidersHorizontal size={13} aria-hidden="true" />
+                      <span>Customize</span>
                     </button>
                   )}
                 </div>

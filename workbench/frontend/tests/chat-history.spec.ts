@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
+import { guidedReview } from './fixtures'
 import { openSteps, openWorkspace, send } from './helpers/chat-lab'
 import { creationCapability } from './helpers/lab-config'
 import { openChat } from './helpers/navigation'
@@ -94,10 +95,7 @@ test('disconnected preview does not claim connected shared storage', async ({
 }) => {
   await openWorkspace(page, { preview: true, startup: true })
   await expect(
-    page.getByRole('heading', {
-      level: 1,
-      name: 'Try Microsoft Foundry agents',
-    }),
+    page.getByRole('heading', { level: 1, name: guidedReview.label }),
   ).toBeVisible()
   await expect(page.getByTitle('About this shared lab')).toHaveCount(0)
   await expect(page.getByText('Local preview', { exact: true })).toBeVisible()

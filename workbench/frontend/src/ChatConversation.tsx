@@ -15,8 +15,8 @@ import {
   type TraceInspectHandler,
 } from './ChatError'
 import { ChatMessages } from './ChatMessages'
+import { ChatLandingActions } from './ChatLandingActions'
 import { ChatStarters, ChatWelcome } from './ChatWelcome'
-import { TryShowcase } from './TryShowcase'
 import type { SpecBuild } from './SpecBuildPanel'
 import type { SpecTests } from './SpecTestPanel'
 import type { chatLimits } from './chat-helpers'
@@ -81,12 +81,8 @@ export function ChatConversation({
   onOpenRates,
   templates,
   onCreateFromTemplate,
-  showcaseAgents = [],
-  autoRouteId,
-  onSelectAgent,
-  onTryExample,
-  onOpenVoice,
-  onCustomizeAgent,
+  landing = false,
+  onOpenLibrary,
   onInspectTrace,
   onEvaluate,
   build,
@@ -131,12 +127,9 @@ export function ChatConversation({
     goal?: string,
     instructions?: string,
   ) => void
-  showcaseAgents?: Agent[]
-  autoRouteId?: string
-  onSelectAgent?: (agentId: string) => void
-  onTryExample?: (agent: Agent, scenario?: DemoScenario) => void
-  onOpenVoice?: (templateId: string) => void
-  onCustomizeAgent?: (agent: Agent) => void
+  // The default start screen, which offers sample agents and import.
+  landing?: boolean
+  onOpenLibrary?: () => void
   onInspectTrace?: TraceInspectHandler
   onEvaluate?: () => void
   build?: SpecBuild
@@ -275,6 +268,8 @@ export function ChatConversation({
       : 'typed'
   const isEmpty =
     !turns.length && !pending && !streaming && !activeDemo && !recorded
+  const showLanding =
+    landing && !plain && !importedBlueprint && !!agent && !!onOpenLibrary
   const onRetry =
     agent &&
     (draft.trim() || attachment) &&
@@ -482,14 +477,12 @@ export function ChatConversation({
           </div>
         )}
         {isEmpty ? (
-          <div
-            className={`empty-chat-stage${!plain && showcaseAgents.length ? ' has-showcase' : ''}`}
-          >
+          <div className="empty-chat-stage">
             <ChatWelcome
               agent={agent}
               isPreview={isPreview}
               inProgress={welcomeInProgress}
-              showShowcase={!plain && showcaseAgents.length > 0}
+              landing={showLanding}
               importedBlueprint={importedBlueprint}
             />
             {composer}
@@ -500,22 +493,13 @@ export function ChatConversation({
               imported={!!importedBlueprint}
               onPrompt={(text) => editPrompt(text, onPrompt)}
             />
-            {!plain &&
-              showcaseAgents.length > 0 &&
-              onSelectAgent &&
-              onTryExample &&
-              onOpenVoice && (
-                <TryShowcase
-                  agents={showcaseAgents}
-                  selectedId={conversation.selected}
-                  autoRouteId={autoRouteId}
-                  disabled={busy || historyBusy}
-                  onSelect={onSelectAgent}
-                  onTryExample={onTryExample}
-                  onOpenVoice={onOpenVoice}
-                  onCustomize={onCustomizeAgent}
-                />
-              )}
+            {showLanding && (
+              <ChatLandingActions
+                disabled={historyBusy}
+                onOpenLibrary={onOpenLibrary}
+                onImportFile={onImportFile}
+              />
+            )}
             {importedBlueprint && !busy && !historyBusy && (
               <div
                 className="remix-starters"

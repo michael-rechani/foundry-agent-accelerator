@@ -3,7 +3,14 @@ import { readFile } from 'node:fs/promises'
 import { guidedReview, registry } from './fixtures'
 import { openWorkspace, send } from './helpers/chat-lab'
 import { creationCapability } from './helpers/lab-config'
-import { hoodSwitch, openBuild, openChat, tryNav } from './helpers/navigation'
+import {
+  chatWithAgent,
+  hoodSwitch,
+  landingActions,
+  openBuild,
+  openChat,
+  tryNav,
+} from './helpers/navigation'
 
 const caseHelper = registry.find(
   (item) => item.id === 'finance-contract-control',
@@ -33,7 +40,7 @@ async function openDesigner(
     startup: true,
     ...options,
   })
-  await expect(page.locator('.try-showcase')).toBeVisible()
+  await expect(landingActions(page)).toBeVisible()
   await openBuild(page)
   await expect(page.locator('.chat-welcome h1')).toHaveText(
     'Design a new agent',
@@ -41,23 +48,23 @@ async function openDesigner(
   return state
 }
 
-test('chat opens the agent showcase cleanly and New agent opens the clean Agent Designer, sending nothing', async ({
+test('chat opens a calm start screen and New agent opens the clean Agent Designer, sending nothing', async ({
   page,
 }) => {
   const state = await openWorkspace(page, {
     config: withDesigner,
     startup: true,
   })
-  // Chat (#chat) opens the agent showcase cleanly without sending requests.
+  // Chat (#chat) opens the plain question screen without sending requests.
   await page.goto('/#chat')
-  await expect(page.locator('.chat-welcome h1')).toHaveText(
-    'Try Microsoft Foundry agents',
-  )
+  await expect(page.locator('.chat-welcome h1')).toHaveText(guidedReview.label)
   await expect(page.locator('.conversation-view.is-empty')).toBeVisible()
   await expect(page.locator('.composer-area.centered')).toBeVisible()
-  await expect(page.locator('.try-showcase')).toBeVisible()
-  await expect(page.locator('.try-showcase')).toContainText(guidedReview.label)
-  await expect(page.locator('.try-showcase')).toContainText(caseHelper.label)
+  await expect(landingActions(page)).toBeVisible()
+  await expect(page.locator('.showcase-tile')).toHaveCount(0)
+  await expect(page.locator('.chat-welcome')).not.toContainText(
+    caseHelper.label,
+  )
   await expect(page.locator('.agent-picker')).toContainText(guidedReview.label)
   await expect(page.locator('.environment-badge')).toHaveCount(0)
   await expect(
@@ -84,7 +91,7 @@ test('chat opens the agent showcase cleanly and New agent opens the clean Agent 
     guidedReview.label,
   )
   await expect(page.locator('.chat-welcome .welcome-kind')).toHaveCount(0)
-  await expect(page.locator('.try-showcase')).toHaveCount(0)
+  await expect(landingActions(page)).toHaveCount(0)
   await expect(page.locator('.environment-badge')).toHaveCount(0)
   await expect(
     page.getByRole('button', { name: 'Presenter view' }),
@@ -118,21 +125,13 @@ test('picking a specific agent in the Agent library switches out of Agent Design
   await openDesigner(page)
   await expect(page.locator('.agent-picker')).toHaveCount(0)
   await openChat(page)
-  await page
-    .locator('.showcase-tile-main', { hasText: caseHelper.label })
-    .click()
-  await expect(page.locator('.chat-welcome h1')).toHaveText(
-    'Try Microsoft Foundry agents',
-  )
+  await expect(landingActions(page)).toBeVisible()
+  await chatWithAgent(page, caseHelper.label)
+  await expect(page.locator('.chat-welcome h1')).toHaveText(caseHelper.label)
   await expect(page.locator('.agent-picker')).toContainText(caseHelper.label)
-  await expect(
-    page.locator('.showcase-tile-main', { hasText: caseHelper.label }),
-  ).toHaveAttribute('aria-pressed', 'true')
   await expect(page.locator('.agent-about > summary')).toBeVisible()
   await page.getByRole('button', { name: 'New chat' }).click()
-  await expect(page.locator('.chat-welcome h1')).toHaveText(
-    'Try Microsoft Foundry agents',
-  )
+  await expect(page.locator('.chat-welcome h1')).toHaveText(guidedReview.label)
   await expect(page.locator('.agent-picker')).toContainText(guidedReview.label)
   await openBuild(page)
   await expect(page.locator('.chat-welcome h1')).toHaveText(
@@ -517,10 +516,8 @@ test('from the Agent designer the person can move to a real agent via Chat', asy
   await openChat(page)
   await tryNav(page).getByRole('button', { name: 'Chat', exact: true }).click()
   await page.getByRole('button', { name: 'Switch to chat' }).click()
-  await expect(page.locator('.try-showcase')).toBeVisible()
-  await page
-    .locator('.showcase-tile-main', { hasText: caseHelper.label })
-    .click()
+  await expect(landingActions(page)).toBeVisible()
+  await chatWithAgent(page, caseHelper.label)
   await editor(page).fill('Review synthetic APP-1')
   await page.getByRole('button', { name: 'Send message' }).click()
   await expect(page.locator('.agent-about > summary')).toBeVisible()
@@ -534,7 +531,7 @@ test('without library previews the first message goes to the default agent', asy
   page,
 }) => {
   const state = await openWorkspace(page, { config: twoAgents, startup: true })
-  await expect(page.locator('.try-showcase')).toBeVisible()
+  await expect(landingActions(page)).toBeVisible()
   await editor(page).fill('Good morning')
   await page.getByRole('button', { name: 'Send message' }).click()
   await expect(page.locator('.assistant-message')).toBeVisible()

@@ -54,6 +54,13 @@ Pull request numbers link to the full discussion.
 
 ### Changed
 
+- **A calmer Chat start screen.** The empty Chat page is now a message box for
+  basic questions plus two quiet entries: **Try a sample agent**, which opens
+  the Agent library, and **Import an agent**, which opens the existing
+  blueprint file chooser (local remix; nothing is published or run). The agent
+  cards, workflow examples and Auto-Route starter chips are gone from the start
+  screen. **Try example** and **Customize** moved to the Agent library rows,
+  next to **Chat**, **Voice** and **Evaluate**.
 - **Agent runtime dependencies.** Moved the hosted-agent runtime to
   `agent-framework-core` 1.28.0, `agent-framework-foundry` 2.1.0 and the
   `agent-framework-foundry-hosting` 1.0.0rc1 release candidate. The Responses

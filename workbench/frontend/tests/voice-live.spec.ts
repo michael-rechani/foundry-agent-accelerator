@@ -4,7 +4,12 @@ import { catalog } from './helpers/catalog'
 import { labConfig } from './helpers/lab-config'
 import { expectFitsViewport } from './helpers/layout'
 import { mockApi } from './helpers/mock-api'
-import { hoodSwitch, tryNav, waitForLab } from './helpers/navigation'
+import {
+  hoodSwitch,
+  openAgentLibrary,
+  tryNav,
+  waitForLab,
+} from './helpers/navigation'
 import type { VoiceConfig } from '../src/voice/voice-types'
 
 const defaultVoiceConfig: VoiceConfig = {
@@ -873,7 +878,7 @@ test('captures Voice Live Studio docs screenshots in light and dark themes', asy
   await page.emulateMedia({ colorScheme: 'light' })
 })
 
-test('keeps newly selected voice agent after opening from a non-default Try tile and formats mic errors plainly', async ({
+test('keeps newly selected voice agent after opening from the Agent library and formats mic errors plainly', async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -909,10 +914,10 @@ test('keeps newly selected voice agent after opening from a non-default Try tile
   await expect(page.locator('.welcome-data-boundary')).toContainText(
     'Use fictional data. No connection to your systems.',
   )
-  const purchasingCard = page
-    .locator('.showcase-tile')
-    .filter({ hasText: 'Purchasing & Orders' })
-  await purchasingCard.getByRole('button', { name: 'Voice Live' }).click()
+  await openAgentLibrary(page)
+  await page
+    .getByRole('button', { name: 'Voice with Purchasing & Orders' })
+    .click()
   await expect(page).toHaveURL(/#voice$/)
   await expect(page.locator('.voice-header')).toContainText(
     'Use fictional data. No connection to your systems.',

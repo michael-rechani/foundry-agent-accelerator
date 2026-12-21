@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { Check, Route } from 'lucide-react'
+import { Check } from 'lucide-react'
 import { isDesignerId } from './agent-designer'
-import { autoRouteStarters, isAutoRouteId } from './auto-route'
+import { isAutoRouteId } from './auto-route'
 import type { ImportedBlueprint } from './bundle-import'
 import { previewBlurb } from './library-helpers'
 import { firstAnswerLine } from './latency-expectations'
@@ -75,13 +75,14 @@ function WelcomeArt() {
 export function ChatWelcome({
   agent,
   isPreview,
-  showShowcase = false,
+  landing = false,
   importedBlueprint = null,
 }: {
   agent?: Agent
   isPreview: boolean
   inProgress?: boolean
-  showShowcase?: boolean
+  // The default start screen: a plain question box, not an agent page.
+  landing?: boolean
   importedBlueprint?: ImportedBlueprint | null
 }) {
   const isDesigner = !!agent && isDesignerId(agent.id)
@@ -112,14 +113,11 @@ export function ChatWelcome({
     )
   }
 
-  if (showShowcase) {
+  if (landing && agent) {
     return (
       <div className="chat-welcome">
-        <h1>Try Microsoft Foundry agents</h1>
-        <p className="welcome-subtitle">
-          Pick a workflow below to chat or talk live. Not sure which agent? Let
-          the Lab choose.
-        </p>
+        <h1>{isAutoRouteId(agent.id) ? 'Ask a question' : agent.label}</h1>
+        <p className="welcome-subtitle">{agent.description}</p>
         <p className="welcome-data-boundary">
           Use fictional data. No connection to your systems.
         </p>
@@ -168,48 +166,26 @@ export function ChatStarters({
 
   const isDesigner = isDesignerId(agent.id)
   if (isDesigner && imported) return null
-  const isAutoRoute = !isDesigner && isAutoRouteId(agent.id)
+  // Auto-route stays a plain question box: no pre-written workflow prompts.
+  if (!isDesigner && isAutoRouteId(agent.id)) return null
 
-  const items: readonly { label: string; text: string; multi?: boolean }[] =
-    isDesigner
-      ? DESIGNER_STARTERS
-      : isAutoRoute
-        ? autoRouteStarters(config)
-        : agent.prompts.map((prompt) => ({
-            label: prompt.label,
-            text: prompt.text,
-          }))
+  const items: readonly { label: string; text: string }[] = isDesigner
+    ? DESIGNER_STARTERS
+    : agent.prompts.map((prompt) => ({
+        label: prompt.label,
+        text: prompt.text,
+      }))
   if (!items.length) return null
 
   return (
-    <div
-      className={
-        isAutoRoute ? 'prompt-options prompt-options-auto' : 'prompt-options'
-      }
-      role="group"
-      aria-label={
-        isAutoRoute ? 'Quick prompts for automatic routing' : 'Example prompts'
-      }
-    >
-      {isAutoRoute && (
-        <span className="prompt-options-label">
-          <Route size={13} aria-hidden="true" />
-          <span>Try Auto-route</span>
-        </span>
-      )}
+    <div className="prompt-options" role="group" aria-label="Example prompts">
       {items.map((item) => {
         const selected = draftMode === 'example' && chosen === item.label
-        const className = [
-          selected ? 'selected' : '',
-          item.multi ? 'is-multi' : '',
-        ]
-          .filter(Boolean)
-          .join(' ')
         return (
           <button
             key={item.label}
             type="button"
-            className={className || undefined}
+            className={selected ? 'selected' : undefined}
             aria-pressed={selected}
             title={outcome(item.text)}
             onClick={() => {

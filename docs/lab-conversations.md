@@ -96,7 +96,9 @@ reverified.
 
 | UI label | What it does |
 | --- | --- |
-| **Try example** | Fills the composer with the flagship agent's sample input without submitting. |
+| **Try a sample agent** | On the empty Chat start screen, opens the **Agent library**. Each ready-made agent there has **Chat**, **Try example**, **Voice**, **Evaluate** and **Customize** actions. |
+| **Import an agent** | On the empty Chat start screen (when the designer is on), opens the file chooser for an exported `.agent-bundle.zip` or `.foundry-agent.json` and loads it into the **Live Agent Canvas** to review and remix. Nothing is published and nothing in the file runs. |
+| **Try example** | In the **Agent library**, opens a new chat and fills the composer with that agent's sample input without submitting. |
 | **Help me get started** | Asks what to supply and what the selected agent will do. It doesn't explain how to create an agent. |
 | **About this agent** | In the Chat header, opens an on-demand popover explaining what to give the agent, what it returns, how it works, what it won't do, and the reply limit—keeping full width for the conversation. |
 

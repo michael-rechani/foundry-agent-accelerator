@@ -2,7 +2,7 @@ import { deflateRawSync } from 'node:zlib'
 import { type Page, expect, test } from '@playwright/test'
 import { docsScreenshot, guidedReview, registry } from './fixtures'
 import { openWorkspace } from './helpers/chat-lab'
-import { openBuild } from './helpers/navigation'
+import { landingActions, openBuild } from './helpers/navigation'
 
 const financeHelper = registry.find(
   (item) => item.id === 'finance-contract-control',
@@ -23,7 +23,7 @@ const editor = (page: Page) =>
 
 async function openDesigner(page: Page) {
   await openWorkspace(page, { config: withDesigner, startup: true })
-  await expect(page.locator('.try-showcase')).toBeVisible()
+  await expect(landingActions(page)).toBeVisible()
   await openBuild(page)
   await expect(page.locator('.chat-welcome h1')).toHaveText(
     'Design a new agent',
@@ -505,4 +505,75 @@ test('captures Split-Pane Live Agent Canvas docs screenshots in light and dark t
   await page.emulateMedia({ colorScheme: 'dark' })
   await docsScreenshot(page, testInfo, 'live-canvas-dark.png')
   await page.emulateMedia({ colorScheme: 'light' })
+})
+
+test('the chat landing opens the real blueprint import from the keyboard and remixes locally', async ({
+  page,
+}) => {
+  const state = await openWorkspace(page, {
+    config: withDesigner,
+    startup: true,
+  })
+  const tile = landingActions(page).getByRole('button', {
+    name: /Import an agent/,
+  })
+  await expect(tile).toContainText('Nothing is published')
+
+  // The tile opens the blueprint chooser, not the document attachment one.
+  await tile.focus()
+  const chooserPromise = page.waitForEvent('filechooser')
+  await page.keyboard.press('Enter')
+  const chooser = await chooserPromise
+  expect(chooser.isMultiple()).toBe(false)
+  await expect(
+    landingActions(page).locator('input[type="file"]'),
+  ).toHaveAttribute('accept', '.zip,.json')
+  await expect(editor(page)).toHaveValue('')
+
+  await chooser.setFiles({
+    name: 'claims-intake.foundry-agent.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        name: 'Claims Intake Assistant',
+        description: 'Prepares intake summaries for claims adjusters.',
+        definition: {
+          kind: 'prompt',
+          instructions: 'Summarize the claim and list missing receipts.',
+        },
+      }),
+      'utf8',
+    ),
+  })
+
+  await expect(page).toHaveURL(/#build$/)
+  await expect(page.locator('.chat-welcome h1')).toHaveText(
+    'Remix Claims Intake Assistant',
+  )
+  const canvas = page.getByRole('complementary', { name: 'Live agent canvas' })
+  await expect(canvas).toContainText('Foundry JSON')
+  // The designer keeps its own import button for the next file.
+  await expect(
+    page.getByRole('button', { name: 'Import blueprint' }),
+  ).toBeVisible()
+  expect(state.requests).toEqual([])
+})
+
+test('a corrupt file chosen from the chat landing reports the problem where the import runs', async ({
+  page,
+}) => {
+  await openWorkspace(page, { config: withDesigner, startup: true })
+  await landingActions(page)
+    .locator('input[type="file"]')
+    .setInputFiles({
+      name: 'broken.agent-bundle.zip',
+      mimeType: 'application/zip',
+      buffer: Buffer.from('not-a-valid-zip', 'utf8'),
+    })
+  await expect(page).toHaveURL(/#build$/)
+  const alert = page.locator('.import-error-banner')
+  await expect(alert).toBeVisible()
+  await expect(alert).toContainText('valid ZIP')
+  await alert.getByRole('button', { name: 'Dismiss import error' }).click()
+  await expect(alert).toHaveCount(0)
 })

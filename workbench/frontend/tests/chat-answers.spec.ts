@@ -439,7 +439,6 @@ import { ChatConversation } from '/src/ChatConversation.tsx'
 import { ChatError } from '/src/ChatError.tsx'
 import { ConversationTurn } from '/src/ConversationTurn.tsx'
 import { RequestLog } from '/src/RequestLog.tsx'
-import { TryShowcase } from '/src/TryShowcase.tsx'
 
 const noop = () => {}
 const recorded = []
@@ -490,16 +489,6 @@ const sampleAgent = {
   tools: { lookup_case: 'cases', check_sla: 'sla' },
 }
 
-const promptAgent = {
-  id: 'document-intake',
-  label: 'Document Assistant',
-  role: 'Intake',
-  description: 'Extracts form fields.',
-  starter: 'Extract fields.',
-  agent_kind: 'prompt',
-  tools: {},
-}
-
 const conversationStub = {
   selected: sampleAgent.id,
   draft: 'Retry this prompt',
@@ -538,19 +527,6 @@ function Harness() {
   return React.createElement(
     'div',
     null,
-    React.createElement(
-      'section',
-      { 'data-testid': 'showcase-check' },
-      React.createElement(TryShowcase, {
-        agents: [sampleAgent, promptAgent],
-        selectedId: sampleAgent.id,
-        disabled: false,
-        onSelect: noop,
-        onTryExample: noop,
-        onOpenVoice: noop,
-        onCustomize: noop,
-      }),
-    ),
     React.createElement(
       'section',
       { 'data-testid': 'turn-without-hook' },
@@ -709,11 +685,6 @@ createRoot(document.getElementById('root')).render(React.createElement(Harness))
       throw new Error('Failed to start trace-hooks Vite harness server')
     }
     await page.goto(`http://127.0.0.1:${address.port}/__trace-hooks-harness__`)
-
-    // TryShowcase renders truthful runtime metadata for hosted and prompt cards.
-    const showcase = page.getByTestId('showcase-check')
-    await expect(showcase).toContainText('Hosted · 2 tools')
-    await expect(showcase).toContainText('Prompt · Zero container')
 
     // ConversationTurn: absent without hook, visible on live turns, hidden on stored turns.
     const turnWithout = page.getByTestId('turn-without-hook')

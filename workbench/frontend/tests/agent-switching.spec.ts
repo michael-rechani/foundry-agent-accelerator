@@ -3,7 +3,7 @@ import { guidedReview, registry } from './fixtures'
 import { support } from './helpers/catalog'
 import { openWorkspace, send } from './helpers/chat-lab'
 import { openLibrary, openPreviewInChat } from './helpers/library-lab'
-import { tryNav } from './helpers/navigation'
+import { landingActions, tryNav } from './helpers/navigation'
 
 const caseHelper = registry.find(
   (item) => item.id === 'finance-contract-control',
@@ -61,14 +61,10 @@ test('switching agents says what will happen and waits for a yes', async ({
   await expect(pickerName(page)).toHaveText(caseHelper.label)
   await expect(editor(page)).toHaveValue('')
   await expect(
-    page.getByRole('heading', {
-      level: 1,
-      name: 'Try Microsoft Foundry agents',
-    }),
+    page.getByRole('heading', { level: 1, name: caseHelper.label }),
   ).toBeVisible()
-  await expect(
-    page.locator('.showcase-tile-main', { hasText: caseHelper.label }),
-  ).toHaveAttribute('aria-pressed', 'true')
+  // Sample and import entries belong to the default start screen only.
+  await expect(landingActions(page)).toHaveCount(0)
 })
 
 test('a conversation asks before switching until it is saved', async ({
@@ -178,10 +174,7 @@ test('New chat from Voice Live asks to start a new chat instead of switching to 
   await expect(dialog).toContainText('Your unsaved conversation with')
   await dialog.getByRole('button', { name: 'Start new chat' }).click()
   await expect(
-    page.getByRole('heading', {
-      level: 1,
-      name: 'Try Microsoft Foundry agents',
-    }),
+    page.getByRole('heading', { level: 1, name: guidedReview.label }),
   ).toBeVisible()
   await expect(pickerName(page)).toHaveText(guidedReview.label)
 })

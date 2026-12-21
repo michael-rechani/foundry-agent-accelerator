@@ -8,6 +8,7 @@ import {
 } from './helpers/library-lab'
 import { expectFitsViewport } from './helpers/layout'
 import { screenshot } from './fixtures'
+import { chatWithAgent } from './helpers/navigation'
 
 const scenario = demoScenarios.find((item) => item.id === 'finance-control')!
 const finance = templates.find((item) => item.id === scenario.templateId)!
@@ -86,10 +87,7 @@ test('a created agent receives the same demo story, without changing its returne
 }) => {
   const record = readyRecord(finance)
   const state = await openLibrary(page, { record, chatAnswer: answer })
-  await page
-    .getByRole('region', { name: 'Available agents' })
-    .getByRole('button', { name: record.name, exact: true })
-    .click()
+  await chatWithAgent(page, record.name)
   await page
     .getByRole('button', { name: 'Try the sample', exact: true })
     .click()
@@ -137,18 +135,12 @@ test('choosing the canonical starter in a fresh chat also restores the demo stor
     record,
     chatAnswer: answer,
   })
-  await page
-    .getByRole('region', { name: 'Available agents' })
-    .getByRole('button', { name: record.name, exact: true })
-    .click()
+  await chatWithAgent(page, record.name)
   await page
     .getByRole('button', { name: 'Try the sample', exact: true })
     .click()
   await page.getByRole('button', { name: 'New chat', exact: true }).click()
-  await page
-    .getByRole('region', { name: 'Available agents' })
-    .getByRole('button', { name: record.name, exact: true })
-    .click()
+  await chatWithAgent(page, record.name)
   await page
     .getByRole('button', { name: 'Try the sample', exact: true })
     .click()

@@ -68,22 +68,6 @@
   width: 100%;
   margin-top: 16px;
 }
-.prompt-options-auto {
-  margin-top: 12px;
-}
-.prompt-options-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.4;
-  white-space: nowrap;
-}
-.prompt-options-label > svg {
-  color: var(--accent);
-}
 .prompt-options button {
   display: inline-flex;
   align-items: center;
@@ -103,11 +87,6 @@
     background 0.15s,
     color 0.15s;
 }
-.prompt-options button.is-multi {
-  border-color: var(--accent-line);
-  background: var(--accent-tint);
-  color: var(--accent-strong);
-}
 .prompt-options button:hover,
 .prompt-options button.selected {
   border-color: var(--accent);
@@ -117,6 +96,52 @@
 .prompt-options button.selected > svg {
   color: var(--accent);
   flex-shrink: 0;
+}
+.landing-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+  width: 100%;
+  margin-top: 16px;
+}
+.landing-action {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--lab-card-line);
+  border-radius: var(--lab-radius);
+  background: var(--lab-card-bg);
+  color: var(--text);
+  text-align: left;
+  transition:
+    border-color var(--dur-ui) var(--ease-ui),
+    background var(--dur-ui) var(--ease-ui);
+}
+.landing-action > svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: var(--accent);
+}
+.landing-action:hover:not(:disabled) {
+  border-color: var(--accent-line);
+  background: var(--surface-subtle);
+}
+.landing-action-text {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.landing-action-text strong {
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+.landing-action-text span {
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  line-height: 1.45;
 }
 .welcome-kind {
   display: inline-block;
