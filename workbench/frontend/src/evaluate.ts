@@ -310,6 +310,7 @@ export type Block = { problem: StartProblem; text: string } | null
 export function blockedStart(
   status: EvaluateStatus | null,
   estimate: Estimate | null,
+  questionCount: number,
 ): Block {
   if (!status) return null
   if (status.paused)
@@ -324,7 +325,7 @@ export function blockedStart(
   if (
     estimate &&
     ((status.remainingTurns !== null &&
-      status.remainingTurns < estimate.calls) ||
+      status.remainingTurns < questionCount) ||
       (status.perRunCapUsd !== null &&
         estimate.usdAtMost !== null &&
         estimate.usdAtMost > status.perRunCapUsd))

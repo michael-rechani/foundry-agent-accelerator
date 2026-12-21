@@ -126,12 +126,18 @@ class ReadTests(Harness):
         self.assertEqual((paused["enabled"], paused["paused"]), (False, True))
         self.assertTrue(paused["reason"])
 
-    async def test_a_request_without_the_lab_header_is_refused(self):
+    async def test_requests_without_the_lab_header_or_allowed_origin_are_refused(self):
         client = self.build()
+        run_path = "/api/evaluate/runs/lab-run-20990101000000-abcdef"
         for method, path in (("get", "/api/evaluate/status"), ("get", "/api/evaluate/agents"),
-                             ("post", "/api/evaluate/runs")):
-            response = await getattr(client, method)(path, headers={"X-Workbench-Request": ""})
-            self.assertEqual(response.status_code, 403, path)
+                             ("get", "/api/evaluate/test-sets?agent=document-intake"),
+                             ("get", "/api/evaluate/runs"), ("get", run_path),
+                             ("post", "/api/evaluate/runs"), ("post", run_path + "/stop")):
+            for headers in ({"X-Workbench-Request": ""}, {"Origin": "https://other.invalid"}):
+                with self.subTest(method=method, path=path, headers=headers):
+                    response = await getattr(client, method)(path, headers=headers)
+                    self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.calls, [])
 
 
 class GuardTests(Harness):
@@ -203,6 +209,47 @@ class GuardTests(Harness):
 
 
 class RunTests(Harness):
+    async def test_questions_with_tools_still_charge_one_daily_turn_each(self):
+        self.agents = [{**AGENT, "tools": {"lookup": {}}}]
+        client = self.build(limits=UsageLimits(5, 5))
+        sets = (await client.get("/api/evaluate/test-sets", params={"agent": AGENT["id"]})).json()
+        self.assertGreater(sets[0]["estimate"]["calls"], sets[0]["caseCount"])
+        response = await self.start(client)
+        self.assertEqual(response.status_code, 202)
+        body = await self.finished(client, response.json()["runId"])
+        self.assertEqual((body["state"], body["progress"]), ("done", {"done": 5, "total": 5}))
+        self.assertEqual((await client.get("/api/evaluate/status")).json()["budget"]["remainingTurns"], 0)
+        self.assertEqual(len(self.calls), 5)
+
+    async def test_custom_and_sample_questions_check_for_an_answer_not_correctness(self):
+        for test_set, agent, extra in (("samples", OTHER["id"], {}),
+                                       ("custom", OWN["id"], {"customQuestions": ["What is two plus two?"]})):
+            for text, passed in (("Two plus two is five.", True), (" \n ", False)):
+                with self.subTest(test_set=test_set, answered=passed):
+                    turn = AsyncMock(return_value=reply(text))
+                    client = self.build(turn=turn)
+                    response = await self.start(client, agent=agent, test_set=test_set, **extra)
+                    body = await self.finished(client, response.json()["runId"])
+                    self.assertEqual(body["state"], "done")
+                    result = body["report"]["results"][0]
+                    self.assertEqual(result["pass_rate"]["mean"], int(passed))
+                    self.assertIn("Nothing here checks that the answer is correct.", " ".join(body["report"]["limits"]))
+                    if not passed:
+                        self.assertEqual(result["failed_cases"][0]["reason"], "the answer was empty")
+                    turn.assert_awaited_once()
+
+    async def test_an_unusable_turn_result_fails_without_exposing_upstream_data(self):
+        turn = AsyncMock(return_value={"unexpected": MARKER})
+        client = self.build(turn=turn)
+        run_id = (await self.start(client)).json()["runId"]
+        body = await self.finished(client, run_id)
+        self.assertEqual((body["state"], body["progress"]), ("failed", {"done": 0, "total": 5}))
+        self.assertEqual(body["error"], {"code": "run_failed", "message": "The run could not be completed. Try again later."})
+        self.assertNotIn("report", body)
+        self.assertNotIn(MARKER, json.dumps(body) + saved_text(self.folder.name))
+        self.assertIsNone(self.evaluations.active_run())
+        turn.assert_awaited_once()
+
     async def test_a_run_finishes_and_saves_a_valid_report_the_evaluate_page_serves(self):
         client = self.build()
         response = await self.start(client)
@@ -348,6 +395,27 @@ class RunTests(Harness):
         validate_report(body["report"])
         self.assertEqual((await client.post(f"/api/evaluate/runs/{run_id}/stop")).json(), {"state": "stopped"})
         self.assertEqual((await client.post("/api/evaluate/runs/lab-run-20990101000000-abcdef/stop")).status_code, 404)
+
+    async def test_only_the_starter_can_stop_an_active_run(self):
+        started = asyncio.Event()
+
+        async def slow(agent, prompt):
+            started.set()
+            await asyncio.Event().wait()
+
+        client = self.build(turn=slow)
+        with patch.object(self.evaluations, "caller", return_value="starter"):
+            run_id = (await self.start(client)).json()["runId"]
+        await asyncio.wait_for(started.wait(), 5)
+        with patch.object(self.evaluations, "caller", return_value="another-caller"):
+            refused = await client.post(f"/api/evaluate/runs/{run_id}/stop")
+        self.assertEqual((refused.status_code, refused.json()["error"]["code"]), (403, "forbidden"))
+        body = (await client.get(f"/api/evaluate/runs/{run_id}")).json()
+        self.assertEqual((body["state"], body["progress"]["done"]), ("running", 0))
+        with patch.object(self.evaluations, "caller", return_value="starter"):
+            stopped = await client.post(f"/api/evaluate/runs/{run_id}/stop")
+        self.assertEqual((stopped.status_code, stopped.json()), (200, {"state": "stopped"}))
+        self.assertTrue(self.evaluations.runs[run_id].task.done())
 
 
 class UnitTests(unittest.TestCase):

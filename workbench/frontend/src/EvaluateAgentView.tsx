@@ -298,13 +298,18 @@ export function EvaluateAgentView({
   const questions = own ? ownQuestions(questionText) : []
   const questionIssue = questionsProblem(questions, own)
   const estimate = set ? estimateFor(set, questions.length) : null
-  const blocked = blockedStart(status.value, estimate)
+  const blocked = blockedStart(
+    status.value,
+    estimate,
+    own ? questions.length : (set?.caseCount ?? 0),
+  )
   const labelFor = (id: string) =>
     list.find((item) => item.id === id)?.label ?? id
   const reportId = agent ? referenceReportFor(agent.id) : undefined
   const ready =
     !!agent &&
     !!set &&
+    !!status.value &&
     !questionIssue &&
     !(own && !questions.length) &&
     !blocked &&
@@ -565,11 +570,15 @@ export function EvaluateAgentView({
                   {usdOrUnknown(status.value.perRunCapUsd)}.
                 </p>
               )}
-              {status.error && (
-                <p className="eval-hint" role="status">
-                  {status.error}
+              {status.error ? (
+                <div id={blockId}>
+                  <Problem text={status.error} onRetry={status.retry} />
+                </div>
+              ) : !status.value ? (
+                <p id={blockId} className="eval-hint" role="status">
+                  Checking whether running is available&hellip;
                 </p>
-              )}
+              ) : null}
               {blocked && (
                 <p
                   id={blockId}
@@ -584,7 +593,9 @@ export function EvaluateAgentView({
                   type="submit"
                   className="eval-primary"
                   disabled={!ready}
-                  aria-describedby={blocked ? blockId : undefined}
+                  aria-describedby={
+                    blocked || !status.value ? blockId : undefined
+                  }
                 >
                   {starting ? (
                     <LoaderCircle
