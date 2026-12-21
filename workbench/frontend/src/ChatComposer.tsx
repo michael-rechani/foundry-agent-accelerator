@@ -188,7 +188,13 @@ export function ChatComposer({
   )
   return (
     <div
-      className={centered ? 'composer-area centered' : 'composer-area'}
+      className={
+        centered
+          ? 'composer-area centered'
+          : turnCount > 0
+            ? 'composer-area compact'
+            : 'composer-area'
+      }
       onDragEnter={handleComposerDragEnter}
       onDragOver={handleComposerDragOver}
       onDragLeave={handleComposerDragLeave}
@@ -263,7 +269,7 @@ export function ChatComposer({
               .filter(Boolean)
               .join(' ') || undefined
           }
-          rows={centered ? 2 : 3}
+          rows={centered ? 2 : turnCount > 0 ? 1 : 3}
           onChange={(event) => onDraft(event.target.value)}
           onKeyDown={(event) => {
             if (
@@ -438,87 +444,93 @@ export function ChatComposer({
           </button>
         </div>
       )}
-      {config?.mode !== 'private' && (
-        <p className="composer-preview-note">
-          {localPreview
-            ? 'Local preview makes no model calls. Copy the prompt to use it in a connected Lab.'
-            : 'No model calls or saving.'}
-        </p>
-      )}
-      {voice.supported && (
-        <p className="composer-voice-status" aria-live="polite">
-          {voice.status}
-        </p>
-      )}
-      {config?.mode === 'private' && (
-        <div className="composer-privacy">
-          <p id="chat-privacy">
-            {unsavedPreview
-              ? "Preview chats aren't saved"
-              : config.history_enabled
-                ? config.history_scope === 'owner'
-                  ? 'Saved chats are private to your account'
-                  : 'Saved chats are shared in this Lab'
-                : 'Chat history is off'}
+      <div className="composer-foot">
+        {config?.mode !== 'private' && (
+          <p className="composer-preview-note">
+            {localPreview
+              ? 'Local preview makes no model calls. Copy the prompt to use it in a connected Lab.'
+              : 'No model calls or saving.'}
           </p>
-          <details>
-            <summary>Privacy &amp; billing</summary>
-            <p>Live replies use Foundry models and may incur charges.</p>
-            {voice.supported && (
-              <p className="dictation-note">{DICTATION_DISCLOSURE}</p>
-            )}
-            {!unsavedPreview && config.history_enabled && (
-              <p>
-                Saved chats expire {config.retention_days} days after their last
-                update.
-              </p>
-            )}
-            {(config.history_enabled || config.reviews_enabled) &&
-              (config.history_scope === 'owner' ? (
+        )}
+        {voice.supported && (
+          <p className="composer-voice-status" aria-live="polite">
+            {voice.status}
+          </p>
+        )}
+        {config?.mode === 'private' && (
+          <div className="composer-privacy">
+            <p id="chat-privacy">
+              {unsavedPreview
+                ? "Preview chats aren't saved"
+                : config.history_enabled
+                  ? config.history_scope === 'owner'
+                    ? 'Saved chats are private to your account'
+                    : 'Saved chats are shared in this Lab'
+                  : 'Chat history is off'}
+            </p>
+            <details>
+              <summary>Privacy &amp; billing</summary>
+              <p>Live replies use Foundry models and may incur charges.</p>
+              {voice.supported && (
+                <p className="dictation-note">{DICTATION_DISCLOSURE}</p>
+              )}
+              {!unsavedPreview && config.history_enabled && (
                 <p>
-                  Only your signed-in Microsoft Entra account can access{' '}
-                  {config.history_enabled && 'your saved chats'}
-                  {config.history_enabled && config.reviews_enabled && ' and '}
-                  {config.reviews_enabled && 'your saved reviews'}.
+                  Saved chats expire {config.retention_days} days after their
+                  last update.
                 </p>
-              ) : (
+              )}
+              {(config.history_enabled || config.reviews_enabled) &&
+                (config.history_scope === 'owner' ? (
+                  <p>
+                    Only your signed-in Microsoft Entra account can access{' '}
+                    {config.history_enabled && 'your saved chats'}
+                    {config.history_enabled &&
+                      config.reviews_enabled &&
+                      ' and '}
+                    {config.reviews_enabled && 'your saved reviews'}.
+                  </p>
+                ) : (
+                  <p>
+                    Anyone with access to this Lab can view or edit{' '}
+                    {config.history_enabled && 'saved chats'}
+                    {config.history_enabled &&
+                      config.reviews_enabled &&
+                      ' and '}
+                    {config.reviews_enabled && 'saved reviews'}.
+                  </p>
+                ))}
+              {config.agent_creation && (
                 <p>
-                  Anyone with access to this Lab can view or edit{' '}
-                  {config.history_enabled && 'saved chats'}
-                  {config.history_enabled && config.reviews_enabled && ' and '}
-                  {config.reviews_enabled && 'saved reviews'}.
+                  {config.agent_creation.auth_mode === 'entra'
+                    ? 'Published agents are shared across this Lab and require an allowed Microsoft Entra account.'
+                    : config.agent_creation.requires_operator_key
+                      ? 'Published agents are shared across this Lab and require an operator key.'
+                      : 'Private presenter mode: anyone with Lab access can create or delete shared agents.'}
                 </p>
-              ))}
-            {config.agent_creation && (
-              <p>
-                {config.agent_creation.auth_mode === 'entra'
-                  ? 'Published agents are shared across this Lab and require an allowed Microsoft Entra account.'
-                  : config.agent_creation.requires_operator_key
-                    ? 'Published agents are shared across this Lab and require an operator key.'
-                    : 'Private presenter mode: anyone with Lab access can create or delete shared agents.'}
-              </p>
-            )}
-          </details>
-        </div>
-      )}
-      {showDetails && (
-        <SessionMeter
-          config={config}
-          turns={turns}
-          turnCount={turnCount}
-          characters={characters}
-          requestBytes={requestBytes}
-          contextUsage={contextUsage}
-          saveState={saveStateText({
-            isPreview: unsavedPreview,
-            saved,
-            dirty,
-            draft,
-            ownerScoped: config?.history_scope === 'owner',
-          })}
-          onOpenRates={onOpenRates}
-        />
-      )}
+              )}
+            </details>
+          </div>
+        )}
+        {showDetails && (
+          <SessionMeter
+            config={config}
+            turns={turns}
+            turnCount={turnCount}
+            characters={characters}
+            requestBytes={requestBytes}
+            contextUsage={contextUsage}
+            saveState={saveStateText({
+              isPreview: unsavedPreview,
+              saved,
+              dirty,
+              draft,
+              ownerScoped: config?.history_scope === 'owner',
+            })}
+            onOpenRates={onOpenRates}
+          />
+        )}
+      </div>
       {exceedsLimit ? (
         <p className="composer-warning" role="alert">
           {limitReasons.join(' ')} Shorten your message or start a new chat.

@@ -175,6 +175,7 @@ export function ArchitectureSvgCanvas({
       <div className="arch-stage-wrap" ref={stageWrapRef}>
         <svg
           className="arch-flow-svg"
+          data-orient={orient}
           viewBox={layout.viewBox}
           role="img"
           aria-label={
@@ -614,7 +615,7 @@ export function ArchitectureSvgCanvas({
                       <text
                         className="arch-node-sub"
                         x={44}
-                        y={box.h <= 50 ? 35 : 40}
+                        y={box.h <= 50 ? 37 : 40}
                       >
                         {node.sub}
                       </text>
@@ -636,7 +637,13 @@ export function ArchitectureSvgCanvas({
                       </text>
                     </>
                   ) : (
-                    <>
+                    <g
+                      transform={
+                        isLab && box.h > 84
+                          ? `translate(0, ${(box.h - 84) / 2})`
+                          : undefined
+                      }
+                    >
                       <image
                         href={AZURE_ICONS[node.icon]}
                         x={10}
@@ -665,7 +672,7 @@ export function ArchitectureSvgCanvas({
                       >
                         {node.cidr}
                       </text>
-                    </>
+                    </g>
                   )}
 
                   {latencyLabel && latencyPillPos && (

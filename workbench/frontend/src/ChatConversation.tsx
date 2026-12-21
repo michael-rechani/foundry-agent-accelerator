@@ -371,6 +371,20 @@ export function ChatConversation({
     />
   )
 
+  // A chosen prompt lands in the box ready to edit: focused, selected, and the
+  // start screen kept at its top so the title stays in view.
+  const editPrompt = (text: string, load: (text: string) => void) => {
+    load(text)
+    const stage = editor.current?.closest('main')
+    requestAnimationFrame(() => {
+      const box = editor.current
+      if (!box) return
+      box.focus({ preventScroll: true })
+      box.select()
+      stage?.scrollTo({ top: 0 })
+    })
+  }
+
   return (
     <div
       className={`conversation-layout${showCanvas ? ' has-canvas' : ''}${dragging ? ' is-dragging-file' : ''}`}
@@ -502,10 +516,7 @@ export function ChatConversation({
                     key={item.label}
                     type="button"
                     className="remix-starter-chip"
-                    onClick={() => {
-                      onPrompt(item.text)
-                      editor.current?.focus()
-                    }}
+                    onClick={() => editPrompt(item.text, onPrompt)}
                   >
                     {item.label}
                   </button>
@@ -517,10 +528,7 @@ export function ChatConversation({
               config={config}
               draftMode={draftMode}
               imported={!!importedBlueprint}
-              onPrompt={(text) => {
-                onPrompt(text)
-                editor.current?.focus()
-              }}
+              onPrompt={(text) => editPrompt(text, onPrompt)}
             />
             {error && (
               <ChatError

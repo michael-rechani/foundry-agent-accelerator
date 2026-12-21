@@ -72,3 +72,50 @@
     transform: none;
   }
 }
+
+/* Larger labels so the map stays readable once it is scaled to the stage. */
+.arch-explorer.is-lab .arch-zone-title {
+  font-size: 12.5px;
+}
+.arch-explorer.is-lab .arch-zone-cidr {
+  font-size: 11px;
+}
+.arch-explorer.is-lab .arch-node-title {
+  font-size: 13px;
+}
+.arch-explorer.is-lab .arch-node-title.is-bus {
+  font-size: 11.5px;
+}
+.arch-explorer.is-lab .arch-node-title.is-narrow {
+  font-size: 12px;
+}
+.arch-explorer.is-lab .arch-node-sub {
+  font-size: 11.5px;
+}
+.arch-explorer.is-lab .arch-node-sub.is-bus {
+  font-size: 11px;
+}
+.arch-explorer.is-lab .arch-node-sub.is-narrow {
+  font-size: 11px;
+}
+.arch-explorer.is-lab .arch-node-cidr {
+  font-size: 10.8px;
+}
+.arch-explorer.is-lab .arch-node-cidr.is-narrow {
+  font-size: 10px;
+}
+.arch-explorer.is-lab .arch-callout {
+  font-size: 10px;
+}
+.arch-explorer.is-lab .arch-pe-chip-text {
+  font-size: 10.5px;
+}
+.arch-explorer.is-lab .arch-latency-pill-text {
+  font-size: 10px;
+}
+
+/* The tall layout would otherwise stretch to the full stage width. */
+.arch-explorer.is-lab .arch-flow-svg[data-orient='portrait'] {
+  max-width: 640px;
+  margin-inline: auto;
+}

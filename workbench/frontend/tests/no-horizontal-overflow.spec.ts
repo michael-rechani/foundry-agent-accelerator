@@ -76,6 +76,12 @@ test.describe('no sideways scroll', () => {
         }),
       ).toBeVisible()
       await expectNoSidewaysScroll(page)
+
+      await page.goto('/#voice')
+      await expect(
+        page.getByRole('heading', { name: 'Voice Live' }),
+      ).toBeVisible()
+      await expectNoSidewaysScroll(page)
     })
 
     test(`Evaluate > Trends at ${width}px`, async ({ page }) => {

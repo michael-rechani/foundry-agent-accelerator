@@ -147,9 +147,13 @@ export function ChatTopbar({
           <nav className="topbar-crumbs" aria-label="Breadcrumb">
             <ol>
               <li>
-                {!detail &&
-                libraryViews.includes(view) &&
-                view !== 'library' ? (
+                {!detail && view === 'voice' ? (
+                  <button type="button" onClick={() => onView('chat')}>
+                    {crumbs[view][0]}
+                  </button>
+                ) : !detail &&
+                  libraryViews.includes(view) &&
+                  view !== 'library' ? (
                   <button type="button" onClick={() => onView('library')}>
                     {crumbs[view][0]}
                   </button>

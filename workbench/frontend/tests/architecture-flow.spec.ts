@@ -1234,7 +1234,7 @@ test('Copy diagnostic report stays uncopied and shows an error-tone toast when c
   await monitor.expectClean()
 })
 
-test('One-click Trace live hops, Diagnose on live map, and RequestLog Trace deep-link directly to the live fault or reply', async ({
+test('One-click See on live map, Diagnose on live map, and RequestLog Trace deep-link directly to the live fault or reply', async ({
   page,
 }) => {
   const monitor = await attachStrictCspAndMonitors(page)
@@ -1289,7 +1289,7 @@ test('One-click Trace live hops, Diagnose on live map, and RequestLog Trace deep
     })
   })
 
-  // 1. Send a successful turn and click "Trace live hops" on the chat reply
+  // 1. Send a successful turn and click "See on live map" on the chat reply
   await page
     .getByRole('textbox', { name: 'Message', exact: true })
     .fill('Escalate account 404 to Tier 2')
@@ -1299,7 +1299,7 @@ test('One-click Trace live hops, Diagnose on live map, and RequestLog Trace deep
   )
 
   await page.locator('.assistant-message details summary').first().click()
-  await page.getByRole('button', { name: 'Trace live hops' }).click()
+  await page.getByRole('button', { name: 'See on live map' }).click()
   await expect(page.locator('.arch-explorer')).toBeVisible()
   await expect(page.locator('.arch-hud')).toContainText(
     'Healthy end-to-end reply',
@@ -1309,9 +1309,9 @@ test('One-click Trace live hops, Diagnose on live map, and RequestLog Trace deep
   ).toHaveAttribute('title', /req-ok-trace-1/)
   await expect(page.locator('.arch-sim-badge')).toHaveCount(0)
 
-  // Clicking the same Trace live hops button a second time still re-triggers cleanly
+  // Clicking the same See on live map button a second time still re-triggers cleanly
   await followLink(page, '#chat')
-  await page.getByRole('button', { name: 'Trace live hops' }).click()
+  await page.getByRole('button', { name: 'See on live map' }).click()
   await expect(page.locator('.arch-hud')).toContainText(
     'Healthy end-to-end reply',
   )

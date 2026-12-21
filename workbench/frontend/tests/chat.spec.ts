@@ -230,6 +230,19 @@ test('default helper explains its job and offers example tasks without auto-send
     await page.getByRole('button', { name: prompt.label, exact: true }).click()
     await expect(editor).toHaveValue(prompt.text)
     await expect(editor).toBeFocused()
+    // The start screen stays at its top, and the example is selected so typing replaces it.
+    await expect
+      .poll(() =>
+        page.locator('main.conversation-view').evaluate((el) => el.scrollTop),
+      )
+      .toBe(0)
+    await expect
+      .poll(() =>
+        editor.evaluate(
+          (el: HTMLTextAreaElement) => el.selectionEnd - el.selectionStart,
+        ),
+      )
+      .toBe(prompt.text.length)
     expect(state.requests).toHaveLength(0)
     // The cards stay, with the chosen one marked, so another can replace it
     // while the message box still holds the unedited example.
