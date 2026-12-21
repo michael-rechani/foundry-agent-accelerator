@@ -1,7 +1,6 @@
 import { useId, useState } from 'react'
 import {
   NOT_MEASURED,
-  categoryTitles,
   dateLabel,
   isSampleReport,
   modeWords,
@@ -23,6 +22,8 @@ import {
   statusAgainst,
 } from './charts'
 import { ConfidenceBadge } from './ConfidenceBadge'
+import { CaseRow } from './CaseTrace'
+import { CaseSummary } from './CaseSummary'
 import {
   agentName,
   caseOutcomes,
@@ -35,8 +36,6 @@ import {
   readinessLabels,
   readinessSentence,
   repeatSeries,
-  runsSentence,
-  statusLabels,
   tiles,
   kindRows,
   type KindRow,
@@ -371,7 +370,6 @@ function Kinds({
 function Cases({ subject }: { subject: Subject }) {
   const [all, setAll] = useState(false)
   const outcomes = caseOutcomes(subject.result?.failed_cases ?? [])
-  const repeats = subject.result?.repeats ?? 0
   const shown = all ? outcomes : outcomes.slice(0, FIRST_CASES)
   const blocked = outcomes.some((row) => row.status !== 'failed')
   return (
@@ -382,6 +380,7 @@ function Cases({ subject }: { subject: Subject }) {
           <span className="ev-count">{outcomes.length}</span>
         )}
       </h3>
+      <CaseSummary result={subject.result} />
       {outcomes.length === 0 ? (
         <p className="ev-quiet">
           {subject.result
@@ -400,29 +399,11 @@ function Cases({ subject }: { subject: Subject }) {
           <ul className="ev-cases">
             {shown.map((row) => (
               <li key={`${row.category}/${row.caseId}`}>
-                <details className="ev-case">
-                  <summary>
-                    <code className="ev-case-id">{row.caseId}</code>
-                    <span className="ev-case-kind">
-                      {categoryTitles[row.category] ?? row.category}
-                    </span>
-                    <span className={`ev-status ev-status-${row.status}`}>
-                      {statusLabels[row.status]}
-                    </span>
-                  </summary>
-                  <div className="ev-case-body">
-                    <p>{runsSentence(row, repeats)}</p>
-                    {row.reasons.length > 0 ? (
-                      <ul className="ev-list">
-                        {row.reasons.map((reason) => (
-                          <li key={reason}>{reason}</li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p className="ev-quiet">The report gives no reason.</p>
-                    )}
-                  </div>
-                </details>
+                <CaseRow
+                  row={row}
+                  setup={subject.setup}
+                  result={subject.result}
+                />
               </li>
             ))}
           </ul>

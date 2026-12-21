@@ -299,6 +299,43 @@ test('a finished run opens as a report labelled Run in this Lab, with failed cas
   ).toBeFocused()
 })
 
+test('a case that did not pass opens a trace and the cases list has a summary', async ({
+  page,
+}, testInfo) => {
+  await openEvaluateView(page, {
+    polls: [
+      run({
+        state: 'done',
+        progress: { done: 5, total: 5 },
+        spentUsd: 0.12,
+        report: labReport(),
+      }),
+    ],
+  })
+  await start(page).click()
+  await expect(
+    page.getByRole('heading', { level: 3, name: /^Cases that did not pass/ }),
+  ).toBeVisible({ timeout: 15_000 })
+
+  const summary = page.locator('.ev-case-summary').first()
+  await expect(summary.getByRole('img').first()).toBeVisible()
+  await expect(summary).toContainText('Blocked by content filter')
+  await expect(summary).toContainText('Reply time')
+
+  const button = page.locator('.ev-trace-button').first()
+  await expect(button).toHaveAttribute('aria-expanded', 'false')
+  await button.focus()
+  await page.keyboard.press('Enter')
+  await expect(button).toHaveAttribute('aria-expanded', 'true')
+  const panel = page.locator('.ev-case-trace:not([hidden])').first()
+  await expect(panel.getByText('Check result').first()).toBeVisible()
+  await expect(panel).toContainText('does not record time, tokens or cost')
+  await shot(page, testInfo, '06b-case-trace')
+
+  await page.keyboard.press('Escape')
+  await expect(button).toHaveAttribute('aria-expanded', 'false')
+})
+
 test('a run that did not finish says so and offers a way back', async ({
   page,
 }, testInfo) => {

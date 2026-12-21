@@ -24,12 +24,15 @@ export type TraceStepKind =
   | 'tool'
   | 'handoff'
   | 'answer'
+  | 'check'
+  | 'question'
 
 export type TraceStatus = 'ok' | 'slow' | 'unverified' | 'error' | 'blocked'
 
 // measured: reported by the Lab. derived: worked out from measured values.
+// average: the mean over many cases, shown where one case has no figure of its own.
 // none: the Lab did not record it, so it is left out rather than guessed.
-export type TraceBasis = 'measured' | 'derived' | 'none'
+export type TraceBasis = 'measured' | 'derived' | 'average' | 'none'
 
 export type TraceReceipt = {
   state: 'verified' | 'unverified' | 'stored'
@@ -65,6 +68,9 @@ export type TraceTick = {
 }
 
 export type Trace = {
+  // 'turn' (the default) is one measured turn. 'average' is a test case whose
+  // time, tokens and cost are means over the cases of a run.
+  scope?: 'turn' | 'average'
   steps: TraceStep[]
   totalMs: number
   ticks: TraceTick[]
@@ -421,6 +427,8 @@ export function buildTrace(
     tool: 4,
     handoff: 4,
     answer: 5,
+    check: 6,
+    question: 1,
   }
   const order = new Map(drafts.map((item, index) => [item.id, index]))
   const childrenOf = (parent: string | null) =>

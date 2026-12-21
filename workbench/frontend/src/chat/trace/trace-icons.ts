@@ -5,6 +5,8 @@ import {
   Layers,
   MessageSquare,
   Route,
+  Send,
+  ShieldCheck,
   Workflow,
   Wrench,
   type LucideIcon,
@@ -20,6 +22,8 @@ export const kindIcons: Record<TraceStepKind, LucideIcon> = {
   tool: Wrench,
   handoff: ArrowRightLeft,
   answer: MessageSquare,
+  check: ShieldCheck,
+  question: Send,
 }
 
 export const kindLabels: Record<TraceStepKind, string> = {
@@ -31,4 +35,6 @@ export const kindLabels: Record<TraceStepKind, string> = {
   tool: 'Tool call',
   handoff: 'Handoff',
   answer: 'Answer',
+  check: 'Check',
+  question: 'Question',
 }

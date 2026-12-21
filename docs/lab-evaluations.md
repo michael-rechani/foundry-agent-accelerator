@@ -72,6 +72,11 @@ A finished run opens as the same agent scorecard the Evaluate page uses: a heade
 three tiles (quality, speed and cost), the cases that did not pass, results by kind of test, and a closed
 **Method and limits** panel. A case the platform content filter blocked is labelled **Blocked**, not failed.
 
+Above the cases that did not pass, a stacked bar shows passed, did not pass and blocked, and a strip shows the typical
+and slow reply time of the run. Each case that did not pass has a **View trace** button that opens the step-by-step
+trace. The Lab does not record time, tokens or cost for a single case, so the trace shows run averages and says so.
+It does not show the question or the answer.
+
 ## Trends
 
 `GET /api/evaluate/trends` returns one point per finished run, oldest first, so the Evaluate page can show how quality,
