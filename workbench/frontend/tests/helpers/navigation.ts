@@ -19,7 +19,7 @@ export const primaryNavItems = (page: Page) =>
   )
 
 export const waitForLab = (page: Page) =>
-  expect(workspaceNav(page)).toBeVisible()
+  expect(page.locator('.chat-topbar')).toBeVisible()
 
 export const openEvaluate = (page: Page) =>
   workspaceNav(page)
