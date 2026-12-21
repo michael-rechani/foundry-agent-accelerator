@@ -69,6 +69,7 @@ MAX_TURNS_PER_SESSION = 60
 MAX_CLIENT_FRAMES_PER_MINUTE = 1800
 HANDOFF_DRAFT_TOOL_NAME = "stage_handoff_draft"
 MAX_BUFFERED_TRANSCRIPT_CHARS = 64000
+INTERRUPTED_DETAIL = "Interrupted — ready for your next turn"
 
 VOICE_INSTRUCTIONS_ADDENDUM = (
     "You are speaking live on a phone call as a calm, sharp, helpful teammate — not reading a memo or disclaimer aloud. "
@@ -529,6 +530,62 @@ def _sanitize_upstream_error(event: dict[str, Any]) -> tuple[str, str]:
     return code, _SAFE_ERROR_MESSAGES[code]
 
 
+class _SimulatedTurnRunner:
+    """Runs one simulated turn at a time as a cancellable task so Interrupt takes effect immediately."""
+
+    def __init__(self, service: "VoiceLiveService", websocket: WebSocket, session_id: str, template_id: str):
+        self._service = service
+        self._websocket = websocket
+        self._session_id = session_id
+        self._template_id = template_id
+        self._task: asyncio.Task | None = None
+
+    @property
+    def running(self) -> bool:
+        return self._task is not None and not self._task.done()
+
+    def start(self, turn: Any) -> None:
+        self._task = asyncio.create_task(self._guard(turn))
+
+    async def stop(self) -> bool:
+        """Cancel the running turn and wait until it has emitted its final event."""
+        if not self.running:
+            return False
+        task = self._task
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        return True
+
+    async def reject_if_busy(self) -> bool:
+        if not self.running:
+            return False
+        await self._service._safe_send(self._websocket, {
+            "type": "error",
+            "code": "turn_in_progress",
+            "message": "A turn is still running. Wait for it to finish or interrupt it first.",
+        })
+        return True
+
+    async def _guard(self, turn: Any) -> None:
+        try:
+            await turn
+        except asyncio.CancelledError:
+            raise
+        except Exception as problem:
+            LOGGER.warning(json.dumps({
+                "event": "workbench_voice_simulated_turn_failed",
+                "session_id": self._session_id,
+                "template_id": self._template_id,
+                "error_type": type(problem).__name__,
+            }))
+            await self._service._safe_send(self._websocket, {
+                "type": "error",
+                "code": "turn_failed",
+                "message": "The simulated turn could not be completed.",
+            })
+            await self._service._safe_send(self._websocket, {"type": "status", "state": "idle", "detail": "Ready."})
+
+
 class VoiceLiveService:
     """Manages `/api/voice/config` and `/api/voice/session` WebSocket sessions."""
 
@@ -940,7 +997,19 @@ class VoiceLiveService:
         })
         started = time.monotonic()
         serialized_args = raw_arguments if raw_arguments is not None else json.dumps(arguments)
-        raw_output = await asyncio.to_thread(run_tool, functions, {"name": name, "arguments": serialized_args})
+        try:
+            raw_output = await asyncio.to_thread(run_tool, functions, {"name": name, "arguments": serialized_args})
+        except asyncio.CancelledError:
+            await self._safe_send(websocket, {
+                "type": "tool.receipt",
+                "call_id": call_id,
+                "name": name,
+                "arguments": arguments,
+                "output": "Interrupted before the lookup finished.",
+                "status": "error",
+                "duration_ms": round((time.monotonic() - started) * 1000),
+            })
+            raise
         duration_ms = round((time.monotonic() - started) * 1000)
         receipt_status, receipt_output = _parse_tool_receipt(raw_output)
         await self._safe_send(websocket, {
@@ -1043,7 +1112,15 @@ class VoiceLiveService:
             "response_in_progress": False,
             "pending_tool_response": False,
             "turn_staged_draft": False,
+            "interrupted": False,
         }
+        # Events that belong to a response the user has cancelled are dropped until the next response starts.
+        late_event_types = (
+            _AUDIO_DELTA_EVENTS
+            | _AUDIO_DONE_EVENTS
+            | _TRANSCRIPT_DELTA_EVENTS
+            | {"response.function_call_arguments.done"}
+        )
         drafted_items: set[str] = set()
         item_phases: dict[str, str] = {}
         item_transcripts: dict[str, list[str]] = {}
@@ -1227,8 +1304,9 @@ class VoiceLiveService:
                     state["manual_commit_pending"] = False
                     state["response_in_progress"] = False
                     state["pending_tool_response"] = False
+                    state["interrupted"] = True
                     await upstream.send_json({"type": "response.cancel"})
-                    await set_status("idle", "Cancelled.")
+                    await set_status("listening", INTERRUPTED_DETAIL)
                 elif frame_type == "session.close":
                     outcome = "closed"
                     stop_event.set()
@@ -1249,6 +1327,8 @@ class VoiceLiveService:
                 if event is None:
                     continue
                 event_type = event.get("type")
+                if state["interrupted"] and event_type in late_event_types:
+                    continue
                 if event_type == "input_audio_buffer.speech_started":
                     state["tool_calls_this_turn"] = 0
                     state["pending_tool_response"] = False
@@ -1298,6 +1378,7 @@ class VoiceLiveService:
                 elif event_type == "response.created":
                     state["response_in_progress"] = True
                     state["pending_tool_response"] = False
+                    state["interrupted"] = False
                 elif event_type in {"response.output_item.added", "response.output_item.done"}:
                     item = event.get("item")
                     if isinstance(item, dict):
@@ -1471,7 +1552,10 @@ class VoiceLiveService:
                         await set_status("idle", "Ready.")
                     elif response_status == "cancelled":
                         state["pending_tool_response"] = False
-                        await set_status("idle", "Ready.")
+                        if state["interrupted"]:
+                            await set_status("listening", INTERRUPTED_DETAIL)
+                        else:
+                            await set_status("idle", "Ready.")
                     elif state["pending_tool_response"]:
                         state["pending_tool_response"] = False
                         await upstream.send_json({"type": "response.create"})
@@ -1533,17 +1617,29 @@ class VoiceLiveService:
         await self._safe_send(websocket, {"type": "status", "state": "speaking", "detail": "Speaking..."})
         words = text.split(" ")
         chunk_size = 10
-        for index in range(0, len(words), chunk_size):
-            piece = " ".join(words[index : index + chunk_size])
-            if index + chunk_size < len(words):
-                piece += " "
-            await self._safe_send(websocket, {
-                "type": "transcript.assistant.delta",
-                "item_id": item_id,
-                "delta": piece,
-            })
-            if self.simulate_step_delay > 0:
-                await asyncio.sleep(self.simulate_step_delay)
+        sent_chars = 0
+        try:
+            for index in range(0, len(words), chunk_size):
+                piece = " ".join(words[index : index + chunk_size])
+                if index + chunk_size < len(words):
+                    piece += " "
+                await self._safe_send(websocket, {
+                    "type": "transcript.assistant.delta",
+                    "item_id": item_id,
+                    "delta": piece,
+                })
+                sent_chars += len(piece)
+                if self.simulate_step_delay > 0:
+                    await asyncio.sleep(self.simulate_step_delay)
+        except asyncio.CancelledError:
+            # Finalize the partial transcript so the UI does not leave a streaming entry behind.
+            if sent_chars:
+                await self._safe_send(websocket, {
+                    "type": "transcript.assistant.done",
+                    "item_id": item_id,
+                    "text": text[:sent_chars],
+                })
+            raise
         await self._safe_send(websocket, {
             "type": "transcript.assistant.done",
             "item_id": item_id,
@@ -1558,6 +1654,20 @@ class VoiceLiveService:
         started: float,
     ) -> str:
         _, functions = resolve_voice_runtime(template_id, mcp_plane=self.mcp_plane)
+        turns = _SimulatedTurnRunner(self, websocket, session_id, template_id)
+        try:
+            return await self._simulated_session_loop(websocket, template_id, functions, started, turns)
+        finally:
+            await turns.stop()
+
+    async def _simulated_session_loop(
+        self,
+        websocket: WebSocket,
+        template_id: str,
+        functions: dict[str, Any],
+        started: float,
+        turns: "_SimulatedTurnRunner",
+    ) -> str:
         meter = {"input_tokens": 0, "output_tokens": 0, "cached_tokens": 0}
         uncommitted_audio_bytes = 0
         turns_used = 0
@@ -1572,6 +1682,7 @@ class VoiceLiveService:
                 frame_timestamps=frame_timestamps,
             )
             if frame_status == "session_expired":
+                await turns.stop()
                 await self._safe_send(websocket, {
                     "type": "error",
                     "code": "session_expired",
@@ -1580,6 +1691,8 @@ class VoiceLiveService:
                 await self._safe_close(websocket, code=1000)
                 return "max_duration"
             if frame_status == "timeout":
+                if turns.running:
+                    continue
                 await self._safe_send(websocket, {
                     "type": "error",
                     "code": "idle_timeout",
@@ -1594,11 +1707,13 @@ class VoiceLiveService:
 
             frame_type = payload["type"]
             if frame_type == "session.close":
+                await turns.stop()
                 await self._safe_close(websocket, code=1000)
                 return "closed"
             if frame_type == "response.cancel":
                 uncommitted_audio_bytes = 0
-                await self._safe_send(websocket, {"type": "status", "state": "idle", "detail": "Cancelled."})
+                await turns.stop()
+                await self._safe_send(websocket, {"type": "status", "state": "listening", "detail": INTERRUPTED_DETAIL})
                 continue
             if frame_type == "audio.append":
                 chunk_bytes, audio_err = _decode_audio_chunk(payload.get("audio"))
@@ -1615,6 +1730,8 @@ class VoiceLiveService:
                 uncommitted_audio_bytes += chunk_bytes
                 continue
             if frame_type == "audio.commit":
+                if await turns.reject_if_busy():
+                    continue
                 if turns_used >= self.max_turns_per_session:
                     await self._safe_send(websocket, {
                         "type": "error",
@@ -1624,9 +1741,11 @@ class VoiceLiveService:
                     continue
                 uncommitted_audio_bytes = 0
                 turns_used += 1
-                await self._run_simulated_scenario(websocket, template_id, functions, meter, started, draft_state)
+                turns.start(self._run_simulated_scenario(websocket, template_id, functions, meter, started, draft_state))
                 continue
             if frame_type == "simulate.scenario":
+                if await turns.reject_if_busy():
+                    continue
                 if turns_used >= self.max_turns_per_session:
                     await self._safe_send(websocket, {
                         "type": "error",
@@ -1635,7 +1754,7 @@ class VoiceLiveService:
                     })
                     continue
                 turns_used += 1
-                await self._run_simulated_scenario(websocket, template_id, functions, meter, started, draft_state)
+                turns.start(self._run_simulated_scenario(websocket, template_id, functions, meter, started, draft_state))
                 continue
             if frame_type == "text.send":
                 text = payload.get("text")
@@ -1646,6 +1765,8 @@ class VoiceLiveService:
                         "message": f"Text must be non-empty and at most {MAX_TEXT_CHARS} characters.",
                     })
                     continue
+                if await turns.reject_if_busy():
+                    continue
                 if turns_used >= self.max_turns_per_session:
                     await self._safe_send(websocket, {
                         "type": "error",
@@ -1654,7 +1775,7 @@ class VoiceLiveService:
                     })
                     continue
                 turns_used += 1
-                await self._run_simulated_text_turn(websocket, template_id, functions, text.strip(), meter, started, draft_state)
+                turns.start(self._run_simulated_text_turn(websocket, template_id, functions, text.strip(), meter, started, draft_state))
                 continue
 
             await self._safe_send(websocket, {

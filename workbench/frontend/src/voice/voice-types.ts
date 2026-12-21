@@ -158,4 +158,6 @@ export type VoiceSessionState = {
   meter: VoiceSessionMeter
   error: VoiceSessionError | null
   bargeInCount: number
+  // True after the user presses Interrupt until the server confirms; late events for the cancelled turn are ignored.
+  interrupting: boolean
 }
