@@ -365,6 +365,85 @@ test('supports Interrupt, typed turns, and End call over WebSocket', async ({
   expect(received).toContainEqual({ type: 'session.close' })
 })
 
+test('Interrupt gives immediate feedback and ignores late events from the cancelled turn', async ({
+  page,
+}) => {
+  let socket: { send: (data: string) => void } | null = null
+  const received: { type: string }[] = []
+
+  await page.routeWebSocket(/\/api\/voice\/session/, (ws) => {
+    socket = ws
+    ws.onMessage((raw) => {
+      const msg = JSON.parse(String(raw)) as { type: string }
+      received.push(msg)
+      if (msg.type === 'simulate.scenario') {
+        ws.send(
+          JSON.stringify({
+            type: 'session.ready',
+            session_id: 'vs-interrupt',
+            mode: 'simulate',
+            template_id: 'customer-support-escalation',
+            voice: 'en-US-Ava:DragonHDLatestNeural',
+            model: 'gpt-realtime-2.1',
+            sample_rate_hz: 24000,
+          }),
+        )
+        ws.send(
+          JSON.stringify({
+            type: 'status',
+            state: 'speaking',
+            detail: 'Speaking long response',
+          }),
+        )
+        ws.send(
+          JSON.stringify({
+            type: 'transcript.assistant.delta',
+            item_id: 'a-cut',
+            delta: 'Beginning the walkthrough',
+          }),
+        )
+      }
+    })
+  })
+
+  await openVoiceStudio(page)
+  const interrupt = page.getByRole('button', { name: 'Interrupt' })
+  await expect(interrupt).toBeDisabled()
+  await expect(interrupt).toHaveAttribute('title', 'Nothing to interrupt')
+
+  await page.getByRole('button', { name: 'Play sample call' }).click()
+  await expect(page.locator('.voice-typing-cursor')).toBeVisible()
+  await expect(interrupt).toBeEnabled()
+
+  await interrupt.click()
+  await expect(page.locator('.voice-state-pill')).toContainText('Listening')
+  await expect(
+    page.getByText('Interrupted — ready for your next turn'),
+  ).toBeVisible()
+  await expect(page.locator('.voice-typing-cursor')).toBeHidden()
+  await expect(interrupt).toBeDisabled()
+  expect(received).toContainEqual({ type: 'response.cancel' })
+
+  // A straggling event from the cancelled turn must not revive it.
+  socket!.send(
+    JSON.stringify({
+      type: 'transcript.assistant.delta',
+      item_id: 'a-cut',
+      delta: ' and more late words',
+    }),
+  )
+  socket!.send(
+    JSON.stringify({ type: 'status', state: 'speaking', detail: 'Speaking' }),
+  )
+  await expect(page.getByLabel('Live transcript')).toContainText(
+    'Beginning the walkthrough',
+  )
+  await expect(page.getByLabel('Live transcript')).not.toContainText(
+    'late words',
+  )
+  await expect(interrupt).toBeDisabled()
+})
+
 test('falls back cleanly when /api/voice/config returns 404 and runs local simulation', async ({
   page,
 }) => {
@@ -574,7 +653,7 @@ test('captures Voice Live Studio docs screenshots in light and dark themes', asy
   await page.getByRole('button', { name: 'Play sample call' }).click()
 
   await expect(page.locator('.voice-state-pill')).toContainText('Listening')
-  await expect(page.getByRole('button', { name: /Interrupt/ })).toBeEnabled()
+  await expect(page.getByRole('button', { name: /Interrupt/ })).toBeDisabled()
   await expect(page.getByLabel('Live checks')).toContainText(
     'lookup_support_account',
   )

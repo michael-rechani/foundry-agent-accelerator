@@ -13,6 +13,7 @@ import {
 } from '../src/voice/voice-audio.ts'
 import {
   FALLBACK_VOICE_CONFIG,
+  INTERRUPTED_DETAIL,
   buildVoiceWebSocketUrl,
   createLocalVoiceSimulator,
   formatCallDuration,
@@ -20,13 +21,18 @@ import {
   humanToolName,
   humanVoiceName,
   initialVoiceSessionState,
+  interruptVoiceTurn,
+  isVoiceTurnRunning,
   loadVoiceConfig,
   parseVoiceConfig,
   parseVoiceServerEvent,
   reduceVoiceEvent,
   serializeVoiceClientMessage,
 } from '../src/voice/voice-client.ts'
-import type { VoiceClientMessage } from '../src/voice/voice-types.ts'
+import type {
+  VoiceClientMessage,
+  VoiceServerEvent,
+} from '../src/voice/voice-types.ts'
 
 describe('voice config parsing and fallback', () => {
   it('parses a valid /api/voice/config payload', () => {
@@ -548,8 +554,128 @@ describe('local voice simulator fallback', () => {
     await new Promise<void>((resolve) => queueMicrotask(resolve))
     assert.deepEqual(events, ['session.ready'])
     sim.send({ type: 'response.cancel' })
-    assert.deepEqual(events, ['session.ready', 'speech.started', 'status'])
+    assert.deepEqual(events, ['session.ready', 'status'])
     sim.send({ type: 'session.close' })
     assert.equal(closed, true)
+  })
+
+  it('interrupts a running scenario: finalizes the partial reply, stops later events', async () => {
+    const events: VoiceServerEvent[] = []
+    const sim = createLocalVoiceSimulator(
+      'customer-support-escalation',
+      { onEvent: (event) => events.push(event), onClose: () => {} },
+      { stepMs: 5 },
+    )
+    sim.send({ type: 'simulate.scenario' })
+    const deadline = Date.now() + 5000
+    while (
+      !events.some((e) => e.type === 'transcript.assistant.delta') &&
+      Date.now() < deadline
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    }
+    sim.send({ type: 'response.cancel' })
+    const seen = events.length
+    const last = events[seen - 1]
+    assert.equal(last.type, 'status')
+    assert.equal(last.type === 'status' && last.detail, INTERRUPTED_DETAIL)
+    assert.ok(events.some((e) => e.type === 'transcript.assistant.done'))
+
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    assert.equal(events.length, seen)
+    assert.ok(!events.some((e) => e.type === 'meter.update'))
+    assert.ok(!events.some((e) => e.type === 'handoff.draft'))
+  })
+})
+
+describe('interrupting a voice turn', () => {
+  const profile = FALLBACK_VOICE_CONFIG.agents[0]
+  const build = (events: VoiceServerEvent[]) =>
+    events.reduce(
+      (state, event) => reduceVoiceEvent(state, event, '10:00'),
+      initialVoiceSessionState(FALLBACK_VOICE_CONFIG, profile),
+    )
+  const speaking: VoiceServerEvent[] = [
+    {
+      type: 'session.ready',
+      session_id: 'vs-1',
+      mode: 'simulate',
+      template_id: profile.template_id,
+      voice: profile.voice,
+      model: 'm',
+      sample_rate_hz: 24000,
+    },
+    { type: 'status', state: 'speaking', detail: 'Speaking...' },
+    { type: 'transcript.assistant.delta', item_id: 'a1', delta: 'Partial ' },
+    { type: 'tool.start', call_id: 'c1', name: 'lookup', arguments: {} },
+  ]
+
+  it('only reports a running turn while thinking, checking, or speaking', () => {
+    const idle = initialVoiceSessionState(FALLBACK_VOICE_CONFIG, profile)
+    assert.equal(isVoiceTurnRunning(idle), false)
+    const ready = build(speaking.slice(0, 1))
+    assert.equal(isVoiceTurnRunning(ready), false)
+    assert.equal(isVoiceTurnRunning(build(speaking.slice(0, 2))), true)
+    const thinking = reduceVoiceEvent(
+      ready,
+      { type: 'status', state: 'thinking', detail: '' },
+      '10:00',
+    )
+    assert.equal(isVoiceTurnRunning(thinking), true)
+  })
+
+  it('finalizes the partial reply and shows the interrupted status at once', () => {
+    const state = interruptVoiceTurn(build(speaking))
+    assert.equal(state.callState, 'listening')
+    assert.equal(state.statusDetail, INTERRUPTED_DETAIL)
+    assert.equal(state.activeAssistantItemId, null)
+    assert.equal(state.transcript[0].final, true)
+    assert.equal(state.transcript[0].text, 'Partial ')
+    assert.equal(state.receipts[0].status, 'error')
+    assert.equal(isVoiceTurnRunning(state), false)
+  })
+
+  it('ignores late events from the cancelled turn until the server confirms', () => {
+    let state = interruptVoiceTurn(build(speaking))
+    const late: VoiceServerEvent[] = [
+      { type: 'transcript.assistant.delta', item_id: 'a1', delta: 'late' },
+      { type: 'status', state: 'speaking', detail: 'Speaking...' },
+      { type: 'tool.start', call_id: 'c2', name: 'lookup', arguments: {} },
+      { type: 'handoff.draft', title: 't', text: 'x' },
+    ]
+    for (const event of late) state = reduceVoiceEvent(state, event, '10:01')
+    assert.equal(state.transcript[0].text, 'Partial ')
+    assert.equal(state.callState, 'listening')
+    assert.equal(state.receipts.length, 1)
+    assert.equal(state.handoffDraft, null)
+
+    state = reduceVoiceEvent(
+      state,
+      { type: 'status', state: 'listening', detail: INTERRUPTED_DETAIL },
+      '10:02',
+    )
+    assert.equal(state.interrupting, false)
+    state = reduceVoiceEvent(
+      state,
+      { type: 'transcript.assistant.delta', item_id: 'a2', delta: 'new' },
+      '10:03',
+    )
+    assert.equal(state.transcript.length, 2)
+    assert.equal(state.callState, 'speaking')
+  })
+
+  it('stops ignoring events when the next turn starts', () => {
+    let state = interruptVoiceTurn(build(speaking))
+    state = reduceVoiceEvent(
+      state,
+      { type: 'transcript.user', item_id: 'u2', text: 'Next', final: true },
+      '10:02',
+    )
+    state = reduceVoiceEvent(
+      state,
+      { type: 'status', state: 'thinking', detail: 'Thinking' },
+      '10:02',
+    )
+    assert.equal(state.callState, 'thinking')
   })
 })

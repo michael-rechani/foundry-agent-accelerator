@@ -36,7 +36,11 @@ import {
   formatVoiceReason,
   humanToolName,
   humanVoiceName,
+  INTERRUPTED_DETAIL,
   initialVoiceSessionState,
+  interruptVoiceTurn,
+  isInterruptReleaseEvent,
+  isVoiceTurnRunning,
   loadVoiceConfig,
   reduceVoiceEvent,
   type VoiceSessionConnection,
@@ -125,6 +129,7 @@ export function VoiceLiveWorkspace({
   const speechRef = useRef<VoiceSpeechSynthesizer>(new VoiceSpeechSynthesizer())
   const speechPlaybackRef = useRef(speechPlayback)
   const callModeRef = useRef<VoiceMode | null>(callMode)
+  const interruptingRef = useRef(false)
   const turnInputRef = useRef<HTMLInputElement | null>(null)
   const transcriptEndRef = useRef<HTMLDivElement | null>(null)
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -225,6 +230,13 @@ export function VoiceLiveWorkspace({
   }
 
   function handleServerEvent(event: VoiceServerEvent) {
+    if (interruptingRef.current) {
+      if (isInterruptReleaseEvent(event)) {
+        interruptingRef.current = false
+      } else if (event.type === 'audio.delta') {
+        return
+      }
+    }
     if (event.type === 'session.ready') {
       playerRef.current?.setSampleRate(event.sample_rate_hz)
     } else if (event.type === 'audio.delta') {
@@ -375,9 +387,12 @@ export function VoiceLiveWorkspace({
   }
 
   function handleInterrupt() {
+    if (!isVoiceTurnRunning(session)) return
     playerRef.current?.flush()
     speechRef.current.cancel()
     setAudioLevel(0)
+    interruptingRef.current = true
+    setSession((prev) => interruptVoiceTurn(prev))
     connectionRef.current?.send({ type: 'response.cancel' })
   }
 
@@ -409,6 +424,8 @@ export function VoiceLiveWorkspace({
     if (!trimmed) return
     setTypedTurn('')
     if (session.active && connectionRef.current) {
+      // The simulated server runs one turn at a time; end the running one before starting another.
+      if (callModeRef.current === 'simulate') handleInterrupt()
       playerRef.current?.flush()
       speechRef.current.cancel()
       connectionRef.current.send({ type: 'text.send', text: trimmed })
@@ -454,7 +471,7 @@ export function VoiceLiveWorkspace({
 
   const canStartLive = config.live_available && !session.active
   const canStartSim = !session.active
-  const canInterrupt = session.active
+  const canInterrupt = isVoiceTurnRunning(session)
   const isPulsing =
     audioLevel <= 0.02 &&
     (session.callState === 'speaking' ||
@@ -600,7 +617,11 @@ export function VoiceLiveWorkspace({
                 className="voice-btn voice-btn-barge"
                 disabled={!canInterrupt}
                 aria-label="Interrupt"
-                title="Stop the agent mid-sentence so you can jump in"
+                title={
+                  canInterrupt
+                    ? 'Stop the agent mid-sentence so you can jump in'
+                    : 'Nothing to interrupt'
+                }
                 onClick={handleInterrupt}
               >
                 <Hand size={16} aria-hidden="true" />
@@ -688,6 +709,13 @@ export function VoiceLiveWorkspace({
                 </span>
                 <span>{statusLabel}</span>
               </div>
+
+              {session.active &&
+                session.statusDetail === INTERRUPTED_DETAIL && (
+                  <span className="voice-status-note">
+                    {INTERRUPTED_DETAIL}
+                  </span>
+                )}
 
               <span className="voice-timer" aria-label="Call duration">
                 {formatCallDuration(callSeconds)}

@@ -408,14 +408,79 @@ export function initialVoiceSessionState(
     },
     error: null,
     bargeInCount: 0,
+    interrupting: false,
   }
 }
+
+export const INTERRUPTED_DETAIL = 'Interrupted — ready for your next turn'
+
+export function isVoiceTurnRunning(state: VoiceSessionState): boolean {
+  return (
+    state.active &&
+    (state.callState === 'thinking' ||
+      state.callState === 'calling_tool' ||
+      state.callState === 'speaking')
+  )
+}
+
+// Marks the cancelled turn as finished right away, without waiting for the server.
+export function interruptVoiceTurn(
+  state: VoiceSessionState,
+): VoiceSessionState {
+  return {
+    ...state,
+    callState: 'listening',
+    statusDetail: INTERRUPTED_DETAIL,
+    activeAssistantItemId: null,
+    interrupting: true,
+    transcript: state.transcript.map((entry) =>
+      entry.speaker === 'agent' && !entry.final
+        ? { ...entry, final: true }
+        : entry,
+    ),
+    receipts: state.receipts.map((item) =>
+      item.status === 'running'
+        ? {
+            ...item,
+            status: 'error' as const,
+            output: 'Interrupted before the lookup finished.',
+          }
+        : item,
+    ),
+  }
+}
+
+// Events that end the "ignore late events" window opened by an interrupt.
+export function isInterruptReleaseEvent(event: VoiceServerEvent): boolean {
+  return (
+    event.type === 'session.ready' ||
+    event.type === 'transcript.user' ||
+    event.type === 'speech.started' ||
+    (event.type === 'status' && event.detail === INTERRUPTED_DETAIL)
+  )
+}
+
+const LATE_TURN_EVENT_TYPES = new Set<VoiceServerEvent['type']>([
+  'status',
+  'transcript.assistant.delta',
+  'tool.start',
+  'handoff.draft',
+  'audio.delta',
+  'audio.done',
+])
 
 export function reduceVoiceEvent(
   state: VoiceSessionState,
   event: VoiceServerEvent,
   timestamp: string,
 ): VoiceSessionState {
+  if (state.interrupting) {
+    if (isInterruptReleaseEvent(event)) {
+      state = { ...state, interrupting: false }
+    } else if (LATE_TURN_EVENT_TYPES.has(event.type)) {
+      return state
+    }
+  }
   switch (event.type) {
     case 'session.ready':
       return {
@@ -888,7 +953,7 @@ const LOCAL_SCRIPTS: Record<string, SimulatedScript> = {
 
 export function createLocalVoiceSimulator(
   templateId: string,
-  callbacks: VoiceConnectionCallbacks,
+  outerCallbacks: VoiceConnectionCallbacks,
   options?: { stepMs?: number },
 ): VoiceSessionConnection {
   const script =
@@ -901,7 +966,57 @@ export function createLocalVoiceSimulator(
   let totalInput = 0
   let totalOutput = 0
   let totalElapsed = 0
+  // Track in-flight output so an interrupt can finalize it like the server does.
+  let partialAssistant: { id: string; text: string } | null = null
+  const runningTools = new Map<string, { name: string; args: unknown }>()
+  const callbacks: VoiceConnectionCallbacks = {
+    ...outerCallbacks,
+    onEvent(event) {
+      if (event.type === 'transcript.assistant.delta') {
+        partialAssistant = {
+          id: event.item_id,
+          text: (partialAssistant?.text ?? '') + event.delta,
+        }
+      } else if (event.type === 'transcript.assistant.done') {
+        partialAssistant = null
+      } else if (event.type === 'tool.start') {
+        runningTools.set(event.call_id, {
+          name: event.name,
+          args: event.arguments,
+        })
+      } else if (event.type === 'tool.receipt') {
+        runningTools.delete(event.call_id)
+      }
+      outerCallbacks.onEvent(event)
+    },
+  }
 
+  function interrupt() {
+    clearScheduled()
+    for (const [callId, tool] of runningTools) {
+      callbacks.onEvent({
+        type: 'tool.receipt',
+        call_id: callId,
+        name: tool.name,
+        arguments: tool.args as Record<string, unknown> | string,
+        output: 'Interrupted before the lookup finished.',
+        status: 'error',
+        duration_ms: 0,
+      })
+    }
+    if (partialAssistant) {
+      callbacks.onEvent({
+        type: 'transcript.assistant.done',
+        item_id: partialAssistant.id,
+        text: partialAssistant.text,
+      })
+    }
+    callbacks.onEvent({
+      type: 'status',
+      state: 'listening',
+      detail: INTERRUPTED_DETAIL,
+    })
+  }
   function emitReady() {
     if (closed || readySent) return
     readySent = true
@@ -1127,13 +1242,7 @@ export function createLocalVoiceSimulator(
       } else if (message.type === 'text.send') {
         runTypedTurn(message.text)
       } else if (message.type === 'response.cancel') {
-        clearScheduled()
-        callbacks.onEvent({ type: 'speech.started' })
-        callbacks.onEvent({
-          type: 'status',
-          state: 'listening',
-          detail: 'Interrupted — ready for your next turn',
-        })
+        interrupt()
       } else if (message.type === 'session.close') {
         clearScheduled()
         closed = true
