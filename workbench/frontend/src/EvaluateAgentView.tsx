@@ -354,171 +354,177 @@ export function EvaluateAgentView({
       ) : (
         <>
           <form className="eval-form" onSubmit={submit} noValidate>
-            <section className="eval-step" aria-labelledby="eval-step-agent">
-              <h2 id="eval-step-agent">
-                <span className="eval-number" aria-hidden="true">
-                  1
-                </span>
-                Choose an agent
-              </h2>
-              {agents.error ? (
-                <Problem text={agents.error} onRetry={agents.retry} />
-              ) : !agents.value ? (
-                <p className="exp-quiet" role="status">
-                  Loading agents&hellip;
-                </p>
-              ) : !list.length ? (
-                <p className="exp-quiet">
-                  No agents can be evaluated in this Lab yet.
-                </p>
-              ) : (
-                <>
-                  <div className="eval-field">
-                    <label htmlFor={agentId}>Agent</label>
-                    <select
-                      id={agentId}
-                      value={agent?.id ?? ''}
-                      onChange={(event) => {
-                        setPickedAgent(event.target.value)
-                        setPickedSet('')
-                        setStartError('')
-                      }}
-                    >
-                      {list.some((item) => item.kind === 'library') && (
-                        <optgroup label="Library agents">
-                          {list
-                            .filter((item) => item.kind === 'library')
-                            .map((item) => (
-                              <option key={item.id} value={item.id}>
-                                {item.label}
-                              </option>
-                            ))}
-                        </optgroup>
-                      )}
-                      {list.some((item) => item.kind === 'own') && (
-                        <optgroup label="Your agents">
-                          {list
-                            .filter((item) => item.kind === 'own')
-                            .map((item) => (
-                              <option key={item.id} value={item.id}>
-                                {item.label}
-                              </option>
-                            ))}
-                        </optgroup>
-                      )}
-                    </select>
-                  </div>
-                  {unknownRequested && (
-                    <p className="exp-quiet" role="status">
-                      That agent cannot be evaluated here yet, so the first
-                      agent is shown.
-                    </p>
-                  )}
-                  {agent && (
-                    <p className="eval-links">
-                      <button
-                        type="button"
-                        className="inline-link"
-                        onClick={() => onOpenChat(agent.id)}
+            <div className="eval-configuration">
+              <section className="eval-step" aria-labelledby="eval-step-agent">
+                <h2 id="eval-step-agent">
+                  <span className="eval-number" aria-hidden="true">
+                    1
+                  </span>
+                  Choose an agent
+                </h2>
+                {agents.error ? (
+                  <Problem text={agents.error} onRetry={agents.retry} />
+                ) : !agents.value ? (
+                  <p className="exp-quiet" role="status">
+                    Loading agents&hellip;
+                  </p>
+                ) : !list.length ? (
+                  <p className="exp-quiet">
+                    No agents can be evaluated in this Lab yet.
+                  </p>
+                ) : (
+                  <>
+                    <div className="eval-field">
+                      <label htmlFor={agentId}>Agent</label>
+                      <select
+                        id={agentId}
+                        value={agent?.id ?? ''}
+                        onChange={(event) => {
+                          setPickedAgent(event.target.value)
+                          setPickedSet('')
+                          setStartError('')
+                        }}
                       >
-                        <MessageSquare size={13} aria-hidden="true" />
-                        Chat with {agent.label}
-                      </button>
-                      {reportId && (
+                        {list.some((item) => item.kind === 'library') && (
+                          <optgroup label="Library agents">
+                            {list
+                              .filter((item) => item.kind === 'library')
+                              .map((item) => (
+                                <option key={item.id} value={item.id}>
+                                  {item.label}
+                                </option>
+                              ))}
+                          </optgroup>
+                        )}
+                        {list.some((item) => item.kind === 'own') && (
+                          <optgroup label="Your agents">
+                            {list
+                              .filter((item) => item.kind === 'own')
+                              .map((item) => (
+                                <option key={item.id} value={item.id}>
+                                  {item.label}
+                                </option>
+                              ))}
+                          </optgroup>
+                        )}
+                      </select>
+                    </div>
+                    {unknownRequested && (
+                      <p className="exp-quiet" role="status">
+                        That agent cannot be evaluated here yet, so the first
+                        agent is shown.
+                      </p>
+                    )}
+                    {agent && (
+                      <p className="eval-links">
                         <button
                           type="button"
                           className="inline-link"
-                          onClick={() => onOpenReference(reportId, agent.id)}
+                          onClick={() => onOpenChat(agent.id)}
                         >
-                          See its reference report
+                          <MessageSquare size={13} aria-hidden="true" />
+                          Chat with {agent.label}
                         </button>
-                      )}
-                    </p>
-                  )}
-                </>
-              )}
-            </section>
-
-            <section className="eval-step" aria-labelledby="eval-step-set">
-              <h2 id="eval-step-set">
-                <span className="eval-number" aria-hidden="true">
-                  2
-                </span>
-                Choose a test set
-              </h2>
-              {!agent ? (
-                <p className="exp-quiet">Choose an agent first.</p>
-              ) : testSets.error ? (
-                <Problem text={testSets.error} onRetry={testSets.retry} />
-              ) : !testSets.value ? (
-                <p className="exp-quiet" role="status">
-                  Loading test sets&hellip;
-                </p>
-              ) : !sets.length ? (
-                <p className="exp-quiet">
-                  This agent has no test sets yet, so it cannot be evaluated
-                  here.
-                </p>
-              ) : (
-                <fieldset className="eval-sets">
-                  <legend className="visually-hidden">Test set</legend>
-                  {sets.map((item) => {
-                    const checked = item.id === set?.id
-                    return (
-                      <label
-                        key={item.id}
-                        className={`eval-set${checked ? ' eval-set-on' : ''}`}
-                      >
-                        <input
-                          type="radio"
-                          name="eval-set"
-                          value={item.id}
-                          checked={checked}
-                          onChange={() => setPickedSet(item.id)}
-                        />
-                        <span className="eval-set-text">
-                          <strong>{item.label}</strong>
-                          {item.description && <span>{item.description}</span>}
-                          <span className="eval-set-meta">{setMeta(item)}</span>
-                        </span>
-                      </label>
-                    )
-                  })}
-                </fieldset>
-              )}
-            </section>
-
-            {own && (
-              <section className="eval-step" aria-labelledby="eval-step-own">
-                <h2 id="eval-step-own">
-                  <span className="eval-number" aria-hidden="true">
-                    3
-                  </span>
-                  Write your questions
-                </h2>
-                <div className="eval-field">
-                  <label htmlFor={questionsId} className="visually-hidden">
-                    Your own test questions
-                  </label>
-                  <textarea
-                    id={questionsId}
-                    rows={4}
-                    value={questionText}
-                    placeholder="One question per line"
-                    aria-describedby={questionsHintId}
-                    aria-invalid={questionIssue ? true : undefined}
-                    onChange={(event) => setQuestionText(event.target.value)}
-                  />
-                  <p
-                    id={questionsHintId}
-                    className={`eval-hint${questionIssue ? ' eval-hint-bad' : ''}`}
-                  >
-                    {questionIssue ||
-                      `Up to ${own.max} questions, one on each line. ${questions.length} added. The Lab only checks that the agent answers.`}
-                  </p>
-                </div>
+                        {reportId && (
+                          <button
+                            type="button"
+                            className="inline-link"
+                            onClick={() => onOpenReference(reportId, agent.id)}
+                          >
+                            See its reference report
+                          </button>
+                        )}
+                      </p>
+                    )}
+                  </>
+                )}
               </section>
-            )}
+
+              <section className="eval-step" aria-labelledby="eval-step-set">
+                <h2 id="eval-step-set">
+                  <span className="eval-number" aria-hidden="true">
+                    2
+                  </span>
+                  Choose a test set
+                </h2>
+                {!agent ? (
+                  <p className="exp-quiet">Choose an agent first.</p>
+                ) : testSets.error ? (
+                  <Problem text={testSets.error} onRetry={testSets.retry} />
+                ) : !testSets.value ? (
+                  <p className="exp-quiet" role="status">
+                    Loading test sets&hellip;
+                  </p>
+                ) : !sets.length ? (
+                  <p className="exp-quiet">
+                    This agent has no test sets yet, so it cannot be evaluated
+                    here.
+                  </p>
+                ) : (
+                  <fieldset className="eval-sets">
+                    <legend className="visually-hidden">Test set</legend>
+                    {sets.map((item) => {
+                      const checked = item.id === set?.id
+                      return (
+                        <label
+                          key={item.id}
+                          className={`eval-set${checked ? ' eval-set-on' : ''}`}
+                        >
+                          <input
+                            type="radio"
+                            name="eval-set"
+                            value={item.id}
+                            checked={checked}
+                            onChange={() => setPickedSet(item.id)}
+                          />
+                          <span className="eval-set-text">
+                            <strong>{item.label}</strong>
+                            {item.description && (
+                              <span>{item.description}</span>
+                            )}
+                            <span className="eval-set-meta">
+                              {setMeta(item)}
+                            </span>
+                          </span>
+                        </label>
+                      )
+                    })}
+                  </fieldset>
+                )}
+              </section>
+
+              {own && (
+                <section className="eval-step" aria-labelledby="eval-step-own">
+                  <h2 id="eval-step-own">
+                    <span className="eval-number" aria-hidden="true">
+                      3
+                    </span>
+                    Write your questions
+                  </h2>
+                  <div className="eval-field">
+                    <label htmlFor={questionsId} className="visually-hidden">
+                      Your own test questions
+                    </label>
+                    <textarea
+                      id={questionsId}
+                      rows={4}
+                      value={questionText}
+                      placeholder="One question per line"
+                      aria-describedby={questionsHintId}
+                      aria-invalid={questionIssue ? true : undefined}
+                      onChange={(event) => setQuestionText(event.target.value)}
+                    />
+                    <p
+                      id={questionsHintId}
+                      className={`eval-hint${questionIssue ? ' eval-hint-bad' : ''}`}
+                    >
+                      {questionIssue ||
+                        `Up to ${own.max} questions, one on each line. ${questions.length} added. The Lab only checks that the agent answers.`}
+                    </p>
+                  </div>
+                </section>
+              )}
+            </div>
 
             <section
               className="eval-step eval-estimate"

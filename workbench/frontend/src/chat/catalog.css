@@ -4,17 +4,19 @@
   min-width: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: 36px 32px;
+  padding: 24px 32px;
   background: var(--bg);
 }
 .section-heading h1 {
-  margin: 0 0 10px;
+  margin: 0 0 6px;
   font-size: 24px;
-  font-weight: 600;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
 }
 .section-heading p {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.6;
 }
 .configuration-guide {

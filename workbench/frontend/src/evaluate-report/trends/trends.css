@@ -9,6 +9,9 @@
 .tr-page > * {
   margin: 0;
 }
+.tr-page .section-heading {
+  padding-bottom: 0;
+}
 .tr-page > .tr-filters {
   position: sticky;
   top: 0;
@@ -102,10 +105,60 @@
   line-height: 1.6;
 }
 .tr-asof {
-  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
 }
 .tr-page .ev-tiles {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  border-block: 1px solid var(--ev-card-line);
+}
+.tr-page .ev-kpi {
+  padding: 14px 16px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.tr-page .ev-tile-delta {
+  margin-top: 6px;
+  padding-top: 0;
+  border: 0;
+  line-height: 1.5;
+}
+.tr-page .ev-kpi-head {
+  flex-wrap: wrap;
+}
+.tr-page .ev-kpi-main {
+  flex-wrap: wrap;
+}
+.tr-page .ev-charts {
+  grid-template-columns: minmax(0, 1fr);
+}
+.tr-page .ev-lowdata {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.tr-page .ev-lowdata-list li {
+  flex-wrap: wrap;
+  padding: 4px 0;
+  border: 0;
+  border-bottom: 1px solid var(--ev-card-line);
+  border-radius: 0;
+  background: transparent;
+}
+@container (min-width: 900px) {
+  .tr-page .ev-charts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .tr-page .ev-chart-head {
+    flex-wrap: wrap;
+    min-height: 68px;
+  }
+  .tr-page .ev-chart-meta {
+    justify-content: flex-start;
+  }
 }
 /* Four tiles in a row only when the page is wide enough to keep each number and its sparkline on one line */
 @container (min-width: 960px) {

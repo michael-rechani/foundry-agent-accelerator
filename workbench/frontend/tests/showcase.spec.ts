@@ -9,6 +9,38 @@ import { mockApi } from './helpers/mock-api'
 import { demoScenarios } from '../src/demo-scenarios'
 import type { Agent } from '../src/workspace-config'
 
+test('desktop entry puts the editable prompt and suggestions before workflow discovery', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1432, height: 776 })
+  const state = await openWorkspace(page, {
+    config: { agents: registry, default_agent: registry[0].id },
+  })
+  const editor = page.getByRole('textbox', { name: 'Message', exact: true })
+  await expect(editor).toBeInViewport({ ratio: 1 })
+  await expect(page.locator('.prompt-options')).toBeInViewport({ ratio: 1 })
+  await expect(page.locator('.showcase-tile')).toHaveCount(registry.length)
+  const beforeDiscovery = await editor.evaluate((node) =>
+    Boolean(
+      node.compareDocumentPosition(document.querySelector('.try-showcase')!) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    ),
+  )
+  expect(beforeDiscovery).toBe(true)
+  await editor.focus()
+  await page.keyboard.type('Review this fictional request.')
+  await expect(editor).toBeFocused()
+  await expect(editor).toHaveValue('Review this fictional request.')
+  await page.setViewportSize({ width: 1000, height: 776 })
+  await expect(editor).toBeInViewport({ ratio: 1 })
+  expect(
+    await page
+      .locator('.conversation-view')
+      .evaluate((node) => node.scrollWidth <= node.clientWidth),
+  ).toBe(true)
+  expect(state.requests).toEqual([])
+})
+
 test('loading a demo preserves unsaved work until confirmed and never auto-sends', async ({
   page,
 }) => {

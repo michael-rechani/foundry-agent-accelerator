@@ -42,6 +42,51 @@ async function openEvaluateView(page: Page, options: EvaluateMock = {}) {
 const start = (page: Page) =>
   page.getByRole('button', { name: 'Start evaluation' })
 
+test('desktop setup keeps the gated Start and its reason in the first viewport', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1432, height: 776 })
+  const mock = await openEvaluateView(page, {
+    status: { ...openStatus, enabled: false },
+  })
+  const reason = page.getByRole('status').filter({
+    hasText: /A Lab admin enables running/,
+  })
+  await expect(start(page)).toBeDisabled()
+  await expect(start(page)).toBeInViewport({ ratio: 1 })
+  await expect(reason).toBeInViewport({ ratio: 1 })
+  await expect(start(page)).toHaveAccessibleDescription(
+    /A Lab admin enables running/,
+  )
+  expect(
+    await page.locator('.eval-view').evaluate((node) => node.scrollTop),
+  ).toBe(0)
+  expect(mock.starts).toEqual([])
+  await shot(page, testInfo, 'desktop-gated-setup')
+})
+
+test('1000px setup keeps long custom questions editable without clipping the page', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1000, height: 776 })
+  const mock = await openEvaluateView(page)
+  await page.getByRole('radio', { name: /Your own questions/ }).check()
+  const box = page.getByLabel('Your own test questions')
+  const question =
+    'Review the fictional request and explain missing evidence. '.repeat(16)
+  await box.fill(question)
+  await box.press('Tab')
+  await expect(start(page)).toBeFocused()
+  await expect(box).toHaveValue(question)
+  await expect(start(page)).toBeEnabled()
+  expect(
+    await page
+      .locator('.eval-view')
+      .evaluate((node) => node.scrollWidth <= node.clientWidth),
+  ).toBe(true)
+  expect(mock.starts).toEqual([])
+})
+
 test('Start waits for status before allowing a run', async ({ page }) => {
   await openWorkspace(page)
   const mock = await mockEvaluate(page)
