@@ -1,6 +1,7 @@
 import { type Page, expect, test } from '@playwright/test'
 import { docsScreenshot, registry } from './fixtures'
 import { openWorkspace } from './helpers/chat-lab'
+import { landingActions } from './helpers/navigation'
 
 declare global {
   interface Window {
@@ -105,17 +106,14 @@ test('shows Auto-route in the agent picker with plain-language copy alongside ex
     'Auto-route',
   )
   await expect(
-    page.getByRole('heading', {
-      level: 1,
-      name: 'Try Microsoft Foundry agents',
-    }),
+    page.getByRole('heading', { level: 1, name: 'Ask a question' }),
   ).toBeVisible()
 })
 
-test('shows Auto-route starter chips for available targets and fills the composer without auto-sending', async ({
+test('the Auto-route start screen is a plain question box with sample-agent and import entries only', async ({
   page,
-}) => {
-  const fullState = await openWorkspace(page, {
+}, testInfo) => {
+  const state = await openWorkspace(page, {
     config: {
       agents: registry,
       auto_route: {
@@ -124,57 +122,51 @@ test('shows Auto-route starter chips for available targets and fills the compose
         label: 'Auto-route',
         targets: registry.map((item) => item.id),
       },
+      library_preview: {
+        enabled: true,
+        reason: null,
+        agent: 'lab-library-preview',
+      },
     },
     startup: true,
   })
   await expect(page.locator('.agent-picker .agent-name')).toHaveText(
     'Auto-route',
   )
-
-  const starters = page.getByRole('group', {
-    name: 'Quick prompts for automatic routing',
-  })
-  await expect(starters).toBeVisible()
-  await expect(starters.getByRole('button')).toHaveCount(3)
-
-  const crossTeam = starters.getByRole('button', {
-    name: 'Cross-team: outage + billing',
-  })
-  await expect(crossTeam).toBeVisible()
   await expect(
-    starters.getByRole('button', { name: 'Check a bulk order quote' }),
+    page.getByRole('heading', { level: 1, name: 'Ask a question' }),
   ).toBeVisible()
-  await expect(
-    starters.getByRole('button', { name: 'Summarize a vendor memo' }),
-  ).toBeVisible()
+  // The existing auto-route promise, not a new general assistant.
+  await expect(page.locator('.chat-welcome')).toContainText(
+    'Picks the best specialist for your question automatically.',
+  )
 
-  await crossTeam.click()
+  // No agent cards, workflow examples or starter chips on the start screen.
+  await expect(page.locator('.showcase-tile')).toHaveCount(0)
+  await expect(
+    page.getByRole('region', { name: 'Available agents' }),
+  ).toHaveCount(0)
+  await expect(page.locator('.prompt-options')).toHaveCount(0)
+  await expect(page.locator('.conversation-view')).not.toContainText(
+    /Try example|Voice Live|Customize|outage \+ billing|bulk order quote/,
+  )
+
+  await expect(landingActions(page).getByRole('button')).toHaveText([
+    /Try a sample agent/,
+    /Import an agent/,
+  ])
+  expect(state.requests).toHaveLength(0)
+
+  await docsScreenshot(page, testInfo, 'chat-start.png')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await docsScreenshot(page, testInfo, 'chat-start-dark.png')
+  await page.emulateMedia({ colorScheme: 'light' })
+
+  // Typing does not remove the two entries or send anything.
   const composer = page.getByRole('textbox', { name: 'Message' })
-  await expect(composer).toBeFocused()
-  await expect(composer).toHaveValue(/Northwind Logistics/)
-  await expect(composer).toHaveValue(/STMT-4418/)
-  await expect(crossTeam).toHaveAttribute('aria-pressed', 'true')
-  expect(fullState.requests).toHaveLength(0)
-
-  // Typing steps the starter row aside; clearing the draft brings it back.
   await composer.fill('Checking one account first')
-  await expect(starters).toHaveCount(0)
-  await composer.fill('')
-  await expect(starters).toBeVisible()
-})
-
-test('filters Auto-route starter chips to specialists present in the target catalog', async ({
-  page,
-}) => {
-  await openAutoRouteWorkspace(page)
-  const starters = page.getByRole('group', {
-    name: 'Quick prompts for automatic routing',
-  })
-  await expect(starters).toBeVisible()
-  await expect(starters.getByRole('button')).toHaveCount(1)
-  await expect(
-    starters.getByRole('button', { name: 'Summarize a vendor memo' }),
-  ).toBeVisible()
+  await expect(landingActions(page)).toBeVisible()
+  expect(state.requests).toHaveLength(0)
 })
 
 test('hides Auto-route from the agent picker when disabled', async ({
@@ -373,7 +365,7 @@ test('landing hero headline is never clipped on 1432x776 or 1280x720 laptop view
 
     const heading = page.getByRole('heading', {
       level: 1,
-      name: 'Try Microsoft Foundry agents',
+      name: 'Ask a question',
     })
     const conversationView = page.locator('.conversation-view.is-empty')
     const topbar = page.locator('.chat-topbar')
@@ -382,7 +374,8 @@ test('landing hero headline is never clipped on 1432x776 or 1280x720 laptop view
     await expect(heading).toBeVisible()
     await expect(composer).toBeVisible()
     await expect(composer).toHaveAttribute('placeholder', /purchasing question/)
-    await expect(page.locator('.showcase-tile')).toHaveCount(4)
+    await expect(page.locator('.showcase-tile')).toHaveCount(0)
+    await expect(landingActions(page)).toBeInViewport({ ratio: 1 })
 
     const [headingBox, viewBox, topbarBox, composerBox] = await Promise.all([
       heading.boundingBox(),
@@ -546,66 +539,6 @@ test('clarify turns offer clickable specialist chips and multi turns format coor
   await expect(multiTurn.locator('.answer-steps')).not.toContainText(
     'Asked Customer Support',
   )
-})
-
-test('compact 681x761 empty chat keeps .conversation-layout unclipped when clicking a lower starter pill', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 681, height: 761 })
-  await openWorkspace(page, {
-    config: {
-      agents: registry,
-      auto_route: {
-        enabled: true,
-        id: 'auto',
-        label: 'Auto-route',
-        targets: registry.map((item) => item.id),
-      },
-    },
-    startup: true,
-  })
-
-  const starters = page.getByRole('group', {
-    name: 'Quick prompts for automatic routing',
-  })
-  const lowerStarter = starters.getByRole('button', {
-    name: 'Summarize a vendor memo',
-  })
-  await expect(lowerStarter).toBeVisible()
-
-  const measureLayout = () =>
-    page.evaluate(() => {
-      const layout = document.querySelector<HTMLElement>('.conversation-layout')
-      const view = document.querySelector<HTMLElement>(
-        '.conversation-view.is-empty',
-      )
-      return {
-        layoutScrollTop: layout?.scrollTop ?? -1,
-        layoutScrollHeight: layout?.scrollHeight ?? -1,
-        layoutClientHeight: layout?.clientHeight ?? -1,
-        viewTop: view?.getBoundingClientRect().top ?? -1,
-        viewBottom: view?.getBoundingClientRect().bottom ?? -1,
-      }
-    })
-
-  const before = await measureLayout()
-  expect(before.layoutScrollTop).toBe(0)
-  expect(before.layoutScrollHeight).toBeLessThanOrEqual(
-    before.layoutClientHeight + 1,
-  )
-
-  await lowerStarter.click()
-  const composer = page.getByRole('textbox', { name: 'Message' })
-  await expect(composer).toBeFocused()
-  await expect(composer).toHaveValue(/Harborline Data Services/)
-
-  const after = await measureLayout()
-  expect(after.layoutScrollTop).toBe(0)
-  expect(after.layoutScrollHeight).toBeLessThanOrEqual(
-    after.layoutClientHeight + 1,
-  )
-  expect(Math.abs(after.viewTop - before.viewTop)).toBeLessThanOrEqual(1)
-  expect(Math.abs(after.viewBottom - before.viewBottom)).toBeLessThanOrEqual(1)
 })
 
 test('captures Streamlined Auto-Route docs screenshots in light and dark themes', async ({

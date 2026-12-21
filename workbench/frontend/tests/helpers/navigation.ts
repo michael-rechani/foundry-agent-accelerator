@@ -40,6 +40,26 @@ export async function openBuild(page: Page) {
   await page.getByRole('button', { name: 'New agent', exact: true }).click()
 }
 
+// The empty chat's two quiet entry points: sample agents and agent import.
+export const landingActions = (page: Page) =>
+  page.getByRole('region', { name: 'More ways to start' })
+
+// Starts a chat with one named agent from the Agent library.
+export async function chatWithAgent(page: Page, label: string) {
+  await openAgentLibrary(page)
+  await page
+    .getByRole('button', { name: `Chat with ${label}`, exact: true })
+    .click()
+}
+
+// Loads a library agent's fictional example into a new chat without sending it.
+export async function tryExampleWithAgent(page: Page, label: string) {
+  await openAgentLibrary(page)
+  await page
+    .getByRole('button', { name: `Try an example with ${label}`, exact: true })
+    .click()
+}
+
 // Published agents live in the Agent library -> "Published".
 export async function openMadeInLab(page: Page) {
   await openAgentLibrary(page)

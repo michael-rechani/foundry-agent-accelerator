@@ -1,7 +1,12 @@
 import { expect, test } from '@playwright/test'
 import { guidedReview, registry } from './fixtures'
 import { openWorkspace, send } from './helpers/chat-lab'
-import { buildNav, workspaceNav } from './helpers/navigation'
+import {
+  buildNav,
+  openAgentLibrary,
+  openChat,
+  workspaceNav,
+} from './helpers/navigation'
 
 for (const width of [1000, 1440]) {
   test.describe(`desktop controls at ${width}px`, () => {
@@ -111,6 +116,7 @@ for (const width of [1000, 1440]) {
       const dialog = page.getByRole('dialog', {
         name: 'Customize Finance & Billing in the designer?',
       })
+      await openAgentLibrary(page)
       await customize.focus()
       await page.keyboard.press('Enter')
       await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
@@ -123,11 +129,14 @@ for (const width of [1000, 1440]) {
       await page.keyboard.press('Escape')
       await expect(dialog).toHaveCount(0)
       await expect(customize).toBeFocused()
+      await openChat(page)
       await expect(editor).toHaveValue('Fictional draft before customizing')
       await expect(page.locator('.agent-picker')).toContainText(
         registry[0].label,
       )
 
+      await openAgentLibrary(page)
+      await customize.focus()
       await page.keyboard.press('Enter')
       await dialog.getByRole('button', { name: 'Customize agent' }).click()
       await expect(page).toHaveURL(/#build$/)

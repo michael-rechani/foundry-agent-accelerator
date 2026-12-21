@@ -224,12 +224,7 @@ export async function openWorkspace(
   await page.goto('/#chat')
   if (options.startup) await expect.poll(() => state.configRequests).toBe(1)
   else if (options.preview) {
-    await expect(
-      page.getByRole('heading', {
-        level: 1,
-        name: 'Try Microsoft Foundry agents',
-      }),
-    ).toBeVisible()
+    await expect(page.locator('.chat-welcome h1')).toBeVisible()
   } else if (config.auto_route?.enabled) {
     await expect(page.locator('.agent-picker')).toContainText('Auto-route')
   } else
