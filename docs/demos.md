@@ -68,7 +68,8 @@ benchmark run.
    the scenario uses synthetic fixtures, not customer systems. State that model
    calls are billable and a person makes every business decision.
 2. **0:45–2:30 — Run the finance example.** Open **Agent library** >
-   **Finance & Billing** > **Chat**, click **Try example**, then **Send**.
+   **Finance & Billing** and click **Try example** to prefill a new chat, then
+   **Send**.
    Check the `$1,400.00` variance and its component math against the supplied
    statement and agreement; point out that the tools read fixed local fixtures.
 3. **2:30–3:30 — Show evidence.** Open **How I got this** to inspect the source
