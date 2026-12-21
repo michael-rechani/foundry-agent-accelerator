@@ -119,7 +119,7 @@ export function ChatWelcome({
         <h1>{isAutoRouteId(agent.id) ? 'Ask a question' : agent.label}</h1>
         <p className="welcome-subtitle">{agent.description}</p>
         <p className="welcome-data-boundary">
-          Use fictional data. No connection to your systems.
+          Use fictional data; sample agents don&apos;t connect to your systems.
         </p>
         {expectation && <p className="welcome-expectation">{expectation}</p>}
       </div>
@@ -140,7 +140,7 @@ export function ChatWelcome({
       {agent && <p className="welcome-subtitle">{agent.description}</p>}
       {agent && (
         <p className="welcome-data-boundary">
-          Use fictional data. No connection to your systems.
+          Use fictional data; sample agents don&apos;t connect to your systems.
         </p>
       )}
       {expectation && <p className="welcome-expectation">{expectation}</p>}

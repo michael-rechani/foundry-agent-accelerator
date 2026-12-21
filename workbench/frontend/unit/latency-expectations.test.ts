@@ -12,7 +12,7 @@ describe('firstAnswerLine', () => {
   it('reads the measured medians, rounded, for each Lab agent', () => {
     assert.equal(
       firstAnswerLine('customer-support-escalation'),
-      `Typical first answer: about 14 seconds, then about 9 for follow-ups. Measured on the deployed Lab (${MEASURED_ON}).`,
+      `Typical reply time: about 14 seconds for the first answer and about 9 seconds for follow-ups. Measured on the deployed Lab in ${MEASURED_ON}.`,
     )
     assert.match(
       firstAnswerLine('finance-contract-control')!,
@@ -22,9 +22,9 @@ describe('firstAnswerLine', () => {
       firstAnswerLine('purchasing-order-assistant')!,
       /about 16 seconds.*about 11/,
     )
-    assert.match(
+    assert.equal(
       firstAnswerLine('document-intake')!,
-      /^Typical answer: about 5 seconds, including follow-ups\./,
+      `Typical reply time: about 5 seconds, including follow-ups. Measured on the deployed Lab in ${MEASURED_ON}.`,
     )
     assert.match(firstAnswerLine('auto')!, /about 18 seconds.*about 13/)
   })
