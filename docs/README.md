@@ -48,6 +48,7 @@ For operators deploying Azure infrastructure and running the Lab.
 | [CI runner](../terraform/runner/README.md) | Manage the private self-hosted runner for approved `main`-only workflows. |
 | [Agent monitoring](../terraform/monitoring/README.md) | Connect metadata-only agent traces to private Application Insights. |
 | [Observability integration](observability-integration.md) | Connect Foundry and Lab GenAI telemetry to Azure AI Observatory (Managed Grafana). |
+| [Lab telemetry metrics](lab-telemetry.md) | Send opt-in, metadata-only OpenTelemetry metrics to any OTLP endpoint or Collector for Prometheus and Grafana. |
 | [Application ingress options](ingress-access.md) | Plan Application Gateway WAF v2 or opt-in Front Door Premium + Private Link ingress. |
 | [APIM AI Gateway](ai-gateway.md) | Route opt-in direct model and MCP calls through APIM Standard/Premium v2. |
 

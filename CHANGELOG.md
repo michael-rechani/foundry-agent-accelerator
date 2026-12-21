@@ -14,6 +14,11 @@ Pull request numbers link to the full discussion.
 
 ### Added
 
+- Opt-in OpenTelemetry metrics for Lab chat (turns, reply time, tokens, list-price
+  cost, errors) and more evaluation run metrics, plus OTLP export through the
+  standard `OTEL_EXPORTER_OTLP_*` variables for an OpenTelemetry Collector
+  feeding Prometheus and Grafana. Off by default; metadata only
+  ([docs](docs/lab-telemetry.md)).
 - Grounded document workflows: two-tier Azure AI Search retrieval (Internal and
   Restricted corpora), optional Foundry Web Search for Document Assistant,
   bounded document extraction in Chat, and a Sources drawer. The Lab's one

@@ -753,7 +753,7 @@ class LabEvaluations:
                     run_id=point.run_id, agent=point.agent, test_set=point.test_set, cases=point.cases,
                     pass_rate=point.pass_rate, typical_reply_ms=point.typical_reply_ms,
                     slow_reply_ms=point.slow_reply_ms, cost_per_100=point.cost_per_100, blocked=point.blocked,
-                    finished_at=run.finished_at, outcome=run.state)
+                    finished_at=run.finished_at, outcome=run.state, model=run.deployment)
         except Exception as problem:
             LOGGER.warning(json.dumps({"event": "workbench_lab_evaluation_telemetry_failed", "run_id": run.run_id,
                                        "error_type": type(problem).__name__}))
