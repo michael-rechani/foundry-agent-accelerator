@@ -1,0 +1,74 @@
+/* Troubleshoot in the Lab: layered surfaces, hairlines and status dots that
+   match the rest of the Lab. Scoped to the Lab variant only. */
+.secondary-view.arch-secondary-view {
+  background: var(--lab-page);
+}
+
+.arch-explorer.is-lab {
+  --arch-surface: var(--lab-card);
+  --arch-surface-2: var(--lab-inset);
+  --arch-border: var(--lab-card-line);
+  --arch-shadow-card: var(--lab-shadow);
+}
+
+.arch-explorer.is-lab .arch-panel,
+.arch-explorer.is-lab .arch-lab-header-card,
+.arch-explorer.is-lab .arch-stage-card {
+  border-radius: var(--lab-radius);
+  background: var(--lab-card-bg);
+}
+
+.arch-explorer.is-lab .arch-panel-head {
+  border-bottom-color: var(--line-hairline);
+}
+
+.arch-explorer.is-lab .arch-stat-box {
+  border-radius: 10px;
+  border-color: var(--lab-card-line);
+  background: var(--lab-inset);
+}
+
+.arch-explorer.is-lab .arch-stat-num,
+.arch-explorer.is-lab .arch-trace-title small {
+  font-variant-numeric: tabular-nums;
+}
+
+.arch-explorer.is-lab .arch-service-dot {
+  box-shadow: 0 0 0 3px
+    color-mix(in srgb, var(--arch-health, transparent) 18%, transparent);
+}
+
+.arch-explorer.is-lab .arch-trace-item {
+  border-color: var(--lab-card-line);
+  background: var(--lab-inset);
+  transition:
+    border-color var(--dur-ui) var(--ease-ui),
+    background var(--dur-ui) var(--ease-ui),
+    transform var(--dur-ui) var(--ease-ui);
+}
+
+.arch-explorer.is-lab .arch-trace-item:hover {
+  border-color: var(--accent-line);
+  transform: translateY(-1px);
+}
+
+.arch-explorer.is-lab .arch-trace-item.is-selected {
+  border-color: var(--accent);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.arch-explorer.is-lab .arch-trace-empty {
+  padding: 12px;
+  border: 1px dashed var(--lab-card-line);
+  border-radius: 10px;
+  background: var(--lab-inset);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arch-explorer.is-lab .arch-trace-item {
+    transition: none;
+  }
+  .arch-explorer.is-lab .arch-trace-item:hover {
+    transform: none;
+  }
+}

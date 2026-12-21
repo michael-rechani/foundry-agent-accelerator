@@ -1,5 +1,5 @@
 import { useRef, useState, type DragEvent, type RefObject } from 'react'
-import { Layers, Upload, X } from 'lucide-react'
+import { Bot, Cpu, FlaskConical, Layers, Upload, X } from 'lucide-react'
 import { isDesignerId } from './agent-designer'
 import {
   parseAgentSpec,
@@ -88,6 +88,7 @@ export function ChatConversation({
   onOpenVoice,
   onCustomizeAgent,
   onInspectTrace,
+  onEvaluate,
   build,
   tests,
 }: {
@@ -137,6 +138,7 @@ export function ChatConversation({
   onOpenVoice?: (templateId: string) => void
   onCustomizeAgent?: (agent: Agent) => void
   onInspectTrace?: TraceInspectHandler
+  onEvaluate?: () => void
   build?: SpecBuild
   tests?: SpecTests
 }) {
@@ -285,6 +287,14 @@ export function ChatConversation({
     setError(null)
     setPending('')
   }
+  const lastObserved = [...turns]
+    .reverse()
+    .find((turn) => turn.result.model_observation)
+  const headerModel =
+    selectedModel ??
+    defaultModel ??
+    lastObserved?.result.model_observation?.deployment ??
+    null
 
   function hasFileTransfer(event: DragEvent) {
     return Array.from(event.dataTransfer?.types ?? []).includes('Files')
@@ -385,6 +395,32 @@ export function ChatConversation({
       <main
         className={isEmpty ? 'conversation-view is-empty' : 'conversation-view'}
       >
+        {agent && !plain && (headerModel || onEvaluate) && (
+          <div className="chat-strip" role="group" aria-label="Chat agent">
+            <span className="chat-strip-icon" aria-hidden="true">
+              <Bot size={15} />
+            </span>
+            <strong className="chat-strip-name">{agent.label}</strong>
+            {headerModel && (
+              <span className="chat-strip-model" title="Model">
+                <Cpu size={12} aria-hidden="true" />
+                {headerModel}
+              </span>
+            )}
+            {onEvaluate && (
+              <button
+                type="button"
+                className="chat-strip-evaluate"
+                title="Run tests on this agent and see its quality, speed and cost"
+                aria-label={`Evaluate ${agent.label}`}
+                onClick={onEvaluate}
+              >
+                <FlaskConical size={14} aria-hidden="true" />
+                <span>Evaluate this agent</span>
+              </button>
+            )}
+          </div>
+        )}
         {agentNotice && (
           <p className="creation-error" role="alert">
             {agentNotice}

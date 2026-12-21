@@ -3,8 +3,10 @@ import {
   FlaskConical,
   MessageSquare,
   Plus,
+  Search,
   Sparkles,
 } from 'lucide-react'
+import { useState } from 'react'
 import { agentIcons, fallbackAgentIcon } from './agent-icons'
 import { VOICE_TEMPLATE_IDS, describeShowcaseRuntime } from './agent-runtime'
 import type { Agent } from './workspace-config'
@@ -48,6 +50,7 @@ export function AgentLibrary({
   onNewAgent?: () => void
   onOpenPublished?: () => void
 }) {
+  const [query, setQuery] = useState('')
   const rows: Row[] = [
     ...(autoRoute
       ? [
@@ -75,6 +78,15 @@ export function AgentLibrary({
       }
     }),
   ]
+  const needle = query.trim().toLowerCase()
+  const visible = needle
+    ? rows.filter((row) =>
+        [row.label, row.description, row.kind, row.agent.category]
+          .join(' ')
+          .toLowerCase()
+          .includes(needle),
+      )
+    : rows
   return (
     <main className="secondary-view agent-library">
       <div className="section-heading agent-library-heading">
@@ -105,39 +117,80 @@ export function AgentLibrary({
           )}
         </div>
       </div>
+      {rows.length > 1 && (
+        <div className="library-filter" role="search">
+          <Search size={15} aria-hidden="true" />
+          <input
+            type="search"
+            aria-label="Search agents"
+            placeholder="Search agents"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          <span className="library-count" aria-live="polite">
+            {visible.length} of {rows.length}
+          </span>
+        </div>
+      )}
       {loading && !rows.length ? (
-        <p role="status" className="library-quiet">
+        <p role="status" className="library-empty">
+          <span className="library-status-dot is-busy" aria-hidden="true" />
           Loading agents&hellip;
         </p>
       ) : !rows.length ? (
-        <p className="library-quiet">
+        <p className="library-empty">
+          <span className="library-status-dot" aria-hidden="true" />
           No agents are available in this Lab.
           {onNewAgent && ' Create one with New agent.'}
         </p>
+      ) : !visible.length ? (
+        <p className="library-empty" role="status">
+          <span className="library-status-dot" aria-hidden="true" />
+          No agents match &ldquo;{query.trim()}&rdquo;.
+          <button
+            type="button"
+            className="inline-link"
+            onClick={() => setQuery('')}
+          >
+            Clear search
+          </button>
+        </p>
       ) : (
         <ul className="library-list" aria-label="Agents">
-          {rows.map((row) => {
+          {visible.map((row) => {
             const Icon = row.icon
+            const current = activeAgentId === row.id
             return (
               <li key={row.id} className="library-row">
-                <span className="showcase-tile-icon" aria-hidden="true">
-                  <Icon size={18} strokeWidth={1.8} />
-                </span>
-                <div className="library-row-text">
+                <div className="library-row-head">
+                  <span className="library-icon" aria-hidden="true">
+                    <Icon size={18} strokeWidth={1.8} />
+                  </span>
                   <div className="library-row-title">
                     <strong>{row.label}</strong>
-                    {row.kind && (
-                      <span className="library-kind">{row.kind}</span>
-                    )}
+                    <span
+                      className={`library-status${current ? ' is-current' : ''}`}
+                    >
+                      <span className="library-status-dot" aria-hidden="true" />
+                      {current ? 'In chat' : 'Ready'}
+                    </span>
                   </div>
-                  <p title={row.description}>{row.description}</p>
+                </div>
+                <p className="library-purpose" title={row.description}>
+                  {row.description}
+                </p>
+                <div className="library-tags">
+                  {row.kind && <span className="library-kind">{row.kind}</span>}
+                  {row.voice && (
+                    <span className="library-tag">Voice-ready</span>
+                  )}
                 </div>
                 <div className="library-actions">
                   <button
                     type="button"
                     className="showcase-action try-card-action-primary"
                     aria-label={
-                      activeAgentId === row.id
+                      current
                         ? `Continue chat with ${row.label}`
                         : `Chat with ${row.label}`
                     }
@@ -145,9 +198,7 @@ export function AgentLibrary({
                     onClick={() => onChat(row.agent)}
                   >
                     <MessageSquare size={13} aria-hidden="true" />
-                    <span>
-                      {activeAgentId === row.id ? 'Continue' : 'Chat'}
-                    </span>
+                    <span>{current ? 'Continue' : 'Chat'}</span>
                   </button>
                   {row.voice && (
                     <button

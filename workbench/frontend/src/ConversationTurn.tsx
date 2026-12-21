@@ -5,6 +5,8 @@ import {
   ChevronRight,
   CircleAlert,
   Clipboard,
+  Clock,
+  Coins,
   Cpu,
   ExternalLink,
   GitBranch,
@@ -77,19 +79,16 @@ function AnswerSteps({
   agentLabels,
   foundryPortal,
   agentName,
-  onInspectTrace,
 }: {
   turn: Turn
   agentLabels?: Record<string, string>
   foundryPortal?: string | null
   agentName?: string
-  onInspectTrace?: TraceInspectHandler
 }) {
   const usage = usageLabel(turn.result.usage)
   const timingsSummary = turnTimingsSummary(turn)
   const hostedAgent = turn.result.agent || agentName
   const agentUrl = foundryAgentUrl(foundryPortal, hostedAgent)
-  const canInspectTrace = Boolean(onInspectTrace && !turn.stored)
   return (
     <section className="answer-steps">
       <h4>How I got this</h4>
@@ -162,7 +161,7 @@ function AnswerSteps({
           {timingsSummary}
         </p>
       )}
-      {(hostedAgent || agentUrl || canInspectTrace) && (
+      {(hostedAgent || agentUrl) && (
         <div className="answer-foundry-proof">
           {(hostedAgent || agentUrl) && (
             <span>
@@ -182,21 +181,45 @@ function AnswerSteps({
               See this agent&apos;s traces in Foundry
             </FoundryLink>
           )}
-          {canInspectTrace && (
-            <button
-              type="button"
-              className="answer-trace-btn"
-              onClick={() =>
-                onInspectTrace?.(turn.result.request_id || undefined)
-              }
-            >
-              <Network size={12} aria-hidden="true" />
-              <span>Trace live hops</span>
-            </button>
-          )}
         </div>
       )}
     </section>
+  )
+}
+
+function TurnFooter({
+  turn,
+  onInspectTrace,
+}: {
+  turn: Turn
+  onInspectTrace?: TraceInspectHandler
+}) {
+  const total = turn.result.usage?.total_tokens
+  const canInspectTrace = Boolean(onInspectTrace && !turn.stored)
+  if (!canInspectTrace && total == null && !turn.result.elapsed_ms) return null
+  return (
+    <div className="turn-footer">
+      <span className="turn-chip" title="Time to the full reply">
+        <Clock size={11} aria-hidden="true" />
+        {(turn.result.elapsed_ms / 1000).toFixed(1)}s
+      </span>
+      {total != null && (
+        <span className="turn-chip" title="Total tokens for this reply">
+          <Coins size={11} aria-hidden="true" />
+          {formatTokens(total)} tokens
+        </span>
+      )}
+      {canInspectTrace && (
+        <button
+          type="button"
+          className="answer-trace-btn"
+          onClick={() => onInspectTrace?.(turn.result.request_id || undefined)}
+        >
+          <Network size={12} aria-hidden="true" />
+          <span>Trace live hops</span>
+        </button>
+      )}
+    </div>
   )
 }
 
@@ -577,17 +600,12 @@ export function ConversationTurn({
                 {turnActivitySummary(turn)}
               </span>
             </summary>
-            <TraceInspectConsumer>
-              {(inheritedInspectTrace) => (
-                <AnswerSteps
-                  turn={turn}
-                  agentLabels={agentLabels}
-                  foundryPortal={foundryPortal}
-                  agentName={agentName}
-                  onInspectTrace={onInspectTrace ?? inheritedInspectTrace}
-                />
-              )}
-            </TraceInspectConsumer>
+            <AnswerSteps
+              turn={turn}
+              agentLabels={agentLabels}
+              foundryPortal={foundryPortal}
+              agentName={agentName}
+            />
             {turn.earlier?.length ? (
               <EarlierAnswers answers={turn.earlier} />
             ) : null}
@@ -741,29 +759,41 @@ export function ConversationTurn({
               }
             />
           ))}
-        <div className={`response-tools${latest ? ' latest' : ''}`}>
-          <button
-            className="chat-icon"
-            title="Copy response"
-            aria-label="Copy response"
-            onClick={() => onCopy(designed.text)}
-          >
-            <Clipboard size={15} />
-          </button>
-          {onTryAgain && (
+        <div className="turn-bottom">
+          {!plain && !turn.recorded && (
+            <TraceInspectConsumer>
+              {(inheritedInspectTrace) => (
+                <TurnFooter
+                  turn={turn}
+                  onInspectTrace={onInspectTrace ?? inheritedInspectTrace}
+                />
+              )}
+            </TraceInspectConsumer>
+          )}
+          <div className={`response-tools${latest ? ' latest' : ''}`}>
             <button
-              type="button"
-              className="try-again"
-              title="Ask the same question again. The earlier answer stays below for comparison."
-              disabled={busy}
-              onClick={onTryAgain}
+              className="chat-icon"
+              title="Copy response"
+              aria-label="Copy response"
+              onClick={() => onCopy(designed.text)}
             >
-              <RotateCcw size={14} aria-hidden="true" /> Try again
+              <Clipboard size={15} />
             </button>
-          )}
-          {!turn.recorded && (
-            <AnswerFeedback rating={turn.rating} onRate={onRate} />
-          )}
+            {onTryAgain && (
+              <button
+                type="button"
+                className="try-again"
+                title="Ask the same question again. The earlier answer stays below for comparison."
+                disabled={busy}
+                onClick={onTryAgain}
+              >
+                <RotateCcw size={14} aria-hidden="true" /> Try again
+              </button>
+            )}
+            {!turn.recorded && (
+              <AnswerFeedback rating={turn.rating} onRate={onRate} />
+            )}
+          </div>
         </div>
         {plain &&
           (turn.result.model_observation || turn.modelObservationInvalid) && (
