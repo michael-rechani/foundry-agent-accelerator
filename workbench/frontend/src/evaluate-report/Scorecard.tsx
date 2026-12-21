@@ -1,4 +1,5 @@
 import { useId, useState } from 'react'
+import { CircleCheck } from 'lucide-react'
 import {
   NOT_MEASURED,
   dateLabel,
@@ -24,6 +25,7 @@ import {
 import { ConfidenceBadge } from './ConfidenceBadge'
 import { CaseRow } from './CaseTrace'
 import { CaseSummary } from './CaseSummary'
+import { allPassedTotal } from './case-summary'
 import {
   agentName,
   caseOutcomes,
@@ -367,26 +369,42 @@ function Kinds({
   )
 }
 
+function passedDetail(total: number) {
+  return `${total.toLocaleString('en-US')} ${total === 1 ? 'question was' : 'questions were'} asked across all runs and none were missed.`
+}
+
 function Cases({ subject }: { subject: Subject }) {
   const [all, setAll] = useState(false)
   const outcomes = caseOutcomes(subject.result?.failed_cases ?? [])
   const shown = all ? outcomes : outcomes.slice(0, FIRST_CASES)
   const blocked = outcomes.some((row) => row.status !== 'failed')
+  const passedTotal = allPassedTotal(subject.result)
   return (
     <section aria-labelledby="ev-cases">
       <h3 id="ev-cases">
-        Cases that did not pass
+        {outcomes.length > 0 ? 'Cases that did not pass' : 'Case results'}
         {outcomes.length > 0 && (
           <span className="ev-count">{outcomes.length}</span>
         )}
       </h3>
-      <CaseSummary result={subject.result} />
+      {outcomes.length > 0 && <CaseSummary result={subject.result} />}
       {outcomes.length === 0 ? (
-        <p className="ev-quiet">
-          {subject.result
-            ? 'This report lists no cases that did not pass.'
-            : 'This report has no results for this setup.'}
-        </p>
+        passedTotal !== null ? (
+          <div className="ev-allclear">
+            <CircleCheck size={18} aria-hidden="true" />
+            <div>
+              <strong>Every case passed</strong>
+              <p>{passedDetail(passedTotal)}</p>
+            </div>
+          </div>
+        ) : subject.result ? (
+          <p className="ev-quiet">
+            No failed cases are listed, but this report does not show that every
+            case was run and passed.
+          </p>
+        ) : (
+          <p className="ev-quiet">This report has no results for this setup.</p>
+        )
       ) : (
         <>
           {blocked && (

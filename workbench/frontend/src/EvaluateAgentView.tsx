@@ -32,12 +32,16 @@ import {
   questionsProblem,
   stateWords,
   usd,
+  usdApprox,
   usdOrUnknown,
   type EvaluateAgent,
   type EvaluateRun,
   type RunState,
   type TestSet,
 } from './evaluate'
+
+const sentenceCase = (text: string) =>
+  text.charAt(0).toUpperCase() + text.slice(1)
 
 const stateChips: Record<RunState, { icon: typeof CircleCheck; tone: string }> =
   {
@@ -243,7 +247,7 @@ function setMeta(item: TestSet): string {
     ? `You write up to ${item.own.max} questions`
     : `${item.caseCount} ${item.caseCount === 1 ? 'test case' : 'test cases'}`
   const money =
-    base.usdLikely === null ? '' : ` \u00b7 about ${usd(base.usdLikely)}${each}`
+    base.usdLikely === null ? '' : ` \u00b7 ${usdApprox(base.usdLikely)}${each}`
   return `${size} \u00b7 about ${callsLabel(base.calls)}${each}${money}`
 }
 
@@ -532,7 +536,7 @@ export function EvaluateAgentView({
                     <dd>
                       {estimate.usdLikely === null
                         ? 'Not available'
-                        : `About ${usd(estimate.usdLikely)}`}
+                        : sentenceCase(usdApprox(estimate.usdLikely))}
                     </dd>
                   </div>
                   <div>

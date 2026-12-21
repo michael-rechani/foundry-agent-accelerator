@@ -51,6 +51,13 @@ const billable = [
 const formatUsd = (amount: number) => `$${formatEstimatedCost(amount)}`
 const formatRate = (value: number) => `$${value}`
 
+const NoValue = () => (
+  <>
+    <span aria-hidden="true">{'\u2014'}</span>
+    <span className="visually-hidden">None yet</span>
+  </>
+)
+
 export function TokenCost({
   usages,
   measurements = [],
@@ -62,6 +69,7 @@ export function TokenCost({
 }) {
   const totals = totalUsage(usages)
   const noCompleteUsage = totals.measured === 0 && totals.missing > 0
+  const noReplies = totals.measured === 0 && totals.missing === 0
   const referenceSummary = summarizeReferenceCosts(measurements)
   const [rates, setRates] = useState<Rates | null>(() => loadRates())
   const [input, setInput] = useState(() => rates?.input.toString() ?? '')
@@ -106,29 +114,52 @@ export function TokenCost({
     )
   }
   return (
-    <section className="token-cost" aria-labelledby="token-heading">
-      <h2 className="request-heading" id="token-heading">
-        Token usage and cost
-      </h2>
+    <section className="token-cost pf-card" aria-labelledby="token-heading">
+      <div className="pf-card-head">
+        <span className="pf-chip" aria-hidden="true">
+          <Coins size={16} />
+        </span>
+        <h2 id="token-heading">Token usage and cost</h2>
+      </div>
       <div className="metric-strip">
         <div>
-          <ArrowDownToLine size={18} />
-          <span>Input tokens</span>
+          <span className="pf-chip" aria-hidden="true">
+            <ArrowDownToLine size={16} />
+          </span>
+          <span className="pf-label">Input tokens</span>
           <strong>
-            {noCompleteUsage ? 'Unavailable' : formatTokens(totals.input)}
+            {noCompleteUsage ? (
+              'Unavailable'
+            ) : noReplies ? (
+              <NoValue />
+            ) : (
+              formatTokens(totals.input)
+            )}
           </strong>
         </div>
         <div>
-          <ArrowUpFromLine size={18} />
-          <span>Output tokens</span>
+          <span className="pf-chip" aria-hidden="true">
+            <ArrowUpFromLine size={16} />
+          </span>
+          <span className="pf-label">Output tokens</span>
           <strong>
-            {noCompleteUsage ? 'Unavailable' : formatTokens(totals.output)}
+            {noCompleteUsage ? (
+              'Unavailable'
+            ) : noReplies ? (
+              <NoValue />
+            ) : (
+              formatTokens(totals.output)
+            )}
           </strong>
         </div>
         <div>
-          <Coins size={18} />
-          <span>Estimated cost</span>
-          <strong>
+          <span className="pf-chip" aria-hidden="true">
+            <Coins size={16} />
+          </span>
+          <span className="pf-label">Estimated cost</span>
+          <strong
+            className={rates && totals.measured > 0 ? undefined : 'pf-text'}
+          >
             {!rates
               ? 'Add your rates'
               : totals.measured === 0
@@ -146,57 +177,63 @@ export function TokenCost({
         . Output includes reasoning tokens; failed, stopped, or timed-out calls
         aren&apos;t counted.
       </p>
-      <form
-        className="rate-form"
-        onSubmit={(event) => {
-          event.preventDefault()
-          apply()
-        }}
-      >
-        <label>
-          Input rate per 1M tokens
-          <input
-            inputMode="decimal"
-            value={input}
-            onChange={(event) => setInput(event.target.value)}
-            placeholder="From your price sheet"
-          />
-        </label>
-        <label>
-          Output rate per 1M tokens
-          <input
-            inputMode="decimal"
-            value={output}
-            onChange={(event) => setOutput(event.target.value)}
-            placeholder="From your price sheet"
-          />
-        </label>
-        <label>
-          Cached input rate per 1M tokens
-          <input
-            inputMode="decimal"
-            value={cachedInput}
-            onChange={(event) => setCachedInput(event.target.value)}
-            placeholder="Optional (defaults to input rate)"
-          />
-        </label>
-        <button
-          type="submit"
-          disabled={!typed || !input.trim() || !output.trim()}
+      <div className="pf-panel">
+        <h3 className="pf-panel-title">Your rates</h3>
+        <form
+          className="rate-form"
+          onSubmit={(event) => {
+            event.preventDefault()
+            apply()
+          }}
         >
-          Use rates
-        </button>
-        {rates && (
-          <button type="button" className="inline-link" onClick={clear}>
-            Clear
-          </button>
-        )}
-      </form>
-      <p className="table-note">
-        Saved only in this browser and never auto-applied. Uses your rates (in
-        your currency) across all models, pricing cached input at the optional
-        cached rate or the input rate — for estimation only, not invoiced spend.
-      </p>
+          <label>
+            Input rate per 1M tokens
+            <input
+              inputMode="decimal"
+              value={input}
+              onChange={(event) => setInput(event.target.value)}
+              placeholder="From your price sheet"
+            />
+          </label>
+          <label>
+            Output rate per 1M tokens
+            <input
+              inputMode="decimal"
+              value={output}
+              onChange={(event) => setOutput(event.target.value)}
+              placeholder="From your price sheet"
+            />
+          </label>
+          <label>
+            Cached input rate per 1M tokens
+            <input
+              inputMode="decimal"
+              value={cachedInput}
+              onChange={(event) => setCachedInput(event.target.value)}
+              placeholder="Optional (defaults to input rate)"
+            />
+          </label>
+          <div className="rate-actions">
+            <button
+              type="submit"
+              disabled={!typed || !input.trim() || !output.trim()}
+            >
+              Use rates
+            </button>
+            {rates && (
+              <button type="button" className="inline-link" onClick={clear}>
+                Clear
+              </button>
+            )}
+          </div>
+        </form>
+        <p className="table-note">
+          Saved only in this browser and never auto-applied. Uses your rates (in
+          your currency) across all models, pricing cached input at the optional
+          cached rate or the input rate — for estimation only, not invoiced
+          spend.
+        </p>
+      </div>
       <details className="reference-prices">
         <summary>
           Azure reference list prices ({REFERENCE_PRICE_SNAPSHOT.region},{' '}
@@ -323,14 +360,16 @@ export function TokenCost({
           </p>
         </div>
       </details>
-      <h3 className="cost-heading">What costs money in the Lab</h3>
-      <ul className="cost-list">
-        {billable.map(([label, detail]) => (
-          <li key={label}>
-            <strong>{label}</strong> {detail}
-          </li>
-        ))}
-      </ul>
+      <div className="pf-panel">
+        <h3 className="pf-panel-title">What costs money in the Lab</h3>
+        <ul className="cost-list">
+          {billable.map(([label, detail]) => (
+            <li key={label}>
+              <strong>{label}</strong> {detail}
+            </li>
+          ))}
+        </ul>
+      </div>
       <p className="table-note" id="budget-alert-status">
         For monthly estimates, use the calculator in{' '}
         <code>cost-comparison/</code> in the repository.{' '}

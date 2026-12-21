@@ -29,6 +29,23 @@ export function runBreakdown(
   return { passed: total - failed - blocked, failed, blocked, total }
 }
 
+// The number of questions asked, but only when the report itself shows that all of
+// them passed: cases were run, the measured pass rate is 100% with nothing lower
+// anywhere, and no case is listed as not passed. Anything less returns null.
+export function allPassedTotal(result: ExperimentResult | null): number | null {
+  if (!result || result.case_count <= 0 || result.repeats <= 0) return null
+  if (result.failed_cases.length > 0) return null
+  const rate = result.pass_rate
+  if (!rate || rate.mean !== 1) return null
+  if (rate.min !== null && rate.min !== 1) return null
+  if (rate.max !== null && rate.max !== 1) return null
+  if (rate.per_repeat?.some((value) => value !== null && value !== 1))
+    return null
+  if (Object.values(result.category_pass_rates).some((value) => value !== 1))
+    return null
+  return result.case_count * result.repeats
+}
+
 export type ReplyStrip = {
   typicalMs: number | null
   slowMs: number | null

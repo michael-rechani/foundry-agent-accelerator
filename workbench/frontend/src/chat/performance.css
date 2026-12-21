@@ -190,3 +190,255 @@ dl.metric-strip dt {
   font-weight: 600;
   color: var(--text);
 }
+
+/* Performance & pricing page. Scoped so the Operations view keeps its own look. */
+.pf-page {
+  display: grid;
+  gap: 14px;
+  align-content: start;
+}
+.pf-page .section-heading {
+  margin-bottom: 2px;
+}
+.pf-page .pf-banner {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--ev-info-line);
+  border-radius: var(--ev-radius);
+  background: var(--ev-info-soft);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+.pf-page .metric-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  border: 0;
+}
+@container (min-width: 720px) {
+  .pf-page .metric-strip-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .pf-page .token-cost .metric-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.pf-page .metric-strip > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    'chip label'
+    'value value'
+    'note note';
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--ev-card-line);
+  border-radius: var(--ev-radius);
+  background: var(--ev-card-bg);
+  box-shadow: var(--ev-shadow);
+}
+.pf-page .metric-strip > div:first-child {
+  padding-left: 16px;
+}
+.pf-page .metric-strip dt {
+  display: contents;
+}
+.pf-page .metric-strip dd {
+  display: contents;
+}
+.pf-page .metric-strip .pf-chip {
+  grid-area: chip;
+}
+.pf-page .metric-strip .pf-label {
+  grid-area: label;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.pf-page .metric-strip strong {
+  grid-area: value;
+  font: 600 24px/1.15 var(--mono);
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.pf-page .token-cost .metric-strip strong {
+  font-size: 20px;
+}
+.pf-page .metric-strip strong.pf-text {
+  font: 600 16px/1.4 var(--font-sans, inherit);
+  letter-spacing: 0;
+}
+.pf-page .metric-strip .pf-note {
+  grid-area: note;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.pf-chip {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--ev-info-line);
+  border-radius: 8px;
+  background: var(--ev-info-soft);
+  color: var(--accent);
+}
+.pf-page .metric-strip svg {
+  color: var(--accent);
+}
+.pf-card {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  padding: 16px 18px;
+  border: 1px solid var(--ev-card-line);
+  border-radius: var(--ev-radius);
+  background: var(--ev-card-bg);
+  box-shadow: var(--ev-shadow);
+}
+.pf-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pf-card-head h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+.pf-page .pf-card .table-note {
+  margin: 0;
+  max-width: none;
+}
+.pf-page .pf-table-wrap {
+  border: 1px solid var(--ev-card-line);
+  border-radius: 10px;
+  background: var(--ev-inset);
+}
+.pf-page .request-table {
+  margin: 0;
+}
+.pf-page .request-table th,
+.pf-page .request-table td {
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--ev-card-line);
+}
+.pf-page .request-table th {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.pf-page .request-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.pf-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 28px 20px;
+  border: 1px dashed var(--ev-card-line);
+  border-radius: 10px;
+  background: var(--ev-inset);
+  text-align: center;
+}
+.pf-empty strong {
+  font-size: 14px;
+  font-weight: 650;
+}
+.pf-empty p {
+  margin: 0;
+  max-width: 46ch;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.pf-empty-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--ev-info-soft);
+  color: var(--accent);
+}
+.pf-primary {
+  margin-top: 4px;
+  min-height: 34px;
+  padding: 7px 14px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pf-panel {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--ev-card-line);
+  border-radius: 10px;
+  background: var(--ev-inset);
+}
+.pf-panel-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 650;
+}
+.pf-page .rate-form {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+.pf-page .rate-form label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.pf-page .rate-form input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  background: var(--ev-card);
+  border-color: var(--ev-card-line);
+  border-radius: 8px;
+}
+.pf-page .rate-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.pf-page .rate-form button[type='submit'] {
+  border-radius: 8px;
+  border-color: var(--ev-info-line);
+  background: var(--ev-info-soft);
+  font-weight: 600;
+}
+.pf-page .reference-prices {
+  margin: 0;
+  max-width: none;
+  border-color: var(--ev-card-line);
+  border-radius: 10px;
+  background: var(--ev-card);
+}
+.pf-page .reference-preset-row select {
+  max-width: 100%;
+  border-radius: 8px;
+  border-color: var(--ev-card-line);
+}
+.pf-page .cost-list {
+  margin: 0;
+}

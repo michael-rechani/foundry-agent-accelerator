@@ -52,7 +52,6 @@
 .mode-subbar-tabs button[aria-current] {
   border-bottom-color: var(--accent);
   color: var(--text);
-  font-weight: 700;
 }
 
 .mode-subbar-tabs small {

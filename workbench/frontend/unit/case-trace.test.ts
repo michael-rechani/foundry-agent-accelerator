@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
+  allPassedTotal,
   runBreakdown,
   replyStrip,
 } from '../src/evaluate-report/case-summary.ts'
@@ -123,5 +124,56 @@ describe('case summary', () => {
   it('has no strip without reply times', () => {
     assert.equal(replyStrip(result({ latency_s: null })), null)
     assert.deepEqual(replyStrip(result()), { typicalMs: 2000, slowMs: 6000 })
+  })
+})
+
+describe('every case passed', () => {
+  const clean = (overrides: Partial<ExperimentResult> = {}) =>
+    result({
+      repeats: 2,
+      failed_cases: [],
+      pass_rate: { mean: 1, min: 1, max: 1, per_repeat: [1, 1] },
+      category_pass_rates: { k: 1 },
+      ...overrides,
+    })
+
+  it('counts the questions when the report shows a complete 100% pass', () => {
+    assert.equal(allPassedTotal(clean()), 10)
+  })
+
+  it('claims nothing from missing, zero or contradicting evidence', () => {
+    assert.equal(allPassedTotal(null), null)
+    assert.equal(allPassedTotal(clean({ pass_rate: null })), null)
+    assert.equal(
+      allPassedTotal(
+        clean({
+          pass_rate: { mean: null, min: null, max: null, per_repeat: null },
+        }),
+      ),
+      null,
+    )
+    assert.equal(allPassedTotal(clean({ case_count: 0 })), null)
+    assert.equal(allPassedTotal(clean({ repeats: 0 })), null)
+    assert.equal(
+      allPassedTotal(
+        clean({ pass_rate: { mean: 0.9, min: 0.8, max: 1, per_repeat: null } }),
+      ),
+      null,
+    )
+    assert.equal(
+      allPassedTotal(
+        clean({ pass_rate: { mean: 1, min: 1, max: 1, per_repeat: [1, 0.5] } }),
+      ),
+      null,
+    )
+    assert.equal(
+      allPassedTotal(clean({ category_pass_rates: { k: 0.5 } })),
+      null,
+    )
+    assert.equal(
+      allPassedTotal(clean({ category_pass_rates: { k: null } })),
+      null,
+    )
+    assert.equal(allPassedTotal(result()), null)
   })
 })

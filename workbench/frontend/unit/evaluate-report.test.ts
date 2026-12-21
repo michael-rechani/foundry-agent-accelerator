@@ -142,6 +142,22 @@ describe('score tiles', () => {
     assert.equal(speed.delta, '31% faster than the reference setup')
     assert.equal(cost.delta, 'About the same as the reference setup')
   })
+
+  it('says the quality was the same when every run scored alike', () => {
+    const subject = subjectOf(report(), 'router-balanced')
+    const pass = subject.result!.pass_rate!
+    const same = (repeats: number, min: number, max: number) =>
+      tiles(
+        { ...subject.result!, repeats, pass_rate: { ...pass, min, max } },
+        subject.comparison,
+      )[0].note
+    assert.equal(same(3, 1, 1), 'Same in every run')
+    // A single run cannot show it was the same every time, and is not a range.
+    assert.equal(same(1, 1, 1), null)
+    // Different values that print alike are not called the same.
+    assert.match(same(3, 0.9501, 0.9504) ?? '', /^Runs differed by less than/)
+    assert.equal(same(3, 0.9, 1), 'Runs ranged from 90\u2013100%')
+  })
 })
 
 describe('kinds of test', () => {
