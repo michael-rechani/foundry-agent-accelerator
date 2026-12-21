@@ -533,6 +533,12 @@ export function VoiceLiveWorkspace({
               checks and handoff notes. Use fictional data. No connection to
               your systems.
             </p>
+            {!configLoading && !config.live_available && (
+              <p>
+                Live voice is not enabled here. Play a simulated sample call
+                without using your microphone.
+              </p>
+            )}
           </div>
           <div
             className={`voice-mode-badge ${config.live_available ? 'is-live' : 'is-simulated'}`}
@@ -548,7 +554,7 @@ export function VoiceLiveWorkspace({
             ) : (
               <>
                 <AudioLines size={14} aria-hidden="true" />
-                <span>Demo mode (local preview)</span>
+                <span>Sample call (simulated)</span>
               </>
             )}
           </div>

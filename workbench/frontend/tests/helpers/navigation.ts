@@ -60,6 +60,15 @@ export async function tryExampleWithAgent(page: Page, label: string) {
     .click()
 }
 
+export async function revealAgentActions(page: Page, label: string) {
+  const details = page
+    .locator('.library-row')
+    .filter({ hasText: label })
+    .locator('.library-more')
+  if (!(await details.evaluate((node) => (node as HTMLDetailsElement).open)))
+    await details.locator('summary').click()
+}
+
 // Published agents live in the Agent library -> "Published".
 export async function openMadeInLab(page: Page) {
   await openAgentLibrary(page)

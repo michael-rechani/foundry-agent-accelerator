@@ -390,6 +390,12 @@ export function EvaluateAgentView({
         <RunPanel runId={runId} agentLabel={labelFor} onBack={back} />
       ) : (
         <>
+          {status.value && !status.value.enabled && (
+            <p className="exp-notice eval-availability" role="status">
+              Running evaluations is not enabled in this Lab. Reference reports
+              remain available in <a href="#experiments">Experiments</a>.
+            </p>
+          )}
           <form className="eval-form" onSubmit={submit} noValidate>
             <div className="eval-configuration">
               <section className="eval-step" aria-labelledby="eval-step-agent">

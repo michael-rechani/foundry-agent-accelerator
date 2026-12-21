@@ -163,6 +163,7 @@ export default function ChatWorkspace() {
     return { id: initial, seq: initial ? 1 : 0 }
   })
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const closeMobileNav = useCallback(() => setMobileNavOpen(false), [])
   const [requestedTemplate, setRequestedTemplate] = useState<{
     id: string
     key: number
@@ -742,7 +743,7 @@ export default function ChatWorkspace() {
         hood={hood}
         foundryPortal={config?.foundry_portal}
         mobileOpen={mobileNavOpen}
-        onCloseMobile={() => setMobileNavOpen(false)}
+        onCloseMobile={closeMobileNav}
         onChat={() => {
           setTraceTarget((prev) => (prev.id ? { ...prev, id: null } : prev))
           setEvaluateReportId('')

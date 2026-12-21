@@ -236,14 +236,14 @@ test('malformed prepared setup cannot become a publishable draft', async ({
   expect(state.posts).toHaveLength(0)
 })
 
-test('retired saved-review links gracefully fall back to Evaluate instead of creation', async ({
+test('retired saved-review links gracefully fall back to Chat instead of creation', async ({
   page,
 }) => {
   const state = await openCreation(page, {
     hash: '#review-12345678-1234-1234-1234-123456789abc',
   })
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Evaluate' }),
+    page.getByRole('textbox', { name: 'Message', exact: true }),
   ).toBeVisible()
   await expect(
     page.getByRole('heading', {

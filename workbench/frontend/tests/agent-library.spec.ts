@@ -1,16 +1,74 @@
 import { expect, test } from '@playwright/test'
-import { guidedReview } from './fixtures'
+import { guidedReview, screenshot } from './fixtures'
 import { openWorkspace } from './helpers/chat-lab'
-import { mockEvaluate } from './helpers/evaluate-api'
+import { mockEvaluate, openStatus } from './helpers/evaluate-api'
 import {
   followLink,
   openAgentLibrary,
+  openEvaluate,
   primaryNavItems,
+  revealAgentActions,
   waitForLab,
   workspaceNav,
 } from './helpers/navigation'
+import { expectFitsViewport } from './helpers/layout'
 
-test('the Lab opens on Evaluate, with Chat, Evaluate, Agent library and Troubleshoot in the sidebar', async ({
+test('browsing root, library, disabled Evaluate and voice keeps settings unchanged and starts nothing', async ({
+  page,
+}, testInfo) => {
+  const writes: string[] = []
+  const sockets: string[] = []
+  page.on('request', (request) => {
+    if (
+      new URL(request.url()).pathname.startsWith('/api/') &&
+      request.method() !== 'GET'
+    )
+      writes.push(`${request.method()} ${request.url()}`)
+  })
+  page.on('websocket', (socket) => sockets.push(socket.url()))
+  const state = await openWorkspace(page)
+  await mockEvaluate(page, { status: { ...openStatus, enabled: false } })
+  const settings = await page.evaluate(() =>
+    JSON.stringify({ ...localStorage }),
+  )
+  await page.goto('/')
+  await expect(
+    page.getByRole('textbox', { name: 'Message', exact: true }),
+  ).toBeVisible()
+  await expectFitsViewport(page)
+  await screenshot(page, testInfo, 'chat-root.png')
+  await openAgentLibrary(page)
+  await expectFitsViewport(page)
+  await screenshot(page, testInfo, 'library-actions.png')
+  await openEvaluate(page)
+  await expect(page.locator('.eval-availability')).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: 'Start evaluation' }),
+  ).toBeDisabled()
+  await expectFitsViewport(page)
+  await screenshot(page, testInfo, 'evaluate-disabled.png')
+  await followLink(page, '#voice')
+  await expect(page.locator('.voice-agent-strip')).toHaveAttribute(
+    'aria-busy',
+    'false',
+  )
+  await expect(page.getByTestId('voice-availability-badge')).toHaveText(
+    'Sample call (simulated)',
+  )
+  await expect(
+    page.getByRole('button', { name: 'Start live mic call' }),
+  ).toBeDisabled()
+  await expectFitsViewport(page)
+  await screenshot(page, testInfo, 'voice-simulated.png')
+  expect(await page.evaluate(() => JSON.stringify({ ...localStorage }))).toBe(
+    settings,
+  )
+  expect(writes).toEqual([])
+  expect(sockets).toEqual([])
+  expect(state.requests).toEqual([])
+})
+
+test('the Lab opens on Chat and preserves explicit Evaluate and legacy Start links', async ({
   page,
 }) => {
   await openWorkspace(page)
@@ -18,7 +76,7 @@ test('the Lab opens on Evaluate, with Chat, Evaluate, Agent library and Troubles
   await page.goto('/')
   await waitForLab(page)
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Evaluate' }),
+    page.getByRole('textbox', { name: 'Message', exact: true }),
   ).toBeVisible()
   await expect(primaryNavItems(page)).toContainText([
     'Chat',
@@ -27,12 +85,14 @@ test('the Lab opens on Evaluate, with Chat, Evaluate, Agent library and Troubles
     'Troubleshoot',
   ])
   await expect(
-    workspaceNav(page).getByRole('button', { name: 'Evaluate', exact: true }),
+    workspaceNav(page).getByRole('button', { name: 'Chat', exact: true }),
   ).toHaveAttribute('aria-current', 'page')
-  await page.goto('/#start')
-  await expect(
-    page.getByRole('heading', { level: 1, name: 'Evaluate' }),
-  ).toBeVisible()
+  for (const hash of ['#evaluate', '#start']) {
+    await page.goto('/' + hash)
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Evaluate' }),
+    ).toBeVisible()
+  }
 })
 
 test('Evaluate has Experiments and Performance & pricing tabs', async ({
@@ -71,6 +131,11 @@ test('the Agent library lists each agent as a catalog row, with Evaluate on ever
   )
   await expect(
     row.getByRole('button', { name: `Evaluate ${guidedReview.label}` }),
+  ).toBeHidden()
+  await expect(row.locator('.library-status')).toHaveText('Available to try')
+  await revealAgentActions(page, guidedReview.label)
+  await expect(
+    row.getByRole('button', { name: `Evaluate ${guidedReview.label}` }),
   ).toBeVisible()
   const autoRoute = list.getByRole('listitem').filter({ hasText: 'Auto-Route' })
   await expect(
@@ -89,6 +154,7 @@ test('the Evaluate action opens the guided Evaluate screen with that agent chose
   await openWorkspace(page)
   await mockEvaluate(page)
   await openAgentLibrary(page)
+  await revealAgentActions(page, guidedReview.label)
   await page
     .getByRole('list', { name: 'Agents' })
     .getByRole('button', { name: `Evaluate ${guidedReview.label}` })

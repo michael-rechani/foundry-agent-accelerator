@@ -15,6 +15,7 @@ import {
   openBuild,
   openEvaluate,
   openExperiments,
+  revealAgentActions,
   waitForLab,
 } from './helpers/navigation'
 
@@ -114,6 +115,19 @@ test('desktop setup keeps the gated Start and its reason in the first viewport',
     hasText: /A Lab admin enables running/,
   })
   await expect(start(page)).toBeDisabled()
+  const availability = page.locator('.eval-availability')
+  await expect(availability).toContainText(
+    'Running evaluations is not enabled in this Lab.',
+  )
+  await expect(availability).toBeInViewport({ ratio: 1 })
+  expect(
+    await availability.evaluate((notice) =>
+      Boolean(
+        notice.compareDocumentPosition(document.querySelector('.eval-form')!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    ),
+  ).toBe(true)
   await expect(start(page)).toBeInViewport({ ratio: 1 })
   await expect(reason).toBeInViewport({ ratio: 1 })
   await expect(start(page)).toHaveAccessibleDescription(
@@ -124,6 +138,9 @@ test('desktop setup keeps the gated Start and its reason in the first viewport',
   ).toBe(0)
   expect(mock.starts).toEqual([])
   await shot(page, testInfo, 'desktop-gated-setup')
+  await availability.getByRole('link', { name: 'Experiments' }).click()
+  await expect(page).toHaveURL(/#experiments$/)
+  expect(mock.starts).toEqual([])
 })
 
 test('1000px setup keeps long custom questions editable without clipping the page', async ({
@@ -175,12 +192,14 @@ test('Start waits for status before allowing a run', async ({ page }) => {
   ).toBeVisible()
   await expect.poll(() => !!releaseStatus).toBe(true)
   await expect(start(page)).toBeDisabled()
+  await expect(page.locator('.eval-availability')).toHaveCount(0)
   await expect(start(page)).toHaveAccessibleDescription(
     /Checking whether running is available/,
   )
   expect(mock.starts).toEqual([])
   await releaseStatus?.()
   await expect(start(page)).toBeEnabled()
+  await expect(page.locator('.eval-availability')).toHaveCount(0)
 })
 
 test('a failed status check keeps Start off and can be retried', async ({
@@ -759,6 +778,7 @@ test('every Agent library card offers Evaluate and opens it with that agent chos
     .getByRole('listitem')
     .filter({ hasText: guidedReview.label })
   await shot(page, testInfo, '10-library')
+  await revealAgentActions(page, guidedReview.label)
   await row
     .getByRole('button', { name: `Evaluate ${guidedReview.label}` })
     .click()
