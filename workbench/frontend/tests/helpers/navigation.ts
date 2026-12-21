@@ -19,7 +19,7 @@ export const primaryNavItems = (page: Page) =>
   )
 
 export const waitForLab = (page: Page) =>
-  expect(workspaceNav(page)).toBeVisible()
+  expect(page.locator('.chat-topbar')).toBeVisible()
 
 export const openEvaluate = (page: Page) =>
   workspaceNav(page)
@@ -58,6 +58,15 @@ export async function tryExampleWithAgent(page: Page, label: string) {
   await page
     .getByRole('button', { name: `Try an example with ${label}`, exact: true })
     .click()
+}
+
+export async function revealAgentActions(page: Page, label: string) {
+  const details = page
+    .locator('.library-row')
+    .filter({ hasText: label })
+    .locator('.library-more')
+  if (!(await details.evaluate((node) => (node as HTMLDetailsElement).open)))
+    await details.locator('summary').click()
 }
 
 // Published agents live in the Agent library -> "Published".

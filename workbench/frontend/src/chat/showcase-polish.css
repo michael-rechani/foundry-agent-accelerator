@@ -1,7 +1,7 @@
 /* Agent library action hierarchy. Imported by AgentLibrary.tsx so it layers
    cleanly over chat/showcase.css. */
 
-/* Tier 1 — Primary action: Chat */
+/* Tier 1 — Primary action: Try example when available, otherwise Chat */
 .showcase-action.try-card-action-primary {
   border-color: var(--accent-line);
   background: var(--accent-soft);
@@ -15,7 +15,7 @@
   color: var(--on-accent);
 }
 
-/* Tier 2 — Secondary actions: Try example, Voice Live */
+/* Tier 2 — Example styling and disclosed Voice action */
 .showcase-action.try-card-action-example,
 .showcase-action.try-card-action-voice {
   border-color: var(--line-strong);

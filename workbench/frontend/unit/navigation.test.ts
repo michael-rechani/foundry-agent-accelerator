@@ -64,7 +64,7 @@ describe('workspace links', () => {
     assert.deepEqual(crumbs.voice, ['Chat', 'Voice Live'])
   })
 
-  it('falls back to Evaluate for retired route hashes', () => {
+  it('falls back to Chat for retired route hashes', () => {
     for (const hash of [
       '#demos',
       '#agents',
@@ -73,12 +73,14 @@ describe('workspace links', () => {
       '#addons',
       '#review-12345678-1234-1234-1234-123456789abc',
     ]) {
-      assert.equal(viewForHash(hash), 'evaluate', hash)
+      assert.equal(viewForHash(hash), 'chat', hash)
     }
   })
 
-  it('opens Evaluate for an empty or unrecognized hash', () => {
-    assert.equal(viewForHash(''), 'evaluate')
-    assert.equal(viewForHash('#unknown'), 'evaluate')
+  it('opens Chat for a root, empty or unrecognized hash', () => {
+    for (const hash of ['', '#', '#?query=value', '#unknown'])
+      assert.equal(viewForHash(hash), 'chat', hash)
+    assert.equal(viewForHash('#evaluate'), 'evaluate')
+    assert.equal(viewForHash('#start?query=value'), 'evaluate')
   })
 })

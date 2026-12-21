@@ -227,6 +227,39 @@
   border-top: 1px solid var(--line-hairline);
 }
 
+.library-more summary {
+  padding: 6px 8px;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.library-more summary:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.library-more summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.library-more[open] {
+  flex-basis: 100%;
+}
+
+.library-more[open] summary {
+  width: fit-content;
+}
+
+.library-more-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
 .library-actions .showcase-action.try-card-action-primary {
   border-color: var(--accent-fill);
   background: var(--accent-fill);

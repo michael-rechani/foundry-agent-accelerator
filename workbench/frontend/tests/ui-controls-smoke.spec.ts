@@ -5,6 +5,7 @@ import {
   buildNav,
   openAgentLibrary,
   openChat,
+  revealAgentActions,
   workspaceNav,
 } from './helpers/navigation'
 
@@ -117,6 +118,7 @@ for (const width of [1000, 1440]) {
         name: 'Customize Finance & Billing in the designer?',
       })
       await openAgentLibrary(page)
+      await revealAgentActions(page, 'Finance & Billing')
       await customize.focus()
       await page.keyboard.press('Enter')
       await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
@@ -136,6 +138,7 @@ for (const width of [1000, 1440]) {
       )
 
       await openAgentLibrary(page)
+      await revealAgentActions(page, 'Finance & Billing')
       await customize.focus()
       await page.keyboard.press('Enter')
       await dialog.getByRole('button', { name: 'Customize agent' }).click()

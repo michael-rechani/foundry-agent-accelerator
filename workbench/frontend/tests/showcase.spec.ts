@@ -10,6 +10,7 @@ import {
   landingActions,
   openAgentLibrary,
   openChat,
+  revealAgentActions,
   tryExampleWithAgent,
 } from './helpers/navigation'
 import { demoScenarios } from '../src/demo-scenarios'
@@ -74,6 +75,30 @@ test('the sample agent tile opens the Agent library, which lists every agent', a
       page.getByRole('button', { name: new RegExp(`Chat with ${item.label}`) }),
     ).toBeVisible()
   }
+  expect(state.requests).toEqual([])
+})
+
+test('an agent without a bundled example keeps Chat as its primary action', async ({
+  page,
+}) => {
+  const agent = {
+    ...guidedReview,
+    id: 'catalog-agent-without-example',
+    label: 'Catalog specialist',
+  }
+  const state = await openWorkspace(page, {
+    config: { agents: [agent], default_agent: agent.id },
+  })
+  await openAgentLibrary(page)
+  const row = page.locator('.library-row')
+  await expect(row.locator('.try-card-action-primary')).toHaveText('Chat')
+  await expect(row.getByRole('button', { name: /Try an example/ })).toHaveCount(
+    0,
+  )
+  await row
+    .getByRole('button', { name: 'Chat with Catalog specialist' })
+    .click()
+  await expect(page).toHaveURL(/#chat$/)
   expect(state.requests).toEqual([])
 })
 
@@ -258,6 +283,7 @@ test('library Customize opens the designer with the Live Agent Canvas preloaded 
   await openAgentLibrary(page)
   await expect(page.locator('.library-row')).toHaveCount(4)
   for (const agent of registry) {
+    await revealAgentActions(page, agent.label)
     await expect(customizeButton(page, agent.label)).toBeVisible()
   }
 
@@ -266,6 +292,7 @@ test('library Customize opens the designer with the Live Agent Canvas preloaded 
   const editor = page.getByRole('textbox', { name: 'Message', exact: true })
   await editor.fill('Unsent draft before customizing')
   await openAgentLibrary(page)
+  await revealAgentActions(page, 'Finance & Billing')
   await customizeButton(page, 'Finance & Billing').click()
   const dialog = page.getByRole('dialog', {
     name: 'Customize Finance & Billing in the designer?',
@@ -279,6 +306,7 @@ test('library Customize opens the designer with the Live Agent Canvas preloaded 
 
   // Confirming switches to #build with the Live Agent Canvas preloaded and composer empty.
   await openAgentLibrary(page)
+  await revealAgentActions(page, 'Finance & Billing')
   await customizeButton(page, 'Finance & Billing').click()
   await dialog.getByRole('button', { name: 'Customize agent' }).click()
 
@@ -339,6 +367,7 @@ test('library Customize falls back to Create agent when designer is off', async 
   await expect(landingActions(page).getByRole('button')).toHaveCount(1)
 
   await openAgentLibrary(page)
+  await revealAgentActions(page, 'Document Assistant')
   await customizeButton(page, 'Document Assistant').click()
   await expect(page).toHaveURL(/#create$/)
   await expect(
@@ -390,24 +419,47 @@ test('library actions keep a clear hierarchy and readable contrast across looks'
   const rows = page.locator('.library-row')
   await expect(rows).toHaveCount(4)
 
-  // Chat, Try example, Voice, Evaluate and Customize, in that order, on a Voice-ready agent.
+  for (const row of await rows.all()) {
+    await expect(row.locator('.library-actions > button:visible')).toHaveCount(
+      2,
+    )
+    await expect(row.locator('.library-more summary')).toBeVisible()
+    await expect(row.locator('.library-more button:visible')).toHaveCount(0)
+    await expect(row.locator('.try-card-action-primary')).toHaveText(
+      'Try example',
+    )
+  }
+  const summary = rows.nth(0).locator('.library-more summary')
+  await summary.focus()
+  await page.keyboard.press('Tab')
+  expect(
+    await rows.nth(0).evaluate((row) => row.contains(document.activeElement)),
+  ).toBe(false)
+  await summary.focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Tab')
+  await expect(
+    rows.nth(0).getByRole('button', { name: /^Voice with / }),
+  ).toBeFocused()
+
   const firstActions = rows.nth(0).locator('.library-actions button')
   await expect(firstActions).toHaveText([
-    'Chat',
     'Try example',
+    'Chat',
     'Voice',
     'Evaluate',
     'Customize',
   ])
   await expect(
     rows.nth(0).locator('.library-actions .try-card-action-primary'),
-  ).toHaveText('Chat')
+  ).toHaveText('Try example')
   await expect(
     rows.nth(0).locator('.library-actions .try-card-action-example'),
   ).toHaveText('Try example')
   await expect(
     rows.nth(0).locator('.library-actions .try-card-action-remix'),
   ).toHaveText('Customize')
+  for (const agent of registry) await revealAgentActions(page, agent.label)
 
   const looksToCheck: Array<{ look: string; theme: 'light' | 'dark' }> = [
     { look: 'classic', theme: 'light' },

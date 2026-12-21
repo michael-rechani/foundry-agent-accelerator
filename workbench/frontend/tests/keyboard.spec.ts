@@ -4,6 +4,85 @@ import { seedAppearance } from './helpers/appearance'
 import { catalog, scorecards } from './helpers/catalog'
 import { labConfig } from './helpers/lab-config'
 import { mockApi } from './helpers/mock-api'
+import { openWorkspace } from './helpers/chat-lab'
+import { mockEvaluate } from './helpers/evaluate-api'
+import { workspaceNav } from './helpers/navigation'
+
+test('existing navigation drawer excludes hidden controls and restores focus on close', async ({
+  page,
+}) => {
+  // Exercise the existing desktop drawer boundary, not a phone layout/project.
+  await page.setViewportSize({ width: 860, height: 1000 })
+  const state = await openWorkspace(page)
+  await mockEvaluate(page)
+  const settings = await page.evaluate(() =>
+    JSON.stringify({ ...localStorage }),
+  )
+  const sidebar = page.locator('#workspace-sidebar')
+  const toggle = page.locator('.nav-menu-toggle')
+  const close = sidebar.locator('.sidebar-close')
+  const footer = sidebar.getByRole('switch', { name: /Developer tools/ })
+
+  await expect(sidebar).toBeHidden()
+  await expect(workspaceNav(page)).toHaveCount(0)
+  await toggle.focus()
+  for (let index = 0; index < 18; index++) {
+    await page.keyboard.press('Tab')
+    expect(
+      await sidebar.evaluate((node) => node.contains(document.activeElement)),
+    ).toBe(false)
+  }
+
+  await toggle.focus()
+  await page.keyboard.press('Enter')
+  await expect(sidebar).toHaveAttribute('aria-modal', 'true')
+  await expect(close).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(footer).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(close).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(sidebar).toBeHidden()
+  await expect(toggle).toBeFocused()
+
+  for (const method of ['close button', 'backdrop', 'toggle']) {
+    await page.keyboard.press('Enter')
+    await expect(close).toBeFocused()
+    if (method === 'close button') await page.keyboard.press('Enter')
+    else if (method === 'backdrop')
+      await page
+        .locator('.sidebar-backdrop')
+        .click({ position: { x: 800, y: 500 } })
+    else await toggle.evaluate((node: HTMLButtonElement) => node.click())
+    await expect(sidebar).toBeHidden()
+    await expect(toggle).toBeFocused()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  }
+
+  await page.keyboard.press('Enter')
+  await workspaceNav(page)
+    .getByRole('button', { name: 'Evaluate', exact: true })
+    .click()
+  await expect(sidebar).toBeHidden()
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Evaluate' }),
+  ).toBeFocused()
+  await toggle.focus()
+  await page.keyboard.press('Enter')
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await expect(workspaceNav(page)).toBeVisible()
+  await expect(sidebar).not.toHaveAttribute('aria-modal', 'true')
+  await expect(close).toBeHidden()
+  await footer.focus()
+  await page.keyboard.press('Tab')
+  expect(
+    await sidebar.evaluate((node) => node.contains(document.activeElement)),
+  ).toBe(false)
+  expect(await page.evaluate(() => JSON.stringify({ ...localStorage }))).toBe(
+    settings,
+  )
+  expect(state.requests).toEqual([])
+})
 
 // Keyboard use of the agent switcher, checked in every Look. Only mocked local
 // requests are used.

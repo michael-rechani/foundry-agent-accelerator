@@ -173,6 +173,14 @@ export function AgentLibrary({
           {visible.map((row) => {
             const Icon = row.icon
             const current = activeAgentId === row.id
+            const example = demoScenarios.find(
+              (entry) => entry.templateId === row.id,
+            )
+            const hasExample = row.flagship && onTryExample && example
+            const hasMore =
+              row.voice ||
+              row.id !== autoRoute?.id ||
+              (row.flagship && onCustomize)
             return (
               <li key={row.id} className="library-row">
                 <div className="library-row-head">
@@ -185,7 +193,7 @@ export function AgentLibrary({
                       className={`library-status${current ? ' is-current' : ''}`}
                     >
                       <span className="library-status-dot" aria-hidden="true" />
-                      {current ? 'In chat' : 'Ready'}
+                      {current ? 'In chat' : 'Available to try'}
                     </span>
                   </div>
                 </div>
@@ -195,13 +203,25 @@ export function AgentLibrary({
                 <div className="library-tags">
                   {row.kind && <span className="library-kind">{row.kind}</span>}
                   {row.voice && (
-                    <span className="library-tag">Voice-ready</span>
+                    <span className="library-tag">Voice sample</span>
                   )}
                 </div>
                 <div className="library-actions">
+                  {hasExample && (
+                    <button
+                      type="button"
+                      className="showcase-action try-card-action-primary try-card-action-example"
+                      aria-label={`Try an example with ${row.label}`}
+                      disabled={disabled}
+                      onClick={() => onTryExample(row.agent, example)}
+                    >
+                      <span>Try example</span>
+                      <ArrowRight size={13} aria-hidden="true" />
+                    </button>
+                  )}
                   <button
                     type="button"
-                    className="showcase-action try-card-action-primary"
+                    className={`showcase-action${hasExample ? '' : ' try-card-action-primary'}`}
                     aria-label={
                       current
                         ? `Continue chat with ${row.label}`
@@ -213,59 +233,49 @@ export function AgentLibrary({
                     <MessageSquare size={13} aria-hidden="true" />
                     <span>{current ? 'Continue' : 'Chat'}</span>
                   </button>
-                  {row.flagship && onTryExample && (
-                    <button
-                      type="button"
-                      className="showcase-action try-card-action-example"
-                      aria-label={`Try an example with ${row.label}`}
-                      disabled={disabled}
-                      onClick={() =>
-                        onTryExample(
-                          row.agent,
-                          demoScenarios.find(
-                            (entry) => entry.templateId === row.id,
-                          ),
-                        )
-                      }
-                    >
-                      <span>Try example</span>
-                      <ArrowRight size={13} aria-hidden="true" />
-                    </button>
-                  )}
-                  {row.voice && (
-                    <button
-                      type="button"
-                      className="showcase-action try-card-action-voice"
-                      aria-label={`Voice with ${row.label}`}
-                      disabled={disabled}
-                      onClick={() => onVoice(row.id)}
-                    >
-                      <AudioLines size={13} aria-hidden="true" />
-                      <span>Voice</span>
-                    </button>
-                  )}
-                  {row.id !== autoRoute?.id && (
-                    <button
-                      type="button"
-                      className="showcase-action try-card-action-evaluate"
-                      aria-label={`Evaluate ${row.label}`}
-                      onClick={() => onEvaluate(row.id)}
-                    >
-                      <FlaskConical size={13} aria-hidden="true" />
-                      <span>Evaluate</span>
-                    </button>
-                  )}
-                  {row.flagship && onCustomize && (
-                    <button
-                      type="button"
-                      className="showcase-action try-card-action-remix"
-                      aria-label={`Customize ${row.label} in the designer`}
-                      disabled={disabled}
-                      onClick={() => onCustomize(row.agent)}
-                    >
-                      <SlidersHorizontal size={13} aria-hidden="true" />
-                      <span>Customize</span>
-                    </button>
+                  {hasMore && (
+                    <details className="library-more">
+                      <summary aria-label={`More actions for ${row.label}`}>
+                        More actions
+                      </summary>
+                      <div className="library-more-actions">
+                        {row.voice && (
+                          <button
+                            type="button"
+                            className="showcase-action try-card-action-voice"
+                            aria-label={`Voice with ${row.label}`}
+                            disabled={disabled}
+                            onClick={() => onVoice(row.id)}
+                          >
+                            <AudioLines size={13} aria-hidden="true" />
+                            <span>Voice</span>
+                          </button>
+                        )}
+                        {row.id !== autoRoute?.id && (
+                          <button
+                            type="button"
+                            className="showcase-action try-card-action-evaluate"
+                            aria-label={`Evaluate ${row.label}`}
+                            onClick={() => onEvaluate(row.id)}
+                          >
+                            <FlaskConical size={13} aria-hidden="true" />
+                            <span>Evaluate</span>
+                          </button>
+                        )}
+                        {row.flagship && onCustomize && (
+                          <button
+                            type="button"
+                            className="showcase-action try-card-action-remix"
+                            aria-label={`Customize ${row.label} in the designer`}
+                            disabled={disabled}
+                            onClick={() => onCustomize(row.agent)}
+                          >
+                            <SlidersHorizontal size={13} aria-hidden="true" />
+                            <span>Customize</span>
+                          </button>
+                        )}
+                      </div>
+                    </details>
                   )}
                 </div>
               </li>

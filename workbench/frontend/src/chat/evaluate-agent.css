@@ -8,6 +8,13 @@
 .eval-view > * {
   max-width: 1120px;
 }
+.eval-availability {
+  margin: 0 0 16px;
+}
+.eval-availability a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
 .eval-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
