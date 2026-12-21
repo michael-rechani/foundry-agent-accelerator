@@ -259,10 +259,19 @@ export function tiles(
   const latency = result?.latency_s ?? null
   const cost = result?.cost_per_100_conversations_usd ?? null
   const spread = rate ? range(rate.min, rate.max) : null
-  const sameEveryRun =
+  const identical =
     rate !== null &&
     rate.min !== null &&
     rate.max !== null &&
+    rate.min === rate.max
+  // Only claim "every run" when more than one run backs it.
+  const sameEveryRun = identical && (result?.repeats ?? 0) >= 2
+  // Different results that round to the same text must not read as a spread like 100-100%.
+  const roundsAlike =
+    rate !== null &&
+    rate.min !== null &&
+    rate.max !== null &&
+    !identical &&
     percent(rate.min) === percent(rate.max)
   const repeats = repeatSeries(result)
   return [
@@ -273,9 +282,13 @@ export function tiles(
       unit: 'of checks passed',
       note: sameEveryRun
         ? 'Same in every run'
-        : spread
-          ? `Runs ranged from ${spread}`
-          : null,
+        : roundsAlike
+          ? `Runs differed by less than a tenth of a point around ${percent(rate?.min ?? null)}`
+          : identical
+            ? null
+            : spread
+              ? `Runs ranged from ${spread}`
+              : null,
       delta: comparison ? pointsText(comparison.pass_rate_delta) : null,
       pill: comparison
         ? pillFor(comparison.pass_rate_delta, 'points', 'higher')

@@ -25,7 +25,7 @@ import {
 import { ConfidenceBadge } from './ConfidenceBadge'
 import { CaseRow } from './CaseTrace'
 import { CaseSummary } from './CaseSummary'
-import { runBreakdown } from './case-summary'
+import { allPassedTotal } from './case-summary'
 import {
   agentName,
   caseOutcomes,
@@ -369,11 +369,8 @@ function Kinds({
   )
 }
 
-function passedDetail(result: Subject['result']) {
-  const runs = runBreakdown(result)
-  return runs
-    ? `${runs.total.toLocaleString('en-US')} ${runs.total === 1 ? 'question was' : 'questions were'} asked across all runs and none were missed.`
-    : 'No case in this report was missed.'
+function passedDetail(total: number) {
+  return `${total.toLocaleString('en-US')} ${total === 1 ? 'question was' : 'questions were'} asked across all runs and none were missed.`
 }
 
 function Cases({ subject }: { subject: Subject }) {
@@ -381,25 +378,30 @@ function Cases({ subject }: { subject: Subject }) {
   const outcomes = caseOutcomes(subject.result?.failed_cases ?? [])
   const shown = all ? outcomes : outcomes.slice(0, FIRST_CASES)
   const blocked = outcomes.some((row) => row.status !== 'failed')
-  const allPassed = outcomes.length === 0 && !!subject.result
+  const passedTotal = allPassedTotal(subject.result)
   return (
     <section aria-labelledby="ev-cases">
       <h3 id="ev-cases">
-        Cases that did not pass
+        {outcomes.length > 0 ? 'Cases that did not pass' : 'Case results'}
         {outcomes.length > 0 && (
           <span className="ev-count">{outcomes.length}</span>
         )}
       </h3>
-      {!allPassed && <CaseSummary result={subject.result} />}
+      {outcomes.length > 0 && <CaseSummary result={subject.result} />}
       {outcomes.length === 0 ? (
-        allPassed ? (
+        passedTotal !== null ? (
           <div className="ev-allclear">
             <CircleCheck size={18} aria-hidden="true" />
             <div>
               <strong>Every case passed</strong>
-              <p>{passedDetail(subject.result)}</p>
+              <p>{passedDetail(passedTotal)}</p>
             </div>
           </div>
+        ) : subject.result ? (
+          <p className="ev-quiet">
+            No failed cases are listed, but this report does not show that every
+            case was run and passed.
+          </p>
         ) : (
           <p className="ev-quiet">This report has no results for this setup.</p>
         )

@@ -49,6 +49,8 @@ type Options = {
   blockedCase?: boolean
   // Give the large-fixed setup a pass rate for each repeat.
   repeats?: (number | null)[]
+  // Make the large-fixed setup pass every case in every run.
+  allPassed?: boolean
 }
 
 async function openEvaluate(page: Page, options: Options = {}) {
@@ -71,6 +73,15 @@ async function openEvaluate(page: Page, options: Options = {}) {
     sample.results.find(
       (item: { config_id: string }) => item.config_id === 'large-fixed',
     ).pass_rate.per_repeat = options.repeats
+  if (options.allPassed) {
+    const result = sample.results.find(
+      (item: { config_id: string }) => item.config_id === 'large-fixed',
+    )
+    result.failed_cases = []
+    result.pass_rate = { mean: 1, min: 1, max: 1, per_repeat: [1, 1, 1] }
+    for (const name of Object.keys(result.category_pass_rates))
+      result.category_pass_rates[name] = 1
+  }
   await mockApi(page, async ({ path, request, respond }) => {
     if (path === '/api/config') return respond(config)
     state.paths.push(path)
@@ -372,6 +383,26 @@ test('Evaluate expands the cases that did not pass and shows a blocked case as B
     .filter({ has: page.locator('.ev-status-failed') })
     .first()
   await expect(failed.locator('.ev-status')).toHaveText('Failed')
+})
+
+test('Evaluate says every case passed only when the report shows it, under a neutral heading', async ({
+  page,
+}) => {
+  await openEvaluate(page, { allPassed: true })
+  const section = page.locator('section[aria-labelledby="ev-cases"]')
+  await expect(
+    section.getByRole('heading', { level: 3, name: 'Case results' }),
+  ).toBeVisible()
+  await expect(section).toContainText('Every case passed')
+  await expect(section).toContainText('120 questions were asked')
+  await expect(section).not.toContainText('did not pass')
+  await expect(tile(page, 'Quality')).toContainText('Same in every run')
+
+  await pickSetup(page, 'Imported run (partial data)')
+  await expect(section).not.toContainText('Every case passed')
+  await expect(section).toContainText(
+    'does not show that every case was run and passed',
+  )
 })
 
 test('Evaluate keeps method and limits closed, and compares with the reference setup on request', async ({
