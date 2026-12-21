@@ -21,7 +21,10 @@ results.
 > correlated with its traces.
 
 In this guide, SDK means the pinned Azure AI Projects and OpenAI client
-libraries.
+libraries. The live agent-evaluation flow uses Foundry's native project
+evaluation APIs through `azure-ai-projects`; `azure-ai-evaluation` is not a
+dependency for this service-backed workflow. See Microsoft's current
+[agent-evaluation guide](https://learn.microsoft.com/en-us/azure/foundry/observability/how-to/evaluate-agent).
 
 ## Offline and approved live modes
 
@@ -82,6 +85,14 @@ the recorded answers, or any sign-off, and a low score blocks nothing.
 The built-in catalog has more evaluators. Response completeness needs a
 written "right answer" for each case, which our test cases don't have, so it
 isn't used here. Pick a subset with `--evaluators`.
+
+Microsoft currently marks `task_adherence`, `intent_resolution`, and
+`task_completion` as preview evaluators. `tool_call_accuracy` is not marked
+preview in the current
+[agent-evaluator reference](https://learn.microsoft.com/en-us/azure/foundry/concepts/evaluation-evaluators/agent-evaluators).
+Preview availability and behavior can change; check the reference before a
+customer deployment. This command remains advisory, not a production release
+gate.
 
 The agent runs the same way the recorder runs it: the Lab's Chat preview, with
 the agent's instructions and demo tools on your model deployment. It isn't the
@@ -192,10 +203,13 @@ python evaluations\continuous_evaluation.py rule delete --agent NAME            
   [the judge deployment](../terraform/README.md#evaluation-judge-deployment)),
   and Foundry User on the account for whoever runs the command.
 - **Preview limits:** a rule fires when a response completes, and runs past
-  `--max-hourly-runs` for the rule are skipped. The Evaluations API the tool
-  uses prints a deprecation warning (shutdown announced for November 30, 2026), so
-  expect to move it later. The results stay in the Foundry project, so use
-  synthetic data.
+  `--max-hourly-runs` for the rule are skipped. The OpenAI client emits a
+  deprecation warning that the OpenAI Evals API shut down on November 30, 2026.
+  Microsoft's current [Foundry agent-evaluation guide](https://learn.microsoft.com/en-us/azure/foundry/observability/how-to/evaluate-agent)
+  still documents the Azure AI Projects `client.evals` workflow, but this
+  repository has not live-validated Foundry's service-specific endpoint after
+  that date. Verify current Foundry support before enabling these preview
+  commands. Results stay in the Foundry project, so use synthetic data.
 
 ### Scheduled red teaming
 

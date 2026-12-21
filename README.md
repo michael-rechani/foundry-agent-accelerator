@@ -26,7 +26,7 @@
 &nbsp;·&nbsp;
 [MIT license](LICENSE)
 
-**On this page:** [Get started](#get-started) · [How it works](#how-it-works) · [Sample agents](#explore-four-flagship-stories) · [Deploy to Azure](#deploy-to-azure) · [Scope and limitations](#scope-and-limitations) · [What's included](#whats-included) · [Automated checks](#automated-checks)
+**On this page:** [Get started](#get-started) · [How it works](#how-it-works) · [Why Microsoft Foundry](#why-microsoft-foundry-for-agent-evaluation) · [Sample agents](#explore-four-flagship-stories) · [Deploy to Azure](#deploy-to-azure) · [Scope and limitations](#scope-and-limitations) · [What's included](#whats-included) · [Automated checks](#automated-checks)
 
 ---
 
@@ -35,6 +35,15 @@
 <a id="interactive-architecture"></a>
 
 ## Get started
+
+**Inspect an existing comparison report offline.** From the repository root,
+render the [model-router comparison](evaluations/experiments/reports/hosted-router-pin-706.json)
+to Markdown. This reads a committed report; it does not run a benchmark or make
+model calls.
+
+```powershell
+python evaluations/experiments.py render evaluations/experiments/reports/hosted-router-pin-706.json
+```
 
 | | Explorer (GitHub Pages) | Local preview | Deployed Lab |
 | --- | --- | --- | --- |
@@ -122,6 +131,30 @@ Terraform and **Azure Verified Modules** deploy everything into one Azure subscr
 [Architecture guide](docs/architecture.md) · [Hosted agents](hosted-agents/README.md) · [Terraform guide](terraform/README.md) · [Agent names](docs/README.md#agent-names)
 
 </details>
+
+---
+
+## Why Microsoft Foundry for agent evaluation
+
+The demo makes Foundry capabilities visible in the benchmark workflow, without
+claiming that one run proves production readiness:
+
+- **Governance:** Foundry agents run with managed identity and private
+  networking; the [governance map](docs/governance.md) describes controls and
+  remaining gaps.
+- **Evaluation:** the [evaluation workflow](evaluations/README.md) uses
+  Foundry's native evaluation service and agent evaluators, with a versioned
+  dataset and an inspectable report.
+- **Safety:** the sample applies a Foundry safety policy and checks human
+  decision boundaries. Direct prompt filtering does not by itself stop
+  indirect prompt injection; see the [threat model](docs/threat-model.md).
+- **Observability:** the Lab links agent activity to
+  [Foundry tracing and Application Insights](docs/observability-integration.md).
+- **Model choice:** [experiments](docs/experiments.md) compare routed and
+  pinned model configurations against a baseline and report measured tradeoffs.
+
+Results are evidence to inspect under their recorded conditions, not a
+universal model ranking or a production safety certification.
 
 ---
 
