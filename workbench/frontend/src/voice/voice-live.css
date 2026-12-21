@@ -414,6 +414,11 @@
   }
 }
 
+.voice-status-note {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
 .voice-timer {
   font-family: var(--mono);
   font-size: 12px;

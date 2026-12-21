@@ -455,10 +455,12 @@
   border-radius: 10px;
   background: var(--ev-inset);
 }
+.ev-strip-holder {
+  min-width: 0;
+}
 .ev-strip-svg {
   display: block;
   width: 100%;
-  max-width: 560px;
   height: auto;
   overflow: visible;
 }
@@ -480,9 +482,14 @@
 }
 .ev-strip-dot text {
   fill: var(--text);
+  stroke: var(--ev-inset);
+  stroke-width: 3px;
+  paint-order: stroke;
+  opacity: 1;
   font-family: var(--mono);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 .ev-strip-ghost line,
 .ev-strip-ghost path {

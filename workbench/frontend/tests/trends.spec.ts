@@ -163,6 +163,41 @@ test.describe('Trends', () => {
     ).toBeVisible()
   })
 
+  for (const width of [1000, 1440, 1790]) {
+    test(`the few-points strip fills its card at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 })
+      await openTrends(page, {
+        body: fixtureTrends(fixturePoints({ runs: 2, spanDays: 5 })),
+      })
+      const quality = page.locator('.ev-lowdata[aria-label="Pass rate"]')
+      await expect(quality.locator('.ev-strip-svg')).toBeVisible()
+      await expect
+        .poll(async () => {
+          const holder = await quality.locator('.ev-strip-holder').boundingBox()
+          const svg = await quality.locator('.ev-strip-svg').boundingBox()
+          return holder && svg ? svg.width / holder.width : 0
+        })
+        .toBeGreaterThanOrEqual(0.9)
+      await expect
+        .poll(async () => {
+          const svg = await quality.locator('.ev-strip-svg').boundingBox()
+          const limit = await quality.locator('.ev-lc-limit text').boundingBox()
+          const label = await quality
+            .locator('.ev-strip-dot text')
+            .first()
+            .boundingBox()
+          if (!svg || !limit || !label) return 'missing'
+          const inside = limit.x + limit.width <= svg.x + svg.width + 1
+          const rightHalf = limit.x > svg.x + svg.width / 2
+          const clear = label.y >= svg.y - 1
+          return inside && rightHalf && clear
+        })
+        .toBe(true)
+    })
+  }
+
   test('leaves gaps for runs that measured nothing', async ({ page }) => {
     await openTrends(page, {
       body: fixtureTrends(fixturePoints({ runs: 9, unmeasured: [4] })),

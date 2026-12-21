@@ -1,6 +1,7 @@
-import { useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import {
   MIN_TREND_POINTS,
+  fitBox,
   isTrend,
   labelIndexes,
   lineLayout,
@@ -38,12 +39,12 @@ const BOX: LineBox = {
   top: 18,
   bottom: 32,
 }
-const STRIP: LineBox = {
-  width: 400,
-  height: 116,
+const STRIP_BASE: LineBox = {
+  width: 560,
+  height: 124,
   left: 24,
   right: 24,
-  top: 26,
+  top: 34,
   bottom: 16,
 }
 const CHAR = 7
@@ -70,6 +71,18 @@ export function ChartLowData({
   explain?: string
   emptyText?: string
 }) {
+  const holder = useRef<HTMLDivElement>(null)
+  const [measured, setMeasured] = useState<number | null>(null)
+  useEffect(() => {
+    const node = holder.current
+    if (!node || typeof ResizeObserver === 'undefined') return
+    const read = () => setMeasured(node.clientWidth)
+    read()
+    const observer = new ResizeObserver(read)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
+  const STRIP = fitBox(STRIP_BASE, measured)
   const layout = points.length
     ? stripLayout(points, STRIP, {
         threshold: threshold?.value ?? null,
@@ -80,65 +93,72 @@ export function ChartLowData({
   const right = STRIP.width - STRIP.right
   return (
     <div className="ev-chart ev-lowdata" role="group" aria-label={title}>
-      <svg
-        className="ev-strip-svg"
-        viewBox={`0 0 ${STRIP.width} ${STRIP.height}`}
-        aria-hidden="true"
-      >
-        <line
-          className="ev-strip-base"
-          x1={STRIP.left}
-          x2={right}
-          y1={floor}
-          y2={floor}
-        />
-        {layout ? (
-          <>
-            {threshold && layout.thresholdY !== null && (
-              <LimitLine
-                threshold={threshold}
-                y={layout.thresholdY}
-                left={STRIP.left}
-                right={right}
-                top={STRIP.top}
-                floor={floor}
-                text={`${threshold.label} ${format(threshold.value)}`}
+      <div className="ev-strip-holder" ref={holder}>
+        <svg
+          className="ev-strip-svg"
+          viewBox={`0 0 ${STRIP.width} ${STRIP.height}`}
+          aria-hidden="true"
+        >
+          <line
+            className="ev-strip-base"
+            x1={STRIP.left}
+            x2={right}
+            y1={floor}
+            y2={floor}
+          />
+          {layout ? (
+            <>
+              {threshold && layout.thresholdY !== null && (
+                <LimitLine
+                  threshold={threshold}
+                  y={layout.thresholdY}
+                  left={STRIP.left}
+                  right={right}
+                  top={STRIP.top}
+                  floor={floor}
+                  text={`${threshold.label} ${format(threshold.value)}`}
+                />
+              )}
+              {layout.dots.map((dot, index) => (
+                <g
+                  key={`${index}-${dot.label}`}
+                  className={`ev-strip-dot ev-tone-${points[index].tone ?? tone}${statusClass(points[index])}`}
+                >
+                  <line x1={dot.x} x2={dot.x} y1={floor} y2={dot.y} />
+                  <circle
+                    className="ev-strip-halo"
+                    cx={dot.x}
+                    cy={dot.y}
+                    r="9"
+                  />
+                  <circle cx={dot.x} cy={dot.y} r="4.5" />
+                  <text x={dot.x} y={dot.y - 14} textAnchor="middle">
+                    {format(dot.value)}
+                  </text>
+                </g>
+              ))}
+            </>
+          ) : (
+            <g className="ev-strip-ghost">
+              <line
+                x1={STRIP.left}
+                x2={right}
+                y1={STRIP.top + 20}
+                y2={STRIP.top + 20}
               />
-            )}
-            {layout.dots.map((dot, index) => (
-              <g
-                key={`${index}-${dot.label}`}
-                className={`ev-strip-dot ev-tone-${points[index].tone ?? tone}${statusClass(points[index])}`}
-              >
-                <line x1={dot.x} x2={dot.x} y1={floor} y2={dot.y} />
-                <circle className="ev-strip-halo" cx={dot.x} cy={dot.y} r="9" />
-                <circle cx={dot.x} cy={dot.y} r="4.5" />
-                <text x={dot.x} y={dot.y - 14} textAnchor="middle">
-                  {format(dot.value)}
-                </text>
-              </g>
-            ))}
-          </>
-        ) : (
-          <g className="ev-strip-ghost">
-            <line
-              x1={STRIP.left}
-              x2={right}
-              y1={STRIP.top + 20}
-              y2={STRIP.top + 20}
-            />
-            <line
-              x1={STRIP.left}
-              x2={right}
-              y1={STRIP.top + 52}
-              y2={STRIP.top + 52}
-            />
-            <path
-              d={`M${STRIP.left + 10} ${floor - 12} L${STRIP.width * 0.32} ${floor - 34} L${STRIP.width * 0.52} ${floor - 22} L${STRIP.width * 0.72} ${floor - 48} L${right - 10} ${floor - 38}`}
-            />
-          </g>
-        )}
-      </svg>
+              <line
+                x1={STRIP.left}
+                x2={right}
+                y1={STRIP.top + 52}
+                y2={STRIP.top + 52}
+              />
+              <path
+                d={`M${STRIP.left + 10} ${floor - 12} L${STRIP.width * 0.32} ${floor - 34} L${STRIP.width * 0.52} ${floor - 22} L${STRIP.width * 0.72} ${floor - 48} L${right - 10} ${floor - 38}`}
+              />
+            </g>
+          )}
+        </svg>
+      </div>
       {points.length === 0 ? (
         <p className="ev-lowdata-text">
           {emptyText ?? 'No values in this report.'}

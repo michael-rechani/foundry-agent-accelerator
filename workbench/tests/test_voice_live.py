@@ -23,6 +23,7 @@ from voice_live import (
     MAX_CLIENT_FRAME_BYTES,
     MAX_UPSTREAM_MSG_BYTES,
     SAMPLE_RATE_HZ,
+    INTERRUPTED_DETAIL,
     VoiceLiveService,
     build_session_update_payload,
     build_voice_live_ws_url,
@@ -665,6 +666,85 @@ class VoiceLiveWebSocketSecurityAndSimulateTests(CapturedLabLogs, unittest.TestC
         self.assertFalse(drafts[0]["text"].startswith(drafts[0]["title"]))
         self.assertIn("CAT-DEMO-101", drafts[0]["text"])
 
+    def _build_slow_sim_client(self):
+        settings = Settings(
+            mode="preview",
+            endpoint="",
+            hosts=("127.0.0.1", "localhost"),
+            origins=(self.ORIGIN,),
+        )
+        service = VoiceLiveService(settings, simulate_step_delay=0.05)
+        return TestClient(
+            create_app(settings, AsyncMock(), voice_live=service),
+            base_url=self.ORIGIN,
+        )
+
+    def test_response_cancel_interrupts_running_simulated_scenario(self):
+        client = self._build_slow_sim_client()
+        with client.websocket_connect(
+            f"{self.WS_URL}?template_id=customer-support-escalation&mode=simulate",
+            headers={"Origin": self.ORIGIN},
+        ) as ws:
+            self.assertEqual(ws.receive_json()["type"], "session.ready")
+            self.assertEqual(ws.receive_json()["state"], "idle")
+
+            ws.send_json({"type": "simulate.scenario"})
+            before_cancel = []
+            while True:
+                frame = ws.receive_json()
+                before_cancel.append(frame)
+                if frame["type"] == "transcript.assistant.delta":
+                    break
+
+            ws.send_json({"type": "response.cancel"})
+            after_cancel = []
+            while True:
+                frame = ws.receive_json()
+                after_cancel.append(frame)
+                if frame["type"] == "status" and frame["state"] == "listening":
+                    break
+            self.assertEqual(after_cancel[-1]["detail"], INTERRUPTED_DETAIL)
+
+            # The partial assistant entry is finalized and nothing from the cancelled turn follows.
+            item_id = before_cancel[-1]["item_id"]
+            partial_done = [f for f in after_cancel if f["type"] == "transcript.assistant.done"]
+            self.assertEqual([f["item_id"] for f in partial_done], [item_id])
+            self.assertFalse([f for f in after_cancel if f["type"] in {"meter.update", "handoff.draft"}])
+            self.assertFalse([f for f in after_cancel if f["type"] == "transcript.assistant.delta"])
+
+            ws.send_json({"type": "response.cancel"})
+            marker = ws.receive_json()
+            self.assertEqual((marker["type"], marker["state"]), ("status", "listening"))
+
+            # The session stays usable: a later turn runs to completion and drafts normally.
+            ws.send_json({"type": "text.send", "text": "Check ACCT-DEMO-4091 and draft escalation"})
+            next_turn = []
+            while True:
+                frame = ws.receive_json()
+                next_turn.append(frame)
+                if frame["type"] == "status" and frame["state"] == "idle":
+                    break
+            self.assertTrue(any(f["type"] == "handoff.draft" for f in next_turn))
+            self.assertTrue(any(f["type"] == "meter.update" for f in next_turn))
+            ws.send_json({"type": "session.close"})
+
+    def test_turn_frames_are_rejected_while_simulated_turn_runs_and_close_cancels_it(self):
+        client = self._build_slow_sim_client()
+        with client.websocket_connect(
+            f"{self.WS_URL}?template_id=customer-support-escalation&mode=simulate",
+            headers={"Origin": self.ORIGIN},
+        ) as ws:
+            self.assertEqual(ws.receive_json()["type"], "session.ready")
+            self.assertEqual(ws.receive_json()["state"], "idle")
+            ws.send_json({"type": "simulate.scenario"})
+            ws.send_json({"type": "text.send", "text": "Another question"})
+            codes = []
+            while "turn_in_progress" not in codes:
+                frame = ws.receive_json()
+                if frame["type"] == "error":
+                    codes.append(frame["code"])
+            ws.send_json({"type": "session.close"})
+
     def test_simulated_text_turn_and_input_validation(self):
         client, _ = self._build_client()
         with client.websocket_connect(
@@ -699,7 +779,8 @@ class VoiceLiveWebSocketSecurityAndSimulateTests(CapturedLabLogs, unittest.TestC
             self.assertTrue(any(e["type"] == "handoff.draft" for e in turn_events))
 
             ws.send_json({"type": "response.cancel"})
-            self.assertEqual(ws.receive_json()["state"], "idle")
+            interrupted = ws.receive_json()
+            self.assertEqual((interrupted["state"], interrupted["detail"]), ("listening", INTERRUPTED_DETAIL))
             ws.send_json({"type": "session.close"})
 
         with client.websocket_connect(
@@ -1298,7 +1379,7 @@ class VoiceLiveRealtimeBridgeTests(CapturedLabLogs, unittest.TestCase):
 
             # Connection remains healthy after rejecting a binary frame.
             ws.send_json({"type": "response.cancel"})
-            self.assertEqual(ws.receive_json()["state"], "idle")
+            self.assertEqual(ws.receive_json()["state"], "listening")
             ws.send_json({"type": "session.close"})
 
     def test_concurrent_slot_acquisition_has_no_toctou_race(self):
@@ -1507,7 +1588,7 @@ class VoiceLiveRealtimeBridgeTests(CapturedLabLogs, unittest.TestCase):
 
             # Cancel resets uncommitted buffer so 6 bytes succeeds again.
             ws.send_json({"type": "response.cancel"})
-            self.assertEqual(ws.receive_json()["state"], "idle")
+            self.assertEqual(ws.receive_json()["state"], "listening")
             ws.send_json({"type": "audio.append", "audio": six_bytes_b64})
 
             # First commit (turn 1) succeeds and drains to idle.

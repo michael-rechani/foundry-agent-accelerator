@@ -262,15 +262,22 @@ export class VoiceAudioPlayer {
   private activeSources = new Set<AudioBufferSourceNode>()
   private onLevel?: (level: number) => void
   private onDrain?: () => void
+  private onPlayingChange?: (playing: boolean) => void
 
   constructor(options?: {
     sampleRate?: number
     onLevel?: (level: number) => void
     onDrain?: () => void
+    onPlayingChange?: (playing: boolean) => void
   }) {
     this.sampleRate = options?.sampleRate ?? TARGET_SAMPLE_RATE
     this.onLevel = options?.onLevel
     this.onDrain = options?.onDrain
+    this.onPlayingChange = options?.onPlayingChange
+  }
+
+  get playing(): boolean {
+    return this.activeSources.size > 0
   }
 
   setSampleRate(sampleRate: number): void {
@@ -318,7 +325,9 @@ export class VoiceAudioPlayer {
     const now = context.currentTime
     const startAt = Math.max(now + 0.015, this.nextStartTime)
     this.nextStartTime = startAt + buffer.duration
+    const wasPlaying = this.activeSources.size > 0
     this.activeSources.add(source)
+    if (!wasPlaying) this.onPlayingChange?.(true)
 
     source.onended = () => {
       this.activeSources.delete(source)
@@ -329,6 +338,7 @@ export class VoiceAudioPlayer {
       }
       if (this.activeSources.size === 0) {
         this.onLevel?.(0)
+        this.onPlayingChange?.(false)
         this.onDrain?.()
       }
     }
@@ -337,6 +347,7 @@ export class VoiceAudioPlayer {
   }
 
   flush(): void {
+    const wasPlaying = this.activeSources.size > 0
     for (const source of this.activeSources) {
       source.onended = null
       try {
@@ -353,6 +364,7 @@ export class VoiceAudioPlayer {
     this.activeSources.clear()
     this.nextStartTime = 0
     this.onLevel?.(0)
+    if (wasPlaying) this.onPlayingChange?.(false)
   }
 
   close(): void {
@@ -365,12 +377,31 @@ export class VoiceAudioPlayer {
 }
 
 export class VoiceSpeechSynthesizer {
+  private current: SpeechSynthesisUtterance | null = null
+  private onActiveChange?: (active: boolean) => void
+
   static isSupported(): boolean {
     return (
       typeof window !== 'undefined' &&
       'speechSynthesis' in window &&
       typeof SpeechSynthesisUtterance !== 'undefined'
     )
+  }
+
+  get active(): boolean {
+    return this.current !== null
+  }
+
+  setActiveListener(listener: ((active: boolean) => void) | undefined): void {
+    this.onActiveChange = listener
+  }
+
+  private setCurrent(utterance: SpeechSynthesisUtterance | null): void {
+    const wasActive = this.current !== null
+    this.current = utterance
+    if (wasActive !== (utterance !== null)) {
+      this.onActiveChange?.(utterance !== null)
+    }
   }
 
   speak(text: string): void {
@@ -381,13 +412,21 @@ export class VoiceSpeechSynthesizer {
       window.speechSynthesis.cancel()
       const utterance = new SpeechSynthesisUtterance(trimmed)
       utterance.rate = 1.02
+      // A cancelled utterance can report its end late; only the current one counts.
+      const finish = () => {
+        if (this.current === utterance) this.setCurrent(null)
+      }
+      utterance.onend = finish
+      utterance.onerror = finish
+      this.setCurrent(utterance)
       window.speechSynthesis.speak(utterance)
     } catch {
-      // Ignore synthesis restrictions in automated or silent environments.
+      this.setCurrent(null)
     }
   }
 
   cancel(): void {
+    this.setCurrent(null)
     if (!VoiceSpeechSynthesizer.isSupported()) return
     try {
       window.speechSynthesis.cancel()
