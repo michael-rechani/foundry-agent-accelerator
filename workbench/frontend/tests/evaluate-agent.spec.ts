@@ -136,6 +136,16 @@ test('1000px setup keeps long custom questions editable without clipping the pag
   const question =
     'Review the fictional request and explain missing evidence. '.repeat(16)
   await box.fill(question)
+  const expectedPoint = page.getByLabel(
+    'Expected point for question 1 (optional)',
+  )
+  for (const property of ['background-color', 'border-radius', 'font-size']) {
+    const value = await box.evaluate(
+      (node, name) => getComputedStyle(node).getPropertyValue(name),
+      property,
+    )
+    await expect(expectedPoint).toHaveCSS(property, value)
+  }
   await box.press('Tab')
   await expect(
     page.getByLabel('Expected point for question 1 (optional)'),

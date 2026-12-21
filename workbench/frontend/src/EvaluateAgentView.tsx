@@ -583,6 +583,7 @@ export function EvaluateAgentView({
                         Expected point for question {index + 1} (optional)
                       </label>
                       <input
+                        type="text"
                         id={`${questionsId}-point-${index}`}
                         value={expectedPoints.get(question) ?? ''}
                         maxLength={own.maxCharacters}
