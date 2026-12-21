@@ -719,17 +719,17 @@ createRoot(document.getElementById('root')).render(React.createElement(Harness))
     const turnWithout = page.getByTestId('turn-without-hook')
     await turnWithout.locator('.answer-details > summary').click()
     await expect(
-      turnWithout.getByRole('button', { name: 'Trace live hops' }),
+      turnWithout.getByRole('button', { name: 'See on live map' }),
     ).toHaveCount(0)
 
     const turnWith = page.getByTestId('turn-with-hook')
     await turnWith.locator('.answer-details > summary').click()
-    await turnWith.getByRole('button', { name: 'Trace live hops' }).click()
+    await turnWith.getByRole('button', { name: 'See on live map' }).click()
 
     const turnStored = page.getByTestId('turn-stored-with-hook')
     await turnStored.locator('.answer-details > summary').click()
     await expect(
-      turnStored.getByRole('button', { name: 'Trace live hops' }),
+      turnStored.getByRole('button', { name: 'See on live map' }),
     ).toHaveCount(0)
 
     // ChatError: Diagnose on live map absent without hook, rendered and wired with hook.
@@ -750,7 +750,7 @@ createRoot(document.getElementById('root')).render(React.createElement(Harness))
     const conversationWith = page.getByTestId('conversation-with-hook')
     await conversationWith.locator('.answer-details > summary').click()
     await conversationWith
-      .getByRole('button', { name: 'Trace live hops' })
+      .getByRole('button', { name: 'See on live map' })
       .click()
     await conversationWith
       .getByRole('button', { name: 'Diagnose on live map' })

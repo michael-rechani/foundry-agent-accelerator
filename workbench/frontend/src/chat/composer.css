@@ -277,6 +277,57 @@
 .composer-area {
   flex-shrink: 0;
 }
+/* Once a conversation exists the composer shrinks so the thread keeps the height. */
+.composer-area.compact {
+  padding-top: 8px;
+  padding-bottom: 10px;
+}
+.composer-area.compact .composer textarea {
+  min-height: 40px;
+  padding: 9px 16px 0;
+  line-height: 1.55;
+}
+.composer-area.compact .composer-toolbar {
+  margin-top: 0;
+  padding: 4px 8px 6px 12px;
+}
+.composer-area.compact .composer-toolbar > div {
+  gap: 6px;
+}
+.composer-area.compact .send-button,
+.composer-area.compact .attach-button,
+.composer-area.compact .mic-button {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+}
+.composer-area.compact .composer-continue {
+  height: 28px;
+}
+.composer-foot {
+  display: block;
+}
+.composer-area.compact .composer-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 16px;
+  margin-top: 4px;
+}
+.composer-area.compact .composer-preview-note,
+.composer-area.compact .composer-privacy {
+  margin: 0;
+}
+.composer-area.compact .composer-privacy {
+  flex: 0 1 auto;
+}
+.composer-area.compact .session-meter {
+  flex: 1 1 auto;
+  margin: 0;
+  padding: 0;
+  border-top: 0;
+}
 .config-status {
   display: flex;
   align-items: center;

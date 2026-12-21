@@ -213,10 +213,11 @@ function TurnFooter({
         <button
           type="button"
           className="answer-trace-btn"
+          title="Open this request on the Troubleshoot live map"
           onClick={() => onInspectTrace?.(turn.result.request_id || undefined)}
         >
           <Network size={12} aria-hidden="true" />
-          <span>Trace live hops</span>
+          <span>See on live map</span>
         </button>
       )}
     </div>

@@ -1799,19 +1799,19 @@ export const LAB_PE_COMPACT_CHIPS: readonly {
 
 export const LAB_TALL_BUS_ENDPOINTS: readonly BusEndpointDef[] = [
   {
-    y: 90,
+    y: 99,
     label: 'Foundry PE',
     tone: 'ai',
     edges: ['e-pe-triage', 'e-triage-pe', 'e-pe-work', 'e-work-pe'],
   },
-  { y: 243, label: 'Cosmos DB PE', tone: 'data', edges: ['e-pe-cosmos'] },
-  { y: 297, label: 'AI Search PE', tone: 'data', edges: ['e-pe-search'] },
+  { y: 329, label: 'Cosmos DB PE', tone: 'data', edges: ['e-pe-cosmos'] },
+  { y: 413, label: 'AI Search PE', tone: 'data', edges: ['e-pe-search'] },
 ]
 
 export const LAB_LANDSCAPE_CALLOUTS: readonly CalloutDef[] = [
-  { x: 162, y: 169, text: 'TLS 1.3 · WAF', tone: 'edge' },
-  { x: 350, y: 140, text: 'ENTRA · ROUTER · MCP', tone: 'comms' },
-  { x: 874, y: 123, text: 'MODEL ROUTER', tone: 'ai' },
+  { x: 162, y: 238, text: 'TLS 1.3 · WAF', tone: 'edge' },
+  { x: 350, y: 270, text: 'ENTRA · ROUTER · MCP', tone: 'comms' },
+  { x: 874, y: 160, text: 'MODEL ROUTER', tone: 'ai' },
 ]
 
 export const LAB_PORTRAIT_CALLOUTS: readonly CalloutDef[] = [
@@ -1820,21 +1820,21 @@ export const LAB_PORTRAIT_CALLOUTS: readonly CalloutDef[] = [
 ]
 
 export const LAB_LANDSCAPE_ROUTES: Record<string, string> = {
-  'e-client-afd': 'M 114 140 L 114 192',
-  'e-afd-aca': 'M 210 205 L 252 205',
-  'e-aca-afd': 'M 252 221 L 210 221',
-  'e-aca-pe': 'M 448 184 L 476 184',
-  'e-pe-aca': 'M 476 202 L 448 202',
+  'e-client-afd': 'M 114 166 L 114 296',
+  'e-afd-aca': 'M 210 316 L 252 316',
+  'e-aca-afd': 'M 252 336 L 210 336',
+  'e-aca-pe': 'M 448 310 L 476 310',
+  'e-pe-aca': 'M 476 330 L 448 330',
   'e-pe-work':
-    'M 628 64 L 638 64 Q 644 64, 644 58 L 644 40 Q 644 34, 650 34 L 994 34 Q 1000 34, 1000 40 L 1000 51',
+    'M 628 66 L 638 66 Q 644 66, 644 60 L 644 40 Q 644 34, 650 34 L 994 34 Q 1000 34, 1000 40 L 1000 56',
   'e-work-pe':
-    'M 964 51 L 964 46 Q 964 42, 960 42 L 656 42 Q 652 42, 652 46 L 652 68 Q 652 72, 648 72 L 628 72',
-  'e-pe-triage': 'M 628 84 L 676 84',
-  'e-triage-pe': 'M 676 100 L 628 100',
-  'e-work-rtr': 'M 964 111 L 964 130',
-  'e-rtr-work': 'M 998 130 L 998 111',
-  'e-pe-cosmos': 'M 628 243 L 676 243',
-  'e-pe-search': 'M 628 297 L 676 297',
+    'M 964 56 L 964 46 Q 964 42, 960 42 L 656 42 Q 652 42, 652 46 L 652 70 Q 652 74, 648 74 L 628 74',
+  'e-pe-triage': 'M 628 90 L 676 90',
+  'e-triage-pe': 'M 676 108 L 628 108',
+  'e-work-rtr': 'M 964 140 L 964 170',
+  'e-rtr-work': 'M 998 170 L 998 140',
+  'e-pe-cosmos': 'M 628 329 L 676 329',
+  'e-pe-search': 'M 628 413 L 676 413',
 }
 
 export const LAB_PORTRAIT_ROUTES: Record<string, string> = {
@@ -1920,9 +1920,9 @@ export const LAB_LAYOUTS: Record<Orientation, LayoutDef> = {
   },
 
   landscape: {
-    viewBox: '0 0 1106 336',
+    viewBox: '0 0 1106 472',
     w: 1106,
-    h: 336,
+    h: 472,
     zones: [
       {
         id: 'z-edge',
@@ -1931,7 +1931,7 @@ export const LAB_LAYOUTS: Record<Orientation, LayoutDef> = {
         x: 8,
         y: 8,
         w: 212,
-        h: 320,
+        h: 456,
         zoneTone: 'work',
         dashed: true,
       },
@@ -1942,7 +1942,7 @@ export const LAB_LAYOUTS: Record<Orientation, LayoutDef> = {
         x: 240,
         y: 8,
         w: 398,
-        h: 320,
+        h: 456,
         zoneTone: 'work',
       },
       {
@@ -1952,7 +1952,7 @@ export const LAB_LAYOUTS: Record<Orientation, LayoutDef> = {
         x: 662,
         y: 8,
         w: 436,
-        h: 176,
+        h: 250,
         zoneTone: 'paas',
       },
       {
@@ -1960,25 +1960,25 @@ export const LAB_LAYOUTS: Record<Orientation, LayoutDef> = {
         title: 'PRIVATE DATA & KNOWLEDGE',
         cidr: 'Private Endpoints',
         x: 662,
-        y: 192,
+        y: 266,
         w: 436,
-        h: 136,
+        h: 198,
         zoneTone: 'data',
       },
     ],
     nodes: {
-      client: { x: 18, y: 64, w: 192, h: 76 },
-      frontdoor: { x: 18, y: 192, w: 192, h: 76 },
+      client: { x: 18, y: 70, w: 192, h: 96 },
+      frontdoor: { x: 18, y: 296, w: 192, h: 96 },
 
-      aca: { x: 252, y: 152, w: 196, h: 82 },
-      pebus: { x: 476, y: 38, w: 152, h: 282 },
+      aca: { x: 252, y: 290, w: 196, h: 96 },
+      pebus: { x: 476, y: 38, w: 152, h: 418 },
 
-      triage: { x: 676, y: 51, w: 194, h: 60 },
-      workers: { x: 890, y: 51, w: 194, h: 60 },
-      router: { x: 676, y: 130, w: 408, h: 46 },
+      triage: { x: 676, y: 56, w: 194, h: 84 },
+      workers: { x: 890, y: 56, w: 194, h: 84 },
+      router: { x: 676, y: 170, w: 408, h: 58 },
 
-      cosmos: { x: 676, y: 220, w: 408, h: 46 },
-      search: { x: 676, y: 274, w: 408, h: 46 },
+      cosmos: { x: 676, y: 300, w: 408, h: 58 },
+      search: { x: 676, y: 384, w: 408, h: 58 },
     },
   },
 }

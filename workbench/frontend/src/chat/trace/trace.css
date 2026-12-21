@@ -4,6 +4,7 @@
    the trace is closed. With the activity details open it drops below them. */
 .trace-drawer.is-open {
   margin: 0 0 12px;
+  scroll-margin-block: 8px;
 }
 .trace-open {
   display: inline-flex;
@@ -47,6 +48,8 @@
   --trace-amber: light-dark(#b86e00, #f0b429);
   --trace-red: light-dark(#c42b1c, #ff7a70);
   --trace-neutral: var(--muted);
+  /* Each pane scrolls on its own once the trace outgrows most of the window. */
+  --trace-pane-height: clamp(280px, 56dvh, 640px);
   margin-top: 8px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -124,6 +127,8 @@
 }
 .trace-tree-pane {
   min-width: 0;
+  max-height: var(--trace-pane-height);
+  overflow-y: auto;
   border-right: 1px solid var(--line);
 }
 .trace-axis {
@@ -143,8 +148,7 @@
   font-size: 10px;
 }
 .trace-tree {
-  max-height: 360px;
-  overflow-y: auto;
+  overflow: visible;
 }
 
 .trace-row {
@@ -328,6 +332,8 @@
 
 .trace-detail {
   min-width: 0;
+  max-height: var(--trace-pane-height);
+  overflow-y: auto;
   padding: 10px 12px;
 }
 .trace-detail-head {

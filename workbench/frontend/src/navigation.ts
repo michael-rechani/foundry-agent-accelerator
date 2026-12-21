@@ -47,8 +47,26 @@ export const evaluateViews: View[] = [
 ]
 export const tryViews: View[] = ['chat', 'voice']
 export const buildViews: View[] = ['build', 'create', 'created']
-// Everything that belongs to the Agent library destination.
-export const libraryViews: View[] = ['library', ...tryViews, ...buildViews]
+// Everything that belongs to the Agent library destination. Voice Live is a
+// Chat tab, so it stays out of this list.
+export const libraryViews: View[] = ['library', ...buildViews]
+
+export type NavItem =
+  | 'chat'
+  | 'evaluate'
+  | 'library'
+  | 'architecture'
+  | 'operations'
+  | 'log'
+  | 'history'
+
+// The sidebar item that is highlighted for a view.
+export function activeNavItem(view: View): NavItem {
+  if (tryViews.includes(view)) return 'chat'
+  if (evaluateViews.includes(view)) return 'evaluate'
+  if (libraryViews.includes(view)) return 'library'
+  return view as NavItem
+}
 
 // Breadcrumb trail for the top bar: section, then page.
 export const crumbs: Record<View, [string, string]> = {
@@ -57,8 +75,8 @@ export const crumbs: Record<View, [string, string]> = {
   trends: ['Evaluate', 'Trends'],
   performance: ['Evaluate', 'Performance & pricing'],
   library: ['Agent library', 'Agents'],
-  chat: ['Agent library', 'Chat'],
-  voice: ['Agent library', 'Voice Live'],
+  chat: ['Chat', 'Conversation'],
+  voice: ['Chat', 'Voice Live'],
   build: ['Agent library', 'Design in plain English'],
   create: ['Agent library', 'Start from a template'],
   created: ['Agent library', 'Published agents'],

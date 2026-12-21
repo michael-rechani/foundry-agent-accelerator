@@ -14,7 +14,7 @@ import {
 } from 'lucide-react'
 import { FoundryLink } from './FoundryLink'
 import type { SavedChat } from './HistoryView'
-import { evaluateViews, libraryViews } from './navigation'
+import { activeNavItem } from './navigation'
 
 // How many saved chats show under Chat.
 const recentChatLimit = 3
@@ -44,7 +44,6 @@ type Item = {
   enabled?: boolean
   count?: number
   alertCount?: number
-  current?: boolean
   onSelect?: () => void
 }
 
@@ -139,13 +138,11 @@ export function ChatSidebar({
           view: 'evaluate',
           label: 'Evaluate',
           icon: FlaskConical,
-          current: evaluateViews.includes(view),
         },
         {
           view: 'library',
           label: 'Agent library',
           icon: Library,
-          current: libraryViews.includes(view) && view !== 'chat',
         },
         {
           view: 'architecture',
@@ -249,9 +246,7 @@ export function ChatSidebar({
                       key={item.view}
                       disabled={item.enabled === false}
                       aria-current={
-                        (item.current ?? view === item.view)
-                          ? 'page'
-                          : undefined
+                        item.view === activeNavItem(view) ? 'page' : undefined
                       }
                       onClick={() =>
                         choose(item.onSelect ?? (() => onView(item.view)))
