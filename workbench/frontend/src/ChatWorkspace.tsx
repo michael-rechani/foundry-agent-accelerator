@@ -715,6 +715,19 @@ export default function ChatWorkspace() {
     }
   }
 
+  const onEvaluateAgent =
+    view === 'chat' &&
+    agent &&
+    !designing &&
+    !isPreview &&
+    agent.id !== autoRouteAgent?.id
+      ? () => {
+          setEvaluateReportId('')
+          setEvaluateAgent(agent.id)
+          setView('evaluate')
+        }
+      : undefined
+
   return (
     <div
       className={`chat-app${config?.agent_creation ? ' has-creation' : ''}${presenting ? ' presenter-view' : ''}${hood ? ' under-the-hood' : ''}`}
@@ -816,19 +829,6 @@ export default function ChatWorkspace() {
           onExport={exportChat}
           onCreateThis={createThis}
           onAboutOpen={() => setScorecardsRequested(true)}
-          onEvaluate={
-            view === 'chat' &&
-            agent &&
-            !designing &&
-            !isPreview &&
-            agent.id !== autoRouteAgent?.id
-              ? () => {
-                  setEvaluateReportId('')
-                  setEvaluateAgent(agent.id)
-                  setView('evaluate')
-                }
-              : undefined
-          }
         />
 
         {config && (view === 'chat' || view === 'voice') && (
@@ -1045,6 +1045,7 @@ export default function ChatWorkspace() {
           benchmarkModels={isPreview ? benchmark.models : []}
           defaultModel={benchmark.defaultModel}
           selectedModel={selectedModel}
+          onEvaluate={onEvaluateAgent}
           onSelectModel={(model) =>
             setModelChoice({ key: benchmarkKey, model })
           }

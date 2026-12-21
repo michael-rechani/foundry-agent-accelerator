@@ -1,0 +1,234 @@
+/* Chat polish: agent strip, turns, per-turn footer, code blocks and composer.
+   Built on the --lab-* surface tokens. Desktop only. */
+.chat-strip {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 4px 28px;
+  border-bottom: 1px solid var(--line-hairline);
+  background: var(--lab-page);
+}
+.chat-strip-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--accent-line);
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.chat-strip-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-strip-model,
+.turn-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 2px 8px;
+  border: 1px solid var(--lab-card-line);
+  border-radius: 999px;
+  background: var(--lab-inset);
+  color: var(--text-secondary);
+  font: 11px/1.45 var(--mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.chat-strip-model {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chat-strip-model svg,
+.turn-chip svg {
+  color: var(--muted);
+}
+.chat-strip-evaluate {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--accent-line);
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background var(--dur-ui) var(--ease-ui),
+    border-color var(--dur-ui) var(--ease-ui),
+    color var(--dur-ui) var(--ease-ui);
+}
+.chat-strip-evaluate:hover {
+  border-color: var(--accent-fill);
+  background: var(--accent-fill);
+  color: var(--on-accent);
+}
+
+/* Turns: the person's message sits on the right, the agent's reply on a card. */
+.turn {
+  padding-bottom: 14px;
+}
+.user-message {
+  margin-bottom: 12px;
+  border-radius: var(--lab-radius) var(--lab-radius) 4px var(--lab-radius);
+  border-color: var(--accent-line);
+  padding: 8px 15px 9px;
+}
+.message-author {
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.assistant-message {
+  padding: 10px 16px 4px;
+  border: 1px solid var(--lab-card-line);
+  border-radius: var(--lab-radius);
+  background: var(--lab-card-bg);
+  box-shadow: var(--lab-shadow);
+}
+.assistant-message.is-streaming {
+  padding-bottom: 18px;
+}
+.assistant-heading .agent-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+}
+.assistant-heading > strong {
+  padding: 2px 9px;
+  border: 1px solid var(--accent-line);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.assistant-heading > span:last-child {
+  font-variant-numeric: tabular-nums;
+}
+.turn-bottom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 10px;
+  margin-top: 4px;
+  padding-top: 3px;
+  border-top: 1px solid var(--line-hairline);
+}
+.turn-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.turn-footer .answer-trace-btn {
+  transition:
+    background var(--dur-ui) var(--ease-ui),
+    border-color var(--dur-ui) var(--ease-ui),
+    color var(--dur-ui) var(--ease-ui);
+}
+.turn-bottom .response-tools {
+  margin: 0 0 0 auto;
+}
+
+/* Code blocks stay readable: mono, tinted well, scroll instead of wrapping. */
+.message-markdown pre {
+  padding: 12px 16px;
+  border-color: var(--lab-card-line);
+  border-radius: 10px;
+  background: var(--lab-inset);
+  white-space: pre;
+  overflow-x: auto;
+  overflow-wrap: normal;
+  tab-size: 2;
+}
+.message-markdown pre code {
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+.message-markdown :not(pre) > code {
+  border: 1px solid var(--line-hairline);
+  background: var(--lab-inset);
+}
+
+/* Composer */
+.composer-area {
+  padding-top: 14px;
+}
+.composer {
+  border-color: var(--lab-card-line);
+  border-radius: 16px;
+  box-shadow: var(--lab-shadow);
+  transition:
+    border-color var(--dur-ui) var(--ease-ui),
+    box-shadow var(--dur-ui) var(--ease-ui);
+}
+.composer:focus-within {
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 3px var(--accent-glow),
+    var(--lab-shadow);
+}
+.composer-toolbar {
+  border-top: 1px solid var(--line-hairline);
+  margin-top: 4px;
+  padding-top: 8px;
+}
+.attach-button,
+.mic-button {
+  border-color: var(--lab-card-line);
+  transition:
+    background var(--dur-ui) var(--ease-ui),
+    border-color var(--dur-ui) var(--ease-ui),
+    color var(--dur-ui) var(--ease-ui);
+}
+.attach-button:hover:not(:disabled),
+.mic-button:hover {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+.send-button {
+  transition:
+    background var(--dur-ui) var(--ease-ui),
+    transform var(--dur-ui) var(--ease-ui);
+}
+.send-button:not(:disabled):hover {
+  transform: translateY(-1px);
+}
+.send-button:disabled {
+  background: var(--lab-inset);
+  color: var(--muted);
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-strip-evaluate,
+  .turn-footer .answer-trace-btn,
+  .composer,
+  .attach-button,
+  .mic-button,
+  .send-button {
+    transition: none;
+  }
+  .send-button:not(:disabled):hover {
+    transform: none;
+  }
+}

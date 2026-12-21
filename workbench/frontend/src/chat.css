@@ -22,6 +22,7 @@
 @import './chat/catalog.css';
 @import './chat/metrics.css';
 @import './chat/history.css';
+@import './chat/lab-chat.css';
 @import './chat/motion.css';
 @import './chat/responsive.css';
 @import './chat/performance.css';

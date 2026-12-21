@@ -17,6 +17,7 @@ import { ArchitectureRecentRequests } from './ArchitectureRecentRequests'
 import { ArchitectureSvgCanvas } from './ArchitectureSvgCanvas'
 import { ArchitectureWalkthroughBar } from './ArchitectureWalkthroughBar'
 import './architecture.css'
+import './lab-troubleshoot.css'
 import {
   DEFAULT_ARCH_MODE,
   DEFAULT_SCENARIO_INDEX,
