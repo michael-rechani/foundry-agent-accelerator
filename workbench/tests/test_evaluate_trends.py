@@ -353,11 +353,14 @@ class EventTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         await self.run_to_the_end(self.telemetry)
         metrics = {metric.name: metric for scope in self.reader.get_metrics_data().resource_metrics
                    for part in scope.scope_metrics for metric in part.metrics}
-        self.assertEqual(set(metrics), {"evaluate.runs", "evaluate.reply.duration", "evaluate.cost.per_100_conversations"})
+        self.assertEqual(set(metrics), {
+            "evaluate.runs", "evaluate.reply.duration", "evaluate.cost.per_100_conversations",
+            "evaluate.pass_rate", "evaluate.cases"})
         for metric in metrics.values():
             for point in metric.data.data_points:
                 self.assertLessEqual(set(point.attributes), {
-                    "gen_ai.agent.name", "evaluate.test_set.id", "evaluate.run.outcome", "evaluate.reply.kind"})
+                    "gen_ai.agent.name", "evaluate.test_set.id", "evaluate.run.outcome", "evaluate.reply.kind",
+                    "gen_ai.request.model"})
         self.assertEqual(metrics["evaluate.runs"].data.data_points[0].value, 1)
 
     async def test_nothing_is_sent_when_telemetry_is_off(self):

@@ -80,6 +80,10 @@ Only real provider-reported `gen_ai.response.model`,
 `gen_ai.usage.input_tokens`, and `gen_ai.usage.output_tokens` values are
 recorded—never client-side estimates or fabricated counts.
 
+The Lab also records low-cardinality metrics (chat turns, reply time, tokens,
+list-price cost, errors, and evaluation runs) and can send them to any OTLP
+endpoint. See [Lab telemetry metrics](lab-telemetry.md).
+
 ### Strict metadata-only enforcement
 
 - No prompts, replies, system instructions, document text, or tool call

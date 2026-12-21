@@ -89,8 +89,10 @@ unless the optional log reader below answered, when it is `telemetry`.
 When Application Insights is already turned on (`APPLICATIONINSIGHTS_CONNECTION_STRING`), each finished Lab run
 sends one `evaluate.run.completed` event. It holds only the run id, agent id, test set id, case count, pass rate,
 typical and slow reply times, cost per 100 conversations, blocked count, outcome and finish time. It never holds
-questions, replies, names, emails or tokens. The same switch also sends a run counter and histograms of reply time and
-cost, labelled only by agent, test set and outcome. Nothing is sent when telemetry is off, and no new setting is needed.
+questions, replies, names, emails or tokens. The same switch also sends a run counter and histograms of reply time,
+cost and pass rate, plus case and blocked counters, labelled only by agent, test set, outcome and model. Nothing is sent
+when telemetry is off, and no new setting is needed. The metric list and how to send them to an OTLP endpoint are in
+[Lab telemetry metrics](lab-telemetry.md).
 
 ### Optional log reader
 
