@@ -1,10 +1,16 @@
 import { expect, test } from '@playwright/test'
-import { docsScreenshot, guidedReview, registry } from './fixtures'
+import { guidedReview, registry } from './fixtures'
 import { catalog, scorecards } from './helpers/catalog'
 import { foundryPortal, labConfig } from './helpers/lab-config'
 import { mockApi } from './helpers/mock-api'
 import { openDetails, openWorkspace, send } from './helpers/chat-lab'
-import { hoodSwitch, waitForLab } from './helpers/navigation'
+import {
+  hoodSwitch,
+  landingActions,
+  openChat,
+  tryExampleWithAgent,
+  waitForLab,
+} from './helpers/navigation'
 
 test('shared privacy notice is visible before sending or saving', async ({
   page,
@@ -42,10 +48,7 @@ test('shared privacy notice is visible before sending or saving', async ({
 test('preview chat does not promise shared persistence', async ({ page }) => {
   await openWorkspace(page, { preview: true, startup: true })
   await expect(
-    page.getByRole('heading', {
-      level: 1,
-      name: 'Try Microsoft Foundry agents',
-    }),
+    page.getByRole('heading', { level: 1, name: guidedReview.label }),
   ).toBeVisible()
   await expect(page.locator('#chat-privacy')).toHaveCount(0)
 })
@@ -66,10 +69,7 @@ test('composer says that Enter sends and Shift+Enter adds a line', async ({
 test('local preview does not claim that Enter sends', async ({ page }) => {
   await openWorkspace(page, { preview: true, startup: true })
   await expect(
-    page.getByRole('heading', {
-      level: 1,
-      name: 'Try Microsoft Foundry agents',
-    }),
+    page.getByRole('heading', { level: 1, name: guidedReview.label }),
   ).toBeVisible()
   await expect(page.locator('#composer-hint')).toHaveCount(0)
 })
@@ -81,10 +81,7 @@ test('local preview offers Copy prompt instead of a Send that cannot work', asyn
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   const state = await openWorkspace(page, { preview: true, startup: true })
   await expect(
-    page.getByRole('heading', {
-      level: 1,
-      name: 'Try Microsoft Foundry agents',
-    }),
+    page.getByRole('heading', { level: 1, name: guidedReview.label }),
   ).toBeVisible()
   const box = page.getByRole('textbox', { name: 'Message' })
   const copy = page.getByRole('button', { name: 'Copy prompt' })
@@ -120,10 +117,7 @@ test('chat starts with focused controls and preserves drafts when choosing an ag
 }) => {
   const state = await openWorkspace(page)
   await expect(
-    page.getByRole('heading', {
-      level: 1,
-      name: 'Try Microsoft Foundry agents',
-    }),
+    page.getByRole('heading', { level: 1, name: guidedReview.label }),
   ).toBeVisible()
   await expect(page.locator('.agent-picker .agent-name')).toHaveText(
     'Customer Support',
@@ -169,7 +163,7 @@ test('chat starts with focused controls and preserves drafts when choosing an ag
 
 test('default helper explains its job and offers example tasks without auto-sending', async ({
   page,
-}, testInfo) => {
+}) => {
   const state = await openWorkspace(page, {
     config: {
       agents: registry,
@@ -187,9 +181,11 @@ test('default helper explains its job and offers example tasks without auto-send
   await expect(page.locator('.chat-welcome')).not.toContainText(
     'You are using an existing agent, not creating one',
   )
-  await expect(
-    page.getByRole('region', { name: 'Available agents' }),
-  ).toContainText(guidedReview.description)
+  await expect(page.locator('.chat-welcome')).toContainText(
+    guidedReview.description,
+  )
+  await expect(page.locator('.showcase-tile')).toHaveCount(0)
+  await expect(landingActions(page)).toBeVisible()
   await page.locator('.agent-about > summary').click()
   const infoPanel = page.getByRole('complementary', {
     name: 'Selected agent guide',
@@ -221,10 +217,6 @@ test('default helper explains its job and offers example tasks without auto-send
   await expect(
     page.getByRole('region', { name: 'Describe the job' }),
   ).toHaveCount(0)
-  await docsScreenshot(page, testInfo, 'demo-starters.png')
-  await page.emulateMedia({ colorScheme: 'dark' })
-  await docsScreenshot(page, testInfo, 'demo-starters-dark.png')
-  await page.emulateMedia({ colorScheme: 'light' })
   const editor = page.getByRole('textbox', { name: 'Message', exact: true })
   for (const prompt of guidedReview.prompts) {
     await page.getByRole('button', { name: prompt.label, exact: true }).click()
@@ -347,21 +339,18 @@ test('composer grows within viewport bounds and shrinks again', async ({
   expect((await editor.boundingBox())!.height).toBeLessThan(grown.height)
 })
 
-test('Try example confirms before replacing a typed draft on the already-selected agent', async ({
+test('Try example from the library confirms before replacing a typed draft on the already-selected agent', async ({
   page,
 }) => {
   await openWorkspace(page)
   const editor = page.getByRole('textbox', { name: 'Message', exact: true })
   await editor.fill('My unsent custom question')
-  await page
-    .locator('.showcase-tile')
-    .first()
-    .getByRole('button', { name: 'Try example' })
-    .click()
+  await tryExampleWithAgent(page, guidedReview.label)
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible()
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect(dialog).toBeHidden()
+  await openChat(page)
   await expect(editor).toHaveValue('My unsent custom question')
 })
 

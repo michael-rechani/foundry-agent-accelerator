@@ -18,8 +18,9 @@ limits, and configuration loading behave.
 
 ## Conversations
 
-The Lab opens on **Evaluate** (`/#experiments`); a bare URL and `/#start` open it
-too. Bookmark `/#experiments` for **Evaluate** > **Experiments**, `/#performance`
+The Lab opens on **Chat** (`/#chat`), including a bare URL or empty hash.
+Explicit `/#evaluate` and legacy `/#start` links open **Evaluate an agent**.
+Bookmark `/#experiments` for **Evaluate** > **Experiments**, `/#performance`
 for **Evaluate** > **Performance & pricing**, `/#library` for **Agent library**,
 `/#chat` for **Chat**, `/#voice` for **Voice Live** (both reached from the
 library's **Chat** and **Voice** actions), `/#build` for **Agent library** >
@@ -29,15 +30,15 @@ for **Overview**, `/#architecture` (or `/#troubleshoot`) for sidebar
 **Troubleshoot**, `/#logs` for **Request log**, and `/#history` for **Recent
 chats** / **Shared history**. Unknown bookmarks (`/#agents`, `/#demos`,
 `/#reviews`, `/#projects`, `/#addons`, and `/#review-...`) fall back gracefully
-to **Evaluate** (`/#experiments`). Entering a view never publishes
+to **Chat**. Entering a view never publishes
 anything or invokes a model.
 
 ### Navigation and views
 
 | UI label | What it does | Important limits |
 | --- | --- | --- |
-| **Evaluate** (`/#experiments`) | Default landing page with **Experiments** and **Performance & pricing** tabs. Always visible in the sidebar. | See [Experiments](experiments.md). The page only reads saved reports; it never runs a test or calls Azure. |
-| **Agent library** (`/#library`) | Lists the four cross-sector flagship agents, **Let the Lab choose** (**Auto-Route**), and any published agents. Each row shows the name, a one-line purpose, the kind (Hosted or Prompt), and **Chat**, **Voice** (**Customer Support** and **Purchasing & Orders** only), and **Evaluate** actions. **New agent** opens **Design in plain English**. | Expected findings are examples to verify, not live model results. The Lab never sends a sample automatically, and hidden, failed, or unavailable agents can't be invoked through the Lab API. |
+| **Evaluate** (`/#evaluate`) | Guided evaluation setup, with **Experiments**, **Trends**, and **Performance & pricing** tabs. Always visible in the sidebar. | When running is disabled, an early notice links to the read-only reference reports in [Experiments](experiments.md). Starting a run is separately gated and cost-capped. |
+| **Agent library** (`/#library`) | Lists the four cross-sector flagship agents, **Let the Lab choose** (**Auto-Route**), and any published agents. Each row offers **Try example** when a bundled example exists, otherwise **Chat**. **Chat** remains a secondary action with examples; **More actions** discloses **Voice** (supported samples only), **Evaluate**, and **Customize** when available. **New agent** opens **Design in plain English**. | **Available to try** describes catalog availability, not measured runtime health. Expected findings are examples to verify, not live model results. The Lab never sends a sample automatically, and hidden, failed, or unavailable agents can't be invoked through the Lab API. |
 | **Chat** (`/#chat`) and **Voice Live** (`/#voice`) | **Chat** is the first sidebar item, with a **New chat** button beside it. When history is on, the three latest saved chats sit under it. **Chat** and **Voice Live** can also be opened from the library's **Chat** and **Voice** actions, and show a **Chat** \| **Voice Live** switch. | Same limits as the library: samples are never sent automatically. |
 | **Auto-Route (`Let the Lab choose`)** | Default routing mode in **Chat** when at least two standalone specialists are visible, replacing the retired hosted Coordinator agent. Classifies a bounded excerpt (`<= 400` chars) via the configured triage model. | Returns `direct` single-specialist dispatch over live SSE, parallel domain-scoped `multi` coordination across 2–3 specialists (with merged verified receipts and attributed `### <Specialist>` sections), or a conversational `clarify` turn with one-tap specialist chips. Falls back deterministically on triage timeout or error. |
 | **Agent library > Design in plain English** (`/#build`) | Free-form **Agent designer** studio (**What do you want to build?**) paired with the [Split-Pane Live Agent Canvas](agent-creation.md#split-pane-live-agent-canvas-and-bundle-remix), draft testing, `.agent-bundle.zip` import/export, and inline publication. | Chat never edits an existing agent's tools, instructions, or runtime configuration. After the first reply, **Save** (when history is enabled) and **Export** appear in the header. Nothing saves automatically. Each message calls the model and may incur cost. When an idea is clear enough, the designer emits an **agent spec** card in the canvas with **Download agent spec**, **Download ready-to-deploy agent** (`.agent-bundle.zip`), **Test this draft first** (for template-matched specs when library previews are on), and **Create this agent here** / **Review prompt-only agent** (when creation is on; publishes Hosted Agents for tool-using templates or zero-container native Foundry Prompt Agents for prompt-only setups after operator/Entra and cost confirmation). |
@@ -96,7 +97,9 @@ reverified.
 
 | UI label | What it does |
 | --- | --- |
-| **Try example** | Fills the composer with the flagship agent's sample input without submitting. |
+| **Try a sample agent** | On the empty Chat start screen, opens the **Agent library**. Each ready-made agent there has **Chat**, **Try example**, **Voice**, **Evaluate** and **Customize** actions. |
+| **Import an agent** | On the empty Chat start screen (when the designer is on), opens the file chooser for an exported `.agent-bundle.zip` or `.foundry-agent.json` and loads it into the **Live Agent Canvas** to review and remix. Nothing is published and nothing in the file runs. |
+| **Try example** | In the **Agent library**, opens a new chat and fills the composer with that agent's sample input without submitting. |
 | **Help me get started** | Asks what to supply and what the selected agent will do. It doesn't explain how to create an agent. |
 | **About this agent** | In the Chat header, opens an on-demand popover explaining what to give the agent, what it returns, how it works, what it won't do, and the reply limit—keeping full width for the conversation. |
 

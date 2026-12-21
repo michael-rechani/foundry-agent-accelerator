@@ -4,7 +4,13 @@ import { catalog } from './helpers/catalog'
 import { labConfig } from './helpers/lab-config'
 import { expectFitsViewport } from './helpers/layout'
 import { mockApi } from './helpers/mock-api'
-import { hoodSwitch, tryNav, waitForLab } from './helpers/navigation'
+import {
+  hoodSwitch,
+  openAgentLibrary,
+  revealAgentActions,
+  tryNav,
+  waitForLab,
+} from './helpers/navigation'
 import type { VoiceConfig } from '../src/voice/voice-types'
 
 const defaultVoiceConfig: VoiceConfig = {
@@ -93,7 +99,10 @@ test('opens Voice Live from the Agent library, switches agents, and fits desktop
     page.getByRole('heading', { level: 1, name: 'Voice Live Studio' }),
   ).toBeVisible()
   await expect(page.getByTestId('voice-availability-badge')).toContainText(
-    'Demo mode (local preview)',
+    'Sample call (simulated)',
+  )
+  await expect(page.locator('.voice-header-copy')).toContainText(
+    'Live voice is not enabled here.',
   )
   await expect(
     page.getByRole('button', { name: 'Start live mic call' }),
@@ -118,6 +127,53 @@ test('opens Voice Live from the Agent library, switches agents, and fits desktop
   await expect(page.getByLabel('Session meter')).toBeVisible()
   await expectFitsViewport(page)
 })
+
+for (const live of [false, true]) {
+  test(`voice availability is honest with live voice ${live ? 'enabled' : 'disabled'} and starts no media`, async ({
+    page,
+  }) => {
+    const sockets: string[] = []
+    const microphoneAttempts: string[] = []
+    page.on('websocket', (socket) => sockets.push(socket.url()))
+    page.on('console', (message) => {
+      if (message.text() === 'Unexpected microphone request')
+        microphoneAttempts.push(message.text())
+    })
+    await page.addInitScript(() => {
+      navigator.mediaDevices.getUserMedia = async () => {
+        console.error('Unexpected microphone request')
+        throw new Error('Microphone capture is forbidden in this test')
+      }
+    })
+    await openVoiceStudio(page, {
+      voiceConfig: {
+        ...defaultVoiceConfig,
+        live_available: live,
+        reason: live ? null : 'voice_live_not_configured',
+      },
+    })
+    await expect(page.locator('.voice-agent-strip')).toHaveAttribute(
+      'aria-busy',
+      'false',
+    )
+    await expect(page.getByTestId('voice-availability-badge')).toHaveText(
+      live ? 'Live Foundry Voice' : 'Sample call (simulated)',
+    )
+    await expect(
+      page.getByText('Live voice is not enabled here.', { exact: false }),
+    ).toHaveCount(live ? 0 : 1)
+    if (live)
+      await expect(
+        page.getByRole('button', { name: 'Start live mic call' }),
+      ).toBeEnabled()
+    else
+      await expect(
+        page.getByRole('button', { name: 'Start live mic call' }),
+      ).toBeDisabled()
+    expect(sockets).toEqual([])
+    expect(microphoneAttempts).toEqual([])
+  })
+}
 
 test('streams a simulated call over WebSocket with live tool receipts, meter, and copyable unsent draft', async ({
   page,
@@ -644,7 +700,7 @@ test('falls back cleanly when /api/voice/config returns 404 and runs local simul
 }) => {
   await openVoiceStudio(page, { voiceConfig: '404' })
   await expect(page.getByTestId('voice-availability-badge')).toContainText(
-    'Demo mode (local preview)',
+    'Sample call (simulated)',
   )
   await page.getByRole('button', { name: 'Play sample call' }).click()
   await expect(page.getByLabel('Live transcript')).toContainText(
@@ -873,7 +929,7 @@ test('captures Voice Live Studio docs screenshots in light and dark themes', asy
   await page.emulateMedia({ colorScheme: 'light' })
 })
 
-test('keeps newly selected voice agent after opening from a non-default Try tile and formats mic errors plainly', async ({
+test('keeps newly selected voice agent after opening from the Agent library and formats mic errors plainly', async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -909,10 +965,11 @@ test('keeps newly selected voice agent after opening from a non-default Try tile
   await expect(page.locator('.welcome-data-boundary')).toContainText(
     'Use fictional data. No connection to your systems.',
   )
-  const purchasingCard = page
-    .locator('.showcase-tile')
-    .filter({ hasText: 'Purchasing & Orders' })
-  await purchasingCard.getByRole('button', { name: 'Voice Live' }).click()
+  await openAgentLibrary(page)
+  await revealAgentActions(page, 'Purchasing & Orders')
+  await page
+    .getByRole('button', { name: 'Voice with Purchasing & Orders' })
+    .click()
   await expect(page).toHaveURL(/#voice$/)
   await expect(page.locator('.voice-header')).toContainText(
     'Use fictional data. No connection to your systems.',

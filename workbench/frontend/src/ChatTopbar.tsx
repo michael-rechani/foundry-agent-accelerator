@@ -138,6 +138,7 @@ export function ChatTopbar({
             title="Open navigation"
             aria-label="Open navigation"
             aria-expanded={mobileNavOpen}
+            aria-controls="workspace-sidebar"
             onClick={onToggleMobileNav}
           >
             <Menu size={18} aria-hidden="true" />

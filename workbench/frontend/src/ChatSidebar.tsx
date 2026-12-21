@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import {
   Activity,
   FlaskConical,
@@ -110,13 +110,68 @@ export function ChatSidebar({
   onHistory: () => void
   onHood: (on: boolean) => void
 }) {
+  const sidebarRef = useRef<HTMLElement>(null)
+  const closeRef = useRef<HTMLButtonElement>(null)
+  const backdropRef = useRef<HTMLButtonElement>(null)
+
   useEffect(() => {
     if (!mobileOpen || !onCloseMobile) return
+    const sidebar = sidebarRef.current
+    const close = closeRef.current
+    if (!sidebar || !close) return
+    const opener = document.activeElement
+    const backdrop = backdropRef.current
+    const drawerVisible = () => close.getClientRects().length > 0
+    if (!drawerVisible()) {
+      onCloseMobile()
+      return
+    }
+    close.focus()
+    const onResize = () => {
+      if (!drawerVisible()) onCloseMobile()
+    }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onCloseMobile()
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onCloseMobile()
+      } else if (event.key === 'Tab') {
+        const controls = Array.from(
+          sidebar.querySelectorAll<HTMLElement>(
+            'button:not(:disabled), a[href], input:not(:disabled), summary, [tabindex="0"]',
+          ),
+        ).filter(
+          (node) =>
+            node.getClientRects().length > 0 &&
+            getComputedStyle(node).visibility !== 'hidden',
+        )
+        const first = controls[0]
+        const last = controls.at(-1)
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault()
+          last?.focus()
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault()
+          first?.focus()
+        }
+      }
     }
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    window.addEventListener('resize', onResize)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('resize', onResize)
+      const active = document.activeElement
+      if (
+        active === document.body ||
+        active === backdrop ||
+        (active && sidebar.contains(active))
+      ) {
+        if (opener instanceof HTMLElement && opener.getClientRects().length)
+          opener.focus()
+        else
+          sidebar.querySelector<HTMLElement>('[aria-current="page"]')?.focus()
+      }
+    }
   }, [mobileOpen, onCloseMobile])
 
   const sections: {
@@ -191,13 +246,21 @@ export function ChatSidebar({
     <>
       {mobileOpen && (
         <button
+          ref={backdropRef}
           type="button"
           className="sidebar-backdrop"
           aria-label="Close navigation"
           onClick={onCloseMobile}
         />
       )}
-      <aside className={`chat-sidebar${mobileOpen ? ' open' : ''}`}>
+      <aside
+        ref={sidebarRef}
+        id="workspace-sidebar"
+        className={`chat-sidebar${mobileOpen ? ' open' : ''}`}
+        role={mobileOpen ? 'dialog' : undefined}
+        aria-modal={mobileOpen ? true : undefined}
+        aria-label={mobileOpen ? 'Workspace navigation' : undefined}
+      >
         <div className="chat-brand-row">
           <div className="chat-brand">
             <span className="brand-mark" aria-hidden="true">
@@ -207,6 +270,7 @@ export function ChatSidebar({
           </div>
           {onCloseMobile && (
             <button
+              ref={closeRef}
               type="button"
               className="chat-icon sidebar-close"
               aria-label="Close navigation"

@@ -1,6 +1,6 @@
 import { type Page, expect, test } from '@playwright/test'
 import { agent, openWorkspace } from './helpers/chat-lab'
-import { openBuild } from './helpers/navigation'
+import { landingActions, openBuild } from './helpers/navigation'
 
 declare global {
   interface Window {
@@ -158,7 +158,7 @@ test('hides agent-spec JSON while streaming in Agent Designer and shows the blue
     },
     startup: true,
   })
-  await expect(page.locator('.try-showcase')).toBeVisible()
+  await expect(landingActions(page)).toBeVisible()
   await openBuild(page)
   await expect(page.locator('.chat-welcome h1')).toHaveText(
     'Design a new agent',

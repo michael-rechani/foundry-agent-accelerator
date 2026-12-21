@@ -24,7 +24,7 @@ export function viewForHash(hash: string): View {
   return (
     (Object.keys(viewHashes) as View[]).find(
       (view) => viewHashes[view] === base,
-    ) ?? 'evaluate'
+    ) ?? 'chat'
   )
 }
 

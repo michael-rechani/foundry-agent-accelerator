@@ -163,6 +163,7 @@ export default function ChatWorkspace() {
     return { id: initial, seq: initial ? 1 : 0 }
   })
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const closeMobileNav = useCallback(() => setMobileNavOpen(false), [])
   const [requestedTemplate, setRequestedTemplate] = useState<{
     id: string
     key: number
@@ -522,17 +523,12 @@ export default function ChatWorkspace() {
     )
   }
 
-  function selectShowcaseAgent(agentId: string) {
-    if (busy || historyBusy || agentId === selected) return
-    newChat(agentId)
-  }
-
   function showRecordedAnswer(scenario?: DemoScenario) {
     if (scenario && config?.mode === 'preview')
       void conversation.showRecorded(scenario.templateId, scenario.input)
   }
 
-  function tryShowcaseExample(target: Agent, scenario?: DemoScenario) {
+  function tryAgentExample(target: Agent, scenario?: DemoScenario) {
     if (busy || historyBusy) return
     const input = scenario?.input ?? target.prompts[0]?.text ?? ''
     if (!input) {
@@ -569,7 +565,7 @@ export default function ChatWorkspace() {
     setView('voice')
   }
 
-  function customizeShowcaseAgent(target: Agent) {
+  function customizeAgent(target: Agent) {
     if (busy || historyBusy) return
     if (designer) {
       const matchingTemplate = library.catalog?.templates.find(
@@ -747,7 +743,7 @@ export default function ChatWorkspace() {
         hood={hood}
         foundryPortal={config?.foundry_portal}
         mobileOpen={mobileNavOpen}
-        onCloseMobile={() => setMobileNavOpen(false)}
+        onCloseMobile={closeMobileNav}
         onChat={() => {
           setTraceTarget((prev) => (prev.id ? { ...prev, id: null } : prev))
           setEvaluateReportId('')
@@ -968,6 +964,8 @@ export default function ChatWorkspace() {
             disabled={busy || historyBusy}
             onChat={(item) => newChat(item.id, true)}
             onVoice={openVoiceFor}
+            onTryExample={tryAgentExample}
+            onCustomize={designer || canCreate ? customizeAgent : undefined}
             publishedCount={
               config?.agent_creation ? createdAgents.records.length : undefined
             }
@@ -1054,14 +1052,8 @@ export default function ChatWorkspace() {
           presenting={presenting}
           clean={clean}
           agentLabels={agentLabels}
-          showcaseAgents={view === 'chat' ? availableAgents : []}
-          autoRouteId={autoRouteAgent?.id}
-          onSelectAgent={selectShowcaseAgent}
-          onTryExample={tryShowcaseExample}
-          onOpenVoice={openVoiceFor}
-          onCustomizeAgent={
-            designer || canCreate ? customizeShowcaseAgent : undefined
-          }
+          landing={view === 'chat' && selected === defaultTryAgent}
+          onOpenLibrary={() => setView('library')}
           agentNotice={
             selected.startsWith('created-') && !agent && !createdAgents.loading
               ? createdAgents.error ||

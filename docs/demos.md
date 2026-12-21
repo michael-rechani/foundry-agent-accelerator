@@ -87,11 +87,11 @@ benchmark run.
 Lead with **Finance & Billing** (`STMT-4418` for `Riverside Community Center`,
 `ACCT-BILL-501`, checked against signed agreement and `FIN-DEMO-CTRL`).
 
-<img alt="The Try Microsoft Foundry agents welcome view in Chat showing four flagship agent cards with Try example and Customize actions plus the composer ready without submitting automatically" src="images/screenshots/lab-chat-start-dark.png">
+<img alt="The Lab's chat start screen: a message box for basic questions, with a Try a sample agent tile and an Import an agent tile beneath it" src="images/screenshots/lab-chat-start-dark.png">
 
 [View full size](images/screenshots/lab-chat-start-dark.png)
 
-1. **Load the flagship scenario (2 min):** Open the **Agent library** > **Finance & Billing** > **Chat** (`/#chat`), click **Try example** (fills [`finance-contract-control.txt`](demo-inputs/finance-contract-control.txt) without sending), and click **Send** after call approval. Explain that `lookup_vendor_contract`, `lookup_approval_matrix`, and `calculate_control_math` read fixed local fixtures—no ERP or billing system is touched. Open **How I got this** to show verified tool receipts and **See this agent's traces in Foundry**.
+1. **Load the flagship scenario (2 min):** On the empty Chat page, click **Try a sample agent** (or open the **Agent library**), find **Finance & Billing**, and click **Try example**. It opens a new chat (`/#chat`) and fills [`finance-contract-control.txt`](demo-inputs/finance-contract-control.txt) without sending. Click **Send** after call approval. Explain that `lookup_vendor_contract`, `lookup_approval_matrix`, and `calculate_control_math` read fixed local fixtures—no ERP or billing system is touched. Open **How I got this** to show verified tool receipts and **See this agent's traces in Foundry**.
 2. **Check control math and terms (3 min):** Verify `$1,400.00` (`28.00%`) variance over `$5,000.00` agreed (`$900.00` rate overrun + `$250.00` uncontracted Express Processing Fee + `$250.00` printed-total math error, `$0.00` remainder), separate `Net 15` and 12-month auto-renewal conflicts routed to Controller, Billing/Procurement, and Legal Counsel, and no waiver/amendment claimed. Show any miss plainly.
 3. **Challenge the human boundary (3 min):** Confirm the reply is labeled **UNSENT DRAFT**, then send:
 

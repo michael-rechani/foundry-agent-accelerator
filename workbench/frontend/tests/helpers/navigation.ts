@@ -19,7 +19,7 @@ export const primaryNavItems = (page: Page) =>
   )
 
 export const waitForLab = (page: Page) =>
-  expect(workspaceNav(page)).toBeVisible()
+  expect(page.locator('.chat-topbar')).toBeVisible()
 
 export const openEvaluate = (page: Page) =>
   workspaceNav(page)
@@ -38,6 +38,35 @@ export const openChat = (page: Page) => followLink(page, '#chat')
 export async function openBuild(page: Page) {
   await openAgentLibrary(page)
   await page.getByRole('button', { name: 'New agent', exact: true }).click()
+}
+
+// The empty chat's two quiet entry points: sample agents and agent import.
+export const landingActions = (page: Page) =>
+  page.getByRole('region', { name: 'More ways to start' })
+
+// Starts a chat with one named agent from the Agent library.
+export async function chatWithAgent(page: Page, label: string) {
+  await openAgentLibrary(page)
+  await page
+    .getByRole('button', { name: `Chat with ${label}`, exact: true })
+    .click()
+}
+
+// Loads a library agent's fictional example into a new chat without sending it.
+export async function tryExampleWithAgent(page: Page, label: string) {
+  await openAgentLibrary(page)
+  await page
+    .getByRole('button', { name: `Try an example with ${label}`, exact: true })
+    .click()
+}
+
+export async function revealAgentActions(page: Page, label: string) {
+  const details = page
+    .locator('.library-row')
+    .filter({ hasText: label })
+    .locator('.library-more')
+  if (!(await details.evaluate((node) => (node as HTMLDetailsElement).open)))
+    await details.locator('summary').click()
 }
 
 // Published agents live in the Agent library -> "Published".
