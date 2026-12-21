@@ -5,7 +5,7 @@ import { parseReport, type ExperimentReport } from './experiments.ts'
 export type EvaluateAgent = {
   id: string
   label: string
-  kind: 'library' | 'own'
+  kind: 'library' | 'own' | 'imported'
   testSetIds: string[]
 }
 

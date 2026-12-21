@@ -12,6 +12,7 @@ import {
 import {
   followLink,
   openAgentLibrary,
+  openBuild,
   openEvaluate,
   openExperiments,
   waitForLab,
@@ -41,6 +42,66 @@ async function openEvaluateView(page: Page, options: EvaluateMock = {}) {
 
 const start = (page: Page) =>
   page.getByRole('button', { name: 'Start evaluation' })
+
+test('an imported blueprint can be selected as an instruction simulation', async ({
+  page,
+}) => {
+  await openWorkspace(page, {
+    config: {
+      library_preview: {
+        enabled: true,
+        reason: null,
+        agent: 'lab-library-preview',
+      },
+    },
+    startup: true,
+  })
+  const mock = await mockEvaluate(page)
+  await openBuild(page)
+  await page
+    .locator('input[aria-label="Import agent blueprint file"]')
+    .setInputFiles({
+      name: 'claims.foundry-agent.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({
+          name: 'Claims Assistant',
+          description: 'Prepares claims summaries.',
+          definition: {
+            kind: 'prompt',
+            instructions: 'Summarize the claim and list missing receipts.',
+          },
+        }),
+      ),
+    })
+  await expect(
+    page.getByRole('complementary', { name: 'Live agent canvas' }),
+  ).toBeVisible()
+  await openEvaluate(page)
+  await page
+    .getByLabel('Agent', { exact: true })
+    .selectOption('imported-blueprint')
+  await expect(
+    page.getByText(/without the uploaded agent.s original runtime or tools/),
+  ).toBeVisible()
+  await page.getByLabel('Your own test questions').fill('What is missing?')
+  await page
+    .getByLabel('Expected point for question 1 (optional)')
+    .fill('receipts')
+  await start(page).click()
+  await expect.poll(() => mock.starts.length).toBe(1)
+  expect(mock.starts[0]).toEqual({
+    agent: 'imported-blueprint',
+    testSetId: 'custom',
+    agentSource: {
+      name: 'Claims Assistant',
+      instructions: 'Summarize the claim and list missing receipts.',
+    },
+    customQuestions: [
+      { question: 'What is missing?', expectedPoint: 'receipts' },
+    ],
+  })
+})
 
 test('desktop setup keeps the gated Start and its reason in the first viewport', async ({
   page,
@@ -76,6 +137,10 @@ test('1000px setup keeps long custom questions editable without clipping the pag
     'Review the fictional request and explain missing evidence. '.repeat(16)
   await box.fill(question)
   await box.press('Tab')
+  await expect(
+    page.getByLabel('Expected point for question 1 (optional)'),
+  ).toBeFocused()
+  await page.getByLabel('Expected point for question 1 (optional)').press('Tab')
   await expect(start(page)).toBeFocused()
   await expect(box).toHaveValue(question)
   await expect(start(page)).toBeEnabled()
@@ -206,13 +271,19 @@ test('your own questions are priced one by one and sent with the run', async ({
   await expect(page.getByText('About 4 calls').first()).toBeVisible()
   await expect(page.getByText('About $0.04')).toBeVisible()
   await expect(page.getByText('$0.20', { exact: true })).toBeVisible()
+  await page
+    .getByLabel('Expected point for question 1 (optional)')
+    .fill('refund policy')
   await shot(page, testInfo, '01b-own-questions')
   await start(page).click()
   await expect.poll(() => mock.starts.length).toBe(1)
   expect(mock.starts[0]).toEqual({
     agent: guidedReview.id,
     testSetId: 'custom',
-    customQuestions: ['Can I get a refund?', 'Where is my order?'],
+    customQuestions: [
+      { question: 'Can I get a refund?', expectedPoint: 'refund policy' },
+      'Where is my order?',
+    ],
   })
 })
 
@@ -414,6 +485,23 @@ test('a finished run opens as a report labelled Run in this Lab, with failed cas
   await expect(
     page.getByRole('heading', { level: 1, name: 'Evaluate' }),
   ).toBeFocused()
+})
+
+test('the report names the checks actually used', async ({ page }) => {
+  const report = labReport()
+  report.notes = [
+    'Checks used: expected-point text matches: 1; answer-only checks: 1.',
+  ]
+  await openEvaluateView(page, {
+    polls: [run({ state: 'done', report })],
+  })
+  await start(page).click()
+  await page.getByText('Method and limits').click()
+  await expect(
+    page.getByText(
+      'Checks used: expected-point text matches: 1; answer-only checks: 1.',
+    ),
+  ).toBeVisible()
 })
 
 for (const failure of ['network', 'server'] as const) {

@@ -10,6 +10,7 @@ import {
   Square,
 } from 'lucide-react'
 import { LabRunReport } from './evaluate-report/LabRunReport'
+import type { ImportedBlueprint } from './bundle-import'
 import {
   EvaluateError,
   problemText,
@@ -254,6 +255,7 @@ function setMeta(item: TestSet): string {
 export function EvaluateAgentView({
   initialAgent = '',
   initialRunId = null,
+  importedBlueprint,
   referenceReportFor,
   onOpenReference,
   onOpenChat,
@@ -261,6 +263,7 @@ export function EvaluateAgentView({
   initialAgent?: string
   // Opens straight onto this run's report, for example from a point on the Trends tab.
   initialRunId?: string | null
+  importedBlueprint: ImportedBlueprint | null
   // The committed report that includes this agent, if any.
   referenceReportFor: (agentId: string) => string | undefined
   onOpenReference: (reportId: string, agentId: string) => void
@@ -273,6 +276,9 @@ export function EvaluateAgentView({
   const [pickedAgent, setPickedAgent] = useState(initialAgent)
   const [pickedSet, setPickedSet] = useState('')
   const [questionText, setQuestionText] = useState('')
+  const [expectedPoints, setExpectedPoints] = useState<Map<string, string>>(
+    () => new Map(),
+  )
   const [runId, setRunId] = useState<string | null>(initialRunId || null)
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState('')
@@ -281,7 +287,19 @@ export function EvaluateAgentView({
 
   const agents = useEvaluateAgents(true)
   const status = useEvaluateStatus(true)
-  const list = agents.value ?? []
+  const list: EvaluateAgent[] = [
+    ...(agents.value ?? []),
+    ...(importedBlueprint
+      ? [
+          {
+            id: 'imported-blueprint',
+            label: `${importedBlueprint.spec.name} (instruction simulation)`,
+            kind: 'imported' as const,
+            testSetIds: ['custom'],
+          },
+        ]
+      : []),
+  ]
   const agent: EvaluateAgent | undefined =
     list.find((item) => item.id === pickedAgent) ?? list[0]
   const unknownRequested =
@@ -306,11 +324,17 @@ export function EvaluateAgentView({
   const labelFor = (id: string) =>
     list.find((item) => item.id === id)?.label ?? id
   const reportId = agent ? referenceReportFor(agent.id) : undefined
+  const importedIssue =
+    agent?.kind === 'imported' &&
+    (importedBlueprint?.spec.instructions.trim().length ?? 0) < 10
+      ? 'The imported instructions need at least 10 characters for this simulation.'
+      : ''
   const ready =
     !!agent &&
     !!set &&
     !!status.value &&
     !questionIssue &&
+    !importedIssue &&
     !(own && !questions.length) &&
     !blocked &&
     !starting
@@ -326,7 +350,20 @@ export function EvaluateAgentView({
     if (!agent || !set || !ready) return
     setStarting(true)
     setStartError('')
-    void startRun(agent.id, set.id, questions)
+    void startRun(
+      agent.id,
+      set.id,
+      questions.map((question) => {
+        const expectedPoint = expectedPoints.get(question)?.trim()
+        return expectedPoint ? { question, expectedPoint } : question
+      }),
+      agent.kind === 'imported' && importedBlueprint
+        ? {
+            name: importedBlueprint.spec.name,
+            instructions: importedBlueprint.spec.instructions,
+          }
+        : undefined,
+    )
       .then(setRunId)
       .catch((problem) => {
         setStartError(
@@ -407,15 +444,33 @@ export function EvaluateAgentView({
                               ))}
                           </optgroup>
                         )}
+                        {list.some((item) => item.kind === 'imported') && (
+                          <optgroup label="Imported blueprint">
+                            {list
+                              .filter((item) => item.kind === 'imported')
+                              .map((item) => (
+                                <option key={item.id} value={item.id}>
+                                  {item.label}
+                                </option>
+                              ))}
+                          </optgroup>
+                        )}
                       </select>
                     </div>
+                    {agent?.kind === 'imported' && (
+                      <p className="eval-hint">
+                        This simulates the imported instructions without the
+                        uploaded agent&apos;s original runtime or tools.
+                        {importedIssue && ` ${importedIssue}`}
+                      </p>
+                    )}
                     {unknownRequested && (
                       <p className="exp-quiet" role="status">
                         That agent cannot be evaluated here yet, so the first
                         agent is shown.
                       </p>
                     )}
-                    {agent && (
+                    {agent && agent.kind !== 'imported' && (
                       <p className="eval-links">
                         <button
                           type="button"
@@ -519,9 +574,33 @@ export function EvaluateAgentView({
                       className={`eval-hint${questionIssue ? ' eval-hint-bad' : ''}`}
                     >
                       {questionIssue ||
-                        `Up to ${own.max} questions, one on each line. ${questions.length} added. The Lab only checks that the agent answers.`}
+                        `Up to ${own.max} questions, one on each line. ${questions.length} added. Without an expected point, the Lab only checks for an answer.`}
                     </p>
                   </div>
+                  {questions.slice(0, own.max).map((question, index) => (
+                    <div className="eval-field" key={question}>
+                      <label htmlFor={`${questionsId}-point-${index}`}>
+                        Expected point for question {index + 1} (optional)
+                      </label>
+                      <input
+                        id={`${questionsId}-point-${index}`}
+                        value={expectedPoints.get(question) ?? ''}
+                        maxLength={own.maxCharacters}
+                        onChange={(event) => {
+                          const value = event.target.value
+                          setExpectedPoints((points) =>
+                            new Map(points).set(question, value),
+                          )
+                        }}
+                      />
+                    </div>
+                  ))}
+                  {questions.length > 0 && (
+                    <p className="eval-hint">
+                      Expected points are case-insensitive literal text
+                      fragments, not checks of meaning or correctness.
+                    </p>
+                  )}
                 </section>
               )}
             </div>

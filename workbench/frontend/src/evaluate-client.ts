@@ -157,7 +157,8 @@ export function useSavedRuns(needed: boolean, refreshKey: string) {
 export async function startRun(
   agent: string,
   testSetId: string,
-  customQuestions: string[],
+  customQuestions: (string | { question: string; expectedPoint: string })[],
+  agentSource?: { name: string; instructions: string },
 ): Promise<string> {
   const data = await evaluateRequest('runs', {
     method: 'POST',
@@ -165,6 +166,7 @@ export async function startRun(
       agent,
       testSetId,
       ...(customQuestions.length ? { customQuestions } : {}),
+      ...(agentSource ? { agentSource } : {}),
     }),
   })
   return parseRunStarted(data)

@@ -32,6 +32,7 @@ from document_extract import (
 from agent_bundle import AgentBundles
 from agent_creation import CREATED_ID, AgentCreations, CreationSettings
 from agent_runtime.demo_tools import PROMPT_ONLY_ID
+from agent_runtime.main import demo_policy
 from agent_runtime.router_context import log_lab_routing
 from agent_runtime.mcp_client import (
     AI_GATEWAY_DEFAULT_SCOPE,
@@ -1875,7 +1876,10 @@ class ChatReviews:
         usage, started = [], time.monotonic()
         async with asyncio.timeout(self.settings.timeout):
             call = self.gateway.preview if agent.get("preview") else self.gateway.review
-            status, text, output = await call(agent, prompt, **self._call_options(agent, deployment, None, usage, routing_mode="single"))
+            options = self._call_options(agent, deployment, None, usage, routing_mode="single")
+            if agent.get("simulation"):
+                options["instructions"] = demo_policy(PROMPT_ONLY_ID) + agent["instructions"]
+            status, text, output = await call(agent, prompt, **options)
         result, error_code = self._finalize_result("evaluation", started, agent, deployment, usage, status, text, output)
         if error_code is not None:
             raise EvaluationTurnFailed(error_code)
