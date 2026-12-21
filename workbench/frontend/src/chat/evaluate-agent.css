@@ -125,8 +125,22 @@
   outline-offset: 2px;
 }
 .eval-set input {
-  margin: 3px 0 0;
-  accent-color: var(--accent-fill);
+  flex: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  border: 2px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--ev-card);
+}
+.eval-set input:checked {
+  border-color: var(--accent-fill);
+  background: radial-gradient(
+    circle,
+    var(--on-accent) 0 2.5px,
+    var(--accent-fill) 3.5px
+  );
 }
 .eval-set-text {
   display: grid;

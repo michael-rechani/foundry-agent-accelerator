@@ -142,6 +142,16 @@ describe('score tiles', () => {
     assert.equal(speed.delta, '31% faster than the reference setup')
     assert.equal(cost.delta, 'About the same as the reference setup')
   })
+
+  it('says the quality was the same when every run scored alike', () => {
+    const subject = subjectOf(report(), 'router-balanced')
+    const result = {
+      ...subject.result!,
+      pass_rate: { ...subject.result!.pass_rate!, min: 1, max: 1 },
+    }
+    const [quality] = tiles(result, subject.comparison)
+    assert.equal(quality.note, 'Same in every run')
+  })
 })
 
 describe('kinds of test', () => {

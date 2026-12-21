@@ -1,4 +1,5 @@
 import { useId, useState } from 'react'
+import { CircleCheck } from 'lucide-react'
 import {
   NOT_MEASURED,
   dateLabel,
@@ -24,6 +25,7 @@ import {
 import { ConfidenceBadge } from './ConfidenceBadge'
 import { CaseRow } from './CaseTrace'
 import { CaseSummary } from './CaseSummary'
+import { runBreakdown } from './case-summary'
 import {
   agentName,
   caseOutcomes,
@@ -367,11 +369,19 @@ function Kinds({
   )
 }
 
+function passedDetail(result: Subject['result']) {
+  const runs = runBreakdown(result)
+  return runs
+    ? `${runs.total.toLocaleString('en-US')} ${runs.total === 1 ? 'question was' : 'questions were'} asked across all runs and none were missed.`
+    : 'No case in this report was missed.'
+}
+
 function Cases({ subject }: { subject: Subject }) {
   const [all, setAll] = useState(false)
   const outcomes = caseOutcomes(subject.result?.failed_cases ?? [])
   const shown = all ? outcomes : outcomes.slice(0, FIRST_CASES)
   const blocked = outcomes.some((row) => row.status !== 'failed')
+  const allPassed = outcomes.length === 0 && !!subject.result
   return (
     <section aria-labelledby="ev-cases">
       <h3 id="ev-cases">
@@ -380,13 +390,19 @@ function Cases({ subject }: { subject: Subject }) {
           <span className="ev-count">{outcomes.length}</span>
         )}
       </h3>
-      <CaseSummary result={subject.result} />
+      {!allPassed && <CaseSummary result={subject.result} />}
       {outcomes.length === 0 ? (
-        <p className="ev-quiet">
-          {subject.result
-            ? 'This report lists no cases that did not pass.'
-            : 'This report has no results for this setup.'}
-        </p>
+        allPassed ? (
+          <div className="ev-allclear">
+            <CircleCheck size={18} aria-hidden="true" />
+            <div>
+              <strong>Every case passed</strong>
+              <p>{passedDetail(subject.result)}</p>
+            </div>
+          </div>
+        ) : (
+          <p className="ev-quiet">This report has no results for this setup.</p>
+        )
       ) : (
         <>
           {blocked && (

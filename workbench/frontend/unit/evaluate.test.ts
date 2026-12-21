@@ -15,6 +15,7 @@ import {
   progressSentence,
   questionsProblem,
   usd,
+  usdApprox,
   usdOrUnknown,
   type EvaluateStatus,
   type OwnQuestions,
@@ -219,6 +220,11 @@ describe('own questions', () => {
     }
     assert.equal(estimateFor(unpriced, 2).usdAtMost, null)
     assert.equal(usdOrUnknown(null), 'not available')
+  })
+
+  it('words a tiny amount as under a cent and larger ones as about', () => {
+    assert.equal(usdApprox(0.004), 'under $0.01')
+    assert.equal(usdApprox(0.4), `about ${usd(0.4)}`)
   })
 })
 

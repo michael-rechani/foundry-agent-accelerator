@@ -259,6 +259,11 @@ export function tiles(
   const latency = result?.latency_s ?? null
   const cost = result?.cost_per_100_conversations_usd ?? null
   const spread = rate ? range(rate.min, rate.max) : null
+  const sameEveryRun =
+    rate !== null &&
+    rate.min !== null &&
+    rate.max !== null &&
+    percent(rate.min) === percent(rate.max)
   const repeats = repeatSeries(result)
   return [
     {
@@ -266,7 +271,11 @@ export function tiles(
       label: 'Quality',
       value: rate?.mean == null ? null : percent(rate.mean),
       unit: 'of checks passed',
-      note: spread ? `Runs ranged from ${spread}` : null,
+      note: sameEveryRun
+        ? 'Same in every run'
+        : spread
+          ? `Runs ranged from ${spread}`
+          : null,
       delta: comparison ? pointsText(comparison.pass_rate_delta) : null,
       pill: comparison
         ? pillFor(comparison.pass_rate_delta, 'points', 'higher')
