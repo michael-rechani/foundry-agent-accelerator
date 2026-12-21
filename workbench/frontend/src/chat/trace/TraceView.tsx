@@ -76,6 +76,8 @@ export function TraceView({
   const selected =
     trace.steps.find((step) => step.id === selectedId) ?? trace.steps[0]
   const slowest = trace.steps.find((step) => step.id === trace.slowestId)
+  const average = trace.scope === 'average'
+  const hasTime = !average || trace.totalMs > 0
 
   const toggle = (id: string, expand: boolean) =>
     setCollapsed((current) => {
@@ -92,7 +94,10 @@ export function TraceView({
         {title}
       </h3>
       <div className="trace-kpis">
-        <Tile label="Total time" value={formatTraceDuration(trace.totalMs)} />
+        <Tile
+          label={average ? 'Typical reply time' : 'Total time'}
+          value={hasTime ? formatTraceDuration(trace.totalMs) : 'Not reported'}
+        />
         <Tile
           label="Model calls"
           value={
@@ -100,7 +105,7 @@ export function TraceView({
           }
         />
         <Tile
-          label="Tokens"
+          label={average ? 'Tokens per case' : 'Tokens'}
           value={
             trace.tokens == null
               ? 'Not reported'
@@ -108,7 +113,7 @@ export function TraceView({
           }
         />
         <Tile
-          label="Cost at list price"
+          label={average ? 'Cost per case, list price' : 'Cost at list price'}
           value={
             trace.costUsd == null
               ? 'Not reported'

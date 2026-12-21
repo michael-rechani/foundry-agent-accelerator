@@ -9,6 +9,7 @@ import {
 const basisText: Record<TraceBasis, string> = {
   measured: 'Reported by the Lab',
   derived: 'Worked out from reported timings',
+  average: 'Average over the cases of the run',
   none: 'Not recorded',
 }
 

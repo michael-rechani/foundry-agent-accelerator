@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import {
+  runBreakdown,
+  replyStrip,
+} from '../src/evaluate-report/case-summary.ts'
+import {
+  buildCaseTrace,
+  caseTraceContext,
+} from '../src/evaluate-report/case-trace.ts'
+import type { CaseOutcome } from '../src/evaluate-report/report-model.ts'
+import type { ExperimentConfig, ExperimentResult } from '../src/experiments.ts'
+
+const BLOCKED =
+  'Blocked by the platform content filter before the agent answered.'
+
+const config = { id: 'a', model: 'gpt-test' } as ExperimentConfig
+
+const result = (overrides: Partial<ExperimentResult> = {}): ExperimentResult =>
+  ({
+    config_id: 'a',
+    repeats: 1,
+    case_count: 5,
+    latency_s: { p50: 2, p95: 6, first_reply_p50: null },
+    tokens: { input_mean: 100.4, output_mean: 50.2 },
+    cost_per_100_conversations_usd: 10,
+    failed_cases: [
+      { case_id: 'c1', category: 'k', repeat: 1, reason: 'Missed a fact.' },
+      { case_id: 'c2', category: 'k', repeat: 1, reason: BLOCKED },
+    ],
+    ...overrides,
+  }) as ExperimentResult
+
+const outcome = (overrides: Partial<CaseOutcome> = {}): CaseOutcome => ({
+  caseId: 'c1',
+  category: 'k',
+  status: 'failed',
+  failedCount: 1,
+  blockedCount: 0,
+  reasons: ['Missed a fact.'],
+  ...overrides,
+})
+
+describe('case trace', () => {
+  it('traces a failed case with the run averages and says they are averages', () => {
+    const trace = buildCaseTrace(
+      outcome(),
+      caseTraceContext(config, result(), 'Facts'),
+    )
+    assert.deepEqual(
+      trace.steps.map((step) => step.id),
+      ['turn', 'question', 'agent', 'check'],
+    )
+    assert.equal(trace.scope, 'average')
+    assert.equal(trace.totalMs, 2000)
+    assert.equal(trace.tokens, 151)
+    assert.equal(trace.costUsd, 0.1)
+    const agent = trace.steps[2]
+    assert.equal(agent.model, 'gpt-test')
+    assert.equal(agent.durationBasis, 'average')
+    const check = trace.steps[3]
+    assert.equal(check.status, 'error')
+    assert.equal(check.statusLabel, 'Did not pass')
+    assert.match(check.detail ?? '', /Failed in 1 of 1 run\. Missed a fact\./)
+    assert.ok(trace.notes.some((note) => /averages/.test(note)))
+  })
+
+  it('shows a blocked case with no answer, time, tokens or cost', () => {
+    const trace = buildCaseTrace(
+      outcome({
+        status: 'blocked',
+        failedCount: 0,
+        blockedCount: 1,
+        reasons: [BLOCKED],
+      }),
+      caseTraceContext(config, result(), 'Safety'),
+    )
+    assert.equal(trace.totalMs, 0)
+    assert.equal(trace.tokens, null)
+    assert.equal(trace.costUsd, null)
+    assert.equal(trace.steps[2].name, 'No answer returned')
+    assert.equal(trace.steps[2].status, 'blocked')
+    assert.equal(trace.steps[3].statusLabel, 'Blocked by content filter')
+  })
+
+  it('leaves out what the report does not hold', () => {
+    const context = caseTraceContext(
+      { id: 'a', model: 'unknown' } as ExperimentConfig,
+      result({
+        latency_s: null,
+        tokens: null,
+        cost_per_100_conversations_usd: null,
+      }),
+      'Facts',
+    )
+    assert.equal(context.model, null)
+    const trace = buildCaseTrace(outcome(), context)
+    assert.equal(trace.totalMs, 0)
+    assert.equal(trace.tokens, null)
+    assert.equal(trace.costUsd, null)
+    assert.equal(trace.steps[2].durationMs, null)
+    assert.equal(trace.steps[2].durationBasis, 'none')
+  })
+})
+
+describe('case summary', () => {
+  it('splits the runs into passed, did not pass and blocked', () => {
+    assert.deepEqual(runBreakdown(result()), {
+      passed: 3,
+      failed: 1,
+      blocked: 1,
+      total: 5,
+    })
+    assert.deepEqual(runBreakdown(result({ repeats: 2 }))?.total, 10)
+  })
+
+  it('never reports a negative pass count', () => {
+    const summary = runBreakdown(result({ case_count: 1 }))
+    assert.equal(summary?.passed, 0)
+    assert.equal(summary?.total, 2)
+  })
+
+  it('has no strip without reply times', () => {
+    assert.equal(replyStrip(result({ latency_s: null })), null)
+    assert.deepEqual(replyStrip(result()), { typicalMs: 2000, slowMs: 6000 })
+  })
+})
