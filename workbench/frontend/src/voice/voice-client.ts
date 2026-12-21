@@ -423,6 +423,24 @@ export function isVoiceTurnRunning(state: VoiceSessionState): boolean {
   )
 }
 
+// Interrupt stays usable while the agent is working or its reply is still audible.
+export function canInterruptVoice(
+  state: VoiceSessionState,
+  playbackActive: boolean,
+): boolean {
+  return state.active && (isVoiceTurnRunning(state) || playbackActive)
+}
+
+// Stopping audio after the server turn has already finished only needs a visible acknowledgement.
+export function stopVoicePlayback(state: VoiceSessionState): VoiceSessionState {
+  if (isVoiceTurnRunning(state) || !state.active) return state
+  return {
+    ...state,
+    callState: 'listening',
+    statusDetail: INTERRUPTED_DETAIL,
+  }
+}
+
 // Marks the cancelled turn as finished right away, without waiting for the server.
 export function interruptVoiceTurn(
   state: VoiceSessionState,

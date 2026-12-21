@@ -444,6 +444,187 @@ test('Interrupt gives immediate feedback and ignores late events from the cancel
   await expect(interrupt).toBeDisabled()
 })
 
+async function installSpeechSpy(page: Page) {
+  await page.addInitScript(() => {
+    type Utterance = { text: string; onend?: () => void }
+    const state = {
+      spoken: [] as string[],
+      cancels: 0,
+      pending: [] as Utterance[],
+    }
+    ;(window as unknown as { __speech: typeof state }).__speech = state
+    class FakeUtterance {
+      rate = 1
+      onend?: () => void
+      onerror?: () => void
+      constructor(public text: string) {}
+    }
+    Object.defineProperty(window, 'SpeechSynthesisUtterance', {
+      configurable: true,
+      value: FakeUtterance,
+    })
+    Object.defineProperty(window, 'speechSynthesis', {
+      configurable: true,
+      value: {
+        speak: (utterance: Utterance) => {
+          state.spoken.push(utterance.text)
+          state.pending.push(utterance)
+        },
+        cancel: () => {
+          state.cancels += 1
+          state.pending = []
+        },
+      },
+    })
+  })
+}
+
+function speechState(page: Page) {
+  return page.evaluate(() => {
+    const speech = (
+      window as unknown as {
+        __speech: { spoken: string[]; cancels: number; pending: unknown[] }
+      }
+    ).__speech
+    return {
+      spoken: speech.spoken,
+      cancels: speech.cancels,
+      pending: speech.pending.length,
+    }
+  })
+}
+
+test('does not read a cancelled turn aloud when the server finalizes its partial text', async ({
+  page,
+}) => {
+  await installSpeechSpy(page)
+  await page.routeWebSocket(/\/api\/voice\/session/, (ws) => {
+    ws.onMessage((raw) => {
+      const msg = JSON.parse(String(raw)) as { type: string }
+      if (msg.type === 'simulate.scenario') {
+        ws.send(
+          JSON.stringify({
+            type: 'session.ready',
+            session_id: 'vs-cancel-tts',
+            mode: 'simulate',
+            template_id: 'customer-support-escalation',
+            voice: 'en-US-Ava:DragonHDLatestNeural',
+            model: 'gpt-realtime-2.1',
+            sample_rate_hz: 24000,
+          }),
+        )
+        ws.send(
+          JSON.stringify({
+            type: 'status',
+            state: 'speaking',
+            detail: 'Speaking',
+          }),
+        )
+        ws.send(
+          JSON.stringify({
+            type: 'transcript.assistant.delta',
+            item_id: 'a-partial',
+            delta: 'Half a sentence',
+          }),
+        )
+      } else if (msg.type === 'response.cancel') {
+        ws.send(
+          JSON.stringify({
+            type: 'transcript.assistant.done',
+            item_id: 'a-partial',
+            text: 'Half a sentence',
+          }),
+        )
+        ws.send(
+          JSON.stringify({
+            type: 'status',
+            state: 'listening',
+            detail: 'Interrupted — ready for your next turn',
+          }),
+        )
+      }
+    })
+  })
+
+  await openVoiceStudio(page)
+  await page.getByLabel('Read replies aloud').check()
+  await page.getByRole('button', { name: 'Play sample call' }).click()
+  await expect(page.locator('.voice-typing-cursor')).toBeVisible()
+  await page.getByRole('button', { name: 'Interrupt' }).click()
+
+  await expect(page.getByLabel('Live transcript')).toContainText(
+    'Half a sentence',
+  )
+  await expect(page.locator('.voice-state-pill')).toContainText('Listening')
+  expect((await speechState(page)).spoken).toEqual([])
+})
+
+test('keeps Interrupt available while browser speech is still playing after the turn ends', async ({
+  page,
+}) => {
+  await installSpeechSpy(page)
+  const received: { type: string }[] = []
+  await page.routeWebSocket(/\/api\/voice\/session/, (ws) => {
+    ws.onMessage((raw) => {
+      const msg = JSON.parse(String(raw)) as { type: string }
+      received.push(msg)
+      if (msg.type === 'text.send') {
+        ws.send(
+          JSON.stringify({
+            type: 'session.ready',
+            session_id: 'vs-tts',
+            mode: 'simulate',
+            template_id: 'customer-support-escalation',
+            voice: 'en-US-Ava:DragonHDLatestNeural',
+            model: 'gpt-realtime-2.1',
+            sample_rate_hz: 24000,
+          }),
+        )
+        ws.send(
+          JSON.stringify({
+            type: 'transcript.assistant.done',
+            item_id: 'a-full',
+            text: 'A complete answer.',
+          }),
+        )
+        ws.send(
+          JSON.stringify({ type: 'status', state: 'idle', detail: 'Ready' }),
+        )
+      }
+    })
+  })
+
+  await openVoiceStudio(page)
+  await page.getByLabel('Read replies aloud').check()
+  await page.getByLabel("Type what you'd say").fill('Anything new?')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+
+  const interrupt = page.getByRole('button', { name: 'Interrupt' })
+  await expect(page.getByLabel('Live transcript')).toContainText(
+    'A complete answer.',
+  )
+  await expect.poll(async () => (await speechState(page)).pending).toBe(1)
+  await expect(interrupt).toBeEnabled()
+
+  await interrupt.click()
+  await expect(interrupt).toBeDisabled()
+  await expect(page.locator('.voice-state-pill')).toContainText('Listening')
+  expect((await speechState(page)).pending).toBe(0)
+  expect(received).not.toContainEqual({ type: 'response.cancel' })
+
+  // Speech that ends on its own also returns the button to disabled.
+  await page.getByLabel("Type what you'd say").fill('And another?')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(interrupt).toBeEnabled()
+  await page.evaluate(() => {
+    const speech = (
+      window as unknown as { __speech: { pending: { onend?: () => void }[] } }
+    ).__speech
+    speech.pending[0].onend?.()
+  })
+  await expect(interrupt).toBeDisabled()
+})
+
 test('falls back cleanly when /api/voice/config returns 404 and runs local simulation', async ({
   page,
 }) => {

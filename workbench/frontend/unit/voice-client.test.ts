@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 import {
   TARGET_SAMPLE_RATE,
   VoiceMicCapture,
+  VoiceSpeechSynthesizer,
   base64ToPcm16,
   computeRmsLevel,
   encodeAudioChunk,
@@ -15,6 +16,7 @@ import {
   FALLBACK_VOICE_CONFIG,
   INTERRUPTED_DETAIL,
   buildVoiceWebSocketUrl,
+  canInterruptVoice,
   createLocalVoiceSimulator,
   formatCallDuration,
   formatHandoffDraftBody,
@@ -28,6 +30,7 @@ import {
   parseVoiceServerEvent,
   reduceVoiceEvent,
   serializeVoiceClientMessage,
+  stopVoicePlayback,
 } from '../src/voice/voice-client.ts'
 import type {
   VoiceClientMessage,
@@ -677,5 +680,109 @@ describe('interrupting a voice turn', () => {
       '10:02',
     )
     assert.equal(state.callState, 'thinking')
+  })
+
+  it('keeps Interrupt usable while a finished turn is still audible', () => {
+    const done = build([
+      ...speaking.slice(0, 1),
+      { type: 'transcript.assistant.done', item_id: 'a1', text: 'Done.' },
+      { type: 'status', state: 'idle', detail: 'Ready' },
+    ])
+    assert.equal(canInterruptVoice(done, false), false)
+    assert.equal(canInterruptVoice(done, true), true)
+    assert.equal(
+      canInterruptVoice(
+        initialVoiceSessionState(FALLBACK_VOICE_CONFIG, profile),
+        true,
+      ),
+      false,
+    )
+
+    const stopped = stopVoicePlayback(done)
+    assert.equal(stopped.callState, 'listening')
+    assert.equal(stopped.statusDetail, INTERRUPTED_DETAIL)
+    assert.equal(stopped.interrupting, false)
+    const running = build(speaking)
+    assert.equal(stopVoicePlayback(running), running)
+  })
+})
+
+describe('browser speech playback tracking', () => {
+  function installFakeSpeech() {
+    const spoken: { text: string; onend?: () => void; onerror?: () => void }[] =
+      []
+    let cancels = 0
+    class FakeUtterance {
+      rate = 1
+      text: string
+      onend?: () => void
+      onerror?: () => void
+      constructor(text: string) {
+        this.text = text
+      }
+    }
+    const originals = ['window', 'SpeechSynthesisUtterance'].map(
+      (key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const,
+    )
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: {
+        speechSynthesis: {
+          speak: (u: (typeof spoken)[number]) => spoken.push(u),
+          cancel: () => {
+            cancels += 1
+          },
+        },
+      },
+    })
+    Object.defineProperty(globalThis, 'SpeechSynthesisUtterance', {
+      configurable: true,
+      value: FakeUtterance,
+    })
+    return {
+      spoken,
+      cancels: () => cancels,
+      restore() {
+        for (const [key, descriptor] of originals) {
+          if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+          else Reflect.deleteProperty(globalThis, key)
+        }
+      },
+    }
+  }
+
+  it('reports active from speak() until the utterance ends or is cancelled', () => {
+    const fake = installFakeSpeech()
+    try {
+      const changes: boolean[] = []
+      const speech = new VoiceSpeechSynthesizer()
+      speech.setActiveListener((active) => changes.push(active))
+      speech.speak('Hello there')
+      assert.equal(speech.active, true)
+      fake.spoken[0].onend?.()
+      assert.equal(speech.active, false)
+
+      speech.speak('Again')
+      speech.cancel()
+      assert.equal(speech.active, false)
+      assert.deepEqual(changes, [true, false, true, false])
+    } finally {
+      fake.restore()
+    }
+  })
+
+  it('ignores the late end event of a replaced utterance', () => {
+    const fake = installFakeSpeech()
+    try {
+      const speech = new VoiceSpeechSynthesizer()
+      speech.speak('First')
+      speech.speak('Second')
+      fake.spoken[0].onerror?.()
+      assert.equal(speech.active, true)
+      fake.spoken[1].onend?.()
+      assert.equal(speech.active, false)
+    } finally {
+      fake.restore()
+    }
   })
 })

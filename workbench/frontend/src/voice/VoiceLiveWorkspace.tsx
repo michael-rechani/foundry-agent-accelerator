@@ -38,6 +38,8 @@ import {
   humanVoiceName,
   INTERRUPTED_DETAIL,
   initialVoiceSessionState,
+  canInterruptVoice,
+  stopVoicePlayback,
   interruptVoiceTurn,
   isInterruptReleaseEvent,
   isVoiceTurnRunning,
@@ -118,6 +120,8 @@ export function VoiceLiveWorkspace({
   const [micActive, setMicActive] = useState(false)
   const [micMuted, setMicMuted] = useState(false)
   const [speechPlayback, setSpeechPlayback] = useState(false)
+  const [speechActive, setSpeechActive] = useState(false)
+  const [pcmActive, setPcmActive] = useState(false)
   const [audioLevel, setAudioLevel] = useState(0)
   const [callSeconds, setCallSeconds] = useState(0)
   const [typedTurn, setTypedTurn] = useState('')
@@ -202,7 +206,9 @@ export function VoiceLiveWorkspace({
 
   useEffect(() => {
     const speech = speechRef.current
+    speech.setActiveListener(setSpeechActive)
     return () => {
+      speech.setActiveListener(undefined)
       connectionRef.current?.close()
       connectionRef.current = null
       micRef.current?.stop()
@@ -224,13 +230,17 @@ export function VoiceLiveWorkspace({
     playerRef.current?.close()
     playerRef.current = null
     speechRef.current.cancel()
+    interruptingRef.current = false
+    setSpeechActive(false)
+    setPcmActive(false)
     setAudioLevel(0)
     setMicActive(false)
     setMicMuted(false)
   }
 
   function handleServerEvent(event: VoiceServerEvent) {
-    if (interruptingRef.current) {
+    const interrupted = interruptingRef.current
+    if (interrupted) {
       if (isInterruptReleaseEvent(event)) {
         interruptingRef.current = false
       } else if (event.type === 'audio.delta') {
@@ -247,9 +257,11 @@ export function VoiceLiveWorkspace({
       setAudioLevel(0)
     } else if (
       event.type === 'transcript.assistant.done' &&
+      !interrupted &&
       speechPlaybackRef.current &&
       callModeRef.current === 'simulate'
     ) {
+      // A cancelled turn still reports its partial text; keep it without reading it aloud.
       speechRef.current.speak(event.text)
     }
     setSession((prev) => reduceVoiceEvent(prev, event, formatTimestamp()))
@@ -297,6 +309,9 @@ export function VoiceLiveWorkspace({
     const player = new VoiceAudioPlayer({
       sampleRate: config.sample_rate_hz,
       onLevel: setAudioLevel,
+      onPlayingChange: (playing) => {
+        if (playerRef.current === player) setPcmActive(playing)
+      },
     })
     playerRef.current = player
 
@@ -318,6 +333,7 @@ export function VoiceLiveWorkspace({
             ...prev,
             active: false,
             connected: false,
+            interrupting: false,
             callState: prev.callState === 'error' ? 'error' : 'idle',
             statusDetail:
               prev.callState === 'error'
@@ -377,6 +393,7 @@ export function VoiceLiveWorkspace({
       ...prev,
       active: false,
       connected: false,
+      interrupting: false,
       callState: 'idle',
       statusDetail: 'Call ended',
       activeAssistantItemId: null,
@@ -387,10 +404,16 @@ export function VoiceLiveWorkspace({
   }
 
   function handleInterrupt() {
-    if (!isVoiceTurnRunning(session)) return
+    const turnRunning = isVoiceTurnRunning(session)
+    if (!canInterruptVoice(session, speechActive || pcmActive)) return
     playerRef.current?.flush()
     speechRef.current.cancel()
     setAudioLevel(0)
+    if (!turnRunning) {
+      // Only audio is still playing, so there is no server turn to cancel.
+      setSession((prev) => stopVoicePlayback(prev))
+      return
+    }
     interruptingRef.current = true
     setSession((prev) => interruptVoiceTurn(prev))
     connectionRef.current?.send({ type: 'response.cancel' })
@@ -471,7 +494,7 @@ export function VoiceLiveWorkspace({
 
   const canStartLive = config.live_available && !session.active
   const canStartSim = !session.active
-  const canInterrupt = isVoiceTurnRunning(session)
+  const canInterrupt = canInterruptVoice(session, speechActive || pcmActive)
   const isPulsing =
     audioLevel <= 0.02 &&
     (session.callState === 'speaking' ||
