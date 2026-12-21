@@ -42,6 +42,60 @@ async function openEvaluateView(page: Page, options: EvaluateMock = {}) {
 const start = (page: Page) =>
   page.getByRole('button', { name: 'Start evaluation' })
 
+test('Start waits for status before allowing a run', async ({ page }) => {
+  await openWorkspace(page)
+  const mock = await mockEvaluate(page)
+  let releaseStatus: (() => Promise<void>) | undefined
+  await page.route('**/api/evaluate/status', (route) => {
+    releaseStatus = () => route.fulfill({ json: openStatus })
+  })
+  await openEvaluate(page)
+  await expect(
+    page.getByRole('radio', { name: /Standard check/ }),
+  ).toBeVisible()
+  await expect.poll(() => !!releaseStatus).toBe(true)
+  await expect(start(page)).toBeDisabled()
+  await expect(start(page)).toHaveAccessibleDescription(
+    /Checking whether running is available/,
+  )
+  expect(mock.starts).toEqual([])
+  await releaseStatus?.()
+  await expect(start(page)).toBeEnabled()
+})
+
+test('a failed status check keeps Start off and can be retried', async ({
+  page,
+}) => {
+  await openWorkspace(page)
+  const mock = await mockEvaluate(page)
+  await page.route('**/api/evaluate/status', (route) =>
+    route.fulfill({
+      status: 503,
+      json: { error: { message: 'Evaluation status is unavailable.' } },
+    }),
+  )
+  await openEvaluate(page)
+  await expect(
+    page.getByText('Evaluation status is unavailable.'),
+  ).toBeVisible()
+  await expect(start(page)).toBeDisabled()
+  expect(mock.starts).toEqual([])
+  await page.unroute('**/api/evaluate/status')
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(start(page)).toBeEnabled()
+})
+
+test('the daily turn budget counts questions, not their model calls', async ({
+  page,
+}) => {
+  const mock = await openEvaluateView(page, {
+    status: { ...openStatus, budget: { remainingTurns: 5 } },
+  })
+  await expect(start(page)).toBeEnabled()
+  await start(page).click()
+  await expect.poll(() => mock.starts.length).toBe(1)
+})
+
 test('Evaluate opens on a short guided form with a plain estimate', async ({
   page,
 }, testInfo) => {
@@ -259,8 +313,14 @@ test('a run shows live progress with spend against its cap, and can be stopped',
 test('a finished run opens as a report labelled Run in this Lab, with failed cases up front', async ({
   page,
 }, testInfo) => {
-  await openEvaluateView(page, {
+  await page.clock.install()
+  const mock = await openEvaluateView(page, {
     polls: [
+      run({
+        state: 'queued',
+        progress: { done: 0, total: 5 },
+        spentUsd: 0,
+      }),
       run({ state: 'running' }),
       run({
         state: 'done',
@@ -271,6 +331,15 @@ test('a finished run opens as a report labelled Run in this Lab, with failed cas
     ],
   })
   await start(page).click()
+  await expect(
+    page.getByText('Waiting to start', { exact: true }),
+  ).toBeVisible()
+  await expect(page.getByRole('status')).toContainText(
+    'Waiting for a free slot to start.',
+  )
+  await page.clock.runFor(2100)
+  await expect(page.getByRole('progressbar')).toHaveAttribute('value', '2')
+  await page.clock.runFor(2100)
   await expect(page.getByText('Run in this Lab')).toBeVisible({
     timeout: 15_000,
   })
@@ -292,11 +361,108 @@ test('a finished run opens as a report labelled Run in this Lab, with failed cas
   await expect(blocked.getByText(blockedByFilter)).toBeVisible()
   await expect(page.getByText('Method and limits')).toBeVisible()
   await shot(page, testInfo, '06-finished-report')
+  const polls = mock.polled
+  await page.clock.runFor(10_000)
+  expect(mock.polled).toBe(polls)
 
   await page.getByRole('button', { name: 'Back to Evaluate' }).click()
   await expect(
     page.getByRole('heading', { level: 1, name: 'Evaluate' }),
   ).toBeFocused()
+})
+
+for (const failure of ['network', 'server'] as const) {
+  test(`a ${failure} poll failure recovers without starting another run`, async ({
+    page,
+  }) => {
+    await page.clock.install()
+    const mock = await openEvaluateView(page)
+    let attempts = 0
+    await page.route('**/api/evaluate/runs/run-1', (route) => {
+      if (++attempts > 1) return route.fallback()
+      return failure === 'network'
+        ? route.abort('failed')
+        : route.fulfill({
+            status: 503,
+            json: { error: { message: 'Run status is unavailable.' } },
+          })
+    })
+    await start(page).click()
+    await expect(page.getByRole('alert')).toBeVisible()
+    if (failure === 'server')
+      await expect(page.getByRole('alert')).toContainText(
+        'Run status is unavailable.',
+      )
+    await page.clock.runFor(4100)
+    await expect(page.getByRole('progressbar')).toHaveAttribute('value', '2')
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    expect(mock.starts).toHaveLength(1)
+  })
+}
+
+test('returning to setup clears the scheduled poll without stopping the run', async ({
+  page,
+}) => {
+  await page.clock.install()
+  const mock = await openEvaluateView(page)
+  await start(page).click()
+  await expect(page.getByRole('progressbar')).toBeVisible()
+  await page.getByRole('button', { name: 'Back to Evaluate' }).click()
+  await expect(start(page)).toBeVisible()
+  const polls = mock.polled
+  await page.clock.runFor(10_000)
+  expect(mock.polled).toBe(polls)
+  expect(mock.stops).toBe(0)
+})
+
+test('leaving Evaluate aborts an in-flight poll without stopping the run', async ({
+  page,
+}) => {
+  await page.clock.install()
+  const mock = await openEvaluateView(page)
+  await start(page).click()
+  await expect(page.getByRole('progressbar')).toBeVisible()
+  let pendingPolls = 0
+  await page.route('**/api/evaluate/runs/run-1', () => {
+    pendingPolls++
+  })
+  await page.clock.runFor(2100)
+  await expect.poll(() => pendingPolls).toBe(1)
+  const aborted = page.waitForEvent('requestfailed', {
+    predicate: (request) =>
+      new URL(request.url()).pathname === '/api/evaluate/runs/run-1',
+  })
+  await openAgentLibrary(page)
+  expect((await aborted).failure()?.errorText).toBe('net::ERR_ABORTED')
+  await page.clock.runFor(10_000)
+  expect(pendingPolls).toBe(1)
+  expect(mock.stops).toBe(0)
+})
+
+test('a refused Stop shows the server reason and leaves Stop available', async ({
+  page,
+}) => {
+  await openEvaluateView(page)
+  await start(page).click()
+  const stop = page.getByRole('button', { name: 'Stop', exact: true })
+  await expect(stop).toBeEnabled()
+  await page.route('**/api/evaluate/runs/run-1/stop', (route) =>
+    route.fulfill({
+      status: 403,
+      json: {
+        error: {
+          code: 'forbidden',
+          message: 'Only the person who started a run can stop it.',
+        },
+      },
+    }),
+  )
+  await stop.click()
+  await expect(page.getByRole('alert')).toContainText(
+    'Only the person who started a run can stop it.',
+  )
+  await expect(stop).toBeEnabled()
+  await expect(page.getByText('Stopped', { exact: true })).toHaveCount(0)
 })
 
 test('a case that did not pass opens a trace and the cases list has a summary', async ({

@@ -230,31 +230,56 @@ describe('own questions', () => {
 
 describe('start gating', () => {
   it('lets a run start when running is on and the budget covers it', () => {
-    assert.equal(blockedStart(open, set.estimate), null)
-    assert.equal(blockedStart(null, set.estimate), null)
+    assert.equal(blockedStart(open, set.estimate, set.caseCount), null)
+    assert.equal(blockedStart(null, set.estimate, set.caseCount), null)
+  })
+
+  it('budgets questions rather than the model calls their tools can make', () => {
+    assert.equal(
+      blockedStart(
+        { ...open, remainingTurns: 10 },
+        set.estimate,
+        set.caseCount,
+      ),
+      null,
+    )
+    assert.equal(
+      blockedStart({ ...open, remainingTurns: 1 }, estimateFor(custom, 1), 1),
+      null,
+    )
+    assert.equal(
+      blockedStart({ ...open, remainingTurns: 1 }, estimateFor(custom, 2), 2)
+        ?.problem,
+      'over_budget',
+    )
   })
 
   it('explains each reason in plain words', () => {
     assert.equal(
-      blockedStart({ ...open, enabled: false }, set.estimate)?.problem,
+      blockedStart({ ...open, enabled: false }, set.estimate, set.caseCount)
+        ?.problem,
       'not_enabled',
     )
     assert.match(
-      blockedStart({ ...open, enabled: false }, set.estimate)?.text ?? '',
+      blockedStart({ ...open, enabled: false }, set.estimate, set.caseCount)
+        ?.text ?? '',
       /Lab admin enables running/,
     )
     assert.equal(
-      blockedStart({ ...open, remainingTurns: 5 }, set.estimate)?.problem,
+      blockedStart({ ...open, remainingTurns: 5 }, set.estimate, set.caseCount)
+        ?.problem,
       'over_budget',
     )
     assert.equal(
-      blockedStart({ ...open, perRunCapUsd: 0.5 }, set.estimate)?.problem,
+      blockedStart({ ...open, perRunCapUsd: 0.5 }, set.estimate, set.caseCount)
+        ?.problem,
       'over_budget',
     )
     assert.equal(
       blockedStart(
         { ...open, perRunCapUsd: 0.5 },
         { ...estimate, usdAtMost: null },
+        set.caseCount,
       ),
       null,
     )
@@ -264,6 +289,7 @@ describe('start gating', () => {
     const paused = blockedStart(
       { ...open, enabled: false, paused: true, reason: 'Budget check' },
       set.estimate,
+      set.caseCount,
     )
     assert.equal(paused?.problem, 'paused')
     assert.match(paused?.text ?? '', /Budget check/)
