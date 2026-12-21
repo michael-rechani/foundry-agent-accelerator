@@ -292,11 +292,9 @@ function Charts({
               </>
             )
           }
-          wide
         >
           <TimeSeriesChart
             {...common}
-            wide
             title="Pass rate"
             series={[
               {

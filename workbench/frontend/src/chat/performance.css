@@ -261,7 +261,7 @@ dl.metric-strip dt {
 }
 .pf-page .metric-strip strong {
   grid-area: value;
-  font: 600 24px/1.15 var(--mono);
+  font: 600 24px/1.15 var(--font);
   letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
   color: var(--text);
@@ -270,12 +270,19 @@ dl.metric-strip dt {
   font-size: 20px;
 }
 .pf-page .metric-strip strong.pf-text {
-  font: 600 16px/1.4 var(--font-sans, inherit);
+  font: 600 16px/1.4 var(--font);
   letter-spacing: 0;
+}
+.pf-page .token-cost .metric-strip > div {
+  padding: 4px 16px 10px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 .pf-page .metric-strip .pf-note {
   grid-area: note;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.45;
   color: var(--muted);
 }

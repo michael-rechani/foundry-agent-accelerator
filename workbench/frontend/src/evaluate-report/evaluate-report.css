@@ -2,32 +2,31 @@
 @import './charts/charts.css';
 @import './trends/trends.css';
 
-/* The page: a blue-tinted ground, and a short heading so data starts higher up */
+/* Keep the report family on the same page rhythm as the library. */
 .secondary-view.ev-page,
 .secondary-view.eval-view {
   background: var(--ev-page);
-  padding-top: 0;
+  padding-top: 24px;
 }
 .ev-page .section-heading,
 .eval-view .section-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 14px;
-  padding: 16px 0 12px;
+  display: grid;
+  gap: 6px;
+  padding: 0 0 18px;
 }
 .ev-page .section-heading h1,
 .eval-view .section-heading h1 {
   margin: 0;
-  font-size: 17px;
+  font-size: 24px;
   font-weight: 650;
-  letter-spacing: -0.01em;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
 }
 .ev-page .section-heading p,
 .eval-view .section-heading p {
   max-width: none;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -428,13 +427,12 @@
 }
 .ev-tile-label {
   color: var(--text-secondary);
-  font-size: 11px;
-  font-weight: 650;
+  font-size: 12px;
+  font-weight: 600;
 }
 .ev-tile-value {
   margin-top: 4px;
-  font-family: var(--mono);
-  font-size: 26px;
+  font-size: 24px;
   font-weight: 600;
   line-height: 1.1;
   letter-spacing: -0.02em;
@@ -450,13 +448,14 @@
 .ev-tile-note {
   color: var(--muted);
   font-size: 12px;
+  line-height: 1.45;
 }
 .ev-tile-delta {
   margin-top: 8px;
   padding-top: 8px;
   border-top: 1px solid var(--ev-card-line);
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 12px;
 }
 .ev-banner {
   margin-top: 12px;
@@ -767,7 +766,6 @@
 .ev-facts dd {
   margin: 0;
   color: var(--text);
-  font-family: var(--mono);
   font-variant-numeric: tabular-nums;
   text-align: right;
 }

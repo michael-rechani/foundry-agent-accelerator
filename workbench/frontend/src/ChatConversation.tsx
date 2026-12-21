@@ -411,10 +411,14 @@ export function ChatConversation({
       >
         {agent && !plain && (headerModel || onEvaluate) && (
           <div className="chat-strip" role="group" aria-label="Chat agent">
-            <span className="chat-strip-icon" aria-hidden="true">
-              <Bot size={15} />
-            </span>
-            <strong className="chat-strip-name">{agent.label}</strong>
+            {!isEmpty && (
+              <>
+                <span className="chat-strip-icon" aria-hidden="true">
+                  <Bot size={15} />
+                </span>
+                <strong className="chat-strip-name">{agent.label}</strong>
+              </>
+            )}
             {headerModel && (
               <span className="chat-strip-model" title="Model">
                 <Cpu size={12} aria-hidden="true" />
@@ -488,6 +492,14 @@ export function ChatConversation({
               showShowcase={!plain && showcaseAgents.length > 0}
               importedBlueprint={importedBlueprint}
             />
+            {composer}
+            <ChatStarters
+              agent={agent}
+              config={config}
+              draftMode={draftMode}
+              imported={!!importedBlueprint}
+              onPrompt={(text) => editPrompt(text, onPrompt)}
+            />
             {!plain &&
               showcaseAgents.length > 0 &&
               onSelectAgent &&
@@ -504,7 +516,6 @@ export function ChatConversation({
                   onCustomize={onCustomizeAgent}
                 />
               )}
-            {composer}
             {importedBlueprint && !busy && !historyBusy && (
               <div
                 className="remix-starters"
@@ -523,13 +534,6 @@ export function ChatConversation({
                 ))}
               </div>
             )}
-            <ChatStarters
-              agent={agent}
-              config={config}
-              draftMode={draftMode}
-              imported={!!importedBlueprint}
-              onPrompt={(text) => editPrompt(text, onPrompt)}
-            />
             {error && (
               <ChatError
                 key={error.details}

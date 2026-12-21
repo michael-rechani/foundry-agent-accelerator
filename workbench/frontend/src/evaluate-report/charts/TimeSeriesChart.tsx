@@ -1,5 +1,5 @@
-import { useId, useRef, useState, type KeyboardEvent } from 'react'
-import { statusWords, type LineBox, type Threshold } from './geometry'
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { fitBox, statusWords, type LineBox, type Threshold } from './geometry'
 import {
   MIN_SERIES_POINTS,
   axisLabel,
@@ -38,7 +38,7 @@ export type TimeSeriesChartProps = {
 
 const NARROW_BOX: LineBox = {
   width: 640,
-  height: 230,
+  height: 190,
   left: 48,
   right: 16,
   top: 18,
@@ -48,6 +48,11 @@ const NARROW_BOX: LineBox = {
 const WIDE_BOX: LineBox = { ...NARROW_BOX, width: 1040 }
 const CHAR = 6.6
 const LINE = 14
+type TooltipLine = {
+  text: string
+  kind: 'title' | 'date' | 'series' | 'detail'
+  seriesIndex?: number
+}
 
 // Several lines over time. Points sit where their time puts them, a value that was not measured leaves a gap, and nothing is smoothed.
 // Every point can be reached with the arrow keys, shows its run and date in a tooltip, and opens that run with Enter or a click.
@@ -65,13 +70,24 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
     note,
     wide = false,
   } = props
-  const BOX = wide ? WIDE_BOX : NARROW_BOX
+  const holder = useRef<HTMLElement>(null)
+  const [measured, setMeasured] = useState<number | null>(null)
+  const BOX = fitBox(wide ? WIDE_BOX : NARROW_BOX, measured, 280)
   const gradientBase = `ev-ts-${useId().replace(/[^a-zA-Z0-9]/g, '')}`
   const [shown, setShown] = useState<number | null>(null)
   const [roving, setRoving] = useState(0)
   const markers = useRef<(SVGGElement | null)[]>([])
 
   const most = Math.max(0, ...series.map((item) => measuredCount(item.values)))
+  useEffect(() => {
+    const node = holder.current
+    if (!node || typeof ResizeObserver === 'undefined') return
+    const read = () => setMeasured(node.clientWidth)
+    read()
+    const observer = new ResizeObserver(read)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [most])
   if (most < MIN_SERIES_POINTS) {
     const points = series.flatMap((item) =>
       item.values.flatMap((value, index) =>
@@ -152,7 +168,7 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
 
   const tipIndex = shown === null ? null : reachable[shown]
   let tip: {
-    lines: string[]
+    lines: TooltipLine[]
     x: number
     y: number
     width: number
@@ -161,18 +177,38 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
   } | null = null
   if (tipIndex !== null) {
     const moment = moments[tipIndex]
-    const lines = [
-      moment.title,
-      moment.when,
-      ...series.map((item) => {
+    const characters = Math.max(12, Math.floor((BOX.width - 34) / CHAR))
+    const raw: TooltipLine[] = [
+      { text: moment.title, kind: 'title' },
+      { text: moment.when, kind: 'date' },
+      ...series.map((item, seriesIndex) => {
         const value = item.values[tipIndex]
-        if (value === null) return `${item.name}: not measured`
-        const rated = item.status?.(value)
-        return `${item.name}: ${format(value)}${rated ? ` \u00b7 ${statusWords[rated]}` : ''}`
+        const rated = value === null ? undefined : item.status?.(value)
+        return {
+          text:
+            value === null
+              ? `${item.name}: not measured`
+              : `${item.name}: ${format(value)}${rated ? ` \u00b7 ${statusWords[rated]}` : ''}`,
+          kind: 'series' as const,
+          seriesIndex,
+        }
       }),
-      ...(moment.detail ? [moment.detail] : []),
+      ...(moment.detail
+        ? [{ text: moment.detail, kind: 'detail' as const }]
+        : []),
     ]
-    const width = Math.max(...lines.map((line) => line.length)) * CHAR + 34
+    const lines = raw.flatMap((line) => {
+      const wrapped: string[] = []
+      let rest = line.text
+      while (rest.length > characters) {
+        const space = rest.lastIndexOf(' ', characters)
+        const end = space > 0 ? space : characters
+        wrapped.push(rest.slice(0, end))
+        rest = rest.slice(end).trimStart()
+      }
+      return [...wrapped, rest].map((text) => ({ ...line, text }))
+    })
+    const width = Math.max(...lines.map((line) => line.text.length)) * CHAR + 34
     const height = lines.length * LINE + 10
     const x = layout.xs[tipIndex]
     const ys = layout.series.flatMap((item) =>
@@ -182,8 +218,14 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
     const above = top - height - 12 >= 0
     tip = {
       lines,
-      x: Math.max(BOX.left, Math.min(right - width, x - width / 2)),
-      y: above ? top - height - 10 : Math.max(...ys) + 12,
+      x: Math.max(0, Math.min(BOX.width - width, x - width / 2)),
+      y: Math.max(
+        0,
+        Math.min(
+          BOX.height - height,
+          above ? top - height - 10 : Math.max(...ys) + 12,
+        ),
+      ),
       width,
       height,
       guide: x,
@@ -192,6 +234,7 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
 
   return (
     <figure
+      ref={holder}
       className={`ev-chart ev-lc ev-ts${dense ? ' ev-ts-dense' : ''}`}
       aria-label={title}
     >
@@ -374,30 +417,28 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
               rx="8"
             />
             {tip.lines.map((line, index) => {
-              const seriesIndex = index - 2
-              const coloured = seriesIndex >= 0 && seriesIndex < series.length
               return (
-                <g key={line + index}>
-                  {coloured && (
+                <g key={line.text + index}>
+                  {line.seriesIndex !== undefined && (
                     <circle
-                      className={`ev-lc-tip-dot ev-tone-${series[seriesIndex].tone}`}
+                      className={`ev-lc-tip-dot ev-tone-${series[line.seriesIndex].tone}`}
                       cx={tip.x + 15}
                       cy={tip.y + 13.5 + index * LINE}
                       r="3.5"
                     />
                   )}
                   <text
-                    x={tip.x + (coloured ? 25 : 12)}
+                    x={tip.x + (line.seriesIndex !== undefined ? 25 : 12)}
                     y={tip.y + 17 + index * LINE}
                     className={
-                      index === 0
+                      line.kind === 'title'
                         ? 'ev-lc-tip-value'
-                        : index === 1
+                        : line.kind === 'date'
                           ? 'ev-lc-tip-label'
                           : 'ev-ts-tip-line'
                     }
                   >
-                    {line}
+                    {line.text}
                   </text>
                 </g>
               )

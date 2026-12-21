@@ -131,6 +131,39 @@ test.describe('Trends', () => {
     expect(widths).toEqual({ root: 0, view: 0 })
   })
 
+  test('desktop charts keep readable axes and keyboard tooltips inside each plot', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1432, height: 776 })
+    await openTrends(page, { body: fixtureTrends() })
+    const quality = chart(page, 'Pass rate')
+    await expect
+      .poll(() =>
+        quality
+          .locator('.ev-lc-svg')
+          .evaluate((node) =>
+            Math.abs(
+              node.clientWidth - (node as SVGSVGElement).viewBox.baseVal.width,
+            ),
+          ),
+      )
+      .toBeLessThan(2)
+    const first = points(page, 'Pass rate').first()
+    await first.focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(points(page, 'Pass rate').nth(1)).toBeFocused()
+    const tip = quality.locator('.ev-lc-tip')
+    await expect(tip).toBeVisible()
+    const plotBox = await quality.boundingBox()
+    const tipBox = await tip.boundingBox()
+    expect(plotBox && tipBox && tipBox.x >= plotBox.x - 1).toBe(true)
+    expect(
+      plotBox &&
+        tipBox &&
+        tipBox.x + tipBox.width <= plotBox.x + plotBox.width + 1,
+    ).toBe(true)
+  })
+
   test('can be reached from the Evaluate tabs', async ({ page }) => {
     await openTrends(page, { body: fixtureTrends() })
     await openExperiments(page)

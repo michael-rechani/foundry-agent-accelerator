@@ -115,7 +115,6 @@ export function ChatWelcome({
   if (showShowcase) {
     return (
       <div className="chat-welcome">
-        <WelcomeArt />
         <h1>Try Microsoft Foundry agents</h1>
         <p className="welcome-subtitle">
           Pick a workflow below to chat or talk live. Not sure which agent? Let

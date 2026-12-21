@@ -14,33 +14,13 @@
   --chart-tip: light-dark(#14213a, #0a1020);
   --chart-tip-text: #f3f6fb;
 
-  /* Surfaces: a blue-tinted page and cards that sit one step above it */
-  --ev-page: light-dark(
-    color-mix(in srgb, var(--bg) 95%, #4f74c4),
-    color-mix(in srgb, var(--bg) 35%, #0b1020)
-  );
-  --ev-card: light-dark(
-    var(--surface),
-    color-mix(in srgb, var(--ev-page) 90%, #7f9cff)
-  );
-  --ev-card-line: light-dark(
-    color-mix(in srgb, var(--line) 85%, #4f74c4),
-    color-mix(in srgb, var(--ev-page) 78%, #9db4ff)
-  );
-  --ev-card-bg: linear-gradient(
-    180deg,
-    light-dark(#ffffff, color-mix(in srgb, var(--ev-card) 90%, #ffffff)) 0%,
-    var(--ev-card) 100%
-  );
-  --ev-inset: light-dark(
-    color-mix(in srgb, var(--ev-card) 94%, #4f74c4),
-    color-mix(in srgb, var(--ev-card) 82%, #000000)
-  );
-  --ev-shadow:
-    0 1px 2px light-dark(#0f172a14, #0000005c),
-    0 8px 20px -12px light-dark(#0f172a2e, #00000099),
-    inset 0 1px 0 light-dark(#ffffff, #ffffff0f);
-  --ev-radius: 12px;
+  --ev-page: var(--lab-page);
+  --ev-card: var(--lab-card);
+  --ev-card-line: var(--lab-card-line);
+  --ev-card-bg: var(--lab-card-bg);
+  --ev-inset: var(--lab-inset);
+  --ev-shadow: var(--lab-shadow);
+  --ev-radius: var(--lab-radius);
   --chart-card: var(--ev-card);
   --chart-card-line: var(--ev-card-line);
 
@@ -99,7 +79,6 @@
 }
 
 .ev-mono {
-  font-family: var(--mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -209,10 +188,8 @@
   align-items: center;
   gap: 8px;
   color: var(--text-secondary);
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 600;
 }
 .ev-kpi-chip {
   display: inline-grid;
@@ -281,7 +258,7 @@
   border-radius: 999px;
   background: var(--ev-inset);
   color: var(--text-secondary);
-  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
@@ -366,13 +343,6 @@
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
-  filter: drop-shadow(
-    0 0 4px
-      light-dark(
-        color-mix(in srgb, var(--tone) 20%, transparent),
-        color-mix(in srgb, var(--tone) 55%, transparent)
-      )
-  );
 }
 .ev-lc-halo {
   fill: var(--tone);
