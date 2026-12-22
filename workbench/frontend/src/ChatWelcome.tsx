@@ -4,7 +4,6 @@ import { isDesignerId } from './agent-designer'
 import { isAutoRouteId } from './auto-route'
 import type { ImportedBlueprint } from './bundle-import'
 import { previewBlurb } from './library-helpers'
-import { firstAnswerLine } from './latency-expectations'
 import type { Agent, Config } from './workspace-config'
 
 // What is in the message box: nothing, an example the app put there, or the
@@ -32,7 +31,7 @@ const outcome = (text: string) => {
   return flat.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? flat
 }
 
-// A simple inline picture for the start screen: two chat bubbles and a spark.
+// A small inline picture for agent-specific welcome pages.
 function WelcomeArt() {
   return (
     <svg
@@ -86,7 +85,6 @@ export function ChatWelcome({
   importedBlueprint?: ImportedBlueprint | null
 }) {
   const isDesigner = !!agent && isDesignerId(agent.id)
-  const expectation = isDesigner ? undefined : firstAnswerLine(agent?.id)
 
   if (isDesigner && importedBlueprint) {
     return (
@@ -114,14 +112,11 @@ export function ChatWelcome({
   }
 
   if (landing && agent) {
+    if (isAutoRouteId(agent.id)) return null
     return (
-      <div className="chat-welcome">
-        <h1>{isAutoRouteId(agent.id) ? 'Ask a question' : agent.label}</h1>
+      <div className="chat-welcome simple">
+        <h1>{agent.label}</h1>
         <p className="welcome-subtitle">{agent.description}</p>
-        <p className="welcome-data-boundary">
-          Use fictional data; sample agents don&apos;t connect to your systems.
-        </p>
-        {expectation && <p className="welcome-expectation">{expectation}</p>}
       </div>
     )
   }
@@ -138,12 +133,6 @@ export function ChatWelcome({
       )}
       <h1>{agent?.label || 'Connecting to your workspace'}</h1>
       {agent && <p className="welcome-subtitle">{agent.description}</p>}
-      {agent && (
-        <p className="welcome-data-boundary">
-          Use fictional data; sample agents don&apos;t connect to your systems.
-        </p>
-      )}
-      {expectation && <p className="welcome-expectation">{expectation}</p>}
     </div>
   )
 }

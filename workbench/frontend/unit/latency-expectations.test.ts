@@ -1,51 +1,9 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
-  MEASURED_ON,
-  MEDIAN_ANSWER_SECONDS,
   WAIT_HINT_AFTER_SECONDS,
-  firstAnswerLine,
   waitingHint,
 } from '../src/latency-expectations.ts'
-
-describe('firstAnswerLine', () => {
-  it('reads the measured medians, rounded, for each Lab agent', () => {
-    assert.equal(
-      firstAnswerLine('customer-support-escalation'),
-      `Typical reply time: about 14 seconds for the first answer and about 9 seconds for follow-ups. Measured on the deployed Lab in ${MEASURED_ON}.`,
-    )
-    assert.match(
-      firstAnswerLine('finance-contract-control')!,
-      /about 19 seconds.*about 14/,
-    )
-    assert.match(
-      firstAnswerLine('purchasing-order-assistant')!,
-      /about 16 seconds.*about 11/,
-    )
-    assert.equal(
-      firstAnswerLine('document-intake')!,
-      `Typical reply time: about 5 seconds, including follow-ups. Measured on the deployed Lab in ${MEASURED_ON}.`,
-    )
-    assert.match(firstAnswerLine('auto')!, /about 18 seconds.*about 13/)
-  })
-
-  it('says nothing for agents that were not measured', () => {
-    for (const id of [
-      undefined,
-      '',
-      'created-agent',
-      'preview-support',
-      'toString',
-    ]) {
-      assert.equal(firstAnswerLine(id), undefined, String(id))
-    }
-  })
-
-  it('keeps the table to the five measured agents', () => {
-    assert.equal(Object.keys(MEDIAN_ANSWER_SECONDS).length, 5)
-    assert.equal(MEASURED_ON, 'Dec 2026')
-  })
-})
 
 describe('waitingHint', () => {
   const hint = (elapsed: number, followUp = false, delegates = false) =>

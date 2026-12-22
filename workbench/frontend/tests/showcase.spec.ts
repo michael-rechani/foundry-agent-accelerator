@@ -60,9 +60,9 @@ test('the sample agent tile opens the Agent library, which lists every agent', a
     config: { agents: registry, default_agent: registry[0].id },
   })
   const tile = landingActions(page).getByRole('button', {
-    name: /Try a sample agent/,
+    name: 'Try a sample agent',
   })
-  await expect(tile).toContainText('Browse ready-made agents')
+  await expect(tile).toBeVisible()
   await tile.focus()
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/#library$/)

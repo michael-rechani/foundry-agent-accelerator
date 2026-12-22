@@ -98,50 +98,50 @@
   flex-shrink: 0;
 }
 .landing-actions {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 12px;
   width: 100%;
-  margin-top: 16px;
+  margin-top: 12px;
 }
 .landing-action {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   min-width: 0;
-  padding: 12px 14px;
-  border: 1px solid var(--lab-card-line);
-  border-radius: var(--lab-radius);
-  background: var(--lab-card-bg);
-  color: var(--text);
-  text-align: left;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  text-align: center;
   transition:
-    border-color var(--dur-ui) var(--ease-ui),
-    background var(--dur-ui) var(--ease-ui);
+    background var(--dur-ui) var(--ease-ui),
+    color var(--dur-ui) var(--ease-ui);
 }
 .landing-action > svg {
   flex-shrink: 0;
-  margin-top: 1px;
-  color: var(--accent);
+  color: currentColor;
 }
 .landing-action:hover:not(:disabled) {
-  border-color: var(--accent-line);
   background: var(--surface-subtle);
+  color: var(--text);
+}
+.landing-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .landing-action-text {
-  display: grid;
-  gap: 3px;
+  display: inline;
   min-width: 0;
 }
 .landing-action-text strong {
-  font-size: 13.5px;
-  font-weight: 650;
-  line-height: 1.35;
-}
-.landing-action-text span {
-  color: var(--text-secondary);
-  font-size: 12.5px;
-  line-height: 1.45;
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.4;
 }
 .welcome-kind {
   display: inline-block;
