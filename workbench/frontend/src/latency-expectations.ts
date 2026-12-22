@@ -26,11 +26,11 @@ export function firstAnswerLine(
   const { first, followUp } = MEDIAN_ANSWER_SECONDS[agentId]
   const firstSeconds = Math.round(first)
   const followUpSeconds = Math.round(followUp)
-  const source = `Measured on the deployed Lab (${MEASURED_ON}).`
+  const source = `Measured on the deployed Lab in ${MEASURED_ON}.`
   if (firstSeconds === followUpSeconds) {
-    return `Typical answer: about ${firstSeconds} seconds, including follow-ups. ${source}`
+    return `Typical reply time: about ${firstSeconds} seconds, including follow-ups. ${source}`
   }
-  return `Typical first answer: about ${firstSeconds} seconds, then about ${followUpSeconds} for follow-ups. ${source}`
+  return `Typical reply time: about ${firstSeconds} seconds for the first answer and about ${followUpSeconds} seconds for follow-ups. ${source}`
 }
 
 // Most answers finish well after this, so the hint appears while people are

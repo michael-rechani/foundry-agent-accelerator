@@ -26,10 +26,13 @@ test('the empty chat tells people what a first answer usually takes', async ({
 }) => {
   await openWorkspace(page)
   await expect(page.locator('.welcome-expectation')).toHaveText(
-    'Typical first answer: about 14 seconds, then about 9 for follow-ups. Measured on the deployed Lab (Dec 2026).',
+    'Typical reply time: about 14 seconds for the first answer and about 9 seconds for follow-ups. Measured on the deployed Lab in Dec 2026.',
   )
   // The existing data boundary line stays the only element with its class.
   await expect(page.locator('.welcome-data-boundary')).toHaveCount(1)
+  await expect(page.locator('.welcome-data-boundary')).toHaveText(
+    "Use fictional data; sample agents don't connect to your systems.",
+  )
 })
 
 test('Auto-route shows its own measured time and the line goes away once the chat starts', async ({
@@ -40,8 +43,11 @@ test('Auto-route shows its own measured time and the line goes away once the cha
     startup: true,
   })
   await expect(picker(page).locator('.agent-name')).toHaveText('Auto-route')
-  await expect(page.locator('.welcome-expectation')).toContainText(
-    'Typical first answer: about 18 seconds, then about 13 for follow-ups.',
+  await expect(page.locator('.welcome-expectation')).toHaveText(
+    'Typical reply time: about 18 seconds for the first answer and about 13 seconds for follow-ups. Measured on the deployed Lab in Dec 2026.',
+  )
+  await expect(page.locator('.welcome-data-boundary')).toHaveText(
+    "Use fictional data; sample agents don't connect to your systems.",
   )
   await page.getByRole('textbox', { name: 'Message' }).fill('Check APP-1')
   await page.getByRole('button', { name: 'Send message' }).click()

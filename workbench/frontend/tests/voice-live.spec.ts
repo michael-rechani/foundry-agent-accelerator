@@ -963,7 +963,7 @@ test('keeps newly selected voice agent after opening from the Agent library and 
     },
   })
   await expect(page.locator('.welcome-data-boundary')).toContainText(
-    'Use fictional data. No connection to your systems.',
+    "Use fictional data; sample agents don't connect to your systems.",
   )
   await openAgentLibrary(page)
   await revealAgentActions(page, 'Purchasing & Orders')
