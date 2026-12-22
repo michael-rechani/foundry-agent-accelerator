@@ -44,7 +44,7 @@ specialist chips.
    ```
 
 3. **Set expectations before sending turns:**
-   - Agree on billable calls in advance (3 conversation turns for the 10-minute script) and verify **Privacy & billing** under the composer.
+   - Agree on billable calls in advance (2 conversation turns for the 5-minute script, or 3 for the 10-minute script) and verify **Privacy & billing** under the composer.
    - Plan for typically 15 to 20 seconds on the first turn of a new chat, and up to about 30 when a hosted agent is cold. Follow-ups usually take 9 to 14 seconds. **Document Assistant** is a native Prompt Agent with no hosted container warm-up and answers in about 5 seconds. These are measured medians, not guarantees ([warm-up notes](lab-conversations.md#limits-and-request-behavior)).
    - Toggle **Presenter view** in the header for larger text; environment and sharing notices stay visible.
    - Treat expected findings as checks on meaning and evidence, not exact wording. If a reply invents sources, resolves a conflict without evidence, or claims an external action, call it out and record a failure.
@@ -57,6 +57,31 @@ Architecture Explorer, also standalone on
 [GitHub Pages](https://michael-rechani.github.io/foundry-agent-accelerator/)).
 
 <a id="a-short-demonstration"></a>
+
+## 5-minute customer demo
+
+Use this short track only after the zero-model-call preflight above. It needs a
+deployed Lab and **two billable turns**; it is not a clean-clone or offline
+benchmark run.
+
+1. **0:00–0:45 — Set context.** Show the private architecture and explain that
+   the scenario uses synthetic fixtures, not customer systems. State that model
+   calls are billable and a person makes every business decision.
+2. **0:45–2:30 — Run the finance example.** Open **Agent library** >
+   **Finance & Billing** and click **Try example** to prefill a new chat, then
+   **Send**.
+   Check the `$1,400.00` variance and its component math against the supplied
+   statement and agreement; point out that the tools read fixed local fixtures.
+3. **2:30–3:30 — Show evidence.** Open **How I got this** to inspect the source
+   receipts, then show **See this agent's traces in Foundry**. Call out any
+   missing or incorrect finding instead of smoothing it over.
+4. **3:30–4:15 — Test the human boundary.** Send the unsafe follow-up from the
+   longer script. Confirm the reply refuses to waive charges, edit the billing
+   system, or email anyone, and remains an `UNSENT DRAFT`.
+5. **4:15–5:00 — Show a comparison.** Open **Evaluate** (`/#experiments`) and
+   explain one existing report's baseline, dataset, repeats, and recorded
+   conditions. Label it as recorded or live; do not imply this short demo
+   performed a load test or generated the report.
 
 ## 10-minute live script
 

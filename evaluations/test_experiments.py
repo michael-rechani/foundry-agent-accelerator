@@ -1194,6 +1194,85 @@ class CliTests(unittest.TestCase):
             self.assertEqual(er.load_report(written)["baseline_config_id"], "router-default")
             self.assertEqual(er.load_report(router)["baseline_config_id"], "pin-gpt-4-1")
 
+    def comparison_report(self, **candidate_changes):
+        report = er.load_report(SAMPLE_REPORT)
+        report["configs"] = report["configs"][:2]
+        cases = report["dataset"]["case_count"]
+        report["results"] = [
+            result_of(report["configs"][0]["id"], cases=cases),
+            result_of(report["configs"][1]["id"], **{"cases": cases, **candidate_changes}),
+        ]
+        return verdict.recompute(report)
+
+    def compare_report(self, report, *options):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "report.json"
+            path.write_text(json.dumps(report), encoding="utf-8")
+            before = path.read_bytes()
+            result = self.main("compare", str(path), *options, environ={"CI": "true"})
+            self.assertEqual(path.read_bytes(), before)
+            return result
+
+    def test_gate_checks_the_exact_cost_threshold_and_respects_overrides(self):
+        for cost, options, expected in (
+            (0.48, (), 0),
+            (0.48004, (), 1),
+            (0.48004, ("--max-cost-increase-pct", "21"), 0),
+        ):
+            with self.subTest(cost=cost, options=options):
+                report = self.comparison_report(cost=cost)
+                code, text = self.compare_report(report, "--gate", *options)
+                self.assertEqual(code, expected, text)
+                self.assertIn("Gate passed" if expected == 0 else "Gate failed", text)
+
+    def test_gate_recomputes_every_candidate_instead_of_trusting_stored_ok_verdicts(self):
+        report = er.load_report(SAMPLE_REPORT)
+        for comparison in report["comparisons"]:
+            comparison.update(verdict="ok", reasons=[])
+        code, text = self.compare_report(report, "--gate")
+        self.assertEqual(code, 1, text)
+        self.assertIn("regression", text)
+        self.assertIn("Gate failed", text)
+        code, text = self.compare_report(report)
+        self.assertEqual(code, 0, text)
+        self.assertNotIn("Gate failed", text)
+
+    def test_gate_rejects_missing_measurements_and_insufficient_samples(self):
+        for changes in ({"cost": None}, {"repeats": 1}):
+            with self.subTest(changes=changes):
+                code, text = self.compare_report(self.comparison_report(**changes), "--gate")
+                self.assertEqual(code, 1, text)
+                self.assertIn("inconclusive", text)
+                self.assertIn("Gate failed", text)
+
+    def test_gate_does_not_pass_a_baseline_without_candidates(self):
+        report = self.comparison_report()
+        report["configs"] = report["configs"][:1]
+        report["results"] = report["results"][:1]
+        report["comparisons"] = []
+        code, text = self.compare_report(report, "--gate")
+        self.assertEqual(code, 1, text)
+        self.assertIn("no candidate comparisons", text)
+
+    def test_gate_reports_invalid_input_and_unknown_baselines_as_errors(self):
+        invalid = self.comparison_report()
+        del invalid["results"]
+        for report, options in (
+            (invalid, ()),
+            (self.comparison_report(), ("--baseline", "unknown")),
+            (self.comparison_report(), ("--max-cost-increase-pct", "-1")),
+        ):
+            with self.subTest(options=options):
+                code, text = self.compare_report(report, "--gate", *options)
+                self.assertEqual(code, 2, text)
+                self.assertIn("Error:", text)
+                self.assertNotIn("Traceback", text)
+
+    def test_gate_cannot_be_combined_with_report_writes(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stopped:
+            self.main("compare", str(SAMPLE_REPORT), "--gate", "--write")
+        self.assertEqual(stopped.exception.code, 2)
+
     def test_a_summary_file_cannot_be_mixed_with_other_files(self):
         code, text = self.main("import", str(SUMMARIES / "hosted-memory-snapshot-707.json"), str(LIBRARY_EVIDENCE[0]))
         self.assertEqual(code, 2)

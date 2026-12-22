@@ -27,7 +27,7 @@ labelled as made in this Lab.
 | `plan <experiment.json>` | Prints the matrix, the number of model calls and the estimated cost. | None, offline. |
 | `run <experiment.json>` | Prints the plan. With `--live` and `--max-cost-usd`, runs it. | Dry run: none. Live: billable. |
 | `import <evidence files...>` | Builds a report from evidence that already exists. | None, no model calls. |
-| `compare <report.json> [--baseline ID]` | Recomputes the comparisons and verdicts, for example against another baseline. | None, offline. |
+| `compare <report.json> [--baseline ID] [--gate]` | Recomputes the comparisons and verdicts. `--gate` fails unless every candidate is `ok`. | None, offline. |
 | `render <report.json>` | Prints a markdown summary. | None, offline. |
 
 ```powershell
@@ -129,6 +129,42 @@ Default thresholds (a `null` limit means that dimension is not judged):
 Set them in the experiment file, or override them with options such as
 `--max-pass-rate-drop` on `import` and `compare`.
 
+### Use a report as an offline CI gate
+
+Add `--gate` to `compare` to turn the recomputed verdicts into an exit status.
+It validates the report and recomputes every candidate against the baseline
+using the existing rules. It does not trust stored verdicts, write the report,
+open an Azure client or make model calls. `--gate` and `--write` cannot be
+combined.
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | At least one candidate comparison exists, and all are `ok`. |
+| `1` | A candidate regressed, a comparison is inconclusive, or there are no candidates. |
+| `2` | The report, baseline or thresholds are invalid, or the file cannot be read. |
+
+The made-up sample includes regressions, so this command deliberately exits
+`1`:
+
+```powershell
+python evaluations/experiments.py compare evaluations/experiments/samples/sample-report.json --gate
+```
+
+In your CI workflow, use the same command with the candidate report you intend
+to assess. Missing measurements for enabled numeric checks, safety categories
+measured on only one side, and insufficient samples do not pass. A threshold
+set to `null` disables that numeric check, as it does in ordinary comparisons.
+A safety category missing on both sides is not judged. A passing gate covers
+only the comparisons actually judged; it does not prove unmeasured quality or
+safety. Review the report's thresholds and evidence before relying on it.
+Existing threshold options such as `--max-cost-increase-pct` still apply.
+Without `--gate`, `compare` keeps its informational exit behavior.
+
+The repository's Validate workflow runs synthetic fixture tests for the gate
+and validates committed report contracts offline. It does not generate fresh
+model results or require every historical demo report to pass a release gate.
+Any new live evidence still needs separate approval outside CI.
+
 ## What you can vary
 
 | Setting | Hosted agents | Prompt agents | Can `run` vary it? |
@@ -167,7 +203,7 @@ or `imported`), `notes`, `dataset`, `baseline_config_id`, `configs`, `results`,
 - **`configs`** describe what varied: `model`, `router`, `reasoning_effort`,
   `instructions_version`, `tools`, `snapshots` and `idle_timeout_minutes`.
 - **`results`** (one per config) hold `pass_rate` (mean, min, max),
-  `category_pass_rates`, `judge_score`, `latency_s` (p50, p95, first reply),
+  `category_pass_rates`, `judge_score`, `latency_s` (p50, p95, optional first reply),
   `cold_start_s`, `tokens`, `cost_per_100_conversations_usd`, `failed_cases`
   and `router_picks`. Anything not measured is `null`.
 - **`comparisons`** hold the deltas against the baseline, the `verdict` and the
@@ -178,6 +214,18 @@ Reports also carry `thresholds`, `sources` and `price_table` (what the cost
 numbers were computed from), plus per-repeat pass rates and per-category deltas.
 `compare` rebuilds the comparisons from the results and thresholds in the
 report, so a report can be re-judged without new spend.
+
+### Latency and concurrency
+
+For each case-run, the live runner sums successful model-request durations
+after pacing. Its `p50` and `p95` are percentiles of those per-run totals; they
+exclude pacing waits and failed attempts, so they are not end-to-end wall-clock
+latency. Conversations run sequentially. The runner does not measure
+concurrent-load throughput.
+
+`first_reply_p50` is optional evidence supplied by some reports. It is distinct
+from the runner's request-duration totals, and the runner does not measure
+streaming time to first token (TTFT).
 
 ### Import existing evidence
 
@@ -241,7 +289,7 @@ and redeploy the Lab image.
 
 ## First live result
 
-The first live run (#749, capped at $1) sent 30 real conversations: the customer
+The first live run (#749, with a $1 spending threshold) sent 30 real conversations: the customer
 support agent, 5 cases x 3 repeats x 2 setups. It could not price the tool-call
 rounds, so it showed no cost. After that was fixed (#760) the same experiment was
 run again, and this report holds the measured result. The report is
@@ -253,16 +301,20 @@ and the experiment file that made it is in
 - **`router-default`** (the router on its defaults): median 7.5 s, slowest 1 in 20 about 12.0 s (p95 11.99 s), about $0.194 per 100 conversations. The router picked `gpt-5.6-luna` every time.
 - **`pin-gpt-4-1`** (the router pinned to gpt-4.1): median 5.2 s, which is 30.7% faster. The slowest 1 in 20 was about 12.1 s (p95), so there was no gain at the slow end. It cost about $0.8913 per 100 conversations, which is 359.4% more.
 - **Verdict: `regression`.** The runner flags it because cost rose past the 20% limit. In plain words: pinning the older, faster model buys speed at about 4.6 times the cost, and the router's cheaper pick was just as correct on these cases.
-- The run itself cost about $0.16 at list prices. The estimate before the run was $0.79 and the hard cap was $1.00.
+- The run itself cost about $0.16 at list prices. The estimate before the run was $0.79 and the spending threshold was $1.00.
 - **Limits.** This is a small sample (5 cases x 3 repeats), with offline checks only and no judge score, so it cannot show small differences or that either setup is better overall. Costs use list prices. The tool-call rounds are priced at the model that wrote the final answer: exact for the pinned model, an estimate when the router chooses.
 
 ## Cost and approval rules
 
 - **`run` is a dry run by default.** It prints the plan and the estimate, and
   sends nothing.
-- **A live run needs `--live` and `--max-cost-usd`.** The plan and estimate are
-  printed first. The run refuses to start if the estimate is over the cap, and
-  stops if the spend reaches it. A stopped run saves what it has under
+- **A live run needs `--live` and `--max-cost-usd`.** This is an estimated-cost
+  safeguard, not a guaranteed billing ceiling. The preflight refuses to start
+  if the estimate exceeds the threshold or a configuration has no price.
+  During the run, priced calls are totaled after each conversation; it stops
+  only when that total exceeds the threshold. The final conversation can
+  therefore take spend over it. Unpriced calls are excluded from the total.
+  A stopped run saves what it has under
   `evaluations/results/experiments/` (not committed).
 - **A case the platform's content filter rejects does not stop the run.** Azure
   can refuse a prompt, mostly on adversarial cases. That case is recorded as
@@ -272,7 +324,7 @@ and the experiment file that made it is in
   so in its notes. Any other error (sign-in, network, quota) still stops the run.
 - **Never in CI.** `run --live` refuses when `CI` or `GITHUB_ACTIONS` is set.
 - **A live run is billable and needs approval first.** Ask before you start one,
-  and record the cap you agreed. The first live run is in
+  and record the spending threshold you agreed on. The first live run is in
   [First live result](#first-live-result).
 - **Costs come from the committed price file**
   `evaluations/evidence/model-prices-2026-12.json`. The estimate assumes
@@ -282,15 +334,16 @@ and the experiment file that made it is in
   no estimate, and a live run refuses to start.
 - **A call with no price is not counted.** If a model call can't be priced
   (for example, the router picks a model the price file doesn't list), that call
-  doesn't count toward the cap or the spend. The report shows no cost for that
-  setup, names what could not be priced in its limits, and says in its notes how
+  doesn't count toward tracked spend or the stopping threshold. The report shows
+  no cost for that setup, names what could not be priced in its limits, and says in its notes how
   many calls were counted. The real spend is then higher than the number shown.
 - **Tool-call rounds are priced at the model that answered.** When the router
   replies with tool calls, the service reports the router's own name, not the
   model it picked. A router call that reports only that name is priced at the
   model that wrote the final answer in the same run, plus the router fee, and
-  counts toward the spend and the cap. The report's limits say so. For a pinned
-  model this is exact; when the router chooses, it is an estimate. If a run has
+  counts toward tracked spend and the stopping threshold. The report's limits
+  say so. For a pinned model this is exact; when the router chooses, it is an
+  estimate. If a run has
   no call that names a model, its router calls stay unpriced, with the reason
   "only the router's name was reported".
 - **Use a project you may spend on.** The endpoint comes from `--endpoint` or

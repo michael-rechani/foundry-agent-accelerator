@@ -17,7 +17,7 @@ For anyone using the Lab with fictional data (no Azure permissions required).
 
 | Guide | Use it to |
 | --- | --- |
-| [Demos, script, and handoff](demos.md) | Run the pre-demo check, 10-minute live script, fictional scenarios with expected findings, presenter guide, and post-demo handoff. |
+| [Demos, script, and handoff](demos.md) | Run the pre-demo check, 5- or 10-minute live script, fictional scenarios with expected findings, presenter guide, and post-demo handoff. |
 | [Flagship agent lineup](flagship-agent-lineup.md) | Review the four flagship agents, multi-industry adaptation matrix, and 1-day customization playbook. |
 | [Use-case library](use-case-library.md) | Browse what the four flagship agents do and where to Try it, Test it, or Make your own. |
 | [Create and try a baseline agent](agent-creation.md) | Build, preview, export/remix, and (when operator-enabled) publish a custom agent from a template. |

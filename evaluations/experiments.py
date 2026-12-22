@@ -7,6 +7,7 @@ produces one report: quality, speed, cost and safety, with a verdict for each co
   python evaluations/experiments.py run experiment.json       the same plan; add --live --max-cost-usd to spend
   python evaluations/experiments.py import evidence...        a report from evidence that already exists (free)
   python evaluations/experiments.py compare report.json       recompute the verdicts, maybe against another baseline
+  python evaluations/experiments.py compare report.json --gate  fail unless every comparison is ok (offline CI)
   python evaluations/experiments.py render report.json        a markdown summary
 """
 from __future__ import annotations
@@ -174,6 +175,14 @@ def command_compare(args):
     if not args.write and (changed or len(report["comparisons"]) != len(updated["comparisons"])):
         say("")
         say("These differ from the stored comparisons. Add --write to save them.")
+    if args.gate:
+        if not updated["comparisons"]:
+            say("Gate failed: the report has no candidate comparisons.", error=True)
+            return 1
+        if any(comparison["verdict"] != "ok" for comparison in updated["comparisons"]):
+            say("Gate failed: every comparison must be ok; regression and inconclusive verdicts do not pass.", error=True)
+            return 1
+        say("Gate passed: every comparison is ok.")
     return 0
 
 
@@ -214,7 +223,11 @@ def build_parser():
                                   help="recompute the comparisons, maybe against another baseline or limits")
     compare.add_argument("report", type=Path)
     compare.add_argument("--baseline", help="config id to compare the others with")
-    compare.add_argument("--write", action="store_true", help="save the new comparisons (to --output, or into the report)")
+    compare_mode = compare.add_mutually_exclusive_group()
+    compare_mode.add_argument("--write", action="store_true",
+                              help="save the new comparisons (to --output, or into the report)")
+    compare_mode.add_argument("--gate", action="store_true",
+                              help="offline CI: exit 1 unless at least one comparison exists and every verdict is ok")
     compare.add_argument("--output", type=Path)
     add_threshold_flags(compare)
     show = commands.add_parser("render", allow_abbrev=False, help="print a markdown summary of a report")
