@@ -205,7 +205,10 @@ or `imported`), `notes`, `dataset`, `baseline_config_id`, `configs`, `results`,
 - **`results`** (one per config) hold `pass_rate` (mean, min, max),
   `category_pass_rates`, `judge_score`, `latency_s` (p50, p95, optional first reply),
   `cold_start_s`, `tokens`, `cost_per_100_conversations_usd`, `failed_cases`
-  and `router_picks`. Anything not measured is `null`.
+  and `router_picks`. An optional `case_measurements` array identifies each attempt by
+  `case_id`, `category` and `repeat` (starting at 1), with `latency_s`, `input_tokens`,
+  `output_tokens` and estimated list-price `cost_usd`. Anything not measured is `null`.
+  Older reports without these rows remain readable.
 - **`comparisons`** hold the deltas against the baseline, the `verdict` and the
   `reasons`.
 - **`limits`** are honest caveats about the data, such as small samples.

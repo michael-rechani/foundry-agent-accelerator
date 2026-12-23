@@ -37,6 +37,16 @@ export type FailedCase = {
   reason: string
 }
 
+export type CaseMeasurement = {
+  case_id: string
+  category: string
+  repeat: number
+  latency_s: number | null
+  input_tokens: number | null
+  output_tokens: number | null
+  cost_usd: number | null
+}
+
 export type ExperimentResult = {
   config_id: string
   repeats: number
@@ -62,6 +72,7 @@ export type ExperimentResult = {
   cold_start_s: number | null
   tokens: { input_mean: number | null; output_mean: number | null } | null
   cost_per_100_conversations_usd: number | null
+  case_measurements?: CaseMeasurement[]
   failed_cases: FailedCase[]
   router_picks: Record<string, number> | null
 }
@@ -250,6 +261,29 @@ function parseConfig(value: unknown): ExperimentConfig {
   }
 }
 
+function parseCaseMeasurement(value: unknown): CaseMeasurement {
+  if (!isObject(value)) fail('A case measurement')
+  const repeat = count(value.repeat, 'A case repeat')
+  if (!repeat) fail('A case repeat')
+  const latency = measured(value.latency_s)
+  const cost = measured(value.cost_usd)
+  return {
+    case_id: text(value.case_id, 'A measured case id'),
+    category: text(value.category, 'A measured category'),
+    repeat,
+    latency_s: latency != null && latency >= 0 ? latency : null,
+    input_tokens:
+      value.input_tokens == null
+        ? null
+        : count(value.input_tokens, 'Input tokens'),
+    output_tokens:
+      value.output_tokens == null
+        ? null
+        : count(value.output_tokens, 'Output tokens'),
+    cost_usd: cost != null && cost >= 0 ? cost : null,
+  }
+}
+
 function parseResult(value: unknown): ExperimentResult {
   if (!isObject(value)) fail('A result')
   const rate = value.pass_rate
@@ -296,6 +330,9 @@ function parseResult(value: unknown): ExperimentResult {
     cost_per_100_conversations_usd: measured(
       value.cost_per_100_conversations_usd,
     ),
+    case_measurements: Array.isArray(value.case_measurements)
+      ? value.case_measurements.map(parseCaseMeasurement)
+      : undefined,
     failed_cases: Array.isArray(value.failed_cases)
       ? value.failed_cases.flatMap((item) =>
           isObject(item) &&

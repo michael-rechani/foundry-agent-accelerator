@@ -30,7 +30,7 @@ export type TraceStepKind =
 export type TraceStatus = 'ok' | 'slow' | 'unverified' | 'error' | 'blocked'
 
 // measured: reported by the Lab. derived: worked out from measured values.
-// average: the mean over many cases, shown where one case has no figure of its own.
+// average: the run's typical timing when no case timing was recorded.
 // none: the Lab did not record it, so it is left out rather than guessed.
 export type TraceBasis = 'measured' | 'derived' | 'average' | 'none'
 
@@ -68,9 +68,7 @@ export type TraceTick = {
 }
 
 export type Trace = {
-  // 'turn' (the default) is one measured turn. 'average' is a test case whose
-  // time, tokens and cost are means over the cases of a run.
-  scope?: 'turn' | 'average'
+  scope?: 'turn' | 'case' | 'average'
   steps: TraceStep[]
   totalMs: number
   ticks: TraceTick[]

@@ -79,8 +79,10 @@ three tiles (quality, speed and cost), the cases that did not pass, results by k
 
 Above the cases that did not pass, a stacked bar shows passed, did not pass and blocked, and a strip shows the typical
 and slow reply time of the run. Each case that did not pass has a **View trace** button that opens the step-by-step
-trace. The Lab does not record time, tokens or cost for a single case, so the trace shows run averages and says so.
-It does not show the question or the answer.
+trace. New Lab reports keep reply time, input and output token counts, and estimated list-price cost for each
+attempted case, including passes. Missing measurements stay unknown, not zero. When a report has no matching
+case record, the trace labels the run median time and average tokens and cost instead. Blocked cases show no
+answer measurements. The trace does not show the question or the answer.
 
 ## Trends
 

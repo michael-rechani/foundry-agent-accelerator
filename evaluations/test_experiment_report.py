@@ -47,6 +47,18 @@ class ContractTests(unittest.TestCase):
         report["comparisons"] = []
         self.assertEqual(er.errors(report), [])
 
+    def test_optional_measurements_are_unique_per_case_and_repeat(self):
+        report = sample()
+        result = report["results"][0]
+        row = {"case_id": "case-1", "category": "conflict", "repeat": 1, "latency_s": 1.2,
+               "input_tokens": 20, "output_tokens": 0, "cost_usd": None}
+        result["case_measurements"] = [row, dict(row, repeat=2)]
+        self.assertEqual(er.errors(report), [])
+        for invalid in ({"repeat": 1}, {"repeat": result["repeats"] + 1}, {"input_tokens": 2.5}, {"cost_usd": -1}):
+            result["case_measurements"][1] = dict(row, repeat=2) | invalid
+            with self.subTest(invalid):
+                self.assertTrue(any("case_measurements" in error for error in er.errors(report)))
+
     def test_extra_keys_are_allowed(self):
         report = sample()
         report["something_new"] = {"a": 1}
