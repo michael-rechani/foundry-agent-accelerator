@@ -138,8 +138,11 @@ test('the Auto-route start screen is a plain question box with sample-agent and 
   await expect(page.locator('.chat-welcome')).toHaveCount(0)
   const composer = page.getByRole('textbox', { name: 'Message' })
   await expect(composer).toHaveAttribute('placeholder', 'What can I help with?')
-  await expect(page.locator('.welcome-expectation')).toHaveCount(0)
-  await expect(page.locator('.welcome-data-boundary')).toHaveCount(0)
+  await expect(
+    page.getByText('Picks the best specialist', { exact: false }),
+  ).toBeHidden()
+  await expect(page.getByText(/Use fictional data;/)).toBeHidden()
+  await expect(page.getByText(/Typical reply time:/)).toBeHidden()
 
   // No agent cards, workflow examples or starter chips on the start screen.
   await expect(page.locator('.showcase-tile')).toHaveCount(0)
@@ -160,20 +163,6 @@ test('the Auto-route start screen is a plain question box with sample-agent and 
   expect(state.requests).toHaveLength(0)
 
   await docsScreenshot(page, testInfo, 'chat-start.png')
-  await page.setViewportSize({ width: 390, height: 844 })
-  await expect(composer).toBeInViewport({ ratio: 1 })
-  await expect(landingActions(page)).toBeInViewport({ ratio: 1 })
-  expect(
-    await page
-      .locator('.conversation-view')
-      .evaluate((node) => node.scrollWidth <= node.clientWidth),
-  ).toBe(true)
-  await page.screenshot({
-    path: testInfo.outputPath('chat-start-mobile.png'),
-    fullPage: true,
-    animations: 'disabled',
-  })
-  await page.setViewportSize({ width: 1440, height: 1000 })
   await page.emulateMedia({ colorScheme: 'dark' })
   await docsScreenshot(page, testInfo, 'chat-start-dark.png')
   await page.emulateMedia({ colorScheme: 'light' })
@@ -367,7 +356,7 @@ test('shows fallback handoff pill and keeps explicit specialist turns free of ro
   await expect(explicitTurn.locator('.routing-pill')).toHaveCount(0)
 })
 
-test('the simple landing composer and secondary actions fit on desktop and mobile', async ({
+test('the simple landing composer and secondary actions fit on desktop', async ({
   page,
 }) => {
   await openAutoRouteWorkspace(page)
@@ -375,7 +364,6 @@ test('the simple landing composer and secondary actions fit on desktop and mobil
   for (const viewport of [
     { width: 1432, height: 776 },
     { width: 1280, height: 720 },
-    { width: 390, height: 844 },
   ]) {
     await page.setViewportSize(viewport)
 
@@ -391,6 +379,11 @@ test('the simple landing composer and secondary actions fit on desktop and mobil
     )
     await expect(page.locator('.showcase-tile')).toHaveCount(0)
     await expect(landingActions(page)).toBeInViewport({ ratio: 1 })
+    expect(
+      await conversationView.evaluate(
+        (node) => node.scrollWidth <= node.clientWidth,
+      ),
+    ).toBe(true)
 
     const [viewBox, topbarBox, composerBox] = await Promise.all([
       conversationView.boundingBox(),

@@ -88,7 +88,7 @@ benchmark run.
 Lead with **Finance & Billing** (`STMT-4418` for `Riverside Community Center`,
 `ACCT-BILL-501`, checked against signed agreement and `FIN-DEMO-CTRL`).
 
-<img alt="The Lab's chat start screen: a message box for basic questions, with a Try a sample agent tile and an Import an agent tile beneath it" src="images/screenshots/lab-chat-start-dark.png">
+<img alt="Chat starts with a message box and two buttons below it: Try a sample agent and Import an agent." src="images/screenshots/lab-chat-start-dark.png">
 
 [View full size](images/screenshots/lab-chat-start-dark.png)
 

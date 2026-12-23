@@ -72,7 +72,7 @@ python evaluations/experiments.py render evaluations/experiments/reports/hosted-
   </picture>
 </a>
 
-<a href="docs/images/screenshots/lab-chat-start-dark.png"><img alt="The Lab's chat start screen: a message box for basic questions, with a Try a sample agent tile and an Import an agent tile beneath it." src="docs/images/screenshots/lab-chat-start-dark.png"></a>
+<a href="docs/images/screenshots/lab-chat-start-dark.png"><img alt="Chat starts with a message box and two buttons below it: Try a sample agent and Import an agent." src="docs/images/screenshots/lab-chat-start-dark.png"></a>
 
 <a id="take-a-tour"></a>
 <a id="foundry-voice-live-studio"></a>
