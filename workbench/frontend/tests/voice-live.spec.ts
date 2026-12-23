@@ -962,7 +962,9 @@ test('keeps newly selected voice agent after opening from the Agent library and 
       reason: null,
     },
   })
-  await expect(page.locator('.welcome-data-boundary')).toContainText(
+  const privacy = page.locator('.composer-privacy details')
+  await expect(privacy).not.toHaveAttribute('open', '')
+  await expect(privacy).toContainText(
     "Use fictional data; sample agents don't connect to your systems.",
   )
   await openAgentLibrary(page)

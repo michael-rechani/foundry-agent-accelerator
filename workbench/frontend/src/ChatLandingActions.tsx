@@ -16,18 +16,10 @@ export function ChatLandingActions({
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   return (
     <section className="landing-actions" aria-label="More ways to start">
-      <button
-        type="button"
-        className="landing-action"
-        aria-describedby="landing-sample-hint"
-        onClick={onOpenLibrary}
-      >
-        <Library size={18} aria-hidden="true" />
+      <button type="button" className="landing-action" onClick={onOpenLibrary}>
+        <Library size={16} aria-hidden="true" />
         <span className="landing-action-text">
           <strong>Try a sample agent</strong>
-          <span id="landing-sample-hint">
-            Browse ready-made agents and chat with one.
-          </span>
         </span>
       </button>
       {onImportFile && (
@@ -52,12 +44,12 @@ export function ChatLandingActions({
             disabled={disabled}
             onClick={() => fileInputRef.current?.click()}
           >
-            <Upload size={18} aria-hidden="true" />
+            <Upload size={16} aria-hidden="true" />
             <span className="landing-action-text">
               <strong>Import an agent</strong>
-              <span id="landing-import-hint">
-                Remix an exported .agent-bundle.zip or .foundry-agent.json.
-                Nothing is published.
+              <span id="landing-import-hint" className="visually-hidden">
+                Choose an exported .agent-bundle.zip or .foundry-agent.json
+                file. Nothing is published.
               </span>
             </span>
           </button>

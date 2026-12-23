@@ -119,20 +119,6 @@
   line-height: 1.45;
 }
 
-.welcome-data-boundary {
-  margin: 4px auto 0;
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--muted);
-}
-
-.welcome-expectation {
-  margin: 2px auto 0;
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--muted);
-}
-
 .answer-foundry-proof {
   display: flex;
   flex-wrap: wrap;

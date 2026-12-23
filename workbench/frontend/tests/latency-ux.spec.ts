@@ -21,21 +21,21 @@ function watchWarmRequests(page: import('@playwright/test').Page) {
   return warms
 }
 
-test('the empty chat tells people what a first answer usually takes', async ({
+test('the empty chat reserves timing guidance for the wait state and privacy details', async ({
   page,
 }) => {
   await openWorkspace(page)
-  await expect(page.locator('.welcome-expectation')).toHaveText(
-    'Typical reply time: about 14 seconds for the first answer and about 9 seconds for follow-ups. Measured on the deployed Lab in Dec 2026.',
-  )
-  // The existing data boundary line stays the only element with its class.
-  await expect(page.locator('.welcome-data-boundary')).toHaveCount(1)
-  await expect(page.locator('.welcome-data-boundary')).toHaveText(
+  await expect(page.locator('.welcome-expectation')).toHaveCount(0)
+  await expect(page.locator('.welcome-data-boundary')).toHaveCount(0)
+  const privacy = page.locator('.composer-privacy details')
+  await expect(privacy).not.toHaveAttribute('open', '')
+  await privacy.locator('summary').click()
+  await expect(privacy).toContainText(
     "Use fictional data; sample agents don't connect to your systems.",
   )
 })
 
-test('Auto-route shows its own measured time and the line goes away once the chat starts', async ({
+test('Auto-route starts with a simple composer and no welcome claims', async ({
   page,
 }) => {
   await openWorkspace(page, {
@@ -43,18 +43,21 @@ test('Auto-route shows its own measured time and the line goes away once the cha
     startup: true,
   })
   await expect(picker(page).locator('.agent-name')).toHaveText('Auto-route')
-  await expect(page.locator('.welcome-expectation')).toHaveText(
-    'Typical reply time: about 18 seconds for the first answer and about 13 seconds for follow-ups. Measured on the deployed Lab in Dec 2026.',
-  )
-  await expect(page.locator('.welcome-data-boundary')).toHaveText(
-    "Use fictional data; sample agents don't connect to your systems.",
+  await expect(page.locator('.chat-welcome')).toHaveCount(0)
+  await expect(page.locator('.welcome-expectation')).toHaveCount(0)
+  await expect(page.locator('.welcome-data-boundary')).toHaveCount(0)
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveAttribute(
+    'placeholder',
+    'What can I help with?',
   )
   await page.getByRole('textbox', { name: 'Message' }).fill('Check APP-1')
   await page.getByRole('button', { name: 'Send message' }).click()
   await expect(page.locator('.chat-welcome')).toHaveCount(0)
 })
 
-test('an agent nobody measured gets no time estimate', async ({ page }) => {
+test('agent-specific welcome remains while benchmark claims stay hidden', async ({
+  page,
+}) => {
   const unmeasured = {
     ...registry[0],
     id: 'created-unmeasured',
@@ -64,6 +67,7 @@ test('an agent nobody measured gets no time estimate', async ({ page }) => {
     config: { agents: [unmeasured], default_agent: unmeasured.id },
   })
   await expect(page.locator('.chat-welcome')).toBeVisible()
+  await expect(page.locator('.chat-welcome h1')).toHaveText('Unmeasured agent')
   await expect(page.locator('.welcome-expectation')).toHaveCount(0)
 })
 

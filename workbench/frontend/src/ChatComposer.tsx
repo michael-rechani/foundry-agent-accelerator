@@ -256,7 +256,7 @@ export function ChatComposer({
                   : plain || clean
                     ? 'Describe the agent you want to build in plain English...'
                     : agent && isAutoRouteId(agent.id)
-                      ? 'Ask any support, billing, document, or purchasing question — the Lab picks the best specialist...'
+                      ? 'What can I help with?'
                       : `Message ${agent?.label || 'your agent'}...`
           }
           value={draft}
@@ -470,6 +470,10 @@ export function ChatComposer({
             </p>
             <details>
               <summary>Privacy &amp; billing</summary>
+              <p>
+                Use fictional data; sample agents don&apos;t connect to your
+                systems.
+              </p>
               <p>Live replies use Foundry models and may incur charges.</p>
               {voice.supported && (
                 <p className="dictation-note">{DICTATION_DISCLOSURE}</p>

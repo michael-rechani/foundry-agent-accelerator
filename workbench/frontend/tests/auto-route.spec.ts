@@ -105,9 +105,11 @@ test('shows Auto-route in the agent picker with plain-language copy alongside ex
   await expect(page.locator('.agent-picker .agent-name')).toHaveText(
     'Auto-route',
   )
-  await expect(
-    page.getByRole('heading', { level: 1, name: 'Ask a question' }),
-  ).toBeVisible()
+  await expect(page.locator('.chat-welcome')).toHaveCount(0)
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveAttribute(
+    'placeholder',
+    'What can I help with?',
+  )
 })
 
 test('the Auto-route start screen is a plain question box with sample-agent and import entries only', async ({
@@ -133,13 +135,14 @@ test('the Auto-route start screen is a plain question box with sample-agent and 
   await expect(page.locator('.agent-picker .agent-name')).toHaveText(
     'Auto-route',
   )
+  await expect(page.locator('.chat-welcome')).toHaveCount(0)
+  const composer = page.getByRole('textbox', { name: 'Message' })
+  await expect(composer).toHaveAttribute('placeholder', 'What can I help with?')
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Ask a question' }),
-  ).toBeVisible()
-  // The existing auto-route promise, not a new general assistant.
-  await expect(page.locator('.chat-welcome')).toContainText(
-    'Picks the best specialist for your question automatically.',
-  )
+    page.getByText('Picks the best specialist', { exact: false }),
+  ).toBeHidden()
+  await expect(page.getByText(/Use fictional data;/)).toBeHidden()
+  await expect(page.getByText(/Typical reply time:/)).toBeHidden()
 
   // No agent cards, workflow examples or starter chips on the start screen.
   await expect(page.locator('.showcase-tile')).toHaveCount(0)
@@ -151,10 +154,12 @@ test('the Auto-route start screen is a plain question box with sample-agent and 
     /Try example|Voice Live|Customize|outage \+ billing|bulk order quote/,
   )
 
-  await expect(landingActions(page).getByRole('button')).toHaveText([
-    /Try a sample agent/,
-    /Import an agent/,
-  ])
+  await expect(
+    landingActions(page).getByRole('button', { name: 'Try a sample agent' }),
+  ).toBeVisible()
+  await expect(
+    landingActions(page).getByRole('button', { name: 'Import an agent' }),
+  ).toBeVisible()
   expect(state.requests).toHaveLength(0)
 
   await docsScreenshot(page, testInfo, 'chat-start.png')
@@ -163,7 +168,6 @@ test('the Auto-route start screen is a plain question box with sample-agent and 
   await page.emulateMedia({ colorScheme: 'light' })
 
   // Typing does not remove the two entries or send anything.
-  const composer = page.getByRole('textbox', { name: 'Message' })
   await composer.fill('Checking one account first')
   await expect(landingActions(page)).toBeVisible()
   expect(state.requests).toHaveLength(0)
@@ -352,7 +356,7 @@ test('shows fallback handoff pill and keeps explicit specialist turns free of ro
   await expect(explicitTurn.locator('.routing-pill')).toHaveCount(0)
 })
 
-test('landing hero headline is never clipped on 1432x776 or 1280x720 laptop viewports', async ({
+test('the simple landing composer and secondary actions fit on desktop', async ({
   page,
 }) => {
   await openAutoRouteWorkspace(page)
@@ -363,36 +367,37 @@ test('landing hero headline is never clipped on 1432x776 or 1280x720 laptop view
   ]) {
     await page.setViewportSize(viewport)
 
-    const heading = page.getByRole('heading', {
-      level: 1,
-      name: 'Ask a question',
-    })
     const conversationView = page.locator('.conversation-view.is-empty')
     const topbar = page.locator('.chat-topbar')
     const composer = page.getByRole('textbox', { name: 'Message' })
 
-    await expect(heading).toBeVisible()
+    await expect(page.locator('.chat-welcome')).toHaveCount(0)
     await expect(composer).toBeVisible()
-    await expect(composer).toHaveAttribute('placeholder', /purchasing question/)
+    await expect(composer).toHaveAttribute(
+      'placeholder',
+      'What can I help with?',
+    )
     await expect(page.locator('.showcase-tile')).toHaveCount(0)
     await expect(landingActions(page)).toBeInViewport({ ratio: 1 })
+    expect(
+      await conversationView.evaluate(
+        (node) => node.scrollWidth <= node.clientWidth,
+      ),
+    ).toBe(true)
 
-    const [headingBox, viewBox, topbarBox, composerBox] = await Promise.all([
-      heading.boundingBox(),
+    const [viewBox, topbarBox, composerBox] = await Promise.all([
       conversationView.boundingBox(),
       topbar.boundingBox(),
       composer.boundingBox(),
     ])
-    expect(headingBox).not.toBeNull()
     expect(viewBox).not.toBeNull()
     expect(topbarBox).not.toBeNull()
     expect(composerBox).not.toBeNull()
 
-    // Full hero heading sits cleanly below the top bar and inside the conversation viewport
-    expect(headingBox!.y).toBeGreaterThanOrEqual(
+    expect(composerBox!.y).toBeGreaterThanOrEqual(viewBox!.y)
+    expect(composerBox!.y).toBeGreaterThanOrEqual(
       topbarBox!.y + topbarBox!.height,
     )
-    expect(headingBox!.y).toBeGreaterThanOrEqual(viewBox!.y)
     expect(composerBox!.y + composerBox!.height).toBeLessThanOrEqual(
       viewport.height,
     )

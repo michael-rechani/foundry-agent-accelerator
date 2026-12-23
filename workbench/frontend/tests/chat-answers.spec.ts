@@ -9,6 +9,7 @@ test('while waiting, Chat says what the agent returns and gives a calm time esti
 }) => {
   await page.clock.install()
   const state = await openWorkspace(page, { stalledReview: true })
+  await expect(page.locator('.assistant-waiting')).toHaveCount(0)
   await page.getByRole('textbox', { name: 'Message' }).fill('Synthetic request')
   await page.getByRole('button', { name: 'Send message' }).click()
   await expect.poll(() => state.requests.length).toBe(1)
