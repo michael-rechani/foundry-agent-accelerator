@@ -1,8 +1,4 @@
-// Builds the step-by-step trace of one test case that did not pass, from what a
-// report holds: the case, the model, the run counts and reasons, and the
-// averages for the whole run. A report has no time, tokens or cost for a single
-// case, so those show as averages and the page says so. It reads no question or
-// answer text.
+// Trace one failed case without reading question or answer text.
 // Uses erasable TypeScript only so `node --test` can import it directly.
 import {
   traceTicks,
@@ -11,37 +7,54 @@ import {
   type TraceStep,
 } from '../chat/trace/trace-model.ts'
 import type { ExperimentConfig, ExperimentResult } from '../experiments.ts'
-import { runsSentence, type CaseOutcome } from './report-model.ts'
+import {
+  isBlockedReason,
+  runsSentence,
+  type CaseOutcome,
+} from './report-model.ts'
 
 export type CaseTraceContext = {
   kindTitle: string
-  runs: number
   model: string | null
-  // Means over the answered cases of the run. Null when the report has none.
-  replyMs: number | null
-  inputTokens: number | null
-  outputTokens: number | null
-  costUsd: number | null
+  result: ExperimentResult | null
 }
 
-// The averages the report holds for the setup a case ran on.
 export function caseTraceContext(
   config: ExperimentConfig | undefined,
   result: ExperimentResult | null,
   kindTitle: string,
 ): CaseTraceContext {
   const model = config?.model.trim()
-  const reply = result?.latency_s?.p50
-  const cost = result?.cost_per_100_conversations_usd
   return {
     kindTitle,
-    runs: result?.repeats ?? 0,
     model: model && model.toLowerCase() !== 'unknown' ? model : null,
-    replyMs: reply == null ? null : reply * 1000,
-    inputTokens: result?.tokens?.input_mean ?? null,
-    outputTokens: result?.tokens?.output_mean ?? null,
-    costUsd: cost == null ? null : cost / 100,
+    result,
   }
+}
+
+// The UI groups failures across repeats. Never borrow a passing or blocked
+// repeat's measurements for a failure with the same case id.
+function failedMeasurement(
+  outcome: CaseOutcome,
+  result: ExperimentResult | null,
+) {
+  if (!result?.case_measurements) return
+  const repeats = new Set(
+    result.failed_cases
+      .filter(
+        (item) =>
+          item.case_id === outcome.caseId &&
+          item.category === outcome.category &&
+          !isBlockedReason(item.reason),
+      )
+      .map((item) => item.repeat ?? (result.repeats === 1 ? 1 : null)),
+  )
+  return result.case_measurements.find(
+    (item) =>
+      item.case_id === outcome.caseId &&
+      item.category === outcome.category &&
+      repeats.has(item.repeat),
+  )
 }
 
 const checkLabels = {
@@ -57,19 +70,36 @@ export function buildCaseTrace(
   const blockedOnly = outcome.status === 'blocked'
   const status: TraceStatus = blockedOnly ? 'blocked' : 'error'
   const statusLabel = checkLabels[outcome.status]
-  const totalMs = blockedOnly ? 0 : Math.max(0, context.replyMs ?? 0)
-  const hasTime = totalMs > 0
+  const result = blockedOnly ? null : context.result
+  const row = failedMeasurement(outcome, result)
+  const latency = row ? row.latency_s : result?.latency_s?.p50
+  const durationMs = latency == null ? null : latency * 1000
+  const totalMs = durationMs ?? 0
+  const basis = durationMs == null ? 'none' : row ? 'measured' : 'average'
+  const input = row ? row.input_tokens : result?.tokens?.input_mean
+  const output = row ? row.output_tokens : result?.tokens?.output_mean
   const usage =
-    !blockedOnly && context.inputTokens != null && context.outputTokens != null
+    input != null || output != null
       ? {
-          input_tokens: Math.round(context.inputTokens),
-          output_tokens: Math.round(context.outputTokens),
-          total_tokens: Math.round(context.inputTokens + context.outputTokens),
+          input_tokens: input == null ? null : Math.round(input),
+          output_tokens: output == null ? null : Math.round(output),
+          total_tokens:
+            input == null || output == null ? null : Math.round(input + output),
           cached_tokens: null,
           reasoning_tokens: null,
         }
       : null
-  const costUsd = blockedOnly ? null : context.costUsd
+  const cost = result?.cost_per_100_conversations_usd
+  const costUsd = row ? row.cost_usd : cost == null ? null : cost / 100
+  const noFigures = durationMs == null && !usage && costUsd == null
+  const repeat = row && result && result.repeats > 1 ? row.repeat : null
+  const source = blockedOnly
+    ? 'The content filter stopped the question before the agent answered.'
+    : noFigures
+      ? 'No time, tokens or cost were recorded for this case.'
+      : row
+        ? `Figures are for this case${repeat ? `, repeat ${repeat}` : ''}.`
+        : 'Case measurements not recorded. Figures show the run median for time and averages for tokens and cost.'
   const base: Pick<
     TraceStep,
     | 'parentId'
@@ -109,12 +139,12 @@ export function buildCaseTrace(
       depth: 0,
       childIds: ['question', 'agent', 'check'],
       kind: 'turn',
-      name: 'Test case',
+      name: repeat ? `Test case · Repeat ${repeat}` : 'Test case',
       detail: `${outcome.caseId} · ${context.kindTitle}`,
       startMs: 0,
       startBasis: 'measured',
-      durationMs: hasTime ? totalMs : null,
-      durationBasis: hasTime ? 'average' : 'none',
+      durationMs,
+      durationBasis: basis,
       status,
       statusLabel,
       usage,
@@ -135,17 +165,19 @@ export function buildCaseTrace(
       ...base,
       id: 'agent',
       kind: 'agent',
-      name: blockedOnly ? 'No answer returned' : 'Agent answered',
-      detail: blockedOnly
-        ? 'The content filter stopped the question before the agent answered.'
-        : 'Time, tokens and cost are averages over the answered cases of this run.',
+      name: blockedOnly ? 'No answer returned' : 'Agent request',
+      detail: source,
       model: context.model,
       startMs: 0,
       startBasis: 'measured',
-      durationMs: hasTime ? totalMs : null,
-      durationBasis: hasTime ? 'average' : 'none',
-      status: blockedOnly ? 'blocked' : 'ok',
-      statusLabel: blockedOnly ? 'Blocked by content filter' : 'Completed',
+      durationMs,
+      durationBasis: basis,
+      status: blockedOnly ? 'blocked' : noFigures ? 'unverified' : 'ok',
+      statusLabel: blockedOnly
+        ? 'Blocked by content filter'
+        : noFigures
+          ? 'Not recorded'
+          : 'Completed',
       usage,
       costUsd,
     },
@@ -154,20 +186,17 @@ export function buildCaseTrace(
       id: 'check',
       kind: 'check',
       name: 'Check result',
-      detail: `${runsSentence(outcome, context.runs)}. ${reasons}`,
-      startMs: totalMs,
-      startBasis: 'measured',
+      detail: `${runsSentence(outcome, context.result?.repeats ?? 0)}. ${reasons}`,
+      startMs: durationMs,
+      startBasis: basis,
       status,
       statusLabel,
     },
   ]
 
-  const notes = [
-    'The Lab does not record time, tokens or cost for a single case. These figures are averages over the answered cases of this run.',
-    'The question and the answer are not shown here.',
-  ]
+  const notes = [source, 'The question and the answer are not shown here.']
   return {
-    scope: 'average',
+    scope: row || noFigures ? 'case' : 'average',
     steps,
     totalMs,
     ticks: traceTicks(totalMs),

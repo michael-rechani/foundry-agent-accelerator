@@ -191,13 +191,36 @@ def _failed_case(entry, where):
     }
 
 
+def _case_measurements(entries, where, repeats, case_count):
+    rows = []
+    seen = set()
+    for index, entry in enumerate(_list(entries, where, repeats * case_count)):
+        spot = f"{where}[{index}]"
+        entry = _object(entry, spot)
+        case_id = _text(entry.get("case_id"), f"{spot}.case_id", 120)
+        category = _text(entry.get("category"), f"{spot}.category", 80)
+        repeat = _count(entry.get("repeat"), f"{spot}.repeat", repeats)
+        key = (case_id, category, repeat)
+        if not repeat or key in seen:
+            raise ReportError(f"{spot} must identify a unique case and positive repeat")
+        seen.add(key)
+        rows.append({
+            "case_id": case_id, "category": category, "repeat": repeat,
+            "latency_s": _nullable(_number, entry.get("latency_s"), f"{spot}.latency_s"),
+            "input_tokens": _nullable(_count, entry.get("input_tokens"), f"{spot}.input_tokens", 1_000_000_000),
+            "output_tokens": _nullable(_count, entry.get("output_tokens"), f"{spot}.output_tokens", 1_000_000_000),
+            "cost_usd": _nullable(_number, entry.get("cost_usd"), f"{spot}.cost_usd"),
+        })
+    return rows
+
+
 def _result(entry, where, config_ids):
     entry = _object(entry, where)
     config_id = _text(entry.get("config_id"), f"{where}.config_id", 80)
     if config_id not in config_ids:
         raise ReportError(f"{where}.config_id isn't one of the report's configs")
     picks = entry.get("router_picks")
-    return {
+    result = {
         "config_id": config_id,
         "repeats": _count(entry.get("repeats"), f"{where}.repeats", MAX_REPEATS),
         "case_count": _count(entry.get("case_count"), f"{where}.case_count"),
@@ -217,6 +240,10 @@ def _result(entry, where, config_ids):
         ],
         "router_picks": None if picks is None else _mapping(picks, f"{where}.router_picks", 50, 120, _count),
     }
+    if "case_measurements" in entry:
+        result["case_measurements"] = _case_measurements(
+            entry["case_measurements"], f"{where}.case_measurements", result["repeats"], result["case_count"])
+    return result
 
 
 def _comparison(entry, where, config_ids):

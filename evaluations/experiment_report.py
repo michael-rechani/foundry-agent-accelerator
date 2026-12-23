@@ -215,6 +215,15 @@ def _result_problems(where, result, categories):
         if categories and name not in categories:
             problems.append(f"{where}.category_pass_rates: {name!r} is not a dataset category")
     runs = result["repeats"] * result["case_count"]
+    measurements = result.get("case_measurements", [])
+    if len(measurements) > runs:
+        problems.append(f"{where}.case_measurements: more measurements than runs")
+    seen = set()
+    for index, row in enumerate(measurements):
+        key = (row["case_id"], row["category"], row["repeat"])
+        if key in seen or row["repeat"] > result["repeats"]:
+            problems.append(f"{where}.case_measurements[{index}]: duplicate or out-of-range case repeat")
+        seen.add(key)
     if len(result["failed_cases"]) > runs:
         problems.append(f"{where}.failed_cases: {len(result['failed_cases'])} failures in {runs} runs")
     for failure in result["failed_cases"]:

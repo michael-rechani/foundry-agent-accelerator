@@ -124,6 +124,22 @@
           }
         },
         "cost_per_100_conversations_usd": {"$ref": "#/$defs/nonneg_or_null"},
+        "case_measurements": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["case_id", "category", "repeat", "latency_s", "input_tokens", "output_tokens", "cost_usd"],
+            "properties": {
+              "case_id": {"type": "string", "minLength": 1},
+              "category": {"type": "string", "minLength": 1},
+              "repeat": {"type": "integer", "minimum": 1},
+              "latency_s": {"$ref": "#/$defs/nonneg_or_null"},
+              "input_tokens": {"type": ["integer", "null"], "minimum": 0},
+              "output_tokens": {"type": ["integer", "null"], "minimum": 0},
+              "cost_usd": {"$ref": "#/$defs/nonneg_or_null"}
+            }
+          }
+        },
         "failed_cases": {
           "type": "array",
           "items": {

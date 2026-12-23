@@ -269,6 +269,28 @@ class RunTests(Harness):
         self.assertNotIn(QUESTION, json.dumps(report) + saved_text(self.folder.name))
         self.assertNotIn("private expected point", json.dumps(report) + saved_text(self.folder.name))
 
+    async def test_measurements_survive_reopening_for_passed_and_failed_cases(self):
+        failed = reply("", tokens=(120, 10))
+        failed["elapsed_s"] = 0.25
+        failed["usage"].extend(reply(tokens=(80, 15))["usage"])
+        client = self.build(turn=AsyncMock(side_effect=[reply(MARKER), failed]))
+        response = await self.start(client, agent=OTHER["id"], test_set="custom", customQuestions=[QUESTION, "Test"])
+        run_id = response.json()["runId"]
+        body = await self.finished(client, run_id)
+        result = body["report"]["results"][0]
+        rows = result["case_measurements"]
+        self.assertEqual([row["case_id"] for row in rows], ["your-question-1", "your-question-2"])
+        self.assertEqual(result["failed_cases"][0]["case_id"], rows[1]["case_id"])
+        self.assertEqual([(row["latency_s"], row["input_tokens"], row["output_tokens"]) for row in rows],
+                         [(1.5, 1000, 200), (0.25, 200, 25)])
+        self.assertAlmostEqual(rows[0]["cost_usd"], 0.00072)
+        self.assertAlmostEqual(rows[1]["cost_usd"], 0.00012)
+        reopened = self.build()
+        served = (await reopened.get(f"/api/experiments/{run_id}")).json()
+        self.assertEqual(served["results"][0]["case_measurements"], rows)
+        for text in (QUESTION, MARKER):
+            self.assertNotIn(text, json.dumps(served) + saved_text(self.folder.name))
+
     async def test_questions_with_tools_still_charge_one_daily_turn_each(self):
         self.agents = [{**AGENT, "tools": {"lookup": {}}}]
         client = self.build(limits=UsageLimits(5, 5))
@@ -383,6 +405,11 @@ class RunTests(Harness):
         failed = body["report"]["results"][0]["failed_cases"]
         self.assertEqual(len(failed), 5)
         self.assertTrue(all(case["reason"] == lab.BLOCKED_REASON for case in failed))
+        rows = body["report"]["results"][0]["case_measurements"]
+        self.assertEqual(len(rows), len(failed))
+        for row in rows:
+            for key in ("latency_s", "input_tokens", "output_tokens", "cost_usd"):
+                self.assertIsNone(row[key])
         self.assertIn("content filter", json.dumps(body["report"]["limits"]))
         self.assertNotIn("must not be kept", json.dumps(body))
 

@@ -18,7 +18,11 @@ function textAlternative(trace: Trace): string {
         : `lasts ${formatTraceDuration(step.durationMs)}`
     return `${step.name}${step.model ? ` on ${step.model}` : ''}: ${start}, ${length}, ${step.statusLabel}.`
   })
-  return `Timeline of ${trace.steps.length} steps over ${formatTraceDuration(trace.totalMs)}. ${lines.join(' ')}`
+  const duration =
+    trace.steps[0]?.durationMs == null
+      ? ''
+      : ` over ${formatTraceDuration(trace.totalMs)}`
+  return `Timeline of ${trace.steps.length} steps${duration}. ${lines.join(' ')}`
 }
 
 function Tile({
@@ -77,7 +81,7 @@ export function TraceView({
     trace.steps.find((step) => step.id === selectedId) ?? trace.steps[0]
   const slowest = trace.steps.find((step) => step.id === trace.slowestId)
   const average = trace.scope === 'average'
-  const hasTime = !average || trace.totalMs > 0
+  const hasTime = trace.steps[0]?.durationMs != null
 
   const toggle = (id: string, expand: boolean) =>
     setCollapsed((current) => {
@@ -95,7 +99,7 @@ export function TraceView({
       </h3>
       <div className="trace-kpis">
         <Tile
-          label={average ? 'Typical reply time' : 'Total time'}
+          label={average ? 'Run median time' : 'Total time'}
           value={hasTime ? formatTraceDuration(trace.totalMs) : 'Not reported'}
         />
         <Tile
@@ -105,7 +109,7 @@ export function TraceView({
           }
         />
         <Tile
-          label={average ? 'Tokens per case' : 'Tokens'}
+          label={average ? 'Average tokens per case' : 'Tokens'}
           value={
             trace.tokens == null
               ? 'Not reported'
@@ -113,7 +117,7 @@ export function TraceView({
           }
         />
         <Tile
-          label={average ? 'Cost per case, list price' : 'Cost at list price'}
+          label={average ? 'Average cost at list price' : 'Cost at list price'}
           value={
             trace.costUsd == null
               ? 'Not reported'

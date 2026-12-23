@@ -449,6 +449,12 @@ def build_report(run, prices, dataset_version):
                        "output_mean": statistics.mean(o.output_tokens for o in tokens)} if tokens else None,
             "cost_per_100_conversations_usd": statistics.mean(costs) * 100
             if answered and all(cost is not None for cost in costs) else None,
+            "case_measurements": [
+                {"case_id": outcome.case_id, "category": outcome.category, "repeat": 1,
+                 "latency_s": outcome.seconds, "input_tokens": outcome.input_tokens,
+                 "output_tokens": outcome.output_tokens, "cost_usd": outcome.cost}
+                for outcome in outcomes
+            ],
             "failed_cases": [
                 {"case_id": outcome.case_id, "category": outcome.category, "repeat": 1,
                  "reason": BLOCKED_REASON if outcome.blocked else outcome.reason}

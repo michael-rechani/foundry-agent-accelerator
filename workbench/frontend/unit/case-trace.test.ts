@@ -43,6 +43,66 @@ const outcome = (overrides: Partial<CaseOutcome> = {}): CaseOutcome => ({
 })
 
 describe('case trace', () => {
+  const measurement = {
+    case_id: 'c1',
+    category: 'k',
+    repeat: 1,
+    latency_s: 0.325,
+    input_tokens: 22,
+    output_tokens: 3,
+    cost_usd: 0.002,
+  }
+
+  it('uses the failed repeat, never a passing repeat, blocked attempt or another category', () => {
+    const report = result({
+      repeats: 3,
+      failed_cases: [
+        { case_id: 'c1', category: 'k', repeat: 2, reason: BLOCKED },
+        { case_id: 'c1', category: 'k', repeat: 3, reason: 'Missed a fact.' },
+      ],
+      case_measurements: [
+        { ...measurement, latency_s: 1 },
+        { ...measurement, repeat: 2, latency_s: null },
+        { ...measurement, repeat: 3, category: 'other', latency_s: 6 },
+        { ...measurement, repeat: 3 },
+      ],
+    })
+    const trace = buildCaseTrace(
+      outcome({ status: 'both', blockedCount: 1 }),
+      caseTraceContext(config, report, 'Facts'),
+    )
+    assert.equal(trace.scope, 'case')
+    assert.equal(trace.totalMs, 325)
+    assert.equal(trace.steps[2].durationBasis, 'measured')
+    assert.equal(trace.steps[0].usage?.input_tokens, 22)
+    assert.equal(trace.steps[0].usage?.output_tokens, 3)
+    assert.equal(trace.tokens, 25)
+    assert.equal(trace.costUsd, 0.002)
+    assert.match(trace.notes[0], /repeat 3/)
+  })
+
+  it('preserves zero and never fills missing case values from other answers', () => {
+    const report = result({
+      case_measurements: [
+        {
+          ...measurement,
+          latency_s: 0,
+          input_tokens: 0,
+          output_tokens: null,
+          cost_usd: null,
+        },
+      ],
+    })
+    const trace = buildCaseTrace(
+      outcome(),
+      caseTraceContext(config, report, 'Facts'),
+    )
+    assert.equal(trace.steps[0].durationMs, 0)
+    assert.equal(trace.steps[0].usage?.input_tokens, 0)
+    assert.equal(trace.tokens, null)
+    assert.equal(trace.costUsd, null)
+  })
+
   it('traces a failed case with the run averages and says they are averages', () => {
     const trace = buildCaseTrace(
       outcome(),

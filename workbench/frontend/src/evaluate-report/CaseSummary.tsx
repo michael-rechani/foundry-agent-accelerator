@@ -12,7 +12,7 @@ const place = (ms: number, max: number) =>
   `${3 + Math.min(1, Math.max(0, ms / max)) * 94}%`
 
 // Dots on a time axis: the typical reply and the slow one, which is highlighted.
-// The report holds these two times for the whole run, not one for each case.
+// These two percentiles describe the whole run.
 function ReplyDots({ strip }: { strip: ReplyStrip }) {
   const { typicalMs, slowMs } = strip
   const max = Math.max(typicalMs ?? 0, slowMs ?? 0) * 1.1
@@ -126,7 +126,7 @@ export function CaseSummary({ result }: { result: ExperimentResult | null }) {
       {strip && (
         <ChartCard
           title="Reply time"
-          hint="One typical and one slow time for the run. The report has no time for each case."
+          hint="Typical and slow reply times across the run."
         >
           <ReplyDots strip={strip} />
         </ChartCard>

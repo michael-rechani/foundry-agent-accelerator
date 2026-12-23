@@ -630,13 +630,25 @@ test('a refused Stop shows the server reason and leaves Stop available', async (
 test('a case that did not pass opens a trace and the cases list has a summary', async ({
   page,
 }, testInfo) => {
+  const report = labReport()
+  report.results[0].case_measurements = [
+    {
+      case_id: 'triage-conflict-02',
+      category: 'conflict',
+      repeat: 2,
+      latency_s: 0.325,
+      input_tokens: 221,
+      output_tokens: 37,
+      cost_usd: 0.0023,
+    },
+  ]
   await openEvaluateView(page, {
     polls: [
       run({
         state: 'done',
         progress: { done: 5, total: 5 },
         spentUsd: 0.12,
-        report: labReport(),
+        report,
       }),
     ],
   })
@@ -650,18 +662,30 @@ test('a case that did not pass opens a trace and the cases list has a summary', 
   await expect(summary).toContainText('Blocked by content filter')
   await expect(summary).toContainText('Reply time')
 
-  const button = page.locator('.ev-trace-button').first()
+  const button = page.getByRole('button', {
+    name: /^(View|Hide) trace of case triage-conflict-02$/,
+  })
   await expect(button).toHaveAttribute('aria-expanded', 'false')
   await button.focus()
   await page.keyboard.press('Enter')
   await expect(button).toHaveAttribute('aria-expanded', 'true')
   const panel = page.locator('.ev-case-trace:not([hidden])').first()
   await expect(panel.getByText('Check result').first()).toBeVisible()
-  await expect(panel).toContainText('does not record time, tokens or cost')
+  await expect(panel).toContainText('Figures are for this case, repeat 2.')
+  await expect(panel).toContainText('325 ms')
+  await expect(panel).toContainText(/Input tokens\s*221/)
+  await expect(panel).toContainText(/Output tokens\s*37/)
+  await expect(panel).toContainText('0.0023')
+  await panel.scrollIntoViewIfNeeded()
   await shot(page, testInfo, '06b-case-trace')
 
   await page.keyboard.press('Escape')
   await expect(button).toHaveAttribute('aria-expanded', 'false')
+  await page
+    .getByRole('button', { name: 'View trace of case triage-conflict-05' })
+    .click()
+  await expect(panel).toContainText('Case measurements not recorded')
+  await expect(panel).toContainText('Run median time')
 })
 
 test('a run that did not finish says so and offers a way back', async ({

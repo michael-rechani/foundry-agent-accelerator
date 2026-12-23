@@ -78,6 +78,23 @@ class ValidationTests(unittest.TestCase):
         self.assertNotIn("secret", checked)
         self.assertNotIn("token", checked["configs"][0])
 
+    def test_case_measurements_are_optional_checked_and_allowlisted(self):
+        data = sample()
+        self.assertNotIn("case_measurements", validate_report(data)["results"][0])
+        row = {"case_id": "case-1", "category": "conflict", "repeat": 1, "latency_s": 0,
+               "input_tokens": 10, "output_tokens": 0, "cost_usd": None}
+        result = data["results"][0]
+        result["case_measurements"] = [dict(row, prompt="do not serve", reply="private")]
+        self.assertEqual(validate_report(data)["results"][0]["case_measurements"], [row])
+        for invalid in ({"repeat": 0}, {"repeat": result["repeats"] + 1}, {"latency_s": -1},
+                        {"input_tokens": True}, {"output_tokens": 1.5}, {"cost_usd": float("inf")}):
+            result["case_measurements"] = [row | invalid]
+            with self.subTest(invalid), self.assertRaises(ReportError):
+                validate_report(data)
+        result["case_measurements"] = [row, row]
+        with self.assertRaises(ReportError):
+            validate_report(data)
+
     def test_the_optional_fields_of_a_report_are_kept_only_when_it_has_them(self):
         checked = validate_report(sample())
         self.assertEqual(checked["thresholds"]["max_pass_rate_drop"], 0.02)
