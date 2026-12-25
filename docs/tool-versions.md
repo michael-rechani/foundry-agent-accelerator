@@ -71,14 +71,15 @@ installing if the checksum differs, and unpacks `terraform` into
 `~/.foundry-agent-lab/tools/terraform/<version>/` (override with `-InstallRoot`).
 It needs no administrator rights. It doesn't change `PATH`, the registry or
 any system folder, and running it again for the same version does nothing.
-It picks the zip for your OS and CPU (Windows, Linux or macOS; x64 or Arm64),
-but it has only been run on Windows. It prints the lines to use the new binary
+It picks the zip for your OS and CPU (Windows, Linux or macOS; x64 or Arm64).
+On Windows on Arm it installs the `amd64` build, because some providers have no
+`windows_arm64` build. It has only been run on Windows. It prints the lines to use the new binary
 (see [Use it](#use-it)).
 
 ### Option 2: by hand
 
 Pick any 1.16 patch from 1.16.4 up and the zip that matches your system (for
-example `windows_amd64`, `windows_arm64`, `linux_amd64`, `darwin_arm64`). This
+example `windows_amd64` (also for Windows on Arm), `linux_amd64`, `darwin_arm64`). This
 example uses Windows PowerShell 7 on x64.
 
 ```powershell

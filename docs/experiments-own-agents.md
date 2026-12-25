@@ -79,7 +79,3 @@ create a public endpoint. This is tracked in issue #752.
 The report format is unchanged. Config `agent` is the deployed name with its version (for example
 `my-agent@2`), `model` is `agent-default` when the definition names none, `instructions_version` carries the
 digest, and `sources` has a `deployed-agent` or `agent-folder` entry.
-
-## Follow-up
-
-`docs/experiments.md` needs a line pointing here once the docs changes in the open Lab pull request have landed.

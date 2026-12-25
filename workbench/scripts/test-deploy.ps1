@@ -651,10 +651,23 @@ variable "model_router_deployment" {
     try { Get-ExpectedHash $sums 'terraform_1.16.4_windows_arm64.zip' | Out-Null; throw 'a missing checksum entry was accepted' } catch {
         if ($_.Exception.Message -notmatch 'no entry for terraform_1\.16\.4_windows_arm64\.zip') { throw }
     }
-    if ((Get-TerraformPlatform) -notmatch '^(windows|linux|darwin)_(amd64|arm64)$') { throw 'Get-TerraformPlatform returned an unexpected value.' }
+    if ((Get-TerraformPlatform) -notmatch '^(windows_amd64|(linux|darwin)_(amd64|arm64))$') { throw 'Get-TerraformPlatform returned an unexpected value.' }
+    Assert-Equal 'windows_amd64' (Get-TerraformPlatform 'Arm64' 'windows') 'Windows on Arm gets the amd64 build'
+    Assert-Equal 'linux_arm64' (Get-TerraformPlatform 'Arm64' 'linux') 'Linux on Arm gets the arm64 build'
+    Assert-Equal 'darwin_arm64' (Get-TerraformPlatform 'Arm64' 'darwin') 'Apple silicon gets the arm64 build'
 
     $installRoot = Join-Path ([IO.Path]::GetTempPath()) ('install-tools-test-' + [guid]::NewGuid().ToString('N'))
     try {
+        New-Item -ItemType Directory -Path $installRoot | Out-Null
+        foreach ($case in @{ Machine = 0xAA64; Arm64 = $true }, @{ Machine = 0x8664; Arm64 = $false }) {
+            $header = [byte[]]::new(70)
+            $header[0] = 0x4D; $header[1] = 0x5A; $header[0x3C] = 64
+            [BitConverter]::GetBytes([uint16]$case.Machine).CopyTo($header, 68)
+            $sample = Join-Path $installRoot 'sample.exe'
+            [IO.File]::WriteAllBytes($sample, $header)
+            Assert-Equal $case.Arm64 (Test-WindowsArm64Binary $sample) "the CPU of a $('0x{0:X}' -f $case.Machine) .exe is read from its header"
+        }
+        Remove-Item -LiteralPath $installRoot -Recurse -Force
         & $installScript -WhatIf -InstallRoot $installRoot | Out-Null
         Assert-Equal $false (Test-Path -LiteralPath $installRoot) '-WhatIf creates nothing'
         foreach ($badVersion in '1.17.2', '1.16.3', '1.16') {

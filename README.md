@@ -13,7 +13,7 @@
 
 - **In 5 minutes, with no Azure:** open the [Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/), a static GitHub Pages site that shows the private network, the request flows and the Terraform file behind each service. Or run the Lab on your machine or in [GitHub Codespaces](workbench/README.md#github-codespaces); the first install takes several minutes. The local preview makes **no model calls**: **Try example** fills in a sample input and shows a real answer recorded from an earlier live run, labelled as recorded, plus what a good reply should cover. It is not a live answer.
 - **A real deployment:** Terraform puts the Lab, a Foundry project with models and agents, Cosmos DB, AI Search and private networking into your Azure subscription. **It is not a low-cost starter.** The resources and the model calls are billed while they run, so get cost approval first. See [Lab configuration, storage, and cost](docs/lab-configuration-and-cost.md).
-- **Who it is for:** architects and field engineers who want to show or assess Foundry agents, operators who deploy the Azure resources, and developers who extend the sample agents.
+- **Who it is for:** architects and engineers who want to show or assess Foundry agents, operators who deploy the Azure resources, and developers who extend the sample agents.
 - **What the agents are:** samples. They use fictional data, they aren't production software, and no person has signed them off (their scorecards say **Waiting for a person**). This isn't an official Microsoft product.
 
 [![Validation](https://github.com/michael-rechani/foundry-agent-accelerator/actions/workflows/validate.yml/badge.svg)](https://github.com/michael-rechani/foundry-agent-accelerator/actions/workflows/validate.yml)
@@ -37,13 +37,18 @@
 ## Get started
 
 **Inspect an existing comparison report offline.** From the repository root,
-render the [model-router comparison](evaluations/experiments/reports/hosted-router-pin-706.json)
-to Markdown. This reads a committed report; it does not run a benchmark or make
-model calls.
+render the [model-router comparison](evaluations/experiments/reports/support-router-vs-gpt-4-1.json)
+to Markdown. This reads a committed report from a real run; it does not run a
+benchmark or make model calls.
 
 ```powershell
-python evaluations/experiments.py render evaluations/experiments/reports/hosted-router-pin-706.json
+python evaluations/experiments.py render evaluations/experiments/reports/support-router-vs-gpt-4-1.json
 ```
+
+It compares the support agent on the model router with the same agent pinned to
+gpt-4.1: quality, speed and cost side by side, with a verdict. It's a small
+sample (5 cases, 3 repeats). To compare your own models or agents, see
+[Experiments](docs/experiments.md).
 
 | | Explorer (GitHub Pages) | Local preview | Deployed Lab |
 | --- | --- | --- | --- |

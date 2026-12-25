@@ -32,13 +32,19 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-function Get-TerraformPlatform {
-    $arch = switch ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture) {
+function Get-TerraformPlatform(
+    [string]$Architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture,
+    [string]$OperatingSystem = $(if ($IsWindows) { 'windows' } elseif ($IsMacOS) { 'darwin' } elseif ($IsLinux) { 'linux' })
+) {
+    $arch = switch ($Architecture) {
         'X64' { 'amd64' }
         'Arm64' { 'arm64' }
         default { throw "Unsupported CPU architecture: $_" }
     }
-    $os = if ($IsWindows) { 'windows' } elseif ($IsMacOS) { 'darwin' } elseif ($IsLinux) { 'linux' } else { throw 'Unsupported operating system.' }
+    $os = $OperatingSystem
+    if (-not $os) { throw 'Unsupported operating system.' }
+    # Some providers have no windows_arm64 build. Windows on Arm runs the amd64 Terraform under emulation.
+    if ($os -eq 'windows') { $arch = 'amd64' }
     "${os}_${arch}"
 }
 
@@ -57,6 +63,20 @@ function Test-TerraformPin([string]$Version) {
 
 function Get-TerraformVersionOf([string]$Path) {
     (& $Path version -json | ConvertFrom-Json).terraform_version
+}
+
+# The CPU a Windows .exe was built for, from its PE header: 0x8664 is x64 and 0xAA64 is Arm64.
+function Test-WindowsArm64Binary([string]$Path) {
+    $stream = [IO.File]::OpenRead($Path)
+    try {
+        $reader = [IO.BinaryReader]::new($stream)
+        if ($stream.Length -lt 64 -or $reader.ReadUInt16() -ne 0x5A4D) { return $false }
+        $stream.Position = 0x3C
+        $header = $reader.ReadUInt32()
+        if ($header + 6 -gt $stream.Length) { return $false }
+        $stream.Position = $header + 4
+        $reader.ReadUInt16() -eq 0xAA64
+    } finally { $stream.Dispose() }
 }
 
 function Get-ToolReport {
@@ -94,6 +114,9 @@ function Install-Terraform {
     $target = Join-Path $InstallRoot "terraform/$TerraformVersion"
     $exe = Join-Path $target ($IsWindows ? 'terraform.exe' : 'terraform')
     if (Test-Path -LiteralPath $exe -PathType Leaf) {
+        if ($IsWindows -and (Test-WindowsArm64Binary $exe)) {
+            throw "$exe is the Arm64 build, which can't install every provider this repo uses. Remove that folder and run this script again to get the amd64 build."
+        }
         if ((Get-TerraformVersionOf $exe) -eq $TerraformVersion) {
             Write-Host "Terraform $TerraformVersion is already installed at $exe. Nothing to do."
             return $exe
