@@ -124,6 +124,10 @@ Pull request numbers link to the full discussion.
   longer crashes a multi-specialist reply, the microphone stream is released if
   setup fails, and a blank chat title is rejected
   ([#695](https://github.com/michael-rechani/foundry-agent-accelerator/pull/695)).
+- Signed-in users could be locked out of the Lab with "The request is blocked".
+  The Front Door firewall no longer checks the value of the
+  `AppServiceAuthSession` sign-in cookie, which can look like an attack by
+  chance. All other cookies are still checked.
 
 ### Removed
 

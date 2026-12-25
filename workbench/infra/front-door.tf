@@ -118,7 +118,8 @@ locals {
   # and design-loop rubrics. Azure Front Door DRS 2.1 matches JSON values with case-sensitive
   # dot-notation paths omitting array indices (for example, `history.content` matches
   # `history[].content`). Excluding only these named fields avoids DRS 2.1 false-positive 403s
-  # while keeping Prevention mode, RateLimitEntraClients, URI/header/cookie/query inspection,
+  # while keeping Prevention mode, RateLimitEntraClients, URI/header/query inspection, inspection of
+  # every cookie except the sign-in session cookie below,
   # JSON property-name inspection, JSON body parsing checks, and structured field inspection active.
   front_door_waf_excluded_json_fields = {
     # POST /api/reviews (chat prompts and multi-turn history)
@@ -151,6 +152,11 @@ locals {
     design_failed_must_include     = "failed.case.checks.must_include"
     design_failed_must_include_any = "failed.case.checks.must_include_any"
   }
+
+  # Container Apps sign-in stores its session in this cookie as encrypted, random-looking text. Some
+  # values match DRS 2.1 attack patterns, which blocks a signed-in user on every request until the
+  # cookie is cleared. Only the sign-in middleware reads it, and it rejects tampered values.
+  front_door_waf_session_cookie = "AppServiceAuthSession"
 }
 
 module "front_door" {
@@ -275,13 +281,22 @@ module "front_door" {
           type    = "Microsoft_DefaultRuleSet"
           version = "2.1"
           action  = "Block"
-          exclusions = {
-            for key, selector in local.front_door_waf_excluded_json_fields : key => {
-              match_variable = "RequestBodyJsonArgNames"
-              operator       = "Equals"
-              selector       = selector
-            }
-          }
+          exclusions = merge(
+            {
+              for key, selector in local.front_door_waf_excluded_json_fields : key => {
+                match_variable = "RequestBodyJsonArgNames"
+                operator       = "Equals"
+                selector       = selector
+              }
+            },
+            {
+              sign_in_session_cookie = {
+                match_variable = "RequestCookieNames"
+                operator       = "Equals"
+                selector       = local.front_door_waf_session_cookie
+              }
+            },
+          )
         }
       } : {}
       tags = local.tags
