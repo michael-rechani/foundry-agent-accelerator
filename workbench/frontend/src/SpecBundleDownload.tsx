@@ -8,7 +8,14 @@ import { saveFile } from './save-file'
 // Exports the designed agent as either a ready-to-deploy hosted-agent bundle
 // (.zip) or a Foundry prompt-agent definition (.json), with clear import steps.
 // Nothing is published or sent to Foundry until the person deploys it.
-export function SpecBundleDownload({ spec }: { spec: AgentSpec }) {
+export function SpecBundleDownload({
+  spec,
+  primary,
+}: {
+  spec: AgentSpec
+  // True when downloading is the main thing to do with this spec.
+  primary: boolean
+}) {
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
   const [failure, setFailure] = useState<ChatFailure | null>(null)
@@ -58,7 +65,7 @@ export function SpecBundleDownload({ spec }: { spec: AgentSpec }) {
       <div className="agent-spec-actions">
         <button
           type="button"
-          className="library-primary"
+          className={primary ? 'library-primary' : 'library-secondary'}
           disabled={busy}
           onClick={() => void download()}
         >

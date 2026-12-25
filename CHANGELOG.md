@@ -54,6 +54,12 @@ Pull request numbers link to the full discussion.
 
 ### Changed
 
+- **A simpler agent setup.** An agent spec card now shows the name, summary and
+  instructions with one main action, **Create this agent here**, beside **Test
+  this draft first**. Dictation, starting from the template and downloads moved
+  under **More options**, which starts open when creation is off. The template
+  review step starts with the name and folds how it works, tools, model and
+  example input. No feature, cost confirmation or access check changed.
 - **A calmer Chat start screen.** The empty Chat page is now a message box for
   basic questions plus two quiet entries: **Try a sample agent**, which opens
   the Agent library, and **Import an agent**, which opens the existing

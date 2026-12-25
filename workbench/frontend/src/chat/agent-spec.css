@@ -95,8 +95,48 @@
   gap: 8px;
   margin-top: 12px;
 }
-.agent-spec-secondary-actions {
-  margin-top: 8px;
+.agent-spec-instructions {
+  margin-top: 12px;
+}
+.agent-spec-instructions h5 {
+  margin: 0 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.agent-spec .agent-spec-instructions p {
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.agent-spec-fold {
+  margin-top: 12px;
+}
+.agent-spec-fold > summary {
+  cursor: pointer;
+  width: fit-content;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.agent-spec-fold > summary:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.agent-spec-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.agent-spec-next > .agent-spec-actions {
+  margin-top: 0;
+}
+/* An open create or test panel takes the full width of the card. */
+.agent-spec-next > .spec-build {
+  flex: 1 0 100%;
+  min-width: 0;
+  margin-top: 0;
 }
 .spec-section {
   margin-top: 14px;

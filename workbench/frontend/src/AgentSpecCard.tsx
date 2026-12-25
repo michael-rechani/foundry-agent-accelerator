@@ -43,13 +43,14 @@ export function AgentSpecCard({
   const voice = useVoiceAuthoring(currentSpec, applySpec)
   const unavailableId = useId()
 
-  const details: [string, string][] = [
-    ['Inputs', currentSpec.inputs],
-    ['Outputs', currentSpec.outputs],
-    ['Instructions', currentSpec.instructions],
-    ['Human review', currentSpec.human_decision],
-    ['Lookups needed', currentSpec.tools_needed.join(', ')],
-  ]
+  const details = (
+    [
+      ['Inputs', currentSpec.inputs],
+      ['Outputs', currentSpec.outputs],
+      ['Human review', currentSpec.human_decision],
+      ['Lookups needed', currentSpec.tools_needed.join(', ')],
+    ] as const
+  ).filter(([, value]) => value)
 
   const proposal =
     voice.outcome?.status === 'proposed' ? voice.outcome : undefined
@@ -68,48 +69,24 @@ export function AgentSpecCard({
     <section className="agent-spec" aria-label="Agent spec">
       <h4>{currentSpec.name}</h4>
       <p>{currentSpec.summary}</p>
-      <dl>
-        {details
-          .filter(([, value]) => value)
-          .map(([label, value]) => (
-            <div key={label}>
-              <dt>{label}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-      </dl>
-      <div className="agent-spec-actions agent-spec-secondary-actions">
-        <button
-          type="button"
-          className={`library-secondary voice-author-button${voice.listening ? ' listening' : ''}`}
-          disabled={!voice.supported}
-          aria-pressed={voice.supported ? voice.listening : undefined}
-          aria-describedby={!voice.supported ? unavailableId : undefined}
-          title={
-            voice.supported
-              ? VOICE_AUTHORING_DISCLOSURE
-              : VOICE_AUTHORING_UNAVAILABLE
-          }
-          onClick={voice.toggle}
-        >
-          {voice.listening ? (
-            <>
-              <Square size={16} aria-hidden="true" /> Stop dictating
-            </>
-          ) : (
-            <>
-              <Mic size={16} aria-hidden="true" /> Dictate edit
-            </>
-          )}
-        </button>
-      </div>
-      {!voice.supported && (
-        <p
-          id={unavailableId}
-          className="agent-spec-note voice-author-unavailable"
-        >
-          {VOICE_AUTHORING_UNAVAILABLE}
-        </p>
+      {currentSpec.instructions && (
+        <div className="agent-spec-instructions">
+          <h5>Instructions</h5>
+          <p>{currentSpec.instructions}</p>
+        </div>
+      )}
+      {!!details.length && (
+        <details className="agent-spec-fold">
+          <summary>Inputs, outputs and review</summary>
+          <dl>
+            {details.map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
       )}
       {voice.listening && (
         <div className="voice-author-live" role="status" aria-live="polite">
@@ -217,10 +194,42 @@ export function AgentSpecCard({
         </div>
       )}
       <div className="spec-section">
-        <h5 className="spec-section-title">Try or create in this Lab</h5>
         <p className="agent-spec-note">{labGuidance}</p>
-        {templateLabel && onCreateFromTemplate && (
-          <div className="agent-spec-actions">
+        {(build || tests) && (
+          <div className="agent-spec-next">
+            {build}
+            {tests}
+          </div>
+        )}
+      </div>
+      {/* Without a way to create it here, downloading is the main action. */}
+      <details className="agent-spec-fold spec-section" open={!build}>
+        <summary>More options</summary>
+        <div className="agent-spec-actions">
+          <button
+            type="button"
+            className={`library-secondary voice-author-button${voice.listening ? ' listening' : ''}`}
+            disabled={!voice.supported}
+            aria-pressed={voice.supported ? voice.listening : undefined}
+            aria-describedby={!voice.supported ? unavailableId : undefined}
+            title={
+              voice.supported
+                ? VOICE_AUTHORING_DISCLOSURE
+                : VOICE_AUTHORING_UNAVAILABLE
+            }
+            onClick={voice.toggle}
+          >
+            {voice.listening ? (
+              <>
+                <Square size={16} aria-hidden="true" /> Stop dictating
+              </>
+            ) : (
+              <>
+                <Mic size={16} aria-hidden="true" /> Dictate edit
+              </>
+            )}
+          </button>
+          {templateLabel && onCreateFromTemplate && (
             <button
               type="button"
               className="library-secondary"
@@ -229,7 +238,15 @@ export function AgentSpecCard({
               Start from {templateLabel} in the Agent library{' '}
               <ArrowRight size={16} aria-hidden="true" />
             </button>
-          </div>
+          )}
+        </div>
+        {!voice.supported && (
+          <p
+            id={unavailableId}
+            className="agent-spec-note voice-author-unavailable"
+          >
+            {VOICE_AUTHORING_UNAVAILABLE}
+          </p>
         )}
         {templateLabel && onCreateFromTemplate && carriesInstructions && (
           <p className="agent-spec-note">
@@ -237,10 +254,8 @@ export function AgentSpecCard({
             back on the review step).
           </p>
         )}
-        {tests}
-        {build}
-      </div>
-      <SpecBundleDownload spec={currentSpec} />
+        <SpecBundleDownload spec={currentSpec} primary={!build} />
+      </details>
     </section>
   )
 }

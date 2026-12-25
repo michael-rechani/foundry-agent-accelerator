@@ -38,6 +38,7 @@ test('the spec card can start Create agent on the template it points to', async 
 }) => {
   const state = await openCreation(page, { hash: '#build', designerAnswer })
   const card = await askDesigner(page)
+  await card.getByText('More options', { exact: true }).click()
   await card
     .getByRole('button', { name: new RegExp(`Start from ${templateLabel}`) })
     .click()
@@ -51,6 +52,31 @@ test('the spec card can start Create agent on the template it points to', async 
     page.getByRole('textbox', { name: 'What should your agent help with?' }),
   ).toHaveValue(/Turns a renewal notice into a short checklist/)
   expect(state.posts).toEqual([])
+})
+
+test('the spec card leads with creating and testing, and keeps the rest folded', async ({
+  page,
+}) => {
+  await openCreation(page, { hash: '#build', designerAnswer })
+  const card = await askDesigner(page)
+  await expect(card).toContainText(spec.instructions)
+  await expect(
+    card.getByRole('button', { name: 'Create this agent here' }),
+  ).toHaveClass(/library-primary/)
+  const folded = [
+    card.getByRole('button', { name: 'Dictate edit' }),
+    card.getByRole('button', { name: /^Start from/ }),
+    card.getByRole('button', { name: 'Download agent spec' }),
+    card.getByText(spec.human_decision),
+  ]
+  for (const item of folded) await expect(item).toBeHidden()
+
+  await card.getByText('Inputs, outputs and review', { exact: true }).click()
+  await card.getByText('More options', { exact: true }).click()
+  for (const item of folded) await expect(item).toBeVisible()
+  await expect(
+    card.getByRole('button', { name: 'Download ready-to-deploy agent' }),
+  ).not.toHaveClass(/library-primary/)
 })
 
 test('the spec card builds a real agent from the chat only after the key and consent', async ({
@@ -156,6 +182,9 @@ test('without creation the spec card offers only downloads', async ({
   await expect(
     card.getByRole('button', { name: 'Download ready-to-deploy agent' }),
   ).toBeVisible()
+  await expect(
+    card.getByRole('button', { name: 'Download ready-to-deploy agent' }),
+  ).toHaveClass(/library-primary/)
 })
 
 test('an uncertain publication keeps the same request after navigation', async ({
@@ -244,6 +273,7 @@ test('a no-template spec tries and publishes the exact reviewed text, then chats
     await route.fulfill({ json: { text: 'Mock draft response.' } })
   })
   const card = await askDesigner(page)
+  await card.getByText('More options', { exact: true }).click()
   await expect(
     card.getByRole('button', { name: 'Download ready-to-deploy agent' }),
   ).toBeVisible()
