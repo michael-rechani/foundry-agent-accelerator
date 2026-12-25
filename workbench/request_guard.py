@@ -1,4 +1,5 @@
 import asyncio
+import re
 import time
 from collections import deque
 
@@ -14,6 +15,7 @@ from safety_errors import (
 MAX_REQUEST_BYTES = 65536
 MAX_CONVERSATION_BYTES = 524288
 MAX_SETUP_BYTES = 32768
+ERROR_CODE = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,63}\Z")
 
 
 class BodyReadTimeout(TimeoutError):
@@ -34,9 +36,20 @@ async def read_bounded_body(request, limit):
     return body
 
 
-def record_request_failure(request, problem, dependency):
+def failure_fields(problem):
+    """Loggable facts about an error: its type, and the upstream HTTP status and error code when it has them."""
     # Exception messages, URLs and tracebacks may contain submitted content or credentials.
-    request.state.failure = {"error_type": type(problem).__name__, "dependency": dependency}
+    fields = {"error_type": type(problem).__name__}
+    status, code = getattr(problem, "status_code", None), getattr(problem, "code", None)
+    if isinstance(status, int):
+        fields["upstream_status"] = status
+    if isinstance(code, str) and ERROR_CODE.match(code):
+        fields["upstream_code"] = code
+    return fields
+
+
+def record_request_failure(request, problem, dependency):
+    request.state.failure = {**failure_fields(problem), "dependency": dependency}
 
 
 def request_allowed(request, origins):

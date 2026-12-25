@@ -59,7 +59,7 @@ from model_budget import ModelBudgetWait, ModelBudgets, estimate_input_tokens, m
 from mcp_tools import MCPToolPlane, default_mcp_tool_plane, mcp_router
 from recorded_answers import recorded_answers_router
 from request_guard import (
-    BodyReadTimeout, ContentFilterBlocked, MAX_REQUEST_BYTES, RateGate, RequestRejected, api_error,
+    BodyReadTimeout, ContentFilterBlocked, MAX_REQUEST_BYTES, RateGate, RequestRejected, api_error, failure_fields,
     is_content_filter_error, read_bounded_body, read_json_body, record_request_failure, request_allowed,
     response_content_filtered,
 )
@@ -86,6 +86,8 @@ WARM_JOIN_SECONDS = 6
 SESSION_DELETE_TIMEOUT_SECONDS = 5
 MAX_WARMING_SESSIONS = 8
 WARM_READY_STATES = {"active", "idle"}
+# A new session can't fix these: sign-in and permission errors, timeouts, and rate limits.
+SESSION_RETRY_EXCLUDED_STATUSES = {401, 403, 408, 429, 504}
 REPLY_BULLET = re.compile(r"^[ \t]*[-*+][ \t]+(\S[^\r\n]*)", re.MULTILINE)
 FOUNDRY_SCOPE = "https://ai.azure.com/.default"
 THREAD = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\Z")
@@ -686,6 +688,24 @@ def _hosted_incomplete_log(
     }
 
 
+def _worth_a_new_session(problem, *, had_history, rate_limited):
+    """True when a call on a reused session failed in a way a new session may fix."""
+    if isinstance(problem, (ModelBudgetWait, StreamTooLargeError, TimeoutError)) or is_content_filter_error(problem):
+        return False
+    if isinstance(problem, RuntimeError):
+        # With history, review() already retries this one without a session, using flattened history.
+        return str(problem) == "response_stream_error" and not had_history and not rate_limited
+    status = getattr(problem, "status_code", None)
+    if isinstance(status, int):
+        return status not in SESSION_RETRY_EXCLUDED_STATUSES
+    # The SDK raises an error sent inside a stream with a body but no HTTP status.
+    body = getattr(problem, "body", None)
+    if not isinstance(body, dict):
+        return False
+    code = str(body.get("code") or "").lower()
+    return "rate_limit" not in code and code not in {"429", "too_many_requests"}
+
+
 def _telemetry_error_code(problem):
     """Map an invocation exception to an allowlisted metadata-only telemetry error code."""
     if isinstance(problem, ModelBudgetWait):
@@ -860,6 +880,12 @@ class FoundryGateway:
                 LOGGER.info(json.dumps({"event": "workbench_session", "reuse": reuse, "cached_sessions": len(self._sessions)}))
                 had_history = isinstance(prompt, list)
                 options = {"extra_body": {"agent_session_id": leased[0]}} if leased else {}
+                emitted = False
+
+                async def _forward(payload):
+                    nonlocal emitted
+                    emitted = True
+                    await on_event(payload)
 
                 async def _invoke(input_payload, call_options, diagnostics=None):
                     diagnostics = {} if diagnostics is None else diagnostics
@@ -867,7 +893,7 @@ class FoundryGateway:
                     if on_event is not None:
                         stream = await client.responses.create(input=input_payload, store=False, stream=True, **call_options)
                         response, saw_text = await consume_response_stream(
-                            stream, on_event=on_event, diagnostics=diagnostics,
+                            stream, on_event=_forward, diagnostics=diagnostics,
                         )
                     else:
                         response = await client.responses.create(input=input_payload, store=False, stream=False, **call_options)
@@ -878,9 +904,27 @@ class FoundryGateway:
                     text = _response_text(response, output)
                     return response, output, text, saw_text, diagnostics.get("error_code")
 
+                async def _invoke_first(diagnostics):
+                    nonlocal leased, reuse
+                    try:
+                        return await _invoke(prompt, options, diagnostics)
+                    except Exception as problem:
+                        # Once anything reached the page, a second call would repeat text or tool activity.
+                        if not leased or emitted or not _worth_a_new_session(
+                            problem, had_history=had_history, rate_limited=bool(diagnostics.get("rate_limited")),
+                        ):
+                            raise
+                        LOGGER.warning(json.dumps({
+                            "event": "workbench_session_retry", "agent": agent.get("agent"), **failure_fields(problem),
+                        }))
+                    leased = None
+                    reuse = "retry_new_session"
+                    diagnostics.clear()
+                    return await _invoke(prompt, {}, diagnostics)
+
                 first_diagnostics = {}
                 try:
-                    response, output, text, saw_text, stream_error_code = await _invoke(prompt, options, first_diagnostics)
+                    response, output, text, saw_text, stream_error_code = await _invoke_first(first_diagnostics)
                 except RuntimeError as problem:
                     if str(problem) != "response_stream_error" or not had_history or first_diagnostics.get("saw_text"):
                         raise
@@ -2077,6 +2121,7 @@ class ChatReviews:
                 "request_id": request_id,
                 "outcome": outcome,
                 "chunks": chunks,
+                **getattr(request.state, "failure", {}),
                 **getattr(request.state, "turn_timings", {}),
                 "elapsed_ms": round((time.monotonic() - started) * 1000),
             }))
