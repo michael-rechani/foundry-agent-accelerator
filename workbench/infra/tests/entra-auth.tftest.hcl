@@ -486,11 +486,16 @@ run "entra_auth_with_front_door_allows_empty_waf_ip_list" {
     condition = (
       alltrue([
         for e in one(module.front_door[0].frontdoor_firewall_policies["lab"].managed_rule).exclusion :
-        e.match_variable == "RequestBodyJsonArgNames" && e.operator == "Equals"
+        contains(["RequestBodyJsonArgNames", "RequestCookieNames"], e.match_variable) && e.operator == "Equals"
       ]) &&
+      [
+        for e in one(module.front_door[0].frontdoor_firewall_policies["lab"].managed_rule).exclusion :
+        e.selector if e.match_variable == "RequestCookieNames"
+      ] == ["AppServiceAuthSession"] &&
       length(one(module.front_door[0].frontdoor_firewall_policies["lab"].managed_rule).exclusion) <= 100 &&
       toset([
-        for e in one(module.front_door[0].frontdoor_firewall_policies["lab"].managed_rule).exclusion : e.selector
+        for e in one(module.front_door[0].frontdoor_firewall_policies["lab"].managed_rule).exclusion :
+        e.selector if e.match_variable == "RequestBodyJsonArgNames"
         ]) == toset([
         "input",
         "history.content",
@@ -516,7 +521,7 @@ run "entra_auth_with_front_door_allows_empty_waf_ip_list" {
         "failed.case.checks.must_include_any",
       ])
     )
-    error_message = "Microsoft_DefaultRuleSet 2.1 must exclude only the Lab's exact free-text JSON request fields using RequestBodyJsonArgNames + Equals within Azure Front Door's exclusion limit."
+    error_message = "Microsoft_DefaultRuleSet 2.1 must exclude only the Lab's exact free-text JSON request fields and the sign-in session cookie, using Equals within Azure Front Door's exclusion limit."
   }
 
   assert {
