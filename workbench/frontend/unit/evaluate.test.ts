@@ -139,7 +139,8 @@ describe('evaluate parsing', () => {
     const run = parseRun({ runId: 'r', agent: 'a', state: 'running' })
     assert.equal(run.report, null)
     assert.deepEqual(run.progress, { done: 0, total: 0 })
-    assert.equal(run.spentUsd, 0)
+    assert.equal(run.spentUsd, null)
+    assert.equal(run.unknownCostQuestions, 0)
     assert.equal(run.error, '')
   })
 
@@ -280,8 +281,8 @@ describe('start gating', () => {
         { ...open, perRunCapUsd: 0.5 },
         { ...estimate, usdAtMost: null },
         set.caseCount,
-      ),
-      null,
+      )?.problem,
+      'no_list_price',
     )
   })
 
@@ -315,5 +316,13 @@ describe('run wording', () => {
       '3 of 12 test cases checked. Spent $0.20 of $1.00.',
     )
     assert.equal(percentDone(run), 25)
+    assert.equal(
+      progressSentence({ ...run, unknownCostQuestions: 1 }),
+      '3 of 12 test cases checked. Spent at least $0.20 of $1.00.',
+    )
+    assert.equal(
+      progressSentence({ ...run, spentUsd: null, unknownCostQuestions: 3 }),
+      '3 of 12 test cases checked. Spend is unknown. The cap is $1.00.',
+    )
   })
 })

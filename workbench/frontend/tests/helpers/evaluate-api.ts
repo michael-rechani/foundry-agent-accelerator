@@ -86,7 +86,8 @@ export type RunBody = {
   testSetId: string
   state: 'queued' | 'running' | 'done' | 'stopped' | 'failed'
   progress: { done: number; total: number }
-  spentUsd: number
+  spentUsd: number | null
+  unknownCostQuestions?: number
   capUsd: number
   startedAt: string
   finishedAt?: string

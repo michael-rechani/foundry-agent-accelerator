@@ -52,7 +52,7 @@ MAX_QUESTION_CHARACTERS = 1000
 MAX_SAMPLES = 5
 MAX_SAVED_RUNS = 20
 MAX_BODY_BYTES = 131072
-# The estimate assumes a typical call. The measured cost, not this guess, is what the cap stops on.
+# The estimate assumes a typical call. The cap counts measured cost, and this guess only where a cost is unknown.
 CALL_INPUT_TOKENS = 3000
 CALL_OUTPUT_TOKENS = 500
 LIKELY_CALLS_WITH_TOOLS = 2
@@ -80,6 +80,7 @@ MESSAGES = {
     "not_enabled": "Running evaluations is not turned on yet. A Lab admin enables running.",
     "paused": "The Lab is paused, so it is not running evaluations right now. Try again later.",
     "over_budget": "There is not enough of today's budget left for this run.",
+    "no_list_price": "This agent's model has no list price, so the cost cap can't be enforced. Nothing was run.",
     "busy": "Another evaluation is running. Wait for it to finish, or stop it.",
     "invalid": "That request can't be run. Check the agent, the test set and the questions.",
     "not_found": "That run was not found.",
@@ -315,6 +316,9 @@ class Run:
     state: str = "queued"
     outcomes: list = field(default_factory=list)
     spent_usd: float = 0.0
+    # Questions with no known cost. Their worst-case estimate counts towards the cap but is never reported as spend.
+    unknown_cost_questions: int = 0
+    unknown_cost_estimate_usd: float = 0.0
     stop_reason: str | None = None
     error: dict | None = None
     finished_at: str | None = None
@@ -324,6 +328,18 @@ class Run:
     @property
     def progress(self):
         return {"done": len(self.outcomes), "total": len(self.cases)}
+
+    @property
+    def counted_usd(self):
+        """What counts towards the cap: measured spend plus the worst-case estimate for each unknown cost."""
+        return self.spent_usd + self.unknown_cost_estimate_usd
+
+    def add_cost(self, cost, worst_case):
+        if cost is None:
+            self.unknown_cost_questions += 1
+            self.unknown_cost_estimate_usd += worst_case
+        else:
+            self.spent_usd += cost
 
 
 def summed(records, key):
@@ -474,8 +490,7 @@ def headline(report, state):
     result = report["results"][0]
     parts = [f"{round(result['pass_rate']['mean'] * 100)}% passed", f"{result['case_count']} questions"]
     cost = result["cost_per_100_conversations_usd"]
-    if cost is not None:
-        parts.append(f"${cost:.2f} per 100 conversations")
+    parts.append("cost unknown" if cost is None else f"${cost:.2f} per 100 conversations")
     if state == "stopped":
         parts.append("stopped early")
     return " · ".join(parts)
@@ -665,7 +680,9 @@ class LabEvaluations:
             return self.fail(request, 409, "busy")
         cap = self.settings.lab_evaluation_cap_usd
         plan = self.estimate_for(agent, len(cases))
-        if plan["usdAtMost"] is not None and plan["usdAtMost"] > cap:
+        if plan["usdAtMost"] is None:
+            return self.fail(request, 409, "no_list_price")
+        if plan["usdAtMost"] > cap:
             return self.fail(request, 429, "over_budget", message=(
                 f"This run could cost up to ${plan['usdAtMost']:.2f}, which is over the ${cap:.2f} cap. "
                 "Choose fewer questions."))
@@ -715,20 +732,23 @@ class LabEvaluations:
         run.state = "running"
         unreached = 0
         charge = None
+        asking = False
         # One more conversation must fit under the cap even at its worst, so the cap is not passed by a late case.
         worst_case = estimate(self.prices, run.deployment, 1, run.uses_tools)["usdAtMost"]
         try:
             for case in run.cases:
-                if worst_case is not None and run.spent_usd + worst_case > run.cap_usd:
+                if run.counted_usd + worst_case > run.cap_usd:
                     run.stop_reason = "cost_cap"
                     break
                 charge = self.limits.try_charge(run.caller)
                 if isinstance(charge, Denial):
                     run.stop_reason, charge = "daily_budget", None
                     break
+                asking = True
                 try:
                     reply = await self.ask(run, case)
                 except ModelBudgetWait:
+                    asking = False
                     self.limits.refund(charge)
                     run.stop_reason, charge = "busy", None
                     break
@@ -737,6 +757,8 @@ class LabEvaluations:
                 except Exception as problem:
                     outcome, busy = self.failed_outcome(case, problem)
                     if busy:
+                        # With tools, an earlier call in the same conversation may have been billed.
+                        asking = run.uses_tools
                         self.limits.refund(charge)
                         run.stop_reason, charge = "busy", None
                         break
@@ -745,11 +767,10 @@ class LabEvaluations:
                 else:
                     unreached = 0
                     outcome = self.judge(run, case, reply)
-                    if outcome.cost is not None:
-                        run.spent_usd += outcome.cost
                     run.outcomes.append(outcome)
-                charge = None
-                if run.spent_usd >= run.cap_usd:
+                run.add_cost(outcome.cost, worst_case)
+                charge, asking = None, False
+                if run.counted_usd >= run.cap_usd:
                     run.stop_reason = "cost_cap"
                     break
                 if unreached >= MAX_UNREACHED_IN_A_ROW:
@@ -764,6 +785,9 @@ class LabEvaluations:
             run.state = "stopped" if run.outcomes else "failed"
             if not run.outcomes:
                 run.error = {"code": "run_failed", "message": "The run could not be completed. Try again later."}
+        if asking:
+            # The run ended during a question that may already have reached the model.
+            run.add_cost(None, worst_case)
         self.finish(run)
 
     @staticmethod
@@ -825,8 +849,11 @@ class LabEvaluations:
                                        "error_type": type(problem).__name__}))
 
     def meta(self, run):
+        unknown = run.unknown_cost_questions
         return {"runId": run.run_id, "agent": run.agent["id"], "label": run.label, "testSetId": run.test_set.id,
-                "state": run.state, "progress": run.progress, "spentUsd": round(run.spent_usd, 6), "capUsd": run.cap_usd,
+                "state": run.state, "progress": run.progress, "capUsd": run.cap_usd,
+                "spentUsd": None if unknown and not run.spent_usd else round(run.spent_usd, 6),
+                "unknownCostQuestions": unknown, "unknownCostEstimateUsd": round(run.unknown_cost_estimate_usd, 6),
                 "startedAt": run.started_at, "finishedAt": run.finished_at, "stopReason": run.stop_reason,
                 "message": stop_message(run.stop_reason), "error": run.error,
                 "headline": headline(run.report, run.state) if run.report else None}
@@ -888,6 +915,8 @@ class LabEvaluations:
             return self.fail(request, 404, "not_found")
         result = {key: meta[key] for key in ("runId", "agent", "testSetId", "state", "progress", "spentUsd", "capUsd",
                                               "startedAt", "finishedAt", "stopReason", "message")}
+        # Runs saved before these were recorded don't have them.
+        result.update({key: meta[key] for key in ("unknownCostQuestions", "unknownCostEstimateUsd") if key in meta})
         if meta.get("error"):
             result["error"] = meta["error"]
         report = run.report if run else (self.reports.reports().get(run_id) if meta["state"] not in ACTIVE else None)
