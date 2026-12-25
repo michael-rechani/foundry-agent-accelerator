@@ -127,7 +127,8 @@ Pull request numbers link to the full discussion.
 - Signed-in users could be locked out of the Lab with "The request is blocked".
   The Front Door firewall no longer checks the value of the
   `AppServiceAuthSession` sign-in cookie, which can look like an attack by
-  chance. All other cookies are still checked.
+  chance. All other cookies are still checked
+  ([#815](https://github.com/michael-rechani/foundry-agent-accelerator/pull/815)).
 
 ### Removed
 
