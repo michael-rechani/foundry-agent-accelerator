@@ -74,6 +74,8 @@ An experiment is a small JSON file. This is `evaluations/experiments/samples/sam
 
 - **`agent`** is a library template: `customer-support-escalation`,
   `finance-contract-control`, `document-intake` or `purchasing-order-assistant`.
+  It can also be `auto-route`, or your own agent: see
+  [Experiments on your own agent](experiments-own-agents.md).
 - **`dataset`** is `library-v4` (the Lab's acceptance cases for that agent), or
   a `path` to a file in the same format as `evaluations/library-cases.json`.
   Add `limit` to use fewer cases.
@@ -172,20 +174,20 @@ Any new live evidence still needs separate approval outside CI.
 | Model | Yes | Yes | **Yes**, per request. |
 | Model-router mode, model subset or pin | Yes | Yes | **Yes**, per request (needs the preview header). |
 | Reasoning effort | Yes | Yes | **Yes**, per request. |
-| Instructions | Republish | New version | **No** in v1. The agent's `instructions.md` stays the source of truth. |
-| Tools and skills | Republish | New version | **No** in v1. |
+| Instructions | Republish | New version | **Yes**, as plain chat without tools, from an [agent folder](experiments-own-agents.md#instruction-versions). `instructions.md` is never edited. |
+| Published agent version | Yes | Yes | **Yes**, by [calling the deployed agent](experiments-own-agents.md#a-deployed-agent). |
+| Tools and skills | Republish | New version | **No**, except by comparing two published versions. |
 | Memory snapshots | Republish | Not available | **No**. `import` can report published numbers. |
 | Idle timeout | Republish | Not available | **No**. `import` can report published numbers. |
 
-`run` sends each case to the model with the template's instructions and tools,
+For a library template, `run` sends each case to the model with the template's instructions and tools,
 the same way the Lab's recorded acceptance runs do. That is why model, router
 and reasoning effort can change per request, and nothing has to be republished.
 
-Anything that lives in the published agent (snapshots, idle timeout, a new
-instructions version) needs a new version or a scratch agent. `run` refuses
-those settings and says why. Compare them by running each variant yourself and
-using `import` to turn the numbers into a report. Running deployed agents and
-instruction variants is tracked in #752.
+Memory snapshots and idle timeout are set when an agent is published. `run`
+refuses those settings and says why. Compare them by running each variant
+yourself and using `import` to turn the numbers into a report. Doing that from
+`run` is tracked in #752.
 
 ## Reports
 
@@ -208,7 +210,8 @@ or `imported`), `notes`, `dataset`, `baseline_config_id`, `configs`, `results`,
   and `router_picks`. An optional `case_measurements` array identifies each attempt by
   `case_id`, `category` and `repeat` (starting at 1), with `latency_s`, `input_tokens`,
   `output_tokens` and estimated list-price `cost_usd`. Anything not measured is `null`.
-  Older reports without these rows remain readable.
+  `run` and `import` of recorded library answers write these rows when every case has a
+  category. Older reports and imported summaries without them remain readable.
 - **`comparisons`** hold the deltas against the baseline, the `verdict` and the
   `reasons`.
 - **`limits`** are honest caveats about the data, such as small samples.
@@ -368,9 +371,12 @@ the deterministic checks, latency and cost. Judge scoring is tracked in #750.
 
 ## Limits in v1
 
-- `run` covers the four library template agents only.
+- `run` covers the library template agents, Auto-Route triage, a deployed agent
+  and an agent folder's instructions. See
+  [Experiments on your own agent](experiments-own-agents.md) for what each one measures.
 - The dataset must be in `library-cases.json` format.
-- No judge scoring, instruction variants or republish-only settings in `run`.
+- No judge scoring, memory snapshots or idle timeout in `run`.
+- No p99, streaming TTFT, throughput or concurrent load.
 - Estimates are list-price guides, not invoices.
 - Small samples are common. The verdicts say when a result is inconclusive.
 

@@ -194,7 +194,7 @@ Purchase request is labeled **UNSENT DRAFT**; never places orders, issues POs, w
 ## Post-demo handoff
 
 > [!CAUTION]
-> Keep customer names, MSX details, commercial information, credentials, and
+> Keep customer names, commercial information, credentials, and
 > customer records out of this repository and its sample reports. Complete the
 > handoff in an approved external reporting location, and never commit live
 > trace exports or sensitive evaluation artifacts.

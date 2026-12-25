@@ -364,7 +364,7 @@ export function latencyRows(
     {
       key: 'slow',
       label: 'Slow reply',
-      detail: 'Nine in ten replies are faster',
+      detail: '95% of replies are faster',
       value: pick(result, 'p95'),
       reference: pick(reference, 'p95'),
     },

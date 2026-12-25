@@ -16,7 +16,10 @@ changes that make it clearer, safer, or easier to deploy are the most useful.
 
 1. Fork the repository and create a branch from `main`.
 2. Keep the change focused. Update the documentation it affects.
-3. Open a pull request and fill in the template. The **Validate** workflow runs
+3. Run the checks for the part you changed. The commands are in
+   [Local development](workbench/README.md#local-development) for the Lab and
+   [Evaluations](evaluations/README.md) for the evaluation tools.
+4. Open a pull request and fill in the template. The **Validate** workflow runs
    the Python, TypeScript, Terraform, and documentation checks. They use mocked
    service responses and don't create Azure resources, so you don't need an
    Azure subscription to contribute. See

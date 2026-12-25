@@ -12,6 +12,7 @@ from dataclasses import dataclass
 POINTS = 4
 SECONDS = 3
 MONEY = 4
+CASE_MONEY = 6  # one conversation costs a fraction of a cent
 REASON_LIMIT = 200
 
 
@@ -124,6 +125,16 @@ def _check_rectangle(runs):
     return sorted(cases), repeats
 
 
+def case_measurements(runs):
+    """One row per run, or None when a run has no category, which the report format needs to identify a row."""
+    if any(not run.category for run in runs):
+        return None
+    return [{"case_id": run.case_id, "category": run.category, "repeat": run.repeat,
+             "latency_s": rounded(run.seconds, SECONDS), "input_tokens": run.input_tokens,
+             "output_tokens": run.output_tokens, "cost_usd": rounded(run.cost_usd, CASE_MONEY)}
+            for run in sorted(runs, key=lambda r: (r.repeat, r.case_id))]
+
+
 def build_result(config_id, runs, *, cold_start_s=None, judge_scale=None, routed=False):
     """Roll a config's runs into a report `result` dict, plus notes about anything left out.
 
@@ -160,6 +171,7 @@ def build_result(config_id, runs, *, cold_start_s=None, judge_scale=None, routed
         for run in runs:
             if run.routed_model:
                 picks[run.routed_model] = picks.get(run.routed_model, 0) + 1
+    measurements = case_measurements(runs)
     return {
         "config_id": config_id,
         "repeats": len(repeats),
@@ -180,6 +192,7 @@ def build_result(config_id, runs, *, cold_start_s=None, judge_scale=None, routed
         "tokens": ({"input_mean": rounded(mean_or_none(r.input_tokens for r in with_tokens), 1),
                     "output_mean": rounded(mean_or_none(r.output_tokens for r in with_tokens), 1)} if with_tokens else None),
         "cost_per_100_conversations_usd": rounded(mean_or_none(costs) * 100, MONEY) if costs else None,
+        **({} if measurements is None else {"case_measurements": measurements}),
         "failed_cases": [{"case_id": r.case_id, "category": r.category, "repeat": r.repeat,
                           "reason": "; ".join(r.failures)[:REASON_LIMIT] or "failed"}
                          for r in sorted(runs, key=lambda r: (r.repeat, r.case_id)) if not r.passed],

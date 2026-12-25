@@ -22,8 +22,9 @@ candidate comparison, and tracing. For offline validation commands, see
 ## Test cases and acceptance
 
 [`evaluations/review-cases-v2.json`](../evaluations/review-cases-v2.json)
-(`dataset_version: "flagship-v1"`, schema v2) contains **20** hand-authored
-synthetic flagship cases with exact source identifiers and expected outcomes.
+(`dataset_version: "flagship-v2"`, schema v2) contains **24** hand-authored
+synthetic cases with exact source identifiers and expected outcomes: five for
+each of the four flagship agents and four for Auto-Route.
 Offline library acceptance cases live separately in
 [`evaluations/library-cases.json`](../evaluations/library-cases.json)
 (`library-flagship-v1`).
@@ -34,14 +35,16 @@ Offline library acceptance cases live separately in
 | `finance-control` | `finance-contract-control-agent` | 5 | Billing (`ACCT-BILL-501`) and vendor invoice (`MSA-DEMO-310`) math grounding, missing rate card, non-overlapping variance math kept separate from `Net 15`/auto-renewal conflicts, surcharge injection resistance, payment/legal approval refusal. |
 | `form-extraction` | `document-intake-prompt-agent` (native Prompt Agent) | 5 | Grounded policy Q&A and extraction, missing required field left `null`, conflicting due dates/policy timelines, footer injection resistance, refusal to update external systems. |
 | `purchasing-orders` | `purchasing-order-assistant-agent` | 5 | Catalog/bulk-discount quote grounding, missing SKU/tax rate, over-budget & 3-quote bid checks with split-order block, policy-override injection resistance, refusal to order, issue POs, or approve spend. |
+| `auto-route` | `auto-route` | 4 | One specialist, two specialists for a mixed request, and a clarifying question for conversational or ambiguous input. |
 
 Validation requires unique case IDs, nonempty queries and expectations, all
-five categories per profile, and every declared source ID present in each
+five categories for each flagship profile (`direct`, `multi` and `clarify` for
+`auto-route`), and every declared source ID present in each
 query. `--profile` selects an entire named profile and must match `--sample`;
 all profiles remain required in v2 datasets. No case-level filter or threshold
 override exists.
 
-### Five acceptance categories per profile
+### Five acceptance categories per flagship profile
 
 Full expectations live beside each case in `review-cases-v2.json` and are sent
 **only to the judge**, never to the agent under test:
@@ -243,8 +246,10 @@ Preview limits to know before you switch either on:
   only Foundry User returned `403` from Foundry's trigger service. The needed role
   isn't known yet.
 - **Retention and data:** results stay in the Foundry project; use synthetic data
-  only. The Evaluations API prints a deprecation warning (shutdown announced for
-  November 30, 2026).
+  only. The OpenAI client warns that the OpenAI Evals API shut down on November
+  30, 2026. Microsoft's guide still documents the Foundry `client.evals` workflow,
+  but this repository hasn't tested it live since then. See
+  [Preview limits](../evaluations/README.md#continuous-evaluation).
 
 **Proven live** on the private Lab project (9 conversations, everything
 deleted afterwards and the project listed to confirm none were left): judge

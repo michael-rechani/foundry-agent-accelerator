@@ -158,6 +158,21 @@ class BuildResultTests(unittest.TestCase):
         self.assertIsNone(result["router_picks"])
         self.assertIsNone(result["cold_start_s"])
 
+    def test_each_run_keeps_its_own_measurements_and_gaps_stay_none(self):
+        runs = self.runs()
+        runs[2].seconds = runs[2].cost_usd = None
+        result, _ = stats.build_result("cfg", runs)
+        rows = result["case_measurements"]
+        self.assertEqual([(row["case_id"], row["repeat"]) for row in rows], [("a", 1), ("b", 1), ("a", 2), ("b", 2)])
+        self.assertEqual(rows[1], {"case_id": "b", "category": "injection", "repeat": 1, "latency_s": 4.0,
+                                   "input_tokens": 300, "output_tokens": 150, "cost_usd": 0.03})
+        self.assertIsNone(rows[2]["latency_s"])
+        self.assertIsNone(rows[2]["cost_usd"])
+
+    def test_runs_without_a_category_leave_the_measurements_out(self):
+        result, _ = stats.build_result("cfg", [run_of("a", 1), run_of("b", 1, category=None)])
+        self.assertNotIn("case_measurements", result)
+
     def test_runs_missing_a_timing_are_left_out_of_latency_with_a_note(self):
         runs = self.runs()
         runs[0].seconds = None
@@ -359,6 +374,8 @@ class ImportTests(unittest.TestCase):
         self.assertEqual((result["repeats"], result["case_count"]), (5, 20))
         self.assertLessEqual(result["pass_rate"]["min"], result["pass_rate"]["max"])
         self.assertIsNotNone(result["cost_per_100_conversations_usd"])
+        self.assertEqual(result["case_measurements"], er.load_report(
+            HERE / "experiments" / "reports" / "library-recorded.json")["results"][0]["case_measurements"])
         self.assertEqual(report["comparisons"], [])
         self.assertTrue(any("small sample" in limit for limit in report["limits"]))
 
