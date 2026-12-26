@@ -103,6 +103,11 @@ same readers as the scorecard, so they match it. A value that a run does not hav
 filled in. `agents` lists every agent with a point in the window, ignoring the `agent` filter. `source` is `lab`
 unless the optional log reader below answered, when it is `telemetry`.
 
+Custom runs each get a separate test set in Trends, including older saved or logged runs. Even identical questions
+entered again are not treated as comparable: no question text or question-derived fingerprint is stored. When the
+charts mix test sets, Trends warns that changes may reflect different questions. Quality, speed and cost comparisons
+with the previous period use only results from the same test set.
+
 ### Optional telemetry events
 
 When Application Insights is already turned on (`APPLICATIONINSIGHTS_CONNECTION_STRING`), each finished Lab run

@@ -439,8 +439,9 @@ def build_report(run, prices, dataset_version):
         "mode": "live",
         "notes": notes,
         "dataset": {
-            "id": f"lab-{run.test_set.id}-{template_of(run.agent)}"[:120],
-            "fingerprint": hashlib.sha256(json.dumps(
+            "id": f"lab-custom-{run.run_id}" if run.test_set.id == CUSTOM
+            else f"lab-{run.test_set.id}-{template_of(run.agent)}"[:120],
+            "fingerprint": None if run.test_set.id == CUSTOM else hashlib.sha256(json.dumps(
                 [dataset_version, [case["id"] for case in run.cases]]).encode()).hexdigest()[:16],
             "case_count": attempted,
             "categories": dict(by_category),

@@ -24,6 +24,7 @@ import {
   formatReply,
   selectPoints,
   settle,
+  testSetLabel,
   testSetsOf,
   toRows,
   toSeries,
@@ -161,6 +162,7 @@ function Charts({
   onOpenRun: (run: OpenRun) => void
 }) {
   const points = useMemo(() => selectPoints(data, filters), [data, filters])
+  const mixedTestSets = new Set(points.map((point) => point.testSet)).size > 1
   const { rows, grouped } = useMemo(() => toRows(points), [points])
   const series = useMemo(() => toSeries(rows), [rows])
   const kpis = useMemo(() => computeKpis(data, filters), [data, filters])
@@ -212,6 +214,13 @@ function Charts({
       <p className="tr-summary" data-testid="trends-summary">
         {summary}
       </p>
+      {mixedTestSets && (
+        <p className="ev-quiet" role="status">
+          These charts mix different test sets. A change may reflect different
+          questions, not a change in the agent. Select one test set to compare
+          like with like.
+        </p>
+      )}
       <KpiRow label="Latest results">
         {tile({
           label: 'Pass rate',
@@ -460,7 +469,7 @@ export function TrendsView({
                 <option value={ALL_TEST_SETS}>All test sets</option>
                 {testSetsOf(data, filters.agent, filters.origin).map((set) => (
                   <option key={set} value={set}>
-                    {set}
+                    {testSetLabel(set)}
                   </option>
                 ))}
               </select>

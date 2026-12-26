@@ -246,9 +246,12 @@ export const shortRun = (runId: string) => {
 const plural = (n: number, one: string, many = `${one}s`) =>
   `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
 
+export const testSetLabel = (id: string) =>
+  /^custom-\d{14}-[a-f0-9]{6}$/.test(id) ? `Custom run ${id.slice(7)}` : id
+
 const runDetail = (point: TrendPoint) =>
   [
-    point.testSet,
+    testSetLabel(point.testSet),
     plural(point.cases, 'case'),
     point.blocked ? `${point.blocked} blocked` : '',
   ]
@@ -298,7 +301,7 @@ function dayRow(points: TrendPoint[], timeZone?: string): TrendRow {
     }),
     title: plural(points.length, 'run'),
     detail: [
-      sets.length === 1 ? sets[0] : `${sets.length} test sets`,
+      sets.length === 1 ? testSetLabel(sets[0]) : `${sets.length} test sets`,
       plural(cases, 'case'),
       blocked ? `${blocked} blocked` : '',
     ]
@@ -486,7 +489,11 @@ function kpi(
 ): Kpi {
   const taken = current.filter((point) => point[measureName] !== null)
   const last = taken[taken.length - 1]
-  const earlier = present(previous.map((point) => point[measureName]))
+  const earlier = present(
+    previous
+      .filter((point) => last?.testSet && point.testSet === last.testSet)
+      .map((point) => point[measureName]),
+  )
   const before = mean(earlier)
   const latest = last ? (last[measureName] as number) : null
   let delta: Delta | null = null
@@ -499,8 +506,8 @@ function kpi(
     latest === null
       ? 'Not measured in this range.'
       : delta
-        ? `Latest run, compared with the average of the previous ${days} days (${plural(earlier.length, 'run')}).`
-        : `Latest run. No earlier runs in the previous ${days} days to compare with.`
+        ? `Latest run, compared with the same test set in the previous ${days} days (${plural(earlier.length, 'run')}).`
+        : `Latest run. No comparable result for this test set in the previous ${days} days.`
   return {
     value: latest,
     when: last ? whenLabel(last.time, timeZone) : null,
