@@ -562,32 +562,41 @@ describe('local voice simulator fallback', () => {
     assert.equal(closed, true)
   })
 
-  it('interrupts a running scenario: finalizes the partial reply, stops later events', async () => {
+  it('interrupts a running scenario: finalizes the partial reply, stops later events', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const stepMs = 5
     const events: VoiceServerEvent[] = []
     const sim = createLocalVoiceSimulator(
       'customer-support-escalation',
       { onEvent: (event) => events.push(event), onClose: () => {} },
-      { stepMs: 5 },
+      { stepMs },
     )
     sim.send({ type: 'simulate.scenario' })
-    const deadline = Date.now() + 5000
-    while (
-      !events.some((e) => e.type === 'transcript.assistant.delta') &&
-      Date.now() < deadline
-    ) {
-      await new Promise((resolve) => setTimeout(resolve, 5))
-    }
-    sim.send({ type: 'response.cancel' })
-    const seen = events.length
-    const last = events[seen - 1]
-    assert.equal(last.type, 'status')
-    assert.equal(last.type === 'status' && last.detail, INTERRUPTED_DETAIL)
-    assert.ok(events.some((e) => e.type === 'transcript.assistant.done'))
 
-    await new Promise((resolve) => setTimeout(resolve, 100))
-    assert.equal(events.length, seen)
-    assert.ok(!events.some((e) => e.type === 'meter.update'))
-    assert.ok(!events.some((e) => e.type === 'handoff.draft'))
+    // Advance one scheduled step at a time so cancellation follows the first delta.
+    for (let step = 0; step < 100; step++) {
+      t.mock.timers.tick(stepMs)
+      if (events.at(-1)?.type === 'transcript.assistant.delta') break
+    }
+    const partial = events.at(-1)
+    assert.ok(partial?.type === 'transcript.assistant.delta')
+
+    const beforeCancel = events.length
+    sim.send({ type: 'response.cancel' })
+    t.mock.timers.runAll()
+    assert.deepEqual(events.slice(beforeCancel), [
+      {
+        type: 'transcript.assistant.done',
+        item_id: partial.item_id,
+        text: partial.delta,
+      },
+      { type: 'status', state: 'listening', detail: INTERRUPTED_DETAIL },
+    ])
+    assert.ok(
+      !events.some(
+        (e) => e.type === 'meter.update' || e.type === 'handoff.draft',
+      ),
+    )
   })
 })
 
