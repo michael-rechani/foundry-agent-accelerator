@@ -32,13 +32,14 @@ variable "model_router_deployment" {
     sku_name        = optional(string, "GlobalStandard")
     capacity        = optional(number, 250)
     routing_mode    = optional(string, "balanced")
+    router_version  = optional(string, "2025-11-18")
     models = list(object({
       format  = string
       name    = string
       version = string
     }))
   })
-  description = "Optional Model Router deployment with an explicitly approved nonempty model subset."
+  description = "Optional Model Router deployment with an explicitly approved nonempty model subset. router_version is the Model Router's own model version."
   default     = null
 
   validation {
@@ -58,6 +59,11 @@ variable "model_router_deployment" {
       contains(["balanced", "cost", "quality"], var.model_router_deployment.routing_mode)
     )
     error_message = "Model Router requires GlobalStandard or DataZoneStandard, a positive whole-number capacity, and a balanced, cost, or quality routing mode."
+  }
+
+  validation {
+    condition     = var.model_router_deployment == null ? true : can(regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", var.model_router_deployment.router_version))
+    error_message = "model_router_deployment.router_version must be a Model Router version date such as 2025-11-18."
   }
 
   validation {
