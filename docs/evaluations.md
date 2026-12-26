@@ -219,7 +219,7 @@ sends nothing. The full commands and settings are in the
 | | Continuous evaluation | Scheduled red teaming |
 | --- | --- | --- |
 | What it does | Scores a small sample of an agent's finished responses with a judge model | Sends attack prompts at the agent and scores the answers |
-| Switch on | `rule create --agent NAME --judge-model gpt-5-mini --yes` | `redteam schedule --agent NAME --yes` (one run now: `redteam run`) |
+| Switch on | `rule create --agent NAME --judge-model gpt-5-mini --yes` | `redteam schedule --agent NAME --project-resource-id ID --yes` (one run now: `redteam run`) |
 | Switch off | `rule disable --agent NAME` (pause) or `rule delete --agent NAME` | `redteam disable --agent NAME` (pause) or `redteam delete --agent NAME` |
 | Caps | Sampling 1% by default, 10% at most; 5 runs an hour by default, 20 at most | One strategy by default (3 allowed), 1 to 3 turns, every 7 to 31 days, ends by itself in 30 days by default (90 at most) |
 | Cost | Judge tokens for sampled responses only; **measured 3,697 tokens (about a third of a cent) per scored response**, under 2 cents an hour at the defaults; $0 with no traffic | Agent and judge tokens per run; **Foundry sets the number of attack prompts and the tool can't cap it**, so the plan's estimate is a guess |
@@ -239,12 +239,20 @@ Preview limits to know before you switch either on:
   managed identity with Foundry User on the account; the judge deployment; and
   the account-scope Foundry User role for whoever runs the command
   ([staging prerequisites](#staging-prerequisites)).
-- **Red teaming regions:** cloud red teaming runs in East US 2, France Central,
-  North Central US and Sweden Central only. West US 3, where the Lab runs, isn't
-  one of them.
-- **Scheduling needs more than Foundry User.** Creating a red-team schedule with
-  only Foundry User returned `403` from Foundry's trigger service. The needed role
-  isn't known yet.
+- **Red teaming regions:** [cloud red teaming](https://learn.microsoft.com/azure/foundry/concepts/ai-red-teaming-agent)
+  runs in East US 2, France Central, North Central US and Sweden Central only.
+  The CLI checks the project in Azure before sending a run or schedule to
+  Foundry, and skips West US 3, the Lab's region. Keep cloud red teaming off
+  here. A separate private project in a supported region is an option only
+  with approval for infrastructure and model costs; testing a model or
+  prompt-agent copy there wouldn't test the Lab's hosted agent code or tools.
+- **Schedule `403` is unconfirmed.** The earlier private-runner attempt with
+  Foundry User reached Foundry's `genericTrigger` service and received `403`.
+  The response body wasn't retained. West US 3 is a confirmed blocker, but it
+  doesn't prove why the trigger returned `403` or that another role would fix
+  it. Don't broaden roles on that evidence. If an approved attempt in a
+  supported region fails, retain the service error code and request ID, not
+  tokens or secrets. See [#741](https://github.com/michael-rechani/foundry-agent-accelerator/issues/741).
 - **Retention and data:** results stay in the Foundry project; use synthetic data
   only. The OpenAI client warns that the OpenAI Evals API shut down on November
   30, 2026. Microsoft's guide still documents the Foundry `client.evals` workflow,

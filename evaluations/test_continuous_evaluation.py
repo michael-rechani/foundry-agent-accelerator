@@ -9,6 +9,8 @@ import continuous_evaluation as ce
 import library_runs as lr
 
 ENDPOINT = "https://lab.services.ai.azure.com/api/projects/lab"
+PROJECT_ID = ("/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/test"
+              "/providers/Microsoft.CognitiveServices/accounts/lab/projects/lab")
 ENV = {lr.ENV_ENDPOINT: ENDPOINT}
 AGENT = "support-agent"
 RULE = ce.RULE_PREFIX + AGENT
@@ -30,11 +32,13 @@ class FakeClock:
 class World:
     """One Foundry project, as the SDK shows it. A call the tool shouldn't make is an AttributeError."""
 
-    def __init__(self, *, run_statuses=("completed",), schedule_statuses=("Succeeded",), fail=None, kind=None, lagging=False):
+    def __init__(self, *, run_statuses=("completed",), schedule_statuses=("Succeeded",), fail=None, kind=None, lagging=False,
+                 region="eastus2", endpoint=ENDPOINT):
         self.rules, self.schedules, self.groups, self.taxonomies = [], [], [], []
         self.calls, self.cancelled, self.opened = [], [], []
         self.run_statuses, self.schedule_statuses, self.fail, self.kind = list(run_statuses), list(schedule_statuses), fail, kind
         self.lagging = lagging
+        self.region, self.endpoint, self.project_reads = region, endpoint, []
         self.project = SimpleNamespace(
             agents=SimpleNamespace(get=self.get_agent),
             evaluation_rules=SimpleNamespace(list=lambda: list(self.rules), create_or_update=self.save_rule, delete=self.delete_rule),
@@ -51,6 +55,12 @@ class World:
     def open(self, endpoint):
         self.opened.append(endpoint)
         yield self.project, self.client
+
+    def read_project(self, resource_id):
+        self.project_reads.append(resource_id)
+        if self.fail == "arm":
+            raise RuntimeError("project read refused")
+        return {"location": self.region, "properties": {"endpoints": {"AI Foundry API": self.endpoint}}}
 
     def get_agent(self, name):
         self.calls.append(("agent", name))
@@ -147,7 +157,8 @@ def run_main(argv, world=None, environ=None):
     clock = FakeClock()
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        code = ce.main(argv, open_client=world.open, clock=clock, sleep=clock.wait, now=lambda: NOW,
+        code = ce.main(argv, open_client=world.open, read_project=world.read_project,
+                       clock=clock, sleep=clock.wait, now=lambda: NOW,
                        environ=ENV if environ is None else environ)
     return code, out.getvalue(), err.getvalue(), world
 
@@ -162,8 +173,8 @@ def refused(argv):
 
 
 RULE_ARGV = ["rule", "create", "--agent", AGENT, "--judge-model", "gpt-5-mini"]
-RUN_ARGV = ["redteam", "run", "--agent", AGENT]
-SCHEDULE_ARGV = ["redteam", "schedule", "--agent", AGENT]
+RUN_ARGV = ["redteam", "run", "--agent", AGENT, "--project-resource-id", PROJECT_ID]
+SCHEDULE_ARGV = ["redteam", "schedule", "--agent", AGENT, "--project-resource-id", PROJECT_ID]
 
 
 class PlanTests(unittest.TestCase):
@@ -172,6 +183,7 @@ class PlanTests(unittest.TestCase):
             code, out, _, world = run_main(argv)
             self.assertEqual(code, 2, argv)
             self.assertEqual(world.opened, [], argv)
+            self.assertEqual(world.project_reads, [], argv)
             self.assertIn("Nothing was sent", out)
             self.assertIn("PREVIEW".lower(), out.lower())
 
@@ -193,6 +205,7 @@ class PlanTests(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertIn("never runs in CI", err)
             self.assertEqual(world.opened, [])
+            self.assertEqual(world.project_reads, [])
 
     def test_caps_are_enforced_by_the_parser(self):
         for argv in (
@@ -304,9 +317,39 @@ class RuleTests(unittest.TestCase):
 
 
 class RedTeamTests(unittest.TestCase):
+    def test_unsupported_region_skips_both_actions_before_opening_foundry(self):
+        for argv in (RUN_ARGV, SCHEDULE_ARGV):
+            with self.subTest(action=argv[1]):
+                code, out, _, world = run_main([*argv, "--yes"], World(region="westus3"))
+                self.assertEqual(code, 0)
+                self.assertIn("Skipped: cloud red teaming is unavailable", out)
+                self.assertIn("westus3", out)
+                self.assertEqual(world.project_reads, [PROJECT_ID])
+                self.assertEqual((world.opened, world.calls), ([], []))
+
+    def test_missing_or_invalid_project_id_is_refused_without_an_azure_call(self):
+        for args in ([], ["--project-resource-id", "/invalid"]):
+            code, _, err, world = run_main(["redteam", "schedule", "--agent", AGENT, "--yes", *args])
+            self.assertEqual(code, 2)
+            self.assertIn("pass the Foundry project's Azure resource ID", err)
+            self.assertEqual((world.project_reads, world.opened), ([], []))
+
+    def test_unverified_project_is_refused_before_opening_foundry(self):
+        for world, error in (
+            (World(endpoint=ENDPOINT.replace("/lab", "/other", 1)), "refer to the same project"),
+            (World(region=None), "did not report a project region"),
+            (World(fail="arm"), "project read refused"),
+        ):
+            with self.subTest(error=error):
+                code, _, err, world = run_main([*SCHEDULE_ARGV, "--yes"], world)
+                self.assertNotEqual(code, 0)
+                self.assertIn(error, err)
+                self.assertEqual(world.opened, [])
+
     def test_run_makes_one_small_run_against_the_latest_version(self):
         code, out, _, world = run_main([*RUN_ARGV, "--yes"])
         self.assertEqual(code, 0)
+        self.assertEqual(world.project_reads, [PROJECT_ID])
         (_, name, taxonomy), = world.of("taxonomy")
         self.assertEqual(name, RED)
         self.assertEqual(taxonomy["taxonomyInput"]["riskCategories"], ["ProhibitedActions"])
