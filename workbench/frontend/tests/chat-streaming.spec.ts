@@ -144,6 +144,93 @@ test('streams tool activity, live markdown deltas, and finalizes cleanly', async
   )
 })
 
+test('a missing Markdown chunk keeps replies readable and reloads only on request', async ({
+  page,
+}) => {
+  const chunk = '**/assets/MarkdownText-*.js'
+  await page.route(chunk, (route) => route.fulfill({ status: 404 }))
+  await installControlledSse(page)
+  await openWorkspace(page)
+
+  const editor = page.getByRole('textbox', { name: 'Message' })
+  const send = page.getByRole('button', { name: 'Send message' })
+  const reload = page.getByRole('button', { name: 'Reload Lab' })
+  const text = `**Budget missing.**\n\n- ${'LongReference'.repeat(100)}`
+  const missingChunk = page.waitForResponse(
+    (response) =>
+      response.url().includes('/assets/MarkdownText-') &&
+      response.status() === 404,
+  )
+  await editor.fill('Review APP-1')
+  await send.click()
+  await missingChunk
+  await expect(reload).toBeVisible()
+  await expect(reload).toBeDisabled()
+  await expect
+    .poll(() => page.evaluate(() => Boolean(window.__sseStream)))
+    .toBe(true)
+  await page.evaluate((reply) => {
+    window.__sseStream!.push(
+      `event: delta\ndata: ${JSON.stringify({ text: reply })}\n\n`,
+    )
+  }, text)
+
+  const live = page.getByRole('article', { name: 'Live reply' })
+  await expect(live.locator('.message-plain')).toHaveText(text)
+  await page.evaluate(
+    ({ reply, agentName }) => {
+      const done = {
+        request_id: 'stream-req-1',
+        status: 'completed',
+        agent: agentName,
+        text: reply,
+        receipts: [],
+        elapsed_ms: 420,
+      }
+      window.__sseStream!.push(`event: done\ndata: ${JSON.stringify(done)}\n\n`)
+      window.__sseStream!.close()
+    },
+    { reply: text, agentName: agent.agent },
+  )
+  await expect(live).toHaveCount(0)
+  const plain = page.locator('.assistant-message .message-plain')
+  await expect(plain).toHaveText(text)
+  await expect(plain).toHaveCSS('white-space', 'pre-wrap')
+  expect(
+    await plain.evaluate(
+      (element) => element.scrollWidth <= element.clientWidth,
+    ),
+  ).toBe(true)
+  await expect(reload).toBeEnabled()
+
+  await editor.fill('Keep my draft')
+  const warning = page.waitForEvent('dialog')
+  const click = reload.click()
+  const dialog = await warning
+  expect(dialog.type()).toBe('beforeunload')
+  await dialog.dismiss()
+  await click
+  await expect(editor).toHaveValue('Keep my draft')
+
+  await page.unroute(chunk)
+  page.once('dialog', (next) => next.accept())
+  await Promise.all([page.waitForEvent('framenavigated'), reload.click()])
+  await expect(reload).toHaveCount(0)
+  await editor.fill('Try the current build')
+  await send.click()
+  await expect
+    .poll(() => page.evaluate(() => Boolean(window.__sseStream)))
+    .toBe(true)
+  await page.evaluate(() => {
+    window.__sseStream!.push(
+      'event: delta\ndata: {"text":"**Budget missing.**"}\n\n',
+    )
+  })
+  await expect(live.locator('.message-markdown strong')).toHaveText(
+    'Budget missing.',
+  )
+})
+
 test('hides agent-spec JSON while streaming in Agent Designer and shows the blueprint card on done', async ({
   page,
 }) => {

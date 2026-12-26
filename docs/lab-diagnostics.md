@@ -255,6 +255,11 @@ API responses use `no-store`; HTML revalidates; fingerprinted assets use
 immutable caching; responses over 1 KB gzip-compress. No transcript data is
 written to browser persistent storage.
 
+An open tab can still request a reply formatter from a previous deploy after
+that asset is gone. The Lab shows wrapped plain text and offers **Reload Lab**
+to fetch the current build. Wait for the active reply, then save the conversation
+or copy unsaved work before reloading.
+
 ## Check Lab speed from the jumpbox
 
 Use this to see how long the Lab takes to answer, and to compare before and after
