@@ -144,7 +144,11 @@ and the Lab deletes it in Foundry on a best-effort basis. Expired, evicted and
 replaced sessions are deleted the same way.
 
 If a call on a reused or warmed session fails before any text or tool activity
-reaches the page, the Lab sends the same request once more on a new session.
+reaches the page, the Lab tries once more on a new session.
+For a hosted follow-up rejected with HTTP 400 `invalid_value`, the retry
+repacks the bounded history as plain text instead of replaying the same list.
+This also works when no session was cached, such as after a Lab restart.
+An incomplete retry can't trigger another attempt.
 Sign-in and permission errors, rate limits, timeouts, connection errors and
 content filter blocks aren't retried this way.
 
@@ -160,7 +164,8 @@ session IDs, agent names, or prompt text. Correlate outcomes via
 
 `workbench_session_retry` logs the agent name and `error_type`, plus
 `upstream_status` and `upstream_code` when Foundry sent them, each time a failed
-session is replaced.
+call is retried without a session ID. `retry_input: "flattened_history"` marks
+the history format change; no history text is logged.
 
 ### Request and dependency diagnostics
 
