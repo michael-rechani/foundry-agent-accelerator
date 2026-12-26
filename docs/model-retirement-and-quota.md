@@ -59,8 +59,13 @@ when Azure's default version has moved on. It exits `1` when anything is retired
 or retiring soon, `0` when nothing is, and `2` when it couldn't read Azure, so you
 can run it from a scheduler. `--json` prints the findings for other tools.
 
-The repo doesn't run it on a schedule, because that needs an Azure identity with
-read access to the account ([#768](https://github.com/michael-rechani/foundry-agent-accelerator/issues/768)).
+In a **private** repository, the opt-in **Check Foundry model retirements**
+workflow runs from `main` on Mondays at 14:23 UTC or on demand. It uses
+[a dedicated OIDC identity](../terraform/identity/README.md#model-retirement-monitoring)
+with Reader access on the Foundry account only. It opens or refreshes one
+bot-owned issue when Azure reports a retired or soon-to-retire version. Healthy
+runs leave issues alone; an Azure read failure fails the run without posting an
+issue. The public upstream does not run this workflow or publish findings.
 
 ### What you see in this deployment
 
@@ -96,7 +101,9 @@ Choose the case that matches.
 
 **A model inside the Router's list.** Edit `model_router_deployment.models` to
 drop or replace the entry (the default list is in `terraform/variables.tf`; the
-Terraform README's production list says to pin versions). The module sends
+release defaults remove `gpt-5` and `gpt-5-nano` ahead of February 9, 2027).
+Remove those entries from any customized standard or triage subset too, keeping
+multiple valid candidates for normal routing. The module sends
 the routing in the deployment PUT and then reads it back strictly, so a bad
 readback means an unsafe partial deployment: don't send traffic, and allow up to
 5 minutes for the change to apply

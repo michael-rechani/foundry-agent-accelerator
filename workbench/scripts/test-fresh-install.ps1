@@ -267,7 +267,7 @@ state_backend_private_endpoint_ips = ["10.44.0.4"]
         }
         Assert-Equal $false ($platform.PSObject.Properties.Name -contains 'enable_platform_alerts') 'fresh profile leaves alerts off because they need an owner email'
         Assert-Equal $null $platform.model_deployment 'fresh profile deploys Model Router only without a fixed fallback model'
-        Assert-Equal $false ($platform.PSObject.Properties.Name -contains 'model_router_deployment') 'fresh profile inherits the default 19-model Model Router'
+        Assert-Equal $false ($platform.PSObject.Properties.Name -contains 'model_router_deployment') 'fresh profile inherits the default Model Router subset'
         Assert-Equal $true ($lab.PSObject.Properties.Name -contains 'agent_creation_model') 'fresh profile declares agent_creation_model'
         Assert-Equal $null $lab.agent_creation_model 'fresh profile leaves agent_creation_model null so Lab inherits model-router from platform_state'
         Assert-Equal 17 $lab.lab_budget.amount 'only the operator supplies the budget'

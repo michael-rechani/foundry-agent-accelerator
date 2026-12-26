@@ -167,9 +167,7 @@ mock_provider "azapi" {
               { format = "OpenAI", name = "gpt-4.1-nano", version = "2025-04-14" },
               { format = "OpenAI", name = "gpt-4.1-mini", version = "2025-04-14" },
               { format = "OpenAI", name = "gpt-4.1", version = "2025-04-14" },
-              { format = "OpenAI", name = "gpt-5-nano", version = "2025-08-07" },
               { format = "OpenAI", name = "gpt-5-mini", version = "2025-08-07" },
-              { format = "OpenAI", name = "gpt-5", version = "2025-08-07" },
               { format = "OpenAI", name = "gpt-5.1", version = "2025-11-13" },
               { format = "OpenAI", name = "gpt-5.4-nano", version = "2026-03-17" },
               { format = "OpenAI", name = "gpt-5.4-mini", version = "2026-03-17" },
@@ -198,6 +196,15 @@ variables {
 
 run "baseline_policy_and_default_deployments" {
   command = plan
+
+  assert {
+    condition = (
+      var.model_router_deployment.routing_mode == "balanced" &&
+      length(var.model_router_deployment.models) == 17 &&
+      !anytrue([for model in var.model_router_deployment.models : contains(["gpt-5", "gpt-5-nano"], model.name)])
+    )
+    error_message = "The default Router must stay balanced across the 17 remaining models without the two retiring GPT-5 variants."
+  }
 
   assert {
     condition = (
@@ -267,9 +274,10 @@ run "opt_in_triage_router_uses_cost_mode_and_lab_baseline" {
       var.model_router_triage_deployment.sku_name == "GlobalStandard" &&
       var.model_router_triage_deployment.capacity == 10 &&
       var.model_router_triage_deployment.routing_mode == "cost" &&
-      length(var.model_router_triage_deployment.models) == 7
+      length(var.model_router_triage_deployment.models) == 6 &&
+      !anytrue([for model in var.model_router_triage_deployment.models : contains(["gpt-5", "gpt-5-nano"], model.name)])
     )
-    error_message = "Opt-in triage Model Router must default to cost mode, 7 fast/small models, capacity 10, GlobalStandard, and bind lab-baseline."
+    error_message = "Opt-in triage Model Router must default to cost mode, six nonretiring models, capacity 10, GlobalStandard, and bind lab-baseline."
   }
 }
 

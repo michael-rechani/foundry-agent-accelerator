@@ -47,6 +47,12 @@ variable "enable_library_recording" {
   default     = true
 }
 
+variable "enable_model_retirement_check" {
+  type        = bool
+  description = "Enable the scheduled read-only Foundry model retirement check in a private GitHub repository."
+  default     = false
+}
+
 variable "recording_reviewer_user_ids" {
   type        = list(number)
   description = "Numeric GitHub user IDs that must approve each library recording run. Required while enable_library_recording is true, so nothing is sent without approval."
