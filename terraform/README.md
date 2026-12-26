@@ -138,6 +138,9 @@ Preserve existing names via `cosmosdb_account_name` and
 proposes recreating existing services.
 
 - **Deployer Key Vault role:** Earlier releases granted Key Vault Secrets Officer on the Agent Service Key Vault by default; set `deployer_key_vault_secrets_officer = true` to keep it, or leave `false` to remove only the role assignment ([permissions](../docs/permissions.md#deployer-key-vault-access)).
+- **Deployer principal:** `azurerm_role_assignment.deployer_foundry_user` (and the opt-in Key Vault role) go to `deployment_principal_id`, or to whoever runs Terraform when it's `null` (the default, unchanged for fresh installs). Before running platform Terraform as the runner managed identity, set `deployment_principal_id` to the human operator's Entra object ID in your private inputs. Otherwise the plan replaces the operator's Foundry User grant with one for the runner. `scripts/prepare-fresh-install.ps1 -DeploymentPrincipalId <object-id>` writes it for a new install.
+- **AVM telemetry:** `enable_telemetry` now defaults to `false`, so platform applies need only resource-group scope. On an install that ran with telemetry on, the first plan destroys the empty subscription-scope `Microsoft.Resources/deployments` telemetry records once; that needs `Microsoft.Resources/deployments/delete` at subscription scope for that one apply, or set `enable_telemetry = true` to keep them.
+- **Defender for Storage:** the agent storage account keeps Defender's `storageDataScanner` resource access rule in Azure's exact casing, so a plan no longer removes and re-adds it. The first plan after upgrading may show that rule's casing change in place.
 - **Live evaluation prerequisites:** Applies add `azurerm_role_assignment.project_foundry_user` (import with `terraform import azurerm_role_assignment.project_foundry_user <id>` if manually granted; clear manual descriptions first) and admit the Foundry project as a storage resource instance in place without opening public access. Judge callers need [separate, opt-in account access](#evaluation-caller-access).
 
 ### Adopt an existing backend private endpoint
@@ -343,6 +346,11 @@ Contributor on the whole state account. The variable
 Set it to `false` only after the GitHub runner, or another writer you list in
 `state_contributor_object_ids`, is verified to write state. The root rejects
 `false` when `state_contributor_object_ids` is empty, so nobody can lock state out.
+If the runner managed identity runs platform Terraform, it needs Storage Blob
+Data Contributor on the state container. List its object ID in
+`state_contributor_object_ids` in your private bootstrap inputs, so the grant is
+managed by bootstrap rather than kept only as a manual role assignment. Don't
+commit real object IDs.
 The narrower role in [`github-state-access`](github-state-access/README.md) is the
 recommended long-term writer. See
 [Permissions](../docs/permissions.md#github-state-access).
@@ -462,6 +470,19 @@ terraform -chdir=terraform show "$plan"
 
 Confirm subscription, names, regions, CIDRs, capacity, costs, and every
 create/update/delete. Never commit or upload plan files.
+
+On an existing install, a plan that creates `azurerm_resource_group.this` (or
+everything) means Terraform is using empty or wrong state, usually a missing
+`backend.tf` or a wrong `key`. Stop and fix the backend; don't apply. Check
+before planning:
+
+```powershell
+terraform -chdir=terraform state list | Select-String '^azurerm_resource_group\.this$'
+```
+
+No match on an existing install means the state is empty. `deploy.ps1 -Stage
+platform` runs the same check automatically: it stops when the plan would create
+a resource group that already exists in Azure.
 
 ### 4. Apply the approved plan
 

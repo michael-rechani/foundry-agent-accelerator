@@ -220,11 +220,19 @@ role above. The `grant_bootstrap_operator_state_access` variable (default `true`
 so no change) removes that grant once the runner path is verified; see
 [Hardening options](../terraform/README.md#state-account-access).
 
+When the runner managed identity runs platform Terraform itself, it needs
+Storage Blob Data Contributor on the state container. Add its object ID to
+`state_contributor_object_ids` in the private bootstrap inputs so that grant is
+managed in code. Also set the platform `deployment_principal_id` to the human
+operator's object ID; otherwise the runner apply moves the operator's Foundry
+User grant (`deployer_foundry_user`) to the runner. Keep real object IDs in
+ignored inputs only.
+
 ## Not assigned by this repository
 
 | Who | Permission | Scope | Documented in | Needed for |
 | --- | --- | --- | --- | --- |
-| Platform deployer | Contributor + User Access Administrator (or equivalent) | Subscription for first apply (creates RG and optional subscription-scope AVM telemetry deployments; set `enable_telemetry = false` for RG-scoped identity) | [Infrastructure prerequisites](../terraform/README.md#prerequisites) | Creating platform resources, RBAC grants, and optional AVM telemetry. |
+| Platform deployer | Contributor + User Access Administrator (or equivalent) | Subscription for first apply (creates the RG); resource group afterwards. AVM telemetry is off by default (`enable_telemetry = false`); setting it `true` needs subscription-scope `Microsoft.Resources/deployments/*` | [Infrastructure prerequisites](../terraform/README.md#prerequisites) | Creating platform resources, RBAC grants, and optional AVM telemetry. |
 | Approved maintenance operator (exception only) | Least-privilege blob data access (or Storage Blob Data Contributor) | State container and approved prefix | [State](../terraform/README.md#state), [GitHub state access](#github-state-access) | Temporary backend maintenance only; remove after verified handoff. |
 | Lab Terraform identity | `Microsoft.App/containerApps/listSecrets/action` | Target Container App | [Terraform access](credentials.md#terraform-access) | AzureRM provider refresh of the Container App. |
 | Lab Terraform identity | Resource, RBAC, and state-container access | Platform RG (plus secret scope if `agent_creation_key_secret_resource_id` is set, and subscription deployments if Front Door `enable_telemetry = true`) | [Lab prerequisites](lab-deployment.md#1-confirm-prerequisites-and-state-ownership) | Creating Lab resources, role assignments, and optional Front Door telemetry. |

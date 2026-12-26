@@ -27,7 +27,12 @@ variable "blob_private_dns_zone_id" {
 variable "deployment_principal_id" {
   type        = string
   default     = null
-  description = "Stable deployment operator identity when Terraform runs under a private managed identity."
+  description = "Entra object ID of the human deployment operator who gets Foundry User on the project (and the opt-in Key Vault Secrets Officer grant). Null uses whoever runs Terraform, which suits a fresh install run by the operator. Set it on an existing install before running Terraform as the runner managed identity, or the runner replaces the operator's grants."
+
+  validation {
+    condition     = var.deployment_principal_id == null || can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.deployment_principal_id))
+    error_message = "deployment_principal_id must be null or an Entra object ID (GUID)."
+  }
 }
 
 variable "evaluation_caller_principal_ids" {
@@ -795,8 +800,8 @@ variable "platform_monthly_budget" {
 
 variable "enable_telemetry" {
   type        = bool
-  description = "Enables Azure Verified Modules (AVM) telemetry. Upstream AVM modules emit telemetry via subscription-scope Microsoft.Resources/deployments resources, which require subscription-scope deployment write and delete permissions when true. Set false when deploying with a resource-group-scoped identity."
-  default     = true
+  description = "Enables Azure Verified Modules (AVM) telemetry. Upstream AVM modules emit telemetry via subscription-scope Microsoft.Resources/deployments resources, which require subscription-scope deployment write and delete permissions when true. Off by default so applies, including from the runner identity, need only resource-group scope. Turning it off on an install that had it on plans a one-time destroy of the old telemetry deployment records."
+  default     = false
   nullable    = false
 }
 
