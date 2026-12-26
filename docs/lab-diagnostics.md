@@ -142,6 +142,12 @@ completion so overlapping requests for the same chat run separate sessions. A
 failed, cancelled or incomplete turn doesn't return its session to the cache,
 and the Lab deletes it in Foundry on a best-effort basis. Expired, evicted and
 replaced sessions are deleted the same way.
+
+If a call on a reused or warmed session fails before any text or tool activity
+reaches the page, the Lab sends the same request once more on a new session.
+Sign-in and permission errors, rate limits, timeouts, connection errors and
+content filter blocks aren't retried this way.
+
 Restart, expiry, or eviction triggers a cold start without losing context
 because every turn sends bounded history with `store=false`. Reuse is a latency
 optimization, never persistence or an authorization boundary.
@@ -152,12 +158,17 @@ logs expired and capacity-evicted counts. Neither logs chat IDs, Foundry
 session IDs, agent names, or prompt text. Correlate outcomes via
 `workbench_request`.
 
+`workbench_session_retry` logs the agent name and `error_type`, plus
+`upstream_status` and `upstream_code` when Foundry sent them, each time a failed
+session is replaced.
+
 ### Request and dependency diagnostics
 
 The backend emits JSON request metadata via Uvicorn (`request_id` /
 `X-Correlation-ID`, route template, method, outcome, HTTP status, elapsed ms,
-plus `dependency` and `error_type` on caught Foundry/Cosmos failures; unexpected
-errors return generic HTTP 500). It never logs prompts, transcripts, bodies,
+plus `dependency`, `error_type` and, when known, `upstream_status` and
+`upstream_code` on caught Foundry/Cosmos failures; unexpected errors return
+generic HTTP 500). A streamed reply logs these on `workbench_review_stream`. It never logs prompts, transcripts, bodies,
 raw URLs, headers, credentials, exception messages, or tracebacks. Container
 Apps logs flow over Azure Monitor Private Link (managed identity, public access
 disabled) to a dedicated Log Analytics workspace (30-day retention, 0.1-GB/day
