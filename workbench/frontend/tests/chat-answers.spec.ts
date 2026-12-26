@@ -65,7 +65,7 @@ test('the answer stays readable if the formatter cannot load', async ({
   await page.route('**/assets/MarkdownText-*.js', (route) => route.abort())
   await openWorkspace(page, { answer: 'Budget missing in Section 1.' })
   await send(page)
-  await expect(page.locator('.message-markdown pre').first()).toHaveText(
+  await expect(page.locator('.message-markdown .message-plain')).toHaveText(
     'Budget missing in Section 1.',
   )
 })

@@ -79,7 +79,7 @@ export function StreamingMessage({
           {Formatter ? (
             <Formatter text={text} />
           ) : (
-            <p className="streaming-plain">{text}</p>
+            <p className="message-plain">{text}</p>
           )}
         </div>
       )}

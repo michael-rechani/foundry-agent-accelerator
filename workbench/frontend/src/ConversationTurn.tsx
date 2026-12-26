@@ -35,7 +35,11 @@ import { AnswerFeedback } from './AnswerFeedback'
 import type { Rating, Result, Turn } from './conversation-types'
 import { FoundryLink } from './FoundryLink'
 import { foundryAgentUrl } from './foundry-links'
-import { loadedMarkdown, preloadMarkdown } from './markdown-loader'
+import {
+  loadedMarkdown,
+  preloadMarkdown,
+  useMarkdownLoadFailed,
+} from './markdown-loader'
 import { formatModelRoutingBadge } from './model-observation'
 import { safeHttpUrl, sourceScopeBadge, type Source } from './sources'
 import {
@@ -226,14 +230,12 @@ function TurnFooter({
 
 function Markdown({ text }: { text: string }) {
   const [Formatter, setFormatter] = useState(loadedMarkdown)
-  const [failed, setFailed] = useState(false)
+  const failed = useMarkdownLoadFailed()
   useEffect(() => {
     if (Formatter) return
     let current = true
     void preloadMarkdown().then((found) => {
-      if (!current) return
-      if (found) setFormatter(() => found)
-      else setFailed(true)
+      if (current && found) setFormatter(() => found)
     })
     return () => {
       current = false
@@ -244,7 +246,7 @@ function Markdown({ text }: { text: string }) {
       {Formatter ? (
         <Formatter text={text} />
       ) : failed ? (
-        <pre>{text}</pre>
+        <p className="message-plain">{text}</p>
       ) : null}
     </div>
   )

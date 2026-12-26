@@ -184,8 +184,9 @@
   font: 11px/1.4 var(--mono);
   color: var(--muted);
 }
-.streaming-plain {
+.message-markdown .message-plain {
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .streaming-markdown.is-typing > p:last-child::after,
 .streaming-markdown.is-typing > ul:last-child > li:last-child::after,

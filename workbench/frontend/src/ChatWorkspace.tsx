@@ -59,6 +59,7 @@ import {
 import { useConversation } from './use-conversation'
 import { useDependencyHealth } from './use-dependency-health'
 import { useLibraryPreviews } from './use-library-previews'
+import { useMarkdownLoadFailed } from './markdown-loader'
 import { useSessionWarm } from './use-session-warm'
 
 // A change that would clear the chat on screen, held until the person agrees.
@@ -70,6 +71,7 @@ type PendingChange = {
 }
 
 export default function ChatWorkspace() {
+  const markdownLoadFailed = useMarkdownLoadFailed()
   const {
     config,
     error: configError,
@@ -862,6 +864,24 @@ export default function ChatWorkspace() {
           onCreateThis={createThis}
           onAboutOpen={() => setScorecardsRequested(true)}
         />
+
+        {markdownLoadFailed && (
+          <div className="config-status">
+            <span role="status">
+              Reply formatting could not load.{' '}
+              {busy
+                ? 'Wait for the current reply before reloading.'
+                : 'Save or copy unsaved work before reloading the Lab.'}
+            </span>
+            <button
+              type="button"
+              disabled={busy || historyBusy}
+              onClick={() => window.location.reload()}
+            >
+              Reload Lab
+            </button>
+          </div>
+        )}
 
         {config && (view === 'chat' || view === 'voice') && (
           <TryModeBar
