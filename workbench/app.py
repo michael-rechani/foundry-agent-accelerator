@@ -1614,6 +1614,14 @@ class ChatReviews:
             request.state.turn_timings = fields
 
     @staticmethod
+    def _record_turn_agent(request, agent):
+        """Name the agent that answers this turn in the request log, so per-agent health can be queried (#742)."""
+        if request is None or not hasattr(request, "state") or not isinstance(agent, dict) or not agent.get("agent"):
+            return
+        kind = "preview" if agent.get("preview") else agent.get("agent_kind") or "hosted"
+        request.state.turn_agent = {"agent": agent["agent"], "agent_kind": kind}
+
+    @staticmethod
     def _finalize_result(
         request_id, started, agent, deployment, usage, status, text, output,
         *, routing=None, triage_ms=None, specialist_ms=None,
@@ -1971,6 +1979,7 @@ class ChatReviews:
         started = time.monotonic() if started is None else started
         usage = []
         deployment = model if model is not None else self.deployment_for(agent)
+        self._record_turn_agent(request, agent)
         specialist_started = time.monotonic()
         routing_mode = routing.get("action") if isinstance(routing, dict) else "single"
         try:
@@ -2076,6 +2085,7 @@ class ChatReviews:
                 else:
                     active_preview = bool(target.get("preview"))
                     deployment = model if model is not None else self.deployment_for(target)
+                self._record_turn_agent(request, target)
                 specialist_started = time.monotonic()
                 routing_mode = routing.get("action") if isinstance(routing, dict) else "single"
                 async with asyncio.timeout(self.settings.timeout):
@@ -2154,6 +2164,7 @@ class ChatReviews:
                 "request_id": request_id,
                 "outcome": outcome,
                 "chunks": chunks,
+                **getattr(request.state, "turn_agent", {}),
                 **getattr(request.state, "failure", {}),
                 **getattr(request.state, "turn_timings", {}),
                 "elapsed_ms": round((time.monotonic() - started) * 1000),
@@ -2411,6 +2422,7 @@ def create_app(
             log(json.dumps({"event": "workbench_request", "request_id": request.state.request_id,
                 "route": route, "method": request.method, "status": response.status_code,
                 "outcome": getattr(request.state, "error_code", "completed" if response.status_code < 400 else "rejected"),
+                **({} if is_event_stream else getattr(request.state, "turn_agent", {})),
                 **getattr(request.state, "failure", {}),
                 **getattr(request.state, "turn_timings", {}),
                 "elapsed_ms": round((time.monotonic() - started) * 1000)}))

@@ -264,6 +264,57 @@ scoring, rule create/list/delete, and a rule firing and scoring one response
 and any red-team run, because West US 3 isn't a supported region and the attack
 count can't be capped.
 
+### Watching the hosted Lab agents
+
+Continuous evaluation can't watch `customer-support-escalation-agent`,
+`finance-contract-control-agent` or `purchasing-order-assistant-agent`
+([#742](https://github.com/michael-rechani/foundry-agent-accelerator/issues/742)).
+Until a quality-scoring approach is approved, watch their health from the logs
+the Lab already writes. This adds no Azure resource and no model call.
+
+**How the Lab calls agents.** The Lab calls every agent, including
+`document-intake-prompt-agent`, through the agent's own endpoint
+(`get_openai_client(agent_name=...)`) with `store=False`. A continuous
+evaluation rule therefore can't score Lab chat: the rule fires, finds no stored
+response and the run fails with `404` (no charge). Switching the Lab to the
+project endpoint with `agent_reference` and stored responses would break the
+Lab's no-storage rule, so it stays as it is. A rule on
+`document-intake-prompt-agent` only scores apps that call the project endpoint
+with stored responses.
+
+**Per-agent health from existing logs.** Each Lab chat turn logs one event
+that names the answering agent: `workbench_request` for JSON replies or
+`workbench_review_stream` for streamed replies. Both carry `agent`,
+`agent_kind`, `outcome`, `elapsed_ms` and error type, never a prompt or reply.
+Auto-Route turns that call several specialists carry no single `agent`. Run
+this query in the Lab's private Log Analytics workspace
+(`log-foundry-workbench`) from the jumpbox:
+
+```kusto
+union isfuzzy=true ContainerAppConsoleLogs_CL, ContainerAppConsoleLogs
+| where tostring(column_ifexists("ContainerAppName_s", column_ifexists("ContainerAppName", ""))) == "foundry-workbench"
+| extend payload = parse_json(extract(@"(\{.*\})", 1, tostring(column_ifexists("Log_s", column_ifexists("Log", "")))))
+| where payload.event in ("workbench_review_stream", "workbench_request") and isnotempty(tostring(payload.agent))
+| extend Agent = tostring(payload.agent), Kind = tostring(payload.agent_kind),
+    Outcome = tostring(payload.outcome), ElapsedMs = todouble(payload.elapsed_ms)
+| summarize Turns = count(), Failed = countif(Outcome != "completed"),
+    P50Ms = percentile(ElapsedMs, 50), P95Ms = percentile(ElapsedMs, 95)
+    by Agent, Kind, bin(TimeGenerated, 1d)
+| order by TimeGenerated desc, Agent asc
+```
+
+The query is free to run. The Lab's existing request-failure alert already
+covers `5xx` and `429` across all agents; a per-agent alert rule would add a
+monthly Azure Monitor charge, so none is created.
+
+**Scoring reply quality needs approval.** Metadata-only logs can't score
+answers. The options, all opt-in and billable per run, are in
+[#742](https://github.com/michael-rechani/foundry-agent-accelerator/issues/742#issuecomment-7869626833):
+an owner-triggered, capped target-based run of the published agent (recommended
+first), the same run on a weekly timer, or a Foundry scheduled dataset rule.
+Trace-based scoring and stored responses aren't recommended because they would
+record prompts and replies.
+
 ## SDK contract, candidate comparison, and tracing
 
 <a id="sdk-contract-evidence-not-service-assumptions"></a>
