@@ -138,7 +138,7 @@ Preserve existing names via `cosmosdb_account_name` and
 proposes recreating existing services.
 
 - **Deployer Key Vault role:** Earlier releases granted Key Vault Secrets Officer on the Agent Service Key Vault by default; set `deployer_key_vault_secrets_officer = true` to keep it, or leave `false` to remove only the role assignment ([permissions](../docs/permissions.md#deployer-key-vault-access)).
-- **Live evaluation prerequisites:** Applies add `azurerm_role_assignment.project_foundry_user` (import with `terraform import azurerm_role_assignment.project_foundry_user <id>` if manually granted; clear manual descriptions first) and admit the Foundry project as a storage resource instance in place without opening public access.
+- **Live evaluation prerequisites:** Applies add `azurerm_role_assignment.project_foundry_user` (import with `terraform import azurerm_role_assignment.project_foundry_user <id>` if manually granted; clear manual descriptions first) and admit the Foundry project as a storage resource instance in place without opening public access. Judge callers need [separate, opt-in account access](#evaluation-caller-access).
 
 ### Adopt an existing backend private endpoint
 
@@ -158,6 +158,30 @@ From an approved private host against the existing `ai-foundry/dev.tfstate`,
 verify the full-root plan shows **1 import, 0 creates/changes/destroys**, apply
 after approval, confirm a clean no-changes plan, and keep the variable set on
 all later runs (`prevent_destroy` protects the backend path).
+
+## Evaluation caller access
+
+Foundry calls the judge deployment as the evaluation caller, not the project
+identity. Approve each standing caller before adding its Entra object ID (not
+its client ID) to `evaluation_caller_principal_ids` in private platform inputs.
+For `terraform.tfvars.json`, use `"evaluation_caller_principal_ids": ["<principal-object-id>"]`.
+The default empty list grants nothing. An approved platform apply adds one
+**Foundry User** assignment per selected caller on this Foundry account, not the
+resource group or subscription. This built-in role is not limited to the judge
+model. Leave the project identity out of the list; it already has this role.
+For occasional users, prefer a temporary account grant that is revoked after
+the run.
+
+If the exact caller already has a manually managed account assignment, don't
+create a second one. Either leave it out of Terraform or, after approval, have
+the state-writing runner import the assignment by its full ARM ID:
+
+```powershell
+terraform -chdir=terraform import 'azurerm_role_assignment.evaluation_caller_foundry_user["<lowercase-principal-object-id>"]' '<role-assignment-ARM-ID>'
+```
+
+Review the plan before applying. Removing a caller from the list and applying
+revokes its Terraform-managed grant. See [evaluation prerequisites](../docs/evaluations.md#staging-prerequisites).
 
 ## Coordinator agent access
 
@@ -408,15 +432,15 @@ and optional resources.
   }
   ```
 
-  On the manual path, the same entry in HCL is `additional_model_deployments = { "gpt-5-mini" = { name = "gpt-5-mini", version = "2025-08-07", capacity = 50 } }`. Merge it with any extra deployments you already have; the quota preflight counts it. The plan should show one new deployment (`extra-gpt-5-mini`) and no other change. **Cost:** the deployment costs nothing while idle and bills only the tokens the judge reads and writes, at the public `gpt-5-mini` rate (about $0.25 per 1M input and $2 per 1M output tokens; check the Azure pricing page). `capacity` is a speed limit, not a charge. Nothing calls it unless someone runs an evaluator with `--judge-model gpt-5-mini`. To remove it, delete the entry and apply.
+  On the manual path, the same entry in HCL is `additional_model_deployments = { "gpt-5-mini" = { name = "gpt-5-mini", version = "2025-08-07", capacity = 50 } }`. Merge it with any extra deployments you already have; the quota preflight counts it. If the deployment doesn't already exist, the entry adds one deployment (`extra-gpt-5-mini`) to the plan. **Cost:** the deployment costs nothing while idle and bills only the tokens the judge reads and writes, at the public `gpt-5-mini` rate (about $0.25 per 1M input and $2 per 1M output tokens; check the Azure pricing page). `capacity` is a speed limit, not a charge. Nothing calls it unless someone runs an evaluator with `--judge-model gpt-5-mini`. To remove it, delete the entry and apply.
 
-  **If the deployment already exists** (the Lab project's `gpt-5-mini` was created with an `az` control-plane call, not Terraform), Terraform doesn't know it, and a plan that lists it would try to create a second one and fail. Import it first, from the runner, before the next platform apply that has it in `terraform.tfvars.json`:
+  **If the deployment already exists outside Terraform** (as in the Lab, tracked in [#740](https://github.com/michael-rechani/foundry-agent-accelerator/issues/740)), add the matching entry to the private platform inputs first. Using those same inputs, confirm the address with a plan, then have the state-writing runner import it after approval and before any platform apply:
 
   ```powershell
   terraform -chdir=terraform import 'module.ai_foundry.azapi_resource.ai_model_deployment["extra-gpt-5-mini"]' '<ARM ID of the deployment: the Foundry account ID followed by /deployments/gpt-5-mini>'
   ```
 
-  Then run the plan again. If the address differs, copy it from the "will be created" line for `extra-gpt-5-mini` in the plan. The plan can still show one in-place change to the deployment's content filter (the `az` call used the default one), so read it before applying. Only the state-writing runner should run the import.
+  Copy the address from the plan if it differs from the example. Plan again with the same inputs: there must be no create, replacement, or deletion of `gpt-5-mini`. The current Lab deployment uses `Microsoft.DefaultV2`; the platform configures `lab-baseline`, so review any in-place filter change separately before approving an apply. The import itself writes state, not Azure resources. Keep the judge entry in all later plans to avoid removing the imported deployment.
 - **Encrypted reasoning & Lab integration:** `model_preview_encrypted_reasoning` marks known `gpt-4.1`/`gpt-4.1-mini` deployments (omits `"model-router"` by default because its routed-model subset includes reasoning models; see [preview reasoning](../docs/agent-creation.md#tool-enabled-previews-and-encrypted-reasoning) and separate opt-in `hosted_agent_encrypted_reasoning`). The Lab reads `platform_state` for Router defaults unless overridden by `agent_creation_model`; update `prebuilt_agent_models` after republishing a hosted agent to match its active deployment for admission budgeting.
 - **Model Router PUT readback caveat:** The module sends custom routing in the documented deployment PUT and runs a strict management-plane readback (ignoring model order, rejecting duplicates/mismatches). Because [azapi#1136](https://github.com/Azure/terraform-provider-azapi/issues/1136) reports PUT routing can be ignored, treat a failed readback as an unsafe partial deployment—do not send traffic until corrected and verified, and allow up to 5 minutes for routing updates to take effect.
 - **AI Search cost & SLA:** Largest fixed cost. Defaults to `ai_search_sku = "standard"` (~$250–350/mo) and `ai_search_replica_count = 1` (no SLA; 2 = read SLA, 3 = read-write SLA, scaled in place). Dev overrides `ai_search_sku = "basic"` (~$73/mo), which is what `prepare-fresh-install.ps1` writes. Changing `ai_search_sku` replaces the Search service and deletes indexes—confirm zero indexes and zero Foundry vector stores first. See [Search tier](../docs/lab-configuration-and-cost.md#search-tier) for the trade-off.

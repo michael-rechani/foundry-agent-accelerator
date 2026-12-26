@@ -30,6 +30,21 @@ variable "deployment_principal_id" {
   description = "Stable deployment operator identity when Terraform runs under a private managed identity."
 }
 
+variable "evaluation_caller_principal_ids" {
+  type        = set(string)
+  default     = []
+  nullable    = false
+  description = "Approved Entra principal object IDs for callers of Foundry judge evaluations. Each gets Foundry User on this Foundry account. Empty grants no caller access."
+
+  validation {
+    condition = alltrue([
+      for id in var.evaluation_caller_principal_ids :
+      can(regex("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", id))
+    ])
+    error_message = "evaluation_caller_principal_ids must contain only Entra principal object GUIDs."
+  }
+}
+
 variable "deployer_key_vault_secrets_officer" {
   type        = bool
   default     = false

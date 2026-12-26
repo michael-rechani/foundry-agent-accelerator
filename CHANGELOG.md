@@ -14,6 +14,9 @@ Pull request numbers link to the full discussion.
 
 ### Added
 
+- Opt-in Terraform access for approved Foundry judge callers, scoped to the
+  Foundry account. No grants or judge deployments are added by default
+  ([setup and import](terraform/README.md#evaluation-caller-access)).
 - Opt-in Chat availability for built-in and Lab-published agents, persisted
   across restarts. Auto-Route uses only enabled standalone agents.
 - Opt-in OpenTelemetry metrics for Lab chat (turns, reply time, tokens, list-price
