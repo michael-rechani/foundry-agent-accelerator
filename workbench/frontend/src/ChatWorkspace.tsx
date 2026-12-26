@@ -131,10 +131,12 @@ export default function ChatWorkspace() {
     ? availableAgents.filter((item) => enabledIds.has(item.id))
     : availableAgents
   const autoRouteAgent = buildAutoRouteAgent(config, chatAgents)
+  // Chat starts with one agent; Auto-Route is an explicit choice so enabling
+  // more agents never switches people out of basic chat.
   const defaultTryAgent =
-    autoRouteAgent?.id ??
     chatAgents.find((item) => item.id === config?.default_agent)?.id ??
-    chatAgents[0]?.id
+    chatAgents[0]?.id ??
+    autoRouteAgent?.id
   const autoRouteNote =
     availability && !autoRouteAgent
       ? !availability.storage_available
@@ -1095,7 +1097,10 @@ export default function ChatWorkspace() {
           presenting={presenting}
           clean={clean}
           agentLabels={agentLabels}
-          landing={view === 'chat' && selected === defaultTryAgent}
+          landing={
+            view === 'chat' &&
+            (selected === defaultTryAgent || selected === autoRouteAgent?.id)
+          }
           onOpenLibrary={() => setView('library')}
           availabilityNotice={
             view === 'chat' ? chatAvailabilityNotice : undefined

@@ -38,7 +38,13 @@ test('one chat turn streams a reply through the real backend without logging tex
     page.getByText('Let the Lab choose', { exact: true }),
   ).toBeVisible()
   await workspace.getByRole('button', { name: 'Chat', exact: true }).click()
-  await page.getByRole('button', { name: /^Auto-Route$/i }).click()
+  // Enabling a second agent offers Auto-Route without leaving basic chat.
+  await page
+    .getByRole('button', { name: 'Customer Support', exact: true })
+    .click()
+  await expect(
+    chooser.getByRole('button', { name: /^Let the Lab choose|^Auto-route/i }),
+  ).toBeVisible()
   await expect(
     chooser.getByRole('button', { name: /^Customer Support/ }),
   ).toBeVisible()

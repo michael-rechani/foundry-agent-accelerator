@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { registry } from './fixtures'
-import { openWorkspace } from './helpers/chat-lab'
+import { chooseAutoRoute, openWorkspace } from './helpers/chat-lab'
 
 const autoRoute = {
   enabled: true,
@@ -42,7 +42,7 @@ test('Auto-route starts with a simple composer and no welcome claims', async ({
     config: { agents: registry, auto_route: autoRoute },
     startup: true,
   })
-  await expect(picker(page).locator('.agent-name')).toHaveText('Auto-route')
+  await chooseAutoRoute(page)
   await expect(page.locator('.chat-welcome')).toHaveCount(0)
   await expect(page.locator('.welcome-expectation')).toHaveCount(0)
   await expect(page.locator('.welcome-data-boundary')).toHaveCount(0)
@@ -86,7 +86,7 @@ test('opening the Lab warms the selected hosted agent once, and sending does not
   expect(warms).toHaveLength(1)
 })
 
-test('Auto-route warms once on open, and prompt agents are never warmed', async ({
+test('choosing Auto-route warms it once, and prompt agents are never warmed', async ({
   page,
 }) => {
   const warms = watchWarmRequests(page)
@@ -94,17 +94,23 @@ test('Auto-route warms once on open, and prompt agents are never warmed', async 
     config: { agents: registry, auto_route: autoRoute, session_warm: true },
     startup: true,
   })
+  // Chat opens on the default hosted agent, which is warmed first.
   await expect.poll(() => warms.length).toBe(1)
-  expect(warms[0].agent_id).toBe('auto')
+  expect(warms[0].agent_id).toBe('customer-support-escalation')
+
+  await chooseAutoRoute(page)
+  await expect.poll(() => warms.length).toBe(2)
+  expect(warms[1].agent_id).toBe('auto')
+  expect(warms[1].thread).not.toBe(warms[0].thread)
 
   await picker(page).click()
   await page
     .getByRole('dialog', { name: 'Choose an agent' })
     .getByRole('button', { name: /Finance & Billing/ })
     .click()
-  await expect.poll(() => warms.length).toBe(2)
-  expect(warms[1].agent_id).toBe('finance-contract-control')
-  expect(warms[1].thread).not.toBe(warms[0].thread)
+  await expect.poll(() => warms.length).toBe(3)
+  expect(warms[2].agent_id).toBe('finance-contract-control')
+  expect(warms[2].thread).not.toBe(warms[1].thread)
 
   await picker(page).click()
   await page
@@ -115,7 +121,7 @@ test('Auto-route warms once on open, and prompt agents are never warmed', async 
     'Document Assistant',
   )
   await page.waitForTimeout(300)
-  expect(warms).toHaveLength(2)
+  expect(warms).toHaveLength(3)
 })
 
 test('nothing is warmed when the Lab does not report warm-up', async ({

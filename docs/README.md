@@ -96,7 +96,7 @@ Design rationale, optional/retired patterns, scorecards, and verification record
 | **The Lab** | The **Foundry Agent Lab**: the browser app in [`workbench/`](../workbench/). The repository as a whole is **Foundry Agent Accelerator**. |
 | **Prebuilt agents** | Flagship/baseline agents published from [`hosted-agents/`](../hosted-agents/) (see [agent names](#agent-names)). |
 | **Created agents** | Custom agents published from **Agent library** > **Design in plain English** (`/#build`), listed under **Agent library** > **Published** (`/#created`). |
-| **Auto-Route** | Default routing (**Let the Lab choose**): dispatches `direct` to one specialist, fans out `multi` across 2–3 specialists, or asks a `clarify` question with chips. |
+| **Auto-Route** | Optional routing (**Let the Lab choose**): dispatches `direct` to one specialist, fans out `multi` across 2–3 specialists, or asks a `clarify` question with chips. |
 | **Coordinator** | Optional multi-agent reference pattern where a hosted coordinator calls specialists as tools ([coordinator profiles](reference/agent-profiles.md)); retired in the live Lab. |
 | **Specialist** | One of the four flagship agents dispatched directly by **Auto-Route** (or called as a tool by an optional coordinator). |
 | **Platform infrastructure** | Shared Azure resources in [`terraform/`](../terraform/); Lab, Bastion, monitoring, runner, and identity use separate roots and state. |
