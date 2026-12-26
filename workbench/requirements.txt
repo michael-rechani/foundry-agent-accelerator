@@ -9,3 +9,4 @@ aiohttp==3.14.5
 websockets==17.4
 opentelemetry-sdk==1.45.3
 azure-monitor-opentelemetry-exporter==1.0.0b61
+azure-monitor-query==2.0.0

@@ -74,6 +74,149 @@ variables {
   image_digest                    = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 }
 
+run "default_lab_opt_ins_add_no_rules_settings_or_storage" {
+  command = plan
+
+  assert {
+    condition = toset([for rule in azurerm_container_app.this[0].ingress[0].ip_security_restriction : rule.name]) == toset(["jumpbox-only"]) && alltrue([
+      for env in azurerm_container_app.this[0].template[0].container[0].env :
+      !startswith(env.name, "WORKBENCH_LAB_EVALUATION") && env.name != "WORKBENCH_TRENDS_LOG_ANALYTICS_WORKSPACE_ID"
+    ])
+    error_message = "Opting out must preserve the existing ingress and omit the new app settings."
+  }
+
+  assert {
+    condition = (
+      length(azurerm_role_assignment.trends_workspace_reader) == 0 &&
+      length(azurerm_cosmosdb_sql_container.evaluation_runs) == 0 &&
+      length(azurerm_cosmosdb_sql_role_assignment.evaluation_runs) == 0
+    )
+    error_message = "Opting out must not provision storage or grant extra roles."
+  }
+}
+
+run "approved_opt_ins_stay_private_and_scope_identity_roles" {
+  command = plan
+
+  variables {
+    approve_private_host_ingress = true
+    private_host_ingress_cidrs   = { host = ["10.52.0.0/24", "192.168.2.10/32"] }
+    private_host_virtual_network_ids = {
+      host = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-host/providers/Microsoft.Network/virtualNetworks/vnet-host"
+    }
+    lab_evaluations_enabled                    = true
+    lab_evaluation_cap_usd                     = 2.5
+    lab_evaluation_durable_storage_enabled     = true
+    trends_log_analytics_workspace_resource_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/Microsoft.OperationalInsights/workspaces/log-platform"
+  }
+
+  override_data {
+    target = data.azapi_resource.private_ingress_host["host"]
+    values = {
+      output = { properties = { addressSpace = { addressPrefixes = ["10.52.0.0/16", "192.168.2.0/24"] } } }
+    }
+  }
+
+  override_data {
+    target = data.azapi_resource.trends_workspace[0]
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/Microsoft.OperationalInsights/workspaces/log-platform"
+      output = { properties = {
+        customerId                  = "00000000-0000-0000-0000-000000000012"
+        publicNetworkAccessForQuery = "Disabled"
+      } }
+    }
+  }
+
+  override_data {
+    target = data.azapi_resource.evaluation_cosmos_account[0]
+    values = {
+      output = { properties = { publicNetworkAccess = "Disabled", disableLocalAuth = true } }
+    }
+  }
+
+  assert {
+    condition = (
+      azurerm_container_app_environment.this.internal_load_balancer_enabled &&
+      azurerm_container_app_environment.this.public_network_access == "Disabled" &&
+      toset([for rule in azurerm_container_app.this[0].ingress[0].ip_security_restriction : rule.ip_address_range if rule.action == "Allow"])
+      == toset(["10.42.0.0/24", "10.52.0.0/24", "192.168.2.10/32"])
+    )
+    error_message = "Path A must add only the approved ranges and retain the private environment."
+  }
+
+  assert {
+    condition = {
+      for env in azurerm_container_app.this[0].template[0].container[0].env : env.name => env.value
+      if startswith(env.name, "WORKBENCH_LAB_EVALUATION") || env.name == "WORKBENCH_TRENDS_LOG_ANALYTICS_WORKSPACE_ID"
+      } == {
+      WORKBENCH_LAB_EVALUATIONS_ENABLED              = "true"
+      WORKBENCH_LAB_EVALUATION_CAP_USD               = "2.5"
+      WORKBENCH_LAB_EVALUATION_RUNS_COSMOS_CONTAINER = "foundry-workbench-evaluation-runs"
+      WORKBENCH_TRENDS_LOG_ANALYTICS_WORKSPACE_ID    = "00000000-0000-0000-0000-000000000012"
+    }
+    error_message = "The opt-ins must wire the correct cap, private Cosmos container, and workspace GUID into the app."
+  }
+
+  assert {
+    condition = (
+      azurerm_role_assignment.trends_workspace_reader[0].scope == var.trends_log_analytics_workspace_resource_id &&
+      azurerm_role_assignment.trends_workspace_reader[0].role_definition_name == "Log Analytics Reader" &&
+      azurerm_role_assignment.trends_workspace_reader[0].principal_id == azurerm_user_assigned_identity.this.principal_id &&
+      azurerm_cosmosdb_sql_role_assignment.evaluation_runs[0].principal_id == azurerm_user_assigned_identity.this.principal_id &&
+      endswith(azurerm_cosmosdb_sql_role_assignment.evaluation_runs[0].scope, "/dbs/workbench/colls/foundry-workbench-evaluation-runs") &&
+      azurerm_cosmosdb_sql_container.evaluation_runs[0].default_ttl == 2592000
+    )
+    error_message = "The Lab identity must receive roles only on the selected workspace and evaluation container, with storage expiry."
+  }
+}
+
+run "private_ingress_requires_approval" {
+  command = plan
+
+  variables {
+    private_host_ingress_cidrs = { host = ["10.52.0.0/24"] }
+    private_host_virtual_network_ids = {
+      host = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-host/providers/Microsoft.Network/virtualNetworks/vnet-host"
+    }
+  }
+
+  expect_failures = [azurerm_container_app.this]
+}
+
+run "reject_ingress_broader_than_rfc1918_and_out_of_bounds_cap" {
+  command = plan
+
+  variables {
+    approve_private_host_ingress = true
+    private_host_ingress_cidrs   = { host = ["10.0.0.0/7"] }
+    lab_evaluation_cap_usd       = 101
+  }
+
+  expect_failures = [var.private_host_ingress_cidrs, var.lab_evaluation_cap_usd]
+}
+
+run "reject_ingress_outside_the_selected_vnet" {
+  command = plan
+
+  variables {
+    approve_private_host_ingress = true
+    private_host_ingress_cidrs   = { host = ["10.53.0.0/24"] }
+    private_host_virtual_network_ids = {
+      host = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-host/providers/Microsoft.Network/virtualNetworks/vnet-host"
+    }
+  }
+
+  override_data {
+    target = data.azapi_resource.private_ingress_host["host"]
+    values = {
+      output = { properties = { addressSpace = { addressPrefixes = ["10.52.0.0/16"] } } }
+    }
+  }
+
+  expect_failures = [data.azapi_resource.private_ingress_host]
+}
+
 run "defaults_set_the_safe_daily_limits_and_leave_the_lab_running" {
   command = plan
 

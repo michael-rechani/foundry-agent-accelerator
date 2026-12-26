@@ -11,9 +11,7 @@ Running is **off by default**. Until a Lab admin turns it on, every read route b
 `not_enabled`.
 
 These runs use fixed checks, not a Foundry judge model. The separate
-[Foundry evaluation runner](evaluations.md#staging-prerequisites) needs judge access;
-enabling in-Lab runs through Terraform is tracked in
-[#776](https://github.com/michael-rechani/foundry-agent-accelerator/issues/776).
+[Foundry evaluation runner](evaluations.md#staging-prerequisites) needs judge access.
 
 ## Settings
 
@@ -22,9 +20,25 @@ enabling in-Lab runs through Terraform is tracked in
 | `WORKBENCH_LAB_EVALUATIONS_ENABLED` | `true` allows starting runs. Unset or `false` keeps it off. Any other value stops the Lab from starting. |
 | `WORKBENCH_LAB_EVALUATION_CAP_USD` | Hard cost cap per run in US dollars, above 0 and at most 100. Default `1.00`. |
 | `WORKBENCH_LAB_EVALUATION_RUNS_DIR` | Where finished runs are saved. Default: a temporary folder. |
+| `WORKBENCH_LAB_EVALUATION_RUNS_COSMOS_CONTAINER` | Optional Cosmos DB container in the Lab's existing `workbench` database. Uses `WORKBENCH_COSMOS_ENDPOINT` and the Lab managed identity. Do not combine it with `WORKBENCH_LAB_EVALUATION_RUNS_DIR`. |
 
-Saved runs live on the container's local disk, so they are lost when the Lab restarts or is redeployed. The newest 20
-are kept. Durable storage is tracked as follow-up work.
+For an existing Lab, roll out a Lab image that includes the Cosmos store and log query client before enabling those
+options. To opt in from the Lab Terraform root (`workbench/infra`), add these to the ignored Lab tfvars:
+
+```hcl
+lab_evaluations_enabled                = true
+lab_evaluation_cap_usd                 = 1
+lab_evaluation_durable_storage_enabled = true
+```
+
+Running and durable storage are independent and both default off. Enabling runs uses the existing model deployments
+and daily turn limits. Without durable storage, finished runs live on local disk and are lost when the Lab restarts
+or a new revision takes over. With durable storage, Terraform adds a billable 400 RU/s container in the existing
+private, Entra-only Cosmos DB account and gives the existing Lab identity **Cosmos DB Built-in Data Contributor**
+on only that container. No new storage account, endpoint, mount, or key is needed. Finished reports and their
+metadata survive restarts and revision changes. The Lab reads the newest 20 stored runs; Cosmos DB expires stored
+reports after 30 days. Local reports are not migrated. Turning durable storage off in Terraform deletes the
+container and its saved reports.
 
 ## Guard rails
 
@@ -125,8 +139,23 @@ when telemetry is off, and no new setting is needed. The metric list and how to 
 
 ### Optional log reader
 
-Set `WORKBENCH_TRENDS_LOG_ANALYTICS_WORKSPACE_ID` to the Log Analytics workspace that receives those events and the
-trends route also reads past runs from it. It needs the `azure-monitor-query` package and a managed identity that can
-read the workspace; neither is installed or granted by default. The read has a short timeout. If the package, the
-setting or the query is unavailable, the route answers from saved Lab runs and `source` stays `lab`. Logged and saved
-runs are merged by `runId`, so a run is never counted twice and a run that has not reached the log yet still appears.
+Set `trends_log_analytics_workspace_resource_id` in the Lab tfvars to the full ARM ID of the private Log Analytics
+workspace that receives those events. Terraform looks up its workspace GUID for
+`WORKBENCH_TRENDS_LOG_ANALYTICS_WORKSPACE_ID` and grants **Log Analytics Reader** to the Lab managed identity on
+that workspace only. It adds no workspace or public access. The Lab image includes the query client, but leaves it
+off unless the workspace is configured. On a query failure or timeout, Trends uses saved Lab runs and `source`
+stays `lab`. Logged and saved runs are merged by `runId`, so a run is never counted twice.
+
+The platform provisions a private query path for its workspace: the Lab runs in the workload VNet linked to
+`privatelink.monitor.azure.com`, the workspace is associated with the Azure Monitor Private Link Scope (AMPLS),
+and public queries are disabled. Reuse that path for Trends; no new endpoint is needed when those links are in place.
+Before enabling, check from the Lab network that `api.loganalytics.io` resolves via AMPLS to a private IP
+and that HTTPS can reach it. After enabling, verify the Lab identity can query the workspace and that
+Trends shows `source: telemetry`; the network configuration alone does not verify a successful query.
+If custom DNS is used, forward the Monitor private zone through a resolver that can see the VNet links.
+Keep public queries disabled.
+
+The reader doesn't produce telemetry. The Lab must also have `application_insights_id` set to a private,
+workspace-linked Application Insights component that writes to that same workspace. Use the
+[observability setup](observability-integration.md) if no suitable component exists. Otherwise, there may be no
+completed-run spans to read even when the query works.

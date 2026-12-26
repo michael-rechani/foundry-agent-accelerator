@@ -147,13 +147,20 @@ def points_from_report(report, origin, *, agent=None, test_set=None):
 class ReportTrendSource:
     """The points of the reports in one checked store. `describe(report)` may name the agent and test set to use."""
 
-    def __init__(self, store, origin, describe=None):
-        self.store, self.origin, self.describe = store, origin, describe
+    def __init__(self, store, origin, describe=None, *, entries=None):
+        self.store, self.origin, self.describe, self.entries = store, origin, describe, entries
+
+    def report_entries(self):
+        if self.entries is not None:
+            yield from self.entries()
+        else:
+            for report in self.store.reports().values():
+                yield report, self.describe(report) if self.describe else None
 
     def points(self, days):
         found = []
-        for report in self.store.reports().values():
-            named = (self.describe(report) if self.describe else None) or {}
+        for report, description in self.report_entries():
+            named = description or {}
             if self.origin == "lab" and (
                 named.get("test_set") == "custom" or report["dataset"]["id"].startswith("lab-custom-")
             ):
@@ -200,8 +207,8 @@ def logged_point(row):
 class LogAnalyticsTrendSource:
     """Reads the Lab's `evaluate.run.completed` events from a Log Analytics workspace.
 
-    The query client (azure-monitor-query) is imported only when first needed and is replaceable, so nothing is
-    installed or required unless the workspace setting is on. It signs in with the Lab's managed identity.
+    The query client (azure-monitor-query) is loaded only when the workspace setting is on.
+    It signs in with the Lab's managed identity.
     """
 
     def __init__(self, workspace_id, *, client=None, timeout_seconds=LOG_TIMEOUT_SECONDS):

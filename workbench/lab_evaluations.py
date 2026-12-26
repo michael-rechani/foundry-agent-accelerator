@@ -21,10 +21,14 @@ import re
 import secrets
 import statistics
 import tempfile
+import threading
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from azure.core.exceptions import AzureError
+from azure.cosmos import CosmosClient
+from azure.identity import ManagedIdentityCredential
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
@@ -32,7 +36,7 @@ from agent_creation import PROMPT_ONLY_PROFILE
 from agent_runtime.demo_tools import PROMPT_ONLY_ID
 from agent_templates import TEMPLATES
 from case_scoring import score
-from experiments_api import ExperimentReports, ReportError, reports_directory, validate_report
+from experiments_api import EvaluationReportsUnavailable, ExperimentReports, ReportError, reports_directory, validate_report
 from library_preview import MAX_TOOL_ROUNDS
 from model_budget import ModelBudgetWait
 from request_guard import RateGate, RequestRejected, is_content_filter_error, read_json_body, request_allowed
@@ -44,6 +48,7 @@ LOGGER = logging.getLogger("uvicorn.error")
 CASES_PATH = Path(__file__).with_name("lab_evaluation_cases.json")
 PRICES_PATH = Path(__file__).with_name("lab_model_prices.json")
 RUNS_DIR_ENV = "WORKBENCH_LAB_EVALUATION_RUNS_DIR"
+RUNS_COSMOS_ENV = "WORKBENCH_LAB_EVALUATION_RUNS_COSMOS_CONTAINER"
 
 DEFAULT_RUN_CAP_USD = 1.0
 MAX_RUN_CAP_USD = 100.0
@@ -84,6 +89,7 @@ MESSAGES = {
     "busy": "Another evaluation is running. Wait for it to finish, or stop it.",
     "invalid": "That request can't be run. Check the agent, the test set and the questions.",
     "not_found": "That run was not found.",
+    "evaluation_store_unavailable": "Saved evaluation reports are temporarily unavailable.",
     "forbidden": "Only the person who started a run can stop it.",
     "request_not_allowed": "That request was not allowed.",
 }
@@ -324,6 +330,7 @@ class Run:
     finished_at: str | None = None
     report: dict | None = None
     task: object = None
+    saving: bool = False
 
     @property
     def progress(self):
@@ -497,6 +504,71 @@ def headline(report, state):
     return " · ".join(parts)
 
 
+class CosmosEvaluationRuns:
+    """Store the validated report and its metadata together, with no questions or replies."""
+
+    PARTITION = "evaluation-runs"
+
+    def __init__(self, endpoint, name):
+        self.endpoint, self.name = endpoint, name
+        self.credential = ManagedIdentityCredential(client_id=os.getenv("AZURE_CLIENT_ID"))
+        self.client = self._container = None
+        self.connect_lock = threading.Lock()
+
+    @property
+    def container(self):
+        if self._container is None:
+            # The synchronous SDK reads account metadata on construction. Don't block Lab startup on Cosmos.
+            with self.connect_lock:
+                if self._container is None:
+                    self.client = CosmosClient(self.endpoint, credential=self.credential, connection_timeout=5,
+                                               timeout=10, retry_total=1)
+                    self._container = self.client.get_database_client("workbench").get_container_client(self.name)
+        return self._container
+
+    def close(self):
+        if self.client is not None:
+            self.client.close()
+        self.credential.close()
+
+    def save(self, meta, report):
+        self.container.upsert_item({
+            "id": meta["runId"], "partition": self.PARTITION, "meta": meta, "report": report,
+        })
+
+    def records(self):
+        try:
+            # Run IDs sort by their UTC start time. Cosmos TTL expires old rows independently of reads.
+            items = list(self.container.query_items(
+                query="SELECT TOP @limit c.id, c.meta, c.report FROM c ORDER BY c.id DESC",
+                parameters=[{"name": "@limit", "value": MAX_SAVED_RUNS}],
+                partition_key=self.PARTITION,
+            ))
+        except AzureError as problem:
+            LOGGER.warning(json.dumps({"event": "workbench_lab_evaluation_read_failed",
+                                       "error_type": type(problem).__name__}))
+            raise EvaluationReportsUnavailable from problem
+        found = {}
+        for item in items:
+            try:
+                run_id, meta, report = item["id"], item["meta"], validate_report(item["report"])
+                if not RUN_ID.fullmatch(run_id) or meta["runId"] != run_id or report["experiment_id"] != run_id:
+                    raise ValueError("run ID mismatch")
+            except (KeyError, TypeError, ValueError, ReportError) as problem:
+                LOGGER.warning(json.dumps({"event": "workbench_lab_evaluation_record_invalid",
+                                           "error_type": type(problem).__name__}))
+                continue
+            found[run_id] = (meta, report)
+        return found
+
+    def reports(self):
+        return {run_id: report for run_id, (_, report) in self.records().items()}
+
+    def trend_entries(self):
+        for meta, report in self.records().values():
+            yield report, {"agent": meta["agent"], "test_set": meta["testSetId"]}
+
+
 class LabEvaluations:
     """The /api/evaluate routes and the one background run behind them.
 
@@ -504,7 +576,8 @@ class LabEvaluations:
     """
 
     def __init__(self, settings, *, list_agents, resolve_agent, turn, deployment_for, uses_tools, limits,
-                 directory=None, sleep=asyncio.sleep, telemetry=None, reference_directory=None, trend_log=None):
+                 directory=None, sleep=asyncio.sleep, telemetry=None, reference_directory=None, trend_log=None,
+                 durable_store=None):
         self.settings = settings
         self.list_agents, self.resolve_agent, self.turn = list_agents, resolve_agent, turn
         self.deployment_for, self.uses_tools, self.limits, self.sleep = deployment_for, uses_tools, limits, sleep
@@ -512,9 +585,12 @@ class LabEvaluations:
         self.cases_file = load_json(CASES_PATH)
         self.prices = load_json(PRICES_PATH)
         self.directory = runs_directory(settings, directory)
-        self.reports = ExperimentReports(self.directory / "reports")
+        self.durable_store = durable_store
+        self.reports = durable_store if durable_store is not None else ExperimentReports(self.directory / "reports")
         self.trends_service = evaluate_trends.TrendService(
-            evaluate_trends.ReportTrendSource(self.reports, "lab", self.describe_saved_run),
+            evaluate_trends.ReportTrendSource(
+                self.reports, "lab", self.describe_saved_run,
+                entries=durable_store.trend_entries if durable_store is not None else None),
             evaluate_trends.ReportTrendSource(
                 ExperimentReports(reports_directory() if reference_directory is None else reference_directory), "reference"),
             trend_log if trend_log is not None else evaluate_trends.log_source_from_env())
@@ -610,7 +686,10 @@ class LabEvaluations:
             return self.fail(request, 400, "invalid", message=(
                 f"Choose a number of days from 1 to {evaluate_trends.MAX_DAYS} and an agent id of at most "
                 f"{evaluate_trends.MAX_AGENT_CHARACTERS} characters."))
-        return await asyncio.to_thread(self.trends_service.collect, *parsed)
+        try:
+            return await asyncio.to_thread(self.trends_service.collect, *parsed)
+        except EvaluationReportsUnavailable:
+            return self.fail(request, 503, "evaluation_store_unavailable")
 
     @staticmethod
     def valid_questions(value):
@@ -631,7 +710,7 @@ class LabEvaluations:
         return cleaned
 
     def active_run(self):
-        return next((run for run in self.runs.values() if run.state in ACTIVE), None)
+        return next((run for run in self.runs.values() if run.state in ACTIVE or run.saving), None)
 
     async def start(self, request: Request):
         if (denied := self.allowed(request)) is not None:
@@ -789,7 +868,7 @@ class LabEvaluations:
         if asking:
             # The run ended during a question that may already have reached the model.
             run.add_cost(None, worst_case)
-        self.finish(run)
+        await self.finish(run)
 
     @staticmethod
     def failed_outcome(case, problem):
@@ -806,7 +885,7 @@ class LabEvaluations:
             reason = "the agent could not be reached"
         return Outcome(case["id"], case["category"], False, reason), False
 
-    def finish(self, run):
+    async def finish(self, run):
         run.finished_at = now_iso()
         try:
             run.report = build_report(run, self.prices, self.cases_file["dataset_version"])
@@ -815,7 +894,20 @@ class LabEvaluations:
                                      "error_type": type(problem).__name__}))
             run.state, run.error = "failed", {"code": "report_invalid", "message": "The report could not be made."}
         if run.report is not None:
-            self.save(run)
+            if self.durable_store is None:
+                self.save(run)
+            else:
+                meta = self.meta(run)
+                run.saving = True
+                try:
+                    await asyncio.to_thread(self.durable_store.save, meta, run.report)
+                except AzureError as problem:
+                    LOGGER.warning(json.dumps({"event": "workbench_lab_evaluation_save_failed", "run_id": run.run_id,
+                                               "error_type": type(problem).__name__}))
+                    run.error = {"code": "evaluation_save_failed",
+                                 "message": "The run finished, but its report could not be saved."}
+                finally:
+                    run.saving = False
             self.announce(run)
         if run.agent.get("simulation"):
             run.agent.pop("instructions", None)
@@ -852,7 +944,7 @@ class LabEvaluations:
     def meta(self, run):
         unknown = run.unknown_cost_questions
         return {"runId": run.run_id, "agent": run.agent["id"], "label": run.label, "testSetId": run.test_set.id,
-                "state": run.state, "progress": run.progress, "capUsd": run.cap_usd,
+                "state": "running" if run.saving else run.state, "progress": run.progress, "capUsd": run.cap_usd,
                 "spentUsd": None if unknown and not run.spent_usd else round(run.spent_usd, 6),
                 "unknownCostQuestions": unknown, "unknownCostEstimateUsd": round(run.unknown_cost_estimate_usd, 6),
                 "startedAt": run.started_at, "finishedAt": run.finished_at, "stopReason": run.stop_reason,
@@ -877,6 +969,8 @@ class LabEvaluations:
                                        "error_type": type(problem).__name__}))
 
     def saved_metas(self):
+        if self.durable_store is not None:
+            return {run_id: meta for run_id, (meta, _) in self.durable_store.records().items()}
         found = {}
         try:
             paths = sorted((self.directory / "runs").glob("lab-run-*.json"))[-MAX_SAVED_RUNS:]
@@ -891,19 +985,22 @@ class LabEvaluations:
                 found[meta["runId"]] = meta
         return found
 
-    def all_metas(self):
-        metas = self.saved_metas()
+    def all_metas(self, metas):
         metas.update({run_id: self.meta(run) for run_id, run in self.runs.items()})
         return sorted(metas.values(), key=lambda meta: meta["runId"], reverse=True)
 
     async def listing(self, request: Request):
         if (denied := self.allowed(request)) is not None:
             return denied
+        try:
+            metas = await asyncio.to_thread(self.saved_metas) if self.durable_store is not None else self.saved_metas()
+        except EvaluationReportsUnavailable:
+            return self.fail(request, 503, "evaluation_store_unavailable")
         return [{"runId": meta["runId"], "agent": meta["agent"], "label": meta["label"], "state": meta["state"],
                  "finishedAt": meta.get("finishedAt"),
                  "headline": meta.get("headline") or (
                      f"Running: {meta['progress']['done']} of {meta['progress']['total']}"
-                     if meta["state"] in ACTIVE else None)} for meta in self.all_metas()]
+                     if meta["state"] in ACTIVE else None)} for meta in self.all_metas(metas)]
 
     async def detail(self, request: Request, run_id: str):
         if (denied := self.allowed(request)) is not None:
@@ -911,7 +1008,19 @@ class LabEvaluations:
         if not RUN_ID.fullmatch(run_id):
             return self.fail(request, 404, "not_found")
         run = self.runs.get(run_id)
-        meta = self.meta(run) if run else self.saved_metas().get(run_id)
+        report = None
+        if run is not None:
+            meta = self.meta(run)
+            report = None if run.saving else run.report
+        elif self.durable_store is not None:
+            try:
+                meta, report = (await asyncio.to_thread(self.durable_store.records)).get(run_id, (None, None))
+            except EvaluationReportsUnavailable:
+                return self.fail(request, 503, "evaluation_store_unavailable")
+        else:
+            meta = self.saved_metas().get(run_id)
+            if meta is not None and meta["state"] not in ACTIVE:
+                report = self.reports.reports().get(run_id)
         if meta is None:
             return self.fail(request, 404, "not_found")
         result = {key: meta[key] for key in ("runId", "agent", "testSetId", "state", "progress", "spentUsd", "capUsd",
@@ -920,7 +1029,6 @@ class LabEvaluations:
         result.update({key: meta[key] for key in ("unknownCostQuestions", "unknownCostEstimateUsd") if key in meta})
         if meta.get("error"):
             result["error"] = meta["error"]
-        report = run.report if run else (self.reports.reports().get(run_id) if meta["state"] not in ACTIVE else None)
         if report is not None:
             result["report"] = report
         return result
@@ -928,12 +1036,20 @@ class LabEvaluations:
     async def stop(self, request: Request, run_id: str):
         if (denied := self.allowed(request)) is not None:
             return denied
-        run = self.runs.get(run_id) if RUN_ID.fullmatch(run_id) else None
+        if not RUN_ID.fullmatch(run_id):
+            return self.fail(request, 404, "not_found")
+        run = self.runs.get(run_id)
         if run is None:
-            saved = self.saved_metas().get(run_id) if RUN_ID.fullmatch(run_id) else None
+            try:
+                metas = await asyncio.to_thread(self.saved_metas) if self.durable_store is not None else self.saved_metas()
+            except EvaluationReportsUnavailable:
+                return self.fail(request, 503, "evaluation_store_unavailable")
+            saved = metas.get(run_id)
             if saved is None:
                 return self.fail(request, 404, "not_found")
             return {"state": saved["state"]}
+        if run.saving:
+            return {"state": "running"}
         if run.state in ACTIVE:
             if run.caller != self.caller(request):
                 return self.fail(request, 403, "forbidden")
@@ -943,8 +1059,8 @@ class LabEvaluations:
             if run.state in ACTIVE:
                 # Cancelled before it began, so `execute` never ran its own wrap-up.
                 run.state = "stopped"
-                self.finish(run)
-        return {"state": run.state}
+                await self.finish(run)
+        return {"state": "running" if run.saving else run.state}
 
 
 def read_only_reports(settings, directory=None):

@@ -450,6 +450,10 @@ class ExperimentReports:
         return report
 
 
+class EvaluationReportsUnavailable(Exception):
+    """The configured Lab evaluation store could not be reached."""
+
+
 def reports_directory(environ=None):
     """The reports directory: the operator's override, or the one shipped in the image."""
     configured = (os.environ if environ is None else environ).get(REPORTS_DIR_ENV, "").strip()
@@ -487,7 +491,11 @@ class Experiments:
         denied = self.admit(request)
         if denied is not None:
             return denied
-        reports = await asyncio.to_thread(self.all_reports)
+        try:
+            reports = await asyncio.to_thread(self.all_reports)
+        except EvaluationReportsUnavailable:
+            return api_error(request, 503, "evaluation_store_unavailable",
+                             message="Saved evaluation reports are temporarily unavailable.")
         return {"reports": [{**summarize(report), "origin": report["origin"]} for report in reports.values()]}
 
     async def report(self, request: Request, experiment_id: str):
@@ -497,12 +505,20 @@ class Experiments:
         # The id only picks among reports already read and checked; it never becomes part of a path.
         report = None
         if ID_PATTERN.fullmatch(experiment_id):
-            report = (await asyncio.to_thread(self.all_reports)).get(experiment_id)
+            try:
+                report = (await asyncio.to_thread(self.all_reports)).get(experiment_id)
+            except EvaluationReportsUnavailable:
+                # Keep committed reports available even if the opt-in Lab store is down.
+                reference = (await asyncio.to_thread(self.store.reports)).get(experiment_id)
+                if reference is not None:
+                    return {**reference, "origin": "reference"}
+                return api_error(request, 503, "evaluation_store_unavailable",
+                                 message="Saved evaluation reports are temporarily unavailable.")
         if report is None:
             return api_error(request, 404, "experiment_not_found")
         return report
 
 
 def experiments_router(settings, directory=None, lab_reports=None):
-    """The read-only routes. They exist in every mode and call no Azure service."""
+    """The read-only routes. They exist in every mode."""
     return Experiments(settings, directory, lab_reports).router
