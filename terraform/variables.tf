@@ -575,6 +575,7 @@ variable "model_router_deployment" {
     sku_name        = optional(string, "GlobalStandard")
     capacity        = optional(number, 250)
     routing_mode    = optional(string, "balanced")
+    router_version  = optional(string, "2025-11-18")
     models = list(object({
       format  = string
       name    = string
@@ -622,6 +623,7 @@ variable "model_router_triage_deployment" {
     sku_name        = optional(string, "GlobalStandard")
     capacity        = optional(number, 10)
     routing_mode    = optional(string, "cost")
+    router_version  = optional(string, "2025-11-18")
     models = optional(list(object({
       format  = string
       name    = string

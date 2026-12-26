@@ -14,6 +14,13 @@ Pull request numbers link to the full discussion.
 
 ### Added
 
+- `scripts/terraform/check_model_retirements.py`, a free, read-only check that
+  lists every model version the Foundry deployments use (including each model in
+  a Model Router's list) with Azure's retirement date, and warns when one retires
+  within 90 days ([docs](docs/model-retirement-and-quota.md#check-for-retirements)).
+- `router_version` in `model_router_deployment` and
+  `model_router_triage_deployment` sets the Model Router's own version. It
+  defaults to `2025-11-18`, so plans don't change (#768).
 - Lab chat request logs now name the answering agent (`agent`, `agent_kind`),
   and the evaluations guide has a free Log Analytics query for per-agent health
   of the hosted Lab agents, which continuous evaluation can't watch. It also

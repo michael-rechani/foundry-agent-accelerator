@@ -243,6 +243,33 @@ run "reject_invalid_mode" {
   expect_failures = [var.model_router_deployment]
 }
 
+run "custom_router_version" {
+  command = plan
+
+  variables {
+    model_router_deployment = {
+      router_version = "2026-06-01"
+      models         = [{ format = "OpenAI", name = "gpt-4.1", version = "2025-04-14" }]
+    }
+  }
+
+  assert {
+    condition     = azapi_resource.model_router[0].body.properties.model.version == "2026-06-01"
+    error_message = "An explicit router_version must be sent as the Model Router's own model version."
+  }
+}
+
+run "reject_invalid_router_version" {
+  command = plan
+  variables {
+    model_router_deployment = {
+      router_version = "latest"
+      models         = [{ format = "OpenAI", name = "gpt-4.1", version = "2025-04-14" }]
+    }
+  }
+  expect_failures = [var.model_router_deployment]
+}
+
 run "reject_zero_capacity" {
   command = plan
   variables {
