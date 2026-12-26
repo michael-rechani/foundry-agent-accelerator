@@ -124,3 +124,53 @@ run "immutable_image_accepted" {
     error_message = "An immutable SHA-256 image digest must be accepted and wired into the Container App."
   }
 }
+
+run "default_links_only_workload_and_management" {
+  command = plan
+
+  variables {
+    bootstrap_only = true
+  }
+
+  assert {
+    condition = (
+      keys(azurerm_private_dns_zone_virtual_network_link.registry) == ["management", "workload"] &&
+      keys(azurerm_private_dns_zone_virtual_network_link.this) == ["management", "workload"]
+    )
+    error_message = "Without private host VNets, the registry and Container Apps zones must keep only their existing workload and management links."
+  }
+}
+
+run "private_host_vnets_get_registry_and_lab_zone_links" {
+  command = plan
+
+  variables {
+    bootstrap_only = true
+    private_host_virtual_network_ids = {
+      host = "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/rg-host/providers/Microsoft.Network/virtualNetworks/vnet-host"
+    }
+  }
+
+  assert {
+    condition = (
+      azurerm_private_dns_zone_virtual_network_link.registry["host-host"].name == "registry-host-host" &&
+      azurerm_private_dns_zone_virtual_network_link.registry["host-host"].virtual_network_id == var.private_host_virtual_network_ids.host &&
+      azurerm_private_dns_zone_virtual_network_link.this["host-host"].virtual_network_id == var.private_host_virtual_network_ids.host &&
+      length(azurerm_private_dns_zone_virtual_network_link.this) == 3
+    )
+    error_message = "A private host VNet must be linked to both the registry and the Container Apps private DNS zones."
+  }
+}
+
+run "private_host_vnet_ids_must_be_vnets" {
+  command = plan
+
+  variables {
+    bootstrap_only = true
+    private_host_virtual_network_ids = {
+      host = "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/rg-host"
+    }
+  }
+
+  expect_failures = [var.private_host_virtual_network_ids]
+}

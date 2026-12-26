@@ -15,6 +15,9 @@ subscription_id      = "00000000-0000-0000-0000-000000000000"
 resource_group_name  = "existing-resource-group"
 workload_vnet_name   = "existing-workload-vnet"
 management_vnet_name = "existing-management-vnet"
+# Private host VNets to link to the registry and Container Apps zones. Null reads the
+# platform's private_host_virtual_network_ids output.
+# private_host_virtual_network_ids = { host = "/subscriptions/<id>/resourceGroups/<rg>/providers/Microsoft.Network/virtualNetworks/<vnet>" }
 foundry_account_name = "existing-foundry-account"
 foundry_project_name = "existing-foundry-project"
 cosmos_account_name  = "existing-cosmos-account"

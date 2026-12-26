@@ -40,6 +40,19 @@ variable "management_vnet_name" {
   default     = null
   description = "Existing management virtual network, linked to the registry private DNS zone so the jumpbox can reach the registry. Null reads it from the platform state."
 }
+variable "private_host_virtual_network_ids" {
+  type        = map(string)
+  default     = null
+  description = "Existing private host VNets (short name => resource ID) to link to the registry and Container Apps private DNS zones, so a Path A host resolves them. Null reads the platform's private_host_virtual_network_ids output (empty when the platform state is unset or older). Network reachability comes from the platform's private_host_virtual_networks peering."
+  validation {
+    condition = var.private_host_virtual_network_ids == null || alltrue([
+      for key, id in var.private_host_virtual_network_ids :
+      can(regex("^[a-z0-9][a-z0-9-]{0,29}$", key)) &&
+      can(regex("(?i)^/subscriptions/[0-9a-f-]{36}/resourceGroups/[^/]+/providers/Microsoft\\.Network/virtualNetworks/[^/]+$", id))
+    ])
+    error_message = "Each private_host_virtual_network_ids key must be 1 to 30 lowercase letters, digits or hyphens, and each value a virtual network resource ID."
+  }
+}
 variable "foundry_account_name" {
   type        = string
   default     = null
@@ -569,7 +582,7 @@ resource "azurerm_private_dns_a_record" "this" {
   records             = [azurerm_container_app_environment.this.static_ip_address]
 }
 resource "azurerm_private_dns_zone_virtual_network_link" "this" {
-  for_each              = { workload = data.azurerm_virtual_network.workload.id, management = data.azurerm_virtual_network.management.id }
+  for_each              = local.lab_dns_linked_networks
   name                  = "${var.name}-${each.key}"
   private_dns_zone_name = azurerm_private_dns_zone.this.name
   resource_group_name   = local.resource_group_name

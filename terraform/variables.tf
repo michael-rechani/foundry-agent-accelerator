@@ -131,6 +131,29 @@ variable "agent_subnet_address_prefixes" {
   default     = ["10.42.1.0/24"]
 }
 
+variable "private_host_virtual_networks" {
+  type = map(object({
+    id             = string
+    create_peering = optional(bool, true)
+  }))
+  description = "Existing private host VNets (short name => settings), such as a Path A host in docs/zero-to-first-reply.md. Each gets a link to every platform-owned private DNS zone and, unless create_peering = false (for a VNet already routed to the workload VNet, for example through a hub), two-way peering with the workload VNet. Address spaces must not overlap the workload VNet. Empty by default, so nothing changes. The Lab root reads the output to link its registry and Container Apps zones too."
+  default     = {}
+  nullable    = false
+
+  validation {
+    condition     = alltrue([for key in keys(var.private_host_virtual_networks) : can(regex("^[a-z0-9][a-z0-9-]{0,29}$", key))])
+    error_message = "Each private_host_virtual_networks key must be 1 to 30 lowercase letters, digits or hyphens, starting with a letter or digit."
+  }
+
+  validation {
+    condition = alltrue([
+      for network in values(var.private_host_virtual_networks) :
+      can(regex("(?i)^/subscriptions/[0-9a-f-]{36}/resourceGroups/[^/]+/providers/Microsoft\\.Network/virtualNetworks/[^/]+$", network.id))
+    ])
+    error_message = "Each private_host_virtual_networks id must be a virtual network resource ID (/subscriptions/<id>/resourceGroups/<rg>/providers/Microsoft.Network/virtualNetworks/<name>)."
+  }
+}
+
 variable "enable_management_network" {
   type        = bool
   description = "Creates the shared private management network used by the Lab, even when the optional VM and APIM are disabled."

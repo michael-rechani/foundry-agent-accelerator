@@ -76,6 +76,18 @@ resource "azurerm_private_dns_zone_virtual_network_link" "this" {
   tags                  = local.tags
 }
 
+module "private_host_network" {
+  source = "./modules/private-host-network"
+
+  private_host_virtual_networks = var.private_host_virtual_networks
+  resource_group_name           = azurerm_resource_group.this.name
+  workload_virtual_network_id   = azurerm_virtual_network.this.id
+  workload_virtual_network_name = azurerm_virtual_network.this.name
+  # A bootstrap-owned blob zone is linked by bootstrap's peered_virtual_network_ids instead.
+  private_dns_zone_names = { for key, zone in azurerm_private_dns_zone.this : key => zone.name }
+  tags                   = local.tags
+}
+
 resource "azurerm_monitor_private_link_scope" "this" {
   ingestion_access_mode = "PrivateOnly"
   name                  = "ampls-${local.name_suffix}"

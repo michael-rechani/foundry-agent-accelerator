@@ -122,6 +122,19 @@ authorized host with private DNS resolution and VNet routing to Foundry and the
 state backend. Keep public access disabled, use managed identities, and store
 necessary secrets only in Key Vault ([credential guidance](../docs/credentials.md)).
 
+To use a private host in a VNet you already own (Path A in
+[Zero to first reply](../docs/zero-to-first-reply.md#2-write-the-inputs)), list
+it in `private_host_virtual_networks` (short name => `{ id, create_peering }`,
+empty by default). Each entry gets two-way peering with the workload VNet
+(skip it with `create_peering = false` when the VNet already routes there) and
+a link to every platform-owned private DNS zone. The
+`private_host_virtual_network_ids` output lets the Lab root link its registry
+and Container Apps zones to the same VNets. The shared blob zone stays with
+bootstrap: add the VNet to bootstrap's `peered_virtual_network_ids` too. The
+deployer needs Network Contributor on the host VNet. Nothing here is public.
+The Lab's ingress still admits only the management subnet; see
+[#841](https://github.com/michael-rechani/foundry-agent-accelerator/issues/841).
+
 ## Optional administration resources
 
 - **Shared management VNet (`management-network.tf`):** Enabled by default for the Lab (`enable_management_network = true`; also forced on by jumpbox or APIM).
@@ -552,6 +565,7 @@ terraform -chdir=terraform output -raw model_deployment_name
 terraform -chdir=terraform output -json model_deployment_names
 terraform -chdir=terraform output -json model_preview_encrypted_reasoning
 terraform -chdir=terraform output -raw management_virtual_network_name
+terraform -chdir=terraform output -json private_host_virtual_network_ids
 terraform -chdir=terraform output -raw management_nat_gateway_name
 ```
 

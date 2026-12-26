@@ -25,7 +25,11 @@ Existing platforms keep their own zone until the explicit adoption below.
    Terraform. They get two-way peering and a link to the shared blob DNS zone.
    The runner is a subnet of the management VNet, so add that VNet once, not a
    second runner entry. Do not link a VNet that still uses a different zone
-   with this namespace; follow the adoption procedure first.
+   with this namespace; follow the adoption procedure first. Bootstrap links
+   only the blob zone. For a host VNet that also runs the later stages (Path A),
+   list it in the platform's `private_host_virtual_networks` as well, so it is
+   peered to the workload VNet and linked to the platform's other private DNS
+   zones (see [Zero to first reply](../../docs/zero-to-first-reply.md#2-write-the-inputs)).
 2. Run from this directory, then review the saved plan before applying:
 
    ```powershell
@@ -52,6 +56,8 @@ Existing platforms keep their own zone until the explicit adoption below.
 | Blob DNS zone and state endpoint's zone group | Bootstrap |
 | State VNet link, peered host VNet links, state peering | Bootstrap |
 | Workload VNet link to the shared blob zone | Platform |
+| Private host VNet links to the platform's other zones, host-to-workload peering | Platform (`private_host_virtual_networks`) |
+| Private host VNet links to the registry and Container Apps zones | Lab, from the platform's `private_host_virtual_network_ids` output |
 | Agent storage and Azure Monitor endpoint zone groups | Platform, using the shared zone ID |
 
 This follows Microsoft's
