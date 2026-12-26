@@ -56,6 +56,8 @@ Pull request numbers link to the full discussion.
 
 ### Changed
 
+- Chat opens on a single enabled agent. Auto-Route is an explicit choice in
+  the agent switcher once two or more agents are enabled.
 - **A simpler agent setup.** An agent spec card now shows the name, summary and
   instructions with one main action, **Create this agent here**, beside **Test
   this draft first**. Dictation, starting from the template and downloads moved
