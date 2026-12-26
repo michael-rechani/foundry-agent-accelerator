@@ -39,6 +39,9 @@ import {
   type EvaluateRun,
   type RunState,
   type TestSet,
+  spendSentence,
+  spentWords,
+  unknownCostNote,
 } from './evaluate'
 
 const sentenceCase = (text: string) =>
@@ -203,7 +206,10 @@ function RunPanel({
       {run?.state === 'stopped' && (
         <p className="exp-notice eval-notice" role="status">
           {run.stopNote ? `${run.stopNote} ` : ''}
-          Stopped early after spending {usd(run.spentUsd)}.{' '}
+          {run.spentUsd === null
+            ? 'Stopped early. What it spent is unknown.'
+            : `Stopped early after spending ${spentWords(run)}.`}{' '}
+          {unknownCostNote(run)}{' '}
           {run.report
             ? 'The results below cover only what finished.'
             : 'Nothing had finished, so there are no results.'}
@@ -222,6 +228,14 @@ function RunPanel({
 }
 
 function SpendBar({ run }: { run: EvaluateRun }) {
+  if (run.spentUsd === null || run.unknownCostQuestions)
+    return (
+      <div className="eval-spend">
+        <span className="eval-spend-label">
+          {spendSentence(run)} {unknownCostNote(run)}
+        </span>
+      </div>
+    )
   const share = run.capUsd
     ? Math.min(100, Math.round((run.spentUsd / run.capUsd) * 100))
     : 0
@@ -650,18 +664,20 @@ export function EvaluateAgentView({
                   Pick an agent and a test set to see the cost.
                 </p>
               )}
-              {estimate && estimate.usdLikely === null && (
-                <p className="eval-hint">
-                  This agent&rsquo;s model has no list price, so the Lab cannot
-                  work out a cost.
-                </p>
-              )}
-              {status.value?.perRunCapUsd != null && (
-                <p className="eval-hint">
-                  A run stops by itself before it spends more than{' '}
-                  {usdOrUnknown(status.value.perRunCapUsd)}.
-                </p>
-              )}
+              {estimate?.usdLikely === null &&
+                blocked?.problem !== 'no_list_price' && (
+                  <p className="eval-hint">
+                    This agent&rsquo;s model has no list price, so the Lab
+                    cannot work out a cost.
+                  </p>
+                )}
+              {status.value?.perRunCapUsd != null &&
+                estimate?.usdAtMost !== null && (
+                  <p className="eval-hint">
+                    A run stops by itself before it spends more than{' '}
+                    {usdOrUnknown(status.value.perRunCapUsd)}.
+                  </p>
+                )}
               {status.error ? (
                 <div id={blockId}>
                   <Problem text={status.error} onRetry={status.retry} />

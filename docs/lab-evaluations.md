@@ -29,7 +29,14 @@ are kept. Durable storage is tracked as follow-up work.
   fit in what is left is refused with `over_budget`. If the budget runs out mid-run, the run stops and keeps its
   report so far.
 - **Cost cap.** A run is refused with `over_budget` when its worst-case estimate is over the cap. While it runs, it
-  stops before a question that could pass the cap, and stops once measured spend reaches it.
+  stops before a question whose worst-case estimate could pass the cap, and stops once the amount counted reaches it.
+  - A model with no list price is refused with `no_list_price`, because the cap can't be enforced. No model call is
+    made and no daily turn is used.
+  - A question's cost is unknown when its reply has no token counts, reports an unlisted model, fails, or is cut off.
+    Its worst-case estimate then counts towards the cap. That estimate is kept apart from measured spend and is never
+    shown as actual cost.
+  - The worst-case estimate assumes a typical call size, not the largest possible one, so a very long question or
+    reply can cost more than its estimate.
 - **One run at a time**, Lab-wide (`busy`). A busy model is retried a few times, then the run stops.
 - **No text is kept.** Imported instructions, replies, typed questions and expected points are used only during the run. Reports and logs hold counts,
   timings, costs and plain reasons built from a fixed phrase list. Content-filter rejections are recorded as `blocked`.
@@ -58,8 +65,8 @@ All routes need the `X-Workbench-Request: 1` header. Errors look like `{"error":
 | `GET /api/evaluate/status` | `{enabled, paused, perRunCapUsd, budget: {remainingTurns?}, reason?}` |
 | `GET /api/evaluate/agents` | `[{id, label, kind: "library" \| "own", testSetIds}]` |
 | `GET /api/evaluate/test-sets?agent=<id>` | `[{id, label, description, caseCount, estimate}]`. `estimate` is `{calls, callsAtMost, usdLikely, usdAtMost}`; dollars are `null` when the model has no list price. `custom` also has `maxQuestions`, `maxQuestionCharacters` and `perQuestion`. |
-| `POST /api/evaluate/runs` | Body `{agent, testSetId, customQuestions?, agentSource?}`. Custom questions may be strings or `{question, expectedPoint?}` objects. For `agent: "imported-blueprint"`, `agentSource` must contain `{name, instructions}`; it is not accepted for other agents. `202 {runId}`, or `400 invalid`, `409 not_enabled`, `409 paused`, `409 busy`, `429 over_budget`. |
-| `GET /api/evaluate/runs/{runId}` | `{runId, agent, testSetId, state, progress: {done, total}, spentUsd, capUsd, startedAt, finishedAt?, stopReason?, message?, report?, error?}`. `state` is `queued`, `running`, `done`, `stopped` or `failed`. `stopReason` is `user`, `cost_cap`, `daily_budget`, `busy` or `unavailable`. |
+| `POST /api/evaluate/runs` | Body `{agent, testSetId, customQuestions?, agentSource?}`. Custom questions may be strings or `{question, expectedPoint?}` objects. For `agent: "imported-blueprint"`, `agentSource` must contain `{name, instructions}`; it is not accepted for other agents. `202 {runId}`, or `400 invalid`, `409 not_enabled`, `409 paused`, `409 no_list_price`, `409 busy`, `429 over_budget`. |
+| `GET /api/evaluate/runs/{runId}` | `{runId, agent, testSetId, state, progress: {done, total}, spentUsd, unknownCostQuestions, unknownCostEstimateUsd, capUsd, startedAt, finishedAt?, stopReason?, message?, report?, error?}`. `state` is `queued`, `running`, `done`, `stopped` or `failed`. `stopReason` is `user`, `cost_cap`, `daily_budget`, `busy` or `unavailable`. `spentUsd` is measured spend only, and `null` when some cost is unknown and none was measured. `unknownCostQuestions` counts questions with no known cost, and `unknownCostEstimateUsd` is the worst-case estimate counted towards the cap for them. |
 | `POST /api/evaluate/runs/{runId}/stop` | `{state}`. Only the person who started the run can stop it. The report covers the questions answered so far. |
 | `GET /api/evaluate/runs` | `[{runId, agent, label, state, finishedAt, headline}]`, newest first. |
 | `GET /api/evaluate/trends?agent=<id>&days=<1-365>` | `{source, asOf, agents, points}`. See [Trends](#trends). |
