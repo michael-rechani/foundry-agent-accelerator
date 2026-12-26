@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from agent_creation import CreationSettings
-from app import Settings, create_app
+from app import Settings
 from entra_auth import EntraAuthSettings
 from log_capture import CapturedLabLogs
 from usage_limits import (
@@ -27,6 +27,7 @@ from usage_limits import (
     caller_key,
     parse_daily_limit,
 )
+from .availability_fixture import create_app_with_enabled_builtins as create_app
 from .test_agent_creation import MemoryStore
 from .test_entra_auth import easyauth_headers
 

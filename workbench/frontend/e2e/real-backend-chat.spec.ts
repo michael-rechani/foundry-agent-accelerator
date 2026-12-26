@@ -14,8 +14,61 @@ test('one chat turn streams a reply through the real backend without logging tex
     if (new URL(response.url()).pathname.startsWith('/api/') && !response.ok())
       failedCalls.push(`${response.status()} ${response.url()}`)
   })
+  const workspace = page.getByRole('navigation', { name: 'Workspace' })
+  const chooser = page.getByRole('dialog', { name: 'Choose an agent' })
 
   await page.goto('/#chat')
+  await expect(
+    page.getByRole('heading', { name: 'No agents enabled for Chat' }),
+  ).toBeVisible()
+  await page.getByRole('button', { name: 'Open Agent library' }).click()
+  await page
+    .getByRole('button', { name: 'Enable Customer Support for Chat' })
+    .click()
+  await expect(
+    page.getByRole('button', { name: 'Disable Customer Support for Chat' }),
+  ).toBeVisible()
+  await expect(
+    page.getByText(/Auto-Route needs at least two enabled agents/),
+  ).toBeVisible()
+  await page
+    .getByRole('button', { name: 'Enable Finance & Billing for Chat' })
+    .click()
+  await expect(
+    page.getByText('Let the Lab choose', { exact: true }),
+  ).toBeVisible()
+  await workspace.getByRole('button', { name: 'Chat', exact: true }).click()
+  await page.getByRole('button', { name: /^Auto-Route$/i }).click()
+  await expect(
+    chooser.getByRole('button', { name: /^Customer Support/ }),
+  ).toBeVisible()
+  await expect(
+    chooser.getByRole('button', { name: /^Finance & Billing/ }),
+  ).toBeVisible()
+  await chooser.getByRole('searchbox').press('Escape')
+  await workspace
+    .getByRole('button', { name: 'Agent library', exact: true })
+    .click()
+  await page
+    .getByRole('button', { name: 'Disable Finance & Billing for Chat' })
+    .click()
+  await expect(
+    page.getByText('Let the Lab choose', { exact: true }),
+  ).toHaveCount(0)
+  await page.reload()
+  await workspace.getByRole('button', { name: 'Chat', exact: true }).click()
+  const agentPicker = page.getByRole('button', {
+    name: 'Customer Support',
+    exact: true,
+  })
+  await agentPicker.click()
+  await expect(
+    chooser.getByRole('button', { name: /^Finance & Billing/ }),
+  ).toHaveCount(0)
+  await expect(
+    chooser.getByText(/Auto-Route needs at least two enabled agents/),
+  ).toBeVisible()
+  await chooser.getByRole('searchbox').press('Escape')
   const message = page.getByRole('textbox', { name: 'Message' })
   await expect(message).toBeVisible()
 

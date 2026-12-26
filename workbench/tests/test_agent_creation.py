@@ -4,7 +4,7 @@ import json
 import unittest
 from copy import deepcopy
 from dataclasses import replace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 from azure.cosmos.exceptions import CosmosHttpResponseError
@@ -177,6 +177,97 @@ class AgentCreationTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.json()["status"], "ready", result.text)
         return result.json()
 
+    async def set_chat_availability(self, identifier, enabled=True):
+        result = await self.client.put(
+            f"/api/agent-availability/{identifier}", json={"enabled": enabled}, headers=self.operator,
+        )
+        self.assertEqual(result.status_code, 200, result.text)
+        return result.json()
+
+    async def test_chat_availability_defaults_off_and_keeps_auto_route_inside_the_enabled_pool(self):
+        self.body["template_id"] = "customer-support-escalation"
+        created = await self.ready()
+        identifier = created["id"]
+        disabled = "customer-support-escalation"
+        enabled = "finance-contract-control"
+
+        async def turn(agent_id, headers=None):
+            return await self.client.post("/api/reviews", json={
+                "agent_id": agent_id, "input": "Review this fictional record.",
+            }, headers=headers)
+
+        config = (await self.client.get("/api/config")).json()
+        self.assertEqual(config["agent_availability"]["enabled_agent_ids"], [])
+        self.assertFalse(config["auto_route"]["enabled"])
+        for agent_id in (disabled, identifier):
+            result = await turn(agent_id)
+            self.assertEqual((result.status_code, result.json()["error"]), (409, "agent_disabled"))
+        path = f"/api/agent-availability/{enabled}"
+        unauthorized = await self.client.put(path, json={"enabled": True})
+        self.assertEqual(unauthorized.status_code, 403)
+        invalid = await self.client.put(path, json={"enabled": "true"}, headers=self.operator)
+        self.assertEqual(invalid.status_code, 400)
+        self.gateway.review.assert_not_awaited()
+
+        config = await self.set_chat_availability(enabled)
+        self.assertEqual(config["agent_availability"]["enabled_agent_ids"], [enabled])
+        self.assertFalse(config["auto_route"]["enabled"])
+        result = await turn("auto")
+        self.assertEqual((result.status_code, result.json()["error"]), (409, "auto_route_unavailable"))
+        self.assertEqual((await turn(enabled)).status_code, 200)
+        self.gateway.classify_intent.assert_not_awaited()
+
+        config = await self.set_chat_availability(identifier)
+        self.assertEqual(config["auto_route"]["targets"], [enabled, identifier])
+        self.gateway.classify_intent.return_value = json.dumps({"agent_id": identifier, "confidence": "high"})
+        response = await turn("auto")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["routing"]["target_agent_id"], identifier)
+        self.assertEqual(self.gateway.review.await_args.args[0]["agent"], created["runtime_name"])
+        await self.set_chat_availability(disabled)
+        await self.set_chat_availability(disabled, False)
+        self.gateway.classify_intent.return_value = json.dumps({"agent_id": disabled, "confidence": "high"})
+        streamed = await turn("auto", {"Accept": "text/event-stream"})
+        self.assertEqual(streamed.status_code, 200)
+        self.assertIn('"fallback":true', streamed.text)
+        self.assertEqual(self.gateway.review.await_args.args[0]["id"], enabled)
+        self.assertNotIn(disabled, self.gateway.classify_intent.await_args.args[1])
+        self.assertEqual((await turn(disabled)).status_code, 409)
+        self.gateway.warm_session = MagicMock(return_value="warming")
+        warm = await self.client.post("/api/warm", json={
+            "agent_id": disabled, "thread": "0f8b6c1e-2a3d-4e5f-8a7b-1c2d3e4f5a6b",
+        })
+        self.assertEqual((warm.status_code, warm.json()["error"]), (409, "agent_disabled"))
+        self.gateway.warm_session.assert_not_called()
+
+        await self.set_chat_availability(identifier, False)
+        saved = await self.client.post("/api/conversations", json={
+            "agent_id": "auto", "turns": [{"question": "Fictional record", "result": response.json()}],
+        })
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertEqual((await turn(identifier)).status_code, 409)
+        self.assertEqual([operation for operation, _ in self.publisher.calls], ["create"])
+
+    async def test_chat_availability_fails_closed_when_storage_is_unreachable(self):
+        identifier = "customer-support-escalation"
+        await self.set_chat_availability(identifier)
+        saved = next(row for row in self.store.rows.values() if row["kind"] == "agent-availability")
+        self.assertEqual(saved["ttl"], -1)
+        with patch.object(self.store, "replace", side_effect=CosmosHttpResponseError(status_code=412)):
+            conflict = await self.client.put(f"/api/agent-availability/{identifier}",
+                                             json={"enabled": False}, headers=self.operator)
+            self.assertEqual((conflict.status_code, conflict.json()["error"]), (409, "availability_conflict"))
+        with patch.object(self.store, "get", side_effect=CosmosHttpResponseError(status_code=503)):
+            config = (await self.client.get("/api/config")).json()
+            self.assertFalse(config["agent_availability"]["storage_available"])
+            self.assertEqual(config["agent_availability"]["enabled_agent_ids"], [])
+            rejected = await self.client.post("/api/reviews", json={"agent_id": identifier, "input": "Fictional."})
+            self.assertEqual((rejected.status_code, rejected.json()["error"]), (503, "availability_unavailable"))
+            self.gateway.review.assert_not_awaited()
+        async with self.make_client() as restarted:
+            config = (await restarted.get("/api/config")).json()
+            self.assertEqual(config["agent_availability"]["enabled_agent_ids"], [identifier])
+
     async def test_saved_record_exposes_runtime_hash_for_offline_export(self):
         record = await self.ready()
         persisted = await self.store.get(record["id"])
@@ -227,6 +318,7 @@ class AgentCreationTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
     async def test_prompt_only_chat_returns_one_copy_of_an_exact_repeated_answer(self):
         self.body["template_id"] = "prompt-only"
         record = await self.ready()
+        await self.set_chat_availability(record["id"])
         self.gateway.review.return_value = ("completed", FIVE_BULLET_REPLY * 2, [])
         with self.assertLogs("uvicorn.error", level="INFO") as logs:
             response = await self.client.post("/api/reviews", json={"agent_id": record["id"], "input": "Fictional notice."})
@@ -240,6 +332,7 @@ class AgentCreationTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
 
     async def test_created_template_chat_preserves_the_same_exact_repetition(self):
         record = await self.ready()
+        await self.set_chat_availability(record["id"])
         repeated = FIVE_BULLET_REPLY * 2
         self.gateway.review.return_value = ("completed", repeated, [])
         response = await self.client.post("/api/reviews", json={"agent_id": record["id"], "input": "Fictional notice."})
@@ -684,6 +777,7 @@ class AgentCreationTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
 
     async def test_chat_and_history_resolve_ready_agents_after_application_restart(self):
         record = await self.ready()
+        await self.set_chat_availability(record["id"])
         async with self.make_client() as client:
             response = await client.post("/api/reviews", json={"agent_id": record["id"], "input": "Fictional document."})
             self.assertEqual(response.status_code, 200, response.text)
@@ -700,9 +794,11 @@ class AgentCreationTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             config = (await client.get("/api/config")).json()
             self.assertEqual(config["default_agent"], "customer-support-escalation")
             self.assertNotIn(record["id"], [agent["id"] for agent in config["agents"]])
+            self.assertEqual(config["agent_availability"]["enabled_agent_ids"], [record["id"]])
 
     async def test_created_agent_turns_are_budgeted_on_the_model_saved_with_the_record(self):
         record = await self.ready()
+        await self.set_chat_availability(record["id"])
         self.assertEqual(set(record["agent"]) & {"model", "template_id"}, set())
         limits = {"test-model": {"requests_per_minute": 1, "tokens_per_minute": 100000}}
         body = {"agent_id": record["id"], "input": "Fictional document."}
@@ -720,13 +816,14 @@ class AgentCreationTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
 
     async def test_not_ready_hidden_foreign_or_forged_agents_cannot_be_invoked(self):
         record = await self.ready()
+        await self.set_chat_availability(record["id"])
         for changes in ({"status": "creating"}, {"project": "foreign"},
                         {"runtime_name": "customer-support-escalation-agent"}, {"kind": "review"}):
             original = deepcopy(self.store.rows[record["id"]])
             self.store.rows[record["id"]].update(changes)
             with self.subTest(changes=changes):
                 response = await self.client.post("/api/reviews", json={"agent_id": record["id"], "input": "Test only."})
-                self.assertEqual(response.status_code, 400)
+                self.assertEqual((response.status_code, response.json()["error"]), (409, "agent_disabled"))
             self.store.rows[record["id"]] = original
         async with self.make_client(replace(self.settings, visible_agents=("customer-support-escalation",))) as restricted:
             hidden = await restricted.post("/api/reviews", json={"agent_id": "finance-contract-control", "input": "Fictional invoice."})

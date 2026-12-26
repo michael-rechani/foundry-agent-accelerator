@@ -8,11 +8,11 @@ import {
   SlidersHorizontal,
   Sparkles,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { agentIcons, fallbackAgentIcon } from './agent-icons'
 import { VOICE_TEMPLATE_IDS, describeShowcaseRuntime } from './agent-runtime'
 import { demoScenarios, type DemoScenario } from './demo-scenarios'
-import type { Agent } from './workspace-config'
+import type { Agent, AgentAvailability } from './workspace-config'
 import './chat/showcase-polish.css'
 import './agent-library.css'
 
@@ -36,6 +36,11 @@ export function AgentLibrary({
   activeAgentId,
   loading,
   disabled,
+  availability,
+  autoRouteNote,
+  availabilityRefreshError,
+  onAvailability,
+  onRefreshAvailability,
   publishedCount,
   onChat,
   onVoice,
@@ -50,6 +55,11 @@ export function AgentLibrary({
   activeAgentId?: string
   loading: boolean
   disabled: boolean
+  availability?: AgentAvailability
+  autoRouteNote?: string
+  availabilityRefreshError?: string
+  onAvailability: (id: string, enabled: boolean, key: string) => Promise<void>
+  onRefreshAvailability: () => void
   publishedCount?: number
   onChat: (agent: Agent) => void
   onVoice: (templateId: string) => void
@@ -62,6 +72,33 @@ export function AgentLibrary({
   onOpenPublished?: () => void
 }) {
   const [query, setQuery] = useState('')
+  const [saving, setSaving] = useState('')
+  const [availabilityError, setAvailabilityError] = useState('')
+  const keyField = useRef<HTMLInputElement>(null)
+  const enabledIds = new Set(availability?.enabled_agent_ids)
+
+  async function changeAvailability(row: Row, enabled: boolean) {
+    const key = keyField.current?.value ?? ''
+    if (availability?.requires_operator_key && key.length < 32) {
+      setAvailabilityError('Enter the Lab operator key to change availability.')
+      keyField.current?.focus()
+      return
+    }
+    if (keyField.current) keyField.current.value = ''
+    setAvailabilityError('')
+    setSaving(row.id)
+    try {
+      await onAvailability(row.id, enabled, key)
+    } catch (problem) {
+      setAvailabilityError(
+        problem instanceof Error && problem.name === 'Error'
+          ? problem.message
+          : 'Could not confirm Chat availability. Refresh the list.',
+      )
+    } finally {
+      setSaving('')
+    }
+  }
   const rows: Row[] = [
     ...(autoRoute
       ? [
@@ -105,7 +142,11 @@ export function AgentLibrary({
       <div className="section-heading agent-library-heading">
         <div>
           <h1>Agent library</h1>
-          <p>Chat with an agent, or evaluate how well it performs.</p>
+          <p>
+            {availability
+              ? 'Choose which deployed agents are available in Chat. This does not change their Foundry deployments.'
+              : 'Chat with an agent, or evaluate how well it performs.'}
+          </p>
         </div>
         <div className="library-header-actions">
           {onOpenPublished && publishedCount !== undefined && (
@@ -130,6 +171,46 @@ export function AgentLibrary({
           )}
         </div>
       </div>
+      {autoRouteNote && (
+        <p className="library-availability-note" role="status">
+          {autoRouteNote}
+        </p>
+      )}
+      {availability?.can_manage && availability.requires_operator_key && (
+        <div className="creation-key">
+          <label>
+            Operator key for Chat availability
+            <input
+              type="password"
+              ref={keyField}
+              autoComplete="off"
+              minLength={32}
+              maxLength={256}
+              disabled={!!saving}
+            />
+          </label>
+        </div>
+      )}
+      {(availabilityRefreshError || availabilityError) && (
+        <p className="creation-error" role="alert">
+          {availabilityRefreshError || availabilityError}
+        </p>
+      )}
+      {availability &&
+        (!availability.storage_available ||
+          availabilityRefreshError ||
+          availabilityError) && (
+          <button
+            className="inline-link"
+            type="button"
+            onClick={() => {
+              setAvailabilityError('')
+              onRefreshAvailability()
+            }}
+          >
+            Refresh availability
+          </button>
+        )}
       {rows.length > 1 && (
         <div className="library-filter" role="search">
           <Search size={15} aria-hidden="true" />
@@ -173,10 +254,13 @@ export function AgentLibrary({
           {visible.map((row) => {
             const Icon = row.icon
             const current = activeAgentId === row.id
+            const managed = !!availability && row.id !== autoRoute?.id
+            const enabled = !managed || enabledIds.has(row.id)
             const example = demoScenarios.find(
               (entry) => entry.templateId === row.id,
             )
-            const hasExample = row.flagship && onTryExample && example
+            const hasExample =
+              enabled && row.flagship && onTryExample && example
             const hasMore =
               row.voice ||
               row.id !== autoRoute?.id ||
@@ -193,7 +277,13 @@ export function AgentLibrary({
                       className={`library-status${current ? ' is-current' : ''}`}
                     >
                       <span className="library-status-dot" aria-hidden="true" />
-                      {current ? 'In chat' : 'Available to try'}
+                      {!enabled
+                        ? 'Disabled for Chat'
+                        : current
+                          ? 'In chat'
+                          : managed
+                            ? 'Enabled for Chat'
+                            : 'Available to try'}
                     </span>
                   </div>
                 </div>
@@ -219,20 +309,37 @@ export function AgentLibrary({
                       <ArrowRight size={13} aria-hidden="true" />
                     </button>
                   )}
-                  <button
-                    type="button"
-                    className={`showcase-action${hasExample ? '' : ' try-card-action-primary'}`}
-                    aria-label={
-                      current
-                        ? `Continue chat with ${row.label}`
-                        : `Chat with ${row.label}`
-                    }
-                    disabled={disabled}
-                    onClick={() => onChat(row.agent)}
-                  >
-                    <MessageSquare size={13} aria-hidden="true" />
-                    <span>{current ? 'Continue' : 'Chat'}</span>
-                  </button>
+                  {enabled && (
+                    <button
+                      type="button"
+                      className={`showcase-action${hasExample ? '' : ' try-card-action-primary'}`}
+                      aria-label={
+                        current
+                          ? `Continue chat with ${row.label}`
+                          : `Chat with ${row.label}`
+                      }
+                      disabled={disabled}
+                      onClick={() => onChat(row.agent)}
+                    >
+                      <MessageSquare size={13} aria-hidden="true" />
+                      <span>{current ? 'Continue' : 'Chat'}</span>
+                    </button>
+                  )}
+                  {managed && availability.can_manage && (
+                    <button
+                      type="button"
+                      className={`showcase-action${enabled ? '' : ' try-card-action-primary'}`}
+                      aria-label={`${enabled ? 'Disable' : 'Enable'} ${row.label} for Chat`}
+                      disabled={disabled || !!saving}
+                      onClick={() => void changeAvailability(row, !enabled)}
+                    >
+                      {saving === row.id
+                        ? 'Saving…'
+                        : enabled
+                          ? 'Disable for Chat'
+                          : 'Enable for Chat'}
+                    </button>
+                  )}
                   {hasMore && (
                     <details className="library-more">
                       <summary aria-label={`More actions for ${row.label}`}>

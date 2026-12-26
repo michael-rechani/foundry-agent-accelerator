@@ -114,9 +114,10 @@ Design rationale, optional/retired patterns, scorecards, and verification record
 | **Purchasing & Orders** | `purchasing-order-assistant` | `purchasing-order-assistant-agent` | Hosted Agent (MCP-backed) | [`purchasing-order-assistant.json`](../workbench/agent_templates/agents/purchasing-order-assistant.json) |
 | Not listed in Lab | N/A | `basic-responses-agent` | Hosted Agent baseline | [`basic-responses-agent/`](../hosted-agents/basic-responses-agent/) |
 
-All four flagship agents appear in the **Agent library** with **Let the Lab choose**
-(**Auto-Route**) selected when at least two specialists are visible. Narrow the
-catalog with `visible_agents` ([Lab guide](../workbench/README.md)).
+All four flagships appear in the default **Agent library** catalog. In the
+private Lab, [enable agents for Chat](lab-conversations.md#choose-which-agents-can-answer-in-chat)
+before using them. **Let the Lab choose** (**Auto-Route**) appears with at
+least two enabled standalone specialists.
 
 ## Related content
 

@@ -94,12 +94,16 @@ export function isAutoRouteId(id: string | undefined): boolean {
   return id === AUTO_AGENT_ID
 }
 
-export function buildAutoRouteAgent(config: Config | null): Agent | undefined {
+export function buildAutoRouteAgent(
+  config: Config | null,
+  agents = config?.agents ?? [],
+): Agent | undefined {
   const auto = config?.auto_route
   if (!config || !auto?.enabled) return undefined
   const targetSet = new Set(auto.targets)
-  const specialists = config.agents.filter((item) => targetSet.has(item.id))
-  if (specialists.length < 2) return undefined
+  const specialists = agents.filter((item) => targetSet.has(item.id))
+  if (specialists.length < 2 || specialists.length !== targetSet.size)
+    return undefined
 
   const prompts: { label: string; text: string }[] = []
   const seenLabels = new Set<string>()
@@ -128,10 +132,10 @@ export function buildAutoRouteAgent(config: Config | null): Agent | undefined {
       output:
         'A direct answer from the best matching specialist, a coordinated multi-specialist review when a request spans domains, or a clarifying question when the intent is ambiguous.',
       limits:
-        'Only routes to visible standalone specialists in this Lab. Ambiguous requests ask a clarifying question instead of guessing; triage outages fall back safely without losing your turn.',
+        'Only routes to enabled standalone specialists in this Lab. Ambiguous requests ask a clarifying question instead of guessing; triage outages fall back to an enabled specialist.',
       delegation: `Inspects a short leading excerpt of your message to dispatch straight to ${specialistNames} without an extra coordinator hop.`,
       configuration:
-        'Controlled by the visible standalone specialists in the Lab catalog and the Container Apps intent router.',
+        'Enable or disable specialists for Chat and Auto-Route in the Agent library.',
     },
   }
 }

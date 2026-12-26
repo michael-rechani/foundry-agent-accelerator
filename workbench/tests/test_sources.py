@@ -10,7 +10,8 @@ WORKBENCH = Path(__file__).resolve().parents[1]
 if str(WORKBENCH) not in sys.path:
     sys.path.insert(0, str(WORKBENCH))
 
-from app import Settings, create_app  # noqa: E402
+from app import Settings  # noqa: E402
+from .availability_fixture import create_app_with_enabled_builtins as create_app
 from history import Conversation, Source  # noqa: E402
 from tool_receipts import (  # noqa: E402
     MAX_SOURCES,
