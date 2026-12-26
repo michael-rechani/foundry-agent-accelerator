@@ -15,7 +15,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 PIN_RE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==([^\s;\\#]+)$")
+LOCK_OPTIONS_RE = re.compile(r"\s+(?=--)")
+PLATFORM_MARKER_RE = re.compile(r'^sys_platform == "[a-z0-9_]+"$')
 UNPINNED_NPM_SUBCOMMANDS = frozenset({"install", "i", "install-test", "update"})
+LockedPackage = tuple[str, str, tuple[str, ...], str]
 
 
 @dataclass(frozen=True)
@@ -92,22 +95,24 @@ def parse_exact_pins(text: str, source_label: str) -> dict[str, tuple[str, str]]
     return pins
 
 
-def parse_lockfile(text: str, lock_label: str) -> dict[str, tuple[str, str, tuple[str, ...]]]:
-    entries: dict[str, tuple[str, str, tuple[str, ...]]] = {}
+def parse_lockfile(text: str, lock_label: str) -> dict[str, LockedPackage]:
+    entries: dict[str, LockedPackage] = {}
     for entry in join_continuations(text):
-        tokens = entry.split()
-        if not tokens:
-            continue
-        match = PIN_RE.match(tokens[0])
+        requirement, *options = LOCK_OPTIONS_RE.split(entry, maxsplit=1)
+        pin, separator, marker = requirement.partition(";")
+        marker = marker.strip()
+        if separator and not PLATFORM_MARKER_RE.fullmatch(marker):
+            raise ValueError(f"{lock_label}: unsupported platform marker {marker!r}")
+        match = PIN_RE.fullmatch(pin.strip())
         if not match:
-            raise ValueError(f"{lock_label}: expected exact pin 'name==version', got {tokens[0]!r}")
+            raise ValueError(f"{lock_label}: expected exact pin 'name==version', got {pin.strip()!r}")
         name, version = match.group(1), match.group(2)
         key = normalize_name(name)
         if key in entries:
             raise ValueError(f"{lock_label}: duplicate package entry for {name}")
         hashes: list[str] = []
         seen_hashes: set[str] = set()
-        for token in tokens[1:]:
+        for token in options[0].split() if options else ():
             if not token.startswith("--hash=sha256:"):
                 raise ValueError(f"{lock_label}: unexpected token for {name}=={version}: {token!r}")
             digest = token.removeprefix("--hash=sha256:")
@@ -119,7 +124,7 @@ def parse_lockfile(text: str, lock_label: str) -> dict[str, tuple[str, str, tupl
             hashes.append(digest)
         if not hashes:
             raise ValueError(f"{lock_label}: missing --hash=sha256:... for {name}=={version}")
-        entries[key] = (name, version, tuple(hashes))
+        entries[key] = (name, version, tuple(hashes), marker)
     return entries
 
 
@@ -254,7 +259,7 @@ def find_unpinned_commands(text: str, *, is_dockerfile: bool) -> list[tuple[int,
 
 def check_repo(root: Path = ROOT) -> list[str]:
     errors: list[str] = []
-    parsed_locks: dict[str, dict[str, tuple[str, str, tuple[str, ...]]]] = {}
+    parsed_locks: dict[str, dict[str, LockedPackage]] = {}
 
     for spec in LOCK_SPECS:
         lock_path = root / spec.path
@@ -300,10 +305,12 @@ def check_repo(root: Path = ROOT) -> list[str]:
                 errors.append(
                     f"{spec.path}: version mismatch for {name}: lockfile has {locked[key][1]}, {source} requires {version}"
                 )
+            elif locked[key][3]:
+                errors.append(f"{spec.path}: required package {name} from {source} must not have a platform marker")
 
     seen_shared: dict[str, tuple[str, str]] = {}
     for lock_rel in SHARED_CI_LOCKS:
-        for key, (name, version, _) in parsed_locks.get(lock_rel, {}).items():
+        for key, (name, version, _, _) in parsed_locks.get(lock_rel, {}).items():
             if key in seen_shared and seen_shared[key][0] != version:
                 errors.append(
                     f"Shared CI lock mismatch for {name}: {seen_shared[key][1]} has {seen_shared[key][0]}, "
@@ -352,15 +359,18 @@ def fetch_pypi_hashes(name: str, version: str) -> tuple[str, ...]:
     return tuple(hashes)
 
 
-def format_lockfile(spec: LockSpec, packages: list[tuple[str, str, tuple[str, ...]]]) -> str:
+def format_lockfile(spec: LockSpec, packages: list[LockedPackage]) -> str:
     sources = ", ".join(spec.sources) if spec.sources else ", ".join(spec.direct)
     lines = [
         f"# Hash-pinned pip lockfile for: {sources}",
         "# Refresh hashes with: python .github/scripts/pip_locks.py --refresh-hashes",
     ]
-    for name, version, hashes in sorted(packages, key=lambda item: normalize_name(item[0])):
+    for name, version, hashes, marker in sorted(packages, key=lambda item: normalize_name(item[0])):
         unique_hashes = sorted(set(hashes))
-        lines.append(f"{name}=={version} \\")
+        requirement = f"{name}=={version}"
+        if marker:
+            requirement += f" ; {marker}"
+        lines.append(f"{requirement} \\")
         for index, digest in enumerate(unique_hashes):
             suffix = " \\" if index < len(unique_hashes) - 1 else ""
             lines.append(f"    --hash=sha256:{digest}{suffix}")
@@ -375,12 +385,12 @@ def refresh_hashes(root: Path = ROOT, targets: list[str] | None = None) -> None:
             continue
         lock_path = root / spec.path
         parsed = parse_lockfile(lock_path.read_text(encoding="utf-8"), spec.path)
-        updated: list[tuple[str, str, tuple[str, ...]]] = []
-        for _, (name, version, _) in sorted(parsed.items()):
+        updated: list[LockedPackage] = []
+        for _, (name, version, _, marker) in sorted(parsed.items()):
             cache_key = (normalize_name(name), version)
             if cache_key not in cache:
                 cache[cache_key] = fetch_pypi_hashes(name, version)
-            updated.append((name, version, cache[cache_key]))
+            updated.append((name, version, cache[cache_key], marker))
         lock_path.write_text(format_lockfile(spec, updated), encoding="utf-8", newline="\n")
 
 

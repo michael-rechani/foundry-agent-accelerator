@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pip_locks
@@ -23,6 +24,37 @@ class PipLocksTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicate sha256"):
             digest = "a" * 64
             pip_locks.parse_lockfile(f"ruff==0.17.6 --hash=sha256:{digest} --hash=sha256:{digest}\n", "test.lock")
+
+    def test_refresh_hashes_preserves_platform_marker(self):
+        spec = pip_locks.LockSpec(path="test.lock")
+        pin = 'pywin32==312 ; sys_platform == "win32"'
+        old_hash, new_hash = "a" * 64, "b" * 64
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            lock = root / spec.path
+            lock.write_text(f"{pin} --hash=sha256:{old_hash}\n", encoding="utf-8")
+            with (
+                patch.object(pip_locks, "LOCK_SPECS", (spec,)),
+                patch.object(pip_locks, "fetch_pypi_hashes", return_value=(new_hash,)) as fetch,
+            ):
+                pip_locks.refresh_hashes(root)
+                self.assertEqual(pip_locks.check_repo(root), [])
+
+            fetch.assert_called_once_with("pywin32", "312")
+            refreshed = lock.read_text(encoding="utf-8")
+            self.assertIn(f"{pin} \\\n    --hash=sha256:{new_hash}\n", refreshed)
+
+    def test_check_repo_rejects_platform_markers_on_required_pins(self):
+        spec = pip_locks.LockSpec(path="test.lock", direct=("ruff==0.17.6",))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pin = 'ruff==0.17.6 ; sys_platform == "win32"'
+            (root / spec.path).write_text(f"{pin} --hash=sha256:{'a' * 64}\n", encoding="utf-8")
+            with patch.object(pip_locks, "LOCK_SPECS", (spec,)):
+                self.assertEqual(
+                    pip_locks.check_repo(root),
+                    ["test.lock: required package ruff from test.lock must not have a platform marker"],
+                )
 
     def test_check_repo_detects_source_version_drift(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -27,6 +27,17 @@ changes that make it clearer, safer, or easier to deploy are the most useful.
 
 Workflows from a fork wait for a maintainer to approve them before they run.
 
+With Python 3.14, you can install the combined CI Python dependencies on
+Windows or Linux in a fresh virtual environment:
+
+```sh
+python -m pip install --require-hashes -r .github/locks/ci-python.lock
+```
+
+The lock uses platform markers for Windows-only dependencies. To refresh
+hashes for the existing pins, run
+`python .github/scripts/pip_locks.py --refresh-hashes .github/locks/ci-python.lock`.
+
 ## What the maintainers check
 
 - Template lookups stay simulated and read-only.
