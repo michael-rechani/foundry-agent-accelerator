@@ -267,7 +267,7 @@ was listed to confirm none were left.
 | A rule firing on a conversation sent through the project endpoint | Worked: the run finished in 21 seconds, `task_adherence` 1.0, 3,697 judge tokens. |
 | The same through the agent's own endpoint | The rule fired, the run failed (404, above). |
 | A rule on a hosted agent | Refused by Foundry (the tool now says so first). |
-| `redteam schedule --yes` (earlier version) | **Failed:** Foundry's trigger service returned `403`. The runner identity had Foundry User, but the response body wasn't retained, so the exact cause and whether a role change would help are unknown. Nothing was left behind. |
+| `redteam schedule --yes` (earlier version) | **Failed:** Foundry's internal West US 3 trigger service refused the schedule (`UserError: Received 403 from a service request`). The caller and the project managed identity both had the documented Foundry User roles, so this isn't a missing role; see [Preview limits](../docs/evaluations.md#continuous-evaluation-and-scheduled-red-teaming). Nothing was left behind. |
 | `redteam run` | **Not run.** West US 3 isn't a supported red-team region and the attack count can't be capped. |
 
 ## Reference pages

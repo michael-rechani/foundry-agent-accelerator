@@ -246,13 +246,19 @@ Preview limits to know before you switch either on:
   here. A separate private project in a supported region is an option only
   with approval for infrastructure and model costs; testing a model or
   prompt-agent copy there wouldn't test the Lab's hosted agent code or tools.
-- **Schedule `403` is unconfirmed.** The earlier private-runner attempt with
-  Foundry User reached Foundry's `genericTrigger` service and received `403`.
-  The response body wasn't retained. West US 3 is a confirmed blocker, but it
-  doesn't prove why the trigger returned `403` or that another role would fix
-  it. Don't broaden roles on that evidence. If an approved attempt in a
-  supported region fails, retain the service error code and request ID, not
-  tokens or secrets. See [#741](https://github.com/michael-rechani/foundry-agent-accelerator/issues/741).
+- **Why the schedule returned `403`: not a missing role.** On December 19, 2026
+  the project accepted the request, then Foundry's own West US 3 trigger
+  service (`trigger.vienna-westus3.svc`, `genericTrigger`) refused it. Foundry
+  returned that as `UserError: Received 403 from a service request` (Foundry
+  log correlation ID `8c3fe425-d9e4-4f59-a51d-8d854d1f0f69`). Both roles that
+  [Microsoft lists for scheduled evaluation](https://learn.microsoft.com/azure/foundry/observability/how-to/evaluation-permissions)
+  were in place: Foundry User for the caller on the project and the account,
+  and Foundry User for the project managed identity on the account. Foundry
+  User covers every Foundry data action. The same caller created a taxonomy
+  over the same private path seconds earlier, and the account doesn't use
+  customer-managed keys. So the refusal comes from inside Foundry, and the
+  matching documented limit is the region. Don't add roles or Terraform for
+  this. See [#741](https://github.com/michael-rechani/foundry-agent-accelerator/issues/741).
 - **Retention and data:** results stay in the Foundry project; use synthetic data
   only. The OpenAI client warns that the OpenAI Evals API shut down on November
   30, 2026. Microsoft's guide still documents the Foundry `client.evals` workflow,
