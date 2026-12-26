@@ -490,7 +490,10 @@ When the runner is online, `deploy-lab.yml`:
   before ACR push and Container App update).
 - Builds, validates, and pushes on the private runner, updates the Container
   App to the new digest, and polls until the new revision is the sole active,
-  running, ready revision serving the exact pushed digest.
+  running, ready revision serving the exact pushed digest. The previous revision
+  can remain active briefly while it deactivates; this is logged without marking
+  the step as failed. If multiple revisions remain active when polling ends,
+  the deployment fails and automatic recovery is blocked.
 - Restores the recorded prior digest automatically if forward verification fails
   while the attempted revision is still identifiable, and verifies the restored
   revision (post-update recovery checks do not depend on GitHub availability).

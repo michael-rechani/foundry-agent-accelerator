@@ -197,6 +197,7 @@ jobs:
             if [ "$attempted" = "$ready_revision" ]; then
               running="$(az containerapp revision show --name "$LAB_CONTAINER_APP" --resource-group "$AZURE_RESOURCE_GROUP" --revision "$latest" --query 'properties.runningState' --output tsv)"
               if [[ "$running" == Running || "$running" == RunningAtMaxScale ]]; then
+                # Keep polling while the previous revision is still deactivating.
                 if ATTEMPTED_REVISION="$attempted" ATTEMPTED_IMAGE="$new_image" \
                   bash .github/scripts/check_lab_live_image.sh --deployed; then
                   ready=true

@@ -188,7 +188,7 @@ def main(argv=None, environ=os.environ):
     recovery = parser.add_mutually_exclusive_group()
     recovery.add_argument("--recovery", action="store_true", help="Check the attempted rollout before restoration.")
     recovery.add_argument("--restored", action="store_true", help="Check the restored active image.")
-    recovery.add_argument("--deployed", action="store_true", help="Check the newly deployed active image.")
+    recovery.add_argument("--deployed", action="store_true", help="Probe the newly deployed active image during rollout.")
     args = parser.parse_args(argv)
     try:
         if (args.recovery or args.restored or args.deployed) and not args.live:
@@ -206,7 +206,9 @@ def main(argv=None, environ=os.environ):
             else:
                 verify_live_image(environ, expected_image, snapshot, recovery=args.recovery)
     except CheckError as error:
-        print(f"::error::{error}", file=sys.stderr)
+        # The rollout polls --deployed; only terminal checks should annotate a failure.
+        annotation = "" if args.deployed and args.live else "::error::"
+        print(f"{annotation}{error}", file=sys.stderr)
         return 1
     if args.recovery or args.restored or args.deployed:
         print("Pinned dispatch and live Lab revision are confirmed.")
