@@ -5,9 +5,9 @@
 > [!NOTE]
 > **Status:** this runbook is written from the code (Terraform variables, the
 > Lab settings, the hosted-agent and evaluation tooling) and from Microsoft
-> Learn. It has not been exercised on a live environment yet. The repo has no
-> check that warns you about a retiring model version. You learn about it from
-> Azure, not from this repo.
+> Learn. It has not been exercised on a live environment yet. The repo doesn't
+> schedule a retirement check: run [the check](#check-for-retirements) yourself
+> from time to time.
 
 This page covers two events: a model version your deployment uses is being
 retired, and quota for a model drops or runs out. Nothing here is billable until
@@ -17,7 +17,7 @@ you apply, publish, or record, and each of those needs owner approval.
 
 | Setting | What it deploys | Where |
 | --- | --- | --- |
-| `model_router_deployment` (default on) | The `model-router` deployment. Its own version is fixed in code to `2025-11-18` with `versionUpgradeOption = "OnceNewDefaultVersionAvailable"`. It routes among a list of models, each with an explicit version. | [`terraform/variables.tf`](../terraform/variables.tf), [`modules/model-router/main.tf`](../terraform/modules/model-router/main.tf) |
+| `model_router_deployment` (default on) | The `model-router` deployment. Its own version is `router_version` (default `2025-11-18`) with `versionUpgradeOption = "OnceNewDefaultVersionAvailable"`. It routes among a list of models, each with an explicit version. | [`terraform/variables.tf`](../terraform/variables.tf), [`modules/model-router/main.tf`](../terraform/modules/model-router/main.tf) |
 | `model_router_triage_deployment` (opt-in) | A second, cost-mode router for the Lab's Auto-route classifier. | `terraform/variables.tf` |
 | `model_deployment` (opt-in) | One fixed model: `deployment_name`, `format`, `name`, `version`, `sku_name`, `capacity`. | `terraform/variables.tf` |
 | `additional_model_deployments` (opt-in) | Extra fixed models keyed by name, such as the evaluation judge (`extra-gpt-5-mini`). | `terraform/variables.tf` |
@@ -35,10 +35,34 @@ The notice comes from Azure. Microsoft Learn says GA models get at least 60 days
 notice before retirement, preview models at least 15 days, and that retired
 models answer `410 Gone` ([Foundry Models lifecycle and support policy](https://learn.microsoft.com/azure/foundry/openai/concepts/model-retirements);
 dates are on the [retirement schedule](https://learn.microsoft.com/azure/foundry/openai/concepts/model-retirement-schedule)).
-Check both against your own deployments from time to time. The repo doesn't
-schedule that check, and you may want to add one.
+Check both against your own deployments from time to time, or run the check
+below, which reads the same dates from Azure.
 
-What you see in this deployment:
+### Check for retirements
+
+`scripts/terraform/check_model_retirements.py` lists every model version your
+Foundry deployments use, including each model in a Model Router's list, with the
+date Azure stops serving it. It runs two read-only Azure CLI calls
+(`az cognitiveservices account deployment list` and `list-models`), makes no
+model calls, and costs nothing. You need read access to the Foundry account.
+
+```powershell
+az login
+python scripts/terraform/check_model_retirements.py `
+  --subscription <subscription-id> --resource-group <resource-group>
+```
+
+It finds the Foundry account when the group has only one (otherwise pass
+`--account`). Each line shows `RETIRED`, `SOON` (within `--warn-days`, default
+90), `OK`, or `UNKNOWN` (no date in the catalog), most urgent first, and notes
+when Azure's default version has moved on. It exits `1` when anything is retired
+or retiring soon, `0` when nothing is, and `2` when it couldn't read Azure, so you
+can run it from a scheduler. `--json` prints the findings for other tools.
+
+The repo doesn't run it on a schedule, because that needs an Azure identity with
+read access to the account ([#768](https://github.com/michael-rechani/foundry-agent-accelerator/issues/768)).
+
+### What you see in this deployment
 
 | Symptom | Meaning | Where to look |
 | --- | --- | --- |
@@ -79,8 +103,10 @@ readback means an unsafe partial deployment: don't send traffic, and allow up to
 ([Terraform README](../terraform/README.md)). If you need to leave the Router, use
 the [Model Router rollback](lab-deployment.md#prepare-a-model-router-rollback).
 
-**The Router's own version.** It's a constant in `modules/model-router/main.tf`, not
-a variable. Changing it is a code change that needs review and a plan.
+**The Router's own version.** Set `router_version` in `model_router_deployment`
+(and in `model_router_triage_deployment` if you use it). Check the new version
+exists in your region first; `list-models` in the check above shows it. The
+plan must show only the version change on the Router deployment.
 
 **A fixed deployment** (`model_deployment` or an `additional_model_deployments`
 entry). Add the replacement as a **new** deployment next to the old one. Don't

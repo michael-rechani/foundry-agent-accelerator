@@ -8,7 +8,7 @@ locals {
       model = {
         format  = "OpenAI"
         name    = "model-router"
-        version = "2025-11-18"
+        version = var.model_router_deployment.router_version
       }
       raiPolicyName        = var.rai_policy_name
       versionUpgradeOption = "OnceNewDefaultVersionAvailable"

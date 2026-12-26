@@ -389,7 +389,7 @@ Leave all `approve_*` switches `false` unless explicitly approving that public
 resource. Review [`variables.tf`](variables.tf) for network ranges, capacity,
 and optional resources.
 
-- **Model Router default:** Deploys `model-router` `2025-11-18` (`balanced` across the cost-controlled models listed in `model_router_deployment` in [`variables.tf`](variables.tf), at or below `gpt-4.1` pricing, default `capacity = 250` = 250k TPM / 250 RPM; `model_deployment = null`). Fixed models are opt-in via `model_deployment` or `additional_model_deployments` (`GlobalStandard` bills per token; raise capacity above `10` for tool loops or live evals):
+- **Model Router default:** Deploys `model-router` `2025-11-18` (set another version with `router_version` in `model_router_deployment`; `balanced` across the cost-controlled models listed in `model_router_deployment` in [`variables.tf`](variables.tf), at or below `gpt-4.1` pricing, default `capacity = 250` = 250k TPM / 250 RPM; `model_deployment = null`). Fixed models are opt-in via `model_deployment` or `additional_model_deployments` (`GlobalStandard` bills per token; raise capacity above `10` for tool loops or live evals):
 
   ```hcl
   additional_model_deployments = {
