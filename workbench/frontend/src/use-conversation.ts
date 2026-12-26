@@ -101,8 +101,13 @@ export function useConversation(defaultAgent: string | undefined) {
   }
 
   function prefill(text: string) {
+    pinSelection()
     setDraft(text)
     setSeed(text)
+  }
+
+  function pinSelection() {
+    if (selected) setSelected(selected)
   }
 
   function restore(agentId: string, version: SavedVersion, stored: Turn[]) {
@@ -144,6 +149,7 @@ export function useConversation(defaultAgent: string | undefined) {
 
   return {
     selected,
+    pinSelection,
     draft,
     seed,
     turns,

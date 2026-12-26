@@ -14,6 +14,8 @@ Pull request numbers link to the full discussion.
 
 ### Added
 
+- Opt-in Chat availability for built-in and Lab-published agents, persisted
+  across restarts. Auto-Route uses only enabled standalone agents.
 - Opt-in OpenTelemetry metrics for Lab chat (turns, reply time, tokens, list-price
   cost, errors) and more evaluation run metrics, plus OTLP export through the
   standard `OTEL_EXPORTER_OTLP_*` variables for an OpenTelemetry Collector
@@ -135,6 +137,14 @@ Pull request numbers link to the full discussion.
   `AppServiceAuthSession` sign-in cookie, which can look like an attack by
   chance. All other cookies are still checked
   ([#815](https://github.com/michael-rechani/foundry-agent-accelerator/pull/815)).
+- A chat message no longer fails straight away when its reused Foundry session
+  returns an error. If nothing has been shown yet, the Lab tries once more on a
+  new session. Logs for streamed replies now include the error type and Foundry's
+  status code
+  ([#818](https://github.com/michael-rechani/foundry-agent-accelerator/pull/818)).
+- When Foundry rejects a hosted chat follow-up with `invalid_value`, the Lab
+  retries once with the conversation as plain text instead of resending the
+  same rejected history format. It won't attempt a third call.
 
 ### Removed
 

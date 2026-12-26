@@ -438,6 +438,9 @@ class AgentCreations:
             raise
         if not self.owned(document) or document["status"] != "ready":
             return None
+        return self.runtime_agent(document)
+
+    def runtime_agent(self, document):
         # The budget needs the deployment and template; catalog_agent is also what the browser sees, so it stays unchanged.
         return {**self.catalog_agent(document), "model": document.get("model"), "template_id": document.get("template_id")}
 

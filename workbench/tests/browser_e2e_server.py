@@ -30,7 +30,9 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
 import app as lab
+from agent_creation import CreationSettings
 from app import FoundryGateway, Settings, create_app
+from test_agent_creation import MemoryStore
 
 HOST = "127.0.0.1"
 REPLY_PARTS = ["Escalate this ticket ", "(REPLY-MARKER-7731) ", "to the regional duty manager."]
@@ -111,6 +113,7 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         settings = Settings(
             "private", "https://example.services.ai.azure.com/api/projects/test", (HOST,), (origin,), session_warm=False,
+            creation=CreationSettings(private_presenter_mode=True),
             lab_evaluations_enabled=os.environ.get("E2E_LAB_EVALUATIONS_ENABLED") == "true",
             lab_evaluation_runs_dir=str(Path(folder) / "evaluations"),
         )
@@ -118,7 +121,8 @@ def main():
         with patch.object(gateway, "_review_project", return_value=project):
             cert_file, key_file = write_certificate(Path(folder))
             config = uvicorn.Config(
-                create_app(settings, gateway), host=HOST, port=port, log_config=None, ssl_certfile=str(cert_file),
+                create_app(settings, gateway, history_store=MemoryStore()), host=HOST, port=port,
+                log_config=None, ssl_certfile=str(cert_file),
                 ssl_keyfile=str(key_file), limit_concurrency=32, timeout_keep_alive=5,
             )
             uvicorn.Server(config).run()

@@ -16,11 +16,13 @@ import azure.ai.projects.models  # noqa: F401  Loaded before tests replace `open
 from agent_creation import CreationSettings
 from agent_templates import TEMPLATE_METADATA
 from app import (ChatReviews, FoundryGateway, RateGate, Settings, cache_policy, collapse_duplicate_hosted_reply,
-                 create_app, effective_tool_bindings, execution_receipts, load_agents, routed_agent_version)
+                 effective_tool_bindings, execution_receipts, load_agents, routed_agent_version)
 from library_preview import StreamTooLargeError
 from log_capture import CapturedLabLogs
 from request_guard import ContentFilterBlocked
 from verify_private import CheckError, SAMPLE_PROMPT, verify
+
+from .availability_fixture import create_app_with_enabled_builtins as create_app
 
 
 class ContentFilterError(Exception):
@@ -858,6 +860,21 @@ class StreamingReviewTests(CapturedLabLogs, unittest.TestCase):
         self.assertEqual(events[-1][0], "error")
         self.assertEqual(events[-1][1]["error"], "incomplete_response")
 
+    def test_review_stream_log_names_the_upstream_failure_without_its_message(self):
+        class UpstreamError(Exception):
+            status_code, code = 424, "session_not_ready"
+
+        self.gateway.review.side_effect = UpstreamError("private upstream detail")
+        with self.assertLogs("uvicorn.error", level="INFO") as captured:
+            self.client.post("/api/reviews", json=self.body, headers=self.headers)
+        event = next(event for record in captured.records
+                     if (event := json.loads(record.getMessage()))["event"] == "workbench_review_stream")
+        self.assertEqual({key: event.get(key) for key in ("outcome", "error_type", "dependency", "upstream_status",
+                                                         "upstream_code")},
+                         {"outcome": "backend_unavailable", "error_type": "UpstreamError", "dependency": "foundry",
+                          "upstream_status": 424, "upstream_code": "session_not_ready"})
+        self.assertNotIn("private", " ".join(captured.output))
+
     def test_review_stream_emits_keepalive_comments_while_waiting(self):
         async def slow_review(agent, prompt, thread=None, usage=None, on_event=None):
             await asyncio.sleep(0.06)
@@ -886,7 +903,8 @@ class StreamingReviewTests(CapturedLabLogs, unittest.TestCase):
 
         async def exercise():
             gate = RateGate(20, 1)
-            reviews = ChatReviews(self.settings, {}, self.gateway, AsyncMock(), gate, MagicMock())
+            reviews = ChatReviews(self.settings, {}, self.gateway, AsyncMock(), gate, MagicMock(),
+                                  availability=AsyncMock())
             self.gateway.review.side_effect = blocking_review
             await gate.slots.acquire()
             from app import _SlotLease
@@ -1442,7 +1460,7 @@ class FoundryGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         ])
         from app import _SlotLease
         gate = RateGate(20, 1)
-        reviews = ChatReviews(settings, {}, gateway, AsyncMock(), gate, MagicMock())
+        reviews = ChatReviews(settings, {}, gateway, AsyncMock(), gate, MagicMock(), availability=AsyncMock())
         await gate.slots.acquire()
         lease = _SlotLease(gate.slots)
         fake_request = SimpleNamespace(state=SimpleNamespace(request_id="req-turn2"))
@@ -1681,6 +1699,183 @@ class FoundryGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
                 self.assertEqual([call.args for call in agents.delete_session.await_args_list],
                                  [("case", session) for session in deleted])
                 self.assertEqual(gateway._sessions.get(("chat", "case"), (None,))[0], cached)
+
+    async def test_a_reused_session_that_fails_is_replaced_once_by_a_new_one(self):
+        class UpstreamError(Exception):
+            def __init__(self, status=None, body=None, code=None):
+                super().__init__("Private upstream detail")
+                self.status_code, self.body, self.code = status, body, code
+
+        history = [{"role": "user", "content": "Private question"}, {"role": "assistant", "content": "Finding"},
+                   {"role": "user", "content": "Follow up"}]
+        gone = UpstreamError(404, code="session_not_found")
+        cases = {
+            "session gone": (gone, None, True),
+            "server error": (UpstreamError(500), None, True),
+            "error inside the stream": (UpstreamError(body={"code": "server_error"}), None, True),
+            "new session fails too": (gone, gone, True),
+            "signed out": (UpstreamError(401), None, False),
+            "forbidden": (UpstreamError(403), None, False),
+            "rate limited": (UpstreamError(429), None, False),
+            "rate limited inside the stream": (UpstreamError(body={"code": "rate_limit_exceeded"}), None, False),
+            "upstream timeout": (UpstreamError(504), None, False),
+            "content filter": (UpstreamError(400, code="content_filter"), None, False),
+            "slow": (TimeoutError(), None, False),
+        }
+        for name, (problem, second_problem, retried) in cases.items():
+            with self.subTest(name):
+                gateway, client, modules = self.session_gateway([("completed", "s1")])
+                reply = SimpleNamespace(status="completed", output_text="Recovered", model_dump=lambda: {"output": []},
+                                        model_extra={"agent_session_id": "s2"})
+                with modules, self.assertLogs("uvicorn.error", level="INFO") as logs:
+                    agents = self.warm_agents(gateway)
+                    await gateway.review({"agent": "case"}, "First", thread="chat")
+                    client.responses.create.side_effect = [problem, second_problem or reply]
+                    if retried and second_problem is None:
+                        self.assertEqual((await gateway.review({"agent": "case"}, history, thread="chat"))[1], "Recovered")
+                    else:
+                        with self.assertRaises(type(problem)):
+                            await gateway.review({"agent": "case"}, history, thread="chat")
+                    await asyncio.gather(*gateway._discarding)
+                self.assertEqual(self.sent_sessions(client), [None, "s1", None] if retried else [None, "s1"])
+                self.assertEqual(client.responses.create.await_args.kwargs["input"], history)
+                agents.delete_session.assert_awaited_once_with("case", "s1")
+                self.assertEqual(gateway._sessions.get(("chat", "case"), (None,))[0],
+                                 "s2" if retried and second_problem is None else None)
+                events = [json.loads(record.getMessage()) for record in logs.records]
+                retries = [event for event in events if event["event"] == "workbench_session_retry"]
+                self.assertEqual(len(retries), int(retried))
+                if problem is gone:
+                    self.assertEqual(retries, [{"event": "workbench_session_retry", "agent": "case",
+                                                "error_type": "UpstreamError", "upstream_status": 404,
+                                                "upstream_code": "session_not_found"}])
+                self.assertNotIn("Private", " ".join(logs.output))
+
+    async def test_rejected_hosted_history_is_retried_as_text_without_a_session(self):
+        class InvalidValueError(Exception):
+            status_code = 400
+            code = "invalid_value"
+
+        history = [
+            {"role": "user", "content": "When did the outage start?"},
+            {"role": "assistant", "content": "It started at 09:00 UTC."},
+            {"role": "user", "content": "Give me the time again."},
+        ]
+        final = SimpleNamespace(status="completed", output_text="09:00 UTC", model_dump=lambda: {"output": []},
+                                model_extra={"agent_session_id": "s2"}, model="", usage=None)
+
+        async def reply(**kwargs):
+            if isinstance(kwargs["input"], list) or kwargs.get("extra_body"):
+                raise InvalidValueError("Private upstream detail")
+
+            async def stream():
+                yield SimpleNamespace(type="response.completed", response=final)
+            return stream()
+
+        for kind, reuse in (("hosted", True), ("hosted", False), ("prompt", False)):
+            with self.subTest(kind=kind, reuse=reuse):
+                gateway, client, modules = self.session_gateway([])
+                client.responses.create.side_effect = reply
+                agent = {"agent": "case", "agent_kind": kind}
+                with modules, self.assertLogs("uvicorn.error", level="INFO") as logs:
+                    agents = self.warm_agents(gateway)
+                    if reuse:
+                        gateway._keep_session(("chat", "case"), "s1", time.monotonic())
+                    if kind == "prompt":
+                        with self.assertRaises(InvalidValueError):
+                            await gateway.review(agent, history, thread="chat", on_event=AsyncMock())
+                    else:
+                        status, text, _ = await gateway.review(agent, history, thread="chat", on_event=AsyncMock())
+                        self.assertEqual((status, text), ("completed", "09:00 UTC"))
+                    await asyncio.gather(*gateway._discarding)
+                calls = client.responses.create.await_args_list
+                self.assertEqual(calls[0].kwargs["input"], history)
+                if kind == "prompt":
+                    self.assertEqual(len(calls), 1)
+                else:
+                    self.assertEqual(self.sent_sessions(client), ["s1" if reuse else None, None])
+                    self.assertEqual(
+                        calls[1].kwargs["input"],
+                        "Conversation history (previous turns, oldest first):\n\n"
+                        "User:\nWhen did the outage start?\n\nAssistant:\nIt started at 09:00 UTC.\n\n"
+                        "Current user message:\nGive me the time again.",
+                    )
+                    self.assertEqual(gateway._sessions[("chat", "case")][0], "s2")
+                if reuse:
+                    agents.delete_session.assert_awaited_once_with("case", "s1")
+                else:
+                    agents.delete_session.assert_not_awaited()
+                self.assertNotIn("Private upstream detail", " ".join(logs.output))
+
+    async def test_a_new_session_retry_that_returns_incomplete_does_not_retry_again(self):
+        class MissingSessionError(Exception):
+            status_code = 404
+            code = "session_not_found"
+
+        gateway, client, modules = self.session_gateway([])
+        client.responses.create.side_effect = [
+            MissingSessionError(),
+            SimpleNamespace(status="failed", output_text="", model_dump=lambda: {"output": []}, model="", usage=None),
+        ]
+        history = [
+            {"role": "user", "content": "First question"},
+            {"role": "assistant", "content": "First answer"},
+            {"role": "user", "content": "Follow up"},
+        ]
+        with modules:
+            self.warm_agents(gateway)
+            gateway._keep_session(("chat", "case"), "s1", time.monotonic())
+            status, text, _ = await gateway.review({"agent": "case"}, history, thread="chat")
+            await asyncio.gather(*gateway._discarding)
+        self.assertEqual((status, text), ("failed", ""))
+        self.assertEqual(self.sent_sessions(client), ["s1", None])
+
+    async def test_a_reused_session_is_not_replaced_after_output_reached_the_page(self):
+        class UpstreamError(Exception):
+            status_code = 500
+
+        async def stream(event):
+            yield event
+            raise UpstreamError("Private upstream detail")
+
+        for event in (
+            SimpleNamespace(type="response.output_text.delta", delta="Partial"),
+            SimpleNamespace(type="response.output_item.added", item={"type": "function_call", "name": "lookup"}),
+        ):
+            with self.subTest(event.type):
+                gateway, client, modules = self.session_gateway([("completed", "s1")])
+                seen = AsyncMock()
+                with modules:
+                    self.warm_agents(gateway)
+                    await gateway.review({"agent": "case"}, "First", thread="chat")
+                    client.responses.create.side_effect = [stream(event)]
+                    with self.assertRaises(UpstreamError):
+                        await gateway.review({"agent": "case"}, "Follow up", thread="chat", on_event=seen)
+                    await asyncio.gather(*gateway._discarding)
+                seen.assert_awaited_once()
+                self.assertEqual(self.sent_sessions(client), [None, "s1"])
+
+    async def test_a_first_message_stream_error_on_a_warm_session_gets_a_new_session(self):
+        async def stream(*events):
+            for event in events:
+                yield event
+
+        final = SimpleNamespace(status="completed", output_text="Recovered", model_dump=lambda: {"output": []},
+                                model_extra={"agent_session_id": "s2"}, model="", usage=None)
+        gateway, client, modules = self.session_gateway([])
+        client.responses.create.side_effect = [
+            stream(SimpleNamespace(type="error", code="server_error", message="Private upstream detail")),
+            stream(SimpleNamespace(type="response.completed", response=final)),
+        ]
+        with modules:
+            self.warm_agents(gateway)
+            gateway.warm_session({"agent": "case"}, self.WARM_THREAD)
+            await asyncio.gather(*gateway._warming.values())
+            _, text, _ = await gateway.review(
+                {"agent": "case"}, "Review", thread=self.WARM_THREAD, on_event=AsyncMock())
+            await asyncio.gather(*gateway._discarding)
+        self.assertEqual(text, "Recovered")
+        self.assertEqual(self.sent_sessions(client), ["warm-1", None])
 
     async def test_eviction_recovers_without_history_loss_and_logs_only_counts(self):
         gateway, client, modules = self.session_gateway([("completed", f"private-session-{i}") for i in range(6)])
@@ -2703,7 +2898,7 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
             {"enabled": False, "id": "auto", "label": "Auto-route", "targets": []},
         )
         rejected = single.post("/api/reviews", json={"agent_id": "auto", "input": "Check this"}, headers=self.headers)
-        self.assertEqual((rejected.status_code, rejected.json()["error"]), (400, "invalid_request"))
+        self.assertEqual((rejected.status_code, rejected.json()["error"]), (409, "auto_route_unavailable"))
 
     def test_warm_endpoint_accepts_auto_route_only_when_it_is_enabled(self):
         self.gateway.warm_session = MagicMock(return_value="warming")
@@ -2712,7 +2907,7 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
             replace(self.settings, visible_agents=("customer-support-escalation",)), self.gateway
         ))
         rejected = single.post("/api/warm", json=body, headers=self.headers)
-        self.assertEqual((rejected.status_code, rejected.json()["error"]), (400, "invalid_request"))
+        self.assertEqual((rejected.status_code, rejected.json()["error"]), (409, "auto_route_unavailable"))
         self.gateway.warm_session.assert_not_called()
         accepted = self.client.post("/api/warm", json=body, headers=self.headers)
         self.assertEqual((accepted.status_code, accepted.json()), (202, {"status": "warming"}))

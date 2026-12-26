@@ -13,6 +13,7 @@ export function AgentSwitcher({
   selected,
   general = [],
   autoRoute,
+  autoRouteNote,
   ready,
   previews,
   previewNote,
@@ -26,6 +27,7 @@ export function AgentSwitcher({
   selected: string
   general?: SwitcherOption[]
   autoRoute?: SwitcherOption
+  autoRouteNote?: string
   ready: SwitcherOption[]
   previews: SwitcherOption[]
   previewNote: string
@@ -70,7 +72,7 @@ export function AgentSwitcher({
       title: 'Automatic routing',
       blurb: 'Picks the right specialist for each question automatically.',
       options: autoRoute ? visible([autoRoute]) : [],
-      note: '',
+      note: autoRouteNote ?? '',
     },
     {
       title: 'Ready agents',

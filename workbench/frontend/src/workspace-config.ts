@@ -10,7 +10,7 @@ import {
   type SignedInUser,
 } from './entra-access'
 import { safeObservabilityUrl, validPortal } from './foundry-links'
-import { requestJson } from './request'
+import { errorBody, requestJson } from './request'
 
 export type { AgentOwner, AuthMode, SignedInUser }
 
@@ -38,6 +38,13 @@ export type AutoRouteCapability = {
   id: string
   label: string
   targets: string[]
+}
+
+export type AgentAvailability = {
+  enabled_agent_ids: string[]
+  storage_available: boolean
+  can_manage: boolean
+  requires_operator_key: boolean
 }
 
 export type KnowledgeTierSummary = {
@@ -69,6 +76,7 @@ export type Config = {
   agents: Agent[]
   default_agent: string
   auto_route?: AutoRouteCapability
+  agent_availability?: AgentAvailability
   max_characters: number
   max_request_bytes: number
   max_history_turns: number
@@ -215,6 +223,22 @@ function validGuidance(value: unknown): boolean {
   )
 }
 
+function validAvailability(value: unknown): value is AgentAvailability {
+  return (
+    isObject(value) &&
+    Array.isArray(value.enabled_agent_ids) &&
+    value.enabled_agent_ids.every(
+      (id) => typeof id === 'string' && /^[\w-]{1,64}$/.test(id),
+    ) &&
+    new Set(value.enabled_agent_ids).size === value.enabled_agent_ids.length &&
+    typeof value.storage_available === 'boolean' &&
+    typeof value.can_manage === 'boolean' &&
+    typeof value.requires_operator_key === 'boolean' &&
+    (value.storage_available ||
+      (!value.enabled_agent_ids.length && !value.can_manage))
+  )
+}
+
 function parseConfig(value: unknown): Config {
   if (!value || typeof value !== 'object') throw new Error('Invalid config')
   const config = value as Config
@@ -266,9 +290,15 @@ function parseConfig(value: unknown): Config {
     new Set(config.agents.map((agent) => agent.id)).size !==
       config.agents.length ||
     !config.agents.some((agent) => agent.id === config.default_agent) ||
+    (config.agent_availability !== undefined &&
+      (config.mode !== 'private' ||
+        !validAvailability(config.agent_availability))) ||
     !validAutoRoute(
       config.auto_route,
-      new Set(config.agents.map((agent) => agent.id)),
+      new Set(
+        config.agent_availability?.enabled_agent_ids ??
+          config.agents.map((agent) => agent.id),
+      ),
     )
   )
     throw new Error('Invalid config')
@@ -285,6 +315,10 @@ export function useWorkspaceConfig() {
   const [config, setConfig] = useState<Config | null>(null)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
+  const retry = () => {
+    setError('')
+    setAttempt((previous) => previous + 1)
+  }
   useEffect(() => {
     const abort = new AbortController()
     let active = true
@@ -313,12 +347,55 @@ export function useWorkspaceConfig() {
       abort.abort()
     }
   }, [attempt])
-  return {
-    config,
-    error,
-    retry: () => {
-      setError('')
-      setAttempt((previous) => previous + 1)
-    },
+  async function changeAvailability(id: string, enabled: boolean, key: string) {
+    const { response, data } = await requestJson(
+      `/api/agent-availability/${encodeURIComponent(id)}`,
+      {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Workbench-Request': '1',
+          ...(key ? { 'X-Workbench-Creation-Key': key } : {}),
+        },
+        body: JSON.stringify({ enabled }),
+      },
+      AbortSignal.timeout(15000),
+    )
+    if (!response.ok) {
+      if (response.status === 403)
+        throw new Error(
+          'Only an authorized Lab operator can change Chat availability.',
+        )
+      if (errorBody(data).error === 'availability_conflict') {
+        retry()
+        throw new Error(
+          'Another operator changed availability. The list is refreshing; try again.',
+        )
+      }
+      if (response.status === 404) {
+        retry()
+        throw new Error(
+          'This agent is no longer ready. Refresh the agent list.',
+        )
+      }
+      throw new Error(
+        'Could not save Chat availability. Refresh the list before trying again.',
+      )
+    }
+    if (
+      !isObject(data) ||
+      !validAvailability(data.agent_availability) ||
+      !validAutoRoute(
+        data.auto_route,
+        new Set(data.agent_availability.enabled_agent_ids),
+      ) ||
+      !data.auto_route
+    )
+      throw new Error('Could not confirm Chat availability. Refresh the list.')
+    const { agent_availability, auto_route } = data
+    setConfig(
+      (current) => current && { ...current, agent_availability, auto_route },
+    )
   }
+  return { config, error, retry, changeAvailability }
 }

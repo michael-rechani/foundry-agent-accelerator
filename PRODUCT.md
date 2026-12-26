@@ -48,7 +48,9 @@ owner-scoped saved chats while keeping published agent setups shared.
 
 ## Capabilities and Constraints
 
-- Chat with four flagship specialists or **Let the Lab choose** (**Auto-Route**)
+- Chat with enabled flagship or Lab-published specialists. Operators opt in
+  agents from the **Agent library**; with two or more enabled standalone
+  specialists users can **Let the Lab choose** (**Auto-Route**)
   in `#chat`, streaming replies and folded tool activity live over Server-Sent
   Events (with JSON fallback). Auto-Route triages a bounded excerpt (`<= 400`
   chars, optionally backed by `cost`-mode `model-router-triage`) to dispatch

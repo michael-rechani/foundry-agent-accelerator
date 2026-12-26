@@ -136,6 +136,10 @@ def verify(client, *, check_storage=False, run_agent=False):
               "text": "Synthetic storage verification only; no agent was invoked.", "receipts": [], "elapsed_ms": 0}
     checks = ["private_configuration", "cached_dependencies"]
     if run_agent:
+        availability = config.get("agent_availability")
+        if availability is not None:
+            require(agent["id"] in availability["enabled_agent_ids"],
+                    "Enable the configured default agent for Chat in the Agent library before running this check")
         result = check_agent_response(client, agent, prompt)
         checks.append("agent_and_specialist_receipt" if agent.get("tools") else "agent_execution")
     if check_storage:

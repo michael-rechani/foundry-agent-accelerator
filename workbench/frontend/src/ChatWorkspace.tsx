@@ -74,6 +74,7 @@ export default function ChatWorkspace() {
     config,
     error: configError,
     retry: retryConfig,
+    changeAvailability,
   } = useWorkspaceConfig()
   const { view, setView } = useChatView(config)
   const reportList = useReportList(
@@ -117,8 +118,29 @@ export default function ChatWorkspace() {
     previewNote,
     previewOptions,
   } = useLibraryPreviews(config, view)
-  const autoRouteAgent = buildAutoRouteAgent(config)
-  const defaultTryAgent = autoRouteAgent?.id || config?.default_agent
+  const createdAgents = useCreatedAgents(config?.agent_creation)
+  const availableAgents: Agent[] = [
+    ...(config?.agents || []),
+    ...createdAgents.records
+      .map((record) => record.agent)
+      .filter((item): item is Agent => item !== null),
+  ]
+  const availability = config?.agent_availability
+  const enabledIds = new Set(availability?.enabled_agent_ids)
+  const chatAgents = availability
+    ? availableAgents.filter((item) => enabledIds.has(item.id))
+    : availableAgents
+  const autoRouteAgent = buildAutoRouteAgent(config, chatAgents)
+  const defaultTryAgent =
+    autoRouteAgent?.id ??
+    chatAgents.find((item) => item.id === config?.default_agent)?.id ??
+    chatAgents[0]?.id
+  const autoRouteNote =
+    availability && !autoRouteAgent
+      ? !availability.storage_available
+        ? 'Chat availability could not be loaded. Refresh the Agent library or ask your Lab operator.'
+        : 'Auto-Route needs at least two enabled agents that can answer directly.'
+      : undefined
   // Capture whether this session opened directly on #build so navigating to
   // sibling build tabs (#create/#created) never flips the active agent mid-chat.
   const [initialBuild] = useState(() => view === 'build')
@@ -132,13 +154,6 @@ export default function ChatWorkspace() {
   const [voiceTemplateId, setVoiceTemplateId] = useState<string | undefined>(
     undefined,
   )
-  const createdAgents = useCreatedAgents(config?.agent_creation)
-  const availableAgents: Agent[] = [
-    ...(config?.agents || []),
-    ...createdAgents.records
-      .map((record) => record.agent)
-      .filter((item): item is Agent => item !== null),
-  ]
   const [toast, setToast] = useState<{ text: string; tone: ToastTone } | null>(
     null,
   )
@@ -247,13 +262,8 @@ export default function ChatWorkspace() {
     if (busy || historyBusy || turns.length > 0 || draft.trim() !== '') return
     if (view === 'build' && designer && !isDesignerId(selected)) {
       conversation.reset(designer.id)
-    } else if (
-      view === 'chat' &&
-      isDesignerId(selected) &&
-      defaultTryAgent &&
-      defaultTryAgent !== selected
-    ) {
-      conversation.reset(defaultTryAgent)
+    } else if (view === 'chat' && isDesignerId(selected)) {
+      conversation.reset(defaultTryAgent ?? '')
     }
   })
   useEffect(() => {
@@ -276,9 +286,19 @@ export default function ChatWorkspace() {
     ? designer
     : autoRouteAgent && selected === autoRouteAgent.id
       ? autoRouteAgent
-      : (isPreview ? previewList : availableAgents).find(
+      : (isPreview ? previewList : chatAgents).find(
           (item) => item.id === selected,
         )
+  const chatAvailabilityNotice =
+    availability && !agent && !isPreview && !designing
+      ? selected
+        ? 'This agent is no longer available in Chat. Choose an enabled agent; your draft and messages are preserved.'
+        : !availability.storage_available
+          ? 'Chat availability is temporarily unavailable.'
+          : availability.can_manage
+            ? 'Enable an agent in the Agent library to start a chat.'
+            : 'Ask your Lab operator to enable an agent in the Agent library.'
+      : undefined
   const agentLabels = Object.fromEntries(
     availableAgents.map((item) => [item.agent, item.label]),
   )
@@ -295,7 +315,7 @@ export default function ChatWorkspace() {
         ].join(' '),
       }
     : undefined
-  const readyOptions = availableAgents.map((item) => ({
+  const readyOptions = chatAgents.map((item) => ({
     agent: item,
     detail: item.category,
   }))
@@ -442,6 +462,17 @@ export default function ChatWorkspace() {
     fromNewChatButton = false,
   ) {
     if (busy || historyBusy) return
+    if (
+      availability &&
+      agentId &&
+      agentId !== autoRouteAgent?.id &&
+      !isDesignerId(agentId) &&
+      !isPreviewId(agentId) &&
+      !enabledIds.has(agentId)
+    ) {
+      setView('library')
+      return
+    }
     const start = () => {
       resetConversation(agentId)
       // The sidebar button can be pressed from any view, so land in the box.
@@ -483,7 +514,7 @@ export default function ChatWorkspace() {
       setView('chat')
       return
     }
-    const target = defaultTryAgent || availableAgents[0]?.id
+    const target = defaultTryAgent
     if (!target) {
       setView('chat')
       return
@@ -652,8 +683,10 @@ export default function ChatWorkspace() {
     if (!config || busy || historyBusy) return
     const target = agentForDemo(
       scenario,
-      availableAgents,
-      createdAgents.records,
+      chatAgents,
+      availability
+        ? createdAgents.records.filter((item) => enabledIds.has(item.id))
+        : createdAgents.records,
       previewFor,
     )
     if (!target) {
@@ -755,7 +788,7 @@ export default function ChatWorkspace() {
           newChat(
             buildViews.includes(view) && designer
               ? designer.id
-              : defaultTryAgent || selected,
+              : defaultTryAgent || '',
             true,
             true,
           )
@@ -797,6 +830,7 @@ export default function ChatWorkspace() {
           scorecards={scorecardsState.scorecards}
           selected={selected}
           autoRouteOption={autoRouteOption}
+          autoRouteNote={autoRouteNote}
           readyOptions={readyOptions}
           previewOptions={previewOptions}
           previewNote={previewNote}
@@ -869,6 +903,7 @@ export default function ChatWorkspace() {
             view={view === 'create' ? 'create' : 'created'}
             requestedTemplate={requestedTemplate}
             chatBusy={busy || historyBusy}
+            canChat={availability ? (id) => enabledIds.has(id) : undefined}
             onView={(next) =>
               next === 'build' || next === 'create'
                 ? openBuild(next)
@@ -962,6 +997,14 @@ export default function ChatWorkspace() {
             autoRoute={autoRouteAgent}
             loading={!config}
             disabled={busy || historyBusy}
+            availability={availability}
+            autoRouteNote={autoRouteNote}
+            availabilityRefreshError={config ? configError : undefined}
+            onAvailability={changeAvailability}
+            onRefreshAvailability={() => {
+              retryConfig()
+              void createdAgents.refresh()
+            }}
             onChat={(item) => newChat(item.id, true)}
             onVoice={openVoiceFor}
             onTryExample={tryAgentExample}
@@ -1054,6 +1097,9 @@ export default function ChatWorkspace() {
           agentLabels={agentLabels}
           landing={view === 'chat' && selected === defaultTryAgent}
           onOpenLibrary={() => setView('library')}
+          availabilityNotice={
+            view === 'chat' ? chatAvailabilityNotice : undefined
+          }
           agentNotice={
             selected.startsWith('created-') && !agent && !createdAgents.loading
               ? createdAgents.error ||

@@ -60,6 +60,7 @@ export function ChatConversation({
   clean,
   agentLabels,
   agentNotice,
+  availabilityNotice,
   previewNotice,
   importError = '',
   onDismissImportError,
@@ -102,6 +103,7 @@ export function ChatConversation({
   clean: boolean
   agentLabels: Record<string, string>
   agentNotice: string
+  availabilityNotice?: string
   previewNotice: string
   importError?: string
   onDismissImportError?: () => void
@@ -159,6 +161,7 @@ export function ChatConversation({
     setAttachment,
     prefill,
   } = conversation
+  const { selected } = conversation
 
   // Per-revision voice-authored spec edits and accepted test-loop instructions.
   const [editedSpecs, setEditedSpecs] = useState<Record<string, AgentSpec>>({})
@@ -350,9 +353,13 @@ export function ChatConversation({
       selectedModel={selectedModel}
       remixName={importedBlueprint?.spec.name}
       onImportFile={plain ? onImportFile : undefined}
-      onAttach={setAttachment}
+      onAttach={(document) => {
+        if (document) conversation.pinSelection()
+        setAttachment(document)
+      }}
       onSelectModel={onSelectModel}
       onDraft={(value) => {
+        if (value) conversation.pinSelection()
         setDraft(value)
         if (!busy) setPending('')
       }}
@@ -379,6 +386,24 @@ export function ChatConversation({
       stage?.scrollTo({ top: 0 })
     })
   }
+
+  const unavailable = availabilityNotice && (
+    <div className={isEmpty ? 'chat-welcome simple' : 'chat-strip'}>
+      {isEmpty && (
+        <h1>
+          {config?.agent_availability?.storage_available && !selected
+            ? 'No agents enabled for Chat'
+            : 'Agent unavailable'}
+        </h1>
+      )}
+      <p className={isEmpty ? 'welcome-subtitle' : undefined} role="status">
+        {availabilityNotice}
+      </p>
+      <button type="button" className="inline-link" onClick={onOpenLibrary}>
+        Open Agent library
+      </button>
+    </div>
+  )
 
   return (
     <div
@@ -434,7 +459,8 @@ export function ChatConversation({
             )}
           </div>
         )}
-        {agentNotice && (
+        {!isEmpty && unavailable}
+        {agentNotice && !availabilityNotice && (
           <p className="creation-error" role="alert">
             {agentNotice}
           </p>
@@ -478,14 +504,17 @@ export function ChatConversation({
         )}
         {isEmpty ? (
           <div className="empty-chat-stage">
-            <ChatWelcome
-              agent={agent}
-              isPreview={isPreview}
-              inProgress={welcomeInProgress}
-              landing={showLanding}
-              importedBlueprint={importedBlueprint}
-            />
-            {composer}
+            {unavailable || (
+              <ChatWelcome
+                agent={agent}
+                isPreview={isPreview}
+                inProgress={welcomeInProgress}
+                landing={showLanding}
+                importedBlueprint={importedBlueprint}
+              />
+            )}
+            {(!availabilityNotice || !!draft || !!attachment || busy) &&
+              composer}
             <ChatStarters
               agent={agent}
               config={config}

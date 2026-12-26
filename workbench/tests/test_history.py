@@ -297,7 +297,7 @@ class HistoryTests(CapturedLabLogs, unittest.TestCase):
             create_app(replace(self.settings, visible_agents=("customer-support-escalation",)), AsyncMock(), self.store)
         )
         restricted.get("/api/conversations?cursor=second", headers=self.headers)
-        self.assertEqual(list(self.store.list.call_args.args[0]), ["customer-support-escalation"])
+        self.assertEqual(list(self.store.list.call_args.args[0]), ["customer-support-escalation", "auto"])
 
     def test_retired_agent_history_stays_readable_and_deletable_but_blocks_new_saves(self):
         retired_id = "22222222-2222-4222-8222-222222222222"

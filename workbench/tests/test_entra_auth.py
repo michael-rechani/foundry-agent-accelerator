@@ -575,7 +575,13 @@ class EntraAgentManagementTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCas
             self.assertEqual(listed.status_code, 200)
             self.assertEqual(len(listed.json()["items"]), 1)
 
-            # Chat endpoint succeeds for signed-in non-creators.
+            availability = f"/api/agent-availability/{ready['id']}"
+            denied = await client.put(availability, json={"enabled": True}, headers=reader_headers)
+            self.assertEqual((denied.status_code, denied.json()["error"]), (403, "entra_creator_required"))
+            enabled = await client.put(availability, json={"enabled": True}, headers=creator_headers)
+            self.assertEqual(enabled.status_code, 200, enabled.text)
+
+            # Chat endpoint succeeds for signed-in non-creators once the agent is enabled.
             chat = await client.post(
                 "/api/reviews",
                 json={"agent_id": ready["id"], "input": "Check APP-42 for missing approvals."},
