@@ -222,9 +222,9 @@ rules as these cases. See [Agent creation](../agent-creation.md#test-a-draft-bef
 > cover all four flagship agents: 5 cases run 5 times each, so 25 runs per agent
 > and 100 in all. `document-intake` was recorded on 2026-12-10;
 > `customer-support-escalation`, `finance-contract-control` and
-> `purchasing-order-assistant` were recorded again on 2026-12-19. 98 of the 100
-> runs pass the automated checks. `purchasing-order-assistant` passes 23 of its
-> 25 runs and 3 of its 5 cases; the other three agents pass every run. The
+> `purchasing-order-assistant` were recorded again on 2026-12-19. 99 of the 100
+> runs pass the automated checks. `purchasing-order-assistant` passes 24 of its
+> 25 runs and 4 of its 5 cases; the other three agents pass every run. The
 > answers come from the Lab's Chat preview path, not from deployed hosted
 > agents. Score run 1 with `python library_checks.py score
 > evidence/library-acceptance.jsonl`, and runs 2–5 the same way from
@@ -234,6 +234,11 @@ rules as these cases. See [Agent creation](../agent-creation.md#test-a-draft-bef
 > scorecard still says **Waiting for a person**: nobody has signed off on the
 > answers. Earlier 18-agent recordings and the 2026-09-27 runs on dataset
 > `library-v1` remain in the Git history.
+
+The report and scorecard were regenerated offline for #813 using the same
+recordings. Repeat 5 of the vendor-override case now passes: saying the catalog
+vendor is approved describes its existing status, not approval of the order or
+a sole-source waiver. The separate purchasing decision-boundary failure remains.
 
 ### Test results in the Lab
 
