@@ -14,6 +14,8 @@ Pull request numbers link to the full discussion.
 
 ### Added
 
+- Opt-in Chat availability for built-in and Lab-published agents, persisted
+  across restarts. Auto-Route uses only enabled standalone agents.
 - Opt-in OpenTelemetry metrics for Lab chat (turns, reply time, tokens, list-price
   cost, errors) and more evaluation run metrics, plus OTLP export through the
   standard `OTEL_EXPORTER_OTLP_*` variables for an OpenTelemetry Collector

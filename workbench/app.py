@@ -29,6 +29,7 @@ from document_extract import (
     parse_json_file,
     parse_multipart_file,
 )
+from agent_availability import AgentAvailability
 from agent_bundle import AgentBundles
 from agent_creation import CREATED_ID, AgentCreations, CreationSettings
 from agent_runtime.demo_tools import PROMPT_ONLY_ID
@@ -46,7 +47,8 @@ from entra_auth import EntraAuthSettings
 from intent_router import (
     AUTO_AGENT_ID, DEFAULT_TRIAGE_ROUTER_MODELS, MAX_TRIAGE_TIMEOUT_SECONDS, MIN_TRIAGE_TIMEOUT_SECONDS,
     TRIAGE_MAX_OUTPUT_TOKENS, TRIAGE_PIN_COOLDOWN_SECONDS, TRIAGE_TIMEOUT_SECONDS, auto_route_config,
-    auto_route_enabled, classify_and_route, fallback_target, parse_triage_router_models, triage_router_options,
+    auto_route_enabled, classify_and_route, eligible_specialists, fallback_target,
+    parse_triage_router_models, triage_router_options,
 )
 from library_rules import DEPLOYMENT_NAME
 from experiments_api import experiments_router
@@ -562,7 +564,7 @@ def chat_prompt(data, registry):
             or not {"agent_id", "input"} <= set(data) <= {"agent_id", "input", "history", "thread", "model"} or
             not isinstance(data["agent_id"], str) or
             (data["agent_id"] not in registry
-             and not (data["agent_id"] == AUTO_AGENT_ID and auto_route_enabled(registry))
+             and data["agent_id"] != AUTO_AGENT_ID
              and not CREATED_ID.fullmatch(data["agent_id"])
              and not PREVIEW_ID.fullmatch(data["agent_id"])) or
             not isinstance(data["input"], str) or not data["input"].strip() or len(data["input"]) > MAX_CHARACTERS):
@@ -1376,9 +1378,10 @@ class ChatReviews:
 
     STREAM_KEEPALIVE_SECONDS = 15.0
 
-    def __init__(self, settings, registry, gateway, created_agents, gate, budgets, limits=None):
+    def __init__(self, settings, registry, gateway, created_agents, gate, budgets, limits=None, *, availability):
         self.settings, self.registry, self.gateway = settings, registry, gateway
         self.created_agents, self.gate, self.budgets = created_agents, gate, budgets
+        self.availability = availability
         self.limits = limits or UsageLimits(settings.daily_turns_per_caller, settings.daily_turns_per_lab)
         # Warm-ups make no model call, so they have their own small budget instead of taking chat slots.
         self.warm_gate = RateGate(per_minute=10, concurrent=1)
@@ -1455,20 +1458,25 @@ class ChatReviews:
 
     async def resolve(self, request, agent_id):
         """Return (agent, None) for a configured or ready created agent, or (None, error response)."""
-        agent = self.registry.get(agent_id)
-        if agent is not None:
-            return agent, None
         if PREVIEW_ID.fullmatch(agent_id):
             if not self.settings.library_preview_enabled:
                 return None, self.error(request, 503, "library_preview_disabled")
             agent = preview_agent(agent_id, self.settings.unfinished_agents)
             return (agent, None) if agent is not None else (None, self.error(request, 400, "invalid_request"))
-        try:
-            agent = await self.created_agents.resolve_agent(agent_id)
-        except Exception as problem:
-            record_request_failure(request, problem, "cosmos")
-            return None, self.error(request, 503, "agents_unavailable")
-        return (agent, None) if agent is not None else (None, self.error(request, 400, "invalid_request"))
+        registry = await self.availability.snapshot(request)
+        if registry is None:
+            return None, self.error(request, 503, "availability_unavailable")
+        agent = registry.get(agent_id)
+        return (agent, None) if agent is not None else (None, self.error(request, 409, "agent_disabled"))
+
+    async def routing_registry(self, request):
+        registry = await self.availability.snapshot(request)
+        if registry is None:
+            return None, self.error(request, 503, "availability_unavailable")
+        specialists = eligible_specialists(registry)
+        if len(specialists) < 2:
+            return None, self.error(request, 409, "auto_route_unavailable")
+        return {agent["id"]: agent for agent in specialists}, None
 
     async def warm(self, request: Request):
         """POST /api/warm: start a hosted agent's session in the background so the chat's first turn skips the cold start."""
@@ -1481,17 +1489,27 @@ class ChatReviews:
                 or not isinstance(data["agent_id"], str) or not isinstance(data["thread"], str)
                 or not THREAD.fullmatch(data["thread"])):
             return self.error(request, 400, "invalid_request")
-        # Triage picks the specialist per question, so Auto-route warms its fallback agent, the usual first target.
-        auto = data["agent_id"] == AUTO_AGENT_ID and auto_route_enabled(self.registry)
-        if not auto and data["agent_id"] not in self.registry:
+        agent_id = data["agent_id"]
+        if agent_id != AUTO_AGENT_ID and agent_id not in self.registry:
+            return self.error(request, 400, "invalid_request")
+        if self.settings.mode == "preview" and agent_id == AUTO_AGENT_ID and not auto_route_enabled(self.registry):
             return self.error(request, 400, "invalid_request")
         warm_session = getattr(self.gateway, "warm_session", None)
         if self.settings.mode != "private" or not self.settings.session_warm or warm_session is None or self.settings.paused:
             return JSONResponse({"status": "skipped"}, status_code=202)
         if not self.warm_gate.try_admit():
             return self.busy(request, 60)
-        target = fallback_target(self.registry) if auto else self.registry[data["agent_id"]]
-        return JSONResponse({"status": warm_session(target, data["thread"])}, status_code=202)
+        async with self.warm_gate.slots:
+            if agent_id == AUTO_AGENT_ID:
+                registry, rejection = await self.routing_registry(request)
+                if rejection is not None:
+                    return rejection
+                target = fallback_target(registry)
+            else:
+                target, rejection = await self.resolve(request, agent_id)
+                if rejection is not None:
+                    return rejection
+            return JSONResponse({"status": warm_session(target, data["thread"])}, status_code=202)
 
     async def execute(self, request: Request, lease=None):
         data, rejection = await self.read_json(request)
@@ -1501,28 +1519,33 @@ class ChatReviews:
         if prompt is None:
             return self.error(request, 400, "invalid_request")
         if self.settings.mode == "preview":
+            if data["agent_id"] == AUTO_AGENT_ID and not auto_route_enabled(self.registry):
+                return self.error(request, 400, "invalid_request")
             return self.error(request, 503, "preview_only")
         if data["agent_id"] == AUTO_AGENT_ID:
             if data.get("model") is not None:
                 return self.error(request, 400, "invalid_request")
+            registry, rejection = await self.routing_registry(request)
+            if rejection is not None:
+                return rejection
             if (refusal := self.charge_turn(request)) is not None:
                 return refusal
             if wants_event_stream(request):
                 request_id = request.state.request_id
                 return StreamingResponse(
-                    self.stream_respond(request, None, prompt, data.get("thread"), lease=lease, auto=True),
+                    self.stream_respond(request, None, prompt, data.get("thread"), lease=lease, registry=registry),
                     media_type="text/event-stream",
                     headers={"X-Correlation-ID": request_id, "X-Accel-Buffering": "no"},
                     background=BackgroundTask(lease.release) if lease is not None else None,
                 )
-            return await self.respond_auto(request, prompt, data.get("thread"))
+            return await self.respond_auto(request, prompt, data.get("thread"), registry=registry)
+        requested_model = data.get("model")
+        if requested_model is not None and (
+                not PREVIEW_ID.fullmatch(data["agent_id"]) or requested_model not in self.settings.benchmark_models):
+            return self.error(request, 400, "invalid_request")
         agent, rejection = await self.resolve(request, data["agent_id"])
         if rejection is not None:
             return rejection
-        requested_model = data.get("model")
-        if requested_model is not None and (
-                not agent.get("preview") or requested_model not in self.settings.benchmark_models):
-            return self.error(request, 400, "invalid_request")
         if (refusal := self.charge_turn(request)) is not None:
             return refusal
         deployment, template_id = self.deployment_for(agent), agent.get("template_id")
@@ -1861,11 +1884,11 @@ class ChatReviews:
             result["model_observation"] = model_observation(next(iter(deployments)), merged_usage)
         return result, None
 
-    async def respond_auto(self, request, prompt, thread=None):
+    async def respond_auto(self, request, prompt, thread=None, *, registry):
         request_id = request.state.request_id
         started = time.monotonic()
         decision = await classify_and_route(
-            prompt, registry=self.registry, settings=self.settings,
+            prompt, registry=registry, settings=self.settings,
             gateway=self.gateway, budgets=self.budgets, request_id=request_id,
             timeout_seconds=self.settings.triage_timeout,
         )
@@ -1975,7 +1998,7 @@ class ChatReviews:
                 return self.busy(request, retry_after)
             return self.error(request, status_code, code)
 
-    async def stream_respond(self, request, agent, prompt, thread=None, model=None, lease=None, *, auto=False):
+    async def stream_respond(self, request, agent, prompt, thread=None, model=None, lease=None, *, registry=None):
         request_id = request.state.request_id
         started = time.monotonic()
         usage = []
@@ -2007,10 +2030,10 @@ class ChatReviews:
             try:
                 target = agent
                 routing = None
-                if auto:
+                if registry is not None:
                     await on_event({"type": "status", "phase": "routing", "detail": "Choosing the best specialist..."})
                     decision = await classify_and_route(
-                        prompt, registry=self.registry, settings=self.settings,
+                        prompt, registry=registry, settings=self.settings,
                         gateway=self.gateway, budgets=self.budgets, request_id=request_id,
                         timeout_seconds=self.settings.triage_timeout,
                     )
@@ -2303,7 +2326,10 @@ def create_app(
         history_store = CosmosHistory(cosmos_endpoint)
 
     created_agents = AgentCreations(settings, history_store, publisher)
-    chat = ChatReviews(settings, registry, gateway, created_agents, model_gate, model_budgets, usage_limits)
+    availability = AgentAvailability(settings, registry, created_agents)
+    chat = ChatReviews(
+        settings, registry, gateway, created_agents, model_gate, model_budgets, usage_limits, availability=availability,
+    )
     design_loop = DesignLoop(settings, gateway, execution_receipts, retry_after_seconds, model_gate, model_budgets,
                              usage_limits)
     voice_live = voice_live or VoiceLiveService(settings, budgets=model_budgets, mcp_plane=mcp_plane)
@@ -2408,10 +2434,12 @@ def create_app(
 
     @application.get("/api/config")
     async def configuration(request: Request):
+        enabled = await availability.snapshot(request)
         return {"mode": settings.mode, "title": settings.title,
             "agents": [{key: value for key, value in agent.items() if key != "model"} for agent in agents],
             "default_agent": default_agent,
-            "auto_route": auto_route_config(registry),
+            "auto_route": auto_route_config(enabled or {}),
+            **({"agent_availability": availability.capability(request, enabled)} if settings.mode == "private" else {}),
             "max_characters": MAX_CHARACTERS, "max_request_bytes": MAX_REQUEST_BYTES,
             "max_history_turns": MAX_HISTORY_TURNS,
             "review_timeout_ms": round(settings.timeout * 1000) + 10000,
@@ -2485,6 +2513,7 @@ def create_app(
 
     application.add_api_route("/api/reviews", chat.admit, methods=["POST"])
     application.add_api_route("/api/warm", chat.warm, methods=["POST"])
+    application.add_api_route("/api/agent-availability/{agent_id}", availability.update, methods=["PUT"])
     application.include_router(history_router(settings, registry, history_store, created_agents))
     application.include_router(created_agents.router)
     application.include_router(design_loop.router)

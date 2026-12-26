@@ -26,7 +26,8 @@ import httpx
 import uvicorn
 
 import app as lab
-from app import FoundryGateway, Settings, create_app
+from app import FoundryGateway, Settings
+from .availability_fixture import create_app_with_enabled_builtins as create_app
 from log_capture import CapturedLabLogs
 
 BUILT_PAGE = lab.ROOT / "static" / "index.html"

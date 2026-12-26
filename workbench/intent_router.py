@@ -186,9 +186,13 @@ class RoutingDecision:
         }
 
 
+def _has_delegates(agent: dict) -> bool:
+    return any(target != agent.get("agent") for target in (agent.get("tools") or {}).values())
+
+
 def eligible_specialists(registry: dict[str, dict]) -> list[dict]:
-    """Visible standalone specialists eligible for direct dispatch (empty tools)."""
-    return [agent for agent in registry.values() if not agent.get("tools")]
+    """Standalone specialists may have local tools, but must not delegate to another agent."""
+    return [agent for agent in registry.values() if not _has_delegates(agent)]
 
 
 def auto_route_enabled(registry: dict[str, dict]) -> bool:
@@ -211,7 +215,7 @@ def auto_route_config(registry: dict[str, dict]) -> dict:
 def fallback_target(registry: dict[str, dict]) -> dict:
     """Deterministic fallback: first visible coordinator, else first visible specialist."""
     for agent in registry.values():
-        if agent.get("tools"):
+        if _has_delegates(agent):
             return agent
     specialists = eligible_specialists(registry)
     if specialists:
@@ -423,7 +427,7 @@ async def classify_and_route(
     started = time.monotonic()
     specialists = eligible_specialists(registry)
     allowed = {agent["id"]: agent for agent in specialists}
-    has_coordinator = any(agent.get("tools") for agent in registry.values())
+    has_coordinator = any(_has_delegates(agent) for agent in registry.values())
     fallback_agent = fallback_target(registry)
 
     def make_fallback(

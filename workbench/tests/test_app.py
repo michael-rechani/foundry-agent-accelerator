@@ -16,11 +16,13 @@ import azure.ai.projects.models  # noqa: F401  Loaded before tests replace `open
 from agent_creation import CreationSettings
 from agent_templates import TEMPLATE_METADATA
 from app import (ChatReviews, FoundryGateway, RateGate, Settings, cache_policy, collapse_duplicate_hosted_reply,
-                 create_app, effective_tool_bindings, execution_receipts, load_agents, routed_agent_version)
+                 effective_tool_bindings, execution_receipts, load_agents, routed_agent_version)
 from library_preview import StreamTooLargeError
 from log_capture import CapturedLabLogs
 from request_guard import ContentFilterBlocked
 from verify_private import CheckError, SAMPLE_PROMPT, verify
+
+from .availability_fixture import create_app_with_enabled_builtins as create_app
 
 
 class ContentFilterError(Exception):
@@ -901,7 +903,8 @@ class StreamingReviewTests(CapturedLabLogs, unittest.TestCase):
 
         async def exercise():
             gate = RateGate(20, 1)
-            reviews = ChatReviews(self.settings, {}, self.gateway, AsyncMock(), gate, MagicMock())
+            reviews = ChatReviews(self.settings, {}, self.gateway, AsyncMock(), gate, MagicMock(),
+                                  availability=AsyncMock())
             self.gateway.review.side_effect = blocking_review
             await gate.slots.acquire()
             from app import _SlotLease
@@ -1457,7 +1460,7 @@ class FoundryGatewayTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         ])
         from app import _SlotLease
         gate = RateGate(20, 1)
-        reviews = ChatReviews(settings, {}, gateway, AsyncMock(), gate, MagicMock())
+        reviews = ChatReviews(settings, {}, gateway, AsyncMock(), gate, MagicMock(), availability=AsyncMock())
         await gate.slots.acquire()
         lease = _SlotLease(gate.slots)
         fake_request = SimpleNamespace(state=SimpleNamespace(request_id="req-turn2"))
@@ -2895,7 +2898,7 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
             {"enabled": False, "id": "auto", "label": "Auto-route", "targets": []},
         )
         rejected = single.post("/api/reviews", json={"agent_id": "auto", "input": "Check this"}, headers=self.headers)
-        self.assertEqual((rejected.status_code, rejected.json()["error"]), (400, "invalid_request"))
+        self.assertEqual((rejected.status_code, rejected.json()["error"]), (409, "auto_route_unavailable"))
 
     def test_warm_endpoint_accepts_auto_route_only_when_it_is_enabled(self):
         self.gateway.warm_session = MagicMock(return_value="warming")
@@ -2904,7 +2907,7 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
             replace(self.settings, visible_agents=("customer-support-escalation",)), self.gateway
         ))
         rejected = single.post("/api/warm", json=body, headers=self.headers)
-        self.assertEqual((rejected.status_code, rejected.json()["error"]), (400, "invalid_request"))
+        self.assertEqual((rejected.status_code, rejected.json()["error"]), (409, "auto_route_unavailable"))
         self.gateway.warm_session.assert_not_called()
         accepted = self.client.post("/api/warm", json=body, headers=self.headers)
         self.assertEqual((accepted.status_code, accepted.json()), (202, {"status": "warming"}))

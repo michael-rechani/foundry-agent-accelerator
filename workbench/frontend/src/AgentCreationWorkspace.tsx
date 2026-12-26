@@ -45,6 +45,7 @@ export function AgentCreationWorkspace({
   active,
   hasDesigner,
   chatBusy,
+  canChat,
   requestedTemplate,
   onView,
   onUse,
@@ -57,6 +58,7 @@ export function AgentCreationWorkspace({
   active: boolean
   hasDesigner: boolean
   chatBusy: boolean
+  canChat?: (id: string) => boolean
   requestedTemplate?: {
     id: string
     key: number
@@ -389,7 +391,9 @@ export function AgentCreationWorkspace({
           <p>
             {view === 'create'
               ? 'Pick a ready template or describe your job. You’ll review the name, instructions, and cost before creating in Foundry.'
-              : 'Real Microsoft Foundry agents published in this Lab. Open any ready agent in chat or inspect its setup.'}
+              : canChat
+                ? 'Inspect agents published in this Lab. Enable them for Chat in the Agent library.'
+                : 'Real Microsoft Foundry agents published in this Lab. Open any ready agent in chat or inspect its setup.'}
           </p>
         </div>
         {view === 'created' && (
@@ -542,6 +546,7 @@ export function AgentCreationWorkspace({
               templates={templates}
               busy={busy}
               chatBusy={chatBusy}
+              chatEnabled={canChat?.(selected.id)}
               operationRunning={operationRunning}
               pollPaused={pollPaused}
               publishEnabled={canPublish}

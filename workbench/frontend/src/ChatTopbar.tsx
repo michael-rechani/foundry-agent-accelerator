@@ -47,6 +47,7 @@ export function ChatTopbar({
   selected,
   generalOptions = [],
   autoRouteOption,
+  autoRouteNote,
   readyOptions,
   previewOptions,
   previewNote,
@@ -83,6 +84,7 @@ export function ChatTopbar({
   selected: string
   generalOptions?: SwitcherOption[]
   autoRouteOption?: SwitcherOption
+  autoRouteNote?: string
   readyOptions: SwitcherOption[]
   previewOptions: SwitcherOption[]
   previewNote: string
@@ -172,15 +174,20 @@ export function ChatTopbar({
             <AgentSwitcher
               label={
                 agent?.label ||
-                (selected.startsWith('created-')
-                  ? 'Agent unavailable'
-                  : config
-                    ? 'Loading agent'
-                    : 'Connecting')
+                (config?.agent_availability
+                  ? selected
+                    ? 'Agent unavailable'
+                    : 'Choose an agent'
+                  : selected.startsWith('created-')
+                    ? 'Agent unavailable'
+                    : config
+                      ? 'Loading agent'
+                      : 'Connecting')
               }
               selected={selected}
               general={generalOptions}
               autoRoute={autoRouteOption}
+              autoRouteNote={autoRouteNote}
               ready={readyOptions}
               previews={previewOptions}
               previewNote={previewNote}

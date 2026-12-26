@@ -94,6 +94,7 @@ export function useChatSubmit({
     busy,
     turns,
     selected,
+    pinSelection,
     thread,
     importedBlueprint,
     setBusy,
@@ -157,6 +158,7 @@ export function useChatSubmit({
   ) {
     if (!config || config.mode === 'preview' || !agent || busy || historyBusy)
       return
+    pinSelection()
     const abort = new AbortController()
     const started = performance.now()
     const startedAt = Date.now()

@@ -14,7 +14,7 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from entra_auth import SHARED_WORKSPACE, document_owned_by, owner_workspace
-from intent_router import AUTO_AGENT_ID, auto_route_enabled
+from intent_router import AUTO_AGENT_ID
 from library_preview import DESIGNER_ID, MAX_TOOL_ROUNDS, preview_agent
 from library_rules import DEPLOYMENT_NAME, REPORTED_MODEL_NAME
 from request_guard import MAX_CONVERSATION_BYTES, RateGate, RequestRejected, api_error, cosmos_failure, read_json_body, record_request_failure, request_allowed
@@ -264,7 +264,7 @@ class ConversationHistory:
     async def resolve(self, identifier, *, allow_retired=False):
         if identifier in self.registry:
             return self.registry[identifier]
-        if identifier == AUTO_AGENT_ID and auto_route_enabled(self.registry):
+        if identifier == AUTO_AGENT_ID:
             return {"id": AUTO_AGENT_ID, "auto": True}
         if identifier == DESIGNER_ID and self.settings.library_preview_enabled:
             return preview_agent(identifier)
@@ -345,9 +345,7 @@ class ConversationHistory:
         cursor = request.query_params.get("cursor")
         if cursor and len(cursor) > 8192:
             return history_error(request, 400, "invalid_cursor")
-        identifiers = list(self.registry)
-        if auto_route_enabled(self.registry):
-            identifiers.append(AUTO_AGENT_ID)
+        identifiers = [*self.registry, AUTO_AGENT_ID]
         if self.settings.library_preview_enabled:
             identifiers.append(DESIGNER_ID)
         if self.created_agents is not None:
@@ -359,7 +357,7 @@ class ConversationHistory:
             return await self.store.list(identifiers, cursor, owner_id=principal.principal_id)
         return await self.store.list(identifiers, cursor)
 
-    def _valid_auto_turn(self, turn, allowed_runtime_agents):
+    def _valid_auto_turn(self, turn, catalog):
         routing = turn.result.routing
         if routing is not None and routing.action == "clarify":
             return turn.result.agent == AUTO_AGENT_ID and routing.target_agent_id == AUTO_AGENT_ID
@@ -369,17 +367,12 @@ class ConversationHistory:
                 turn.result.agent == AUTO_AGENT_ID
                 and len(ids) >= 2
                 and len(set(ids)) == len(ids)
-                and all(agent_id in self.registry for agent_id in ids)
+                and all(agent_id in catalog for agent_id in ids)
                 and routing.target_agent_id == ids[0]
             )
-        if turn.result.agent not in allowed_runtime_agents:
-            return False
         if routing is not None:
-            return (
-                routing.target_agent_id in self.registry
-                and self.registry[routing.target_agent_id]["agent"] == turn.result.agent
-            )
-        return True
+            return catalog.get(routing.target_agent_id) == turn.result.agent
+        return turn.result.agent in catalog.values()
 
     async def save_conversation(self, request, identifier, existing, principal):
         try:
@@ -391,9 +384,16 @@ class ConversationHistory:
         if agent is None:
             return history_error(request, 400, "invalid_conversation")
         if agent.get("auto"):
-            allowed_runtime_agents = {item["agent"] for item in self.registry.values()}
+            # History can still be saved after an operator disables a target; this path does not execute it.
+            catalog = {identifier: item["agent"] for identifier, item in self.registry.items()}
+            if self.created_agents is not None:
+                catalog.update({
+                    document["id"]: document["runtime_name"]
+                    for document in await self.created_agents.records()
+                    if document["status"] == "ready"
+                })
             if any(
-                not self._valid_auto_turn(turn, allowed_runtime_agents)
+                not self._valid_auto_turn(turn, catalog)
                 for turn in conversation.turns
             ):
                 return history_error(request, 400, "invalid_conversation")

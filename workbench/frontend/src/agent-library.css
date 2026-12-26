@@ -83,6 +83,12 @@
   white-space: nowrap;
 }
 
+.library-availability-note {
+  margin: 0 0 16px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
 .library-empty {
   display: flex;
   align-items: center;

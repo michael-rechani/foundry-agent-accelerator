@@ -104,6 +104,7 @@ export function CreatedAgentDetail({
   templates,
   busy,
   chatBusy,
+  chatEnabled = true,
   operationRunning,
   pollPaused,
   publishEnabled,
@@ -120,6 +121,7 @@ export function CreatedAgentDetail({
   templates: AgentTemplate[]
   busy: boolean
   chatBusy: boolean
+  chatEnabled?: boolean
   operationRunning: boolean
   pollPaused: boolean
   publishEnabled: boolean
@@ -160,7 +162,7 @@ export function CreatedAgentDetail({
             }}
           >
             <ArrowRight size={16} />
-            Try in Chat
+            {chatEnabled ? 'Try in Chat' : 'Open Agent library'}
           </button>
         )}
       </div>
@@ -178,8 +180,10 @@ export function CreatedAgentDetail({
       )}
       {record.status === 'ready' && (
         <p className="creation-help">
-          Foundry reported an active runtime and the route was checked. Try it
-          in Chat to test its responses.
+          Foundry reported an active runtime and the route was checked.{' '}
+          {chatEnabled
+            ? 'Try it in Chat to test its responses.'
+            : 'Enable it in the Agent library to try it in Chat.'}
         </p>
       )}
       <dl className="creation-runtime">
