@@ -91,6 +91,11 @@ output "management_virtual_network_name" {
   value       = one(azurerm_virtual_network.jumpbox[*].name)
 }
 
+output "private_host_virtual_network_ids" {
+  description = "Private host VNets from private_host_virtual_networks (short name => resource ID). The Lab reads it from remote state to link its registry and Container Apps zones."
+  value       = module.private_host_network.private_host_virtual_network_ids
+}
+
 output "management_nat_gateway_name" {
   description = "Name of the shared management NAT gateway, or null when neither enable_management_nat_gateway nor enable_jumpbox is enabled."
   value       = one(azurerm_nat_gateway.jumpbox[*].name)

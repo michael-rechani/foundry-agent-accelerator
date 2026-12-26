@@ -12,10 +12,7 @@ resource "azurerm_private_dns_zone" "registry" {
 }
 
 resource "azurerm_private_dns_zone_virtual_network_link" "registry" {
-  for_each = var.private_registry_enabled ? {
-    workload   = data.azurerm_virtual_network.workload.id
-    management = data.azurerm_virtual_network.management.id
-  } : {}
+  for_each              = var.private_registry_enabled ? local.lab_dns_linked_networks : {}
   name                  = "registry-${each.key}"
   private_dns_zone_name = azurerm_private_dns_zone.registry[0].name
   resource_group_name   = local.resource_group_name

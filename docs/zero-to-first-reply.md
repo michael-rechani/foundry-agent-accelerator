@@ -55,7 +55,7 @@ flowchart TD
     B -- Yes --> C{"Does this subscription already<br/>hold an install of this repo?"}
     C -- Yes --> C1["Not this page. Use<br/>Adopt an existing platform"]
     C -- No --> D{"Do you have a private host in a VNet<br/>you can peer, with DNS for Azure<br/>private endpoints?"}
-    D -- Yes --> E["Path A: peer your VNet in bootstrap.<br/>Run stages 4 to 7 from that host."]
+    D -- Yes --> E["Path A: peer your VNet in bootstrap<br/>and list it in private_host_virtual_networks.<br/>Run stages 3 to 7 from that host."]
     D -- No --> F["Path B: apply the platform on local state,<br/>then build a private host."]
 ```
 
@@ -69,8 +69,10 @@ flowchart TD
    endpoints. The state account is private, so every stage after bootstrap
    needs one.
    - **Path A: you have one.** Its VNet gets peered to the state VNet and linked
-     to the shared blob DNS zone. See [stage 5](#5-work-from-a-private-host) for
-     what else its DNS must resolve.
+     to the shared blob DNS zone in stage 1. In stage 2 you also list it in
+     `private_host_virtual_networks`, so the platform peers it to the workload
+     VNet and links the other private DNS zones to it. See
+     [stage 5](#5-work-from-a-private-host).
    - **Path B: you have none.** The platform creates a management VNet. You
      apply the platform once on local state, then build a host in that VNet.
      This path has the most manual steps.
@@ -231,6 +233,7 @@ peered_virtual_network_ids = {
 ```
 
 Bootstrap adds two-way peering and links the shared blob zone to that VNet.
+Stage 2 connects the same VNet to the platform's other private zones.
 Don't link a VNet that already uses a different blob zone for the same
 namespace; see
 [Adopt an existing platform](../terraform/bootstrap/README.md#adopt-an-existing-platform).
@@ -256,6 +259,38 @@ backend file already exists.
 
 Use the same account, container and resource group as stage 1. On Path A, make
 this clean checkout on your private host and run stages 3 to 7 there.
+
+**Path A only: connect your host to the platform.** Add your host's VNet to the
+ignored `terraform/terraform.tfvars.json` that the script just wrote, using the
+same VNet ID as stage 1:
+
+```json
+"private_host_virtual_networks": {
+  "host": {
+    "id": "/subscriptions/<id>/resourceGroups/<rg>/providers/Microsoft.Network/virtualNetworks/<vnet>"
+  }
+}
+```
+
+The platform apply in stage 4 then adds two-way peering between that VNet and
+the workload VNet, and links every platform-owned private DNS zone (Foundry,
+Cosmos DB, AI Search, Key Vault, Azure Monitor) to it. The Lab stages read the
+same list from the platform's outputs and link the container registry and
+Container Apps zones too. Nothing is made public. The key (`host` here) is a
+short name of up to 30 lowercase letters, digits or hyphens, used in the link
+and peering names.
+
+- The host VNet's address space must not overlap the workload VNet
+  (`10.42.0.0/16` by default) or Azure rejects the peering.
+- Whoever runs stage 4 needs Network Contributor on the host VNet, because the
+  host side of the peering and the DNS links are written there.
+- If the host VNet already routes to the workload VNet (for example through a
+  hub you manage), add `"create_peering": false` next to `id`. Only the DNS
+  links are created then.
+- If your host's DNS doesn't use Azure-provided DNS (168.63.129.16) for its
+  VNet, for example a custom DNS server or a hub resolver, link the zones to the
+  VNet that resolver sits in instead, or forward the `privatelink.*` names and
+  the Container Apps domain to it.
 
 The three budget values are required: the script writes a monthly cost alert
 for the Lab's resource group. It is a delayed notification, not a spend cap.
@@ -329,14 +364,31 @@ nothing.
 Every later stage needs a host that resolves and reaches the state account, the
 registry, Foundry and the Lab's private address.
 
-**Path A.** Your host is already on a peered network. The repository links only
-the shared blob zone to peered VNets. The platform's other private zones
-(Foundry, Cosmos DB, container registry, AI Search) are linked only to the
-platform's own VNets. After stage 4, your host's DNS must therefore resolve
-those names to the platform's private endpoints itself, for example by linking
-the zones to your VNet or forwarding to a resolver that can. The repository
-doesn't script or document this yet. Stage 6 fails at the `image` stage with
-"can't reach the private registry" until it works.
+**Path A.** Your host is already on a peered network. Bootstrap linked the
+shared blob zone to it in stage 1, and the platform apply in stage 4 peered it
+to the workload VNet and linked the platform's other zones, because you listed
+it in `private_host_virtual_networks` in stage 2. If you skipped that, add it
+now and rerun `-Stage platform`. Check from the host before stage 6:
+
+```powershell
+nslookup <foundry-account>.services.ai.azure.com
+nslookup <cosmos-account>.documents.azure.com
+```
+
+Both must return private addresses in the workload VNet (`10.42.x.x` by
+default). The registry and Lab names resolve only
+after stage 6 creates their zones (`lab-foundation` and `lab`). Without the
+links, stage 6 fails at the `image` stage with "can't reach the private
+registry".
+
+> [!IMPORTANT]
+> The Lab's ingress accepts traffic only from the management subnet and any
+> configured gateway or Front Door ranges. A Path A host resolves the Lab's
+> private address but gets HTTP 403 from it, so the `verify` stage and a
+> browser on that host can't reach the Lab yet. Allowing another private range
+> is an IP allow rule that needs separate approval; see
+> [#841](https://github.com/michael-rechani/foundry-agent-accelerator/issues/841).
+> Until then, run `verify` and open the Lab from a host in the management VNet.
 
 Also migrate bootstrap's own state into its container, as in step 3 of Path B
 below, so it isn't left only on the machine that ran stage 1.

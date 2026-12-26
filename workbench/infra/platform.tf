@@ -35,6 +35,13 @@ locals {
   foundry_project_name = var.foundry_project_name != null ? var.foundry_project_name : try(local.platform_outputs.foundry_project_name, null)
   cosmos_account_name  = var.cosmos_account_name != null ? var.cosmos_account_name : try(local.platform_outputs.cosmos_account_name, null)
 
+  private_host_virtual_network_ids = var.private_host_virtual_network_ids != null ? var.private_host_virtual_network_ids : try(tomap(local.platform_outputs.private_host_virtual_network_ids), {})
+  # Workload and management keep their existing link names; host keys are prefixed so they can't collide.
+  lab_dns_linked_networks = merge(
+    { workload = data.azurerm_virtual_network.workload.id, management = data.azurerm_virtual_network.management.id },
+    { for key, id in local.private_host_virtual_network_ids : "host-${key}" => id },
+  )
+
   # The literal keeps an existing dev state planning until the platform root is applied once with the new output.
   monitor_private_link_scope_name = coalesce(var.monitor_private_link_scope_name, try(local.platform_outputs.monitor_private_link_scope_name, null), "ampls-aifnd-dev")
 }
