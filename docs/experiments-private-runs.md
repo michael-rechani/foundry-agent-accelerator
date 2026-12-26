@@ -3,7 +3,7 @@
 Do not run these from CI or from outside the Foundry private network. Use the
 approved Linux runner VM and a checkout of the reviewed commit staged through
 the [private runner artifact channel](private-deployment.md). Use synthetic
-data only. No role, VM, agent, or network setting is changed by this guide.
+data only. The runs do not publish agents or change network access.
 
 | Work | Scope | `experiments.py plan`: likely / upper estimate | Run caps |
 | --- | --- | --- | --- |
@@ -110,10 +110,9 @@ PYTHON
 esac
 ```
 
-From an authorized operator's shell, run the phases in order, using a new command
-name and evidence directory each time. Before calling Azure, verify the saved
-endpoint in the target account has public network access disabled and its
-private DNS works on the VM. Do not retry an uncertain execution.
+From an authorized operator's shell, confirm the private account and grant access
+once for the series. Verify the endpoint belongs to that account and resolves
+through private DNS on the VM.
 
 ```powershell
 $network = az resource show --ids $foundryAccountId --query properties.publicNetworkAccess -o tsv
@@ -123,7 +122,12 @@ if ($LASTEXITCODE -ne 0 -or $network -ne 'Disabled') { throw 'Foundry is not ver
 $grantId = az role assignment create --assignee-object-id $runnerPrincipalId `
   --assignee-principal-type ServicePrincipal --role 'Foundry User' --scope $foundryAccountId --query id -o tsv
 if ($LASTEXITCODE -ne 0 -or -not $grantId) { throw 'Temporary role was not granted' }
+```
 
+Run the phases in order, using a new command name and evidence directory each
+time. Do not retry an uncertain execution.
+
+```powershell
 $phase = 'judge' # then 'extended', then 'router'; review each result first
 $name = "experiments-$phase"
 az vm run-command create --subscription $subscription --resource-group $runnerGroup `
