@@ -374,9 +374,15 @@ describe('deltas', () => {
   it('compares the latest run with the average of the period before', () => {
     const base = fixturePoints({ runs: 1 })[0]
     const anchor = Date.parse(FIXTURE_NOW)
-    const run = (id: string, daysAgo: number, passRate: number | null) => ({
+    const run = (
+      id: string,
+      daysAgo: number,
+      passRate: number | null,
+      testSet = base.testSet,
+    ) => ({
       ...base,
       runId: id,
+      testSet,
       finishedAt: new Date(anchor - daysAgo * DAY).toISOString(),
       passRate,
     })
@@ -384,6 +390,7 @@ describe('deltas', () => {
       fixtureTrends([
         run('old-1', 50, 0.8),
         run('old-2', 40, 0.9),
+        run('different-set', 35, 0, 'other-questions'),
         run('new-1', 10, 0.5),
         run('new-2', 2, 0.95),
         run('new-3', 1, null),
@@ -394,7 +401,7 @@ describe('deltas', () => {
     assert.equal(kpis.passRate.delta?.text, '+10 pts')
     assert.equal(kpis.passRate.before, 2)
     assert.equal(kpis.runs.value, 3)
-    assert.equal(kpis.runs.delta?.text, '+1')
+    assert.equal(kpis.runs.delta?.text, 'No change')
     assert.equal(kpis.runs.delta?.tone, 'neutral')
   })
 
@@ -404,7 +411,7 @@ describe('deltas', () => {
     )
     const kpis = computeKpis(data, { ...filters, days: 7 }, UTC)
     assert.equal(kpis.passRate.delta, null)
-    assert.match(kpis.passRate.caption, /No earlier runs/)
+    assert.match(kpis.passRate.caption, /No comparable result/)
     assert.equal(kpis.runs.delta, null)
   })
 
