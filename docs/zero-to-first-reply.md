@@ -364,12 +364,10 @@ below, so it isn't left only on the machine that ran stage 1.
 3. Move the retained bootstrap state and inputs to that host over a secure
    channel, then migrate bootstrap's state into its container as described in
    [Move this root's own state into the container](../terraform/bootstrap/README.md#move-this-roots-own-state-into-the-container).
-4. Migrate the platform's local state into the container the same way. This is
-   a manual, reviewed step. `deploy.ps1` refuses to do it ("Automatic migration
-   is forbidden"), and the repository has no scripted procedure for it yet.
-   Later stages read the platform state from the container, so they can't run
-   until it's there. Keep recovery copies until you have verified the remote
-   state.
+4. Follow [Migrate fresh-install platform state](../terraform/README.md#migrate-fresh-install-platform-state)
+   for the reviewed migration and temporary state-writer approval. Later stages
+   read the platform state from the container, so do not continue until the
+   remote state is verified.
 5. Check that the state account, agent storage and Azure Monitor blob names
    resolve to private endpoints from the host, and that your Entra sign-in can
    read the state container.

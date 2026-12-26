@@ -116,12 +116,11 @@ runs only when you pass `-Stage bootstrap`.
    Azure Monitor blob names resolve through the shared zone to their private
    endpoints. Check actual connectivity and Entra access too; a private IP
    alone is not proof of reachability.
-6. Migrate bootstrap's state as described below. The platform's local state
-   needs the same move, but `deploy.ps1` refuses to do it ("Automatic migration
-   is forbidden") and this repository has no scripted procedure for it, so treat
-   it as a separately reviewed state-ownership change. Then rerun
-   `deploy.ps1 -Stage platform` **without** `-LocalState`. Keep protected
-   recovery copies until remote state is verified.
+6. Migrate bootstrap's state as described below, then follow
+   [Migrate fresh-install platform state](../README.md#migrate-fresh-install-platform-state).
+   These are separate, approved state moves. After verification, rerun
+   `deploy.ps1 -Stage platform` **without** `-LocalState` using the approved
+   writer and keep protected recovery copies.
 7. Continue from the private host with `-Stage lab-foundation,image,lab,verify`.
    Runner, identity, agent publication and billable smoke calls remain opt-in.
 

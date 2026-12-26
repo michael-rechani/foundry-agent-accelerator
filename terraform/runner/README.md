@@ -339,11 +339,17 @@ terraform -chdir=terraform/runner validate
 
 ## Remove the runner
 
-1. In GitHub, remove the runner under **Settings > Actions > Runners**.
-2. Switch `validate.yml` back to `ubuntu-24.04`.
-3. Run `terraform destroy -var-file=dev.tfvars` from an authorized environment.
-   Terraform sets `prevent_destroy` on the subnet, so plan its removal as a
-   separate approved step.
+1. Before removing the runner or disabling its network, complete the approved
+   [state-writer handoff](../../docs/remove-the-lab.md#hand-off-state-before-removing-the-runner)
+   so another private host can finish writing Terraform state. Stop runner jobs.
+2. Remove the runner under **Settings > Actions > Runners** and move any checks
+   still targeting it to an appropriate runner. Do not move private state jobs
+   to public runners.
+3. Have the approved operator follow the
+   [reviewed destroy-plan procedure](../../docs/remove-the-lab.md#review-and-apply-one-destroy-plan-at-a-time)
+   for this root with its retained `dev.tfvars`. Releasing `prevent_destroy`
+   on the subnet requires explicit review. Verify the retired runner's state
+   grant was revoked; it is not owned by this root.
 
 ## Related content
 

@@ -65,11 +65,31 @@ page said "about 23". The grep above counts 22.)
 The roots' READMEs say what to do instead of bypassing a guard: use a
 **separately reviewed deletion process**
 ([Bastion](../terraform/bastion/README.md), [runner](../terraform/runner/README.md#remove-the-runner)).
-In practice that means a reviewed change that removes the guard on exactly the
-resources you intend to delete, a saved destroy plan that someone checks, and
-an apply from the approved runner. The exact change for each resource isn't
-written down or tested. Don't use `terraform state rm`, targeted state edits or
-`-target` to get around a guard.
+Don't use `terraform state rm`, targeted state edits or `-target` to get around
+a guard.
+
+### Review and apply one destroy plan at a time
+
+1. For the current root only, prepare a reviewed maintenance commit that
+   removes `prevent_destroy` from the blocks scheduled for deletion. Name the
+   affected addresses and the environment in the review. Keep the resource
+   blocks, state addresses and unrelated guards intact. Do not roll the
+   unguarded configuration out to other environments.
+2. At the reviewed revision, verify the backend subscription and key, preserve
+   a protected state snapshot, and run `terraform plan -destroy -out=<protected-plan-path>`
+   from that root with its retained deployment inputs (pass `-var-file` for
+   inputs not loaded automatically). Use the approved runner
+   until the handoff below, then use the named operator on the independent
+   private host. For bootstrap's final plan, use the verified local backend.
+3. Have the owner review `terraform show <protected-plan-path>` and approve
+   the exact plan before running `terraform apply <protected-plan-path>` from
+   the same revision, root and approved identity. Stop if the plan would delete
+   shared resources, resources out of scope, or any dependency still needed by
+   a later root. Refresh approval if the plan or inputs change.
+4. Verify the root's resources and state after applying. Do not advance if the
+   apply was partial or the next root cannot still use its backend. Keep the
+   plans and backups access-restricted; never commit them or upload them to CI.
+   Leave guards intact in the normal deployment configuration.
 
 ## State and backends
 
@@ -122,31 +142,73 @@ After each one, check the remaining roots' plans still make sense.
    Bastion bills continuously while it exists, so remove it early if you stop
    partway. Its subnet lives in the platform's network.
 1. **Runner access and the runner** (`terraform/runner-plan-access`,
-   `terraform/runner`, `terraform/github-state-access`). Follow
-   [Remove the runner](../terraform/runner/README.md#remove-the-runner): remove
-   it in GitHub **Settings > Actions > Runners**, switch `validate.yml` back to
-   `ubuntu-24.04`, destroy, and plan the subnet removal as its own approved
-   step. The runner's subnet sits in the platform's management network, so it has
-   to go before the platform.
+   `terraform/runner`, `terraform/github-state-access`). Complete the state
+   handoff below first. The operator can then destroy the runner's plan-reader
+   grants and GitHub OIDC state access and follow
+   [Remove the runner](../terraform/runner/README.md#remove-the-runner).
+   The runner's subnet sits in the platform's management network, so it has to
+   go before the platform.
 1. **Platform** (`terraform/`). The Foundry account and project, model
    deployments, AI Search, Cosmos DB, storage, networking, private endpoints,
    DNS zones, the jumpbox and diagnostics. The roles in
    [permissions](permissions.md) go with them.
 1. **Bootstrap** (`terraform/bootstrap`). The state account, container, private
-   endpoint and the shared blob DNS zone. See
+   endpoint and the shared blob DNS zone. Move bootstrap state to a verified
+   local backend before planning deletion of the state store itself. See
    [Shared DNS ownership](../terraform/bootstrap/README.md#shared-dns-ownership)
    before you remove a zone other things might use.
 
 There's no `-Stage` in `deploy.ps1` for destroying anything.
 
-> [!IMPORTANT]
-> **Open problem: who writes state after the runner is gone?** The GitHub job on
-> the private runner is the default state writer, and any other writer needs a
-> documented exception ([state access](../terraform/github-state-access/README.md)).
-> But the runner has to be removed before the platform, and the platform and
-> bootstrap destroys still need a state writer. Nothing in the repo says how to
-> handle that. Before you start, the owner has to decide and document which
-> approved maintenance writer does the last steps, and for how long.
+### Hand off state before removing the runner
+
+**Recommended writer:** One named, owner-approved operator takes over from the
+private runner using a temporary **Storage Blob Data Contributor** grant scoped
+to the state container. Record approval, scope, host, expiry and revocation in
+the [maintenance-writer exception](../terraform/github-state-access/README.md#temporary-maintenance-writers).
+This policy is not approval for a live teardown.
+
+1. Use a private maintenance host whose path and DNS to the bootstrap blob
+   endpoint do not depend on the runner, platform network, jumpbox, or
+   platform-owned Private Endpoint or DNS link being deleted. Before touching
+   the runner, verify private DNS and HTTPS from that host and prove the
+   operator can read the approved keys and write and lease a disposable blob
+   in the same container. Check that the same identity has the separately
+   approved management permissions for the remaining roots. Keep the existing
+   `deployment_principal_id` pinned; switching state writers must not move the
+   owner's Foundry User assignment.
+2. Stop and drain Terraform jobs with state-write access. With the operator
+   verified, retire the runner and remove the managed identity's exact blob
+   grant. Inspect the actual assignment scope: bootstrap's
+   `state_contributor_object_ids` provisions account-scoped grants, whereas a
+   separately configured grant may be container-scoped. If the grant is
+   bootstrap-managed, record the approved early revocation as drift in the
+   teardown record and proceed to bootstrap destroy, not a normal bootstrap
+   apply that would recreate the grant. Do not re-enable the broad bootstrap
+   operator grant or remove anything belonging to another workload.
+3. Have the operator finish the remaining remote roots. If the handoff fails
+   or the grant expires, stop; restore verified private access and get renewed
+   owner approval before continuing. If the state account is shared with
+   another environment or workload, don't destroy it; verify the handback to
+   its approved writer and reconcile any bootstrap-managed grants separately.
+
+### Move bootstrap state off the backend before deleting it
+
+Once all dependent roots are finished, back up their state and bootstrap's
+authoritative remote state to protected storage. If bootstrap is already
+local, verify and back up that snapshot instead. In the initialized bootstrap
+working copy with the correct remote key, archive its ignored backend
+declaration outside the root, leaving the cached backend metadata in place.
+Run `terraform init -migrate-state` interactively from the bootstrap root with
+no remote backend arguments. Confirm only the copy **from Azure to the local
+default workspace**. Verify `terraform state pull` now reads from local state
+and that its lineage and resource inventory match the remote backup. Stop on
+any mismatch; do not delete the backend.
+
+Revoke the operator's temporary blob grant once remote access is no longer
+needed. Keep the local working state and backup on protected storage through
+the final reviewed bootstrap destroy. Don't destroy the state store while
+Terraform is still using it to save state.
 
 ## What is left behind
 
