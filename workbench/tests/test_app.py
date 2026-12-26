@@ -3499,6 +3499,7 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
         direct_req = next(e for e in direct_events if e.get("event") == "workbench_request")
         self.assertIsInstance(direct_req.get("specialist_ms"), int)
         self.assertNotIn("triage_ms", direct_req)
+        self.assertEqual((direct_req.get("agent"), direct_req.get("agent_kind")), (direct_body["agent"], "prompt"))
         self.assertNotIn("SENSITIVE-DIRECT-PROMPT", " ".join(direct_logs.output))
 
         # 2) Auto-Route direct turn (JSON + SSE): has total_ms, triage_ms, specialist_ms; omits specialists.
@@ -3518,15 +3519,28 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
         auto_req = next(e for e in auto_events if e.get("event") == "workbench_request")
         self.assertEqual(auto_req.get("triage_ms"), auto_body["timings"]["triage_ms"])
         self.assertEqual(auto_req.get("specialist_ms"), auto_body["timings"]["specialist_ms"])
+        self.assertEqual(auto_req.get("agent"), auto_body["agent"])
         self.assertNotIn("SENSITIVE-AUTO-PROMPT", " ".join(auto_logs.output))
 
-        auto_sse = self.client.post(
-            "/api/reviews",
-            json={"agent_id": "auto", "input": "Extract fields"},
-            headers={**self.headers, "Accept": "text/event-stream"},
-        )
+        with self.assertLogs("uvicorn.error", level="INFO") as auto_sse_logs:
+            auto_sse = self.client.post(
+                "/api/reviews",
+                json={"agent_id": "auto", "input": "Extract fields"},
+                headers={**self.headers, "Accept": "text/event-stream"},
+            )
         self.assertEqual(auto_sse.status_code, 200)
         auto_done = parse_sse_events(auto_sse.text)[-1][1]
+        stream_event = next(
+            json.loads(r.getMessage()) for r in auto_sse_logs.records
+            if r.getMessage().startswith("{") and json.loads(r.getMessage()).get("event") == "workbench_review_stream"
+        )
+        self.assertEqual(stream_event.get("agent"), auto_done["agent"])
+        self.assertIn(stream_event.get("agent_kind"), ("hosted", "prompt"))
+        stream_request = next(
+            json.loads(r.getMessage()) for r in auto_sse_logs.records
+            if r.getMessage().startswith("{") and json.loads(r.getMessage()).get("event") == "workbench_request"
+        )
+        self.assertNotIn("agent", stream_request)
         self.assertEqual(auto_done["timings"]["total_ms"], auto_done["elapsed_ms"])
         self.assertIsInstance(auto_done["timings"]["triage_ms"], int)
         self.assertIsInstance(auto_done["timings"]["specialist_ms"], int)

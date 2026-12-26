@@ -21,6 +21,11 @@ Pull request numbers link to the full discussion.
 - `router_version` in `model_router_deployment` and
   `model_router_triage_deployment` sets the Model Router's own version. It
   defaults to `2025-11-18`, so plans don't change (#768).
+
+  and the evaluations guide has a free Log Analytics query for per-agent health
+  of the hosted Lab agents, which continuous evaluation can't watch. It also
+  records that Lab chat can't feed a continuous evaluation rule (#742).
+
 - Opt-in Chat availability for built-in and Lab-published agents, persisted
   across restarts. Auto-Route uses only enabled standalone agents.
 - Opt-in OpenTelemetry metrics for Lab chat (turns, reply time, tokens, list-price
