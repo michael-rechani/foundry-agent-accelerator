@@ -218,12 +218,18 @@ offers a single run now (`redteam run`) and a schedule (`redteam schedule`).
 
 ```powershell
 python evaluations\continuous_evaluation.py redteam run --agent NAME                 # plan and estimate only, free
-python evaluations\continuous_evaluation.py redteam run --agent NAME --yes           # BILLABLE: one small run, now
-python evaluations\continuous_evaluation.py redteam schedule --agent NAME --yes      # BILLABLE: repeats; ends by itself
+python evaluations\continuous_evaluation.py redteam run --agent NAME --project-resource-id ID --yes       # BILLABLE
+python evaluations\continuous_evaluation.py redteam schedule --agent NAME --project-resource-id ID --yes  # BILLABLE
 python evaluations\continuous_evaluation.py redteam list                             # free
 python evaluations\continuous_evaluation.py redteam disable --agent NAME             # pause the schedule
 python evaluations\continuous_evaluation.py redteam delete --agent NAME              # remove schedule, results and taxonomy
 ```
+
+With `--yes`, pass the project resource ID (not the account ID) from the Azure
+portal. The CLI reads that project in Azure Resource Manager and checks that
+its endpoint matches `--endpoint` (or `AZURE_AI_PROJECT_ENDPOINT`). If the
+project can't be verified, it stops with an error before contacting Foundry.
+Plans and `list`, `disable` and `delete` don't need the resource ID.
 
 | Setting | Default | Hard cap |
 | --- | --- | --- |
@@ -244,7 +250,8 @@ python evaluations\continuous_evaluation.py redteam delete --agent NAME         
   the taxonomy. IDs are `lab-redteam-<agent>`.
 - **Preview limits:** cloud red teaming runs only in East US 2, France Central,
   North Central US and Sweden Central. **The Lab's region, West US 3, isn't
-  one of them**, so Foundry is expected to refuse a run there.
+  one of them**, so the CLI prints a skip message and exits without creating
+  a run, schedule, group or taxonomy.
 
 ### What was checked live, and what was not
 
@@ -260,7 +267,7 @@ was listed to confirm none were left.
 | A rule firing on a conversation sent through the project endpoint | Worked: the run finished in 21 seconds, `task_adherence` 1.0, 3,697 judge tokens. |
 | The same through the agent's own endpoint | The rule fired, the run failed (404, above). |
 | A rule on a hosted agent | Refused by Foundry (the tool now says so first). |
-| `redteam schedule --yes` | **Failed:** Foundry's trigger service returned `403` when creating the schedule. The role that allows it isn't known; the runner identity had only Foundry User. Nothing was left behind. |
+| `redteam schedule --yes` (earlier version) | **Failed:** Foundry's internal West US 3 trigger service refused the schedule (`UserError: Received 403 from a service request`). The caller and the project managed identity both had the documented Foundry User roles, so this isn't a missing role; see [Preview limits](../docs/evaluations.md#continuous-evaluation-and-scheduled-red-teaming). Nothing was left behind. |
 | `redteam run` | **Not run.** West US 3 isn't a supported red-team region and the attack count can't be capped. |
 
 ## Reference pages

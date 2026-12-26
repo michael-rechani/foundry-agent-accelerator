@@ -131,6 +131,9 @@ Pull request numbers link to the full discussion.
 
 ### Fixed
 
+- Cloud red-team runs and schedules now verify the configured Foundry project's
+  Azure region before creating anything and skip unsupported regions, including
+  the Lab's West US 3 ([#741](https://github.com/michael-rechani/foundry-agent-accelerator/issues/741)).
 - Tool input errors now go back to the model instead of the generic "Function
   failed", which stopped the Purchasing & Orders tool loop after three repeated
   mistakes

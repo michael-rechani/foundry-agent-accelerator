@@ -9,8 +9,8 @@ create command below with --yes. Nothing in CI, in Terraform or in the Lab creat
     python continuous_evaluation.py rule disable --agent NAME                                # pause it, keep it
     python continuous_evaluation.py rule delete --agent NAME                                 # remove it and its results
 
-    python continuous_evaluation.py redteam run --agent NAME --yes        # BILLABLE: one small red-team run, now
-    python continuous_evaluation.py redteam schedule --agent NAME --yes   # BILLABLE: repeat it; it ends itself
+    python continuous_evaluation.py redteam run --agent NAME --project-resource-id ID --yes        # BILLABLE
+    python continuous_evaluation.py redteam schedule --agent NAME --project-resource-id ID --yes   # BILLABLE
     python continuous_evaluation.py redteam list                          # free
     python continuous_evaluation.py redteam disable --agent NAME          # pause the schedule
     python continuous_evaluation.py redteam delete --agent NAME           # remove the schedule, results and taxonomy
@@ -40,6 +40,7 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit
 
 from foundry_evaluators import AGENT_CALL_TOKENS, EVALUATORS, JUDGE_CALL_TOKENS
 from library_rules import DEPLOYMENT_NAME
@@ -70,12 +71,19 @@ POLL_SECONDS = 10
 SETTLE_SECONDS = 120
 
 RED_TEAM_REGIONS = "East US 2, France Central, North Central US and Sweden Central"
+RED_TEAM_REGION_CODES = {"eastus2", "francecentral", "northcentralus", "swedencentral"}
+PROJECT_RESOURCE_ID = re.compile(
+    r"/subscriptions/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/resourceGroups/[A-Za-z0-9_.()-]+"
+    r"/providers/Microsoft\.CognitiveServices/accounts/[A-Za-z0-9-]+/projects/[A-Za-z0-9_-]+",
+    re.IGNORECASE,
+)
 PREVIEW = "Foundry marks this feature as a preview. Its settings, limits and prices can change."
 
 
 @dataclass(frozen=True)
 class Deps:
     open_client: Any
+    read_project: Any
     environ: Mapping
     clock: Any
     sleep: Any
@@ -151,19 +159,19 @@ def redteam_plan(args, evaluator_names, schedule, price):
              f"  checks: {', '.join(evaluator_names)}",
              "  size: Foundry decides how many attack prompts it makes and this tool can't set that number. "
              f"The estimate assumes {ASSUMED_ATTACK_ITEMS_PER_STRATEGY} per strategy, which is a guess.",
-             f"  one run, worst case: about {figures['assumed_items']} attack conversations x ({args.num_turns} agent turn(s) x "
+             f"  one run, estimated: {figures['assumed_items']} attack conversations x ({args.num_turns} agent turn(s) x "
              f"{AGENT_CALL_TOKENS:,} + {len(evaluator_names)} judge calls x {JUDGE_CALL_TOKENS:,}) = "
              f"{figures['tokens_per_run']:,} tokens, about {money(figures['tokens_per_run'], price)} at "
              f"${price:g} per 1M tokens (--price-per-million)"]
     if schedule:
         runs = math.ceil(args.ends_in_days / args.every_days)
         lines += [f"  schedule: every {args.every_days} day(s) at {args.hour:02d}:00 UTC, and it ends by itself in "
-                  f"{args.ends_in_days} day(s), so at most {runs} run(s): up to about {money(runs * figures['tokens_per_run'], price)}",
+                  f"{args.ends_in_days} day(s), so at most {runs} run(s): estimated {money(runs * figures['tokens_per_run'], price)}",
                   "  The taxonomy and the evaluation group are free to create; only a run costs money."]
     else:
         lines += [f"  it is cancelled if it is still running after {args.timeout_seconds} seconds, so a stuck run can't keep spending"]
-    lines += [f"  region: Foundry runs cloud red teaming only in {RED_TEAM_REGIONS}. This tool can't see your "
-              "project's region; in any other region Foundry refuses the run.",
+    lines += [f"  region: Foundry runs cloud red teaming only in {RED_TEAM_REGIONS}. "
+              "With --yes, pass --project-resource-id so the tool can verify the region before contacting Foundry.",
               f"  {PREVIEW}"]
     return lines
 
@@ -318,6 +326,55 @@ def endpoint_for(args, deps):
     return validate_endpoint(args.endpoint or deps.environ.get(ENV_ENDPOINT))
 
 
+def read_project_metadata(resource_id):
+    try:
+        from azure.core import PipelineClient
+        from azure.core.exceptions import AzureError
+        from azure.core.pipeline.policies import BearerTokenCredentialPolicy
+        from azure.core.rest import HttpRequest
+        from azure.identity import DefaultAzureCredential
+    except ImportError:
+        raise Stop("This needs the Azure SDK: pip install -r evaluations/requirements.txt", 2) from None
+
+    arm = "https://management.azure.com"
+    try:
+        with DefaultAzureCredential() as credential, PipelineClient(
+            base_url=arm, policies=[BearerTokenCredentialPolicy(credential, f"{arm}/.default")]
+        ) as client:
+            response = client.send_request(HttpRequest("GET", f"{arm}{resource_id}?api-version=2025-06-01"),
+                                           connection_timeout=15, read_timeout=30)
+            response.raise_for_status()
+            return response.json()
+    except AzureError as error:
+        status = getattr(error, "status_code", None)
+        detail = f"HTTP {status}" if status else type(error).__name__
+        raise Stop(f"Could not verify the project region in Azure ({detail}). "
+                   "Check Azure sign-in, project read access and --project-resource-id. Nothing was sent to Foundry.") from error
+
+
+def redteam_endpoint(args, deps):
+    endpoint = endpoint_for(args, deps)
+    resource_id = args.project_resource_id
+    if not resource_id or not PROJECT_RESOURCE_ID.fullmatch(resource_id):
+        raise Stop("With --yes, pass the Foundry project's Azure resource ID as --project-resource-id.", 2)
+    project = deps.read_project(resource_id)
+    endpoints = field(field(project, "properties"), "endpoints")
+    reported_endpoint = field(endpoints, "AI Foundry API")
+    configured = urlsplit(endpoint)
+    reported = urlsplit(validate_endpoint(reported_endpoint)) if isinstance(reported_endpoint, str) else None
+    if reported is None or (configured.hostname, configured.path) != (reported.hostname, reported.path):
+        raise Stop("Azure did not report the configured Foundry endpoint for --project-resource-id. "
+                   "Check that the project ID and endpoint refer to the same project.", 2)
+    region = field(project, "location")
+    if not isinstance(region, str) or not region.strip():
+        raise Stop("Azure did not report a project region. Nothing was sent to Foundry.", 2)
+    if region.casefold() not in RED_TEAM_REGION_CODES:
+        say(f"Skipped: cloud red teaming is unavailable in the project's Azure region ({region}). "
+            f"Supported regions: {RED_TEAM_REGIONS}. Nothing was sent to Foundry.")
+        return None
+    return endpoint
+
+
 def refuse_in_ci(args, deps):
     if args.yes and in_ci(deps.environ):
         raise Stop("This calls Foundry and costs money, so it never runs in CI.", 2)
@@ -454,7 +511,10 @@ def redteam_run(args, deps):
     judge = red_team_judge(args)
     if not gate(args, redteam_plan(args, checks_for(judge), False, args.price_per_million)):
         return 2
-    with deps.open_client(endpoint_for(args, deps)) as (project, client):
+    endpoint = redteam_endpoint(args, deps)
+    if endpoint is None:
+        return 0
+    with deps.open_client(endpoint) as (project, client):
         target, taxonomy_id, group_id = prepare_red_team(project, client, args, judge, deps)
         say(f"Starting the run on {args.agent} (this is where the cost starts).")
         run = client.evals.runs.create(
@@ -479,8 +539,11 @@ def redteam_schedule(args, deps):
     judge = red_team_judge(args)
     if not gate(args, redteam_plan(args, checks_for(judge), True, args.price_per_million)):
         return 2
+    endpoint = redteam_endpoint(args, deps)
+    if endpoint is None:
+        return 0
     schedule_id = redteam_id_for(args.agent)
-    with deps.open_client(endpoint_for(args, deps)) as (project, client):
+    with deps.open_client(endpoint) as (project, client):
         if find_by_id(project.beta.schedules.list(), schedule_id):
             raise Stop(f"{schedule_id} already exists. Delete it first: {one_line('redteam', args.agent, 'delete')}", 2)
         target, taxonomy_id, group_id = prepare_red_team(project, client, args, judge, deps)
@@ -613,6 +676,8 @@ def add_common(parser, *, agent_required=True, billable=False):
 
 
 def add_red_team_options(parser):
+    parser.add_argument("--project-resource-id", metavar="ID",
+                        help="the Foundry project's Azure resource ID (required with --yes for the region check)")
     parser.add_argument("--agent-version", metavar="N", help="the agent version to attack (default: the latest)")
     parser.add_argument("--strategies", nargs="+", choices=ATTACK_STRATEGIES, default=[ATTACK_STRATEGIES[0]], metavar="NAME",
                         help=f"attack strategies, from {', '.join(ATTACK_STRATEGIES)} (default {ATTACK_STRATEGIES[0]})")
@@ -648,7 +713,7 @@ def build_parser():
 
     red = areas.add_parser("redteam", help="red teaming in the cloud (preview)")
     actions = red.add_subparsers(dest="action", required=True)
-    run = actions.add_parser("run", help="BILLABLE: one small red-team run, now")
+    run = actions.add_parser("run", help="BILLABLE: one cloud red-team run, now")
     add_common(run, billable=True)
     add_red_team_options(run)
     run.add_argument("--timeout-seconds", type=whole_number(60, 3600), default=900, metavar="N",
@@ -668,13 +733,14 @@ def build_parser():
     return parser
 
 
-def main(argv=None, *, open_client=open_live, clock=time.monotonic, sleep=time.sleep, now=None, environ=None):
+def main(argv=None, *, open_client=open_live, read_project=read_project_metadata, clock=time.monotonic,
+         sleep=time.sleep, now=None, environ=None):
     args = build_parser().parse_args(argv)
     if hasattr(args, "strategies"):
         args.strategies = list(dict.fromkeys(args.strategies))
     environ = os.environ if environ is None else environ
     now = now or (lambda: datetime.datetime.now(datetime.timezone.utc))
-    deps = Deps(open_client, environ, clock, sleep, now)
+    deps = Deps(open_client, read_project, environ, clock, sleep, now)
     try:
         return HANDLERS[(args.area, args.action)](args, deps)
     except Stop as stop:
