@@ -81,9 +81,10 @@ resource "azurerm_cosmosdb_sql_container" "evaluation_runs" {
 
   depends_on = [data.azapi_resource.evaluation_cosmos_account]
 
+  # Cosmos always indexes the system id and _ts paths (used by ORDER BY c.id)
+  # and rejects /id/? as a custom included path.
   indexing_policy {
     indexing_mode = "consistent"
-    included_path { path = "/id/?" }
     excluded_path { path = "/*" }
   }
 }
