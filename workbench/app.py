@@ -881,6 +881,7 @@ class FoundryGateway:
                 had_history = isinstance(prompt, list)
                 options = {"extra_body": {"agent_session_id": leased[0]}} if leased else {}
                 emitted = False
+                retried = False
 
                 async def _forward(payload):
                     nonlocal emitted
@@ -905,22 +906,31 @@ class FoundryGateway:
                     return response, output, text, saw_text, diagnostics.get("error_code")
 
                 async def _invoke_first(diagnostics):
-                    nonlocal leased, reuse
+                    nonlocal leased, reuse, retried
                     try:
                         return await _invoke(prompt, options, diagnostics)
                     except Exception as problem:
+                        # A new session alone doesn't change the rejected history payload.
+                        rejected_history = (
+                            had_history and agent.get("agent_kind") != "prompt"
+                            and getattr(problem, "status_code", None) == 400
+                            and getattr(problem, "code", None) == "invalid_value"
+                        )
                         # Once anything reached the page, a second call would repeat text or tool activity.
-                        if not leased or emitted or not _worth_a_new_session(
+                        if emitted or (not leased and not rejected_history) or not _worth_a_new_session(
                             problem, had_history=had_history, rate_limited=bool(diagnostics.get("rate_limited")),
                         ):
                             raise
                         LOGGER.warning(json.dumps({
                             "event": "workbench_session_retry", "agent": agent.get("agent"), **failure_fields(problem),
+                            **({"retry_input": "flattened_history"} if rejected_history else {}),
                         }))
                     leased = None
-                    reuse = "retry_new_session"
+                    retried = True
+                    reuse = "retry_flattened" if rejected_history else "retry_new_session"
                     diagnostics.clear()
-                    return await _invoke(prompt, {}, diagnostics)
+                    retry_prompt = _flatten_hosted_history(prompt) if rejected_history else prompt
+                    return await _invoke(retry_prompt, {}, diagnostics)
 
                 first_diagnostics = {}
                 try:
@@ -951,7 +961,7 @@ class FoundryGateway:
                     )))
                     raise ModelBudgetWait(15)
 
-                if incomplete and had_history and not saw_text:
+                if incomplete and had_history and not saw_text and not retried:
                     LOGGER.warning(json.dumps(_hosted_incomplete_log(
                         agent, response, output,
                         had_history=had_history, reuse=reuse,

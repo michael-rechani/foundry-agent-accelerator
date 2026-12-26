@@ -134,6 +134,9 @@ Pull request numbers link to the full discussion.
   new session. Logs for streamed replies now include the error type and Foundry's
   status code
   ([#818](https://github.com/michael-rechani/foundry-agent-accelerator/pull/818)).
+- When Foundry rejects a hosted chat follow-up with `invalid_value`, the Lab
+  retries once with the conversation as plain text instead of resending the
+  same rejected history format. It won't attempt a third call.
 
 ### Removed
 
