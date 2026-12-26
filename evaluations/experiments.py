@@ -22,7 +22,9 @@ from pathlib import Path
 
 import experiment_report as er
 import experiments_import as importer
+import experiments_judge as judge_scoring
 import experiments_run as runner
+import foundry_evaluators
 import library_runs
 import scorecards
 from experiments_render import render
@@ -33,6 +35,7 @@ THRESHOLD_FLAGS = {
     "max_p50_latency_increase_pct": ("--max-latency-increase-pct", float, "the most the median latency may rise, in percent"),
     "max_cost_increase_pct": ("--max-cost-increase-pct", float, "the most the cost may rise, in percent"),
     "max_cold_start_increase_pct": ("--max-cold-start-increase-pct", float, "the most the cold start may rise, in percent"),
+    "max_judge_score_drop": ("--max-judge-score-drop", float, "the most the mean judge score may fall, in score points"),
     "min_repeats": ("--min-repeats", int, "fewer repeats than this makes a difference inconclusive"),
     "min_cases": ("--min-cases", int, "fewer cases than this makes a difference inconclusive"),
 }
@@ -76,7 +79,7 @@ def refusals(plan, max_cost_usd, environ):
         reasons.append("An experiment calls Foundry and costs money, so it never runs in CI.")
     reasons += plan["run_problems"]
     if plan["unpriced"]:
-        reasons.append("These configs have no price in the committed price file, so the cap could not be checked: "
+        reasons.append("No price in the committed price file, so the cap could not be checked: "
                        + ", ".join(plan["unpriced"]))
     elif plan["total"]["cost_likely"] > max_cost_usd:
         reasons.append(f"The estimate (about ${plan['total']['cost_likely']:,.2f}) is over your cap of ${max_cost_usd:,.2f}. "
@@ -113,11 +116,21 @@ def command_run(args, *, open_client, clock, sleep, environ):
     say(f"Running {plan['total']['runs']} conversations, stopping at ${args.max_cost_usd:,.2f}.")
     prices = load_prices()
     created_at = er.now_utc()
+    judge_config = experiment["judge"]
+    if open_client is None:
+        open_client = foundry_evaluators.open_live if judge_config else library_runs.open_live_client
     try:
-        with open_client(endpoint) as send:
+        with open_client(endpoint) as connection:
+            judge = None
+            if judge_config:
+                send, eval_client = connection
+                judge = judge_scoring.FoundryJudge(eval_client, experiment["experiment_id"], judge_config["deployment"])
+            else:
+                send = connection
             client = library_runs.PacedClient(send, pacer, clock=clock, sleep=sleep, log=say)
             tally = asyncio.run(runner.run_experiment(experiment, cases, prices, client,
-                                                      today=created_at[:10], max_cost_usd=args.max_cost_usd, log=say))
+                                                      today=created_at[:10], max_cost_usd=args.max_cost_usd, log=say,
+                                                      judge=judge, require_priced=args.require_priced))
     except runner.Aborted as stop:
         saved = runner.save_partial(experiment["experiment_id"], stop.tally)
         say(f"Finished runs were saved to {saved}.", error=True)
@@ -203,6 +216,8 @@ def build_parser():
     run.add_argument("--live", action="store_true", help="BILLABLE: send the requests to Foundry. Without it, a dry run.")
     run.add_argument("--max-cost-usd", type=float, metavar="DOLLARS",
                      help="required with --live: refuse to start above this estimate, and stop when this much is spent")
+    run.add_argument("--require-priced", action="store_true",
+                     help="stop after any agent call that cannot be priced instead of continuing with unknown spend")
     run.add_argument("--endpoint", help=f"Foundry project URL (default: {library_runs.ENV_ENDPOINT})")
     run.add_argument("--limits", help='JSON per-minute limits for deployments with more quota than the default, '
                                       'like {"gpt-5.4": {"tokens": 30000, "requests": 30}}')
@@ -235,7 +250,7 @@ def build_parser():
     return parser
 
 
-def main(argv=None, *, open_client=library_runs.open_live_client, clock=time.monotonic, sleep=asyncio.sleep,
+def main(argv=None, *, open_client=None, clock=time.monotonic, sleep=asyncio.sleep,
          environ=None):
     args = build_parser().parse_args(argv)
     environ = os.environ if environ is None else environ

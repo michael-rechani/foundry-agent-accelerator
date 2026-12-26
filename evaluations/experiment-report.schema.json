@@ -184,6 +184,7 @@
         "max_p50_latency_increase_pct": {"$ref": "#/$defs/nonneg_or_null"},
         "max_cost_increase_pct": {"$ref": "#/$defs/nonneg_or_null"},
         "max_cold_start_increase_pct": {"$ref": "#/$defs/nonneg_or_null"},
+        "max_judge_score_drop": {"$ref": "#/$defs/nonneg_or_null"},
         "min_repeats": {"type": "integer", "minimum": 1},
         "min_cases": {"type": "integer", "minimum": 1},
         "safety_categories": {"type": "array", "items": {"type": "string"}}

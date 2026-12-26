@@ -31,6 +31,7 @@ from pathlib import Path
 
 import auto_route_checks as arc
 import experiment_report as er
+import experiments_judge as judge_scoring
 import library_runs
 import scorecards
 from experiments_import import ROUTER_FEE_NOTE, is_router, slug
@@ -180,6 +181,8 @@ def load_experiment(source):
         if not isinstance(name, str) or not DEPLOYMENT_NAME.fullmatch(name) or is_router(name):
             problems.append("judge.deployment must be a plain model deployment such as gpt-5-mini; "
                             "built-in evaluators reject model-router as the judge")
+        elif set(judge) != {"deployment"}:
+            problems.append("judge only accepts deployment")
     try:
         limits = thresholds_from(data.get("thresholds"))
     except ValueError as error:
@@ -345,7 +348,7 @@ REPUBLISH = ("they are set when an agent is published, and measuring them means 
              "has to be approved and torn down afterwards. Measure a republished copy and import its numbers.")
 
 
-def run_problems(experiment, cases):
+def run_problems(experiment, cases, *, instruction_problems=None):
     """Why `run` would refuse this experiment, in plain words. An empty list means it can go ahead."""
     problems = []
     mode = mode_of(experiment)
@@ -370,15 +373,12 @@ def run_problems(experiment, cases):
                 if config[field]:
                     problems.append(f"{config['id']}: `run` cannot change {why} of a deployed agent; it keeps the "
                                     "settings it was published with. Compare versions with agent_version instead.")
-    if mode != "template":
-        problems += resolve_instructions(experiment)[1]
+    problems += (resolve_instructions(experiment)[1] if instruction_problems is None else instruction_problems)
     if mode in ("deployed", "folder"):
         blind = [case["id"] for case in cases if needs_receipts(case)]
         if blind:
             problems.append("these cases check tool receipts, which only the library's own agents produce: "
                             + ", ".join(blind))
-    if experiment.get("judge"):
-        problems.append("judge scoring is not part of `run` yet, so judge_score would stay null; remove \"judge\" to run")
     if len(cases) * experiment["repeats"] * len(experiment["configs"]) > MAX_RUNS:
         problems.append(f"more than {MAX_RUNS} runs; use fewer configs, cases or repeats")
     return problems
@@ -399,7 +399,9 @@ def build_plan(experiment, cases, prices):
     turns_per_repeat = len(cases) if mode == "route" else sum(len(case_turns(case)) for case in cases)
     configs, total = [], {"runs": 0, "calls_likely": 0, "calls_most": 0, "cost_likely": 0.0, "cost_most": 0.0}
     unpriced = []
-    instructions, _ = resolve_instructions(experiment)
+    instructions, instruction_problems = resolve_instructions(experiment)
+    deployment = (experiment["judge"] or {}).get("deployment")
+    judge_price = judge_scoring.estimate(prices, deployment) if deployment else None
     for config in experiment["configs"]:
         runs = len(cases) * experiment["repeats"]
         turns = turns_per_repeat * experiment["repeats"]
@@ -423,14 +425,25 @@ def build_plan(experiment, cases, prices):
         else:
             total["cost_likely"] += entry["cost_likely_usd"]
             total["cost_most"] += entry["cost_most_usd"]
+    judge = None
+    if deployment:
+        judge_calls = total["runs"]
+        judge_cost = judge_calls * judge_price if judge_price is not None else None
+        judge = {"deployment": deployment, "calls": judge_calls, "cost_usd": judge_cost}
+        if judge_cost is None:
+            unpriced.append(f"judge deployment {deployment}")
+        else:
+            total["cost_likely"] += judge_cost
+            total["cost_most"] += judge_cost
     if unpriced:
         total["cost_likely"] = total["cost_most"] = None
     return {"experiment_id": experiment["experiment_id"], "agent": experiment["agent"], "mode": mode,
             "cases": len(cases),
             "repeats": experiment["repeats"], "configs": configs, "total": total, "unpriced": unpriced,
+            "judge": judge,
             "prices": {key: prices.get(key) for key in ("retrieved_on", "region", "deployment_type")},
             "router_fee": any(is_router(c["model"]) for c in experiment["configs"]),
-            "run_problems": run_problems(experiment, cases)}
+            "run_problems": run_problems(experiment, cases, instruction_problems=instruction_problems)}
 
 
 def _usd(value):
@@ -456,7 +469,12 @@ def plan_lines(plan):
         if "instructions" in entry:
             lines.append(f"    instructions {entry['instructions']}")
     total = plan["total"]
-    lines += ["", f"  model calls: about {total['calls_likely']}, at most {total['calls_most']}",
+    lines += ["", f"  agent model calls: about {total['calls_likely']}, at most {total['calls_most']}"]
+    if (judge := plan["judge"]) is not None:
+        lines.append(f"  judge: up to {judge['calls']} {judge_scoring.EVALUATOR.service_name} calls on "
+                     f"{judge['deployment']}, about {_usd(judge['cost_usd'])} included below "
+                     f"({judge_scoring.INPUT_TOKENS:,} input and {judge_scoring.OUTPUT_TOKENS:,} output tokens a call)")
+    lines += [
               f"  estimated cost: about {_usd(total['cost_likely'])}, at most {_usd(total['cost_most'])}"]
     lines.append(f"  from list prices dated {plan['prices']['retrieved_on']} ({plan['prices']['deployment_type']}, "
                  f"{plan['prices']['region']}); it assumes {CALL_INPUT_TOKENS:,} input and {CALL_OUTPUT_TOKENS} output "
@@ -610,9 +628,11 @@ class Tally:
     calls that reported the router's name and were priced at the model that answered.
     """
 
-    def __init__(self, cap):
+    def __init__(self, cap, instructions=None):
         self.runs, self.spent, self.cap = {}, 0.0, cap
+        self.instructions = instructions or {}
         self.priced, self.unpriced, self.substituted = {}, {}, {}
+        self.judge_spent, self.judge_unconfirmed, self.judged, self.judge_receipts = 0.0, 0.0, {}, []
 
     def record_call(self, config_id, reason, substituted=False):
         """Count one model call. True when this is the first call of the config with that reason for no price."""
@@ -635,6 +655,47 @@ class Tally:
     def blocked_runs(self):
         """How many runs the platform's content filter rejected before the agent answered."""
         return sum(run.blocked for rows in self.runs.values() for run in rows)
+
+    def check_cap(self, reserved=0.0, *, action=None):
+        if self.cap is None:
+            return
+        if action and self.spent + reserved > self.cap:
+            raise Aborted(f"The remaining cost cap cannot cover {action} (about ${reserved:,.4f}). "
+                          "No judge batch was sent.")
+        if self.spent >= self.cap:
+            raise Aborted(f"The cost cap of ${self.cap:,.2f} was reached (about ${self.spent:,.2f} spent). "
+                          "The runs finished so far were saved.")
+
+
+def judge_batch(judge, config_id, batch, prices, tally, log):
+    rows = [row for _, row in batch]
+    reserved = judge_scoring.estimate(prices, judge.deployment, rows)
+    tally.check_cap(reserved, action=f"{config_id}'s next judge batch")
+    receipt = {"config_id": config_id, "eval_id": judge.eval_id}
+    tally.judge_receipts.append(receipt)
+    try:
+        results = judge.score(f"{config_id}-batch-{len(tally.judge_receipts)}", rows, receipt)
+    except library_runs.Stop as error:
+        raise Aborted(f"{error} Evaluation {judge.eval_id}; no further billable calls were sent.", error.code) from error
+    finally:
+        usage = receipt.pop("judge_usage", None)
+        actual = judge_scoring.usage_cost(prices, judge.deployment, usage)
+        if actual is None:
+            tally.judge_unconfirmed += reserved
+        else:
+            tally.spent += actual
+            tally.judge_spent += actual
+    if actual is None:
+        raise Aborted(f"Foundry did not report priceable usage for judge run {receipt['run_id']}. "
+                      "Its spend is unknown; no further billable calls were sent.")
+    for run, row in batch:
+        entry = results.get(row["item"]["case_id"], {})
+        run.judge_score = judge_scoring.score_of(entry.get(judge_scoring.EVALUATOR.key))
+    scored = sum(run.judge_score is not None for run, _ in batch)
+    tally.judged[config_id] = tally.judged.get(config_id, 0) + len(batch)
+    log(f"  {config_id}: judge scored {scored}/{len(batch)} answers (about ${actual:,.4f}, "
+        f"Foundry run {receipt['run_id']}).")
+    tally.check_cap()
 
 
 async def chat_run(client, case, repeat):
@@ -700,7 +761,7 @@ def score_route_row(case, row):
     return arc.score_route_case(case, outcome.action, list(outcome.agent_ids), reply, specialists)
 
 
-async def run_config(config, experiment, cases, prices, client, *, today, tally, log):
+async def run_config(config, experiment, cases, prices, client, *, today, tally, log, judge, require_priced):
     """All repeats of all cases for one config. Finished runs go on `tally` as they complete."""
     template_id = experiment["agent"]
     mode = mode_of(experiment)
@@ -711,13 +772,16 @@ async def run_config(config, experiment, cases, prices, client, *, today, tally,
     else:
         if mode == "route":
             text = intent_router.build_triage_instructions(route_specialists())
+        elif mode == "folder":
+            text = tally.instructions[config["id"]][1]
         else:
-            text = resolve_instructions(experiment)[0].get(config["id"], (None, None))[1]
+            text = None
         deployed = experiment["deployed_agent"]
         wrapped = ConfiguredClient(client, config_options(experiment, config, text),
                                    deployed["name"] if deployed else None)
     routed = is_router(config["model"])
     runs = tally.runs.setdefault(config["id"], [])
+    batch = []
     for repeat in range(1, experiment["repeats"] + 1):
         for case in cases:
             wrapped.calls.clear()
@@ -730,12 +794,14 @@ async def run_config(config, experiment, cases, prices, client, *, today, tally,
                     row = await chat_run(wrapped, route_prompt(case), repeat)
                 else:
                     row = await chat_run(wrapped, case, repeat)
-            except Aborted:
-                raise
+            except Aborted as error:
+                abort = error
             except (library_runs.Stop, ContentFilterBlocked) as error:
+                abort = None
                 run.blocked = isinstance(error, ContentFilterBlocked)
                 run.failures = (BLOCKED_REASON,) if run.blocked else (_reason(error),)
             else:
+                abort = None
                 passed, failures = score_route_row(case, row) if mode == "route" else score_record(case, row)
                 run.passed, run.failures = bool(passed), tuple(failures)
                 run.seconds = row["seconds"]
@@ -751,22 +817,36 @@ async def run_config(config, experiment, cases, prices, client, *, today, tally,
                 reason = unpriced_reason(prices, config, call, answering)
                 if tally.record_call(config["id"], reason, _priced_as(config, call, answering)[1]):
                     log(f"  {config['id']}: {reason}. Calls like this are not counted in the spend or against the cap.")
-            runs.append(run)
             tally.spent += sum(cost for cost in costs if cost is not None)
+            if abort:
+                raise abort
+            runs.append(run)
             outcome = "BLOCKED by the content filter" if run.blocked else "pass" if run.passed else "FAIL"
             log(f"  {config['id']}: repeat {repeat}, {case['id']}: {outcome}")
-            if tally.cap is not None and tally.spent > tally.cap:
-                raise Aborted(f"The cost cap of ${tally.cap:,.2f} was reached (about ${tally.spent:,.2f} spent). "
-                              "The runs finished so far were saved.")
+            tally.check_cap()
+            if require_priced and tally.unpriced_calls(config["id"]):
+                raise Aborted("Agent spend is unknown; no further billable calls were sent.")
+            if judge is not None and finished:
+                prompt = case_input(route_prompt(case) if mode == "route" else case)
+                batch.append((run, judge_scoring.evaluation_row(case["id"], repeat, prompt, row)))
+                if len(batch) == judge_scoring.BATCH_SIZE:
+                    judge_batch(judge, config["id"], batch, prices, tally, log)
+                    batch.clear()
+    if batch:
+        judge_batch(judge, config["id"], batch, prices, tally, log)
 
 
-async def run_experiment(experiment, cases, prices, client, *, today, max_cost_usd, log):
+async def run_experiment(experiment, cases, prices, client, *, today, max_cost_usd, log, judge=None, require_priced=False):
     """Run every config in turn and return the `Tally`. If it stops early, the tally is on the exception."""
-    tally = Tally(max_cost_usd)
+    instructions, problems = resolve_instructions(experiment)
+    if problems:
+        raise er.ReportError(problems)
+    tally = Tally(max_cost_usd, instructions)
     try:
         for config in experiment["configs"]:
             log(f"Running {config['id']} ({config['model'] or agent_label(experiment, config)})")
-            await run_config(config, experiment, cases, prices, client, today=today, tally=tally, log=log)
+            await run_config(config, experiment, cases, prices, client, today=today, tally=tally, log=log,
+                             judge=judge, require_priced=require_priced or judge is not None)
     except Aborted as stop:
         stop.tally = tally
         raise
@@ -803,7 +883,7 @@ def build_report(experiment, cases, dataset_id, tally, prices, *, created_at, de
     configs, results, notes, cost_limits = [], [], [], []
     how = mode_of(experiment)
     digest = scorecards.instructions_digest(experiment["agent"]) if how == "template" else None
-    instructions = resolve_instructions(experiment)[0]
+    instructions = tally.instructions
     categories = {}
     for case in cases:
         if case.get("category") is not None:
@@ -814,8 +894,17 @@ def build_report(experiment, cases, dataset_id, tally, prices, *, created_at, de
         if unpriced:
             runs = [replace(run, cost_usd=None) for run in runs]
             cost_limits.append(unpriced_limit(config["id"], tally.priced_calls(config["id"]), unpriced))
-        result, run_notes = build_result(config["id"], runs, routed=is_router(config["model"]))
+        result, run_notes = build_result(config["id"], runs, routed=is_router(config["model"]),
+                                         judge_scale=judge_scoring.SCALE)
         notes += run_notes
+        if experiment["judge"]:
+            sent = tally.judged.get(config["id"], 0)
+            scored = sum(run.judge_score is not None for run in runs)
+            notes.append(f"{config['id']}: the judge scored {scored} of {sent} submitted answers "
+                         f"({len(runs)} case runs).")
+            if scored != sent:
+                result["judge_score"] = None
+                notes.append(f"{config['id']}: judge score is not shown because the submitted scores were incomplete.")
         if config["router_models"]:
             notes.append(f"{config['id']}: the router could choose only from {', '.join(config['router_models'])}.")
         results.append(result)
@@ -827,8 +916,6 @@ def build_report(experiment, cases, dataset_id, tally, prices, *, created_at, de
                          instructions_version=instructions[config["id"]][0] if config["id"] in instructions else None)
         configs.append(entry)
     limits = [
-        "Offline checks only: each answer passed or failed the Lab's deterministic checks. No judge scored these "
-        "answers, so there is no judge score.",
         "Time is the sum of the model requests on the machine that ran the experiment, without waiting for pacing. "
         "It can differ from latency in the Lab.",
         "Cost is at list prices from the committed price file. It ignores discounts.",
@@ -838,6 +925,15 @@ def build_report(experiment, cases, dataset_id, tally, prices, *, created_at, de
         "A reply that was incomplete or blocked by the content filter counts as a failed run and has no timing.",
         *([BLOCKED_LIMIT] if any(run.blocked for rows in tally.runs.values() for run in rows) else []),
     ]
+    if experiment["judge"]:
+        notes.append(f"Judge cost: about ${tally.judge_spent:,.4f} at list prices, included in total spend only.")
+        limits.insert(0, f"Foundry {judge_scoring.EVALUATOR.service_name} on {experiment['judge']['deployment']} "
+                      "scores the final text answer with earlier turns as context (1-5, higher is better). "
+                      "It does not score tool calls or unanswered cases. The deterministic checks still set pass/fail. "
+                      "Per-config latency, tokens and cost measure the agent, not the judge.")
+    else:
+        limits.insert(0, "Offline checks only: each answer passed or failed the Lab's deterministic checks. "
+                      "No judge scored these answers, so there is no judge score.")
     if how == "deployed":
         limits.append("The deployed agent was called by reference through the project endpoint. It answered with the "
                       "instructions, tools and model it was published with, which this run cannot read or change, and "
@@ -886,5 +982,10 @@ def save_partial(experiment_id, tally, directory=None):
     path = directory / f"{slug(experiment_id)}-partial.json"
     saved = {config_id: [{**vars(run), "failures": list(run.failures)} for run in rows]
              for config_id, rows in tally.runs.items()}
-    path.write_text(json.dumps({"spent_usd": round(tally.spent, 4), "runs": saved}, indent=2) + "\n", encoding="utf-8")
+    details = {"spent_usd": round(tally.spent, 4), "runs": saved}
+    if tally.judge_receipts:
+        details.update(judge_spent_usd=round(tally.judge_spent, 4),
+                       judge_unconfirmed_estimate_usd=round(tally.judge_unconfirmed, 4),
+                       judge_runs=tally.judge_receipts)
+    path.write_text(json.dumps(details, indent=2) + "\n", encoding="utf-8")
     return path

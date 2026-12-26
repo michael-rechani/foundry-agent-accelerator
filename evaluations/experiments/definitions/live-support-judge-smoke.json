@@ -1,0 +1,13 @@
+{
+  "experiment_id": "support-judge-smoke",
+  "title": "Support: Foundry intent-resolution judge smoke",
+  "agent": "customer-support-escalation",
+  "dataset": {"id": "library-v4", "limit": 5},
+  "baseline_config_id": "router-default",
+  "repeats": 1,
+  "judge": {"deployment": "gpt-5-mini"},
+  "configs": [
+    {"id": "router-default", "model": "model-router"},
+    {"id": "pin-gpt-4-1", "model": "model-router", "router": {"profile": "pin:gpt-4.1"}}
+  ]
+}
