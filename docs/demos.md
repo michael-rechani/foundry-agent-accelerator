@@ -17,10 +17,11 @@ safety boundaries. For cross-sector mapping and customization rules, see the
 | [Purchasing & Orders](#purchasing-and-orders) | **Agent library** > **Purchasing & Orders** (Hosted, MCP-backed, **Chat** & **Voice**) | Computes exact `$10,272.50` quote (`$1,772.50` over `$8,500` budget), blocks order splitting to bypass 3 quotes, flags unconfirmed tax, drafts `UNSENT DRAFT`. |
 | [Create and try a baseline agent](#create-and-try-a-baseline-agent) | **Agent library** > **Design in plain English** (`/#build`) and **Published** (`/#created`) | Drafts or imports a `.agent-bundle.zip` in the Live Agent Canvas and publishes to Foundry after cost and operator confirmation. |
 
-Leave the agent on **Let the Lab choose** (Auto-Route, default) to let
-the Lab dispatch `direct` to one specialist, coordinate 2–3 specialists in
-parallel for cross-domain questions, or ask a clarifying question with one-tap
-specialist chips.
+Chat opens on one agent. Once two or more specialists are enabled, choose
+**Let the Lab choose** (Auto-Route) in the agent switcher to let the Lab
+dispatch `direct` to one specialist, coordinate 2–3 specialists in parallel for
+cross-domain questions, or ask a clarifying question with one-tap specialist
+chips.
 
 <a id="before-you-start"></a>
 <a id="present-from-the-jump-box"></a>

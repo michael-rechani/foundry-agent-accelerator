@@ -1,6 +1,6 @@
 import { type Page, expect, test } from '@playwright/test'
 import { docsScreenshot, registry } from './fixtures'
-import { openWorkspace } from './helpers/chat-lab'
+import { chooseAutoRoute, openWorkspace } from './helpers/chat-lab'
 import { landingActions } from './helpers/navigation'
 
 declare global {
@@ -72,10 +72,18 @@ async function openAgentPicker(page: Page) {
 
 async function openAutoRouteWorkspace(page: Page) {
   await openWorkspace(page, { config: autoConfig, startup: true })
-  await expect(page.locator('.agent-picker .agent-name')).toHaveText(
-    'Auto-route',
-  )
+  await chooseAutoRoute(page)
 }
+
+test('Chat opens on a single agent and offers Auto-route as an explicit choice', async ({
+  page,
+}) => {
+  await openWorkspace(page, { config: autoConfig, startup: true })
+  await expect(page.locator('.agent-picker .agent-name')).toHaveText(
+    'Customer Support',
+  )
+  await chooseAutoRoute(page)
+})
 
 test('shows Auto-route in the agent picker with plain-language copy alongside explicit specialists', async ({
   page,
@@ -132,9 +140,7 @@ test('the Auto-route start screen is a plain question box with sample-agent and 
     },
     startup: true,
   })
-  await expect(page.locator('.agent-picker .agent-name')).toHaveText(
-    'Auto-route',
-  )
+  await chooseAutoRoute(page)
   await expect(page.locator('.chat-welcome')).toHaveCount(0)
   const composer = page.getByRole('textbox', { name: 'Message' })
   await expect(composer).toHaveAttribute('placeholder', 'What can I help with?')
@@ -420,9 +426,7 @@ test('clarify turns offer clickable specialist chips and multi turns format coor
     },
     startup: true,
   })
-  await expect(page.locator('.agent-picker .agent-name')).toHaveText(
-    'Auto-route',
-  )
+  await chooseAutoRoute(page)
 
   // 1) Clarify turn yields clickable specialist follow-up chips
   await page
