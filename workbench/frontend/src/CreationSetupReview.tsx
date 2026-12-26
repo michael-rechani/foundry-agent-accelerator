@@ -66,40 +66,6 @@ export function CreationSetupReview({
         Prepared from <strong>{template?.label}</strong> and your description.
         No agent has been created yet.
       </p>
-      {template && (
-        <dl className="creation-explanation">
-          <div>
-            <dt>What to give it</dt>
-            <dd>{template.input}</dd>
-          </div>
-          <div>
-            <dt>What it returns</dt>
-            <dd>{template.output}</dd>
-          </div>
-          <div>
-            <dt>How it works</dt>
-            <dd>{template.delegation}</dd>
-          </div>
-          <div>
-            <dt>What it won&apos;t do</dt>
-            <dd>{template.limits}</dd>
-          </div>
-          <div>
-            <dt>Model</dt>
-            <dd>
-              {templateModel ? (
-                <code>{templateModel}</code>
-              ) : (
-                'Set by the Lab operator'
-              )}
-              {', chosen for '}
-              <strong>{template.model_profile.label}</strong>
-              {'. '}
-              {template.model_profile.reason}
-            </dd>
-          </div>
-        </dl>
-      )}
       <label>
         Agent name
         <input
@@ -175,23 +141,60 @@ export function CreationSetupReview({
         Most people leave the instructions as prepared. The template fixes the
         tools, guardrails, and model.
       </p>
-      {template?.tools.length ? (
-        <ul className="creation-tool-list">
-          {template.tools.map((tool) => (
-            <li key={tool.name}>
-              {tool.description}
-              {tool.simulated && tool.name.startsWith('calculate_')
-                ? ' (calculation)'
-                : ''}
-              <code className="hood-only"> {tool.name}</code>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="creation-help">No tools or external integrations.</p>
+      {template && (
+        <p className="creation-help">
+          <strong>What it won&apos;t do:</strong> {template.limits}
+        </p>
       )}
-      <details className="creation-instructions">
-        <summary>Example input</summary>
+      <details className="creation-about">
+        <summary>How it works, tools and model</summary>
+        {template && (
+          <dl className="creation-explanation">
+            <div>
+              <dt>What to give it</dt>
+              <dd>{template.input}</dd>
+            </div>
+            <div>
+              <dt>What it returns</dt>
+              <dd>{template.output}</dd>
+            </div>
+            <div>
+              <dt>How it works</dt>
+              <dd>{template.delegation}</dd>
+            </div>
+            <div>
+              <dt>Model</dt>
+              <dd>
+                {templateModel ? (
+                  <code>{templateModel}</code>
+                ) : (
+                  'Set by the Lab operator'
+                )}
+                {', chosen for '}
+                <strong>{template.model_profile.label}</strong>
+                {'. '}
+                {template.model_profile.reason}
+              </dd>
+            </div>
+          </dl>
+        )}
+        <h3>Tools</h3>
+        {template?.tools.length ? (
+          <ul className="creation-tool-list">
+            {template.tools.map((tool) => (
+              <li key={tool.name}>
+                {tool.description}
+                {tool.simulated && tool.name.startsWith('calculate_')
+                  ? ' (calculation)'
+                  : ''}
+                <code className="hood-only"> {tool.name}</code>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="creation-help">No tools or external integrations.</p>
+        )}
+        <h3>Example input</h3>
         <pre>{draft.sample_input}</pre>
       </details>
       {operatorKey}
@@ -220,7 +223,7 @@ export function CreationSetupReview({
             />
             <span>
               I confirm creating a shared Foundry agent can incur hosting, build
-              and model charges. Closing this page does not stop the runtime.
+              and model charges.
             </span>
           </label>
           {pending && (

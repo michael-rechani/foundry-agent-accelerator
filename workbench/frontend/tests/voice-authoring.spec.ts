@@ -138,6 +138,7 @@ async function openSpecCard(page: Page, supported = true) {
   await page.getByRole('button', { name: 'Send message' }).click()
   const card = page.getByRole('region', { name: 'Agent spec' })
   await expect(card).toContainText('Renewal Checklist Helper')
+  await card.getByText('More options', { exact: true }).click()
   return { card, state }
 }
 
@@ -285,7 +286,7 @@ test('automatic external action request is flagged honestly as Connected + human
   )
 
   await diff.getByRole('button', { name: 'Apply changes' }).click()
-  await expect(card.locator('dl')).toContainText(
+  await expect(card.locator('.agent-spec-instructions')).toContainText(
     'Draft the email for a person to review (when documents are missing); do not send automatically.',
   )
 

@@ -134,12 +134,14 @@
   margin: 0;
   padding-left: 18px;
 }
-.creation-instructions-edit > summary {
+.creation-instructions-edit > summary,
+.creation-about > summary {
   cursor: pointer;
   font-size: 13px;
   color: var(--accent);
 }
-.creation-instructions-edit[open] > summary {
+.creation-instructions-edit[open] > summary,
+.creation-about[open] > summary {
   margin-bottom: 10px;
 }
 .creation-template-groups {
@@ -445,6 +447,10 @@
   flex-shrink: 0;
   accent-color: var(--accent);
 }
+.creation-about h3 {
+  margin: 16px 0 6px;
+  font-size: 13px;
+}
 .creation-tool-list {
   font-size: 12px;
   padding-left: 20px;
@@ -533,7 +539,7 @@
   cursor: pointer;
   width: fit-content;
 }
-.creation-instructions pre {
+:is(.creation-about, .creation-instructions) pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   padding: 16px;

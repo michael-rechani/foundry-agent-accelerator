@@ -477,7 +477,7 @@ export function SpecBuildPanel({
           {ready && (
             <button
               type="button"
-              className="library-secondary"
+              className="library-primary"
               disabled={busy}
               onClick={() => void chat()}
             >
@@ -522,7 +522,7 @@ export function SpecBuildPanel({
         {ready && (
           <p className="agent-spec-note">
             It keeps costing money until an operator deletes it. Download the
-            agent spec above to take it to your own Foundry project.
+            agent spec from More options to take it to your own Foundry project.
           </p>
         )}
         {error && (
@@ -539,7 +539,7 @@ export function SpecBuildPanel({
       <div className="agent-spec-actions">
         <button
           type="button"
-          className="library-secondary"
+          className="library-primary"
           disabled={disabled}
           onClick={openReview}
         >
@@ -699,7 +699,7 @@ export function SpecBuildPanel({
       <div className="agent-spec-actions">
         <button
           type="button"
-          className="library-secondary spec-build-confirm"
+          className="library-primary spec-build-confirm"
           disabled={
             busy ||
             disabled ||

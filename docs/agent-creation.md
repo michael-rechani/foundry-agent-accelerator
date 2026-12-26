@@ -48,7 +48,13 @@ agent in Foundry, then test it in **Chat**.
   same name/instructions with that ID, or inspect **Agent library** >
   **Published** (`/#created`) to resume. Select **Finish tracking this request**
   only after confirming a ready or deleted state.
-- **Draft & bundle handoffs:** **Download agent spec** exports a draft JSON
+- **What the spec card shows:** the name, summary and instructions, then
+  **Create this agent here** (or **Review prompt-only agent**) and **Test this
+  draft first**. Open **Inputs, outputs and review** for the rest of the spec.
+  Open **More options** to dictate an edit, start from the matching template, or
+  download the agent. When you can't create agents in the Lab, **More options**
+  starts open and the download is the main button.
+- **Draft & bundle handoffs:** Under **More options**, **Download agent spec** exports a draft JSON
   with model placeholder and notes only. **Download ready-to-deploy agent**
   builds a `.agent-bundle.zip` locally (`POST /api/agent-bundles`, no model
   call or Foundry upload) for any spec; inspect and deploy it in your own

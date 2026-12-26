@@ -569,6 +569,7 @@ test('starting over with new cases drops an accepted revision', async ({
 })
 
 async function startFromTemplate(page: Page, card: Locator) {
+  await card.getByText('More options', { exact: true }).click()
   await card
     .getByRole('button', { name: new RegExp(`Start from ${templateLabel}`) })
     .click()

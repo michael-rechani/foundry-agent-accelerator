@@ -381,6 +381,13 @@ test('local preview prepares all four flagship templates but cannot publish or l
   const state = await openCreation(page, { preview: true })
   for (const template of templates) {
     await prepare(page, template.label)
+    await expect(page.locator('.creation-explanation')).toBeHidden()
+    await expect(page.locator('.creation-setup')).toContainText(
+      `What it won't do: ${template.limits}`,
+    )
+    await page
+      .getByText('How it works, tools and model', { exact: true })
+      .click()
     await expect(
       page.getByRole('button', { name: 'Create in Foundry', exact: true }),
     ).toBeDisabled()
