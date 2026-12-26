@@ -244,6 +244,27 @@ class ReleaseGuardTests(unittest.TestCase):
         with self.assertRaises(guard.CheckError):
             guard.verify_deployed_image(env, IMAGE, deployed_snapshot())
 
+    def test_multiple_active_revisions_fail_the_probe_without_annotating_the_rollout(self):
+        env = environment()
+        current = deployed_snapshot()
+        env["ATTEMPTED_REVISION"] = current["app"]["latest"]
+        env["ATTEMPTED_IMAGE"] = current["app"]["containers"][0]["image"]
+        old = current["revisions"][1]
+        old.update(active=True, state="Deactivating")
+
+        for flag, diagnostic in (
+            ("--deployed", "The Lab must have exactly one active revision."),
+            ("--recovery", "::error::The Lab must have exactly one active revision."),
+        ):
+            with self.subTest(flag=flag), patch.object(guard.sys, "stdin", io.StringIO(json.dumps(current))), \
+                    redirect_stderr(io.StringIO()) as errors:
+                self.assertEqual(guard.main(["--live", flag], env), 1)
+                self.assertEqual(errors.getvalue().strip(), diagnostic)
+
+        old.update(active=False, state="Stopped")
+        with patch.object(guard.sys, "stdin", io.StringIO(json.dumps(current))), redirect_stdout(io.StringIO()):
+            self.assertEqual(guard.main(["--live", "--deployed"], env), 0)
+
 
 class WorkflowTests(unittest.TestCase):
     def test_release_cli_is_immutable_and_available_to_deploy(self):
@@ -479,6 +500,8 @@ seq() { printf '%s\n' 1 2; }
         result = self.run_rollout("settling")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr.count("VERIFY_DEPLOYED"), 2)
+        self.assertIn("waiting for revision settlement", result.stdout)
+        self.assertNotIn("::error::", result.stdout + result.stderr)
         self.assertNotIn("VERIFY_RECOVERY", result.stderr)
         self.assertNotIn("RESTORE", result.stderr)
 
