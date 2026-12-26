@@ -505,8 +505,9 @@ private endpoints; Hosted Agent Service uses a delegated subnet.
 
 ## State
 
-Always configure a secured remote backend in gitignored `terraform/backend.tf`
-before deploying (Entra auth, no access keys):
+Configure a secured remote backend in gitignored `terraform/backend.tf`
+before deploying (Entra auth, no access keys), unless you are following the
+[staged fresh-install path](bootstrap/README.md#fresh-subscription-staged-private-access):
 
 ```hcl
 terraform {
@@ -524,8 +525,6 @@ terraform {
 
 ```powershell
 terraform -chdir=terraform init
-# Or migrate existing local state (never initialize empty remote state over live resources):
-terraform -chdir=terraform init -migrate-state
 ```
 
 Every Terraform root commits its provider lock file (`.terraform.lock.hcl`) with
@@ -541,6 +540,61 @@ terraform -chdir=<root> providers lock -platform=linux_amd64 -platform=windows_a
 
 (see [tool versions](../docs/tool-versions.md)). Windows on Arm has no
 `windows_arm64` build of some providers, so use an `amd64` Terraform there.
+
+### Migrate fresh-install platform state
+
+Use this only after `deploy.ps1 -Stage platform -LocalState` on a fresh
+install. Normal `deploy.ps1` still refuses to migrate local state. This move
+does not apply a plan, change infrastructure or migrate bootstrap's state.
+
+1. Get the owner's approval for the exact subscription, account, container and
+   `ai-foundry/<environment>.tfstate` key, and for the
+   [temporary writer exception](github-state-access/README.md#temporary-maintenance-writers).
+   Pause Terraform and CI writers for this key. Confirm the local platform
+   inputs and state correspond to that target. Do not migrate over an existing
+   remote state.
+2. On an approved host with private DNS and routing to the state account, sign
+   in to Azure CLI as the approved writer. Use a clean checkout if moving
+   hosts: transfer the reviewed inputs, default-workspace `terraform.tfstate`
+   and any recovery copies securely, **not** the old `.terraform` directory.
+   Preserve the original state and any existing backups. Use the pinned Terraform
+   CLI on `PATH` and a clean shell (no `TF_CLI_ARGS*`, `TF_DATA_DIR`,
+   `TF_WORKSPACE`, `TF_INPUT`, `TF_IN_AUTOMATION`, `TF_LOG*` or `ARM_*` overrides).
+3. From the repository root, point the script at an existing, access-restricted,
+   encrypted backup directory outside any checkout:
+
+   ```powershell
+   .\scripts\migrate-platform-state.ps1 -Subscription '<subscription-id>' `
+       -StateResourceGroup '<state-resource-group>' -StateAccount '<state-account>' `
+       -StateContainer '<container>' -Environment dev `
+       -BackupDirectory '<protected-backup-directory>' -ApproveStateMigration
+   ```
+
+   Review the displayed destination and backup path; type `migrate` only
+   when both are correct. The script checks private backend settings and an
+   unused blob key, verifies a local recovery copy, then runs
+   `terraform init -migrate-state -backend-config=backend.hcl`. At Terraform's
+   prompt, accept only the copy from local state to the empty Azure backend.
+   Stop if Terraform asks to overwrite remote state or migrate other workspaces.
+4. Wait for the script to verify the remote state lineage, serial and exact
+   resource instance inventory (including the count). Only then archive any
+   remaining platform `terraform.tfstate` and `terraform.tfstate.backup` files
+   outside the checkout. Keep the verified recovery copy and the generated
+   `backend.tf` and `backend.hcl`. Have the approved writer run
+   `deploy.ps1 -Stage platform -ApproveBackendInitialization -PlanOnly`
+   with the same target selection, **without** `-LocalState`. Stop if the plan
+   proposes recreating existing resources or shows other unexpected changes.
+   Verify the intended runner can use the backend before revoking the
+   temporary grant and handing off subsequent stages.
+
+If Terraform is interrupted or verification fails, stop before any rerun,
+plan or apply. Keep all local state, the protected backup, backend config and
+any remote blob versions. Have the owner inspect the destination and compare it
+to the backup privately to determine which snapshot is authoritative. If nothing
+was copied, the owner can approve retrying in a clean checkout from the verified
+local backup. If a blob exists, use a separately reviewed recovery procedure;
+do not delete it, force a state push, or initialize a different key to work around
+the failure. Never commit state or attach it to GitHub.
 
 ## Outputs
 

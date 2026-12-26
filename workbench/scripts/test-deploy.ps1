@@ -698,4 +698,93 @@ variable "model_router_deployment" {
     }
 }
 
-Write-Host 'deploy.ps1 helper checks passed.'
+& {
+    . (Join-Path $PSScriptRoot '../../scripts/migrate-platform-state.ps1') `
+        -Subscription $subscription -StateAccount stexample -StateContainer tfstate -Environment test
+    $fixture = Join-Path ([IO.Path]::GetTempPath()) ('platform-migration-test-' + [guid]::NewGuid().ToString('N'))
+    $platformDir = Join-Path $fixture 'checkout/terraform'
+    $BackupDirectory = Join-Path $fixture 'recovery'
+    $source = Join-Path $platformDir 'terraform.tfstate'
+    $snapshot = '{"version":4,"lineage":"fictional-platform","serial":5,"resources":[{"mode":"managed","type":"azurerm_resource_group","name":"this","instances":[{}]},{"module":"module.example","mode":"managed","type":"terraform_data","name":"fixture","instances":[{"index_key":"one"},{"index_key":"two"}]}]}'
+    $mock = @{ Approved = $false; Exists = 'false'; Pull = $snapshot; InitCalls = 0; Reads = 0 }
+
+    function Confirm-StateMigration($Target, $BackupPath) {
+        Assert-Equal "$subscription/rg-tfstate/stexample/tfstate/ai-foundry/test.tfstate" $Target 'review shows the exact destination'
+        Assert-Equal $BackupDirectory (Split-Path -Parent $BackupPath) 'review shows the protected recovery location'
+        $mock.Approved
+    }
+    function Get-StateAccount { 'stexample' }
+    function Test-PrivateHost($HostName) { $HostName -eq 'stexample.blob.core.windows.net' }
+    function Get-Native($Command, $Arguments) {
+        if ($Command -eq 'az') {
+            $mock.Reads++
+            if (($Arguments -join ' ') -notlike 'storage blob exists *--name ai-foundry/test.tfstate *--auth-mode login *') {
+                throw 'Unexpected Azure blob check.'
+            }
+            return $mock.Exists
+        }
+        Assert-Equal "-chdir=$platformDir|state|pull" ($Arguments -join '|') 'verification reads state from the initialized platform root'
+        $mock.Pull
+    }
+    function Invoke-Native($Command, $Arguments) {
+        Assert-Equal 'terraform' $Command 'migration uses Terraform'
+        Assert-Equal "-chdir=$platformDir|init|-migrate-state|-backend-config=backend.hcl|-input=true" ($Arguments -join '|') 'migration is interactive and uses the generated config'
+        $copies = @(Get-ChildItem -LiteralPath $BackupDirectory -Filter '*.tfstate')
+        Assert-Equal ($mock.InitCalls + 1) $copies.Count 'a new recovery copy exists before each init'
+        foreach ($file in $copies) {
+            Assert-Equal (Get-FileHash -LiteralPath $source).Hash (Get-FileHash -LiteralPath $file.FullName).Hash 'recovery copy matches original state'
+        }
+        Assert-BackendConfig (Join-Path $platformDir 'backend.hcl') 'ai-foundry/test.tfstate'
+        $mock.InitCalls++
+    }
+    function Assert-MigrationFails($ExpectedMessage) {
+        try {
+            Move-PlatformState
+            throw 'Unexpected migration success.'
+        } catch {
+            if ($_.Exception.Message -notlike "*$ExpectedMessage*") { throw }
+        }
+    }
+
+    try {
+        New-Item -ItemType Directory -Path $platformDir, $BackupDirectory | Out-Null
+        Set-Content -LiteralPath $source -Value $snapshot
+        try {
+            Initialize-Backend $platformDir 'ai-foundry/test.tfstate'
+            throw 'Normal deploy accepted local state.'
+        } catch {
+            # This first guard is followed by the local-state guard once initialization is approved.
+            if ($_.Exception.Message -notlike '*-ApproveBackendInitialization*') { throw }
+        }
+        $ApproveBackendInitialization = $true
+        try {
+            Initialize-Backend $platformDir 'ai-foundry/test.tfstate'
+            throw 'Normal deploy accepted local state.'
+        } catch {
+            if ($_.Exception.Message -notlike '*Automatic migration is forbidden*') { throw }
+        }
+        Assert-MigrationFails '-ApproveStateMigration'
+        $ApproveStateMigration = $true
+        Assert-MigrationFails 'State migration was not approved.'
+        Assert-Equal 0 $mock.Reads 'no remote blob check before approval'
+        $mock.Approved = $true
+        $mock.Exists = 'true'
+        Assert-MigrationFails 'Never migrate over an existing platform state blob.'
+        Assert-Equal 0 $mock.InitCalls 'an occupied key blocks init'
+        Assert-Equal 0 @(Get-ChildItem -LiteralPath $BackupDirectory).Count 'a rejected migration does not create a backup'
+
+        $mock.Exists = 'false'
+        $mock.Pull = $snapshot.Replace('"index_key":"two"', '"index_key":"three"')
+        Assert-MigrationFails 'local: 3; remote: 3'
+        $mock.Pull = $snapshot.Replace(',{"index_key":"two"}', '')
+        Assert-MigrationFails 'local: 3; remote: 2'
+        $mock.Pull = $snapshot
+        Move-PlatformState
+        Assert-Equal 3 $mock.InitCalls 'matching state completes migration'
+        Assert-Equal $true (Test-Path -LiteralPath $source) 'the helper does not remove any local state'
+    } finally {
+        if (Test-Path -LiteralPath $fixture) { Remove-Item -LiteralPath $fixture -Recurse -Force }
+    }
+}
+
+Write-Host 'deploy.ps1 and platform state migration helper checks passed.'

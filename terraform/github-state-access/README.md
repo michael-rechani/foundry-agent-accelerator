@@ -6,11 +6,38 @@ This root defines a dedicated Microsoft Entra application and service principal,
 GitHub OIDC trust, a narrow blob data role, and the `terraform-state` GitHub
 environment. It does not own the shared storage account, container, endpoint or
 DNS zone. It grants no infrastructure deployment or role-assignment permissions.
-The runner VM identity keeps only its existing self-deallocation duties.
+This root does not manage the runner VM identity or any state grant that
+bootstrap gives it through `state_contributor_object_ids`.
 
 The default state writer is a GitHub job on the private runner. Any non-GitHub
 maintenance writer, including the jumpbox, requires an explicitly documented
 exception. Network access alone does not grant state access.
+
+## Temporary maintenance writers
+
+The owner must approve and record the named operator's Entra object ID, exact
+container and state keys, purpose, private host, start and expiration time, and
+who will revoke the grant. Keep those details in a protected change record, not
+in public GitHub. Prefer a time-bound **Storage Blob Data Contributor** grant
+at the existing container, not the storage account, resource group or
+subscription. This built-in grant covers all blobs in that container, so
+review that scope explicitly. If expiry is not enforced automatically, name
+the person responsible for removing it at the deadline. The blob role does not
+grant any of the Azure management permissions needed for Terraform plans or
+deletes; review those separately. Do not enable a public endpoint or use
+storage keys.
+
+- **Fresh-install migration:** The approved private-host operator writes the
+  new platform key once and verifies it using the
+  [platform migration runbook](../README.md#migrate-fresh-install-platform-state).
+  Include any subsequent stages run before a runner is available in the approved
+  window, or stop after migration. Revoke the temporary grant once the runner
+  is verified, or at the approved expiry if sooner.
+- **Full teardown:** A named operator takes over before the private runner is
+  removed. Prove access, stop runner jobs and revoke the runner grant, use the
+  temporary grant for the remaining remote roots, then revoke it once bootstrap
+  has been safely moved to local state. See
+  [teardown state handoff](../../docs/remove-the-lab.md#hand-off-state-before-removing-the-runner).
 
 ## Configuration and approval
 
