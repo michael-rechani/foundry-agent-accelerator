@@ -889,6 +889,41 @@ class RuntimeTests(unittest.TestCase):
         host.assert_called_once()
         host.return_value.run_async.assert_awaited_once()
 
+    def test_sessions_restored_from_one_memory_snapshot_get_their_own_random_state_and_session_id(self):
+        # A memory snapshot copies one process into every new session, random-number state included (#705).
+        # Each "restore" below starts from the same captured state, as Foundry's would.
+        import random
+        import ssl
+
+        from agent_runtime.main import build_server
+        from agent_runtime.router_context import conversation_key, platform_session_id
+        from opentelemetry.sdk.trace.id_generator import RandomIdGenerator
+        from starlette.testclient import TestClient
+
+        captured_state = random.getstate()
+        self.addCleanup(random.seed)
+        host_logger = logging.getLogger("azure.ai.agentserver")
+        self.addCleanup(host_logger.setLevel, host_logger.level)
+        host_logger.setLevel(logging.ERROR)
+        trace_ids, session_keys = set(), set()
+        with patch.dict("os.environ", environment("customer-support-escalation")), patch(
+            "agent_runtime.main.ssl.RAND_add", wraps=ssl.RAND_add,
+        ) as openssl_reseed:
+            for number in range(5):
+                random.setstate(captured_state)
+                server = build_server(MagicMock(), agent_server_kwargs={"configure_observability": None})
+                session_id = f"restored-session-{number}"
+                with TestClient(server) as client:
+                    response = client.post("/_after_restore", json={
+                        "session_context": {"session_id": session_id, "restore_id": f"restore-{number}"},
+                    })
+                self.assertEqual(response.status_code, 200, response.text)
+                trace_ids.add(RandomIdGenerator().generate_trace_id())
+                session_keys.add(conversation_key(platform_session_id()))
+        self.assertEqual(len(trace_ids), 5, "restored sessions repeated OpenTelemetry trace IDs")
+        self.assertEqual(session_keys, {conversation_key(f"restored-session-{n}") for n in range(5)})
+        self.assertEqual(openssl_reseed.call_count, 5)
+
     def test_host_does_not_repeat_replace_snapshots_and_rounds_are_spaced(self):
         cases = {
             "a streamed block followed by its full-text snapshot appears once": (

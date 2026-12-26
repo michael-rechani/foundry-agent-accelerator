@@ -232,22 +232,64 @@ after 4.1 s instead of 7.7 s. The whole first answer took 10.5 s instead of
 14.1 s, because the model and tool time is unchanged. Later turns in the
 session took the same time, and the tool calls and answers matched.
 
+The snapshot is taken once per published version, after the agent starts and
+before any user talks to it. It holds the loaded code and settings, not
+conversations, so it never needs a periodic reset.
+
+**Turn it on** for the three hosted Lab agents (one at a time, so each can be
+checked and rolled back on its own):
+
+```powershell
+& $python hosted-agents/publish_flagship.py --agent customer-support-escalation --memory-snapshot
+& $python hosted-agents/publish_flagship.py --agent finance-contract-control --memory-snapshot
+& $python hosted-agents/publish_flagship.py --agent purchasing-order-assistant --memory-snapshot
+```
+
+`--all --memory-snapshot` also works. The prompt-only Document Assistant has no
+container, so the flag doesn't apply to it.
+
+**Turn it off** by publishing again without the flag, for example
+`publish_flagship.py --agent customer-support-escalation`. That creates a new
+version that starts normally and moves all traffic to it. For an immediate
+rollback without a new version, point the agent's route back at the previous
+version (list versions and the route as in
+[step 6](#6-verify-the-route-and-handle-failures)). Every publish
+without the flag, including `deploy.ps1 -Stage agents`, turns snapshots off
+for that agent, so pass the flag each time you want to keep them.
+
+**Refresh** the snapshot by publishing again with the flag. Any code, setting,
+or instruction change already needs a new version, and each new version takes
+its own snapshot. Foundry deletes a version's snapshot when you delete the
+version.
+
+**Check the faster first reply**: start a few new chats with the agent in the
+Lab and compare the time to the first streamed word with the previous version.
+Expect roughly 1 to 2 s instead of 4 to 5 s. Later turns don't change.
+
 Before you turn it on, know the limits:
 
 - It only affects sessions started after the new version is active. Existing
   sessions and other versions are unchanged. The flag needs a new version, so
   turning it on means a republish.
 - Foundry takes the snapshot in the background. If it fails, the version fails
-  to activate. There's no quiet fallback to a cold start.
+  to activate, the route isn't moved, and the previous version keeps serving.
+  There's no quiet fallback to a cold start.
 - Sessions don't keep `$HOME`, local files, or process memory while idle. The
   Lab agents keep no local state, so this is safe for them. Check this for any
   agent you add.
-- Every restored session starts with the same random-number state. Request and
-  session IDs are still unique (the tests checked), but OpenTelemetry trace IDs
-  can repeat until the runtime reseeds after a restore. Add that reseed step
-  before you use snapshots on agents that report traces.
+- Every restored session starts from the same copy of memory, including the
+  random-number state. The Lab runtime (`workbench/agent_runtime/main.py`)
+  registers an after-restore step that reseeds Python's `random` module (used
+  for OpenTelemetry trace and span IDs) and both OpenSSL copies, so restored
+  sessions don't repeat trace IDs or random values. Session IDs come from each
+  session's own settings after restore. The minimal `basic-responses-agent`
+  sample doesn't have this step; add it before you use snapshots with it or
+  with your own agent.
 - It's a preview without an SLA, and Microsoft doesn't publish a snapshot
-  price yet.
+  price yet. Check the hosted-agent pricing page before you turn it on for
+  anything beyond the Lab.
+
+See [Enable memory snapshots for hosted agents](https://learn.microsoft.com/azure/foundry/agents/how-to/use-hosted-agent-memory-snapshots).
 
 Hosted-agent code deployment currently uses the documented `python_3_14`
 remote-build runtime. This is independent of the local Python version used to
