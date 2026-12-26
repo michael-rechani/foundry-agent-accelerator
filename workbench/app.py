@@ -52,7 +52,15 @@ from intent_router import (
 )
 from library_rules import DEPLOYMENT_NAME
 from experiments_api import experiments_router
-from lab_evaluations import DEFAULT_RUN_CAP_USD, EvaluationTurnFailed, LabEvaluations, parse_run_cap, validate_run_cap
+from lab_evaluations import (
+    DEFAULT_RUN_CAP_USD,
+    RUNS_COSMOS_ENV,
+    CosmosEvaluationRuns,
+    EvaluationTurnFailed,
+    LabEvaluations,
+    parse_run_cap,
+    validate_run_cap,
+)
 from library_preview import (
     PREVIEW_AGENT, PREVIEW_ID, StreamTooLargeError, consume_response_stream, model_observation,
     preview_agent, run_preview, summarize_usage, usage_record,
@@ -2335,6 +2343,13 @@ def create_app(
     cosmos_endpoint = os.getenv("WORKBENCH_COSMOS_ENDPOINT")
     if settings.mode == "private" and cosmos_endpoint and history_store is None:
         history_store = CosmosHistory(cosmos_endpoint)
+    evaluation_container = os.getenv(RUNS_COSMOS_ENV, "").strip()
+    evaluation_store = None
+    if evaluation_container:
+        if settings.mode != "private" or not cosmos_endpoint or settings.lab_evaluation_runs_dir:
+            raise ValueError(f"{RUNS_COSMOS_ENV} requires private mode and WORKBENCH_COSMOS_ENDPOINT, "
+                             "and cannot be combined with WORKBENCH_LAB_EVALUATION_RUNS_DIR")
+        evaluation_store = CosmosEvaluationRuns(cosmos_endpoint, evaluation_container)
 
     created_agents = AgentCreations(settings, history_store, publisher)
     availability = AgentAvailability(settings, registry, created_agents)
@@ -2362,7 +2377,7 @@ def create_app(
     lab_evaluations = LabEvaluations(
         settings, list_agents=evaluable_agents, resolve_agent=chat.evaluation_agent, turn=chat.evaluation_turn,
         deployment_for=chat.deployment_for, uses_tools=lambda agent: bool(effective_tool_bindings(agent)),
-        limits=usage_limits, telemetry=telemetry)
+        limits=usage_limits, telemetry=telemetry, durable_store=evaluation_store)
     dependencies = DependencyMonitor(settings, gateway, agents, history_store, mcp_plane)
 
     @asynccontextmanager
@@ -2379,6 +2394,13 @@ def create_app(
             if monitor is not None:
                 monitor.cancel()
                 await asyncio.gather(monitor, return_exceptions=True)
+            if evaluation_store is not None:
+                active_evaluation = lab_evaluations.active_run()
+                if active_evaluation is not None:
+                    if not active_evaluation.saving:
+                        active_evaluation.task.cancel()
+                    await asyncio.gather(active_evaluation.task, return_exceptions=True)
+                await asyncio.to_thread(evaluation_store.close)
             await created_agents.close()
             await voice_live.close()
             await gateway.close()

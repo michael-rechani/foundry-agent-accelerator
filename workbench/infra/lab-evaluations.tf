@@ -1,0 +1,98 @@
+variable "lab_evaluations_enabled" {
+  type        = bool
+  default     = false
+  nullable    = false
+  description = "Allow billable in-Lab evaluation runs, still subject to the daily turn limits and per-run cost cap."
+}
+
+variable "lab_evaluation_cap_usd" {
+  type        = number
+  default     = 1
+  nullable    = false
+  description = "Per-run evaluation cost cap in USD. Must be greater than zero and at most 100."
+  validation {
+    condition     = var.lab_evaluation_cap_usd > 0 && var.lab_evaluation_cap_usd <= 100
+    error_message = "lab_evaluation_cap_usd must be greater than zero and at most 100."
+  }
+}
+
+variable "lab_evaluation_durable_storage_enabled" {
+  type        = bool
+  default     = false
+  nullable    = false
+  description = "Provision a dedicated evaluation report container in the existing private Cosmos DB account. This adds billable storage and throughput."
+}
+
+variable "trends_log_analytics_workspace_resource_id" {
+  type        = string
+  default     = null
+  description = "ARM resource ID of the private Log Analytics workspace receiving Lab evaluation telemetry, in this subscription. Null leaves the reader off."
+  validation {
+    condition     = var.trends_log_analytics_workspace_resource_id == null || can(regex("(?i)^/subscriptions/${var.subscription_id}/resourceGroups/[^/]+/providers/Microsoft\\.OperationalInsights/workspaces/[^/]+$", var.trends_log_analytics_workspace_resource_id))
+    error_message = "Use a Log Analytics workspace ARM resource ID in subscription_id."
+  }
+}
+
+data "azapi_resource" "trends_workspace" {
+  count                  = var.trends_log_analytics_workspace_resource_id == null ? 0 : 1
+  type                   = "Microsoft.OperationalInsights/workspaces@2023-09-01"
+  resource_id            = var.trends_log_analytics_workspace_resource_id
+  response_export_values = ["properties.customerId", "properties.publicNetworkAccessForQuery"]
+
+  lifecycle {
+    postcondition {
+      condition     = try(self.output.properties.publicNetworkAccessForQuery == "Disabled" && can(regex("(?i)^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", self.output.properties.customerId)), false)
+      error_message = "The Trends workspace must disable public queries and expose its workspace GUID."
+    }
+  }
+}
+
+resource "azurerm_role_assignment" "trends_workspace_reader" {
+  count                = var.trends_log_analytics_workspace_resource_id == null ? 0 : 1
+  scope                = data.azapi_resource.trends_workspace[0].id
+  role_definition_name = "Log Analytics Reader"
+  principal_id         = azurerm_user_assigned_identity.this.principal_id
+}
+
+data "azapi_resource" "evaluation_cosmos_account" {
+  count                  = var.lab_evaluation_durable_storage_enabled ? 1 : 0
+  type                   = "Microsoft.DocumentDB/databaseAccounts@2024-11-15"
+  resource_id            = local.cosmos_account_id
+  response_export_values = ["properties.publicNetworkAccess", "properties.disableLocalAuth"]
+
+  lifecycle {
+    postcondition {
+      condition     = try(self.output.properties.publicNetworkAccess == "Disabled" && self.output.properties.disableLocalAuth == true, false)
+      error_message = "Durable evaluation storage requires a Cosmos DB account that disables public access and local authentication."
+    }
+  }
+}
+
+resource "azurerm_cosmosdb_sql_container" "evaluation_runs" {
+  count                 = var.lab_evaluation_durable_storage_enabled ? 1 : 0
+  name                  = "${var.name}-evaluation-runs"
+  resource_group_name   = local.resource_group_name
+  account_name          = local.cosmos_account_name
+  database_name         = azurerm_cosmosdb_sql_database.history.name
+  partition_key_paths   = ["/partition"]
+  partition_key_version = 2
+  throughput            = 400
+  default_ttl           = 2592000
+
+  depends_on = [data.azapi_resource.evaluation_cosmos_account]
+
+  indexing_policy {
+    indexing_mode = "consistent"
+    included_path { path = "/id/?" }
+    excluded_path { path = "/*" }
+  }
+}
+
+resource "azurerm_cosmosdb_sql_role_assignment" "evaluation_runs" {
+  count               = var.lab_evaluation_durable_storage_enabled ? 1 : 0
+  resource_group_name = local.resource_group_name
+  account_name        = local.cosmos_account_name
+  role_definition_id  = "${local.cosmos_account_id}/sqlRoleDefinitions/00000000-0000-0000-0000-000000000002"
+  principal_id        = azurerm_user_assigned_identity.this.principal_id
+  scope               = "${local.cosmos_account_id}/dbs/${azurerm_cosmosdb_sql_database.history.name}/colls/${azurerm_cosmosdb_sql_container.evaluation_runs[0].name}"
+}

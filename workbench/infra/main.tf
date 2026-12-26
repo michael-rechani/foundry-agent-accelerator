@@ -674,6 +674,14 @@ resource "azurerm_container_app" "this" {
       condition     = !var.telemetry_skip_hosted_agent_spans || var.application_insights_id != null
       error_message = "telemetry_skip_hosted_agent_spans requires application_insights_id to be set."
     }
+    precondition {
+      condition     = length(var.private_host_ingress_cidrs) == 0 || var.approve_private_host_ingress
+      error_message = "Set approve_private_host_ingress to true to approve the specified private Path A allow rules."
+    }
+    precondition {
+      condition     = length(setsubtract(keys(var.private_host_ingress_cidrs), keys(local.private_host_virtual_network_ids))) == 0
+      error_message = "Each private_host_ingress_cidrs key must match an existing key in private_host_virtual_network_ids."
+    }
   }
   identity {
     type         = "UserAssigned"
@@ -732,9 +740,9 @@ resource "azurerm_container_app" "this" {
         ip_address_range = ip_security_restriction.value
       }
     }
-    # Only while Front Door is enabled, and only private ranges (see front-door.tf).
+    # Path A clients and Front Door origins still reach only the internal environment.
     dynamic "ip_security_restriction" {
-      for_each = local.front_door_ingress_rules
+      for_each = merge(local.front_door_ingress_rules, local.private_host_ingress_rules)
       content {
         name             = ip_security_restriction.key
         action           = "Allow"
@@ -774,6 +782,16 @@ resource "azurerm_container_app" "this" {
             WORKBENCH_FOUNDRY_PROJECT_ID        = local.project_id
             AZURE_CLIENT_ID                     = azurerm_user_assigned_identity.this.client_id
           },
+          var.lab_evaluations_enabled ? {
+            WORKBENCH_LAB_EVALUATIONS_ENABLED = "true"
+            WORKBENCH_LAB_EVALUATION_CAP_USD  = tostring(var.lab_evaluation_cap_usd)
+          } : {},
+          var.lab_evaluation_durable_storage_enabled ? {
+            WORKBENCH_LAB_EVALUATION_RUNS_COSMOS_CONTAINER = azurerm_cosmosdb_sql_container.evaluation_runs[0].name
+          } : {},
+          var.trends_log_analytics_workspace_resource_id != null ? {
+            WORKBENCH_TRENDS_LOG_ANALYTICS_WORKSPACE_ID = data.azapi_resource.trends_workspace[0].output.properties.customerId
+          } : {},
           length(var.agent_creation_models) == 0 ? {} : {
             WORKBENCH_AGENT_CREATION_MODELS = jsonencode(var.agent_creation_models)
           },
@@ -893,7 +911,14 @@ resource "azurerm_container_app" "this" {
       }
     }
   }
-  depends_on = [azurerm_role_assignment.pull, azurerm_role_assignment.foundry, azurerm_role_assignment.foundry_voice_live, azurerm_role_assignment.creation_key_verifier, azurerm_role_assignment.entra_auth_client_secret, azurerm_role_assignment.knowledge_search_reader, azurerm_role_assignment.knowledge_search_restricted_reader, azurerm_role_assignment.mcp_token_verifier, azurerm_role_assignment.application_insights_publisher, azurerm_cosmosdb_sql_role_assignment.history]
+  depends_on = [
+    azurerm_role_assignment.pull, azurerm_role_assignment.foundry, azurerm_role_assignment.foundry_voice_live,
+    azurerm_role_assignment.creation_key_verifier, azurerm_role_assignment.entra_auth_client_secret,
+    azurerm_role_assignment.knowledge_search_reader, azurerm_role_assignment.knowledge_search_restricted_reader,
+    azurerm_role_assignment.mcp_token_verifier, azurerm_role_assignment.application_insights_publisher,
+    azurerm_cosmosdb_sql_role_assignment.history, data.azapi_resource.private_ingress_host,
+    azurerm_role_assignment.trends_workspace_reader, azurerm_cosmosdb_sql_role_assignment.evaluation_runs,
+  ]
 }
 
 output "registry_name" { value = azurerm_container_registry.this.name }

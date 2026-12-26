@@ -5,8 +5,9 @@ import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
+from azure.core.exceptions import ServiceRequestError
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
@@ -56,7 +57,7 @@ class Harness(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.calls = []
 
     def build(self, *, turn=None, enabled=True, paused=False, cap=1.0, limits=None, sleep=None,
-              deployment="gpt-4.1-mini"):
+              deployment="gpt-4.1-mini", durable_store=None):
         settings = Settings("private", ENDPOINT, ("testserver",), ("https://testserver",), paused=paused,
                             lab_evaluations_enabled=enabled, lab_evaluation_cap_usd=cap)
 
@@ -73,7 +74,8 @@ class Harness(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.evaluations = lab.LabEvaluations(
             settings, list_agents=list_agents, resolve_agent=resolve_agent, turn=turn or default_turn,
             deployment_for=lambda agent: deployment, uses_tools=lambda agent: bool(agent.get("tools")),
-            limits=limits or self.limits, directory=self.folder.name, sleep=sleep or (lambda seconds: asyncio.sleep(0)))
+            limits=limits or self.limits, directory=self.folder.name, sleep=sleep or (lambda seconds: asyncio.sleep(0)),
+            durable_store=durable_store)
         application = FastAPI()
 
         @application.middleware("http")
@@ -559,6 +561,54 @@ class RunTests(Harness):
         self.assertTrue(self.evaluations.runs[run_id].task.done())
 
 
+class DurableRunTests(Harness):
+    @staticmethod
+    def store(container):
+        store = lab.CosmosEvaluationRuns.__new__(lab.CosmosEvaluationRuns)
+        store._container = container
+        return store
+
+    async def test_finished_run_survives_a_new_instance_without_saving_prompt_or_reply(self):
+        documents = {}
+        container = Mock(
+            upsert_item=lambda item: documents.update({item["id"]: item}),
+            query_items=lambda **options: list(documents.values()),
+        )
+        first = self.build(durable_store=self.store(container))
+        response = await self.start(first, test_set="custom",
+                                    customQuestions=[{"question": QUESTION, "expectedPoint": "private expected point"}])
+        self.assertEqual(response.status_code, 202)
+        run_id = response.json()["runId"]
+        finished = await self.finished(first, run_id)
+        self.assertEqual(finished["state"], "done")
+        self.assertIn(run_id, documents)
+        stored = json.dumps(documents)
+        for phrase in (QUESTION, MARKER, "private expected point"):
+            self.assertNotIn(phrase, stored)
+        self.assertEqual(saved_text(self.folder.name), "")
+
+        second = self.build(enabled=False, durable_store=self.store(container))
+        self.assertEqual((await second.get("/api/evaluate/runs")).json()[0]["runId"], run_id)
+        detail = (await second.get(f"/api/evaluate/runs/{run_id}")).json()
+        self.assertEqual(detail["report"], finished["report"])
+        self.assertEqual((await second.get(f"/api/experiments/{run_id}")).json()["origin"], "lab")
+        trends = (await second.get("/api/evaluate/trends")).json()["points"]
+        self.assertEqual([(point["runId"], point["agent"]) for point in trends if point["origin"] == "lab"],
+                         [(run_id, AGENT["id"])])
+
+    async def test_cosmos_failure_is_visible_and_does_not_fall_back_to_ephemeral_disk(self):
+        client = self.build(durable_store=self.store(Mock(
+            upsert_item=Mock(side_effect=ServiceRequestError("write unavailable")),
+            query_items=Mock(side_effect=ServiceRequestError("read unavailable")),
+        )))
+        started = await self.start(client, test_set="custom", customQuestions=[QUESTION])
+        finished = await self.finished(client, started.json()["runId"])
+        self.assertEqual(finished["error"]["code"], "evaluation_save_failed")
+        self.assertEqual((await client.get("/api/evaluate/runs")).status_code, 503)
+        self.assertEqual((await client.get("/api/experiments")).status_code, 503)
+        self.assertEqual(saved_text(self.folder.name), "")
+
+
 class UnitTests(unittest.TestCase):
     def test_estimates_are_a_range_and_unpriced_models_have_no_dollars(self):
         prices = lab.load_json(lab.PRICES_PATH)
@@ -645,6 +695,18 @@ class AppWiringTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
     def client(self, settings):
         return AsyncClient(transport=ASGITransport(app=create_app(settings, self.gateway)),
                            base_url="https://testserver", headers=HEADERS)
+
+    async def test_cosmos_setting_selects_durable_storage_without_an_ephemeral_fallback(self):
+        endpoint = "https://cosmos-test.documents.azure.com:443/"
+        with patch.dict(os.environ, {lab.RUNS_COSMOS_ENV: "test-evaluation-runs", "WORKBENCH_COSMOS_ENDPOINT": endpoint}), \
+                patch("app.CosmosHistory"), patch("app.CosmosEvaluationRuns") as store:
+            with self.assertRaisesRegex(ValueError, lab.RUNS_DIR_ENV):
+                self.client(self.settings)
+            store.return_value.records.return_value = {}
+            async with self.client(replace(self.settings, lab_evaluation_runs_dir="")) as client:
+                self.assertEqual((await client.get("/api/evaluate/runs")).json(), [])
+            store.assert_called_once_with(endpoint, "test-evaluation-runs")
+            store.return_value.records.assert_called_once()
 
     async def test_imported_simulation_uses_only_mocked_prompt_preview(self):
         async def preview(agent, prompt, **options):

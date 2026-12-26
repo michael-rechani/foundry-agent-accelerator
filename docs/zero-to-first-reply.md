@@ -381,14 +381,22 @@ after stage 6 creates their zones (`lab-foundation` and `lab`). Without the
 links, stage 6 fails at the `image` stage with "can't reach the private
 registry".
 
-> [!IMPORTANT]
-> The Lab's ingress accepts traffic only from the management subnet and any
-> configured gateway or Front Door ranges. A Path A host resolves the Lab's
-> private address but gets HTTP 403 from it, so the `verify` stage and a
-> browser on that host can't reach the Lab yet. Allowing another private range
-> is an IP allow rule that needs separate approval; see
-> [#841](https://github.com/michael-rechani/foundry-agent-accelerator/issues/841).
-> Until then, run `verify` and open the Lab from a host in the management VNet.
+Before stage 6, have the environment owner approve the source range and set
+these values in the ignored **Lab** tfvars. Use the same host key as
+`private_host_virtual_networks` in the platform tfvars and replace the example
+CIDR with the host subnet or a single host address (`/32`) inside that VNet:
+
+```hcl
+approve_private_host_ingress = true
+private_host_ingress_cidrs   = { host = ["10.52.0.10/32"] }
+```
+
+The Lab reads the host IDs from platform state; supply `private_host_virtual_network_ids`
+if you configure the Lab without platform state. The rules accept only RFC 1918
+IPv4 ranges within the named host VNet and don't open the internal Container Apps
+environment to the internet. After the Lab stage, run `verify` and open the Lab
+from that private host. If DNS resolves privately but the Lab returns HTTP 403,
+check that the request's source IP is in the approved range.
 
 Also migrate bootstrap's own state into its container, as in step 3 of Path B
 below, so it isn't left only on the machine that ran stage 1.
