@@ -113,6 +113,11 @@ def milliseconds(seconds):
 
 # Reports ---------------------------------------------------------------------------------------------------------
 
+def custom_test_set(run_id):
+    """Custom Lab runs are standalone, identified by run id rather than by private question text."""
+    return run_id.replace("lab-run-", "custom-", 1)
+
+
 def points_from_report(report, origin, *, agent=None, test_set=None):
     """The trend points of one checked report: one per result. `agent` and `test_set` override what the report names."""
     configs = {config["id"]: config for config in report["configs"]}
@@ -149,6 +154,10 @@ class ReportTrendSource:
         found = []
         for report in self.store.reports().values():
             named = (self.describe(report) if self.describe else None) or {}
+            if self.origin == "lab" and (
+                named.get("test_set") == "custom" or report["dataset"]["id"].startswith("lab-custom-")
+            ):
+                named["test_set"] = custom_test_set(report["experiment_id"])
             found.extend(points_from_report(report, self.origin, **named))
         return found
 
@@ -177,7 +186,8 @@ def logged_point(row):
     except (TypeError, ValueError):
         return None
     return TrendPoint(
-        run_id=run_id, finished_at=finished, agent=agent, test_set=test_set, origin="lab",
+        run_id=run_id, finished_at=finished, agent=agent,
+        test_set=custom_test_set(run_id) if test_set == "custom" else test_set, origin="lab",
         cases=_count(row.get("Cases")) or 0,
         pass_rate=_number(row.get("PassRate"), 1.0),
         typical_reply_ms=_number(row.get("TypicalMs"), 1e9),

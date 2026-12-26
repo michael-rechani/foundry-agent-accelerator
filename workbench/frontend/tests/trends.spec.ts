@@ -321,6 +321,27 @@ test.describe('Trends', () => {
     ).toBeVisible()
   })
 
+  test('warns about mixed charts and lets each custom run be selected', async ({
+    page,
+  }) => {
+    const runs = fixturePoints({ origin: 'lab', runs: 3 }).map(
+      (point, index) =>
+        index === 0
+          ? point
+          : { ...point, testSet: point.runId.replace('lab-run-', 'custom-') },
+    )
+    await openTrends(page, { body: fixtureTrends(runs) })
+    const warning = page.getByText('These charts mix different test sets.')
+    await expect(warning).toBeVisible()
+    const select = filters(page).getByLabel('Test set')
+    await expect(
+      select.getByRole('option', { name: /^Custom run / }),
+    ).toHaveCount(2)
+    await select.selectOption(runs[1].testSet)
+    await expect(tile(page, 'Runs')).toContainText('1')
+    await expect(warning).toHaveCount(0)
+  })
+
   test('groups by day above 60 points and says so', async ({ page }) => {
     await openTrends(page, {
       body: fixtureTrends(fixturePoints({ runs: 80, spanDays: 20 })),

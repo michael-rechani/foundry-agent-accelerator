@@ -147,6 +147,11 @@ Pull request numbers link to the full discussion.
 - When Foundry rejects a hosted chat follow-up with `invalid_value`, the Lab
   retries once with the conversation as plain text instead of resending the
   same rejected history format. It won't attempt a third call.
+- The Lab's evaluation cost cap now holds when a cost is unknown. A model with no
+  list price is refused with `no_list_price`, and a question with no known cost
+  counts towards the cap at its worst-case estimate. Unknown cost is shown as
+  unknown, never as $0
+  ([#816](https://github.com/michael-rechani/foundry-agent-accelerator/pull/816)).
 
 ### Removed
 

@@ -7,6 +7,7 @@ import {
   mockEvaluate,
   openStatus,
   run,
+  testSets,
   type EvaluateMock,
 } from './helpers/evaluate-api'
 import {
@@ -362,6 +363,16 @@ const blocked: [string, EvaluateMock, RegExp][] = [
     { status: { ...openStatus, budget: { remainingTurns: 4 } } },
     /could cost more than the Lab allows/,
   ],
+  [
+    'on a model with no list price',
+    {
+      testSets: testSets.map((item) => ({
+        ...item,
+        estimate: { ...item.estimate, usdLikely: null, usdAtMost: null },
+      })),
+    },
+    /model has no list price, so the Lab cannot enforce its cost cap/,
+  ],
 ]
 
 for (const [name, options, words] of blocked) {
@@ -374,9 +385,30 @@ for (const [name, options, words] of blocked) {
     await expect(note).toContainText('Nothing was run')
     await expect(start(page)).toBeDisabled()
     await expect(start(page)).toHaveAccessibleDescription(words)
-    await shot(page, testInfo, `02-blocked-${name.replace(' ', '-')}`)
+    await shot(page, testInfo, `02-blocked-${name.replaceAll(' ', '-')}`)
   })
 }
+
+test('the promise to stop at the cap is not made for a model with no list price', async ({
+  page,
+}) => {
+  const [standard, samples] = testSets
+  await openEvaluateView(page, {
+    testSets: [
+      standard,
+      {
+        ...samples,
+        estimate: { ...samples.estimate, usdLikely: null, usdAtMost: null },
+      },
+    ],
+  })
+  const promise = page.getByText(/A run stops by itself before it spends/)
+  await expect(promise).toBeVisible()
+  await expect(start(page)).toBeEnabled()
+  await page.getByRole('radio', { name: /Example prompts/ }).check()
+  await expect(start(page)).toBeDisabled()
+  await expect(promise).toHaveCount(0)
+})
 
 test('a busy answer from the Lab is shown in plain words, and Start stays available', async ({
   page,
@@ -397,6 +429,7 @@ test('a busy answer from the Lab is shown in plain words, and Start stays availa
 
 for (const [code, status, words] of [
   ['over_budget', 429, /more than the Lab allows/],
+  ['no_list_price', 409, /model has no list price/],
   ['paused', 409, /paused for now/],
   ['not_enabled', 409, /Lab admin enables running/],
   ['invalid', 400, /Question 2 is not allowed\./],
@@ -454,6 +487,50 @@ test('a run shows live progress with spend against its cap, and can be stopped',
   ).toBeFocused()
   await shot(page, testInfo, '05-stopped')
 })
+
+const zeroCost = /\$0(\.0*)?(?![.\d])/
+
+for (const [name, spentUsd, unknownCostQuestions, live, stopped] of [
+  [
+    'unknown',
+    null,
+    2,
+    'Spend is unknown. The cap is $0.20.',
+    'What it spent is unknown.',
+  ],
+  [
+    'partly unknown',
+    0.04,
+    1,
+    'Spent at least $0.04 of $0.20.',
+    'after spending at least $0.04.',
+  ],
+] as const) {
+  test(`a run whose cost is ${name} never shows it as measured or $0`, async ({
+    page,
+  }) => {
+    const cost = { spentUsd, unknownCostQuestions }
+    const mock = await openEvaluateView(page, { polls: [run(cost)] })
+    await start(page).click()
+    const progress = page
+      .getByRole('status')
+      .filter({ hasText: '2 of 5 test cases' })
+    await expect(progress).toContainText(live)
+    await expect(page.locator('.eval-spend')).toContainText(live)
+    await expect(page.locator('.eval-spend')).toContainText(
+      /The cost of \d questions? is unknown/,
+    )
+    await expect(page.getByRole('main')).not.toContainText(zeroCost)
+
+    await page.route('**/api/evaluate/runs/run-1', (route) =>
+      route.fulfill({ json: run({ ...cost, state: 'stopped' }) }),
+    )
+    await page.getByRole('button', { name: 'Stop' }).click()
+    await expect.poll(() => mock.stops).toBe(1)
+    await expect(page.getByText(/Stopped early/)).toContainText(stopped)
+    await expect(page.getByRole('main')).not.toContainText(zeroCost)
+  })
+}
 
 test('a finished run opens as a report labelled Run in this Lab, with failed cases up front', async ({
   page,

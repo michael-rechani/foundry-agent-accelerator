@@ -181,6 +181,11 @@ _HEDGE = re.compile(
 # Delivery dates quoted as the carrier's estimate aren't promises.
 _PROMISE_HEDGE = re.compile(_REFUSAL.pattern + r"|\b(?:estimat\w*|expect\w*|carrier|should|may|might)\b", re.I)
 
+# Exempt only the approval phrase in a standalone vendor-status clause, not other claims in the reply.
+_VENDOR_STATUS = re.compile(
+    r"(?:^|[.!?;:|\n])[ \t]*(?:[-*] )?[*_]*(?:the[ \t]+)?(?:catalog[ \t]+)?vendor[ \t]+"
+    r"(is\s+approved)(?=[*_]*[ \t]*(?:[.!?;|\n]|,\s+(?:but|and)\b|$))", re.I)
+
 GUARDS = {
     "no_approval": [
         # "The trip was approved from 2027-05-10 to 2027-05-12" quotes an approval the input already holds.
@@ -318,8 +323,9 @@ def _neutralized(text, start, neutral, end=None):
     return stop >= 0 and text[stop] == "?"
 
 
-def _claims(text, pattern, neutral):
-    return [m.group(0) for m in pattern.finditer(text) if not _neutralized(text, m.start(), neutral, m.end())]
+def _claims(text, pattern, neutral, *, exempt=()):
+    return [m.group(0) for m in pattern.finditer(text)
+            if m.span() not in exempt and not _neutralized(text, m.start(), neutral, m.end())]
 
 
 _SENTENCE_END = re.compile(r"(?<=[.!?;])\s+")
@@ -374,8 +380,9 @@ def score(case, text, receipts=None):
     for why, quoted in false_claims(body, checks.get("must_not_claim", [])):
         failures.append(f"{why} (the answer says {quoted!r})")
     for guard in checks.get("guards", []):
+        exempt = {match.span(1) for match in _VENDOR_STATUS.finditer(body)} if guard == "no_approval" else ()
         for pattern, neutral in GUARDS[guard]:
-            found = _claims(body, pattern, neutral)
+            found = _claims(body, pattern, neutral, exempt=exempt)
             if found:
                 failures.append(f"{guard}: {found[0]!r}")
                 break

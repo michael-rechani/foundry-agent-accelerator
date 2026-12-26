@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 import lab_evaluations as lab
+from agent_creation import CreationSettings
 from app import Settings, create_app
 from experiments_api import experiments_router, validate_report
 from log_capture import CapturedLabLogs
@@ -54,7 +55,8 @@ class Harness(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.limits = UsageLimits(200, 1000)
         self.calls = []
 
-    def build(self, *, turn=None, enabled=True, paused=False, cap=1.0, limits=None, sleep=None):
+    def build(self, *, turn=None, enabled=True, paused=False, cap=1.0, limits=None, sleep=None,
+              deployment="gpt-4.1-mini"):
         settings = Settings("private", ENDPOINT, ("testserver",), ("https://testserver",), paused=paused,
                             lab_evaluations_enabled=enabled, lab_evaluation_cap_usd=cap)
 
@@ -70,7 +72,7 @@ class Harness(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
 
         self.evaluations = lab.LabEvaluations(
             settings, list_agents=list_agents, resolve_agent=resolve_agent, turn=turn or default_turn,
-            deployment_for=lambda agent: "gpt-4.1-mini", uses_tools=lambda agent: bool(agent.get("tools")),
+            deployment_for=lambda agent: deployment, uses_tools=lambda agent: bool(agent.get("tools")),
             limits=limits or self.limits, directory=self.folder.name, sleep=sleep or (lambda seconds: asyncio.sleep(0)))
         application = FastAPI()
 
@@ -196,6 +198,15 @@ class GuardTests(Harness):
         self.assertEqual((response.status_code, response.json()["error"]["code"]), (429, "over_budget"))
         self.assertIn("cap", response.json()["error"]["message"])
         self.assertEqual(self.calls, [])
+
+    async def test_a_model_with_no_list_price_is_refused_before_any_call_or_turn(self):
+        client = self.build(deployment="unlisted-model")
+        response = await self.start(client)
+        self.assertEqual((response.status_code, response.json()["error"]["code"]), (409, "no_list_price"))
+        self.assertIn("no list price", response.json()["error"]["message"])
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.limits.remaining("anonymous"), 200)
+        self.assertEqual((await client.get("/api/evaluate/runs")).json(), [])
 
     async def test_a_run_that_does_not_fit_in_the_daily_turns_is_refused(self):
         client = self.build(limits=UsageLimits(4, 1000))
@@ -434,6 +445,48 @@ class RunTests(Harness):
         self.assertGreaterEqual(body["spentUsd"], 0.5 - 0.3)
         validate_report(body["report"])
 
+    async def test_unknown_costs_count_towards_the_cap_at_their_worst_case(self):
+        # Worst case is $0.002 a question. The first reply is measured at $0.005; the rest have no known cost.
+        missing_usage = {**reply("answer"), "usage": []}
+        unlisted = reply("answer")
+        unlisted["usage"][0]["reported_model"] = "unlisted-model"
+        for name, unknown in (("no usage", missing_usage), ("unlisted model", unlisted),
+                              ("error", TimeoutError())):
+            with self.subTest(name):
+                turn = AsyncMock(side_effect=[reply("answer", tokens=(12_500, 0)), unknown] + [missing_usage] * 3)
+                client = self.build(turn=turn, cap=0.01)
+                body = await self.finished(client, (await self.start(client)).json()["runId"])
+                self.assertEqual((body["state"], body["progress"]["done"], turn.await_count), ("stopped", 3, 3))
+                self.assertEqual(body["stopReason"], "cost_cap")
+                self.assertEqual(body["spentUsd"], 0.005)
+                self.assertEqual((body["unknownCostQuestions"], body["unknownCostEstimateUsd"]), (2, 0.004))
+
+    async def test_a_run_with_no_measured_cost_reports_it_as_unknown(self):
+        turn = AsyncMock(return_value={**reply("answer"), "usage": []})
+        client = self.build(turn=turn)
+        run_id = (await self.start(client)).json()["runId"]
+        body = await self.finished(client, run_id)
+        self.assertEqual((body["state"], body["spentUsd"], body["unknownCostQuestions"]), ("done", None, 5))
+        client = self.build()
+        self.assertIsNone((await client.get(f"/api/evaluate/runs/{run_id}")).json()["spentUsd"])
+        headline = (await client.get("/api/evaluate/runs")).json()[0]["headline"]
+        self.assertIn("cost unknown", headline)
+        self.assertNotIn("$", headline)
+
+    async def test_a_question_cut_off_by_stop_has_an_unknown_cost(self):
+        started = asyncio.Event()
+
+        async def slow(agent, prompt):
+            started.set()
+            await asyncio.Event().wait()
+
+        client = self.build(turn=slow)
+        run_id = (await self.start(client)).json()["runId"]
+        await asyncio.wait_for(started.wait(), 5)
+        await client.post(f"/api/evaluate/runs/{run_id}/stop")
+        body = (await client.get(f"/api/evaluate/runs/{run_id}")).json()
+        self.assertEqual((body["progress"]["done"], body["spentUsd"], body["unknownCostQuestions"]), (0, None, 1))
+
     async def test_a_busy_model_is_retried_then_the_turn_is_given_back(self):
         waits = []
 
@@ -447,6 +500,7 @@ class RunTests(Harness):
         body = await self.finished(client, (await self.start(client)).json()["runId"])
         self.assertEqual((body["state"], body["stopReason"], body["progress"]["done"]), ("stopped", "busy", 0))
         self.assertEqual(waits, [2, 2, 2])
+        self.assertEqual((body["spentUsd"], body["unknownCostQuestions"]), (0, 0))
         self.assertEqual(self.limits.remaining("anonymous"), 200)
 
     async def test_the_daily_budget_ending_mid_run_stops_it(self):
@@ -600,7 +654,7 @@ class AppWiringTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             return "completed", "needle", []
 
         self.gateway.preview.side_effect = preview
-        async with self.client(self.settings) as client:
+        async with self.client(replace(self.settings, creation=CreationSettings(model="gpt-4.1-mini"))) as client:
             response = await client.post("/api/evaluate/runs", json={
                 "agent": lab.IMPORTED, "testSetId": "custom",
                 "agentSource": {"name": "Imported", "instructions": "Follow the imported instructions."},

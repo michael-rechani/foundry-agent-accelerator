@@ -41,7 +41,9 @@ export type EvaluateRun = {
   testSetId: string
   state: RunState
   progress: { done: number; total: number }
-  spentUsd: number
+  // Measured spend only. Null when nothing could be measured, so it is never shown as $0.
+  spentUsd: number | null
+  unknownCostQuestions: number
   capUsd: number
   startedAt: string
   report: ExperimentReport | null
@@ -68,7 +70,12 @@ export type EvaluateStatus = {
 }
 
 export type StartProblem =
-  'paused' | 'over_budget' | 'not_enabled' | 'busy' | 'invalid'
+  | 'paused'
+  | 'over_budget'
+  | 'no_list_price'
+  | 'not_enabled'
+  | 'busy'
+  | 'invalid'
 
 export const MAX_OWN_QUESTIONS = 5
 export const MAX_QUESTION_CHARACTERS = 1000
@@ -176,7 +183,10 @@ export function parseRun(value: unknown): EvaluateRun {
       done: Math.round(optionalAmount(progress.done) ?? 0),
       total: Math.round(optionalAmount(progress.total) ?? 0),
     },
-    spentUsd: optionalAmount(value.spentUsd) ?? 0,
+    spentUsd: optionalAmount(value.spentUsd),
+    unknownCostQuestions: Math.round(
+      optionalAmount(value.unknownCostQuestions) ?? 0,
+    ),
     capUsd: optionalAmount(value.capUsd) ?? 0,
     startedAt: optionalText(value.startedAt),
     report: value.report ? parseReport(value.report) : null,
@@ -222,6 +232,8 @@ export const startProblems: Record<StartProblem, string> = {
     'Running evaluations is paused for now. A Lab admin can resume it. Nothing was run.',
   over_budget:
     'This run could cost more than the Lab allows, or more than it has left today. Pick a smaller test set, or try again later. Nothing was run.',
+  no_list_price:
+    'This agent’s model has no list price, so the Lab cannot enforce its cost cap. Pick an agent whose model has a list price. Nothing was run.',
   not_enabled:
     'Running evaluations is not turned on in this Lab. A Lab admin enables running. Nothing was run.',
   busy: 'Another evaluation is running. Wait for it to finish, then start this one. Nothing was run.',
@@ -322,6 +334,8 @@ export function blockedStart(
     }
   if (!status.enabled)
     return { problem: 'not_enabled', text: startProblems.not_enabled }
+  if (estimate && estimate.usdAtMost === null)
+    return { problem: 'no_list_price', text: startProblems.no_list_price }
   if (
     estimate &&
     ((status.remainingTurns !== null &&
@@ -345,13 +359,32 @@ export const stateWords: Record<RunState, string> = {
 export const isFinal = (state: RunState) =>
   state === 'done' || state === 'stopped' || state === 'failed'
 
+// What a run has spent, in words, or null when none of it could be measured.
+export function spentWords(run: EvaluateRun): string | null {
+  if (run.spentUsd === null) return null
+  return `${run.unknownCostQuestions ? 'at least ' : ''}${usd(run.spentUsd)}`
+}
+
+export function unknownCostNote(run: EvaluateRun): string {
+  const count = run.unknownCostQuestions
+  if (!count) return ''
+  return `The cost of ${count} ${count === 1 ? 'question' : 'questions'} is unknown. A worst-case estimate counts towards the cap instead.`
+}
+
+export function spendSentence(run: EvaluateRun): string {
+  const spent = spentWords(run)
+  return spent === null
+    ? `Spend is unknown. The cap is ${usd(run.capUsd)}.`
+    : `Spent ${spent} of ${usd(run.capUsd)}.`
+}
+
 export function progressSentence(run: EvaluateRun): string {
   const { done, total } = run.progress
   if (run.state === 'queued') return 'Waiting for a free slot to start.'
   const cases = total
     ? `${done} of ${total} test ${total === 1 ? 'case' : 'cases'} checked`
     : 'Starting'
-  return `${cases}. Spent ${usd(run.spentUsd)} of ${usd(run.capUsd)}.`
+  return `${cases}. ${spendSentence(run)}`
 }
 
 export const percentDone = (run: EvaluateRun) =>

@@ -151,6 +151,17 @@ class RouteTests(Harness):
                          (None, None, None, None))
         self.assertEqual((point["cases"], point["blocked"]), (5, 0))
 
+    async def test_legacy_custom_runs_with_the_same_fingerprint_stay_separate(self):
+        first, second = run_id("0613"), run_id("0614")
+        for identifier in (first, second):
+            saved = report(identifier, "2030-06-14T12:00:00+00:00")
+            saved["dataset"].update(id="lab-custom-document-intake", fingerprint="a" * 16)
+            write(self.lab_dir / "reports", f"{identifier}.json", saved)
+        points = (await self.build().get("/api/evaluate/trends")).json()["points"]
+        self.assertEqual({p["runId"]: p["testSet"] for p in points}, {
+            first: "custom-20300613120000-abcdef", second: "custom-20300614120000-abcdef",
+        })
+
     async def test_days_and_agent_filter_the_points_but_not_the_agent_list(self):
         self.add_lab_run(run_id("0614"), "2030-06-14T12:00:00+00:00")
         self.add_lab_run(run_id("0601", "000002"), "2030-06-01T12:00:00+00:00")
@@ -244,6 +255,7 @@ class ReaderTests(unittest.TestCase):
             "runId": run_id("0614"), "finishedAt": "2030-06-14T09:30:00+00:00", "agent": "document-intake",
             "testSet": "standard", "origin": "lab", "cases": 5, "passRate": 0.8, "typicalReplyMs": 1500.0,
             "slowReplyMs": 4000.0, "costPer100": 0.5, "blocked": 1})
+        self.assertEqual(found[1].test_set, "custom-20300613120000-000001")
         self.assertEqual((found[1].pass_rate, found[1].typical_reply_ms, found[1].cost_per_100), (None, None, None))
         self.assertEqual((found[2].pass_rate, found[2].typical_reply_ms, found[2].slow_reply_ms, found[2].blocked),
                          (None, None, None, 0))
@@ -342,12 +354,25 @@ class EventTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(MARKER, repr(spans[0].to_json()))
 
     async def test_a_custom_question_and_the_reply_never_reach_telemetry(self):
-        await self.run_to_the_end(self.telemetry, test_set="custom", customQuestions=[QUESTION])
+        other_question, expected_point = "A different private question", "A private expected point"
+        first = await self.run_to_the_end(self.telemetry, test_set="custom", customQuestions=[QUESTION])
+        second = await self.run_to_the_end(self.telemetry, test_set="custom", customQuestions=[
+            {"question": other_question, "expectedPoint": expected_point},
+        ])
         spans = self.exporter.get_finished_spans()
         data = self.reader.get_metrics_data()
         everything = "".join(span.to_json() for span in spans) + (data.to_json() if data else "")
-        for secret in (QUESTION, MARKER, "an answer"):
+        self.assertNotIn("an answer", everything)
+        for identifier in (first, second):
+            saved = (Path(self.folder.name) / "reports" / f"{identifier}.json").read_text(encoding="utf-8")
+            dataset = json.loads(saved)["dataset"]
+            self.assertEqual(dataset["id"], f"lab-custom-{identifier}")
+            self.assertIsNone(dataset["fingerprint"])
+            everything += saved
+        for secret in (QUESTION, other_question, expected_point, MARKER):
             self.assertNotIn(secret, everything)
+        self.assertEqual({span.attributes["evaluate.test_set.id"] for span in spans
+                          if span.name == "evaluate.run.completed"}, {"custom"})
 
     async def test_metrics_use_only_agent_test_set_and_outcome_labels(self):
         await self.run_to_the_end(self.telemetry)
