@@ -19,6 +19,15 @@ resource "azurerm_role_assignment" "project_foundry_user" {
   scope              = module.ai_foundry.ai_foundry_id
 }
 
+# Foundry invokes the judge as the evaluation caller; project scope alone cannot authorize it.
+resource "azurerm_role_assignment" "evaluation_caller_foundry_user" {
+  for_each = toset([for id in var.evaluation_caller_principal_ids : lower(id)])
+
+  principal_id       = each.key
+  role_definition_id = "/subscriptions/${var.subscription_id}/providers/Microsoft.Authorization/roleDefinitions/53ca6127-db72-4b80-b1b0-d745d6d5456d"
+  scope              = module.ai_foundry.ai_foundry_id
+}
+
 # Foundry User: the optional gateway calls the project's agent endpoints as its managed identity.
 resource "azurerm_role_assignment" "api_management_foundry_user" {
   count = var.enable_api_management ? 1 : 0

@@ -119,6 +119,12 @@ uses GA `project.evaluators.create_version(...)`; the named-agent client
     User** at the **Foundry account** scope: Foundry calls the judge deployment
     as the caller, and project scope alone fails with
     `424 CustomerManagedDownstreamError ... responded with 401`.
+    Use the approved caller's managed identity on the private runner, or an
+    approved user. [Opt in to a standing Terraform grant](../terraform/README.md#evaluation-caller-access)
+    only for callers that need repeated access; otherwise use a temporary grant
+    and revoke it after the run. This is separate from the
+    [Lab Evaluate tab](lab-evaluations.md), which uses fixed checks rather than
+    Foundry's judge.
   - The Foundry project managed identity has **Foundry User** at the Foundry
     resource scope (`azurerm_role_assignment.project_foundry_user` in platform
     Terraform; required for

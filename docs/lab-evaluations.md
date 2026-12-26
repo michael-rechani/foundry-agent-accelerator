@@ -10,6 +10,11 @@ runtime or tools. Reports and saved run labels state that limitation.
 Running is **off by default**. Until a Lab admin turns it on, every read route below works and a start is refused as
 `not_enabled`.
 
+These runs use fixed checks, not a Foundry judge model. The separate
+[Foundry evaluation runner](evaluations.md#staging-prerequisites) needs judge access;
+enabling in-Lab runs through Terraform is tracked in
+[#776](https://github.com/michael-rechani/foundry-agent-accelerator/issues/776).
+
 ## Settings
 
 | Environment variable | Meaning |

@@ -14,6 +14,9 @@ Pull request numbers link to the full discussion.
 
 ### Added
 
+- Opt-in Terraform access for approved Foundry judge callers, scoped to the
+  Foundry account. No grants or judge deployments are added by default
+  ([setup and import](terraform/README.md#evaluation-caller-access)).
 - `scripts/terraform/check_model_retirements.py`, a free, read-only check that
   lists every model version the Foundry deployments use (including each model in
   a Model Router's list) with Azure's retirement date, and warns when one retires

@@ -110,6 +110,61 @@ run "fresh_empty_state_plan_agent_service_disabled" {
   }
 }
 
+run "evaluation_caller_access_defaults_to_no_grant" {
+  command = plan
+
+  assert {
+    condition     = length(azurerm_role_assignment.evaluation_caller_foundry_user) == 0
+    error_message = "Evaluation callers must not get account access by default."
+  }
+}
+
+run "evaluation_caller_access_is_account_scoped" {
+  command = plan
+
+  variables {
+    evaluation_caller_principal_ids = [
+      "aaaaaaaa-0000-0000-0000-000000000001",
+      "AAAAAAAA-0000-0000-0000-000000000001",
+      "bbbbbbbb-0000-0000-0000-000000000002",
+    ]
+  }
+
+  override_resource {
+    target          = module.ai_foundry.azapi_resource.ai_foundry
+    override_during = plan
+    values = {
+      id = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-test/providers/Microsoft.CognitiveServices/accounts/foundry-test"
+    }
+  }
+
+  assert {
+    condition = (
+      toset(keys(azurerm_role_assignment.evaluation_caller_foundry_user)) == toset([
+        "aaaaaaaa-0000-0000-0000-000000000001",
+        "bbbbbbbb-0000-0000-0000-000000000002",
+      ]) &&
+      alltrue([
+        for id, assignment in azurerm_role_assignment.evaluation_caller_foundry_user :
+        assignment.principal_id == id &&
+        assignment.scope == module.ai_foundry.ai_foundry_id &&
+        assignment.role_definition_id == "/subscriptions/11111111-2222-3333-4444-555555555555/providers/Microsoft.Authorization/roleDefinitions/53ca6127-db72-4b80-b1b0-d745d6d5456d"
+      ])
+    )
+    error_message = "Only the selected callers should get Foundry User, once each, on the Foundry account."
+  }
+}
+
+run "evaluation_caller_access_requires_object_guids" {
+  command = plan
+
+  variables {
+    evaluation_caller_principal_ids = ["not-a-guid"]
+  }
+
+  expect_failures = [var.evaluation_caller_principal_ids]
+}
+
 # Concrete naming and deterministic ARM resource ID checks with a fixed random suffix.
 run "fresh_install_naming_and_arm_ids_default" {
   command = plan
@@ -446,6 +501,9 @@ run "hardening_alerts_need_an_email" {
 EXPECTED_RUNS = (
     "fresh_empty_state_plan_agent_service_enabled",
     "fresh_empty_state_plan_agent_service_disabled",
+    "evaluation_caller_access_defaults_to_no_grant",
+    "evaluation_caller_access_is_account_scoped",
+    "evaluation_caller_access_requires_object_guids",
     "fresh_install_naming_and_arm_ids_default",
     "fresh_install_naming_hyphenated_base_name_and_stage",
     "fresh_install_naming_max_length_base_name_and_stage",
