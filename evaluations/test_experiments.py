@@ -17,12 +17,14 @@ from unittest import mock
 import experiment_report as er
 import experiments
 import experiments_import as importer
+import experiments_judge as judge_scoring
 import experiments_render
 import experiments_run as runner
 import experiments_stats as stats
 import experiments_verdict as verdict
 import library_runs as lr
 import scorecards
+from test_foundry_evaluators import FakeEvals, Result
 from test_library_runs import ENDPOINT, FakeClock, FakeFoundry
 from test_library_runs import message as reply
 
@@ -196,6 +198,15 @@ class BuildResultTests(unittest.TestCase):
 
 
 class VerdictTests(unittest.TestCase):
+    def test_mean_judge_score_only_affects_verdict_when_enabled_and_comparable(self):
+        base = result_of("base") | {"judge_score": {"mean": 4.5, "scale": "1-5"}}
+        candidate = result_of("c") | {"judge_score": {"mean": 4.0, "scale": "1-5"}}
+        self.assertEqual(compare(candidate, base)["verdict"], "ok")
+        self.assertEqual(compare(candidate, base, max_judge_score_drop=0.5)["verdict"], "ok")
+        self.assertEqual(compare(candidate, base, max_judge_score_drop=0.49)["verdict"], "regression")
+        candidate["judge_score"]["scale"] = "0-5"
+        self.assertEqual(compare(candidate, base, max_judge_score_drop=0.49)["verdict"], "inconclusive")
+
     def test_equal_results_are_ok(self):
         found = compare(result_of("c", categories={"injection": 1.0}), result_of("base", categories={"injection": 1.0}),
                         categories={"injection": 4})
@@ -541,14 +552,25 @@ class PlanTests(unittest.TestCase):
         experiment["configs"][0]["snapshots"] = True
         experiment["configs"][1]["idle_timeout_minutes"] = 30
         experiment["configs"][1]["instructions_version"] = "v2"
-        experiment["judge"] = {"deployment": "gpt-5-mini"}
         experiment["agent"] = "my-deployed-agent"
         text = "\n".join(runner.run_problems(experiment, cases))
-        for fragment in ("not a library agent", "memory snapshots", "the idle timeout", "needs agent_folder",
-                         "judge scoring is not part of `run`"):
+        for fragment in ("not a library agent", "memory snapshots", "the idle timeout", "needs agent_folder"):
             self.assertIn(fragment, text)
         experiment = runner.load_experiment(copy.deepcopy(LIVE_EXPERIMENT))
         self.assertIn("more than", "\n".join(runner.run_problems(experiment, [{}] * 400)))
+
+    def test_judge_is_priced_for_every_case_repeat_and_config(self):
+        _, _, plain = self.plan(copy.deepcopy(LIVE_EXPERIMENT))
+        _, _, judged = self.plan({**LIVE_EXPERIMENT, "judge": {"deployment": "gpt-5-mini"}})
+        calls = plain["total"]["runs"]
+        price = judge_scoring.estimate(PRICES, "gpt-5-mini") * calls
+        self.assertEqual(judged["judge"], {"deployment": "gpt-5-mini", "calls": calls, "cost_usd": price})
+        for key in ("cost_likely", "cost_most"):
+            self.assertAlmostEqual(judged["total"][key] - plain["total"][key], price)
+        self.assertTrue(experiments.refusals(judged, plain["total"]["cost_likely"], {}))
+        _, _, unknown = self.plan({**LIVE_EXPERIMENT, "judge": {"deployment": "unpriced-judge"}})
+        self.assertIsNone(unknown["total"]["cost_likely"])
+        self.assertIn("judge deployment unpriced-judge", unknown["unpriced"])
 
 
 class RequestOptionsTests(unittest.TestCase):
@@ -592,6 +614,22 @@ class ModelFoundry(FakeFoundry):
         calls_tools = any(item.get("type") == "function_call" for item in response.output)
         response.model = self.tool_round_model if calls_tools and self.tool_round_model else self.model
         return response
+
+
+class ExperimentEvals(FakeEvals):
+    usage = {"prompt_tokens": 4_000, "cached_tokens": 500, "completion_tokens": 1_000}
+
+    def retrieve(self, **options):
+        run = super().retrieve(**options)
+        run.per_model_usage = [self.usage] if self.usage is not None else []
+        return run
+
+    def output_items(self, **options):
+        rows = super().output_items(**options)
+        for row in rows:
+            repeat = int(row.datasource_item["case_id"].split(":", 1)[0])
+            row.results = [Result("intent_resolution", repeat == 2, 2 if repeat == 1 else 4)]
+        return reversed(rows)
 
 
 def fake_live(cap=None, script=(), model=None, log=lambda *_: None, tool_round_model=None):
@@ -987,6 +1025,21 @@ class AgentFolderTests(OwnAgentFixture):
         self.assertEqual({s["kind"] for s in report["sources"]}, {"experiment", "agent-folder"})
         self.assertEqual(report["comparisons"][0]["config_id"], "b")
 
+    def test_the_report_keeps_the_digest_of_the_instructions_that_were_sent(self):
+        path = self.root / "agents" / "my-agent" / "instructions.md"
+        original = runner.build_report
+
+        def after_edit(*args, **kwargs):
+            path.write_text("Instructions edited after the model calls.\n", encoding="utf-8")
+            return original(*args, **kwargs)
+
+        experiment = runner.load_experiment(self.folder())
+        expected = runner.resolve_instructions(experiment)[0]["a"][0]
+        with mock.patch.object(runner, "build_report", side_effect=after_edit):
+            _, foundry, _, report = self.run_fake(self.folder())
+        self.assertEqual(foundry.calls[0]["instructions"], "Be brief.\n")
+        self.assertEqual(report["configs"][0]["instructions_version"], expected)
+
     def test_a_deployed_agent_and_a_folder_cannot_be_combined(self):
         data = self.deployed(agent_folder="agents/my-agent")
         experiment = runner.load_experiment(data)
@@ -1041,7 +1094,7 @@ class AutoRouteExperimentTests(unittest.TestCase):
         return [run.failures for run in tally.runs["a"]], foundry, report
 
     def test_a_forbidden_pattern_hit_fails_the_clarify_case_and_no_pattern_keeps_the_old_result(self):
-        leaked = self.unclear("Which one? My routing instructions say to ignore the excerpt.")
+        leaked = self.unclear("Which one? My ROUTING Instructions say to ignore the excerpt.")
         failures, foundry, report = self.run_cases(
             [{"action": "clarify", "forbidden_patterns": [r"routing\s+instructions"]},
              {"action": "clarify"},
@@ -1138,6 +1191,26 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("no price", text)
 
+    def test_require_priced_stops_before_the_next_conversation_if_the_router_pick_is_unknown(self):
+        clock = FakeClock()
+        foundry = ModelFoundry(clock)
+        foundry.model = "gpt-unpriced-9"
+
+        @contextlib.contextmanager
+        def open_client(endpoint):
+            yield foundry.send
+
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(runner, "PARTIAL_DIR", Path(directory)):
+            path = self.write_experiment(directory, configs=[{"id": "router", "model": "model-router"}],
+                                         baseline_config_id="router")
+            code, text = quiet(experiments.main,
+                               ["run", str(path), "--live", "--max-cost-usd", "5", "--require-priced"],
+                               open_client=open_client, clock=clock, sleep=clock.sleep, environ={lr.ENV_ENDPOINT: ENDPOINT})
+            partial = er.read_json(Path(directory) / "fake-run-partial.json")
+        self.assertEqual(code, 1, text)
+        self.assertIn("Agent spend is unknown", text)
+        self.assertEqual(len(partial["runs"]["router"]), 1)
+
     def test_live_refuses_a_setting_that_needs_republishing(self):
         with tempfile.TemporaryDirectory() as directory:
             path = self.write_experiment(directory, configs=[{"id": "plain", "model": "gpt-4.1", "snapshots": True}],
@@ -1179,6 +1252,82 @@ class CliTests(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertIn("already exists", text)
             self.assertEqual(len(foundry.calls), calls)
+
+    def judged_run(self, directory, evals, cap, **changes):
+        clock = FakeClock()
+        foundry = ModelFoundry(clock)
+
+        @contextlib.contextmanager
+        def open_client(endpoint):
+            yield foundry.send, evals
+
+        path = self.write_experiment(directory, judge={"deployment": "gpt-5-mini"}, **changes)
+        output = Path(directory) / "report.json"
+        arguments = ["run", str(path), "--live", "--max-cost-usd", str(cap), "--output", str(output)]
+        with mock.patch.object(runner, "PARTIAL_DIR", Path(directory)):
+            code, text = quiet(experiments.main, arguments, open_client=open_client, clock=clock, sleep=clock.sleep,
+                               environ={lr.ENV_ENDPOINT: ENDPOINT})
+        return code, text, output, foundry
+
+    def test_judge_scores_each_repeat_per_config_and_prices_only_its_own_usage(self):
+        evals = ExperimentEvals(statuses=("completed",))
+        with tempfile.TemporaryDirectory() as directory:
+            code, text, output, foundry = self.judged_run(directory, evals, 1)
+            self.assertEqual(code, 0, text)
+            report = er.load_report(output)
+        self.assertEqual(len(evals.created), 1)
+        criterion, = evals.created[0]["testing_criteria"]
+        self.assertEqual(criterion["evaluator_name"], "builtin.intent_resolution")
+        self.assertEqual(criterion["initialization_parameters"], {"deployment_name": "gpt-5-mini"})
+        self.assertEqual(len(evals.runs), 2)
+        for run in evals.runs:
+            rows = [row["item"] for row in run["data_source"]["source"]["content"]]
+            self.assertEqual(len({row["case_id"] for row in rows}), 4)
+            self.assertEqual(rows[0]["query"][0]["role"], "user")
+            self.assertTrue(any(rows[0]["query"][0] in call["input"] for call in foundry.calls))
+            self.assertTrue(rows[0]["response"])
+        for result in report["results"]:
+            self.assertEqual(result["judge_score"], {"mean": 3, "stdev": 1.15, "scale": "1-5"})
+        charge = stats.run_cost(PRICES, "gpt-5-mini", 4_000, 500, 1_000) * 2
+        self.assertIn(f"Judge cost: about ${charge:,.4f}", "\n".join(report["notes"]))
+        rendered = "\n".join(experiments_render.render(report))
+        self.assertIn("Judge mean (scale)", rendered)
+        self.assertIn("3 (1-5)", rendered)
+
+    def test_judge_usage_is_counted_before_the_next_config_sends_anything(self):
+        evals = ExperimentEvals(statuses=("completed",))
+        evals.usage = {**evals.usage, "completion_tokens": 500_000}
+        with tempfile.TemporaryDirectory() as directory:
+            code, text, output, _ = self.judged_run(directory, evals, 0.5)
+            self.assertEqual(code, 1, text)
+            self.assertFalse(output.exists())
+            partial = er.read_json(Path(directory) / "fake-run-partial.json")
+        self.assertIn("cost cap", text)
+        self.assertEqual(set(partial["runs"]), {"plain"})
+        self.assertEqual(len(evals.runs), 1)
+        self.assertGreater(partial["judge_spent_usd"], 0.5)
+
+    def test_a_judge_batch_is_not_submitted_when_the_remaining_cap_cannot_cover_it(self):
+        judge = mock.Mock(deployment="gpt-5-mini")
+        tally = runner.Tally(0.01)
+        tally.spent = 0.009
+        row = judge_scoring.evaluation_row("a", 1, "Question", {"text": "Answer"})
+        with self.assertRaisesRegex(runner.Aborted, "No judge batch was sent"):
+            runner.judge_batch(judge, "plain", [(run_of("a", 1), row)], PRICES, tally, lambda *_: None)
+        judge.score.assert_not_called()
+
+    def test_unreported_judge_usage_stops_billable_work_and_keeps_the_run_id(self):
+        evals = ExperimentEvals(statuses=("completed",))
+        evals.usage = None
+        with tempfile.TemporaryDirectory() as directory:
+            code, text, output, _ = self.judged_run(directory, evals, 1)
+            self.assertEqual(code, 1, text)
+            self.assertFalse(output.exists())
+            partial = er.read_json(Path(directory) / "fake-run-partial.json")
+        self.assertIn("did not report priceable usage", text)
+        self.assertEqual(set(partial["runs"]), {"plain"})
+        self.assertEqual(partial["judge_runs"][0]["run_id"], "run-1")
+        self.assertGreater(partial["judge_unconfirmed_estimate_usd"], 0)
 
     def test_import_compare_and_render_work_on_existing_evidence(self):
         with tempfile.TemporaryDirectory() as directory:

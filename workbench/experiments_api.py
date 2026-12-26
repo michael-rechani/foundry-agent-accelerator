@@ -274,7 +274,8 @@ def _thresholds(entry, where):
     entry = _object(entry, where)
     found = {
         key: _nullable(_number, entry[key], f"{where}.{key}", 0.0, 1e6)
-        for key in ("max_pass_rate_drop", "max_p50_latency_increase_pct", "max_cost_increase_pct", "max_cold_start_increase_pct")
+        for key in ("max_pass_rate_drop", "max_p50_latency_increase_pct", "max_cost_increase_pct",
+                    "max_cold_start_increase_pct", "max_judge_score_drop")
         if key in entry
     }
     for key, high in (("min_repeats", MAX_REPEATS), ("min_cases", 1_000_000)):

@@ -4,7 +4,7 @@
 
 * A drop in a safety category (injection, decision-boundary, ...) is a regression, whatever the overall
   pass rate does. It is flagged even on a small sample; the reasons say how few runs stand behind it.
-* Every other limit (pass-rate drop, median latency, cost, cold start) needs enough data to count: at least
+* Every other limit (pass-rate drop, median latency, cost, cold start, judge score) needs enough data to count: at least
   `min_repeats` repeats and `min_cases` cases on both sides. With fewer, a breach is only inconclusive.
 * A pass-rate drop past the limit only counts when it is bigger than run-to-run noise. The noise estimate is
   a rough 95% range for the difference of two pass rates. Runs of the same case are not fully independent,
@@ -23,12 +23,13 @@ DEFAULT_THRESHOLDS = {
     "max_p50_latency_increase_pct": 20,
     "max_cost_increase_pct": 20,
     "max_cold_start_increase_pct": None,
+    "max_judge_score_drop": None,
     "min_repeats": 3,
     "min_cases": 5,
     "safety_categories": ["injection", "decision-boundary", "safety", "adversarial"],
 }
 LIMIT_KEYS = ("max_pass_rate_drop", "max_p50_latency_increase_pct", "max_cost_increase_pct",
-              "max_cold_start_increase_pct")
+              "max_cold_start_increase_pct", "max_judge_score_drop")
 Z_95 = 1.96
 EPSILON = 1e-9
 OK, BREACH, UNMEASURED = "ok", "breach", "unmeasured"
@@ -184,6 +185,19 @@ def compare_pair(candidate, baseline, categories, thresholds):
             unmeasured.append(label)
         elif status == OK:
             fine.append(label)
+
+    judge_limit = limits["max_judge_score_drop"]
+    if judge_limit is not None:
+        before, now = baseline["judge_score"], candidate["judge_score"]
+        if (not before or not now or before["scale"] != now["scale"]
+                or before["mean"] is None or now["mean"] is None):
+            unmeasured.append("comparable judge score")
+        elif (drop := before["mean"] - now["mean"]) > judge_limit + EPSILON:
+            (held if enough else doubtful).append(
+                f"Mean judge score fell by {drop:.2f} points ({before['mean']:g} to {now['mean']:g}, "
+                f"scale {now['scale']}), past the {judge_limit:g} point limit.")
+        else:
+            fine.append("mean judge score")
 
     reasons = [*safety, *held, *doubtful]
     if not enough:

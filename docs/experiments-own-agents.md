@@ -71,8 +71,10 @@ Memory snapshots and the idle timeout are set when an agent is published. Measur
 of the agent that is published, tested and torn down afterwards. `run` still refuses them and says so. Measure
 a republished copy yourself and use `import`.
 
-Doing this from `run` stays open until it is approved and the scratch-agent teardown is designed. It must not
-create a public endpoint. This is tracked in issue #752.
+The runner deliberately does not publish or delete agents. There is no supported
+private scratch-agent lifecycle with verified teardown in `run`. Keep these settings
+import-only; do not enable public access to measure them. The separate snapshot
+evidence rerun is tracked in #751.
 
 ## Report
 

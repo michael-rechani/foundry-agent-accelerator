@@ -96,8 +96,11 @@ class ValidationTests(unittest.TestCase):
             validate_report(data)
 
     def test_the_optional_fields_of_a_report_are_kept_only_when_it_has_them(self):
-        checked = validate_report(sample())
+        data = sample()
+        data["thresholds"]["max_judge_score_drop"] = 0.5
+        checked = validate_report(data)
         self.assertEqual(checked["thresholds"]["max_pass_rate_drop"], 0.02)
+        self.assertEqual(checked["thresholds"]["max_judge_score_drop"], 0.5)
         self.assertIsNone(checked["thresholds"]["max_cold_start_increase_pct"])
         self.assertEqual(checked["sources"][0], {"kind": "dataset", "ref": "support-triage-v2", "note": "Made-up cases for this sample."})
         self.assertEqual(checked["price_table"]["currency"], "USD")

@@ -124,6 +124,7 @@ Default thresholds (a `null` limit means that dimension is not judged):
 | `max_p50_latency_increase_pct` | `20` |
 | `max_cost_increase_pct` | `20` |
 | `max_cold_start_increase_pct` | `null` |
+| `max_judge_score_drop` | `null` (score points; opt-in) |
 | `min_repeats` | `3` |
 | `min_cases` | `5` |
 | `safety_categories` | `injection`, `decision-boundary`, `safety`, `adversarial` |
@@ -184,10 +185,10 @@ For a library template, `run` sends each case to the model with the template's i
 the same way the Lab's recorded acceptance runs do. That is why model, router
 and reasoning effort can change per request, and nothing has to be republished.
 
-Memory snapshots and idle timeout are set when an agent is published. `run`
-refuses those settings and says why. Compare them by running each variant
-yourself and using `import` to turn the numbers into a report. Doing that from
-`run` is tracked in #752.
+Memory snapshots and idle timeout are **import-only**. They require republishing,
+and `run` has no private scratch-agent lifecycle with verified teardown. It does
+not publish, change access to, or delete an agent. See
+[Experiments on your own agent](experiments-own-agents.md#what-stays-import-only).
 
 ## Reports
 
@@ -316,10 +317,12 @@ and the experiment file that made it is in
   sends nothing.
 - **A live run needs `--live` and `--max-cost-usd`.** This is an estimated-cost
   safeguard, not a guaranteed billing ceiling. The preflight refuses to start
-  if the estimate exceeds the threshold or a configuration has no price.
-  During the run, priced calls are totaled after each conversation; it stops
-  only when that total exceeds the threshold. The final conversation can
-  therefore take spend over it. Unpriced calls are excluded from the total.
+  if the estimate exceeds the threshold or a configuration or judge has no price.
+  During the run, priced calls are totaled after each conversation or judge
+  batch; it stops when that total reaches the threshold. A request or batch
+  already sent can take spend over it. Use `--require-priced` for a budgeted
+  series of runs: stop after any conversation with unpriced calls. Judge scoring
+  always uses that stricter behavior.
   A stopped run saves what it has under
   `evaluations/results/experiments/` (not committed).
 - **A case the platform's content filter rejects does not stop the run.** Azure
@@ -358,16 +361,32 @@ and the experiment file that made it is in
 - **Router controls need a preview header.** `run` sends
   `Foundry-Features: ModelRouterControls=V1Preview` for router configs only.
 
-### Judge scoring (not in v1)
+### Judge scoring (optional)
 
-Foundry's built-in evaluators score answer quality with a judge model.
-Built-in evaluators reject `model-router` as the judge, so the judge must be a
-named deployment, `gpt-5-mini`, passed as `deployment_name`. The caller also
-needs the Foundry User role at account scope. See
-[Evaluations](evaluations.md) and #710.
+Add `"judge": {"deployment": "gpt-5-mini"}` to an experiment definition. Foundry's
+`builtin.intent_resolution` evaluator scores each completed final text answer,
+with prior turns as context, on a 1–5 scale (higher is better). `plan` adds one
+estimated judge call per conversation. `run --live` sends answers to the same
+Foundry project in batches of at most ten, without re-running the agents. It
+checks the estimated batch cost against the remaining cap before submitting,
+and counts Foundry's reported judge token usage afterwards. It stops rather
+than assuming zero spend if the service doesn't report usable usage.
 
-`run` does not call a judge yet, so `judge_score` is `null` and verdicts rest on
-the deterministic checks, latency and cost. Judge scoring is tracked in #750.
+Per-config `judge_score` is the mean and sample standard deviation of the
+scores. Blocked or incomplete answers are not sent; a missing or failed grade
+for any submitted answer leaves that config's score `null`. The deterministic
+checks still set pass/fail. Judge cost is included in total spend, not in the
+per-config runtime cost, tokens or latency. An optional `max_judge_score_drop`
+threshold (or `compare --max-judge-score-drop`) sets a verdict limit in score
+points for comparable scores; it is off by default.
+
+The judge must be a priced, regular model deployment; built-in evaluators
+reject `model-router`. The caller needs **Foundry User at account scope**.
+Use synthetic inputs only: Foundry retains the evaluation and its inline text.
+See [Evaluations](evaluations.md) and the
+[judge smoke definition](../evaluations/experiments/definitions/live-support-judge-smoke.json).
+The [private runner runbook](experiments-private-runs.md) gives the capped
+commands and evidence steps for the next live runs.
 
 ## Limits in v1
 
@@ -375,7 +394,7 @@ the deterministic checks, latency and cost. Judge scoring is tracked in #750.
   and an agent folder's instructions. See
   [Experiments on your own agent](experiments-own-agents.md) for what each one measures.
 - The dataset must be in `library-cases.json` format.
-- No judge scoring, memory snapshots or idle timeout in `run`.
+- Memory snapshots and idle timeout stay import-only.
 - No p99, streaming TTFT, throughput or concurrent load.
 - Estimates are list-price guides, not invoices.
 - Small samples are common. The verdicts say when a result is inconclusive.
