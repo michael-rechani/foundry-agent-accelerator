@@ -14,6 +14,11 @@ Pull request numbers link to the full discussion.
 
 ### Added
 
+- Opt-in weekly Foundry model retirement alerts for private repositories.
+  A dedicated account-scoped Reader identity checks active models without
+  model calls; GitHub Actions opens or updates a retirement issue
+  ([setup](terraform/identity/README.md#model-retirement-monitoring)).
+
 - Opt-in Terraform access for approved Foundry judge callers, scoped to the
   Foundry account. No grants or judge deployments are added by default
   ([setup and import](terraform/README.md#evaluation-caller-access)).
@@ -70,6 +75,10 @@ Pull request numbers link to the full discussion.
   ([#690](https://github.com/michael-rechani/foundry-agent-accelerator/pull/690)).
 
 ### Changed
+
+- Removed `gpt-5` and `gpt-5-nano` from the default Model Router subsets ahead
+  of their February 9, 2027 retirement. The standard Router remains balanced
+  across 17 models rather than pinned to one.
 
 - Chat opens on a single enabled agent. Auto-Route is an explicit choice in
   the agent switcher once two or more agents are enabled.

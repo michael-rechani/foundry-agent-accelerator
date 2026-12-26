@@ -78,7 +78,7 @@
       "version": "2025-08-07",
       "lifecycle": "GenerallyAvailable",
       "deprecation_date": "2027-02-09",
-      "routed_by_default": true,
+      "routed_by_default": false,
       "meters": [
         "GPT 5 Nano Inp Glbl 1M Tokens",
         "GPT 5 Nano Cd Inp Glbl 1M Tokens",
@@ -106,7 +106,7 @@
       "version": "2025-08-07",
       "lifecycle": "GenerallyAvailable",
       "deprecation_date": "2027-02-09",
-      "routed_by_default": true,
+      "routed_by_default": false,
       "meters": [
         "GPT 5 Inp Glbl 1M Tokens",
         "GPT 5 Cd Inp Glbl 1M Tokens",

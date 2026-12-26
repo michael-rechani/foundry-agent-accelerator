@@ -186,7 +186,7 @@ reasoning models require `reasoning.encrypted_content` replayed between tool
 calls, while others reject it. Platform Terraform emits
 `model_preview_encrypted_reasoning` (`false` for configured `gpt-4.1` /
 `gpt-4.1-mini` and Router subsets restricted solely to them; `"model-router"`
-is omitted by default because the 19-model cost-capped subset includes other
+is omitted by default because the 17-model cost-capped subset includes other
 models). Unknown/unlisted deployments keep fallback defaults (`true` for
 tool-enabled `reasoning`/`extraction`, `false` for `tool_calling`). Override
 per verified deployment in Lab Terraform (`preview_encrypted_reasoning`):

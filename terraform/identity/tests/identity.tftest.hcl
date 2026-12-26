@@ -364,6 +364,65 @@ run "reject_invalid_subscription" {
   expect_failures = [var.subscription_id]
 }
 
+run "retirement_check_is_opt_in" {
+  command = plan
+
+  assert {
+    condition = (
+      length(azuread_application.retirement) == 0 &&
+      length(azurerm_role_assignment.retirement) == 0 &&
+      length(github_repository_environment.retirement) == 0 &&
+      length(github_actions_variable.retirement) == 0
+    )
+    error_message = "Existing installs must not receive a monitoring identity or enable the schedule by default."
+  }
+}
+
+run "retirement_check_rejects_public_repository" {
+  command = plan
+
+  variables {
+    enable_model_retirement_check = true
+  }
+
+  override_data {
+    target = data.github_repository.this
+    values = { repo_id = 2002, visibility = "public" }
+  }
+
+  expect_failures = [terraform_data.inputs]
+}
+
+run "retirement_check_is_keyless_account_reader_on_main_only" {
+  command = plan
+
+  variables {
+    enable_library_recording      = false
+    enable_model_retirement_check = true
+    foundry_project_endpoint      = null
+  }
+
+  override_data {
+    target = data.github_repository.this
+    values = { repo_id = 2002, visibility = "private" }
+  }
+
+  assert {
+    condition = (
+      azuread_application_federated_identity_credential.retirement[0].subject == "repo:example-owner@1001/example-repo@2002:environment:model-retirement-read" &&
+      azuread_application_federated_identity_credential.retirement[0].issuer == "https://token.actions.githubusercontent.com" &&
+      toset(azuread_application_federated_identity_credential.retirement[0].audiences) == toset(["api://AzureADTokenExchange"]) &&
+      azurerm_role_assignment.retirement[0].scope == data.azurerm_cognitive_account.foundry[0].id &&
+      azurerm_role_assignment.retirement[0].role_definition_id == "/subscriptions/${var.subscription_id}/providers/Microsoft.Authorization/roleDefinitions/acdd72a7-3385-48ef-bd42-f606fba81ae7" &&
+      github_repository_environment.retirement[0].environment == "model-retirement-read" &&
+      github_repository_environment_deployment_policy.retirement[0].branch_pattern == "main" &&
+      github_actions_environment_variable.retirement["FOUNDRY_ACCOUNT"].value == "foundry" &&
+      github_actions_variable.retirement[0].value == "true"
+    )
+    error_message = "Only the private main environment may federate, with Reader on the Foundry account and no dependency on recording."
+  }
+}
+
 run "reject_invalid_repository" {
   command = plan
 

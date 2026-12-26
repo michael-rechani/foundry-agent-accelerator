@@ -393,7 +393,7 @@ try {
     Assert-Equal 'GlobalStandard' $defaultRouter.sku_name 'real terraform/variables.tf default router SKU is parsed'
     Assert-Equal 250 $defaultRouter.capacity 'real terraform/variables.tf default router capacity is parsed'
     Assert-Equal 'balanced' $defaultRouter.routing_mode 'real terraform/variables.tf default routing mode is parsed'
-    Assert-Equal 19 $defaultRouter.models.Count 'real terraform/variables.tf default router parses all 19 non-Preview models'
+    Assert-Equal 17 $defaultRouter.models.Count 'real terraform/variables.tf default router parses all 17 non-Preview models'
     $sampleInputs = @{
         model_deployment = $null
         additional_model_deployments = @{}

@@ -336,7 +336,7 @@ of such a run counts as one turn in these daily limits.
 ## Model limits
 
 By default, the platform deploys **Model Router** (`model-router` `2025-11-18`,
-`balanced` routing across 19 cost-controlled non-Preview models) exclusively
+`balanced` routing across 17 cost-controlled non-Preview models) exclusively
 (`model_deployment = null`), and the Lab's `model_limits` Terraform variable
 defaults to `{}` (so `WORKBENCH_MODEL_LIMITS` is omitted and only the Lab's
 global caps apply). Per-deployment limits cannot account for Model Router's
@@ -416,16 +416,16 @@ How the Lab counts a model request:
 - Per-deployment `model_limits` cannot account for **Model Router**'s internal model
   selection (`model_router_deployment` in `terraform/variables.tf`). By default,
   Model Router (`2025-11-18`) is deployed exclusively (`model_deployment = null`)
-  using `balanced` routing across 19 cost-controlled non-Preview models that require
+  using `balanced` routing across 17 cost-controlled non-Preview models that require
   zero extra deployments (USD 0 idle cost) and stay at or below the `gpt-4.1` cost tier
   (`<= $2.00` input and `<= $10.00` output per 1M tokens), excluding
   Preview models (including `DeepSeek-V4.1-Flash`, retiring `2026-12-15`, and
   `grok-4.6`), higher-cost/superseded, Anthropic Claude, Fireworks, unentitled,
-  and retired models by default. The optional 7-model OpenAI triage subset
+  and retired or retiring models by default. The optional six-model OpenAI triage subset
   (`model_router_triage_deployment`) routes GA `gpt-5.6-luna` and `gpt-6-luna`
-  alongside `gpt-5.4-nano`, `gpt-5.4-mini`, `gpt-5-nano`, `gpt-5-mini`, and
+  alongside `gpt-5.4-nano`, `gpt-5.4-mini`, `gpt-5-mini`, and
   `gpt-4.1-nano`. [`scripts/prepare-fresh-install.ps1`](../scripts/prepare-fresh-install.ps1)
-  also deploys this default 19-model `model-router` exclusively (leaving
+  also deploys this default 17-model `model-router` exclusively (leaving
   `model_deployment = null` and `agent_creation_model = null` so the Lab inherits
   `model-router` from `platform_state`); pass `-DisableModelRouter` only when you
   strictly want a single fixed model without Model Router. Because the default
@@ -446,7 +446,7 @@ How the Lab counts a model request:
   The pinned models must be in the router deployment's model subset. If Foundry
   rejects the pin with HTTP 400 (for example, the model is not available), the Lab
   logs `workbench_triage_router_pin_rejected`, retries once without the pin, and
-  skips the pin for 5 minutes. Auto-route keeps working. The optional 7-model
+  skips the pin for 5 minutes. Auto-route keeps working. The optional six-model
   `model-router-triage` subset has no `gpt-4.1-mini`, so on that deployment set
   `WORKBENCH_TRIAGE_ROUTER_MODELS` to one of its models, or to empty. The
   specialist call that follows is not affected.- **Azure reference list prices and Model Router routing fee:** Model Router

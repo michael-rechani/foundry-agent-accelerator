@@ -608,9 +608,7 @@ variable "model_router_deployment" {
       { format = "OpenAI", name = "gpt-4.1-nano", version = "2025-04-14" },
       { format = "OpenAI", name = "gpt-4.1-mini", version = "2025-04-14" },
       { format = "OpenAI", name = "gpt-4.1", version = "2025-04-14" },
-      { format = "OpenAI", name = "gpt-5-nano", version = "2025-08-07" },
       { format = "OpenAI", name = "gpt-5-mini", version = "2025-08-07" },
-      { format = "OpenAI", name = "gpt-5", version = "2025-08-07" },
       { format = "OpenAI", name = "gpt-5.1", version = "2025-11-13" },
       { format = "OpenAI", name = "gpt-5.4-nano", version = "2026-03-17" },
       { format = "OpenAI", name = "gpt-5.4-mini", version = "2026-03-17" },
@@ -645,7 +643,6 @@ variable "model_router_triage_deployment" {
       version = string
       })), [
       { format = "OpenAI", name = "gpt-4.1-nano", version = "2025-04-14" },
-      { format = "OpenAI", name = "gpt-5-nano", version = "2025-08-07" },
       { format = "OpenAI", name = "gpt-5-mini", version = "2025-08-07" },
       { format = "OpenAI", name = "gpt-5.4-nano", version = "2026-03-17" },
       { format = "OpenAI", name = "gpt-5.4-mini", version = "2026-03-17" },

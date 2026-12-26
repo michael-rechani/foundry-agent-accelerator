@@ -105,6 +105,10 @@ resource "terraform_data" "inputs" {
       condition     = !var.enable_library_recording || length(var.recording_reviewer_user_ids) > 0
       error_message = "Set recording_reviewer_user_ids, so every library recording run needs a person's approval first."
     }
+    precondition {
+      condition     = !var.enable_model_retirement_check || local.retirement_check_enabled
+      error_message = "Model retirement monitoring requires a private GitHub repository and a Foundry account name and resource group."
+    }
   }
 }
 
@@ -131,7 +135,7 @@ data "azurerm_virtual_machine" "runner" {
 }
 
 data "azurerm_cognitive_account" "foundry" {
-  count               = var.enable_library_recording ? 1 : 0
+  count               = var.enable_library_recording || local.retirement_check_enabled ? 1 : 0
   name                = local.foundry_account_name
   resource_group_name = local.foundry_resource_group_name
 }

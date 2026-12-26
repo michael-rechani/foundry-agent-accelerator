@@ -30,6 +30,24 @@ broad Foundry data actions; it is not inference-only. Verify the recording
 workflow's project Responses API requirements and other consumers before
 replacing or narrowing that role.
 
+## Model retirement monitoring
+
+Set `enable_model_retirement_check = true` in this root's ignored `dev.tfvars`
+to enable the weekly check. The repository must be private with protected
+`main`, Issues enabled, and GitHub Actions enabled. Configure `platform_state`
+or set `foundry_resource_group_name` and `foundry_account_name` directly;
+this check does not need a project endpoint. Do not make the monitoring
+repository public: its issues contain deployment and model names.
+
+The identity root creates a separate Entra app, service principal, and
+ID-qualified federated credential for `model-retirement-read`, plus a
+**Reader** assignment on the one Foundry account. It sets up that GitHub
+environment with a `main`-only branch policy and the workflow's configuration.
+The monitor makes no model calls, uses no Azure client secret, and needs no
+access to Terraform state, project data, account keys, or Azure write permissions.
+After the approved identity apply, dispatch **Check Foundry model retirements**
+from `main` to verify OIDC access, or wait for the schedule.
+
 ## Terraform version
 
 This root needs Terraform 1.16.4 or a later 1.16 patch. `winget install

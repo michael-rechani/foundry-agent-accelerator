@@ -1,0 +1,82 @@
+name: Check Foundry model retirements
+
+on:
+  schedule:
+    - cron: '23 14 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: foundry-model-retirement-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: ${{ github.event.repository.private && github.ref == 'refs/heads/main' && vars.ENABLE_MODEL_RETIREMENT_CHECK == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: model-retirement-read
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/login@532459ea530d8321f2fb9bb10d1e0bcf23869a43 # v3.0.0
+        env:
+          AZURE_CORE_OUTPUT: none
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Read retirement dates
+        id: scan
+        env:
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          FOUNDRY_ACCOUNT: ${{ vars.FOUNDRY_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          : "${AZURE_SUBSCRIPTION_ID:?Missing subscription}" "${AZURE_RESOURCE_GROUP:?Missing resource group}" "${FOUNDRY_ACCOUNT:?Missing Foundry account}"
+          status=0
+          python3 scripts/terraform/check_model_retirements.py \
+            --subscription "$AZURE_SUBSCRIPTION_ID" --resource-group "$AZURE_RESOURCE_GROUP" \
+            --account "$FOUNDRY_ACCOUNT" --warn-days 90 --json \
+            > "$RUNNER_TEMP/model-retirements.json" 2> "$RUNNER_TEMP/model-retirements.err" || status=$?
+          case "$status" in
+            0) echo "No models are retired or retiring within 90 days." ;;
+            1) echo "alert=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::Could not check Foundry retirement dates."; exit 1 ;;
+          esac
+      - name: Open or update the retirement issue
+        if: ${{ steps.scan.outputs.alert == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" != private ]]; then
+            echo "::error::Retirement findings can only be posted to a private repository."
+            exit 1
+          fi
+          title='Foundry models retiring within 90 days'
+          body="$RUNNER_TEMP/model-retirement-issue.md"
+          {
+            printf '%s\n\n' 'Foundry reports the following active deployments or Router entries as retired or retiring within 90 days.'
+            printf '%s\n' '```text' 'Status  Retirement date  Deployment  Role  Model'
+            jq -r '.[] | select(.status == "SOON" or .status == "RETIRED") |
+              [.status, .retires, .deployment, .role, .model] | @tsv' "$RUNNER_TEMP/model-retirements.json"
+            printf '%s\n\nSee [the retirement runbook](%s/%s/blob/main/docs/model-retirement-and-quota.md#when-a-model-is-retired).\n' \
+              '```' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY"
+          } > "$body"
+          issue=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+            | jq -s -r --arg title "$title" 'map(.[]) |
+              map(select(.title == $title and .user.login == "github-actions[bot]" and .pull_request == null)) |
+              min_by(.number) | .number // empty')
+          if [[ -n "$issue" ]]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$issue" -F body="@$body" --silent
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/issues" -f title="$title" -F body="@$body" --silent
+          fi

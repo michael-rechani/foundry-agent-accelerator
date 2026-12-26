@@ -894,15 +894,17 @@ class ScorecardTests(unittest.TestCase):
         self.assertIsNotNone(triage_match)
         router_models = re.findall(r'name\s*=\s*"([^"]+)"', router_match.group(1))
         triage_models = re.findall(r'name\s*=\s*"([^"]+)"', triage_match.group(1))
-        self.assertEqual(len(router_models), 19)
-        self.assertEqual(len(triage_models), 7)
+        self.assertEqual(
+            set(router_models),
+            {name for name, entry in PRICES["models"].items() if entry["routed_by_default"]},
+        )
+        self.assertGreater(len(triage_models), 1)
         self.assertTrue(set(triage_models).issubset(set(router_models)))
         for model_name in router_models:
             with self.subTest(model=model_name):
                 self.assertIn(model_name, PRICES["models"])
                 entry = PRICES["models"][model_name]
                 self.assertNotIn(entry["lifecycle"], ("Preview", "Deprecated"))
-                self.assertTrue(entry["routed_by_default"])
                 self.assertLessEqual(entry["input"], 2.0)
                 self.assertLessEqual(entry["output"], 10.0)
         self.assertAlmostEqual(PRICES["routing_fee"]["per_million_input_tokens_usd"], 0.14)
