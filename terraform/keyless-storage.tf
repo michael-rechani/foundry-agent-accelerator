@@ -38,8 +38,10 @@ resource "azapi_resource" "agent_storage" {
         ipRules             = []
         virtualNetworkRules = []
         resourceAccessRules = [
+          # Defender for Storage malware scanning adds this rule itself. Keep Azure's exact casing,
+          # or every plan removes Defender's rule and re-adds this one.
           {
-            resourceId = "/subscriptions/${var.subscription_id}/providers/Microsoft.Security/datascanners/StorageDataScanner"
+            resourceId = "/subscriptions/${var.subscription_id}/providers/Microsoft.Security/datascanners/storageDataScanner"
             tenantId   = data.azurerm_client_config.current.tenant_id
           },
           # Foundry's hosted asset store writes evaluation results here as the project identity from outside the VNet.

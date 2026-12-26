@@ -76,6 +76,14 @@ Pull request numbers link to the full discussion.
 
 ### Changed
 
+- Platform AVM telemetry (`enable_telemetry`) is now off by default, so platform
+  applies need only resource-group scope. An install that had it on plans a
+  one-time destroy of its empty telemetry deployment records (#838).
+- `deploy.ps1 -Stage platform` stops when the plan would create a resource group
+  that already exists, which means Terraform is using empty or wrong state (#838).
+- `scripts/prepare-fresh-install.ps1 -DeploymentPrincipalId` pins the human
+  operator's Foundry User grant, so later runner-identity applies keep it (#838).
+
 - Removed `gpt-5` and `gpt-5-nano` from the default Model Router subsets ahead
   of their February 9, 2027 retirement. The standard Router remains balanced
   across 17 models rather than pinned to one.
@@ -148,6 +156,8 @@ Pull request numbers link to the full discussion.
 
 ### Fixed
 
+- The agent storage account's Defender for Storage `storageDataScanner` access
+  rule now matches Azure's casing, so plans stop removing it (#838).
 - Cloud red-team runs and schedules now verify the configured Foundry project's
   Azure region before creating anything and skip unsupported regions, including
   the Lab's West US 3 ([#741](https://github.com/michael-rechani/foundry-agent-accelerator/issues/741)).

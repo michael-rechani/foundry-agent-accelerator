@@ -213,9 +213,9 @@ state backend and workload. `winget install Hashicorp.Terraform` now installs
 [install Terraform 1.16](tool-versions.md#install-terraform-116).
 
 - **Telemetry deployments:** When `enable_front_door = true` and
-  `enable_telemetry = true` (default), `Azure/avm-res-cdn-profile/azurerm`
-  creates an empty subscription-scope telemetry deployment (as does the
-  platform AVM Foundry module). Set `enable_telemetry = false` when running
+  `enable_telemetry = true` (the Lab default), `Azure/avm-res-cdn-profile/azurerm`
+  creates an empty subscription-scope telemetry deployment. Platform AVM
+  telemetry is off by default. Set `enable_telemetry = false` when running
   with a resource-group-scoped identity
   ([Not assigned by this repository](permissions.md#not-assigned-by-this-repository)).
 - **Managed identity token cache:** Grant temporary roles before starting a

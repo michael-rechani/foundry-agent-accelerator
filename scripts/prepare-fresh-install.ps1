@@ -28,6 +28,8 @@ param(
     [ValidatePattern('^[a-z0-9][a-z0-9-]{1,5}[a-z0-9]$')][string]$BaseName = 'aifnd',
     [ValidateSet('dev', 'test', 'stage', 'prod')][string]$Environment = 'dev',
     [ValidateRange(1, 1000000)][int]$ModelCapacity = 1,
+    # Optional: the operator's Entra object ID, pinned so a later runner-identity apply keeps the operator's Foundry User grant.
+    [ValidatePattern('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')][string]$DeploymentPrincipalId,
     [switch]$DisableModelRouter,
     [switch]$ConfirmNewInstallation
 )
@@ -85,6 +87,9 @@ function New-FreshInstallInputs([string]$Root = (Split-Path $PSScriptRoot -Paren
     }
     if ($DisableModelRouter) {
         $platformInputs['model_router_deployment'] = $null
+    }
+    if ($DeploymentPrincipalId) {
+        $platformInputs['deployment_principal_id'] = $DeploymentPrincipalId
     }
     $labInputs = [ordered]@{
         subscription_id = $Subscription

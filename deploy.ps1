@@ -189,7 +189,7 @@ function Confirm-Apply([string]$Label) {
     (Read-Host "Review the plan above. Type 'apply' to apply $Label") -ceq 'apply'
 }
 
-function Invoke-ReviewedApply([string]$Directory, [string]$Label, [string[]]$PlanArguments = @()) {
+function Invoke-ReviewedApply([string]$Directory, [string]$Label, [string[]]$PlanArguments = @(), [scriptblock]$PlanCheck = $null) {
     $plan = Join-Path ([IO.Path]::GetTempPath()) ("deploy-$Label-" + [guid]::NewGuid().ToString('N') + '.tfplan')
     try {
         & $TerraformCommand "-chdir=$Directory" plan -input=false -detailed-exitcode "-out=$plan" @PlanArguments
@@ -198,6 +198,7 @@ function Invoke-ReviewedApply([string]$Directory, [string]$Label, [string[]]$Pla
             2 { }
             default { throw "The $Label plan failed." }
         }
+        if ($PlanCheck) { & $PlanCheck $Directory $plan }
         if ($PlanOnly) {
             Write-Host "PlanOnly: stopped before applying $Label. Later stages need it applied first."
             $script:PlanOnlyStopped = $true
@@ -259,6 +260,17 @@ function Initialize-Backend([string]$Directory, [string]$Key) {
     Write-NewFile (Join-Path $Directory 'backend.hcl') (New-BackendHcl $account $Key)
     $arguments = @("-chdir=$Directory", 'init', '-backend-config=backend.hcl', '-input=false')
     Invoke-Native $TerraformCommand $arguments
+}
+
+function Assert-PlatformPlanKeepsExistingGroup([string]$Directory, [string]$Plan) {
+    # A missing backend.tf or wrong key silently gives empty state, so the plan would recreate everything.
+    $planJson = Get-Native $TerraformCommand @("-chdir=$Directory", 'show', '-json', $Plan) | ConvertFrom-Json
+    $group = @($planJson.resource_changes | Where-Object { $_.address -eq 'azurerm_resource_group.this' -and $_.change.actions -contains 'create' }) | Select-Object -First 1
+    if (-not $group) { return }
+    $name = $group.change.after.name
+    if ((Get-Native 'az' @('group', 'exists', '--name', $name, '--subscription', $Subscription, '--only-show-errors')) -eq 'true') {
+        throw "The platform plan would create resource group $name, but it already exists. Terraform is using empty or wrong state: check terraform/backend.tf, backend.hcl and the state key before planning again."
+    }
 }
 
 function Initialize-PlatformRoot {
@@ -1001,7 +1013,7 @@ function Invoke-PlatformStage {
             throw 'Existing JSON inputs are never overwritten. Shared DNS migration requires separate review.'
         }
         Initialize-PlatformRoot
-        Invoke-ReviewedApply $platformDir 'platform'
+        Invoke-ReviewedApply $platformDir 'platform' -PlanCheck ${function:Assert-PlatformPlanKeepsExistingGroup}
         return
     }
     Initialize-PlatformRoot
@@ -1032,7 +1044,7 @@ function Invoke-PlatformStage {
     # Recommended hardening for new installs (terraform/README.md, "Hardening options").
     $overlay += "log_analytics_daily_quota_gb = 1`nenable_jumpbox_subnet_nsg = true`nenable_private_endpoints_subnet_nsg = true`nenable_agent_services_subnet_nsg = true`n"
     Write-NewFile $overlayPath $overlay
-    Invoke-ReviewedApply $platformDir 'platform'
+    Invoke-ReviewedApply $platformDir 'platform' -PlanCheck ${function:Assert-PlatformPlanKeepsExistingGroup}
 }
 
 function Invoke-RunnerStage {

@@ -99,7 +99,7 @@ variable "peered_virtual_network_ids" {
 
 variable "state_contributor_object_ids" {
   type        = map(string)
-  description = "Microsoft Entra object IDs (label => object ID) granted Storage Blob Data Contributor on the state container's account, in addition to the identity running this root."
+  description = "Microsoft Entra object IDs (label => object ID) granted Storage Blob Data Contributor on the state container's account, in addition to the identity running this root. Include the runner managed identity if it runs platform Terraform."
   default     = {}
 }
 

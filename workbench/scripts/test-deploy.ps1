@@ -130,9 +130,10 @@ try {
         $script:zoneOutput
     }
     function Initialize-PlatformRoot { $script:platformInitialized = $true }
-    function Invoke-ReviewedApply([string]$Directory, [string]$Label, [string[]]$PlanArguments = @()) {
+    function Invoke-ReviewedApply([string]$Directory, [string]$Label, [string[]]$PlanArguments = @(), [scriptblock]$PlanCheck = $null) {
         $script:plannedLabel = $Label
         $script:plannedArguments = @($PlanArguments)
+        $script:plannedCheck = $PlanCheck
     }
     $script:platformState = '{"format_version":"1.0"}'
     $script:outputReads = 0; $script:zoneOutput = $zoneId; $script:platformInitialized = $false
@@ -150,6 +151,22 @@ try {
     Assert-Equal 0 $script:plannedArguments.Count 'platform uses its ignored inputs without a committed var-file'
     Assert-Equal $true $script:platformInitialized 'platform initialization follows valid inputs'
     Assert-Equal 'platform' $script:plannedLabel 'the platform still uses the reviewed-plan path'
+    Assert-Equal "${function:Assert-PlatformPlanKeepsExistingGroup}" "$script:plannedCheck" 'the platform plan is checked for empty state'
+    & {
+        function Get-Native([string]$Command, [string[]]$Arguments) {
+            if ($Command -eq 'az') { Assert-Equal 'group,exists,--name,rg-aifnd-dev' (($Arguments | Select-Object -First 4) -join ','); return $script:groupExists }
+            $script:groupPlan
+        }
+        $script:groupPlan = '{"resource_changes":[{"address":"azurerm_resource_group.this","change":{"actions":["create"],"after":{"name":"rg-aifnd-dev"}}}]}'
+        $script:groupExists = 'false'
+        Assert-PlatformPlanKeepsExistingGroup $platformDir 'plan.tfplan'
+        $script:groupExists = 'true'
+        try { Assert-PlatformPlanKeepsExistingGroup $platformDir 'plan.tfplan'; throw 'empty state against an existing group accepted' } catch {
+            if ($_.Exception.Message -notmatch 'already exists.*empty or wrong state') { throw }
+        }
+        $script:groupPlan = '{"resource_changes":[{"address":"azurerm_resource_group.this","change":{"actions":["no-op"],"after":{"name":"rg-aifnd-dev"}}}]}'
+        Assert-PlatformPlanKeepsExistingGroup $platformDir 'plan.tfplan'
+    }
     $savedInputs = Get-Content -LiteralPath $overlayPath -Raw
     Invoke-PlatformStage
     Assert-Equal 1 $script:outputReads 'existing inputs do not require bootstrap output access'

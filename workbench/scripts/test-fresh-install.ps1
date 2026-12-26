@@ -268,6 +268,7 @@ state_backend_private_endpoint_ips = ["10.44.0.4"]
         Assert-Equal $false ($platform.PSObject.Properties.Name -contains 'enable_platform_alerts') 'fresh profile leaves alerts off because they need an owner email'
         Assert-Equal $null $platform.model_deployment 'fresh profile deploys Model Router only without a fixed fallback model'
         Assert-Equal $false ($platform.PSObject.Properties.Name -contains 'model_router_deployment') 'fresh profile inherits the default Model Router subset'
+        Assert-Equal $false ($platform.PSObject.Properties.Name -contains 'deployment_principal_id') 'fresh profile keeps the running operator as deployer unless pinned'
         Assert-Equal $true ($lab.PSObject.Properties.Name -contains 'agent_creation_model') 'fresh profile declares agent_creation_model'
         Assert-Equal $null $lab.agent_creation_model 'fresh profile leaves agent_creation_model null so Lab inherits model-router from platform_state'
         Assert-Equal 17 $lab.lab_budget.amount 'only the operator supplies the budget'
@@ -409,10 +410,12 @@ state_backend_private_endpoint_ips = ["10.44.0.4"]
                 -StateContainer reviewed-state -StateResourceGroup rg-state `
                 -BlobPrivateDnsZoneId "/subscriptions/$subscription/resourceGroups/rg-state/providers/Microsoft.Network/privateDnsZones/privatelink.blob.core.windows.net" `
                 -MonthlyBudget 17 -BudgetRecipient test@example.invalid -BudgetStartDate '2026-12-01T00:00:00Z' `
-                -BaseName custom -Environment test -ModelCapacity 4 -DisableModelRouter -ConfirmNewInstallation
+                -BaseName custom -Environment test -ModelCapacity 4 -DisableModelRouter -ConfirmNewInstallation `
+                -DeploymentPrincipalId 11111111-2222-3333-4444-555555555555
             New-FreshInstallInputs $fixedTemporary
             $fixedPlatform = Get-Content -LiteralPath (Join-Path $fixedPlatformDir 'terraform.tfvars.json') -Raw | ConvertFrom-Json
             $fixedLab = Get-Content -LiteralPath (Join-Path $fixedLabDir 'dev.tfvars.json') -Raw | ConvertFrom-Json
+            Assert-Equal '11111111-2222-3333-4444-555555555555' $fixedPlatform.deployment_principal_id '-DeploymentPrincipalId pins the operator as deployer'
             Assert-Equal $true ($fixedPlatform.PSObject.Properties.Name -contains 'model_router_deployment') '-DisableModelRouter writes model_router_deployment explicitly'
             Assert-Equal $null $fixedPlatform.model_router_deployment '-DisableModelRouter disables Router explicitly'
             Assert-Equal 'gpt-4.1-mini' $fixedPlatform.model_deployment.name '-DisableModelRouter keeps fixed gpt-4.1-mini deployment'
