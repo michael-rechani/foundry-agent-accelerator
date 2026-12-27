@@ -135,9 +135,15 @@ def command_run(args, *, open_client, clock, sleep, environ):
         saved = runner.save_partial(experiment["experiment_id"], stop.tally)
         say(f"Finished runs were saved to {saved}.", error=True)
         raise
-    report = runner.build_report(experiment, cases, dataset_id, tally, prices, created_at=created_at,
-                                 definition_name=Path(args.experiment).name)
-    er.write_report(report, output, overwrite=args.overwrite)
+    try:
+        report = runner.build_report(experiment, cases, dataset_id, tally, prices, created_at=created_at,
+                                     definition_name=Path(args.experiment).name)
+        er.write_report(report, output, overwrite=args.overwrite)
+    except Exception:
+        saved = runner.save_partial(experiment["experiment_id"], tally)
+        say(f"The report could not be written; the finished runs (about ${tally.spent:,.2f} spent at list prices) "
+            f"were saved to {saved}.", error=True)
+        raise
     spent = f"about ${tally.spent:,.2f} spent at list prices"
     if tally.unpriced_calls():
         spent = (f"about ${tally.spent:,.2f} spent at list prices on the {tally.priced_calls()} calls that could be "

@@ -632,7 +632,7 @@ class ExperimentEvals(FakeEvals):
         return reversed(rows)
 
 
-def fake_live(cap=None, script=(), model=None, log=lambda *_: None, tool_round_model=None):
+def fake_live(cap=None, script=(), model=None, log=lambda *_: None, tool_round_model=None, definition=None):
     clock = FakeClock()
     foundry = ModelFoundry(clock, script)
     if model is not None:
@@ -640,7 +640,7 @@ def fake_live(cap=None, script=(), model=None, log=lambda *_: None, tool_round_m
     foundry.tool_round_model = tool_round_model
     client = lr.PacedClient(foundry.send, lr.Pacer({}, clock, clock.sleep), clock=clock, sleep=clock.sleep,
                             log=lambda *_: None)
-    experiment = runner.load_experiment(copy.deepcopy(LIVE_EXPERIMENT))
+    experiment = runner.load_experiment(copy.deepcopy(definition or LIVE_EXPERIMENT))
     dataset_id, cases = runner.select_cases(experiment)
     tally = asyncio.run(runner.run_experiment(experiment, cases, PRICES, client, today=TODAY, max_cost_usd=cap,
                                               log=log))
@@ -673,6 +673,15 @@ class ExecutorTests(unittest.TestCase):
             self.assertIsNotNone(result["cost_per_100_conversations_usd"])
             self.assertIsNone(result["judge_score"])
         self.assertTrue(any("No judge scored" in limit for limit in report["limits"]))
+
+    def test_a_pin_given_without_a_mode_still_builds_a_valid_report(self):
+        definition = copy.deepcopy(LIVE_EXPERIMENT)
+        definition["configs"][1]["router"] = {"profile": "pin:gpt-4.1"}
+        experiment, dataset_id, cases, _, tally = fake_live(cap=100, definition=definition)
+        report = runner.build_report(experiment, cases, dataset_id, tally, PRICES, created_at="2026-12-19T10:00:00Z",
+                                     definition_name="fake.json")
+        self.assertEqual(er.errors(report), [])
+        self.assertEqual(report["configs"][1]["router"], {"mode": None, "profile": "pin:gpt-4.1"})
 
     def test_a_setup_with_calls_that_have_no_price_shows_no_cost_and_the_report_says_so(self):
         experiment, dataset_id, cases, _, tally = fake_live(cap=100, model="gpt-9-unpriced-2026-01-01")
@@ -1252,6 +1261,28 @@ class CliTests(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertIn("already exists", text)
             self.assertEqual(len(foundry.calls), calls)
+
+    def test_a_report_that_cannot_be_written_still_keeps_the_paid_runs(self):
+        clock = FakeClock()
+        foundry = ModelFoundry(clock)
+
+        @contextlib.contextmanager
+        def open_client(endpoint):
+            yield foundry.send
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = self.write_experiment(directory)
+            arguments = ["run", str(path), "--live", "--max-cost-usd", "5", "--output", str(Path(directory) / "r.json")]
+            with mock.patch.object(runner, "PARTIAL_DIR", Path(directory)), \
+                    mock.patch.object(er, "write_report", side_effect=er.ReportError(["schema says no"])):
+                code, text = quiet(experiments.main, arguments, open_client=open_client, clock=clock,
+                                   sleep=clock.sleep, environ={lr.ENV_ENDPOINT: ENDPOINT})
+            saved = json.loads((Path(directory) / "fake-run-partial.json").read_text(encoding="utf-8"))
+        self.assertNotEqual(code, 0)
+        self.assertIn("could not be written", text)
+        self.assertIn("schema says no", text)
+        self.assertGreater(saved["spent_usd"], 0)
+        self.assertTrue(saved["runs"])
 
     def judged_run(self, directory, evals, cap, **changes):
         clock = FakeClock()
