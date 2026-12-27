@@ -51,12 +51,12 @@ links the detailed procedures instead of copying them.
   each root's `backend.hcl` and `dev.tfvars`, `image.auto.tfvars`, and your
   allowed-IP lists. `deploy.ps1` never overwrites them, but nothing restores
   them for you.
-- [ ] You recorded the running image digest ([step 1 of the runner runbook](lab-deployment.md#1-record-the-running-image)).
+- [ ] You recorded the running image digest ([step 1 of the runner runbook](lab-release-and-rollback.md#1-record-the-running-image)).
   This is your image rollback point.
 - [ ] You recorded the live routes and versions of every hosted agent, and the
   Lab settings `agent_creation_model`, `agent_creation_models`, the reasoning
   maps and `prebuilt_agent_models`. The
-  [Model Router rollback checklist](lab-deployment.md#prepare-a-model-router-rollback)
+  [Model Router rollback checklist](lab-release-and-rollback.md#prepare-a-model-router-rollback)
   lists them.
 - [ ] You wrote down the current UTC time. It's the restore point if Cosmos DB data
   is damaged ([Restore Cosmos DB](restore-cosmos.md)). Backups cover 30 days.
@@ -101,12 +101,12 @@ Two ordering rules from the code and docs:
 
 Terraform doesn't roll the image, so use one of the two documented paths:
 
-- [Deploy a new image from GitHub Actions](lab-deployment.md#deploy-a-new-image-from-github-actions).
+- [Deploy a new image from GitHub Actions](lab-release-and-rollback.md#deploy-a-new-image-from-github-actions).
   It needs a green `Validate`, the recorded current digest and a confirm box, and
   it restores the previous image if the new one fails. It also needs the
   `lab-deploy` environment variables to point at your subscription. Try
-  [a dry run](lab-deployment.md#check-the-workflow-with-a-dry-run) first.
-- [Redeploy the image fast from the private runner](lab-deployment.md#redeploy-the-lab-image-fast-from-the-private-runner)
+  [a dry run](lab-release-and-rollback.md#check-the-workflow-with-a-dry-run) first.
+- [Redeploy the image fast from the private runner](lab-release-and-rollback.md#redeploy-the-lab-image-fast-from-the-private-runner)
   when the workflow can't run.
 
 Then check the new revision from a host in `snet-jumpbox` with
@@ -172,11 +172,11 @@ future release needs one, it should say so there.
 
 | Part | How | What it doesn't undo |
 | --- | --- | --- |
-| Lab image | `az containerapp update --image <registry>.azurecr.io/workbench@sha256:<previous-digest>`, then re-check ([Roll back](lab-deployment.md#roll-back)). | "Rolling back doesn't undo anything in Cosmos DB or in the agents." |
+| Lab image | `az containerapp update --image <registry>.azurecr.io/workbench@sha256:<previous-digest>`, then re-check ([Roll back](lab-release-and-rollback.md#roll-back)). | "Rolling back doesn't undo anything in Cosmos DB or in the agents." |
 | Hosted agent route | Restore the recorded route ([Roll back and recover](../hosted-agents/README.md#roll-back-and-recover)). Keep a failed candidate until a fresh route read shows nothing references it. | Instructions or runtime already shipped to other agents. |
 | Lab Terraform settings | Check out the previous commit and run a reviewed plan. Not exercised. | A plan from older code may want to delete things the newer code added. Stop if it does. Don't use targeted state edits. |
 | Cosmos DB data | [Restore into a new account](restore-cosmos.md). It's a recovery, not an undo button. | Anything older than 30 days, and TTL-expired conversations. |
-| Model Router | [Prepare a Model Router rollback](lab-deployment.md#prepare-a-model-router-rollback). | |
+| Model Router | [Prepare a Model Router rollback](lab-release-and-rollback.md#prepare-a-model-router-rollback). | |
 
 ## 8. After the upgrade (post-upgrade checklist)
 

@@ -1,4 +1,6 @@
-# Cross-Industry Flagship Agent Lineup
+# Flagship agent lineup
+
+<a id="cross-industry-flagship-agent-lineup"></a>
 
 [Home](../README.md) / [Docs](README.md) / Flagship agent lineup
 

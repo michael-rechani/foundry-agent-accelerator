@@ -2,8 +2,14 @@
 
 [Home](../README.md) / Docs
 
-All repository guides grouped by task, plus shared terms and flagship agent
-names. New here? Start with the [README quick start](../README.md#get-started).
+## Choose your path
+
+| I want to… | Start here |
+| --- | --- |
+| **See it in 5 minutes** | Open the [interactive Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/) or browse the [four sample agents](use-case-library.md). |
+| **Present a demo** | Use the [demo checklist and scripts](demos.md). |
+| **Deploy to Azure** | Follow [zero to your first agent reply](zero-to-first-reply.md), with the [fresh-install runbook](lab-deployment.md) for each stage. |
+| **Extend or evaluate** | [Create a baseline agent](agent-creation.md) or start with the [offline evaluations](../evaluations/README.md). |
 
 **Names used in these guides:** the repository is **Foundry Agent Accelerator**.
 Its browser app is the **Foundry Agent Lab** ("the Lab"). The app's code is in
@@ -26,33 +32,44 @@ and makes billable model calls. Both use example data.
 | [Lab pages and access](lab-pages-and-access.md) | See what each Lab page does and who can reach the Lab. |
 | [Lab chat, saving, and limits](lab-conversations.md) | Understand the agent catalog, saved history, 30-day retention, and request limits. |
 
-### Deploy and operate
+<a id="deploy-and-operate"></a>
 
-For operators deploying Azure infrastructure and running the Lab.
+### Deploy
 
 | Guide | Use it to |
 | --- | --- |
 | [Infrastructure](../terraform/README.md) | Deploy platform Terraform, configure Model Router/guardrails, and manage remote state. |
 | [Operator scripts](../scripts/README.md) | Find tool setup, input preparation, state migration and retirement checks. |
 | [The Lab](../workbench/README.md) | Run the Lab locally and find Lab reference docs. |
-| [Deploy the Lab](lab-deployment.md) | Follow the staged fresh-install, Terraform, image build, release, and rollback runbook. |
+| [Deploy the Lab](lab-deployment.md) | Follow the staged fresh install, from Terraform and the first image build to a verified reply. |
 | [Zero to your first agent reply](zero-to-first-reply.md) | Follow the short, staged checklist from a fresh subscription to a first reply; each step links to the runbook. |
-| [Day 2 operations](day-2.md) | Run a live Lab: [upgrade a release](upgrading.md), [restore Cosmos DB](restore-cosmos.md), [remove the Lab](remove-the-lab.md), and [handle a model retirement or quota change](model-retirement-and-quota.md). |
-| [Threat model](threat-model.md) | See what the Lab protects, the main threats, the gaps that exist today, and the controls to add. |
-| [Lab configuration, storage, and cost](lab-configuration-and-cost.md) | Check what a deployment costs, then inspect Lab settings, Cosmos DB storage and model limits. |
-| [Lab diagnostics, troubleshooting, and alerts](lab-diagnostics.md) | Use the symptom-to-fix table, live `/#architecture` map, logs, budget alerts, and cache checks. |
 | [Hosted agents](../hosted-agents/README.md) | Publish, test, and roll back prebuilt hosted agents. |
 | [Private deployment runbook](private-deployment.md) | Publish agent updates from a private-network machine. |
+| [Application ingress options](ingress-access.md) | Plan Application Gateway WAF v2 or opt-in Front Door Premium + Private Link ingress. |
+| [Bastion](../terraform/bastion/README.md) | Manage the optional Standard Azure Bastion stack. |
+| [CI runner](../terraform/runner/README.md) | Manage the private self-hosted runner for approved `main`-only workflows. |
+
+### Run day to day
+
+| Guide | Use it to |
+| --- | --- |
+| [Day 2 operations](day-2.md) | Run a live Lab: [upgrade a release](upgrading.md), [restore Cosmos DB](restore-cosmos.md), [remove the Lab](remove-the-lab.md), and [handle a model retirement or quota change](model-retirement-and-quota.md). |
+| [Lab releases and rollback](lab-release-and-rollback.md) | Roll out a new image, roll it back, or recover after a subscription suspension. |
+| [Lab configuration, storage, and cost](lab-configuration-and-cost.md) | Check what a deployment costs, then inspect Lab settings, Cosmos DB storage and model limits. |
+| [Lab diagnostics, troubleshooting, and alerts](lab-diagnostics.md) | Use the symptom-to-fix table, live `/#architecture` map, logs, budget alerts, and cache checks. |
 | [Tool versions and upgrades](tool-versions.md) | Verify required Terraform, Python, and Node.js versions and upgrade safely. |
+
+### Secure and observe
+
+| Guide | Use it to |
+| --- | --- |
+| [Threat model](threat-model.md) | See what the Lab protects, the main threats, the gaps that exist today, and the controls to add. |
 | [Credentials and protected state](credentials.md) | Keep secrets in Key Vault, scan commits, and protect Terraform state. |
 | [Permissions reference](permissions.md) | Review every Azure role Terraform assigns and every prerequisite role you grant. |
 | [Security policy](../SECURITY.md) | Report suspected vulnerabilities and handle exposed credentials. |
-| [Bastion](../terraform/bastion/README.md) | Manage the optional Standard Azure Bastion stack. |
-| [CI runner](../terraform/runner/README.md) | Manage the private self-hosted runner for approved `main`-only workflows. |
 | [Agent monitoring](../terraform/monitoring/README.md) | Connect metadata-only agent traces to private Application Insights. |
 | [Observability integration](observability-integration.md) | Connect Foundry and Lab GenAI telemetry to Azure AI Observatory (Managed Grafana). |
 | [Lab telemetry metrics](lab-telemetry.md) | Send opt-in, metadata-only OpenTelemetry metrics to any OTLP endpoint or Collector for Prometheus and Grafana. |
-| [Application ingress options](ingress-access.md) | Plan Application Gateway WAF v2 or opt-in Front Door Premium + Private Link ingress. |
 | [APIM AI Gateway](ai-gateway.md) | Route opt-in direct model and MCP calls through APIM Standard/Premium v2. |
 
 ### Build and customize
@@ -73,6 +90,7 @@ For developers extending agents, running evaluations, or customizing the platfor
 | [Cost comparison](../cost-comparison/README.md) | Compare Azure GPU VM costs with Foundry hosted-agent costs. |
 | [Optional integrations](optional-integrations.md) | Review integration paths outside the core demo. |
 | [Add-ons](../addons/README.md) | Browse the optional packages and run their offline checks. |
+| [Add-on package format](addon-package-format.md) | Write a package manifest and review its plan checks and approval boundaries. |
 | [Knowledge retrieval design](knowledge-retrieval.md) | Review the flag-gated, read-only Azure AI Search lookup pattern (off by default). |
 | [Lab frontend](../workbench/frontend/README.md) | Run, test, and build the React app and catalog snapshot. |
 | [Architecture artwork](images/README.md) | Edit and rebuild the SVG/PNG diagrams. |

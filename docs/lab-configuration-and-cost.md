@@ -12,6 +12,7 @@ covers what the Lab stores, the limits it enforces, and what it costs to run.
 - [Storage and cost](#storage-and-cost)
 - [Daily limits and the pause switch](#daily-limits-and-the-pause-switch)
 - [Model limits](#model-limits)
+- [Related content](#related-content)
 
 ## Workspace configuration
 

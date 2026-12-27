@@ -323,13 +323,15 @@ npm ci
 npx playwright install chromium
 npm test -- --project=desktop
 cd ../..
+python -m pip install pyoxipng
 ./docs/images/refresh-screenshots.ps1
 ```
 
 The tests write 1440 x 1000 PNGs under `test-results/`, which Git ignores.
-The refresh script requires exactly one desktop result per selected source and
-validates every selected PNG before replacing documentation images. By default
-it refreshes all 11 committed screenshots. For a focused UI change, run the
+The refresh script requires exactly one desktop result per selected source. It
+validates and losslessly optimizes all selected PNGs before replacing the
+documentation images. By default it refreshes all 11 committed screenshots.
+For a focused UI change, run the
 relevant desktop tests and refresh just the affected files:
 
 ```powershell
@@ -338,6 +340,10 @@ relevant desktop tests and refresh just the affected files:
 
 Use `-TestResultsDirectory` for an isolated test copy. Don't crop the
 screenshots or substitute narrower ones.
+
+For the light and dark Architecture Explorer WebP previews, keep the full
+resolution and each traffic scenario. Trim repeated motion at the end instead
+of lowering the image quality.
 
 ## Visual review checklist
 
@@ -351,7 +357,8 @@ screenshots or substitute narrower ones.
 - Refresh affected `-dark` screenshots (plus `lab-voice-live.png` when Voice Live
   changes) via `./docs/images/refresh-screenshots.ps1`.
 - If `lab-live-canvas-dark.png` changed, regenerate `social-preview.png` with
-  `python docs/images/build-social-preview.py`.
+  `python docs/images/build-social-preview.py`, then run
+  `python docs/images/optimize-pngs.py docs/images/social-preview.png`.
 - Keep labels short and avoid crossing text with connectors.
 - Don't reduce type to fit more detail.
 - Use labels and callouts, not color alone, to explain requests, results,

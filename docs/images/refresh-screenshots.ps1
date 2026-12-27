@@ -42,7 +42,22 @@ foreach ($name in $sources.Keys) {
     }
     $outputs[(Join-Path $PSScriptRoot "screenshots/$name")] = $bytes
 }
-foreach ($path in $outputs.Keys) {
-    [IO.File]::WriteAllBytes($path, $outputs[$path])
-    Write-Output "Refreshed $path"
+$staging = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString()))
+try {
+    $staged = @(foreach ($path in $outputs.Keys) {
+        $file = Join-Path $staging.FullName (Split-Path -Leaf $path)
+        [IO.File]::WriteAllBytes($file, $outputs[$path])
+        $file
+    })
+    & python (Join-Path $PSScriptRoot 'optimize-pngs.py') @staged
+    if ($LASTEXITCODE -ne 0) {
+        throw 'PNG optimization failed. Install the optimizer with: python -m pip install pyoxipng'
+    }
+    foreach ($path in $outputs.Keys) {
+        Copy-Item -LiteralPath (Join-Path $staging.FullName (Split-Path -Leaf $path)) -Destination $path
+        Write-Output "Refreshed $path"
+    }
+} finally {
+    Get-ChildItem -LiteralPath $staging.FullName -File | Remove-Item
+    Remove-Item -LiteralPath $staging.FullName
 }

@@ -19,7 +19,7 @@ and the Lab's unified private MCP tool plane.
 > platform's private `ai_search_endpoint`, grant index-scoped **Search Index
 > Data Reader** per index to the Lab managed identity, and enforce least-privilege
 > template scoping at runtime. The two index role assignments belong to the
-> same Workbench managed identity; template scoping is an application control,
+> same Lab managed identity; template scoping is an application control,
 > not a separate Azure identity boundary between agents. Use example data
 > only unless that boundary is strengthened for the deployment.
 
@@ -66,7 +66,7 @@ Entra identity.
 The Lab's unified runtime knowledge layer separates operational policy guidance
 into two indexes with index-scoped Azure RBAC and runtime template
 authorization (`workbench/agent_runtime/mcp_client.py`). Azure RBAC limits the
-Workbench managed identity to the configured indexes; the MCP template gate
+Lab managed identity to the configured indexes; the MCP template gate
 limits which agent template can request the Restricted index:
 
 | Tier | Classification | Default index | Authorized flagship templates |
@@ -157,7 +157,7 @@ See [permissions.md](permissions.md) for the full RBAC inventory.
 
 | Principal | Role | Scope | Lifecycle |
 | --- | --- | --- | --- |
-| Lab Workbench managed identity (unified MCP plane) | **Search Index Data Reader** (`1407120a-92aa-4202-b7e9-c0e197c71c8f`) | One role assignment per configured index: `.../searchServices/<service>/indexes/<index>` | Lab Terraform grants access to the configured General index and, when enabled, the Restricted index. Runtime template authorization gates Restricted queries; it does not create per-agent Azure isolation. |
+| Lab managed identity (unified MCP plane) | **Search Index Data Reader** (`1407120a-92aa-4202-b7e9-c0e197c71c8f`) | One role assignment per configured index: `.../searchServices/<service>/indexes/<index>` | Lab Terraform grants access to the configured General index and, when enabled, the Restricted index. Runtime template authorization gates Restricted queries; it does not create per-agent Azure isolation. |
 | Hosted agent runtime identity (standalone retrieval-enabled agent) | **Search Index Data Reader** (`1407120a-92aa-4202-b7e9-c0e197c71c8f`) | Single approved index: `.../searchServices/<service>/indexes/<index>` | Grant before publishing (avoids token-cache failures). Managed via [`knowledge_search_access`](../terraform/README.md#knowledge-search-access). |
 | Human operator running index loader | **Search Service Contributor** + **Search Index Data Contributor** | Search service (index doesn't exist before first `load`) | Temporary only during `load`/`remove`; remove immediately afterward. (`plan` needs no Azure access; `verify` reads schema + docs.) |
 
