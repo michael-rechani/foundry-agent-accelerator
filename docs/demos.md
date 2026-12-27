@@ -2,7 +2,7 @@
 
 [Home](../README.md) / [Docs](README.md) / Demos
 
-Pick a flagship scenario, run it with fictional sample data, check the reply
+Pick a flagship scenario, run it with the supplied sample data, check the reply
 against expected findings, and record evidence without hiding failures or
 safety boundaries. For cross-sector mapping and customization rules, see the
 [flagship agent lineup](flagship-agent-lineup.md).
@@ -29,7 +29,7 @@ chips.
 ## Pre-demo check and access
 
 > [!IMPORTANT]
-> Use supplied synthetic sample data only. The Lab never connects to live
+> Use supplied example data only. The Lab never connects to live
 > customer systems, Microsoft 365, or external business actions. By default
 > (`entra_auth_enabled = false`), saved chats are shared across Lab users; with
 > opt-in Microsoft Entra ID sign-in, saved chats and reviews are scoped per
@@ -66,7 +66,7 @@ deployed Lab and **two billable turns**; it is not a clean-clone or offline
 benchmark run.
 
 1. **0:00–0:45 — Set context.** Show the private architecture and explain that
-   the scenario uses synthetic fixtures, not customer systems. State that model
+   the scenario uses example fixtures, not customer systems. State that model
    calls are billable and a person makes every business decision.
 2. **0:45–2:30 — Run the finance example.** Open **Agent library** >
    **Finance & Billing** and click **Try example** to prefill a new chat, then
@@ -210,16 +210,16 @@ scoping.
 | Field | Record |
 | --- | --- |
 | Scenario & validation mode | Flagship scenario or creation template ID; offline illustration, automated tests, or approved live Foundry run |
-| Inputs & runtime versions | Synthetic fixture path, dataset/prompt hash, agent names & routed versions, model/deployment names & versions (mark unknown as unavailable) |
+| Inputs & runtime versions | Example fixture path, dataset/prompt hash, agent names & routed versions, model/deployment names & versions (mark unknown as unavailable) |
 | Conditions & evidence | Date, region, run count, config differences, test output, native Foundry eval/run IDs, and approved trace references |
 | Observed findings & failures | Supported findings, source IDs checked, **failures or repeated-run variability retained**, specialist receipt (proves delegation, not judgment accuracy), and citation review status |
-| Next step & owner | Repeat/improve synthetic scenario, compare an approved candidate, scope a separate feasibility/design activity, or stop — with named owner and validation goal |
+| Next step & owner | Repeat/improve example scenario, compare an approved candidate, scope a separate feasibility/design activity, or stop — with named owner and validation goal |
 
 ### What needs further validation
 
 Check every incomplete or failed area:
 
-- [ ] Live Foundry evaluation and project-linked tracing (offline mocks do not establish model behavior, cloud connectivity, or RBAC).
+- [ ] Live Foundry evaluation and project-linked tracing (offline tests do not establish model behavior, cloud connectivity, or RBAC).
 - [ ] Missing-evidence handling, citation invention, wrong routing, prompt injection, and prohibited actions on the versioned dataset.
 - [ ] Scenario-specific quality and repeated-run variability.
 - [ ] Model availability, context bounds, latency under load, and the pinned SDK/private-network combination.
@@ -237,8 +237,8 @@ not zero), dated estimated token cost, and allocated platform cost separately.
 | Area | Reset rule |
 | --- | --- |
 | **Chat** | Click **New chat** or **Start fresh** for a clean screen (clears local view only; never deletes saved history). |
-| **Saved chats** | Delete only the synthetic demo chats you saved under **Developer tools** > **Recent chats**; never bulk-delete others' records. Saved items expire via 30-day TTL. |
-| **Interrupted or failed calls** | **Stop waiting** ends the browser wait, not guaranteed remote execution. Record retained synthetic records, unresolved interrupted calls, and failures instead of masking them with retries. |
+| **Saved chats** | Delete only the demo chats you saved under **Developer tools** > **Recent chats**; never bulk-delete others' records. Saved items expire via 30-day TTL. |
+| **Interrupted or failed calls** | **Stop waiting** ends the browser wait, not guaranteed remote execution. Record retained example records, unresolved interrupted calls, and failures instead of masking them with retries. |
 
 ## Related content
 

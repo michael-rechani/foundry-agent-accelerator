@@ -142,7 +142,7 @@
   <rect x="24" y="964" width="1552" height="110" rx="8" fill="#fff4ce" stroke="#b59e59" stroke-width="1.5"/>
   <text x="42" y="996" class="name">Before customers use the Lab themselves</text>
   <text x="42" y="1026" class="detail">Enable opt-in Entra ID sign-in (entra_auth_enabled) for per-user saved history, then choose path 2 or 3.</text>
-  <text x="42" y="1052" class="detail">A WAF, Private Link or managed identity doesn't sign users in. Keep fictional data while auth is off.</text>
+  <text x="42" y="1052" class="detail">A WAF, Private Link or managed identity doesn't sign users in. Keep example data while auth is off.</text>
 
   <text x="24" y="1128" class="boundary">LEGEND</text>
   <path d="M120 1122H176" class="request"/>

@@ -3,7 +3,7 @@
 [Home](../README.md) / [Docs](README.md) / Tool versions
 
 Check only the tools your task needs. Reading docs, preparing sample inputs,
-and running mocked tests need no Azure sign-in or Microsoft Entra setup, and
+and running offline tests need no Azure sign-in or Microsoft Entra setup, and
 local tests don't need `azd`.
 
 Two jobs need two different sets of tools: running the Lab on your own computer,

@@ -130,7 +130,7 @@ with the file it's in. It checks that:
 CI runs the check, and its offline tests, in the **python** job of
 [`validate.yml`](../.github/workflows/validate.yml). Its **terraform** job
 formats, initializes without a backend, validates, and tests the pilot module
-with a mocked provider, so no step reaches Azure. Run the Python steps
+with a test provider, so no step reaches Azure. Run the Python steps
 yourself from the repository root:
 
 ```powershell

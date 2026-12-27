@@ -107,7 +107,7 @@ passage, or a tool result, and the user never sees them.
   off unless an operator sets `ai_gateway`, and the Lab's chat path doesn't go
   through it.
 - The tools are the real limit on damage. Every tool is read-only and returns
-  simulated records (`workbench/mcp_tools.py:9`, `workbench/mcp_tools.py:84`).
+  example records (`workbench/mcp_tools.py:9`, `workbench/mcp_tools.py:84`).
   No agent has a shell or free internet access. The Search endpoint must be an
   HTTPS `*.search.windows.net` URL and redirects are refused
   (`workbench/agent_runtime/mcp_client.py:243-262`,

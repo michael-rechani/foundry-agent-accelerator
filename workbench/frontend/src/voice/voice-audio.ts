@@ -149,7 +149,7 @@ export class VoiceMicCapture {
       !navigator.mediaDevices?.getUserMedia
     ) {
       throw new Error(
-        'Microphone access is unavailable in this browser. Use a simulated call or type a spoken turn.',
+        'Microphone access is unavailable in this browser. Use a practice call or type a spoken turn.',
       )
     }
     const targetRate = options.sampleRate ?? TARGET_SAMPLE_RATE

@@ -36,7 +36,7 @@ logs, or exports.
 
 Every push and pull request runs [gitleaks](https://github.com/gitleaks/gitleaks)
 across the full commit history. The build fails if it finds a credential. The
-only exception in [`.gitleaks.toml`](../.gitleaks.toml) is the synthetic Key
+only exception in [`.gitleaks.toml`](../.gitleaks.toml) is the placeholder Key
 Vault version ID that offline Terraform tests use. Run the same scan before you
 push:
 

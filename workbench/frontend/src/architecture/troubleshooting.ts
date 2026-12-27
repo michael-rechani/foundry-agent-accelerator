@@ -1453,7 +1453,7 @@ export function getNodeDiagnostic(
         status: selectedDiagnosis.status,
         statusLabel: statusLabelFor(selectedDiagnosis.status),
         probeKind: 'inferred',
-        probeLabel: 'Simulated walkthrough',
+        probeLabel: 'Guided walkthrough',
         summary: `${selectedDiagnosis.headline}. ${selectedDiagnosis.detail}`,
         checks: selectedDiagnosis.checks,
       }
@@ -1517,7 +1517,7 @@ export function getNodeDiagnostic(
   if (nodeId === 'frontdoor' || nodeId === 'client') {
     summary =
       status === 'healthy'
-        ? 'Inferred from this browser session — this page loaded normally through Front Door, with no external synthetic probe.'
+        ? 'Inferred from this browser session — this page loaded normally through Front Door, with no external probe.'
         : status === 'error' || status === 'warning'
           ? 'A recent request in this browser tab failed or warned at the edge hop.'
           : summary
@@ -1526,7 +1526,7 @@ export function getNodeDiagnostic(
     if (status === 'healthy') {
       summary = mcp
         ? `Lab Container reachability is inferred from this browser session (not externally probed). Its hosted MCP tool plane passed a live probe (${mcp.toolCount ?? 0} tools, ${formatKnowledgeMode(mcp.knowledgeMode)}).`
-        : 'Lab Container reachability is inferred from this browser session — this page and API calls succeeded without an external synthetic probe.'
+        : 'Lab Container reachability is inferred from this browser session — this page and API calls succeeded without an external probe.'
     } else if (status === 'warning' && details?.slowProbes?.mcp && mcp) {
       const slowMs =
         mcp.elapsedMs !== undefined ? formatMs(mcp.elapsedMs) : 'slow'
@@ -1941,7 +1941,7 @@ export function buildDiagnosticReport(input: DiagnosticReportInput): string {
     input.mode === 'live-trace'
       ? 'Live trace'
       : input.mode === 'simulated-walkthrough'
-        ? 'Simulated walkthrough (not a real Azure request)'
+        ? 'Guided walkthrough (not a live Azure request)'
         : 'Live health snapshot'
 
   const lines: string[] = [

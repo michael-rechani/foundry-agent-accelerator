@@ -158,7 +158,7 @@ if ($MyInvocation.InvocationName -eq '.') { return }
 
 if ($Check) {
     Get-ToolReport | Format-Table -AutoSize -Wrap
-    Write-Host 'Reading the docs, mocked tests and the local preview need no Azure sign-in. See docs/tool-versions.md for what each task needs.'
+    Write-Host 'Reading the docs, offline tests and the local preview need no Azure sign-in. See docs/tool-versions.md for what each task needs.'
     return
 }
 

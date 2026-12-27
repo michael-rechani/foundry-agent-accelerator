@@ -5,7 +5,7 @@ exist first. Nothing in this package creates it. An operator creates and loads
 the dedicated index from the private network, and because it changes shared
 Search data, a person approves each step that writes.
 
-Use a small approved sample passage set (ten fictional policy passages with no
+Use a small approved sample passage set (ten example policy passages with no
 customer, personal, or health information). Your own production documents
 cannot be added with this draft package until the add-on rollout is approved.
 
@@ -51,7 +51,7 @@ From the private network, with the temporary operator roles assigned:
 
 1. Create the dedicated index (`lab-sample-policy-guidance` by default) using
    Microsoft Entra authentication over the private endpoint.
-2. Upload the approved fictional sample passages and record the passage set's
+2. Upload the approved sample passages and record the passage set's
    version and SHA-256 digest on the tracking issue.
 3. Verify the document count and sample IDs with a read-only query, then remove
    the temporary operator roles.

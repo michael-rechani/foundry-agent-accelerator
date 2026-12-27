@@ -283,7 +283,7 @@ without rework; committed screenshots keep only the dark variants used in docs
 ## Lab screenshots
 
 The screenshots in `screenshots/` come from the Lab's browser tests. The tests
-replace the backend with mocked API responses that return sample data. The
+replace the backend with stubbed API responses that return sample data. The
 pictures carry no watermark.
 
 The tests take them in the customer view, with **Developer tools** off, which is
@@ -311,7 +311,7 @@ light and dark mode. To capture another look, change the `data-look` value in
 | [lab-architecture-flow-dark.png](screenshots/lab-architecture-flow-dark.png) | The focused 9-node **Live Troubleshooting Map** (`/#architecture`) in the primary sidebar **Troubleshoot**: live backend health probe bar (`Front Door`, `Lab Container`, `MCP Tool Plane`, `Foundry & Models`, `History (Cosmos)`) with **Run live check**, 4-zone live runtime path (`Edge`, `Lab App & MCP`, `Microsoft Foundry`, `Private Data & Knowledge`), **Recent requests (this tab)** live trace summary, and **Component inspector** (the standalone GitHub Pages reference explorer renders the 15-node runtime and platform topology with 6 scripted scenarios and Default Auto-Route vs. reference Coordinator comparison) | `architecture-flow-dark.png` | [README](../../README.md#take-a-tour), [architecture guide](../architecture.md) |
 
 The three test-loop pictures come from `design-loop-docs.spec.ts`, which uses
-fictional text and mocked routes, so no model is called. The behavior itself is
+example text and stubbed routes, so no model is called. The behavior itself is
 checked in `design-loop.spec.ts`.
 
 To refresh all 11 live screenshots, run the desktop browser tests, then the

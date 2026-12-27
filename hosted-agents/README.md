@@ -44,7 +44,7 @@ observability, and version lifecycle.
 | Source | Purpose | Decision boundary |
 | --- | --- | --- |
 | [`basic-responses-agent/`](basic-responses-agent/) | Minimal Microsoft Agent Framework and Responses protocol baseline. | General-purpose demonstration only. |
-| Lab flagship agents ([lineup](../docs/flagship-agent-lineup.md)) | **Customer Support** (`customer-support-escalation`), **Finance & Billing** (`finance-contract-control`), **Document Assistant** (`document-intake`), and **Purchasing & Orders** (`purchasing-order-assistant`), published from the Lab's shared runtime (`workbench/agent_runtime/`). | Simulated tools and fictional inputs only; no live customer-system writes or autonomous decisions. |
+| Lab flagship agents ([lineup](../docs/flagship-agent-lineup.md)) | **Customer Support** (`customer-support-escalation`), **Finance & Billing** (`finance-contract-control`), **Document Assistant** (`document-intake`), and **Purchasing & Orders** (`purchasing-order-assistant`), published from the Lab's shared runtime (`workbench/agent_runtime/`). | Built-in sample tools and example inputs only; no live customer-system writes or autonomous decisions. |
 
 Core reusable packaging and deployment modules live directly in `hosted-agents/`:
 
@@ -56,7 +56,7 @@ Core reusable packaging and deployment modules live directly in `hosted-agents/`
 ## Scope and safety boundaries
 
 All hosted agents use `DefaultAzureCredential`. No credentials are embedded in
-the image or passed as environment variables. The primary demo uses fictional
+the image or passed as environment variables. The primary demo uses example
 data only, with no customer-system, Microsoft 365/Copilot/SharePoint
 connections or external business actions.
 
@@ -406,7 +406,7 @@ Lab-created bundles deploy as **independently managed Foundry agents**, not as
 new Lab creation records. Use a new destination name rather than taking over a
 Lab-managed resource. They keep the Lab's no-hidden-model-smoke-call behavior,
 so an active runtime and confirmed routing don't prove answer quality. After
-deployment, test their fictional prompts yourself. Adding an independent agent
+deployment, test their example prompts yourself. Adding an independent agent
 to a destination Lab catalog is a separate operator change.
 
 For a Lab-created bundle whose source setting was `true`, choose explicitly
@@ -451,7 +451,7 @@ contracts are skipped. They use an in-memory HTTP transport and don't call
 Azure.
 
 For answer quality beyond smoke checks, use the
-[synthetic evaluation runner](../evaluations/README.md). It evaluates an
+[example evaluation runner](../evaluations/README.md). It evaluates an
 already routed staging version without publishing or promoting agents. Its SDK
 dependencies are isolated from these runtime and deployment environments.
 Passing offline contract tests doesn't show that the live agent passed
@@ -548,6 +548,6 @@ covers those scenarios.
 - [Flagship agent lineup](../docs/flagship-agent-lineup.md)
 - [Agent governance and risk map](../docs/governance.md)
 - [Private deployment runbook](../docs/private-deployment.md)
-- [Synthetic evaluations](../evaluations/README.md)
+- [Example evaluations](../evaluations/README.md)
 - [Agent Optimizer](../docs/agent-optimizer.md)
 - [Agent monitoring](../terraform/monitoring/README.md)

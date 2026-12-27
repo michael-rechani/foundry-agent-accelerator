@@ -59,7 +59,7 @@ owner-scoped saved chats while keeping published agent setups shared.
   `model-router → <actual served model>` badge when routing is reported, and
   each flagship card offers a **Customize** action to open and remix the agent
   in the Live Agent Canvas.
-- Run bidirectional 24 kHz PCM16 voice sessions (or zero-credential simulated
+- Run bidirectional 24 kHz PCM16 voice sessions (or zero-credential practice
   calls) in **Voice Live Studio** (`#voice`) over `WS /api/voice/session` with
   live barge-in, verified tool receipts, and copyable `UNSENT DRAFT` handoff
   cards.
@@ -75,9 +75,10 @@ owner-scoped saved chats while keeping published agent setups shared.
 - Enforce repository-managed Foundry `lab-baseline` RAI content-safety policies
   and surface safety blocks explicitly (`content_filtered`) with no automatic
   retry or unguarded fallback.
-- Keep fictional inputs, expected findings, and actual model responses distinct.
-- Never imply customer-system connectivity. Template lookups are simulated
-  and read-only. People make business, clinical, payment, and eligibility decisions.
+- Keep example inputs, expected findings, and actual model responses distinct.
+- Never imply customer-system connectivity. Template lookups return built-in
+  example records and are read-only. People make business, clinical, payment,
+  and eligibility decisions.
 - In default mode (`entra_auth_enabled = false`), saved chats are shared with
   no per-user authorization boundary; private networking doesn't make records
   private to a participant. Enabling opt-in Entra sign-in scopes saved chats
@@ -95,8 +96,8 @@ endorsements, or production claims.
 
 ## Evidence on Hand
 
-The repository includes fictional scenarios in `docs/demo-inputs/`, built-in
-templates in `workbench/agent_templates/`, simulated lookup records in
+The repository includes example scenarios in `docs/demo-inputs/`, built-in
+templates in `workbench/agent_templates/`, built-in sample lookup records in
 `workbench/agent_runtime/demo_tools.py`, and editable architecture artwork in
 `docs/images/`. Expected findings are examples to check, not measured outcomes.
 
@@ -111,7 +112,7 @@ templates in `workbench/agent_templates/`, simulated lookup records in
 
 Grow into a customer-ready library of public-sector and private-sector agent
 templates. A user discovers a practical job, configures its boundaries, tries
-fictional inputs, inspects or remixes revisions in the Live Agent Canvas, and
+example inputs, inspects or remixes revisions in the Live Agent Canvas, and
 exports a versioned `.agent-bundle.zip` package for deployment in the customer's
 environment. Keep reusable skills separate from deployed agents. A catalog entry
 or prepared setup isn't a running service.
@@ -119,7 +120,7 @@ or prepared setup isn't a running service.
 Use a distinctive, rich desktop interface: searchable sector and task collections,
 outcome-focused cards, detailed input/output examples, a guided configuration
 workspace, and side-by-side source evidence and results. Show actual readiness,
-required integrations, simulated versus connected tools, execution cost and
+required integrations, built-in sample versus connected tools, execution cost and
 deployment prerequisites instead of decorative capability claims. Preserve
 keyboard access, desktop responsive layouts, accessible contrast and reduced motion.
 

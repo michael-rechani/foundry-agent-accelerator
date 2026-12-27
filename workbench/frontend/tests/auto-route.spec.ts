@@ -147,7 +147,7 @@ test('the Auto-route start screen is a plain question box with sample-agent and 
   await expect(
     page.getByText('Picks the best specialist', { exact: false }),
   ).toBeHidden()
-  await expect(page.getByText(/Use fictional data;/)).toBeHidden()
+  await expect(page.getByText(/Use example data;/)).toBeHidden()
   await expect(page.getByText(/Typical reply time:/)).toBeHidden()
 
   // No agent cards, workflow examples or starter chips on the start screen.

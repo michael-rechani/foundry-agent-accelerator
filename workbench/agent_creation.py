@@ -38,7 +38,7 @@ PROMPT_ONLY_PROFILE = "extraction"
 PROMPT_ONLY_SETUP = {
     "id": PROMPT_ONLY_ID, "label": "Prompt-only",
     "description": "Works from the instructions and sample text you send. No tools or external sources.",
-    "input": "Fictional, non-sensitive text",
+    "input": "Example, non-sensitive text",
     "output": "A response based on your instructions and the text you sent",
     "limits": "Cannot retrieve documents, use tools, or take external actions.",
     "delegation": "A person verifies the response and makes decisions.",

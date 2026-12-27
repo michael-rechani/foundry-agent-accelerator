@@ -7,7 +7,7 @@ Single authoritative registry and execution plane shared across:
 - Optional Azure API Management AI Gateway MCP facade (`/mcp` -> private `/api/mcp`)
 
 Every tool is strictly read-only (`readOnlyHint: true`, `destructiveHint: false`,
-`openWorldHint: false`) and returns verified simulation/knowledge receipts bound to
+`openWorldHint: false`) and returns verified sample-lookup/knowledge receipts bound to
 the caller's runtime agent name.
 """
 

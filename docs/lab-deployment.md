@@ -369,7 +369,7 @@ different set, see [Private deployment](private-deployment.md).
 ```
 
 Verify dependencies and routes. By default `verify` makes no model call.
-After explicit approval for a billable synthetic reply, add
+After explicit approval for a billable test reply, add
 `-IncludeAgentCall`; this sends one sample request to the default agent and
 requires a completed reply:
 
@@ -405,7 +405,7 @@ Track readiness across distinct gates:
 | Infrastructure installed | Approved private resources, immutable image, and healthy `/healthz`. |
 | Agent-ready | Explicitly published flagship agents and verified routes (billable approval). |
 | Authoring-ready | Operator key or Entra creator allowlist configured, project-scoped **Foundry User** verified (confirmed sufficient without Foundry Project Manager in [permissions](permissions.md#test-whether-the-lab-needs-foundry-project-manager)), and live create/invoke/delete passed. |
-| Demo-ready | Approved synthetic end-to-end scenario passes with retained evidence. |
+| Demo-ready | Approved example end-to-end scenario passes with retained evidence. |
 
 Hosted CI runs `workbench/scripts/build.ps1 -SmokeOnly` (allowlisted context,
 non-root imports without Docker networking, static frontend checks; no Azure
@@ -521,7 +521,7 @@ helper validates imports as non-root, verifies digest parity (or config digest
 on Podman), and pulls back by immutable digest:
 
 ```powershell
-./workbench/scripts/test-build.ps1  # offline mocked check
+./workbench/scripts/test-build.ps1  # offline check
 ./workbench/scripts/build.ps1 -Private -Subscription '<workload-subscription-id>' -Registry '<registry-name>' -Tag '<unique-release-tag>'
 ```
 
@@ -591,7 +591,7 @@ can contain sensitive values.
 Retrieve `private_url` through an authorized private path and open it from an
 approved source subnet (see [Access](lab-pages-and-access.md#access)). By
 default (`entra_auth_enabled = false`), the Lab has shared history and no
-sign-in; use fictional inputs only.
+sign-in; use example inputs only.
 
 ```powershell
 terraform -chdir=workbench/infra output -raw private_url
@@ -604,7 +604,7 @@ When `entra_auth_enabled = true`, EasyAuth redirects unauthenticated calls
 path or run `verify_private.py --loopback` inside the container via approved
 console access (remove the temporary helper afterward; loopback does not verify
 browser ingress). Successful private HTTPS, agent execution (with specialist
-receipts when configured), and Cosmos CRUD are all required; mocked browser
+receipts when configured), and Cosmos CRUD are all required; offline browser
 tests do not replace live verification.
 
 Terraform owns runtime environment settings (`WORKBENCH_*`, allowlists,

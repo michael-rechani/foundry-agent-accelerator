@@ -33,7 +33,7 @@ Fixed guardrails (matching
   API keys, shared keys, or admin users are used.
 - **Sandboxed execution with no external data egress:** Code runs inside a
   Foundry-managed, network-isolated container with no outbound internet access
-  and sees only the input text or synthetic files explicitly supplied in the
+  and sees only the input text or sample files explicitly supplied in the
   request.
 
 You need:
@@ -43,7 +43,7 @@ You need:
 - A target hosted flagship agent prepared with [`bootstrap.md`](bootstrap.md)
   (for example, `finance-contract-control` or `document-intake`).
 - Written approval for OWASP ASI05 review, billable Foundry sessions, and
-  synthetic data handling.
+  example data handling.
 
 ## Plan
 
@@ -112,7 +112,7 @@ A person approves the saved plan. Before you approve, confirm that:
 - **Cost approval (`billable-calls`):** You checked current Foundry Code
   Interpreter per-session pricing in your target region and approved both
   session charges and extra model tokens for the scoped live verification.
-- **Synthetic data only:** All live validation inputs are synthetic sample
+- **Example data only:** All live validation inputs are sample
   packets (no customer, personal, or health information), and Foundry calls
   keep `store=false` with no external data egress.
 - **Rollback readiness:** The prior off-by-default immutable agent version
@@ -147,7 +147,7 @@ public network access or key authentication to test it.
 2. Verify disabled-by-default gating: confirm a build with
    `CODE_INTERPRETER_ENABLED` unset or `false` attaches no `code_interpreter`
    tool and opens zero sandbox sessions.
-3. With written approval for billable calls, run the live synthetic cases in
+3. With written approval for billable calls, run the live example cases in
    [`acceptance.json`](acceptance.json) against the new version from the
    private network.
 4. Inspect metadata-only logs to confirm HTTP 200 completions, no prompt or
@@ -188,7 +188,7 @@ thresholds, and keeps every outbound notice labeled `UNSENT DRAFT`.
    it, following
    [Roll back and recover](../../hosted-agents/README.md#roll-back-and-recover).
 3. Verify zero active Code Interpreter sessions remain and remove any temporary
-   synthetic test files from Foundry project storage if file inputs were used.
+   sample test files from Foundry project storage if file inputs were used.
 4. No Terraform destroy is needed because this add-on provisions zero Azure
    resources and zero RBAC role assignments. Confirm `terraform plan` shows no
    changes if verifying platform state.

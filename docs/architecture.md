@@ -94,7 +94,7 @@ The live Lab routes directly across its four flagship specialists (**Customer
 Support**, **Finance & Billing**, **Document Assistant**, **Purchasing &
 Orders**) via **Auto-Route** or explicit selection. Created agents use the
 [built-in template runtime](agent-creation.md#configuration-ownership) or native
-`PromptAgentDefinition` (no tools or fixed simulated read-only lookups; never
+`PromptAgentDefinition` (no tools or fixed read-only sample lookups; never
 silently delegating to prebuilt specialists).
 
 - **Streamlined Auto-Route (active):** With **Let the Lab choose**
@@ -192,7 +192,7 @@ pilot is turned on.
 | Safety-block classification | [safety_errors.py](../workbench/safety_errors.py) | Maps Foundry content-safety blocks to `content_filtered` with no retry or unguarded fallback. |
 | Input & result contract | [reviews.py](../workbench/reviews.py) | Structured schemas, criterion coverage, and exact-quote validation. |
 | Cosmos DB history | [history.py](../workbench/history.py) | Partitioning, paging, conditional writes, stripping client receipt flags. |
-| Hosted agent runtime | [agent_runtime/main.py](../workbench/agent_runtime/main.py), [hosted_runtime.py](../hosted-agents/hosted_runtime.py) | Deterministic template policies, simulated read-only lookups, shared Responses helpers. |
+| Hosted agent runtime | [agent_runtime/main.py](../workbench/agent_runtime/main.py), [hosted_runtime.py](../hosted-agents/hosted_runtime.py) | Deterministic template policies, built-in read-only sample lookups, shared Responses helpers. |
 
 ## Chat and delegation
 
@@ -302,7 +302,7 @@ Terraform provisions the platform. The primary operations and deployment path is
 the **private self-hosted GitHub Actions CI runner** VM in the peered management
 VNet (private IP, OIDC auth, no Bastion required) running Terraform, private ACR
 builds, and hosted-agent deploys. Bastion and jumpbox are optional fallbacks.
-Pull-request CI runs locally with mocked HTTP and touches no Azure resources.
+Pull-request CI runs locally with stubbed HTTP and touches no Azure resources.
 The cost calculator is standalone, and Redis/semantic caching are intentionally
 absent. See [private deployment](private-deployment.md) and
 [production considerations](../README.md#scope-and-limitations).

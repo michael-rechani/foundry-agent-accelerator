@@ -72,7 +72,7 @@ export type SpeechObservation = {
 export const MIN_CONFIDENCE = 0.65
 
 export const CAPABILITY_LABELS: Record<CapabilityTag, string> = {
-  simulated: 'Simulated (read-only)',
+  simulated: 'Built-in sample (read-only)',
   'connected-unavailable': 'Connected (not enabled in Lab)',
 }
 
@@ -802,7 +802,7 @@ export function proposeVoiceSpecEdit(
         note:
           cap.capability === 'connected-unavailable'
             ? 'Recorded as an external lookup note only. Live connections are not enabled in the Lab and are not configured in downloaded drafts.'
-            : 'Draft lookup note only. Built-in Lab lookups remain simulated and read-only.',
+            : 'Draft lookup note only. Built-in Lab lookups return example records and stay read-only.',
       })
       continue
     }

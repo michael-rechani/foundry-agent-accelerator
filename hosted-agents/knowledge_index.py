@@ -1,6 +1,6 @@
 """Stdlib-only keyless Azure AI Search 2-tier corpus loader for Foundry Agent Lab.
 
-Manages two dedicated, non-sensitive synthetic policy indexes:
+Manages two dedicated, non-sensitive example policy indexes:
   - Tier 1 (`Internal`, default `policy-guidance`): Shared operational guidance accessible
     to Customer Support, Purchasing & Orders, and Finance & Billing.
   - Tier 2 (`Restricted`, default `finance-restricted`): Sensitive finance variance, hold,
@@ -1050,7 +1050,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--industry",
         choices=SUPPORTED_INDUSTRIES,
         default=DEFAULT_INDUSTRY,
-        help=f"Swappable synthetic policy corpus pack (default: {DEFAULT_INDUSTRY}).",
+        help=f"Swappable example policy corpus pack (default: {DEFAULT_INDUSTRY}).",
     )
     shared.add_argument(
         "--json",

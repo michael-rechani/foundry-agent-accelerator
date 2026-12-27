@@ -509,7 +509,7 @@ export function reduceVoiceEvent(
         statusDetail:
           event.mode === 'live'
             ? 'Connected to Foundry Voice Live — listening'
-            : 'Simulated voice session ready',
+            : 'Practice voice session ready',
         error: null,
         meter: {
           ...state.meter,
@@ -1350,7 +1350,7 @@ export function connectVoiceSession(options: {
         type: 'error',
         code: 'connection_error',
         message:
-          'Voice session connection interrupted. Check backend availability or try a simulated call.',
+          'Voice session connection interrupted. Check backend availability or try a practice call.',
       })
     }
   }

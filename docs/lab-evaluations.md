@@ -4,7 +4,7 @@ A person can chat with an agent, then check how good it is without leaving the L
 test set, scores the answers, and saves a report in the same format as the committed experiment reports
 ([experiments.md](experiments.md)). It works for library agents, agents made in this Lab, and a local imported
 blueprint. Import a blueprint in the designer first; it then appears in the Evaluate agent picker while it is loaded.
-The imported option is a tool-free simulation of its instructions, not a run of the uploaded agent's original
+The imported option is a tool-free, instructions-only test run, not a run of the uploaded agent's original
 runtime or tools. Reports and saved run labels state that limitation.
 
 Running is **off by default**. Until a Lab admin turns it on, every read route below works and a start is refused as

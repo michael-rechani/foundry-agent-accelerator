@@ -9,7 +9,7 @@ changes that make it clearer, safer, or easier to deploy are the most useful.
   the approach first.
 - Report security problems privately. See [SECURITY.md](SECURITY.md). Don't open
   an issue or pull request for them.
-- Use fictional data only. Don't add customer, personal, or health information,
+- Use example data only. Don't add customer, personal, or health information,
   credentials, Terraform state, saved plans, or `.tfvars` files.
 
 ## Make a change
@@ -22,7 +22,7 @@ changes that make it clearer, safer, or easier to deploy are the most useful.
    run `python .github/scripts/check_markdown_links.py` from the repository
    root. For diagram changes, follow the [artwork guide](docs/images/README.md).
 4. Open a pull request and fill in the template. The **Validate** workflow runs
-   the Python, TypeScript, Terraform, and documentation checks. They use mocked
+   the Python, TypeScript, Terraform, and documentation checks. They use stubbed
    service responses and don't create Azure resources, so you don't need an
    Azure subscription to contribute. See
    [Automated checks](README.md#automated-checks).
@@ -42,7 +42,7 @@ hashes for the existing pins, run
 
 ## What the maintainers check
 
-- Template lookups stay simulated and read-only.
+- Template lookups stay read-only and return built-in example records.
 - Resource names, catalog IDs, routes, and Terraform state ownership don't
   change without a migration note.
 - New Azure resources, model calls, and cost impact are called out.

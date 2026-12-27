@@ -19,8 +19,8 @@ should opt into Code interpreter:
 
 | Flagship agent (template ID) | Default posture | Approved opt-in use case | Invariants that must never change |
 | --- | --- | --- | --- |
-| **Finance & Billing** (`finance-contract-control`) | Off | Cross-checking multi-line customer billing statements and vendor invoice variance tables, reconciling rate-card schedules, and formatting itemized totals from synthetic packets. | `calculate_control_math` (`Decimal` non-overlapping variance math) stays authoritative; conflicting contract terms stay explicit; humans decide payment holds, credits, exceptions, amendments, and notices (`UNSENT DRAFT`). |
-| **Document Assistant** (`document-intake`) | Off | Reshaping extracted packet fields into structured CSV/Markdown tables, checking column completeness, and verifying row/column totals on synthetic multi-row forms. | Missing or unconfirmed fields stay explicit `null`/blank (never coerced to `0` or guessed); exact source citations remain tied to supplied text; never submits or updates downstream records. |
+| **Finance & Billing** (`finance-contract-control`) | Off | Cross-checking multi-line customer billing statements and vendor invoice variance tables, reconciling rate-card schedules, and formatting itemized totals from sample packets. | `calculate_control_math` (`Decimal` non-overlapping variance math) stays authoritative; conflicting contract terms stay explicit; humans decide payment holds, credits, exceptions, amendments, and notices (`UNSENT DRAFT`). |
+| **Document Assistant** (`document-intake`) | Off | Reshaping extracted packet fields into structured CSV/Markdown tables, checking column completeness, and verifying row/column totals on sample multi-row forms. | Missing or unconfirmed fields stay explicit `null`/blank (never coerced to `0` or guessed); exact source citations remain tied to supplied text; never submits or updates downstream records. |
 | **Customer Support** (`customer-support-escalation`) | Off | Off unless explicitly scoped for batch escalation rollups. | `calculate_sla_elapsed` stays authoritative for signed UTC elapsed time (preserves timestamp conflicts without `abs()`); humans confirm severity, approve credits above policy caps, and send replies (`UNSENT DRAFT`). |
 | **Purchasing & Orders** (`purchasing-order-assistant`) | Off | Keep off for Voice Live and live order quotes to avoid sandbox latency; opt in only for multi-vendor bid-table comparisons. | `calculate_order_quote` stays authoritative for bulk discounts, tax, and budget math; anti-splitting and competitive-quote rules cannot be waived; never places an order or issues a PO; purchase requests stay `UNSENT DRAFT`. |
 
@@ -35,7 +35,7 @@ should opt into Code interpreter:
   over the private endpoint using `DefaultAzureCredential`, with
   `public_network_access` disabled, `local_auth` disabled, `public_ip` none,
   and no outbound internet egress from the Foundry sandbox.
-- Use **synthetic sample inputs only** during setup and validation (for
+- Use **sample inputs only** during setup and validation (for
   example, starting from
   [`finance-contract-control.txt`](../../docs/demo-inputs/finance-contract-control.txt)
   or [`document-intake.txt`](../../docs/demo-inputs/document-intake.txt)).

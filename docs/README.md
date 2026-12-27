@@ -15,11 +15,11 @@ the [`workbench/`](../workbench/) folder.
 
 Start with the [offline preview](../workbench/README.md#local-development) if
 you don't have access to a deployed Lab. The live demo needs approved access
-and makes billable model calls. Both use fictional data.
+and makes billable model calls. Both use example data.
 
 | Guide | Use it to |
 | --- | --- |
-| [Demos, script, and handoff](demos.md) | Run the pre-demo check, 5- or 10-minute live script, fictional scenarios with expected findings, presenter guide, and post-demo handoff. |
+| [Demos, script, and handoff](demos.md) | Run the pre-demo check, 5- or 10-minute live script, example scenarios with expected findings, presenter guide, and post-demo handoff. |
 | [Flagship agent lineup](flagship-agent-lineup.md) | Review the four flagship agents, multi-industry adaptation matrix, and 1-day customization playbook. |
 | [Use-case library](use-case-library.md) | Browse what the four flagship agents do and where to Try it, Test it, or Make your own. |
 | [Create and try a baseline agent](agent-creation.md) | Build, preview, export/remix, and (when operator-enabled) publish a custom agent from a template. |
@@ -104,7 +104,7 @@ Design rationale, optional/retired patterns, scorecards, and verification record
 | **Coordinator** | Optional multi-agent reference pattern where a hosted coordinator calls specialists as tools ([coordinator profiles](reference/agent-profiles.md)); retired in the live Lab. |
 | **Specialist** | One of the four flagship agents dispatched directly by **Auto-Route** (or called as a tool by an optional coordinator). |
 | **Platform infrastructure** | Shared Azure resources in [`terraform/`](../terraform/); Lab, Bastion, monitoring, runner, and identity use separate roots and state. |
-| **Operator / Developer / User** | **Operator** deploys Azure/Lab and approves publication; **Developer** edits and publishes prebuilt agents; **User/reviewer** tests with fictional data and makes all decisions. |
+| **Operator / Developer / User** | **Operator** deploys Azure/Lab and approves publication; **Developer** edits and publishes prebuilt agents; **User/reviewer** tests with example data and makes all decisions. |
 | **Private network** | Approved VNet access only (private runner, VPN/ExpressRoute, or optional Bastion + jumpbox). |
 | **Available / Preview / Planned** | **Available** = code + walkthrough included (not pre-deployed); **Preview** = adapted agent needing extra testing; **Planned** = not implemented. |
 

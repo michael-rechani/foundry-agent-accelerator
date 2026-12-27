@@ -82,7 +82,7 @@ Allow roughly a working day, plus time for approvals and networking.
 ### 7. Publish agents and get your first reply
 
 - [ ] Approve publication, verify agent routes and dependencies, and approve one
-  billable synthetic reply. Authoring and broader demo readiness are separate
+  billable test reply. Authoring and broader demo readiness are separate
   gates. [Publication and verification procedure](lab-deployment.md#publish-the-agents-and-verify-a-first-reply).
 
 ## Common failures

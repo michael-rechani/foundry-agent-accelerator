@@ -12,7 +12,7 @@
 **Foundry Agent Accelerator** is a sample for building, testing and deploying AI
 agents on Microsoft Foundry. Its desktop web app, **Foundry Agent Lab**, lets you
 chat with sample agents, inspect what they did, and compare their answers, speed
-and cost. The agents use fictional data and leave decisions to people. This is
+and cost. The agents use example data and leave decisions to people. This is
 not an official Microsoft product or production software.
 
 **Start without Azure:** open the public [Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/)
@@ -49,7 +49,7 @@ reaching private Container Apps over Private Link.
 
 <a href="docs/images/screenshots/lab-chat-start-dark.png"><img alt="Chat starts with a message box and two buttons below it: Try a sample agent and Import an agent." src="docs/images/screenshots/lab-chat-start-dark.png"></a>
 
-*The Lab's desktop Chat page, captured with mocked responses.*
+*The Lab's desktop Chat page, captured with sample responses.*
 
 **Inspect real evaluation evidence without making a model call.** From the
 repository root, render the [recorded support-agent comparison](evaluations/experiments/reports/support-router-vs-gpt-4-1.json):
@@ -65,7 +65,7 @@ per case. See [Experiments](docs/experiments.md) to compare your own settings.
 <a id="foundry-voice-live-studio"></a>
 
 <details>
-<summary><strong>More Lab screenshots</strong> (from browser tests with mocked responses, not live output)</summary>
+<summary><strong>More Lab screenshots</strong> (from browser tests with sample responses, not live output)</summary>
 
 | Model routing in a reply | Auto-Route and the session meter |
 | :---: | :---: |
@@ -165,9 +165,9 @@ universal model ranking or a production safety certification.
 
 ## Sample agents
 
-The four sample agents use fictional inputs. Their tools use read-only fixtures,
+The four sample agents use example inputs. Their tools use read-only fixtures,
 calculators or, for Purchasing & Orders, the Lab's private MCP endpoint serving
-simulated data. They don't write to customer systems. A person decides every
+example records. They don't write to customer systems. A person decides every
 outcome.
 
 - **Customer Support:** drafts calm replies and checks account and refund rules ([walkthrough](docs/demos.md#support-escalation-triage)).
@@ -203,7 +203,7 @@ See the [flagship agent lineup](docs/flagship-agent-lineup.md) for who decides w
 The stage order matters. Start with [Zero to first reply](docs/zero-to-first-reply.md),
 which links each step to the [deployment runbook](docs/lab-deployment.md).
 Bootstrap and input preparation come before preflight. The runbook lists the
-separate approvals for plans, agent publication, synthetic verification, and
+separate approvals for plans, agent publication, test-reply verification, and
 authoring. More: [Terraform roots](terraform/README.md#at-a-glance) ·
 [why Terraform](docs/reference/architecture-assessment.md#terraform-first-deployment) ·
 [private agent deployment](docs/private-deployment.md).

@@ -38,8 +38,8 @@ agent in Foundry, then test it in **Chat**.
   limits) and publishes directly as a zero-container **native Foundry Prompt
   Agent** (`PromptAgentDefinition`, `agent_kind: "prompt"` — no ACR build or
   container wait, and no tools or external lookups). When previews are enabled,
-  **Try these instructions** runs one billable fictional draft call. Chat with
-  a prompt-only agent strips exact concatenated duplicate bulleted blocks
+  **Try these instructions** runs one billable draft call with example data.
+  Chat with a prompt-only agent strips exact concatenated duplicate bulleted blocks
   without logging answer content.
 - **Idempotent browser receipt:** For prompt-only submissions, the browser
   stores one origin-scoped receipt (`request_id` + fingerprint of name and
@@ -91,7 +91,7 @@ When library previews are enabled and a spec card matches a built-in template,
 [View full size](images/agent-design-loop-dark.svg) · [Edit the SVG template](images/agent-design-loop.template.svg)
 
 1. Confirm cost and select **Write test cases** (1 model call drafts 3–8
-   synthetic cases covering grounded, missing, conflict, injection, and
+   test cases covering grounded, missing, conflict, injection, and
    decision-boundary checks using fixed deterministic rules).
 2. Choose 1–3 repeats and select **Run N test calls** (runs sequentially,
    stops on first error; **Continue** resumes unfinished calls; **Stop** halts
@@ -123,7 +123,7 @@ When library previews are enabled and a spec card matches a built-in template,
 
 **State, cost, and API contract:** Template spec-card state stays in tab memory
 (pauses when leaving Chat, lost on reload; use **Download cases and results**
-to save JSON). Reference token scale from two fictional `document-intake` runs
+to save JSON). Reference token scale from two example-data `document-intake` runs
 (not a guarantee):
 
 | Call | Measured tokens |
@@ -140,7 +140,7 @@ with `workbench/case_scoring.py`, gated by the per-deployment budget):
 `Retry-After`), `502` (`cases_unusable`/`revision_unusable`/`revision_unchanged`/
 `backend_unavailable`), `503` (`library_preview_disabled`), `504` (`timeout`).
 
-### Flagship templates and simulated tools
+### Flagship templates and built-in sample tools
 
 The Lab ships four flagship templates under
 `workbench/agent_templates/agents/` (surfaced in the **Agent library** and
@@ -148,7 +148,7 @@ The Lab ships four flagship templates under
 [flagship agent lineup](flagship-agent-lineup.md) and
 [library scorecards](reference/library-scorecards.md)):
 
-| Template | Input | Output | Simulated local tools |
+| Template | Input | Output | Built-in sample tools (local) |
 | --- | --- | --- | --- |
 | **Customer Support** | Escalation message, ticket/account/policy IDs, triage notes with UTC timestamps | Verified timeline preserving conflicting timestamps, SLA math, credit-authority routing, unsent draft | `lookup_support_account`, `lookup_escalation_policy`, `calculate_sla_elapsed` |
 | **Finance & Billing** | Billing statement or vendor invoice lines, totals/terms, account/contract/policy IDs | Agreement comparison, non-overlapping variance math, term-conflict flags, approval gates, unsent draft | `lookup_vendor_contract`, `lookup_approval_matrix`, `calculate_control_math` |
@@ -163,8 +163,8 @@ The Lab ships four flagship templates under
 | --- | --- | --- |
 | Prepare draft | Deterministic template matching from task description. | No model call, storage write, or guessing on ambiguous tasks. |
 | Review setup | Edit display name and task instructions. | Tools and runtime policy are fixed by the template; prompts cannot add tools or delegation. |
-| Create in Foundry | Publishes a generated `lab-demo-...` agent via Foundry SDK; progress tracks real stages. | No timer-based fake progress; local disconnected preview supports drafting only. |
-| Try the agent | Ready = active version + verified Responses route; test in **Chat** with fictional data. | No hidden billable smoke call; chat prompts cannot edit deployed setups or call external systems. |
+| Create in Foundry | Publishes a generated `lab-demo-...` agent via Foundry SDK; progress tracks real stages. | No timer-based placeholder progress; local disconnected preview supports drafting only. |
+| Try the agent | Ready = active version + verified Responses route; test in **Chat** with example data. | No hidden billable smoke call; chat prompts cannot edit deployed setups or call external systems. |
 
 ## How the Lab picks a model
 
@@ -260,7 +260,8 @@ Creation is **disabled by default**. Complete these steps before enabling:
    ```
 
 5. **Roll out and verify:** Rebuild/deploy the Lab image, then run one approved
-   fictional publish, chat, and delete check per configured model deployment.
+   publish, chat, and delete check with example data per configured model
+   deployment.
 
 | Environment variable | Meaning |
 | --- | --- |
@@ -379,7 +380,7 @@ templates carry `"focus"`); omitted marks **Preview**.
    `"retired": true` to retire), and edit `template`, `metadata`, and `match`.
 2. From `workbench/`, run `python -m agent_templates.runtime_ids` to update
    `TEMPLATE_IDS` in `agent_runtime/demo_tools.py` (CI runs `--check`). Add any
-   simulated lookup fixtures/functions in `demo_tools.py`.
+   sample lookup fixtures/functions in `demo_tools.py`.
 3. Add acceptance cases to `evaluations/library-cases.json`
    ([library scorecards](reference/library-scorecards.md)).
 4. Regenerate the frontend catalog snapshot per
@@ -448,7 +449,7 @@ checks, owner-scoped saved chats, idempotency, restart recovery, SDK/ZIP
 contracts, Terraform plans, and desktop Playwright flows. Offline checks do not
 prove live Azure RBAC, Entra token claims, remote-build availability, or model
 quality — verify those in staging and record observed results in the
-[post-demo handoff](demos.md#post-demo-handoff). Live creation, simulated tool
+[post-demo handoff](demos.md#post-demo-handoff). Live creation, sample tool
 verification, and clean teardown have been verified privately via
 `workbench/scripts/live-check-creation.ps1 -Execute` and end-to-end dev Lab
 checks across `gpt-5.4`, `gpt-5.4-mini`, and `gpt-4.1`.

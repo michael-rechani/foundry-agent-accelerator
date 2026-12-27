@@ -3,7 +3,7 @@
 [Home](../README.md) / [Docs](README.md) / Optional integrations
 
 This page covers the integrations you can add outside the core demo. That demo
-is the Lab calling Foundry with fictional data and no live customer-system
+is the Lab calling Foundry with example data and no live customer-system
 integration.
 
 > [!IMPORTANT]
@@ -26,7 +26,7 @@ policy.
 
 | Integration | Status | What it needs | Link |
 | --- | --- | --- | --- |
-| Core Lab-to-Foundry path | Included in the demo. No customer-system, M365, Copilot, or SharePoint integration is included. | Fictional inputs, private access, and human review of every finding. | [Demo guide](demos.md) |
+| Core Lab-to-Foundry path | Included in the demo. No customer-system, M365, Copilot, or SharePoint integration is included. | Example inputs, private access, and human review of every finding. | [Demo guide](demos.md) |
 | Governed review API through APIM | Retained implementation, disabled by default, and removed from Azure in the current environment. | Standard v2 APIM, reviewed Terraform inputs, Microsoft Entra ID audience and allowlists, private backend connectivity, and live acceptance tests. | [Governed review API](reference/apim-review-api.md) |
 | Search-backed retrieval | The backing Search service is part of the private platform. Sample policy lookups and two-tier knowledge retrieval are separate opt-ins. | An index, permissions, tool binding or retrieval code, and relevance and security testing. | [Knowledge retrieval design](knowledge-retrieval.md) |
 | Agent add-ons | The Lab shows catalog cards. Knowledge search and code interpreter have draft packages in `addons/`; listing a card doesn't activate a tool. | Review the runbook and acceptance cases before enabling a tool. Where Terraform is needed, a person approves the saved plan. | [Add-on packages](../addons/README.md) |

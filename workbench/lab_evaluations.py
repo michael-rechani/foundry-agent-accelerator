@@ -216,7 +216,7 @@ def template_of(agent):
 
 
 def imported_agent(name, instructions):
-    return {"id": IMPORTED, "agent": IMPORTED, "label": f"{name} (simulation; no original runtime/tools)",
+    return {"id": IMPORTED, "agent": IMPORTED, "label": f"{name} (test run; no original runtime/tools)",
             "preview": True, "simulation": True, "template_id": PROMPT_ONLY_ID,
             "model_profile": PROMPT_ONLY_PROFILE, "tools": {}, "instructions": instructions}
 
@@ -406,7 +406,7 @@ def build_report(run, prices, dataset_version):
     if run.stop_reason:
         notes.append(stop_message(run.stop_reason))
     if run.agent.get("simulation"):
-        notes.append("Simulation of imported instructions only. The uploaded agent's original runtime and tools did not run.")
+        notes.append("Instructions-only test of the imported agent. The uploaded agent's original runtime and tools did not run.")
     if blocked:
         notes.append(
             f"{blocked} of {attempted} questions were blocked by the platform content filter, so the agent did not "

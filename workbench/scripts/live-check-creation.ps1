@@ -51,7 +51,7 @@ $key = az keyvault secret show --vault-name $VaultName --name $KeySecretName --q
 if (-not $key) { throw 'Could not read the operator key from Key Vault.' }
 $auth = @{ 'X-Workbench-Creation-Key' = $key }
 
-$draft = (Invoke-Lab POST '/api/agent-drafts' @{ goal = 'Triage a fictional customer support escalation against SLA targets and escalation policy.'; template_id = $TemplateId }).Body
+$draft = (Invoke-Lab POST '/api/agent-drafts' @{ goal = 'Triage an example customer support escalation against SLA targets and escalation policy.'; template_id = $TemplateId }).Body
 $created = Invoke-Lab POST '/api/agents' @{
     idempotency_key = [guid]::NewGuid().ToString(); template_id = $TemplateId; name = $draft.name
     instructions = $draft.instructions; confirm_cost = $true

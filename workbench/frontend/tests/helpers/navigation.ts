@@ -52,7 +52,7 @@ export async function chatWithAgent(page: Page, label: string) {
     .click()
 }
 
-// Loads a library agent's fictional example into a new chat without sending it.
+// Loads a library agent's example into a new chat without sending it.
 export async function tryExampleWithAgent(page: Page, label: string) {
   await openAgentLibrary(page)
   await page

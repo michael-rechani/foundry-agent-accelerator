@@ -177,7 +177,7 @@ python -m unittest scripts/terraform/test_identity_validation.py -v
 ```
 
 The native `terraform/identity/tests/identity.tftest.hcl` suite and its isolated
-Python runner plan with mocked providers and scrubbed environment variables.
+Python runner plan with test providers and scrubbed environment variables.
 They check the identity trust, scoped roles, GitHub branch restrictions,
 recording approval and disabled-recording behavior without creating Azure or
 GitHub resources.

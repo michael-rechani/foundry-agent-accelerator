@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 
 
 SAMPLE_PROMPT = (
-    "Triage this synthetic escalation. ESCALATION TICKET SUP-DEMO-8841 | Account: ACCT-DEMO-4091 "
+    "Triage this example escalation. ESCALATION TICKET SUP-DEMO-8841 | Account: ACCT-DEMO-4091 "
     "| Policy: POL-DEMO-ESCALATION. Customer reports stall since 2027-05-14 02:00 UTC and requests $750 credit. "
     "Internal note N1 checked at 2027-05-14 09:30 UTC says alert fired at 2027-05-14 03:30 UTC. "
     "Flag missing confirmation and draft an unsent reply."
@@ -133,7 +133,7 @@ def verify(client, *, check_storage=False, run_agent=False):
     agent = agents[0]
     prompt = SAMPLE_PROMPT
     result = {"request_id": str(uuid4()), "status": "completed", "agent": agent["agent"],
-              "text": "Synthetic storage verification only; no agent was invoked.", "receipts": [], "elapsed_ms": 0}
+              "text": "Storage verification test only; no agent was invoked.", "receipts": [], "elapsed_ms": 0}
     checks = ["private_configuration", "cached_dependencies"]
     if run_agent:
         availability = config.get("agent_availability")
@@ -160,9 +160,9 @@ def verify(client, *, check_storage=False, run_agent=False):
             checks.append("cosmos_create_read_update_conflict")
         finally:
             current = client.call("GET", path)
-            require(current.get("_etag"), f"Cleanup needs the current ETag for synthetic conversation {identifier}")
+            require(current.get("_etag"), f"Cleanup needs the current ETag for test conversation {identifier}")
             deleted = client.call("DELETE", path, etag=current["_etag"])
-            require(deleted.get("deleted") is True, f"Cleanup was not confirmed for synthetic conversation {identifier}")
+            require(deleted.get("deleted") is True, f"Cleanup was not confirmed for test conversation {identifier}")
             client.call("GET", path, expected=404)
         checks.append("synthetic_record_deleted")
     return checks
@@ -173,9 +173,9 @@ def main(argv=None):
     target = parser.add_mutually_exclusive_group(required=True)
     target.add_argument("--base-url", help="Verified private HTTPS origin")
     target.add_argument("--loopback", action="store_true", help="Existing-container runtime check only; not an ingress test")
-    parser.add_argument("--check-storage", action="store_true", help="Create, read, update, and delete one fictional conversation")
+    parser.add_argument("--check-storage", action="store_true", help="Create, read, update, and delete one test conversation")
     parser.add_argument("--run-agent", action="store_true",
-                        help="Make one explicitly approved, billable synthetic agent call")
+                        help="Make one explicitly approved, billable test agent call")
     arguments = parser.parse_args(argv)
     try:
         checks = verify(PrivateClient(arguments.base_url, arguments.loopback),

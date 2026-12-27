@@ -1,6 +1,6 @@
 """Library previews: chat with a catalog template without publishing a hosted agent.
 
-A preview applies the same fixed policy, template instructions and simulated tools a created agent
+A preview applies the same fixed policy, template instructions and built-in sample tools a created agent
 uses, on the model deployment that creation would pick. Nothing is published or stored in Foundry.
 """
 import asyncio
@@ -16,7 +16,7 @@ from library_rules import REPORTED_MODEL_NAME
 from safety_errors import CONTENT_FILTER_CODES, ContentFilterBlocked, response_content_filtered
 
 PREVIEW_ID = re.compile(r"library-([a-z0-9]+(?:-[a-z0-9]+)*)\Z")
-# Receipt binding for simulated lookups; it names no Foundry resource.
+# Receipt binding for built-in sample lookups; it names no Foundry resource.
 PREVIEW_AGENT = "lab-library-preview"
 # The Agent designer is a plain conversation, not a library template: it has no tools, no answer layout and
 # no entry in the catalog, scorecards or acceptance cases. It shares the preview path and its budget.

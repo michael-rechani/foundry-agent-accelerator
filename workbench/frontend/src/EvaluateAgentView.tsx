@@ -307,7 +307,7 @@ export function EvaluateAgentView({
       ? [
           {
             id: 'imported-blueprint',
-            label: `${importedBlueprint.spec.name} (instruction simulation)`,
+            label: `${importedBlueprint.spec.name} (instructions-only test)`,
             kind: 'imported' as const,
             testSetIds: ['custom'],
           },
@@ -341,7 +341,7 @@ export function EvaluateAgentView({
   const importedIssue =
     agent?.kind === 'imported' &&
     (importedBlueprint?.spec.instructions.trim().length ?? 0) < 10
-      ? 'The imported instructions need at least 10 characters for this simulation.'
+      ? 'The imported instructions need at least 10 characters for this test run.'
       : ''
   const ready =
     !!agent &&
@@ -479,7 +479,7 @@ export function EvaluateAgentView({
                     </div>
                     {agent?.kind === 'imported' && (
                       <p className="eval-hint">
-                        This simulates the imported instructions without the
+                        This tests the imported instructions only, without the
                         uploaded agent&apos;s original runtime or tools.
                         {importedIssue && ` ${importedIssue}`}
                       </p>

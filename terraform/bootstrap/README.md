@@ -230,6 +230,6 @@ python -m unittest scripts/terraform/test_state_dns.py -v
 .\workbench\scripts\test-deploy.ps1
 ```
 
-Run these commands from the repository root. Tests use mock providers and
+Run these commands from the repository root. Tests use test providers and
 isolated fixtures, not Azure credentials or live resources. CI runs the same
 backend privacy, shared-zone ownership and deployment-helper checks.
