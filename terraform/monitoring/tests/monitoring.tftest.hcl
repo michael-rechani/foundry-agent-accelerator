@@ -18,7 +18,10 @@ override_data {
     id       = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-fixture/providers/Microsoft.OperationalInsights/workspaces/log-fixture"
     location = "northcentralus"
     output = {
-      location = "northcentralus"
+      properties = {
+        publicNetworkAccessForIngestion = "Disabled"
+        publicNetworkAccessForQuery     = "Disabled"
+      }
     }
   }
 }
@@ -47,6 +50,25 @@ variables {
   application_insights_name = "appi-fixture"
 }
 
+run "reject_a_workspace_with_public_ingestion" {
+  command = plan
+
+  override_data {
+    target = data.azapi_resource.workspace
+    values = {
+      location = "northcentralus"
+      output = {
+        properties = {
+          publicNetworkAccessForIngestion = "Enabled"
+          publicNetworkAccessForQuery     = "Disabled"
+        }
+      }
+    }
+  }
+
+  expect_failures = [data.azapi_resource.workspace]
+}
+
 run "private_monitoring_defaults_keep_project_connection_disabled" {
   command = plan
 
@@ -57,8 +79,7 @@ run "private_monitoring_defaults_keep_project_connection_disabled" {
       tolist(data.azapi_resource.project.response_export_values) == tolist(["identity.principalId"]) &&
       data.azapi_resource.workspace.type == "Microsoft.OperationalInsights/workspaces@2023-09-01" &&
       data.azapi_resource.workspace.name == "log-fixture" &&
-      data.azapi_resource.workspace.parent_id == "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-fixture" &&
-      tolist(data.azapi_resource.workspace.response_export_values) == tolist(["location"])
+      data.azapi_resource.workspace.parent_id == "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-fixture"
     )
     error_message = "Monitoring must read the existing Foundry project and Log Analytics workspace without taking ownership of them."
   }
