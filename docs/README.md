@@ -36,7 +36,7 @@ For operators deploying Azure infrastructure and running the Lab.
 | [Operator scripts](../scripts/README.md) | Find tool setup, input preparation, state migration and retirement checks. |
 | [The Lab](../workbench/README.md) | Run the Lab locally and find Lab reference docs. |
 | [Deploy the Lab](lab-deployment.md) | Follow the staged fresh-install, Terraform, image build, release, and rollback runbook. |
-| [Zero to your first agent reply](zero-to-first-reply.md) | Go from an Azure subscription to a first reply, stage by stage, with the commands and what each stage needs. |
+| [Zero to your first agent reply](zero-to-first-reply.md) | Follow the short, staged checklist from a fresh subscription to a first reply; each step links to the runbook. |
 | [Day 2 operations](day-2.md) | Run a live Lab: [upgrade a release](upgrading.md), [restore Cosmos DB](restore-cosmos.md), [remove the Lab](remove-the-lab.md), and [handle a model retirement or quota change](model-retirement-and-quota.md). |
 | [Threat model](threat-model.md) | See what the Lab protects, the main threats, the gaps that exist today, and the controls to add. |
 | [Lab configuration, storage, and cost](lab-configuration-and-cost.md) | Check what a deployment costs, then inspect Lab settings, Cosmos DB storage and model limits. |

@@ -61,7 +61,7 @@ writes explicit JSON inputs for Basic Search, Model Router (or fixed model via
 
 Deploy each root from its own directory with its own state key (or run `./deploy.ps1`;
 see [Deploy the Lab](../docs/lab-deployment.md#deployment), or
-[Zero to first reply](../docs/zero-to-first-reply.md) for the whole sequence with commands):
+[Zero to first reply](../docs/zero-to-first-reply.md) for the fresh-install checklist):
 
 ```mermaid
 flowchart TD
@@ -86,7 +86,7 @@ flowchart TD
 See [tool versions and upgrades](../docs/tool-versions.md).
 
 - Terraform `1.16.4`+ (`1.16.x`, not 1.17; see [install Terraform 1.16](../docs/tool-versions.md#install-terraform-116)), authenticated Azure CLI, and subscription **Contributor** + **User Access Administrator** (or equivalent).
-- Model availability and quota in the target region. [Zero to first reply](../docs/zero-to-first-reply.md#before-you-start) has commands that check providers, roles and quota.
+- Model availability and quota in the target region. The [fresh-install checklist](../docs/zero-to-first-reply.md#before-you-start) links to the runbook checks for providers, roles, and quota.
 - Private network connectivity (VPN, ExpressRoute, or private runner) for data-plane SDK and private state access.
 - Secured remote state storage account/container with Entra auth (created by [`bootstrap/`](bootstrap/README.md) on a fresh subscription).
 

@@ -193,22 +193,28 @@ See the [flagship agent lineup](docs/flagship-agent-lineup.md) for who decides w
 | PowerShell 7 | Run `deploy.ps1` with `pwsh`. Windows PowerShell 5.1 isn't supported. |
 | Azure sign-in | `az login` to the target tenant, then `az account set --subscription <subscription-id>` to the same subscription you pass as `-Subscription`. |
 | Azure roles | Contributor and User Access Administrator on the subscription. See [permissions](docs/permissions.md). |
-| Resource providers | Preflight checks that `Microsoft.App`, `Authorization`, `CognitiveServices`, `Compute`, `ContainerRegistry`, `DocumentDB`, `Insights`, `KeyVault`, `ManagedIdentity`, `Network`, `OperationalInsights`, `Search` and `Storage` are registered. Register a missing one with `az provider register --subscription <subscription-id> --namespace <namespace>`. |
+| Resource providers | See the [fresh-install prerequisite checks](docs/lab-deployment.md#fresh-install-prerequisites). |
 | Model quota | Preflight checks quota for the models in your inputs. |
 | Docker | Only for the `image` stage. |
 | GitHub access | Only for the `identity` stage: `gh auth login` (or `GITHUB_TOKEN`) with admin rights on the repository. |
 | Tool versions | See [tool versions](docs/tool-versions.md) for what to install and how to check it. |
-| A private host | Every stage after `bootstrap` must run from a host on the private network. |
+| A private host | Required for private state and runtime access. The runbook covers the reviewed local-state exception for the initial platform apply when no host exists yet. |
 
-The stage order matters. On a fresh clone, don't start with `-Stage preflight`: it needs `terraform/terraform.tfvars.json`, which only [`scripts/prepare-fresh-install.ps1`](scripts/prepare-fresh-install.ps1) writes. Every Terraform stage of [`./deploy.ps1`](deploy.ps1) prints its plan and applies only after you type `apply`. A fresh install also needs approved agent publication, verified routing, synthetic acceptance and a separate authoring approval; the [deployment runbook](docs/lab-deployment.md) lists these gates and the exact order. More: [Terraform roots](terraform/README.md#at-a-glance) · [why Terraform](docs/reference/architecture-assessment.md#terraform-first-deployment) · [private deployment runbook](docs/private-deployment.md).
+The stage order matters. Start with [Zero to first reply](docs/zero-to-first-reply.md),
+which links each step to the [deployment runbook](docs/lab-deployment.md).
+Bootstrap and input preparation come before preflight. The runbook lists the
+separate approvals for plans, agent publication, synthetic verification, and
+authoring. More: [Terraform roots](terraform/README.md#at-a-glance) ·
+[why Terraform](docs/reference/architecture-assessment.md#terraform-first-deployment) ·
+[private agent deployment](docs/private-deployment.md).
 
 <details>
-<summary><strong>Or deploy stage by stage</strong>, in this order</summary>
+<summary><strong>Where each deployment component lives</strong></summary>
 
 1. **State backend:** [`terraform/bootstrap/`](terraform/bootstrap/README.md) provisions private state storage (run once, first).
 2. **Platform (Foundry):** [`terraform/`](terraform/README.md) deploys Foundry, models and Agent Service.
-3. **Prebuilt agents:** publish and verify from [`hosted-agents/`](hosted-agents/README.md).
-4. **The Lab:** deploy [`workbench/`](docs/lab-deployment.md) (separate state). Later merges can roll out images with GitHub Actions.
+3. **The Lab:** deploy [`workbench/`](docs/lab-deployment.md) (separate state). Later merges can roll out images with GitHub Actions.
+4. **Prebuilt agents:** publish and verify from [`hosted-agents/`](hosted-agents/README.md).
 5. **Optional roots:** [private CI runner](terraform/runner/README.md), [deploy identity](terraform/identity/README.md), [monitoring](terraform/monitoring/README.md), [agent creation](docs/agent-creation.md#enable-publication) or [Bastion](terraform/bastion/README.md).
 6. **Verify:** run one end-to-end scenario from the [demo guide](docs/demos.md) before presenting.
 
