@@ -134,6 +134,16 @@ run "private_monitoring_defaults_keep_project_connection_disabled" {
 
   assert {
     condition = (
+      azapi_update_resource.genai_content_protection.type == "Microsoft.OperationalInsights/workspaces/tables@2026-03-01" &&
+      azapi_update_resource.genai_content_protection.name == "AppGenAIContent" &&
+      azapi_update_resource.genai_content_protection.parent_id == data.azapi_resource.workspace.id &&
+      azapi_update_resource.genai_content_protection.body.properties.protectionLevel == "Protected"
+    )
+    error_message = "The AppGenAIContent table must be protected even while the project connection is off."
+  }
+
+  assert {
+    condition = (
       length(azapi_resource.connection) == 0 &&
       output.application_insights_id == azapi_resource.insights.id &&
       output.project_monitoring_connected == false

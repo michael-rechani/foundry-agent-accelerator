@@ -49,6 +49,6 @@ variable "agent_principal_ids" {
 
 variable "enable_project_connection" {
   type        = bool
-  description = "Keep false for private data. Connecting starts Foundry server-side tracing, which records prompts, system instructions and replies regardless of agent content-recording settings (#856)."
+  description = "Keep false for private data. Connecting starts Foundry server-side tracing, which records prompts, system instructions and replies regardless of agent content-recording settings. This root protects AppGenAIContent; see README (#856)."
   default     = false
 }

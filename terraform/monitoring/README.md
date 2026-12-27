@@ -16,7 +16,7 @@ ownership of those existing resources or change their network access.
 | State example | `ai-foundry/monitoring-dev.tfstate` |
 | Trace destination | Workspace-based Application Insights |
 | Workspace and network | Existing private Log Analytics workspace and AMPLS |
-| Trace content | Agent and Lab spans are metadata only. Foundry server-side spans record message content once the project connection is on ([#856](https://github.com/michael-rechani/foundry-agent-accelerator/issues/856)). |
+| Trace content | Agent and Lab spans are metadata only. Foundry server-side spans record message content once the project connection is on ([#856](https://github.com/michael-rechani/foundry-agent-accelerator/issues/856)). That content goes to the protected `AppGenAIContent` table. |
 | Project connection | Controlled by `enable_project_connection`. Disabled by default; keep it off for private data. |
 | Portal path | **hosted-agents-dev > Agents > Traces** |
 
@@ -31,6 +31,7 @@ preview.
 ## In this guide
 
 - [Metadata-only prerequisite](#metadata-only-prerequisite)
+- [Protected trace content (preview)](#protected-trace-content-preview)
 - [Deployment](#deployment)
 - [Outputs](#outputs)
 - [Verification and portal use](#verification-and-portal-use)
@@ -44,7 +45,8 @@ preview.
 > spans (`AppRoleName` `responsesapi`) record prompts, system instructions,
 > replies and tool calls in `gen_ai.*` attributes, whatever the agent settings
 > below say. Microsoft documents no setting that stops this capture. Keep
-> `enable_project_connection = false` for private data. See
+> `enable_project_connection = false` for private data unless the owner approves
+> [protected trace content](#protected-trace-content-preview). See
 > [#856](https://github.com/michael-rechani/foundry-agent-accelerator/issues/856)
 > and [Restrict access to sensitive content in Foundry traces](https://learn.microsoft.com/azure/foundry/observability/how-to/traces-sensitive-content).
 
@@ -87,6 +89,28 @@ For each subsequently created agent, add its runtime
 publisher assignment. A project identity grant alone doesn't authorize a new
 hosted agent's SDK exporter.
 
+## Protected trace content (preview)
+
+Microsoft's supported control for server-side content limits who can read it. It
+doesn't stop Foundry from collecting or storing it
+([Protect generative AI content](https://learn.microsoft.com/azure/azure-monitor/app/protect-sensitive-content)).
+It has three parts. Only the table setting is in Terraform.
+
+| Part | Owner | How |
+| --- | --- | --- |
+| Route the seven `gen_ai.*` content attributes to `AppGenAIContent` only. Other tables get a pointer. | Subscription, CLI only, preview | `az feature register --namespace Microsoft.Insights --name protectGenAISensitiveData`, wait for `Registered`, then `az provider register -n Microsoft.Insights`. Leave `optOutProtectGenAISensitiveData` unregistered. |
+| Set `AppGenAIContent` to **Protected** so standard readers get zero rows. | This root, `azapi_update_resource.genai_content_protection` (tables API `2026-03-01`; `2025-02-01` rejects the property) | Applied with every plan. Destroying the root leaves the table protected. |
+| Grant **Privileged Monitoring Data Reader** to the people who may read content. | Owner, CLI or portal | Use a PIM *eligible* assignment on the workspace and on the Application Insights component, because Foundry reads through the component. Don't grant it to runtime identities. |
+
+Limits:
+
+- Routing affects new data only. Content ingested before routing stays readable
+  in `AppDependencies`, `AppTraces` and `AppEvents` until retention ends.
+- Control-plane roles such as Owner or Reader may still read logs unless the
+  workspace uses `DataActionsOnly` mode. This root doesn't change that mode.
+- Microsoft tested routing with Agent Framework, prompt agents and LangChain.
+  Check hosted agents with fictional data before sending private data.
+
 ## Deployment
 
 Use `dev.tfvars.example` and `backend.hcl.example` to create ignored environment
@@ -95,7 +119,8 @@ inputs. Use a separate protected state key, such as
 state. Authenticate from the authorized private-network runner.
 
 The deployment identity needs monitoring resource and project-connection
-permissions. Creating the publisher role assignments also requires scoped
+permissions, plus `Microsoft.OperationalInsights/workspaces/tables/protectionLevel/write`
+on the workspace (Log Analytics Contributor has it). Creating the publisher role assignments also requires scoped
 role-based access control (RBAC) administration. Alternatively, an authorized
 administrator can create those assignments and import them into their declared
 Terraform addresses before the full apply. Don't grant broad permanent
@@ -112,10 +137,10 @@ terraform plan "-var-file=dev.tfvars" "-out=$plan"
 ```
 
 Review the plan, then apply the saved plan and delete it. Leave
-`enable_project_connection = false` until #856 has an approved answer for
-server-side message content. Turning it on records message content even after the
-metadata-only agent rollout. If the owner approves it, review a new plan and
-apply it. The connection uses the project identity, not
+`enable_project_connection = false` unless the owner approves turning it on with
+[protected trace content](#protected-trace-content-preview) in place. Turning it
+on records message content even after the metadata-only agent rollout. Then
+review a new plan and apply it. The connection uses the project identity, not
 key-based authentication. Foundry still requires the component connection string
 as routing metadata. Terraform marks the string sensitive, and the protected
 state contains it. Setting this flag back to false removes only the connection
@@ -153,7 +178,11 @@ See [Observability integration (Azure AI Observatory)](../../docs/observability-
    and `ToolCallResult` are empty. Don't assume that any row means a leak or
    that a protected table means content exclusion. With the project connection
    on, expect `responsesapi` rows to contain the marker; that is the #856
-   behavior, so use fictional data only.
+   behavior, so use fictional data only. With
+   [protected trace content](#protected-trace-content-preview), the marker
+   should appear only in `AppGenAIContent`. A standard Log Analytics Reader
+   should get zero rows from that table, and a privileged reader should see the
+   content.
 4. Open **hosted-agents-dev > Agents > Traces** in Foundry. Allow several
    minutes for new traces to arrive. The Application Insights **Performance**
    and **Transaction search** views expose the underlying telemetry too.
