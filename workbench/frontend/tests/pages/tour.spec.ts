@@ -29,9 +29,9 @@ test('the Pages tour works at 1280px without sending any API requests', async ({
     page.getByRole('list', { name: 'Sample agents' }).getByRole('listitem'),
   ).toHaveCount(4)
   await page.getByRole('button', { name: 'Chat with Customer Support' }).click()
-  await expect(page.getByLabel('Sample agent')).toHaveValue(
-    'customer-support-escalation',
-  )
+  await expect(
+    page.getByRole('combobox', { name: 'Sample agent', exact: true }),
+  ).toHaveValue('customer-support-escalation')
   await expect(page.getByRole('button', { name: 'Send' })).toBeDisabled()
   await page.getByRole('button', { name: 'Use suggested prompt' }).click()
   await expect(page.getByLabel('Selected prompt')).toHaveValue(
