@@ -370,9 +370,11 @@ route, or claimed external action blocks acceptance regardless of judge score.
 
 ### Tracing and content authorization
 
-Use project-linked Application Insights via
-[`terraform/monitoring/`](../terraform/monitoring/README.md) for metadata-only
-agent/tool spans (prompt and tool content recording stays disabled). Receipt
+Project-linked Application Insights via
+[`terraform/monitoring/`](../terraform/monitoring/README.md) keeps agent and
+tool spans from agent code metadata-only. Foundry's own server-side spans record
+prompt, reply and tool content once the project connection is on, so it stays
+off for private data (#856). Receipt
 evaluation/run/response IDs are not asserted to be Application Insights trace
 IDs — correlate against actual server-side traces and record gaps.
 `--authorize-content-capture` covers synthetic evaluation payload retention

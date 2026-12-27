@@ -505,8 +505,11 @@ change to every existing chat or flagship agent.
 
 For metadata-only operational traces in the Foundry portal, see the
 [private monitoring runbook](../terraform/monitoring/README.md). The publisher
-disables prompt, response, and sensitive tool-content recording and uses
-Microsoft Entra authentication for Application Insights. Existing versions need
+disables prompt, response, and sensitive tool-content recording in the agent's
+own spans and uses Microsoft Entra authentication for Application Insights.
+Foundry's server-side tracing still records message content once the project
+connection is on, so that connection stays off for private data (#856). Existing
+versions need
 a deliberate rollout, because changing publisher defaults doesn't update running
 agents.
 
