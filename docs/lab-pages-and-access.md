@@ -258,7 +258,7 @@ keep the preview server local.
 Revisit this if customers get to the Lab by another path (see
 [Application ingress options](ingress-access.md)) or if sign-in is added. The
 tests `test_missing_origin_is_accepted_only_with_the_lab_header` in
-`workbench/tests/test_app.py` and `test_reads_and_deletes_without_origin_need_the_lab_header`
+`workbench/tests/test_routes_chat.py` and `test_reads_and_deletes_without_origin_need_the_lab_header`
 in `workbench/tests/test_history.py` fail if the guard changes.
 
 ## Who can open the Lab and what do they share

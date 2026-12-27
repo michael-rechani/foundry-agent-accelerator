@@ -25,6 +25,20 @@ Cosmos DB storage.
 | Data & access | Use example data only. The maintainers' Lab uses Front Door and Entra sign-in. A fresh deployment defaults to private access with shared records; opt-in [Entra sign-in](../docs/agent-creation.md#microsoft-entra-sign-in-opt-in) adds creator allowlists and owner-scoped saved history. |
 | Chat limits | Four concurrent turns and 20/min across users, plus per-model-deployment request/token budgets (`WORKBENCH_MODEL_LIMITS` / `model_limits`). See [Model limits](../docs/lab-configuration-and-cost.md#model-limits). |
 
+## Backend layout
+
+[`app.py`](app.py) wires the services, middleware, and lifespan into the
+`app:create_app` factory. The [`routes_chat.py`](routes_chat.py),
+[`routes_documents.py`](routes_documents.py), [`routes_health.py`](routes_health.py),
+and [`routes_voice.py`](routes_voice.py) modules register the core API routes.
+Other features own their routers, including [agent creation](agent_creation.py),
+[Library design](design_loop.py), [evaluations and trends](lab_evaluations.py),
+and [experiment reports](experiments_api.py).
+
+[`lab_settings.py`](lab_settings.py) loads environment settings and the built-in
+catalog; [`chat_reviews.py`](chat_reviews.py) runs chat turns through the
+[`foundry_gateway.py`](foundry_gateway.py) transport. Backend tests live in `tests/`.
+
 ## Local development
 
 Install the tools in [Tool versions](../docs/tool-versions.md#run-the-lab-on-your-computer-preview)
@@ -69,7 +83,7 @@ npm --prefix workbench/frontend run format:check
 npm --prefix workbench/frontend run build:pages
 npm --prefix workbench/frontend exec -- playwright install chromium
 npm --prefix workbench/frontend test
-python -m unittest scripts/terraform/test_deployment_inputs.py -v
+python -m unittest discover -s scripts/terraform/tests -t scripts/terraform -p test_deployment_inputs.py -v
 ./workbench/scripts/test-private-checks.ps1
 ```
 

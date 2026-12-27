@@ -44,7 +44,7 @@ addons/
   build_catalog.py         Writes the frontend add-on catalog from the manifests
   plan_check.py            Checks a saved Terraform plan against a manifest
   test_addon_manifest.py   Offline tests for the manifests
-  test_plan_check.py       Offline tests for the plan check
+  tests/test_plan_check.py Offline tests for the plan check
   testdata/plans/          Hand-written plan JSON the plan check's tests read
   <id>/
     addon.json             The manifest. The folder name is the add-on's id.
@@ -183,7 +183,7 @@ properties in the body.
 > check by design, so check a plan from a root that calls only the add-on's
 > module.
 
-The [tests](../addons/test_plan_check.py) prove the check offline with plan JSON
+The [tests](../addons/tests/test_plan_check.py) prove the check offline with plan JSON
 written by hand in [`addons/testdata/plans/`](../addons/testdata/plans/). Some
 plans pass, and others fail on public access, keys, public IP addresses, extra
 roles, unknown values, and deleting the Search service. The fixtures use

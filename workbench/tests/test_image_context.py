@@ -97,7 +97,7 @@ class ImageContextTests(unittest.TestCase):
         self.assertEqual(sorted(name for name in shipped if name.startswith("test_") or name == "verify_private.py"), [])
         self.assertNotIn("tests", image_packages(ROOT))
         self.assertFalse(in_context(rules, "tests/__init__.py"))
-        self.assertFalse(in_context(rules, "tests/test_app.py"))
+        self.assertFalse(in_context(rules, "tests/test_routes_chat.py"))
 
     def test_a_module_app_imports_but_the_image_lacks_is_reported(self):
         with tempfile.TemporaryDirectory() as directory:

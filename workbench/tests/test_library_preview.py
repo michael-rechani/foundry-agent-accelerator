@@ -7,7 +7,7 @@ from unittest.mock import patch
 from agent_runtime.demo_tools import create_demo_tools
 from agent_runtime.main import demo_policy
 from agent_templates import RETIRED_TEMPLATES, TEMPLATES, is_available
-from app import execution_receipts
+from tool_receipts import execution_receipts
 from library_preview import (DESIGNER_ID, DESIGNER_INSTRUCTIONS, DESIGNER_TEMPLATE, MAX_TOOL_ROUNDS, PREVIEW_AGENT,
                              StreamTooLargeError, consume_response_stream, model_observation, preview_agent,
                              run_preview, run_tool, summarize_usage, tool_specs, usage_record)

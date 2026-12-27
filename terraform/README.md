@@ -265,7 +265,7 @@ terraform -chdir=terraform output -raw api_management_gateway_url
   - **MCP Tool API (`/ai-gateway/mcp`, when `mcp_backend_url` is set):** `POST /` (-> `/api/mcp`) and `GET /tools` with Entra JWT allowlist, rate limit, `X-Workbench-Request: 1`, caller `Authorization` stripping, and optional Key Vault bearer token injection (`mcp_backend_token_secret_id`, paired with `workbench/infra` `mcp_token_secret_*` and `mcp_gateway_subnet_prefix`). If Lab EasyAuth (`entra_auth_enabled = true`) is on, align `/api/mcp` route/audience access before fronting with APIM.
 
 Offline policy validation:
-`python -m unittest scripts/terraform/test_review_api_validation.py -v`.
+`python -m unittest discover -s scripts/terraform/tests -t scripts/terraform -p test_review_api_validation.py -v`.
 
 ## Foundry safety guardrails
 

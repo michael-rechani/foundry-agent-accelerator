@@ -163,14 +163,14 @@ you change its `if:` conditions to match your repository:
 - `github.actor_id == '<your-numeric-github-user-id>'`
 - `github.workflow_ref == '<owner>/<repo>/.github/workflows/deploy-lab.yml@refs/heads/main'`
 
-`.github/scripts/test_lab_image_release.py` pins the same four strings in
+`.github/scripts/tests/test_lab_image_release.py` pins the same four strings in
 `test_manual_main_only_and_no_hosted_vm_start` (lines 273-276). Change them in
 the same pull request, or `Validate` fails.
 
 `start-private-runner.yml` also only accepts one run number and attempt (the
 `RUN_NUMBER` / `RUN_ATTEMPT` check in its first step). In this repository that
 run is already used, and a fork has its own run numbers. Reset the guard with a
-reviewed change and update `.github/scripts/test_start_private_runner.py` to
+reviewed change and update `.github/scripts/tests/test_start_private_runner.py` to
 match, or start the runner with `az vm start` after a reviewed fingerprint
 check. Set the `lab-deploy` environment variables to your own tenant and
 subscription by running [`terraform/identity`](../terraform/identity/README.md).

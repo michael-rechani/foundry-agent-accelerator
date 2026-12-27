@@ -125,7 +125,7 @@ jobs:
       - name: Check add-on manifests, packages, and the Add-ons tab data without Azure
         run: python addons/check_addons.py
       - name: Test the add-on manifest validator
-        run: python -m unittest discover -s addons -p 'test_*.py' -v
+        run: python -m unittest discover -s addons/tests -t addons -p 'test_*.py' -v
       - name: Audit Python dependencies
         run: |
           python -m pip install --require-hashes -r .github/locks/pip-audit.lock
@@ -133,9 +133,9 @@ jobs:
       - name: Compile Python sources
         run: python -m compileall -q cost-comparison hosted-agents workbench addons -x '[\\/]node_modules[\\/]'
       - name: Test cost calculator
-        run: python cost-comparison/test_calculator.py
+        run: python -m unittest discover -s cost-comparison/tests -t cost-comparison -p 'test_*.py' -v
       - name: Test deployment packaging
-        run: python -m unittest discover -s hosted-agents -p 'test_*.py' -v
+        run: python -m unittest discover -s hosted-agents/tests -t hosted-agents -p 'test_*.py' -v
       - name: Validate deployment CLIs
         run: |
           python hosted-agents/basic-responses-agent/deploy.py --help
@@ -217,7 +217,7 @@ jobs:
             throw 'Diagram outputs are out of date. Run ./docs/images/build-architecture.ps1 and commit each template with both outputs.'
           }
       - name: Test the Markdown link checker
-        run: python -m unittest discover -s .github/scripts -p 'test_*.py' -v
+        run: python -m unittest discover -s .github/scripts/tests -t .github/scripts -p 'test_*.py' -v
       - name: Check Markdown links, images, and anchors
         run: python .github/scripts/check_markdown_links.py
 
@@ -287,7 +287,7 @@ jobs:
           terraform -chdir=terraform/identity validate
           terraform -chdir=terraform/identity test
       - name: Test Terraform validation, DNS, identity, presenter, and safety contracts without Azure
-        run: python -m unittest discover -s scripts/terraform -p 'test_*.py' -v
+        run: python -m unittest discover -s scripts/terraform/tests -t scripts/terraform -p 'test_*.py' -v
       - name: Validate isolated workbench infrastructure
         run: |
           terraform -chdir=workbench/infra fmt -check -recursive
@@ -295,7 +295,7 @@ jobs:
           terraform -chdir=workbench/infra validate
           terraform -chdir=workbench/infra test
       - name: Test Lab monitoring Terraform contracts without Azure
-        run: python -m unittest discover -s .github/scripts -p 'test_lab_monitoring_*.py' -v
+        run: python -m unittest discover -s .github/scripts/tests -t .github/scripts -p 'test_lab_monitoring_*.py' -v
       - name: Validate the knowledge search add-on module without Azure
         run: |
           terraform -chdir=addons/knowledge-search/terraform fmt -check -recursive

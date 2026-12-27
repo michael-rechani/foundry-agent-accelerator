@@ -40,6 +40,22 @@ The lock uses platform markers for Windows-only dependencies. To refresh
 hashes for the existing pins, run
 `python .github/scripts/pip_locks.py --refresh-hashes .github/locks/ci-python.lock`.
 
+## Where Python tests go
+
+Put `test_*.py` files in the owning component's `tests/` directory rather
+than beside production modules. This applies to `workbench/`, `hosted-agents/`,
+`addons/`, `cost-comparison/`, `scripts/terraform/`, and `.github/scripts/`.
+Run each suite separately from the repo root so the component's modules are on
+the import path (replace `addons` with the component you want to test):
+
+```sh
+python -m unittest discover -s addons/tests -t addons -p 'test_*.py' -v
+```
+
+For the Workbench, use the [local development instructions](workbench/README.md#local-development);
+`python -m pytest --collect-only workbench/tests` also works if pytest is installed.
+The legacy tests in `evaluations/` remain next to their modules for now.
+
 ## What the maintainers check
 
 - Template lookups stay read-only and return built-in example records.

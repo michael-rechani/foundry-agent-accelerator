@@ -19,7 +19,7 @@
       "summary": "Offline contract tests check the module's fixed role, principal type and index scope, plus its input validation.",
       "live": false,
       "steps": [
-        "From the repository root, run: python addons/test_knowledge_search_terraform.py -v"
+        "From the repository root, run: python -m unittest discover -s addons/tests -t addons -p test_knowledge_search_terraform.py -v"
       ],
       "expect": [
         "All 11 contract tests pass without Azure access, provider initialization, or resource creation.",

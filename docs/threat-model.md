@@ -194,7 +194,7 @@ safety net, not a hard billing limit.
 **Today**
 
 - Daily turn budgets: 200 per caller and 1,000 for the whole Lab, counted per
-  UTC day (`workbench/usage_limits.py:68`, `workbench/app.py:1353`). A turn that
+  UTC day (`workbench/usage_limits.py`, `workbench/chat_reviews.py`). A turn that
   hits a limit gets 429 with `Retry-After` and no model call. A busy answer
   gives the turn back. Unset means these defaults, and `0` means unlimited
   ([settings](lab-configuration-and-cost.md#daily-limits-and-the-pause-switch)).
@@ -204,12 +204,12 @@ safety net, not a hard billing limit.
 - Pause switch: `lab_paused = true` (`WORKBENCH_PAUSED`) makes the Lab answer
   503 "The Lab is paused by its owner" to model turns, test runs and voice
   sessions. Pages, configuration and saved chats still work
-  (`workbench/app.py:1321`, `workbench/app.py:2313`).
+  (`workbench/chat_reviews.py`, `workbench/lab_evaluations.py`, `workbench/routes_voice.py`).
 - Size caps: chat requests over 64 KiB are refused (`workbench/request_guard.py:14`),
   and a reply over 100,000 characters is replaced with a "too large" error
-  (`workbench/app.py:1525`).
-- Rate gates: model calls `RateGate(20, 4)` (`workbench/app.py:2184`), document
-  extraction `RateGate(per_minute=30, concurrent=4)` (`workbench/app.py:2318`), MCP tools
+  (`workbench/chat_reviews.py`).
+- Rate gates: model calls `RateGate(20, 4)` (`workbench/app.py`), document
+  extraction `RateGate(per_minute=30, concurrent=4)` (`workbench/routes_documents.py`), MCP tools
   `RateGate(120, 16)` (`workbench/mcp_tools.py:453`), saved chats `RateGate(60, 4)`
   (`workbench/history.py:248`).
 - Per-model request and token budgets apply to deployments that have limits

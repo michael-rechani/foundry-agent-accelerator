@@ -9,7 +9,7 @@ import build_catalog
 from addon_manifest import ADDONS_DIRECTORY, AddOnFileError, load_add_ons
 
 # Folders in addons/ that hold no add-on.
-_NOT_ADD_ONS = {"testdata", "__pycache__"}
+_NOT_ADD_ONS = {"tests", "testdata", "__pycache__"}
 
 
 def problems():
