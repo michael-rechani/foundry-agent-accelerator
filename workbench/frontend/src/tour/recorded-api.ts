@@ -1,0 +1,105 @@
+export type TourAgent = {
+  id: string
+  label: string
+  description: string
+  prompt: string
+}
+
+export type TourAnswer = {
+  caseId: string
+  recordedOn: string
+  model: string
+  text: string
+}
+
+export type TourEvaluation = {
+  testedOn: string
+  model: string
+  cases: number
+  passed: number
+  runs: number
+  runsPassed: number
+  medianSeconds: number
+  averageCostUsd: number
+  results: {
+    id: string
+    goal: string
+    runs: number
+    runsPassed: number
+    passed: boolean
+  }[]
+}
+
+export type TourData = (TourAgent & {
+  answer: TourAnswer
+  evaluation: TourEvaluation
+})[]
+
+const refused = (error: string, status: number) =>
+  Response.json({ error }, { status })
+
+export function recordedResponse(
+  data: TourData,
+  path: string,
+  options: RequestInit,
+) {
+  options.signal?.throwIfAborted()
+  const method = options.method ?? 'GET'
+  if (method === 'GET' && path === '/api/tour/agents')
+    return Response.json(
+      data.map(({ id, label, description, prompt }) => ({
+        id,
+        label,
+        description,
+        prompt,
+      })),
+    )
+  if (method === 'GET' && path.startsWith('/api/evaluate/trends?')) {
+    return Response.json({
+      source: 'lab',
+      points: data.map(({ id, evaluation }) => ({
+        runId: id,
+        finishedAt: `${evaluation.testedOn}T00:00:00Z`,
+        agent: id,
+        testSet: 'Flagship acceptance cases',
+        origin: 'reference',
+        cases: evaluation.cases,
+        passRate: evaluation.passed / evaluation.cases,
+        typicalReplyMs: evaluation.medianSeconds * 1000,
+        costPer100: evaluation.averageCostUsd * 100,
+      })),
+    })
+  }
+  if (method === 'GET' && path.startsWith('/api/tour/evaluate/')) {
+    const id = path.slice('/api/tour/evaluate/'.length)
+    const evaluation = data.find((agent) => agent.id === id)?.evaluation
+    return evaluation
+      ? Response.json(evaluation)
+      : refused('No saved evaluation for this agent.', 404)
+  }
+  if (method === 'POST' && path === '/api/tour/chat') {
+    let message: unknown
+    try {
+      message = JSON.parse(typeof options.body === 'string' ? options.body : '')
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error
+      return refused('Choose one of the suggested prompts.', 400)
+    }
+    if (
+      typeof message === 'object' &&
+      message !== null &&
+      'agent' in message &&
+      'prompt' in message
+    ) {
+      const { agent: agentId, prompt } = message
+      const agent = data.find(({ id }) => id === agentId)
+      if (agent && prompt === agent.prompt)
+        return Response.json({
+          ...agent.answer,
+          label: `Recorded answer from ${agent.answer.recordedOn} (${agent.answer.model}). No model was called.`,
+        })
+    }
+    return refused('Choose one of the suggested prompts.', 400)
+  }
+  return refused('This action is not available in the guided tour.', 404)
+}

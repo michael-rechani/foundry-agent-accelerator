@@ -6,12 +6,13 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "build:pages": "vite build --config vite.pages.config.ts",
+    "build:pages": "vite build --config vite.pages.config.ts && vite build --config vite.tour.config.ts && node scripts/check-tour-bundle.mjs",
     "lint": "oxlint",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "npm run build && playwright test",
     "test:e2e": "playwright test -c playwright.e2e.config.ts",
+    "test:pages": "playwright test -c playwright.pages.config.ts",
     "test:unit": "node --test \"unit/*.test.ts\"",
     "preview": "vite preview"
   },

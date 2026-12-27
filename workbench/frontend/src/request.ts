@@ -1,3 +1,16 @@
+import type { TourData } from './tour/recorded-api.ts'
+
+declare const __LAB_TOUR__: boolean
+declare const __LAB_TOUR_DATA__: TourData
+
+function fetchResponse(url: string, options: RequestInit) {
+  if (typeof __LAB_TOUR__ !== 'undefined' && __LAB_TOUR__)
+    return import('./tour/recorded-api.ts').then(({ recordedResponse }) =>
+      recordedResponse(__LAB_TOUR_DATA__, url, options),
+    )
+  return fetch(url, options)
+}
+
 // Proxies and gateways can return HTML or empty error bodies; callers then fall
 // back to their generic messages instead of surfacing a JSON parse error.
 export async function readJson(response: Response) {
@@ -25,7 +38,7 @@ export async function requestJson(
   })
   try {
     const result = await Promise.race([
-      fetch(url, { ...options, signal }).then(async (response) => ({
+      fetchResponse(url, { ...options, signal }).then(async (response) => ({
         response,
         data: await readJson(response),
       })),
