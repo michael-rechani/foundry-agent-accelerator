@@ -82,7 +82,7 @@ limits which agent template can request the Restricted index:
 - **Fail-closed runtime gating:** Even when `MCPToolPlane` holds index-scoped
   reader roles on both indexes, `resolve_authorized_restricted_index()` blocks
   Support, Purchasing, and Document Assistant from querying Tier 2.
-- **Boundary limitation:** Both index roles are assigned to the same Workbench
+- **Boundary limitation:** Both index roles are assigned to the same Lab
   managed identity. The template check is enforced by the Lab application,
   not by Azure on behalf of each agent. This is suitable for the sample
   showcase corpus, but is not a hard per-agent authorization boundary for
