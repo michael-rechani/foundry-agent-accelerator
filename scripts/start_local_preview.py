@@ -39,7 +39,30 @@ def prepare_local_preview():
     return python
 
 
-def preview_environment(in_container):
+def codespace_host(env):
+    domain = env.get("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN", "app.github.dev")
+    return f"{env['CODESPACE_NAME']}-{PORT}.{domain}" if env.get("CODESPACE_NAME") else None
+
+
+def create_codespaces_app():
+    from app import create_app
+
+    application = create_app()
+    forwarded_host = codespace_host(os.environ).encode("ascii")
+
+    async def forwarded_app(scope, receive, send):
+        # Codespaces authenticates the private port. Normalize only its exact Host,
+        # so the Lab can still enforce its loopback-only Host validation.
+        headers = scope.get("headers", ())
+        if [value for name, value in headers if name == b"host"] == [forwarded_host]:
+            headers = [(name, b"127.0.0.1" if name == b"host" else value) for name, value in headers]
+            scope = {**scope, "headers": headers}
+        await application(scope, receive, send)
+
+    return forwarded_app
+
+
+def preview_environment():
     # Do not inherit live Lab settings or enable telemetry in a preview.
     env = {
         key: value for key, value in os.environ.items()
@@ -47,11 +70,6 @@ def preview_environment(in_container):
                                       "KNOWLEDGE_SEARCH_", "DOCUMENT_ASSISTANT_"))
     }
     env.update(WORKBENCH_MODE="preview", OTEL_SDK_DISABLED="true")
-    if in_container and env.get("CODESPACE_NAME"):
-        domain = env.get("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN", "app.github.dev")
-        forwarded_host = f"{env['CODESPACE_NAME']}-{PORT}.{domain}"
-        env["WORKBENCH_ALLOWED_HOSTS"] = f"localhost,{HOST},{forwarded_host}"
-        env["WORKBENCH_ORIGINS"] = f"{URL},http://localhost:{PORT},https://{forwarded_host}"
     return env
 
 
@@ -82,11 +100,17 @@ def main():
             probe.setsockopt(socket.SOL_SOCKET, option, 1)
             probe.bind((HOST, PORT))
         python = sys.executable if args.container else prepare_local_preview()
+        env = preview_environment()
+        forwarded_host = codespace_host(env) if args.container else None
+        factory = "app:create_app"
+        if forwarded_host:
+            env["WORKBENCH_ORIGINS"] = f"{URL},http://localhost:{PORT},https://{forwarded_host}"
+            factory = "scripts.start_local_preview:create_codespaces_app"
         with subprocess.Popen(  # noqa: S603
-            [python, "-m", "uvicorn", "app:create_app", "--factory", "--app-dir", "workbench",
+            [python, "-m", "uvicorn", factory, "--factory", "--app-dir", "workbench",
              "--host", HOST, "--port", str(PORT), "--no-access-log"],
             cwd=ROOT,
-            env=preview_environment(args.container),
+            env=env,
         ) as server:
             try:
                 wait_until_ready(server)
