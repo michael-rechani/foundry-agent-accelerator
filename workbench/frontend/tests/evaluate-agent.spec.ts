@@ -923,6 +923,9 @@ test('a list of agents that will not load offers Try again', async ({
   page,
 }) => {
   await openEvaluateView(page, { failAgents: true })
-  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(page.getByRole('alert')).toContainText(
+    'The agents did not load. The Lab is busy.',
+  )
+  await expect(page.getByRole('alert')).not.toContainText('Another evaluation')
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
 })

@@ -67,6 +67,7 @@ export function ChatConversation({
   onImportFile,
   onClearImport,
   welcomeInProgress,
+  startupFailed = false,
   limits,
   editor,
   bottom,
@@ -110,6 +111,7 @@ export function ChatConversation({
   onImportFile?: (file: File) => void
   onClearImport?: () => void
   welcomeInProgress: boolean
+  startupFailed?: boolean
   limits: ReturnType<typeof chatLimits>
   editor: RefObject<HTMLTextAreaElement | null>
   bottom: RefObject<HTMLDivElement | null>
@@ -511,6 +513,7 @@ export function ChatConversation({
                 inProgress={welcomeInProgress}
                 landing={showLanding}
                 importedBlueprint={importedBlueprint}
+                startupFailed={startupFailed}
               />
             )}
             {(!availabilityNotice || !!draft || !!attachment || busy) &&

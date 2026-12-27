@@ -74,6 +74,7 @@ export function ChatTopbar({
   onExport,
   onCreateThis,
   onAboutOpen,
+  configFailed = false,
 }: {
   view: View
   detail?: string
@@ -115,6 +116,8 @@ export function ChatTopbar({
   // the place of Save, which a preview never offers.
   onCreateThis?: () => void
   onAboutOpen?: () => void
+  // The Lab settings could not be loaded; say so instead of "Connecting".
+  configFailed?: boolean
 }) {
   const tokens = totalUsage(turns.map((turn) => turn.result.usage ?? null))
   const last = turns.length ? turns[turns.length - 1].result : null
@@ -182,7 +185,9 @@ export function ChatTopbar({
                     ? 'Agent unavailable'
                     : config
                       ? 'Loading agent'
-                      : 'Connecting')
+                      : configFailed
+                        ? 'Not connected'
+                        : 'Connecting')
               }
               selected={selected}
               general={generalOptions}
@@ -371,7 +376,11 @@ export function ChatTopbar({
           >
             <span className="status-dot" />
             <span className="environment-label">
-              {config ? 'Local preview' : 'Connecting'}
+              {config
+                ? 'Local preview'
+                : configFailed
+                  ? 'Not connected'
+                  : 'Connecting'}
             </span>
           </span>
         )}

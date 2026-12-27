@@ -367,9 +367,12 @@ function Charts({
 // The Trends tab: how an agent's quality, speed and cost change from run to run.
 export function TrendsView({
   onOpenRun,
+  onEvaluate,
   agentLabels = {},
 }: {
   onOpenRun: (run: OpenRun) => void
+  // Opens "Evaluate an agent" from the empty state.
+  onEvaluate?: () => void
   // Display names for agent slugs; a slug with no name is shown as it is.
   agentLabels?: Record<string, string>
 }) {
@@ -418,8 +421,8 @@ export function TrendsView({
         <div className="ev-empty" role="status">
           <h2>Trends are not available yet</h2>
           <p>
-            Trends appear here once this Lab can report how an agent changes
-            across runs. Nothing is wrong with your agents.
+            This Lab can’t report run history right now. Nothing is wrong with
+            your agents, and their evaluation runs are still saved.
           </p>
           <button type="button" className="ev-button" onClick={trends.retry}>
             Check again
@@ -429,15 +432,38 @@ export function TrendsView({
         <div className="ev-empty" role="status">
           <h2>No runs yet</h2>
           <p>
-            Once an agent has been evaluated on a test set, or a reference
-            report is added, its quality, speed and cost show up here over time.
+            Evaluate an agent, or add a reference report, and its quality, speed
+            and cost show up here run by run.
           </p>
           {data.telemetryStatus === 'not_configured' && (
-            <p>Workspace run history is not configured for this Lab.</p>
+            <p>
+              Only runs saved in this Lab are shown. Private monitoring isn’t
+              set up, so runs recorded elsewhere won’t appear. The Lab owner can
+              turn it on.
+            </p>
           )}
           {data.telemetryStatus === 'unavailable' && (
-            <p>Workspace run history is temporarily unavailable.</p>
+            <p>
+              Private monitoring didn’t answer, so only runs saved in this Lab
+              are shown. Check again in a few minutes.
+            </p>
           )}
+          <div className="tr-empty-actions">
+            {onEvaluate && (
+              <button type="button" className="ev-button" onClick={onEvaluate}>
+                Evaluate an agent
+              </button>
+            )}
+            {data.telemetryStatus === 'unavailable' && (
+              <button
+                type="button"
+                className="ev-button"
+                onClick={trends.retry}
+              >
+                Check again
+              </button>
+            )}
+          </div>
         </div>
       ) : (
         <>
@@ -495,6 +521,17 @@ export function TrendsView({
                 hour: 'numeric',
                 minute: '2-digit',
               })} (a few minutes behind)`}
+            </p>
+          )}
+          {data.telemetryStatus === 'not_configured' && (
+            <p className="tr-asof ev-quiet">
+              Showing runs saved in this Lab. Private monitoring isn’t set up.
+            </p>
+          )}
+          {data.telemetryStatus === 'unavailable' && (
+            <p className="tr-asof ev-quiet">
+              Private monitoring didn’t answer, so only runs saved in this Lab
+              are shown.
             </p>
           )}
           <Charts

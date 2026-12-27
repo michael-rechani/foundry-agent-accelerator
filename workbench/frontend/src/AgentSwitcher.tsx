@@ -70,7 +70,7 @@ export function AgentSwitcher({
     },
     {
       title: 'Automatic routing',
-      blurb: 'Picks the right specialist for each question automatically.',
+      blurb: 'Sends each question to one or more of the ready agents below.',
       options: autoRoute ? visible([autoRoute]) : [],
       note: autoRouteNote ?? '',
     },

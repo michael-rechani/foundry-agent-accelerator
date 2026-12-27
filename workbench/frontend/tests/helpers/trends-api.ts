@@ -21,6 +21,7 @@ export type FixturePoint = {
 
 export type FixtureResponse = {
   source: 'lab' | 'telemetry'
+  telemetryStatus?: 'not_configured' | 'unavailable' | 'connected'
   asOf: string
   agents: string[]
   points: FixturePoint[]

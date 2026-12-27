@@ -182,6 +182,22 @@ test.describe('Trends', () => {
     await expect(filters(page)).toHaveCount(0)
   })
 
+  test('explains unconfigured monitoring and links to Evaluate when empty', async ({
+    page,
+  }) => {
+    await openTrends(page, {
+      body: { ...fixtureTrends([]), telemetryStatus: 'not_configured' },
+    })
+    await expect(page.locator('.ev-empty')).toContainText(
+      'Private monitoring isn’t set up',
+    )
+    await page
+      .locator('.ev-empty')
+      .getByRole('button', { name: 'Evaluate an agent' })
+      .click()
+    await expect(page).toHaveURL(/#evaluate$/)
+  })
+
   test('shows a labelled single value, not a line, with fewer than 3 points', async ({
     page,
   }) => {

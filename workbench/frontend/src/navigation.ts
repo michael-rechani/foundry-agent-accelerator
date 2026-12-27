@@ -81,7 +81,7 @@ export const crumbs: Record<View, [string, string]> = {
   create: ['Agent library', 'Start from a template'],
   created: ['Agent library', 'Published agents'],
   architecture: ['Troubleshoot', 'Live map'],
-  history: ['Developer tools', 'Recent chats'],
+  history: ['Developer tools', 'Shared history'],
   operations: ['Developer tools', 'Overview'],
   log: ['Developer tools', 'Request log'],
 }

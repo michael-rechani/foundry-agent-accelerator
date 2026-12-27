@@ -76,6 +76,7 @@ export function ChatWelcome({
   isPreview,
   landing = false,
   importedBlueprint = null,
+  startupFailed = false,
 }: {
   agent?: Agent
   isPreview: boolean
@@ -83,6 +84,8 @@ export function ChatWelcome({
   // The default start screen: a plain question box, not an agent page.
   landing?: boolean
   importedBlueprint?: ImportedBlueprint | null
+  // The Lab settings could not be loaded, so the page is not still connecting.
+  startupFailed?: boolean
 }) {
   const isDesigner = !!agent && isDesignerId(agent.id)
 
@@ -131,7 +134,12 @@ export function ChatWelcome({
           </span>
         </div>
       )}
-      <h1>{agent?.label || 'Connecting to your workspace'}</h1>
+      <h1>
+        {agent?.label ||
+          (startupFailed
+            ? 'Can’t reach your workspace'
+            : 'Connecting to your workspace')}
+      </h1>
       {agent && <p className="welcome-subtitle">{agent.description}</p>}
     </div>
   )
