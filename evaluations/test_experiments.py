@@ -1262,6 +1262,33 @@ class CliTests(unittest.TestCase):
             self.assertIn("already exists", text)
             self.assertEqual(len(foundry.calls), calls)
 
+    def test_case_ids_reruns_only_the_named_cases_and_transcripts_keep_answers_and_receipts(self):
+        clock = FakeClock()
+        foundry = ModelFoundry(clock)
+
+        @contextlib.contextmanager
+        def open_client(endpoint):
+            yield foundry.send
+
+        _, cases = runner.select_cases(runner.load_experiment(copy.deepcopy(LIVE_EXPERIMENT)))
+        wanted = cases[1]["id"]
+        with tempfile.TemporaryDirectory() as directory:
+            path = self.write_experiment(directory, dataset={"id": "library-v4", "case_ids": [wanted]})
+            transcripts = Path(directory) / "t.jsonl"
+            code, text = quiet(experiments.main, ["run", str(path), "--live", "--max-cost-usd", "5", "--output",
+                                                  str(Path(directory) / "r.json"), "--transcripts", str(transcripts)],
+                               open_client=open_client, clock=clock, sleep=clock.sleep,
+                               environ={lr.ENV_ENDPOINT: ENDPOINT})
+            self.assertEqual(code, 0, text)
+            rows = [json.loads(line) for line in transcripts.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual({row["case_id"] for row in rows}, {wanted})
+        self.assertEqual(len(rows), 4)  # two configs x two repeats
+        self.assertTrue(all(row["turns"][0]["text"] and isinstance(row["turns"][0]["receipts"], list) for row in rows))
+        with self.assertRaises(er.ReportError) as raised:
+            runner.select_cases(runner.load_experiment({**copy.deepcopy(LIVE_EXPERIMENT),
+                                                        "dataset": {"id": "library-v4", "case_ids": ["nope"]}}))
+        self.assertIn("not in the dataset: nope", str(raised.exception))
+
     def test_a_report_that_cannot_be_written_still_keeps_the_paid_runs(self):
         clock = FakeClock()
         foundry = ModelFoundry(clock)
