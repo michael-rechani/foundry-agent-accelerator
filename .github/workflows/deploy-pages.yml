@@ -1,13 +1,13 @@
-name: Deploy Architecture Explorer to GitHub Pages
+name: Deploy Lab tour and Architecture Explorer to GitHub Pages
 
 on:
   push:
     branches: [main]
     paths:
-      - "workbench/frontend/src/architecture/**"
-      - "workbench/frontend/pages.html"
-      - "workbench/frontend/vite.pages.config.ts"
-      - "workbench/frontend/package*.json"
+      - "workbench/frontend/**"
+      - "workbench/agent_templates/agents/**"
+      - "workbench/agent_scorecards.json"
+      - "workbench/recorded_answers.json"
       - ".github/workflows/deploy-pages.yml"
   workflow_dispatch:
 

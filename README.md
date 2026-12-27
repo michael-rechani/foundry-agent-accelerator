@@ -20,6 +20,8 @@ or try the Lab preview locally or in Codespaces. Neither makes model calls.
 
 [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/michael-rechani/foundry-agent-accelerator)
 
+[Try the Lab in your browser](https://michael-rechani.github.io/foundry-agent-accelerator/lab-tour/)
+
 [![Validate](https://github.com/michael-rechani/foundry-agent-accelerator/actions/workflows/validate.yml/badge.svg)](https://github.com/michael-rechani/foundry-agent-accelerator/actions/workflows/validate.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/michael-rechani/foundry-agent-accelerator/badge)](https://scorecard.dev/viewer/?uri=github.com/michael-rechani/foundry-agent-accelerator)
 [![Latest release](https://img.shields.io/github/v/release/michael-rechani/foundry-agent-accelerator)](https://github.com/michael-rechani/foundry-agent-accelerator/releases/latest)

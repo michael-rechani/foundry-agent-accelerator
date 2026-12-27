@@ -350,6 +350,8 @@ jobs:
         run: ./workbench/frontend/node_modules/.bin/playwright install --with-deps chromium
       - name: Build and test desktop workflows
         run: npm --prefix workbench/frontend test
+      - name: Test the static Pages site
+        run: npm --prefix workbench/frontend run test:pages
 
   # Opens the built web app in a real browser against the real backend, with a scripted model and no Azure access.
   # It needs Python, Node and a browser together, so it is its own job and the jobs above keep their names.

@@ -40,7 +40,7 @@ stubbed APIs that return sample data. They use no Azure resources or credentials
 Playwright writes screenshots and failure traces to ignored `test-results/`. On Linux,
 install browser system dependencies with `npx playwright install --with-deps chromium`.
 
-`npm run test:e2e` is the one test that does not stub `/api`. It runs
+`npm run test:e2e` exercises the real `/api`. It runs
 `e2e/real-backend-chat.spec.ts` in a real browser against the real FastAPI app
 in private mode, served over HTTPS with a throwaway certificate.
 `../tests/browser_e2e_server.py` starts the app with a scripted model, so it
@@ -49,6 +49,14 @@ frontend (`npm run build`), but no Azure access. The test sends one chat turn
 through the page, checks that the streamed reply shows, and checks that no
 prompt or reply text reached the server log. It uses its own config,
 `playwright.e2e.config.ts`, so `npm test` does not run it.
+
+`npm run build:pages` builds the Architecture Explorer at the Pages root and
+the guided Lab tour at `dist-pages/lab-tour/`. The tour build enables a
+browser-only API transport and packages selected fields from the same
+recorded answers and scorecards used in the Lab. It scans the bundled tour
+for tenant, subscription, hostname, and contact identifiers before upload.
+Run `npm run test:pages` after the Pages build to test both entry points
+without a backend or test-intercepted network requests.
 
 Specs share their setup through `tests/helpers/`. `mock-api.ts` answers every
 `/api/` request locally, `lab-config.ts` holds the baseline Lab configuration,
