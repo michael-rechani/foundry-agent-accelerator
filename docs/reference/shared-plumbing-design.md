@@ -248,8 +248,8 @@ Some checks sit in code that ships as a standalone zip, which doesn't contain
   `/api/projects/<name>`, no credentials, path parameters, query or fragment,
   port 443) is in
   `hosted-agents/bundle.py`, `evaluations/library_runs.py`, `evaluations/run.py`,
-  `workbench/agent_runtime/main.py` and `workbench/app.py`.
-- The agent-name pattern `[A-Za-z_][A-Za-z0-9_-]{0,63}` is in `app.py` and in
+  `workbench/agent_runtime/main.py` and `workbench/lab_settings.py`.
+- The agent-name pattern `[A-Za-z_][A-Za-z0-9_-]{0,63}` is in `lab_settings.py` and in
   `hosted-agents/deployment.py`.
 
 Don't force these into one file. `workbench/tests/test_rule_copies.py` asserts that the
@@ -261,7 +261,7 @@ the others match. Merging the endpoint copies later is optional.
 ### Migration context
 
 Status: done. `hosted_runtime.py` is in place as the shared hosted-agent
-startup helper, and `hosted-agents/test_startup.py` verifies the baseline
+startup helper, and `hosted-agents/tests/test_startup.py` verifies the baseline
 `basic-responses-agent` startup contract. (The earlier legacy prebuilt review
 agents were removed in Phase 4; see `docs/flagship-agent-lineup.md`.) This
 section keeps the original design for the record, and the code block below
@@ -277,7 +277,7 @@ Each hosted-agent `main()` function follows the same startup pattern:
    instructions=AGENT_INSTRUCTIONS or instructions.md, default_options={"store": ...})`.
 5. Runs `ResponsesHostServer(agent).run_async()`.
 
-They differ in middleware, tools, and credentials. `hosted-agents/test_startup.py`
+They differ in middleware, tools, and credentials. `hosted-agents/tests/test_startup.py`
 pins the settings error, defaults, `AGENT_NAME` and `AGENT_INSTRUCTIONS`
 overrides, and `AGENT_STORE_RESPONSES` rule for `basic-responses-agent`.
 

@@ -11,7 +11,7 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[3]
 TERRAFORM_DIR = REPO_ROOT / "terraform"
 TERRAFORM_VARIABLES = TERRAFORM_DIR / "variables.tf"
 REVIEW_POLICY_TEMPLATE = TERRAFORM_DIR / "policies" / "review.xml.tftpl"

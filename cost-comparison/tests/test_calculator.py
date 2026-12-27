@@ -22,7 +22,7 @@ from calculator import (
 
 class CalculatorTests(unittest.TestCase):
     def render_example(self, **overrides) -> str:
-        config = json.loads(Path(__file__).with_name("scenario.example.json").read_text())
+        config = json.loads((Path(__file__).resolve().parents[1] / "scenario.example.json").read_text())
         config.pop("foundry_platform", None)
         config.pop("iaas_platform", None)
         config.pop("completed_reviews", None)
@@ -54,7 +54,7 @@ class CalculatorTests(unittest.TestCase):
         ], "platform"), [("Endpoint hours", 58.4)])
 
     def test_deployed_budget_is_explicit_and_does_not_claim_savings(self) -> None:
-        path = Path(__file__).with_name("scenario.deployed.json")
+        path = (Path(__file__).resolve().parents[1] / "scenario.deployed.json")
         config = json.loads(path.read_text())
         self.assertEqual(config["platform_rates_last_reviewed"], "2026-09-05")
         self.assertEqual(config["baseline_reconciled_on"], "2026-11-04")
@@ -89,7 +89,7 @@ class CalculatorTests(unittest.TestCase):
     def test_checked_in_example_does_not_claim_complete_costs(self) -> None:
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
-            main(Path(__file__).with_name("scenario.example.json"))
+            main((Path(__file__).resolve().parents[1] / "scenario.example.json"))
         rendered = output.getvalue()
         self.assertIn("APIM Standard v2 capacity: USD 700.00", rendered)
         self.assertIn("APIM calls beyond included allowance: UNPRICED", rendered)
@@ -99,7 +99,7 @@ class CalculatorTests(unittest.TestCase):
         self.assertNotIn("Foundry savings:", rendered)
 
     def test_sourced_capacity_estimates_match_hours_and_rates(self) -> None:
-        config = json.loads(Path(__file__).with_name("scenario.example.json").read_text())
+        config = json.loads((Path(__file__).resolve().parents[1] / "scenario.example.json").read_text())
         for item in config["foundry_platform"]:
             if "hourly_rate" in item:
                 self.assertAlmostEqual(item["monthly_cost"], item["hourly_rate"] * config["platform_monthly_hours"])
@@ -318,7 +318,7 @@ class CalculatorTests(unittest.TestCase):
                 vm_sku_costs(bad_config)
 
     def test_main_rejects_invalid_root_and_metadata(self) -> None:
-        base = json.loads(Path(__file__).with_name("scenario.example.json").read_text())
+        base = json.loads((Path(__file__).resolve().parents[1] / "scenario.example.json").read_text())
         cases = [
             [],
             base | {"currency": ""},
@@ -376,14 +376,14 @@ class CalculatorTests(unittest.TestCase):
         )
         self.assertIn("break-even hours:      not applicable with these rates", output_high_fixed)
 
-        config = json.loads(Path(__file__).with_name("scenario.example.json").read_text())
+        config = json.loads((Path(__file__).resolve().parents[1] / "scenario.example.json").read_text())
         hosted_zero_rate = config["hosted_agent"] | {"vcpu_rate_per_hour": 0, "gib_rate_per_hour": 0}
         output_zero_rate = self.render_example(hosted_agent=hosted_zero_rate)
         self.assertIn("break-even hours:      not applicable with these rates", output_zero_rate)
 
     def test_cli_entry_point_handles_usage_valid_and_invalid_scenarios(self) -> None:
-        script = Path(__file__).with_name("calculator.py")
-        deployed = Path(__file__).with_name("scenario.deployed.json")
+        script = (Path(__file__).resolve().parents[1] / "calculator.py")
+        deployed = (Path(__file__).resolve().parents[1] / "scenario.deployed.json")
 
         usage = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, check=False)
         self.assertNotEqual(usage.returncode, 0)

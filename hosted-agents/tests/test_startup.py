@@ -18,7 +18,7 @@ from zipfile import ZipFile
 
 import deployment
 
-HOSTED = Path(__file__).resolve().parent
+HOSTED = Path(__file__).resolve().parents[1]
 ENVIRONMENT = {
     "FOUNDRY_PROJECT_ENDPOINT": "https://example.services.ai.azure.com/api/projects/test",
     "FOUNDRY_MODEL_NAME": "model",

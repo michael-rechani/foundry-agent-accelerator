@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 import unittest
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[3]
 IDENTITY_DIR = REPO_ROOT / "terraform" / "identity"
 IDENTITY_TEST_FILE = IDENTITY_DIR / "tests" / "identity.tftest.hcl"
 

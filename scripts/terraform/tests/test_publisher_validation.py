@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 import unittest
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[3]
 TERRAFORM_VARIABLES = REPO_ROOT / "terraform" / "variables.tf"
 
 SCRUBBED_PREFIXES = ("TF_VAR_", "TF_CLI_ARGS", "ARM_", "AZURE_")

@@ -226,7 +226,7 @@ show only the removed role assignment.
 terraform -chdir=terraform/bootstrap init -backend=false
 terraform -chdir=terraform/bootstrap validate
 terraform -chdir=terraform/bootstrap test
-python -m unittest scripts/terraform/test_state_dns.py -v
+python -m unittest discover -s scripts/terraform/tests -t scripts/terraform -p test_state_dns.py -v
 .\workbench\scripts\test-deploy.ps1
 ```
 

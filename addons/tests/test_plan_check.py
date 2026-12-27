@@ -9,8 +9,9 @@ from pathlib import Path
 from unittest import mock
 
 import plan_check
-import test_addon_manifest as manifests
 from addon_manifest import ADDONS_DIRECTORY, GUARDRAILS, load_add_ons
+
+from . import test_addon_manifest as manifests
 
 PLANS = ADDONS_DIRECTORY / "testdata" / "plans"
 READER_ID = "1407120a-92aa-4202-b7e9-c0e197c71c8f"

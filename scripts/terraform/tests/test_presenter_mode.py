@@ -18,7 +18,7 @@ import subprocess
 import tempfile
 import unittest
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[3]
 WORKBENCH_INFRA_MAIN = REPO_ROOT / "workbench" / "infra" / "main.tf"
 WORKBENCH_INFRA_ENTRA = REPO_ROOT / "workbench" / "infra" / "entra-auth.tf"
 

@@ -34,7 +34,7 @@ else:
 class DeploymentSDKTests(unittest.TestCase):
     def setUp(self):
         self.profile = AgentProfile(
-            Path(__file__).parent / "basic-responses-agent", "basic-responses-agent",
+            Path(__file__).resolve().parents[1] / "basic-responses-agent", "basic-responses-agent",
             "Fictional baseline", "Answer using supplied fictional evidence.", "Summarize a fictional record.",
         )
         self.args = SimpleNamespace(
@@ -359,7 +359,7 @@ class DeploymentSDKTests(unittest.TestCase):
 
     def test_prompt_agent_deploys_with_prompt_definition_without_uploading_code(self):
         prompt_profile = AgentProfile(
-            Path(__file__).parent / "basic-responses-agent",
+            Path(__file__).resolve().parents[1] / "basic-responses-agent",
             "document-intake-prompt-agent",
             "Flagship Lab prompt agent: Document Assistant (document-intake)",
             "Answer strictly from supplied text.",
@@ -401,7 +401,7 @@ class DeploymentSDKTests(unittest.TestCase):
 
     def test_prompt_agent_with_web_search_builds_ga_web_search_tool_and_blocks_hosted_agents(self):
         prompt_profile = AgentProfile(
-            Path(__file__).parent / "basic-responses-agent",
+            Path(__file__).resolve().parents[1] / "basic-responses-agent",
             "document-intake-prompt-agent",
             "Flagship Lab prompt agent: Document Assistant (document-intake)",
             "Answer from supplied text and public docs.",
@@ -443,7 +443,7 @@ class DeploymentSDKTests(unittest.TestCase):
 
         # Hosted agents MUST never combine public Web Search with container code / private tools.
         hosted_bad = AgentProfile(
-            Path(__file__).parent / "basic-responses-agent",
+            Path(__file__).resolve().parents[1] / "basic-responses-agent",
             "customer-support-escalation-agent",
             "Hosted agent",
             "Support agent.",
@@ -641,7 +641,7 @@ class DeploymentTimeoutTests(unittest.TestCase):
             raise error(request=request)
 
         profile = AgentProfile(
-            Path(__file__).parent / "basic-responses-agent", "basic-responses-agent",
+            Path(__file__).resolve().parents[1] / "basic-responses-agent", "basic-responses-agent",
             "Fictional baseline", "Answer using supplied fictional evidence.", "",
         )
         args = SimpleNamespace(

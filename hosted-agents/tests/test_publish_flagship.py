@@ -7,8 +7,8 @@ from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "workbench"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "workbench"))
 
 import publish_flagship  # noqa: E402
 from agent_runtime.main import demo_policy, read_configuration  # noqa: E402

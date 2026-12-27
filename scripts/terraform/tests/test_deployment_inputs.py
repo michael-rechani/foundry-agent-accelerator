@@ -15,7 +15,7 @@ import subprocess
 import tempfile
 import unittest
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[3]
 DEPLOYMENT_INPUTS_TF = REPO_ROOT / "workbench" / "infra" / "deployment-inputs.tf"
 VALID_DIGEST = "sha256:" + ("a" * 64)
 

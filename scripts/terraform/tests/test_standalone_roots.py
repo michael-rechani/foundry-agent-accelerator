@@ -23,7 +23,7 @@ import subprocess
 import tempfile
 import unittest
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[3]
 TERRAFORM_DIR = REPO_ROOT / "terraform"
 SUCCESS_PATTERN = re.compile(r"Success!\s+(\d+)\s+passed,\s+0\s+failed\.")
 

@@ -173,7 +173,7 @@ From the repository root:
 terraform -chdir=terraform/identity init -backend=false
 terraform -chdir=terraform/identity validate
 terraform -chdir=terraform/identity test
-python -m unittest scripts/terraform/test_identity_validation.py -v
+python -m unittest discover -s scripts/terraform/tests -t scripts/terraform -p test_identity_validation.py -v
 ```
 
 The native `terraform/identity/tests/identity.tftest.hcl` suite and its isolated

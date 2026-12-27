@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 TERRAFORM = ROOT / "addons" / "knowledge-search" / "terraform"
 VARIABLES = (TERRAFORM / "variables.tf").read_text(encoding="utf-8")
 MAIN = (TERRAFORM / "main.tf").read_text(encoding="utf-8")

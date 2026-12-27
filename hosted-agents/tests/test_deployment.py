@@ -21,7 +21,7 @@ from deployment import (
 
 class DeploymentPackageTests(unittest.TestCase):
     def test_packages_are_deterministic_with_portable_regular_file_permissions(self):
-        source = Path(__file__).parent / "basic-responses-agent"
+        source = Path(__file__).resolve().parents[1] / "basic-responses-agent"
         with tempfile.TemporaryDirectory() as temporary:
             first, second = Path(temporary) / "first.zip", Path(temporary) / "second.zip"
             create_package(source, first)
@@ -59,7 +59,7 @@ class DeploymentPackageTests(unittest.TestCase):
                 create_package(source, destination)
 
     def test_basic_responses_package_stays_standalone_with_reviewed_instructions(self) -> None:
-        source = Path(__file__).parent / "basic-responses-agent"
+        source = Path(__file__).resolve().parents[1] / "basic-responses-agent"
         with tempfile.TemporaryDirectory() as temporary:
             destination = Path(temporary) / "agent.zip"
             create_package(source, destination)

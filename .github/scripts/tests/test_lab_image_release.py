@@ -16,7 +16,7 @@ from unittest.mock import patch
 
 import check_lab_image_release as guard
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 WORKFLOW = (ROOT / ".github" / "workflows" / "deploy-lab.yml").read_text(encoding="utf-8")
 SHA = "a" * 40
 SUBSCRIPTION = "12345678-1234-1234-1234-123456789abc"
