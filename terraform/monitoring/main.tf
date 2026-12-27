@@ -54,6 +54,20 @@ resource "azapi_resource" "insights" {
   }
 }
 
+# Foundry server-side spans record message content (#856). Protecting this table
+# hides that content from standard readers. It doesn't stop collection. Preview;
+# also needs the subscription feature flag in README.md. Removing this resource
+# leaves the table protected.
+resource "azapi_update_resource" "genai_content_protection" {
+  type      = "Microsoft.OperationalInsights/workspaces/tables@2026-03-01"
+  name      = "AppGenAIContent"
+  parent_id = data.azapi_resource.workspace.id
+  body = {
+    properties = { protectionLevel = "Protected" }
+  }
+  response_export_values = []
+}
+
 resource "azapi_resource" "private_link" {
   type      = "Microsoft.Insights/privateLinkScopes/scopedResources@2021-07-01-preview"
   name      = var.application_insights_name
@@ -104,7 +118,7 @@ resource "azapi_resource" "connection" {
     }
   }
   response_export_values = []
-  depends_on             = [azapi_resource.private_link, azapi_resource.publisher]
+  depends_on             = [azapi_resource.private_link, azapi_resource.publisher, azapi_update_resource.genai_content_protection]
 }
 
 output "application_insights_id" {
