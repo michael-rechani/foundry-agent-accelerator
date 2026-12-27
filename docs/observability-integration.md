@@ -86,8 +86,10 @@ endpoint. See [Lab telemetry metrics](lab-telemetry.md).
 
 ### Strict metadata-only enforcement
 
-- No prompts, replies, system instructions, document text, or tool call
-  arguments/results are exported.
+- The Lab and agent containers export no prompts, replies, system
+  instructions, document text, or tool call arguments/results. Foundry
+  server-side spans are separate: with the project connection on, they record
+  that content (#856).
 - In validation (`telemetry-coverage.kql` and direct workspace checks),
   `AppGenAIContent` must remain `0` rows (or, if tool schemas ever appear from
   a Foundry runtime update, `InputMessages`, `OutputMessages`,
@@ -122,6 +124,8 @@ Setting `telemetry_skip_hosted_agent_spans = true` without
 
 1. Confirm every runnable hosted-agent version disables content recording
    ([Metadata-only prerequisite](../terraform/monitoring/README.md#metadata-only-prerequisite)).
+   This covers the agent's own spans only. Foundry server-side tracing records
+   message content once the project connection is on (#856).
 2. In [`terraform/monitoring/`](../terraform/monitoring/README.md), fill in
    `subscription_id`, `resource_group_name`, `foundry_account_name`, `project_name`,
    `workspace_name`, `private_link_scope_name`, and `application_insights_name`.
@@ -133,10 +137,12 @@ Setting `telemetry_skip_hosted_agent_spans = true` without
    first. If the component or association already exists, import only into its
    owning state rather than creating a duplicate. Do not turn off an already
    managed project connection as part of updating an existing installation.
-   Leave `agent_principal_ids` empty for Lab-only telemetry. After the Lab
-   checks in Step 5 and the hosted-version privacy prerequisite are verified,
-   add the approved hosted runtime principal IDs to `agent_principal_ids` and
-   apply `enable_project_connection = true` for hosted and native Foundry tracing.
+   Leave `agent_principal_ids` empty for Lab-only telemetry. Keep
+   `enable_project_connection = false` for private data: the connection turns
+   on Foundry server-side tracing, whose `responsesapi` spans record prompts,
+   system instructions and replies regardless of agent settings (#856). Only
+   with owner approval, add the approved hosted runtime principal IDs to
+   `agent_principal_ids` and apply `enable_project_connection = true`.
 3. Capture the platform and monitoring outputs from your approved private
    runner:
 

@@ -3,7 +3,7 @@
 [Home](../../README.md) / [Infrastructure](../README.md) / Agent monitoring
 
 This independent Terraform root connects an existing Microsoft Foundry project
-to private, metadata-only agent tracing. It creates a workspace-based
+to private agent tracing. It creates a workspace-based
 Application Insights resource and reuses the platform's private Log Analytics
 workspace and Azure Monitor Private Link Scope (AMPLS). It doesn't take
 ownership of those existing resources or change their network access.
@@ -16,8 +16,8 @@ ownership of those existing resources or change their network access.
 | State example | `ai-foundry/monitoring-dev.tfstate` |
 | Trace destination | Workspace-based Application Insights |
 | Workspace and network | Existing private Log Analytics workspace and AMPLS |
-| Trace content | Operation metadata only. No prompt, response, or sensitive tool content. |
-| Project connection | Controlled by `enable_project_connection` and disabled by default |
+| Trace content | Agent and Lab spans are metadata only. Foundry server-side spans record message content once the project connection is on ([#856](https://github.com/michael-rechani/foundry-agent-accelerator/issues/856)). |
+| Project connection | Controlled by `enable_project_connection`. Disabled by default; keep it off for private data. |
 | Portal path | **hosted-agents-dev > Agents > Traces** |
 
 Application Insights ingestion and queries remain private, and local/key
@@ -39,10 +39,19 @@ preview.
 
 ## Metadata-only prerequisite
 
+> [!WARNING]
+> The project connection turns on Foundry server-side tracing. Its Responses API
+> spans (`AppRoleName` `responsesapi`) record prompts, system instructions,
+> replies and tool calls in `gen_ai.*` attributes, whatever the agent settings
+> below say. Microsoft documents no setting that stops this capture. Keep
+> `enable_project_connection = false` for private data. See
+> [#856](https://github.com/michael-rechani/foundry-agent-accelerator/issues/856)
+> and [Restrict access to sensitive content in Foundry traces](https://learn.microsoft.com/azure/foundry/observability/how-to/traces-sensitive-content).
+
 > [!IMPORTANT]
-> Enable monitoring only after every runnable hosted agent version disables
-> sensitive content recording. Don't connect Application Insights first and fix
-> the agents afterward.
+> Agent settings still matter for the spans that agent code emits. Turn off
+> sensitive content recording in every runnable hosted agent version before you
+> grant agents publishing rights.
 
 The hosting software development kit (SDK) can enable sensitive content recording
 by default. Both repository publication paths now set these values:
@@ -56,7 +65,8 @@ APPLICATIONINSIGHTS_STATSBEAT_DISABLED_ALL=true
 ```
 
 These settings disable SDK recording of prompts, responses, and sensitive tool
-data while retaining operation metadata. Disabling statsbeat stops the exporter's
+data in the agent container's own spans while retaining operation metadata. They
+don't reach Foundry's server-side spans. Disabling statsbeat stops the exporter's
 own usage telemetry, including a virtual machine metadata probe that otherwise
 fails in the hosted container and appears as `requests.exceptions.ConnectionError`
 rows in `AppExceptions`. Versions published before this setting keep emitting
@@ -69,8 +79,7 @@ separately and doesn't replace these tracing flags.
 Existing agent versions are immutable. Publish equivalent versions with these
 settings, preserve instructions, source code, tools, protocol authorization, and
 agent names, then verify and route the new versions. Retire older versions only
-with approval, since an unrouted version may still be directly callable. Don't enable
-the project connection while an unsafe version can still run. Deploy the updated
+with approval, since an unrouted version may still be directly callable. Deploy the updated
 Lab publisher before enabling its optional agent-creation feature.
 
 For each subsequently created agent, add its runtime
@@ -102,9 +111,11 @@ $plan = Join-Path $env:TEMP ("monitoring-" + [guid]::NewGuid() + ".tfplan")
 terraform plan "-var-file=dev.tfvars" "-out=$plan"
 ```
 
-Review the plan, then apply the saved plan and delete it. After the
-metadata-only agent rollout is verified, set `enable_project_connection = true`,
-review a new plan, and apply it. The connection uses the project identity, not
+Review the plan, then apply the saved plan and delete it. Leave
+`enable_project_connection = false` until #856 has an approved answer for
+server-side message content. Turning it on records message content even after the
+metadata-only agent rollout. If the owner approves it, review a new plan and
+apply it. The connection uses the project identity, not
 key-based authentication. Foundry still requires the component connection string
 as routing metadata. Terraform marks the string sensitive, and the protected
 state contains it. Setting this flag back to false removes only the connection
@@ -140,7 +151,9 @@ See [Observability integration (Azure AI Observatory)](../../docs/observability-
    It can contain tool schemas even with message capture disabled. Check that
    `InputMessages`, `OutputMessages`, `SystemInstructions`, `ToolCallArguments`,
    and `ToolCallResult` are empty. Don't assume that any row means a leak or
-   that a protected table means content exclusion.
+   that a protected table means content exclusion. With the project connection
+   on, expect `responsesapi` rows to contain the marker; that is the #856
+   behavior, so use fictional data only.
 4. Open **hosted-agents-dev > Agents > Traces** in Foundry. Allow several
    minutes for new traces to arrive. The Application Insights **Performance**
    and **Transaction search** views expose the underlying telemetry too.
