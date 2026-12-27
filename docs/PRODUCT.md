@@ -33,8 +33,8 @@ An operator presents the Lab over an approved access path: the private jump box
 or an explicitly approved Front Door endpoint with a Private Link origin. Front
 Door is optional and off by default; the dev Lab's approved exception is
 recorded in the
-[configuration and cost guide](docs/lab-configuration-and-cost.md#front-door-optional-off-by-default).
-An opt-in [APIM AI Gateway](docs/ai-gateway.md) can additionally govern direct
+[configuration and cost guide](lab-configuration-and-cost.md#front-door-optional-off-by-default).
+An opt-in [APIM AI Gateway](ai-gateway.md) can additionally govern direct
 model inference and MCP tool calls with token limits, metrics, optional Content
 Safety, and circuit breaking while keeping Foundry Agent Service orchestration
 direct.
@@ -42,7 +42,7 @@ direct.
 By default (`entra_auth_enabled = false`), the Lab has no end-user sign-in or
 per-user ownership of saved chats, so network access alone does not provide
 customer isolation. Opt-in
-[Microsoft Entra sign-in](docs/agent-creation.md#microsoft-entra-sign-in-opt-in)
+[Microsoft Entra sign-in](agent-creation.md#microsoft-entra-sign-in-opt-in)
 adds EasyAuth user sign-in, creator allowlists, `created_by` attribution, and
 owner-scoped saved chats while keeping published agent setups shared.
 
