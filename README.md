@@ -9,16 +9,21 @@
   </picture>
 </h1>
 
-**Foundry Agent Accelerator** is a sample for building, testing and deploying AI agents on Microsoft Foundry inside a private Azure network. Its browser app is the **Foundry Agent Lab** ("the Lab"), and the app's code is in the [`workbench/`](workbench/) folder.
+**Foundry Agent Accelerator** is a sample for building, testing and deploying AI
+agents on Microsoft Foundry. Its desktop web app, **Foundry Agent Lab**, lets you
+chat with sample agents, inspect what they did, and compare their answers, speed
+and cost. The agents use fictional data and leave decisions to people. This is
+not an official Microsoft product or production software.
 
-- **In 5 minutes, with no Azure:** open the [Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/), a static GitHub Pages site that shows the private network, the request flows and the Terraform file behind each service. Or run the Lab on your machine or in [GitHub Codespaces](workbench/README.md#github-codespaces); the first install takes several minutes. The local preview makes **no model calls**: **Try example** fills in a sample input and shows a real answer recorded from an earlier live run, labelled as recorded, plus what a good reply should cover. It is not a live answer.
-- **A real deployment:** Terraform puts the Lab, a Foundry project with models and agents, Cosmos DB, AI Search and private networking into your Azure subscription. **It is not a low-cost starter.** The resources and the model calls are billed while they run, so get cost approval first. See [Lab configuration, storage, and cost](docs/lab-configuration-and-cost.md).
-- **Who it is for:** architects and engineers who want to show or assess Foundry agents, operators who deploy the Azure resources, and developers who extend the sample agents.
-- **What the agents are:** samples. They use fictional data, they aren't production software, and no person has signed them off (their scorecards say **Waiting for a person**). This isn't an official Microsoft product.
+**Start without Azure:** open the public [Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/)
+or run the [local Lab preview](workbench/README.md#local-development). Neither
+makes model calls. The maintainers' live Lab is a separate, access-controlled
+deployment: Microsoft Entra sign-in at the Lab, with Azure Front Door Premium
+reaching private Container Apps over Private Link.
 
 [![Validation](https://github.com/michael-rechani/foundry-agent-accelerator/actions/workflows/validate.yml/badge.svg)](https://github.com/michael-rechani/foundry-agent-accelerator/actions/workflows/validate.yml)
 &nbsp;·&nbsp;
-[**▶ Architecture Explorer ↗**](https://michael-rechani.github.io/foundry-agent-accelerator/)
+[Documentation](docs/README.md)
 &nbsp;·&nbsp;
 [Latest release](https://github.com/michael-rechani/foundry-agent-accelerator/releases)
 &nbsp;·&nbsp;
@@ -36,48 +41,25 @@
 
 ## Get started
 
-**Inspect an existing comparison report offline.** From the repository root,
-render the [model-router comparison](evaluations/experiments/reports/support-router-vs-gpt-4-1.json)
-to Markdown. This reads a committed report from a real run; it does not run a
-benchmark or make model calls.
+| Start here | What you can do |
+| --- | --- |
+| [Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/) | Walk through the Azure topology and traffic flows. This is a static GitHub Pages site, not a live Lab. |
+| [Local preview](workbench/README.md#local-development) or [Codespaces](workbench/README.md#github-codespaces) | Open Chat, choose **Try a sample agent**, then **Try example**. The preview shows a labelled recorded answer, not a new one. Publishing and cloud storage are disabled. |
+| [Deployed Lab](#deploy-to-azure) | With approved access, try **Finance & Billing**: it checks a sample agreement, does the arithmetic and leaves an `UNSENT DRAFT`. Live turns are billable. Follow the [demo script](docs/demos.md) for more. |
+
+<a href="docs/images/screenshots/lab-chat-start-dark.png"><img alt="Chat starts with a message box and two buttons below it: Try a sample agent and Import an agent." src="docs/images/screenshots/lab-chat-start-dark.png"></a>
+
+*The Lab's desktop Chat page, captured with mocked responses.*
+
+**Inspect real evaluation evidence without making a model call.** From the
+repository root, render the [recorded support-agent comparison](evaluations/experiments/reports/support-router-vs-gpt-4-1.json):
 
 ```powershell
 python evaluations/experiments.py render evaluations/experiments/reports/support-router-vs-gpt-4-1.json
 ```
 
-It compares the support agent on the model router with the same agent pinned to
-gpt-4.1: quality, speed and cost side by side, with a verdict. It's a small
-sample (5 cases, 3 repeats). To compare your own models or agents, see
-[Experiments](docs/experiments.md).
-
-| | Explorer (GitHub Pages) | Local preview | Deployed Lab |
-| --- | --- | --- | --- |
-| Needs Azure | No | No | Yes |
-| Model calls | None | **None** | Yes, billable |
-| What you see | Architecture, request flows, Terraform per service | The Lab's pages. **Try example** shows a sample input, a labelled recorded real answer and what a good reply should cover. Publishing, agent calls and Cosmos DB are disabled ([access](docs/lab-pages-and-access.md#access)). | Real agent replies, the served model, trace links, saved chats, Voice Live and, if enabled, publishing. |
-
-| I want to... | Start here |
-| --- | --- |
-| See the architecture and traffic flows | [Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/) (also in the Lab at `/#architecture`) |
-| Look at the Lab without Azure | [Local development or Codespaces](workbench/README.md#local-development), with the [required tool versions](docs/tool-versions.md) |
-| Present a guided demo with real replies | [Demos and live script](docs/demos.md) (needs a deployed Lab and billable turns) |
-| Design, remix or publish an agent | [Agent creation](docs/agent-creation.md) · [Portable bundles](hosted-agents/README.md#portable-agent-bundles) |
-| Compare models, routing and settings, or run evaluations | [Experiments](docs/experiments.md) · [Evaluations](evaluations/README.md) |
-| Deploy the platform to Azure | [Deploy to Azure](#deploy-to-azure) |
-| Get to a first reply on Azure | [Zero to first reply](docs/zero-to-first-reply.md) |
-| Upgrade, restore or remove a deployed Lab | [Day 2 operations](docs/day-2.md) · [Upgrade](docs/upgrading.md) |
-| See the threats and gaps | [Threat model](docs/threat-model.md) |
-
-**A real reply, on a deployed Lab:** on the empty Chat page click **Try a sample agent**, find **Finance & Billing** in the **Agent library** and click **Try example**. A first reply typically takes 15 to 20 seconds, up to about 30 when the hosted agent is cold ([timings](docs/lab-conversations.md#limits-and-request-behavior)). It checks a sample billing agreement, does the arithmetic with a local calculator and ends with an `UNSENT DRAFT` for a person to approve.
-
-<a href="https://michael-rechani.github.io/foundry-agent-accelerator/">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-explorer-preview-dark.webp">
-    <img alt="Animated preview of the Architecture Explorer stepping through the private Azure topology and its traffic scenarios. Click to open it on GitHub Pages." src="docs/images/architecture-explorer-preview.webp">
-  </picture>
-</a>
-
-<a href="docs/images/screenshots/lab-chat-start-dark.png"><img alt="Chat starts with a message box and two buttons below it: Try a sample agent and Import an agent." src="docs/images/screenshots/lab-chat-start-dark.png"></a>
+It compares Model Router with a `gpt-4.1` pin on five cases, with three repeats
+per case. See [Experiments](docs/experiments.md) to compare your own settings.
 
 <a id="take-a-tour"></a>
 <a id="foundry-voice-live-studio"></a>
@@ -105,12 +87,21 @@ What each Lab page does: [Lab guide](docs/lab-pages-and-access.md).
 
 ## How it works
 
-Terraform and **Azure Verified Modules** deploy everything into one Azure subscription on private networks, with managed identities (no API keys) and public network access disabled on the runtime and data services.
+Terraform and **Azure Verified Modules** deploy the platform and the Lab into
+your Azure subscription. The Lab uses managed identities to call Foundry and
+reach private data services. Front Door is a publicly resolvable edge with a
+private origin, not public ingress on the Container App.
 
-- **Lab runtime:** internal **Azure Container Apps** stream replies, bridge Voice Live and serve a private MCP tool plane. **Auto-Route** sends a question to one specialist, runs 2–3 in parallel, or asks a clarifying question ([architecture](docs/architecture.md)).
-- **Foundry and data:** hosted agents and native Foundry Prompt Agents default to `model-router` (or `gpt-4.1`) and reach Cosmos DB, Storage and AI Search only over Private Endpoints. A private runner with OIDC runs Terraform and publishes agents, so Bastion isn't required.
+- **Basic Chat is the default:** one selected agent answers, and the Lab streams
+  the reply. Switch to **Auto-Route** to let the Lab choose an enabled
+  specialist, run two or three in parallel, or ask a clarifying question.
+- **Foundry runs the agents:** three Hosted Agents and one native Prompt Agent.
+  The live Lab uses Model Router without an agent-level pin. The
+  [default router configuration](terraform/variables.tf) lists 17 models;
+  [fixed deployments](docs/model-retirement-and-quota.md#what-the-deployment-uses)
+  are opt-in. Auto-Route's triage model is [configured separately](docs/lab-configuration-and-cost.md#model-limits).
 
-| Opt-in add-on (off by default) | Approval flag | Purpose |
+| Deployment options (off by default) | Approval flag | Purpose |
 | --- | --- | --- |
 | **Azure Front Door Premium + WAF** | `approve_public_front_door` | Private Link HTTPS edge ([ingress guide](docs/ingress-access.md#pattern-b-front-door-premium-with-private-link)) |
 | **Azure Bastion + jump box VM** | `approve_bastion_public_ip` / `approve_jumpbox_egress_public_ip` | Admin or presenter fallback ([Bastion root](terraform/bastion/README.md)) |
@@ -118,6 +109,13 @@ Terraform and **Azure Verified Modules** deploy everything into one Azure subscr
 
 <details>
 <summary><strong>Architecture and agent-routing diagrams</strong> (click to expand)</summary>
+
+<a href="https://michael-rechani.github.io/foundry-agent-accelerator/">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-explorer-preview-dark.webp">
+    <img alt="Animated preview of the Architecture Explorer stepping through the private Azure topology and its traffic scenarios." src="docs/images/architecture-explorer-preview.webp">
+  </picture>
+</a>
 
 <a href="docs/images/azure-architecture-dark.svg">
   <picture>
@@ -167,7 +165,10 @@ universal model ranking or a production safety certification.
 
 ## Sample agents
 
-Four sample agents run on read-only local fixtures and deterministic calculators, with no live external integrations. A person decides every outcome, and each reply ends with an `UNSENT DRAFT`.
+The four sample agents use fictional inputs. Their tools use read-only fixtures,
+calculators or, for Purchasing & Orders, the Lab's private MCP endpoint serving
+simulated data. They don't write to customer systems. A person decides every
+outcome.
 
 - **Customer Support:** drafts calm replies and checks account and refund rules ([walkthrough](docs/demos.md#support-escalation-triage)).
 - **Finance & Billing:** checks billing disputes and vendor invoices against signed agreements ([walkthrough](docs/demos.md#finance-and-contract-control)).
@@ -222,7 +223,7 @@ The stage order matters. On a fresh clone, don't start with `-Stage preflight`: 
 
 - **Sample, not production or an official Microsoft product.** Built for demonstrations, workshops and technical validation. Agents process only supplied text with sample data and never connect to live customer systems or Microsoft 365.
 - **People decide, and scorecards are samples.** Quoted matches show where text came from, not that it's true. Each prebuilt template stays **Waiting for a person** until someone records sign-off. Results are in [`workbench/agent_scorecards.json`](workbench/agent_scorecards.json) and explained in the [library scorecards](docs/reference/library-scorecards.md). Treat them as a sample check, not proof of production quality.
-- **Private network, opt-in sign-in.** By default (`entra_auth_enabled = false`) access stays on private paths and saved records are shared. [Microsoft Entra sign-in](docs/agent-creation.md#microsoft-entra-sign-in-opt-in) is opt-in ([ingress access](docs/ingress-access.md) · [production checklist](terraform/README.md#separately-scoped-production-considerations)).
+- **Live and opt-in are different.** The maintainers' Lab uses Front Door and Entra sign-in. A fresh Terraform deployment does not enable either by default; without Entra, saved records are shared. Agent publishing, live evaluation runs, and [preview memory snapshots](hosted-agents/README.md#faster-first-reply-with-memory-snapshots-preview-off-by-default) each have their own opt-in. See [ingress access](docs/ingress-access.md) and [Lab evaluations](docs/lab-evaluations.md).
 - **Governance and guardrails.** Controls and open gaps are mapped to the **OWASP Top 10 for Agentic Applications** in the [governance map](docs/governance.md). Content-safety blocks from the `lab-baseline` Responsible AI policy ([`terraform/guardrails.tf`](terraform/guardrails.tf)) surface as `content_filtered` (`HTTP 400`). Indirect prompt injection in hosted-agent and retrieval paths is resisted by instructions, not blocked by a filter.
 
 ---
@@ -239,7 +240,8 @@ The repository is **Foundry Agent Accelerator**. The app in `workbench/` is the 
 | [`hosted-agents/`](hosted-agents/) | Baseline agent, hosted runtime and deploy library, `.agent-bundle.zip` tooling, publish and rollback scripts |
 | [`terraform/`](terraform/) | Private Foundry landing zone (Azure Verified Modules) plus optional runner, identity, monitoring and Bastion roots |
 | [`evaluations/`](evaluations/) | Test cases, offline checks and optional live Foundry evaluations |
-| [`addons/`](addons/) | Optional add-on packages (`knowledge-search`, `code-interpreter`) |
+| [Add-ons](addons/README.md) | Optional add-on packages (`knowledge-search`, `code-interpreter`) |
+| [Scripts](scripts/README.md) | Tool installation, local deployment inputs, state migration and operator checks |
 | [`docs/`](docs/) | Guides, sample inputs, diagrams, governance map, runbooks and [`docs/reference/`](docs/reference/) |
 | [`cost-comparison/`](cost-comparison/) | Azure GPU VM versus Foundry hosted-agent cost calculator |
 
@@ -249,7 +251,12 @@ Start with the [documentation index](docs/README.md), which also has a glossary.
 
 ## Automated checks
 
-Every PR and push to `main` validates Python, TypeScript (`fast-check` fuzzing and a strict `style-src 'self'` CSP), Terraform (`terraform test`), desktop Playwright flows, a browser test against the real backend with a fake model, an offline Docker smoke build (`workbench/scripts/build.ps1 -SmokeOnly`), SVG template drift and all Markdown links and anchors. **Gitleaks** ([`.gitleaks.toml`](.gitleaks.toml)), **Dependabot** ([`.github/dependabot.yml`](.github/dependabot.yml)), **CodeQL** and a weekly **OpenSSF Scorecard** ([`scorecard.yml`](.github/workflows/scorecard.yml)) cover secrets and supply chain ([governance](docs/governance.md), [tool versions](docs/tool-versions.md)). CI uses mocks and never changes Azure, so verify Docker and Terraform changes in an approved test environment first.
+The [Validate workflow](.github/workflows/validate.yml) checks Markdown links and
+anchors and verifies generated diagrams. It also runs Python, TypeScript,
+Terraform, desktop Playwright and offline Docker smoke checks on code changes
+and pushes to `main`; qualifying docs-only PRs skip the slower jobs. Validation
+doesn't deploy to Azure or make live model calls. See [Contributing](CONTRIBUTING.md)
+for local commands and [Governance](docs/governance.md) for supply-chain checks.
 
 ## License and sharing
 

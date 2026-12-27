@@ -5,7 +5,9 @@
 Core packaging, deployment, portable bundling, and baseline hosted-agent source
 for Microsoft Foundry. Use this folder to publish the minimal
 [`basic-responses-agent/`](basic-responses-agent/) baseline or export and deploy
-flagship agents created in the Lab.
+flagship agents created in the Lab. Start with the
+[deployment walkthrough](#deployment-walkthrough) if you have a prepared
+Foundry project, or [test locally](#test-and-validate) without publishing.
 
 This is for demonstration and technical validation. Customer-system
 integration and production deployment need separate scoping and agreement.

@@ -7,12 +7,13 @@ guide covers reviewed ingress patterns that keep Microsoft Foundry, Azure Cosmos
 DB, and other platform dependencies private.
 
 > [!IMPORTANT]
-> This repository does **not** deploy Application Gateway. For Front Door, it
-> holds one opt-in, off-by-default Terraform draft that admits allow-listed
+> This repository does **not** deploy Application Gateway. The maintainers' Lab
+> uses Front Door Premium with Private Link and Microsoft Entra sign-in.
+> Front Door is off by default in Terraform. The implementation admits allow-listed
 > client IPs—or, when opt-in Microsoft Entra sign-in is enabled with
 > `front_door_allowed_cidrs = []`, gates the edge with rate limiting and
 > `Microsoft_DefaultRuleSet` `2.1` managed WAF rules
-> (see [Draft: Front Door limited to your own IP](#draft-front-door-limited-to-your-own-ip)).
+> (see [Front Door settings and rollout](#front-door-settings-and-rollout)).
 > Nothing is applied until you approve each public resource, and the private
 > baseline doesn't change. Anything broader requires separately reviewed
 > infrastructure, DNS, certificate, application, and cost changes.
@@ -95,15 +96,15 @@ terraform -chdir="workbench\infra" output -raw internal_ip
 
 ### Who uses the Lab today
 
-**Decision ([#103](https://github.com/michael-rechani/foundry-agent-accelerator/issues/103)): an operator presents the Lab (or uses an approved single-IP
-Front Door path); customers don't use it self-service yet.**
+The Lab is a presenter-led sample, not a public self-service demo. The original
+presenter-only decision is recorded in [#103](https://github.com/michael-rechani/foundry-agent-accelerator/issues/103).
 
 - The environment is internal (`public_network_access = "Disabled"`) with default
   ingress limited to the management subnet. No public listener, Application
   Gateway, Bastion, or jumpbox is enabled by default; each public resource needs
-  its own approval. The only exception in code is the off-by-default
-  [Front Door draft](#draft-front-door-limited-to-your-own-ip)
-  ([#240](https://github.com/michael-rechani/foundry-agent-accelerator/issues/240)).
+  its own approval. [Front Door](#front-door-settings-and-rollout) is also off
+  by default. [#240](https://github.com/michael-rechani/foundry-agent-accelerator/issues/240)
+  records the original IP-limited rollout, not approval for another deployment.
 - Chat caps at 20 turns/min and 4 concurrent across all users, plus per-model
   budgets ([Model limits](lab-configuration-and-cost.md#model-limits))—fine for
   one presenter, tight for a group.
@@ -163,7 +164,9 @@ Follow Microsoft's [Front Door-to-Container Apps guide][afd-guide] and
 - [ ] **Keep origin private & allowlist Front Door range:** Keep environment `public_network_access = "Disabled"` and `external_enabled = true`; allow only the required Private Link source range (never internet-wide allow).
 - [ ] **Routes, TLS, WAF & probes:** Route `/` and `/api/*` to the origin, send the origin host header with certificate-name validation enabled, disable caching initially, use HTTPS **GET** `/healthz`, and bind/validate the custom domain.
 
-### Draft: Front Door limited to your own IP
+<a id="draft-front-door-limited-to-your-own-ip"></a>
+
+### Front Door settings and rollout
 
 [`workbench/infra/front-door.tf`](../workbench/infra/front-door.tf) implements
 Pattern B via [`Azure/avm-res-cdn-profile/azurerm`](https://registry.terraform.io/modules/Azure/avm-res-cdn-profile/azurerm)
@@ -179,7 +182,9 @@ Pattern B via [`Azure/avm-res-cdn-profile/azurerm`](https://registry.terraform.i
 | Your address | Store in untracked `*.tfvars` (gitignored); never commit or put in `dev.tfvars.example`. |
 | Offline checks | CI runs `fmt`, `validate`, and `terraform test` (`workbench/infra/tests/`, including `entra-auth.tftest.hcl` verifying HTTPS redirect, IP allowlist vs. Entra rate-limit, and `Microsoft_DefaultRuleSet` `2.1`). Always review the live plan before apply. |
 
-**Rollout order (don't skip the 403 check):**
+**Rollout order for the IP-allowlisted configuration:** For the Entra
+configuration without IP allowlists, use the [Entra sign-in steps](lab-pages-and-access.md#turn-on-entra-sign-in)
+and verify that only intended users can sign in.
 
 1. Register `Microsoft.Cdn` and approve the public endpoint, Premium cost, and allowed IP (this repository records that approval in [#240](https://github.com/michael-rechani/foundry-agent-accelerator/issues/240)).
 2. Plan and apply with `front_door_ingress_allow_cidrs` set to Front Door's shared Private Link range in the same apply; verify only Front Door and Lab ingress/origin settings change.
@@ -188,7 +193,9 @@ Pattern B via [`Azure/avm-res-cdn-profile/azurerm`](https://registry.terraform.i
 5. Wait ~20 minutes for route propagation (`404` -> `403` for unlisted IPs) and verify `OriginHealthPercentage` reaches `100%`. Note: a WAF `403` proves blocking, not origin health. If health stays `0%`, check `FrontDoorHealthProbeLog` (`HTTP 403` / `OriginError` means Container Apps ingress is rejecting Front Door's shared Private Link range).
 6. Open the Front Door URL from your approved address and record the result (here, in [#240](https://github.com/michael-rechani/foundry-agent-accelerator/issues/240)). Tear down by setting `enable_front_door = false` and applying (see [Front Door cost](lab-configuration-and-cost.md#front-door-optional-off-by-default)).
 
-#### Operate and recover the draft Front Door
+<a id="operate-and-recover-the-draft-front-door"></a>
+
+#### Operate and recover Front Door
 
 - **Test it:** From an allowed IP (no VPN), `GET /healthz` and `GET /api/config` return `200`. Other `/api/*` calls also require `X-Workbench-Request: 1`.
 - **Update allowed IP:** Edit untracked `.tfvars`, plan from the private runner, verify only the WAF rule changes, get approval, and apply.

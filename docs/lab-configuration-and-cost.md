@@ -449,7 +449,8 @@ How the Lab counts a model request:
   skips the pin for 5 minutes. Auto-route keeps working. The optional six-model
   `model-router-triage` subset has no `gpt-4.1-mini`, so on that deployment set
   `WORKBENCH_TRIAGE_ROUTER_MODELS` to one of its models, or to empty. The
-  specialist call that follows is not affected.- **Azure reference list prices and Model Router routing fee:** Model Router
+  specialist call that follows is not affected.
+- **Azure reference list prices and Model Router routing fee:** Model Router
   adds a `$0.14 / 1M` input-token routing fee (`Model Routers GL 1M Tokens` in
   Azure Retail Prices) on top of the underlying routed model's token rates.
   Saved Global Standard list rates for `westus3` (retrieved `2026-12-08`) live

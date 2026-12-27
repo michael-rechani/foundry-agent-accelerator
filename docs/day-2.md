@@ -2,9 +2,9 @@
 
 [Home](../README.md) / [Docs](README.md) / Day 2
 
-What to do after the Lab is running. The four runbooks below are written from the
-repo's Terraform, scripts, workflows and docs. None of them has been exercised on
-a live environment yet. Each one says so at the top.
+What to do after the Lab is running. Each runbook states what has and hasn't
+been verified. Live restore and teardown rehearsals are tracked in
+[#723](https://github.com/michael-rechani/foundry-agent-accelerator/issues/723).
 
 | When | Read |
 | --- | --- |

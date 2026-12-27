@@ -18,7 +18,9 @@ changes that make it clearer, safer, or easier to deploy are the most useful.
 2. Keep the change focused. Update the documentation it affects.
 3. Run the checks for the part you changed. The commands are in
    [Local development](workbench/README.md#local-development) for the Lab and
-   [Evaluations](evaluations/README.md) for the evaluation tools.
+   [Evaluations](evaluations/README.md) for the evaluation tools. For docs,
+   run `python .github/scripts/check_markdown_links.py` from the repository
+   root. For diagram changes, follow the [artwork guide](docs/images/README.md).
 4. Open a pull request and fill in the template. The **Validate** workflow runs
    the Python, TypeScript, Terraform, and documentation checks. They use mocked
    service responses and don't create Azure resources, so you don't need an

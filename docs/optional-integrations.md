@@ -12,15 +12,15 @@ integration.
 > SharePoint integration is part of the core experience. Customer-system
 > integration and production deployment require separate scoping and agreement.
 
-The Lab calls Foundry directly. Its review agents use supplied request material.
-They don't currently expose an Azure API Management (APIM) route or call an
-Azure AI Search retrieval tool. You can add optional integrations without
-replacing the Lab or its agent delegation.
+The base Lab calls Foundry directly and the sample agents work with supplied
+request material. Optional API Management (APIM) and Search paths don't
+replace the Lab or its agent routing.
 
 For website ingress rather than API publication, see the
-[Application Gateway and Front Door guide](ingress-access.md). Those gateways are
-optional design guidance. They aren't deployed resources or replacements for
-APIM policy.
+[Application Gateway and Front Door guide](ingress-access.md). The maintainers'
+Lab uses Front Door with Entra sign-in; it stays off by default for new
+deployments. Application Gateway is a design reference. Neither replaces APIM
+policy.
 
 ## Integration summary
 
@@ -28,9 +28,9 @@ APIM policy.
 | --- | --- | --- | --- |
 | Core Lab-to-Foundry path | Included in the demo. No customer-system, M365, Copilot, or SharePoint integration is included. | Fictional inputs, private access, and human review of every finding. | [Demo guide](demos.md) |
 | Governed review API through APIM | Retained implementation, disabled by default, and removed from Azure in the current environment. | Standard v2 APIM, reviewed Terraform inputs, Microsoft Entra ID audience and allowlists, private backend connectivity, and live acceptance tests. | [Governed review API](reference/apim-review-api.md) |
-| Search-backed retrieval for review agents | Backing Azure AI Search service is retained, but no retrieval tool is attached to the current review agents. | A knowledge source, index, permissions, tool binding or explicit retrieval code, citations, and relevance and security testing. | [Add Search-backed retrieval](#add-search-backed-retrieval) |
-| Add-ons for agents, such as knowledge search | Preview cards in the Lab's **Add-ons** tab, each described by a manifest in `addons/`. Knowledge search has a draft package. The other add-ons are cards only. | A manifest that passes the repository check. A deployment also needs a person to approve a saved Terraform plan. | [Add-on package format](addon-package-format.md) |
-| Website ingress with Application Gateway or Front Door | Design guidance. No gateway is deployed by default. Front Door Premium limited to your own IP is an off-by-default Terraform option, applied once to the dev Lab for a single-address test. | Separate gateway, Domain Name System (DNS), certificate, application-authentication, web application firewall (WAF), diagnostics, and cost approval. | [Application ingress options](ingress-access.md) |
+| Search-backed retrieval | The backing Search service is part of the private platform. Sample policy lookups and two-tier knowledge retrieval are separate opt-ins. | An index, permissions, tool binding or retrieval code, and relevance and security testing. | [Knowledge retrieval design](knowledge-retrieval.md) |
+| Agent add-ons | The Lab shows catalog cards. Knowledge search and code interpreter have draft packages in `addons/`; listing a card doesn't activate a tool. | Review the runbook and acceptance cases before enabling a tool. Where Terraform is needed, a person approves the saved plan. | [Add-on packages](../addons/README.md) |
+| Website ingress with Application Gateway or Front Door | Application Gateway is design guidance. Front Door Premium is implemented but off by default. | Separate review of ingress, authentication, WAF, diagnostics and cost. Approve the publicly resolvable edge explicitly. | [Application ingress options](ingress-access.md) |
 | Customer-system or M365/Copilot/SharePoint integration | Outside the core experience and not a promised deliverable. | Separate scope, agreement, architecture, data handling, identity, authorization, and production readiness plan. | [Scope and limitations](../README.md#scope-and-limitations) |
 
 ## Current configuration
@@ -38,7 +38,7 @@ APIM policy.
 | Component | Current state | Retained implementation |
 | --- | --- | --- |
 | APIM | Removed from Azure; active publisher settings removed. `enable_api_management` defaults to `false`; `review_api` defaults to `null`. | [Gateway Terraform](../terraform/apim.tf), [input definitions](../terraform/variables.tf), and [publication runbook](reference/apim-review-api.md) |
-| Azure AI Search | Still deployed and connected to the Foundry project through the Agent Service bring-your-own resource (BYOR) configuration. Not attached as a retrieval tool to the current review agents. | [Foundry Terraform](../terraform/main.tf): `ai_search_definition` and `ai_projects.primary.ai_search_connection` |
+| Azure AI Search | The platform connects Search to Foundry Agent Service. That connection alone doesn't enable retrieval on an agent. | [Foundry Terraform](../terraform/main.tf): `ai_search_definition` and `ai_projects.primary.ai_search_connection` |
 
 The Search retrieval tool is optional. The backing Search service isn't optional
 for this secured standard/bring-your-own (BYO) Foundry setup. Microsoft's

@@ -14,6 +14,15 @@ Pull request numbers link to the full discussion.
 
 ### Added
 
+- Opt-in private Path A ingress for approved host ranges, and separate Lab
+  Terraform opt-ins for live evaluation runs and durable Cosmos DB reports
+  ([#844](https://github.com/michael-rechani/foundry-agent-accelerator/pull/844),
+  [Lab evaluations](docs/lab-evaluations.md)).
+
+- A reviewed procedure and operator script for migrating fresh-install platform
+  state to the private backend ([#840](https://github.com/michael-rechani/foundry-agent-accelerator/pull/840),
+  [migration runbook](terraform/README.md#migrate-fresh-install-platform-state)).
+
 - The hosted Lab agent runtime reseeds its random-number state after a memory
   snapshot restore, so sessions restored from one snapshot no longer repeat
   OpenTelemetry trace IDs. Snapshots stay off unless you publish with
@@ -162,6 +171,12 @@ Pull request numbers link to the full discussion.
 
 ### Fixed
 
+- The evaluation-runs Cosmos DB container no longer explicitly includes the
+  system ID path in its indexing policy, which Azure rejected
+  ([#846](https://github.com/michael-rechani/foundry-agent-accelerator/pull/846)).
+- Private Path A hosts on approved peered networks can resolve the platform's
+  non-blob private DNS zones
+  ([#842](https://github.com/michael-rechani/foundry-agent-accelerator/pull/842)).
 - The agent storage account's Defender for Storage `storageDataScanner` access
   rule now matches Azure's casing, so plans stop removing it (#838).
 - Cloud red-team runs and schedules now verify the configured Foundry project's
