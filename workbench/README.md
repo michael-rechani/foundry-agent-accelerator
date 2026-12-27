@@ -28,26 +28,28 @@ Cosmos DB storage.
 ## Local development
 
 Install the tools in [Tool versions](../docs/tool-versions.md#run-the-lab-on-your-computer-preview)
-first.
-These disconnected checks need neither Azure sign-in nor `azd`.
+first. From the repository root, run:
 
-```powershell
-npm --prefix workbench/frontend ci
-npm --prefix workbench/frontend run build
-python -m pip install -r workbench/requirements.txt
-python -m uvicorn app:create_app --factory --app-dir workbench --host 127.0.0.1 --port 8080 --no-access-log
+```sh
+python scripts/start_local_preview.py
 ```
+
+The script installs the Lab dependencies in `workbench/.venv`, builds the
+frontend, and opens [the local Lab](http://127.0.0.1:8080) when it's ready.
+Press Ctrl+C to stop it. You don't need Azure sign-in or `azd`.
 
 <a id="github-codespaces"></a>
 
 **No installs?** Use
 [GitHub Codespaces](https://codespaces.new/michael-rechani/foundry-agent-accelerator).
 The [dev container](../.devcontainer/devcontainer.json) installs the Node.js
-and Python versions that CI uses ([tool versions](../docs/tool-versions.md))
-and the Lab's dependencies, then builds the frontend. When it
-finishes, run the `uvicorn` command above in its terminal. Codespaces forwards
-port 8080 privately to you. Like any local run, it needs no Azure sign-in and
-makes no model calls. In **Try example**, the preview shows a real answer
+and Python versions that CI uses ([tool versions](../docs/tool-versions.md)),
+installs dependencies, builds the frontend, and starts the Lab when the editor
+connects. Codespaces opens the Lab in a browser tab on private port 8080. If it
+doesn't open, use **Open in Browser** for port 8080 in the **Ports** tab. Startup
+logs are in `.venv/lab-preview.log`.
+Like any local run, it needs no Azure sign-in and makes no model calls. In
+**Try example**, the preview shows a real answer
 recorded from an earlier live run, labelled as recorded
 ([how it is built](../docs/reference/library-scorecards.md#recorded-answers-for-the-local-preview)).
 Stop the codespace when you're done, since it bills your
