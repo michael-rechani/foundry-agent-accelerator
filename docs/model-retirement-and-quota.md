@@ -108,7 +108,7 @@ the routing in the deployment PUT and then reads it back strictly, so a bad
 readback means an unsafe partial deployment: don't send traffic, and allow up to
 5 minutes for the change to apply
 ([Terraform README](../terraform/README.md)). If you need to leave the Router, use
-the [Model Router rollback](lab-deployment.md#prepare-a-model-router-rollback).
+the [Model Router rollback](lab-release-and-rollback.md#prepare-a-model-router-rollback).
 
 **The Router's own version.** Set `router_version` in `model_router_deployment`
 (and in `model_router_triage_deployment` if you use it). Check the new version
@@ -153,7 +153,7 @@ Each step needs approval where it says so. Stop at the first surprise.
 1. **Record the current state privately**, as the Router rollback lists: routes,
    versions and models of every hosted and Lab-created agent,
    `agent_creation_model(s)`, reasoning settings, `prebuilt_agent_models`, and the
-   running image digest ([checklist](lab-deployment.md#prepare-a-model-router-rollback)).
+   running image digest ([checklist](lab-release-and-rollback.md#prepare-a-model-router-rollback)).
 1. **Check quota and availability** for the new model and version in your region.
 1. **Add the new deployment** (`additional_model_deployments`, or a new fixed
    `model_deployment` if you moved to a fixed model). The reviewed plan must show
@@ -162,7 +162,7 @@ Each step needs approval where it says so. Stop at the first surprise.
    `triage_model`, the reasoning maps and `model_limits` in the Lab root. Plan
    and apply. Environment settings change on the Container App, so check the new
    revision, `demo-check.ps1` and the live check afterwards
-   ([Check the new revision](lab-deployment.md#4-check-the-new-revision)).
+   ([Check the new revision](lab-release-and-rollback.md#4-check-the-new-revision)).
 1. **Publish the hosted agents again** with the new deployment name
    (`./deploy.ps1 -Stage agents -Agent <name> -AgentModel <deployment>`, or
    `--model` on the per-agent scripts). Billable, needs approval. Publish

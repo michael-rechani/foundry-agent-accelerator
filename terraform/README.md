@@ -39,12 +39,14 @@ writes explicit JSON inputs for Basic Search, Model Router (or fixed model via
 
 ## In this guide
 
+- [At a glance](#at-a-glance)
 - [Deployment order](#deployment-order)
 - [Prerequisites](#prerequisites)
 - [Region preference](#region-preference)
 - [Private access](#private-access)
 - [Optional administration resources](#optional-administration-resources)
 - [Existing deployments](#existing-deployments)
+- [Evaluation caller access](#evaluation-caller-access)
 - [Coordinator agent access](#coordinator-agent-access)
 - [Knowledge search access](#knowledge-search-access)
 - [API Management gateway](#api-management-gateway)

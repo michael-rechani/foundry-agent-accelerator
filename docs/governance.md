@@ -117,7 +117,7 @@ keep going with the steps below. See
    ```
 
    To also stop the container, deactivate its running revision. List revisions
-   with the command in [Check the new revision](lab-deployment.md#4-check-the-new-revision),
+   with the command in [Check the new revision](lab-release-and-rollback.md#4-check-the-new-revision),
    then:
 
    ```powershell
@@ -164,7 +164,7 @@ keep going with the steps below. See
 5. **Reconcile with Terraform afterward.** Terraform owns the ingress, the
    replica count, and the role assignment, so the next `terraform apply` in
    `workbench/infra` puts them back, and in `terraform/` recreates a deleted
-   deployment ([What causes Terraform drift](lab-deployment.md#what-causes-terraform-drift)).
+   deployment ([What causes Terraform drift](lab-release-and-rollback.md#what-causes-terraform-drift)).
    Decide first whether you want that. To restore ingress, run `terraform apply`
    rather than `az containerapp ingress enable`: the Azure CLI command has no
    option for the `jumpbox-only` source-subnet rule that Terraform sets

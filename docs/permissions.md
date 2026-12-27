@@ -123,7 +123,7 @@ private remote state. Two things can use that role to start the runner VM:
   recording identity itself has no VM permission.
 - `.github/workflows/start-private-runner.yml` is a one-shot workflow that now
   refuses every dispatch. See
-  [Private runner wake](lab-deployment.md#check-the-workflow-with-a-dry-run).
+  [Private runner wake](lab-release-and-rollback.md#check-the-workflow-with-a-dry-run).
 
 The Deploy Lab image workflow (`deploy-lab.yml`) does not start the runner.
 

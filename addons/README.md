@@ -6,6 +6,9 @@ Add-ons are optional tools for agents. The manifests here describe their Lab
 catalog cards and provide draft deployment and acceptance material. Listing a
 tool in the catalog doesn't enable it or deploy Azure resources.
 
+Writing an add-on? See the [add-on package format](../docs/addon-package-format.md)
+for the manifest, plan checks, and approval boundaries.
+
 | Package | What's here |
 | --- | --- |
 | [Code interpreter](code-interpreter/DEPLOY.md) | Draft runbook and acceptance case for the built-in Foundry tool. Off by default. |
@@ -18,6 +21,3 @@ command contacts Azure:
 python addons/check_addons.py
 python addons/build_catalog.py
 ```
-
-See [Add-on package format](../docs/addon-package-format.md) for the manifest,
-plan checks and approval boundaries.

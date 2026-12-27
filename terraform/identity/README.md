@@ -92,9 +92,9 @@ release from `releases.hashicorp.com` and check its SHA256 checksum first. The
 1. To test sign-in, dispatch **Deploy Lab image** with **Dry run** ticked. It
    pushes an image to the registry but never changes the Lab. Without that box,
    a dispatch can deploy an image, so follow the separately approved
-   [staged rollout](../../docs/lab-deployment.md#deploy-a-new-image-from-github-actions)
+   [staged rollout](../../docs/lab-release-and-rollback.md#deploy-a-new-image-from-github-actions)
    and establish an approved private-runner bootstrap first. Steps are in
-   [Check the workflow with a dry run](../../docs/lab-deployment.md#check-the-workflow-with-a-dry-run).
+   [Check the workflow with a dry run](../../docs/lab-release-and-rollback.md#check-the-workflow-with-a-dry-run).
    Inspect the live federated credential and environment branch restriction
    before a rollout; an environment-based OIDC subject does not itself encode
    the branch.

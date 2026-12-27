@@ -2,6 +2,9 @@
 
 [Home](../README.md) / Hosted agents
 
+**Where are the four sample agents?** Their definitions are in
+[`workbench/agent_templates/agents/`](../workbench/agent_templates/agents/).
+
 Core packaging, deployment, portable bundling, and baseline hosted-agent source
 for Microsoft Foundry. Use this folder to publish the minimal
 [`basic-responses-agent/`](basic-responses-agent/) baseline or export and deploy
@@ -27,6 +30,7 @@ observability, and version lifecycle.
 
 ## In this guide
 
+- [At a glance](#at-a-glance)
 - [Included samples and Lab flagships](#included-samples-and-lab-flagships)
 - [Scope and safety boundaries](#scope-and-safety-boundaries)
 - [Deployment walkthrough](#deployment-walkthrough)

@@ -15,10 +15,14 @@ a production-readiness claim. File and line references were checked against the
 repository when this page was written; if a line has moved, search for the
 name.
 
-**In this guide:**
-[Assets](#assets) · [Trust boundaries](#trust-boundaries) ·
-[Threats](#threats) · [Turn on more Foundry content filters](#turn-on-more-foundry-content-filters) ·
-[Other gaps](#other-gaps) · [Before real data](#before-real-data)
+## In this guide
+
+- [Assets](#assets)
+- [Trust boundaries](#trust-boundaries)
+- [Threats](#threats)
+- [Turn on more Foundry content filters](#turn-on-more-foundry-content-filters)
+- [Other gaps](#other-gaps)
+- [Before real data](#before-real-data)
 
 | Status | Meaning |
 | --- | --- |
