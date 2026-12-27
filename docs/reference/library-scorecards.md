@@ -95,7 +95,7 @@ without `--yes`) shows both repeated runs and conversation turns before tool
 calls—for example, recording all five `customer-support-escalation` cases five
 times plans **25 runs and 30 conversation turns** because its unknown-account
 case has two turns; tool rounds can make additional model requests. Recording
-and retaining fictional answers with `--yes` calls Foundry and requires
+and retaining example answers with `--yes` calls Foundry and requires
 approval; a person still reviews every answer before sign-off.
 
 Scoring is a conservative screen, not a grade. It checks required labels,
@@ -187,7 +187,7 @@ rules as these cases. See [Agent creation](../agent-creation.md#test-a-draft-bef
 > **Test-context fingerprints.** Instructions aren't the only thing a result
 > depends on. A second fingerprint, `context_sha256`, covers a case's input
 > (the sample input when the case uses it), its fixtures and missing fixtures,
-> the agent's model profile, and the demo data and code behind its tools. It
+> the agent's model profile, and the example data and code behind its tools. It
 > leaves out the checks and the rubric, which are scored when the scorecard is
 > built, so tightening a check never needs a new recording. If any covered
 > part changes after an answer, metrics row or repeat run was recorded,
@@ -407,7 +407,7 @@ are saved one at a time, so a later failure never undoes an earlier agent.
 It refuses to run when `CI` or `GITHUB_ACTIONS` is set, so CI never calls
 Foundry. The one exception is the manually started **Record library answers**
 workflow, described below. `test_library_runs.py` covers the planning, the row replacement and the
-pacing with a fake Foundry and no network. Run one recording at a time: two at
+pacing with a stubbed Foundry client and no network. Run one recording at a time: two at
 once would share the same quota and could overwrite each other's rows.
 
 **Recording from the private runner.** Foundry has no public access, so a
@@ -497,7 +497,7 @@ CI runs `check`. A deployed Lab doesn't serve these answers.
 
 ## Related content
 
-- [Synthetic review evaluations](../../evaluations/README.md)
+- [Example review evaluations](../../evaluations/README.md)
 - [Create and try a baseline Microsoft Foundry agent](../agent-creation.md)
 - [The Lab](../../workbench/README.md)
 - [Lab frontend](../../workbench/frontend/README.md)

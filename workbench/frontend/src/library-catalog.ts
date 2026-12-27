@@ -357,7 +357,7 @@ export function previewTemplateId(id: string) {
   return isPreviewId(id) ? id.slice(previewPrefix.length) : undefined
 }
 
-// A library preview runs the template's own instructions and simulated tools
+// A library preview runs the template's own instructions and built-in sample tools
 // on the Lab's model, without publishing anything. The server re-derives the
 // binding from the ID; nothing here is trusted beyond display.
 export function previewAgent(

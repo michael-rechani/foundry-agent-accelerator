@@ -38,7 +38,7 @@ Check the [toolchain baseline](tool-versions.md) before changing config or crede
 | Vite or Node unit runner fails before tests start | `node --version` and frontend lockfile | Use Node 24 (CI: 24.21.0), then run `npm ci`. Don't regenerate the lockfile for an older runtime. |
 | `npm ci` reports tarball 404, TLS failure, or integrity error | Approved registry/mirror and exact URL/version | Fix or wait for the approved source; never disable TLS/integrity checks or substitute packages. |
 | PowerShell helper fails on syntax | `$PSVersionTable.PSVersion` | Use PowerShell 7 (`pwsh`), not Windows PowerShell 5.1. |
-| Generic Foundry tool asks for `azd` during local checks | Which repository command you are running | Local Python, frontend, Terraform mock, and artwork checks need neither `azd` nor Azure setup. |
+| Generic Foundry tool asks for `azd` during local checks | Which repository command you are running | Local Python, frontend, offline Terraform test, and artwork checks need neither `azd` nor Azure setup. |
 
 ### Deploy the platform
 

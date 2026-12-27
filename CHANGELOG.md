@@ -252,7 +252,7 @@ Pull request numbers link to the full discussion.
 > and 19 of the 20 cases passed the automated checks. Purchasing & Orders passed
 > 23 of its 25 runs (4 of 5 cases); the other three agents passed all 25. No
 > person has signed off any of the four scorecards. The answers come from the
-> Lab's Chat preview path (the agent's instructions and simulated tools on the
+> Lab's Chat preview path (the agent's instructions and sample tools on the
 > model deployment), not from the deployed hosted agents. See
 > [library scorecards](docs/reference/library-scorecards.md).
 
@@ -346,7 +346,7 @@ Pull request numbers link to the full discussion.
 ### Changed
 
 - **Voice Live Studio GA upgrade (`gpt-realtime-2.1`, API `2026-07-15`, `mai-transcribe-2`).**
-  Upgraded `workbench/voice_live.py`, frontend defaults, and mocks from preview
+  Upgraded `workbench/voice_live.py`, frontend defaults, and stubs from preview
   to GA realtime APIs with hardened event bridging and expanded test coverage
   ([#641](https://github.com/michael-rechani/foundry-agent-accelerator/pull/641)).
 - **Terraform AVM module upgrades and `modtm` cleanup.** Upgraded

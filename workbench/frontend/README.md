@@ -36,14 +36,14 @@ configuration, including nullability and implicit types.
 
 `npm test` builds production assets and starts an isolated preview server on
 `127.0.0.1:4174`. Playwright tests run at desktop size with
-mocked APIs that return sample data. They use no Azure resources or credentials.
+stubbed APIs that return sample data. They use no Azure resources or credentials.
 Playwright writes screenshots and failure traces to ignored `test-results/`. On Linux,
 install browser system dependencies with `npx playwright install --with-deps chromium`.
 
-`npm run test:e2e` is the one test that does not mock `/api`. It runs
+`npm run test:e2e` is the one test that does not stub `/api`. It runs
 `e2e/real-backend-chat.spec.ts` in a real browser against the real FastAPI app
 in private mode, served over HTTPS with a throwaway certificate.
-`../tests/browser_e2e_server.py` starts the app with a scripted fake model, so it
+`../tests/browser_e2e_server.py` starts the app with a scripted model, so it
 needs Python with `workbench/requirements.lock` installed and the built
 frontend (`npm run build`), but no Azure access. The test sends one chat turn
 through the page, checks that the streamed reply shows, and checks that no
@@ -55,7 +55,7 @@ Specs share their setup through `tests/helpers/`. `mock-api.ts` answers every
 `catalog.ts` the catalog and scorecard fixtures, and `navigation.ts`,
 `layout.ts` and `appearance.ts` the common page actions and checks. Each area
 adds one `*-lab.ts` module (`chat-lab.ts`, `library-lab.ts`,
-`creation-lab.ts`) that opens the Lab with the mocks that area needs. Add shared
+`creation-lab.ts`) that opens the Lab with the stubs that area needs. Add shared
 setup there rather than copying it into a spec.
 
 ## App structure
@@ -202,7 +202,7 @@ dynamic-agent chat/history, and key lifetime.
 `tests/appearance.spec.ts` and `tests/appearance-looks.spec.ts` cover the
 **Appearance** menu (theme, accent, and look), saved and unreadable choices, and
 text, link, and button contrast for every look in light and dark with each
-accent. Their publication and answer fixtures are mocked. For a
+accent. Their publication and answer fixtures are stubbed. For a
 focused check, run `npm test -- agent-creation`. This still builds the
 production assets first.
 
@@ -256,7 +256,7 @@ browser views and their components have been pruned from
 
 The visible **Local preview** state means no model calls or persistence.
 `tests/fixtures.ts` reads the real catalog rather than duplicating it. The
-documentation screenshots come from API-mocked browser tests with sample data
+documentation screenshots come from stubbed-API browser tests with sample data
 and carry no watermark. Their
 `docsScreenshot` helper turns **Developer tools** off for the capture, so the
 pictures show the plain view a customer sees, and puts it back afterwards; the

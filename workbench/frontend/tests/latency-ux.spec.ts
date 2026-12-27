@@ -31,7 +31,7 @@ test('the empty chat reserves timing guidance for the wait state and privacy det
   await expect(privacy).not.toHaveAttribute('open', '')
   await privacy.locator('summary').click()
   await expect(privacy).toContainText(
-    "Use fictional data; sample agents don't connect to your systems.",
+    "Use example data; sample agents don't connect to your systems.",
   )
 })
 

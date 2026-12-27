@@ -290,7 +290,7 @@ test('Lab Troubleshoot opens via #architecture and Operations Overview with focu
     page.getByRole('toolbar', { name: 'Flow controls' }),
   ).toHaveCount(0)
   await expect(
-    page.getByRole('heading', { name: 'Simulated Flow Steps', exact: true }),
+    page.getByRole('heading', { name: 'Example Flow Steps', exact: true }),
   ).toHaveCount(0)
   await expect(page.locator('.arch-explorer')).not.toContainText('Illustrative')
   await expect(page.locator('.arch-trace-empty')).toContainText(
@@ -498,7 +498,7 @@ test('Standalone Pages explorer renders the 15-node runtime/platform topology wi
 
     await page.getByRole('button', { name: 'Burst', exact: true }).click()
     await expect(
-      page.getByRole('heading', { name: 'Simulated Flow Steps', exact: true }),
+      page.getByRole('heading', { name: 'Example Flow Steps', exact: true }),
     ).toBeVisible()
     await expect(page.locator('.arch-wire-item').first()).toBeVisible()
 
@@ -665,7 +665,7 @@ test('Live Troubleshooting Map surfaces degraded dependency checks, recovers on 
 
   // No simulated slideshow panel before a request is actively traced
   await expect(
-    page.getByRole('heading', { name: 'Simulated Flow Steps', exact: true }),
+    page.getByRole('heading', { name: 'Example Flow Steps', exact: true }),
   ).toHaveCount(0)
   await expect(
     page.getByRole('heading', { name: 'Traced Request Hops', exact: true }),
@@ -1104,10 +1104,10 @@ test('Guided Fault & Flow Walkthrough, live probe latency pills, Replay wave, Co
     Math.abs((pillBoxDuring?.x ?? 0) - (pillBoxBefore?.x ?? 0)),
   ).toBeLessThan(2)
   await expect(walkthroughBar.locator('.arch-sim-badge')).toContainText(
-    'Simulated walkthrough',
+    'Guided walkthrough',
   )
   await expect(page.locator('.arch-hud .arch-sim-badge')).toContainText(
-    'Simulated walkthrough',
+    'Guided walkthrough',
   )
   await expect(page.locator('.arch-hud')).toContainText(
     'Microsoft Foundry model-router hit rate limits (HTTP 429)',
@@ -1118,7 +1118,7 @@ test('Guided Fault & Flow Walkthrough, live probe latency pills, Replay wave, Co
   )
   const inspector = page.getByRole('region', { name: 'Component inspector' })
   await expect(inspector.locator('.arch-diag-probe-tag')).toHaveText(
-    'Simulated walkthrough',
+    'Guided walkthrough',
   )
   await expect(inspector.locator('.arch-diag-meta')).toHaveCount(0)
 
@@ -1138,16 +1138,16 @@ test('Guided Fault & Flow Walkthrough, live probe latency pills, Replay wave, Co
       (window as unknown as { __copiedReports?: string[] })
         .__copiedReports?.[0] ?? '',
   )
-  expect(copied).toContain('**Mode**: Simulated walkthrough')
+  expect(copied).toContain('**Mode**: Guided walkthrough')
   expect(copied).toContain('**HTTP Status**: 429')
   expect(copied).toContain('rate_limited')
   expect(copied).toContain('## Recommended Checks')
 
-  // Healthy Private Flow walkthrough shows Simulated walkthrough and Simulated turn timings in Inspector
+  // Healthy Private Flow walkthrough shows Guided walkthrough and Example turn timings in Inspector
   await healthyBtn.click()
   await expect(healthyBtn).toHaveClass(/is-selected/)
   await expect(inspector.locator('.arch-diag-probe-tag')).toHaveText(
-    'Simulated walkthrough',
+    'Guided walkthrough',
   )
   await expect(inspector.locator('.arch-diag-meta')).toHaveCount(0)
   await expect(inspector).toContainText('Healthy end-to-end reply')
@@ -1156,7 +1156,7 @@ test('Guided Fault & Flow Walkthrough, live probe latency pills, Replay wave, Co
   await walkthroughBar.getByRole('button', { name: /Slow Specialist/ }).click()
   await expect(page.locator('.arch-hud')).toContainText('Slow reply (9.4s)')
   await expect(inspector.locator('.arch-diag-probe-tag')).toHaveText(
-    'Simulated walkthrough',
+    'Guided walkthrough',
   )
   await expect(inspector).toContainText('Triage')
   await expect(inspector).toContainText('340ms')
@@ -1172,7 +1172,7 @@ test('Guided Fault & Flow Walkthrough, live probe latency pills, Replay wave, Co
     'error',
   )
   await expect(inspector.locator('.arch-diag-probe-tag')).toHaveText(
-    'Simulated walkthrough',
+    'Guided walkthrough',
   )
 
   // Return to live clears the simulated walkthrough

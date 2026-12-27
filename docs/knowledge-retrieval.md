@@ -20,7 +20,7 @@ and the Lab's unified private MCP tool plane.
 > Data Reader** per index to the Lab managed identity, and enforce least-privilege
 > template scoping at runtime. The two index role assignments belong to the
 > same Workbench managed identity; template scoping is an application control,
-> not a separate Azure identity boundary between agents. Use synthetic data
+> not a separate Azure identity boundary between agents. Use example data
 > only unless that boundary is strengthened for the deployment.
 
 ## In this guide
@@ -44,7 +44,7 @@ and the Lab's unified private MCP tool plane.
 ## Design and alternatives
 
 **Goal:** Let retrieval-enabled hosted agents query a dedicated Azure AI Search
-index of **fictional** policy/SOP passages and cite each passage by `source_id`
+index of **sample** policy/SOP passages and cite each passage by `source_id`
 — read-only, keyless, private-only, and treating retrieved text as untrusted
 data that never overrides supplied evidence or human decision boundaries.
 
@@ -84,7 +84,7 @@ limits which agent template can request the Restricted index:
   Support, Purchasing, and Document Assistant from querying Tier 2.
 - **Boundary limitation:** Both index roles are assigned to the same Workbench
   managed identity. The template check is enforced by the Lab application,
-  not by Azure on behalf of each agent. This is suitable for the synthetic
+  not by Azure on behalf of each agent. This is suitable for the sample
   showcase corpus, but is not a hard per-agent authorization boundary for
   sensitive customer data. Use separate identities or an independently
   enforced authorization boundary before connecting such data.
@@ -189,12 +189,12 @@ Use a **dedicated index** separate from Foundry-managed indexes. All fields are
 | `classification` | Filterable, retrievable | RBAC tier (`Internal` or `Restricted`). |
 | `effective_date` | Filterable, retrievable | ISO effective date (e.g., `2027-01-15`). |
 | `content` | Searchable, retrievable | Passage text (<= 2,000 chars). |
-| `source_url` | Retrievable | Optional internal reference URL (blank for synthetic corpus). |
+| `source_url` | Retrievable | Optional internal reference URL (blank for sample corpus). |
 | `version` | Filterable, retrievable | Loader version tag (e.g., `sample-cross-sector-v1`; `sample-` prefix guards dedicated sample indexes). |
 
 **Index loader (`hosted-agents/knowledge_index.py`):** Stdlib-only HTTPS +
 keyless `azure-identity` CLI (30 s timeout, 1 MB response cap) supporting
-swappable synthetic industry packs (`cross-sector` default, `healthcare`,
+swappable sample industry packs (`cross-sector` default, `healthcare`,
 `finserv`, `public-sector`, `manufacturing`) across both Tier 1 (`Internal`)
 and Tier 2 (`Restricted`) indexes. `plan` runs completely offline:
 
@@ -229,7 +229,7 @@ or contains any doc whose `version` does not start with `sample-`.
 - **Single replica = no SLA:** Brief transient failures can happen on Basic
   1-replica Search; keep the demo index small (~10 short passages).
 - **No user uploads:** Without per-document authorization, store only reviewed
-  fictional guidance, and require explicit approval before any `load`/`remove`.
+  sample guidance, and require explicit approval before any `load`/`remove`.
 
 <a id="evaluation-additions"></a>
 

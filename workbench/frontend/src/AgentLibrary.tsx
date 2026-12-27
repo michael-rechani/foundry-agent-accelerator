@@ -23,7 +23,7 @@ type Row = {
   kind: string
   icon: typeof Sparkles
   voice: boolean
-  // Flagship agents can open a fictional example or be remixed in the designer.
+  // Flagship agents can open an example or be remixed in the designer.
   flagship: boolean
   agent: Agent
 }
@@ -63,7 +63,7 @@ export function AgentLibrary({
   publishedCount?: number
   onChat: (agent: Agent) => void
   onVoice: (templateId: string) => void
-  // Opens a chat with a fictional example loaded, without sending it.
+  // Opens a chat with an example loaded, without sending it.
   onTryExample?: (agent: Agent, scenario?: DemoScenario) => void
   onCustomize?: (agent: Agent) => void
   // Opens Evaluate with this agent already chosen.

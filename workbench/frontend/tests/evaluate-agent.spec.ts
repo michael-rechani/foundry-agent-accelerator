@@ -45,7 +45,7 @@ async function openEvaluateView(page: Page, options: EvaluateMock = {}) {
 const start = (page: Page) =>
   page.getByRole('button', { name: 'Start evaluation' })
 
-test('an imported blueprint can be selected as an instruction simulation', async ({
+test('an imported blueprint can be selected as an instructions-only test', async ({
   page,
 }) => {
   await openWorkspace(page, {

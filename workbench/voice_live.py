@@ -1,10 +1,10 @@
-"""Microsoft Foundry Voice Live backend bridge and deterministic simulated walkthroughs.
+"""Microsoft Foundry Voice Live backend bridge and deterministic practice walkthroughs.
 
 Bridges browser PCM16 24kHz audio + text turns over a same-origin WebSocket (`/api/voice/session`)
 to the Foundry Voice Live Realtime WebSocket using keyless Entra managed identity tokens, while
 executing local read-only demo tools and emitting structured receipts and handoff drafts.
 
-In local preview mode (or when `mode=simulate`), runs deterministic simulated walkthroughs backed
+In local preview mode (or when `mode=simulate`), runs deterministic practice walkthroughs backed
 by the Lab's real local demo tools without requiring Azure credentials or billable calls.
 """
 
@@ -581,7 +581,7 @@ class _SimulatedTurnRunner:
             await self._service._safe_send(self._websocket, {
                 "type": "error",
                 "code": "turn_failed",
-                "message": "The simulated turn could not be completed.",
+                "message": "The practice turn could not be completed.",
             })
             await self._service._safe_send(self._websocket, {"type": "status", "state": "idle", "detail": "Ready."})
 
@@ -772,7 +772,7 @@ class VoiceLiveService:
                 "code": "live_unavailable",
                 "message": (
                     "Live Foundry Voice Live requires a private Lab deployment with "
-                    "WORKBENCH_VOICE_LIVE_ENABLED=true. Use simulated mode to run the walkthrough locally."
+                    "WORKBENCH_VOICE_LIVE_ENABLED=true. Use practice mode to run the walkthrough locally."
                 ),
             })
             await websocket.close(code=1000)
@@ -2000,7 +2000,7 @@ class VoiceLiveService:
             "cached_tokens": meter["cached_tokens"],
             "elapsed_ms": round((time.monotonic() - started) * 1000),
         })
-        await self._safe_send(websocket, {"type": "status", "state": "idle", "detail": "Simulated walkthrough complete."})
+        await self._safe_send(websocket, {"type": "status", "state": "idle", "detail": "Practice call complete."})
 
     async def _run_simulated_text_turn(
         self,

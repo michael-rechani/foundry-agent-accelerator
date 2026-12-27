@@ -133,7 +133,7 @@ enable APIM just to use the internal Lab.
 
    The expected result is the review endpoint URL. An output URL isn't proof of
    authorization or backend connectivity. Complete every live
-   [acceptance gate](#acceptance-gates) with fictional inputs before calling the
+   [acceptance gate](#acceptance-gates) with example inputs before calling the
    route usable. On failure, inspect the policy and backend. Don't broaden caller
    permissions or weaken receipt checks to make the test pass.
 
@@ -208,7 +208,7 @@ terraform -chdir=terraform validate
 The expected result is that Terraform input validation and rendered policy checks
 pass locally. These checks don't contact Azure.
 
-Before calling the route usable, verify it in Azure with fictional input:
+Before calling the route usable, verify it in Azure with example input:
 
 | Test | Expected result |
 | --- | --- |

@@ -700,7 +700,7 @@ export function ArchitectureFlowView({
               </span>
               {isSimulatedTrace && (
                 <span className="arch-sim-badge is-inline">
-                  Simulated walkthrough
+                  Guided walkthrough
                 </span>
               )}
               <span>{activeDiagnosis.headline}</span>
@@ -870,18 +870,18 @@ export function ArchitectureFlowView({
             <section
               className="arch-panel"
               aria-label={
-                activeDiagnosis ? 'Traced request hops' : 'Simulated flow steps'
+                activeDiagnosis ? 'Traced request hops' : 'Example flow steps'
               }
             >
               <div className="arch-panel-head">
                 <h2 className="arch-panel-title">
                   {activeDiagnosis
                     ? 'Traced Request Hops'
-                    : 'Simulated Flow Steps'}
+                    : 'Example Flow Steps'}
                 </h2>
                 <span className="arch-orient-tag">
                   {isSimulatedTrace
-                    ? 'Simulated walkthrough'
+                    ? 'Guided walkthrough'
                     : activeDiagnosis
                       ? 'Inferred path'
                       : 'Illustrative'}

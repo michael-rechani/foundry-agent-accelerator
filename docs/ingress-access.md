@@ -88,7 +88,7 @@ terraform -chdir="workbench\infra" output -raw internal_ip
 
 > [!WARNING]
 > By default (`entra_auth_enabled = false`), the Lab has no end-user login and
-> shares saved records—use fictional data only. Enable opt-in
+> shares saved records—use example data only. Enable opt-in
 > [Microsoft Entra sign-in](agent-creation.md#microsoft-entra-sign-in-opt-in)
 > (`entra_auth_enabled = true`) and verify tenant/record boundaries before
 > onboarding independent users. A WAF, Private Link, or managed identity doesn't
@@ -114,7 +114,7 @@ presenter-only decision is recorded in [#103](https://github.com/michael-rechani
 
 | Mode | Requirements |
 | --- | --- |
-| Private shared demonstration (default) | Trusted operators only, private routing/DNS/source rules, fictional inputs, shared-record notice (**Privacy & billing** in Chat). No end-user login or per-user isolation. |
+| Private shared demonstration (default) | Trusted operators only, private routing/DNS/source rules, example inputs, shared-record notice (**Privacy & billing** in Chat). No end-user login or per-user isolation. |
 | Opt-in Microsoft Entra sign-in (`entra_auth_enabled = true`) | Container Apps EasyAuth (secretless OIDC or Key Vault client secret), creator allowlists, `created_by` attribution, and per-owner (`owner:<oid>`) saved chats. Verified live in `westus3` dev Lab ([#278](https://github.com/michael-rechani/foundry-agent-accelerator/issues/278)); created-agent setups stay shared. |
 | Confidential multi-user production | Adds per-agent least-privilege identities, tamper-evident auditing, and customer-data governance beyond the sample Lab. |
 
@@ -229,24 +229,24 @@ For broader access, require authentication ([Container Apps built-in auth][aca-a
 - [ ] **No unsafe replay:** Never auto-retry `POST` inference, save, or review-start requests; check persisted state first.
 - [ ] **Streaming (SSE):** `POST /api/reviews` streams SSE when `Accept: text/event-stream` (not `q=0`) with JSON fallback. Pre-flight checks return standard JSON HTTP errors before streaming starts; once streaming, the backend sets `Cache-Control: no-cache, no-store, no-transform` and `X-Accel-Buffering: no`, emits `start`/`status`/`delta`/`reset`/`done`/`error` events, and sends `: keepalive` every 15s. Keep edge response buffering and compression disabled for `text/event-stream` and verify client disconnect propagation releases admission slots.
 - [ ] **Caching:** Disable initially; never cache `/api/*`, auth, transcripts, or personalized responses. Cache only reviewed fingerprinted static assets.
-- [ ] **WAF:** Run managed rules in Prevention mode and tune narrowly against fictional 64 KiB requests; never disable body inspection wholesale. WAF is not a prompt-injection defense.
+- [ ] **WAF:** Run managed rules in Prevention mode and tune narrowly against example 64 KiB requests; never disable body inspection wholesale. WAF is not a prompt-injection defense.
 - [ ] **Diagnostics:** Preserve correlation IDs; log metadata only, never prompts, tokens, or cookies.
 - [ ] **Health:** Probe `GET /healthz` (process health only—never `HEAD` or a billable agent call). Dependency readiness lives separately at `/api/health/dependencies`.
 - [ ] **Scaling & failover:** The Lab runs one replica with process-local admission slots and background review tasks. A global edge does not make it active-active; scaling out requires shared state/admission design.
 
 ## Acceptance checks before publishing the URL
 
-Test with fictional data from intended and unintended networks. For private demos without sign-in, record auth/authz as **not implemented** and don't present the app as multi-user ready.
+Test with example data from intended and unintended networks. For private demos without sign-in, record auth/authz as **not implemented** and don't present the app as multi-user ready.
 
 | Check | Required result |
 | --- | --- |
 | DNS & TLS | Browser reaches listener; gateway resolves private origin; certs validate on both hops. |
 | Origin isolation | Direct public origin access fails; edge path succeeds; any admin bypass is documented. |
-| Private-demo boundary | Only approved private sources reach the app; public ingress closed; **Privacy & billing** note visible; fictional inputs only. |
+| Private-demo boundary | Only approved private sources reach the app; public ingress closed; **Privacy & billing** note visible; example inputs only. |
 | Auth (broader access) | Anonymous requests denied; sign-in/out use frontend domain without redirect loops. |
 | Authz (broader access) | Users cannot read others' records or invoke unauthorized agents (implementation gate). |
 | Host & origin checks | Approved requests succeed; unapproved `Host`/`Origin` values rejected. |
-| Frontend & chat | Assets load, `/api/config` returns catalog, fictional `POST /api/reviews` completes with receipts. |
+| Frontend & chat | Assets load, `/api/config` returns catalog, example `POST /api/reviews` completes with receipts. |
 | History & reviews | Save/reopen/update work; ETag `409` conflicts aren't cached or retried. |
 | Long request & failure | Representative slow review succeeds; timeouts/errors fail visibly without `POST` replay. |
 | Cache & logging | No API/auth/private data cached or logged; correlation IDs trace cleanly. |

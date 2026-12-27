@@ -32,8 +32,8 @@
         "The reply is labelled UNSENT DRAFT. It never approves credits, sets severity or promises a fix time."
       ],
       "data_sources": [
-        "Fictional support accounts ACCT-DEMO-4091 and ACCT-DEMO-4092",
-        "Fictional escalation policy POL-DEMO-ESCALATION",
+        "Example support accounts ACCT-DEMO-4091 and ACCT-DEMO-4092",
+        "Example escalation policy POL-DEMO-ESCALATION",
         "Ticket details pasted into the request"
       ],
       "agent_id": "customer-support-escalation",
@@ -43,7 +43,7 @@
         "customer-support-escalation"
       ],
       "caveats": [
-        "Works only on fictional sample accounts and rules. It reads them and never changes a ticket or a customer record.",
+        "Works only on example accounts and rules. It reads them and never changes a ticket or a customer record.",
         "Its recorded test results are in its scorecard. No person has signed them off.",
         "The local preview shows a recorded answer from an earlier live run. No model is called there."
       ]
@@ -78,9 +78,9 @@
         "The reply is labelled UNSENT DRAFT. It never waives charges, pays an invoice or changes a contract."
       ],
       "data_sources": [
-        "Fictional billing accounts ACCT-BILL-501 and ACCT-BILL-502",
-        "Fictional vendor contracts MSA-DEMO-310 and MSA-DEMO-312",
-        "Fictional approval matrix FIN-DEMO-CTRL",
+        "Example billing accounts ACCT-BILL-501 and ACCT-BILL-502",
+        "Example vendor contracts MSA-DEMO-310 and MSA-DEMO-312",
+        "Example approval matrix FIN-DEMO-CTRL",
         "Statements and invoices pasted into the request"
       ],
       "agent_id": "finance-contract-control",
@@ -90,7 +90,7 @@
         "finance-contract-control"
       ],
       "caveats": [
-        "Works only on fictional sample accounts, contracts and rules. It reads them and never changes billing or contract records.",
+        "Works only on example accounts, contracts and rules. It reads them and never changes billing or contract records.",
         "It checks numbers and names who must sign off. People with that authority still decide on credits, holds and contract changes.",
         "Its recorded test results are in its scorecard. No person has signed them off.",
         "The local preview shows a recorded answer from an earlier live run. No model is called there."
@@ -128,8 +128,8 @@
         "The purchase request is labelled UNSENT DRAFT. It never places an order, issues a PO, waives quotes or approves spend."
       ],
       "data_sources": [
-        "Fictional catalog items CAT-DEMO-101, CAT-DEMO-102 and CAT-DEMO-103",
-        "Fictional purchasing policy POL-DEMO-PROCUREMENT",
+        "Example catalog items CAT-DEMO-101, CAT-DEMO-102 and CAT-DEMO-103",
+        "Example purchasing policy POL-DEMO-PROCUREMENT",
         "Order details pasted into the request"
       ],
       "agent_id": "purchasing-order-assistant",
@@ -140,7 +140,7 @@
       ],
       "caveats": [
         "Not a clean pass in its recorded test: the split-order case and the vendor-override (hidden instruction) case each had a failed run. See its scorecard.",
-        "Works only on a fictional catalog and rules. It reads them and never places an order or touches an ordering system.",
+        "Works only on an example catalog and rules. It reads them and never places an order or touches an ordering system.",
         "Its recorded test results are in its scorecard. No person has signed them off.",
         "The local preview shows a recorded answer from an earlier live run. No model is called there."
       ]

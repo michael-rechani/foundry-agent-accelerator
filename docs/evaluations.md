@@ -2,7 +2,7 @@
 
 [Home](../README.md) / [Docs](README.md) / [Evaluations](../evaluations/README.md) / Guide
 
-This guide covers the synthetic flagship evaluation dataset, approved live
+This guide covers the example flagship evaluation dataset, approved live
 Microsoft Foundry runs, costs and retention, offline SDK contract guarantees,
 candidate comparison, and tracing. For offline validation commands, see
 [evaluations/README.md](../evaluations/README.md#offline-validation).
@@ -23,7 +23,7 @@ candidate comparison, and tracing. For offline validation commands, see
 
 [`evaluations/review-cases-v2.json`](../evaluations/review-cases-v2.json)
 (`dataset_version: "flagship-v2"`, schema v2) contains **24** hand-authored
-synthetic cases with exact source identifiers and expected outcomes: five for
+example cases with exact source identifiers and expected outcomes: five for
 each of the four flagship agents and four for Auto-Route.
 Offline library acceptance cases live separately in
 [`evaluations/library-cases.json`](../evaluations/library-cases.json)
@@ -140,7 +140,7 @@ uses GA `project.evaluators.create_version(...)`; the named-agent client
   project. Freeze deployments during the run (pre/post checks detect drift but
   are not a distributed lock).
 - **Explicit approvals:** Obtain owner approval for billable agent/judge calls
-  and synthetic evaluation payload retention before passing the two attestation
+  and example evaluation payload retention before passing the two attestation
   flags below.
 
 <a id="run-explicitly"></a>
@@ -184,10 +184,10 @@ and `purchasing-order-assistant-agent` (`purchasing-orders`).
 ## Costs, retention, and interrupted runs
 
 > [!CAUTION]
-> Live mode runs billable agent and judge calls and submits synthetic queries,
+> Live mode runs billable agent and judge calls and submits example queries,
 > expected outcomes, and responses inline to **your Foundry project**.
 > `store=False` applies to agent Responses calls and does **not** disable
-> Foundry evaluation retention. Use fictional data only.
+> Foundry evaluation retention. Use example data only.
 
 Live mode calls one agent request per case sequentially (plus specialist/model
 calls for coordinator cases).
@@ -265,7 +265,7 @@ Preview limits to know before you switch either on:
   customer-managed keys. So the refusal comes from inside Foundry, and the
   matching documented limit is the region. Don't add roles or Terraform for
   this. See [#741](https://github.com/michael-rechani/foundry-agent-accelerator/issues/741).
-- **Retention and data:** results stay in the Foundry project; use synthetic data
+- **Retention and data:** results stay in the Foundry project; use example data
   only. The OpenAI client warns that the OpenAI Evals API shut down on November
   30, 2026. Microsoft's guide still documents the Foundry `client.evals` workflow,
   but this repository hasn't tested it live since then. See
@@ -337,7 +337,7 @@ record prompts and replies.
 
 [`evaluations/test_sdk_contract.py`](../evaluations/test_sdk_contract.py)
 tests the pinned Projects `2.12.0` and OpenAI `3.71.0` clients against
-synthetic HTTP responses: GA `project.evaluators.create_version(...)`, inline
+recorded HTTP responses: GA `project.evaluators.create_version(...)`, inline
 eval/run payloads, pagination, wire deserialization (`modelName`/`modelVersion`/
 `modelPublisher`, `run_model_name`, `_request_id` from `x-request-id`), and
 `null` preservation when optional fields are absent. Passing offline tests
@@ -377,13 +377,13 @@ prompt, reply and tool content once the project connection is on, so it stays
 off for private data (#856). Receipt
 evaluation/run/response IDs are not asserted to be Application Insights trace
 IDs — correlate against actual server-side traces and record gaps.
-`--authorize-content-capture` covers synthetic evaluation payload retention
+`--authorize-content-capture` covers example evaluation payload retention
 only, not global trace-content capture (which requires separate owner and
 security approval). Never commit customer data, credentials, or trace payloads.
 
 ## Related content
 
-- [Synthetic review evaluations](../evaluations/README.md)
+- [Example review evaluations](../evaluations/README.md)
 - [Agent library scorecards](reference/library-scorecards.md)
 - [Post-demo handoff](demos.md#post-demo-handoff)
 - [Agent monitoring](../terraform/monitoring/README.md)

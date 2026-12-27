@@ -19,10 +19,10 @@
 
 ## Safety checklist
 
-- [ ] Uses fictional data only. No customer, personal, or health information.
+- [ ] Uses example data only. No customer, personal, or health information.
 - [ ] No credentials, Terraform state, saved plans, or tfvars are committed.
-- [ ] Template lookups stay simulated and read-only, and nothing implies a
-      connection to customer systems.
+- [ ] Template lookups stay read-only with built-in example records, and
+      nothing implies a connection to customer systems.
 - [ ] Resource names, catalog IDs, routes, and Terraform state ownership are
       preserved, or the migration is explained below.
 - [ ] Any new Azure resources or model calls and their cost impact are noted

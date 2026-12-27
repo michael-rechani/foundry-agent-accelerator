@@ -168,7 +168,7 @@ See [Observability integration (Azure AI Observatory)](../../docs/observability-
    the state backend.
 2. Confirm the project connection is `AppInsights` with
    `ProjectManagedIdentity` authentication.
-3. Send a synthetic request with a unique non-sensitive marker. After ingestion,
+3. Send a test request with a unique non-sensitive marker. After ingestion,
    query the trace by response/operation ID. Confirm spans, timings, status, and
    token counts are present, and that prompt, response, and tool-content fields
    and the marker are absent from telemetry. Exercise delegation too, so tool
@@ -178,7 +178,7 @@ See [Observability integration (Azure AI Observatory)](../../docs/observability-
    and `ToolCallResult` are empty. Don't assume that any row means a leak or
    that a protected table means content exclusion. With the project connection
    on, expect `responsesapi` rows to contain the marker; that is the #856
-   behavior, so use fictional data only. With
+   behavior, so use example data only. With
    [protected trace content](#protected-trace-content-preview), the marker
    should appear only in `AppGenAIContent`. A standard Log Analytics Reader
    should get zero rows from that table, and a privileged reader should see the

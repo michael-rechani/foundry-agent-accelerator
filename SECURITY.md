@@ -23,7 +23,7 @@ suspected vulnerability.
 Include as much of the following as you can:
 
 - The affected file, component, or Terraform root.
-- Steps to reproduce, using fictional data only.
+- Steps to reproduce, using example data only.
 - The impact you expect, such as data exposure or privilege escalation.
 - Any suggested fix or mitigation.
 
@@ -46,7 +46,7 @@ These documented design limits aren't vulnerabilities on their own:
   [Microsoft Entra sign-in](docs/agent-creation.md#microsoft-entra-sign-in-opt-in)
   adds per-user sign-in, creator allowlists, and owner-scoped saved history
   while keeping created-agent setups shared.
-- Template lookup tools use simulated, read-only data.
+- Template lookup tools return built-in, read-only example records.
 
 See the [agent governance and risk map](docs/governance.md) for the full list
 of controls, gaps, and limitations.

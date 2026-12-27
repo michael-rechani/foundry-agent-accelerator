@@ -275,7 +275,7 @@ To re-verify after an SDK or Foundry service change (with environment-owner
 approval, since created agents bill until deleted):
 
 1. Confirm the Lab identity holds only **Foundry User** on the Foundry project.
-2. Create one fictional agent in the Lab, invoke it (`POST /api/reviews`), and delete it.
+2. Create one test agent in the Lab, invoke it (`POST /api/reviews`), and delete it.
 3. Confirm `0` created agents remain in the Lab and Foundry.
 
 If publication returns [`operator_permissions_required`](agent-creation.md#troubleshooting)

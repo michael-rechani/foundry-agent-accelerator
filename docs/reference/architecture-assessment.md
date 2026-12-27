@@ -17,7 +17,7 @@ onboarding checklist.
 
 | Decision | Recommendation | Why it matters |
 | --- | --- | --- |
-| Demonstration scope | Start with one fictional scenario, expected findings, and a human-decision boundary. | Four scenarios don't require four independent agents. |
+| Demonstration scope | Start with one example scenario, expected findings, and a human-decision boundary. | Four scenarios don't require four independent agents. |
 | Agent type | Choose the least complex supported Foundry capability that meets the example requirement. | A hosted coordinator is useful for custom code and delegation, but it shouldn't be the default for every agent. |
 | Platform ownership | Keep infrastructure declarative and keep agent releases separate from Terraform. | The sample already has separate platform, Lab, Bastion, and monitoring roots with their own state. |
 | Data and identity | Validate permissions, retention, tracing content, and private connectivity before adopting a capability. | A working connection or public service feature doesn't prove this repository has validated it. |
@@ -40,11 +40,11 @@ onboarding checklist.
 
 ## Demonstration first
 
-Start with [one scenario](../demos.md), fictional inputs, expected findings, and a
+Start with [one scenario](../demos.md), example inputs, expected findings, and a
 clear human-decision boundary. Casework and application completeness reuse the
 prebuilt agents. **Preview** proposal coverage reuses application review.
 Business-request triage isn't included, and
-review-specialist routing can't stand in for simulated request routing and
+review-specialist routing can't stand in for business-request routing and
 human approval.
 
 The primary path excludes live customer-system connections, Microsoft 365,
@@ -172,7 +172,7 @@ or integration.
 | Tools and knowledge | Custom specialist function tools, plus connected backing Search. An optional, flag-gated case-agent lookup is off by default and runs only as a small sample pilot in the dev Lab ([knowledge retrieval design](../knowledge-retrieval.md)). | Managed tools, versioned toolboxes, Model Context Protocol (MCP) or OpenAPI integrations, and Search retrieval. | Prefer a supported native integration when permissions and private connectivity fit. Keep domain-specific code in the agent. |
 | Conversation state | Explicitly saved shared Cosmos DB transcripts; bounded history resubmitted with `store=False`. | Managed conversations and sessions. | Preserve current behavior until retention and authorization are decided. Avoid silently enabling a second transcript store. |
 | Long-running work | Optional review records with local background tasks and interruption reporting. | Background Responses and separately configured resilient execution. | Evaluate native recovery first when an example needs it. Background acceptance alone isn't durable recovery or exactly-once side effects. |
-| Quality and diagnostics | Unit and browser tests, deployment smoke checks, opt-in fictional Foundry evaluations, metadata logs, and session timings. | Agent tracing, Application Insights integration, and evaluations. | Keep test cases and acceptance thresholds in source. Use Foundry for evaluation and diagnostic analysis, not a new Lab dashboard. |
+| Quality and diagnostics | Unit and browser tests, deployment smoke checks, opt-in Foundry evaluations with example data, metadata logs, and session timings. | Agent tracing, Application Insights integration, and evaluations. | Keep test cases and acceptance thresholds in source. Use Foundry for evaluation and diagnostic analysis, not a new Lab dashboard. |
 | Customer access | Private Lab with shared records by default (`entra_auth_enabled = false`), plus opt-in Microsoft Entra ID sign-in (EasyAuth), creator allowlists, and owner-scoped saved history while keeping created agents shared. | Agent Entra identities, RBAC, supported publishing, and channel integrations. | Agent identity doesn't authorize individual Lab users. Enable user sign-in and separately scoped authorization before confidential multi-user use. |
 
 The existing [component map](../architecture.md#component-interactions) remains the
@@ -217,7 +217,7 @@ Reuse it only for examples that need that delegation pattern.
 Generalize behavior only when another example demonstrates a real shared need.
 
 The [evaluation suite](../../evaluations/README.md) implements the first
-quality-gate slice: versioned fictional inputs, deterministic delegation checks,
+quality-gate slice: versioned example inputs, deterministic delegation checks,
 a hand-authored Foundry rubric, and metadata-only local receipts. Live evaluation
 is opt-in on a staging stack. It doesn't change production routes.
 
@@ -227,7 +227,7 @@ is opt-in on a staging stack. It doesn't change production routes.
 
 These are repository pins and implementation choices. They don't claim that
 every live combination has been validated in every region. Offline tests
-exercise fixtures, API contracts, and mocked transports. They don't prove model
+exercise fixtures, API contracts, and stubbed transports. They don't prove model
 quality, live routing, permissions, trace collection, or production suitability.
 
 | Surface | Repository baseline | Evidence and remaining validation |
@@ -276,7 +276,7 @@ generator is required yet.
 
 1. [ ] **Define the purpose.** Name the audience, task, and concrete successful
    outcome. Include what the agent must not decide or do.
-2. [ ] **Prepare inputs and demonstrations.** Include a realistic fictional
+2. [ ] **Prepare inputs and demonstrations.** Include a realistic example
    input, expected result, and one missing-information or failure case. Never
    commit customer records.
 3. [ ] **Choose the Foundry capability.** Decide between prompt agent, hosted
@@ -335,7 +335,7 @@ The remaining architecture decisions can be worked out from those examples.
   and configuration.
 - **Production scaling:** user authorization, delivered alerts, durable work
   ownership where required, and restore tests remain gates. They don't all need
-  to become prerequisites for a fictional-data demonstration.
+  to become prerequisites for an example-data demonstration.
 
 ## Related content
 

@@ -217,7 +217,7 @@ test('spoken request shows a structured diff with simulated vs connected badges,
     'renewal rules',
     'Salesforce',
   ])
-  await expect(diff).toContainText('Simulated (read-only)')
+  await expect(diff).toContainText('Built-in sample (read-only)')
   await expect(diff).toContainText('Connected (not enabled in Lab)')
   await expect(diff).toContainText(
     'External systems aren’t connected in this Lab — recorded as lookup notes.',

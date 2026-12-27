@@ -123,7 +123,7 @@ describe('proposeVoiceSpecEdit — structured diffs and capability tags', () => 
     assert.equal(addedRules.kind, 'add')
     assert.equal(addedRules.added, 'renewal rules')
     assert.equal(addedRules.capability, 'simulated')
-    assert.equal(addedRules.capabilityLabel, 'Simulated (read-only)')
+    assert.equal(addedRules.capabilityLabel, 'Built-in sample (read-only)')
 
     assert.equal(addedSalesforce.kind, 'add')
     assert.equal(addedSalesforce.added, 'Salesforce')

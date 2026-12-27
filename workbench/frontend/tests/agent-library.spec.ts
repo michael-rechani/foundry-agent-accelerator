@@ -53,7 +53,7 @@ test('browsing root, library, disabled Evaluate and voice keeps settings unchang
     'false',
   )
   await expect(page.getByTestId('voice-availability-badge')).toHaveText(
-    'Sample call (simulated)',
+    'Practice mode',
   )
   await expect(
     page.getByRole('button', { name: 'Start live mic call' }),

@@ -44,7 +44,7 @@ deployment.
 ## Multi-industry adaptation matrix
 
 The same four archetypes cover everyday public- and private-sector workflows by
-swapping only domain nouns, synthetic lookup fixtures, and sample inputs.
+swapping only domain nouns, example lookup fixtures, and sample inputs.
 
 | Flagship archetype | Public Sector & Healthcare | Retail, E-Commerce & SaaS | FinServ & Insurance | Manufacturing, Energy & Logistics |
 | --- | --- | --- | --- | --- |
@@ -58,7 +58,7 @@ swapping only domain nouns, synthetic lookup fixtures, and sample inputs.
 Tailor any flagship for a customer call in under a day without weakening safety
 controls or deterministic math:
 
-- **Swap only the domain layer:** Replace synthetic lookup fixtures in
+- **Swap only the domain layer:** Replace example lookup fixtures in
   `workbench/agent_runtime/demo_tools.py`, sample prompts (`sample_input` and
   `docs/demo-inputs/<id>.txt`), and domain nouns in instructions (keep voice
   instructions `< 3,500` chars). Never use real customer PII, credentials, or

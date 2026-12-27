@@ -157,7 +157,7 @@ export function ArchitectureInspector({
             >
               <div className="arch-timing-head">
                 <span>
-                  {isSimulatedTrace ? 'Simulated turn timings' : 'Turn timings'}
+                  {isSimulatedTrace ? 'Example turn timings' : 'Turn timings'}
                 </span>
                 <span>
                   {(activeMeasurement.timings.totalMs / 1000).toFixed(1)}s total

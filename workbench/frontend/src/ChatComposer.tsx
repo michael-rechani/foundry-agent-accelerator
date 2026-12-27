@@ -471,7 +471,7 @@ export function ChatComposer({
             <details>
               <summary>Privacy &amp; billing</summary>
               <p>
-                Use fictional data; sample agents don&apos;t connect to your
+                Use example data; sample agents don&apos;t connect to your
                 systems.
               </p>
               <p>Live replies use Foundry models and may incur charges.</p>

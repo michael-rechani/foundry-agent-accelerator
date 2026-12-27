@@ -5,7 +5,7 @@
 The library describes the four built flagship agents in plain words, so a
 person can browse what agents can do before trying one. It holds only agents
 that exist in this repo, with their own prompts, tools and recorded test
-results. It has no ideas or mock-ups. All data is fictional.
+results. It has no ideas or concept sketches. It uses example data only.
 
 The data is [`workbench/use_case_library.json`](../workbench/use_case_library.json).
 Its fields are described in
@@ -18,7 +18,7 @@ checked by `workbench/use_case_library.py`.
 | --- | --- |
 | `title`, `category`, `problem`, `who_asks` | What the use case is and who asks for it |
 | `example_prompts` | The agent's real prompts from `agents.json`, word for word |
-| `features_shown`, `tools`, `data_sources` | What it uses. The data is fictional |
+| `features_shown`, `tools`, `data_sources` | What it uses. All of it is example data |
 | `what_to_notice` | Behaviour that is already documented in the repo |
 | `caveats` | Honest limits, including test results that were not clean |
 | `agent_id`, `scorecard_ref`, `recorded_answer_keys`, `dataset_refs` | Links to the agent, its scorecard, its recorded answer and its Experiments datasets (empty until a dataset exists) |

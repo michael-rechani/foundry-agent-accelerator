@@ -250,7 +250,7 @@ export function OperationsView({
       label: authExpired ? 'Sign-in expired' : 'Ready',
       detail: authExpired
         ? 'Your Microsoft Entra sign-in session expired. Refresh the page to sign in again and resume live probes.'
-        : 'Inferred from this browser session — this page loaded normally (not an external synthetic probe).',
+        : 'Inferred from this browser session — this page loaded normally (not an external probe).',
     },
     {
       name: 'Foundry connection',

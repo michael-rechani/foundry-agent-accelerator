@@ -1603,7 +1603,7 @@ describe('live troubleshooting diagnostics', () => {
     })
     assert.match(
       simReport,
-      /\*\*Mode\*\*: Simulated walkthrough \(not a real Azure request\)/,
+      /\*\*Mode\*\*: Guided walkthrough \(not a live Azure request\)/,
     )
     assert.match(simReport, /tool_ms=185/)
     assert.match(simReport, /foundry_ms=1180/)
@@ -1642,7 +1642,7 @@ describe('live troubleshooting diagnostics', () => {
       'streamlined',
     )
 
-    // Simulated fault walkthrough (429): label must be "Simulated walkthrough" with no live probeMeta/agentProbes
+    // Simulated fault walkthrough (429): label must be "Guided walkthrough" with no live probeMeta/agentProbes
     const rateWalkthrough = getGuidedWalkthrough('rate-limit-429')!
     const rateDiag = diagnoseGuidedWalkthrough(rateWalkthrough, 'streamlined')
     const simFaultNode = getNodeDiagnostic('router', liveOverview, rateDiag, {
@@ -1651,7 +1651,7 @@ describe('live troubleshooting diagnostics', () => {
     assert.equal(simFaultNode.status, 'error')
     assert.equal(simFaultNode.statusLabel, 'Failing')
     assert.equal(simFaultNode.probeKind, 'inferred')
-    assert.equal(simFaultNode.probeLabel, 'Simulated walkthrough')
+    assert.equal(simFaultNode.probeLabel, 'Guided walkthrough')
     assert.equal(simFaultNode.probeMeta, undefined)
     assert.equal(simFaultNode.agentProbes, undefined)
     assert.match(simFaultNode.summary, /model-router hit rate limits/i)
@@ -1682,7 +1682,7 @@ describe('live troubleshooting diagnostics', () => {
     assert.equal(simHealthyNode.status, 'healthy')
     assert.equal(simHealthyNode.statusLabel, 'Healthy')
     assert.equal(simHealthyNode.probeKind, 'inferred')
-    assert.equal(simHealthyNode.probeLabel, 'Simulated walkthrough')
+    assert.equal(simHealthyNode.probeLabel, 'Guided walkthrough')
     assert.equal(simHealthyNode.probeMeta, undefined)
     assert.equal(simHealthyNode.agentProbes, undefined)
     assert.match(simHealthyNode.summary, /Healthy end-to-end reply/i)

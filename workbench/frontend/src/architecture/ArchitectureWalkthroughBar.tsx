@@ -60,7 +60,7 @@ export function ArchitectureWalkthroughBar({
       </div>
       {isSimulatedTrace && (
         <div className="arch-sim-controls">
-          <span className="arch-sim-badge">Simulated walkthrough</span>
+          <span className="arch-sim-badge">Guided walkthrough</span>
           <button
             type="button"
             className="arch-btn arch-btn-ghost"

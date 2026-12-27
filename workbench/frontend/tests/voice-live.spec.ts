@@ -99,7 +99,7 @@ test('opens Voice Live from the Agent library, switches agents, and fits desktop
     page.getByRole('heading', { level: 1, name: 'Voice Live Studio' }),
   ).toBeVisible()
   await expect(page.getByTestId('voice-availability-badge')).toContainText(
-    'Sample call (simulated)',
+    'Practice mode',
   )
   await expect(page.locator('.voice-header-copy')).toContainText(
     'Live voice is not enabled here.',
@@ -157,7 +157,7 @@ for (const live of [false, true]) {
       'false',
     )
     await expect(page.getByTestId('voice-availability-badge')).toHaveText(
-      live ? 'Live Foundry Voice' : 'Sample call (simulated)',
+      live ? 'Live Foundry Voice' : 'Practice mode',
     )
     await expect(
       page.getByText('Live voice is not enabled here.', { exact: false }),
@@ -700,7 +700,7 @@ test('falls back cleanly when /api/voice/config returns 404 and runs local simul
 }) => {
   await openVoiceStudio(page, { voiceConfig: '404' })
   await expect(page.getByTestId('voice-availability-badge')).toContainText(
-    'Sample call (simulated)',
+    'Practice mode',
   )
   await page.getByRole('button', { name: 'Play sample call' }).click()
   await expect(page.getByLabel('Live transcript')).toContainText(
@@ -965,7 +965,7 @@ test('keeps newly selected voice agent after opening from the Agent library and 
   const privacy = page.locator('.composer-privacy details')
   await expect(privacy).not.toHaveAttribute('open', '')
   await expect(privacy).toContainText(
-    "Use fictional data; sample agents don't connect to your systems.",
+    "Use example data; sample agents don't connect to your systems.",
   )
   await openAgentLibrary(page)
   await revealAgentActions(page, 'Purchasing & Orders')
@@ -974,7 +974,7 @@ test('keeps newly selected voice agent after opening from the Agent library and 
     .click()
   await expect(page).toHaveURL(/#voice$/)
   await expect(page.locator('.voice-header')).toContainText(
-    'Use fictional data. No connection to your systems.',
+    'Use example data. No connection to your systems.',
   )
   await expect(
     page.getByRole('button', { name: /Purchasing & Orders/ }),

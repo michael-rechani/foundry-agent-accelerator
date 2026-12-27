@@ -287,8 +287,8 @@ history must stay separate.
    AMPLS private endpoint. Verify the Lab revision has both settings, then check
    `GET /api/evaluate/trends` in the authenticated Lab session (with its usual
    `X-Workbench-Request: 1` header) for `telemetryStatus: "connected"`.
-2. With separate approval for model calls, complete one synthetic evaluation
-   using a built-in fictional test set. Query the workspace from the private
+2. With separate approval for model calls, complete one evaluation
+   using a built-in example test set. Query the workspace from the private
    network after ingestion:
 
    ```kusto
@@ -303,7 +303,7 @@ history must stay separate.
    appear before ingestion, so the workspace row is required to verify export.
    After the Lab's one-minute cache expires, confirm the API still reports
    `telemetryStatus: "connected"`.
-3. For Observatory and Foundry tracing, run a few approved fictional turns:
+3. For Observatory and Foundry tracing, run a few approved test turns:
    - Auto-Route (`direct`, `multi`, and `clarify`)
    - Native Prompt Agent (`document-intake-prompt-agent`)
    - An MCP-backed tool turn (`purchasing-order-assistant` or preview with MCP)
@@ -315,7 +315,7 @@ history must stay separate.
    - `execute_tool` spans appear with expected `gen_ai.tool.name` values.
    - `model-tokens` panels populate with real provider `gen_ai.response.model`,
      `gen_ai.usage.input_tokens`, and `gen_ai.usage.output_tokens`.
-   - `AppGenAIContent` count is `0` (and zero synthetic prompt/reply markers
+   - `AppGenAIContent` count is `0` (and zero test prompt/reply markers
      appear anywhere in `AppRequests`, `AppDependencies`, or `AppTraces`).
 5. If Grafana is configured, open **Troubleshoot** (`/#architecture`)
    in the Lab and verify the **Open Observatory** button opens your Grafana
@@ -336,7 +336,7 @@ end to end yet.
 | Grafana's managed private endpoint to the AMPLS can be created and approved. | **Not tested** | Needs an approved `azure-ai-observability` apply and a manual approval of the pending connection. |
 | Grafana can run a KQL query against the workspace through that endpoint, with **Log Analytics Reader** only. | **Not tested** | Needs a live check after the endpoint shows **Approved**. |
 | The AMPLS access mode (`Open` or `PrivateOnly`) and private DNS zones allow Grafana's queries without opening public query. | **Not tested** | Check the AMPLS query access mode and DNS in the target subscription. |
-| Hosted-agent and Prompt Agent turns land in `AppRequests` and `AppDependencies` with the `gen_ai.*` attributes the queries expect. | **Not tested** | Needs synthetic turns and the queries below. |
+| Hosted-agent and Prompt Agent turns land in `AppRequests` and `AppDependencies` with the `gen_ai.*` attributes the queries expect. | **Not tested** | Needs test turns and the queries below. |
 
 Do not turn public query access on to get around a failure here. If the
 private path does not work, stop and ask the environment owner.
@@ -354,7 +354,7 @@ After the live deployment, confirm these in
     `AppGenAIContent` has no content.
   - `telemetry-freshness.kql`: new turns arrive within a few minutes.
   - `agent-latency.kql`, `tool-performance.kql`, `agent-failure-rate.kql`,
-    `agent-runs.kql`, and `model-tokens.kql`: the panels show the synthetic
+    `agent-runs.kql`, and `model-tokens.kql`: the panels show the test
     turns, with real token counts.
 - **Attributes the queries use:** `gen_ai.operation.name` (`invoke_agent`,
   `execute_tool`), `gen_ai.agent.name`, `gen_ai.tool.name`,

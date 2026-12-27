@@ -447,7 +447,7 @@ export function VoiceLiveWorkspace({
     if (!trimmed) return
     setTypedTurn('')
     if (session.active && connectionRef.current) {
-      // The simulated server runs one turn at a time; end the running one before starting another.
+      // The practice-mode server runs one turn at a time; end the running one before starting another.
       if (callModeRef.current === 'simulate') handleInterrupt()
       playerRef.current?.flush()
       speechRef.current.cancel()
@@ -530,13 +530,13 @@ export function VoiceLiveWorkspace({
             <h1>Voice Live Studio</h1>
             <p>
               Talk to an agent in real time, or play a sample call to see live
-              checks and handoff notes. Use fictional data. No connection to
-              your systems.
+              checks and handoff notes. Use example data. No connection to your
+              systems.
             </p>
             {!configLoading && !config.live_available && (
               <p>
-                Live voice is not enabled here. Play a simulated sample call
-                without using your microphone.
+                Live voice is not enabled here. Play a practice call without
+                using your microphone.
               </p>
             )}
           </div>
@@ -554,7 +554,7 @@ export function VoiceLiveWorkspace({
             ) : (
               <>
                 <AudioLines size={14} aria-hidden="true" />
-                <span>Sample call (simulated)</span>
+                <span>Practice mode</span>
               </>
             )}
           </div>

@@ -61,7 +61,7 @@ Ask for approval first. A run:
 - needs `azd` with the `azure.ai.agents` extension.
 
 These two agents have no tools, so nothing runs against real systems. If you add
-tools later, give the optimizer fixtures or mocks, because it executes tool calls
+tools later, give the optimizer fixtures or stubs, because it executes tool calls
 on every task.
 
 ## Run, review, ship
