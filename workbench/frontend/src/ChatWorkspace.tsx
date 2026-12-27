@@ -842,6 +842,7 @@ export default function ChatWorkspace() {
           switcherOpen={switcherOpen}
           onSwitcherOpen={setSwitcherOpen}
           isPreview={isPreview}
+          configFailed={!config && !!configError}
           turns={turns}
           characters={limits.characters}
           saving={historyBusy}
@@ -1078,6 +1079,7 @@ export default function ChatWorkspace() {
             agentLabels={Object.fromEntries(
               availableAgents.map((item) => [item.id, item.label]),
             )}
+            onEvaluate={() => setView('evaluate')}
             onOpenRun={({ runId, origin, agent: runAgent }) => {
               setEvaluateAgent(runAgent)
               if (origin === 'reference') {
@@ -1152,6 +1154,7 @@ export default function ChatWorkspace() {
             !!previewOptions.find((item) => item.agent.id === selected)
               ?.inProgress
           }
+          startupFailed={!config && !!configError}
           limits={limits}
           editor={editor}
           bottom={bottom}

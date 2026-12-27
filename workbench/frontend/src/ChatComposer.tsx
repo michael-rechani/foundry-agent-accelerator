@@ -248,7 +248,7 @@ export function ChatComposer({
           aria-label="Message"
           placeholder={
             busy
-              ? 'Waiting for a reply. You can write your next message now.'
+              ? 'Write your next message...'
               : remixName && turnCount === 0
                 ? `Describe how to change ${remixName}...`
                 : plain && turnCount > 0
@@ -445,7 +445,7 @@ export function ChatComposer({
         </div>
       )}
       <div className="composer-foot">
-        {config?.mode !== 'private' && (
+        {config && config.mode !== 'private' && (
           <p className="composer-preview-note">
             {localPreview
               ? 'Local preview makes no model calls. Copy the prompt to use it in a connected Lab.'

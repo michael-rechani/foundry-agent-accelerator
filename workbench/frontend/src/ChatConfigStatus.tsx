@@ -14,7 +14,11 @@ export function ChatConfigStatus({
       ) : (
         <LoaderCircle size={18} className="spin" />
       )}
-      <span>{error || 'Loading workspace configuration...'}</span>
+      <span>
+        {error
+          ? `${error} Retry, or ask the Lab owner if this keeps happening.`
+          : 'Loading workspace configuration...'}
+      </span>
       {error && (
         <button type="button" onClick={onRetry}>
           <RefreshCw size={16} /> Retry

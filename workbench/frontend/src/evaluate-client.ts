@@ -103,7 +103,15 @@ function useLoaded<T>(
       })
       .catch((problem) => {
         if (!abort.signal.aborted)
-          setState({ key, value: null, error: problemText(problem, fallback) })
+          setState({
+            key,
+            value: null,
+            // "busy" words are about starting a run; a read that is turned away is only busy.
+            error:
+              problem instanceof EvaluateError && problem.problem === 'busy'
+                ? `${fallback} The Lab is busy. Try again in a moment.`
+                : problemText(problem, fallback),
+          })
       })
     return () => abort.abort()
     // `parse` and `fallback` are constants of the caller.

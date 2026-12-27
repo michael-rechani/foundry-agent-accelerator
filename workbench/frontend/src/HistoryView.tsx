@@ -80,7 +80,7 @@ export function HistoryView({
         <p role="status">Loading history...</p>
       ) : !chats.length ? (
         <div className="no-data">
-          <p>No saved conversations</p>
+          <p className="no-data-title">No saved conversations</p>
           <p>
             {ownerScoped
               ? 'Choose Save to history in Chat to keep a conversation here. Chats are not saved automatically.'
