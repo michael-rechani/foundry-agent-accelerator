@@ -127,6 +127,8 @@ def _config(entry, index, default_agent, problems, deployed):
             problems.append(f"{where}: router settings need a model-router deployment, not {config['model']!r}")
         elif router.get("profile") is not None and not PIN.fullmatch(str(router["profile"])):
             problems.append(f"{where}: router.profile must be null or 'pin:<model>'")
+        else:
+            config["router"] = {"mode": router.get("mode"), "profile": router.get("profile")}
     models = config["router_models"]
     if not isinstance(models, list) or not all(isinstance(m, str) and DEPLOYMENT_NAME.fullmatch(m) for m in models):
         problems.append(f"{where}: router_models must be a list of model names")
