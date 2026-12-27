@@ -9,6 +9,7 @@ root [`deploy.ps1`](../deploy.ps1) for the staged deployment.
 
 | Script | When to use it |
 | --- | --- |
+| [`start_local_preview.py`](start_local_preview.py) | Build and open the [local Lab preview](../workbench/README.md#local-development) without Azure. |
 | [`install-tools.ps1`](install-tools.ps1) | Install the tools listed in [Tool versions](../docs/tool-versions.md). |
 | [`prepare-fresh-install.ps1`](prepare-fresh-install.ps1) | Write ignored Terraform inputs for a confirmed new installation, after bootstrap. It does not call Azure or deploy resources. |
 | [`migrate-platform-state.ps1`](migrate-platform-state.ps1) | Move fresh-install platform state to its private backend in an approved maintenance window. Follow the [migration runbook](../terraform/README.md#migrate-fresh-install-platform-state). |

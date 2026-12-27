@@ -16,20 +16,19 @@ and cost. The agents use example data and leave decisions to people. This is
 not an official Microsoft product or production software.
 
 **Start without Azure:** open the public [Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/)
-or run the [local Lab preview](workbench/README.md#local-development). Neither
-makes model calls. The maintainers' live Lab is a separate, access-controlled
-deployment: Microsoft Entra sign-in at the Lab, with Azure Front Door Premium
-reaching private Container Apps over Private Link.
+or try the Lab preview locally or in Codespaces. Neither makes model calls.
 
-[![Validation](https://github.com/michael-rechani/foundry-agent-accelerator/actions/workflows/validate.yml/badge.svg)](https://github.com/michael-rechani/foundry-agent-accelerator/actions/workflows/validate.yml)
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/michael-rechani/foundry-agent-accelerator)
+
+[![Validate](https://github.com/michael-rechani/foundry-agent-accelerator/actions/workflows/validate.yml/badge.svg)](https://github.com/michael-rechani/foundry-agent-accelerator/actions/workflows/validate.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/michael-rechani/foundry-agent-accelerator/badge)](https://scorecard.dev/viewer/?uri=github.com/michael-rechani/foundry-agent-accelerator)
+[![Latest release](https://img.shields.io/github/v/release/michael-rechani/foundry-agent-accelerator)](https://github.com/michael-rechani/foundry-agent-accelerator/releases/latest)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![GitHub Codespaces](https://img.shields.io/badge/preview-Codespaces-24292f?logo=github)](https://codespaces.new/michael-rechani/foundry-agent-accelerator)
 &nbsp;·&nbsp;
 [Documentation](docs/README.md)
 &nbsp;·&nbsp;
-[Latest release](https://github.com/michael-rechani/foundry-agent-accelerator/releases)
-&nbsp;·&nbsp;
 [Changelog](CHANGELOG.md)
-&nbsp;·&nbsp;
-[MIT license](LICENSE)
 
 **On this page:** [Get started](#get-started) · [How it works](#how-it-works) · [Why Microsoft Foundry](#why-microsoft-foundry-for-agent-evaluation) · [Sample agents](#explore-four-flagship-stories) · [Deploy to Azure](#deploy-to-azure) · [Scope and limitations](#scope-and-limitations) · [What's included](#whats-included) · [Automated checks](#automated-checks)
 
@@ -46,6 +45,13 @@ reaching private Container Apps over Private Link.
 | [Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/) | Walk through the Azure topology and traffic flows. This is a static GitHub Pages site, not a live Lab. |
 | [Local preview](workbench/README.md#local-development) or [Codespaces](workbench/README.md#github-codespaces) | Open Chat, choose **Try a sample agent**, then **Try example**. The preview shows a labelled recorded answer, not a new one. Publishing and cloud storage are disabled. |
 | [Deployed Lab](#deploy-to-azure) | With approved access, try **Finance & Billing**: it checks a sample agreement, does the arithmetic and leaves an `UNSENT DRAFT`. Live turns are billable. Follow the [demo script](docs/demos.md) for more. |
+
+To run the local preview, install [Python and Node.js](docs/tool-versions.md#run-the-lab-on-your-computer-preview)
+and run this from the repository root:
+
+```sh
+python scripts/start_local_preview.py
+```
 
 <a href="docs/images/screenshots/lab-chat-start-dark.png"><img alt="Chat starts with a message box and two buttons below it: Try a sample agent and Import an agent." src="docs/images/screenshots/lab-chat-start-dark.png"></a>
 
@@ -91,6 +97,10 @@ Terraform and **Azure Verified Modules** deploy the platform and the Lab into
 your Azure subscription. The Lab uses managed identities to call Foundry and
 reach private data services. Front Door is a publicly resolvable edge with a
 private origin, not public ingress on the Container App.
+
+The maintainers' live Lab is a separate, access-controlled deployment: Microsoft
+Entra sign-in at the Lab, with Azure Front Door Premium reaching private
+Container Apps over Private Link.
 
 - **Basic Chat is the default:** one selected agent answers, and the Lab streams
   the reply. Switch to **Auto-Route** to let the Lab choose an enabled
@@ -243,7 +253,7 @@ The repository is **Foundry Agent Accelerator**. The app in `workbench/` is the 
 | Folder | What it contains |
 | --- | --- |
 | [`workbench/`](workbench/) | The Lab: React and TypeScript UI, FastAPI backend, Playwright suite and Lab Terraform |
-| [`hosted-agents/`](hosted-agents/) | Baseline agent, hosted runtime and deploy library, `.agent-bundle.zip` tooling, publish and rollback scripts |
+| [`hosted-agents/`](hosted-agents/) | Baseline agent, hosted runtime and deploy library, `.agent-bundle.zip` tooling, publish and rollback scripts. The four sample agent definitions live in [`workbench/agent_templates/agents/`](workbench/agent_templates/agents/). |
 | [`terraform/`](terraform/) | Private Foundry landing zone (Azure Verified Modules) plus optional runner, identity, monitoring and Bastion roots |
 | [`evaluations/`](evaluations/) | Test cases, offline checks and optional live Foundry evaluations |
 | [Add-ons](addons/README.md) | Optional add-on packages (`knowledge-search`, `code-interpreter`) |
