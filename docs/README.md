@@ -3,7 +3,7 @@
 [Home](../README.md) / Docs
 
 All repository guides grouped by task, plus shared terms and flagship agent
-names. New here? Start with the [README](../README.md), then [Demos](demos.md).
+names. New here? Start with the [README quick start](../README.md#get-started).
 
 **Names used in these guides:** the repository is **Foundry Agent Accelerator**.
 Its browser app is the **Foundry Agent Lab** ("the Lab"). The app's code is in
@@ -13,7 +13,9 @@ the [`workbench/`](../workbench/) folder.
 
 ### Try the samples
 
-For anyone using the Lab with fictional data (no Azure permissions required).
+Start with the [offline preview](../workbench/README.md#local-development) if
+you don't have access to a deployed Lab. The live demo needs approved access
+and makes billable model calls. Both use fictional data.
 
 | Guide | Use it to |
 | --- | --- |
@@ -31,6 +33,7 @@ For operators deploying Azure infrastructure and running the Lab.
 | Guide | Use it to |
 | --- | --- |
 | [Infrastructure](../terraform/README.md) | Deploy platform Terraform, configure Model Router/guardrails, and manage remote state. |
+| [Operator scripts](../scripts/README.md) | Find tool setup, input preparation, state migration and retirement checks. |
 | [The Lab](../workbench/README.md) | Run the Lab locally and find Lab reference docs. |
 | [Deploy the Lab](lab-deployment.md) | Follow the staged fresh-install, Terraform, image build, release, and rollback runbook. |
 | [Zero to your first agent reply](zero-to-first-reply.md) | Go from an Azure subscription to a first reply, stage by stage, with the commands and what each stage needs. |
@@ -63,12 +66,13 @@ For developers extending agents, running evaluations, or customizing the platfor
 | [Agent governance and risk map](governance.md) | Map controls (`lab-baseline` RAI policy, `content_filtered`) and gaps to OWASP Agentic Top 10. |
 | [Evaluations overview](../evaluations/README.md) | Run offline answer-quality tests and check scorecards. |
 | [Evaluations: test cases, live runs, and tracing](evaluations.md) | Review acceptance test cases, staging/cost/retention for live runs, SDK contract, comparison rules, and tracing. |
+| [Lab evaluations](lab-evaluations.md) | Compare saved reports and understand the separate opt-ins for live runs and durable storage. |
 | [Agent Optimizer](agent-optimizer.md) | Improve hosted-agent instructions and model selection behind a review gate. |
 | [Experiments](experiments.md) | Compare agent settings side by side (quality, speed, cost, safety) and get a regression verdict against a baseline. |
 | [Experiments on your own agent](experiments-own-agents.md) | Compare versions of a deployed agent, or two versions of its instructions. |
 | [Cost comparison](../cost-comparison/README.md) | Compare Azure GPU VM costs with Foundry hosted-agent costs. |
 | [Optional integrations](optional-integrations.md) | Review integration paths outside the core demo. |
-| [Add-on package format](addon-package-format.md) | Author, validate, and plan optional add-on packages (including draft knowledge search). |
+| [Add-ons](../addons/README.md) | Browse the optional packages and run their offline checks. |
 | [Knowledge retrieval design](knowledge-retrieval.md) | Review the flag-gated, read-only Azure AI Search lookup pattern (off by default). |
 | [Lab frontend](../workbench/frontend/README.md) | Run, test, and build the React app and catalog snapshot. |
 | [Architecture artwork](images/README.md) | Edit and rebuild the SVG/PNG diagrams. |

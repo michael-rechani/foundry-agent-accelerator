@@ -2,7 +2,7 @@
 
 [Home](../README.md) / The Lab
 
-The Lab is the private browser app in `workbench/`, titled **Foundry Agent
+The Lab is the private desktop web app in `workbench/`, titled **Foundry Agent
 Lab**. Use it to try the prebuilt agents, prepare agents from templates, and
 publish hosted or native Foundry Prompt agents when an operator enables
 creation. It's a React and TypeScript UI on a FastAPI backend, with shared Azure
@@ -16,13 +16,13 @@ Cosmos DB storage.
 
 | Area | What to know |
 | --- | --- |
-| Chat | The default landing page (`/#chat`), including a bare URL or unknown hash. Start with an editable prompt, browse sample agents, or import a blueprint. |
+| Chat | The default landing page (`/#chat`). **Basic Chat** starts with one selected agent. Switch to **Auto-Route** to let the Lab choose among enabled agents. |
 | Evaluate | **Evaluate an agent** (`/#evaluate`, also the legacy `/#start`) offers explicitly gated, cost-capped runs. **Experiments** (`/#experiments`) compares saved reports; **Trends** and **Performance & pricing** are separate tabs. Disabled running is explained before setup, with a link to reference reports. |
-| Agent library | **Agent library** (`/#library`) lists the four cross-sector flagship specialists (**Customer Support**, **Finance & Billing**, **Document Assistant**, **Purchasing & Orders**), **Let the Lab choose** (Auto-route), and published agents, with **Chat**, **Voice** (**Customer Support** and **Purchasing & Orders** only), and **Evaluate** actions. **Chat** (`/#chat`) runs them with **Auto-route** over live Server-Sent Events (`POST /api/reviews`) with JSON fallback. **Voice Live** (`/#voice`) delivers 24 kHz PCM16 speech-to-speech over `WS /api/voice/session` (or simulated calls), with barge-in, verified tool receipts, and `UNSENT DRAFT` handoff cards. |
+| Agent library | **Agent library** (`/#library`) lists four flagship specialists and published agents. Chat streams replies from a deployed Lab. **Voice Live** (`/#voice`) supports Customer Support and Purchasing & Orders, with a simulated mode and an `UNSENT DRAFT` handoff. |
 | Design and publish | **New agent** and the library tabs open **Design in plain English** (`/#build`), which pairs the **Agent designer** with the **Live Agent Canvas** (revisions `Imported`, `v1`, `v2`, …, field/line diffs, draft testing, and drag-and-drop `.agent-bundle.zip` / `.foundry-agent.json` import & remix). **Start from a template** (`/#create`) chooses a flagship template, customizes instructions and model selection, and publishes `lab-demo-...` Foundry agents after operator authorization and cost confirmation. **Published** (`/#created`) tracks status, resumes interrupted setups, opens Chat for enabled agents, or deletes agents after confirmation. |
 | Auto-Route | When at least two standalone specialists are [enabled for Chat](../docs/lab-conversations.md#choose-which-agents-can-answer-in-chat), **Auto-Route** (`agent_id: "auto"`) inspects a short leading excerpt to choose an enabled specialist, coordinate 2–3 in parallel, or ask a clarifying question with specialist chips. Optional triage deployment via `model_router_triage_deployment` / `WORKBENCH_TRIAGE_MODEL`. On a Model Router, triage is pinned to `gpt-4.1-mini` (`WORKBENCH_TRIAGE_ROUTER_MODELS`; empty turns it off). |
 | Diagnostics & Developer tools | Open **Troubleshoot** (`/#architecture` / `/#troubleshoot`, also standalone on [GitHub Pages](https://michael-rechani.github.io/foundry-agent-accelerator/)) directly from the sidebar. Toggle **Developer tools** for a **Diagnostics** group with **Overview** (`/#operations`), **Request log** (`/#logs`), and **Recent chats / Shared history** (`/#history`). |
-| Data & access | Use fictional data only; no live customer-system writes. Shared private Lab by default (`entra_auth_enabled = false`); opt-in [Microsoft Entra sign-in](../docs/agent-creation.md#microsoft-entra-sign-in-opt-in) adds EasyAuth, creator allowlists, and owner-scoped saved history (**Recent chats**). |
+| Data & access | Use fictional data only. The maintainers' Lab uses Front Door and Entra sign-in. A fresh deployment defaults to private access with shared records; opt-in [Entra sign-in](../docs/agent-creation.md#microsoft-entra-sign-in-opt-in) adds creator allowlists and owner-scoped saved history. |
 | Chat limits | Four concurrent turns and 20/min across users, plus per-model-deployment request/token budgets (`WORKBENCH_MODEL_LIMITS` / `model_limits`). See [Model limits](../docs/lab-configuration-and-cost.md#model-limits). |
 
 ## Local development

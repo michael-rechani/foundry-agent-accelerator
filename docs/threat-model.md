@@ -478,9 +478,9 @@ The sample isn't ready for confidential or customer data until, at least:
    has been tested live.
 2. The indirect-attack filter is on and measured, and the injection probes are
    repeated.
-3. Spending has hard caps: `lab_budget`, `model_limits`, and deployment quotas.
-   The Lab's daily turn limits and pause switch help, but they're in memory per
-   replica and aren't a billing cap.
+3. Budget alerts and usage limits are configured and monitored. `lab_budget`
+   alerts but doesn't stop Azure spending. `model_limits`, deployment quotas,
+   the Lab's daily turn limits and the pause switch limit usage, not the bill.
 4. The runner is ephemeral and `lab-deploy` has a required reviewer.
 5. Retention, `created_by`, and tamper-evident audit are decided.
 

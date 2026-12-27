@@ -9,6 +9,8 @@ Verified Modules (`avm-ptn-aiml-ai-foundry` `0.14.0` and optional
 runner, and identity stacks each deploy from their own roots with separate
 remote state files.
 
+- **New deployment:** follow [Zero to your first agent reply](../docs/zero-to-first-reply.md)
+  for the stage order, prerequisites and approval gates.
 - **Names:** Account `foundry-hosted-agents-<base>-<environment>-<unique>`,
   project `hosted-agents-<environment>`.
 - **Architecture alignment:** See

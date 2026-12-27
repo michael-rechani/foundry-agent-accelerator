@@ -5,9 +5,9 @@
 > [!NOTE]
 > **Status:** this runbook is written from the code (Terraform variables, the
 > Lab settings, the hosted-agent and evaluation tooling) and from Microsoft
-> Learn. It has not been exercised on a live environment yet. The repo doesn't
-> schedule a retirement check: run [the check](#check-for-retirements) yourself
-> from time to time.
+> Learn. The retirement and quota recovery steps have not been exercised end
+> to end on a live environment. Run the [read-only check](#check-for-retirements)
+> manually, or opt into the scheduled workflow in a private repository.
 
 This page covers two events: a model version your deployment uses is being
 retired, and quota for a model drops or runs out. Nothing here is billable until
@@ -17,7 +17,7 @@ you apply, publish, or record, and each of those needs owner approval.
 
 | Setting | What it deploys | Where |
 | --- | --- | --- |
-| `model_router_deployment` (default on) | The `model-router` deployment. Its own version is `router_version` (default `2025-11-18`) with `versionUpgradeOption = "OnceNewDefaultVersionAvailable"`. It routes among a list of models, each with an explicit version. | [`terraform/variables.tf`](../terraform/variables.tf), [`modules/model-router/main.tf`](../terraform/modules/model-router/main.tf) |
+| `model_router_deployment` (default on) | The `model-router` deployment. Its own version is `router_version` (default `2025-11-18`) with `versionUpgradeOption = "OnceNewDefaultVersionAvailable"`. The default subset contains 17 models, each with an explicit version. | [`terraform/variables.tf`](../terraform/variables.tf), [`modules/model-router/main.tf`](../terraform/modules/model-router/main.tf) |
 | `model_router_triage_deployment` (opt-in) | A second, cost-mode router for the Lab's Auto-route classifier. | `terraform/variables.tf` |
 | `model_deployment` (opt-in) | One fixed model: `deployment_name`, `format`, `name`, `version`, `sku_name`, `capacity`. | `terraform/variables.tf` |
 | `additional_model_deployments` (opt-in) | Extra fixed models keyed by name, such as the evaluation judge (`extra-gpt-5-mini`). | `terraform/variables.tf` |

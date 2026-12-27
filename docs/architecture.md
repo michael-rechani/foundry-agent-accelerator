@@ -4,23 +4,22 @@
 
 Microsoft Foundry hosts the prebuilt agents, the Lab runs on Azure Container
 Apps, Azure Cosmos DB stores Lab-owned records, and private networking controls
-access. Optional browser ingress (Application Gateway WAF v2 or off-by-default
-Front Door Premium + Private Link in `workbench/infra/`) is covered in
-[Application ingress options](ingress-access.md); this repository does not
-deploy Application Gateway.
+access. [Application ingress options](ingress-access.md) describes the
+maintainers' Front Door and Entra setup and the separate Application Gateway
+design reference.
 
 ## Components at a glance
 
 | Component | What it does | Important boundary |
 | --- | --- | --- |
 | Foundry project | Holds model deployments, connections, and agent endpoints in `hosted-agents-dev`, with Terraform-managed `lab-baseline` RAI policy ([`guardrails.tf`](../terraform/guardrails.tf)). | A project isn't an agent; endpoint routes pick the active version. Live dev probes confirmed `model-router` -> `lab-baseline` blocks direct jailbreaks (`content_filtered`, HTTP 400) and allows benign phrasing (`200`); indirect injection remains instruction-resisted ([governance](governance.md)). |
-| Flagship & prebuilt agents | Live Lab uses **Auto-Route** (Container Apps triages a bounded `<= 400`-char excerpt into `direct`, parallel 2–3 specialist `multi` with merged receipts, or `clarify` with chips) or direct calls to four flagship specialists: three **Hosted Agents** (`customer-support-escalation-agent`, `finance-contract-control-agent`, MCP-backed `purchasing-order-assistant-agent`) and one zero-container **native Foundry Prompt Agent** (`document-intake-prompt-agent`). Optional coordinator profiles remain a documented pattern ([coordinator profiles](reference/agent-profiles.md)). | Specialists receive complete text requests and never call each other or write to external systems. |
+| Flagship & prebuilt agents | **Basic Chat** calls one selected agent by default. Optional **Auto-Route** triages an excerpt of up to 400 characters to choose a specialist, dispatch to 2–3 in parallel, or ask for clarification. The four flagships are three Hosted Agents and one native Prompt Agent; see the [agent names](README.md#agent-names). | Specialists never call each other or write to customer systems. The [Coordinator](reference/agent-profiles.md) is a reference pattern, not part of the live Lab. |
 | The Lab | Browser chat (live SSE streaming, Auto-Route, Voice Live, **Agent library** Live Agent Canvas + `.agent-bundle.zip` import/remix), private JSON-RPC 2.0 MCP tool plane (`POST /api/mcp`, `GET /api/mcp/tools`), live dependency probes (`GET /api/health/dependencies?refresh=1`), and opt-in publishing from `workbench/`. | Accepts only the configured catalog with zero browser Azure credentials. Records are shared by default (`entra_auth_enabled = false`); opt-in [Entra sign-in](agent-creation.md#microsoft-entra-sign-in-opt-in) adds per-user sign-in, creator allowlists, and owner-scoped saved history while keeping created-agent setups shared. |
 | Azure Cosmos DB | Stores Lab-owned conversations and created-agent metadata in database `workbench`, container `conversations`. | Separate from Foundry-owned data; Lab records expire via 30-day TTL. |
 | Private network | Workload and management VNets, private endpoints, private DNS, and an approved source subnet. | Managed services sit behind private endpoints (diagram boxes are logical, not VNet-injected). |
 | Private CI runner | Primary operations/CI path: private-IP self-hosted GitHub Actions VM in the peered management VNet authenticating via OIDC to run Terraform, ACR builds, and agent deploys without Bastion. | No public IP ([runner setup](../terraform/runner/README.md)). |
 | Jumpbox & Bastion (optional) | Off-by-default admin/presenter fallback: private Windows jumpbox via a separately managed Standard Bastion host. | Not needed for CI or Front Door; each public IP and admin account requires its own `approve_*` input. |
-| Optional Front Door | Off-by-default IP-limited WAF Front Door Premium endpoint in `workbench/infra/`, reaching internal Container Apps over Private Link. | Publicly resolvable; requires `approve_public_front_door = true` ([ingress guide](ingress-access.md#draft-front-door-limited-to-your-own-ip)). |
+| Front Door | The maintainers' Lab uses Front Door Premium with WAF and Entra sign-in. Front Door reaches internal Container Apps over Private Link and is off by default in Terraform. | The edge is publicly resolvable; enabling it requires `approve_public_front_door = true` ([ingress guide](ingress-access.md#pattern-b-front-door-premium-with-private-link)). |
 | Optional APIM AI Gateway | Publishes governed `review_api` (`POST /reviews/responses`) and optional **Foundry AI Gateway** model (`/ai-gateway/openai/v1`) and MCP (`/ai-gateway/mcp`) APIs with Entra JWT allowlists, token limits/metrics, optional `llm-content-safety`, circuit breaking, and failover. Opt-in via `AI_GATEWAY_OPENAI_BASE_URL` while `review()` stays direct to Foundry Agent Service ([AI Gateway guide](ai-gateway.md)). | Off by default (`enable_api_management = false`). Standard v2 / Premium v2 outbound VNet integration does not make APIM private; requires `approve_public_api_management = true`. |
 | Monitoring | Private Log Analytics for platform/Lab logs; optional monitoring root links dedicated Application Insights for agent traces. | Request metadata only—no prompts or transcripts logged. |
 
@@ -67,7 +66,7 @@ physical VNet placement.
 
 | View | Use it to understand | Scope |
 | --- | --- | --- |
-| [Interactive Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/) (`/#architecture`) | Animated flows, Auto-Route vs. Coordinator hops, live dependency probes, Private Endpoints, DNS, RBAC, and Terraform paths. | GitHub Pages + Lab primary sidebar **Troubleshoot**. |
+| [Interactive Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/) (`/#architecture`) | Animated flows, Auto-Route vs. Coordinator hops, private endpoints, DNS, RBAC, and Terraform paths. | Static on GitHub Pages. Live dependency probes are available only in a deployed Lab through **Troubleshoot**. |
 | [Agent creation](agent-creation.md) | Template preview, opt-in publication, shared registry, and recovery. | No cloud creation in local preview. |
 | [Agent collaboration](#agent-collaboration) | Auto-Route across the four flagship specialists vs. optional coordinator delegation. | Active 4-specialist Auto-Route + optional coordinator reference. |
 | [Orchestration pattern](#orchestration-pattern) | How Auto-Route and coordinator profiles map to Microsoft's agent patterns. | Design comparison. |
