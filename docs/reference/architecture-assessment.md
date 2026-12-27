@@ -345,7 +345,8 @@ The remaining architecture decisions can be worked out from those examples.
 - [Coordinator profiles](agent-profiles.md)
 - [Optional integrations](../optional-integrations.md)
 - [Knowledge retrieval design](../knowledge-retrieval.md)
-- Implementation code: [gateway and catalog validation](../../workbench/app.py),
+- Implementation code: [Foundry gateway](../../workbench/foundry_gateway.py) and
+  [catalog validation](../../workbench/lab_settings.py),
   [shared deployer](../../hosted-agents/deployment.py),
   and [hosted agent runtime](../../workbench/agent_runtime/main.py)
 - [Foundry Agent Service overview](https://learn.microsoft.com/azure/foundry/agents/overview):

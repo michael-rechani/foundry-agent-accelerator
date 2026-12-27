@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import agent_publisher
-import app
+import lab_settings
 from agent_runtime import main as runtime
 from agent_runtime import mcp_client
 
@@ -109,7 +109,7 @@ def endpoint_copies():
         return check
 
     def lab(url):
-        app.Settings("private", url, ("testserver",), ("https://testserver",)).validate()
+        lab_settings.Settings("private", url, ("testserver",), ("https://testserver",)).validate()
 
     def stopped(url):
         library_runs.validate_endpoint(url)
@@ -119,7 +119,7 @@ def endpoint_copies():
             run.parse_args([*live, "--endpoint", url])
 
     return {
-        "workbench/app.py": accepted(lab, ValueError),
+        "workbench/lab_settings.py": accepted(lab, ValueError),
         "workbench/agent_runtime/main.py": accepted(
             lambda url: runtime.read_configuration({**environment, "FOUNDRY_PROJECT_ENDPOINT": url}), ValueError),
         "hosted-agents/bundle.py": bundle.valid_project_endpoint,
@@ -131,7 +131,7 @@ def endpoint_copies():
 def name_copies():
     """Each copy of the agent-name pattern, as a function from text to whether it is accepted."""
     return {
-        "workbench/app.py": lambda name: app.NAME.fullmatch(name) is not None,
+        "workbench/lab_settings.py": lambda name: lab_settings.NAME.fullmatch(name) is not None,
         "hosted-agents/bundle.py": lambda name: bundle.NAME.fullmatch(name) is not None,
     }
 
@@ -245,9 +245,10 @@ class SessionIdleTimeoutCopiesTests(unittest.TestCase):
 
     def test_default_reuse_window_ends_before_the_idle_timeout_of_published_agents(self):
         idle_seconds = agent_publisher.SESSION_IDLE_TIMEOUT_MINUTES * 60
-        self.assertLessEqual(app.DEFAULT_SESSION_REUSE_SECONDS, idle_seconds - 5 * 60)
+        self.assertLessEqual(lab_settings.DEFAULT_SESSION_REUSE_SECONDS, idle_seconds - 5 * 60)
         with patch.dict("os.environ", {}, clear=True):
-            self.assertEqual(app.Settings.from_env().session_reuse_seconds, app.DEFAULT_SESSION_REUSE_SECONDS)
+            self.assertEqual(lab_settings.Settings.from_env().session_reuse_seconds,
+                             lab_settings.DEFAULT_SESSION_REUSE_SECONDS)
 
 
 if __name__ == "__main__":

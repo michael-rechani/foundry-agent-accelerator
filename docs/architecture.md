@@ -187,7 +187,7 @@ pilot is turned on.
 | --- | --- | --- |
 | Browser shell & chat | [ChatWorkspace.tsx](../workbench/frontend/src/ChatWorkspace.tsx) | Catalog selection, draft input, chat, manual save/export, view navigation. |
 | Agent creation | [AgentCreationWorkspace.tsx](../workbench/frontend/src/AgentCreationWorkspace.tsx), [agent_creation.py](../workbench/agent_creation.py) | Setup review, operator-confirmed publish, shared created-agent records, status polling, deletion ([ownership](agent-creation.md#configuration-ownership)). |
-| HTTP boundary & Foundry client | [app.py](../workbench/app.py) | Origin/host checks, catalog, admission, bounded Responses calls, receipt correlation. |
+| HTTP boundary & Foundry client | [app.py](../workbench/app.py), [chat_reviews.py](../workbench/chat_reviews.py), [foundry_gateway.py](../workbench/foundry_gateway.py) | Origin/host checks, admission, bounded Responses calls, receipt correlation. |
 | Request admission | [request_guard.py](../workbench/request_guard.py) | Custom-header, `Sec-Fetch-Site`, and origin checks on all data/mutating APIs. |
 | Safety-block classification | [safety_errors.py](../workbench/safety_errors.py) | Maps Foundry content-safety blocks to `content_filtered` with no retry or unguarded fallback. |
 | Input & result contract | [reviews.py](../workbench/reviews.py) | Structured schemas, criterion coverage, and exact-quote validation. |

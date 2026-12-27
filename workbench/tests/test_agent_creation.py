@@ -14,7 +14,8 @@ from agent_creation import AgentCreations, CreationSettings
 from agent_publisher import PublicationError
 from agent_templates import TEMPLATES
 from log_capture import CapturedLabLogs
-from app import Settings, collapse_duplicate_prompt_reply, create_app
+from app import Settings, create_app
+from foundry_gateway import collapse_duplicate_prompt_reply
 
 
 OPERATOR_KEY = "fictional-unit-test-operator-key-not-a-real-secret"
