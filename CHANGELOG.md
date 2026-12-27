@@ -14,6 +14,12 @@ Pull request numbers link to the full discussion.
 
 ### Added
 
+- The hosted Lab agent runtime reseeds its random-number state after a memory
+  snapshot restore, so sessions restored from one snapshot no longer repeat
+  OpenTelemetry trace IDs. Snapshots stay off unless you publish with
+  `--memory-snapshot`; the docs now cover turning them on, off and refreshing
+  them ([memory snapshots](hosted-agents/README.md#faster-first-reply-with-memory-snapshots-preview-off-by-default)).
+
 - Opt-in weekly Foundry model retirement alerts for private repositories.
   A dedicated account-scoped Reader identity checks active models without
   model calls; GitHub Actions opens or updates a retirement issue

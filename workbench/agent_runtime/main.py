@@ -2,7 +2,9 @@ import asyncio
 import functools
 import json
 import os
+import random
 import re
+import ssl
 from urllib.parse import urlparse
 
 if __package__:
@@ -654,12 +656,45 @@ def build_agent(credential, environment=None):
     )
 
 
-async def main():
+def reseed_after_restore():
+    """Give a session restored from a memory snapshot its own random state.
+
+    Every restored session starts from the same copy of process memory, so without this the
+    `random` module (which OpenTelemetry uses for trace and span IDs) and OpenSSL would repeat
+    the same sequence in every session. Reading the operating system's random source differs per session.
+    """
+    random.seed(os.urandom(32))
+    ssl.RAND_add(os.urandom(32), 32.0)
+    try:
+        from cryptography.hazmat.bindings.openssl.binding import Binding
+    except ImportError:
+        return
+    # cryptography ships its own OpenSSL, separate from the one behind the ssl module.
+    seed = os.urandom(32)
+    Binding().lib.RAND_add(seed, len(seed), 32.0)
+
+
+def build_server(credential, environment=None, **host_kwargs):
+    """The Responses host for this agent, with the after-restore step used by memory snapshots (#705).
+
+    The hook only runs when the agent is published with memory snapshots; a normal start never calls it.
+    """
     from agent_framework.foundry import ResponsesHostServer
+
+    server = ResponsesHostServer(build_agent(credential, environment), **host_kwargs)
+
+    @server.after_restore_handler
+    async def _after_restore(_context):
+        reseed_after_restore()
+
+    return server
+
+
+async def main():
     from azure.identity import DefaultAzureCredential
 
     with DefaultAzureCredential() as credential:
-        await ResponsesHostServer(build_agent(credential)).run_async()
+        await build_server(credential).run_async()
 
 
 if __name__ == "__main__":
