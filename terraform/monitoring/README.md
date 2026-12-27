@@ -109,7 +109,7 @@ Limits:
 - Control-plane roles such as Owner or Reader may still read logs unless the
   workspace uses `DataActionsOnly` mode. This root doesn't change that mode.
 - Microsoft tested routing with Agent Framework, prompt agents and LangChain.
-  Check hosted agents with fictional data before sending private data.
+  Check hosted agents with example data before sending private data.
 
 ## Deployment
 
