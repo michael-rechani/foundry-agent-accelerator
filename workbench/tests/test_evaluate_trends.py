@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
@@ -110,7 +111,8 @@ class Harness(unittest.IsolatedAsyncioTestCase):
 class RouteTests(Harness):
     async def test_nothing_saved_is_an_empty_answer_from_the_lab(self):
         body = (await self.build().get("/api/evaluate/trends")).json()
-        self.assertEqual(body, {"source": "lab", "asOf": "2030-06-15T12:00:00+00:00", "agents": [], "points": []})
+        self.assertEqual(body, {"source": "lab", "telemetryStatus": "not_configured",
+                                "asOf": "2030-06-15T12:00:00+00:00", "agents": [], "points": []})
 
     async def test_the_lab_header_is_required(self):
         response = await self.build().get("/api/evaluate/trends", headers={"X-Workbench-Request": ""})
@@ -196,6 +198,7 @@ class MergeTests(Harness):
             logged(run_id("0611", "000004"), "2030-06-11T12:00:00+00:00", agent="older-agent")])
         body = (await self.build(trend_log=source).get("/api/evaluate/trends")).json()
         self.assertEqual(body["source"], "telemetry")
+        self.assertEqual(body["telemetryStatus"], "connected")
         self.assertEqual([(p["runId"], p["passRate"]) for p in body["points"]], [
             (run_id("0611", "000004"), 0.9), (run_id("0613"), 0.6), (run_id("0615", "000009"), 0.8)])
         self.assertEqual(body["agents"], ["document-intake", "older-agent"])
@@ -207,6 +210,7 @@ class MergeTests(Harness):
         with self.assertLogs("uvicorn.error", level="WARNING"):
             body = (await client.get("/api/evaluate/trends")).json()
         self.assertEqual((body["source"], len(body["points"])), ("lab", 1))
+        self.assertEqual(body["telemetryStatus"], "unavailable")
         await client.get("/api/evaluate/trends")
         self.assertEqual(source.calls, 1)
 
@@ -270,9 +274,33 @@ class ReaderTests(unittest.TestCase):
             trends.LogAnalyticsTrendSource(WORKSPACE, client=client).points(30)
         self.assertNotIn("SECRET-DETAIL", str(caught.exception))
 
+    def test_configured_component_scopes_the_query_and_accepts_a_fresh_workspace(self):
+        component = f"/subscriptions/{WORKSPACE}/resourceGroups/rg-test/providers/Microsoft.Insights/components/appi"
+        client = FakeClient()
+        reader = trends.log_source_from_env({
+            trends.WORKSPACE_ENV: WORKSPACE, trends.COMPONENT_ENV: component,
+        }, client=client)
+        self.assertEqual(reader.points(30), [])
+        query = client.queries[0][1]
+        self.assertIn("union isfuzzy=true", query)
+        self.assertIn("AppDependencies, AppRequests", query)
+        self.assertIn(f'| where _ResourceId =~ "{component}"', query)
+
+    def test_malformed_component_never_falls_back_to_a_workspace_wide_query(self):
+        with self.assertLogs("uvicorn.error", level="WARNING"):
+            self.assertIsNone(trends.log_source_from_env({
+                trends.WORKSPACE_ENV: WORKSPACE, trends.COMPONENT_ENV: 'unexpected"',
+            }))
+
+    def test_partial_query_is_unavailable_not_empty(self):
+        client = Mock()
+        client.query_workspace.return_value = Mock(partial_error=object(), partial_data=[])
+        with self.assertRaisesRegex(trends.TrendSourceUnavailable, "incomplete"):
+            trends.LogAnalyticsTrendSource(WORKSPACE, client=client).points(30)
+
     def test_a_missing_query_package_is_a_quiet_fallback(self):
         import sys
-        from unittest.mock import patch
+
         with patch.dict(sys.modules, {"azure.monitor.query": None}):
             with self.assertRaises(trends.TrendSourceUnavailable):
                 trends.LogAnalyticsTrendSource(WORKSPACE).points(30)
@@ -387,6 +415,24 @@ class EventTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
                     "gen_ai.agent.name", "evaluate.test_set.id", "evaluate.run.outcome", "evaluate.reply.kind",
                     "gen_ai.request.model"})
         self.assertEqual(metrics["evaluate.runs"].data.data_points[0].value, 1)
+
+    async def test_azure_monitor_exports_the_run_as_a_dependency_with_its_properties(self):
+        from azure.monitor.opentelemetry.exporter.export.trace._exporter import _convert_span_to_envelope
+
+        identifier = await self.run_to_the_end(self.telemetry)
+        span = next(span for span in self.exporter.get_finished_spans() if span.name == trends.EVENT_NAME)
+        item = _convert_span_to_envelope(span)
+        self.assertEqual(item.data.base_type, "RemoteDependencyData")
+        self.assertEqual(item.data.base_data.name, trends.EVENT_NAME)
+        fields = item.data.base_data.properties
+        self.assertEqual(fields["evaluate.run.id"], identifier)
+        self.assertEqual(fields["gen_ai.agent.name"], OTHER["id"])
+        self.assertIsNotNone(trends.logged_point({
+            "RunId": fields["evaluate.run.id"],
+            "Agent": fields["gen_ai.agent.name"],
+            "TestSet": fields["evaluate.test_set.id"],
+            "FinishedAt": fields["evaluate.finished_at"],
+        }))
 
     async def test_nothing_is_sent_when_telemetry_is_off(self):
         await self.run_to_the_end(LabTelemetry.disabled())

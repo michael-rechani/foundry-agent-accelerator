@@ -334,8 +334,8 @@ variable "application_insights_id" {
   default     = null
   description = "Optional ARM resource ID of the private, Entra-only Application Insights component provisioned by terraform/monitoring. When set, Terraform grants the Lab managed identity Monitoring Metrics Publisher scoped strictly to that component, reads its connection string into a Container App secret, and injects metadata-only Entra OpenTelemetry environment variables. Null omits all telemetry resources and environment variables (zero drift)."
   validation {
-    condition     = var.application_insights_id == null ? true : can(regex("^/subscriptions/[0-9a-fA-F-]{36}/resourceGroups/[A-Za-z0-9._()-]+/providers/Microsoft\\.Insights/components/[A-Za-z0-9._()-]+$", var.application_insights_id))
-    error_message = "Set application_insights_id to the ARM resource ID of an existing Microsoft.Insights/components resource, or null."
+    condition     = var.application_insights_id == null ? true : can(regex("(?i)^/subscriptions/${var.subscription_id}/resourceGroups/[A-Za-z0-9._()-]+/providers/Microsoft\\.Insights/components/[A-Za-z0-9._()-]+$", var.application_insights_id))
+    error_message = "Set application_insights_id to an Application Insights ARM resource ID in subscription_id, or null."
   }
 }
 variable "telemetry_skip_hosted_agent_spans" {
@@ -403,10 +403,35 @@ data "azurerm_subnet" "management" {
   resource_group_name  = local.resource_group_name
 }
 data "azapi_resource" "application_insights" {
-  count                  = var.application_insights_id == null ? 0 : 1
-  type                   = "Microsoft.Insights/components@2020-02-02"
-  resource_id            = var.application_insights_id
-  response_export_values = ["properties.ConnectionString"]
+  count       = var.application_insights_id == null ? 0 : 1
+  type        = "Microsoft.Insights/components@2020-02-02"
+  resource_id = var.application_insights_id
+  response_export_values = [
+    "properties.ConnectionString",
+    "properties.DisableLocalAuth",
+    "properties.publicNetworkAccessForIngestion",
+    "properties.publicNetworkAccessForQuery",
+    "properties.WorkspaceResourceId",
+  ]
+
+  lifecycle {
+    postcondition {
+      condition = try(
+        self.output.properties.DisableLocalAuth == true &&
+        self.output.properties.publicNetworkAccessForIngestion == "Disabled" &&
+        self.output.properties.publicNetworkAccessForQuery == "Disabled" &&
+        can(regex("(?i)^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\\.OperationalInsights/workspaces/[^/]+$", self.output.properties.WorkspaceResourceId)),
+        false,
+      )
+      error_message = "The Application Insights component must use a Log Analytics workspace and disable public ingestion, public query, and local authentication."
+    }
+    postcondition {
+      condition = var.trends_log_analytics_workspace_resource_id == null ? true : try(
+        lower(self.output.properties.WorkspaceResourceId) == lower(var.trends_log_analytics_workspace_resource_id), false,
+      )
+      error_message = "Application Insights must send to the same workspace selected by trends_log_analytics_workspace_resource_id."
+    }
+  }
 }
 
 locals {
@@ -852,6 +877,9 @@ resource "azurerm_container_app" "this" {
               AZURE_TRACING_GEN_AI_CONTENT_RECORDING_ENABLED     = "false"
               ENABLE_SENSITIVE_DATA                              = "false"
             },
+            var.trends_log_analytics_workspace_resource_id != null ? {
+              WORKBENCH_TRENDS_APPLICATION_INSIGHTS_RESOURCE_ID = var.application_insights_id
+            } : {},
             var.telemetry_skip_hosted_agent_spans ? {
               WORKBENCH_TELEMETRY_SKIP_HOSTED_AGENT_SPANS = "true"
             } : {},

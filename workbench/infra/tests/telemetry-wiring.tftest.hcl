@@ -74,6 +74,34 @@ variables {
   image_digest                    = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 }
 
+override_data {
+  target = data.azapi_resource.application_insights[0]
+  values = {
+    output = {
+      properties = {
+        ConnectionString                = "fixture-appinsights-connection-string"
+        DisableLocalAuth                = true
+        publicNetworkAccessForIngestion = "Disabled"
+        publicNetworkAccessForQuery     = "Disabled"
+        WorkspaceResourceId             = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/Microsoft.OperationalInsights/workspaces/log-test"
+      }
+    }
+  }
+}
+
+override_data {
+  target = data.azapi_resource.trends_workspace[0]
+  values = {
+    id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/Microsoft.OperationalInsights/workspaces/log-test"
+    output = {
+      properties = {
+        customerId                  = "00000000-0000-0000-0000-000000000003"
+        publicNetworkAccessForQuery = "Disabled"
+      }
+    }
+  }
+}
+
 run "default_omits_telemetry_resources_and_env" {
   command = plan
 
@@ -100,7 +128,8 @@ run "default_omits_telemetry_resources_and_env" {
         startswith(env.name, "OTEL_") ||
         startswith(env.name, "AZURE_TRACING_GEN_AI_") ||
         env.name == "ENABLE_SENSITIVE_DATA" ||
-        startswith(env.name, "WORKBENCH_TELEMETRY_")
+        startswith(env.name, "WORKBENCH_TELEMETRY_") ||
+        startswith(env.name, "WORKBENCH_TRENDS_")
       )
     ]) == 0
     error_message = "Default configuration must omit all Application Insights, OTel, sensitive-data, and workbench telemetry environment variables."
@@ -111,29 +140,27 @@ run "valid_application_insights_id_wires_rbac_secret_and_privacy_env" {
   command = plan
 
   variables {
-    application_insights_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/Microsoft.Insights/components/appi-test"
-  }
-
-  override_data {
-    target = data.azapi_resource.application_insights[0]
-    values = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/Microsoft.Insights/components/appi-test"
-      output = {
-        properties = {
-          ConnectionString = "fixture-appinsights-connection-string"
-        }
-      }
-    }
+    application_insights_id                    = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/Microsoft.Insights/components/appi-test"
+    trends_log_analytics_workspace_resource_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/microsoft.operationalinsights/workspaces/log-test"
   }
 
   assert {
     condition = (
       length(data.azapi_resource.application_insights) == 1 &&
       data.azapi_resource.application_insights[0].type == "Microsoft.Insights/components@2020-02-02" &&
-      data.azapi_resource.application_insights[0].resource_id == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/Microsoft.Insights/components/appi-test" &&
-      tolist(data.azapi_resource.application_insights[0].response_export_values) == tolist(["properties.ConnectionString"])
+      data.azapi_resource.application_insights[0].resource_id == var.application_insights_id
     )
-    error_message = "Setting application_insights_id must read only properties.ConnectionString from the target component."
+    error_message = "Setting application_insights_id must read from the target component."
+  }
+
+  assert {
+    condition = alltrue([
+      for name, value in {
+        WORKBENCH_TRENDS_LOG_ANALYTICS_WORKSPACE_ID       = "00000000-0000-0000-0000-000000000003"
+        WORKBENCH_TRENDS_APPLICATION_INSIGHTS_RESOURCE_ID = var.application_insights_id
+      } : one([for env in azurerm_container_app.this[0].template[0].container[0].env : env.value if env.name == name]) == value
+    ])
+    error_message = "Trends must query the workspace by GUID and scope results to the selected publisher component."
   }
 
   assert {
@@ -195,24 +222,48 @@ run "skip_hosted_agent_spans_sets_dedup_env" {
     telemetry_skip_hosted_agent_spans = true
   }
 
-  override_data {
-    target = data.azapi_resource.application_insights[0]
-    values = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/Microsoft.Insights/components/appi-test"
-      output = {
-        properties = {
-          ConnectionString = "fixture-appinsights-connection-string"
-        }
-      }
-    }
-  }
-
   assert {
     condition = one([for env in azurerm_container_app.this[0].template[0].container[0].env :
       env.value if env.name == "WORKBENCH_TELEMETRY_SKIP_HOSTED_AGENT_SPANS"
     ]) == "true"
     error_message = "telemetry_skip_hosted_agent_spans = true with application_insights_id must set WORKBENCH_TELEMETRY_SKIP_HOSTED_AGENT_SPANS = true."
   }
+}
+
+run "reject_a_component_using_another_workspace" {
+  command = plan
+
+  variables {
+    application_insights_id                    = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/Microsoft.Insights/components/appi-test"
+    trends_log_analytics_workspace_resource_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/Microsoft.OperationalInsights/workspaces/log-other"
+  }
+
+  expect_failures = [data.azapi_resource.application_insights]
+}
+
+run "reject_a_component_with_public_ingestion" {
+  command = plan
+
+  variables {
+    application_insights_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/Microsoft.Insights/components/appi-test"
+  }
+
+  override_data {
+    target = data.azapi_resource.application_insights[0]
+    values = {
+      output = {
+        properties = {
+          ConnectionString                = "fixture-appinsights-connection-string"
+          DisableLocalAuth                = true
+          publicNetworkAccessForIngestion = "Enabled"
+          publicNetworkAccessForQuery     = "Disabled"
+          WorkspaceResourceId             = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/Microsoft.OperationalInsights/workspaces/log-test"
+        }
+      }
+    }
+  }
+
+  expect_failures = [data.azapi_resource.application_insights]
 }
 
 run "reject_skip_hosted_agent_spans_without_application_insights_id" {

@@ -17,7 +17,18 @@ data "azapi_resource" "workspace" {
   type                   = "Microsoft.OperationalInsights/workspaces@2023-09-01"
   name                   = var.workspace_name
   parent_id              = local.resource_group_id
-  response_export_values = ["location"]
+  response_export_values = ["properties.publicNetworkAccessForIngestion", "properties.publicNetworkAccessForQuery"]
+
+  lifecycle {
+    postcondition {
+      condition = try(
+        self.output.properties.publicNetworkAccessForIngestion == "Disabled" &&
+        self.output.properties.publicNetworkAccessForQuery == "Disabled",
+        false,
+      )
+      error_message = "The existing Log Analytics workspace must disable public ingestion and query."
+    }
+  }
 }
 
 resource "azapi_resource" "insights" {

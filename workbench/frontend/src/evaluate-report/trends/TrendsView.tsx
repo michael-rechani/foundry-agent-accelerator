@@ -426,12 +426,18 @@ export function TrendsView({
           </button>
         </div>
       ) : empty ? (
-        <div className="ev-empty">
+        <div className="ev-empty" role="status">
           <h2>No runs yet</h2>
           <p>
             Once an agent has been evaluated on a test set, or a reference
             report is added, its quality, speed and cost show up here over time.
           </p>
+          {data.telemetryStatus === 'not_configured' && (
+            <p>Workspace run history is not configured for this Lab.</p>
+          )}
+          {data.telemetryStatus === 'unavailable' && (
+            <p>Workspace run history is temporarily unavailable.</p>
+          )}
         </div>
       ) : (
         <>

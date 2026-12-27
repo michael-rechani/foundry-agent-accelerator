@@ -4,6 +4,7 @@
 
 export type TrendOrigin = 'lab' | 'reference'
 export type TrendSource = 'lab' | 'telemetry'
+export type TelemetryStatus = 'not_configured' | 'unavailable' | 'connected'
 export type OriginFilter = TrendOrigin | 'both'
 export type RangeDays = 7 | 30 | 90
 
@@ -35,6 +36,7 @@ export type TrendPoint = {
 
 export type TrendsData = {
   source: TrendSource
+  telemetryStatus?: TelemetryStatus
   asOf: string
   asOfTime: number | null
   agents: string[]
@@ -119,8 +121,15 @@ export function parseTrends(raw: unknown): TrendsData {
       )
     : []
   const limit = measure(raw.readinessLimit)
+  const status = raw.telemetryStatus
   return {
     source: raw.source,
+    telemetryStatus:
+      status === 'not_configured' ||
+      status === 'unavailable' ||
+      status === 'connected'
+        ? status
+        : undefined,
     asOf: typeof raw.asOf === 'string' ? raw.asOf : '',
     asOfTime: timeOf(raw.asOf),
     agents: [...new Set([...named, ...points.map((point) => point.agent)])],

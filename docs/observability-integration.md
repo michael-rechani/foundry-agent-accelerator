@@ -16,7 +16,7 @@ duplicating dashboards, alert rules, or telemetry storage in this repository.
 - [Step-by-step setup](#step-by-step-setup)
 - [Private networking: verified and still to test](#private-networking-verified-and-still-to-test)
 - [KQL and dashboards to check](#kql-and-dashboards-to-check)
-- [Cost and security notes](#cost-and-security-notes)
+- [Cost, security, and rollback](#cost-security-and-rollback)
 - [Related content](#related-content)
 
 ## Overview and architecture
@@ -42,10 +42,10 @@ Lab Container App (workbench) + Foundry Agents
 - **Zero duplicate telemetry:** `azure-ai-observability` queries the existing
   workspace (`log-*`) rather than provisioning a second workspace or copying
   logs.
-- **Zero default drift:** Leaving `application_insights_id`,
-  `telemetry_skip_hosted_agent_spans`, and `observability_url` unset in
-  `workbench/infra` creates zero extra Azure resources and injects zero
-  telemetry environment variables.
+- **Opt-in:** The platform and Lab defaults create no new telemetry resources.
+  Trends uses saved Lab reports and bundled references even without a workspace.
+  The separate monitoring root and optional Grafana add-on are not deployed by
+  the Lab rollout.
 
 ## Telemetry contract and privacy
 
@@ -122,9 +122,21 @@ Setting `telemetry_skip_hosted_agent_spans = true` without
 
 1. Confirm every runnable hosted-agent version disables content recording
    ([Metadata-only prerequisite](../terraform/monitoring/README.md#metadata-only-prerequisite)).
-2. Deploy [`terraform/monitoring/`](../terraform/monitoring/README.md) with
-   `enable_project_connection = false` first, verify the private link and
-   publisher grants, then apply `enable_project_connection = true`.
+2. In [`terraform/monitoring/`](../terraform/monitoring/README.md), fill in
+   `subscription_id`, `resource_group_name`, `foundry_account_name`, `project_name`,
+   `workspace_name`, `private_link_scope_name`, and `application_insights_name`.
+   Use the workspace that the live Lab already queries (`log-aifnd-dev-vuo5n`
+   for the rollout tracked in #655), not a workspace from an earlier environment.
+   Confirm that workspace is already attached to the AMPLS, with a private
+   endpoint and DNS linked to the workload VNet. Plan with
+   `enable_project_connection = false` for a new connection. Apply this root
+   first. If the component or association already exists, import only into its
+   owning state rather than creating a duplicate. Do not turn off an already
+   managed project connection as part of updating an existing installation.
+   Leave `agent_principal_ids` empty for Lab-only telemetry. After the Lab
+   checks in Step 5 and the hosted-version privacy prerequisite are verified,
+   add the approved hosted runtime principal IDs to `agent_principal_ids` and
+   apply `enable_project_connection = true` for hosted and native Foundry tracing.
 3. Capture the platform and monitoring outputs from your approved private
    runner:
 
@@ -154,7 +166,11 @@ terraform -chdir=terraform/monitoring output -raw application_insights_id
 }
 ```
 
-### Step 2: Deploy `azure-ai-observability/terraform/azure`
+### Step 2 (optional): Deploy `azure-ai-observability/terraform/azure`
+
+Skip steps 2–3 for Lab Trends only. To use an existing private Grafana instead
+of provisioning another instance, follow Observatory's
+[dashboard import guide](https://github.com/michael-rechani/azure-ai-observability/blob/main/docs/setup.md#manual-data-source-and-dashboard-import).
 
 In your checkout of
 [`michael-rechani/azure-ai-observability`](https://github.com/michael-rechani/azure-ai-observability),
@@ -167,9 +183,12 @@ existing_monitoring_workspace_id   = "<observability_inputs.existing_monitoring_
 existing_telemetry_workspace_ids   = ["<observability_inputs.existing_monitoring_workspace_id>"]
 agent_alerts_workspace_resource_id = "<observability_inputs.existing_monitoring_workspace_id>"
 monitor_private_link_scope_id      = "<observability_inputs.monitor_private_link_scope_id>"
+enable_ptu_alerts                 = false
+enable_agent_alerts               = false
+enable_cost_infinity              = false
 
-# Optional: keep Grafana inbound access private (recommended; requires private DNS / VNet access).
-# Never enable public network access without explicit environment-owner approval.
+# Required for a private-only rollout. Attach an approved private DNS zone
+# or use your environment's Azure Policy for DNS.
 grafana_public_network_access_enabled = false
 grafana_private_endpoint_subnet_id    = "<terraform output private_endpoint_subnet_id>"
 ```
@@ -199,7 +218,7 @@ az monitor private-link-scope private-endpoint-connection approve `
 # 3. Refresh Grafana managed private endpoints until provisioning/connection state is Approved
 az grafana mpe refresh `
   --resource-group "<grafana-resource-group-name>" `
-  --name "<grafana-name>"
+  --workspace-name "<grafana-name>"
 ```
 
 > [!NOTE]
@@ -209,11 +228,13 @@ az grafana mpe refresh `
 > target subscription during rollout before relying on it for production
 > monitoring.
 
-### Step 3: Deploy `azure-ai-observability/terraform/grafana`
+### Step 3 (optional): Deploy `azure-ai-observability/terraform/grafana`
 
-Point `terraform/grafana` at the same Log Analytics workspace
-(`dashboard_defaults.telemetry_workspace_resource_id = "<existing_monitoring_workspace_id>"`),
-apply the dashboards, and read the Foundry Agents dashboard URL:
+Use the `grafana_endpoint` output from the Azure stage and set
+`dashboard_defaults.telemetry_workspace_resource_id` to the same workspace ARM
+ID. From a host that can reach the private Grafana API, follow the
+[Observatory Terraform guide](https://github.com/michael-rechani/azure-ai-observability/blob/main/docs/terraform.md)
+to apply dashboards and read the Foundry Agents dashboard URL:
 
 ```powershell
 terraform -chdir=terraform/grafana output -json dashboard_urls
@@ -222,37 +243,65 @@ terraform -chdir=terraform/grafana output -json dashboard_urls
 
 ### Step 4: Wire `application_insights_id` and `observability_url` in `workbench/infra`
 
-In your ignored `workbench/infra` tfvars file, add the Application Insights ARM
-ID and the Grafana dashboard URL:
+In your ignored `workbench/infra` tfvars file, set the component ID and the
+matching workspace ARM ID. Add the Grafana URL only if you completed the
+optional add-on:
 
 ```hcl
-application_insights_id = "<terraform/monitoring output application_insights_id>"
-observability_url       = "<azure-ai-observability dashboard_urls[\"foundry_agents\"]>"
+application_insights_id                    = "<terraform/monitoring output application_insights_id>"
+trends_log_analytics_workspace_resource_id = "<terraform/monitoring output workspace_resource_id>"
+# observability_url = "<dashboard_urls foundry_agents URL>"
 
 # Optional: set true only if hosted agents also publish server-side invoke_agent
 # spans directly via terraform/monitoring's agent_principal_ids.
 # telemetry_skip_hosted_agent_spans = true
 ```
 
-Review a saved plan and apply from the approved private runner:
+Use a Lab image built from this change; follow the normal immutable-image
+process in [Deploy the Lab](lab-deployment.md). Review the saved plan before
+applying from an approved private environment:
 
 ```powershell
 terraform -chdir=workbench/infra plan "-var-file=dev.tfvars" "-out=$plan"
 terraform -chdir=workbench/infra apply $plan
 ```
 
-If the running Lab Container App image predates the OpenTelemetry
-instrumentation, build and deploy an updated immutable image digest through the
-normal Lab deployment runbook ([Deploy the Lab](lab-deployment.md)) so the
-Container App starts exporting spans.
+Terraform rejects a public or key-authenticated component and a component linked
+to a different Trends workspace. The Lab publishes with **Monitoring Metrics
+Publisher** on that component only and queries with **Log Analytics Reader**
+on the selected workspace only. The Trends query filters by the configured
+component's resource ID; use a dedicated component for each Lab whose run
+history must stay separate.
 
 ### Step 5: Verify coverage and privacy
 
-1. Run a few synthetic turns with fictional data in the Lab:
+1. From the running Lab's private network, verify the Application Insights
+   ingestion host (from the connection string; do not print the string) and
+   the Logs Query SDK host (`api.loganalytics.io`) resolve through the intended
+   AMPLS private endpoint. Verify the Lab revision has both settings, then check
+   `GET /api/evaluate/trends` in the authenticated Lab session (with its usual
+   `X-Workbench-Request: 1` header) for `telemetryStatus: "connected"`.
+2. With separate approval for model calls, complete one synthetic evaluation
+   using a built-in fictional test set. Query the workspace from the private
+   network after ingestion:
+
+   ```kusto
+   AppDependencies
+   | where TimeGenerated > ago(30m) and Name == "evaluate.run.completed"
+   | where _ResourceId =~ "<application_insights_id>"
+   | project TimeGenerated, RunId = tostring(Properties["evaluate.run.id"])
+   | order by TimeGenerated desc
+   ```
+
+   Confirm the same run ID in **Evaluate → Trends**. A locally saved report can
+   appear before ingestion, so the workspace row is required to verify export.
+   After the Lab's one-minute cache expires, confirm the API still reports
+   `telemetryStatus: "connected"`.
+3. For Observatory and Foundry tracing, run a few approved fictional turns:
    - Auto-Route (`direct`, `multi`, and `clarify`)
    - Native Prompt Agent (`document-intake-prompt-agent`)
    - An MCP-backed tool turn (`purchasing-order-assistant` or preview with MCP)
-2. Wait several minutes for Azure Monitor ingestion, then run
+4. Wait several minutes for Azure Monitor ingestion, then run
    `telemetry-coverage.kql` from `azure-ai-observability` (from inside the
    private network or through Grafana) and confirm:
    - `invoke_agent` spans appear with expected `gen_ai.agent.name` values
@@ -262,7 +311,7 @@ Container App starts exporting spans.
      `gen_ai.usage.input_tokens`, and `gen_ai.usage.output_tokens`.
    - `AppGenAIContent` count is `0` (and zero synthetic prompt/reply markers
      appear anywhere in `AppRequests`, `AppDependencies`, or `AppTraces`).
-3. Open primary sidebar **Troubleshoot** (`/#architecture`)
+5. If Grafana is configured, open **Troubleshoot** (`/#architecture`)
    in the Lab and verify the **Open Observatory** button opens your Grafana
    `foundry_agents` dashboard.
 
@@ -277,7 +326,7 @@ end to end yet.
 | `terraform/monitoring` creates a private, Entra-only Application Insights component attached to the existing AMPLS. | Verified offline | `terraform/monitoring/tests/monitoring.tftest.hcl` (`terraform test`). |
 | `observability_inputs` carries the workspace ID, AMPLS ID, Foundry account ID, and Application Insights ID, and has no secrets. | Verified offline | Output definition and `terraform test`. |
 | `observability_url` and the Application Insights variables add nothing to a plan when unset. | Verified offline | `workbench/infra/tests` (`terraform test`). |
-| The dev workspace and component already sit behind the AMPLS with public ingestion and query disabled. | Read-only audit, recorded in #655 | Not re-checked in this change. |
+| The live Lab workspace has an AMPLS association and an approved private endpoint. | Read-only audit, recorded in #655 and #844 | The Lab publisher and an authenticated live Trends read remain unverified. |
 | Grafana's managed private endpoint to the AMPLS can be created and approved. | **Not tested** | Needs an approved `azure-ai-observability` apply and a manual approval of the pending connection. |
 | Grafana can run a KQL query against the workspace through that endpoint, with **Log Analytics Reader** only. | **Not tested** | Needs a live check after the endpoint shows **Approved**. |
 | The AMPLS access mode (`Open` or `PrivateOnly`) and private DNS zones allow Grafana's queries without opening public query. | **Not tested** | Check the AMPLS query access mode and DNS in the target subscription. |
@@ -306,16 +355,21 @@ After the live deployment, confirm these in
   `gen_ai.response.model`, `gen_ai.usage.input_tokens`, and
   `gen_ai.usage.output_tokens`.
 
-## Cost and security notes
+## Cost, security, and rollback
 
-- **Cost:** Deploying `azure-ai-observability` provisions **Azure Managed
-  Grafana (Standard SKU)** plus an optional inbound private endpoint and
-  outbound managed private endpoint, which add ongoing Azure charges outside
-  this repository's baseline budget. Reusing `log-*` avoids duplicate Log
-  Analytics ingestion and retention charges, though new GenAI span volume still
-  incurs standard Azure Monitor ingestion and retention fees. Confirm current
-  regional rates and obtain owner approval before deploying Grafana or
-  increasing telemetry volume.
+- **Budget example (USD, not a quote):** At an illustrative $3/GB,
+  1–5 GB of additional billable Azure Monitor ingestion is $3–15/month before
+  included allowances, retention charges, model calls, or alerts. Reusing the
+  existing workspace avoids a second copy, not the ingestion charge. Grafana
+  Standard X1 is roughly $50/month for compute at 730 hours, plus active users
+  (e.g. five users at $6 each add $30). An inbound Private Endpoint at
+  $0.01/hour adds about $7.30/month before processed data, DNS, or outbound
+  networking charges. Check [Azure Monitor](https://azure.microsoft.com/pricing/details/monitor/),
+  [Managed Grafana](https://azure.microsoft.com/pricing/details/managed-grafana/),
+  and [Private Link](https://azure.microsoft.com/pricing/details/private-link/)
+  for the region and agreement. Report actual billable GB, retention, alert
+  frequency, Grafana size and active users, and endpoint traffic; these are
+  the main cost drivers. Sampling or ingestion caps can make history incomplete.
 - **Security and privacy:**
   - Application Insights uses Entra-only authentication
     (`DisableLocalAuth = true`, `APPLICATIONINSIGHTS_AUTH_MODE=entra`) with
@@ -333,6 +387,15 @@ After the live deployment, confirm these in
   `terraform/monitoring`, `azure-ai-observability`, and the opt-in variables in
   `workbench/infra`, `foundry-agent-accelerator` creates zero Application
   Insights, Grafana, or OTel telemetry resources.
+- **Rollback:** Clear `application_insights_id` and set
+  `telemetry_skip_hosted_agent_spans = false` in `workbench/infra` and apply
+  to stop Lab export and remove its publisher grant. If this rollout first
+  enabled Trends or the Grafana link, clear its workspace ID or
+  `observability_url`, respectively; otherwise restore their prior values.
+  Restore the previous image digest only if needed. If this rollout enabled
+  Foundry tracing, set `enable_project_connection = false`, restore the prior
+  `agent_principal_ids`, and apply `terraform/monitoring`. Leave the shared
+  workspace, AMPLS, Application Insights, and retained history in place.
 
 ## Related content
 

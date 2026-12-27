@@ -73,6 +73,17 @@ describe('run ids', () => {
 })
 
 describe('parseTrends', () => {
+  it('distinguishes unavailable and unconfigured history without assuming a status for older Labs', () => {
+    for (const status of ['not_configured', 'unavailable', 'connected']) {
+      assert.equal(
+        parseTrends({ ...fixtureTrends(), telemetryStatus: status })
+          .telemetryStatus,
+        status,
+      )
+    }
+    assert.equal(parseTrends(fixtureTrends()).telemetryStatus, undefined)
+  })
+
   it('sorts points from oldest to newest and keeps equal times in order', () => {
     const points = fixturePoints({ runs: 4 }).reverse()
     points[0].finishedAt = points[1].finishedAt

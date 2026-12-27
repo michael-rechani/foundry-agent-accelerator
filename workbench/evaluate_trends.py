@@ -25,6 +25,7 @@ from typing import Protocol
 LOGGER = logging.getLogger("uvicorn.error")
 
 WORKSPACE_ENV = "WORKBENCH_TRENDS_LOG_ANALYTICS_WORKSPACE_ID"
+COMPONENT_ENV = "WORKBENCH_TRENDS_APPLICATION_INSIGHTS_RESOURCE_ID"
 EVENT_NAME = "evaluate.run.completed"
 DEFAULT_DAYS, MAX_DAYS = 30, 365
 MAX_AGENT_CHARACTERS = 120
@@ -32,17 +33,26 @@ LOG_TIMEOUT_SECONDS = 8
 LOG_CACHE_SECONDS = 60
 MAX_LOGGED_RUNS = 1000
 
-WORKSPACE_ID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\Z")
+GUID_PATTERN = r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
+WORKSPACE_ID = re.compile(GUID_PATTERN)
+COMPONENT_ID = re.compile(
+    rf"/subscriptions/{GUID_PATTERN}/resourceGroups/[a-z0-9._()-]+"
+    r"/providers/Microsoft\.Insights/components/[a-z0-9._()-]+",
+    re.IGNORECASE | re.ASCII,
+)
 RUN_ID = re.compile(r"lab-run-[0-9]{14}-[0-9a-f]{6}\Z")
 TEST_SET_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,39}\Z")
 AGENT_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}\Z")
 BLOCKED_REASON = re.compile(r"blocked by the platform content filter", re.IGNORECASE)
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
-# Properties holds the span attributes written by LabTelemetry.record_evaluation_run.
-LOG_QUERY = f"""
-AppDependencies
-| where Name == "{EVENT_NAME}"
+# The empty leg lets a fresh workspace answer before Application Insights creates its first table.
+LOG_QUERY = """
+union isfuzzy=true
+    (datatable(TimeGenerated:datetime, Name:string, Properties:dynamic, _ResourceId:string)[]),
+    AppDependencies, AppRequests
+"""
+LOG_RUN_PROJECTION = """
 | extend p = todynamic(Properties)
 | project TimeGenerated,
     RunId = tostring(p["evaluate.run.id"]),
@@ -55,9 +65,9 @@ AppDependencies
     CostPer100 = todouble(p["evaluate.cost_per_100_usd"]),
     Blocked = toint(p["evaluate.blocked"]),
     FinishedAt = todatetime(p["evaluate.finished_at"])
+| where isnotempty(RunId) and isnotnull(FinishedAt)
 | summarize arg_max(TimeGenerated, *) by RunId
 | order by FinishedAt desc
-| take {MAX_LOGGED_RUNS}
 """
 
 
@@ -211,8 +221,9 @@ class LogAnalyticsTrendSource:
     It signs in with the Lab's managed identity.
     """
 
-    def __init__(self, workspace_id, *, client=None, timeout_seconds=LOG_TIMEOUT_SECONDS):
+    def __init__(self, workspace_id, *, component_id=None, client=None, timeout_seconds=LOG_TIMEOUT_SECONDS):
         self.workspace_id, self.client, self.timeout_seconds = workspace_id, client, timeout_seconds
+        self.component_id = component_id
 
     def make_client(self):
         try:
@@ -226,8 +237,12 @@ class LogAnalyticsTrendSource:
     def query(self, days):
         if self.client is None:
             self.client = self.make_client()
+        query = LOG_QUERY + f'| where Name == "{EVENT_NAME}"\n'
+        if self.component_id:
+            query += f"| where _ResourceId =~ {json.dumps(self.component_id)}\n"
+        query += LOG_RUN_PROJECTION + f"| take {MAX_LOGGED_RUNS}"
         return self.client.query_workspace(
-            self.workspace_id, LOG_QUERY, timespan=datetime.timedelta(days=days), server_timeout=self.timeout_seconds)
+            self.workspace_id, query, timespan=datetime.timedelta(days=days), server_timeout=self.timeout_seconds)
 
     def points(self, days):
         # The thread bounds the wait even when the client's own timeout does not hold.
@@ -242,7 +257,9 @@ class LogAnalyticsTrendSource:
             raise TrendSourceUnavailable(f"the log query failed: {type(problem).__name__}") from problem
         finally:
             pool.shutdown(wait=False)
-        tables = getattr(result, "tables", None) or getattr(result, "partial_data", None) or []
+        if getattr(result, "partial_error", None) is not None:
+            raise TrendSourceUnavailable("the log query returned incomplete results")
+        tables = result.tables
         found = []
         for table in tables:
             names = [getattr(column, "name", column) for column in table.columns]
@@ -255,13 +272,18 @@ class LogAnalyticsTrendSource:
 
 def log_source_from_env(environ=None, client=None):
     """The log reader when its workspace setting is on, otherwise None. A malformed setting is ignored and named in the log."""
-    configured = (os.environ if environ is None else environ).get(WORKSPACE_ENV, "").strip()
+    env = os.environ if environ is None else environ
+    configured = env.get(WORKSPACE_ENV, "").strip()
     if not configured:
         return None
     if not WORKSPACE_ID.fullmatch(configured):
         LOGGER.warning(json.dumps({"event": "workbench_trends_log_setting_invalid", "setting": WORKSPACE_ENV}))
         return None
-    return LogAnalyticsTrendSource(configured, client=client)
+    component_id = env.get(COMPONENT_ENV, "").strip()
+    if component_id and not COMPONENT_ID.fullmatch(component_id):
+        LOGGER.warning(json.dumps({"event": "workbench_trends_log_setting_invalid", "setting": COMPONENT_ENV}))
+        return None
+    return LogAnalyticsTrendSource(configured, component_id=component_id or None, client=client)
 
 
 # The answer -------------------------------------------------------------------------------------------------------
@@ -304,10 +326,14 @@ class TrendService:
         # has not received yet still appears from the Lab.
         by_run = {point.run_id: point for point in self.lab.points(days)}
         source = "lab"
+        telemetry_status = "not_configured"
         if self.logged is not None:
             logged = self.read_log(days)
-            if logged is not None:
+            if logged is None:
+                telemetry_status = "unavailable"
+            else:
                 source = "telemetry"
+                telemetry_status = "connected"
                 for point in logged:
                     by_run.setdefault(point.run_id, point)
         points = [point for point in (*by_run.values(), *self.reference.points(days)) if point.finished_at >= since]
@@ -315,5 +341,5 @@ class TrendService:
         if agent:
             points = [point for point in points if point.agent == agent]
         points.sort(key=lambda point: (point.finished_at, point.run_id))
-        return {"source": source, "asOf": now.isoformat(timespec="seconds"), "agents": agents,
+        return {"source": source, "telemetryStatus": telemetry_status, "asOf": now.isoformat(timespec="seconds"), "agents": agents,
                 "points": [point.as_json() for point in points]}
