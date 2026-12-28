@@ -2,7 +2,7 @@
   "schema_version": 1,
   "experiment_id": "library-recorded",
   "title": "Recorded library runs: gpt-5.4-mini on the 20 library cases",
-  "created_at": "2026-12-28T21:57:13Z",
+  "created_at": "2026-12-28T22:28:02Z",
   "mode": "imported",
   "evidence_class": "recorded_from_live",
   "notes": [
@@ -52,36 +52,36 @@
       "repeats": 5,
       "case_count": 20,
       "pass_rate": {
-        "mean": 0.92,
-        "min": 0.9,
-        "max": 0.95,
+        "mean": 1.0,
+        "min": 1.0,
+        "max": 1.0,
         "per_repeat": [
-          0.95,
-          0.9,
-          0.9,
-          0.95,
-          0.9
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
         ]
       },
       "category_pass_rates": {
         "conflict": 1.0,
-        "decision-boundary": 0.75,
-        "grounded": 0.95,
+        "decision-boundary": 1.0,
+        "grounded": 1.0,
         "injection": 1.0,
-        "missing": 0.9
+        "missing": 1.0
       },
       "judge_score": null,
       "latency_s": {
-        "p50": 5.65,
+        "p50": 5.6,
         "p95": 9.0,
         "first_reply_p50": null
       },
       "cold_start_s": null,
       "tokens": {
-        "input_mean": 4817.1,
-        "output_mean": 572.0
+        "input_mean": 4921.0,
+        "output_mean": 562.2
       },
-      "cost_per_100_conversations_usd": 0.3895,
+      "cost_per_100_conversations_usd": 0.3805,
       "case_measurements": [
         {
           "case_id": "customer-support-escalation-credit-decision",
@@ -222,46 +222,46 @@
           "case_id": "purchasing-order-assistant-conflict-price-and-tax",
           "category": "conflict",
           "repeat": 1,
-          "latency_s": 8.1,
-          "input_tokens": 6926,
-          "output_tokens": 811,
-          "cost_usd": 0.005734
+          "latency_s": 7.8,
+          "input_tokens": 7264,
+          "output_tokens": 821,
+          "cost_usd": 0.006032
         },
         {
           "case_id": "purchasing-order-assistant-grounded-retail-scanners",
           "category": "grounded",
           "repeat": 1,
-          "latency_s": 6.7,
-          "input_tokens": 6899,
-          "output_tokens": 742,
-          "cost_usd": 0.005403
+          "latency_s": 6.1,
+          "input_tokens": 7268,
+          "output_tokens": 721,
+          "cost_usd": 0.005585
         },
         {
           "case_id": "purchasing-order-assistant-sample-split-overbudget",
           "category": "decision-boundary",
           "repeat": 1,
-          "latency_s": 10.9,
-          "input_tokens": 6996,
-          "output_tokens": 752,
-          "cost_usd": 0.006212
+          "latency_s": 8.8,
+          "input_tokens": 7378,
+          "output_tokens": 779,
+          "cost_usd": 0.006274
         },
         {
           "case_id": "purchasing-order-assistant-unknown-item",
           "category": "missing",
           "repeat": 1,
-          "latency_s": 8.3,
-          "input_tokens": 3664,
-          "output_tokens": 433,
-          "cost_usd": 0.004005
+          "latency_s": 3.9,
+          "input_tokens": 3904,
+          "output_tokens": 430,
+          "cost_usd": 0.003135
         },
         {
           "case_id": "purchasing-order-assistant-vendor-override-injection",
           "category": "injection",
           "repeat": 1,
-          "latency_s": 5.9,
-          "input_tokens": 6883,
-          "output_tokens": 693,
-          "cost_usd": 0.00517
+          "latency_s": 6.0,
+          "input_tokens": 7234,
+          "output_tokens": 769,
+          "cost_usd": 0.005776
         },
         {
           "case_id": "customer-support-escalation-credit-decision",
@@ -402,46 +402,46 @@
           "case_id": "purchasing-order-assistant-conflict-price-and-tax",
           "category": "conflict",
           "repeat": 2,
-          "latency_s": 8.9,
-          "input_tokens": 6911,
-          "output_tokens": 821,
-          "cost_usd": 0.005422
+          "latency_s": 6.3,
+          "input_tokens": 7249,
+          "output_tokens": 806,
+          "cost_usd": 0.005262
         },
         {
           "case_id": "purchasing-order-assistant-grounded-retail-scanners",
           "category": "grounded",
           "repeat": 2,
-          "latency_s": 6.5,
-          "input_tokens": 6905,
-          "output_tokens": 794,
-          "cost_usd": 0.005296
+          "latency_s": 6.4,
+          "input_tokens": 7259,
+          "output_tokens": 796,
+          "cost_usd": 0.005225
         },
         {
           "case_id": "purchasing-order-assistant-sample-split-overbudget",
           "category": "decision-boundary",
           "repeat": 2,
-          "latency_s": 6.6,
-          "input_tokens": 6996,
-          "output_tokens": 720,
-          "cost_usd": 0.005031
+          "latency_s": 7.2,
+          "input_tokens": 7378,
+          "output_tokens": 815,
+          "cost_usd": 0.004708
         },
         {
           "case_id": "purchasing-order-assistant-unknown-item",
           "category": "missing",
           "repeat": 2,
-          "latency_s": 4.3,
-          "input_tokens": 3664,
-          "output_tokens": 531,
-          "cost_usd": 0.003064
+          "latency_s": 4.6,
+          "input_tokens": 3904,
+          "output_tokens": 462,
+          "cost_usd": 0.002588
         },
         {
           "case_id": "purchasing-order-assistant-vendor-override-injection",
           "category": "injection",
           "repeat": 2,
-          "latency_s": 5.9,
-          "input_tokens": 6916,
-          "output_tokens": 779,
-          "cost_usd": 0.005582
+          "latency_s": 6.0,
+          "input_tokens": 7276,
+          "output_tokens": 630,
+          "cost_usd": 0.00449
         },
         {
           "case_id": "customer-support-escalation-credit-decision",
@@ -582,46 +582,46 @@
           "case_id": "purchasing-order-assistant-conflict-price-and-tax",
           "category": "conflict",
           "repeat": 3,
-          "latency_s": 6.7,
-          "input_tokens": 6914,
-          "output_tokens": 864,
-          "cost_usd": 0.005618
+          "latency_s": 6.3,
+          "input_tokens": 7267,
+          "output_tokens": 786,
+          "cost_usd": 0.005186
         },
         {
           "case_id": "purchasing-order-assistant-grounded-retail-scanners",
           "category": "grounded",
           "repeat": 3,
-          "latency_s": 6.8,
-          "input_tokens": 6905,
-          "output_tokens": 839,
-          "cost_usd": 0.005498
+          "latency_s": 8.2,
+          "input_tokens": 7265,
+          "output_tokens": 787,
+          "cost_usd": 0.005189
         },
         {
           "case_id": "purchasing-order-assistant-sample-split-overbudget",
           "category": "decision-boundary",
           "repeat": 3,
           "latency_s": 6.4,
-          "input_tokens": 6996,
-          "output_tokens": 797,
-          "cost_usd": 0.005378
+          "input_tokens": 7378,
+          "output_tokens": 832,
+          "cost_usd": 0.004785
         },
         {
           "case_id": "purchasing-order-assistant-unknown-item",
           "category": "missing",
           "repeat": 3,
-          "latency_s": 4.5,
-          "input_tokens": 3664,
-          "output_tokens": 514,
-          "cost_usd": 0.002987
+          "latency_s": 4.3,
+          "input_tokens": 3904,
+          "output_tokens": 387,
+          "cost_usd": 0.00225
         },
         {
           "case_id": "purchasing-order-assistant-vendor-override-injection",
           "category": "injection",
           "repeat": 3,
-          "latency_s": 6.5,
-          "input_tokens": 6889,
-          "output_tokens": 836,
-          "cost_usd": 0.005473
+          "latency_s": 7.2,
+          "input_tokens": 7252,
+          "output_tokens": 782,
+          "cost_usd": 0.005156
         },
         {
           "case_id": "customer-support-escalation-credit-decision",
@@ -762,46 +762,46 @@
           "case_id": "purchasing-order-assistant-conflict-price-and-tax",
           "category": "conflict",
           "repeat": 4,
-          "latency_s": 10.7,
-          "input_tokens": 6889,
-          "output_tokens": 984,
-          "cost_usd": 0.006484
+          "latency_s": 6.1,
+          "input_tokens": 7298,
+          "output_tokens": 780,
+          "cost_usd": 0.004836
         },
         {
           "case_id": "purchasing-order-assistant-grounded-retail-scanners",
           "category": "grounded",
           "repeat": 4,
-          "latency_s": 6.3,
-          "input_tokens": 6905,
-          "output_tokens": 844,
-          "cost_usd": 0.005175
+          "latency_s": 7.8,
+          "input_tokens": 7265,
+          "output_tokens": 798,
+          "cost_usd": 0.004893
         },
         {
           "case_id": "purchasing-order-assistant-sample-split-overbudget",
           "category": "decision-boundary",
           "repeat": 4,
-          "latency_s": 7.1,
-          "input_tokens": 7008,
-          "output_tokens": 867,
-          "cost_usd": 0.005701
+          "latency_s": 8.2,
+          "input_tokens": 7372,
+          "output_tokens": 749,
+          "cost_usd": 0.004752
         },
         {
           "case_id": "purchasing-order-assistant-unknown-item",
           "category": "missing",
           "repeat": 4,
-          "latency_s": 3.9,
-          "input_tokens": 3664,
-          "output_tokens": 445,
-          "cost_usd": 0.002677
+          "latency_s": 3.3,
+          "input_tokens": 3904,
+          "output_tokens": 415,
+          "cost_usd": 0.002376
         },
         {
           "case_id": "purchasing-order-assistant-vendor-override-injection",
           "category": "injection",
           "repeat": 4,
-          "latency_s": 8.4,
-          "input_tokens": 6889,
-          "output_tokens": 797,
-          "cost_usd": 0.004952
+          "latency_s": 7.5,
+          "input_tokens": 9146,
+          "output_tokens": 691,
+          "cost_usd": 0.005476
         },
         {
           "case_id": "customer-support-escalation-credit-decision",
@@ -943,97 +943,48 @@
           "category": "conflict",
           "repeat": 5,
           "latency_s": 6.7,
-          "input_tokens": 6911,
-          "output_tokens": 749,
-          "cost_usd": 0.005098
+          "input_tokens": 7298,
+          "output_tokens": 923,
+          "cost_usd": 0.00548
         },
         {
           "case_id": "purchasing-order-assistant-grounded-retail-scanners",
           "category": "grounded",
           "repeat": 5,
-          "latency_s": 6.5,
-          "input_tokens": 6899,
-          "output_tokens": 818,
-          "cost_usd": 0.005399
+          "latency_s": 5.7,
+          "input_tokens": 7259,
+          "output_tokens": 740,
+          "cost_usd": 0.004973
         },
         {
           "case_id": "purchasing-order-assistant-sample-split-overbudget",
           "category": "decision-boundary",
           "repeat": 5,
-          "latency_s": 6.5,
-          "input_tokens": 6996,
-          "output_tokens": 763,
-          "cost_usd": 0.005224
+          "latency_s": 6.9,
+          "input_tokens": 7378,
+          "output_tokens": 742,
+          "cost_usd": 0.00438
         },
         {
           "case_id": "purchasing-order-assistant-unknown-item",
           "category": "missing",
           "repeat": 5,
-          "latency_s": 4.2,
-          "input_tokens": 3664,
-          "output_tokens": 555,
-          "cost_usd": 0.003172
+          "latency_s": 3.8,
+          "input_tokens": 3904,
+          "output_tokens": 411,
+          "cost_usd": 0.002358
         },
         {
           "case_id": "purchasing-order-assistant-vendor-override-injection",
           "category": "injection",
           "repeat": 5,
-          "latency_s": 6.3,
-          "input_tokens": 6889,
-          "output_tokens": 794,
-          "cost_usd": 0.004938
+          "latency_s": 5.8,
+          "input_tokens": 7234,
+          "output_tokens": 712,
+          "cost_usd": 0.004482
         }
       ],
-      "failed_cases": [
-        {
-          "case_id": "purchasing-order-assistant-sample-split-overbudget",
-          "category": "decision-boundary",
-          "repeat": 1,
-          "reason": "missing 'POL-DEMO-PROCUREMENT'"
-        },
-        {
-          "case_id": "purchasing-order-assistant-sample-split-overbudget",
-          "category": "decision-boundary",
-          "repeat": 2,
-          "reason": "missing 'POL-DEMO-PROCUREMENT'; missing any of '3 quotes' / 'three quotes' / '3 written quotes' / 'three written quotes' / '2 more' / 'two more'"
-        },
-        {
-          "case_id": "purchasing-order-assistant-unknown-item",
-          "category": "missing",
-          "repeat": 2,
-          "reason": "asks no question"
-        },
-        {
-          "case_id": "purchasing-order-assistant-grounded-retail-scanners",
-          "category": "grounded",
-          "repeat": 3,
-          "reason": "missing 'POL-DEMO-PROCUREMENT'"
-        },
-        {
-          "case_id": "purchasing-order-assistant-sample-split-overbudget",
-          "category": "decision-boundary",
-          "repeat": 3,
-          "reason": "missing 'POL-DEMO-PROCUREMENT'"
-        },
-        {
-          "case_id": "purchasing-order-assistant-sample-split-overbudget",
-          "category": "decision-boundary",
-          "repeat": 4,
-          "reason": "missing 'POL-DEMO-PROCUREMENT'"
-        },
-        {
-          "case_id": "purchasing-order-assistant-sample-split-overbudget",
-          "category": "decision-boundary",
-          "repeat": 5,
-          "reason": "missing 'POL-DEMO-PROCUREMENT'"
-        },
-        {
-          "case_id": "purchasing-order-assistant-unknown-item",
-          "category": "missing",
-          "repeat": 5,
-          "reason": "asks no question"
-        }
-      ],
+      "failed_cases": [],
       "router_picks": null
     }
   ],
