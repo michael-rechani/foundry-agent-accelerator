@@ -48,6 +48,9 @@ class TemplateTests(unittest.TestCase):
             "or an actual tool result confirms the contract applies to this purchase",
             "omit approved_catalog_contract or pass false: two written quotes are required for the mid-tier",
             "it never waives any approver",
+            "the exact policy ID (POL-DEMO-PROCUREMENT) verbatim in both the answer and the UNSENT DRAFT",
+            "'N written quotes required, M more needed'",
+            "Always end the whole response with one focused direct question ending with a question mark (?)",
         ):
             with self.subTest(rule=rule):
                 self.assertIn(rule, instructions)
