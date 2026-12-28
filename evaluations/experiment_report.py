@@ -7,7 +7,7 @@ the Lab's Experiments view reads. Keys are never renamed or removed; new optiona
 A number that was not measured is null, never 0. The validator below reads the schema file itself, so the
 schema and the code cannot drift apart, and it needs nothing beyond the standard library.
 
-    python experiment_report.py check FILE...    # validate report files; exit 1 on any problem
+    python experiment_report.py check FILE...    # validate report files and their verdicts; exit 1 on any problem
 """
 from __future__ import annotations
 
@@ -283,6 +283,62 @@ def load_report(path):
     return validate(read_json(path), str(path))
 
 
+DIVERGENCES_PATH = HERE / "experiments" / "verdict-divergences.json"
+
+
+def load_divergences(path=DIVERGENCES_PATH):
+    """The documented stored-versus-current verdict differences, keyed by (experiment_id, config_id, vs)."""
+    entries = read_json(path)["divergences"]
+    found = {}
+    for entry in entries:
+        key = (entry["experiment_id"], entry["config_id"], entry["vs"])
+        if key in found or not str(entry.get("reason", "")).strip():
+            raise ReportError([f"divergence {key} is listed twice or has no reason"], str(path))
+        found[key] = entry
+    return found
+
+
+def verdict_problems(report, documented):
+    """Where a report's stored verdicts disagree with the current rules without being documented, and documented
+    differences that no longer happen. An empty list means stored and current verdicts agree or are explained.
+
+    Both directions count: a stored pair the rules can't judge ("not_recomputable") and a pair the rules judge but
+    the report never stored ("none") are differences too.
+    """
+    from experiments_verdict import NOT_RECOMPUTABLE, served_comparisons  # the rules pull in workbench/
+
+    problems = []
+    experiment_id = report["experiment_id"]
+    seen = set()
+    for served in served_comparisons(report):
+        config_id, vs = served["config_id"], served["vs"]
+        stored = served["stored_verdict"] or "none"
+        now = NOT_RECOMPUTABLE if served["verdict_basis"] == NOT_RECOMPUTABLE else served["verdict"]
+        entry = documented.get((experiment_id, config_id, vs))
+        seen.add((config_id, vs))
+        if stored == now:
+            if entry:
+                problems.append(f"{config_id} vs {vs}: stored and current verdicts now agree ({now}); remove it from "
+                                f"{DIVERGENCES_PATH.name}")
+        elif entry is None:
+            if stored == "none":
+                what = f"no stored verdict, but the current rules give {now}"
+            elif now == NOT_RECOMPUTABLE:
+                what = f"stored verdict {stored} can't be recomputed with the current rules"
+            else:
+                what = f"stored verdict {stored} but the current rules give {now}"
+            problems.append(f"{config_id} vs {vs}: {what}. Recompute with `experiments.py compare --write`, "
+                            f"or document it in {DIVERGENCES_PATH.name}")
+        elif (entry["stored"], entry["current"]) != (stored, now):
+            problems.append(f"{config_id} vs {vs}: documented as {entry['stored']} -> {entry['current']}, "
+                            f"but it is {stored} -> {now}")
+    for (listed, config_id, vs) in documented:
+        if listed == experiment_id and (config_id, vs) not in seen:
+            problems.append(f"{config_id} vs {vs}: documented in {DIVERGENCES_PATH.name} but the report has no such "
+                            "pair and the rules make none; remove it")
+    return problems
+
+
 def dumps(report):
     return json.dumps(report, indent=2, ensure_ascii=False) + "\n"
 
@@ -315,13 +371,19 @@ def write_report(report, path, *, overwrite=False):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
-    check = commands.add_parser("check", allow_abbrev=False, help="validate report files against the contract")
+    check = commands.add_parser("check", allow_abbrev=False,
+                                help="validate report files against the contract, and check that each stored verdict "
+                                     "matches the current rules or is documented in experiments/verdict-divergences.json")
     check.add_argument("files", nargs="+", type=Path)
     args = parser.parse_args(argv)
+    documented = load_divergences()
     failed = 0
     for path in args.files:
         try:
-            load_report(path)
+            report = load_report(path)
+            problems = verdict_problems(report, documented)
+            if problems:
+                raise ReportError(problems, str(path))
         except ReportError as error:
             failed += 1
             print(f"FAIL {path}", file=sys.stderr)

@@ -377,6 +377,97 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(verdict.recompute(report, None, {"max_cost_increase_pct": 90})["thresholds"]["max_cost_increase_pct"], 90)
         self.assertEqual(verdict.recompute(report)["thresholds"]["min_repeats"], 3)
 
+    def test_recompute_records_the_rules_version(self):
+        updated = verdict.recompute(er.read_json(SAMPLE_REPORT))
+        self.assertEqual(updated["verdict_rules_version"], verdict.VERDICT_RULES_VERSION)
+        self.assertEqual(er.errors(updated), [])
+
+    def test_a_mistyped_threshold_is_an_error_outside_the_lab_read_path(self):
+        report = er.read_json(SAMPLE_REPORT)
+        report["thresholds"]["max_cost_increase"] = 0
+        with self.assertRaisesRegex(ValueError, "unknown threshold 'max_cost_increase'"):
+            verdict.recompute(report)
+        self.assertIn("thresholds.max_cost_increase: not allowed", er.errors(report))
+        lenient = verdict.recompute(report, lenient=True)
+        self.assertNotIn("max_cost_increase", lenient["thresholds"])
+        served = verdict.served_comparisons(report)
+        self.assertTrue(served)
+        for comparison in served:
+            self.assertEqual(comparison["verdict_basis"], "current_rules")
+            self.assertEqual(comparison["reasons"][0], "Unknown threshold ignored: max_cost_increase.")
+
+
+class StoredVerdictTests(unittest.TestCase):
+    """The Markdown summary and the CI check both read the current rules and keep the stored verdict for audit."""
+
+    def test_render_shows_the_current_verdict_and_names_a_stored_one_that_differs(self):
+        text = "\n".join(experiments_render.render(er.read_json(SAMPLE_REPORT)))
+        self.assertIn("inconclusive (stored: ok)", text)
+        self.assertIn("inconclusive (stored: regression)", text)
+        self.assertIn(f"Recomputed with verdict rules v{verdict.VERDICT_RULES_VERSION}", text)
+        self.assertIn("does not certify production readiness", text)
+        self.assertIn("differs from the current one", text)
+
+    def test_render_adds_no_stored_note_when_the_verdicts_agree(self):
+        text = "\n".join(experiments_render.render(verdict.recompute(er.read_json(SAMPLE_REPORT))))
+        self.assertNotIn("(stored:", text)
+        self.assertNotIn("differs from the current one", text)
+
+    def test_every_committed_report_agrees_with_the_current_rules_or_is_documented(self):
+        documented = er.load_divergences()
+        paths = [*sorted((HERE / "experiments" / "reports").glob("*.json")), SAMPLE_REPORT,
+                 *sorted((HERE.parent / "workbench" / "experiment_reports").glob("*.json"))]
+        for path in paths:
+            with self.subTest(path.name):
+                self.assertEqual(er.verdict_problems(er.load_report(path), documented), [])
+
+    def test_an_undocumented_or_stale_difference_fails_the_check(self):
+        report = er.read_json(SAMPLE_REPORT)
+        undocumented = er.verdict_problems(report, {})
+        self.assertEqual(len(undocumented), 2)
+        self.assertIn("stored verdict regression but the current rules give inconclusive", undocumented[0])
+        agreed = verdict.recompute(report)
+        stale = er.verdict_problems(agreed, er.load_divergences())
+        self.assertTrue(stale and all("now agree" in problem for problem in stale))
+        wrong = {key: {**entry, "current": "ok"} for key, entry in er.load_divergences().items()}
+        self.assertTrue(any("documented as" in problem for problem in er.verdict_problems(report, wrong)))
+
+    def test_the_check_catches_pairs_the_rules_cannot_judge_and_pairs_the_report_left_out(self):
+        agreed = verdict.recompute(er.read_json(SAMPLE_REPORT))
+        omitted = {**agreed, "comparisons": agreed["comparisons"][1:]}
+        [problem] = er.verdict_problems(omitted, {})
+        self.assertIn(f"{agreed['comparisons'][0]['config_id']} vs", problem)
+        self.assertIn("no stored verdict, but the current rules give", problem)
+        configs = [c["id"] for c in agreed["configs"]]
+        extra = {**agreed, "comparisons": [*agreed["comparisons"],
+                                           {**agreed["comparisons"][0], "config_id": configs[0], "vs": configs[1]}]}
+        problems = er.verdict_problems(extra, {})
+        self.assertEqual(len(problems), 1)
+        self.assertIn("can't be recomputed with the current rules", problems[0])
+        documented = {(agreed["experiment_id"], configs[0], configs[1]): {
+            "stored": agreed["comparisons"][0]["verdict"], "current": verdict.NOT_RECOMPUTABLE, "reason": "x"}}
+        self.assertEqual(er.verdict_problems(extra, documented), [])
+        gone = {**documented, (agreed["experiment_id"], "ghost", configs[1]): {
+            "stored": "ok", "current": "inconclusive", "reason": "x"}}
+        self.assertIn("has no such pair", er.verdict_problems(extra, gone)[0])
+
+    def test_render_shows_a_stored_pair_the_rules_cannot_judge_as_inconclusive(self):
+        report = er.read_json(SAMPLE_REPORT)
+        with mock.patch.object(experiments_render, "served_comparisons",
+                               side_effect=lambda r: verdict.served_comparisons({**r, "results": []})):
+            text = "\n".join(experiments_render.render(report))
+        self.assertIn("inconclusive (stored: ok)", text)
+        self.assertIn("could not be recomputed with the current rules", text)
+
+    def test_the_check_command_fails_on_an_undocumented_difference(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report = {**er.read_json(SAMPLE_REPORT), "experiment_id": "undocumented-copy"}
+            path = er.write_report(report, Path(directory) / "undocumented-copy.json")
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as errors:
+                self.assertEqual(er.main(["check", str(path)]), 1)
+            self.assertIn("document it in verdict-divergences.json", errors.getvalue())
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(er.main(["check", str(SAMPLE_REPORT)]), 0)
 
 class ImportTests(unittest.TestCase):
     def write(self, directory, name, *rows):
@@ -1577,6 +1668,22 @@ class CliTests(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stopped:
             self.main("compare", str(SAMPLE_REPORT), "--gate", "--write")
         self.assertEqual(stopped.exception.code, 2)
+
+    def test_a_mistyped_threshold_fails_the_gate_and_is_never_written_away(self):
+        # A tight cost limit under the wrong name must not let the gate pass on the looser default.
+        report = self.comparison_report(cost=0.48004)
+        report["thresholds"]["max_cost_increase"] = 0
+        code, text = self.compare_report(report, "--gate")
+        self.assertEqual(code, 2, text)
+        self.assertIn("max_cost_increase", text)
+        self.assertNotIn("Gate passed", text)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "report.json"
+            path.write_text(json.dumps(report), encoding="utf-8")
+            before = path.read_bytes()
+            code, text = self.main("compare", str(path), "--write")
+            self.assertEqual(code, 2, text)
+            self.assertEqual(path.read_bytes(), before)
 
     def test_a_summary_file_cannot_be_mixed_with_other_files(self):
         code, text = self.main("import", str(SUMMARIES / "hosted-memory-snapshot-707.json"), str(LIBRARY_EVIDENCE[0]))

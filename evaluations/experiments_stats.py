@@ -5,10 +5,24 @@ measured stays None; it is never turned into 0.
 """
 from __future__ import annotations
 
-import math
-import random
 import statistics
+import sys
 from dataclasses import dataclass
+from pathlib import Path
+
+WORKBENCH_DIR = Path(__file__).resolve().parents[1] / "workbench"
+if str(WORKBENCH_DIR) not in sys.path:
+    sys.path.insert(0, str(WORKBENCH_DIR))
+
+# The verdict rules and the helpers they use live with the Lab, which recomputes verdicts with them.
+from verdict_rules import (  # noqa: E402,F401
+    case_outcomes,
+    mean_or_none,
+    paired_pass_summary,
+    pct_change,
+    percentile,
+    rounded,
+)
 
 POINTS = 4
 SECONDS = 3
@@ -17,77 +31,10 @@ CASE_MONEY = 6  # one conversation costs a fraction of a cent
 REASON_LIMIT = 200
 
 
-def percentile(values, q):
-    """The q-th percentile (0 to 100) of the values, interpolating between neighbours like numpy's default."""
-    data = sorted(values)
-    if not data:
-        raise ValueError("no values")
-    if not 0 <= q <= 100:
-        raise ValueError(f"percentile must be 0 to 100, not {q}")
-    position = (len(data) - 1) * q / 100
-    low, high = math.floor(position), math.ceil(position)
-    return data[low] + (data[high] - data[low]) * (position - low)
-
-
-def mean_or_none(values):
-    values = list(values)
-    return sum(values) / len(values) if values else None
-
-
 def stdev_or_none(values):
     """The sample standard deviation, or None when there are fewer than two values."""
     values = list(values)
     return statistics.stdev(values) if len(values) >= 2 else None
-
-
-def rounded(value, digits):
-    return None if value is None else round(value, digits)
-
-
-def pct_change(new, old):
-    """How much `new` moved from `old`, in percent. None when either is unknown or `old` is 0."""
-    if new is None or old is None or old == 0:
-        return None
-    return (new - old) / old * 100
-
-
-def paired_pass_summary(deltas):
-    """Approximate 95% percentile bootstrap over paired case-level differences."""
-    data = sorted(deltas)
-    count = len(data)
-    interval = None
-    if count >= 2:
-        rng = random.Random(0)  # noqa: S311 - reproducible resampling, not cryptography
-        sampled = [sum(rng.choices(data, k=count)) / count for _ in range(5000)]
-        interval = [percentile(sampled, q) for q in (2.5, 97.5)]
-    return {"case_count": count, "pass_rate_delta": mean_or_none(data),
-            "pass_rate_delta_ci95": interval}
-
-
-def case_outcomes(result):
-    """Return complete scored rows by (case, repeat), or None for incomplete or ambiguous evidence."""
-    rows = result.get("case_measurements", [])
-    repeats, count = result["repeats"], result["case_count"]
-    if not rows or len(rows) != repeats * count:
-        return None
-    keyed = {(row["case_id"], row["repeat"]): row for row in rows}
-    cases = {case_id for case_id, _ in keyed}
-    if len(cases) != count or len(keyed) != len(rows) or any(not 1 <= r <= repeats for _, r in keyed):
-        return None
-    failures = {(row["case_id"], row["repeat"]): row["category"] for row in result["failed_cases"]}
-    if len(failures) != len(result["failed_cases"]) or any(
-        key not in keyed or keyed[key]["category"] != category for key, category in failures.items()
-    ):
-        return None
-    if any(row.get("passed", key not in failures) != (key not in failures) for key, row in keyed.items()):
-        return None
-    if any("passed" not in row for row in rows):
-        # A legacy failures list is useful only when it accounts for the reported pass rate.
-        rate = result["pass_rate"]["mean"]
-        if rate is None or abs(rate - (1 - len(failures) / len(rows))) > 0.00005 + 1e-9:
-            return None
-    return {key: {**row, "passed": key not in failures} for key, row in keyed.items()}
-
 
 # --- cost ----------------------------------------------------------------------------------------------------
 

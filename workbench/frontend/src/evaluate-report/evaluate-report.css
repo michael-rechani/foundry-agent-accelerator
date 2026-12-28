@@ -393,9 +393,13 @@
   font-size: 16px;
   font-weight: 600;
 }
-.ev-readiness-text {
+.ev-readiness-text,
+.ev-readiness-stored {
   font-size: 12px;
   line-height: 1.5;
+}
+.ev-readiness-stored {
+  font-style: italic;
 }
 .ev-reasons {
   display: grid;

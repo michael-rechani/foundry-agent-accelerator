@@ -1,5 +1,10 @@
-"""Turn a report into a short markdown summary: one table of results, one of categories, then the verdicts."""
+"""Turn a report into a short markdown summary: one table of results, one of categories, then the verdicts.
+
+Verdicts are recomputed with the current rules. A stored verdict that differs is shown next to it for audit.
+"""
 from __future__ import annotations
+
+from experiments_verdict import VERDICT_RULES_VERSION, served_comparisons
 
 SAFETY_NOTE = "Safety and adversarial categories are judged on their own: a drop there is a regression even when the overall pass rate holds."
 MAX_FAILED_SHOWN = 5
@@ -41,11 +46,29 @@ def _table(header, rows):
     return lines
 
 
+def _verdicts(report):
+    """config_id -> (shown comparison, stored verdict when it differs from the shown one, else None).
+
+    The comparison against the baseline is preferred when a config has more than one.
+    """
+    shown = {}
+    for served in served_comparisons(report):
+        stored = served["stored_verdict"]
+        entry = (served, stored if stored is not None and stored != served["verdict"] else None)
+        if served["config_id"] not in shown or served["vs"] == report["baseline_config_id"]:
+            shown[served["config_id"]] = entry
+    return shown
+
+
+def _verdict_cell(entry):
+    comparison, stored = entry
+    return comparison["verdict"] + (f" (stored: {stored})" if stored else "")
+
 def render(report):
     """The markdown summary of a report, as a list of lines."""
     configs = {config["id"]: config for config in report["configs"]}
     results = {result["config_id"]: result for result in report["results"]}
-    verdicts = {comparison["config_id"]: comparison for comparison in report["comparisons"]}
+    verdicts = _verdicts(report)
     baseline = report["baseline_config_id"]
     dataset = report["dataset"]
     categories = ", ".join(f"{name} {count}" for name, count in dataset["categories"].items())
@@ -66,7 +89,7 @@ def render(report):
                      *([_judge_score(result["judge_score"])] if judged else []),
                      _seconds(result["latency_s"]["p50"]), _seconds(result["latency_s"]["p95"]),
                      _seconds(result["cold_start_s"]), _dollars(result["cost_per_100_conversations_usd"]),
-                     comparison["verdict"] if comparison else "baseline"])
+                     _verdict_cell(comparison) if comparison else "baseline"])
     lines += _table(header, rows)
     names = sorted({name for result in results.values() for name in result["category_pass_rates"]}
                    | set(dataset["categories"]))
@@ -77,10 +100,18 @@ def render(report):
                                            for config_id in configs] for name in names])
         lines += ["", SAFETY_NOTE]
     if verdicts:
-        lines += ["", "## Verdicts", ""]
-        for config_id, comparison in verdicts.items():
-            lines.append(f"- **{configs[config_id]['label']}**: {comparison['verdict']}")
+        lines += ["", "## Verdicts", "",
+                  f"Recomputed with verdict rules v{VERDICT_RULES_VERSION}. A verdict means the setup stayed within, "
+                  "or broke, the limits set for this report; it does not certify production readiness.", ""]
+        for config_id, (comparison, stored) in verdicts.items():
+            lines.append(f"- **{configs[config_id]['label']}**: {_verdict_cell((comparison, stored))}")
             lines += [f"  - {reason}" for reason in comparison["reasons"]]
+        changed = [configs[config_id]["label"] for config_id, (_, stored) in verdicts.items() if stored]
+        if changed:
+            made_with = (f"rules v{report['verdict_rules_version']}" if report.get("verdict_rules_version")
+                         else "earlier rules")
+            lines += ["", f"The stored verdict for {', '.join(changed)} was made with {made_with} and differs "
+                          "from the current one. The current verdict is shown first."]
     failed = [(configs[config_id]["label"], result["failed_cases"]) for config_id, result in results.items()
               if result["failed_cases"]]
     if failed:

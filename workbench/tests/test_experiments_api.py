@@ -274,7 +274,100 @@ class ValidationTests(unittest.TestCase):
             "baseline_label": "Fixed small model (baseline)",
             "agents": ["support-triage"],
             "verdicts": {"inconclusive": 1, "ok": 1, "regression": 2},
+            "verdicts_changed": 0,
+            "verdicts_not_recomputed": 0,
         })
+
+    def test_served_verdicts_are_recomputed_and_the_stored_one_is_kept_for_audit(self):
+        served = read_report(DEFAULT_DIR / "hosted-memory-snapshot-707.json")
+        [comparison] = served["comparisons"]
+        self.assertEqual((comparison["stored_verdict"], comparison["verdict"]), ("ok", "inconclusive"))
+        self.assertEqual(comparison["verdict_basis"], "current_rules")
+        self.assertTrue(comparison["stored_reasons"])
+        self.assertEqual(served["verdict_rules_version"], experiments_api.verdict_rules.VERDICT_RULES_VERSION)
+        self.assertIsNone(served["stored_verdict_rules_version"])
+        self.assertEqual(summarize(served)["verdicts_changed"], 1)
+        self.assertEqual(summarize(served)["verdicts"]["ok"], 0)
+
+    def test_the_served_verdict_matches_the_offline_compare_for_every_bundled_report(self):
+        for path in sorted(DEFAULT_DIR.glob("*.json")):
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            offline = {(c["config_id"], c["vs"]): c["verdict"]
+                       for c in experiments_api.verdict_rules.recompute(raw)["comparisons"]}
+            with self.subTest(path.name):
+                for comparison in read_report(path)["comparisons"]:
+                    self.assertEqual(comparison["verdict"], offline[(comparison["config_id"], comparison["vs"])])
+                    self.assertEqual(comparison["verdict_basis"], "current_rules")
+
+    def test_a_verdict_that_agrees_carries_no_stored_reasons(self):
+        data = sample()
+        current = experiments_api.verdict_rules.recompute(data)["comparisons"]
+        data["comparisons"] = current
+        for comparison in experiments_api.with_current_verdicts(data, validate_report(data))["comparisons"]:
+            with self.subTest(comparison["config_id"]):
+                self.assertEqual(comparison["stored_verdict"], comparison["verdict"])
+                self.assertNotIn("stored_reasons", comparison)
+
+    def test_a_report_the_rules_cannot_read_is_served_as_inconclusive_not_as_its_stored_verdict(self):
+        data = sample()
+        checked = validate_report(data)
+        with patch.object(experiments_api.verdict_rules, "recompute", side_effect=KeyError("cold_start_s")), \
+                self.assertLogs("uvicorn.error", "WARNING"):
+            served = experiments_api.with_current_verdicts(data, copy.deepcopy(checked))
+        self.assertEqual(len(served["comparisons"]), len(checked["comparisons"]))
+        for stored, comparison in zip(checked["comparisons"], served["comparisons"], strict=True):
+            with self.subTest(comparison["config_id"]):
+                self.assertEqual(comparison["verdict"], "inconclusive")
+                self.assertEqual(comparison["verdict_basis"], "not_recomputable")
+                self.assertEqual(comparison["stored_verdict"], stored["verdict"])
+                self.assertEqual(comparison["stored_reasons"], stored["reasons"])
+                self.assertIn("could not be recomputed", comparison["reasons"][0])
+        summary = summarize(served)
+        self.assertEqual(summary["verdicts"]["ok"], 0)
+        self.assertEqual(summary["verdicts_not_recomputed"], len(checked["comparisons"]))
+
+    def test_missing_optional_measurements_and_unknown_threshold_keys_still_recompute(self):
+        data = sample()
+        for result in data["results"]:
+            del result["cold_start_s"]
+            result["latency_s"] = None
+        data["thresholds"]["a_limit_from_the_future"] = 1
+        served = experiments_api.with_current_verdicts(data, validate_report(data))
+        self.assertTrue(all(c["verdict_basis"] == "current_rules" for c in served["comparisons"]))
+        self.assertTrue(all(c["reasons"][0] == "Unknown threshold ignored: a_limit_from_the_future."
+                            for c in served["comparisons"]))
+
+    def test_a_minimum_below_one_is_refused_as_the_rules_would(self):
+        for key in ("min_cases", "min_repeats"):
+            with self.subTest(key), self.assertRaisesRegex(ReportError, "at least 1"):
+                validate_report(with_changes(lambda data, key=key: data["thresholds"].update({key: 0})))
+
+    def test_a_stored_pair_not_against_the_baseline_is_not_shown_as_current(self):
+        data = sample()
+        stored = data["comparisons"][0]
+        other = next(c["id"] for c in data["configs"] if c["id"] not in (stored["config_id"], data["baseline_config_id"]))
+        stored.update(vs=other, verdict="ok", reasons=[])
+        with self.assertLogs("uvicorn.error", "WARNING"):
+            served = experiments_api.with_current_verdicts(data, validate_report(data))
+        odd = next(c for c in served["comparisons"] if c["vs"] == other)
+        self.assertEqual((odd["verdict"], odd["verdict_basis"], odd["stored_verdict"]),
+                         ("inconclusive", "not_recomputable", "ok"))
+        # The rules' own comparison of that config with the baseline is served too, with nothing stored for it.
+        added = next(c for c in served["comparisons"]
+                     if c["config_id"] == stored["config_id"] and c["vs"] == data["baseline_config_id"])
+        self.assertIsNone(added["stored_verdict"])
+        self.assertEqual(added["verdict_basis"], "current_rules")
+
+    def test_a_pair_the_rules_judge_but_the_report_omits_is_added(self):
+        data = sample()
+        dropped = data["comparisons"].pop()
+        served = experiments_api.with_current_verdicts(data, validate_report(data))
+        added = next(c for c in served["comparisons"] if c["config_id"] == dropped["config_id"])
+        self.assertIsNone(added["stored_verdict"])
+        full = experiments_api.with_current_verdicts(sample(), validate_report(sample()))
+        same = next(c for c in full["comparisons"] if c["config_id"] == dropped["config_id"])
+        self.assertEqual(added["verdict"], same["verdict"])
+        self.assertNotIn("stored_reasons", added)
 
     def test_the_id_pattern_only_allows_plain_names(self):
         for good in ("a", "sample-router-vs-fixed", "run_2026.07.10", "A1", "x" * 80):
@@ -423,11 +516,12 @@ class RouteTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
                 async with self.client(settings, gateway) as client:
                     listing = await client.get("/api/experiments")
                     self.assertEqual(listing.status_code, 200, listing.text)
+                    served = experiments_api.with_current_verdicts(sample(), validate_report(sample()))
                     self.assertEqual(listing.json(),
-                                     {"reports": [{**summarize(validate_report(sample())), "origin": "reference"}]})
+                                     {"reports": [{**summarize(served), "origin": "reference"}]})
                     report = await client.get(f"/api/experiments/{SAMPLE_ID}")
                     self.assertEqual(report.status_code, 200, report.text)
-                    self.assertEqual(report.json(), {**validate_report(sample()), "origin": "reference"})
+                    self.assertEqual(report.json(), {**served, "origin": "reference"})
                     self.assertEqual(report.headers["cache-control"], "no-store")
                 self.assertEqual([call for call in gateway.mock_calls if not call[0].startswith("__")], [])
 

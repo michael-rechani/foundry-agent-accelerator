@@ -40,6 +40,7 @@ import {
   readinessLabels,
   readinessSentence,
   repeatSeries,
+  storedVerdictNote,
   tiles,
   kindRows,
   type KindRow,
@@ -74,6 +75,7 @@ function Header({
   const setupId = useId()
   const quickCheck = isQuickCheck(report)
   const readiness = readinessFor(comparison?.verdict)
+  const storedNote = storedVerdictNote(comparison)
   const confidence = confidenceFor(report, result)
   const compared = setup.id !== subject.reference.id
   const sub = [compared ? setup.label : null, setup.model]
@@ -143,6 +145,7 @@ function Header({
           <p className="ev-readiness-text">
             {readinessSentence(readiness, compared)}
           </p>
+          {storedNote && <p className="ev-readiness-stored">{storedNote}</p>}
           {comparison && comparison.reasons.length > 0 && (
             <ul className="ev-reasons">
               {comparison.reasons.map((reason) => (

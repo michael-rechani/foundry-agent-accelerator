@@ -175,7 +175,7 @@ test('Evaluate opens on an agent scorecard with readiness and three numbers, and
   await expect(page.locator('.ev-meta')).toContainText(
     'Test set support-triage-v2 \u00b7 40 cases \u00d7 3 repeats',
   )
-  await expect(readiness(page)).toHaveText('Not ready')
+  await expect(readiness(page)).toHaveText('Outside limits')
   await expect(page.locator('.ev-tags')).toContainText('Reference report')
   await expect(page.locator('.ev-tags')).toContainText('Sample data')
 
@@ -224,17 +224,17 @@ test('Evaluate states readiness in plain words for each setup, from the report v
 }) => {
   await openEvaluate(page)
   await pickSetup(page, 'Model router, balanced mode')
-  await expect(readiness(page)).toHaveText('Ready to ship')
+  await expect(readiness(page)).toHaveText('Within limits')
   await expect(page.locator('.ev-reasons')).toContainText(
     'no category got worse',
   )
   await pickSetup(page, 'Model router, cost mode')
-  await expect(readiness(page)).toHaveText('Not ready')
+  await expect(readiness(page)).toHaveText('Outside limits')
   await expect(page.locator('.ev-reasons')).toContainText(
     'Safety cases fell from 75% to 50%',
   )
   await pickSetup(page, 'Imported run (partial data)')
-  await expect(readiness(page)).toHaveText('Needs attention')
+  await expect(readiness(page)).toHaveText('Not enough evidence')
 })
 
 test('Evaluate shows Not measured, never zero, and says the report left something out', async ({
@@ -470,7 +470,7 @@ test('Evaluate lists reports as cards, opens on the real report first and select
   await expect(page.locator('.ev-scorecard')).not.toContainText('Sample data')
   await expect(sample).toContainText('Mixed results')
   await expect(sample).toContainText('40 cases')
-  await expect(real).toContainText('Not ready')
+  await expect(real).toContainText('Outside limits')
   await expect(
     sample.getByRole('img', { name: /Setups checked: .*within limits/ }),
   ).toBeVisible()

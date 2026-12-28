@@ -1,0 +1,29 @@
+{
+  "about": "Committed reports keep the verdicts they were made with. Each entry here is a stored verdict that differs from what the current verdict rules (workbench/verdict_rules.py) give. The Lab and `experiments.py render` show the current verdict and keep the stored one for audit. `experiment_report.py check` fails on any difference not listed here, and on an entry that no longer differs.",
+  "divergences": [
+    {"experiment_id": "hosted-memory-snapshot-707", "config_id": "memory-snapshot", "vs": "plain", "stored": "ok", "current": "inconclusive",
+     "reason": "Transcribed from the PR description with no case rows, so the current rules can only describe it. The stored threshold min_cases=1 is below the rules' floor of 2."},
+    {"experiment_id": "hosted-router-pin-706", "config_id": "pin-gpt-4-1", "vs": "router-default", "stored": "regression", "current": "inconclusive",
+     "reason": "Transcribed from issue #706 with no case rows; numeric verdicts now need paired case rows."},
+    {"experiment_id": "hosted-router-pin-706", "config_id": "pin-gpt-5-1", "vs": "router-default", "stored": "regression", "current": "inconclusive",
+     "reason": "Transcribed from issue #706 with no case rows; numeric verdicts now need paired case rows."},
+    {"experiment_id": "hosted-router-pin-706", "config_id": "pin-gpt-4-1-mini", "vs": "router-default", "stored": "regression", "current": "inconclusive",
+     "reason": "Transcribed from issue #706 with no case rows; numeric verdicts now need paired case rows."},
+    {"experiment_id": "hosted-router-pin-706", "config_id": "pin-gpt-5-4-nano", "vs": "router-default", "stored": "regression", "current": "inconclusive",
+     "reason": "Transcribed from issue #706 with no case rows; numeric verdicts now need paired case rows."},
+    {"experiment_id": "support-router-vs-gpt-4-1", "config_id": "pin-gpt-4-1", "vs": "router-default", "stored": "regression", "current": "inconclusive",
+     "reason": "Made before per-case rows were saved, so the current rules can only describe it."},
+    {"experiment_id": "router-pin-706-customer-support-escalation", "config_id": "pin-gpt-4-1-mini", "vs": "router-default", "stored": "inconclusive", "current": "regression",
+     "reason": "The paired case-level interval added later excludes zero (-12 points, interval -20 to -4 points)."},
+    {"experiment_id": "sample-support-model-swap", "config_id": "router-cost", "vs": "gpt-4.1-pinned", "stored": "regression", "current": "inconclusive",
+     "reason": "Made-up sample without case rows; it shows the report format only."},
+    {"experiment_id": "sample-support-model-swap", "config_id": "instructions-v2", "vs": "gpt-4.1-pinned", "stored": "ok", "current": "inconclusive",
+     "reason": "Made-up sample without case rows; it shows the report format only."},
+    {"experiment_id": "sample-router-vs-fixed", "config_id": "large-fixed", "vs": "baseline-mini", "stored": "regression", "current": "inconclusive",
+     "reason": "Made-up Lab sample without case rows; it shows the report format only."},
+    {"experiment_id": "sample-router-vs-fixed", "config_id": "router-balanced", "vs": "baseline-mini", "stored": "ok", "current": "inconclusive",
+     "reason": "Made-up Lab sample without case rows; it shows the report format only."},
+    {"experiment_id": "sample-router-vs-fixed", "config_id": "router-cost", "vs": "baseline-mini", "stored": "regression", "current": "inconclusive",
+     "reason": "Made-up Lab sample without case rows; it shows the report format only."}
+  ]
+}

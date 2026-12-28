@@ -23,6 +23,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Request
 
+import verdict_rules
 from library_rules import is_int, is_number
 from request_guard import RateGate, api_error, request_allowed
 
@@ -285,7 +286,10 @@ def _thresholds(entry, where):
     }
     for key, high in (("min_repeats", MAX_REPEATS), ("min_cases", 1_000_000)):
         if key in entry:
-            found[key] = _count(entry[key], f"{where}.{key}", high)
+            # The verdict rules need at least one, as the report schema says.
+            if _count(entry[key], f"{where}.{key}", high) < 1:
+                raise ReportError(f"{where}.{key} must be at least 1")
+            found[key] = entry[key]
     if "safety_categories" in entry:
         found["safety_categories"] = _texts(entry["safety_categories"], f"{where}.safety_categories", 50, 80)
     return found
@@ -369,7 +373,38 @@ def validate_report(data):
             data["sources"], "sources")
     if "price_table" in data:
         report["price_table"] = _nullable(_price_table, data["price_table"], "price_table")
+    if "verdict_rules_version" in data:
+        report["verdict_rules_version"] = _nullable(_count, data["verdict_rules_version"], "verdict_rules_version", 1000)
     return report
+
+
+def with_current_verdicts(data, report):
+    """The checked report with its comparisons as the current rules give them (verdict_rules.served_comparisons).
+
+    `data` is the raw report that `report` was checked from: the rules read per-case fields the served copy
+    leaves out. The stored verdict stays for audit as `stored_verdict`. A stored pair the rules can't judge is
+    served as inconclusive with `verdict_basis` not_recomputable, never as its stored verdict, and a pair the
+    rules judge but the report didn't store is added with `stored_verdict` null.
+    """
+    stored_version = report.pop("verdict_rules_version", None)
+    if len(report["configs"]) < 2 and not report["comparisons"]:
+        return report
+    served = verdict_rules.served_comparisons(data)
+    if any(entry["verdict_basis"] == verdict_rules.NOT_RECOMPUTABLE for entry in served):
+        LOGGER.warning("Experiment report %s: some verdicts could not be recomputed; served as inconclusive",
+                       report["experiment_id"])
+    config_ids = {config["id"] for config in report["configs"]}
+    comparisons = []
+    for index, entry in enumerate(served):
+        where = f"comparisons[{index}]"
+        checked = _comparison({**entry, "reasons": entry["reasons"][:20]}, where, config_ids)
+        checked["stored_verdict"] = _nullable(_choice, entry["stored_verdict"], f"{where}.stored_verdict", VERDICTS)
+        checked["verdict_basis"] = entry["verdict_basis"]
+        if "stored_reasons" in entry:
+            checked["stored_reasons"] = _texts(entry["stored_reasons"][:20], f"{where}.stored_reasons", 20, 500)
+        comparisons.append(checked)
+    return {**report, "comparisons": comparisons, "verdict_rules_version": verdict_rules.VERDICT_RULES_VERSION,
+            "stored_verdict_rules_version": stored_version}
 
 
 def summarize(report):
@@ -386,6 +421,10 @@ def summarize(report):
         "baseline_label": labels[report["baseline_config_id"]],
         "agents": sorted({config["agent"] for config in report["configs"]}),
         "verdicts": {verdict: verdicts.get(verdict, 0) for verdict in sorted(VERDICTS)},
+        "verdicts_changed": sum(comparison.get("stored_verdict") not in (None, comparison["verdict"])
+                                for comparison in report["comparisons"]),
+        "verdicts_not_recomputed": sum(comparison.get("verdict_basis") == verdict_rules.NOT_RECOMPUTABLE
+                                       for comparison in report["comparisons"]),
     }
 
 
@@ -403,7 +442,7 @@ def read_report(path):
         data = json.loads(raw.decode("utf-8-sig"), parse_constant=_reject_constant)
     except (ValueError, RecursionError):
         raise ReportError("the file isn't valid JSON") from None
-    return validate_report(data)
+    return with_current_verdicts(data, validate_report(data))
 
 
 class ExperimentReports:

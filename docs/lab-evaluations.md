@@ -147,7 +147,7 @@ always wins over a Lab run with the same id. A Lab report names itself as a run 
 configuration `this-agent` (or `foundry-quick-check`), and has no comparisons. For Foundry test sets and starts,
 the `agent` identifier is `foundry:<name>@<version>` and only `custom` is accepted.
 
-A finished run opens as the same agent scorecard the Evaluate page uses: a header with a plain readiness statement,
+A finished run opens as the same agent scorecard the Evaluate page uses: a header with a plain verdict statement,
 three tiles (quality, speed and cost), the cases that did not pass, results by kind of test, and a closed
 **Method and limits** panel. A case the platform content filter blocked is labelled **Blocked**, not failed.
 
