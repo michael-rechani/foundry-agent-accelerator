@@ -84,7 +84,7 @@ class VoiceLiveRelayMixin:
                     api_version=api_version,
                 )
                 await upstream.send_json(session_update)
-                return await self._bridge_live_streams(
+                outcome = await self._bridge_live_streams(
                     websocket,
                     upstream,
                     template_id=template_id,
@@ -106,6 +106,8 @@ class VoiceLiveRelayMixin:
             })
             await self._safe_close(websocket, code=1011)
             return "upstream_unavailable"
+        await self._safe_close(websocket, code=1000)
+        return outcome
 
     async def _bridge_live_streams(
         self,
@@ -131,7 +133,9 @@ class VoiceLiveRelayMixin:
             "turn_staged_draft": False,
             "interrupted": False,
         }
-        # Events that belong to a response the user has cancelled are dropped until the next response starts.
+        active_response_id = ""
+        cancelled_response_ids: set[str] = set()
+        item_response_ids: dict[str, str] = {}
         late_event_types = (
             _AUDIO_DELTA_EVENTS
             | _AUDIO_DONE_EVENTS
@@ -171,8 +175,11 @@ class VoiceLiveRelayMixin:
             await self._safe_send(websocket, {"type": "handoff.draft", **draft})
             return True
 
-        async def maybe_extract_inline_draft(item_id: str, text: str, phase: str) -> None:
-            if state["turn_staged_draft"] or phase == "commentary" or not text:
+        def is_cancelled(response_id: str) -> bool:
+            return state["interrupted"] or response_id in cancelled_response_ids
+
+        async def maybe_extract_inline_draft(item_id: str, text: str, phase: str, response_id: str) -> None:
+            if is_cancelled(response_id) or state["turn_staged_draft"] or phase == "commentary" or not text:
                 return
             draft = extract_handoff_draft(text, template_id)
             if draft is not None:
@@ -317,6 +324,8 @@ class VoiceLiveRelayMixin:
                     await upstream.send_json({"type": "response.create"})
                     await set_status("thinking", "Running scenario prompt...")
                 elif frame_type == "response.cancel":
+                    if active_response_id:
+                        cancelled_response_ids.add(active_response_id)
                     state["uncommitted_audio_bytes"] = 0
                     state["manual_commit_pending"] = False
                     state["response_in_progress"] = False
@@ -336,15 +345,22 @@ class VoiceLiveRelayMixin:
                     })
 
         async def upstream_to_client():
-            nonlocal outcome
+            nonlocal active_response_id
             async for message in upstream:
                 if stop_event.is_set():
                     break
+                if getattr(getattr(message, "type", None), "name", "") == "ERROR":
+                    raise RuntimeError("Voice Live upstream WebSocket failed.")
                 event = self._decode_upstream_message(message, max_msg_bytes=self.max_upstream_msg_bytes)
                 if event is None:
                     continue
                 event_type = event.get("type")
-                if state["interrupted"] and event_type in late_event_types:
+                response = event.get("response") if isinstance(event.get("response"), dict) else {}
+                item = event.get("item") if isinstance(event.get("item"), dict) else {}
+                item_id = str(event.get("item_id") or item.get("id") or "")
+                explicit_response_id = str(response.get("id") or event.get("response_id") or "")
+                response_id = explicit_response_id or item_response_ids.get(item_id, "") or active_response_id
+                if event_type in late_event_types and is_cancelled(response_id):
                     continue
                 if event_type == "input_audio_buffer.speech_started":
                     state["tool_calls_this_turn"] = 0
@@ -393,13 +409,15 @@ class VoiceLiveRelayMixin:
                         "error_code": code,
                     }))
                 elif event_type == "response.created":
+                    if explicit_response_id in cancelled_response_ids:
+                        continue
+                    active_response_id = explicit_response_id
                     state["response_in_progress"] = True
                     state["pending_tool_response"] = False
                     state["interrupted"] = False
                 elif event_type in {"response.output_item.added", "response.output_item.done"}:
-                    item = event.get("item")
-                    if isinstance(item, dict):
-                        item_id = str(item.get("id") or "")
+                    if item:
+                        remember(item_response_ids, item_id, response_id)
                         phase = item.get("phase")
                         if isinstance(phase, str) and phase.strip():
                             remember(item_phases, item_id, phase.strip().lower())
@@ -420,6 +438,7 @@ class VoiceLiveRelayMixin:
                                 item_id or f"item:{uuid4().hex[:8]}",
                                 item_text,
                                 resolved_phase,
+                                response_id,
                             )
                 elif event_type in _AUDIO_DELTA_EVENTS:
                     delta = event.get("delta")
@@ -433,6 +452,7 @@ class VoiceLiveRelayMixin:
                     delta = event.get("delta")
                     if isinstance(delta, str) and delta:
                         item_id = str(event.get("item_id") or "")
+                        remember(item_response_ids, item_id, response_id)
                         append_transcript_delta(item_id, delta)
                         await self._safe_send(websocket, {
                             "type": "transcript.assistant.delta",
@@ -453,7 +473,7 @@ class VoiceLiveRelayMixin:
                         "text": text,
                     })
                     phase = str(event.get("phase") or item_phases.get(item_id) or "").strip().lower()
-                    await maybe_extract_inline_draft(item_id, text, phase)
+                    await maybe_extract_inline_draft(item_id, text, phase, response_id)
                 elif event_type == "response.function_call_arguments.done":
                     state["tool_calls_this_turn"] += 1
                     call_id = str(event.get("call_id") or str(uuid4()))
@@ -493,7 +513,7 @@ class VoiceLiveRelayMixin:
                             arguments=parsed_args,
                             raw_arguments=raw_args_str,
                         )
-                        if name == HANDOFF_DRAFT_TOOL_NAME and receipt_status == "ok":
+                        if name == HANDOFF_DRAFT_TOOL_NAME and receipt_status == "ok" and not is_cancelled(response_id):
                             draft = _normalize_handoff_draft(
                                 str(parsed_args.get("title") or ""),
                                 str(parsed_args.get("body") or ""),
@@ -515,9 +535,17 @@ class VoiceLiveRelayMixin:
                         await upstream.send_json({"type": "response.create"})
                     await set_status("thinking", "Synthesizing response...")
                 elif event_type == "response.done":
-                    state["manual_commit_pending"] = False
-                    state["response_in_progress"] = False
-                    response = event.get("response") if isinstance(event.get("response"), dict) else {}
+                    response_status = str(response.get("status") or "").strip().lower()
+                    if response_status == "cancelled" and response_id:
+                        cancelled_response_ids.add(response_id)
+                    stale_cancel = (
+                        response_id in cancelled_response_ids
+                        and bool(active_response_id)
+                        and response_id != active_response_id
+                    )
+                    if not stale_cancel:
+                        state["manual_commit_pending"] = False
+                        state["response_in_progress"] = False
                     usage = response.get("usage") if isinstance(response.get("usage"), dict) else None
                     if usage:
                         input_tokens = usage.get("input_tokens")
@@ -539,23 +567,29 @@ class VoiceLiveRelayMixin:
                         "cached_tokens": usage_totals["cached_tokens"],
                         "elapsed_ms": round((time.monotonic() - started) * 1000),
                     })
-                    response_status = str(response.get("status") or "").strip().lower()
+                    can_extract_draft = response_status != "cancelled" and not is_cancelled(response_id)
                     output_items = response.get("output") if isinstance(response.get("output"), list) else []
                     for item in output_items:
                         if isinstance(item, dict) and item.get("type") == "message" and item.get("role") == "assistant":
                             item_id = str(item.get("id") or "")
                             buffered = "".join(item_transcripts.pop(item_id, ())) if item_id else ""
-                            item_text = _extract_item_text(item) or buffered
-                            resolved_phase = str(item.get("phase") or item_phases.get(item_id) or "").strip().lower()
-                            await maybe_extract_inline_draft(
-                                item_id or f"done:{uuid4().hex[:8]}",
-                                item_text,
-                                resolved_phase,
-                            )
+                            if can_extract_draft:
+                                await maybe_extract_inline_draft(
+                                    item_id or f"done:{uuid4().hex[:8]}",
+                                    _extract_item_text(item) or buffered,
+                                    str(item.get("phase") or item_phases.get(item_id) or "").strip().lower(),
+                                    response_id,
+                                )
                     for remaining_id, chunks in list(item_transcripts.items()):
-                        resolved_phase = str(item_phases.get(remaining_id) or "").strip().lower()
-                        await maybe_extract_inline_draft(remaining_id, "".join(chunks), resolved_phase)
-                    item_transcripts.clear()
+                        owner_id = item_response_ids.get(remaining_id, "")
+                        if owner_id != response_id and (owner_id or stale_cancel):
+                            continue
+                        del item_transcripts[remaining_id]
+                        if can_extract_draft:
+                            resolved_phase = str(item_phases.get(remaining_id) or "").strip().lower()
+                            await maybe_extract_inline_draft(remaining_id, "".join(chunks), resolved_phase, response_id)
+                    if stale_cancel:
+                        continue
                     is_tool_call_response = response_status in {"", "completed"} and any(
                         isinstance(item, dict) and item.get("type") == "function_call"
                         for item in output_items
@@ -586,22 +620,18 @@ class VoiceLiveRelayMixin:
 
         client_task = asyncio.create_task(client_to_upstream())
         upstream_task = asyncio.create_task(upstream_to_client())
+        tasks = (client_task, upstream_task)
         try:
-            _, pending = await asyncio.wait(
-                {client_task, upstream_task},
-                return_when=asyncio.FIRST_COMPLETED,
-            )
-            stop_event.set()
-            for task in pending:
-                task.cancel()
-            await asyncio.gather(*pending, return_exceptions=True)
-            for done_task in (client_task, upstream_task):
-                if done_task.done() and not done_task.cancelled():
-                    exc = done_task.exception()
-                    if exc is not None:
-                        raise exc
+            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         finally:
-            await self._safe_close(websocket, code=1000)
+            stop_event.set()
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+        for task in tasks:
+            if not task.cancelled():
+                task.result()
         return outcome
 
     @staticmethod

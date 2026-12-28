@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from dataclasses import replace
 from unittest.mock import AsyncMock, patch
 
+from aiohttp import WSMessage, WSMsgType
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
@@ -46,7 +47,7 @@ class FakeUpstreamWebSocket:
         if self._on_send is not None:
             await self._on_send(self, payload)
 
-    async def push(self, event: dict):
+    async def push(self, event: dict | WSMessage):
         await self._incoming.put(event)
 
     async def close_stream(self):
@@ -838,6 +839,139 @@ class VoiceLiveWebSocketSecurityAndSimulateTests(CapturedLabLogs, unittest.TestC
 
 
 class VoiceLiveRealtimeBridgeTests(CapturedLabLogs, unittest.TestCase):
+    def _connect_scripted_live(self, on_send):
+        @asynccontextmanager
+        async def fake_connector(url: str, token: str):
+            yield FakeUpstreamWebSocket(on_send=on_send)
+
+        settings = Settings(
+            mode="private",
+            endpoint="https://example.services.ai.azure.com/api/projects/demo",
+            hosts=("testserver",),
+            origins=("https://testserver",),
+            voice_live_enabled=True,
+            voice_studio_enabled=True,
+        )
+        service = VoiceLiveService(settings, token_provider=lambda: "tok", upstream_connector=fake_connector)
+        client = TestClient(create_app(settings, AsyncMock(), voice_live=service))
+        return client.websocket_connect(
+            "/api/voice/session?template_id=customer-support-escalation&mode=live",
+            headers={"Origin": "https://testserver"},
+        )
+
+    def test_interrupted_response_cannot_stage_late_drafts(self):
+        partial = "I'll review the example account."
+        discard = "UNSENT DRAFT — Discard this draft\nDo not stage this example."
+        keep = "UNSENT DRAFT — Current handoff\nReview the example account."
+
+        def delta(response_id, item_id, text):
+            return {
+                "type": "response.output_audio_transcript.delta",
+                "response_id": response_id,
+                "item_id": item_id,
+                "delta": text,
+            }
+
+        def draft_item(item_id):
+            return {
+                "id": item_id,
+                "type": "message",
+                "role": "assistant",
+                "content": [{"type": "output_text", "text": discard}],
+            }
+
+        async def on_send(upstream, payload):
+            if payload["type"] != "response.create":
+                return
+            if not any(frame["type"] == "response.cancel" for frame in upstream.sent):
+                await upstream.push({"type": "response.created", "response": {"id": "cancelled"}})
+                await upstream.push(delta("cancelled", "orphan", discard))
+                await upstream.push(delta("cancelled", "partial", partial))
+                return
+            await upstream.push({"type": "response.created", "response": {"id": "current"}})
+            await upstream.push(delta("current", "current-draft", keep))
+            await upstream.push({
+                "type": "response.output_audio_transcript.done",
+                "item_id": "partial",
+                "transcript": "",
+            })
+            await upstream.push({
+                "type": "response.output_text.done",
+                "response_id": "cancelled",
+                "item_id": "late-text",
+                "text": discard,
+            })
+            await upstream.push({
+                "type": "response.output_item.done",
+                "response_id": "cancelled",
+                "item": draft_item("late-item"),
+            })
+            await upstream.push({
+                "type": "response.done",
+                "response": {
+                    "id": "cancelled",
+                    "status": "completed",
+                    "output": [draft_item("late-done")],
+                    "usage": {"input_tokens": 20, "output_tokens": 8, "input_token_details": {"cached_tokens": 3}},
+                },
+            })
+            await upstream.push({"type": "response.done", "response": {"id": "current"}})
+            await upstream.close_stream()
+
+        with self._connect_scripted_live(on_send) as ws:
+            self.assertEqual(ws.receive_json()["type"], "session.ready")
+            self.assertEqual(ws.receive_json()["state"], "idle")
+            ws.send_json({"type": "text.send", "text": "Start the example."})
+            while ws.receive_json().get("delta") != partial:
+                pass
+            ws.send_json({"type": "response.cancel"})
+            self.assertEqual(ws.receive_json()["detail"], INTERRUPTED_DETAIL)
+            ws.send_json({"type": "text.send", "text": "Start a new response."})
+
+            frames = []
+            with self.assertRaises(WebSocketDisconnect) as closed:
+                while True:
+                    frames.append(ws.receive_json())
+            self.assertEqual(closed.exception.code, 1000)
+
+        self.assertIn({"type": "transcript.assistant.done", "item_id": "partial", "text": partial}, frames)
+        self.assertEqual(
+            [(frame["title"], frame["text"]) for frame in frames if frame["type"] == "handoff.draft"],
+            [("UNSENT DRAFT — Current handoff", "Review the example account.")],
+        )
+        self.assertEqual(
+            [(frame["input_tokens"], frame["output_tokens"], frame["cached_tokens"])
+             for frame in frames if frame["type"] == "meter.update"],
+            [(20, 8, 3), (20, 8, 3)],
+        )
+
+    def test_upstream_fault_after_first_delta_sends_error_before_close(self):
+        async def on_send(upstream, payload):
+            if payload["type"] == "response.create":
+                await upstream.push({
+                    "type": "response.output_text.delta",
+                    "item_id": "first-item",
+                    "delta": "First example delta.",
+                })
+                await upstream.push(WSMessage(WSMsgType.ERROR, RuntimeError("PRIVATE_UPSTREAM_DETAIL"), ""))
+                await upstream.close_stream()
+
+        with self._connect_scripted_live(on_send) as ws:
+            self.assertEqual(ws.receive_json()["type"], "session.ready")
+            self.assertEqual(ws.receive_json()["state"], "idle")
+            ws.send_json({"type": "text.send", "text": "Start the example."})
+            while (frame := ws.receive_json())["type"] not in {"transcript.assistant.delta", "error"}:
+                pass
+            self.assertEqual(frame.get("delta"), "First example delta.")
+            self.assertEqual(ws.receive_json(), {
+                "type": "error",
+                "code": "upstream_unavailable",
+                "message": "Unable to connect to Microsoft Foundry Voice Live.",
+            })
+            with self.assertRaises(WebSocketDisconnect) as closed:
+                ws.receive_json()
+            self.assertEqual(closed.exception.code, 1011)
+
     def test_live_bridge_full_realtime_turn_and_secret_redaction(self):
         fake_token = "SECRET-ENTRA-BEARER-TOKEN-DO-NOT-LOG"
         sample_pcm_b64 = base64.b64encode(b"\x01\x02" * 64).decode("ascii")
