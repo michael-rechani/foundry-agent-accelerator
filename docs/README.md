@@ -90,6 +90,7 @@ For developers extending agents, running evaluations, or customizing the platfor
 | [Experiments](experiments.md) | Compare quality, speed, cost, and safety against a baseline. Reports without paired case evidence give a descriptive comparison only. |
 | [Private experiment runbook](experiments-private-runs.md) | Run approved live batches on the private runner, plan around shutdowns, and resume interrupted runs. |
 | [Experiments on your own agent](experiments-own-agents.md) | Compare versions of a deployed agent, or two versions of its instructions. |
+| [Benchmarking roadmap](roadmap-benchmarking.md) | See the planned path to a self-service benchmarking platform: gaps, slices, order and UX direction. Planned, not shipped. |
 | [Cost comparison](../cost-comparison/README.md) | Compare Azure GPU VM costs with Foundry hosted-agent costs. |
 | [Optional integrations](optional-integrations.md) | Review integration paths outside the core demo. |
 | [Add-ons](../addons/README.md) | Browse the optional packages and run their offline checks. |
