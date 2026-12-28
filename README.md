@@ -100,6 +100,13 @@ your Azure subscription. The Lab uses managed identities to call Foundry and
 reach private data services. Front Door is a publicly resolvable edge with a
 private origin, not public ingress on the Container App.
 
+<a href="docs/images/azure-architecture-dark.svg">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/azure-architecture-dark.svg">
+    <img alt="Azure architecture at a glance: private workload network, peered management network, optional Front Door, Container Apps Lab, Foundry Agent Service, private data endpoints and the private CI runner." src="docs/images/azure-architecture.svg">
+  </picture>
+</a>
+
 The maintainers' live Lab is a separate, access-controlled deployment: Microsoft
 Entra sign-in at the Lab, with Azure Front Door Premium reaching private
 Container Apps over Private Link.
@@ -120,19 +127,12 @@ Container Apps over Private Link.
 | **Azure API Management (AI Gateway)** | `approve_public_api_management` | Entra allowlists, token limits and MCP rate limits ([AI gateway](docs/ai-gateway.md)) |
 
 <details>
-<summary><strong>Architecture and agent-routing diagrams</strong> (click to expand)</summary>
+<summary><strong>Animated topology walkthrough and agent-routing diagram</strong> (click to expand)</summary>
 
 <a href="https://michael-rechani.github.io/foundry-agent-accelerator/">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-explorer-preview-dark.webp">
     <img alt="Animated preview of the Architecture Explorer stepping through the private Azure topology and its traffic scenarios." src="docs/images/architecture-explorer-preview.webp">
-  </picture>
-</a>
-
-<a href="docs/images/azure-architecture-dark.svg">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/azure-architecture-dark.svg">
-    <img alt="Azure architecture at a glance: private workload network, peered management network, optional Front Door, Container Apps Lab, Foundry Agent Service, private data endpoints and the private CI runner." src="docs/images/azure-architecture.svg">
   </picture>
 </a>
 
