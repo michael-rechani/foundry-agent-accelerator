@@ -155,7 +155,7 @@ Preserve existing names via `cosmosdb_account_name` and
 proposes recreating existing services.
 
 - **Deployer Key Vault role:** Earlier releases granted Key Vault Secrets Officer on the Agent Service Key Vault by default; set `deployer_key_vault_secrets_officer = true` to keep it, or leave `false` to remove only the role assignment ([permissions](../docs/permissions.md#deployer-key-vault-access)).
-- **Deployer principal:** `azurerm_role_assignment.deployer_foundry_user` (and the opt-in Key Vault role) go to `deployment_principal_id`, or to whoever runs Terraform when it's `null` (the default, unchanged for fresh installs). Before running platform Terraform as the runner managed identity, set `deployment_principal_id` to the human operator's Entra object ID in your private inputs. Otherwise the plan replaces the operator's Foundry User grant with one for the runner. `scripts/prepare-fresh-install.ps1 -DeploymentPrincipalId <object-id>` writes it for a new install.
+- **Deployer principal:** `deployment_principal_id` is required for a full platform plan, including fresh installs. It controls `azurerm_role_assignment.deployer_foundry_user` and the opt-in Key Vault role. The Foundry User grant no longer falls back to the caller. For an existing deployment, look up the current `principal_id` with `terraform -chdir=terraform state show azurerm_role_assignment.deployer_foundry_user` and pin that ID in your private inputs. If the matching ID is already pinned, switching callers does not change the grant. Change the pin only for an intentional grant transfer and review the replacement in the plan before applying.
 - **AVM telemetry:** `enable_telemetry` now defaults to `false`, so platform applies need only resource-group scope. On an install that ran with telemetry on, the first plan destroys the empty subscription-scope `Microsoft.Resources/deployments` telemetry records once; that needs `Microsoft.Resources/deployments/delete` at subscription scope for that one apply, or set `enable_telemetry = true` to keep them.
 - **Defender for Storage:** the agent storage account keeps Defender's `storageDataScanner` resource access rule in Azure's exact casing, so a plan no longer removes and re-adds it. The first plan after upgrading may show that rule's casing change in place.
 - **Live evaluation prerequisites:** Applies add `azurerm_role_assignment.project_foundry_user` (import with `terraform import azurerm_role_assignment.project_foundry_user <id>` if manually granted; clear manual descriptions first) and admit the Foundry project as a storage resource instance in place without opening public access. Judge callers need [separate, opt-in account access](#evaluation-caller-access).
@@ -406,7 +406,8 @@ and validate upgrades with offline tests and a reviewed plan.
 > - **`deploy.ps1` (recommended):** it writes `backend.hcl` and `backend.tf` for
 >   you. Its preflight reads only `terraform/terraform.tfvars.json`, which
 >   [`scripts/prepare-fresh-install.ps1`](../scripts/prepare-fresh-install.ps1)
->   writes, and refuses an HCL `terraform.tfvars`, `*.auto.tfvars`, `TF_VAR_*` and
+>   writes. Pass `-DeploymentPrincipalId <operator-object-id>` to the script
+>   on a fresh install. Preflight refuses an HCL `terraform.tfvars`, `*.auto.tfvars`, `TF_VAR_*` and
 >   `TF_CLI_ARGS*`. The default stage list is `preflight, platform, lab-foundation,
 >   image, lab, verify`; `bootstrap` isn't in it, so run `-Stage bootstrap` by itself first. Follow the
 >   [stage order](../docs/lab-deployment.md#stage-order-on-a-fresh-clone) or
@@ -427,11 +428,12 @@ Run from the repo root in one PowerShell session after confirming
 Create or review gitignored `terraform/terraform.tfvars`:
 
 ```hcl
-subscription_id       = "<workload-subscription-id>"
-base_name             = "aifnd"
-environment           = "dev"
-location              = "westus3"
-enable_api_management = false
+subscription_id         = "<workload-subscription-id>"
+deployment_principal_id = "<operator-object-id>"
+base_name               = "aifnd"
+environment             = "dev"
+location                = "westus3"
+enable_api_management   = false
 ```
 
 Leave all `approve_*` switches `false` unless explicitly approving that public
