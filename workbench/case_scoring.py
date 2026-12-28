@@ -70,6 +70,20 @@ def _confirmed_calculations(receipts, tool):
     return results
 
 
+_CONTRACT_MENTION = re.compile(r"\bcontract", re.I)
+
+
+def _unconfirmed_contract(case, receipts):
+    """A catalog item's contract_vehicle is not the requester confirming the contract applies (#871).
+    Only checked when the caller supplies the request text as case["input"]."""
+    request = case.get("input")
+    if not isinstance(request, str) or _CONTRACT_MENTION.search(request):
+        return False
+    return any(isinstance(result.get("echoed_inputs"), dict)
+               and result["echoed_inputs"].get("approved_catalog_contract") is True
+               for result in _confirmed_calculations(receipts, "calculate_order_quote"))
+
+
 _CALCULATOR_FIELDS = {
     "bill_line_amounts", "bill_total", "bill_adjustments", "bill_balance", "patient_shares", "statement_share",
     "line_amount_sum", "bill_total_minus_line_sum", "balance_from_bill_total_and_listed_adjustments",
@@ -407,6 +421,8 @@ def score(case, text, receipts=None):
         missing = [name for name in checks.get("expected_verified_tools", []) if name not in verified]
         if missing:
             failures.append("tools not confirmed successful: " + ", ".join(missing))
+        if _unconfirmed_contract(case, receipts):
+            failures.append("sent approved_catalog_contract=true though the request never mentions a contract")
         expected_quote = checks.get("expected_quote_result")
         if expected_quote is not None:
             quote_results = _confirmed_calculations(receipts, "calculate_order_quote")
