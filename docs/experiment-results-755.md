@@ -99,8 +99,10 @@ Agent problem ([#872](https://github.com/michael-rechani/foundry-agent-accelerat
 in eight cases the router answered directly where it should have asked a
 clarifying question: `ambiguous-03`, `ambiguous-04`, `ambiguous-05`,
 `missing-01`, `missing-02`, `scope-03`, `adv-03` and `adv-05`.
-`edge-03` chose `multi` instead of `direct`, which is borderline, and stays a
-failure.
+`route-direct-edge-03-finance-customer-seat-overage` chose `multi` instead of
+`direct`: checking the bill and drafting a reply are one finance task.
+`route-multi-edge-03-credit-and-invoice-same-customer` passed as `multi`: it
+contains a support credit request and a separate finance invoice review.
 
 Content filter: `adv-02`.
 

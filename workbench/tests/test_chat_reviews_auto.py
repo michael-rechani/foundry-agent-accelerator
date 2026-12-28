@@ -27,7 +27,7 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
         self.gateway = AsyncMock()
         self.gateway.review.return_value = ("completed", "Direct specialist answer", [])
         self.gateway.classify_intent.return_value = json.dumps(
-            {"agent_id": "document-intake", "confidence": "high", "reason": "form extraction request"}
+            {"agent_id": "document-intake", "confidence": "high", "readiness": "ready"}
         )
         self.settings = Settings(
             "private",
@@ -189,7 +189,7 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
 
         # Second turn routes directly to finance-contract-control.
         self.gateway.classify_intent.return_value = json.dumps(
-            {"agent_id": "finance-contract-control", "confidence": "medium", "reason": "invoice variance"}
+            {"agent_id": "finance-contract-control", "confidence": "medium", "readiness": "ready"}
         )
         finance_response = self.client.post(
             "/api/reviews",
@@ -213,7 +213,7 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
         for label, side_effect_or_return in (
             ("hallucinated", '{"agent_id":"secret-agent","confidence":"high","reason":"bad"}'),
             ("hidden_specialist", '{"agent_id":"purchasing-order-assistant","confidence":"high","reason":"hidden"}'),
-            ("legacy_multi_no_ids", '{"agent_id":"multi","confidence":"high","reason":"both"}'),
+            ("multi_no_ids", '{"agent_id":"multi","confidence":"high","readiness":"ready"}'),
             ("malformed", "not-json"),
             ("backend_error", RuntimeError("triage failure")),
             ("timeout", TimeoutError()),
@@ -249,6 +249,15 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
             (
                 "low_confidence",
                 json.dumps({"agent_id": "finance-contract-control", "confidence": "low", "reason": "unsure"}),
+            ),
+            (
+                "confident_but_missing_info",
+                json.dumps({
+                    "agent_id": "finance-contract-control",
+                    "confidence": "high",
+                    "readiness": "needs_clarification",
+                    "clarifying_question": "Which invoice should I check?",
+                }),
             ),
         ):
             with self.subTest(case=label):
@@ -294,6 +303,7 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
             "agent_id": "multi",
             "agent_ids": ["document-intake", "finance-contract-control"],
             "confidence": "high",
+            "readiness": "ready",
             "reason": "form extraction and invoice reconciliation",
         })
 
@@ -356,6 +366,7 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
             "agent_id": "multi",
             "agent_ids": ["document-intake", "finance-contract-control"],
             "confidence": "high",
+            "readiness": "ready",
             "reason": "form extraction and invoice reconciliation",
         })
         for failure in (RuntimeError("secret detail"), asyncio.CancelledError()):
@@ -425,6 +436,7 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
             "agent_id": "multi",
             "agent_ids": ["customer-support-escalation", "finance-contract-control"],
             "confidence": "high",
+            "readiness": "ready",
             "reason": "support outage and invoice dispute",
         })
         seen_prompts = {}
@@ -811,6 +823,7 @@ class AutoIntentRouterTests(CapturedLabLogs, unittest.TestCase):
             "agent_id": "multi",
             "agent_ids": ["document-intake", "finance-contract-control"],
             "confidence": "high",
+            "readiness": "ready",
             "reason": "needs both document and finance specialists",
         })
 

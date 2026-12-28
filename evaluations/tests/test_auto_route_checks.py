@@ -288,7 +288,7 @@ class AutoRouteMultiDomainScopingTests(unittest.TestCase):
             "agent_id": "multi",
             "agent_ids": ["customer-support-escalation", "finance-contract-control"],
             "confidence": "high",
-            "reason": "Covers both SEV-1 outage SLA escalation and invoice/MSA billing variance",
+            "readiness": "ready",
         })
         decision = asyncio.run(intent_router.classify_and_route(
             self.case["query"],
@@ -369,9 +369,9 @@ class AutoRouteDirectAndExcerptTests(unittest.TestCase):
         case = REVIEW_CASES["auto-route-direct-purchasing"]
         gateway = _StubGateway({
             "agent_id": "purchasing-order-assistant",
-            "agent_ids": ["purchasing-order-assistant"],
+            "agent_ids": [],
             "confidence": "high",
-            "reason": "Catalog chair purchase quote and budget check",
+            "readiness": "ready",
         })
         decision = asyncio.run(intent_router.classify_and_route(
             case["query"],
