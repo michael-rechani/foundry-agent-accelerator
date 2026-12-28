@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { LabRunReport } from './evaluate-report/LabRunReport'
 import type { ImportedBlueprint } from './bundle-import'
+import { crumbs } from './navigation'
 import {
   EvaluateError,
   problemText,
@@ -248,9 +249,7 @@ function SpendBar({ run }: { run: EvaluateRun }) {
         aria-label="Spent so far, out of the most this run may cost"
         aria-valuetext={`${usd(run.spentUsd)} of ${usd(run.capUsd)}`}
       />
-      <span className="eval-spend-label">
-        Spent {usd(run.spentUsd)} of {usd(run.capUsd)} ({share}%)
-      </span>
+      <span className="eval-spend-label">{share}% of the limit</span>
     </div>
   )
 }
@@ -393,7 +392,7 @@ export function EvaluateAgentView({
     <main className="secondary-view experiments-view eval-view">
       <div className="section-heading">
         <h1 ref={headingRef} tabIndex={-1}>
-          Evaluate
+          {crumbs.evaluate[1]}
         </h1>
         <p>
           Pick an agent, run a test set, and see how it does on quality, speed

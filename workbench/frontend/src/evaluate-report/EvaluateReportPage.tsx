@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { reportAgents } from '../experiments'
+import { crumbs } from '../navigation'
 import {
   useExperiments,
   type ReportList as ReportListSource,
@@ -23,7 +24,7 @@ function Skeleton({ label }: { label: string }) {
   )
 }
 
-// The Evaluate page: pick a report, then read the scorecard of the agent it tested.
+// The Experiments page: pick a report, then read the scorecard of the agent it tested.
 export function EvaluateReportPage({
   list,
   requestedReport = '',
@@ -57,7 +58,7 @@ export function EvaluateReportPage({
   return (
     <main className="secondary-view experiments-view ev-page">
       <div className="section-heading">
-        <h1>Evaluate</h1>
+        <h1>{crumbs.experiments[1]}</h1>
         <p>
           See how an agent performs on a saved test set: quality, speed and
           cost, and the cases it did not pass.

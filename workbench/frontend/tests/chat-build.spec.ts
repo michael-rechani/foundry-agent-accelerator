@@ -44,7 +44,7 @@ test('the spec card can start Create agent on the template it points to', async 
     .click()
   await expect(
     page.getByRole('heading', {
-      name: 'Create from a template',
+      name: 'Start from a template',
       level: 1,
     }),
   ).toBeVisible()

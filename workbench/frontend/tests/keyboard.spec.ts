@@ -65,7 +65,7 @@ test('existing navigation drawer excludes hidden controls and restores focus on 
     .click()
   await expect(sidebar).toBeHidden()
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Evaluate' }),
+    page.getByRole('heading', { level: 1, name: 'Evaluate an agent' }),
   ).toBeFocused()
   await toggle.focus()
   await page.keyboard.press('Enter')

@@ -18,6 +18,7 @@ import {
   type ModelSummary,
 } from './performance-stats'
 import { FoundryLink } from './FoundryLink'
+import { crumbs } from './navigation'
 import { TokenCost } from './TokenCost'
 import { formatTokens } from './token-usage'
 
@@ -130,7 +131,7 @@ export function PerformanceView({
   return (
     <main className="secondary-view experiments-view ev-page pf-page">
       <div className="section-heading">
-        <h1>Performance &amp; pricing</h1>
+        <h1>{crumbs.performance[1]}</h1>
         <p>
           Live response times and token usage for this browser tab (resets on
           reload).

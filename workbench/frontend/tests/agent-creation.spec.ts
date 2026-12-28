@@ -101,7 +101,7 @@ test('creation is the entry point with four flagship jobs and usable navigation'
   const state = await openCreation(page)
   await expect(
     page.getByRole('heading', {
-      name: 'Create from a template',
+      name: 'Start from a template',
       exact: true,
     }),
   ).toBeVisible()
@@ -167,6 +167,26 @@ test('creation is the entry point with four flagship jobs and usable navigation'
   expect(state.posts).toHaveLength(0)
   expect(state.chat).toHaveLength(0)
   await screenshot(page, testInfo, 'creation-start.png')
+})
+
+test('the Agent library shows the same tabs on the catalog and its sub-pages', async ({
+  page,
+}) => {
+  await openCreation(page, { saved: recordFor('ready') })
+  const nav = buildNav(page)
+  const labels = await nav.getByRole('button').allTextContents()
+  await nav.getByRole('button', { name: 'Agents', exact: true }).click()
+  await expect(page).toHaveURL(/#library$/)
+  await expect(nav.getByRole('button')).toHaveText(labels)
+  await expect(
+    nav.getByRole('button', { name: 'Agents', exact: true }),
+  ).toHaveAttribute('aria-current', 'page')
+
+  const published = nav.getByRole('button', { name: /^Published\s*1$/ })
+  await published.click()
+  await expect(page).toHaveURL(/#created$/)
+  await expect(nav.getByRole('button')).toHaveText(labels)
+  await expect(published).toHaveAttribute('aria-current', 'page')
 })
 
 test('template selection preserves custom input and brings the next step into view', async ({

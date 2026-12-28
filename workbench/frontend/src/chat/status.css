@@ -171,7 +171,10 @@
   opacity: 0.9;
 }
 .chat-error-retry:disabled {
-  opacity: 0.6;
+  border-color: var(--line-strong);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  opacity: 1;
   cursor: not-allowed;
 }
 .chat-error-diagnose {

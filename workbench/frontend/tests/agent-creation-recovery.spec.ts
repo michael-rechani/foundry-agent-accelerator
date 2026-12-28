@@ -247,7 +247,7 @@ test('retired saved-review links gracefully fall back to Chat instead of creatio
   ).toBeVisible()
   await expect(
     page.getByRole('heading', {
-      name: 'Create from a template',
+      name: 'Start from a template',
       exact: true,
     }),
   ).toBeHidden()

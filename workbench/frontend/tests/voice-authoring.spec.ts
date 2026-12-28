@@ -298,7 +298,7 @@ test('automatic external action request is flagged honestly as Connected + human
     .click()
   await expect(
     page.getByRole('heading', {
-      name: 'Create from a template',
+      name: 'Start from a template',
       level: 1,
     }),
   ).toBeVisible()

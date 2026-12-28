@@ -575,7 +575,7 @@ async function startFromTemplate(page: Page, card: Locator) {
     .click()
   await expect(
     page.getByRole('heading', {
-      name: 'Create from a template',
+      name: 'Start from a template',
       level: 1,
     }),
   ).toBeVisible()

@@ -24,6 +24,7 @@ import {
   type CreatePayload,
 } from './agent-creation-client'
 import { OperatorKeyField } from './OperatorKeyField'
+import { crumbs } from './navigation'
 import { CreationTaskForm } from './CreationTaskForm'
 import { CreationSetupReview } from './CreationSetupReview'
 import { CreatedAgentDetail, CreatedAgentList } from './CreatedAgents'
@@ -385,9 +386,7 @@ export function AgentCreationWorkspace({
     <main ref={workspace} className="creation-workspace" hidden={!active}>
       <div className="creation-heading">
         <div>
-          <h1>
-            {view === 'create' ? 'Create from a template' : 'Published agents'}
-          </h1>
+          <h1>{crumbs[view][1]}</h1>
           <p>
             {view === 'create'
               ? 'Pick a ready template or describe your job. You’ll review the name, instructions, and cost before creating in Foundry.'
