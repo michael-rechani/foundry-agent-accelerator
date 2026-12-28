@@ -70,13 +70,22 @@ export function readinessSentence(
 
 export type ListReadiness = Readiness | 'mixed'
 
-// When the verdict stored at run time differs from the one the current rules give, the sentence that says so.
+// When the verdict shown is not the one stored at run time, the sentence that says so.
 export function storedVerdictNote(
-  comparison: Pick<Comparison, 'verdict' | 'stored_verdict'> | null,
+  comparison: Pick<
+    Comparison,
+    'verdict' | 'stored_verdict' | 'verdict_basis'
+  > | null,
 ): string | null {
-  const stored = comparison?.stored_verdict
+  if (!comparison) return null
+  const stored = comparison.stored_verdict
+  const then = stored ? readinessLabels[readinessFor(stored)] : null
+  if (comparison.verdict_basis === 'not_recomputable')
+    return then
+      ? `The current verdict rules could not check this setup, so no verdict is given. When this report was made, it said: ${then}.`
+      : 'The current verdict rules could not check this setup, so no verdict is given.'
   if (!stored || stored === comparison.verdict) return null
-  return `Recomputed with the current verdict rules. When this report was made, it said: ${readinessLabels[readinessFor(stored)]}.`
+  return `Recomputed with the current verdict rules. When this report was made, it said: ${then}.`
 }
 
 export const listReadinessLabels: Record<ListReadiness, string> = {

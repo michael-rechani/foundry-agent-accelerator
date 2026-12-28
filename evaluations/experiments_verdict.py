@@ -9,11 +9,12 @@ import experiments_stats  # noqa: F401 - puts workbench/ on sys.path
 from verdict_rules import (  # noqa: F401
     DEFAULT_THRESHOLDS,
     LIMIT_KEYS,
+    NOT_RECOMPUTABLE,
     VERDICT_RULES_VERSION,
     case_agent,
     compare_all,
     compare_pair,
     recompute,
-    stored_vs_current,
+    served_comparisons,
     thresholds_from,
 )

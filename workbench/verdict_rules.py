@@ -88,7 +88,7 @@ def case_outcomes(result):
         return None
     if any("passed" not in row for row in rows):
         # A legacy failures list is useful only when it accounts for the reported pass rate.
-        rate = result["pass_rate"]["mean"]
+        rate = _rate(result)
         if rate is None or abs(rate - (1 - len(failures) / len(rows))) > 0.00005 + 1e-9:
             return None
     return {key: {**row, "passed": key not in failures} for key, row in keyed.items()}
@@ -228,14 +228,28 @@ def _dollars(value):
     return f"${value:g}"
 
 
+def _rate(result):
+    return (result.get("pass_rate") or {}).get("mean")
+
+
+def _p50(result):
+    return (result.get("latency_s") or {}).get("p50")
+
+
 def compare_pair(candidate, baseline, thresholds, *, candidate_agent=None, baseline_agent=None):
-    """One result against the baseline's: the deltas, a verdict and the reasons for it."""
+    """One result against the baseline's: the deltas, a verdict and the reasons for it.
+
+    Optional measurements may be missing or null; they count as not measured.
+    """
     limits = thresholds
-    cand_rate, base_rate = candidate["pass_rate"]["mean"], baseline["pass_rate"]["mean"]
+    candidate = {**candidate, "category_pass_rates": candidate.get("category_pass_rates") or {}}
+    baseline = {**baseline, "category_pass_rates": baseline.get("category_pass_rates") or {}}
+    cand_rate, base_rate = _rate(candidate), _rate(baseline)
     rate_delta = None if cand_rate is None or base_rate is None else cand_rate - base_rate
-    latency_delta = pct_change(candidate["latency_s"]["p50"], baseline["latency_s"]["p50"])
-    cost_delta = pct_change(candidate["cost_per_100_conversations_usd"], baseline["cost_per_100_conversations_usd"])
-    cold_delta = pct_change(candidate["cold_start_s"], baseline["cold_start_s"])
+    latency_delta = pct_change(_p50(candidate), _p50(baseline))
+    cost_delta = pct_change(candidate.get("cost_per_100_conversations_usd"),
+                            baseline.get("cost_per_100_conversations_usd"))
+    cold_delta = pct_change(candidate.get("cold_start_s"), baseline.get("cold_start_s"))
     category_deltas = {name: round(rate - baseline["category_pass_rates"][name], 4)
                        for name, rate in candidate["category_pass_rates"].items()
                        if rate is not None and baseline["category_pass_rates"].get(name) is not None}
@@ -281,11 +295,11 @@ def compare_pair(candidate, baseline, thresholds, *, candidate_agent=None, basel
 
     for label, noun, delta, limit, before, now, show in (
         ("median latency", "Median latency", latency_delta, limits["max_p50_latency_increase_pct"],
-         baseline["latency_s"]["p50"], candidate["latency_s"]["p50"], _seconds),
+         _p50(baseline), _p50(candidate), _seconds),
         ("cost", "Cost per 100 conversations", cost_delta, limits["max_cost_increase_pct"],
-         baseline["cost_per_100_conversations_usd"], candidate["cost_per_100_conversations_usd"], _dollars),
+         baseline.get("cost_per_100_conversations_usd"), candidate.get("cost_per_100_conversations_usd"), _dollars),
         ("cold start", "Cold start", cold_delta, limits["max_cold_start_increase_pct"],
-         baseline["cold_start_s"], candidate["cold_start_s"], _seconds),
+         baseline.get("cold_start_s"), candidate.get("cold_start_s"), _seconds),
     ):
         status, text = _relative_limit(noun, delta, limit, before, now, show)
         if status == BREACH:
@@ -297,9 +311,9 @@ def compare_pair(candidate, baseline, thresholds, *, candidate_agent=None, basel
 
     judge_limit = limits["max_judge_score_drop"]
     if judge_limit is not None:
-        before, now = baseline["judge_score"], candidate["judge_score"]
-        if (not before or not now or before["scale"] != now["scale"]
-                or before["mean"] is None or now["mean"] is None):
+        before, now = baseline.get("judge_score"), candidate.get("judge_score")
+        if (not before or not now or before.get("scale") != now.get("scale")
+                or before.get("mean") is None or now.get("mean") is None):
             unmeasured.append("comparable judge score")
         elif (drop := before["mean"] - now["mean"]) > judge_limit + EPSILON:
             (held if enough else doubtful).append(
@@ -370,8 +384,13 @@ def compare_all(report, baseline_id=None, thresholds=None):
 
 
 def recompute(report, baseline_id=None, overrides=None):
-    """A copy of the report with fresh comparisons. Limits: the defaults, then the report's own, then overrides."""
-    limits = thresholds_from(report.get("thresholds"), overrides)
+    """A copy of the report with fresh comparisons. Limits: the defaults, then the report's own, then overrides.
+
+    The report schema lets a report carry keys this version doesn't know, so unknown keys in the report's own
+    thresholds are ignored; unknown override keys are still an error.
+    """
+    own = {key: value for key, value in (report.get("thresholds") or {}).items() if key in DEFAULT_THRESHOLDS}
+    limits = thresholds_from(own, overrides)
     baseline_id = baseline_id or report["baseline_config_id"]
     updated = {**report, "baseline_config_id": baseline_id, "thresholds": limits,
                "verdict_rules_version": VERDICT_RULES_VERSION}
@@ -379,10 +398,42 @@ def recompute(report, baseline_id=None, overrides=None):
     return updated
 
 
-def stored_vs_current(report):
-    """Each stored comparison next to the one the current rules give, keyed by (config_id, vs).
+NOT_RECOMPUTABLE = "not_recomputable"
+READ_ERRORS = (ArithmeticError, AttributeError, LookupError, TypeError, ValueError)
 
-    Only comparisons against the report's baseline can be recomputed; any other stored pair maps to None.
+
+def served_comparisons(report):
+    """The comparisons to show for a report: what the current rules give, with the stored verdicts kept for audit.
+
+    Every entry has `verdict_basis` and `stored_verdict`:
+    - current_rules: `verdict` and `reasons` come from the current rules. `stored_verdict` is what the report
+      stored for the pair, or None when it stored none; `stored_reasons` is kept when the two differ.
+    - not_recomputable: the current rules could not judge this stored pair (the report can't be read by them,
+      or the pair isn't against the baseline). It is shown as inconclusive, never as its stored verdict.
     """
-    current = {(c["config_id"], c["vs"]): c for c in recompute(report)["comparisons"]}
-    return {(c["config_id"], c["vs"]): (c, current.get((c["config_id"], c["vs"]))) for c in report["comparisons"]}
+    try:
+        current = {(c["config_id"], c["vs"]): c for c in recompute(report)["comparisons"]}
+        why = "the current rules compare each setup only with the report's baseline"
+    except READ_ERRORS as problem:
+        current = {}
+        why = f"the report could not be read by the current rules ({type(problem).__name__})"
+    served, stored_keys = [], set()
+    for stored in report.get("comparisons") or []:
+        key = (stored["config_id"], stored["vs"])
+        stored_keys.add(key)
+        fresh = current.get(key)
+        if fresh is None:
+            served.append({**stored, "verdict": "inconclusive",
+                           "reasons": [f"The verdict could not be recomputed with the current rules: {why}. "
+                                       f"It is shown as inconclusive; when the report was made it said "
+                                       f"{stored['verdict']}."],
+                           "stored_verdict": stored["verdict"], "stored_reasons": stored.get("reasons") or [],
+                           "verdict_basis": NOT_RECOMPUTABLE})
+            continue
+        entry = {**fresh, "stored_verdict": stored["verdict"], "verdict_basis": "current_rules"}
+        if fresh["verdict"] != stored["verdict"]:
+            entry["stored_reasons"] = stored.get("reasons") or []
+        served.append(entry)
+    served += [{**fresh, "stored_verdict": None, "verdict_basis": "current_rules"}
+               for key, fresh in current.items() if key not in stored_keys]
+    return served

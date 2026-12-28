@@ -418,6 +418,33 @@ class StoredVerdictTests(unittest.TestCase):
         wrong = {key: {**entry, "current": "ok"} for key, entry in er.load_divergences().items()}
         self.assertTrue(any("documented as" in problem for problem in er.verdict_problems(report, wrong)))
 
+    def test_the_check_catches_pairs_the_rules_cannot_judge_and_pairs_the_report_left_out(self):
+        agreed = verdict.recompute(er.read_json(SAMPLE_REPORT))
+        omitted = {**agreed, "comparisons": agreed["comparisons"][1:]}
+        [problem] = er.verdict_problems(omitted, {})
+        self.assertIn(f"{agreed['comparisons'][0]['config_id']} vs", problem)
+        self.assertIn("no stored verdict, but the current rules give", problem)
+        configs = [c["id"] for c in agreed["configs"]]
+        extra = {**agreed, "comparisons": [*agreed["comparisons"],
+                                           {**agreed["comparisons"][0], "config_id": configs[0], "vs": configs[1]}]}
+        problems = er.verdict_problems(extra, {})
+        self.assertEqual(len(problems), 1)
+        self.assertIn("can't be recomputed with the current rules", problems[0])
+        documented = {(agreed["experiment_id"], configs[0], configs[1]): {
+            "stored": agreed["comparisons"][0]["verdict"], "current": verdict.NOT_RECOMPUTABLE, "reason": "x"}}
+        self.assertEqual(er.verdict_problems(extra, documented), [])
+        gone = {**documented, (agreed["experiment_id"], "ghost", configs[1]): {
+            "stored": "ok", "current": "inconclusive", "reason": "x"}}
+        self.assertIn("has no such pair", er.verdict_problems(extra, gone)[0])
+
+    def test_render_shows_a_stored_pair_the_rules_cannot_judge_as_inconclusive(self):
+        report = er.read_json(SAMPLE_REPORT)
+        with mock.patch.object(experiments_render, "served_comparisons",
+                               side_effect=lambda r: verdict.served_comparisons({**r, "results": []})):
+            text = "\n".join(experiments_render.render(report))
+        self.assertIn("inconclusive (stored: ok)", text)
+        self.assertIn("could not be recomputed with the current rules", text)
+
     def test_the_check_command_fails_on_an_undocumented_difference(self):
         with tempfile.TemporaryDirectory() as directory:
             report = {**er.read_json(SAMPLE_REPORT), "experiment_id": "undocumented-copy"}

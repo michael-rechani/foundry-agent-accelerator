@@ -48,19 +48,41 @@ describe('readiness', () => {
   })
 
   it('names the stored verdict only when the current rules changed it', () => {
+    const note = (
+      verdict: 'ok' | 'inconclusive',
+      stored_verdict: 'ok' | 'regression' | null,
+    ) =>
+      storedVerdictNote({
+        verdict,
+        stored_verdict,
+        verdict_basis: 'current_rules',
+      })
     assert.equal(
-      storedVerdictNote({ verdict: 'inconclusive', stored_verdict: 'ok' }),
+      note('inconclusive', 'ok'),
       'Recomputed with the current verdict rules. When this report was made, it said: Within limits.',
     )
-    assert.equal(
-      storedVerdictNote({ verdict: 'ok', stored_verdict: 'ok' }),
-      null,
-    )
-    assert.equal(
-      storedVerdictNote({ verdict: 'ok', stored_verdict: null }),
-      null,
-    )
+    assert.equal(note('ok', 'ok'), null)
+    assert.equal(note('ok', null), null)
     assert.equal(storedVerdictNote(null), null)
+  })
+
+  it('never shows a stored verdict the current rules could not check as current', () => {
+    const note = storedVerdictNote({
+      verdict: 'inconclusive',
+      stored_verdict: 'ok',
+      verdict_basis: 'not_recomputable',
+    })
+    assert.match(note ?? '', /could not check this setup/)
+    assert.match(note ?? '', /it said: Within limits/)
+  })
+
+  it('reads a basis the current rules could not check', () => {
+    const served = structuredClone(raw)
+    served.comparisons[0].verdict_basis = 'not_recomputable'
+    served.comparisons[1].verdict_basis = 'stored'
+    const parsed = parseReport(served)
+    assert.equal(parsed.comparisons[0].verdict_basis, 'not_recomputable')
+    assert.equal(parsed.comparisons[1].verdict_basis, null)
   })
 
   it('reads the stored verdict and its basis from a served comparison', () => {

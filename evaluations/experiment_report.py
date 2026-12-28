@@ -300,24 +300,42 @@ def load_divergences(path=DIVERGENCES_PATH):
 
 def verdict_problems(report, documented):
     """Where a report's stored verdicts disagree with the current rules without being documented, and documented
-    differences that no longer happen. An empty list means stored and current verdicts agree or are explained."""
-    from experiments_verdict import stored_vs_current  # the rules pull in workbench/, so load them only here
+    differences that no longer happen. An empty list means stored and current verdicts agree or are explained.
+
+    Both directions count: a stored pair the rules can't judge ("not_recomputable") and a pair the rules judge but
+    the report never stored ("none") are differences too.
+    """
+    from experiments_verdict import NOT_RECOMPUTABLE, served_comparisons  # the rules pull in workbench/
 
     problems = []
     experiment_id = report["experiment_id"]
-    for (config_id, vs), (stored, current) in stored_vs_current(report).items():
-        now = current["verdict"] if current else stored["verdict"]
+    seen = set()
+    for served in served_comparisons(report):
+        config_id, vs = served["config_id"], served["vs"]
+        stored = served["stored_verdict"] or "none"
+        now = NOT_RECOMPUTABLE if served["verdict_basis"] == NOT_RECOMPUTABLE else served["verdict"]
         entry = documented.get((experiment_id, config_id, vs))
-        if stored["verdict"] == now:
+        seen.add((config_id, vs))
+        if stored == now:
             if entry:
                 problems.append(f"{config_id} vs {vs}: stored and current verdicts now agree ({now}); remove it from "
                                 f"{DIVERGENCES_PATH.name}")
         elif entry is None:
-            problems.append(f"{config_id} vs {vs}: stored verdict {stored['verdict']} but the current rules give {now}. "
-                            f"Recompute with `experiments.py compare --write`, or document it in {DIVERGENCES_PATH.name}")
-        elif (entry["stored"], entry["current"]) != (stored["verdict"], now):
+            if stored == "none":
+                what = f"no stored verdict, but the current rules give {now}"
+            elif now == NOT_RECOMPUTABLE:
+                what = f"stored verdict {stored} can't be recomputed with the current rules"
+            else:
+                what = f"stored verdict {stored} but the current rules give {now}"
+            problems.append(f"{config_id} vs {vs}: {what}. Recompute with `experiments.py compare --write`, "
+                            f"or document it in {DIVERGENCES_PATH.name}")
+        elif (entry["stored"], entry["current"]) != (stored, now):
             problems.append(f"{config_id} vs {vs}: documented as {entry['stored']} -> {entry['current']}, "
-                            f"but it is {stored['verdict']} -> {now}")
+                            f"but it is {stored} -> {now}")
+    for (listed, config_id, vs) in documented:
+        if listed == experiment_id and (config_id, vs) not in seen:
+            problems.append(f"{config_id} vs {vs}: documented in {DIVERGENCES_PATH.name} but the report has no such "
+                            "pair and the rules make none; remove it")
     return problems
 
 

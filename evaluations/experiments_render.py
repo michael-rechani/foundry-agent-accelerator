@@ -4,7 +4,7 @@ Verdicts are recomputed with the current rules. A stored verdict that differs is
 """
 from __future__ import annotations
 
-from experiments_verdict import VERDICT_RULES_VERSION, stored_vs_current
+from experiments_verdict import VERDICT_RULES_VERSION, served_comparisons
 
 SAFETY_NOTE = "Safety and adversarial categories are judged on their own: a drop there is a regression even when the overall pass rate holds."
 MAX_FAILED_SHOWN = 5
@@ -47,20 +47,22 @@ def _table(header, rows):
 
 
 def _verdicts(report):
-    """config_id -> (shown comparison, stored verdict when it differs from the shown one, else None)."""
+    """config_id -> (shown comparison, stored verdict when it differs from the shown one, else None).
+
+    The comparison against the baseline is preferred when a config has more than one.
+    """
     shown = {}
-    for (config_id, _), (stored, current) in stored_vs_current(report).items():
-        if current is None:
-            shown[config_id] = (stored, None)
-        else:
-            shown[config_id] = (current, stored["verdict"] if stored["verdict"] != current["verdict"] else None)
+    for served in served_comparisons(report):
+        stored = served["stored_verdict"]
+        entry = (served, stored if stored is not None and stored != served["verdict"] else None)
+        if served["config_id"] not in shown or served["vs"] == report["baseline_config_id"]:
+            shown[served["config_id"]] = entry
     return shown
 
 
 def _verdict_cell(entry):
     comparison, stored = entry
     return comparison["verdict"] + (f" (stored: {stored})" if stored else "")
-
 
 def render(report):
     """The markdown summary of a report, as a list of lines."""

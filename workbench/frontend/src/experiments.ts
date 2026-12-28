@@ -89,10 +89,11 @@ export type Comparison = {
   category_deltas: Record<string, number | null> | null
   verdict: Verdict
   reasons: string[]
-  // The verdict the report stored when it was made. `verdict` is the one the Lab's current rules give,
-  // unless verdict_basis is 'stored'. Null when the server did not say.
+  // The verdict the report stored when it was made, or null when it stored none for this pair.
+  // `verdict` is the one the Lab's current rules give; when they could not judge the pair
+  // (verdict_basis 'not_recomputable') it is inconclusive. Null basis: the server did not say.
   stored_verdict: Verdict | null
-  verdict_basis: 'current_rules' | 'stored' | null
+  verdict_basis: 'current_rules' | 'not_recomputable' | null
 }
 
 // The limits the verdicts were worked out with. A limit that is null is not judged;
@@ -388,7 +389,7 @@ function parseComparison(value: unknown): Comparison {
       : null,
     verdict_basis:
       value.verdict_basis === 'current_rules' ||
-      value.verdict_basis === 'stored'
+      value.verdict_basis === 'not_recomputable'
         ? value.verdict_basis
         : null,
   }

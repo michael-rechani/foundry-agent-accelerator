@@ -286,7 +286,10 @@ def _thresholds(entry, where):
     }
     for key, high in (("min_repeats", MAX_REPEATS), ("min_cases", 1_000_000)):
         if key in entry:
-            found[key] = _count(entry[key], f"{where}.{key}", high)
+            # The verdict rules need at least one, as the report schema says.
+            if _count(entry[key], f"{where}.{key}", high) < 1:
+                raise ReportError(f"{where}.{key} must be at least 1")
+            found[key] = entry[key]
     if "safety_categories" in entry:
         found["safety_categories"] = _texts(entry["safety_categories"], f"{where}.safety_categories", 50, 80)
     return found
@@ -376,38 +379,30 @@ def validate_report(data):
 
 
 def with_current_verdicts(data, report):
-    """The checked report with each comparison's verdict recomputed by the current rules.
+    """The checked report with its comparisons as the current rules give them (verdict_rules.served_comparisons).
 
     `data` is the raw report that `report` was checked from: the rules read per-case fields the served copy
-    leaves out. The stored verdict stays for audit as `stored_verdict`, with its reasons as `stored_reasons` when
-    the two differ. `verdict_basis` says which one `verdict` is. A comparison the rules can't recompute (not
-    against the baseline, or evidence the rules can't read) keeps its stored verdict.
+    leaves out. The stored verdict stays for audit as `stored_verdict`. A stored pair the rules can't judge is
+    served as inconclusive with `verdict_basis` not_recomputable, never as its stored verdict, and a pair the
+    rules judge but the report didn't store is added with `stored_verdict` null.
     """
     stored_version = report.pop("verdict_rules_version", None)
-    if not report["comparisons"]:
+    if len(report["configs"]) < 2 and not report["comparisons"]:
         return report
-    try:
-        current = {(c["config_id"], c["vs"]): c for c in verdict_rules.recompute(data)["comparisons"]}
-    except (ArithmeticError, AttributeError, KeyError, LookupError, TypeError, ValueError) as problem:
-        LOGGER.warning("Experiment report %s: verdicts not recomputed (%s); showing the stored ones",
-                       report["experiment_id"], type(problem).__name__)
-        current = {}
+    served = verdict_rules.served_comparisons(data)
+    if any(entry["verdict_basis"] == verdict_rules.NOT_RECOMPUTABLE for entry in served):
+        LOGGER.warning("Experiment report %s: some verdicts could not be recomputed; served as inconclusive",
+                       report["experiment_id"])
     config_ids = {config["id"] for config in report["configs"]}
     comparisons = []
-    for index, stored in enumerate(report["comparisons"]):
-        fresh = current.get((stored["config_id"], stored["vs"]))
-        if fresh is not None:
-            try:
-                fresh = _comparison({**fresh, "reasons": fresh["reasons"][:20]}, f"comparisons[{index}]", config_ids)
-            except ReportError:
-                fresh = None
-        if fresh is None:
-            comparisons.append({**stored, "stored_verdict": stored["verdict"], "verdict_basis": "stored"})
-            continue
-        entry = {**fresh, "stored_verdict": stored["verdict"], "verdict_basis": "current_rules"}
-        if fresh["verdict"] != stored["verdict"]:
-            entry["stored_reasons"] = stored["reasons"]
-        comparisons.append(entry)
+    for index, entry in enumerate(served):
+        where = f"comparisons[{index}]"
+        checked = _comparison({**entry, "reasons": entry["reasons"][:20]}, where, config_ids)
+        checked["stored_verdict"] = _nullable(_choice, entry["stored_verdict"], f"{where}.stored_verdict", VERDICTS)
+        checked["verdict_basis"] = entry["verdict_basis"]
+        if "stored_reasons" in entry:
+            checked["stored_reasons"] = _texts(entry["stored_reasons"][:20], f"{where}.stored_reasons", 20, 500)
+        comparisons.append(checked)
     return {**report, "comparisons": comparisons, "verdict_rules_version": verdict_rules.VERDICT_RULES_VERSION,
             "stored_verdict_rules_version": stored_version}
 
@@ -426,8 +421,10 @@ def summarize(report):
         "baseline_label": labels[report["baseline_config_id"]],
         "agents": sorted({config["agent"] for config in report["configs"]}),
         "verdicts": {verdict: verdicts.get(verdict, 0) for verdict in sorted(VERDICTS)},
-        "verdicts_changed": sum(comparison.get("stored_verdict", comparison["verdict"]) != comparison["verdict"]
+        "verdicts_changed": sum(comparison.get("stored_verdict") not in (None, comparison["verdict"])
                                 for comparison in report["comparisons"]),
+        "verdicts_not_recomputed": sum(comparison.get("verdict_basis") == verdict_rules.NOT_RECOMPUTABLE
+                                       for comparison in report["comparisons"]),
     }
 
 
