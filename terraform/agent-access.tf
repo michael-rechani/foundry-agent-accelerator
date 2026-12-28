@@ -5,9 +5,16 @@ locals {
 
 # Foundry User: deployer data-plane access to this project, not platform ARM administration.
 resource "azurerm_role_assignment" "deployer_foundry_user" {
-  principal_id       = coalesce(var.deployment_principal_id, data.azurerm_client_config.current.object_id)
+  principal_id       = var.deployment_principal_id
   role_definition_id = "/subscriptions/${var.subscription_id}/providers/Microsoft.Authorization/roleDefinitions/53ca6127-db72-4b80-b1b0-d745d6d5456d"
   scope              = module.ai_foundry.ai_foundry_project_id["primary"]
+
+  lifecycle {
+    precondition {
+      condition     = var.deployment_principal_id != null
+      error_message = "Set deployment_principal_id to the deployment operator's Entra object ID (GUID). For an existing deployment, pin the current Foundry User grantee, not the Terraform runner."
+    }
+  }
 }
 
 # Foundry User at account scope: Microsoft's evaluation guidance for the project identity.

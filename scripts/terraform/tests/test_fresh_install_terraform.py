@@ -68,7 +68,30 @@ mock_provider "azapi" {
 }
 
 variables {
-  subscription_id = "11111111-2222-3333-4444-555555555555"
+  subscription_id         = "11111111-2222-3333-4444-555555555555"
+  deployment_principal_id = "44444444-5555-6666-7777-888888888888"
+}
+
+run "deployer_access_uses_pinned_principal_not_caller" {
+  command = plan
+
+  assert {
+    condition = (
+      data.azurerm_client_config.current.object_id != var.deployment_principal_id &&
+      azurerm_role_assignment.deployer_foundry_user.principal_id == var.deployment_principal_id
+    )
+    error_message = "The deployer grant must keep the pinned operator when Terraform runs as a different caller."
+  }
+}
+
+run "deployer_access_requires_pinned_principal" {
+  command = plan
+
+  variables {
+    deployment_principal_id = null
+  }
+
+  expect_failures = [azurerm_role_assignment.deployer_foundry_user]
 }
 
 # Empty-state fresh plan with unknown resource IDs and unknown random_string:

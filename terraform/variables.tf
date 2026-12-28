@@ -27,11 +27,11 @@ variable "blob_private_dns_zone_id" {
 variable "deployment_principal_id" {
   type        = string
   default     = null
-  description = "Entra object ID of the human deployment operator who gets Foundry User on the project (and the opt-in Key Vault Secrets Officer grant). Null uses whoever runs Terraform, which suits a fresh install run by the operator. Set it on an existing install before running Terraform as the runner managed identity, or the runner replaces the operator's grants."
+  description = "Required Entra object ID of the deployment operator who gets Foundry User on the project (and the opt-in Key Vault Secrets Officer grant). Pin the existing grantee when changing Terraform callers."
 
   validation {
     condition     = var.deployment_principal_id == null || can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.deployment_principal_id))
-    error_message = "deployment_principal_id must be null or an Entra object ID (GUID)."
+    error_message = "deployment_principal_id must be an Entra object ID (GUID) when set."
   }
 }
 
