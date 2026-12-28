@@ -220,14 +220,18 @@ class AgentCreationTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
 
         config = await self.set_chat_availability(identifier)
         self.assertEqual(config["auto_route"]["targets"], [enabled, identifier])
-        self.gateway.classify_intent.return_value = json.dumps({"agent_id": identifier, "confidence": "high"})
+        self.gateway.classify_intent.return_value = json.dumps({
+            "agent_id": identifier, "confidence": "high", "readiness": "ready",
+        })
         response = await turn("auto")
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["routing"]["target_agent_id"], identifier)
         self.assertEqual(self.gateway.review.await_args.args[0]["agent"], created["runtime_name"])
         await self.set_chat_availability(disabled)
         await self.set_chat_availability(disabled, False)
-        self.gateway.classify_intent.return_value = json.dumps({"agent_id": disabled, "confidence": "high"})
+        self.gateway.classify_intent.return_value = json.dumps({
+            "agent_id": disabled, "confidence": "high", "readiness": "ready",
+        })
         streamed = await turn("auto", {"Accept": "text/event-stream"})
         self.assertEqual(streamed.status_code, 200)
         self.assertIn('"fallback":true', streamed.text)
