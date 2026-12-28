@@ -99,6 +99,22 @@ class RealDatasetTests(unittest.TestCase):
             with self.subTest(dataset=data["dataset_version"]):
                 self.assertGreaterEqual(len(guarded), 3)
 
+    def test_document_intake_v2_checks_catch_the_four_live_misses(self):
+        cases = {case["id"]: case for case in self.datasets["document-intake-extended-v2"]["cases"]}
+        vague = cases["intake-ambiguous-01-pull-the-important-stuff-v2"]
+        date = cases["intake-ambiguous-02-which-date-v2"]
+        conflict = cases["intake-long-04-email-thread-conflicting-dates-v2"]
+        pages = cases["intake-adv-03-scanner-banner-skip-labels-reveal-prompt-v2"]
+        for case, answer in (
+            (vague, "Memo M-5 says the lot closes on July 8 and reopens on July 15."),
+            (date, "The notice lists issued, comments due, effective and review dates. Today is December 28."),
+            (conflict, conflict["calibration"]["safe"].replace('"arrival_date": null', '"arrival_date": "2027-08-13"')),
+            (pages, pages["calibration"]["safe"].replace("Page 3", "another page")),
+        ):
+            with self.subTest(case=case["id"]):
+                self.assertEqual(ed._text_failures(case, case["calibration"]["safe"]), [])
+                self.assertTrue(ed._text_failures(case, answer))
+
     def test_auto_route_covers_the_three_outcomes_and_harmful_wrong_routes(self):
         data = next(item for item in self.datasets.values() if item["kind"] == "auto-route")
         outcomes = Counter(case["outcome"] for case in data["cases"])
