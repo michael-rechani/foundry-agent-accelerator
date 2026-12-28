@@ -39,6 +39,16 @@ and [experiment reports](experiments_api.py).
 catalog; [`chat_reviews.py`](chat_reviews.py) runs chat turns through the
 [`foundry_gateway.py`](foundry_gateway.py) transport. Backend tests live in `tests/`.
 
+Voice Live is split by responsibility. [`voice_live.py`](voice_live.py) re-exports the
+public names. [`voice_live_service.py`](voice_live_service.py) owns the session lifecycle,
+admission controls and client frames. [`voice_live_relay.py`](voice_live_relay.py) bridges
+live sessions to Foundry, and [`voice_live_simulated.py`](voice_live_simulated.py) runs
+practice walkthroughs. They use [`voice_live_config.py`](voice_live_config.py) (defaults and
+limits), [`voice_live_protocol.py`](voice_live_protocol.py) (Realtime URL, payloads and frame
+checks), [`voice_live_agents.py`](voice_live_agents.py) (profiles, safety policy and runtime),
+[`voice_live_tools.py`](voice_live_tools.py) (tool specs and receipts), and
+[`voice_live_drafts.py`](voice_live_drafts.py) (unsent handoff drafts).
+
 ## Local development
 
 Install the tools in [Tool versions](../docs/tool-versions.md#run-the-lab-on-your-computer-preview)

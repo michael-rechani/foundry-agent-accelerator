@@ -12,6 +12,12 @@ Pull request numbers link to the full discussion.
 
 ## [Unreleased]
 
+### Changed
+
+- The Workbench Voice Live backend is split into `voice_live_*` modules by
+  responsibility, with `voice_live.py` kept as a compatibility module. Routes,
+  the WebSocket protocol, limits and behavior are unchanged ([#867](https://github.com/michael-rechani/foundry-agent-accelerator/issues/867)).
+
 ## [0.4.0] - 2026-12-27
 
 ### Added
