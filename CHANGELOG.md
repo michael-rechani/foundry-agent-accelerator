@@ -12,7 +12,20 @@ Pull request numbers link to the full discussion.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-27
+
 ### Added
+
+- A browser-only Lab tour on GitHub Pages with recorded replies, so visitors
+  can click through Chat, Evaluate and Trends without installing anything
+  ([#865](https://github.com/michael-rechani/foundry-agent-accelerator/pull/865), [open the tour](https://michael-rechani.github.io/foundry-agent-accelerator/lab-tour/)).
+- One-command local preview and a Codespaces setup that opens straight into
+  the Lab, plus README badges and an Open in Codespaces button ([#863](https://github.com/michael-rechani/foundry-agent-accelerator/pull/863)).
+- Lab Trends reads private Observatory telemetry ([#854](https://github.com/michael-rechani/foundry-agent-accelerator/pull/854)).
+- Terraform protects the `AppGenAIContent` table so Foundry trace content is
+  readable only with Privileged Monitoring Data Reader (preview, [#860](https://github.com/michael-rechani/foundry-agent-accelerator/pull/860)).
+- Experiment tooling keeps paid runs when a report fails and keeps
+  pinned-router reports valid ([#853](https://github.com/michael-rechani/foundry-agent-accelerator/pull/853)).
 
 - Opt-in private Path A ingress for approved host ranges, and separate Lab
   Terraform opt-ins for live evaluation runs and durable Cosmos DB reports
@@ -90,6 +103,13 @@ Pull request numbers link to the full discussion.
   ([#690](https://github.com/michael-rechani/foundry-agent-accelerator/pull/690)).
 
 ### Changed
+
+- Split the Lab's `app.py` into route modules and moved Python tests into a
+  consistent `tests/` layout; behavior is unchanged ([#868](https://github.com/michael-rechani/foundry-agent-accelerator/pull/868)).
+- Clearer Lab states and copy: startup failure, Evaluate load errors, Trends
+  empty states and run-history naming ([#858](https://github.com/michael-rechani/foundry-agent-accelerator/pull/858)).
+- Reworded Lab text and docs to drop mock and synthetic language; built-in
+  examples are labeled as samples or practice mode ([#861](https://github.com/michael-rechani/foundry-agent-accelerator/pull/861)).
 
 - Platform AVM telemetry (`enable_telemetry`) is now off by default, so platform
   applies need only resource-group scope. An install that had it on plans a
@@ -220,6 +240,10 @@ Pull request numbers link to the full discussion.
   ([#681](https://github.com/michael-rechani/foundry-agent-accelerator/pull/681)).
 
 ### Docs
+
+- A choose-your-path docs index, the deployment guide split into fresh-install
+  and release/rollback pages, jump lists on long guides and lighter screenshots
+  ([#862](https://github.com/michael-rechani/foundry-agent-accelerator/pull/862), [#864](https://github.com/michael-rechani/foundry-agent-accelerator/pull/864)).
 
 - Onboarding fixes: the real stage order for a fresh clone, a **Before you
   start** table, and notes for forks and other tenants
@@ -517,7 +541,8 @@ First tagged release (repository went public 2026-10-15,
 - Mobile and phone-width support; the Lab is a desktop web app
   ([#335](https://github.com/michael-rechani/foundry-agent-accelerator/pull/335)).
 
-[Unreleased]: https://github.com/michael-rechani/foundry-agent-accelerator/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/michael-rechani/foundry-agent-accelerator/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/michael-rechani/foundry-agent-accelerator/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/michael-rechani/foundry-agent-accelerator/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/michael-rechani/foundry-agent-accelerator/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/michael-rechani/foundry-agent-accelerator/compare/v0.1.0...v0.2.0
