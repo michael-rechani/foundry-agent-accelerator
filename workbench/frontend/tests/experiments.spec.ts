@@ -124,7 +124,7 @@ async function openEvaluate(page: Page, options: Options = {}) {
   await page.goto('/#experiments')
   await waitForLab(page)
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Evaluate' }),
+    page.getByRole('heading', { level: 1, name: 'Experiments' }),
   ).toBeVisible()
   if (!options.stayOnDefault && !options.empty && !options.failList) {
     await expect(scorecard(page)).toBeVisible()
@@ -534,7 +534,7 @@ test('Evaluate with no reports says so, and a direct link opens the page', async
   await page.reload()
   await expect(page).toHaveURL(/#experiments$/)
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Evaluate' }),
+    page.getByRole('heading', { level: 1, name: 'Experiments' }),
   ).toBeVisible()
 })
 

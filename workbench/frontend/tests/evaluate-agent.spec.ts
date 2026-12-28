@@ -37,7 +37,7 @@ async function openEvaluateView(page: Page, options: EvaluateMock = {}) {
   await openEvaluate(page)
   await expect(page).toHaveURL(/#evaluate$/)
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Evaluate' }),
+    page.getByRole('heading', { level: 1, name: 'Evaluate an agent' }),
   ).toBeVisible()
   return mock
 }
@@ -464,7 +464,13 @@ test('a run shows live progress with spend against its cap, and can be stopped',
   await expect(page.getByRole('progressbar')).toHaveAttribute('value', '2')
   const live = page.getByRole('status').filter({ hasText: '2 of 5 test cases' })
   await expect(live).toContainText('Spent $0.04 of $0.20')
-  await expect(page.getByText('Spent $0.04 of $0.20 (20%)')).toBeVisible()
+  await expect(
+    page.getByText('20% of the limit', { exact: true }),
+  ).toBeVisible()
+  await expect(page.getByRole('meter')).toHaveAttribute(
+    'aria-valuetext',
+    '$0.04 of $0.20',
+  )
   await shot(page, testInfo, '04-progress')
 
   await page.route('**/api/evaluate/runs/run-1', (route) =>
@@ -589,7 +595,7 @@ test('a finished run opens as a report labelled Run in this Lab, with failed cas
 
   await page.getByRole('button', { name: 'Back to Evaluate' }).click()
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Evaluate' }),
+    page.getByRole('heading', { level: 1, name: 'Evaluate an agent' }),
   ).toBeFocused()
 })
 
@@ -885,7 +891,7 @@ test('every Agent library card offers Evaluate and opens it with that agent chos
     .click()
   await expect(page).toHaveURL(/#evaluate$/)
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Evaluate' }),
+    page.getByRole('heading', { level: 1, name: 'Evaluate an agent' }),
   ).toBeFocused()
   await expect(page.getByLabel('Agent', { exact: true })).toHaveValue(
     guidedReview.id,

@@ -168,6 +168,11 @@
     justify-content: flex-start;
   }
 }
+@container (min-width: 1200px) {
+  .ev-page.tr-page > .ev-charts {
+    max-width: 1520px;
+  }
+}
 /* Four tiles in a row only when the page is wide enough to keep each number and its sparkline on one line */
 @container (min-width: 960px) {
   .tr-page .ev-tiles {

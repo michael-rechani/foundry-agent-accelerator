@@ -90,25 +90,29 @@ test('the Lab opens on Chat and preserves explicit Evaluate and legacy Start lin
   for (const hash of ['#evaluate', '#start']) {
     await page.goto('/' + hash)
     await expect(
-      page.getByRole('heading', { level: 1, name: 'Evaluate' }),
+      page.getByRole('heading', { level: 1, name: 'Evaluate an agent' }),
     ).toBeVisible()
   }
 })
 
-test('Evaluate has Experiments and Performance & pricing tabs', async ({
-  page,
-}) => {
+test('each Evaluate tab has a matching page title', async ({ page }) => {
   await openWorkspace(page)
   await followLink(page, '#experiments')
   const tabs = page.getByRole('navigation', { name: 'Evaluate' })
-  await expect(
-    tabs.getByRole('button', { name: 'Experiments' }),
-  ).toHaveAttribute('aria-current', 'page')
-  await tabs.getByRole('button', { name: 'Performance & pricing' }).click()
-  await expect(page).toHaveURL(/#performance$/)
-  await expect(
-    page.getByRole('heading', { level: 1, name: 'Performance & pricing' }),
-  ).toBeVisible()
+  for (const [hash, name] of [
+    ['experiments', 'Experiments'],
+    ['trends', 'Trends'],
+    ['performance', 'Performance & pricing'],
+    ['evaluate', 'Evaluate an agent'],
+  ]) {
+    const tab = tabs.getByRole('button', { name, exact: true })
+    await tab.click()
+    await expect(page).toHaveURL(new RegExp(`#${hash}$`))
+    await expect(tab).toHaveAttribute('aria-current', 'page')
+    await expect(
+      page.getByRole('heading', { level: 1, name, exact: true }),
+    ).toBeVisible()
+  }
 })
 
 test('the Agent library lists each agent as a catalog row, with Evaluate on every agent but Auto-Route', async ({
@@ -161,7 +165,7 @@ test('the Evaluate action opens the guided Evaluate screen with that agent chose
     .click()
   await expect(page).toHaveURL(/#evaluate$/)
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Evaluate' }),
+    page.getByRole('heading', { level: 1, name: 'Evaluate an agent' }),
   ).toBeFocused()
   await expect(page.getByLabel('Agent', { exact: true })).toHaveValue(
     guidedReview.id,

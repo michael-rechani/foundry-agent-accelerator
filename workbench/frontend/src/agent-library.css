@@ -37,12 +37,6 @@
   color: var(--accent-strong);
 }
 
-.library-header-actions {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
 .library-filter {
   display: flex;
   align-items: center;

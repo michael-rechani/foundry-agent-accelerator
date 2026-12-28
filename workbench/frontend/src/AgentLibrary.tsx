@@ -41,14 +41,12 @@ export function AgentLibrary({
   availabilityRefreshError,
   onAvailability,
   onRefreshAvailability,
-  publishedCount,
   onChat,
   onVoice,
   onTryExample,
   onCustomize,
   onEvaluate,
   onNewAgent,
-  onOpenPublished,
 }: {
   agents: Agent[]
   autoRoute?: Agent
@@ -60,7 +58,6 @@ export function AgentLibrary({
   availabilityRefreshError?: string
   onAvailability: (id: string, enabled: boolean, key: string) => Promise<void>
   onRefreshAvailability: () => void
-  publishedCount?: number
   onChat: (agent: Agent) => void
   onVoice: (templateId: string) => void
   // Opens a chat with an example loaded, without sending it.
@@ -69,7 +66,6 @@ export function AgentLibrary({
   // Opens Evaluate with this agent already chosen.
   onEvaluate: (agentId: string) => void
   onNewAgent?: () => void
-  onOpenPublished?: () => void
 }) {
   const [query, setQuery] = useState('')
   const [saving, setSaving] = useState('')
@@ -148,28 +144,17 @@ export function AgentLibrary({
               : 'Chat with an agent, or evaluate how well it performs.'}
           </p>
         </div>
-        <div className="library-header-actions">
-          {onOpenPublished && publishedCount !== undefined && (
-            <button
-              type="button"
-              className="inline-link"
-              onClick={onOpenPublished}
-            >
-              Published ({publishedCount})
-            </button>
-          )}
-          {onNewAgent && (
-            <button
-              type="button"
-              className="library-new"
-              disabled={disabled}
-              onClick={onNewAgent}
-            >
-              <Plus size={15} aria-hidden="true" />
-              <span>New agent</span>
-            </button>
-          )}
-        </div>
+        {onNewAgent && (
+          <button
+            type="button"
+            className="library-new"
+            disabled={disabled}
+            onClick={onNewAgent}
+          >
+            <Plus size={15} aria-hidden="true" />
+            <span>New agent</span>
+          </button>
+        )}
       </div>
       {autoRouteNote && (
         <p className="library-availability-note" role="status">

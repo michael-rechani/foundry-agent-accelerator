@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { crumbs } from '../../navigation'
 import {
   ChartCard,
   DeltaPill,
@@ -399,12 +400,11 @@ export function TrendsView({
   return (
     <main className="secondary-view experiments-view ev-page tr-page">
       <div className="section-heading">
-        <h1>Evaluate</h1>
+        <h1>{crumbs.trends[1]}</h1>
         <p>
           See how an agent’s quality, speed and cost change from run to run.
         </p>
       </div>
-      <h2 className="visually-hidden">Trends</h2>
       <p role="status" className="visually-hidden">
         {trends.status === 'loading' ? 'Loading trends' : ''}
       </p>

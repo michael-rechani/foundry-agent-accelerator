@@ -12,7 +12,13 @@ import { ContinueDialog } from './ContinueDialog'
 import { AgentCreationWorkspace } from './AgentCreationWorkspace'
 import { useCreatedAgents } from './agent-creation-client'
 import { ChatSidebar, type View } from './ChatSidebar'
-import { buildViews, crumbs, evaluateViews, traceIdForHash } from './navigation'
+import {
+  buildViews,
+  crumbs,
+  evaluateViews,
+  libraryViews,
+  traceIdForHash,
+} from './navigation'
 import { BuildModeBar, EvaluateModeBar, TryModeBar } from './TryShowcase'
 import { AgentLibrary } from './AgentLibrary'
 import { ChatTopbar } from './ChatTopbar'
@@ -893,7 +899,7 @@ export default function ChatWorkspace() {
         {config && evaluateViews.includes(view) && (
           <EvaluateModeBar view={view} onView={setView} />
         )}
-        {config && buildViews.includes(view) && (
+        {config && libraryViews.includes(view) && (
           <BuildModeBar
             view={view}
             hasDesigner={!!designer}
@@ -1032,17 +1038,10 @@ export default function ChatWorkspace() {
             onVoice={openVoiceFor}
             onTryExample={tryAgentExample}
             onCustomize={designer || canCreate ? customizeAgent : undefined}
-            publishedCount={
-              config?.agent_creation ? createdAgents.records.length : undefined
-            }
             onEvaluate={(agentId) => {
               setEvaluateReportId('')
               setEvaluateAgent(agentId)
               setView('evaluate')
-            }}
-            onOpenPublished={() => {
-              setView('created')
-              void createdAgents.refresh()
             }}
             onNewAgent={
               designer || (config?.agent_creation && !readOnlyEntra)

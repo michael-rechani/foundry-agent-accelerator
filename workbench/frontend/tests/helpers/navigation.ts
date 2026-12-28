@@ -72,8 +72,7 @@ export async function revealAgentActions(page: Page, label: string) {
 // Published agents live in the Agent library -> "Published".
 export async function openMadeInLab(page: Page) {
   await openAgentLibrary(page)
-  await page
-    .getByRole('main')
+  await buildNav(page)
     .getByRole('button', { name: /^Published/ })
     .click()
 }

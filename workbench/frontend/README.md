@@ -68,10 +68,11 @@ setup there rather than copying it into a spec.
 
 ## App structure
 
-`src/ChatWorkspace.tsx` owns conversation and view state for **Evaluate**
-(**Experiments**, **Performance & pricing**), the **Agent library** (the agent
-list, **Chat** & **Voice Live**, **Design in plain English**, **Start from a
-template**, **Published agents**), **Troubleshoot**, and **Diagnostics**
+`src/ChatWorkspace.tsx` owns conversation and view state for **Chat**
+(including **Voice Live**), **Evaluate** (**Evaluate an agent**, **Experiments**,
+**Trends**, **Performance & pricing**), the **Agent library** (**Agents**,
+**Design in plain English**, **Start from a template**, **Published**),
+**Troubleshoot**, and **Diagnostics**
 (**Overview**, **Request log**, and **Recent chats** / **Shared history**).
 `ChatSidebar.tsx` renders the four always-visible destinations (**Chat**,
 **Evaluate**, **Agent library**, **Troubleshoot**), a **New chat** button and
@@ -188,12 +189,13 @@ Publication uses an idempotency UUID retained across uncertain retries. GET
 polling never submits another creation. Setup, publication, ready routing, and
 live answer quality remain distinct.
 
-The Lab opens on **Evaluate** (`/#experiments`); a bare URL and `/#start` open it
-too. Active entry links are `/#experiments`, `/#performance`, `/#library`,
-`/#chat`, `/#voice`, `/#build`, `/#create`, `/#created`, `/#operations`,
+The Lab opens on **Chat** at a bare URL. The legacy `/#start` link opens
+**Evaluate an agent** (`/#evaluate`). Active entry links also include
+`/#experiments`, `/#trends`, `/#performance`, `/#library`, `/#chat`, `/#voice`,
+`/#build`, `/#create`, `/#created`, `/#operations`,
 `/#architecture` (or `/#troubleshoot`), `/#logs`, and `/#history`. Unknown
 hashes (`/#agents`, `/#demos`, `/#reviews`, `/#projects`, `/#addons`, and
-`/#review-...`) fall back gracefully to `/#experiments`.
+`/#review-...`) fall back to **Chat**.
 Creation still requires its advertised capability.
 
 The model and tools aren't editable here. Operator keys are password fields
@@ -258,7 +260,7 @@ existing appearance storage key is unchanged by the rebrand.
 The standalone `/#demos`, `/#agents`, `/#reviews`, `/#projects`, and `/#addons`
 browser views and their components have been pruned from
 `workbench/frontend/src/`. Unrecognized or retired hash links gracefully land on
-`/#experiments` (**Evaluate**).
+`/#chat` (**Chat**).
 
 ## Boundaries and fixtures
 

@@ -13,7 +13,7 @@ test('preview explains that nothing is published and catalog failures can be ret
   })
   await expect(page.getByRole('alert')).toBeVisible()
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Create from a template' }),
+    page.getByRole('heading', { level: 1, name: 'Start from a template' }),
   ).toBeVisible()
   state.failCatalog = false
   await page.getByRole('button', { name: 'Retry' }).click()
@@ -80,7 +80,7 @@ test('a library preview offers to create that agent and opens Create with it cho
     .click()
   await expect(
     page.getByRole('heading', {
-      name: 'Create from a template',
+      name: 'Start from a template',
       exact: true,
     }),
   ).toBeVisible()
@@ -123,7 +123,7 @@ test('on a wide screen the topbar and About this agent offer preview details and
     .click()
   await expect(
     page.getByRole('heading', {
-      name: 'Create from a template',
+      name: 'Start from a template',
       exact: true,
     }),
   ).toBeVisible()
@@ -152,7 +152,7 @@ test('Chat has no creation pointer and cannot create an agent itself', async ({
   await followLink(page, '#create')
   await expect(
     page.getByRole('heading', {
-      name: 'Create from a template',
+      name: 'Start from a template',
       exact: true,
     }),
   ).toBeVisible()

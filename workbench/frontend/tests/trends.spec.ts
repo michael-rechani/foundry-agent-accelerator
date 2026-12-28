@@ -62,7 +62,7 @@ async function openTrends(
   await page.goto('/#trends')
   await waitForLab(page)
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Evaluate' }),
+    page.getByRole('heading', { level: 1, name: 'Trends', exact: true }),
   ).toBeVisible()
   return state
 }
@@ -129,6 +129,27 @@ test.describe('Trends', () => {
       }
     })
     expect(widths).toEqual({ root: 0, view: 0 })
+  })
+
+  test('wide desktop charts use more space without shifting the left edge', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await openTrends(page, { body: fixtureTrends() })
+    const charts = page.locator('.tr-page .ev-charts')
+    await expect(chart(page, 'Pass rate')).toBeVisible()
+    const bounds = () =>
+      charts.evaluate((node) => {
+        const { left, right, width } = node.getBoundingClientRect()
+        return { left, right, width }
+      })
+    const standard = await bounds()
+
+    await page.setViewportSize({ width: 1920, height: 1080 })
+    const wide = await bounds()
+    expect(wide.left).toBeCloseTo(standard.left, 0)
+    expect(wide.width).toBeGreaterThan(1400)
+    expect(wide.right).toBeLessThan(1920)
   })
 
   test('desktop charts keep readable axes and keyboard tooltips inside each plot', async ({

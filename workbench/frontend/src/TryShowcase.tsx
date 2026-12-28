@@ -10,6 +10,7 @@ import {
   Wand2,
 } from 'lucide-react'
 import type { View } from './ChatSidebar'
+import { crumbs } from './navigation'
 
 export function TryModeBar({
   view,
@@ -86,7 +87,7 @@ export function BuildModeBar({
             onClick={() => onView('create')}
           >
             <Plus size={15} aria-hidden="true" />
-            <span>Start from a template</span>
+            <span>{crumbs.create[1]}</span>
           </button>
         )}
         {publishedCount !== undefined && (
@@ -120,7 +121,7 @@ export function EvaluateModeBar({
           onClick={() => onView('evaluate')}
         >
           <Play size={15} aria-hidden="true" />
-          <span>Evaluate an agent</span>
+          <span>{crumbs.evaluate[1]}</span>
         </button>
         <button
           type="button"
@@ -128,7 +129,7 @@ export function EvaluateModeBar({
           onClick={() => onView('experiments')}
         >
           <FlaskConical size={15} aria-hidden="true" />
-          <span>Experiments</span>
+          <span>{crumbs.experiments[1]}</span>
         </button>
         <button
           type="button"
@@ -136,7 +137,7 @@ export function EvaluateModeBar({
           onClick={() => onView('trends')}
         >
           <TrendingUp size={15} aria-hidden="true" />
-          <span>Trends</span>
+          <span>{crumbs.trends[1]}</span>
         </button>
         <button
           type="button"
@@ -144,7 +145,7 @@ export function EvaluateModeBar({
           onClick={() => onView('performance')}
         >
           <Gauge size={15} aria-hidden="true" />
-          <span>Performance & pricing</span>
+          <span>{crumbs.performance[1]}</span>
         </button>
       </div>
     </nav>
