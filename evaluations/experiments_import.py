@@ -16,8 +16,8 @@ from dataclasses import replace
 from pathlib import Path
 
 import experiment_report as er
-from experiments_stats import BLOCKED_REASON, Run, build_result, run_cost
-from experiments_verdict import recompute, thresholds_from
+from experiments_stats import BLOCKED_REASON, Run, build_result, case_outcomes, run_cost
+from experiments_verdict import case_agent, recompute, thresholds_from
 
 HERE = Path(__file__).resolve().parent
 SUMMARY_FORMAT = "experiment-evidence-summary-v1"
@@ -124,7 +124,7 @@ def library_runs(rows, cases, prices, score_record):
         by_model.setdefault(model, []).append(Run(
             case_id=case_id, category=case.get("category"), repeat=run_number, passed=bool(passed),
             failures=tuple(failures), seconds=seconds, input_tokens=input_tokens, cached_tokens=cached,
-            output_tokens=output, cost_usd=cost))
+            output_tokens=output, cost_usd=cost, agent=case["template_id"]))
         tools.setdefault(model, set()).update(_tools(row))
         if row.get("instructions_sha256"):
             digests.setdefault(model, set()).add(row["instructions_sha256"])
@@ -325,21 +325,22 @@ def from_summary(path, *, experiment_id=None, title=None, baseline=None, thresho
 POOLED_SETTINGS = ("model", "router", "reasoning_effort", "snapshots", "idle_timeout_minutes")
 
 
-def _report_runs(result, where):
-    """Rebuild one config's runs from a report's per-run rows: a run failed when it is listed in failed_cases."""
-    rows = result.get("case_measurements")
-    if not rows or len(rows) != result["repeats"] * result["case_count"]:
-        raise ValueError(f"{where}: the report has no per-run rows (case_measurements) for every run, so it can't "
-                         "be pooled")
+def _report_runs(result, where, agent):
+    """Rebuild one config's scored runs, preserving their source agent when known."""
+    rows = case_outcomes(result)
+    if rows is None:
+        raise ValueError(f"{where}: the report has no complete scored per-run rows (case_measurements), "
+                         "so it can't be pooled")
     failed = {(item["case_id"], item["repeat"]): item["reason"] for item in result["failed_cases"]}
     runs = []
-    for row in rows:
-        reason = failed.get((row["case_id"], row["repeat"]))
+    for key, row in rows.items():
+        reason = failed.get(key)
         runs.append(Run(case_id=row["case_id"], category=row["category"], repeat=row["repeat"],
-                        passed=reason is None, failures=() if reason is None else (reason,),
+                        passed=row["passed"], failures=() if reason is None else (reason,),
                         seconds=row["latency_s"], input_tokens=row["input_tokens"],
                         output_tokens=row["output_tokens"], cost_usd=row["cost_usd"],
-                        blocked=reason == BLOCKED_REASON))
+                        blocked=reason == BLOCKED_REASON,
+                        agent=row.get("agent") or case_agent(row["case_id"], agent) or None))
     return runs
 
 
@@ -370,7 +371,7 @@ def from_reports(paths, *, experiment_id, title=None, baseline=None, thresholds=
         runs, picks, seen = [], {}, set()
         for path, report in reports:
             result = report["results"][index]
-            report_runs = _report_runs(result, f"{path.name}: {config['id']}")
+            report_runs = _report_runs(result, f"{path.name}: {config['id']}", report["configs"][index]["agent"])
             overlap = seen & {run.case_id for run in report_runs}
             if overlap:
                 raise ValueError(f"{path.name}: case {sorted(overlap)[0]} is in more than one report")
@@ -382,7 +383,7 @@ def from_reports(paths, *, experiment_id, title=None, baseline=None, thresholds=
         result["router_picks"] = dict(sorted(picks.items())) if is_router(config["model"]) and picks else None
         notes += run_notes
         results.append(result)
-        configs.append({**config, "agent": ", ".join(name for group in agents for name in group),
+        configs.append({**config, "agent": ", ".join(dict.fromkeys(name for group in agents for name in group)),
                         "instructions_version": None, "tools": sorted({tool for _, report in reports
                                                                        for tool in report["configs"][index]["tools"]})})
     categories = {}

@@ -78,11 +78,12 @@ class Harness(unittest.IsolatedAsyncioTestCase):
         self.lab_dir = Path(self.folder.name) / "lab"
         self.reference_dir = Path(self.folder.name) / "reference"
 
-    def add_lab_run(self, identifier, created_at, *, agent=AGENT["id"], test_set="standard", **numbers):
+    def add_lab_run(self, identifier, created_at, *, agent=AGENT["id"], test_set="standard", cases=5,
+                    planned=None, state="done", **numbers):
         write(self.lab_dir / "reports", f"{identifier}.json",
-              report(identifier, created_at, agent="foundry-side-name", **numbers))
+              report(identifier, created_at, agent="foundry-side-name", cases=cases, **numbers))
         write(self.lab_dir / "runs", f"{identifier}.json", {"runId": identifier, "agent": agent, "testSetId": test_set,
-                                                            "state": "done", "progress": {"done": 5, "total": 5}})
+              "state": state, "progress": {"done": cases, "total": cases if planned is None else planned}})
 
     def build(self, *, trend_log=None, clock=NOW):
         settings = Settings("private", ENDPOINT, ("testserver",), ("https://testserver",), lab_evaluations_enabled=True)
@@ -142,7 +143,8 @@ class RouteTests(Harness):
         self.assertEqual(newest, {
             "runId": run_id("0613"), "finishedAt": "2030-06-13T12:00:00+00:00", "agent": "document-intake",
             "testSet": "standard", "origin": "lab", "cases": 5, "passRate": 0.6, "typicalReplyMs": 2000.0,
-            "slowReplyMs": 5500.0, "costPer100": 1.25, "blocked": 1})
+            "slowReplyMs": 5500.0, "costPer100": 1.25, "blocked": 1,
+            "plannedCases": 5, "completion": "complete", "hasReport": True})
         self.assertEqual(body["points"][1]["testSet"], "ref-set")
         self.assertEqual(body["points"][1]["finishedAt"], "2030-06-12T08:00:00+00:00")
 
@@ -163,6 +165,7 @@ class RouteTests(Harness):
         self.assertEqual({p["runId"]: p["testSet"] for p in points}, {
             first: "custom-20300613120000-abcdef", second: "custom-20300614120000-abcdef",
         })
+        self.assertFalse(any(point["hasReport"] for point in points))
 
     async def test_days_and_agent_filter_the_points_but_not_the_agent_list(self):
         self.add_lab_run(run_id("0614"), "2030-06-14T12:00:00+00:00")
@@ -190,6 +193,17 @@ class RouteTests(Harness):
 
 
 class MergeTests(Harness):
+    async def test_saved_and_logged_partial_runs_retain_counts_but_only_saved_runs_have_reports(self):
+        stored, log_only = run_id("0613"), run_id("0614")
+        self.add_lab_run(stored, "2030-06-13T12:00:00Z", cases=1, planned=5, state="stopped", rate=1.0)
+        event = {"Agent": "document-intake", "TestSet": "standard", "Cases": 1, "PlannedCases": 5,
+                 "Outcome": "stopped", "PassRate": 1.0, "FinishedAt": "2030-06-14T12:00:00Z"}
+        source = FakeLogSource([trends.logged_point({**event, "RunId": identifier}) for identifier in (stored, log_only)])
+        points = (await self.build(trend_log=source).get("/api/evaluate/trends")).json()["points"]
+        self.assertEqual([(point["runId"], point["cases"], point["plannedCases"], point["completion"],
+                           point["hasReport"]) for point in points],
+                         [(stored, 1, 5, "partial", True), (log_only, 1, 5, "partial", False)])
+
     async def test_the_log_and_the_lab_are_merged_by_run_id(self):
         self.add_lab_run(run_id("0613"), "2030-06-13T12:00:00+00:00", rate=0.6)
         self.add_lab_run(run_id("0615", "000009"), "2030-06-15T11:59:00+00:00")
@@ -238,15 +252,17 @@ class FakeClient:
         return type("Result", (), {"tables": self.tables})()
 
 
-COLUMNS = ["RunId", "Agent", "TestSet", "Cases", "PassRate", "TypicalMs", "SlowMs", "CostPer100", "Blocked", "FinishedAt"]
+COLUMNS = ["RunId", "Agent", "TestSet", "Cases", "PassRate", "TypicalMs", "SlowMs", "CostPer100", "Blocked", "FinishedAt",
+           "PlannedCases", "Outcome"]
 
 
 class ReaderTests(unittest.TestCase):
     def test_rows_become_points_and_bad_rows_are_dropped(self):
         finished = datetime.datetime(2030, 6, 14, 9, 30, tzinfo=datetime.timezone.utc)
         client = FakeClient([FakeTable(COLUMNS, [
-            [run_id("0614"), "document-intake", "standard", 5, 0.8, 1500.0, 4000.0, 0.5, 1, finished],
-            [run_id("0613", "000001"), "document-intake", "custom", 2, None, None, None, None, 0, "2030-06-13T08:00:00Z"],
+            [run_id("0614"), "document-intake", "standard", 5, 0.8, 1500.0, 4000.0, 0.5, 1, finished, 5, "done"],
+            [run_id("0613", "000001"), "document-intake", "custom", 2, None, None, None, None, 0,
+             "2030-06-13T08:00:00Z", None, "stopped"],
             ["not-a-run", "document-intake", "standard", 5, 0.8, 1, 1, 1, 0, finished],
             [run_id("0612", "000002"), "bad agent!", "standard", 5, 0.8, 1, 1, 1, 0, finished],
             [run_id("0611", "000003"), "document-intake", "standard", 5, 7.0, -1.0, float("nan"), 1, -2, finished],
@@ -258,8 +274,11 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(found[0].as_json(), {
             "runId": run_id("0614"), "finishedAt": "2030-06-14T09:30:00+00:00", "agent": "document-intake",
             "testSet": "standard", "origin": "lab", "cases": 5, "passRate": 0.8, "typicalReplyMs": 1500.0,
-            "slowReplyMs": 4000.0, "costPer100": 0.5, "blocked": 1})
+            "slowReplyMs": 4000.0, "costPer100": 0.5, "blocked": 1,
+            "plannedCases": 5, "completion": "complete", "hasReport": False})
         self.assertEqual(found[1].test_set, "custom-20300613120000-000001")
+        self.assertEqual((found[1].completion, found[1].planned_cases), ("partial", None))
+        self.assertEqual(found[2].completion, "unknown")
         self.assertEqual((found[1].pass_rate, found[1].typical_reply_ms, found[1].cost_per_100), (None, None, None))
         self.assertEqual((found[2].pass_rate, found[2].typical_reply_ms, found[2].slow_reply_ms, found[2].blocked),
                          (None, None, None, 0))
@@ -375,7 +394,7 @@ class EventTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         attributes = dict(spans[0].attributes)
         self.assertEqual(attributes, {
             "evaluate.run.id": identifier, "gen_ai.agent.name": OTHER["id"], "evaluate.test_set.id": "samples",
-            "evaluate.run.outcome": "done", "evaluate.cases": 1, "evaluate.pass_rate": 1.0,
+            "evaluate.run.outcome": "done", "evaluate.cases": 1, "evaluate.cases.planned": 1, "evaluate.pass_rate": 1.0,
             "evaluate.reply.typical_ms": 1500.0, "evaluate.reply.slow_ms": 1500.0,
             "evaluate.cost_per_100_usd": attributes["evaluate.cost_per_100_usd"], "evaluate.blocked": 0,
             "evaluate.finished_at": attributes["evaluate.finished_at"]})

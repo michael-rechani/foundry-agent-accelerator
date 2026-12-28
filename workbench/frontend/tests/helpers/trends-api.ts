@@ -12,6 +12,9 @@ export type FixturePoint = {
   testSet: string
   origin: 'lab' | 'reference'
   cases: number
+  plannedCases: number | null
+  completion: 'complete' | 'partial' | 'unknown'
+  hasReport: boolean
   passRate: number | null
   typicalReplyMs: number | null
   slowReplyMs: number | null
@@ -71,6 +74,9 @@ export function fixturePoints(options: Options = {}): FixturePoint[] {
       testSet,
       origin,
       cases: 40,
+      plannedCases: 40,
+      completion: 'complete',
+      hasReport: true,
       passRate: empty
         ? null
         : Math.min(1, 0.86 + index * 0.006 + wobble * 0.004),

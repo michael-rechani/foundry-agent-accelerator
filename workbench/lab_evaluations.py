@@ -566,7 +566,7 @@ class CosmosEvaluationRuns:
 
     def trend_entries(self):
         for meta, report in self.records().values():
-            yield report, {"agent": meta["agent"], "test_set": meta["testSetId"]}
+            yield report, evaluate_trends.describe_saved_run(meta)
 
 
 class LabEvaluations:
@@ -676,7 +676,7 @@ class LabEvaluations:
         """The Lab agent and test set a saved run was made with, so a point names them as telemetry does."""
         run = self.runs.get(report["experiment_id"])
         meta = self.meta(run) if run else self.saved_metas().get(report["experiment_id"])
-        return {"agent": meta["agent"], "test_set": meta["testSetId"]} if meta else None
+        return evaluate_trends.describe_saved_run(meta) if meta else None
 
     async def trends(self, request: Request, agent: str = "", days: str = str(evaluate_trends.DEFAULT_DAYS)):
         if (denied := self.allowed(request)) is not None:
@@ -931,9 +931,11 @@ class LabEvaluations:
             return
         try:
             for point in evaluate_trends.points_from_report(
-                    run.report, "lab", agent=run.agent["id"], test_set=run.test_set.id):
+                    run.report, "lab", agent=run.agent["id"], test_set=run.test_set.id,
+                    planned_cases=len(run.cases), outcome=run.state):
                 self.telemetry.record_evaluation_run(
                     run_id=point.run_id, agent=point.agent, test_set=point.test_set, cases=point.cases,
+                    planned_cases=point.planned_cases,
                     pass_rate=point.pass_rate, typical_reply_ms=point.typical_reply_ms,
                     slow_reply_ms=point.slow_reply_ms, cost_per_100=point.cost_per_100, blocked=point.blocked,
                     finished_at=run.finished_at, outcome=run.state, model=run.deployment)

@@ -30,15 +30,50 @@ changes that make it clearer, safer, or easier to deploy are the most useful.
 Workflows from a fork wait for a maintainer to approve them before they run.
 
 With Python 3.14, you can install the combined CI Python dependencies on
-Windows or Linux in a fresh virtual environment:
+Windows or Linux in a fresh virtual environment. This is the same hash-locked
+install the **Validate** workflow and the dev container use:
 
 ```sh
-python -m pip install --require-hashes -r .github/locks/ci-python.lock
+python -m pip install --require-hashes -r .github/locks/pip.lock
+python -m pip install --require-hashes -c hosted-agents/basic-responses-agent/requirements-deploy.txt -c hosted-agents/basic-responses-agent/requirements.txt -c workbench/agent_runtime/requirements.txt -c workbench/requirements.txt -r .github/locks/ci-python.lock
+python -m pip check
 ```
+
+Use this rather than an older environment you already have. Tests exercise the
+real Foundry SDK objects, so an older `azure-ai-projects` or `agent-framework-*`
+release can fail tests that pass in CI. For example, `azure-ai-projects` 2.6
+rejects a model field that the pinned 2.12 accepts. The evaluation tools have
+their own lock; install them in a separate virtual environment with
+`python -m pip install --require-hashes -c evaluations/requirements.txt -r evaluations/requirements.lock`.
 
 The lock uses platform markers for Windows-only dependencies. To refresh
 hashes for the existing pins, run
 `python .github/scripts/pip_locks.py --refresh-hashes .github/locks/ci-python.lock`.
+
+### Held SDK versions
+
+Every Python dependency is pinned to an exact version and locked with hashes.
+CI and the dev container install from the locks, and `pip-audit` checks both
+the combined graph and the isolated evaluation graph on every run. Some
+versions are held on purpose:
+
+- **Preview hosting packages.** `agent-framework-foundry-hosting` and
+  `agent-framework-foundry-hosting-responses` are release candidates. Dependabot
+  ignores them. Upgrade them by hand, together with the other `foundry-sdk`
+  packages, and verify the change with a live agent deployment.
+- **Packages capped by another pin.** When one package can't move until another
+  allows it (for example, `opentelemetry-sdk` stays below 1.46 for
+  `azure-monitor-opentelemetry-exporter`), add a Dependabot `ignore` rule that
+  names the blocking package and when to remove it.
+- **Major versions** are upgraded by hand.
+
+A held version is never a reason to skip an advisory. If `pip-audit` reports
+one, upgrade to a fixed release or open an issue that names the advisory, why
+the version is held, and the plan to move it. Change a held SDK version in every
+requirements file that pins it, refresh the affected locks, and keep CI, the
+Dockerfile, the dev container, and local installs on the same lock. The dev
+container base image is pinned by digest; refresh the digest by hand when the
+Lab's Python image moves.
 
 ## Where Python tests go
 

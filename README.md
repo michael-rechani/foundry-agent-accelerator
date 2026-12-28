@@ -112,8 +112,9 @@ Entra sign-in at the Lab, with Azure Front Door Premium reaching private
 Container Apps over Private Link.
 
 - **Basic Chat is the default:** one selected agent answers, and the Lab streams
-  the reply. Switch to **Auto-Route** to let the Lab choose an enabled
-  specialist, run two or three in parallel, or ask a clarifying question.
+  the reply. **Auto-Route** sends actionable requests to an enabled specialist,
+  runs distinct tasks across two or three specialists in parallel, or asks a
+  clarifying question before dispatch.
 - **Foundry runs the agents:** three Hosted Agents and one native Prompt Agent.
   The live Lab uses Model Router without an agent-level pin. The
   [default router configuration](terraform/variables.tf) lists 17 models;

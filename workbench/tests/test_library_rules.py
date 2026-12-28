@@ -74,7 +74,7 @@ class ProfileMapTests(unittest.TestCase):
 
 
 class LabUsesTheSharedRulesTests(unittest.TestCase):
-    """evaluations/test_shared_rules.py holds the same cases for the offline tools."""
+    """evaluations/tests/test_shared_rules.py holds the same cases for the offline tools."""
 
     def test_the_lab_uses_one_copy_of_each_rule(self):
         self.assertIs(agent_creation.DEPLOYMENT_NAME, rules.DEPLOYMENT_NAME)

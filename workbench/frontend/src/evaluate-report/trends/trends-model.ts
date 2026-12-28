@@ -3,6 +3,7 @@
 // Nothing here smooths, fills in or guesses: a value that was not measured stays null from the response to the chart.
 
 export type TrendOrigin = 'lab' | 'reference'
+export type RunCompletion = 'complete' | 'partial' | 'unknown'
 export type TrendSource = 'lab' | 'telemetry'
 export type TelemetryStatus = 'not_configured' | 'unavailable' | 'connected'
 export type OriginFilter = TrendOrigin | 'both'
@@ -26,7 +27,10 @@ export type TrendPoint = {
   agent: string
   testSet: string
   origin: TrendOrigin
-  cases: number
+  cases: number // Attempted cases
+  plannedCases: number | null
+  completion: RunCompletion
+  hasReport: boolean
   passRate: number | null
   typicalReplyMs: number | null
   slowReplyMs: number | null
@@ -84,6 +88,19 @@ function parsePoint(raw: unknown): TrendPoint | null {
   )
     return null
   const passRate = measure(raw.passRate)
+  const planned = measure(raw.plannedCases)
+  const plannedCases =
+    planned !== null && Number.isInteger(planned) ? planned : null
+  const cases = count(raw.cases)
+  // The recorded tour still uses the original reference-report response.
+  const legacyReference = origin === 'reference' && raw.completion === undefined
+  const completion =
+    raw.completion === 'partial' ||
+    (plannedCases !== null && cases < plannedCases)
+      ? 'partial'
+      : (raw.completion === 'complete' || legacyReference) && cases > 0
+        ? 'complete'
+        : 'unknown'
   return {
     runId: raw.runId,
     finishedAt: raw.finishedAt as string,
@@ -91,7 +108,12 @@ function parsePoint(raw: unknown): TrendPoint | null {
     agent: raw.agent,
     testSet: typeof raw.testSet === 'string' ? raw.testSet : '',
     origin,
-    cases: count(raw.cases),
+    cases,
+    plannedCases: plannedCases ?? (legacyReference ? cases : null),
+    completion,
+    hasReport:
+      raw.hasReport === true ||
+      (legacyReference && raw.hasReport === undefined),
     passRate: passRate !== null && passRate <= 1 ? passRate : null,
     typicalReplyMs: measure(raw.typicalReplyMs),
     slowReplyMs: measure(raw.slowReplyMs),
@@ -216,6 +238,7 @@ export type TrendRow = {
   key: string
   // The run a click opens. For a day, its latest run.
   runId: string
+  hasReport: boolean
   origin: TrendOrigin
   agent: string
   testSet: string
@@ -258,10 +281,23 @@ const plural = (n: number, one: string, many = `${one}s`) =>
 export const testSetLabel = (id: string) =>
   /^custom-\d{14}-[a-f0-9]{6}$/.test(id) ? `Custom run ${id.slice(7)}` : id
 
+export const completionLabel = (point: TrendPoint) => {
+  if (point.completion === 'complete') return ''
+  const attempted =
+    point.plannedCases === null
+      ? `${plural(point.cases, 'case')} attempted`
+      : `${point.cases} of ${plural(point.plannedCases, 'case')} attempted`
+  return point.completion === 'partial'
+    ? `Partial run: ${attempted}`
+    : `Completion unknown: ${attempted}`
+}
+
+const isComplete = (point: TrendPoint) => point.completion === 'complete'
+
 const runDetail = (point: TrendPoint) =>
   [
     testSetLabel(point.testSet),
-    plural(point.cases, 'case'),
+    completionLabel(point) || plural(point.cases, 'case'),
     point.blocked ? `${point.blocked} blocked` : '',
   ]
     .filter(Boolean)
@@ -283,7 +319,12 @@ const dayKey = (time: number, timeZone?: string) =>
 function dayRow(points: TrendPoint[], timeZone?: string): TrendRow {
   const last = points[points.length - 1]
   const day = dayKey(last.time, timeZone)
-  const weighted = points.filter(
+  const complete = points.filter(isComplete)
+  const partial = points.filter(
+    (point) => point.completion === 'partial',
+  ).length
+  const unknown = points.length - complete.length - partial
+  const weighted = complete.filter(
     (point) => point.passRate !== null && point.cases > 0,
   )
   const weight = weighted.reduce((sum, point) => sum + point.cases, 0)
@@ -292,13 +333,14 @@ function dayRow(points: TrendPoint[], timeZone?: string): TrendRow {
         (sum, point) => sum + (point.passRate as number) * point.cases,
         0,
       ) / weight
-    : mean(present(points.map((point) => point.passRate)))
+    : mean(present(complete.map((point) => point.passRate)))
   const sets = [...new Set(points.map((point) => point.testSet))]
   const cases = points.reduce((sum, point) => sum + point.cases, 0)
   const blocked = points.reduce((sum, point) => sum + point.blocked, 0)
   return {
     key: day,
     runId: last.runId,
+    hasReport: last.hasReport,
     origin: last.origin,
     agent: last.agent,
     testSet: sets.length === 1 ? sets[0] : '',
@@ -312,6 +354,8 @@ function dayRow(points: TrendPoint[], timeZone?: string): TrendRow {
     detail: [
       sets.length === 1 ? testSetLabel(sets[0]) : `${sets.length} test sets`,
       plural(cases, 'case'),
+      partial ? plural(partial, 'partial run') : '',
+      unknown ? `${unknown} with unknown completion` : '',
       blocked ? `${blocked} blocked` : '',
     ]
       .filter(Boolean)
@@ -348,6 +392,7 @@ export function toRows(
     rows: points.map((point, index) => ({
       key: `${index}:${point.runId}`,
       runId: point.runId,
+      hasReport: point.hasReport,
       origin: point.origin,
       agent: point.agent,
       testSet: point.testSet,
@@ -358,7 +403,7 @@ export function toRows(
       cases: point.cases,
       blocked: point.blocked,
       runs: 1,
-      passRate: point.passRate,
+      passRate: isComplete(point) ? point.passRate : null,
       typicalReplyMs: point.typicalReplyMs,
       slowReplyMs: point.slowReplyMs,
       costPer100: point.costPer100,
@@ -530,7 +575,7 @@ function kpi(
   }
 }
 
-// The four headline tiles. The big number is the latest run; the change compares it with the average of the period before.
+// Measure tiles compare completed runs only. The runs tile counts all activity.
 export function computeKpis(
   data: TrendsData,
   filters: TrendFilters,
@@ -538,11 +583,31 @@ export function computeKpis(
 ): Kpis {
   const current = selectPoints(data, filters, 'current')
   const previous = selectPoints(data, filters, 'previous')
+  const completeCurrent = current.filter(isComplete)
+  const completePrevious = previous.filter(isComplete)
   const days = filters.days
   return {
-    passRate: kpi('passRate', current, previous, days, timeZone),
-    typicalReplyMs: kpi('typicalReplyMs', current, previous, days, timeZone),
-    costPer100: kpi('costPer100', current, previous, days, timeZone),
+    passRate: kpi(
+      'passRate',
+      completeCurrent,
+      completePrevious,
+      days,
+      timeZone,
+    ),
+    typicalReplyMs: kpi(
+      'typicalReplyMs',
+      completeCurrent,
+      completePrevious,
+      days,
+      timeZone,
+    ),
+    costPer100: kpi(
+      'costPer100',
+      completeCurrent,
+      completePrevious,
+      days,
+      timeZone,
+    ),
     runs: {
       value: current.length,
       before: previous.length,

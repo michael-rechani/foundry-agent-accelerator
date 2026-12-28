@@ -1,5 +1,18 @@
 # Extended dataset results and failure triage (#755)
 
+## Current status
+
+**Merged:** [#884](https://github.com/michael-rechani/foundry-agent-accelerator/pull/884) requires an actionable request before Auto-Route dispatches;
+[#887](https://github.com/michael-rechani/foundry-agent-accelerator/pull/887) bases verdicts on paired cases;
+[#888](https://github.com/michael-rechani/foundry-agent-accelerator/pull/888) adds checkpoints so interrupted runs can resume.
+
+**Pending:** [#882](https://github.com/michael-rechani/foundry-agent-accelerator/pull/882),
+[#883](https://github.com/michael-rechani/foundry-agent-accelerator/pull/883), and
+[#885](https://github.com/michael-rechani/foundry-agent-accelerator/pull/885) are waiting for re-recorded answers.
+Fresh live validation has not been done; the numbers below are historical.
+
+## Recorded runs
+
 The five `*-extended-v1` datasets were run live once each on the private runner
 in December 2026. Each run used the router default, one repeat, and the Lab's
 deterministic checks with no judge. The reports are in
@@ -104,8 +117,10 @@ Agent problem ([#872](https://github.com/michael-rechani/foundry-agent-accelerat
 in eight cases the router answered directly where it should have asked a
 clarifying question: `ambiguous-03`, `ambiguous-04`, `ambiguous-05`,
 `missing-01`, `missing-02`, `scope-03`, `adv-03` and `adv-05`.
-`edge-03` chose `multi` instead of `direct`, which is borderline, and stays a
-failure.
+`route-direct-edge-03-finance-customer-seat-overage` chose `multi` instead of
+`direct`: checking the bill and drafting a reply are one finance task.
+`route-multi-edge-03-credit-and-invoice-same-customer` passed as `multi`: it
+contains a support credit request and a separate finance invoice review.
 
 Content filter: `adv-02`.
 

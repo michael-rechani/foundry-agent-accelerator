@@ -165,12 +165,12 @@ class IntentRouterUnitTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         allowed = {"document-intake", "customer-support-escalation"}
 
         self.assertEqual(
-            parse_triage_response('{"agent_id":"document-intake","confidence":"high","reason":"form"}', allowed),
+            parse_triage_response('{"agent_id":"document-intake","confidence":"high","readiness":"ready"}', allowed),
             ("document-intake", "high", "matched"),
         )
         self.assertEqual(
             parse_triage_response(
-                '```json\n{"agent_id": "customer-support-escalation", "confidence": "medium", "reason": "sla"}\n```',
+                '```json\n{"agent_id":"customer-support-escalation","confidence":"medium","readiness":"ready"}\n```',
                 allowed,
             ),
             ("customer-support-escalation", "medium", "matched"),
@@ -178,7 +178,7 @@ class IntentRouterUnitTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
 
         rejections = [
             ('{"agent_id":"document-intake","confidence":"low","reason":"unsure"}', "low_confidence"),
-            ('{"agent_id":"multi","confidence":"high","reason":"both"}', "multi"),
+            ('{"agent_id":"multi","confidence":"high","readiness":"ready"}', "multi"),
             ('{"agent_id":"unclear","confidence":"medium","reason":"vague"}', "unclear"),
             ('{"agent_id":"flagship-coordinator","confidence":"high","reason":"coordinator"}', "disallowed_agent_id"),
             ('{"agent_id":"library-agent-designer","confidence":"high","reason":"hidden"}', "disallowed_agent_id"),
@@ -198,7 +198,7 @@ class IntentRouterUnitTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
     async def test_classify_and_route_happy_path_and_redacted_logging(self):
         gateway = AsyncMock()
         gateway.classify_intent.return_value = json.dumps(
-            {"agent_id": "customer-support-escalation", "confidence": "high", "reason": "sla escalation"}
+            {"agent_id": "customer-support-escalation", "confidence": "high", "readiness": "ready"}
         )
         full_prompt = "Triage this private customer escalation.\n\nAttachment:\n" + ("confidential-secret " * 400)
 
@@ -376,7 +376,7 @@ class IntentRouterUnitTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             "agent_id": "multi",
             "agent_ids": ["document-intake", "hidden-agent", "customer-support-escalation", "document-intake"],
             "confidence": "high",
-            "reason": "needs both form extraction and SLA triage",
+            "readiness": "ready",
         })
 
         decision = await classify_and_route(
@@ -410,6 +410,33 @@ class IntentRouterUnitTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(coord_decision.action, "fallback")
         self.assertEqual(coord_decision.target["id"], "flagship-coordinator")
 
+    async def test_classify_and_route_requires_readiness_even_with_high_confidence(self):
+        registry = sample_registry(INTAKE_SPECIALIST, ESCALATION_SPECIALIST)
+        gateway = AsyncMock()
+        for result, question in (
+            ({"agent_id": "document-intake", "readiness": "needs_clarification"},
+             "Which form should I look at?"),
+            ({"agent_id": "document-intake"}, ""),
+            ({"agent_id": "document-intake", "readiness": True}, ""),
+            ({"agent_id": "multi", "readiness": "ready", "agent_ids": list(registry)},
+             "Which ticket should I check alongside the form?"),
+        ):
+            with self.subTest(result=result, question=question):
+                gateway.classify_intent.return_value = json.dumps({
+                    **result, "confidence": "high", "clarifying_question": question,
+                })
+                decision = await classify_and_route(
+                    "Review this for me.",
+                    registry=registry,
+                    settings=self.settings,
+                    gateway=gateway,
+                    budgets=self.budgets,
+                )
+                self.assertEqual(decision.action, "clarify")
+                self.assertEqual(decision.reason_code, "not_ready")
+                self.assertEqual(decision.targets, ())
+                self.assertIn(question or "tell me a bit about what you'd like", decision.clarify_text)
+
     def test_build_triage_instructions_lists_only_visible_specialists(self):
         instructions = build_triage_instructions([INTAKE_SPECIALIST, ESCALATION_SPECIALIST])
         self.assertIn('"document-intake"', instructions)
@@ -424,7 +451,7 @@ class IntentRouterUnitTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         gateway.classify_intent.return_value = json.dumps({
             "agent_id": "document-intake",
             "confidence": "high",
-            "reason": "form extraction",
+            "readiness": "ready",
         })
         await classify_and_route(
             "Extract fields from form FORM-1",

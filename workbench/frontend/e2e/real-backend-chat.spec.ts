@@ -1,10 +1,59 @@
 import { readFileSync } from 'node:fs'
-import { expect, test } from '@playwright/test'
+import {
+  type APIRequestContext,
+  type Page,
+  expect,
+  test,
+} from '@playwright/test'
 
-// The page runs in a real browser against the real app (private mode). Only the
-// model is fake, so nothing here reaches Azure.
+// The page runs against the real app in private mode, with no Azure access.
 const promptMarker = 'PROMPT-MARKER-4419'
 const replyMarker = 'REPLY-MARKER-7731'
+const finalMarker = 'to the regional duty manager.'
+const supportAgent = 'customer-support-escalation'
+
+async function setAgentEnabled(
+  request: APIRequestContext,
+  agent: string,
+  enabled: boolean,
+) {
+  const response = await request.put(`/api/agent-availability/${agent}`, {
+    headers: { 'X-Workbench-Request': '1' },
+    data: { enabled },
+  })
+  await expect(response).toBeOK()
+}
+
+async function startTurn(page: Page, prompt: string) {
+  const message = page.getByRole('textbox', { name: 'Message' })
+  await message.fill(prompt)
+  const [reply] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === '/api/reviews' &&
+        response.request().method() === 'POST',
+    ),
+    message.press('Enter'),
+  ])
+  expect(reply.status()).toBe(200)
+  expect(reply.headers()['content-type']).toContain('text/event-stream')
+  // The fake model cannot complete until the test explicitly releases it.
+  const liveReply = page.getByRole('article', { name: 'Live reply' })
+  await expect(liveReply.getByText(replyMarker)).toBeVisible()
+  await expect(page.getByText(finalMarker)).toHaveCount(0)
+}
+
+async function finishTurn(page: Page) {
+  await expect(await page.request.post('/__e2e/finish-turn')).toBeOK()
+  await expect(page.getByRole('article', { name: 'Live reply' })).toHaveCount(0)
+  await expect(page.getByText(finalMarker)).toBeVisible()
+}
+
+async function slotAvailable(request: APIRequestContext) {
+  const response = await request.get('/__e2e/review-slot')
+  await expect(response).toBeOK()
+  return (await response.json()).available === true
+}
 
 test('one chat turn streams a reply through the real backend without logging text', async ({
   page,
@@ -17,6 +66,9 @@ test('one chat turn streams a reply through the real backend without logging tex
   const workspace = page.getByRole('navigation', { name: 'Workspace' })
   const chooser = page.getByRole('dialog', { name: 'Choose an agent' })
 
+  // The fixture's in-memory workspace persists across specs and CI retries.
+  await setAgentEnabled(page.request, supportAgent, false)
+  await setAgentEnabled(page.request, 'finance-contract-control', false)
   await page.goto('/#chat')
   await expect(
     page.getByRole('heading', { name: 'No agents enabled for Chat' }),
@@ -75,30 +127,51 @@ test('one chat turn streams a reply through the real backend without logging tex
     chooser.getByText(/Auto-Route needs at least two enabled agents/),
   ).toBeVisible()
   await chooser.getByRole('searchbox').press('Escape')
-  const message = page.getByRole('textbox', { name: 'Message' })
-  await expect(message).toBeVisible()
 
-  const turn = page.waitForResponse(
-    (response) =>
-      new URL(response.url()).pathname === '/api/reviews' &&
-      response.request().method() === 'POST',
-  )
-  await message.fill(
+  await startTurn(
+    page,
     `Triage ticket SUP-DEMO-8841. ${promptMarker} asks for a refund.`,
   )
-  await message.press('Enter')
-
-  const reply = await turn
-  expect(reply.status()).toBe(200)
-  expect(reply.headers()['content-type']).toContain('text/event-stream')
-  await expect(page.getByText(replyMarker).first()).toBeVisible()
-  await expect(
-    page.getByText('to the regional duty manager.').first(),
-  ).toBeVisible()
+  await finishTurn(page)
   expect(failedCalls).toEqual([])
 
   const log = readFileSync(process.env.E2E_LOG_FILE ?? '', 'utf8')
   expect(log).toContain('/api/reviews')
   for (const text of [promptMarker, replyMarker, 'SUP-DEMO-8841'])
     expect(log).not.toContain(text)
+})
+
+test('Stop clears the live reply and lets the next turn take the only review slot', async ({
+  page,
+}) => {
+  await setAgentEnabled(page.request, supportAgent, true)
+  await page.goto('/#chat')
+
+  const prompt = 'Triage this demo refund request.'
+  await startTurn(page, prompt)
+  expect(await slotAvailable(page.request)).toBe(false)
+
+  const stop = page.getByRole('button', { name: 'Stop waiting' })
+  await stop.click()
+  await expect(page.getByRole('alert')).toContainText('Stopped waiting.')
+  await expect(page.getByRole('article', { name: 'Live reply' })).toHaveCount(0)
+  await expect(page.getByText(replyMarker)).toHaveCount(0)
+  await expect(stop).toHaveCount(0)
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(
+    prompt,
+  )
+  await expect(page.getByRole('button', { name: 'Send message' })).toBeEnabled()
+
+  // Chromium's disconnect and the backend's lease cleanup can arrive after
+  // the composer is ready. Observe the actual slot without retrying a turn.
+  await expect
+    .poll(() => slotAvailable(page.request), {
+      message: 'Stopped turn released its review slot',
+    })
+    .toBe(true)
+  await startTurn(page, 'Triage a different demo refund request.')
+  await finishTurn(page)
+  await expect(
+    page.getByText('Stopped waiting.', { exact: false }),
+  ).toHaveCount(0)
 })

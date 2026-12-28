@@ -114,8 +114,8 @@ Pull request numbers link to the full discussion.
   consistent `tests/` layout; behavior is unchanged ([#868](https://github.com/michael-rechani/foundry-agent-accelerator/pull/868)).
 - Clearer Lab states and copy: startup failure, Evaluate load errors, Trends
   empty states and run-history naming ([#858](https://github.com/michael-rechani/foundry-agent-accelerator/pull/858)).
-- Reworded Lab text and docs to drop mock and synthetic language; built-in
-  examples are labeled as samples or practice mode ([#861](https://github.com/michael-rechani/foundry-agent-accelerator/pull/861)).
+- Updated Lab text and docs to label built-in examples as samples or practice
+  mode ([#861](https://github.com/michael-rechani/foundry-agent-accelerator/pull/861)).
 
 - Platform AVM telemetry (`enable_telemetry`) is now off by default, so platform
   applies need only resource-group scope. An install that had it on plans a

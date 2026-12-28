@@ -282,6 +282,7 @@ describe('rows', () => {
         runId: 'a',
         finishedAt: `${stamp}08:00:00Z`,
         cases: 10,
+        plannedCases: 10,
         passRate: 0.5,
         typicalReplyMs: 1000,
         costPer100: null,
@@ -291,6 +292,7 @@ describe('rows', () => {
         runId: 'b',
         finishedAt: `${stamp}09:00:00Z`,
         cases: 30,
+        plannedCases: 30,
         passRate: 0.9,
         typicalReplyMs: null,
         costPer100: 2,
@@ -322,7 +324,10 @@ describe('rows', () => {
             ...day[0],
             runId: 'c',
             finishedAt: `${stamp}10:00:00Z`,
-            passRate: null,
+            cases: 1,
+            completion: 'partial',
+            hasReport: false,
+            passRate: 1,
             typicalReplyMs: null,
             costPer100: null,
           },
@@ -335,7 +340,9 @@ describe('rows', () => {
     assert.ok(Math.abs((onlyDay.passRate as number) - 0.8) < 1e-9)
     assert.equal(onlyDay.typicalReplyMs, 1000)
     assert.equal(onlyDay.costPer100, 2)
-    assert.equal(onlyDay.cases, 50)
+    assert.equal(onlyDay.cases, 41)
+    assert.match(onlyDay.detail, /1 partial run/)
+    assert.equal(onlyDay.hasReport, false)
   })
 
   it('leaves a day empty when none of its runs measured a value', () => {
@@ -424,6 +431,37 @@ describe('deltas', () => {
     assert.equal(kpis.passRate.delta, null)
     assert.match(kpis.passRate.caption, /No comparable result/)
     assert.equal(kpis.runs.delta, null)
+  })
+
+  it('excludes partial and unverified runs from both sides of measure comparisons', () => {
+    const [base] = fixturePoints({ origin: 'lab', runs: 1 })
+    const run = (daysAgo: number, patch: Partial<typeof base> = {}) => ({
+      ...base,
+      runId: `run-${daysAgo}`,
+      finishedAt: new Date(
+        Date.parse(FIXTURE_NOW) - daysAgo * DAY,
+      ).toISOString(),
+      ...patch,
+    })
+    const data = parseTrends(
+      fixtureTrends([
+        run(45, { passRate: 0.7, typicalReplyMs: 2000, costPer100: 2 }),
+        run(40, { completion: 'partial', cases: 1, passRate: 1 }),
+        run(4, { passRate: 0.8, typicalReplyMs: 1000, costPer100: 1 }),
+        run(2, { completion: 'partial', cases: 1, passRate: 1 }),
+        run(1, { completion: 'unknown', plannedCases: null, passRate: 1 }),
+      ]),
+    )
+    const kpis = computeKpis(data, filters, UTC)
+    assert.equal(kpis.passRate.value, 0.8)
+    assert.equal(kpis.passRate.delta?.text, '+10 pts')
+    assert.equal(kpis.passRate.before, 1)
+    assert.equal(kpis.typicalReplyMs.delta?.text, '\u221250%')
+    assert.equal(kpis.costPer100.delta?.text, '\u221250%')
+    assert.equal(kpis.runs.value, 3)
+    const { rows } = toRows(selectPoints(data, filters), UTC)
+    assert.deepEqual(toSeries(rows).passRate, [0.8, null, null])
+    assert.match(rows[1].detail, /Partial run: 1 of 40 cases attempted/)
   })
 
   it('reports a measure that no run in range has as not measured', () => {

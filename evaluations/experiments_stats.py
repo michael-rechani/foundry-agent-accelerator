@@ -6,6 +6,7 @@ measured stays None; it is never turned into 0.
 from __future__ import annotations
 
 import math
+import random
 import statistics
 from dataclasses import dataclass
 
@@ -48,6 +49,44 @@ def pct_change(new, old):
     if new is None or old is None or old == 0:
         return None
     return (new - old) / old * 100
+
+
+def paired_pass_summary(deltas):
+    """Approximate 95% percentile bootstrap over paired case-level differences."""
+    data = sorted(deltas)
+    count = len(data)
+    interval = None
+    if count >= 2:
+        rng = random.Random(0)  # noqa: S311 - reproducible resampling, not cryptography
+        sampled = [sum(rng.choices(data, k=count)) / count for _ in range(5000)]
+        interval = [percentile(sampled, q) for q in (2.5, 97.5)]
+    return {"case_count": count, "pass_rate_delta": mean_or_none(data),
+            "pass_rate_delta_ci95": interval}
+
+
+def case_outcomes(result):
+    """Return complete scored rows by (case, repeat), or None for incomplete or ambiguous evidence."""
+    rows = result.get("case_measurements", [])
+    repeats, count = result["repeats"], result["case_count"]
+    if not rows or len(rows) != repeats * count:
+        return None
+    keyed = {(row["case_id"], row["repeat"]): row for row in rows}
+    cases = {case_id for case_id, _ in keyed}
+    if len(cases) != count or len(keyed) != len(rows) or any(not 1 <= r <= repeats for _, r in keyed):
+        return None
+    failures = {(row["case_id"], row["repeat"]): row["category"] for row in result["failed_cases"]}
+    if len(failures) != len(result["failed_cases"]) or any(
+        key not in keyed or keyed[key]["category"] != category for key, category in failures.items()
+    ):
+        return None
+    if any(row.get("passed", key not in failures) != (key not in failures) for key, row in keyed.items()):
+        return None
+    if any("passed" not in row for row in rows):
+        # A legacy failures list is useful only when it accounts for the reported pass rate.
+        rate = result["pass_rate"]["mean"]
+        if rate is None or abs(rate - (1 - len(failures) / len(rows))) > 0.00005 + 1e-9:
+            return None
+    return {key: {**row, "passed": key not in failures} for key, row in keyed.items()}
 
 
 # --- cost ----------------------------------------------------------------------------------------------------
@@ -107,6 +146,7 @@ class Run:
     judge_score: float | None = None
     cost_usd: float | None = None
     blocked: bool = False
+    agent: str | None = None
 
 
 BLOCKED_REASON = "blocked by the platform content filter; the agent did not answer"
@@ -126,10 +166,9 @@ def _check_rectangle(runs):
 
 
 def case_measurements(runs):
-    """One row per run, or None when a run has no category, which the report format needs to identify a row."""
-    if any(not run.category for run in runs):
-        return None
+    """One row per run, including its scored outcome."""
     return [{"case_id": run.case_id, "category": run.category, "repeat": run.repeat,
+             "passed": run.passed, **({"agent": run.agent} if run.agent is not None else {}),
              "latency_s": rounded(run.seconds, SECONDS), "input_tokens": run.input_tokens,
              "output_tokens": run.output_tokens, "cost_usd": rounded(run.cost_usd, CASE_MONEY)}
             for run in sorted(runs, key=lambda r: (r.repeat, r.case_id))]
@@ -171,7 +210,6 @@ def build_result(config_id, runs, *, cold_start_s=None, judge_scale=None, routed
         for run in runs:
             if run.routed_model:
                 picks[run.routed_model] = picks.get(run.routed_model, 0) + 1
-    measurements = case_measurements(runs)
     return {
         "config_id": config_id,
         "repeats": len(repeats),
@@ -192,7 +230,7 @@ def build_result(config_id, runs, *, cold_start_s=None, judge_scale=None, routed
         "tokens": ({"input_mean": rounded(mean_or_none(r.input_tokens for r in with_tokens), 1),
                     "output_mean": rounded(mean_or_none(r.output_tokens for r in with_tokens), 1)} if with_tokens else None),
         "cost_per_100_conversations_usd": rounded(mean_or_none(costs) * 100, MONEY) if costs else None,
-        **({} if measurements is None else {"case_measurements": measurements}),
+        "case_measurements": case_measurements(runs),
         "failed_cases": [{"case_id": r.case_id, "category": r.category, "repeat": r.repeat,
                           "reason": "; ".join(r.failures)[:REASON_LIMIT] or "failed"}
                          for r in sorted(runs, key=lambda r: (r.repeat, r.case_id)) if not r.passed],

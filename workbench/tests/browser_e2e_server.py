@@ -28,15 +28,18 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
+from fastapi import APIRouter
 
 import app as lab
 from agent_creation import CreationSettings
 from app import FoundryGateway, Settings, create_app
+from request_guard import RateGate
+from telemetry import LabTelemetry
 from test_agent_creation import MemoryStore
 
 HOST = "127.0.0.1"
-REPLY_PARTS = ["Escalate this ticket ", "(REPLY-MARKER-7731) ", "to the regional duty manager."]
-PART_DELAY_SECONDS = 0.05
+FIRST_DELTA = "Escalate this ticket (REPLY-MARKER-7731) "
+FINAL_REPLY = FIRST_DELTA + "to the regional duty manager."
 
 
 class GatewayWithoutAzureProbe(FoundryGateway):
@@ -45,13 +48,8 @@ class GatewayWithoutAzureProbe(FoundryGateway):
 
 
 class ScriptedModelStream:
-    def __init__(self):
-        final = SimpleNamespace(
-            status="completed", output_text="".join(REPLY_PARTS), model_dump=lambda: {"output": []}, model_extra={},
-        )
-        self.events = [SimpleNamespace(type="response.output_text.delta", delta=part) for part in REPLY_PARTS]
-        self.events.append(SimpleNamespace(type="response.completed", response=final))
-        self.sent = 0
+    def __init__(self, finish_turn):
+        self.finish_turn = finish_turn
 
     async def __aenter__(self):
         return self
@@ -59,16 +57,44 @@ class ScriptedModelStream:
     async def __aexit__(self, *args):
         return None
 
-    def __aiter__(self):
-        return self
+    async def __aiter__(self):
+        yield SimpleNamespace(type="response.output_text.delta", delta=FIRST_DELTA)
+        await self.finish_turn.wait()
+        final = SimpleNamespace(
+            status="completed", output_text=FINAL_REPLY, model_dump=lambda: {"output": []}, model_extra={},
+        )
+        yield SimpleNamespace(type="response.completed", response=final)
 
-    async def __anext__(self):
-        if self.sent >= len(self.events):
-            raise StopAsyncIteration
-        await asyncio.sleep(PART_DELAY_SECONDS)
-        event = self.events[self.sent]
-        self.sent += 1
-        return event
+
+def scripted_app(settings):
+    # A single real admission slot makes a leaked lease observable on the next turn.
+    model_gate = RateGate(per_minute=20, concurrent=1)
+    finish_turn = asyncio.Event()
+    controls = APIRouter(prefix="/__e2e")
+
+    @controls.post("/finish-turn", status_code=204)
+    async def release_terminal_event():
+        finish_turn.set()
+
+    @controls.get("/review-slot")
+    async def review_slot():
+        return {"available": not model_gate.slots.locked()}
+
+    def start_stream(**_):
+        finish_turn.clear()
+        return ScriptedModelStream(finish_turn)
+
+    openai_client = MagicMock()
+    openai_client.responses.create = AsyncMock(side_effect=start_stream)
+    project = MagicMock()
+    project.get_openai_client.return_value = openai_client
+    telemetry = LabTelemetry()
+    gateway = GatewayWithoutAzureProbe(settings, telemetry=telemetry)
+    with patch.object(lab, "RateGate", return_value=model_gate):
+        application = create_app(settings, gateway, history_store=MemoryStore(), telemetry=telemetry)
+    # Register the test-only controls before the static catch-all.
+    application.router.routes[:0] = controls.routes
+    return application, gateway, project
 
 
 def write_certificate(folder):
@@ -102,11 +128,6 @@ def main():
     root.addHandler(handler)
     root.setLevel(logging.INFO)
 
-    openai_client = MagicMock()
-    openai_client.responses.create = AsyncMock(side_effect=lambda **_: ScriptedModelStream())
-    project = MagicMock()
-    project.get_openai_client.return_value = openai_client
-
     # Warming creates a hosted session on the project, which this fake project does not have.
     # The in-Lab evaluation is off unless a test turns it on, as in the deployed Lab. Its saved runs stay in the
     # temporary folder below.
@@ -117,11 +138,11 @@ def main():
             lab_evaluations_enabled=os.environ.get("E2E_LAB_EVALUATIONS_ENABLED") == "true",
             lab_evaluation_runs_dir=str(Path(folder) / "evaluations"),
         )
-        gateway = GatewayWithoutAzureProbe(settings)
+        application, gateway, project = scripted_app(settings)
         with patch.object(gateway, "_review_project", return_value=project):
             cert_file, key_file = write_certificate(Path(folder))
             config = uvicorn.Config(
-                create_app(settings, gateway, history_store=MemoryStore()), host=HOST, port=port,
+                application, host=HOST, port=port,
                 log_config=None, ssl_certfile=str(cert_file),
                 ssl_keyfile=str(key_file), limit_concurrency=32, timeout_keep_alive=5,
             )

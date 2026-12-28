@@ -47,7 +47,7 @@ TASKS = (
     {"id": "triage", "label": "Triage"},
 )
 # An agent is "reviewed" only after a person signs off its recorded test answers.
-# evaluations/test_scorecards.py checks the marking against the recorded sign-offs.
+# evaluations/tests/test_scorecards.py checks the marking against the recorded sign-offs.
 READINESS_LEVELS = (
     {"id": "reviewed", "label": "Reviewed", "description": "A reviewer has signed off on every recorded test answer, and all automated checks passed."},
     {"id": "sample", "label": "Not yet reviewed", "description": "Not yet signed off by a reviewer. Try it here first, then check it against your own policies before production use."},
