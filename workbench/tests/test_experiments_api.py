@@ -334,6 +334,8 @@ class ValidationTests(unittest.TestCase):
         data["thresholds"]["a_limit_from_the_future"] = 1
         served = experiments_api.with_current_verdicts(data, validate_report(data))
         self.assertTrue(all(c["verdict_basis"] == "current_rules" for c in served["comparisons"]))
+        self.assertTrue(all(c["reasons"][0] == "Unknown threshold ignored: a_limit_from_the_future."
+                            for c in served["comparisons"]))
 
     def test_a_minimum_below_one_is_refused_as_the_rules_would(self):
         for key in ("min_cases", "min_repeats"):

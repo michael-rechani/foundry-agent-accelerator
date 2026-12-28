@@ -383,13 +383,21 @@ def compare_all(report, baseline_id=None, thresholds=None):
             for config_id, result in results.items() if config_id != baseline_id]
 
 
-def recompute(report, baseline_id=None, overrides=None):
+def unknown_thresholds(report):
+    """The keys in the report's own thresholds that these rules don't know, in name order."""
+    return sorted(set(report.get("thresholds") or {}) - set(DEFAULT_THRESHOLDS))
+
+
+def recompute(report, baseline_id=None, overrides=None, *, lenient=False):
     """A copy of the report with fresh comparisons. Limits: the defaults, then the report's own, then overrides.
 
-    The report schema lets a report carry keys this version doesn't know, so unknown keys in the report's own
-    thresholds are ignored; unknown override keys are still an error.
+    An unknown threshold key is an error, so a mistyped limit can't quietly fall back to a looser default.
+    Only the Lab's read path passes `lenient=True`, which drops unknown keys in the report's own thresholds
+    (it says which, see `served_comparisons`). Unknown override keys are always an error.
     """
-    own = {key: value for key, value in (report.get("thresholds") or {}).items() if key in DEFAULT_THRESHOLDS}
+    own = report.get("thresholds") or {}
+    if lenient:
+        own = {key: value for key, value in own.items() if key in DEFAULT_THRESHOLDS}
     limits = thresholds_from(own, overrides)
     baseline_id = baseline_id or report["baseline_config_id"]
     updated = {**report, "baseline_config_id": baseline_id, "thresholds": limits,
@@ -410,9 +418,14 @@ def served_comparisons(report):
       stored for the pair, or None when it stored none; `stored_reasons` is kept when the two differ.
     - not_recomputable: the current rules could not judge this stored pair (the report can't be read by them,
       or the pair isn't against the baseline). It is shown as inconclusive, never as its stored verdict.
+
+    This is the Lab's read path, so unknown threshold keys in the report are ignored rather than fatal, and
+    every recomputed entry starts its reasons by naming them. The CLI and CI stay strict (see `recompute`).
     """
+    ignored = [f"Unknown threshold ignored: {key}." for key in unknown_thresholds(report)]
     try:
-        current = {(c["config_id"], c["vs"]): c for c in recompute(report)["comparisons"]}
+        current = {(c["config_id"], c["vs"]): {**c, "reasons": [*ignored, *c["reasons"]]}
+                   for c in recompute(report, lenient=True)["comparisons"]}
         why = "the current rules compare each setup only with the report's baseline"
     except READ_ERRORS as problem:
         current = {}

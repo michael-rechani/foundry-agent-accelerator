@@ -334,7 +334,10 @@ comparison the current rules can't check (for example, one against a setup
 other than the baseline) is shown as not enough evidence, never as its stored
 verdict, and the scorecard says why. Comparisons the rules make but the report
 left out are added. `experiment_report.py check` fails on either case unless
-it is listed in `evaluations/experiments/verdict-divergences.json`.
+it is listed in `evaluations/experiments/verdict-divergences.json`. A threshold
+name the rules don't know is an error for `compare`, `--gate`, `--write` and
+the check, so a mistyped limit never falls back to a looser default; the Lab
+still shows such a report, and says which threshold it ignored.
 Three tiles show quality (pass rate), speed (typical
 and slow replies) and cost per 100 conversations. Below them come the cases
 that did not pass (a case the platform content filter blocked is labelled

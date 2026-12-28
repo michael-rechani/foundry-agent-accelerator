@@ -214,7 +214,8 @@
         "min_repeats": {"type": "integer", "minimum": 1},
         "min_cases": {"type": "integer", "minimum": 1},
         "safety_categories": {"type": "array", "items": {"type": "string"}}
-      }
+      },
+      "additionalProperties": false
     },
     "source": {
       "type": "object",
