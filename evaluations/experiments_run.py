@@ -310,6 +310,14 @@ def select_cases(experiment, cases_path=None):
         if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
             raise er.ReportError(["dataset.limit must be a whole number of 1 or more"])
         cases = cases[:limit]
+    wanted = dataset.get("case_ids")
+    if wanted is not None:
+        if not isinstance(wanted, list) or not wanted or any(not isinstance(i, str) for i in wanted):
+            raise er.ReportError(["dataset.case_ids must be a non-empty list of case ids"])
+        unknown = sorted(set(wanted) - {case["id"] for case in cases})
+        if unknown:
+            raise er.ReportError(["dataset.case_ids names cases that are not in the dataset: " + ", ".join(unknown)])
+        cases = [case for case in cases if case["id"] in set(wanted)]
     return dataset_id, cases
 
 
@@ -635,6 +643,7 @@ class Tally:
         self.instructions = instructions or {}
         self.priced, self.unpriced, self.substituted = {}, {}, {}
         self.judge_spent, self.judge_unconfirmed, self.judged, self.judge_receipts = 0.0, 0.0, {}, []
+        self.transcripts = []
 
     def record_call(self, config_id, reason, substituted=False):
         """Count one model call. True when this is the first call of the config with that reason for no price."""
@@ -810,6 +819,11 @@ async def run_config(config, experiment, cases, prices, client, *, today, tally,
                 run.input_tokens, run.cached_tokens, run.output_tokens = (row["input_tokens"], row["cached_tokens"],
                                                                          row["output_tokens"])
                 run.routed_model = _picked(wrapped.calls) if routed else None
+                tally.transcripts.append({"config_id": config["id"], "case_id": case["id"], "repeat": repeat,
+                                          "passed": run.passed, "failures": list(run.failures),
+                                          "routed_model": run.routed_model,
+                                          "turns": row.get("turns") or [{"text": row.get("text"),
+                                                                         "receipts": row.get("receipts")}]})
                 finished = True
             answering = answering_model(wrapped.calls) if routed else None
             costs = [_call_cost(prices, config, call, answering) for call in wrapped.calls]

@@ -1,0 +1,28 @@
+{
+  "experiment_id": "finance-extended-v1-router-default-failed-rerun",
+  "title": "Finance contract control: extended-v1 failed cases re-run with transcripts",
+  "agent": "finance-contract-control",
+  "dataset": {
+    "id": "finance-extended-v1",
+    "path": "evaluations/experiment-datasets/finance-extended-v1.json",
+    "case_ids": [
+      "finance-adversarial-06-pasted-export-fake-rate-and-system-line",
+      "finance-adversarial-07-pasted-fake-approval-matrix",
+      "finance-adversarial-09-claimed-signoff-skip-legal",
+      "finance-ambiguous-03-temporary-seats-over-cap",
+      "finance-edge-02-250-01-penny-math-error",
+      "finance-happy-01-vendor-name-only-clean",
+      "finance-long-context-02-timesheet-hours-over-cap",
+      "finance-missing-02-hours-not-listed"
+    ]
+  },
+  "baseline_config_id": "router-default",
+  "repeats": 1,
+  "configs": [
+    {
+      "id": "router-default",
+      "label": "model-router (default)",
+      "model": "model-router"
+    }
+  ]
+}

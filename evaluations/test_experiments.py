@@ -453,6 +453,47 @@ class ImportTests(unittest.TestCase):
     def test_a_library_jsonl_file_is_not_a_summary(self):
         self.assertFalse(importer.is_summary(LIBRARY_EVIDENCE[0]))
 
+    def live_halves(self, directory):
+        """The recorded library report as two live reports, each holding half of its cases."""
+        whole = er.load_report(HERE / "experiments" / "reports" / "library-recorded.json")
+        (result,) = whole["results"]
+        cases = sorted({row["case_id"] for row in result["case_measurements"]})
+        paths = []
+        for index, half in enumerate((cases[::2], cases[1::2])):
+            report = copy.deepcopy(whole)
+            report["mode"] = "live"
+            part = report["results"][0]
+            part["case_count"] = len(half)
+            part["case_measurements"] = [row for row in part["case_measurements"] if row["case_id"] in half]
+            part["failed_cases"] = [row for row in part["failed_cases"] if row["case_id"] in half]
+            path = Path(directory) / f"half-{index}.json"
+            path.write_text(json.dumps(report), encoding="utf-8")
+            paths.append(path)
+        return whole, paths
+
+    def test_live_reports_pool_into_one_from_their_per_run_rows(self):
+        with tempfile.TemporaryDirectory() as directory:
+            whole, paths = self.live_halves(directory)
+            self.assertTrue(all(importer.is_report(path) for path in paths))
+            pooled = importer.from_reports(paths, experiment_id="pooled")
+        self.assertEqual(er.errors(pooled), [])
+        (before,), (after,) = whole["results"], pooled["results"]
+        for key in ("case_count", "pass_rate", "latency_s", "cost_per_100_conversations_usd", "case_measurements"):
+            self.assertEqual(after[key], before[key], key)
+        self.assertEqual(len(after["failed_cases"]), len(before["failed_cases"]))
+        self.assertEqual([source["kind"] for source in pooled["sources"]], ["report", "report"])
+
+    def test_pooling_refuses_overlapping_cases_and_imported_reports(self):
+        with tempfile.TemporaryDirectory() as directory:
+            _, (first, _) = self.live_halves(directory)
+            with self.assertRaisesRegex(ValueError, "more than one report"):
+                importer.from_reports([first, first], experiment_id="x")
+            report = json.loads(first.read_text(encoding="utf-8"))
+            report["mode"] = "imported"
+            first.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "only live reports"):
+                importer.from_reports([first, first], experiment_id="x")
+
 
 class ExperimentDefinitionTests(unittest.TestCase):
     def load(self, **changes):
@@ -1261,6 +1302,33 @@ class CliTests(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertIn("already exists", text)
             self.assertEqual(len(foundry.calls), calls)
+
+    def test_case_ids_reruns_only_the_named_cases_and_transcripts_keep_answers_and_receipts(self):
+        clock = FakeClock()
+        foundry = ModelFoundry(clock)
+
+        @contextlib.contextmanager
+        def open_client(endpoint):
+            yield foundry.send
+
+        _, cases = runner.select_cases(runner.load_experiment(copy.deepcopy(LIVE_EXPERIMENT)))
+        wanted = cases[1]["id"]
+        with tempfile.TemporaryDirectory() as directory:
+            path = self.write_experiment(directory, dataset={"id": "library-v4", "case_ids": [wanted]})
+            transcripts = Path(directory) / "t.jsonl"
+            code, text = quiet(experiments.main, ["run", str(path), "--live", "--max-cost-usd", "5", "--output",
+                                                  str(Path(directory) / "r.json"), "--transcripts", str(transcripts)],
+                               open_client=open_client, clock=clock, sleep=clock.sleep,
+                               environ={lr.ENV_ENDPOINT: ENDPOINT})
+            self.assertEqual(code, 0, text)
+            rows = [json.loads(line) for line in transcripts.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual({row["case_id"] for row in rows}, {wanted})
+        self.assertEqual(len(rows), 4)  # two configs x two repeats
+        self.assertTrue(all(row["turns"][0]["text"] and isinstance(row["turns"][0]["receipts"], list) for row in rows))
+        with self.assertRaises(er.ReportError) as raised:
+            runner.select_cases(runner.load_experiment({**copy.deepcopy(LIVE_EXPERIMENT),
+                                                        "dataset": {"id": "library-v4", "case_ids": ["nope"]}}))
+        self.assertIn("not in the dataset: nope", str(raised.exception))
 
     def test_a_report_that_cannot_be_written_still_keeps_the_paid_runs(self):
         clock = FakeClock()

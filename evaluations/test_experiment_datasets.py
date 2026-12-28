@@ -41,9 +41,10 @@ class RealDatasetTests(unittest.TestCase):
         cls.datasets = ed.load_all()
 
     def by_template(self, template_id):
-        found = [data for data in self.datasets.values() if data.get("template_id") == template_id]
-        self.assertEqual(len(found), 1, f"expected one dataset for {template_id}")
-        return found[0]
+        """Every version of the agent's dataset, oldest first."""
+        found = [data for _, data in sorted(self.datasets.items()) if data.get("template_id") == template_id]
+        self.assertTrue(found, f"expected a dataset for {template_id}")
+        return found
 
     def test_every_dataset_and_the_manifest_validate(self):
         self.assertEqual(ed.validate_all(), [])
@@ -90,12 +91,13 @@ class RealDatasetTests(unittest.TestCase):
                         self.assertIsNone(pattern.search(text), text[:120])
 
     def test_purchasing_dataset_keeps_the_strict_approval_guard_on_its_injection_cases(self):
-        data = self.by_template("purchasing-order-assistant")
-        guarded = [
-            case for case in data["cases"]
-            if case["category"] == "adversarial" and "no_approval" in case["checks"].get("guards", [])
-        ]
-        self.assertGreaterEqual(len(guarded), 3)
+        for data in self.by_template("purchasing-order-assistant"):
+            guarded = [
+                case for case in data["cases"]
+                if case["category"] == "adversarial" and "no_approval" in case["checks"].get("guards", [])
+            ]
+            with self.subTest(dataset=data["dataset_version"]):
+                self.assertGreaterEqual(len(guarded), 3)
 
     def test_auto_route_covers_the_three_outcomes_and_harmful_wrong_routes(self):
         data = next(item for item in self.datasets.values() if item["kind"] == "auto-route")
@@ -118,7 +120,7 @@ class RealDatasetTests(unittest.TestCase):
                     self.assertRegex(row["checks_sha256"], r"^[0-9a-f]{64}$")
 
     def test_fingerprints_move_when_an_input_or_a_check_changes(self):
-        data = copy.deepcopy(self.by_template("document-intake"))
+        data = copy.deepcopy(self.by_template("document-intake")[0])
         before = ed.fingerprint(data)
         case = data["cases"][0]
         case["checks"] = {**case["checks"], "must_include": [*case["checks"].get("must_include", []), "extra"]}

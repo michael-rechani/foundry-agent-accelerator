@@ -13,6 +13,7 @@ recorded answers against them. Nothing here calls a model, the Lab or Azure, and
 | `purchasing-extended-v1` | `purchasing-order-assistant` (hosted) |
 | `document-intake-extended-v1` | `document-intake` (native prompt agent, text-only checks) |
 | `auto-route-extended-v1` | Auto-Route: one specialist, two or three in parallel, or a clarifying question |
+| `support-extended-v2`, `finance-extended-v2`, `purchasing-extended-v2`, `document-intake-extended-v2` | The same cases with the case problems from the first live run fixed (#755). Every id ends in `-v2`. See [the triage](../../docs/experiment-results-755.md). |
 
 All data is fictional. Inputs contain the word "sample", and there are no real names, companies, secrets, IDs, URLs or
 email addresses.

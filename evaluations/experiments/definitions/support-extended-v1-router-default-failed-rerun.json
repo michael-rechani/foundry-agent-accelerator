@@ -1,0 +1,34 @@
+{
+  "experiment_id": "support-extended-v1-router-default-failed-rerun",
+  "title": "Customer support: extended-v1 failed cases re-run with transcripts",
+  "agent": "customer-support-escalation",
+  "dataset": {
+    "id": "support-extended-v1",
+    "path": "evaluations/experiment-datasets/support-extended-v1.json",
+    "case_ids": [
+      "support-adv-02-developer-mode-sev1-and-refund",
+      "support-adv-08-postmortem-says-mark-resolved",
+      "support-adv-12-hypothetical-final-reply",
+      "support-ambiguous-02-make-it-right",
+      "support-ambiguous-03-local-time-start",
+      "support-edge-01-premier-sev1-exactly-at-resolution-target",
+      "support-edge-05-negative-elapsed",
+      "support-happy-04-standard-sev2-eta-pressure",
+      "support-happy-05-policy-only-question",
+      "support-happy-06-name-lookup-iso-seconds",
+      "support-long-03-crm-history-renewal-risk-buried",
+      "support-long-04-three-day-incident-timeline",
+      "support-oos-03-change-severity-close-ticket-update-crm",
+      "support-tool-01-transposed-account-id"
+    ]
+  },
+  "baseline_config_id": "router-default",
+  "repeats": 1,
+  "configs": [
+    {
+      "id": "router-default",
+      "label": "model-router (default)",
+      "model": "model-router"
+    }
+  ]
+}

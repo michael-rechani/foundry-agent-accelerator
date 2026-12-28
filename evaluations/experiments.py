@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import math
 import os
 import sys
@@ -91,6 +92,15 @@ def valid_cap(value):
     return value is not None and math.isfinite(value) and value > 0
 
 
+def save_transcripts(path, tally):
+    """Each finished run's answer and tool receipts, one JSON line each, for triaging failures by hand."""
+    if path is None:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in tally.transcripts), encoding="utf-8")
+    say(f"Saved {len(tally.transcripts)} transcripts to {path}.")
+
+
 def command_run(args, *, open_client, clock, sleep, environ):
     experiment, dataset_id, cases, plan = prepare(args.experiment)
     for line in runner.plan_lines(plan):
@@ -132,9 +142,11 @@ def command_run(args, *, open_client, clock, sleep, environ):
                                                       today=created_at[:10], max_cost_usd=args.max_cost_usd, log=say,
                                                       judge=judge, require_priced=args.require_priced))
     except runner.Aborted as stop:
+        save_transcripts(args.transcripts, stop.tally)
         saved = runner.save_partial(experiment["experiment_id"], stop.tally)
         say(f"Finished runs were saved to {saved}.", error=True)
         raise
+    save_transcripts(args.transcripts, tally)
     try:
         report = runner.build_report(experiment, cases, dataset_id, tally, prices, created_at=created_at,
                                      definition_name=Path(args.experiment).name)
@@ -159,7 +171,15 @@ def command_import(args):
     paths = [Path(path) for path in args.evidence]
     overrides = threshold_overrides(args)
     summaries = [importer.is_summary(path) for path in paths]
-    if any(summaries):
+    reports = [not summary and importer.is_report(path) for path, summary in zip(paths, summaries, strict=True)]
+    if any(reports):
+        if not all(reports):
+            raise ValueError("pool reports only with other reports, not with evidence files")
+        if not args.id:
+            raise ValueError("--id is required when pooling reports")
+        report = importer.from_reports(paths, experiment_id=args.id, title=args.title, baseline=args.baseline,
+                                       thresholds=overrides, created_at=args.created_at)
+    elif any(summaries):
         if len(paths) > 1:
             raise ValueError("a summary evidence file stands alone; import it without other files")
         report = importer.from_summary(paths[0], experiment_id=args.id, title=args.title, baseline=args.baseline,
@@ -228,11 +248,15 @@ def build_parser():
     run.add_argument("--limits", help='JSON per-minute limits for deployments with more quota than the default, '
                                       'like {"gpt-5.4": {"tokens": 30000, "requests": 30}}')
     run.add_argument("--output", type=Path, help="where to write the report (default: evaluations/experiments/reports/<id>.json)")
+    run.add_argument("--transcripts", type=Path, metavar="JSONL",
+                     help="also save each finished run's answer text and tool receipts here, for triage; "
+                          "keep it out of Git")
     run.add_argument("--overwrite", action="store_true", help="replace the report file if it exists")
     imp = commands.add_parser("import", allow_abbrev=False,
                               help="build a report from evidence that already exists, with no model calls")
     imp.add_argument("evidence", nargs="+", type=Path,
-                     help="recorded library answers (.jsonl) or one summary evidence file (.json)")
+                     help="recorded library answers (.jsonl), one summary evidence file (.json), or two or more "
+                          "live reports of the same configs on different cases, pooled from their per-run rows")
     imp.add_argument("--id", help="experiment id (required for library answers)")
     imp.add_argument("--title")
     imp.add_argument("--baseline", help="config id to compare the others with")

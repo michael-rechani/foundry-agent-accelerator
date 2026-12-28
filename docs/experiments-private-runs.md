@@ -28,6 +28,27 @@ the `gpt-5-mini` judge deployment already exists; do not create one as a
 fallback. Grant before starting the VM; allow for cached identity tokens.
 Revoke the grant when finished. See [Permissions](permissions.md).
 
+The runner stops itself in two ways, and either one kills a run in progress
+without writing its report. Plan around both:
+
+- `runner-idle.timer` deallocates the VM after it has been idle for a while. Stop it
+  with `systemctl stop runner-idle.timer` before the first batch, and run
+  `systemctl start runner-idle.timer` when the last batch is done. A reboot
+  starts it again, so stop it again after any restart.
+- A daily auto-shutdown schedule (`terraform/runner/main.tf`, 03:00 UTC by
+  default) deallocates the VM whatever it is doing. Start each batch early
+  enough to finish before then; a six-config #706 agent takes about two hours.
+  Don't disable the schedule; it is the backstop against a forgotten VM.
+- In a managed tenant, a governance automation outside this repository can
+  deallocate the VM on its own schedule. You can't pause it. If it stops a run,
+  restart the VM, stop the idle timer again and re-run only what didn't finish;
+  the per-run cost cap still applies.
+
+Run one batch per managed Run Command (`az vm run-command create
+--async-execution`) and delete it once its output has been read. Before you
+retry a batch, confirm the earlier attempt did not run; a stopped run's
+`.run.log` shows how far it got.
+
 On the runner, prepare `.venv` in the staged checkout using approved package
 access: `python3.14 -m venv .venv`, then
 `.venv/bin/python -m pip install --require-hashes -c evaluations/requirements.txt -r evaluations/requirements.lock`.

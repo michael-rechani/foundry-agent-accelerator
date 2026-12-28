@@ -1,0 +1,55 @@
+{
+  "experiment_id": "router-pin-706-finance-contract-control",
+  "agent": "finance-contract-control",
+  "dataset": {
+    "id": "library-v4"
+  },
+  "baseline_config_id": "router-default",
+  "repeats": 5,
+  "configs": [
+    {
+      "id": "router-default",
+      "model": "model-router"
+    },
+    {
+      "id": "pin-gpt-4-1",
+      "model": "model-router",
+      "router": {
+        "profile": "pin:gpt-4.1"
+      }
+    },
+    {
+      "id": "pin-gpt-5-1",
+      "model": "model-router",
+      "router": {
+        "profile": "pin:gpt-5.1"
+      }
+    },
+    {
+      "id": "pin-gpt-4-1-mini",
+      "model": "model-router",
+      "router": {
+        "profile": "pin:gpt-4.1-mini"
+      }
+    },
+    {
+      "id": "pin-gpt-5-4-mini",
+      "model": "model-router",
+      "router": {
+        "profile": "pin:gpt-5.4-mini"
+      }
+    },
+    {
+      "id": "pin-gpt-5-4-nano",
+      "model": "model-router",
+      "router": {
+        "profile": "pin:gpt-5.4-nano"
+      }
+    }
+  ],
+  "thresholds": {
+    "max_pass_rate_drop": 0,
+    "max_cost_increase_pct": null
+  },
+  "title": "#706 rerun: finance-contract-control on the model router against five pinned models"
+}

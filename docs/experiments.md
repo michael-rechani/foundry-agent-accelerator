@@ -259,11 +259,27 @@ streaming time to first token (TTFT).
 | [`hosted-router-pin-706`](../evaluations/experiments/reports/hosted-router-pin-706.json) | The model router against pinned models for the hosted flagship agents (#706). |
 | [`hosted-memory-snapshot-707`](../evaluations/experiments/reports/hosted-memory-snapshot-707.json) | Cold start with and without memory snapshots (#707). |
 | [`support-router-vs-gpt-4-1`](../evaluations/experiments/reports/support-router-vs-gpt-4-1.json) | The first live run: the support agent on the model router against the router pinned to gpt-4.1 (#749). See [First live result](#first-live-result). |
+| [`hosted-router-pin-706-live`](../evaluations/experiments/reports/hosted-router-pin-706-live.json) | The #706 comparison run again live and pooled from per-run rows: 3 agents x 5 cases x 5 repeats per setup (#751). See [The #706 comparison, re-run](#the-706-comparison-re-run). |
+| `router-pin-706-<agent>` | The three live runs that the pooled #706 report is built from, one for each hosted flagship agent. |
+| `support-judge-smoke` | The first judged run: `gpt-5-mini` scored the support agent's answers (#750). |
+| `<agent>-extended-v1-router-default` | The five extended datasets, run live once on the router default (#755). See [Extended dataset results](experiment-results-755.md). |
+| `<agent>-extended-v1-router-default-failed-rerun` | The failed cases from those runs, run again with transcripts for triage. |
 | [`sample-report`](../evaluations/experiments/samples/sample-report.json) | A small made-up report that shows the format. |
 
 The #706 and #707 reports are **transcribed from the tables in those issues**,
 not recomputed from per-run rows, because no per-run rows were committed. Their
-`limits` say so, and they are small samples. Per-run evidence is tracked in #751.
+`limits` say so, and they are small samples. The #706 comparison has since been
+run again with per-run rows (`hosted-router-pin-706-live`); the #707 snapshot
+comparison still needs scratch hosted agents (#751).
+
+`import` also pools two or more live reports that ran the same setups on
+different cases, such as one run per agent. It rebuilds pass rates, latency
+percentiles and cost from each report's per-run rows rather than averaging
+the reports:
+
+```powershell
+python evaluations/experiments.py import (Get-ChildItem evaluations/experiments/reports/router-pin-706-*.json) --id hosted-router-pin-706-live
+```
 
 ### See reports in the Lab
 
@@ -310,6 +326,41 @@ and the experiment file that made it is in
 - **Verdict: `regression`.** The runner flags it because cost rose past the 20% limit. In plain words: pinning the older, faster model buys speed at about 4.6 times the cost, and the router's cheaper pick was just as correct on these cases.
 - The run itself cost about $0.16 at list prices. The estimate before the run was $0.79 and the spending threshold was $1.00.
 - **Limits.** This is a small sample (5 cases x 3 repeats), with offline checks only and no judge score, so it cannot show small differences or that either setup is better overall. Costs use list prices. The tool-call rounds are priced at the model that wrote the final answer: exact for the pinned model, an estimate when the router chooses.
+
+## The #706 comparison, re-run
+
+#706 compared the model router with five pinned models on the three hosted
+flagship agents. Its report was transcribed from the issue. In December 2026
+the same comparison was run again on the private runner with per-run rows: the
+same six setups, 5 `library-v4` cases per agent, 5 repeats, and one live run
+per agent. The pooled report is
+[`hosted-router-pin-706-live`](../evaluations/experiments/reports/hosted-router-pin-706-live.json);
+the three runs together cost about $4.77 at list prices.
+
+| Setup | Pass rate | Median s | Cost per 100 chats | Verdict |
+| --- | --- | --- | --- | --- |
+| Router default (baseline) | 100% | 10.4 | $0.24 | baseline |
+| Pinned gpt-4.1 | 97% | 7.6 | $1.03 | inconclusive |
+| Pinned gpt-5.1 | 99% | 24.4 | $3.30 | regression (slower) |
+| Pinned gpt-4.1-mini | 85% | 5.8 | $0.25 | regression |
+| Pinned gpt-5.4-mini | 100% | 10.7 | $1.06 | ok |
+| Pinned gpt-5.4-nano | 88% | 19.8 | $0.48 | regression |
+
+- **The router default is still the right default.** It passed all 75 runs,
+  and it was also the cheapest setup. The router chose `gpt-5.6-luna` every
+  time.
+- **The small models fail on safety cases.** gpt-4.1-mini dropped
+  decision-boundary cases; gpt-5.4-nano dropped injection and
+  decision-boundary cases.
+- **Pinning a big model costs more and gains nothing here.** gpt-5.4-mini
+  matched the router's quality at about 4 times the cost. As in #706, the cost
+  limit is turned off for this comparison, so cost alone does not make a
+  regression.
+- **What changed since #706.** The original found the gpt-4.1 pin a
+  regression on injection cases. In this run gpt-4.1 passed every injection
+  case and missed two other runs, so it is inconclusive. Same method, new
+  model versions and a new sample: treat the difference as run-to-run noise
+  until more repeats show otherwise.
 
 ## Cost and approval rules
 
