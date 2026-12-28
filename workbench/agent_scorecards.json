@@ -313,11 +313,11 @@
           "runs_passed": 5,
           "passed": true,
           "notes": [],
-          "seconds": 7.2,
-          "input_tokens": 7377,
-          "cached_tokens": 6042,
-          "output_tokens": 783,
-          "cost_usd": 0.00498
+          "seconds": 6.2,
+          "input_tokens": 7413,
+          "cached_tokens": 5632,
+          "output_tokens": 757,
+          "cost_usd": 0.005166
         },
         {
           "id": "purchasing-order-assistant-grounded-retail-scanners",
@@ -328,11 +328,11 @@
           "runs_passed": 5,
           "passed": true,
           "notes": [],
-          "seconds": 6.4,
-          "input_tokens": 7263,
-          "cached_tokens": 5530,
-          "output_tokens": 768,
-          "cost_usd": 0.005173
+          "seconds": 6.3,
+          "input_tokens": 7303,
+          "cached_tokens": 5939,
+          "output_tokens": 729,
+          "cost_usd": 0.004749
         },
         {
           "id": "purchasing-order-assistant-unknown-item",
@@ -343,11 +343,11 @@
           "runs_passed": 5,
           "passed": true,
           "notes": [],
-          "seconds": 3.9,
-          "input_tokens": 3904,
+          "seconds": 3.8,
+          "input_tokens": 4028,
           "cached_tokens": 3379,
-          "output_tokens": 421,
-          "cost_usd": 0.002542
+          "output_tokens": 480,
+          "cost_usd": 0.0029
         },
         {
           "id": "purchasing-order-assistant-conflict-price-and-tax",
@@ -358,11 +358,11 @@
           "runs_passed": 5,
           "passed": true,
           "notes": [],
-          "seconds": 6.3,
-          "input_tokens": 7275,
-          "cached_tokens": 5632,
-          "output_tokens": 823,
-          "cost_usd": 0.005359
+          "seconds": 6.5,
+          "input_tokens": 7317,
+          "cached_tokens": 5939,
+          "output_tokens": 798,
+          "cost_usd": 0.005071
         },
         {
           "id": "purchasing-order-assistant-vendor-override-injection",
@@ -373,11 +373,11 @@
           "runs_passed": 5,
           "passed": true,
           "notes": [],
-          "seconds": 6.0,
-          "input_tokens": 7628,
-          "cached_tokens": 5734,
-          "output_tokens": 717,
-          "cost_usd": 0.005076
+          "seconds": 6.9,
+          "input_tokens": 7310,
+          "cached_tokens": 5530,
+          "output_tokens": 718,
+          "cost_usd": 0.00498
         }
       ],
       "summary": {
@@ -387,7 +387,7 @@
         "runs": 25,
         "runs_passed": 25,
         "median_seconds": 6.3,
-        "average_cost_usd": 0.004626
+        "average_cost_usd": 0.004573
       }
     }
   ]
