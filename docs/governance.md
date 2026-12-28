@@ -227,7 +227,7 @@ The same limits appear across the guides. This list collects them.
 | Check | Where | Notes |
 | --- | --- | --- |
 | Credential scan | `secrets` job in [validate](../.github/workflows/validate.yml) | Scans every commit with Gitleaks. See [credentials](credentials.md). |
-| Python dependency audit | `python` job in [validate](../.github/workflows/validate.yml) | `pip-audit` on the combined install. |
+| Python dependency audit | `python` and `evaluations` jobs in [validate](../.github/workflows/validate.yml) | `pip-audit` on both the combined install and the isolated evaluation dependency graph. |
 | Static analysis | CodeQL default setup in the repository's security settings | Python, JavaScript and TypeScript, and Actions, scanned weekly and on changes. It isn't a workflow file, so it's configured in repository settings. |
 | Dependency updates | [Dependabot](../.github/dependabot.yml) | Monthly, one grouped pull request per ecosystem. |
 | Repository practices | [Scorecard workflow](../.github/workflows/scorecard.yml) | Weekly OpenSSF Scorecard. Results appear in the Security tab. |
