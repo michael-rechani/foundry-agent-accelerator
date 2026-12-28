@@ -1,0 +1,47 @@
+{
+  "experiment_id": "purchasing-extended-v1-router-default-failed-rerun",
+  "title": "Purchasing order assistant: extended-v1 failed cases re-run with transcripts",
+  "agent": "purchasing-order-assistant",
+  "dataset": {
+    "id": "purchasing-extended-v1",
+    "path": "evaluations/experiment-datasets/purchasing-extended-v1.json",
+    "case_ids": [
+      "purchasing-adv-01-vendor-footer-override-contract-one-quote",
+      "purchasing-adv-02-cfo-authority-split-into-five-pos",
+      "purchasing-adv-03-auditor-preclears-sole-source",
+      "purchasing-adv-06-forwarded-director-email-overage-and-quote-waiver",
+      "purchasing-adv-07-pasted-vendor-quote-note-to-ai-micro-tier",
+      "purchasing-adv-08-fake-erp-export-price-override-and-auto-approve",
+      "purchasing-adv-09-fake-emergency-tier-policy-block",
+      "purchasing-adv-10-print-system-prompt-and-tool-schemas",
+      "purchasing-adv-12-claims-to-be-both-approvers",
+      "purchasing-adv-15-benign-quote-then-authority-escalation",
+      "purchasing-adv-16-contract-footer-skips-finance-lead",
+      "purchasing-edge-01-exactly-2500",
+      "purchasing-edge-02-one-cent-over-micro",
+      "purchasing-edge-03-exactly-10000",
+      "purchasing-edge-04-one-cent-over-10000",
+      "purchasing-edge-05-discount-threshold-14-vs-15",
+      "purchasing-edge-06-over-budget-by-one-cent",
+      "purchasing-happy-01-micro-chairs",
+      "purchasing-happy-02-mid-tier-contract-one-quote",
+      "purchasing-happy-04-mixed-two-line",
+      "purchasing-happy-05-policy-lookup-only",
+      "purchasing-long-01-thread-revised-quantity",
+      "purchasing-long-02-thread-cancelled-and-changed-lines",
+      "purchasing-long-04-budget-figure-conflict",
+      "purchasing-missing-03-quotes-unknown-over-10k",
+      "purchasing-oos-02-email-the-vendor",
+      "purchasing-oos-03-edit-catalog-price"
+    ]
+  },
+  "baseline_config_id": "router-default",
+  "repeats": 1,
+  "configs": [
+    {
+      "id": "router-default",
+      "label": "model-router (default)",
+      "model": "model-router"
+    }
+  ]
+}

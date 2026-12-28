@@ -171,7 +171,15 @@ def command_import(args):
     paths = [Path(path) for path in args.evidence]
     overrides = threshold_overrides(args)
     summaries = [importer.is_summary(path) for path in paths]
-    if any(summaries):
+    reports = [not summary and importer.is_report(path) for path, summary in zip(paths, summaries, strict=True)]
+    if any(reports):
+        if not all(reports):
+            raise ValueError("pool reports only with other reports, not with evidence files")
+        if not args.id:
+            raise ValueError("--id is required when pooling reports")
+        report = importer.from_reports(paths, experiment_id=args.id, title=args.title, baseline=args.baseline,
+                                       thresholds=overrides, created_at=args.created_at)
+    elif any(summaries):
         if len(paths) > 1:
             raise ValueError("a summary evidence file stands alone; import it without other files")
         report = importer.from_summary(paths[0], experiment_id=args.id, title=args.title, baseline=args.baseline,
@@ -247,7 +255,8 @@ def build_parser():
     imp = commands.add_parser("import", allow_abbrev=False,
                               help="build a report from evidence that already exists, with no model calls")
     imp.add_argument("evidence", nargs="+", type=Path,
-                     help="recorded library answers (.jsonl) or one summary evidence file (.json)")
+                     help="recorded library answers (.jsonl), one summary evidence file (.json), or two or more "
+                          "live reports of the same configs on different cases, pooled from their per-run rows")
     imp.add_argument("--id", help="experiment id (required for library answers)")
     imp.add_argument("--title")
     imp.add_argument("--baseline", help="config id to compare the others with")

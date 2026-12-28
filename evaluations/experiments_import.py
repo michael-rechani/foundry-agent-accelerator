@@ -16,7 +16,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import experiment_report as er
-from experiments_stats import Run, build_result, run_cost
+from experiments_stats import BLOCKED_REASON, Run, build_result, run_cost
 from experiments_verdict import recompute, thresholds_from
 
 HERE = Path(__file__).resolve().parent
@@ -318,6 +318,119 @@ def from_summary(path, *, experiment_id=None, title=None, baseline=None, thresho
     if "price_table" in data:
         report["price_table"] = data["price_table"]
     return recompute(report, report["baseline_config_id"], None)
+
+
+# --- live reports pooled ---------------------------------------------------------------------------------------
+
+POOLED_SETTINGS = ("model", "router", "reasoning_effort", "snapshots", "idle_timeout_minutes")
+
+
+def _report_runs(result, where):
+    """Rebuild one config's runs from a report's per-run rows: a run failed when it is listed in failed_cases."""
+    rows = result.get("case_measurements")
+    if not rows or len(rows) != result["repeats"] * result["case_count"]:
+        raise ValueError(f"{where}: the report has no per-run rows (case_measurements) for every run, so it can't "
+                         "be pooled")
+    failed = {(item["case_id"], item["repeat"]): item["reason"] for item in result["failed_cases"]}
+    runs = []
+    for row in rows:
+        reason = failed.get((row["case_id"], row["repeat"]))
+        runs.append(Run(case_id=row["case_id"], category=row["category"], repeat=row["repeat"],
+                        passed=reason is None, failures=() if reason is None else (reason,),
+                        seconds=row["latency_s"], input_tokens=row["input_tokens"],
+                        output_tokens=row["output_tokens"], cost_usd=row["cost_usd"],
+                        blocked=reason == BLOCKED_REASON))
+    return runs
+
+
+def from_reports(paths, *, experiment_id, title=None, baseline=None, thresholds=None, created_at=None):
+    """One report pooled from live reports that ran the same configs on different agents' cases.
+
+    Rates, percentiles, tokens and cost are rebuilt from the per-run rows, not averaged from each report.
+    """
+    reports = [(Path(path), er.load_report(path)) for path in paths]
+    if len(reports) < 2:
+        raise ValueError("pooling needs two or more reports")
+    first = reports[0][1]
+    config_ids = [config["id"] for config in first["configs"]]
+    for path, report in reports:
+        if report["mode"] != "live":
+            raise ValueError(f"{path.name}: only live reports can be pooled")
+        if [config["id"] for config in report["configs"]] != config_ids:
+            raise ValueError(f"{path.name}: the configs differ from {reports[0][0].name}")
+        for config, other in zip(first["configs"], report["configs"], strict=True):
+            changed = [key for key in POOLED_SETTINGS if config[key] != other[key]]
+            if changed:
+                raise ValueError(f"{path.name}: {config['id']} has different {', '.join(changed)}")
+        if any(result["judge_score"] is not None for result in report["results"]):
+            raise ValueError(f"{path.name}: judge scores are not kept per run, so a judged report can't be pooled")
+    agents = [sorted({config["agent"] for config in report["configs"]}) for _, report in reports]
+    configs, results, notes = [], [], []
+    for index, config in enumerate(first["configs"]):
+        runs, picks, seen = [], {}, set()
+        for path, report in reports:
+            result = report["results"][index]
+            report_runs = _report_runs(result, f"{path.name}: {config['id']}")
+            overlap = seen & {run.case_id for run in report_runs}
+            if overlap:
+                raise ValueError(f"{path.name}: case {sorted(overlap)[0]} is in more than one report")
+            seen.update(run.case_id for run in report_runs)
+            runs += report_runs
+            for model, count in (result.get("router_picks") or {}).items():
+                picks[model] = picks.get(model, 0) + count
+        result, run_notes = build_result(config["id"], runs)
+        result["router_picks"] = dict(sorted(picks.items())) if is_router(config["model"]) and picks else None
+        notes += run_notes
+        results.append(result)
+        configs.append({**config, "agent": ", ".join(name for group in agents for name in group),
+                        "instructions_version": None, "tools": sorted({tool for _, report in reports
+                                                                       for tool in report["configs"][index]["tools"]})})
+    categories = {}
+    for _, report in reports:
+        for name, count in report["dataset"]["categories"].items():
+            categories[name] = categories.get(name, 0) + count
+    dataset_ids = sorted({report["dataset"]["id"] for _, report in reports})
+    repeats = sorted({result["repeats"] for result in results})
+    spent = [note for _, report in reports for note in report["notes"] if note.startswith("Live run.")]
+    case_count = sum(report["dataset"]["case_count"] for _, report in reports)
+    limits = [limit for limit in dict.fromkeys(limit for _, report in reports for limit in report["limits"])
+              if "is a small sample" not in limit]
+    limits.append(f"{case_count} cases x {'/'.join(map(str, repeats))} repeats is a small sample; it cannot show "
+                  "small differences.")
+    limits.append("Each agent's cases ran in its own live run; the pooled rates weight every case run equally, "
+                  "so an agent with more cases counts for more. router_picks are summed from each run.")
+    report = {
+        "schema_version": er.SCHEMA_VERSION,
+        "experiment_id": experiment_id,
+        "title": title or first["title"],
+        "created_at": created_at or er.now_utc(),
+        "mode": "live",
+        "notes": [f"Pooled from {len(reports)} live runs, one for each of: "
+                  + "; ".join(", ".join(group) for group in agents) + ". Each run's own spend: "
+                  + " ".join(f"{path.stem}: {note.removeprefix('Live run. ')}"
+                             for (path, report), note in zip(reports, spent, strict=False)), *notes],
+        "dataset": {"id": dataset_ids[0] if len(dataset_ids) == 1 else " + ".join(dataset_ids), "fingerprint": None,
+                    "case_count": case_count, "categories": dict(sorted(categories.items()))},
+        "baseline_config_id": baseline or first["baseline_config_id"],
+        "configs": configs,
+        "results": results,
+        "comparisons": [],
+        "limits": limits,
+        "thresholds": thresholds_from(first.get("thresholds"), thresholds),
+        "sources": [{"kind": "report", "ref": _relative(path)} for path, _ in reports],
+    }
+    if "price_table" in first:
+        report["price_table"] = first["price_table"]
+    return recompute(report, report["baseline_config_id"], None)
+
+
+def is_report(path):
+    """True when the file is an experiment report rather than evidence."""
+    try:
+        data = er.read_json(path)
+    except ValueError:
+        return False
+    return isinstance(data, dict) and "results" in data and "schema_version" in data
 
 
 def is_summary(path):
