@@ -1622,7 +1622,7 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(files.journals.exists(), had_journals)
 
     def test_only_the_gated_manual_workflow_runs_the_recorder(self):
-        workflows = sorted((Path(__file__).resolve().parent.parent / ".github" / "workflows").glob("*.y*ml"))
+        workflows = sorted((Path(__file__).resolve().parents[2] / ".github" / "workflows").glob("*.y*ml"))
         self.assertTrue(workflows)
         for path in workflows:
             text = path.read_text(encoding="utf-8")

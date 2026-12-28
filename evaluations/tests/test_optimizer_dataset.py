@@ -6,7 +6,7 @@ from pathlib import Path
 import optimizer_dataset as od
 from library_checks import load_cases
 
-HOSTED = Path(__file__).resolve().parents[1] / "hosted-agents"
+HOSTED = Path(__file__).resolve().parents[2] / "hosted-agents"
 
 
 class OptimizerDatasetTests(unittest.TestCase):

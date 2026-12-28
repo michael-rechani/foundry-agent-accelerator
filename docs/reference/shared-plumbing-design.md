@@ -187,13 +187,13 @@ places for no benefit, and it would split the guard code across two files.
 
 The scorecard JSON has a producer, `evaluations/scorecards.build()`, and a
 consumer, `workbench/agent_scorecards.load_scorecards`, and the two sides check
-the shape separately. `evaluations/test_scorecards.py` already fails if the Lab's
+the shape separately. `evaluations/tests/test_scorecards.py` already fails if the Lab's
 copy and the recorded evidence disagree.
 
 ### Shared home: a new `workbench/library_rules.py`
 
 Status: Validation A is done. `workbench/library_rules.py` holds the constants and
-checks below, and the five consumers import them. `evaluations/test_shared_rules.py`
+checks below, and the five consumers import them. `evaluations/tests/test_shared_rules.py`
 and `workbench/tests/test_library_rules.py` assert that each consumer uses the one copy,
 and that the Lab and the recorder accept and refuse the same model maps.
 
@@ -211,7 +211,7 @@ The answer screen followed the same route. `score()`, the guard phrase lists and
 the text normalization moved out of `library_checks.py` into
 `workbench/case_scoring.py`, because the Lab's draft test run now scores answers
 with them too. `library_checks.py` imports the names it uses, and
-`evaluations/test_shared_rules.py` asserts that it uses that one copy.
+`evaluations/tests/test_shared_rules.py` asserts that it uses that one copy.
 
 The code can only be shared in one direction. The Lab image contains only
 `workbench/`, while `evaluations/` already puts `workbench/` on `sys.path`
@@ -368,7 +368,7 @@ also touches `hosted-agents/<name>/` and the lists that name it:
 
 Silent drift is already caught. `test_agent_templates.py` asserts
 `set(TEMPLATES) == TEMPLATE_IDS` and `set(TEMPLATE_METADATA) == set(TEMPLATES)`,
-and `evaluations/test_scorecards.py` checks the `readiness` marking against the
+and `evaluations/tests/test_scorecards.py` checks the `readiness` marking against the
 recorded sign-offs. The cost today is the number of edits, not unnoticed errors.
 
 ### Shared home

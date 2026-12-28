@@ -48,7 +48,7 @@ python evaluations\run.py --profile support-escalation
 python evaluations\run.py --profile auto-route
 python evaluations\library_checks.py validate
 python evaluations\scorecards.py check
-python -m unittest discover -s evaluations -p 'test_*.py' -v
+python -m unittest discover -s evaluations/tests -t evaluations -p 'test_*.py' -v
 ```
 
 These commands validate acceptance-case structure only. They don't run a
@@ -60,7 +60,7 @@ python -m unittest discover -s hosted-agents -p 'test_bundle.py' -v
 ```
 
 Without the evaluation dependencies, the real SDK contract tests are skipped.
-With the pinned dependencies, [test_sdk_contract.py](test_sdk_contract.py)
+With the pinned dependencies, [test_sdk_contract.py](tests/test_sdk_contract.py)
 uses real SDK serialization with **in-memory transports and fake credentials**,
 not Azure. These offline tests need no deployment, credential acquisition,
 endpoint invocation, cloud mutation, or live grading. A green offline run

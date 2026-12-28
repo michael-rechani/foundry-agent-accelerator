@@ -44,7 +44,8 @@ hashes for the existing pins, run
 
 Put `test_*.py` files in the owning component's `tests/` directory rather
 than beside production modules. This applies to `workbench/`, `hosted-agents/`,
-`addons/`, `cost-comparison/`, `scripts/terraform/`, and `.github/scripts/`.
+`addons/`, `cost-comparison/`, `evaluations/`, `scripts/terraform/`, and
+`.github/scripts/`.
 Run each suite separately from the repo root so the component's modules are on
 the import path (replace `addons` with the component you want to test):
 
@@ -54,7 +55,6 @@ python -m unittest discover -s addons/tests -t addons -p 'test_*.py' -v
 
 For the Workbench, use the [local development instructions](workbench/README.md#local-development);
 `python -m pytest --collect-only workbench/tests` also works if pytest is installed.
-The legacy tests in `evaluations/` remain next to their modules for now.
 
 ## What the maintainers check
 

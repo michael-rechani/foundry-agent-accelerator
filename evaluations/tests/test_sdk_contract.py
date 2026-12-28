@@ -23,7 +23,7 @@ except ImportError:
 else:
     SDK_AVAILABLE = True
 
-LOCK = Path(__file__).resolve().parent / "requirements.lock"
+LOCK = Path(__file__).resolve().parents[1] / "requirements.lock"
 
 
 def sdk_version_mismatch():

@@ -362,7 +362,7 @@ account before multi-role use.
   serves `templates`, `draft_mode`, and derived `facets`; `agent_templates/catalog.py`
   appends the standard **Result / Why / What to check / Next step** answer
   layout. Readiness (`Not yet reviewed` vs human-signed `Reviewed`) is checked
-  by `evaluations/test_scorecards.py`. `GET /api/agent-scorecards` serves
+  by `evaluations/tests/test_scorecards.py`. `GET /api/agent-scorecards` serves
   offline-generated `workbench/agent_scorecards.json` (`evaluations/scorecards.py`),
   fingerprinted against instructions and test inputs so stale scorecards fail CI.
 - **Immutability:** Later Lab deployments do not mutate already-published

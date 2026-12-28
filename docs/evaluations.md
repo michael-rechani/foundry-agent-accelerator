@@ -85,7 +85,7 @@ python -m venv evaluations\.venv
 $python = Join-Path $PWD 'evaluations\.venv\Scripts\python.exe'
 & $python -m pip install -r evaluations\requirements.txt
 & $python -m pip check
-& $python -m unittest discover -s evaluations -p 'test_*.py' -v
+& $python -m unittest discover -s evaluations/tests -t evaluations -p 'test_*.py' -v
 ```
 
 This isolated environment pins `azure-ai-projects==2.12.0` and `openai==3.71.0`
@@ -335,7 +335,7 @@ record prompts and replies.
 
 ### Offline SDK contract
 
-[`evaluations/test_sdk_contract.py`](../evaluations/test_sdk_contract.py)
+[`evaluations/tests/test_sdk_contract.py`](../evaluations/tests/test_sdk_contract.py)
 tests the pinned Projects `2.12.0` and OpenAI `3.71.0` clients against
 recorded HTTP responses: GA `project.evaluators.create_version(...)`, inline
 eval/run payloads, pagination, wire deserialization (`modelName`/`modelVersion`/

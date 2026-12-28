@@ -1,6 +1,6 @@
 """Pins that the offline tools use the Lab's one copy of each shared rule, not a second that can drift.
 
-workbench/test_library_rules.py holds the same cases for the Lab's side. The Lab's code can't be
+workbench/tests/test_library_rules.py holds the same cases for the Lab's side. The Lab's code can't be
 imported here, because this job installs only the evaluation dependencies.
 """
 import json
