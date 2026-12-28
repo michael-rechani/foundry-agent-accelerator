@@ -3,6 +3,7 @@ import { CircleCheck } from 'lucide-react'
 import {
   NOT_MEASURED,
   dateLabel,
+  dollars,
   isSampleReport,
   modeWords,
   percent,
@@ -30,6 +31,7 @@ import {
   agentName,
   caseOutcomes,
   confidenceFor,
+  isBlockedReason,
   latencyRows,
   modelSegments,
   originLabels,
@@ -48,6 +50,8 @@ import {
 import { ReportPanels } from './ReportPanels'
 
 const FIRST_CASES = 6
+const isQuickCheck = (report: ExperimentReport) =>
+  report.baseline_config_id === 'foundry-quick-check'
 
 function Header({
   report,
@@ -68,7 +72,7 @@ function Header({
 }) {
   const { setup, comparison, result } = subject
   const setupId = useId()
-  const quickCheck = report.baseline_config_id === 'foundry-quick-check'
+  const quickCheck = isQuickCheck(report)
   const readiness = readinessFor(comparison?.verdict)
   const confidence = confidenceFor(report, result)
   const compared = setup.id !== subject.reference.id
@@ -123,9 +127,8 @@ function Header({
         <div className="ev-readiness">
           <p className="ev-readiness-label">Quick Check — indicative</p>
           <p className="ev-readiness-text">
-            A small live check for an answer or a literal text match. Review the
-            case outcomes below; they do not establish correctness or readiness
-            to ship.
+            A small live check, not a release decision. Review the outcomes
+            below. Investigate missing answers before changing the agent.
           </p>
         </div>
       ) : (
@@ -147,7 +150,13 @@ function Header({
   )
 }
 
-function Tiles({ subject }: { subject: Subject }) {
+function Tiles({
+  subject,
+  quickCheck,
+}: {
+  subject: Subject
+  quickCheck: boolean
+}) {
   const list = tiles(subject.result, subject.comparison)
   const partial = list.some((item) => item.value === null)
   return (
@@ -163,7 +172,15 @@ function Tiles({ subject }: { subject: Subject }) {
                   ? 'speed'
                   : 'cost'
             }
-            label={item.label}
+            label={
+              quickCheck
+                ? {
+                    quality: 'Checks passed',
+                    speed: 'Reply time',
+                    cost: 'Estimated token cost',
+                  }[item.key]
+                : item.label
+            }
             tone={
               item.key === 'quality'
                 ? 'teal'
@@ -181,8 +198,16 @@ function Tiles({ subject }: { subject: Subject }) {
                 </span>
               )
             }
-            unit={item.unit}
-            note={item.note}
+            unit={
+              quickCheck && item.key === 'quality'
+                ? `of ${subject.result?.case_count ?? 0} attempted`
+                : item.unit
+            }
+            note={
+              quickCheck && item.key === 'speed'
+                ? 'Measured for returned answers'
+                : item.note
+            }
             caption={item.delta}
             pill={
               item.pill && (
@@ -387,6 +412,75 @@ function passedDetail(total: number) {
   return `${total.toLocaleString('en-US')} ${total === 1 ? 'question was' : 'questions were'} asked across all runs and none were missed.`
 }
 
+function quickCheckStatus(reason: string | undefined) {
+  if (!reason) return 'Passed'
+  if (isBlockedReason(reason)) return 'Content filter'
+  if (reason === 'the agent did not answer in time') return 'Timed out'
+  if (reason === 'the agent gave no complete answer') return 'Incomplete reply'
+  if (reason === 'the agent could not be reached') return 'Request failed'
+  if (reason === 'the answer was empty') return 'Empty answer'
+  return 'Did not match'
+}
+
+function QuickCheckCases({ subject }: { subject: Subject }) {
+  const result = subject.result
+  return (
+    <section aria-labelledby="ev-quick-cases">
+      <h3 id="ev-quick-cases">Question outcomes</h3>
+      <p className="ev-quiet">
+        Answer present checks for a reply. Answer contains checks for literal
+        text, not correctness. A blocked or incomplete request is not an answer
+        mismatch. The Lab does not retain question or answer text.
+      </p>
+      {result?.case_measurements?.length ? (
+        <ol className="ev-cases">
+          {result.case_measurements.map((item, index) => {
+            const reason = result.failed_cases.find(
+              (failure) => failure.case_id === item.case_id,
+            )?.reason
+            const measurements = [
+              item.latency_s == null
+                ? 'Reply time unavailable'
+                : `${seconds(item.latency_s)} measured`,
+              item.cost_usd == null
+                ? 'Cost unavailable'
+                : `${dollars(item.cost_usd)} estimated`,
+            ].join(' · ')
+            const tokens =
+              item.input_tokens == null || item.output_tokens == null
+                ? 'Token counts unavailable'
+                : `Reported tokens: ${item.input_tokens.toLocaleString()} input, ${item.output_tokens.toLocaleString()} output`
+            return (
+              <li key={item.case_id}>
+                <details className="ev-case">
+                  <summary>
+                    <span className="ev-case-id">Question {index + 1}</span>
+                    <span className="ev-case-kind">{item.category}</span>
+                    <span
+                      className={`ev-status${reason ? ' ev-status-blocked' : ''}`}
+                    >
+                      {quickCheckStatus(reason)}
+                    </span>
+                  </summary>
+                  <div className="ev-case-body">
+                    <p>{measurements}</p>
+                    <p>{tokens}</p>
+                    {reason && <p>{reason}</p>}
+                  </div>
+                </details>
+              </li>
+            )
+          })}
+        </ol>
+      ) : (
+        <p className="ev-quiet">
+          Per-question measurements are unavailable for this report.
+        </p>
+      )}
+    </section>
+  )
+}
+
 function Cases({ subject }: { subject: Subject }) {
   const [all, setAll] = useState(false)
   const outcomes = caseOutcomes(subject.result?.failed_cases ?? [])
@@ -473,6 +567,7 @@ export function Scorecard({
   onSetup: (id: string) => void
 }) {
   const subject = subjectOf(report, setupId)
+  const quickCheck = isQuickCheck(report)
   const setups = report.configs.filter(
     (config) => config.id !== subject.reference.id,
   )
@@ -494,18 +589,24 @@ export function Scorecard({
         setups={setups}
         onSetup={onSetup}
       />
-      <Tiles subject={subject} />
-      <section className="ev-charts" aria-label="Charts">
-        <PassRateTrend report={report} subject={subject} />
-        <ReplyTime subject={subject} />
-        <Kinds
-          rows={kinds}
-          compared={subject.comparison !== null}
-          wide={!hasModels}
-        />
-        <ModelsAnswered subject={subject} />
-      </section>
-      <Cases subject={subject} />
+      <Tiles subject={subject} quickCheck={quickCheck} />
+      {quickCheck ? (
+        <QuickCheckCases subject={subject} />
+      ) : (
+        <>
+          <section className="ev-charts" aria-label="Charts">
+            <PassRateTrend report={report} subject={subject} />
+            <ReplyTime subject={subject} />
+            <Kinds
+              rows={kinds}
+              compared={subject.comparison !== null}
+              wide={!hasModels}
+            />
+            <ModelsAnswered subject={subject} />
+          </section>
+          <Cases subject={subject} />
+        </>
+      )}
       <ReportPanels report={report} subject={subject} kinds={kinds} />
     </article>
   )

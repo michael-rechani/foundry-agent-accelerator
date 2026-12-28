@@ -337,7 +337,8 @@ export function EvaluateAgentView({
       : []),
   ]
   const agent: EvaluateAgent | undefined =
-    list.find((item) => item.id === pickedAgent) ?? list[0]
+    list.find((item) => item.id === pickedAgent) ??
+    (pickedAgent.startsWith('foundry:') ? undefined : list[0])
   const foundry = agent?.kind === 'foundry'
   const foundryName = foundry ? agent.label : ''
   const foundryRecord = foundryAgents.value?.find(
@@ -492,6 +493,11 @@ export function EvaluateAgentView({
                           setStartError('')
                         }}
                       >
+                        {!agent && (
+                          <option value="" disabled>
+                            Choose an agent
+                          </option>
+                        )}
                         {list.some((item) => item.kind === 'library') && (
                           <optgroup label="Library agents">
                             {list
@@ -678,7 +684,9 @@ export function EvaluateAgentView({
                     <Problem text={testSets.error} onRetry={testSets.retry} />
                   ) : !testSets.value ? (
                     <p className="exp-quiet" role="status">
-                      Loading test sets&hellip;
+                      {foundry
+                        ? 'Checking whether this version can run…'
+                        : 'Loading test sets…'}
                     </p>
                   ) : !sets.length ? (
                     <p className="exp-quiet">
@@ -727,6 +735,13 @@ export function EvaluateAgentView({
                     </span>
                     Write your questions
                   </h2>
+                  {foundry && (
+                    <p className="eval-hint">
+                      This check can show answer matches, reply times and
+                      reported usage. It does not inspect tool actions or
+                      internal traces.
+                    </p>
+                  )}
                   <div className="eval-field">
                     <label htmlFor={questionsId} className="visually-hidden">
                       Your own test questions
@@ -883,7 +898,7 @@ export function EvaluateAgentView({
                 </button>
                 <span className="eval-hint">
                   {foundry
-                    ? 'Use non-sensitive questions. The deployed agent can use its configured tools.'
+                    ? 'Use non-sensitive questions with an agent approved for testing. Its configured tools can run.'
                     : 'You can stop a run at any time.'}
                 </span>
               </div>

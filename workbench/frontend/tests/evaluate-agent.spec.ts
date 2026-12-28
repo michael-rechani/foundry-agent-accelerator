@@ -53,6 +53,7 @@ for (const mode of ['light', 'dark']) {
   }, testInfo) => {
     await seedAppearance(page, { mode, accent: 'azure' })
     const target = 'foundry:sample-travel@2'
+    const timedOut = mode === 'dark'
     const result = labReport()
     const marker = 'foundry-quick-check'
     result.baseline_config_id = marker
@@ -78,16 +79,31 @@ for (const mode of ['light', 'dark']) {
         pass_rate: { mean: 0, min: 0, max: 0, per_repeat: [0] },
         category_pass_rates: { 'Answer contains': 0 },
         judge_score: null,
-        latency_s: { p50: 2.4, p95: 2.4, first_reply_p50: null },
+        latency_s: timedOut
+          ? null
+          : { p50: 2.4, p95: 2.4, first_reply_p50: null },
         cold_start_s: null,
-        tokens: { input_mean: 1200, output_mean: 100 },
-        cost_per_100_conversations_usd: 0.064,
+        tokens: timedOut ? null : { input_mean: 1200, output_mean: 100 },
+        cost_per_100_conversations_usd: timedOut ? null : 0.064,
+        case_measurements: [
+          {
+            case_id: 'your-question-1',
+            category: 'Answer contains',
+            repeat: 1,
+            latency_s: timedOut ? null : 2.4,
+            input_tokens: timedOut ? null : 1200,
+            output_tokens: timedOut ? null : 100,
+            cost_usd: timedOut ? null : 0.00064,
+          },
+        ],
         failed_cases: [
           {
             case_id: 'your-question-1',
             category: 'Answer contains',
             repeat: 1,
-            reason: 'the expected point was not found',
+            reason: timedOut
+              ? 'the agent did not answer in time'
+              : 'the expected point was not found',
           },
         ],
         router_picks: null,
@@ -160,6 +176,24 @@ for (const mode of ['light', 'dark']) {
     await expect(
       page.getByText('Answer contains', { exact: true }).first(),
     ).toBeVisible()
+    const outcome = page.getByText(timedOut ? 'Timed out' : 'Did not match', {
+      exact: true,
+    })
+    await expect(outcome).toBeVisible()
+    await outcome.click()
+    await expect(
+      page.getByText(
+        timedOut
+          ? 'Token counts unavailable'
+          : 'Reported tokens: 1,200 input, 100 output',
+      ),
+    ).toBeVisible()
+    await expect(
+      page.getByText('Estimated token cost', { exact: true }),
+    ).toBeVisible()
+    await expect(
+      page.getByText('Pass rate of each repeat', { exact: true }),
+    ).toHaveCount(0)
     await expect(
       page.getByText('The results below cover only what finished.', {
         exact: false,

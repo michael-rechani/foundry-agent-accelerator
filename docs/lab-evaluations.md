@@ -37,10 +37,23 @@ outcomes; an in-flight question may already have incurred cost.
 
 The scorecard reads **Quick Check — indicative**, names `agent@version`, and describes
 the checks as **Answer present** or **Answer contains** (case-insensitive literal text).
-Neither check measures correctness or readiness to ship. Questions, expected text and
+Neither check measures correctness or readiness to ship. The per-question view distinguishes
+text mismatches, content filters, incomplete replies, timeouts and request failures. A
+failure to get a reply is not evidence that an answer was wrong. The Lab can show measured
+reply time and estimated cost from reported tokens; it does not inspect tool actions or
+internal traces. Questions, expected text and
 replies are not saved in Lab reports or logs. These guarantees do not cover an agent's
 own services or logs. Live confirmation of permissions and pinned invocation requires
 an approved smoke test (tracked in [#895](https://github.com/michael-rechani/foundry-agent-accelerator/issues/895)).
+
+For that smoke test, use the reviewed build in the private Lab with evaluations
+enabled and at least two turns available. Pick a non-latest released version of an
+approved, priced Prompt agent with no tools and a recognizable version-specific
+reply. Send one harmless question and verify the version-specific reply by putting a
+non-sensitive marker in **Expected point**. Confirm the scorecard names the pinned
+version, reports the literal check and shows estimated token cost. If testing Stop live,
+use a second short run and stop while it is active; a call already in flight may be
+billed. Do not create an agent, change permissions or open a public route for this test.
 
 ## Settings
 
