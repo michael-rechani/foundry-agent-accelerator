@@ -1,5 +1,6 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { guidedReview } from './fixtures'
+import { seedAppearance } from './helpers/appearance'
 import { openWorkspace } from './helpers/chat-lab'
 import {
   blockedByFilter,
@@ -27,6 +28,7 @@ async function shot(page: Page, testInfo: TestInfo, name: string) {
   await page.screenshot({
     path: `${folder}/${name}.png`,
     fullPage: true,
+    animations: 'disabled',
   })
   void testInfo
 }
@@ -44,6 +46,173 @@ async function openEvaluateView(page: Page, options: EvaluateMock = {}) {
 
 const start = (page: Page) =>
   page.getByRole('button', { name: 'Start evaluation' })
+
+for (const mode of ['light', 'dark']) {
+  test(`Foundry Quick Check selects a pinned version and shows a stopped scorecard (${mode})`, async ({
+    page,
+  }, testInfo) => {
+    await seedAppearance(page, { mode, accent: 'azure' })
+    const target = 'foundry:sample-travel@2'
+    const result = labReport()
+    const marker = 'foundry-quick-check'
+    result.baseline_config_id = marker
+    result.configs[0].id = marker
+    result.configs[0].label = 'sample-travel@2'
+    result.configs[0].agent = 'sample-travel@2'
+    result.configs[0].model = 'gpt-4.1-mini'
+    result.configs[0].tools = []
+    result.configs[0].instructions_version = null
+    result.title = 'sample-travel@2: Quick Check — indicative'
+    result.created_at = '2026-12-20T09:00:04Z'
+    result.dataset = {
+      id: 'lab-custom-run-1',
+      fingerprint: null,
+      case_count: 1,
+      categories: { 'Answer contains': 1 },
+    }
+    result.results = [
+      {
+        config_id: marker,
+        repeats: 1,
+        case_count: 1,
+        pass_rate: { mean: 0, min: 0, max: 0, per_repeat: [0] },
+        category_pass_rates: { 'Answer contains': 0 },
+        judge_score: null,
+        latency_s: { p50: 2.4, p95: 2.4, first_reply_p50: null },
+        cold_start_s: null,
+        tokens: { input_mean: 1200, output_mean: 100 },
+        cost_per_100_conversations_usd: 0.064,
+        failed_cases: [
+          {
+            case_id: 'your-question-1',
+            category: 'Answer contains',
+            repeat: 1,
+            reason: 'the expected point was not found',
+          },
+        ],
+        router_picks: null,
+      },
+    ]
+    result.notes = [
+      'Checks used: answer contains (literal text): 1; answer present: 0.',
+    ]
+    const active = run({
+      agent: target,
+      testSetId: 'custom',
+      progress: { done: 1, total: 2 },
+      capUsd: 1,
+      spentUsd: 0.00064,
+    })
+    const mock = await openEvaluateView(page, {
+      foundryAgents: [
+        { name: 'sample-travel', kind: 'prompt', latestVersion: '3' },
+        { name: 'sample-hosted', kind: 'hosted', latestVersion: '1' },
+      ],
+      foundryVersions: [
+        { version: '3', kind: 'prompt', model: 'gpt-4.1' },
+        { version: '2', kind: 'prompt', model: 'gpt-4.1-mini' },
+      ],
+      polls: [active],
+    })
+    await expect(page.locator('html')).toHaveAttribute('data-theme', mode)
+    const picker = page.getByLabel('Agent', { exact: true })
+    await expect(
+      picker.locator('optgroup[label="Your Foundry agents"]'),
+    ).toHaveCount(1)
+    await picker.selectOption('foundry:sample-travel')
+    const version = page.getByLabel('Foundry version')
+    await expect(version).toHaveValue('3')
+    await version.selectOption('2')
+    await expect(page.getByText(/This is not practice mode/)).toBeVisible()
+    await expect(page.getByRole('radio')).toHaveCount(0)
+    await page
+      .getByLabel('Your own test questions')
+      .fill('Where can I find the sample itinerary?\nWhat should I bring?')
+    await page
+      .getByLabel('Expected point for question 1 (optional)')
+      .fill('itinerary')
+    const startCheck = page.getByRole('button', { name: 'Start Quick Check' })
+    await expect(startCheck).toBeEnabled()
+    await shot(page, testInfo, `quick-check-picker-${mode}`)
+    await startCheck.click()
+    await expect(
+      page.getByRole('heading', { name: 'Quick Check for sample-travel@2' }),
+    ).toBeVisible()
+    await expect(
+      page.getByRole('progressbar', { name: 'Test cases checked' }),
+    ).toHaveAttribute('value', '1')
+    await shot(page, testInfo, `quick-check-running-${mode}`)
+    await page.route('**/api/evaluate/runs/run-1/stop', async (route) => {
+      mock.stops++
+      await page.route('**/api/evaluate/runs/run-1', (poll) =>
+        poll.fulfill({ json: { ...active, state: 'stopped', report: result } }),
+      )
+      await route.fulfill({ json: { state: 'stopped' } })
+    })
+    await page.getByRole('button', { name: 'Stop', exact: true }).click()
+    await expect(page.getByText('Quick Check — indicative')).toBeVisible()
+    await expect(page.getByText('Ready to ship', { exact: true })).toHaveCount(
+      0,
+    )
+    await expect(
+      page.getByRole('heading', { name: 'sample-travel@2', exact: true }),
+    ).toBeVisible()
+    await expect(
+      page.getByText('Answer contains', { exact: true }).first(),
+    ).toBeVisible()
+    await expect(
+      page.getByText('The results below cover only what finished.', {
+        exact: false,
+      }),
+    ).toBeVisible()
+    await shot(page, testInfo, `quick-check-results-${mode}`)
+    expect(mock.stops).toBe(1)
+    expect(mock.starts).toEqual([
+      {
+        agent: target,
+        testSetId: 'custom',
+        customQuestions: [
+          {
+            question: 'Where can I find the sample itinerary?',
+            expectedPoint: 'itinerary',
+          },
+          'What should I bring?',
+        ],
+      },
+    ])
+  })
+
+  test(`Foundry discovery permission errors can be retried without blocking library agents (${mode})`, async ({
+    page,
+  }, testInfo) => {
+    await seedAppearance(page, { mode, accent: 'azure' })
+    await openWorkspace(page)
+    const mock = await mockEvaluate(page)
+    const pattern = '**/api/evaluate/agents?source=foundry'
+    await page.route(pattern, (route) =>
+      route.fulfill({
+        status: 403,
+        json: {
+          error: {
+            code: 'foundry_permission_missing',
+            message:
+              'The Lab identity cannot read agents in the connected project. Ask your Lab admin to check that the identity has Foundry User access on that project, then retry.',
+          },
+        },
+      }),
+    )
+    await openEvaluate(page)
+    await expect(page.getByRole('alert')).toContainText('Foundry User access')
+    await expect(start(page)).toBeEnabled()
+    await shot(page, testInfo, `quick-check-error-${mode}`)
+    await page.unroute(pattern)
+    await page.getByRole('button', { name: 'Reload Foundry agents' }).click()
+    await expect(
+      page.getByText(/No agents in the connected Foundry project/),
+    ).toBeVisible()
+    expect(mock.starts).toEqual([])
+  })
+}
 
 test('an imported blueprint can be selected as an instructions-only test', async ({
   page,

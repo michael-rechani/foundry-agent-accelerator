@@ -70,6 +70,17 @@ export function recordedResponse(
       })),
     })
   }
+  if (method === 'GET' && path === '/api/evaluate/agents?source=foundry')
+    return Response.json(
+      {
+        error: {
+          code: 'foundry_not_connected',
+          message:
+            'The guided tour uses recordings and has no connected project. Open the private Lab to check a deployed agent.',
+        },
+      },
+      { status: 409 },
+    )
   if (method === 'GET' && path.startsWith('/api/tour/evaluate/')) {
     const id = path.slice('/api/tour/evaluate/'.length)
     const evaluation = data.find((agent) => agent.id === id)?.evaluation

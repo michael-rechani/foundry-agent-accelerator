@@ -15,6 +15,7 @@ import lab_evaluations as lab
 from agent_creation import CreationSettings
 from app import Settings, create_app
 from experiments_api import experiments_router, validate_report
+from foundry_reference import FoundryDiscoveryError
 from log_capture import CapturedLabLogs
 from model_budget import ModelBudgetWait
 from usage_limits import UsageLimits
@@ -57,7 +58,7 @@ class Harness(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
         self.calls = []
 
     def build(self, *, turn=None, enabled=True, paused=False, cap=1.0, limits=None, sleep=None,
-              deployment="gpt-4.1-mini", durable_store=None):
+              deployment="gpt-4.1-mini", durable_store=None, foundry_gateway=None):
         settings = Settings("private", ENDPOINT, ("testserver",), ("https://testserver",), paused=paused,
                             lab_evaluations_enabled=enabled, lab_evaluation_cap_usd=cap)
 
@@ -75,7 +76,7 @@ class Harness(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
             settings, list_agents=list_agents, resolve_agent=resolve_agent, turn=turn or default_turn,
             deployment_for=lambda agent: deployment, uses_tools=lambda agent: bool(agent.get("tools")),
             limits=limits or self.limits, directory=self.folder.name, sleep=sleep or (lambda seconds: asyncio.sleep(0)),
-            durable_store=durable_store)
+            durable_store=durable_store, foundry_gateway=foundry_gateway)
         application = FastAPI()
 
         @application.middleware("http")
@@ -100,6 +101,104 @@ class Harness(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
                 return body
             await asyncio.sleep(0.01)
         self.fail("the run did not finish")
+
+
+class FoundryQuickCheckTests(Harness):
+    def gateway(self, model="gpt-4.1-mini"):
+        gateway = Mock()
+        gateway.list_agent_versions = AsyncMock(return_value=[
+            {"version": "3", "kind": "prompt", "model": "gpt-4.1", "uses_tools": False},
+            {"version": "2", "kind": "prompt", "model": model, "uses_tools": False},
+            {"version": "1", "kind": "hosted", "model": None, "uses_tools": False},
+        ])
+        gateway.quick_check_agent = AsyncMock(return_value=("completed", MARKER, {
+            "input_tokens": 1200, "output_tokens": 100, "reported_model": "gpt-4.1-mini",
+        }))
+        return gateway
+
+    async def test_only_custom_checks_on_the_pinned_version_and_no_text_saved(self):
+        gateway = self.gateway()
+        client = self.build(foundry_gateway=gateway, deployment="unpriced-default")
+        versions = await client.get("/api/evaluate/agents", params={"source": "foundry", "agent": "sample"})
+        self.assertEqual(versions.json()[1], {"version": "2", "kind": "prompt", "model": "gpt-4.1-mini"})
+        target = "foundry:sample@2"
+        offered = await client.get("/api/evaluate/test-sets", params={"agent": target})
+        self.assertEqual([item["id"] for item in offered.json()], ["custom"])
+        self.assertEqual((await self.start(client, target)).status_code, 400)
+        with self.assertLogs("uvicorn.error") as logs:
+            started = await self.start(client, target, "custom", customQuestions=[
+                {"question": QUESTION, "expectedPoint": "private-expected-point"},
+                "A second question",
+            ])
+            self.assertEqual(started.status_code, 202, started.text)
+            done = await self.finished(client, started.json()["runId"])
+        self.assertEqual(done["state"], "done")
+        gateway.quick_check_agent.assert_any_await("sample", "2", QUESTION, max_output_tokens=500)
+        self.assertEqual([call.args[1] for call in gateway.quick_check_agent.await_args_list], ["2", "2"])
+        report = done["report"]
+        self.assertIn("sample@2", report["title"])
+        self.assertEqual(report["baseline_config_id"], "foundry-quick-check")
+        self.assertEqual(report["dataset"]["categories"], {"Answer contains": 1, "Answer present": 1})
+        self.assertEqual(report["results"][0]["pass_rate"]["mean"], 0.5)
+        for text in (QUESTION, MARKER, "private-expected-point"):
+            for payload in (saved_text(self.folder.name), str(done), str(logs.output)):
+                self.assertNotIn(text, payload)
+        self.assertEqual(self.calls, [])
+
+    async def test_unknown_price_and_unpinnable_versions_are_refused_before_invocation(self):
+        gateway = self.gateway("unpriced-model")
+        client = self.build(foundry_gateway=gateway)
+        for version, status, code in (("2", 409, "no_list_price"), ("1", 409, "foundry_version_unsupported"),
+                                      ("9", 404, "foundry_agent_missing")):
+            response = await self.start(client, f"foundry:sample@{version}", "custom", customQuestions=["Test?"])
+            self.assertEqual((response.status_code, response.json()["error"]["code"]), (status, code))
+        self.assertEqual(self.limits.remaining("anonymous"), 200)
+        gateway.quick_check_agent.assert_not_awaited()
+
+    async def test_unpriceable_reported_usage_stops_before_next_question(self):
+        gateway = self.gateway()
+        gateway.quick_check_agent.return_value[2]["reported_model"] = "unlisted-served-model"
+        client = self.build(foundry_gateway=gateway)
+        started = await self.start(client, "foundry:sample@2", "custom", customQuestions=["First?", "Second?"])
+        done = await self.finished(client, started.json()["runId"])
+        self.assertEqual((done["state"], done["stopReason"], done["spentUsd"]), ("stopped", "unpriced_usage", None))
+        self.assertEqual(done["unknownCostQuestions"], 1)
+        gateway.quick_check_agent.assert_awaited_once()
+
+    async def test_discovery_permission_error_keeps_the_library_list_available(self):
+        gateway = self.gateway()
+        gateway.list_project_agents = AsyncMock(side_effect=FoundryDiscoveryError("foundry_permission_missing"))
+        client = self.build(foundry_gateway=gateway)
+        refused = await client.get("/api/evaluate/agents", params={"source": "foundry"})
+        self.assertEqual((refused.status_code, refused.json()["error"]["code"]), (403, "foundry_permission_missing"))
+        self.assertIn("Foundry User access", refused.json()["error"]["message"])
+        self.assertEqual((await client.get("/api/evaluate/agents")).json()[0]["id"], AGENT["id"])
+
+    async def test_stop_cancels_pinned_invocation_and_keeps_completed_checks(self):
+        gateway = self.gateway()
+        active, cancelled = asyncio.Event(), asyncio.Event()
+        first = gateway.quick_check_agent.return_value
+
+        async def turn(name, version, prompt, **options):
+            if prompt == "First?":
+                return first
+            active.set()
+            try:
+                await asyncio.Future()
+            finally:
+                cancelled.set()
+
+        gateway.quick_check_agent.side_effect = turn
+        client = self.build(foundry_gateway=gateway)
+        started = await self.start(client, "foundry:sample@2", "custom", customQuestions=["First?", "Second?", "Third?"])
+        run_id = started.json()["runId"]
+        await asyncio.wait_for(active.wait(), 2)
+        self.assertEqual((await client.post(f"/api/evaluate/runs/{run_id}/stop")).status_code, 200)
+        done = await self.finished(client, run_id)
+        self.assertTrue(cancelled.is_set())
+        self.assertEqual((done["state"], done["progress"]["done"], done["unknownCostQuestions"]), ("stopped", 1, 1))
+        self.assertEqual(done["report"]["configs"][0]["agent"], "sample@2")
+        self.assertEqual(gateway.quick_check_agent.await_count, 2)
 
 
 class ReadTests(Harness):

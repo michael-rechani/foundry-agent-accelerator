@@ -7,6 +7,8 @@ import re
 import time
 from contextlib import contextmanager
 
+from azure.core.exceptions import AzureError
+
 from agent_runtime.mcp_client import (
     AI_GATEWAY_DEFAULT_SCOPE,
     build_async_bearer_token_provider,
@@ -14,6 +16,7 @@ from agent_runtime.mcp_client import (
     validate_token_scope,
 )
 from agent_runtime.router_context import log_lab_routing
+from foundry_reference import FoundryDiscoveryError, PROJECT_AGENT_NAME, PROJECT_AGENT_VERSION
 from intent_router import (
     TRIAGE_MAX_OUTPUT_TOKENS,
     TRIAGE_PIN_COOLDOWN_SECONDS,
@@ -46,6 +49,9 @@ WARM_READY_STATES = {"active", "idle"}
 # A new session can't fix these: sign-in and permission errors, timeouts, and rate limits.
 SESSION_RETRY_EXCLUDED_STATUSES = {401, 403, 408, 429, 504}
 REPLY_BULLET = re.compile(r"^[ \t]*[-*+][ \t]+(\S[^\r\n]*)", re.MULTILINE)
+AGENT_DISCOVERY_TTL = 60
+AGENT_DISCOVERY_TIMEOUT = 10
+AGENT_DISCOVERY_CACHE_SIZE = 128
 
 
 @contextmanager
@@ -199,6 +205,18 @@ def routed_agent_version(record):
     return str(version) if version else None
 
 
+def _project_agent_version(version):
+    definition = _field(version, "definition")
+    model = _field(definition, "model")
+    kind = _field(definition, "kind")
+    return {
+        "version": str(_field(version, "version") or ""),
+        "kind": kind if kind in ("prompt", "hosted") else "unsupported",
+        "model": model if isinstance(model, str) and model else None,
+        "uses_tools": bool(_field(definition, "tools")),
+    }
+
+
 class FoundryGateway:
     def __init__(
         self,
@@ -234,6 +252,8 @@ class FoundryGateway:
         self._triage_pin_resume_at = 0.0
         self._warming = {}
         self._discarding = set()
+        self._agent_discovery = {}
+        self._agent_discovery_lock = asyncio.Lock()
 
     async def check(self, agents, timings=None):
         """Sign in, then read each agent. `timings` gets the step in progress, durations (ms), and per-agent results."""
@@ -291,6 +311,69 @@ class FoundryGateway:
             self._ensure_transport()
             self._project = AIProjectClient(endpoint=self.settings.endpoint, credential=self._credential, allow_preview=True)
         return self._project
+
+    async def _discover(self, key, load):
+        async with self._agent_discovery_lock:
+            cached = self._agent_discovery.get(key)
+            if cached and cached[0] > time.monotonic():
+                return cached[1]
+            try:
+                async with asyncio.timeout(AGENT_DISCOVERY_TIMEOUT):
+                    result = await load()
+            except (AzureError, TimeoutError) as problem:
+                status = getattr(problem, "status_code", None)
+                code = ("foundry_permission_missing" if status in (401, 403)
+                        else "foundry_agent_missing" if status == 404 and key
+                        else "foundry_discovery_unavailable")
+                LOGGER.warning(json.dumps({"event": "workbench_foundry_discovery_failed", "code": code,
+                                           "error_type": type(problem).__name__}))
+                raise FoundryDiscoveryError(code) from None
+            if key not in self._agent_discovery and len(self._agent_discovery) >= AGENT_DISCOVERY_CACHE_SIZE:
+                del self._agent_discovery[next(iter(self._agent_discovery))]
+            self._agent_discovery[key] = (time.monotonic() + AGENT_DISCOVERY_TTL, result)
+            return result
+
+    async def list_project_agents(self):
+        async def load():
+            agents = []
+            async for item in self._review_project().agents.list(logging_enable=False):
+                name = _field(item, "name")
+                if not isinstance(name, str) or not PROJECT_AGENT_NAME.fullmatch(name):
+                    continue
+                latest = _project_agent_version(_field(_field(item, "versions"), "latest"))
+                agents.append({"name": name, "latestVersion": latest["version"], "kind": latest["kind"]})
+            return sorted(agents, key=lambda agent: agent["name"].casefold())
+
+        return await self._discover("", load)
+
+    async def list_agent_versions(self, name):
+        if not PROJECT_AGENT_NAME.fullmatch(name):
+            raise FoundryDiscoveryError("foundry_agent_missing")
+
+        async def load():
+            versions = []
+            async for item in self._review_project().agents.list_versions(
+                agent_name=name, include_drafts=False, logging_enable=False,
+            ):
+                version = _project_agent_version(item)
+                if not _field(item, "draft") and PROJECT_AGENT_VERSION.fullmatch(version["version"]):
+                    versions.append(version)
+            return versions
+
+        return await self._discover(name, load)
+
+    async def quick_check_agent(self, name, version, prompt, *, max_output_tokens):
+        """Call one pinned Prompt agent, without a stored response or client-side tool execution."""
+        client = self._review_project().get_openai_client(
+            timeout=self.settings.timeout, max_retries=0, http_client=self._http_client,
+        )
+        response = await client.responses.create(
+            input=prompt, store=False, max_output_tokens=max_output_tokens,
+            extra_body={"agent_reference": {"type": "agent_reference", "name": name, "version": version}},
+        )
+        if response_content_filtered(response):
+            raise ContentFilterBlocked()
+        return response.status, _response_text(response, response.output), usage_record(response, agent_name=name)
 
     def _direct_model_client(self, *, timeout):
         """Return the Responses client for direct model calls (library preview and auto-route triage).

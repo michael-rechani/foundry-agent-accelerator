@@ -13,6 +13,35 @@ Running is **off by default**. Until a Lab admin turns it on, every read route b
 These runs use fixed checks, not a Foundry judge model. The separate
 [Foundry evaluation runner](evaluations.md#staging-prerequisites) needs judge access.
 
+## Quick Check a connected Foundry agent
+
+In the private Lab's **Evaluate** page, pick an entry under **Your Foundry agents**,
+select a released Prompt agent version and write up to five non-sensitive questions.
+Each question runs independently through the project's Responses API with a pinned
+`agent_reference` (`name` and `version`) and `store: false`. The Lab does not publish
+anything or run client-side function tools. This is a live call, not a practice run
+or a test of imported instructions. The deployed agent may use its own configured tools.
+
+The Lab managed identity lists agents and versions in its configured project only,
+using existing **Foundry User** access. Successful lists are cached for about a minute.
+Local preview and the recorded tour have no connected project. Hosted versions are
+listed for discovery but are not runnable here: the Lab cannot demonstrate the same
+pinned execution and model-price guarantees for hosted runtimes.
+
+Review the token-cost estimate before starting. The Lab uses the model deployment
+reported by the selected version and refuses a start with `no_list_price` when that
+deployment cannot be priced from the built-in list. A completed answer without priceable
+usage stops further questions. Agent-managed tool charges are not included; the cap is not
+a hard provider-side billing limit. Stop prevents later questions and keeps completed
+outcomes; an in-flight question may already have incurred cost.
+
+The scorecard reads **Quick Check — indicative**, names `agent@version`, and describes
+the checks as **Answer present** or **Answer contains** (case-insensitive literal text).
+Neither check measures correctness or readiness to ship. Questions, expected text and
+replies are not saved in Lab reports or logs. These guarantees do not cover an agent's
+own services or logs. Live confirmation of permissions and pinned invocation requires
+an approved smoke test (tracked in [#895](https://github.com/michael-rechani/foundry-agent-accelerator/issues/895)).
+
 ## Settings
 
 | Environment variable | Meaning |
@@ -83,9 +112,11 @@ All routes need the `X-Workbench-Request: 1` header. Errors look like `{"error":
 | --- | --- |
 | `GET /api/evaluate/status` | `{enabled, paused, perRunCapUsd, budget: {remainingTurns?}, reason?}` |
 | `GET /api/evaluate/agents` | `[{id, label, kind: "library" \| "own", testSetIds}]` |
+| `GET /api/evaluate/agents?source=foundry` | `[{name, kind, latestVersion}]` for the connected project. |
+| `GET /api/evaluate/agents?source=foundry&agent=<name>` | `[{version, kind, model}]` for the selected agent. Both discovery reads can return `foundry_permission_missing` or `foundry_discovery_unavailable`. |
 | `GET /api/evaluate/test-sets?agent=<id>` | `[{id, label, description, caseCount, estimate}]`. `estimate` is `{calls, callsAtMost, usdLikely, usdAtMost}`; dollars are `null` when the model has no list price. `custom` also has `maxQuestions`, `maxQuestionCharacters` and `perQuestion`. |
 | `POST /api/evaluate/runs` | Body `{agent, testSetId, customQuestions?, agentSource?}`. Custom questions may be strings or `{question, expectedPoint?}` objects. For `agent: "imported-blueprint"`, `agentSource` must contain `{name, instructions}`; it is not accepted for other agents. `202 {runId}`, or `400 invalid`, `409 not_enabled`, `409 paused`, `409 no_list_price`, `409 busy`, `429 over_budget`. |
-| `GET /api/evaluate/runs/{runId}` | `{runId, agent, testSetId, state, progress: {done, total}, spentUsd, unknownCostQuestions, unknownCostEstimateUsd, capUsd, startedAt, finishedAt?, stopReason?, message?, report?, error?}`. `state` is `queued`, `running`, `done`, `stopped` or `failed`. `stopReason` is `user`, `cost_cap`, `daily_budget`, `busy` or `unavailable`. `spentUsd` is measured spend only, and `null` when some cost is unknown and none was measured. `unknownCostQuestions` counts questions with no known cost, and `unknownCostEstimateUsd` is the worst-case estimate counted towards the cap for them. |
+| `GET /api/evaluate/runs/{runId}` | `{runId, agent, testSetId, state, progress: {done, total}, spentUsd, unknownCostQuestions, unknownCostEstimateUsd, capUsd, startedAt, finishedAt?, stopReason?, message?, report?, error?}`. `state` is `queued`, `running`, `done`, `stopped` or `failed`. `stopReason` is `user`, `cost_cap`, `daily_budget`, `busy`, `unavailable` or `unpriced_usage`. `spentUsd` is measured spend only, and `null` when some cost is unknown and none was measured. `unknownCostQuestions` counts questions with no known cost, and `unknownCostEstimateUsd` is the worst-case estimate counted towards the cap for them. |
 | `POST /api/evaluate/runs/{runId}/stop` | `{state}`. Only the person who started the run can stop it. The report covers the questions answered so far. |
 | `GET /api/evaluate/runs` | `[{runId, agent, label, state, finishedAt, headline}]`, newest first. |
 | `GET /api/evaluate/trends?agent=<id>&days=<1-365>` | `{source, asOf, agents, points}`. See [Trends](#trends). |
@@ -97,7 +128,8 @@ All routes need the `X-Workbench-Request: 1` header. Errors look like `{"error":
 `GET /api/experiments` and `GET /api/experiments/{id}` now include a Lab run beside the committed reports, with
 `origin: "lab"`; committed reports have `origin: "reference"`. Committed reports are never changed, and a committed id
 always wins over a Lab run with the same id. A Lab report names itself as a run made in this Lab, has the single
-configuration `this-agent`, and has no comparisons.
+configuration `this-agent` (or `foundry-quick-check`), and has no comparisons. For Foundry test sets and starts,
+the `agent` identifier is `foundry:<name>@<version>` and only `custom` is accepted.
 
 A finished run opens as the same agent scorecard the Evaluate page uses: a header with a plain readiness statement,
 three tiles (quality, speed and cost), the cases that did not pass, results by kind of test, and a closed

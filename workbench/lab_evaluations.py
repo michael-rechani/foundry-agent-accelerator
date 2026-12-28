@@ -19,6 +19,7 @@ import math
 import os
 import re
 import secrets
+import time
 import statistics
 import tempfile
 import threading
@@ -37,8 +38,9 @@ from agent_runtime.demo_tools import PROMPT_ONLY_ID
 from agent_templates import TEMPLATES
 from case_scoring import score
 from experiments_api import EvaluationReportsUnavailable, ExperimentReports, ReportError, reports_directory, validate_report
+from foundry_reference import FoundryDiscoveryError, PROJECT_AGENT_NAME, PROJECT_AGENT_VERSION
 from library_preview import MAX_TOOL_ROUNDS
-from model_budget import ModelBudgetWait
+from model_budget import ModelBudgetWait, estimate_input_tokens
 from request_guard import RateGate, RequestRejected, is_content_filter_error, read_json_body, request_allowed
 from usage_limits import Denial, caller_key
 import evaluate_trends
@@ -68,6 +70,8 @@ MAX_UNREACHED_IN_A_ROW = 2
 
 STANDARD, SAMPLES, CUSTOM = "standard", "samples", "custom"
 IMPORTED = "imported-blueprint"
+FOUNDRY_PREFIX = "foundry:"
+FOUNDRY_QUICK_CHECK = "foundry-quick-check"
 RUN_ID = re.compile(r"lab-run-[0-9]{14}-[0-9a-f]{6}\Z")
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]")
 DATE_SUFFIX = re.compile(r"-\d{4}-\d{2}-\d{2}\Z")
@@ -92,7 +96,16 @@ MESSAGES = {
     "evaluation_store_unavailable": "Saved evaluation reports are temporarily unavailable.",
     "forbidden": "Only the person who started a run can stop it.",
     "request_not_allowed": "That request was not allowed.",
+    "foundry_permission_missing": ("The Lab identity cannot read agents in the connected project. Ask your Lab admin "
+                                   "to check that the identity has Foundry User access on that project, then retry."),
+    "foundry_discovery_unavailable": ("The Lab could not read the connected Foundry project. Try again, or ask your "
+                                     "Lab admin to check the project connection if this keeps happening."),
+    "foundry_not_connected": "This is a preview with no connected project. Open the private Lab to check a deployed agent.",
+    "foundry_agent_missing": "This Foundry agent or version is no longer listed. Refresh the picker and select another version.",
+    "foundry_version_unsupported": ("This version cannot be pinned by Quick Check. Choose a deployed Prompt agent version."),
 }
+DISCOVERY_STATUSES = {"foundry_permission_missing": 403, "foundry_discovery_unavailable": 503,
+                      "foundry_not_connected": 409, "foundry_agent_missing": 404, "foundry_version_unsupported": 409}
 
 
 def validate_run_cap(value):
@@ -142,7 +155,7 @@ def is_router(deployment):
     return isinstance(deployment, str) and deployment.lower().startswith("model-router")
 
 
-def run_cost(prices, deployment, records):
+def run_cost(prices, deployment, records, *, require_reported_model=False):
     """The list-price cost of one conversation's calls, or None when any call's model or token counts are missing."""
     if not records:
         return None
@@ -151,7 +164,8 @@ def run_cost(prices, deployment, records):
         input_tokens, output_tokens = record.get("input_tokens"), record.get("output_tokens")
         if not isinstance(input_tokens, int) or not isinstance(output_tokens, int):
             return None
-        rate = resolve_rate(prices["models"], record.get("reported_model") or (None if is_router(deployment) else deployment))
+        fallback = None if require_reported_model or is_router(deployment) else deployment
+        rate = resolve_rate(prices["models"], record.get("reported_model") or fallback)
         if rate is None:
             return None
         cached = record.get("cached_tokens") if isinstance(record.get("cached_tokens"), int) else 0
@@ -223,6 +237,10 @@ def imported_agent(name, instructions):
 
 def test_sets_for(agent, cases_file):
     sets = []
+    if agent.get("foundry"):
+        return [TestSet(CUSTOM, "Quick Check",
+                        "Ask your own questions. Check whether an answer is present or contains text you specify.",
+                        needs_questions=True)]
     if agent.get("simulation"):
         return [TestSet(CUSTOM, "Your own questions",
                         f"Up to {MAX_CUSTOM_QUESTIONS} questions you write, with an optional expected point.",
@@ -243,8 +261,9 @@ def test_sets_for(agent, cases_file):
     return sets
 
 
-def custom_cases(questions):
-    return tuple({"id": f"your-question-{number}", "category": "your questions",
+def custom_cases(questions, *, foundry=False):
+    return tuple({"id": f"your-question-{number}", "category": (
+                      ("Answer contains" if item["expectedPoint"] else "Answer present") if foundry else "your questions"),
                   "prompt": item["question"], "expected_point": item["expectedPoint"], "checks": None}
                  for number, item in enumerate(questions, 1))
 
@@ -379,6 +398,7 @@ def stop_message(reason):
         "daily_budget": "Today's turn budget ran out, so the run stopped. The report covers the questions answered so far.",
         "busy": "The model was too busy, so the run stopped. The report covers the questions answered so far.",
         "unavailable": "The agent could not be reached, so the run stopped. The report covers the questions answered so far.",
+        "unpriced_usage": "Foundry did not report priceable usage for the last answer. No further questions were sent.",
     }.get(reason)
 
 
@@ -398,7 +418,8 @@ def build_report(run, prices, dataset_version):
     blocked = sum(outcome.blocked for outcome in outcomes)
     checked = run.test_set.id != CUSTOM and run.test_set.id != SAMPLES
     tool_names = sorted(run.agent.get("tools") or {})[:30]
-    config_id = "this-agent"
+    foundry = run.agent.get("foundry")
+    config_id = FOUNDRY_QUICK_CHECK if foundry else "this-agent"
     notes = [
         "Run in this Lab. It is saved with the Lab's other runs and is not one of the committed reference reports.",
         f"{attempted} of {len(run.cases)} questions were asked, one conversation each, one time.",
@@ -407,6 +428,9 @@ def build_report(run, prices, dataset_version):
         notes.append(stop_message(run.stop_reason))
     if run.agent.get("simulation"):
         notes.append("Instructions-only test of the imported agent. The uploaded agent's original runtime and tools did not run.")
+    if foundry:
+        notes.append(f"Quick Check — indicative: live run against {run.label}. "
+                     "This is not a simulation, a benchmark, or a release decision.")
     if blocked:
         notes.append(
             f"{blocked} of {attempted} questions were blocked by the platform content filter, so the agent did not "
@@ -419,10 +443,14 @@ def build_report(run, prices, dataset_version):
         "Cost is at list prices and ignores any discount. It counts tokens only.",
         f"{attempted} conversations is a small sample, so a few answers can move the pass rate a lot.",
     ]
+    if foundry and run.uses_tools:
+        limits.append("Agent-managed tools may have their own costs. Those are not included in this estimate.")
     answered_cases = {outcome.case_id for outcome in answered}
     if run.test_set.id == CUSTOM:
         points = sum(bool(case.get("expected_point")) for case in run.cases if case["id"] in answered_cases)
-        notes.append(f"Checks used: expected-point text matches: {points}; answer-only checks: {len(answered) - points}.")
+        notes.append(
+            f"Checks used: answer contains (literal text): {points}; answer present: {len(answered) - points}."
+            if foundry else f"Checks used: expected-point text matches: {points}; answer-only checks: {len(answered) - points}.")
         if points:
             limits[0] = ("Expected points use case-insensitive literal text matches, not a check of meaning or "
                          "correctness. Questions without an expected point are checked only for an answer.")
@@ -441,7 +469,7 @@ def build_report(run, prices, dataset_version):
     report = {
         "schema_version": 1,
         "experiment_id": run.run_id,
-        "title": f"{run.label}: run in this Lab",
+        "title": f"{run.label}: Quick Check — indicative" if foundry else f"{run.label}: run in this Lab",
         "created_at": run.finished_at or now_iso(),
         "mode": "live",
         "notes": notes,
@@ -455,7 +483,7 @@ def build_report(run, prices, dataset_version):
         },
         "baseline_config_id": config_id,
         "configs": [{
-            "id": config_id, "label": run.label, "agent": run.agent.get("agent") or run.agent["id"],
+            "id": config_id, "label": run.label, "agent": run.label if foundry else run.agent.get("agent") or run.agent["id"],
             "model": run.deployment or "unknown", "router": None, "reasoning_effort": None,
             "instructions_version": None, "tools": tool_names, "snapshots": None, "idle_timeout_minutes": None,
         }],
@@ -577,11 +605,13 @@ class LabEvaluations:
 
     def __init__(self, settings, *, list_agents, resolve_agent, turn, deployment_for, uses_tools, limits,
                  directory=None, sleep=asyncio.sleep, telemetry=None, reference_directory=None, trend_log=None,
-                 durable_store=None):
+                 durable_store=None, foundry_gateway=None, foundry_budgets=None):
         self.settings = settings
         self.list_agents, self.resolve_agent, self.turn = list_agents, resolve_agent, turn
         self.deployment_for, self.uses_tools, self.limits, self.sleep = deployment_for, uses_tools, limits, sleep
         self.telemetry = telemetry
+        self.foundry_gateway = foundry_gateway
+        self.foundry_budgets = foundry_budgets
         self.cases_file = load_json(CASES_PATH)
         self.prices = load_json(PRICES_PATH)
         self.directory = runs_directory(settings, directory)
@@ -639,9 +669,26 @@ class LabEvaluations:
             result["reason"] = MESSAGES["not_enabled"]
         return result
 
-    async def agents(self, request: Request):
+    def project_gateway(self):
+        if self.settings.mode != "private" or self.foundry_gateway is None:
+            raise FoundryDiscoveryError("foundry_not_connected")
+        return self.foundry_gateway
+
+    def discovery_error(self, request, problem):
+        return self.fail(request, DISCOVERY_STATUSES[problem.code], problem.code)
+
+    async def agents(self, request: Request, source: str = "", agent: str = ""):
         if (denied := self.allowed(request)) is not None:
             return denied
+        if source == "foundry":
+            try:
+                gateway = self.project_gateway()
+                if not agent:
+                    return await gateway.list_project_agents()
+                return [{key: item[key] for key in ("version", "kind", "model")}
+                        for item in await gateway.list_agent_versions(agent)]
+            except FoundryDiscoveryError as problem:
+                return self.discovery_error(request, problem)
         listed = []
         for agent in await self.list_agents():
             sets = test_sets_for(agent, self.cases_file)
@@ -649,14 +696,38 @@ class LabEvaluations:
                            "kind": "own" if agent.get("own") else "library", "testSetIds": [item.id for item in sets]})
         return listed
 
+    async def resolve_target(self, identifier):
+        if not identifier.startswith(FOUNDRY_PREFIX):
+            return await self.resolve_agent(identifier)
+        name, _, version = identifier.removeprefix(FOUNDRY_PREFIX).partition("@")
+        if not PROJECT_AGENT_NAME.fullmatch(name) or not PROJECT_AGENT_VERSION.fullmatch(version):
+            raise FoundryDiscoveryError("foundry_agent_missing")
+        versions = await self.project_gateway().list_agent_versions(name)
+        selected = next((item for item in versions if item["version"] == version), None)
+        if selected is None:
+            raise FoundryDiscoveryError("foundry_agent_missing")
+        if selected["kind"] != "prompt":
+            raise FoundryDiscoveryError("foundry_version_unsupported")
+        return {"id": identifier, "agent": name, "label": f"{name}@{version}", "foundry": True,
+                "version": version, "model": selected["model"], "uses_tools": selected["uses_tools"]}
+
+    def deployment(self, agent):
+        return agent["model"] if agent.get("foundry") else self.deployment_for(agent)
+
+    def has_tools(self, agent):
+        return agent["uses_tools"] if agent.get("foundry") else self.uses_tools(agent)
+
     def estimate_for(self, agent, turns):
-        return estimate(self.prices, self.deployment_for(agent), turns, self.uses_tools(agent))
+        return estimate(self.prices, self.deployment(agent), turns, self.has_tools(agent))
 
     async def test_sets(self, request: Request, agent: str = ""):
         if (denied := self.allowed(request)) is not None:
             return denied
-        found = imported_agent("Imported agent", "Preview instructions") if agent == IMPORTED else (
-            await self.resolve_agent(agent) if agent else None)
+        try:
+            found = imported_agent("Imported agent", "Preview instructions") if agent == IMPORTED else (
+                await self.resolve_target(agent) if agent else None)
+        except FoundryDiscoveryError as problem:
+            return self.discovery_error(request, problem)
         if found is None:
             return self.fail(request, 400, "invalid")
         result = []
@@ -740,7 +811,10 @@ class LabEvaluations:
         else:
             if "agentSource" in data:
                 return self.fail(request, 400, "invalid")
-            agent = await self.resolve_agent(data["agent"])
+            try:
+                agent = await self.resolve_target(data["agent"])
+            except FoundryDiscoveryError as problem:
+                return self.discovery_error(request, problem)
         chosen = next((item for item in test_sets_for(agent, self.cases_file) if item.id == data["testSetId"]), None) \
             if agent else None
         if chosen is None:
@@ -750,7 +824,7 @@ class LabEvaluations:
             questions = self.valid_questions(data.get("customQuestions"))
             if questions is None:
                 return self.fail(request, 400, "invalid")
-            cases = custom_cases(questions)
+            cases = custom_cases(questions, foundry=agent.get("foundry", False))
         elif "customQuestions" in data:
             return self.fail(request, 400, "invalid")
         caller = self.caller(request)
@@ -775,7 +849,7 @@ class LabEvaluations:
                 else MESSAGES["over_budget"]))
         run = Run(run_id=f"lab-run-{datetime.datetime.now(datetime.timezone.utc):%Y%m%d%H%M%S}-{secrets.token_hex(3)}",
                   agent=agent, label=agent["label"], test_set=chosen, cases=cases, caller=caller, cap_usd=cap,
-                  started_at=now_iso(), deployment=self.deployment_for(agent), uses_tools=self.uses_tools(agent))
+                  started_at=now_iso(), deployment=self.deployment(agent), uses_tools=self.has_tools(agent))
         self.runs[run.run_id] = run
         run.task = asyncio.create_task(self.execute(run))
         LOGGER.info(json.dumps({"event": "workbench_lab_evaluation_started", "run_id": run.run_id,
@@ -788,11 +862,27 @@ class LabEvaluations:
         """One conversation. Returns the reply, or raises ModelBudgetWait after the busy retries."""
         for attempt in range(BUSY_RETRIES + 1):
             try:
-                return await self.turn(run.agent, case["prompt"])
+                turn = self.foundry_turn if run.agent.get("foundry") else self.turn
+                return await turn(run.agent, case["prompt"])
             except ModelBudgetWait as busy:
                 if attempt == BUSY_RETRIES:
                     raise
                 await self.sleep(min(max(busy.retry_after, 1), MAX_BUSY_WAIT_SECONDS))
+
+    async def foundry_turn(self, agent, prompt):
+        if self.foundry_budgets is not None:
+            wait = self.foundry_budgets.try_admit(
+                agent["model"], None, estimated_tokens=estimate_input_tokens(prompt) + CALL_OUTPUT_TOKENS)
+            if wait:
+                raise ModelBudgetWait(wait)
+        started = time.monotonic()
+        async with asyncio.timeout(self.settings.timeout):
+            status, text, usage = await self.project_gateway().quick_check_agent(
+                agent["agent"], agent["version"], prompt, max_output_tokens=CALL_OUTPUT_TOKENS)
+        if status != "completed":
+            raise EvaluationTurnFailed("incomplete")
+        return {"text": text, "receipts": [], "elapsed_s": time.monotonic() - started,
+                "usage": [usage], "deployment": agent["model"]}
 
     def judge(self, run, case, reply):
         text = reply["text"]
@@ -806,7 +896,8 @@ class LabEvaluations:
         return Outcome(case["id"], case["category"], passed, "" if passed else plain_reasons(failures), answered=True,
                        seconds=reply["elapsed_s"], input_tokens=summed(reply["usage"], "input_tokens"),
                        output_tokens=summed(reply["usage"], "output_tokens"),
-                       cost=run_cost(self.prices, reply["deployment"], reply["usage"]))
+                       cost=run_cost(self.prices, reply["deployment"], reply["usage"],
+                                     require_reported_model=bool(run.agent.get("foundry"))))
 
     async def execute(self, run):
         run.state = "running"
@@ -850,6 +941,9 @@ class LabEvaluations:
                     run.outcomes.append(outcome)
                 run.add_cost(outcome.cost, worst_case)
                 charge, asking = None, False
+                if run.agent.get("foundry") and outcome.answered and outcome.cost is None:
+                    run.stop_reason = "unpriced_usage"
+                    break
                 if run.counted_usd >= run.cap_usd:
                     run.stop_reason = "cost_cap"
                     break

@@ -111,6 +111,8 @@ export const run = (overrides: Partial<RunBody> = {}): RunBody => ({
 
 export type EvaluateMock = {
   agents?: unknown
+  foundryAgents?: unknown
+  foundryVersions?: unknown
   testSets?: unknown
   status?: unknown
   saved?: unknown
@@ -137,16 +139,23 @@ export async function mockEvaluate(page: Page, options: EvaluateMock = {}) {
     const method = request.method()
     const json = (body: unknown, status = 200) =>
       route.fulfill({ json: body, status })
-    if (path === '/agents')
+    if (path === '/agents') {
+      if (url.searchParams.get('source') === 'foundry')
+        return json(
+          url.searchParams.has('agent')
+            ? (options.foundryVersions ?? [])
+            : (options.foundryAgents ?? []),
+        )
       return options.failAgents
         ? json({ error: { code: 'busy', message: 'x' } }, 503)
         : json(options.agents ?? agents)
+    }
     if (path === '/status') return json(options.status ?? openStatus)
     if (path === '/test-sets') {
       state.testSetRequests.push(url.searchParams.get('agent') ?? '')
       const id = url.searchParams.get('agent')
       const ids =
-        id === 'imported-blueprint'
+        id === 'imported-blueprint' || id?.startsWith('foundry:')
           ? ['custom']
           : agents.find((item) => item.id === id)?.testSetIds
       const all = options.testSets ?? testSets

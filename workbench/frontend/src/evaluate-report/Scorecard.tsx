@@ -68,6 +68,7 @@ function Header({
 }) {
   const { setup, comparison, result } = subject
   const setupId = useId()
+  const quickCheck = report.baseline_config_id === 'foundry-quick-check'
   const readiness = readinessFor(comparison?.verdict)
   const confidence = confidenceFor(report, result)
   const compared = setup.id !== subject.reference.id
@@ -80,7 +81,9 @@ function Header({
     <header className="ev-header">
       <div className="ev-title">
         <h2 id="ev-scorecard-title">
-          {agentName(setup, agentLabels, report.title)}
+          {quickCheck
+            ? setup.label
+            : agentName(setup, agentLabels, report.title)}
         </h2>
         {sub && <p className="ev-sub">{sub}</p>}
         <p className="ev-meta">
@@ -116,19 +119,30 @@ function Header({
           </label>
         )}
       </div>
-      <div className={`ev-readiness ev-readiness-${readiness}`}>
-        <p className="ev-readiness-label">{readinessLabels[readiness]}</p>
-        <p className="ev-readiness-text">
-          {readinessSentence(readiness, compared)}
-        </p>
-        {comparison && comparison.reasons.length > 0 && (
-          <ul className="ev-reasons">
-            {comparison.reasons.map((reason) => (
-              <li key={reason}>{reason}</li>
-            ))}
-          </ul>
-        )}
-      </div>
+      {quickCheck ? (
+        <div className="ev-readiness">
+          <p className="ev-readiness-label">Quick Check — indicative</p>
+          <p className="ev-readiness-text">
+            A small live check for an answer or a literal text match. Review the
+            case outcomes below; they do not establish correctness or readiness
+            to ship.
+          </p>
+        </div>
+      ) : (
+        <div className={`ev-readiness ev-readiness-${readiness}`}>
+          <p className="ev-readiness-label">{readinessLabels[readiness]}</p>
+          <p className="ev-readiness-text">
+            {readinessSentence(readiness, compared)}
+          </p>
+          {comparison && comparison.reasons.length > 0 && (
+            <ul className="ev-reasons">
+              {comparison.reasons.map((reason) => (
+                <li key={reason}>{reason}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </header>
   )
 }
