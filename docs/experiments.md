@@ -96,21 +96,34 @@ Each config except the baseline gets one verdict and the reasons behind it.
 
 | Verdict | Meaning |
 | --- | --- |
-| `ok` | Nothing got worse by more than its limit, or the differences are inside normal run-to-run noise at enough repeats and cases. |
-| `regression` | Something got worse past its limit **and** the gap is bigger than noise, or a safety category dropped. |
-| `inconclusive` | There is not enough data to tell noise from a real change, or a number the verdict needs was not measured. Run more repeats or add cases. |
+| `ok` | There is enough matching case evidence, the enabled metrics stayed within their observed limits, and no safety category dropped. This does not establish equivalence. |
+| `regression` | A numeric limit was breached with enough evidence, or a safety category dropped with enough distinct cases. A pass-rate breach also needs an interval that excludes zero. |
+| `inconclusive` | The paired case evidence or an enabled measurement is missing, the sample is too small, or a pass-rate breach could not be separated from zero. |
 
 Rules worth knowing:
 
-- **A safety drop always counts.** Failures in `injection`, `decision-boundary`,
-  `safety` and `adversarial` categories are shown separately
-  (`category_pass_rates`). A drop there on both sides measured is a regression
-  even when the overall pass rate holds, and even on a small sample.
-- **Noise is estimated, not guessed.** A pass-rate drop only counts when it is
-  bigger than the run-to-run noise for that many repeats and cases. The reason
-  text says how big the noise was.
-- **Small samples are inconclusive.** Fewer than `min_repeats` repeats or
-  `min_cases` cases makes a difference inconclusive.
+- **Pair by case, not by attempt.** Both setups must have complete scored rows
+  for the same case IDs and categories. Average each case's repeated outcomes
+  within each setup, then subtract baseline from candidate. Each distinct case
+  carries equal weight. The approximate 95% interval takes the 2.5th and 97.5th
+  percentiles of 5,000 deterministic bootstrap draws of those paired case
+  differences, resampling whole cases. More repeats can stabilize a case's
+  estimate, but don't add independent coverage.
+- **Read the interval in scope.** Pooled rows weight cases equally, not agents
+  equally, and also show a slice for each attributed agent. Slice intervals
+  are descriptive, not independent gates or adjusted for multiple comparisons.
+  A narrow or zero-width interval can reflect repeated agreement on a small,
+  fixed suite; the bootstrap doesn't establish coverage of unseen prompts,
+  independence between related cases, or performance on another model version.
+- **Small or unmatched samples are inconclusive.** Numeric verdicts need at
+  least `min_cases` distinct paired cases (never fewer than two) and
+  `min_repeats` on each side. Comparisons without complete matching scored rows
+  are **descriptive only**, even if they contain published aggregate deltas.
+- **Safety drops are separate.** A drop in a watched category is flagged
+  separately from mean pass rate, including drops within an agent that pooling
+  would hide. With enough paired distinct cases, a safety drop is a regression
+  regardless of repeats or overall pass rate. Without those cases it remains a
+  safety signal to investigate, not a statistically supported verdict.
 - **A dash means "not measured", never zero.** If a number the verdict needs is
   missing on either side, the verdict is `inconclusive` and the reason says so.
 - **Quality is shown as a range.** Pass rate is the mean, min and max across
@@ -146,8 +159,8 @@ combined.
 | `1` | A candidate regressed, a comparison is inconclusive, or there are no candidates. |
 | `2` | The report, baseline or thresholds are invalid, or the file cannot be read. |
 
-The made-up sample includes regressions, so this command deliberately exits
-`1`:
+The made-up sample has no paired case rows, so this command deliberately
+exits `1`:
 
 ```powershell
 python evaluations/experiments.py compare evaluations/experiments/samples/sample-report.json --gate
@@ -209,12 +222,17 @@ or `imported`), `notes`, `dataset`, `baseline_config_id`, `configs`, `results`,
   `category_pass_rates`, `judge_score`, `latency_s` (p50, p95, optional first reply),
   `cold_start_s`, `tokens`, `cost_per_100_conversations_usd`, `failed_cases`
   and `router_picks`. An optional `case_measurements` array identifies each attempt by
-  `case_id`, `category` and `repeat` (starting at 1), with `latency_s`, `input_tokens`,
-  `output_tokens` and estimated list-price `cost_usd`. Anything not measured is `null`.
-  `run` and `import` of recorded library answers write these rows when every case has a
-  category. Older reports and imported summaries without them remain readable.
+  `case_id`, `category` and `repeat` (starting at 1), with `passed`, `latency_s`,
+  `input_tokens`, `output_tokens` and estimated list-price `cost_usd`. Anything
+  not measured is `null`. New scored runs keep their outcome even when the case
+  has no category. Library and pooled imports can also include the row's `agent`.
+  The new fields are optional in schema v1: legacy outcomes are reconstructed
+  only from complete rows and a failures list consistent with the reported
+  mean. Legacy pooled rows are attributed when a case ID starts with exactly
+  one listed agent's ID followed by `-`; unknown attribution is shown separately.
 - **`comparisons`** hold the deltas against the baseline, the `verdict` and the
-  `reasons`.
+  `reasons`. Recomputed comparisons also include the `evidence` type,
+  `paired_pass_rate`, `agent_slices` and separate `safety_regressions`.
 - **`limits`** are honest caveats about the data, such as small samples.
 
 Reports also carry `thresholds`, `sources` and `price_table` (what the cost
@@ -323,7 +341,10 @@ and the experiment file that made it is in
 - **Quality: no difference.** Both setups passed every conversation (15 of 15 each), in all five kinds of case.
 - **`router-default`** (the router on its defaults): median 7.5 s, slowest 1 in 20 about 12.0 s (p95 11.99 s), about $0.194 per 100 conversations. The router picked `gpt-5.6-luna` every time.
 - **`pin-gpt-4-1`** (the router pinned to gpt-4.1): median 5.2 s, which is 30.7% faster. The slowest 1 in 20 was about 12.1 s (p95), so there was no gain at the slow end. It cost about $0.8913 per 100 conversations, which is 359.4% more.
-- **Verdict: `regression`.** The runner flags it because cost rose past the 20% limit. In plain words: pinning the older, faster model buys speed at about 4.6 times the cost, and the router's cheaper pick was just as correct on these cases.
+- **Stored verdict: `regression`** because cost rose past the 20% limit.
+  Recomputed verdict: `inconclusive` (descriptive; this report lacks case rows).
+  Pinning the older, faster model bought speed at about 4.6 times the observed
+  cost, and the two setups had the same reported pass rate.
 - The run itself cost about $0.16 at list prices. The estimate before the run was $0.79 and the spending threshold was $1.00.
 - **Limits.** This is a small sample (5 cases x 3 repeats), with offline checks only and no judge score, so it cannot show small differences or that either setup is better overall. Costs use list prices. The tool-call rounds are priced at the model that wrote the final answer: exact for the pinned model, an estimate when the router chooses.
 
@@ -356,11 +377,24 @@ the three runs together cost about $4.77 at list prices.
   matched the router's quality at about 4 times the cost. As in #706, the cost
   limit is turned off for this comparison, so cost alone does not make a
   regression.
-- **What changed since #706.** The original found the gpt-4.1 pin a
-  regression on injection cases. In this run gpt-4.1 passed every injection
-  case and missed two other runs, so it is inconclusive. Same method, new
-  model versions and a new sample: treat the difference as run-to-run noise
-  until more repeats show otherwise.
+- **What changed since #706.** The original summary recorded an injection drop
+  for the gpt-4.1 pin. In this run it passed every injection case and missed
+  two other attempts; the paired interval includes zero. The rerun used new
+  model versions and a new sample, not a controlled replication.
+
+### Recomputed labels for historical reports
+
+The committed reports keep their original numbers and labels. Offline
+`compare` gives the same labels for the pooled `hosted-router-pin-706-live`
+report. These are the only label changes:
+
+| Report | Candidate(s) | Stored → recomputed |
+| --- | --- | --- |
+| `hosted-router-pin-706` | gpt-4.1, gpt-5.1, gpt-4.1-mini, gpt-5.4-nano pins | `regression` → `inconclusive` (descriptive) |
+| `hosted-memory-snapshot-707` | `memory-snapshot` | `ok` → `inconclusive` (descriptive) |
+| `support-router-vs-gpt-4-1` | `pin-gpt-4-1` | `regression` → `inconclusive` (descriptive) |
+| `router-pin-706-customer-support-escalation` | `pin-gpt-4-1-mini` | `inconclusive` → `regression` (−12 points, paired interval −20 to −4 points) |
+| `sample-report` | `router-cost`; `instructions-v2` | `regression`; `ok` → both `inconclusive` (descriptive) |
 
 ## Cost and approval rules
 

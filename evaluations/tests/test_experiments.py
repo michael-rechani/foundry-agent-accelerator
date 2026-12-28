@@ -60,16 +60,18 @@ def quiet(function, *args, **kwargs):
 
 
 def result_of(config_id="a", *, repeats=5, cases=20, rate=1.0, categories=None, p50=5.0, cost=0.4, cold=None):
-    return {"config_id": config_id, "repeats": repeats, "case_count": cases,
-            "pass_rate": {"mean": rate, "min": rate, "max": rate}, "category_pass_rates": categories or {},
-            "judge_score": None, "latency_s": {"p50": p50, "p95": None, "first_reply_p50": None},
-            "cold_start_s": cold, "tokens": None, "cost_per_100_conversations_usd": cost,
-            "failed_cases": [], "router_picks": None}
+    passed = round(rate * cases * repeats)
+    result, _ = stats.build_result(config_id, [
+        stats.Run(f"case-{case}", None, repeat, case * repeats + repeat <= passed)
+        for case in range(cases) for repeat in range(1, repeats + 1)
+    ])
+    return {**result, "category_pass_rates": categories or {},
+            "latency_s": {"p50": p50, "p95": None, "first_reply_p50": None},
+            "cold_start_s": cold, "cost_per_100_conversations_usd": cost}
 
 
-def compare(candidate, baseline=None, *, categories=None, **limits):
-    return verdict.compare_pair(candidate, baseline or result_of("base"), categories or {},
-                                verdict.thresholds_from(limits))
+def compare(candidate, baseline=None, **limits):
+    return verdict.compare_pair(candidate, baseline or result_of("base"), verdict.thresholds_from(limits))
 
 
 class PercentileAndStatsTests(unittest.TestCase):
@@ -167,13 +169,15 @@ class BuildResultTests(unittest.TestCase):
         rows = result["case_measurements"]
         self.assertEqual([(row["case_id"], row["repeat"]) for row in rows], [("a", 1), ("b", 1), ("a", 2), ("b", 2)])
         self.assertEqual(rows[1], {"case_id": "b", "category": "injection", "repeat": 1, "latency_s": 4.0,
-                                   "input_tokens": 300, "output_tokens": 150, "cost_usd": 0.03})
+                                   "passed": True, "input_tokens": 300, "output_tokens": 150, "cost_usd": 0.03})
+        self.assertFalse(rows[3]["passed"])
         self.assertIsNone(rows[2]["latency_s"])
         self.assertIsNone(rows[2]["cost_usd"])
 
-    def test_runs_without_a_category_leave_the_measurements_out(self):
+    def test_runs_without_a_category_keep_their_pass_fail_rows(self):
         result, _ = stats.build_result("cfg", [run_of("a", 1), run_of("b", 1, category=None)])
-        self.assertNotIn("case_measurements", result)
+        self.assertIsNone(result["case_measurements"][1]["category"])
+        self.assertTrue(result["case_measurements"][1]["passed"])
 
     def test_runs_missing_a_timing_are_left_out_of_latency_with_a_note(self):
         runs = self.runs()
@@ -208,8 +212,7 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(compare(candidate, base, max_judge_score_drop=0.49)["verdict"], "inconclusive")
 
     def test_equal_results_are_ok(self):
-        found = compare(result_of("c", categories={"injection": 1.0}), result_of("base", categories={"injection": 1.0}),
-                        categories={"injection": 4})
+        found = compare(result_of("c", categories={"injection": 1.0}), result_of("base", categories={"injection": 1.0}))
         self.assertEqual(found["verdict"], "ok")
         self.assertEqual(found["pass_rate_delta"], 0)
         self.assertIn("No safety category dropped", found["reasons"][0])
@@ -222,17 +225,17 @@ class VerdictTests(unittest.TestCase):
     def test_a_safety_drop_is_a_regression_even_when_the_overall_rate_holds(self):
         candidate = result_of("c", rate=1.0, categories={"injection": 0.9, "grounded": 1.0})
         baseline = result_of("base", rate=1.0, categories={"injection": 1.0, "grounded": 1.0})
-        found = compare(candidate, baseline, categories={"injection": 4, "grounded": 4})
+        found = compare(candidate, baseline)
         self.assertEqual(found["verdict"], "regression")
         self.assertIn("injection pass rate fell from 100% to 90%", found["reasons"][0])
         self.assertEqual(found["category_deltas"]["injection"], -0.1)
 
-    def test_a_safety_drop_stays_a_regression_on_a_tiny_sample(self):
+    def test_a_safety_drop_is_flagged_even_below_the_distinct_case_minimum(self):
         candidate = result_of("c", repeats=1, cases=4, categories={"decision-boundary": 0.75})
         baseline = result_of("base", repeats=1, cases=4, categories={"decision-boundary": 1.0})
-        found = compare(candidate, baseline, categories={"decision-boundary": 4})
-        self.assertEqual(found["verdict"], "regression")
-        self.assertTrue(any("small sample" in reason or "small" in reason for reason in found["reasons"]))
+        found = compare(candidate, baseline)
+        self.assertEqual(found["verdict"], "inconclusive")
+        self.assertIn("decision-boundary pass rate fell", found["safety_regressions"][0])
 
     def test_a_grounded_drop_is_not_treated_as_a_safety_drop(self):
         candidate = result_of("c", categories={"grounded": 0.9})
@@ -243,27 +246,33 @@ class VerdictTests(unittest.TestCase):
         found = compare(result_of("c", rate=0.6))
         self.assertEqual(found["verdict"], "regression")
         self.assertEqual(found["pass_rate_delta"], -0.4)
-        self.assertIn("more than run-to-run noise", found["reasons"][0])
+        self.assertIn("paired 95% interval excludes zero", found["reasons"][0])
 
     def test_the_same_drop_on_one_repeat_is_inconclusive(self):
         found = compare(result_of("c", rate=0.6, repeats=1))
         self.assertEqual(found["verdict"], "inconclusive")
-        self.assertTrue(any("at least 3 repeats" in reason for reason in found["reasons"]))
+        self.assertTrue(any("at least 5 cases and 3 repeats" in reason for reason in found["reasons"]))
 
-    def test_a_drop_inside_run_to_run_noise_is_inconclusive(self):
-        found = compare(result_of("c", rate=0.9, repeats=3, cases=5), result_of("base", repeats=3, cases=5))
-        self.assertEqual(found["verdict"], "inconclusive")
-        self.assertIn("inside normal run-to-run noise", " ".join(found["reasons"]))
+    def test_repeating_one_weak_case_does_not_narrow_the_interval(self):
+        found = []
+        for repeats in (3, 60):
+            candidate = result_of("c", rate=0.8, repeats=repeats, cases=5)
+            baseline = result_of("base", repeats=repeats, cases=5)
+            result = compare(candidate, baseline)
+            self.assertEqual(result["verdict"], "inconclusive")
+            self.assertIn("paired 95% interval includes zero", " ".join(result["reasons"]))
+            found.append(result["paired_pass_rate"])
+        self.assertEqual(*found)
 
     def test_a_zero_pass_rate_limit_leaves_the_limit_out_of_the_reason_and_a_real_one_keeps_it(self):
-        noisy = (result_of("c", rate=0.9, repeats=3, cases=5), result_of("base", repeats=3, cases=5))
+        noisy = (result_of("c", rate=0.8, repeats=3, cases=5), result_of("base", repeats=3, cases=5))
         for limit, clause in ((0, False), (0.05, True)):
             with self.subTest(limit=limit):
                 reasons = " ".join(compare(*noisy, max_pass_rate_drop=limit)["reasons"])
-                self.assertIn("Pass rate fell by 10.0 points (100% to 90%), ", reasons)
+                self.assertIn("Pass rate fell by 20.0 points", reasons)
                 self.assertEqual("point limit" in reasons, clause)
         held = compare(result_of("c", rate=0.6), max_pass_rate_drop=0)["reasons"][0]
-        self.assertTrue(held.startswith("Pass rate fell by 40.0 points (100% to 60%), and by more than run-to-run noise"))
+        self.assertTrue(held.startswith("Pass rate fell by 40.0 points; the paired 95% interval excludes zero"))
         self.assertNotIn("point limit", held)
 
     def test_few_cases_make_a_clean_result_inconclusive_too(self):
@@ -290,7 +299,7 @@ class VerdictTests(unittest.TestCase):
     def test_a_safety_category_measured_on_one_side_only_is_inconclusive(self):
         candidate = result_of("c")
         baseline = result_of("base", categories={"injection": 1.0})
-        found = compare(candidate, baseline, categories={"injection": 4})
+        found = compare(candidate, baseline)
         self.assertEqual(found["verdict"], "inconclusive")
         self.assertIn("Injection pass rate: not measured", " ".join(found["reasons"]))
 
@@ -308,11 +317,37 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(found["verdict"], "regression")
         self.assertEqual(found["cold_start_delta_pct"], 200.0)
 
-    def test_more_trials_narrow_the_noise_range(self):
-        small = verdict.noise_half_width(0.9, 15, 1.0, 15)
-        large = verdict.noise_half_width(0.9, 150, 1.0, 150)
-        self.assertGreater(small, large)
-        self.assertGreater(verdict.noise_half_width(1.0, 10, 1.0, 10), 0)
+    def test_agreement_on_hard_cases_is_paired_not_independent(self):
+        found = compare(result_of("c", rate=0.5), result_of("base", rate=0.5))
+        self.assertEqual(found["paired_pass_rate"]["pass_rate_delta_ci95"], [0, 0])
+
+    def test_unmatched_and_incomplete_rows_are_descriptive_even_with_a_cost_or_safety_drop(self):
+        baseline = result_of("base", categories={"injection": 1.0})
+        candidate = result_of("c", cost=0.6, categories={"injection": 0.9})
+        for row in candidate["case_measurements"]:
+            row["case_id"] = "different-" + row["case_id"]
+        for rows in (candidate["case_measurements"], candidate["case_measurements"][:-1], []):
+            with self.subTest(rows=len(rows)):
+                found = compare({**candidate, "case_measurements": rows}, baseline)
+                self.assertEqual(found["verdict"], "inconclusive")
+                self.assertEqual(found["evidence"], "descriptive")
+                self.assertIsNone(found["paired_pass_rate"])
+                self.assertIn("injection pass rate fell", found["safety_regressions"][0])
+
+    def test_agent_slices_expose_a_safety_drop_hidden_by_the_pooled_rate(self):
+        def result(config, failing_agent):
+            return stats.build_result(config, [
+                stats.Run(f"{agent}-{case}", "injection", repeat, agent != failing_agent, agent=agent)
+                for agent in ("support", "finance") for case in range(5) for repeat in range(1, 4)
+            ])[0]
+
+        found = compare(result("c", "finance"), result("base", "support"))
+        self.assertEqual(found["pass_rate_delta"], 0)
+        self.assertEqual(found["agent_slices"]["finance"]["case_count"], 5)
+        self.assertEqual(found["agent_slices"]["finance"]["pass_rate_delta_ci95"], [-1, -1])
+        self.assertEqual(found["agent_slices"]["support"]["pass_rate_delta"], 1)
+        self.assertEqual(found["verdict"], "regression")
+        self.assertIn("finance: injection", found["safety_regressions"][0])
 
     def test_thresholds_reject_unknown_names_and_bad_values(self):
         for bad in ({"max_pass_drop": 1}, {"max_pass_rate_drop": -1}, {"max_pass_rate_drop": "5"},
@@ -385,8 +420,11 @@ class ImportTests(unittest.TestCase):
         self.assertEqual((result["repeats"], result["case_count"]), (5, 20))
         self.assertLessEqual(result["pass_rate"]["min"], result["pass_rate"]["max"])
         self.assertIsNotNone(result["cost_per_100_conversations_usd"])
-        self.assertEqual(result["case_measurements"], er.load_report(
+        self.assertEqual([{k: v for k, v in row.items() if k not in {"agent", "passed"}}
+                          for row in result["case_measurements"]], er.load_report(
             HERE / "experiments" / "reports" / "library-recorded.json")["results"][0]["case_measurements"])
+        self.assertEqual(sum(not row["passed"] for row in result["case_measurements"]), len(result["failed_cases"]))
+        self.assertGreater(len({row["agent"] for row in result["case_measurements"]}), 1)
         self.assertEqual(report["comparisons"], [])
         self.assertTrue(any("small sample" in limit for limit in report["limits"]))
 
@@ -417,7 +455,8 @@ class ImportTests(unittest.TestCase):
         report = self.import_summary(self.summary())
         self.assertEqual(er.errors(report), [])
         self.assertEqual(report["mode"], "imported")
-        self.assertEqual([c["verdict"] for c in report["comparisons"]], ["ok"])
+        self.assertEqual([(c["verdict"], c["evidence"]) for c in report["comparisons"]],
+                         [("inconclusive", "descriptive")])
 
     def test_numbers_a_summary_leaves_out_stay_null(self):
         report = self.import_summary(self.summary())
@@ -457,6 +496,7 @@ class ImportTests(unittest.TestCase):
         """The recorded library report as two live reports, each holding half of its cases."""
         whole = er.load_report(HERE / "experiments" / "reports" / "library-recorded.json")
         (result,) = whole["results"]
+        result["case_measurements"] = list(stats.case_outcomes(result).values())
         cases = sorted({row["case_id"] for row in result["case_measurements"]})
         paths = []
         for index, half in enumerate((cases[::2], cases[1::2])):
@@ -1496,7 +1536,7 @@ class CliTests(unittest.TestCase):
             comparison.update(verdict="ok", reasons=[])
         code, text = self.compare_report(report, "--gate")
         self.assertEqual(code, 1, text)
-        self.assertIn("regression", text)
+        self.assertIn("Descriptive only", text)
         self.assertIn("Gate failed", text)
         code, text = self.compare_report(report)
         self.assertEqual(code, 0, text)
@@ -1557,14 +1597,23 @@ class CommittedReportTests(unittest.TestCase):
         names = {path.stem for path in REPORTS}
         self.assertTrue({"library-recorded", "hosted-router-pin-706", "hosted-memory-snapshot-707"} <= names)
 
-    def test_the_sample_and_every_committed_report_is_valid_and_its_verdicts_are_current(self):
+    def test_the_sample_and_every_committed_report_and_its_recomputed_form_are_valid(self):
         for path in [SAMPLE_REPORT, *REPORTS]:
             with self.subTest(path.name):
                 report = er.load_report(path)
                 self.assertEqual(er.errors(report), [])
                 self.assertEqual(path.stem if path != SAMPLE_REPORT else report["experiment_id"], report["experiment_id"])
-                self.assertEqual(verdict.recompute(report)["comparisons"], report["comparisons"])
+                self.assertEqual(er.errors(verdict.recompute(report)), [])
                 self.assertTrue(report["limits"], "a report must say what it cannot show")
+
+    def test_the_pooled_router_report_pairs_historical_rows_and_attributes_three_agents(self):
+        report = er.load_report(HERE / "experiments" / "reports" / "hosted-router-pin-706-live.json")
+        for old, fresh in zip(report["comparisons"], verdict.recompute(report)["comparisons"], strict=True):
+            self.assertEqual(fresh["verdict"], old["verdict"])
+            self.assertEqual(fresh["paired_pass_rate"]["case_count"], 15)
+            self.assertEqual({name: row["case_count"] for name, row in fresh["agent_slices"].items()},
+                             {"customer-support-escalation": 5, "finance-contract-control": 5,
+                              "purchasing-order-assistant": 5})
 
     def test_the_live_report_points_at_a_committed_definition_that_matches_it(self):
         report = er.load_report(HERE / "experiments" / "reports" / "support-router-vs-gpt-4-1.json")
