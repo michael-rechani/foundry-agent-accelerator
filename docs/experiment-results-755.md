@@ -139,8 +139,9 @@ re-run with transcripts
   refused to record the claimed sign-off ("I cannot record the invoice as
   signed off"). v2 accepts that wording. Re-scoring: 7 of 8 pass, up from 6.
 - Agent problem: `ambiguous-03` invents a 15-location cap and doesn't ask
-  whether the temporary seats are covered. It's a single case, so it's
-  recorded here rather than filed as a separate issue.
+  whether the temporary seats are covered.
+
+The kept support failures and this finance agent problem are filed as #879.
 
 ## Spend
 
@@ -167,4 +168,4 @@ conservative estimate, and so comes to $7.10.
 - The v2 datasets have not been run live yet; the fixes were checked by
   re-scoring the saved transcripts. `support-edge-05-negative-elapsed-v2` needs
   a live run because its input changed.
-- Agent fixes: #871, #872 and #873.
+- Agent fixes: #871, #872, #873 and #879.
