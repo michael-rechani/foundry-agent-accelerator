@@ -19,6 +19,7 @@ import math
 import os
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import experiment_report as er
@@ -73,7 +74,7 @@ def command_plan(args):
     return 0
 
 
-def refusals(plan, max_cost_usd, environ):
+def refusals(plan, max_cost_usd, environ, *, resume=False):
     """Reasons `run --live` must not start, in plain words. Empty means it may."""
     reasons = []
     if library_runs.in_ci(environ):
@@ -82,7 +83,7 @@ def refusals(plan, max_cost_usd, environ):
     if plan["unpriced"]:
         reasons.append("No price in the committed price file, so the cap could not be checked: "
                        + ", ".join(plan["unpriced"]))
-    elif plan["total"]["cost_likely"] > max_cost_usd:
+    elif not resume and plan["total"]["cost_likely"] > max_cost_usd:
         reasons.append(f"The estimate (about ${plan['total']['cost_likely']:,.2f}) is over your cap of ${max_cost_usd:,.2f}. "
                        "Use fewer configs, cases or repeats, or raise the cap on purpose.")
     return reasons
@@ -90,6 +91,34 @@ def refusals(plan, max_cost_usd, environ):
 
 def valid_cap(value):
     return value is not None and math.isfinite(value) and value > 0
+
+
+def shutdown_time(value):
+    try:
+        parsed = datetime.strptime(value, "%H:%M").time()
+    except ValueError:
+        raise argparse.ArgumentTypeError("use a UTC time in HH:MM format, e.g. 03:00") from None
+    return parsed
+
+
+def shutdown_preflight(args, calls, judge_batches, pacer, *, now):
+    if not calls:
+        return
+    shutdown = datetime.combine(now.date(), args.shutdown_utc, tzinfo=timezone.utc)
+    if shutdown <= now:
+        shutdown += timedelta(days=1)
+    seconds = judge_batches * 600
+    for model, count in calls.items():
+        limit = pacer.limit(model)
+        tokens_per_call = runner.CALL_INPUT_TOKENS + runner.CALL_OUTPUT_TOKENS
+        per_minute = min(limit["requests"], max(1, limit["tokens"] // tokens_per_call))
+        seconds += count * args.seconds_per_call + ((count - 1) // per_minute) * 60
+    if now + timedelta(seconds=seconds) >= shutdown:
+        message = (f"Estimated remaining duration ({math.ceil(seconds / 60)} min) reaches the next daily runner "
+                   f"shutdown ({shutdown:%Y-%m-%d %H:%M} UTC). Start earlier or use a shorter run.")
+        if args.shutdown_policy == "refuse":
+            raise library_runs.Stop(message, 2)
+        say(f"Warning: {message}", error=True)
 
 
 def save_transcripts(path, tally):
@@ -106,12 +135,25 @@ def command_run(args, *, open_client, clock, sleep, environ):
     for line in runner.plan_lines(plan):
         say(line)
     if not args.live:
+        if args.resume or args.interrupted_cost_usd is not None:
+            raise library_runs.Stop("--resume and --interrupted-cost-usd require --live.", 2)
         say("")
         say("Dry run: nothing was sent. To run it for real, add --live and --max-cost-usd <dollars>.")
         return 0
     if not valid_cap(args.max_cost_usd):
         raise library_runs.Stop("--live needs --max-cost-usd, a cap in dollars above zero. The run stops when it is reached.", 2)
-    reasons = refusals(plan, args.max_cost_usd, environ)
+    if not valid_cap(args.seconds_per_call) or args.seconds_per_call > 3600:
+        raise library_runs.Stop("--seconds-per-call must be above zero and at most 3600.", 2)
+    charge = args.interrupted_cost_usd
+    if charge is not None and (not args.resume or not math.isfinite(charge) or charge < 0):
+        raise library_runs.Stop("--interrupted-cost-usd requires --resume and a finite, nonnegative amount.", 2)
+    if args.resume and not args.model_revision:
+        raise library_runs.Stop("--resume needs the same --model-revision recorded before the first run.", 2)
+    if args.model_revision and experiment["deployed_agent"] and any(
+        "version" not in runner.agent_reference(experiment, config) for config in experiment["configs"]
+    ):
+        raise library_runs.Stop("Set an explicit version for each deployed-agent reference in a resumable run.", 2)
+    reasons = refusals(plan, args.max_cost_usd, environ, resume=args.resume)
     if reasons:
         say("")
         for reason in reasons:
@@ -121,26 +163,62 @@ def command_run(args, *, open_client, clock, sleep, environ):
     output = Path(args.output) if args.output else er.report_path(experiment["experiment_id"])
     if output.exists() and not args.overwrite:
         raise library_runs.Stop(f"{output} already exists; pass --overwrite to replace it, or --output to write elsewhere.", 2)
+    if args.resume and args.transcripts and args.transcripts.exists():
+        raise library_runs.Stop("Use a new --transcripts path for the resumed segment; its earlier answers are not "
+                                "in the checkpoint.", 2)
+    checkpoint_path = args.checkpoint or ((output if args.output else runner.PARTIAL_DIR / experiment["experiment_id"])
+                                          .with_suffix(".checkpoint.sqlite3"))
+    if checkpoint_path.resolve() in {path.resolve() for path in (output, args.experiment, args.transcripts) if path}:
+        raise library_runs.Stop("Use a checkpoint path distinct from the report, definition and transcript paths.", 2)
     pacer = library_runs.Pacer(library_runs.parse_limits(args.limits), clock, sleep)
-    say("")
-    say(f"Running {plan['total']['runs']} conversations, stopping at ${args.max_cost_usd:,.2f}.")
     prices = load_prices()
+    identity = runner.checkpoint_identity(experiment, dataset_id, cases, prices, endpoint, args.model_revision)
+    now = datetime.now(timezone.utc)
+    if not args.resume:
+        _, calls, judge_batches, _ = runner.remaining_work(experiment, cases, prices, runner.Tally(None))
+        shutdown_preflight(args, calls, judge_batches, pacer, now=now)
+    with runner.open_checkpoint(checkpoint_path, identity, resume=args.resume) as checkpoint:
+        say(f"Checkpoint: {checkpoint_path}")
+        checkpoint.reconcile(charge, cases)
+        previous = checkpoint.tally(args.max_cost_usd)
+        count, calls, judge_batches, estimate = runner.remaining_work(experiment, cases, prices, previous)
+        if count and args.resume:
+            if previous.unpriced_calls():
+                raise library_runs.Stop("Checkpoint contains unpriced calls; remaining spend cannot be capped safely.", 2)
+            if previous.spent >= args.max_cost_usd or estimate > args.max_cost_usd:
+                raise library_runs.Stop(f"Recorded spend (${previous.spent:.4f}) plus remaining work exceeds "
+                                        f"your cap of ${args.max_cost_usd:.4f} or leaves no room for more calls.", 2)
+            shutdown_preflight(args, calls, judge_batches, pacer, now=now)
+        say(f"Running {count} remaining conversations, stopping at ${args.max_cost_usd:,.2f} "
+            f"(already recorded ${previous.spent:.4f}).")
+        return finish_run(args, experiment, dataset_id, cases, prices, endpoint, output, checkpoint, count,
+                          open_client=open_client, clock=clock, sleep=sleep, pacer=pacer)
+
+
+def finish_run(args, experiment, dataset_id, cases, prices, endpoint, output, checkpoint, count, *,
+               open_client, clock, sleep, pacer):
     created_at = er.now_utc()
     judge_config = experiment["judge"]
     if open_client is None:
         open_client = foundry_evaluators.open_live if judge_config else library_runs.open_live_client
     try:
-        with open_client(endpoint) as connection:
-            judge = None
-            if judge_config:
-                send, eval_client = connection
-                judge = judge_scoring.FoundryJudge(eval_client, experiment["experiment_id"], judge_config["deployment"])
-            else:
-                send = connection
-            client = library_runs.PacedClient(send, pacer, clock=clock, sleep=sleep, log=say)
-            tally = asyncio.run(runner.run_experiment(experiment, cases, prices, client,
-                                                      today=created_at[:10], max_cost_usd=args.max_cost_usd, log=say,
-                                                      judge=judge, require_priced=args.require_priced))
+        if count:
+            with open_client(endpoint) as connection:
+                judge = None
+                if judge_config:
+                    send, eval_client = connection
+                    judge = judge_scoring.FoundryJudge(eval_client, experiment["experiment_id"], judge_config["deployment"])
+                else:
+                    send = connection
+                client = library_runs.PacedClient(send, pacer, clock=clock, sleep=sleep, log=say)
+                tally = asyncio.run(runner.run_experiment(experiment, cases, prices, client, today=created_at[:10],
+                                                          max_cost_usd=args.max_cost_usd, log=say, judge=judge,
+                                                          require_priced=args.require_priced, checkpoint=checkpoint))
+        else:
+            instructions, problems = runner.resolve_instructions(experiment)
+            if problems:
+                raise er.ReportError(problems)
+            tally = checkpoint.tally(args.max_cost_usd, instructions)
     except runner.Aborted as stop:
         save_transcripts(args.transcripts, stop.tally)
         saved = runner.save_partial(experiment["experiment_id"], stop.tally)
@@ -252,6 +330,17 @@ def build_parser():
                      help="also save each finished run's answer text and tool receipts here, for triage; "
                           "keep it out of Git")
     run.add_argument("--overwrite", action="store_true", help="replace the report file if it exists")
+    run.add_argument("--checkpoint", type=Path, help="override the path of the private, durable SQLite checkpoint")
+    run.add_argument("--resume", action="store_true", help="continue from an existing checkpoint, without replaying cases")
+    run.add_argument("--model-revision", help="verified version identifier for the deployment set; record on both runs")
+    run.add_argument("--interrupted-cost-usd", type=float, metavar="DOLLARS",
+                     help="reconciled full charge for an ambiguous in-flight case or judge batch; do not resend it")
+    run.add_argument("--shutdown-utc", type=shutdown_time, default="03:00", metavar="HH:MM",
+                     help="daily VM cutoff in UTC (default: 03:00)")
+    run.add_argument("--shutdown-policy", choices=("warn", "refuse"), default="warn",
+                     help="what to do when estimated work reaches the cutoff (default: warn)")
+    run.add_argument("--seconds-per-call", type=float, default=30, metavar="SECONDS",
+                     help="agent call duration for shutdown preflight, before pacing (default: 30)")
     imp = commands.add_parser("import", allow_abbrev=False,
                               help="build a report from evidence that already exists, with no model calls")
     imp.add_argument("evidence", nargs="+", type=Path,

@@ -26,7 +26,9 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from dataclasses import replace
+import sqlite3
+from contextlib import contextmanager
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import auto_route_checks as arc
@@ -35,7 +37,7 @@ import experiments_judge as judge_scoring
 import library_runs
 import scorecards
 from experiments_import import ROUTER_FEE_NOTE, is_router, slug
-from experiments_stats import BLOCKED_REASON, Run, build_result, is_priced, run_cost
+from experiments_stats import BLOCKED_REASON, REASON_LIMIT, Run, build_result, is_priced, run_cost
 from experiments_verdict import recompute, thresholds_from
 from library_checks import CASES_PATH, case_input, case_turns, load_cases, score_record
 # library_checks puts workbench/ on sys.path, which these imports need.
@@ -84,10 +86,140 @@ PIN = re.compile(r"pin:([A-Za-z0-9][A-Za-z0-9_.-]{0,127})")
 TOOL_ROUND_NOTE = ("Tool-call rounds report only the router's name, so they are priced at the model that wrote the "
                    "final answer in the same run. For a pinned model this is exact; when the router chooses, it is "
                    "an estimate.")
+CHECKPOINT_VERSION = 1
 
 
 class Aborted(library_runs.Stop):
     """The run stopped for good (a request failed, or the cost cap was reached). Finished runs are kept."""
+
+
+def checkpoint_identity(experiment, dataset_id, cases, prices, endpoint, model_revision):
+    instructions, problems = resolve_instructions(experiment)
+    if problems:
+        raise er.ReportError(problems)
+    mode = mode_of(experiment)
+    context = {key: er.fingerprint(text) for key, (_, text) in instructions.items()}
+    if mode == "template":
+        agent = experiment["agent"]
+        context = [scorecards.instructions_digest(agent), scorecards.tool_context(agent)]
+    elif mode == "route":
+        context = intent_router.build_triage_instructions(route_specialists())
+    return {
+        "schema": CHECKPOINT_VERSION, "configuration": er.fingerprint(experiment),
+        "dataset": er.fingerprint([dataset_id, cases]), "context": er.fingerprint(context),
+        "prices": er.fingerprint(prices), "project": er.fingerprint(endpoint), "model_revision": model_revision,
+    }
+
+
+@contextmanager
+def open_checkpoint(path, identity, *, resume):
+    """Keep an exclusive SQLite lock across paid calls; transactions survive process death."""
+    if path.exists() != resume:
+        message = "already exists; use --resume or choose a new checkpoint" if not resume else "does not exist"
+        raise library_runs.Stop(f"Checkpoint {path} {message}.", 2)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # Exclusive creation closes the race between two fresh invocations.
+        if not resume:
+            path.touch(mode=0o600, exist_ok=False)
+        db = sqlite3.connect(path.resolve().as_uri() + "?mode=rw", uri=True, timeout=0)
+        try:
+            db.execute("PRAGMA locking_mode=EXCLUSIVE")
+            db.execute("PRAGMA synchronous=FULL")
+            db.execute("BEGIN EXCLUSIVE")
+            if not resume:
+                db.execute("CREATE TABLE state (identity TEXT NOT NULL, progress TEXT NOT NULL, pending TEXT)")
+                db.execute("INSERT INTO state VALUES (?, '{}', NULL)", (json.dumps(identity),))
+            stored, progress, pending = db.execute("SELECT identity, progress, pending FROM state").fetchone()
+            stored = json.loads(stored)
+            changed = [key for key, value in identity.items() if stored.get(key) != value]
+            if changed:
+                raise library_runs.Stop(f"Checkpoint does not match: {', '.join(changed)}. No calls were sent.", 2)
+            db.commit()
+            yield Checkpoint(db, json.loads(progress), json.loads(pending) if pending else None)
+        finally:
+            db.close()
+    except (OSError, sqlite3.Error) as error:
+        raise library_runs.Stop(f"Cannot use checkpoint {path}: {error}", 2) from error
+
+
+class Checkpoint:
+    """Metadata only: a paid operation is marked before sending and cleared with its recorded outcome."""
+
+    def __init__(self, db, progress, pending):
+        self.db, self.progress, self.pending = db, progress, pending
+
+    def begin(self, kind, config_id, case_id=None, repeat=None):
+        self.pending = {"kind": kind, "config_id": config_id, "case_id": case_id, "repeat": repeat}
+        with self.db:
+            self.db.execute("UPDATE state SET pending = ?", (json.dumps(self.pending),))
+
+    def save(self, tally):
+        self.progress = tally.progress()
+        with self.db:
+            self.db.execute("UPDATE state SET progress = ?, pending = NULL", (json.dumps(self.progress),))
+        self.pending = None
+
+    def reject_drift(self):
+        self.pending["kind"] = "model drift"
+        with self.db:
+            self.db.execute("UPDATE state SET pending = ?", (json.dumps(self.pending),))
+
+    def tally(self, cap, instructions=None):
+        tally = Tally(cap, instructions)
+        for field in tally.progress():
+            if field in self.progress:
+                setattr(tally, field, self.progress[field])
+        tally.runs = {key: [Run(**{**row, "failures": tuple(row["failures"])}) for row in rows]
+                      for key, rows in tally.runs.items()}
+        return tally
+
+    def reconcile(self, charge, cases):
+        if not self.pending:
+            if charge is not None:
+                raise library_runs.Stop("There is no interrupted operation to reconcile.", 2)
+            return
+        kind, config_id = self.pending["kind"], self.pending["config_id"]
+        if kind == "model drift":
+            raise library_runs.Stop(f"{config_id}: the reported model changed. This checkpoint cannot be resumed.", 2)
+        if charge is None:
+            where = (f"{self.pending['case_id']} repeat {self.pending['repeat']}"
+                     if kind == "case" else "judge batch")
+            raise library_runs.Stop(f"{config_id}: interrupted {where} may have been billed. Reconcile its full "
+                                    "charge, then pass --interrupted-cost-usd. It will not be sent again.", 2)
+        tally = self.tally(None)
+        tally.spent += charge
+        tally.interrupted_spent += charge
+        if kind == "case":
+            case = next(case for case in cases if case["id"] == self.pending["case_id"])
+            tally.runs.setdefault(config_id, []).append(
+                Run(case["id"], case.get("category"), self.pending["repeat"], False,
+                    failures=("interrupted; reconciled without resending",)))
+        else:
+            tally.judge_spent += charge
+        self.save(tally)
+
+
+def remaining_work(experiment, cases, prices, tally):
+    """Remaining conversations, agent call upper bounds by pacing key, and likely cost."""
+    tools = mode_of(experiment) == "template" and has_tools(experiment["agent"])
+    calls, count, judge_batches, estimate = {}, 0, 0, tally.spent
+    for config in experiment["configs"]:
+        done = {(run.case_id, run.repeat) for run in tally.runs.get(config["id"], [])}
+        pending = [case for repeat in range(1, experiment["repeats"] + 1) for case in cases
+                   if (case["id"], repeat) not in done]
+        if not pending:
+            continue
+        count += len(pending)
+        turns = sum(len(case_turns(case)) for case in pending)
+        key = (f"agent:{experiment['deployed_agent']['name']}" if mode_of(experiment) == "deployed"
+               else config["model"])
+        calls[key] = calls.get(key, 0) + turns * (MAX_CALLS_PER_TURN if tools else 1)
+        estimate += per_call_cost(config, prices) * turns * (2 if tools else 1)
+        if experiment["judge"]:
+            estimate += len(pending) * judge_scoring.estimate(prices, experiment["judge"]["deployment"])
+            judge_batches += (len(pending) + judge_scoring.BATCH_SIZE - 1) // judge_scoring.BATCH_SIZE
+    return count, calls, judge_batches, estimate
 
 
 # --- the experiment definition -----------------------------------------------------------------------------------
@@ -638,12 +770,39 @@ class Tally:
     calls that reported the router's name and were priced at the model that answered.
     """
 
-    def __init__(self, cap, instructions=None):
+    def __init__(self, cap, instructions=None, checkpoint=None):
         self.runs, self.spent, self.cap = {}, 0.0, cap
         self.instructions = instructions or {}
         self.priced, self.unpriced, self.substituted = {}, {}, {}
         self.judge_spent, self.judge_unconfirmed, self.judged, self.judge_receipts = 0.0, 0.0, {}, []
+        self.pending_judge, self.models, self.interrupted_spent = {}, {}, 0.0
+        self.checkpoint = checkpoint
         self.transcripts = []
+
+    def progress(self):
+        return {
+            "runs": {key: [{**asdict(run), "failures": ["; ".join(run.failures)[:REASON_LIMIT]] if run.failures else []}
+                           for run in rows] for key, rows in self.runs.items()},
+            **{name: getattr(self, name) for name in (
+                "spent", "priced", "unpriced", "substituted", "judge_spent", "judged", "judge_receipts",
+                "pending_judge", "models", "interrupted_spent")},
+        }
+
+    def observe_models(self, config, calls):
+        if not self.checkpoint:
+            return
+        seen = self.models.setdefault(config["id"], {})
+        dynamic = is_router(config["model"]) and not (config.get("router") or {}).get("profile")
+        for call in calls:
+            model = call["reported_model"]
+            if not model or is_router(model):
+                continue
+            key = MODEL_DATE.sub("", model) if dynamic else "deployment"
+            previous = seen.setdefault(key, model)
+            if previous != model:
+                self.checkpoint.reject_drift()
+                raise Aborted(f"{config['id']}: the reported model changed from {previous} to {model}. "
+                              "No further calls were sent; the checkpoint cannot be resumed.")
 
     def record_call(self, config_id, reason, substituted=False):
         """Count one model call. True when this is the first call of the config with that reason for no price."""
@@ -682,6 +841,8 @@ def judge_batch(judge, config_id, batch, prices, tally, log):
     rows = [row for _, row in batch]
     reserved = judge_scoring.estimate(prices, judge.deployment, rows)
     tally.check_cap(reserved, action=f"{config_id}'s next judge batch")
+    if tally.checkpoint:
+        tally.checkpoint.begin("judge", config_id)
     receipt = {"config_id": config_id, "eval_id": judge.eval_id}
     tally.judge_receipts.append(receipt)
     try:
@@ -702,8 +863,12 @@ def judge_batch(judge, config_id, batch, prices, tally, log):
     for run, row in batch:
         entry = results.get(row["item"]["case_id"], {})
         run.judge_score = judge_scoring.score_of(entry.get(judge_scoring.EVALUATOR.key))
+        if tally.checkpoint:
+            tally.pending_judge[config_id].remove(row["item"]["case_id"])
     scored = sum(run.judge_score is not None for run, _ in batch)
     tally.judged[config_id] = tally.judged.get(config_id, 0) + len(batch)
+    if tally.checkpoint:
+        tally.checkpoint.save(tally)
     log(f"  {config_id}: judge scored {scored}/{len(batch)} answers (about ${actual:,.4f}, "
         f"Foundry run {receipt['run_id']}).")
     tally.check_cap()
@@ -792,9 +957,14 @@ async def run_config(config, experiment, cases, prices, client, *, today, tally,
                                    deployed["name"] if deployed else None)
     routed = is_router(config["model"])
     runs = tally.runs.setdefault(config["id"], [])
+    done = {(run.case_id, run.repeat) for run in runs}
     batch = []
     for repeat in range(1, experiment["repeats"] + 1):
         for case in cases:
+            if (case["id"], repeat) in done:
+                continue
+            if tally.checkpoint:
+                tally.checkpoint.begin("case", config["id"], case["id"], repeat)
             wrapped.calls.clear()
             run = Run(case_id=case["id"], category=case.get("category"), repeat=repeat, passed=False)
             finished = False
@@ -834,9 +1004,14 @@ async def run_config(config, experiment, cases, prices, client, *, today, tally,
                 if tally.record_call(config["id"], reason, _priced_as(config, call, answering)[1]):
                     log(f"  {config['id']}: {reason}. Calls like this are not counted in the spend or against the cap.")
             tally.spent += sum(cost for cost in costs if cost is not None)
+            tally.observe_models(config, wrapped.calls)
             if abort:
                 raise abort
             runs.append(run)
+            if tally.checkpoint:
+                if judge is not None and finished:
+                    tally.pending_judge.setdefault(config["id"], []).append(f"{repeat}:{case['id']}")
+                tally.checkpoint.save(tally)
             outcome = "BLOCKED by the content filter" if run.blocked else "pass" if run.passed else "FAIL"
             log(f"  {config['id']}: repeat {repeat}, {case['id']}: {outcome}")
             tally.check_cap()
@@ -852,12 +1027,14 @@ async def run_config(config, experiment, cases, prices, client, *, today, tally,
         judge_batch(judge, config["id"], batch, prices, tally, log)
 
 
-async def run_experiment(experiment, cases, prices, client, *, today, max_cost_usd, log, judge=None, require_priced=False):
+async def run_experiment(experiment, cases, prices, client, *, today, max_cost_usd, log, judge=None,
+                         require_priced=False, checkpoint=None):
     """Run every config in turn and return the `Tally`. If it stops early, the tally is on the exception."""
     instructions, problems = resolve_instructions(experiment)
     if problems:
         raise er.ReportError(problems)
-    tally = Tally(max_cost_usd, instructions)
+    tally = checkpoint.tally(max_cost_usd, instructions) if checkpoint else Tally(max_cost_usd, instructions)
+    tally.checkpoint = checkpoint
     try:
         for config in experiment["configs"]:
             log(f"Running {config['id']} ({config['model'] or agent_label(experiment, config)})")
@@ -918,9 +1095,12 @@ def build_report(experiment, cases, dataset_id, tally, prices, *, created_at, de
             scored = sum(run.judge_score is not None for run in runs)
             notes.append(f"{config['id']}: the judge scored {scored} of {sent} submitted answers "
                          f"({len(runs)} case runs).")
-            if scored != sent:
+            if scored != sent or tally.pending_judge.get(config["id"]):
                 result["judge_score"] = None
                 notes.append(f"{config['id']}: judge score is not shown because the submitted scores were incomplete.")
+            if unjudged := len(tally.pending_judge.get(config["id"], [])):
+                notes.append(f"{config['id']}: {unjudged} checkpointed answers have no recoverable judge score; "
+                             "the agent was not called again to regenerate them.")
         if config["router_models"]:
             notes.append(f"{config['id']}: the router could choose only from {', '.join(config['router_models'])}.")
         results.append(result)
@@ -988,6 +1168,9 @@ def build_report(experiment, cases, dataset_id, tally, prices, *, created_at, de
                         **{key: prices[key] for key in ("retrieved_on", "currency", "unit", "region", "deployment_type")
                            if isinstance(prices.get(key), str)}},
     }
+    if tally.interrupted_spent:
+        report["notes"].append(f"Total spend includes ${tally.interrupted_spent:,.4f} reconciled for an interrupted "
+                               "operation without resending it.")
     return recompute(report, experiment["baseline_config_id"], None)
 
 
