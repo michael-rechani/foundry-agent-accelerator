@@ -25,6 +25,7 @@ export type TimeSeriesChartProps = {
   clamp?: [number, number]
   // Called with the moment's key when a point is clicked, or when Enter or Space is pressed on it.
   onSelect?: (key: string) => void
+  canSelect?: (key: string) => boolean
   // The name of what a click opens, for example "Open the report".
   selectLabel?: string
   // A line of small print under the chart.
@@ -66,6 +67,7 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
     threshold = null,
     clamp,
     onSelect,
+    canSelect,
     selectLabel = 'Open the report',
     note,
     wide = false,
@@ -152,7 +154,7 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
   const onKey = (position: number, key: string) => (event: KeyboardEvent) => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
-      onSelect?.(key)
+      if (canSelect?.(key) !== false) onSelect?.(key)
       return
     }
     const target: Record<string, number> = {
@@ -365,6 +367,7 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
         })}
         {reachable.map((index, position) => {
           const moment = moments[index]
+          const selectable = onSelect && canSelect?.(moment.key) !== false
           const dots = layout.series.flatMap((item, seriesIndex) =>
             item.dots
               .filter((dot) => dot.index === index)
@@ -376,10 +379,10 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
               ref={(node) => {
                 markers.current[index] = node
               }}
-              className={`ev-lc-point ev-ts-point${onSelect ? ' ev-ts-open' : ''}`}
+              className={`ev-lc-point ev-ts-point${selectable ? ' ev-ts-open' : ''}`}
               tabIndex={roving === position ? 0 : -1}
-              role={onSelect ? 'button' : 'img'}
-              aria-label={`${moment.title}, ${moment.when}: ${textFor(index)}${onSelect ? `. ${selectLabel}.` : ''}`}
+              role={selectable ? 'button' : 'img'}
+              aria-label={`${moment.title}, ${moment.when}: ${textFor(index)}${selectable ? `. ${selectLabel}.` : ''}`}
               onMouseEnter={() => setShown(position)}
               onMouseLeave={() => setShown(null)}
               onFocus={() => {
@@ -387,7 +390,7 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
                 setShown(position)
               }}
               onBlur={() => setShown(null)}
-              onClick={() => onSelect?.(moment.key)}
+              onClick={selectable ? () => onSelect(moment.key) : undefined}
               onKeyDown={onKey(position, moment.key)}
             >
               {dots.map((dot) => (

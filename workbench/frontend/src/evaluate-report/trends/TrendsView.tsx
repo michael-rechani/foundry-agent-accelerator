@@ -17,6 +17,7 @@ import {
   ALL_TEST_SETS,
   DEFAULT_RANGE,
   RANGES,
+  completionLabel,
   computeKpis,
   defaultAgent,
   describeRange,
@@ -29,6 +30,7 @@ import {
   testSetsOf,
   toRows,
   toSeries,
+  whenLabel,
   type Delta,
   type Kpi,
   type OriginFilter,
@@ -167,6 +169,10 @@ function Charts({
   const { rows, grouped } = useMemo(() => toRows(points), [points])
   const series = useMemo(() => toSeries(rows), [rows])
   const kpis = useMemo(() => computeKpis(data, filters), [data, filters])
+  const excluded = points.filter((point) => point.completion !== 'complete')
+  const partialCount = excluded.filter(
+    (point) => point.completion === 'partial',
+  ).length
   const moments = rows.map((row) => ({
     key: row.key,
     time: row.time,
@@ -176,15 +182,17 @@ function Charts({
   }))
   const open = (key: string) => {
     const row = rows.find((candidate) => candidate.key === key)
-    if (row)
+    if (row?.hasReport)
       onOpenRun({ runId: row.runId, origin: row.origin, agent: row.agent })
   }
   const note = grouped
-    ? 'One point per day. Pass rate is weighted by cases; reply times and cost are daily averages. Select a point to open that day’s latest run.'
+    ? 'One point per day. Pass rate is weighted by completed cases; reply times and cost are daily averages. A point opens the latest run for that day if its report is saved.'
     : undefined
   const common = {
     moments,
     onSelect: open,
+    canSelect: (key: string) =>
+      rows.some((row) => row.key === key && row.hasReport),
     selectLabel: 'Open the report',
     note,
     lowDataText: 'A trend needs at least 3 measured runs, so no line is drawn.',
@@ -194,8 +202,7 @@ function Charts({
     ...filters,
     agent: agentLabel,
   })
-  const latestRate =
-    [...series.passRate].reverse().find((v) => v !== null) ?? null
+  const latestRate = kpis.passRate.value
   const latestStatus =
     latestRate === null ? null : statusAgainst(latestRate, data.readinessLimit)
 
@@ -215,6 +222,34 @@ function Charts({
       <p className="tr-summary" data-testid="trends-summary">
         {summary}
       </p>
+      {!!excluded.length && (
+        <details>
+          <summary>
+            {partialCount > 0 &&
+              `${partialCount} partial ${partialCount === 1 ? 'run' : 'runs'}`}
+            {partialCount > 0 && partialCount < excluded.length && ', '}
+            {partialCount < excluded.length &&
+              `${excluded.length - partialCount} with unknown completion`}
+            {' excluded from comparisons'}
+          </summary>
+          <ul>
+            {excluded.map((point) => (
+              <li key={point.runId}>
+                {whenLabel(point.time)}: {completionLabel(point)}{' '}
+                {point.hasReport && (
+                  <button
+                    type="button"
+                    className="ev-button"
+                    onClick={() => onOpenRun(point)}
+                  >
+                    Open the report
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {mixedTestSets && (
         <p className="ev-quiet" role="status">
           These charts mix different test sets. A change may reflect different
@@ -226,7 +261,7 @@ function Charts({
         {tile({
           label: 'Pass rate',
           icon: 'quality',
-          unit: 'latest run',
+          unit: 'latest complete run',
           note: kpis.passRate.when,
           kpi: kpis.passRate,
           format: formatPercent,
@@ -242,7 +277,7 @@ function Charts({
         {tile({
           label: 'Typical reply',
           icon: 'speed',
-          unit: 'latest run',
+          unit: 'latest complete run',
           note: kpis.typicalReplyMs.when,
           kpi: kpis.typicalReplyMs,
           format: formatReply,
@@ -253,7 +288,7 @@ function Charts({
         {tile({
           label: 'Cost per 100',
           icon: 'cost',
-          unit: 'conversations, latest run',
+          unit: 'conversations, latest complete run',
           note: kpis.costPer100.when,
           kpi: kpis.costPer100,
           format: formatCost,
@@ -286,7 +321,7 @@ function Charts({
       <div className="ev-charts">
         <ChartCard
           title="Quality"
-          hint="Share of test cases passed, run by run."
+          hint="Share of test cases passed in completed runs."
           meta={
             latestRate === null ? undefined : (
               <>

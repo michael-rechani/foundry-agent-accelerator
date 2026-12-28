@@ -20,7 +20,7 @@ import os
 import re
 import time
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Literal, Protocol
 
 LOGGER = logging.getLogger("uvicorn.error")
 
@@ -59,6 +59,8 @@ LOG_RUN_PROJECTION = """
     Agent = tostring(p["gen_ai.agent.name"]),
     TestSet = tostring(p["evaluate.test_set.id"]),
     Cases = toint(p["evaluate.cases"]),
+    PlannedCases = toint(p["evaluate.cases.planned"]),
+    Outcome = tostring(p["evaluate.run.outcome"]),
     PassRate = todouble(p["evaluate.pass_rate"]),
     TypicalMs = todouble(p["evaluate.reply.typical_ms"]),
     SlowMs = todouble(p["evaluate.reply.slow_ms"]),
@@ -88,6 +90,9 @@ class TrendPoint:
     slow_reply_ms: float | None = None
     cost_per_100: float | None = None
     blocked: int = 0
+    planned_cases: int | None = None
+    completion: Literal["complete", "partial", "unknown"] = "unknown"
+    has_report: bool = False
 
     def as_json(self):
         return {
@@ -97,6 +102,9 @@ class TrendPoint:
             "testSet": self.test_set,
             "origin": self.origin,
             "cases": self.cases,
+            "plannedCases": self.planned_cases,
+            "completion": self.completion,
+            "hasReport": self.has_report,
             "passRate": self.pass_rate,
             "typicalReplyMs": self.typical_reply_ms,
             "slowReplyMs": self.slow_reply_ms,
@@ -128,13 +136,33 @@ def custom_test_set(run_id):
     return run_id.replace("lab-run-", "custom-", 1)
 
 
-def points_from_report(report, origin, *, agent=None, test_set=None):
+def describe_saved_run(meta):
+    """Project only the metadata needed to identify and compare a stored Lab run."""
+    progress = meta.get("progress")
+    return {
+        "agent": meta["agent"], "test_set": meta["testSetId"], "outcome": meta.get("state"),
+        "planned_cases": _count(progress.get("total")) if isinstance(progress, dict) else None,
+    }
+
+
+def run_completion(attempted, planned, outcome) -> Literal["complete", "partial", "unknown"]:
+    if outcome in ("stopped", "failed") or (attempted is not None and planned is not None and attempted < planned):
+        return "partial"
+    if outcome == "done" and attempted and (planned is None or attempted == planned):
+        return "complete"
+    return "unknown"
+
+
+def points_from_report(report, origin, *, agent=None, test_set=None, planned_cases=None, outcome=None,
+                       has_report=False):
     """The trend points of one checked report: one per result. `agent` and `test_set` override what the report names."""
     configs = {config["id"]: config for config in report["configs"]}
     found = []
     for result in report["results"]:
         config = configs[result["config_id"]]
         spread, latency = result["pass_rate"], result["latency_s"]
+        attempted = result["case_count"]
+        planned = report["dataset"]["case_count"] if origin == "reference" else planned_cases
         run_id = report["experiment_id"]
         if len(report["results"]) > 1:
             run_id = f"{run_id}:{result['config_id']}"
@@ -144,7 +172,10 @@ def points_from_report(report, origin, *, agent=None, test_set=None):
             agent=agent or config["agent"],
             test_set=test_set or report["dataset"]["id"],
             origin=origin,
-            cases=result["case_count"],
+            cases=attempted,
+            planned_cases=planned if planned is not None else (attempted if outcome == "done" else None),
+            completion=run_completion(attempted, planned, "done" if origin == "reference" else outcome),
+            has_report=has_report,
             pass_rate=None if spread is None else spread["mean"],
             typical_reply_ms=milliseconds(None if latency is None else latency["p50"]),
             slow_reply_ms=milliseconds(None if latency is None else latency["p95"]),
@@ -171,11 +202,15 @@ class ReportTrendSource:
         found = []
         for report, description in self.report_entries():
             named = description or {}
+            # The Lab detail route needs both the saved report and its run metadata.
+            has_report = self.origin == "reference" or (
+                bool(description) and named.get("outcome") not in ("queued", "running")
+            )
             if self.origin == "lab" and (
                 named.get("test_set") == "custom" or report["dataset"]["id"].startswith("lab-custom-")
             ):
                 named["test_set"] = custom_test_set(report["experiment_id"])
-            found.extend(points_from_report(report, self.origin, **named))
+            found.extend(points_from_report(report, self.origin, **named, has_report=has_report))
         return found
 
 
@@ -202,10 +237,13 @@ def logged_point(row):
         finished = aware(row.get("FinishedAt"))
     except (TypeError, ValueError):
         return None
+    attempted, planned, outcome = _count(row.get("Cases")), _count(row.get("PlannedCases")), row.get("Outcome")
     return TrendPoint(
         run_id=run_id, finished_at=finished, agent=agent,
         test_set=custom_test_set(run_id) if test_set == "custom" else test_set, origin="lab",
-        cases=_count(row.get("Cases")) or 0,
+        cases=attempted or 0,
+        planned_cases=planned if planned is not None else (attempted if outcome == "done" else None),
+        completion=run_completion(attempted, planned, outcome),
         pass_rate=_number(row.get("PassRate"), 1.0),
         typical_reply_ms=_number(row.get("TypicalMs"), 1e9),
         slow_reply_ms=_number(row.get("SlowMs"), 1e9),

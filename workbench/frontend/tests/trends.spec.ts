@@ -404,11 +404,30 @@ test.describe('Trends', () => {
     expect(state.paths.some((path) => path.includes(':'))).toBe(false)
   })
 
-  test('opens a Lab run on the Evaluate tab', async ({ page }) => {
+  test('opens a saved Lab report but not a telemetry-only report', async ({
+    page,
+  }) => {
+    const runs = fixturePoints({ origin: 'lab', runs: 6 })
+    runs[0].hasReport = false
     const state = await openTrends(page, {
-      body: fixtureTrends(fixturePoints({ origin: 'lab', runs: 6 })),
+      body: fixtureTrends(runs, 'telemetry'),
     })
-    await points(page, 'Pass rate').last().click()
+    const quality = points(page, 'Pass rate')
+    const telemetryPoint = quality.first()
+    await expect(telemetryPoint).toHaveAttribute('role', 'img')
+    await expect(telemetryPoint).not.toHaveAttribute(
+      'aria-label',
+      /Open the report/,
+    )
+    await telemetryPoint.click()
+    await telemetryPoint.press('Enter')
+    await expect(page).toHaveURL(/#trends$/)
+    expect(state.paths).not.toContain(`/api/evaluate/runs/${runs[0].runId}`)
+    await expect(quality.last()).toHaveAttribute(
+      'aria-label',
+      /Open the report/,
+    )
+    await quality.last().click()
     await expect(page).toHaveURL(/#evaluate$/)
     await expect
       .poll(() =>
@@ -417,6 +436,21 @@ test.describe('Trends', () => {
         ),
       )
       .toBe(true)
+  })
+
+  test('labels a partial run without treating its pass rate as readiness', async ({
+    page,
+  }) => {
+    const runs = fixturePoints({ origin: 'lab', runs: 5 })
+    runs[3].passRate = 0.8
+    Object.assign(runs[4], { cases: 1, completion: 'partial', passRate: 1 })
+    await openTrends(page, { body: fixtureTrends(runs) })
+    await expect(tile(page, 'Pass rate')).toContainText('80%')
+    await expect(points(page, 'Pass rate')).toHaveCount(4)
+    await page.getByText('1 partial run excluded from comparisons').click()
+    await expect(
+      page.getByText(/Partial run: 1 of 40 cases attempted/),
+    ).toBeVisible()
   })
 
   test('points are reachable and operable from the keyboard', async ({

@@ -704,6 +704,7 @@ class LabTelemetry:
         finished_at: Any,
         outcome: Any,
         model: Any = None,
+        planned_cases: Any = None,
     ) -> None:
         """Emit one metadata-only `evaluate.run.completed` span and the run's metrics.
 
@@ -718,6 +719,7 @@ class LabTelemetry:
         safe_outcome = sanitize_run_outcome(outcome)
         values = {
             "evaluate.cases": _safe_count(cases),
+            "evaluate.cases.planned": _safe_count(planned_cases),
             "evaluate.pass_rate": _safe_number(pass_rate, 1.0),
             "evaluate.reply.typical_ms": _safe_number(typical_reply_ms, 1e9),
             "evaluate.reply.slow_ms": _safe_number(slow_reply_ms, 1e9),
