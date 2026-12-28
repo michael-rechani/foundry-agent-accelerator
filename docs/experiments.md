@@ -324,8 +324,13 @@ python evaluations/experiments.py import (Get-ChildItem evaluations/experiments/
 **Evaluate** (`/#experiments`) is always in the sidebar. **Experiments** shows
 a report as an agent scorecard. The header names the agent, the test set
 (cases and repeats), the date and where the report came from, with a plain
-readiness statement taken from the existing verdict rules: ready to ship, needs
-attention or not ready. Three tiles show quality (pass rate), speed (typical
+statement of the verdict: within limits, not enough evidence or outside
+limits. The verdict only says whether the setup stayed within the limits the
+report set; it does not certify that an agent is ready for production. The Lab
+recomputes each verdict with the current rules (`workbench/verdict_rules.py`,
+the same code `experiments.py compare` uses). When the verdict stored in the
+report differs, the scorecard says what it said when the report was made.
+Three tiles show quality (pass rate), speed (typical
 and slow replies) and cost per 100 conversations. Below them come the cases
 that did not pass (a case the platform content filter blocked is labelled
 **Blocked**), then the pass rate for each kind of test. A small sample-size
@@ -404,7 +409,13 @@ the three runs together cost about $4.77 at list prices.
 
 ### Recomputed labels for historical reports
 
-The committed reports keep their original numbers and labels. Offline
+The committed reports keep their original numbers and labels. The Lab and
+`experiments.py render` show the recomputed label and keep the stored one
+for audit. Each difference is listed, with its reason, in
+[`evaluations/experiments/verdict-divergences.json`](../evaluations/experiments/verdict-divergences.json).
+`experiment_report.py check` (run in CI) fails when a stored label differs
+from the current rules and isn't listed there, or when a listed difference
+has gone away. Offline
 `compare` gives the same labels for the pooled `hosted-router-pin-706-live`
 report. These are the only label changes:
 

@@ -32,10 +32,11 @@ import {
 
 export type Readiness = 'ready' | 'attention' | 'not-ready' | 'not-assessed'
 
+// The verdict says whether a setup stayed within the limits this report set. It is not a release decision.
 export const readinessLabels: Record<Readiness, string> = {
-  ready: 'Ready to ship',
-  attention: 'Needs attention',
-  'not-ready': 'Not ready',
+  ready: 'Within limits',
+  attention: 'Not enough evidence',
+  'not-ready': 'Outside limits',
   'not-assessed': 'Not assessed',
 }
 
@@ -55,7 +56,7 @@ export function readinessSentence(
 ): string {
   switch (readiness) {
     case 'ready':
-      return 'Stays within the limits set for this report.'
+      return 'Stays within the limits set for this report. That is not a check of production readiness.'
     case 'attention':
       return 'There is not enough evidence to decide yet.'
     case 'not-ready':
@@ -68,6 +69,15 @@ export function readinessSentence(
 }
 
 export type ListReadiness = Readiness | 'mixed'
+
+// When the verdict stored at run time differs from the one the current rules give, the sentence that says so.
+export function storedVerdictNote(
+  comparison: Pick<Comparison, 'verdict' | 'stored_verdict'> | null,
+): string | null {
+  const stored = comparison?.stored_verdict
+  if (!stored || stored === comparison.verdict) return null
+  return `Recomputed with the current verdict rules. When this report was made, it said: ${readinessLabels[readinessFor(stored)]}.`
+}
 
 export const listReadinessLabels: Record<ListReadiness, string> = {
   ...readinessLabels,

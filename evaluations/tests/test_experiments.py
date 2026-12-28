@@ -377,6 +377,56 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(verdict.recompute(report, None, {"max_cost_increase_pct": 90})["thresholds"]["max_cost_increase_pct"], 90)
         self.assertEqual(verdict.recompute(report)["thresholds"]["min_repeats"], 3)
 
+    def test_recompute_records_the_rules_version(self):
+        updated = verdict.recompute(er.read_json(SAMPLE_REPORT))
+        self.assertEqual(updated["verdict_rules_version"], verdict.VERDICT_RULES_VERSION)
+        self.assertEqual(er.errors(updated), [])
+
+
+class StoredVerdictTests(unittest.TestCase):
+    """The Markdown summary and the CI check both read the current rules and keep the stored verdict for audit."""
+
+    def test_render_shows_the_current_verdict_and_names_a_stored_one_that_differs(self):
+        text = "\n".join(experiments_render.render(er.read_json(SAMPLE_REPORT)))
+        self.assertIn("inconclusive (stored: ok)", text)
+        self.assertIn("inconclusive (stored: regression)", text)
+        self.assertIn(f"Recomputed with verdict rules v{verdict.VERDICT_RULES_VERSION}", text)
+        self.assertIn("does not certify production readiness", text)
+        self.assertIn("differs from the current one", text)
+
+    def test_render_adds_no_stored_note_when_the_verdicts_agree(self):
+        text = "\n".join(experiments_render.render(verdict.recompute(er.read_json(SAMPLE_REPORT))))
+        self.assertNotIn("(stored:", text)
+        self.assertNotIn("differs from the current one", text)
+
+    def test_every_committed_report_agrees_with_the_current_rules_or_is_documented(self):
+        documented = er.load_divergences()
+        paths = [*sorted((HERE / "experiments" / "reports").glob("*.json")), SAMPLE_REPORT,
+                 *sorted((HERE.parent / "workbench" / "experiment_reports").glob("*.json"))]
+        for path in paths:
+            with self.subTest(path.name):
+                self.assertEqual(er.verdict_problems(er.load_report(path), documented), [])
+
+    def test_an_undocumented_or_stale_difference_fails_the_check(self):
+        report = er.read_json(SAMPLE_REPORT)
+        undocumented = er.verdict_problems(report, {})
+        self.assertEqual(len(undocumented), 2)
+        self.assertIn("stored verdict regression but the current rules give inconclusive", undocumented[0])
+        agreed = verdict.recompute(report)
+        stale = er.verdict_problems(agreed, er.load_divergences())
+        self.assertTrue(stale and all("now agree" in problem for problem in stale))
+        wrong = {key: {**entry, "current": "ok"} for key, entry in er.load_divergences().items()}
+        self.assertTrue(any("documented as" in problem for problem in er.verdict_problems(report, wrong)))
+
+    def test_the_check_command_fails_on_an_undocumented_difference(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report = {**er.read_json(SAMPLE_REPORT), "experiment_id": "undocumented-copy"}
+            path = er.write_report(report, Path(directory) / "undocumented-copy.json")
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as errors:
+                self.assertEqual(er.main(["check", str(path)]), 1)
+            self.assertIn("document it in verdict-divergences.json", errors.getvalue())
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(er.main(["check", str(SAMPLE_REPORT)]), 0)
 
 class ImportTests(unittest.TestCase):
     def write(self, directory, name, *rows):

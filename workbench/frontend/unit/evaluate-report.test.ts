@@ -18,6 +18,7 @@ import {
   repeatSeries,
   runsSentence,
   setupRows,
+  storedVerdictNote,
   subjectOf,
   tiles,
   verdictSegments,
@@ -38,7 +39,40 @@ describe('readiness', () => {
     assert.equal(readinessFor('inconclusive'), 'attention')
     assert.equal(readinessFor('regression'), 'not-ready')
     assert.equal(readinessFor(null), 'not-assessed')
-    assert.equal(readinessLabels['not-ready'], 'Not ready')
+    assert.equal(readinessLabels['not-ready'], 'Outside limits')
+  })
+
+  it('never claims production readiness', () => {
+    for (const label of Object.values(readinessLabels))
+      assert.doesNotMatch(label, /ship|production|ready/i)
+  })
+
+  it('names the stored verdict only when the current rules changed it', () => {
+    assert.equal(
+      storedVerdictNote({ verdict: 'inconclusive', stored_verdict: 'ok' }),
+      'Recomputed with the current verdict rules. When this report was made, it said: Within limits.',
+    )
+    assert.equal(
+      storedVerdictNote({ verdict: 'ok', stored_verdict: 'ok' }),
+      null,
+    )
+    assert.equal(
+      storedVerdictNote({ verdict: 'ok', stored_verdict: null }),
+      null,
+    )
+    assert.equal(storedVerdictNote(null), null)
+  })
+
+  it('reads the stored verdict and its basis from a served comparison', () => {
+    const served = structuredClone(raw)
+    served.comparisons[0].stored_verdict = 'regression'
+    served.comparisons[0].verdict_basis = 'current_rules'
+    served.comparisons[1].stored_verdict = 'great'
+    const parsed = parseReport(served)
+    assert.equal(parsed.comparisons[0].stored_verdict, 'regression')
+    assert.equal(parsed.comparisons[0].verdict_basis, 'current_rules')
+    assert.equal(parsed.comparisons[1].stored_verdict, null)
+    assert.equal(parsed.comparisons[1].verdict_basis, null)
   })
 
   it('sums up a report in the list from its verdict counts', () => {

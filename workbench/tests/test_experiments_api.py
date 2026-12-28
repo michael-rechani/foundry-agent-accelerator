@@ -274,7 +274,49 @@ class ValidationTests(unittest.TestCase):
             "baseline_label": "Fixed small model (baseline)",
             "agents": ["support-triage"],
             "verdicts": {"inconclusive": 1, "ok": 1, "regression": 2},
+            "verdicts_changed": 0,
         })
+
+    def test_served_verdicts_are_recomputed_and_the_stored_one_is_kept_for_audit(self):
+        served = read_report(DEFAULT_DIR / "hosted-memory-snapshot-707.json")
+        [comparison] = served["comparisons"]
+        self.assertEqual((comparison["stored_verdict"], comparison["verdict"]), ("ok", "inconclusive"))
+        self.assertEqual(comparison["verdict_basis"], "current_rules")
+        self.assertTrue(comparison["stored_reasons"])
+        self.assertEqual(served["verdict_rules_version"], experiments_api.verdict_rules.VERDICT_RULES_VERSION)
+        self.assertIsNone(served["stored_verdict_rules_version"])
+        self.assertEqual(summarize(served)["verdicts_changed"], 1)
+        self.assertEqual(summarize(served)["verdicts"]["ok"], 0)
+
+    def test_the_served_verdict_matches_the_offline_compare_for_every_bundled_report(self):
+        for path in sorted(DEFAULT_DIR.glob("*.json")):
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            offline = {(c["config_id"], c["vs"]): c["verdict"]
+                       for c in experiments_api.verdict_rules.recompute(raw)["comparisons"]}
+            with self.subTest(path.name):
+                for comparison in read_report(path)["comparisons"]:
+                    self.assertEqual(comparison["verdict"], offline[(comparison["config_id"], comparison["vs"])])
+                    self.assertEqual(comparison["verdict_basis"], "current_rules")
+
+    def test_a_verdict_that_agrees_carries_no_stored_reasons(self):
+        data = sample()
+        current = experiments_api.verdict_rules.recompute(data)["comparisons"]
+        data["comparisons"] = current
+        for comparison in experiments_api.with_current_verdicts(data, validate_report(data))["comparisons"]:
+            with self.subTest(comparison["config_id"]):
+                self.assertEqual(comparison["stored_verdict"], comparison["verdict"])
+                self.assertNotIn("stored_reasons", comparison)
+
+    def test_a_report_the_rules_cannot_read_keeps_its_stored_verdict(self):
+        data = sample()
+        checked = validate_report(data)
+        broken = copy.deepcopy(data)
+        broken["results"][0]["latency_s"] = None
+        with self.assertLogs("uvicorn.error", "WARNING"):
+            served = experiments_api.with_current_verdicts(broken, checked)
+        for stored, comparison in zip(checked["comparisons"], served["comparisons"], strict=True):
+            self.assertEqual(comparison["verdict"], stored["verdict"])
+            self.assertEqual(comparison["verdict_basis"], "stored")
 
     def test_the_id_pattern_only_allows_plain_names(self):
         for good in ("a", "sample-router-vs-fixed", "run_2026.07.10", "A1", "x" * 80):
@@ -423,11 +465,12 @@ class RouteTests(CapturedLabLogs, unittest.IsolatedAsyncioTestCase):
                 async with self.client(settings, gateway) as client:
                     listing = await client.get("/api/experiments")
                     self.assertEqual(listing.status_code, 200, listing.text)
+                    served = experiments_api.with_current_verdicts(sample(), validate_report(sample()))
                     self.assertEqual(listing.json(),
-                                     {"reports": [{**summarize(validate_report(sample())), "origin": "reference"}]})
+                                     {"reports": [{**summarize(served), "origin": "reference"}]})
                     report = await client.get(f"/api/experiments/{SAMPLE_ID}")
                     self.assertEqual(report.status_code, 200, report.text)
-                    self.assertEqual(report.json(), {**validate_report(sample()), "origin": "reference"})
+                    self.assertEqual(report.json(), {**served, "origin": "reference"})
                     self.assertEqual(report.headers["cache-control"], "no-store")
                 self.assertEqual([call for call in gateway.mock_calls if not call[0].startswith("__")], [])
 

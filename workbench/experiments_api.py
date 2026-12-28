@@ -23,6 +23,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Request
 
+import verdict_rules
 from library_rules import is_int, is_number
 from request_guard import RateGate, api_error, request_allowed
 
@@ -369,7 +370,46 @@ def validate_report(data):
             data["sources"], "sources")
     if "price_table" in data:
         report["price_table"] = _nullable(_price_table, data["price_table"], "price_table")
+    if "verdict_rules_version" in data:
+        report["verdict_rules_version"] = _nullable(_count, data["verdict_rules_version"], "verdict_rules_version", 1000)
     return report
+
+
+def with_current_verdicts(data, report):
+    """The checked report with each comparison's verdict recomputed by the current rules.
+
+    `data` is the raw report that `report` was checked from: the rules read per-case fields the served copy
+    leaves out. The stored verdict stays for audit as `stored_verdict`, with its reasons as `stored_reasons` when
+    the two differ. `verdict_basis` says which one `verdict` is. A comparison the rules can't recompute (not
+    against the baseline, or evidence the rules can't read) keeps its stored verdict.
+    """
+    stored_version = report.pop("verdict_rules_version", None)
+    if not report["comparisons"]:
+        return report
+    try:
+        current = {(c["config_id"], c["vs"]): c for c in verdict_rules.recompute(data)["comparisons"]}
+    except (ArithmeticError, AttributeError, KeyError, LookupError, TypeError, ValueError) as problem:
+        LOGGER.warning("Experiment report %s: verdicts not recomputed (%s); showing the stored ones",
+                       report["experiment_id"], type(problem).__name__)
+        current = {}
+    config_ids = {config["id"] for config in report["configs"]}
+    comparisons = []
+    for index, stored in enumerate(report["comparisons"]):
+        fresh = current.get((stored["config_id"], stored["vs"]))
+        if fresh is not None:
+            try:
+                fresh = _comparison({**fresh, "reasons": fresh["reasons"][:20]}, f"comparisons[{index}]", config_ids)
+            except ReportError:
+                fresh = None
+        if fresh is None:
+            comparisons.append({**stored, "stored_verdict": stored["verdict"], "verdict_basis": "stored"})
+            continue
+        entry = {**fresh, "stored_verdict": stored["verdict"], "verdict_basis": "current_rules"}
+        if fresh["verdict"] != stored["verdict"]:
+            entry["stored_reasons"] = stored["reasons"]
+        comparisons.append(entry)
+    return {**report, "comparisons": comparisons, "verdict_rules_version": verdict_rules.VERDICT_RULES_VERSION,
+            "stored_verdict_rules_version": stored_version}
 
 
 def summarize(report):
@@ -386,6 +426,8 @@ def summarize(report):
         "baseline_label": labels[report["baseline_config_id"]],
         "agents": sorted({config["agent"] for config in report["configs"]}),
         "verdicts": {verdict: verdicts.get(verdict, 0) for verdict in sorted(VERDICTS)},
+        "verdicts_changed": sum(comparison.get("stored_verdict", comparison["verdict"]) != comparison["verdict"]
+                                for comparison in report["comparisons"]),
     }
 
 
@@ -403,7 +445,7 @@ def read_report(path):
         data = json.loads(raw.decode("utf-8-sig"), parse_constant=_reject_constant)
     except (ValueError, RecursionError):
         raise ReportError("the file isn't valid JSON") from None
-    return validate_report(data)
+    return with_current_verdicts(data, validate_report(data))
 
 
 class ExperimentReports:

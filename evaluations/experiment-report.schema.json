@@ -31,6 +31,7 @@
     "comparisons": {"type": "array", "items": {"$ref": "#/$defs/comparison"}},
     "limits": {"type": "array", "items": {"type": "string"}},
     "thresholds": {"$ref": "#/$defs/thresholds"},
+    "verdict_rules_version": {"type": "integer", "minimum": 1, "description": "The version of the verdict rules (workbench/verdict_rules.py) that produced the stored comparisons. Missing on reports made before versioning."},
     "sources": {"type": "array", "items": {"$ref": "#/$defs/source"}},
     "price_table": {
       "type": ["object", "null"],
