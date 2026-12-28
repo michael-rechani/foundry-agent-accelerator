@@ -28,8 +28,7 @@ the `gpt-5-mini` judge deployment already exists; do not create one as a
 fallback. Grant before starting the VM; allow for cached identity tokens.
 Revoke the grant when finished. See [Permissions](permissions.md).
 
-The runner stops itself in two ways, and either one kills a run in progress
-without writing its report. Plan around both:
+The runner can stop before it writes a final report. Plan around each cutoff:
 
 - `runner-idle.timer` deallocates the VM after it has been idle for a while. Stop it
   with `systemctl stop runner-idle.timer` before the first batch, and run
@@ -40,14 +39,60 @@ without writing its report. Plan around both:
   enough to finish before then; a six-config #706 agent takes about two hours.
   Don't disable the schedule; it is the backstop against a forgotten VM.
 - In a managed tenant, a governance automation outside this repository can
-  deallocate the VM on its own schedule. You can't pause it. If it stops a run,
-  restart the VM, stop the idle timer again and re-run only what didn't finish;
-  the per-run cost cap still applies.
+  deallocate the VM on its own schedule. You can't pause it. Set the experiment
+  preflight to the earliest applicable cutoff.
 
 Run one batch per managed Run Command (`az vm run-command create
---async-execution`) and delete it once its output has been read. Before you
-retry a batch, confirm the earlier attempt did not run; a stopped run's
-`.run.log` shows how far it got.
+--async-execution`) and delete it once its output has been read.
+
+### Checkpoint and resume
+
+Live runs commit completion, score metadata, and list-price spend after every
+case/repeat to a SQLite checkpoint. With `--output FILE` the default is
+`FILE` with its suffix replaced by `.checkpoint.sqlite3`; otherwise it is
+`evaluations/results/experiments/<experiment-id>.checkpoint.sqlite3`. Use a
+restricted directory on a persistent VM disk (not the temporary disk) and keep
+the database and any adjacent SQLite journal together. Do not copy a running
+checkpoint, commit it, or put it on a filesystem without reliable file locks.
+No prompts, answers, or tool receipts are stored in the checkpoint.
+
+Before the first run, verify the Foundry deployment versions and record a stable
+identifier for that inventory with `--model-revision`, including router
+configuration and candidate versions and the judge deployment, if used. Verify
+the inventory again before resuming; the identifier is an operator attestation,
+not a version pin or an Azure lookup. Use explicit deployed-agent versions, not
+`latest`. The runner rejects incompatible checkpoints (including changed selected
+cases, instructions, configurations, prices, project, or revision identifier)
+and refuses to mix model versions if the service reports drift. Where the
+service returns only an alias, it cannot detect an update behind that alias.
+
+`--shutdown-utc HH:MM` defaults to `03:00`. The look-ahead uses the remaining work,
+upper-bound agent call counts, quota pacing, and the judge polling allowance.
+Use `--shutdown-policy refuse` on the private runner to stop before sending
+requests when the estimate reaches the next cutoff. The default is `warn`;
+`--seconds-per-call` overrides the 30-second agent call estimate before pacing.
+This is not a guarantee: retries, long replies, or an earlier governance stop
+can still interrupt a run.
+
+After deallocation, confirm the earlier command is no longer running, restart
+the VM, stop the idle timer again, and rerun the individual `experiments.py run`
+command with the same definition, project, checkpoint path and verified revision,
+adding `--resume`. Keep `--max-cost-usd` at the original **total** authorized cap
+(not the remainder). Completed cases are not sent again, and their already
+recorded charges count against that cap. An existing checkpoint is never silently
+replaced. For an intentionally new experiment run, choose a new checkpoint path.
+
+If shutdown left a case or judge batch in flight, the runner cannot tell whether
+Foundry billed it. Resume refuses until you reconcile the **full** charge for
+that operation (all requests in the case or batch) and pass
+`--interrupted-cost-usd`. Use zero only if you verified there was no charge.
+The runner records the amount and does not resend the operation; an interrupted
+case counts as a failure, marked as interrupted. If you cannot reconcile a
+charge, leave the run stopped. Finished deterministic checks are recovered even
+when their judge batch was interrupted or not yet sent. The report flags those
+missing judge scores; it does not regenerate answers to get them. If requesting
+`--transcripts` on resume, use a new file: it will contain only that invocation's
+answers and cannot recover answers from the checkpoint.
 
 On the runner, prepare `.venv` in the staged checkout using approved package
 access: `python3.14 -m venv .venv`, then
@@ -83,6 +128,7 @@ run() {
     local definition="$1" cap="$2" key="$3"
     "$py" evaluations/experiments.py plan "$definition" | tee "$out/$key.plan.log"
     "$py" evaluations/experiments.py run "$definition" --live --require-priced \
+        --model-revision "$FAI_MODEL_REVISION" --shutdown-policy refuse \
         --max-cost-usd "$cap" --output "$out/$key.json" | tee "$out/$key.run.log"
     "$py" evaluations/experiment_report.py check "$out/$key.json"
 }
@@ -155,7 +201,8 @@ az vm run-command create --subscription $subscription --resource-group $runnerGr
   --vm-name $runnerVm --name $name --async-execution true --timeout-in-seconds 14400 `
   --script (Get-Content -Raw .\run-experiment-phase2.sh) `
   --parameters "FAI_CHECKOUT=$privateCheckout" "FAI_ENDPOINT=$projectEndpoint" `
-  "FAI_EVIDENCE=$evidenceDirectory" "FAI_PHASE=$phase" "FAI_PRIVATE_IPV4=$approvedPrivateIpv4"
+  "FAI_EVIDENCE=$evidenceDirectory" "FAI_PHASE=$phase" "FAI_PRIVATE_IPV4=$approvedPrivateIpv4" `
+  "FAI_MODEL_REVISION=$verifiedModelRevision"
 az vm run-command show --subscription $subscription --resource-group $runnerGroup `
   --vm-name $runnerVm --name $name --expand instanceView --query instanceView
 ```
