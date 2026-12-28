@@ -20,6 +20,24 @@ endpoints or public IPs. It still creates billable services; get approval
 using the [fresh-install cost estimate](lab-configuration-and-cost.md#what-a-fresh-install-costs).
 Allow roughly a working day, plus time for approvals and networking.
 
+## Start with private access
+
+1. **Pick your Azure subscription.** Confirm roles and model quota, and review
+   the cost estimate above.
+2. **Prepare private access and inputs.** Prefer an approved private host
+   with access to private DNS and state. Follow the [stages below](#the-stages)
+   for bootstrap and inputs. Leave public access options off.
+3. **Run preflight.** Once the inputs are ready, run the command below from
+   the repository root with your subscription ID. It checks prerequisites;
+   it does not deploy the Lab.
+4. **Review and deploy in stages.** Approve the Terraform plan, deploy from
+   the private host as directed, then separately approve publishing agents and
+   making a test call.
+
+```powershell
+.\deploy.ps1 -Subscription '<subscription-id>' -Stage preflight
+```
+
 ## In this guide
 
 [Choose your path](#choose-your-path) · [The stages](#the-stages) ·

@@ -1,10 +1,44 @@
-# Experiments on your own agent
+# Evaluate your own agent
+
+1. **Pick your target.** Use the name of an agent already published to your
+   Foundry project. The runner doesn't accept a standalone endpoint URL.
+2. **Write a few example questions.** Add what a good answer should contain.
+   Keep customer cases out of Git. The runner currently needs a cases JSON file
+   and an experiment definition; there isn't a paste-and-run form for a
+   deployed agent.
+3. **Plan before you spend.** Use the [deployed-agent example](#a-deployed-agent)
+   and run the command below from the repository root after saving your
+   definition as `my-experiment.json`. A plan checks the setup and shows
+   estimated cost. It doesn't call your agent or produce a report.
+4. **Run and read the report.** With approval, follow the
+   [live run rules](experiments.md#cost-and-approval-rules) and pass your
+   Foundry project endpoint. Read the resulting scorecard for answer checks,
+   response time, and conversation cost when usage can be priced.
+
+```powershell
+python evaluations/experiments.py plan my-experiment.json
+```
+
+<details>
+<summary>More options</summary>
+
+- [Lab evaluations](lab-evaluations.md) accept a few typed questions for a
+  Lab agent. An imported blueprint runs its instructions only, not its
+  original tools or runtime.
+- The [native Foundry evaluation workflow](../evaluations/README.md) uses
+  [agent evaluators](https://learn.microsoft.com/azure/foundry/concepts/evaluation-evaluators/agent-evaluators)
+  such as Task Adherence, Intent Resolution, and Tool Call Accuracy. The
+  basic own-agent experiment uses answer checks; it can't verify deployed
+  tool calls without tool evidence.
+
+</details>
 
 `python evaluations/experiments.py` can run an experiment on an agent that is not a library template. Two
 setups are supported. The settings that need a republish are not.
 
-Everything below works in `plan` and in a dry run without any Azure access. A live run is still capped
-(`--max-cost-usd`), never runs in CI, and needs your approval first because it spends money.
+Everything below works in `plan` and in a dry run without any Azure access. A live run needs an
+[estimated-cost limit](experiments.md#cost-and-approval-rules) (`--max-cost-usd`), never runs in CI,
+and needs your approval first because it spends money.
 
 For a quick, capped check from the Lab's own pages, see [Evaluate an agent from the Lab](lab-evaluations.md).
 

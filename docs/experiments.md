@@ -22,6 +22,24 @@ To check one agent from the Lab itself, with no command line, see
 [Evaluate an agent from the Lab](lab-evaluations.md). Those runs appear beside the committed reports,
 labelled as made in this Lab.
 
+## Start with one comparison
+
+1. **Pick two options.** Use [Foundry model leaderboards](https://learn.microsoft.com/azure/foundry/concepts/model-benchmarks)
+   to shortlist models, or compare the router with one fixed model.
+2. **Try the report format offline.** Run the command below from the repository
+   root. It shows a recorded sample, not a result for your agent.
+3. **Use your own questions.** Keep cases and checks the same for both
+   options. For a deployed agent, compare [published versions](experiments-own-agents.md#a-deployed-agent);
+   the runner can't change their model or router. For plain chat without
+   tools, use an [instructions folder](experiments-own-agents.md#instruction-versions).
+4. **Plan, then compare.** Check estimated spend before an
+   [approved live run](#cost-and-approval-rules). Compare answers, response
+   time, and estimated conversation cost; missing usage is not zero cost.
+
+```powershell
+python evaluations/experiments.py render evaluations/experiments/reports/support-router-vs-gpt-4-1.json
+```
+
 ## The five commands
 
 | Command | What it does | Cost |
