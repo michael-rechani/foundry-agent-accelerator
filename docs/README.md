@@ -8,8 +8,10 @@
 | --- | --- |
 | **See it in 5 minutes** | Open the [interactive Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/) or browse the [four sample agents](use-case-library.md). |
 | **Present a demo** | Use the [demo checklist and scripts](demos.md). |
-| **Deploy to Azure** | Follow [zero to your first agent reply](zero-to-first-reply.md), with the [fresh-install runbook](lab-deployment.md) for each stage. |
-| **Extend or evaluate** | [Create a baseline agent](agent-creation.md), start with [offline evaluations](../evaluations/README.md), or compare settings with [Experiments](experiments.md). |
+| **Build an agent** | [Start from a template](build-an-agent.md). |
+| **Evaluate your own agent** | [Test an existing Foundry agent](experiments-own-agents.md). |
+| **Compare models or routers** | [Start with one comparison](experiments.md#start-with-one-comparison). |
+| **Deploy privately in Azure** | Follow [zero to your first agent reply](zero-to-first-reply.md). |
 
 **Names used in these guides:** the repository is **Foundry Agent Accelerator**.
 Its browser app is the **Foundry Agent Lab** ("the Lab"). The app's code is in

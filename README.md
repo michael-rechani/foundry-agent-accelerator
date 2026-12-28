@@ -9,11 +9,18 @@
   </picture>
 </h1>
 
-**Foundry Agent Accelerator** is a sample for building, testing and deploying AI
-agents on Microsoft Foundry. Its desktop web app, **Foundry Agent Lab**, lets you
-chat with sample agents, inspect what they did, and compare their answers, speed
-and cost. The agents use example data and leave decisions to people. This is
-not an official Microsoft product or production software.
+**Foundry Agent Accelerator** helps you build, test, and deploy AI agents on
+Microsoft Foundry. Bring your own agent or start from an example. This is not
+an official Microsoft product or production software.
+
+## Start here: pick your path
+
+| I want to… | Start here |
+| --- | --- |
+| Build an agent | [Start from a template](docs/build-an-agent.md) |
+| Evaluate an agent I already have | [Test your own agent](docs/experiments-own-agents.md) |
+| Compare models or routers | [Compare your options](docs/experiments.md#start-with-one-comparison) |
+| Run this privately in my Azure tenant | [Follow the private setup checklist](docs/zero-to-first-reply.md) |
 
 **Start without Azure:** open the public [Architecture Explorer](https://michael-rechani.github.io/foundry-agent-accelerator/)
 or try the Lab preview locally or in Codespaces. Neither makes model calls.
@@ -152,7 +159,7 @@ Container Apps over Private Link.
 
 ## Why Microsoft Foundry for agent evaluation
 
-The demo makes Foundry capabilities visible in the benchmark workflow, without
+The accelerator builds on Foundry capabilities, without
 claiming that one run proves production readiness:
 
 - **Governance:** Foundry agents run with managed identity and private
@@ -168,6 +175,12 @@ claiming that one run proves production readiness:
   [Foundry tracing and Application Insights](docs/observability-integration.md).
 - **Model choice:** [experiments](docs/experiments.md) compare routed and
   pinned model configurations against a baseline and report measured tradeoffs.
+
+Use [Foundry Benchmarks (preview)](https://techcommunity.microsoft.com/blog/azure-ai-foundry-blog/benchmarks-in-microsoft-foundry-preview-standardized-model-and-agent-quality-che/4523711)
+for standardized checks and [model leaderboards](https://learn.microsoft.com/azure/foundry/concepts/model-benchmarks)
+to shortlist models. Then test the shortlist on your own questions. Microsoft's
+[`ai-agent-evals`](https://github.com/microsoft/ai-agent-evals) GitHub Action is an
+option for your own CI workflow; it isn't enabled by this repository.
 
 Results are evidence to inspect under their recorded conditions, not a
 universal model ranking or a production safety certification.
