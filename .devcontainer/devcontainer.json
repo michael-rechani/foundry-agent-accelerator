@@ -1,12 +1,12 @@
 {
   "name": "Foundry Agent Accelerator (local preview)",
-  "image": "mcr.microsoft.com/devcontainers/python:3.14-bookworm",
+  "image": "mcr.microsoft.com/devcontainers/python:3.14-bookworm@sha256:6ed8a83ed447d20613b2a7160c710f70426c41f904da9a6c3a546c4c9f30f303",
   "features": {
     "ghcr.io/devcontainers/features/node:1": { "version": "24.24.0" },
     "ghcr.io/devcontainers/features/powershell:1": {}
   },
   "hostRequirements": { "cpus": 2, "memory": "4gb" },
-  "postCreateCommand": "python -m pip install -r workbench/requirements.txt -r workbench/agent_runtime/requirements.txt && npm --prefix workbench/frontend ci && npm --prefix workbench/frontend run build",
+  "postCreateCommand": "python -m pip install --require-hashes -r .github/locks/pip.lock && python -m pip install --require-hashes -c hosted-agents/basic-responses-agent/requirements-deploy.txt -c hosted-agents/basic-responses-agent/requirements.txt -c workbench/agent_runtime/requirements.txt -c workbench/requirements.txt -r .github/locks/ci-python.lock && python -m pip check && npm --prefix workbench/frontend ci && npm --prefix workbench/frontend run build",
   "waitFor": "postCreateCommand",
   "postAttachCommand": "mkdir -p .venv && (nohup flock -n .venv/lab-preview.lock python scripts/start_local_preview.py --container >>.venv/lab-preview.log 2>&1 </dev/null &)",
   "forwardPorts": [8080],

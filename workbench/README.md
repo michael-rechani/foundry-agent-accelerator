@@ -66,9 +66,10 @@ Press Ctrl+C to stop it. You don't need Azure sign-in or `azd`.
 
 **No installs?** Use
 [GitHub Codespaces](https://codespaces.new/michael-rechani/foundry-agent-accelerator).
-The [dev container](../.devcontainer/devcontainer.json) installs the Node.js
-and Python versions that CI uses ([tool versions](../docs/tool-versions.md)),
-installs dependencies, builds the frontend, and starts the Lab when the editor
+The [dev container](../.devcontainer/devcontainer.json) uses a digest-pinned
+image with the Node.js and Python versions that CI uses
+([tool versions](../docs/tool-versions.md)), installs Python dependencies from
+the same hash-locked file as CI, builds the frontend, and starts the Lab when the editor
 connects. Codespaces opens the Lab in a browser tab on private port 8080. If it
 doesn't open, use **Open in Browser** for port 8080 in the **Ports** tab. Startup
 logs are in `.venv/lab-preview.log`.
@@ -85,8 +86,15 @@ Content Delivery Network (CDN) dependencies or Azure credentials. The optional
 operator key is held in memory only for creation or deletion requests. Markdown
 doesn't render raw HTML, external images, or clickable external links.
 
+To run the checks, use a fresh Python 3.14 virtual environment and install the
+same hash-locked SDK versions CI uses, as the first two commands below do.
+An older local `azure-ai-projects` or `agent-framework-*` can fail tests that
+pass in CI. [CONTRIBUTING](../CONTRIBUTING.md#held-sdk-versions) explains which
+versions are held on purpose.
+
 ```powershell
-python -m pip install -r workbench/requirements.txt -r workbench/agent_runtime/requirements.txt
+python -m pip install --require-hashes -r .github/locks/pip.lock
+python -m pip install --require-hashes -c hosted-agents/basic-responses-agent/requirements-deploy.txt -c hosted-agents/basic-responses-agent/requirements.txt -c workbench/agent_runtime/requirements.txt -c workbench/requirements.txt -r .github/locks/ci-python.lock
 python -m unittest discover -s workbench -p 'test_*.py' -v
 npm --prefix workbench/frontend run lint
 npm --prefix workbench/frontend run format:check
