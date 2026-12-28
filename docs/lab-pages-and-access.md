@@ -279,7 +279,7 @@ all of it. This table is the short version. The sections above and the
 | Chat with ready agents | Everyone. | Everyone who can sign in, creators or not. The creator lists don't limit chat. |
 | Model spend | One shared budget and process-local rate limits for everyone. There are no per-user quotas. | The same. A non-creator can still spend the shared model budget by chatting. |
 | Who Foundry sees | The Lab's managed identity. | The same. Foundry and the agent endpoints see the Lab, not the person. |
-| Voice Live | The WebSocket checks the origin only (`workbench/voice_live.py:647-652`). | The same. |
+| Voice Live | The WebSocket checks the origin only (`workbench/voice_live_service.py:158-163`). | The same. |
 
 What this means:
 

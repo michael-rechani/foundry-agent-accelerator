@@ -174,7 +174,7 @@ passage, or a tool result, and the user never sees them.
 - `created_by` stores a display name, UPN, and object ID in Cosmos for 30 days.
   That is personal data.
 - The voice WebSocket is allowed by origin only, so a voice session isn't
-  attributed to a user (`workbench/voice_live.py:647-652`).
+  attributed to a user (`workbench/voice_live_service.py:158-163`).
 
 **Recommended control**
 
