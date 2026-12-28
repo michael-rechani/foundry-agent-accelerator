@@ -4,6 +4,7 @@
   "title": "#706 rerun: the model router against pinned models for the three hosted flagship agents, from per-run rows",
   "created_at": "2026-12-28T17:59:51Z",
   "mode": "live",
+  "evidence_class": "live_measured",
   "notes": [
     "Pooled from 3 live runs, one for each of: customer-support-escalation; finance-contract-control; purchasing-order-assistant. Each run's own spend: router-pin-706-customer-support-escalation: About $1.57 of model calls at list prices. router-pin-706-finance-contract-control: About $1.60 of model calls at list prices. router-pin-706-purchasing-order-assistant: About $1.60 of model calls at list prices.",
     "pin-gpt-5-4-nano: 2 of 75 runs have no timing and are left out of latency.",

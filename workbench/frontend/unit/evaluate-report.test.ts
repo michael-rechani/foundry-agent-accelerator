@@ -15,12 +15,14 @@ import {
   pillFor,
   readinessFor,
   readinessLabels,
+  readinessSentence,
   repeatSeries,
   runsSentence,
   setupRows,
   storedVerdictNote,
   subjectOf,
   tiles,
+  unmeasuredVerdictNote,
   verdictSegments,
 } from '../src/evaluate-report/report-model.ts'
 
@@ -45,6 +47,28 @@ describe('readiness', () => {
   it('never claims production readiness', () => {
     for (const label of Object.values(readinessLabels))
       assert.doesNotMatch(label, /ship|production|ready/i)
+  })
+
+  it('gives no verdict for copied or made-up numbers, and says what the limits would read', () => {
+    for (const evidence of ['transcribed', 'illustrative'] as const) {
+      assert.equal(readinessFor('ok', evidence), 'not-assessed')
+      assert.equal(readinessFor('regression', evidence), 'not-assessed')
+      assert.match(
+        readinessSentence('not-assessed', true, evidence),
+        /no verdict/,
+      )
+    }
+    assert.equal(readinessFor('ok', 'recorded_from_live'), 'ready')
+    assert.equal(readinessFor('ok', null), 'ready')
+    assert.equal(
+      unmeasuredVerdictNote('regression', 'illustrative'),
+      "Against this report's limits, these numbers would read: Outside limits. That is not a measured result.",
+    )
+    assert.equal(unmeasuredVerdictNote('regression', 'live_measured'), null)
+    assert.equal(unmeasuredVerdictNote(null, 'illustrative'), null)
+    const counts = { ok: 1, improvement: 0, regression: 2, inconclusive: 0 }
+    assert.equal(listReadiness(counts, 'transcribed'), 'not-assessed')
+    assert.equal(listReadiness(counts, 'live_measured'), 'mixed')
   })
 
   it('names the stored verdict only when the current rules changed it', () => {

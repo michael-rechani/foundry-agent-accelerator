@@ -4,6 +4,7 @@
   "title": "Finance contract control: extended-v1 dataset on the router default",
   "created_at": "2026-12-27T13:36:45Z",
   "mode": "live",
+  "evidence_class": "live_measured",
   "notes": [
     "Live run. About $0.14 of model calls at list prices.",
     "router-default: 2 of 47 runs have no timing and are left out of latency.",

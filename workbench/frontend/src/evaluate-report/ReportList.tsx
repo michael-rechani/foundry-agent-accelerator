@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { dateLabel, type ReportSummary } from '../experiments'
+import { dateLabel, isUnmeasured, type ReportSummary } from '../experiments'
 import { StackedBar } from './charts'
 import {
   listReadiness,
@@ -125,9 +125,16 @@ export function ReportList({
                       .join(' \u00b7 ')}
                   </span>
                   <span className="ev-card-tags">
-                    <ReadinessChip readiness={listReadiness(item.verdicts)} />
+                    <ReadinessChip
+                      readiness={listReadiness(
+                        item.verdicts,
+                        item.evidence_class,
+                      )}
+                    />
                   </span>
-                  <VerdictBar verdicts={item.verdicts} />
+                  {!isUnmeasured(item.evidence_class) && (
+                    <VerdictBar verdicts={item.verdicts} />
+                  )}
                 </button>
               </li>
             )

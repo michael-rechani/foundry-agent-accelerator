@@ -14,6 +14,18 @@
     "title": {"type": "string", "minLength": 1},
     "created_at": {"type": "string", "format": "date-time", "description": "ISO 8601, UTC, ending in Z."},
     "mode": {"enum": ["recorded", "live", "imported"]},
+    "evidence_class": {"enum": ["live_measured", "recorded_from_live", "transcribed", "illustrative"], "description": "What the numbers are. live_measured: measured by this tool in a live run. recorded_from_live: rescored from answers recorded in an earlier live run. transcribed: copied from a published summary (issue, PR, document), not re-measured. illustrative: made up to show the format; not a result."},
+    "provenance": {
+      "type": ["object", "null"],
+      "description": "How to reproduce the report. Every field is null when it is unknown.",
+      "properties": {
+        "built_with_commit": {"type": ["string", "null"], "description": "The git commit of the code that built the report."},
+        "built_with_dirty_tree": {"type": ["boolean", "null"], "description": "True when that checkout had uncommitted changes."},
+        "model_revision": {"type": ["string", "null"], "description": "The model revision the operator stated for the run (not verified)."},
+        "models_reported": {"type": ["object", "null"], "additionalProperties": {"type": "array", "items": {"type": "string"}}, "description": "Per config, the model names the service reported in its responses."},
+        "runner": {"type": ["string", "null"]}
+      }
+    },
     "notes": {"type": "array", "items": {"type": "string"}},
     "dataset": {
       "type": "object",

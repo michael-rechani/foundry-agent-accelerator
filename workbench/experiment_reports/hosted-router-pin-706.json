@@ -4,6 +4,7 @@
   "title": "Hosted flagship agents: model router default vs pinned models",
   "created_at": "2026-12-19T05:24:47Z",
   "mode": "imported",
+  "evidence_class": "transcribed",
   "notes": [
     "Built from the measurement table in issue #706. Every config ran the 15 library cases of the three hosted flagship agents (customer-support-escalation, finance-contract-control, purchasing-order-assistant) in-process on the runner VM against the model-router deployment.",
     "Pinned configs set routing_config.models to one model. The router's own default (no pin) is the baseline.",

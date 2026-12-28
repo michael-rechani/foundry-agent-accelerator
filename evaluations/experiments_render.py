@@ -7,6 +7,12 @@ from __future__ import annotations
 from experiments_verdict import VERDICT_RULES_VERSION, served_comparisons
 
 SAFETY_NOTE = "Safety and adversarial categories are judged on their own: a drop there is a regression even when the overall pass rate holds."
+EVIDENCE_WORDS = {
+    "live_measured": "Measured in a live run.",
+    "recorded_from_live": "Rescored from answers recorded in an earlier live run.",
+    "transcribed": "Transcribed from a published summary; not re-measured. Verdicts are descriptive only.",
+    "illustrative": "Illustrative: made-up numbers that show the format. Not a result.",
+}
 MAX_FAILED_SHOWN = 5
 
 
@@ -77,6 +83,12 @@ def render(report):
              f"{dataset['case_count']} case{'' if dataset['case_count'] == 1 else 's'}"
              + (f" ({categories})" if categories else ""),
              f"Baseline: **{configs[baseline]['label']}**. A dash means the number was not measured.", ""]
+    evidence = EVIDENCE_WORDS.get(report.get("evidence_class"), "The report does not say what kind of evidence it holds.")
+    origin = report.get("provenance") or {}
+    commit = origin.get("built_with_commit")
+    built = (f" Built from commit `{commit[:12]}`{' with uncommitted changes' if origin.get('built_with_dirty_tree') else ''}."
+             if commit else "")
+    lines[-1:-1] = [f"Evidence: {evidence}{built}"]
     rows = []
     judged = any(result["judge_score"] is not None for result in results.values())
     header = ["Config", "Repeats x cases", "Pass rate", *(["Judge mean (scale)"] if judged else []),
