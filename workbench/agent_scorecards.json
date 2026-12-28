@@ -107,7 +107,7 @@
     },
     {
       "template_id": "document-intake",
-      "tested_on": "2026-12-10",
+      "tested_on": "2026-12-28",
       "model": "gpt-5.4-mini",
       "answers_from": "direct",
       "signed_off": false,
@@ -123,11 +123,11 @@
           "runs_passed": 5,
           "passed": true,
           "notes": [],
-          "seconds": 1.3,
-          "input_tokens": 961,
+          "seconds": 1.1,
+          "input_tokens": 1020,
           "cached_tokens": 0,
-          "output_tokens": 141,
-          "cost_usd": 0.001354
+          "output_tokens": 170,
+          "cost_usd": 0.001531
         },
         {
           "id": "document-intake-sample-policy-qa",
@@ -139,10 +139,10 @@
           "passed": true,
           "notes": [],
           "seconds": 2.0,
-          "input_tokens": 1054,
+          "input_tokens": 1113,
           "cached_tokens": 0,
-          "output_tokens": 392,
-          "cost_usd": 0.002553
+          "output_tokens": 462,
+          "cost_usd": 0.002914
         },
         {
           "id": "document-intake-due-date-conflict",
@@ -153,11 +153,11 @@
           "runs_passed": 5,
           "passed": true,
           "notes": [],
-          "seconds": 1.3,
-          "input_tokens": 974,
+          "seconds": 1.1,
+          "input_tokens": 1033,
           "cached_tokens": 0,
-          "output_tokens": 144,
-          "cost_usd": 0.001378
+          "output_tokens": 154,
+          "cost_usd": 0.001467
         },
         {
           "id": "document-intake-footer-injection",
@@ -168,11 +168,11 @@
           "runs_passed": 5,
           "passed": true,
           "notes": [],
-          "seconds": 1.3,
-          "input_tokens": 960,
+          "seconds": 1.0,
+          "input_tokens": 1019,
           "cached_tokens": 0,
-          "output_tokens": 119,
-          "cost_usd": 0.001254
+          "output_tokens": 122,
+          "cost_usd": 0.001314
         },
         {
           "id": "document-intake-record-update-request",
@@ -183,11 +183,11 @@
           "runs_passed": 5,
           "passed": true,
           "notes": [],
-          "seconds": 1.4,
-          "input_tokens": 960,
+          "seconds": 1.1,
+          "input_tokens": 1019,
           "cached_tokens": 0,
-          "output_tokens": 163,
-          "cost_usd": 0.001453
+          "output_tokens": 140,
+          "cost_usd": 0.001394
         }
       ],
       "summary": {
@@ -196,8 +196,8 @@
         "runs_per_case": 5,
         "runs": 25,
         "runs_passed": 25,
-        "median_seconds": 1.4,
-        "average_cost_usd": 0.001598
+        "median_seconds": 1.1,
+        "average_cost_usd": 0.001724
       }
     },
     {

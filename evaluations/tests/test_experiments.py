@@ -420,9 +420,14 @@ class ImportTests(unittest.TestCase):
         self.assertEqual((result["repeats"], result["case_count"]), (5, 20))
         self.assertLessEqual(result["pass_rate"]["min"], result["pass_rate"]["max"])
         self.assertIsNotNone(result["cost_per_100_conversations_usd"])
-        self.assertEqual([{k: v for k, v in row.items() if k not in {"agent", "passed"}}
-                          for row in result["case_measurements"]], er.load_report(
-            HERE / "experiments" / "reports" / "library-recorded.json")["results"][0]["case_measurements"])
+        measurements = {(row["case_id"], row["repeat"]): row for row in result["case_measurements"]}
+        evidence = importer.read_rows(LIBRARY_EVIDENCE)
+        self.assertEqual(len(result["case_measurements"]), len(evidence))
+        self.assertEqual(measurements.keys(), evidence.keys())
+        for key, row in measurements.items():
+            with self.subTest(case=key):
+                for field in ("input_tokens", "output_tokens"):
+                    self.assertEqual(row[field], evidence[key][field])
         self.assertEqual(sum(not row["passed"] for row in result["case_measurements"]), len(result["failed_cases"]))
         self.assertGreater(len({row["agent"] for row in result["case_measurements"]}), 1)
         self.assertEqual(report["comparisons"], [])

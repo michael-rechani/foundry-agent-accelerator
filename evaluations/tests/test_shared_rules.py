@@ -49,6 +49,9 @@ class EvidenceRowTests(unittest.TestCase):
             for row in rows:
                 where = f"{path.name}: {row.get('case_id')}"
                 expected = keys
+                if "model" in keys and library_rules.MODEL_IDENTITY_KEY in row:
+                    model_end = keys.index("model") + 1
+                    expected = keys[:model_end] + (library_rules.MODEL_IDENTITY_KEY,) + keys[model_end:]
                 case = cases[row["case_id"]]
                 if "text" in keys and case.get("follow_ups"):
                     expected += ("turns",)
